@@ -30,7 +30,7 @@ pub enum VisionSourceKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VisionCreditSource {
     pub kind: VisionSourceKind,
-    pub entity: Entity,
+    pub(crate) entity: Entity,
     pub owner_seat: Option<SlotId>,
 }
 
@@ -46,7 +46,7 @@ impl VisionCreditSource {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HeroVisionAudit {
     pub seat: SlotId,
-    pub hero: Entity,
+    pub(crate) hero: Entity,
     pub team: Team,
     /// Exactly `world.shows(enemy_team, hero)` before the match's end lifts the fog.
     pub seen_by_enemy: bool,

@@ -74,6 +74,9 @@ FORBIDDEN = {
 }
 
 
+FORBIDDEN_WORLD_FEATURES = ("unstable", "test-support")
+
+
 def declarations(package: dict) -> list[str]:
     name = package["name"]
     if not name.startswith(PREFIX):
@@ -125,11 +128,12 @@ def declarations(package: dict) -> list[str]:
             ):
                 problems.append(f"{name} -> {dep} enables default features")
             if dep == PREFIX + "world":
-                forwarded_unstable = {f"{alias}/unstable", f"{alias}?/unstable"}
-                if "unstable" in edge["features"] or any(
-                    forwarded_unstable.intersection(f) for f in package["features"].values()
-                ):
-                    problems.append(f"{name} -> {dep} enables forbidden unstable feature")
+                for forbidden in FORBIDDEN_WORLD_FEATURES:
+                    forwarded = {f"{alias}/{forbidden}", f"{alias}?/{forbidden}"}
+                    if forbidden in edge["features"] or any(
+                        forwarded.intersection(f) for f in package["features"].values()
+                    ):
+                        problems.append(f"{name} -> {dep} enables forbidden {forbidden} feature")
             if dep.removeprefix(PREFIX) not in allowed[kind]:
                 problems.append(f"{name} {kind} -> {dep}")
             elif (
@@ -235,7 +239,7 @@ def cargo(*args: str) -> str:
 
 
 def fuzz_unstable_violations(label: str, manifest: dict) -> list[str]:
-    """Ensure standalone fuzz manifests never enable `dotaoss_world/unstable`."""
+    """Ensure standalone fuzz manifests never enable forbidden `dotaoss_world` raw-ECS features."""
     world_pkg = PREFIX + "world"
     dep_tables = []
     for section in ("dependencies", "dev-dependencies", "build-dependencies"):
@@ -258,14 +262,18 @@ def fuzz_unstable_violations(label: str, manifest: dict) -> list[str]:
             if pkg != world_pkg:
                 continue
             aliases.add(alias)
-            if "unstable" in spec.get("features", ()):
-                problems.append(f"{label} -> {world_pkg} enables forbidden unstable feature")
-    forwarded = {f"{alias}/unstable" for alias in aliases} | {f"{alias}?/unstable" for alias in aliases}
-    if forwarded:
-        for items in manifest.get("features", {}).values():
-            if isinstance(items, list) and forwarded.intersection(items):
-                problems.append(f"{label} -> {world_pkg} enables forbidden unstable feature")
-                break
+            for forbidden in FORBIDDEN_WORLD_FEATURES:
+                if forbidden in spec.get("features", ()):
+                    problems.append(f"{label} -> {world_pkg} enables forbidden {forbidden} feature")
+    for forbidden in FORBIDDEN_WORLD_FEATURES:
+        forwarded = {f"{alias}/{forbidden}" for alias in aliases} | {
+            f"{alias}?/{forbidden}" for alias in aliases
+        }
+        if forwarded:
+            for items in manifest.get("features", {}).values():
+                if isinstance(items, list) and forwarded.intersection(items):
+                    problems.append(f"{label} -> {world_pkg} enables forbidden {forbidden} feature")
+                    break
     return problems
 
 

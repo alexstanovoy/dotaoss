@@ -32,19 +32,20 @@ class CrateGraph(unittest.TestCase):
             self.assertIn(f"{graph.PREFIX}{root} must keep default = []", graph.declarations(package))
 
     def test_no_workspace_crate_may_enable_dotaoss_world_unstable(self):
-        for kind in (None, "dev", "build"):
-            direct = self.package("server", "dotaoss_world", kind=kind)
-            direct["dependencies"][0]["features"] = ["unstable"]
+        for forbidden in ("unstable", "test-support"):
+            for kind in (None, "dev", "build"):
+                direct = self.package("server", "dotaoss_world", kind=kind)
+                direct["dependencies"][0]["features"] = [forbidden]
+                self.assertIn(
+                    f"dotaoss_server -> dotaoss_world enables forbidden {forbidden} feature",
+                    graph.declarations(direct),
+                )
+            forwarded = self.package("gym", "dotaoss_world", rename="sim", optional=True)
+            forwarded["features"]["peek"] = [f"sim?/{forbidden}"]
             self.assertIn(
-                "dotaoss_server -> dotaoss_world enables forbidden unstable feature",
-                graph.declarations(direct),
+                f"dotaoss_gym -> dotaoss_world enables forbidden {forbidden} feature",
+                graph.declarations(forwarded),
             )
-        forwarded = self.package("gym", "dotaoss_world", rename="sim", optional=True)
-        forwarded["features"]["peek"] = ["sim?/unstable"]
-        self.assertIn(
-            "dotaoss_gym -> dotaoss_world enables forbidden unstable feature",
-            graph.declarations(forwarded),
-        )
         clean = self.package("server", "dotaoss_world")
         self.assertEqual(graph.declarations(clean), [])
 
@@ -299,29 +300,30 @@ class CrateGraph(unittest.TestCase):
         self.assertFalse(hasattr(graph, "stale_legacy"))
 
     def test_fuzz_manifests_cannot_enable_dotaoss_world_unstable(self):
-        direct = {
-            "dependencies": {
-                "dotaoss_world": {"path": "../crates/dotaoss_world", "features": ["unstable"]},
-            }
-        }
-        self.assertIn(
-            "fuzz/Cargo.toml -> dotaoss_world enables forbidden unstable feature",
-            graph.fuzz_unstable_violations("fuzz/Cargo.toml", direct),
-        )
-        renamed = {
-            "target": {
-                "cfg(unix)": {
-                    "dependencies": {
-                        "sim": {"package": "dotaoss_world", "path": "../crates/dotaoss_world"},
-                    }
+        for forbidden in ("unstable", "test-support"):
+            direct = {
+                "dependencies": {
+                    "dotaoss_world": {"path": "../crates/dotaoss_world", "features": [forbidden]},
                 }
-            },
-            "features": {"peek": ["sim?/unstable"]},
-        }
-        self.assertIn(
-            "fuzz/Cargo.toml -> dotaoss_world enables forbidden unstable feature",
-            graph.fuzz_unstable_violations("fuzz/Cargo.toml", renamed),
-        )
+            }
+            self.assertIn(
+                f"fuzz/Cargo.toml -> dotaoss_world enables forbidden {forbidden} feature",
+                graph.fuzz_unstable_violations("fuzz/Cargo.toml", direct),
+            )
+            renamed = {
+                "target": {
+                    "cfg(unix)": {
+                        "dependencies": {
+                            "sim": {"package": "dotaoss_world", "path": "../crates/dotaoss_world"},
+                        }
+                    }
+                },
+                "features": {"peek": [f"sim?/{forbidden}"]},
+            }
+            self.assertIn(
+                f"fuzz/Cargo.toml -> dotaoss_world enables forbidden {forbidden} feature",
+                graph.fuzz_unstable_violations("fuzz/Cargo.toml", renamed),
+            )
         clean = {
             "dependencies": {
                 "dotaoss_world": {"path": "../crates/dotaoss_world"},

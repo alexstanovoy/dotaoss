@@ -72,7 +72,7 @@ pub struct PrivilegedSeat {
     pub team: Team,
     pub hero: HeroId,
     pub unit: Option<EntityId>,
-    pub pos: Vec2,
+    pub pos: Option<Vec2>,
     pub alive: bool,
     pub dead: bool,
     pub respawn_left: u32,
@@ -239,11 +239,48 @@ impl fmt::Display for LocalError {
 
 impl std::error::Error for LocalError {}
 
+/// Why [`LocalMatch::apply_setup_cheats`] refused a privileged setup batch.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SetupCheatError {
+    /// The match already sent `MatchOver`.
+    MatchOver,
+    /// The match reached its simulation-tick limit.
+    TickLimit { tick: u32, limit: u32 },
+    /// The match is currently paused and cannot advance a setup tick.
+    Paused,
+    /// Cheat at `index` in the batch failed validation; no state was mutated.
+    Rejected { index: usize, reason: RejectReason },
+}
+
+impl fmt::Display for SetupCheatError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::MatchOver => {
+                formatter.write_str("the match cannot apply setup cheats after MatchOver")
+            }
+            Self::TickLimit { tick, limit } => write!(
+                formatter,
+                "the training match reached tick {tick} (limit {limit})"
+            ),
+            Self::Paused => formatter.write_str("the match cannot apply setup cheats while paused"),
+            Self::Rejected { index, reason } => {
+                write!(formatter, "setup cheat {index} was rejected: {reason:?}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for SetupCheatError {}
+
 /// A synchronous lockstep match, seats in slot order.
 ///
 /// Thin lockstep wrapper around [`Match`]: drives seat streams from [`Match::project_side`] and
 /// the optional replay tape from [`Match::record`] so local and served matches run one host state
 /// machine.
+#[cfg_attr(
+    not(any(feature = "unstable", feature = "test-support")),
+    doc = "\n```compile_fail,E0599\n# fn leak(local: &dotaoss_world::local::LocalMatch) {\nlet _ = local.world(); // raw ECS World is not exposed without unstable/test-support\n# }\n```"
+)]
 #[derive(Clone)]
 pub struct LocalMatch {
     machine: Match,
@@ -780,6 +817,18 @@ impl LocalMatch {
         self.seats.get(seat).copied()
     }
 
+    /// Scoreboard KDA counts `(kills, deaths, assists)` of `seat`, without allocating a
+    /// full [`dotaoss_proto::MatchStats`] snapshot.
+    pub fn seat_kda(&self, seat: usize) -> Option<(u16, u16, u16)> {
+        let slot = self.seats.get(seat).copied()?;
+        let world = self.machine.world.as_deref()?;
+        world
+            .seats
+            .iter()
+            .find(|held| held.slot == slot)
+            .map(|held| (held.kills, held.deaths, held.assists))
+    }
+
     /// Authoritative carrier-independent owned net worth of `seat` (item owner's worth,
     /// including stash, courier, and specialist/stashed companion bags).
     pub fn owned_net_worth(&self, seat: usize) -> i64 {
@@ -957,7 +1006,7 @@ impl LocalMatch {
             let alive = hero.is_some_and(|entity| world.alive(entity));
             let pos = hero
                 .and_then(|entity| world.transform.get(entity))
-                .map_or(Vec2::ZERO, |transform| transform.pos);
+                .map(|transform| transform.pos);
             let hp = hero
                 .and_then(|entity| world.health.get(entity))
                 .map_or(Fixed::ZERO, |health| health.hp);
@@ -1189,54 +1238,47 @@ impl LocalMatch {
                 });
     }
 
-    /// Applies a validated batch of privileged setup cheats without leaving the match in cheat
-    /// mode, then advances one trusted tick so purchases combine and state settles.
+    /// Applies an atomically validated batch of privileged setup cheats without leaving the match
+    /// in cheat mode, advances one trusted tick so purchases combine and state settles, and
+    /// records the setup tick onto the replay tape when recording is active.
     ///
-    /// On rejection, restores the previous cheat flag and returns `(index, reason)`.
+    /// Cheat targets use authoritative wire [`EntityId`]s directly. When the match is cheat-free,
+    /// persistent cheat switches (`Wtf`, `AllVision`, `CreepSpawning`, `Invulnerable`,
+    /// `DemoTowers`, `DemoCreeps`) are rejected with [`RejectReason::NoCheats`].
+    ///
+    /// On rejection, leaves world state, tick, and cheat flags completely unchanged.
     pub fn apply_setup_cheats(
         &mut self,
         cheats: &[(SlotId, Cheat)],
-    ) -> Result<(), (usize, RejectReason)> {
-        let world = self
-            .machine
-            .world
-            .as_deref_mut()
-            .expect("LocalMatch always has a spawned world");
-        let prev_cheats = world.cheats;
-        world.cheats = true;
-        let mut applied_any = false;
-        let mut failed = None;
-        for (index, &(slot, cheat)) in cheats.iter().enumerate() {
-            let hero = world
-                .seats
-                .iter()
-                .find(|seat| seat.slot == slot)
-                .and_then(|seat| seat.unit);
-            if let Err(reason) = world.check_cheat(slot, hero, &cheat) {
-                failed = Some((index, reason));
-                break;
-            }
-            world.cheat(slot, hero, cheat, &mut Vec::new());
-            applied_any = true;
+    ) -> Result<(), SetupCheatError> {
+        if self.machine.victor().is_some() {
+            return Err(SetupCheatError::MatchOver);
         }
-        world.cheats = prev_cheats;
-        if let Some(err) = failed {
-            if applied_any {
-                self.machine.invalidate_projections();
-            }
-            return Err(err);
+        if let Some(limit) = self.tick_limit
+            && self.tick() >= limit
+        {
+            return Err(SetupCheatError::TickLimit {
+                tick: self.tick(),
+                limit,
+            });
         }
-        let mut events = Vec::new();
-        if world.begin_commands(&mut events) {
-            world.tick_world_into(&mut events);
+        if self.machine.pause().is_some() {
+            return Err(SetupCheatError::Paused);
         }
-        self.machine.invalidate_projections();
+        let before = self.tick();
+        self.machine.apply_setup_cheats(cheats)?;
+        self.record_tick(before, Vec::new());
         Ok(())
     }
 
     /// Applies a single privileged cheat for `seat` without advancing the simulation tick and
     /// without enabling match-level cheats. Returns whether the cheat was accepted and applied.
+    ///
+    /// When the match is cheat-free, persistent cheat switches are refused.
     pub fn apply_privileged_cheat(&mut self, seat: usize, cheat: Cheat) -> bool {
+        if self.machine.victor().is_some() {
+            return false;
+        }
         let Some(slot) = self.seats.get(seat).copied() else {
             return false;
         };
@@ -1245,6 +1287,9 @@ impl LocalMatch {
             .world
             .as_deref_mut()
             .expect("LocalMatch always has a spawned world");
+        if !world.cheats && Match::is_persistent_cheat_switch(cheat) {
+            return false;
+        }
         let Some(hero) = world
             .seats
             .iter()
@@ -2398,5 +2443,153 @@ mod tests {
                 "complete observer snapshot stream must stay identical"
             );
         }
+    }
+
+    #[test]
+    fn apply_setup_cheats_is_atomic_respects_bounds_and_records_contiguous_ticks() {
+        let mut cfg = crate::game::tests::support::config();
+        cfg.cheats = false;
+        let (mut game, _) = LocalMatch::new_recorded(&cfg, &[]).expect("recorded local match");
+        let slot0 = game.seat_slot(0).expect("slot 0");
+        let recorded_ticks = |game: &mut LocalMatch| -> Vec<u32> {
+            game.take_records()
+                .into_iter()
+                .filter_map(|rec| match rec {
+                    ReplayRecord::Msg(ServerMsg::Spectate(full)) => Some(full.tick.index()),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(recorded_ticks(&mut game), vec![1]);
+
+        // 1. Rejected batch leaves gold, tick, hash, and recording tape completely untouched.
+        let gold_before = game.world().seats[0].gold;
+        let hash_before = game.hash();
+        let tick_before = game.tick();
+        let bad_target = EntityId::new(u32::MAX, 1);
+        let err = game.apply_setup_cheats(&[
+            (
+                slot0,
+                Cheat::Gold {
+                    amount: CheatGold::of::<5000>(),
+                },
+            ),
+            (
+                slot0,
+                Cheat::Destroy {
+                    target: dotaoss_proto::Target::Unit(bad_target),
+                },
+            ),
+        ]);
+        assert!(matches!(
+            err,
+            Err(SetupCheatError::Rejected { index: 1, .. })
+        ));
+        assert_eq!(game.world().seats[0].gold, gold_before);
+        assert_eq!(game.hash(), hash_before);
+        assert_eq!(game.tick(), tick_before);
+        assert!(!game.world().cheats);
+        assert!(recorded_ticks(&mut game).is_empty());
+
+        // 2. Duplicate Destroy inside one batch rolls back cleanly on index 1.
+        let tower = game
+            .full_view()
+            .units
+            .iter()
+            .find(|u| u.kind == UnitKind::Tower)
+            .expect("a tower")
+            .id;
+        let dup_err = game.apply_setup_cheats(&[
+            (
+                slot0,
+                Cheat::Destroy {
+                    target: dotaoss_proto::Target::Unit(tower),
+                },
+            ),
+            (
+                slot0,
+                Cheat::Destroy {
+                    target: dotaoss_proto::Target::Unit(tower),
+                },
+            ),
+        ]);
+        assert!(matches!(
+            dup_err,
+            Err(SetupCheatError::Rejected { index: 1, .. })
+        ));
+        assert!(
+            game.unit_alive(tower),
+            "tower stays alive on rejected batch"
+        );
+        assert_eq!(game.hash(), hash_before);
+
+        // 3. Persistent switches are rejected on a cheat-free match.
+        for switch in [
+            Cheat::Wtf { on: true },
+            Cheat::AllVision { on: true },
+            Cheat::CreepSpawning { on: false },
+            Cheat::Invulnerable { on: true },
+            Cheat::DemoTowers { on: false },
+            Cheat::DemoCreeps { on: false },
+        ] {
+            assert_eq!(
+                game.apply_setup_cheats(&[(slot0, switch)]),
+                Err(SetupCheatError::Rejected {
+                    index: 0,
+                    reason: RejectReason::NoCheats,
+                })
+            );
+            assert!(!game.apply_privileged_cheat(0, switch));
+        }
+        assert!(!game.world().wtf);
+        assert!(!game.world().all_vision);
+        assert!(!game.world().creeps_halted);
+        assert!(!game.world().seats[0].invulnerable);
+
+        // 4. Paused match refuses apply_setup_cheats without advancing.
+        game.match_action(slot0, dotaoss_proto::MatchAction::DebugPause)
+            .expect("debug pause");
+        assert_eq!(
+            game.apply_setup_cheats(&[(
+                slot0,
+                Cheat::Gold {
+                    amount: CheatGold::of::<100>(),
+                },
+            )]),
+            Err(SetupCheatError::Paused)
+        );
+        assert_eq!(game.tick(), tick_before);
+        game.resume_debug_pause();
+
+        // 5. Stepping + valid apply_setup_cheats + stepping yields contiguous recorded ticks [1, 2, 3, 4].
+        let _ = game.step(&[&[]]).expect("tick 2");
+        let t2 = recorded_ticks(&mut game);
+        assert_eq!(t2, vec![2]);
+        game.apply_setup_cheats(&[(
+            slot0,
+            Cheat::Gold {
+                amount: CheatGold::of::<250>(),
+            },
+        )])
+        .expect("setup tick 3");
+        let t3 = recorded_ticks(&mut game);
+        assert_eq!(t3, vec![3]);
+        assert_eq!(game.world().seats[0].gold, gold_before + 250);
+        let _ = game.step(&[&[]]).expect("tick 4");
+        let t4 = recorded_ticks(&mut game);
+        assert_eq!(t4, vec![4]);
+
+        // 6. Tick limit refuses further apply_setup_cheats.
+        let mut limited = game.with_tick_limit(Some(4));
+        assert_eq!(
+            limited.apply_setup_cheats(&[(
+                slot0,
+                Cheat::Gold {
+                    amount: CheatGold::of::<100>(),
+                },
+            )]),
+            Err(SetupCheatError::TickLimit { tick: 4, limit: 4 })
+        );
+        assert_eq!(limited.tick(), 4);
     }
 }

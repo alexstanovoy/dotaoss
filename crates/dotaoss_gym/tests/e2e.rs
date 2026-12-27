@@ -1339,6 +1339,8 @@ fn truth_queries_cover_net_worth_borrowed_health_companion_vision_reach_and_snap
     let foe = truth.hero_of(2).expect("enemy hero");
     assert_eq!(truth.seat_slot(0), Some(SlotId::of::<0>()));
     assert_eq!(truth.seat_slot(99), None);
+    assert_eq!(truth.seat_kda(0), Some((0, 0, 0)));
+    assert_eq!(truth.seat_kda(99), None);
     assert!(truth.unit_alive(druid));
     assert!(truth.hero_at_shop(0));
     assert!(truth.shows(Team::Radiant, druid));
@@ -1497,7 +1499,7 @@ fn truth_queries_cover_net_worth_borrowed_health_companion_vision_reach_and_snap
     assert_eq!(snap.seats[0].gold, gold_before + 100);
     assert_eq!(
         snap.seats[0].earned_gold, earned_before,
-        "unearned shock gold does not inflate earned_gold"
+        "unearned bonus gold does not inflate earned_gold"
     );
     assert!(game.grant_earned_gold(0, CheatGold::of::<250>()));
     game.truth().privileged_snapshot_into(&mut snap);
@@ -1521,4 +1523,185 @@ fn truth_queries_cover_net_worth_borrowed_health_companion_vision_reach_and_snap
         duration: dotaoss_world::ModifierDuration::MatchLong,
     };
     assert!(dotaoss_world::check_spawn_modifier(&spawn_mod).is_ok());
+}
+
+#[test]
+fn begin_with_rejects_persistent_switches_and_records_structure_meta_contiguously() {
+    use dotaoss_proto::{Cheat, HeroId, Pick, RejectReason, SlotId, Target, UnitKind};
+
+    let picks = vec![
+        Pick {
+            slot: SlotId::of::<0>(),
+            team: Team::Radiant,
+            hero: HeroId::SVEN,
+        },
+        Pick {
+            slot: SlotId::of::<5>(),
+            team: Team::Dire,
+            hero: HeroId::PUDGE,
+        },
+    ];
+    let mut spec = MatchSpec::new(dotaoss_core::DOTA_ID, picks, 73, 500);
+    spec.record_meta = true;
+
+    // Persistent cheat toggles are refused on cheat-free begin_with so AllVision / Wtf never leak.
+    for switch in [
+        Cheat::Wtf { on: true },
+        Cheat::AllVision { on: true },
+        Cheat::CreepSpawning { on: false },
+        Cheat::Invulnerable { on: true },
+    ] {
+        assert!(matches!(
+            Game::<Privileged>::begin_with(&spec, &[switch]),
+            Err(GymError::SetupRejected {
+                seat: 0,
+                index: 0,
+                reason: RejectReason::NoCheats,
+            })
+        ));
+    }
+
+    // Discover an authoritative Dire tower EntityId from a plain match of the same spec.
+    let (probe, _) = Game::<Privileged>::new(&spec).expect("probe match");
+    let dire_tower = probe
+        .truth()
+        .full_view()
+        .units
+        .iter()
+        .find(|u| u.kind == UnitKind::Tower && u.team == Team::Dire)
+        .expect("dire tower")
+        .id;
+
+    // Destroy the tower via begin_with on a recorded match and confirm MetaRecord::Structure
+    // is emitted on the setup tick (tick 2), matching MatchSpec::setup recording semantics.
+    let (mut game, _) = Game::<Privileged>::begin_with(
+        &spec,
+        &[Cheat::Destroy {
+            target: Target::Unit(dire_tower),
+        }],
+    )
+    .expect("begin_with destroy tower");
+    assert_eq!(game.tick(), 2);
+    assert!(!game.truth().unit_alive(dire_tower));
+    assert!(game.truth().full_view().cheats.is_none());
+    game.step(&[None, None]).expect("tick 3");
+    let meta = game.finish().expect("finish").expect("meta recorded");
+    assert!(
+        meta.records.iter().any(|rec| matches!(
+            rec,
+            MetaRecord::Structure {
+                tick: 2,
+                team: 1,
+                ..
+            }
+        )),
+        "begin_with + record_meta must record Structure on setup tick 2: {:?}",
+        meta.records
+    );
+}
+
+#[test]
+fn truth_owned_net_worth_matches_alchemist_gifted_scepter_and_clockwerk_eaten_chainmail() {
+    use dotaoss_gym::PrivilegedSnapshot;
+    use dotaoss_proto::{
+        Cheat, HeroId, ItemId, ItemSlot, Order, OutgoingOrder, Pick, QueueMode, RecordedOrder,
+        SlotId, Target,
+    };
+
+    // 1. Alchemist gifts Aghanim's Scepter to ally starting with 600g: canonical worth is
+    //    600 + 4200 = 4800 (discounted from 5800 blessing cost by the 1600 recipe).
+    let picks = vec![
+        Pick {
+            slot: SlotId::of::<0>(),
+            team: Team::Radiant,
+            hero: HeroId::ALCHEMIST,
+        },
+        Pick {
+            slot: SlotId::of::<1>(),
+            team: Team::Radiant,
+            hero: HeroId::SVEN,
+        },
+        Pick {
+            slot: SlotId::of::<5>(),
+            team: Team::Dire,
+            hero: HeroId::PUDGE,
+        },
+    ];
+    let spec = MatchSpec::new(dotaoss_core::DOTA_ID, picks, 81, 500);
+    let (mut game, _) = Game::<Privileged>::begin_with(
+        &spec,
+        &[Cheat::Item {
+            item: dotaoss_core::SCEPTER_ITEM,
+        }],
+    )
+    .expect("alchemist begin_with");
+    let ally = game.truth().hero_of(1).expect("ally hero");
+    let ally_handle = game.truth().handle_of(0, ally).expect("ally handle");
+    let gift_scepter = OutgoingOrder {
+        seq: 1,
+        order: RecordedOrder::Unit {
+            unit: None,
+            order: Order::Use {
+                slot: ItemSlot::new(0).expect("slot 0"),
+                target: Target::Unit(ally_handle),
+            },
+            queue: QueueMode::Now,
+        },
+        seen: Tick::new(game.tick()),
+    };
+    game.advance::<GymError>(&[Some(gift_scepter), None, None], 20, |_| Ok(()))
+        .expect("gift scepter");
+    let mut snap = PrivilegedSnapshot::default();
+    game.truth().privileged_snapshot_into(&mut snap);
+    assert!(
+        snap.seats[1].upgrades.scepter_blessing,
+        "ally received Alchemist Scepter blessing"
+    );
+    assert_eq!(game.truth().owned_net_worth(1), 4800);
+    assert_eq!(snap.seats[1].owned_net_worth, 4800);
+
+    // 2. Clockwerk starts with 600g and eats a Chainmail (500g): canonical worth is 1100.
+    let picks = vec![
+        Pick {
+            slot: SlotId::of::<0>(),
+            team: Team::Radiant,
+            hero: HeroId::RATTLETRAP,
+        },
+        Pick {
+            slot: SlotId::of::<5>(),
+            team: Team::Dire,
+            hero: HeroId::PUDGE,
+        },
+    ];
+    let spec = MatchSpec::new(dotaoss_core::DOTA_ID, picks, 82, 500);
+    let (mut game, _) = Game::<Privileged>::begin_with(
+        &spec,
+        &[Cheat::Item {
+            item: ItemId::CHAINMAIL,
+        }],
+    )
+    .expect("clockwerk begin_with");
+    let clock = game.truth().hero_of(0).expect("clockwerk hero");
+    let clock_handle = game.truth().handle_of(0, clock).expect("clock handle");
+    let eat_chainmail = OutgoingOrder {
+        seq: 1,
+        order: RecordedOrder::Unit {
+            unit: None,
+            order: Order::Use {
+                slot: ItemSlot::new(0).expect("slot 0"),
+                target: Target::Unit(clock_handle),
+            },
+            queue: QueueMode::Now,
+        },
+        seen: Tick::new(game.tick()),
+    };
+    game.advance::<GymError>(&[Some(eat_chainmail), None], 5, |_| Ok(()))
+        .expect("eat chainmail");
+    game.truth().privileged_snapshot_into(&mut snap);
+    assert!(
+        snap.seats[0].bag_items[0].is_none(),
+        "Chainmail was consumed from inventory"
+    );
+    assert_eq!(game.truth().owned_net_worth(0), 1100);
+    assert_eq!(snap.seats[0].owned_net_worth, 1100);
 }

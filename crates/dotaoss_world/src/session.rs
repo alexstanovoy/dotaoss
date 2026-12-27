@@ -1949,6 +1949,104 @@ impl Match {
         self.castability_ticks = [None, None];
     }
 
+    /// Whether a cheat toggles persistent match-level or seat-level cheat state that would outlive
+    /// a one-shot setup batch on a cheat-free match.
+    pub(crate) const fn is_persistent_cheat_switch(cheat: dotaoss_proto::Cheat) -> bool {
+        matches!(
+            cheat,
+            dotaoss_proto::Cheat::Wtf { .. }
+                | dotaoss_proto::Cheat::AllVision { .. }
+                | dotaoss_proto::Cheat::CreepSpawning { .. }
+                | dotaoss_proto::Cheat::Invulnerable { .. }
+                | dotaoss_proto::Cheat::DemoTowers { .. }
+                | dotaoss_proto::Cheat::DemoCreeps { .. }
+        )
+    }
+
+    /// Validates and applies a batch of privileged setup cheats atomically, then advances one
+    /// trusted tick while preserving tick events for replay recording.
+    pub(crate) fn apply_setup_cheats(
+        &mut self,
+        cheats: &[(SlotId, dotaoss_proto::Cheat)],
+    ) -> Result<(), crate::local::SetupCheatError> {
+        use crate::local::SetupCheatError;
+
+        if self.is_over() {
+            return Err(SetupCheatError::MatchOver);
+        }
+        let Some(world) = self.world.as_deref_mut() else {
+            return Err(SetupCheatError::Paused);
+        };
+        if self.pause.is_active() || world.pause.is_some() {
+            return Err(SetupCheatError::Paused);
+        }
+        let prev_cheats = world.cheats;
+        if !prev_cheats
+            && let Some((index, _)) = cheats
+                .iter()
+                .enumerate()
+                .find(|&(_, &(_, cheat))| Self::is_persistent_cheat_switch(cheat))
+        {
+            return Err(SetupCheatError::Rejected {
+                index,
+                reason: RejectReason::NoCheats,
+            });
+        }
+        match cheats {
+            [] => {
+                self.events.clear();
+            }
+            &[(slot, cheat)] => {
+                let hero = world
+                    .seats
+                    .iter()
+                    .find(|seat| seat.slot == slot)
+                    .and_then(|seat| seat.unit);
+                world.cheats = true;
+                let check = world.check_cheat(slot, hero, &cheat);
+                if let Err(reason) = check {
+                    world.cheats = prev_cheats;
+                    return Err(SetupCheatError::Rejected { index: 0, reason });
+                }
+                self.events.clear();
+                world.cheat(slot, hero, cheat, &mut self.events);
+                world.cheats = prev_cheats;
+            }
+            batch => {
+                // Stage multi-cheat batches on a clone so any rejection leaves the live world
+                // completely untouched while supporting sequential cheat dependencies.
+                let mut staged = world.clone();
+                let mut staged_events = Vec::new();
+                staged.cheats = true;
+                for (index, &(slot, cheat)) in batch.iter().enumerate() {
+                    let hero = staged
+                        .seats
+                        .iter()
+                        .find(|seat| seat.slot == slot)
+                        .and_then(|seat| seat.unit);
+                    if let Err(reason) = staged.check_cheat(slot, hero, &cheat) {
+                        return Err(SetupCheatError::Rejected { index, reason });
+                    }
+                    staged.cheat(slot, hero, cheat, &mut staged_events);
+                }
+                staged.cheats = prev_cheats;
+                *world = staged;
+                self.events = staged_events;
+            }
+        }
+        self.refused.clear();
+        self.heard.clear();
+        self.recorded_slot_orders.clear();
+        self.host_tick = self.host_tick.saturating_add(1);
+        if world.begin_commands(&mut self.events) {
+            world.tick_world_into(&mut self.events);
+        } else {
+            self.events.append(&mut world.events);
+        }
+        self.invalidate_projections();
+        Ok(())
+    }
+
     /// Side-projected handle `team` knows authoritative `world_id` by, once told of it.
     pub(crate) fn handle_of_wire(&self, team: Team, world_id: EntityId) -> Option<EntityId> {
         self.handles.as_ref()?.name_of(team, world_id)

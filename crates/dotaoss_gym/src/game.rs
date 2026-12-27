@@ -30,15 +30,27 @@
 //! # }
 //! ```
 //!
-//! ```compile_fail
+//! ```compile_fail,E0599
 //! # fn setup(spec: &dotaoss_gym::MatchSpec) {
 //! let _ = dotaoss_gym::Game::<dotaoss_gym::Player>::begin_with(spec, &[]); // privileged only
 //! # }
 //! ```
 //!
-//! ```compile_fail
+//! ```compile_fail,E0599
 //! # fn leak(truth: dotaoss_gym::Truth<'_>) {
-//! let _ = truth.local().world(); // raw ECS World is never exposed through Truth
+//! let _ = truth.world(); // raw ECS World is never exposed through Truth
+//! # }
+//! ```
+//!
+//! ```compile_fail,E0616
+//! # fn leak(audit: &dotaoss_gym::HeroVisionAudit) {
+//! let _ = audit.hero; // internal ECS Entity is never exposed through HeroVisionAudit
+//! # }
+//! ```
+//!
+//! ```compile_fail,E0616
+//! # fn leak(source: &dotaoss_gym::VisionCreditSource) {
+//! let _ = source.entity; // internal ECS Entity is never exposed through VisionCreditSource
 //! # }
 //! ```
 //!
@@ -64,8 +76,8 @@ use dotaoss_proto::{
 };
 use dotaoss_replay::meta::{Meta, Recorder};
 use dotaoss_world::local::{
-    LocalError, LocalMatch, LocalMessage, LocalSharedStep, PrivilegedSnapshot, WalkState,
-    wire_streams,
+    LocalError, LocalMatch, LocalMessage, LocalSharedStep, PrivilegedSnapshot, SetupCheatError,
+    WalkState, wire_streams,
 };
 use dotaoss_world::{Event, HeroVisionAudit, MatchConfig};
 
@@ -573,10 +585,18 @@ impl<A: Access> Game<A> {
 }
 
 impl Game<Privileged> {
-    /// Builds the match from `spec` and applies `setup` cheats on tick 0 without enabling
+    /// Builds the match from `spec` and applies `setup` cheats after the opening tick without enabling
     /// match-level cheats afterwards (when `spec.cheats` is `false` and `spec.setup` is empty,
-    /// the match remains cheat-free after setup completes). Returns each seat's opening stream
-    /// (`MatchStart` followed by the restated opening `Tick`).
+    /// the match remains cheat-free after setup completes and persistent cheat toggles such as
+    /// `Wtf`, `AllVision`, `CreepSpawning`, `Invulnerable`, `DemoTowers`, and `DemoCreeps` are
+    /// rejected with [`dotaoss_proto::RejectReason::NoCheats`]).
+    ///
+    /// Unlike [`MatchSpec::setup`], whose cheat targets are projected through the acting seat's
+    /// side handles, cheat targets in `setup` use authoritative wire [`EntityId`]s directly.
+    /// When `spec.record_meta` is enabled, the setup tick and its events are recorded
+    /// contiguously on the replay tape.
+    ///
+    /// Returns each seat's opening stream (`MatchStart` followed by the restated opening `Tick`).
     pub fn begin_with(
         spec: &MatchSpec,
         setup: &[Cheat],
@@ -599,13 +619,9 @@ impl Game<Privileged> {
         let slot = spec.picks[0].slot;
         let pairs: Vec<(SlotId, Cheat)> =
             setup.iter().copied().map(|cheat| (slot, cheat)).collect();
-        if let Err((index, reason)) = game.local.apply_setup_cheats(&pairs) {
-            return Err(GymError::SetupRejected {
-                seat: 0,
-                index,
-                reason,
-            });
-        }
+        game.local
+            .apply_setup_cheats(&pairs)
+            .map_err(|error| setup_cheat_error(&game.local, game.seats, &pairs, error))?;
         game.record();
         if game.local.victor().is_some() {
             return Err(GymError::SetupEnded);
@@ -623,23 +639,18 @@ impl Game<Privileged> {
         Ok((game, streams))
     }
 
-    /// Applies a validated batch of privileged per-seat setup cheats without turning on
+    /// Applies an atomically validated batch of privileged per-seat setup cheats without turning on
     /// match-level cheats, advancing one trusted tick so items combine and state settles.
+    ///
+    /// Cheat targets use authoritative wire [`EntityId`]s directly. On rejection, leaves match
+    /// state untouched.
     pub fn apply_setup_cheats(&mut self, cheats: &[(SlotId, Cheat)]) -> Result<(), GymError> {
         if cheats.len() > MAX_SETUP_CHEATS {
             return Err(GymError::Config("at most MAX_SETUP_CHEATS setup cheats"));
         }
-        if let Err((index, reason)) = self.local.apply_setup_cheats(cheats) {
-            let slot = cheats[index].0;
-            let seat = (0..self.seats)
-                .find(|&s| self.local.seat_slot(s) == Some(slot))
-                .unwrap_or(0);
-            return Err(GymError::SetupRejected {
-                seat,
-                index,
-                reason,
-            });
-        }
+        self.local
+            .apply_setup_cheats(cheats)
+            .map_err(|error| setup_cheat_error(&self.local, self.seats, cheats, error))?;
         self.record();
         if self.local.victor().is_some() {
             return Err(GymError::SetupEnded);
@@ -772,6 +783,12 @@ impl<'a> Truth<'a> {
     /// The [`SlotId`] of `seat` by index, if in range.
     pub fn seat_slot(self, seat: usize) -> Option<SlotId> {
         self.local.seat_slot(seat)
+    }
+
+    /// Scoreboard KDA counts `(kills, deaths, assists)` of `seat`, without allocating a
+    /// full [`MatchStats`] snapshot.
+    pub fn seat_kda(self, seat: usize) -> Option<(u16, u16, u16)> {
+        self.local.seat_kda(seat)
     }
 
     /// Deterministic hash of the authoritative world state.
@@ -1002,6 +1019,32 @@ fn match_config(spec: &MatchSpec) -> MatchConfig {
         rules: spec.rules,
         catalogue: spec.catalogue,
         economy_events: spec.economy_events.clone(),
+    }
+}
+
+fn setup_cheat_error(
+    local: &LocalMatch,
+    seats: usize,
+    cheats: &[(SlotId, Cheat)],
+    error: SetupCheatError,
+) -> GymError {
+    match error {
+        SetupCheatError::MatchOver => GymError::MatchOver,
+        SetupCheatError::TickLimit { tick, limit } => GymError::TickLimit { tick, limit },
+        SetupCheatError::Paused => {
+            GymError::Config("cannot apply setup cheats while the match is paused")
+        }
+        SetupCheatError::Rejected { index, reason } => {
+            let seat = cheats
+                .get(index)
+                .and_then(|&(slot, _)| (0..seats).find(|&s| local.seat_slot(s) == Some(slot)))
+                .unwrap_or(0);
+            GymError::SetupRejected {
+                seat,
+                index,
+                reason,
+            }
+        }
     }
 }
 

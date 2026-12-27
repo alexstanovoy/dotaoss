@@ -1101,6 +1101,7 @@ paths = [
     "crates/dotaoss_world/src/chat.rs",
     "crates/dotaoss_world/src/draft.rs",
     "crates/dotaoss_world/src/lobby.rs",
+    "crates/dotaoss_world/src/local.rs",
     "crates/dotaoss_world/src/pause.rs",
     "crates/dotaoss_world/src/game/systems/cheats.rs",
     "crates/dotaoss_world/src/game/systems/demo.rs",
@@ -1138,7 +1139,7 @@ tests = [{ crate = "dotaoss_world", target = "lib", filters = [
     "game::tests::bounty::",
     "game::tests::death_recap::",
     "game::systems::tests::cheats::",
-] }, { crate = "dotaoss_scenarios", target = "test:economy" }, { crate = "dotaoss_scenarios", target = "test:modes" }]
+] }, { crate = "dotaoss_world", target = "doc", filters = ["local::LocalMatch"] }, { crate = "dotaoss_scenarios", target = "test:economy" }, { crate = "dotaoss_scenarios", target = "test:modes" }]
 
 [[group]]
 name = "scenario_contracts"

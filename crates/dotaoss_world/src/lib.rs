@@ -106,6 +106,8 @@ impl Match {
 }
 
 /// Raw ECS access strictly for external test harnesses building worlds directly.
+///
+/// Forbidden for every `dotaoss_*` workspace crate (enforced by `tools/crate_graph.py`).
 #[cfg(feature = "test-support")]
 pub mod test_support {
     pub use crate::game::*;
