@@ -84,10 +84,10 @@ def _value_kind(val: str) -> str:
 
 
 def _values_comparable_and_equal(a: str, b: str) -> bool:
-    """Returns True if values agree OR represent incompatible formats (e.g. coord tuple vs bool/distance)."""
+    """Returns True only when both values share the same type/kind and agree within tolerance."""
     ka, kb = _value_kind(a), _value_kind(b)
     if ka != kb:
-        return True
+        return False
     if ka == "number":
         na, nb = _norm_num(a), _norm_num(b)
         assert na is not None and nb is not None

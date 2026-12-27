@@ -152,10 +152,9 @@ class OracleDiffTests(unittest.TestCase):
             },
         )
 
-    def test_positional_coord_vs_bool_or_distance_does_not_flag_value_drift(self) -> None:
-        # Mars `outside` (dotaoss coord tuple vs live bool) and Snapfire `pos_dist`
-        # (dotaoss coord tuple vs live distance float) must classify as agree_pass when both pass,
-        # while genuine coord-vs-coord or number-vs-number drift still flags value_drift.
+    def test_mismatched_value_kinds_are_flagged_as_value_drift(self) -> None:
+        # Mismatched value types (e.g. coord tuple vs bool/number, bool vs number) must NEVER
+        # be silently treated as equal: they report value_drift alongside genuine same-kind drift.
         oracle_report = {
             "dota_build": "build 7029",
             "cases": [{
@@ -166,6 +165,7 @@ class OracleDiffTests(unittest.TestCase):
                     {"id": "a_1", "checkpoint": "cp_0", "actor": "dire_1", "property": "pos_dist", "passed": True, "outcome": "pass", "expected": "[0, 1]", "actual": "0"},
                     {"id": "a_2", "checkpoint": "cp_1", "actor": "dire_1", "property": "pos", "passed": True, "outcome": "pass", "expected": "(100.00, 200.00)", "actual": "(100.00, 200.00)"},
                     {"id": "a_3", "checkpoint": "cp_1", "actor": "dire_1", "property": "pos", "passed": True, "outcome": "pass", "expected": "(100.00, 200.00)", "actual": "(105.00, 200.00)"},
+                    {"id": "a_4", "checkpoint": "cp_1", "actor": "dire_1", "property": "hp", "passed": True, "outcome": "pass", "expected": "500", "actual": "true"},
                 ],
             }],
         }
@@ -178,6 +178,7 @@ class OracleDiffTests(unittest.TestCase):
                     {"id": "a_1", "checkpoint": "cp_0", "actor": "dire_1", "property": "pos_dist", "passed": True, "expected": "within(1)", "actual": "(13728.00, 5000.00)"},
                     {"id": "a_2", "checkpoint": "cp_1", "actor": "dire_1", "property": "pos", "passed": True, "expected": "(100.00, 200.00)", "actual": "(100.00, 200.00)"},
                     {"id": "a_3", "checkpoint": "cp_1", "actor": "dire_1", "property": "pos", "passed": True, "expected": "(100.00, 200.00)", "actual": "(100.00, 200.00)"},
+                    {"id": "a_4", "checkpoint": "cp_1", "actor": "dire_1", "property": "hp", "passed": True, "expected": "500", "actual": "500"},
                 ],
             }
         }
@@ -186,10 +187,11 @@ class OracleDiffTests(unittest.TestCase):
         self.assertEqual(
             by_id,
             {
-                "a_0": "agree_pass",
-                "a_1": "agree_pass",
+                "a_0": "value_drift",
+                "a_1": "value_drift",
                 "a_2": "agree_pass",
                 "a_3": "value_drift",
+                "a_4": "value_drift",
             },
         )
 
