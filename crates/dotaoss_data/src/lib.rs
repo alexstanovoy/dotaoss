@@ -24,6 +24,7 @@ mod neutral_crafting_types;
 pub mod neutral_data;
 pub mod neutral_item_data;
 pub mod roshan_data;
+pub mod rules_data;
 mod typed_value;
 pub mod unit_data;
 mod units;

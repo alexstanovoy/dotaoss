@@ -31,7 +31,7 @@ class CheckMeasuredTests(unittest.TestCase):
     def test_repo_measured_constants_all_verify(self):
         problems, count = check_measured.check()
         self.assertEqual(problems, [])
-        self.assertEqual(count, 44)
+        self.assertEqual(count, 354)
 
     def test_missing_live_scenario_fails_gate(self):
         with tempfile.TemporaryDirectory() as tmp:

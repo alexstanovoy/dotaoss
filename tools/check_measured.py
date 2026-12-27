@@ -47,8 +47,8 @@ ALLOWED_LIVE_PREFIXES = (
 )
 
 # Reviewed bootstrap pin for `tools/measured_file_only.tsv` while absent on `origin/main`.
-BOOTSTRAP_FILE_ONLY_COUNT = 44
-BOOTSTRAP_FILE_ONLY_SHA256 = "0befa09af3a0d5c512f0e420a022aa91d523fabeb04b0d1693879a5f1471a012"
+BOOTSTRAP_FILE_ONLY_COUNT = 354
+BOOTSTRAP_FILE_ONLY_SHA256 = "0d6a6c2a44900808e557204391d0f0e3137177d96f094f3547a332d1ec9c60a2"
 
 MEASURED_CALL_RE = re.compile(r"\b(?:[A-Za-z0-9_]+::)*measured\s*!\s*([\{\(\[])")
 LIVE_ATTR_RE = re.compile(r'\blive\s*=\s*"([^"]+)"')

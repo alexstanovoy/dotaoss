@@ -1,22 +1,27 @@
 #!/usr/bin/env python3
-"""Forbid new numeric gameplay constants, numeric `const fn`s, and inline numeric radius/unit/ms
-literals in `crates/dotaoss_world/src/game/systems/`.
+"""Forbid new numeric gameplay constants, numeric `const fn`s, inline numeric radius/unit/ms
+literals, and manual `Dec(...)` / `Lv::new(...)` value construction in `dotaoss_core`,
+`dotaoss_world`, `dotaoss_sim`, and hero kit crates (`crates/kits/*`, `crates/dotaoss_kits_*`).
 
-Gameplay numbers in hero/item/objective systems must flow from generated `*_V` structs,
-shared `dotaoss_core::rules::*`, or centralized `dotaoss_core::engine_constants::*` — never
-added as numeric `const`/`static` declarations (regardless of name suffix, preventing rename
-laundering), mixed expressions like `FOO_V.x + 150`, numeric `const fn` bodies, or inline
-`Radius::*(N)` / `r::units(N)` / `ticks_of_ms(N)` literals.
+Gameplay numbers in rules, simulation, and hero/item/objective systems must flow from
+`dotaoss_data` (generated `*_V` structs, `rules_data`, `measured!`, `engine_constants`) — never
+added as bare numeric `const`/`static` declarations (regardless of name suffix, preventing
+rename laundering), mixed expressions like `FOO_V.x + 150`, numeric `const fn` bodies, inline
+`Radius::*(N)` / `r::units(N)` / `ticks_of_ms(N)` literals, or `Dec(...)` / `Lv::new(...)` calls.
 
 Allowlists (all strictly zero-growth / monotonic-shrink):
 - `VERIFIED_MATH_OR_INTERNAL_CONSTS`: pure math/trig identities, HUD slot indices, PRD stream
-  IDs, enum discriminants, and structural hash/buffer layout constants (each with rationale).
+  IDs, enum discriminants, and structural hash/buffer layout constants in `systems/`.
 - `LEGACY_UNVERIFIED_CONSTS`: pre-existing unverified numeric `const`/`static` gameplay values
-  tracked under a strict monotonic-shrink ratchet (NEVER add new entries here).
+  in `systems/` tracked under a strict monotonic-shrink ratchet (NEVER add new entries here).
 - `LEGACY_NUMERIC_CONST_FNS`: pre-existing `const fn` items in `systems/` whose body contains
   numeric literals (shrink-only).
 - `LEGACY_INLINE_LITERAL_CAPS`: exact per-file counts of pre-existing inline `Radius::*(N)`,
-  `r::units(N)` / `rules::units(N)`, and `ticks_of_ms(N)` literals (shrink-only).
+  `r::units(N)` / `rules::units(N)`, and `ticks_of_ms(N)` literals in `systems/` (shrink-only).
+- `tools/legacy_gameplay_consts.tsv`: shrink-only baseline for pre-existing numeric consts,
+  numeric `const fn`s, inline literals outside `systems/` (`dotaoss_core` and non-`systems`
+  `dotaoss_world`), and pre-existing `Dec(...)` / `Lv::new(...)` value constructor calls outside
+  `dotaoss_data`.
 """
 
 from pathlib import Path
@@ -27,11 +32,27 @@ TOOLS = Path(__file__).resolve().parent
 if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 
+import baseline_guard  # noqa: E402
 from debug_assert_audit import strip_non_code
 from no_hand_unitdefs import is_test_only_path, strip_cfg_test
 
 ROOT = TOOLS.parent
 SYSTEMS_DIR = Path("crates/dotaoss_world/src/game/systems")
+EXTRA_BASELINE_REL = "tools/legacy_gameplay_consts.tsv"
+EXTRA_BASELINE_PATH = Path(EXTRA_BASELINE_REL)
+
+# Reviewed bootstrap pin for `tools/legacy_gameplay_consts.tsv` while absent on `origin/main`.
+BOOTSTRAP_LEGACY_COUNT = 1362
+BOOTSTRAP_LEGACY_SHA256 = "72136e5cb63f000e325fb1c7e5619d03ff3e25363d2e0cc88db77ae4ca95d2c5"
+LEGACY_MILLI_BRIDGE_FILE = "crates/dotaoss_core/src/item_data.rs"
+
+# Generated bridge files in `dotaoss_core` that only forward `dotaoss_data` rows/bytes.
+SKIPPED_GENERATED_PATHS = frozenset(
+    {
+        "crates/dotaoss_core/src/unit_data.rs",
+        "crates/dotaoss_core/src/data_watch.rs",
+    }
+)
 
 # Structural non-gameplay types exempted by type (never by identifier name).
 NON_GAMEPLAY_TYPES = frozenset(
@@ -61,6 +82,8 @@ INLINE_LITERAL_RE = re.compile(
     rf"Radius::(?:aoe|widened|Widened|exact|Exact)\s*\(\s*(?:0x[0-9a-fA-F_]+|[1-9][\d_]*){INT_SUFFIX}?\s*\)"
     rf"|(?<![A-Za-z0-9_.])(?:(?:dotaoss_core::rules|rules|r)::)?units\s*\(\s*-?(?:0x[0-9a-fA-F_]+|[1-9][\d_]*){INT_SUFFIX}?\s*\)"
     rf"|(?:dotaoss_core::)?ticks_of_ms\s*\(\s*(?:0x[0-9a-fA-F_]+|[1-9][\d_]*){INT_SUFFIX}?\s*\)"
+    rf"|(?:dotaoss_proto::)?Fixed::from_int\s*\(\s*-?(?:0x[0-9a-fA-F_]+|[1-9][\d_]*){INT_SUFFIX}?\s*\)"
+    rf"|(?:dotaoss_proto::)?GameSpan::from_millis\s*\(\s*(?:0x[0-9a-fA-F_]+|[1-9][\d_]*){INT_SUFFIX}?\s*\)"
     r")"
 )
 NUM_LITERAL_RE = re.compile(rf"\b(?:0x[0-9a-fA-F_]+|\d[\d_]*){NUM_SUFFIX}?\b")
@@ -68,9 +91,15 @@ BITMASK_RE = re.compile(rf"^\s*1{INT_SUFFIX}?\s*<<\s*\d+{INT_SUFFIX}?\s*$")
 DATA_SOURCE_RE = re.compile(
     r"(?:_V\.|_DATA\.|unit_data::|item_data::|neutral_data::|roshan_data::|"
     r"creep_data::|map_data::|engine_constants::|NPC_DOTA_HERO_|ITEM_[A-Z0-9_]+|_RAW\b|"
+    r"dotaoss_data::|rules_data::|measured::|data::[A-Z0-9_]+|dotaoss_proto::|TickRate::|"
     r"rules::[A-Z0-9_]+|r::[A-Z0-9_]+|dotaoss_core::rules::[A-Z0-9_]+|"
     r"[A-Z][A-Z0-9_]+\.cast_range\b)"
 )
+VALUE_CTOR_RE = re.compile(
+    r"\b(?:(?:dotaoss_data|dotaoss_core)::)?Dec\s*\(|\b(?:(?:dotaoss_data|dotaoss_core)::)?Lv::new\s*\("
+)
+LEGACY_MILLI_RE = re.compile(r"\bfrom_legacy_milli\b")
+DEC_ALIAS_RE = re.compile(r"\buse\b[^;]*\bDec\s+as\s+[A-Za-z_][A-Za-z0-9_]*")
 # Only pure array/level indexing and trivial `.max(0|1)` floor guards on VPK sources are benign;
 # mixed arithmetic (`FOO_V.x + 150`) and arbitrary clamps (`FOO_V.x.min(1200)`) are flagged!
 BENIGN_DATA_INDEX_RE = re.compile(
@@ -459,22 +488,29 @@ LEGACY_NUMERIC_CONST_FNS: frozenset[tuple[str, str]] = frozenset(
 )
 
 # Exact per-file counts of pre-existing inline `Radius::*(N)`, `r::units(N)` / `rules::units(N)`,
-# and `ticks_of_ms(N)` literals in `systems/` (strict monotonic-shrink ratchet).
+# `ticks_of_ms(N)`, `Fixed::from_int(N)`, and `GameSpan::from_millis(N)` literals in `systems/`
+# (strict monotonic-shrink ratchet).
 LEGACY_INLINE_LITERAL_CAPS: dict[str, int] = {
     "crates/dotaoss_world/src/game/systems/abyssal_underlord.rs": 1,
     "crates/dotaoss_world/src/game/systems/antimage.rs": 1,
     "crates/dotaoss_world/src/game/systems/bane.rs": 1,
     "crates/dotaoss_world/src/game/systems/beastmaster.rs": 2,
-    "crates/dotaoss_world/src/game/systems/bex.rs": 1,
+    "crates/dotaoss_world/src/game/systems/bex.rs": 5,
     "crates/dotaoss_world/src/game/systems/chaos_knight.rs": 3,
     "crates/dotaoss_world/src/game/systems/clinkz.rs": 1,
+    "crates/dotaoss_world/src/game/systems/dark_seer.rs": 1,
+    "crates/dotaoss_world/src/game/systems/dawnbreaker.rs": 1,
     "crates/dotaoss_world/src/game/systems/death_prophet.rs": 2,
+    "crates/dotaoss_world/src/game/systems/demo.rs": 3,
     "crates/dotaoss_world/src/game/systems/doom_bringer.rs": 1,
     "crates/dotaoss_world/src/game/systems/drow_ranger.rs": 1,
+    "crates/dotaoss_world/src/game/systems/enchantress.rs": 1,
     "crates/dotaoss_world/src/game/systems/enigma.rs": 2,
+    "crates/dotaoss_world/src/game/systems/grimstroke.rs": 1,
     "crates/dotaoss_world/src/game/systems/ground_wave.rs": 1,
+    "crates/dotaoss_world/src/game/systems/gyrocopter.rs": 1,
     "crates/dotaoss_world/src/game/systems/item_runtime/movement.rs": 1,
-    "crates/dotaoss_world/src/game/systems/item_runtime/neutral.rs": 1,
+    "crates/dotaoss_world/src/game/systems/item_runtime/neutral.rs": 2,
     "crates/dotaoss_world/src/game/systems/item_runtime/special.rs": 2,
     "crates/dotaoss_world/src/game/systems/juggernaut.rs": 1,
     "crates/dotaoss_world/src/game/systems/keeper_of_the_light.rs": 2,
@@ -488,15 +524,20 @@ LEGACY_INLINE_LITERAL_CAPS: dict[str, int] = {
     "crates/dotaoss_world/src/game/systems/muerta.rs": 1,
     "crates/dotaoss_world/src/game/systems/neutral_crafting.rs": 2,
     "crates/dotaoss_world/src/game/systems/phantom_lancer.rs": 1,
+    "crates/dotaoss_world/src/game/systems/phoenix.rs": 1,
     "crates/dotaoss_world/src/game/systems/primal_beast.rs": 1,
     "crates/dotaoss_world/src/game/systems/rattletrap.rs": 3,
     "crates/dotaoss_world/src/game/systems/ringmaster.rs": 1,
     "crates/dotaoss_world/src/game/systems/silencer.rs": 1,
     "crates/dotaoss_world/src/game/systems/spectre.rs": 2,
     "crates/dotaoss_world/src/game/systems/spell.rs": 2,
-    "crates/dotaoss_world/src/game/systems/strike.rs": 4,
+    "crates/dotaoss_world/src/game/systems/spirit_breaker.rs": 1,
+    "crates/dotaoss_world/src/game/systems/stats/fold.rs": 2,
+    "crates/dotaoss_world/src/game/systems/stats/mod.rs": 3,
+    "crates/dotaoss_world/src/game/systems/strike.rs": 5,
     "crates/dotaoss_world/src/game/systems/terrorblade.rs": 2,
     "crates/dotaoss_world/src/game/systems/tusk.rs": 1,
+    "crates/dotaoss_world/src/game/systems/undying.rs": 1,
     "crates/dotaoss_world/src/game/systems/ursa.rs": 1,
     "crates/dotaoss_world/src/game/systems/venomancer.rs": 1,
     "crates/dotaoss_world/src/game/systems/walk.rs": 3,
@@ -583,15 +624,175 @@ def find_inline_gameplay_literals(text: str) -> list[tuple[int, str]]:
     ]
 
 
+def find_value_ctor_calls(text: str) -> list[tuple[int, str]]:
+    """Return `(line, snippet)` for manual `Dec(...)` or `Lv::new(...)` calls in production code."""
+    cleaned = strip_cfg_test(strip_non_code(text))
+    hits: list[tuple[int, str]] = []
+    for m in VALUE_CTOR_RE.finditer(cleaned):
+        prefix = cleaned[max(0, m.start() - 16) : m.start()]
+        if re.search(r"\bfn\s+$", prefix):
+            continue
+        hits.append((cleaned.count("\n", 0, m.start()) + 1, " ".join(m.group(0).split())))
+    return hits
+
+
+def find_dec_escapes(text: str, rel: str) -> list[tuple[int, str]]:
+    """Flag any `from_legacy_milli` escape or `use ... Dec as ...` aliasing in production code."""
+    cleaned = strip_cfg_test(strip_non_code(text))
+    hits: list[tuple[int, str]] = []
+    milli_matches = list(LEGACY_MILLI_RE.finditer(cleaned))
+    allowed_milli = 1 if rel == LEGACY_MILLI_BRIDGE_FILE else 0
+    if len(milli_matches) > allowed_milli:
+        for m in milli_matches[allowed_milli:]:
+            hits.append((cleaned.count("\n", 0, m.start()) + 1, "from_legacy_milli"))
+    for m in DEC_ALIAS_RE.finditer(cleaned):
+        hits.append((cleaned.count("\n", 0, m.start()) + 1, " ".join(m.group(0).split())))
+    return hits
+
+
+def all_non_data_production_roots(root: Path) -> list[Path]:
+    """Return every non-`dotaoss_data` production crate source tree for value constructor checks."""
+    roots: list[Path] = []
+    crates_dir = root / "crates"
+    if not crates_dir.is_dir():
+        return roots
+    for cand in sorted(crates_dir.glob("*/src")):
+        if not cand.is_dir():
+            continue
+        crate_name = cand.parent.name
+        if crate_name in ("dotaoss_data", "dotaoss_scenarios", "dotaoss_testkit"):
+            continue
+        roots.append(cand)
+    kits_dir = crates_dir / "kits"
+    if kits_dir.is_dir():
+        for cand in sorted(kits_dir.glob("*/src")):
+            if cand.is_dir():
+                roots.append(cand)
+    return roots
+
+
+def production_source_roots(root: Path) -> list[Path]:
+    """Return all production source roots guarded by this gate (`core`, `world`, `sim`, kits)."""
+    roots: list[Path] = []
+    for rel in (
+        "crates/dotaoss_core/src",
+        "crates/dotaoss_world/src",
+        "crates/dotaoss_sim/src",
+    ):
+        cand = root / rel
+        if cand.is_dir():
+            roots.append(cand)
+    crates_dir = root / "crates"
+    if crates_dir.is_dir():
+        for cand in sorted(crates_dir.glob("dotaoss_kits_*/src")):
+            if cand.is_dir():
+                roots.append(cand)
+        kits_dir = crates_dir / "kits"
+        if kits_dir.is_dir():
+            for cand in sorted(kits_dir.glob("*/src")):
+                if cand.is_dir():
+                    roots.append(cand)
+    return roots
+
+
+def parse_extra_baseline_text(
+    text: str, label: str = EXTRA_BASELINE_REL
+) -> tuple[
+    frozenset[tuple[str, str]],
+    frozenset[tuple[str, str]],
+    dict[str, int],
+    dict[str, int],
+    list[str],
+]:
+    """Parse shrink-only baseline text (`kind<TAB>rel<TAB>val`)."""
+    consts: set[tuple[str, str]] = set()
+    const_fns: set[tuple[str, str]] = set()
+    inline_caps: dict[str, int] = {}
+    value_ctor_caps: dict[str, int] = {}
+    errors: list[str] = []
+    for lineno, raw in enumerate(text.splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split("\t")
+        if len(parts) != 3:
+            errors.append(f"{label}:{lineno}: malformed baseline line {raw!r}")
+            continue
+        kind, rel, val = parts
+        if kind == "const":
+            if (rel, val) in consts:
+                errors.append(f"{label}:{lineno}: duplicate const {(rel, val)!r}")
+            consts.add((rel, val))
+        elif kind == "const_fn":
+            if (rel, val) in const_fns:
+                errors.append(f"{label}:{lineno}: duplicate const_fn {(rel, val)!r}")
+            const_fns.add((rel, val))
+        elif kind == "inline_cap":
+            if rel in inline_caps:
+                errors.append(f"{label}:{lineno}: duplicate inline_cap {rel!r}")
+            inline_caps[rel] = int(val)
+        elif kind == "value_ctor_cap":
+            if rel in value_ctor_caps:
+                errors.append(f"{label}:{lineno}: duplicate value_ctor_cap {rel!r}")
+            value_ctor_caps[rel] = int(val)
+        else:
+            errors.append(f"{label}:{lineno}: unknown baseline kind {kind!r}")
+    return frozenset(consts), frozenset(const_fns), inline_caps, value_ctor_caps, errors
+
+
+def load_extra_baseline(
+    path: Path,
+) -> tuple[
+    frozenset[tuple[str, str]],
+    frozenset[tuple[str, str]],
+    dict[str, int],
+    dict[str, int],
+]:
+    """Load shrink-only non-systems baseline from `tools/legacy_gameplay_consts.tsv`."""
+    if not path.is_file():
+        return frozenset(), frozenset(), {}, {}
+    consts, const_fns, inline_caps, value_ctor_caps, errors = parse_extra_baseline_text(
+        path.read_text(encoding="utf-8"), str(path)
+    )
+    if errors:
+        raise ValueError("; ".join(errors))
+    return consts, const_fns, inline_caps, value_ctor_caps
+
+
+def canonical_baseline_lines(
+    consts: frozenset[tuple[str, str]],
+    const_fns: frozenset[tuple[str, str]],
+    inline_caps: dict[str, int],
+    value_ctor_caps: dict[str, int],
+) -> list[str]:
+    lines: list[str] = []
+    for rel, name in sorted(consts):
+        lines.append(f"const\t{rel}\t{name}")
+    for rel, name in sorted(const_fns):
+        lines.append(f"const_fn\t{rel}\t{name}")
+    for rel, cap in sorted(inline_caps.items()):
+        lines.append(f"inline_cap\t{rel}\t{cap}")
+    for rel, cap in sorted(value_ctor_caps.items()):
+        lines.append(f"value_ctor_cap\t{rel}\t{cap}")
+    return lines
+
+
 def check(
     root: Path = ROOT,
     allowlist: frozenset[tuple[str, str]] = ALLOWED_CONSTS,
     const_fn_allowlist: frozenset[tuple[str, str]] = LEGACY_NUMERIC_CONST_FNS,
     inline_caps: dict[str, int] = LEGACY_INLINE_LITERAL_CAPS,
+    extra_baseline_path: Path | None = None,
+    *,
+    base_file: Path | None = None,
+    enforce_base: bool | None = None,
+    bootstrap_pin: tuple[int, str] | None = None,
+    git_ref: str | None = None,
 ) -> list[str]:
     problems: list[str] = []
-    base = root / SYSTEMS_DIR
-    if not base.is_dir():
+    roots = production_source_roots(root)
+    value_ctor_roots = all_non_data_production_roots(root)
+    if not roots and not value_ctor_roots:
         return problems
 
     overlap = set(VERIFIED_MATH_OR_INTERNAL_CONSTS.keys()) & set(LEGACY_UNVERIFIED_CONSTS)
@@ -600,70 +801,196 @@ def check(
             f"{rel}: `{name}` listed in both VERIFIED_MATH_OR_INTERNAL_CONSTS and LEGACY_UNVERIFIED_CONSTS"
         )
 
+    baseline_file = (
+        extra_baseline_path
+        if extra_baseline_path is not None
+        else (root / EXTRA_BASELINE_PATH)
+    )
+    extra_consts, extra_fns, extra_inline, value_ctor_caps = load_extra_baseline(baseline_file)
+
+    for rel in sorted(set(inline_caps) & set(extra_inline)):
+        problems.append(
+            f"{rel}: listed in both LEGACY_INLINE_LITERAL_CAPS and {EXTRA_BASELINE_REL}"
+        )
+
+    should_check_base = (
+        enforce_base
+        if enforce_base is not None
+        else (
+            root.resolve() == ROOT.resolve()
+            or base_file is not None
+            or bootstrap_pin is not None
+            or git_ref is not None
+            or (root / ".git").exists()
+        )
+    )
+    if should_check_base and baseline_file.is_file():
+        base_text, _ = baseline_guard.load_reviewed_base(
+            root,
+            EXTRA_BASELINE_REL,
+            base_file=base_file,
+            base_file_env="DOTAOSS_LEGACY_CONSTS_BASE_FILE",
+            git_ref=git_ref,
+        )
+        if base_text is not None:
+            b_consts, b_fns, b_inline, b_ctors, b_errs = parse_extra_baseline_text(
+                base_text, "reviewed base"
+            )
+            problems.extend(b_errs)
+            for rel, name in sorted(extra_consts - b_consts):
+                problems.append(
+                    f"{EXTRA_BASELINE_REL}: const `{rel} {name}` is not in the reviewed base; "
+                    "growing or swapping legacy gameplay consts is forbidden"
+                )
+            for rel, name in sorted(extra_fns - b_fns):
+                problems.append(
+                    f"{EXTRA_BASELINE_REL}: const_fn `{rel} {name}` is not in the reviewed base; "
+                    "growing or swapping legacy numeric const_fns is forbidden"
+                )
+            for rel, cap in sorted(extra_inline.items()):
+                base_cap = b_inline.get(rel)
+                if base_cap is None or cap > base_cap:
+                    problems.append(
+                        f"{EXTRA_BASELINE_REL}: inline_cap `{rel} = {cap}` exceeds reviewed base "
+                        f"({base_cap}); growing inline literal caps is forbidden"
+                    )
+            for rel, cap in sorted(value_ctor_caps.items()):
+                base_cap = b_ctors.get(rel)
+                if base_cap is None or cap > base_cap:
+                    problems.append(
+                        f"{EXTRA_BASELINE_REL}: value_ctor_cap `{rel} = {cap}` exceeds reviewed base "
+                        f"({base_cap}); growing value constructor caps is forbidden"
+                    )
+        else:
+            pin_count, pin_sha = (
+                bootstrap_pin
+                if bootstrap_pin is not None
+                else (BOOTSTRAP_LEGACY_COUNT, BOOTSTRAP_LEGACY_SHA256)
+            )
+            err = baseline_guard.verify_bootstrap_pin(
+                canonical_baseline_lines(extra_consts, extra_fns, extra_inline, value_ctor_caps),
+                expected_count=pin_count,
+                expected_sha256=pin_sha,
+                label=EXTRA_BASELINE_REL,
+                approve_env="DOTAOSS_LEGACY_CONSTS_APPROVE_BOOTSTRAP",
+                base_file_env="DOTAOSS_LEGACY_CONSTS_BASE_FILE",
+            )
+            if err:
+                problems.append(err)
+
+    all_allowed_consts = allowlist | extra_consts
+    all_allowed_fns = const_fn_allowlist | extra_fns
+    all_inline_caps = {**inline_caps, **extra_inline}
+
     seen_consts: set[tuple[str, str]] = set()
     seen_fns: set[tuple[str, str]] = set()
     seen_inline: dict[str, int] = {}
+    seen_value_ctors: dict[str, int] = {}
 
-    for path in sorted(base.rglob("*.rs")):
-        rel = path.relative_to(root).as_posix()
-        if is_test_only_path(rel):
-            continue
-        text = path.read_text()
+    for base in roots:
+        for path in sorted(base.rglob("*.rs")):
+            rel = path.relative_to(root).as_posix()
+            if is_test_only_path(rel) or rel in SKIPPED_GENERATED_PATHS:
+                continue
+            text = path.read_text(encoding="utf-8")
 
-        for line, name, rhs in find_bare_gameplay_consts(text):
-            key = (rel, name)
-            seen_consts.add(key)
-            if key not in allowlist:
+            for line, name, rhs in find_bare_gameplay_consts(text):
+                key = (rel, name)
+                seen_consts.add(key)
+                if key not in all_allowed_consts:
+                    problems.append(
+                        f"{rel}:{line}: hardcoded numeric const/static `{name} = {rhs}`; "
+                        "read from `dotaoss_data` (`*_V`, `rules_data`, `measured!`, or "
+                        "`engine_constants`) instead"
+                    )
+
+            for line, fn_name in find_numeric_const_fns(text):
+                key = (rel, fn_name)
+                seen_fns.add(key)
+                if key not in all_allowed_fns:
+                    problems.append(
+                        f"{rel}:{line}: numeric `const fn {fn_name}` hardcodes numbers; "
+                        "read from `dotaoss_data` (`*_V`, `rules_data`, `measured!`, or "
+                        "`engine_constants`) instead"
+                    )
+
+            inline_hits = find_inline_gameplay_literals(text)
+            if inline_hits:
+                seen_inline[rel] = len(inline_hits)
+                cap = all_inline_caps.get(rel, 0)
+                if len(inline_hits) > cap:
+                    sample = ", ".join(f"L{ln}:{snip}" for ln, snip in inline_hits[:5])
+                    problems.append(
+                        f"{rel}: found {len(inline_hits)} inline numeric Radius/units/ticks_of_ms/"
+                        f"Fixed::from_int/GameSpan::from_millis literal(s) ({sample}); allowed cap is {cap}"
+                    )
+
+    for base in value_ctor_roots:
+        for path in sorted(base.rglob("*.rs")):
+            rel = path.relative_to(root).as_posix()
+            if is_test_only_path(rel) or rel in SKIPPED_GENERATED_PATHS:
+                continue
+            text = path.read_text(encoding="utf-8")
+
+            for line, escape in find_dec_escapes(text, rel):
                 problems.append(
-                    f"{rel}:{line}: hardcoded numeric const/static `{name} = {rhs}`; "
-                    "read from generated `*_V`, `dotaoss_core::rules`, or "
-                    "`dotaoss_core::engine_constants` instead"
+                    f"{rel}:{line}: forbidden `Dec` escape `{escape}`; "
+                    "read script values from `dotaoss_data` instead"
                 )
 
-        for line, fn_name in find_numeric_const_fns(text):
-            key = (rel, fn_name)
-            seen_fns.add(key)
-            if key not in const_fn_allowlist:
-                problems.append(
-                    f"{rel}:{line}: numeric `const fn {fn_name}` hardcodes numbers; "
-                    "read from generated `*_V`, `dotaoss_core::rules`, or "
-                    "`dotaoss_core::engine_constants` instead"
-                )
+            ctor_hits = find_value_ctor_calls(text)
+            if ctor_hits:
+                seen_value_ctors[rel] = len(ctor_hits)
+                cap = value_ctor_caps.get(rel, 0)
+                if len(ctor_hits) > cap:
+                    sample = ", ".join(f"L{ln}:{snip}" for ln, snip in ctor_hits[:5])
+                    problems.append(
+                        f"{rel}: found {len(ctor_hits)} manual `Dec(...)` / `Lv::new(...)` value "
+                        f"constructor call(s) ({sample}); allowed cap is {cap} — import values "
+                        "from `dotaoss_data` instead"
+                    )
 
-        inline_hits = find_inline_gameplay_literals(text)
-        if inline_hits:
-            seen_inline[rel] = len(inline_hits)
-            cap = inline_caps.get(rel, 0)
-            if len(inline_hits) > cap:
-                sample = ", ".join(f"L{ln}:{snip}" for ln, snip in inline_hits[:5])
-                problems.append(
-                    f"{rel}: found {len(inline_hits)} inline numeric Radius/units/ticks_of_ms "
-                    f"literal(s) ({sample}); allowed cap is {cap}"
-                )
-
-    for rel, name in sorted(allowlist - seen_consts):
-        problems.append(
-            f"{rel}: allowlisted const `{name}` no longer exists; "
-            "shrink VERIFIED_MATH_OR_INTERNAL_CONSTS / LEGACY_UNVERIFIED_CONSTS in "
-            "tools/no_systems_gameplay_consts.py"
+    for rel, name in sorted(all_allowed_consts - seen_consts):
+        where = (
+            "tools/legacy_gameplay_consts.tsv"
+            if (rel, name) in extra_consts
+            else "VERIFIED_MATH_OR_INTERNAL_CONSTS / LEGACY_UNVERIFIED_CONSTS in tools/no_systems_gameplay_consts.py"
         )
-    for rel, fn_name in sorted(const_fn_allowlist - seen_fns):
         problems.append(
-            f"{rel}: allowlisted `const fn {fn_name}` no longer exists; "
-            "shrink LEGACY_NUMERIC_CONST_FNS in tools/no_systems_gameplay_consts.py"
+            f"{rel}: allowlisted const `{name}` no longer exists; shrink {where}"
         )
-    for rel, cap in sorted(inline_caps.items()):
+    for rel, fn_name in sorted(all_allowed_fns - seen_fns):
+        where = (
+            "tools/legacy_gameplay_consts.tsv"
+            if (rel, fn_name) in extra_fns
+            else "LEGACY_NUMERIC_CONST_FNS in tools/no_systems_gameplay_consts.py"
+        )
+        problems.append(
+            f"{rel}: allowlisted `const fn {fn_name}` no longer exists; shrink {where}"
+        )
+    for rel, cap in sorted(all_inline_caps.items()):
         actual = seen_inline.get(rel, 0)
         if actual < cap:
+            where = (
+                "tools/legacy_gameplay_consts.tsv"
+                if rel in extra_inline
+                else "LEGACY_INLINE_LITERAL_CAPS in tools/no_systems_gameplay_consts.py"
+            )
             problems.append(
-                f"{rel}: inline literal cap is {cap} but only {actual} remain; "
-                "shrink LEGACY_INLINE_LITERAL_CAPS in tools/no_systems_gameplay_consts.py"
+                f"{rel}: inline literal cap is {cap} but only {actual} remain; shrink {where}"
+            )
+    for rel, cap in sorted(value_ctor_caps.items()):
+        actual = seen_value_ctors.get(rel, 0)
+        if actual < cap:
+            problems.append(
+                f"{rel}: value constructor cap is {cap} but only {actual} remain; "
+                "shrink tools/legacy_gameplay_consts.tsv"
             )
     return problems
 
 
 if __name__ == "__main__":
-    issues = check()
+    issues = check(ROOT, enforce_base=True)
     if issues:
         sys.exit("no_systems_gameplay_consts:\n" + "\n".join(issues))
     print("no_systems_gameplay_consts: ok")

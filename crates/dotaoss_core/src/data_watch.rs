@@ -163,6 +163,7 @@ const DATA_WATCH_BYTES: usize = include_bytes!("../../dotaoss_data/build.rs").le
     + include_bytes!("../../dotaoss_data/src/neutral_data.rs").len()
     + include_bytes!("../../dotaoss_data/src/neutral_item_data.rs").len()
     + include_bytes!("../../dotaoss_data/src/roshan_data.rs").len()
+    + include_bytes!("../../dotaoss_data/src/rules_data.rs").len()
     + include_bytes!("../../dotaoss_data/src/typed_value.rs").len()
     + include_bytes!("../../dotaoss_data/src/unit_data.rs").len()
     + include_bytes!("../../dotaoss_data/src/units.rs").len()
