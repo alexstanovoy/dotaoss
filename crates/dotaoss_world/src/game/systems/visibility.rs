@@ -13,9 +13,7 @@ use crate::game::{
 mod audit;
 mod sources;
 
-#[cfg(test)]
-pub use audit::VisionSourceKind;
-pub use audit::{HeroVisionAudit, VisionCreditSource};
+pub use audit::{HeroVisionAudit, VisionCreditSource, VisionSourceKind};
 use sources::OrdinarySources;
 pub(crate) use sources::SightSources;
 

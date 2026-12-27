@@ -8,19 +8,185 @@
 use core::fmt;
 use std::sync::Arc;
 
+use dotaoss_core::{ModifierKind, ScanLedger};
 use dotaoss_proto::{
-    FullRecord, Heard, Line, OutgoingOrder, RejectReason, ReplayRecord, ServerMsg, SideRecord,
-    SlotId, SlotOrder, Speaker, Team, Tick, WorkshopCastabilityView, WorldView,
+    Cheat, CheatGold, EntityId, Fixed, FullRecord, GatheringView, Heard, HeroId, HeroUpgrades,
+    ItemId, Line, MapId, MatchRules, ObjectiveKind, ObjectiveSet, OutgoingOrder, RejectReason,
+    ReplayRecord, RuneKind, RuneSet, ServerMsg, SideRecord, SlotId, SlotOrder, Speaker, Team, Tick,
+    Ticks, UnitKind, Vec2, WorkshopCastabilityView, WorldView,
 };
 
 use crate::chat::SeatChat;
-#[cfg(any(test, feature = "unstable"))]
+#[cfg(any(test, feature = "unstable", feature = "test-support"))]
 use crate::game::{Entity, World};
-use crate::game::{Event, MatchConfig, OrderDelay, prepare_recycled_view};
+use crate::game::{Event, HeroVisionAudit, MatchConfig, OrderDelay, prepare_recycled_view};
 use crate::session::{Match, MatchCommand, Side, SubmitError};
 
 mod lobby;
 pub use lobby::LocalLobby;
+
+/// Walk progress state of a seat's hero, for read-only harness measurements.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WalkState {
+    /// Whether the hero still has an unfinished walk order.
+    pub unfinished: bool,
+    /// Whether the hero is currently turning in place toward its walk heading.
+    pub turning_on_the_spot: bool,
+}
+
+/// Compact privileged view of one hero ability book slot.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PrivilegedAbility {
+    pub level: u8,
+    pub cooldown: u32,
+}
+
+/// Compact privileged view of one item stack slot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PrivilegedItem {
+    pub id: ItemId,
+    pub cooldown: u32,
+}
+
+/// Compact privileged view of one side's Glyph of Fortification state.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PrivilegedGlyph {
+    pub charges: u8,
+    pub structures_active: bool,
+    pub ready_after: u32,
+}
+
+/// Compact privileged view of a boss lair or Tormentor respawn clock.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PrivilegedBossClock {
+    pub home: Vec2,
+    pub alive: bool,
+    pub respawn_at: u32,
+    pub falls: u32,
+}
+
+/// Compact privileged view of one match seat, read without exposing ECS internals.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PrivilegedSeat {
+    pub slot: SlotId,
+    pub team: Team,
+    pub hero: HeroId,
+    pub unit: Option<EntityId>,
+    pub pos: Vec2,
+    pub alive: bool,
+    pub dead: bool,
+    pub respawn_left: u32,
+    pub hp: Fixed,
+    pub max_hp: Fixed,
+    pub mana: Fixed,
+    pub max_mana: Fixed,
+    pub borrowed_hp: Fixed,
+    pub borrowed_max_hp: Fixed,
+    pub level: u8,
+    pub xp: i32,
+    pub gold: i32,
+    pub earned_gold: i32,
+    pub owned_net_worth: i64,
+    pub kills: u16,
+    pub deaths: u16,
+    pub assists: u16,
+    pub last_hits: u16,
+    pub denies: u16,
+    pub abandoned: bool,
+    pub buyback_ready_at: u32,
+    pub buyback_respawn_penalty: u32,
+    pub stash_count: u8,
+    pub courier_alive: bool,
+    pub courier_respawn_left: u32,
+    pub teleport_live: bool,
+    pub upgrades: HeroUpgrades,
+    pub abilities: [Option<PrivilegedAbility>; 8],
+    pub bag_items: [Option<PrivilegedItem>; 9],
+    pub stash_items: [Option<PrivilegedItem>; 6],
+    pub town_portal: Option<PrivilegedItem>,
+    pub has_neutral_item: bool,
+    pub item_slot_active: [bool; 6],
+    pub neutral_item_active: bool,
+}
+
+/// Compact privileged view of one map structure or objective unit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PrivilegedObjective {
+    pub kind: UnitKind,
+    pub team: Team,
+    pub pos: Vec2,
+    pub hp: Fixed,
+    pub max_hp: Fixed,
+    pub alive: bool,
+    pub lane: Option<u8>,
+    pub tier: Option<u8>,
+    pub ranged_barracks: bool,
+    pub invulnerable: bool,
+    pub backdoor_protection: bool,
+    pub fortified: bool,
+    pub capture_guard: bool,
+    pub lit_for: Option<Team>,
+    pub lamp_off: bool,
+    pub shrine_ready: bool,
+    pub twin_gate_active: bool,
+    pub lotuses: u8,
+    pub gathering: Option<GatheringView>,
+}
+
+/// Reusable, read-only omniscient snapshot of match state for training critics and shaping.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PrivilegedSnapshot {
+    pub tick: u32,
+    pub clock: u32,
+    pub horn_tick: u32,
+    pub night: bool,
+    pub map: MapId,
+    pub rules: MatchRules,
+    pub death_limit: u16,
+    pub objectives_mask: ObjectiveSet,
+    pub runes_mask: RuneSet,
+    pub glyphs: [PrivilegedGlyph; 2],
+    pub scan_charges: [u8; 2],
+    pub shop_stock_left: [u32; 2],
+    pub fountains: [Option<Vec2>; 2],
+    pub standing_structures: u16,
+    pub seats: Vec<PrivilegedSeat>,
+    pub objectives: Vec<PrivilegedObjective>,
+    pub runes: Vec<(Vec2, RuneKind)>,
+    pub lairs: Vec<PrivilegedBossClock>,
+    pub tormentor: Option<PrivilegedBossClock>,
+    pub audits: Vec<HeroVisionAudit>,
+}
+
+impl Default for PrivilegedSnapshot {
+    fn default() -> Self {
+        Self {
+            tick: 0,
+            clock: 0,
+            horn_tick: 0,
+            night: false,
+            map: dotaoss_core::DOTA_ID,
+            rules: dotaoss_core::rules_for(
+                dotaoss_core::DOTA_ID,
+                dotaoss_proto::RulePreset::Default,
+            ),
+            death_limit: 0,
+            objectives_mask: ObjectiveSet::NONE,
+            runes_mask: RuneSet::NONE,
+            glyphs: [PrivilegedGlyph::default(); 2],
+            scan_charges: [0; 2],
+            shop_stock_left: [0; 2],
+            fountains: [None; 2],
+            standing_structures: 0,
+            seats: Vec::new(),
+            objectives: Vec::new(),
+            runes: Vec::new(),
+            lairs: Vec::new(),
+            tormentor: None,
+            audits: Vec::new(),
+        }
+    }
+}
 
 /// Invalid input or lifecycle use of a local match.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -595,6 +761,542 @@ impl LocalMatch {
         self.machine.horn_tick()
     }
 
+    /// The match clock in ticks (simulation tick plus any game-clock shift).
+    pub fn clock(&self) -> u32 {
+        self.machine.clock()
+    }
+
+    /// Active match rules of this match.
+    pub fn rules(&self) -> MatchRules {
+        self.machine
+            .world
+            .as_deref()
+            .expect("LocalMatch always has a spawned world")
+            .rules
+    }
+
+    /// The [`SlotId`] of `seat` by index, if in range.
+    pub fn seat_slot(&self, seat: usize) -> Option<SlotId> {
+        self.seats.get(seat).copied()
+    }
+
+    /// Authoritative carrier-independent owned net worth of `seat` (item owner's worth,
+    /// including stash, courier, and specialist/stashed companion bags).
+    pub fn owned_net_worth(&self, seat: usize) -> i64 {
+        let Some(world) = self.machine.world.as_deref() else {
+            return 0;
+        };
+        let Some(slot) = self.seats.get(seat).copied() else {
+            return 0;
+        };
+        world
+            .seats
+            .iter()
+            .find(|held| held.slot == slot)
+            .map_or(0, |held| i64::from(world.owned_net_worth(held)))
+    }
+
+    /// Health currently lent to `unit` by an active Unholy Strength toggle (whole points),
+    /// or zero if inactive, dead, or unknown.
+    pub fn borrowed_health(&self, unit: EntityId) -> i32 {
+        let Some(world) = self.machine.world.as_deref() else {
+            return 0;
+        };
+        world
+            .of_wire(unit)
+            .map_or(0, |entity| world.unholy_borrowed_hp(entity).to_int())
+    }
+
+    /// Maximum-health increase currently lent to `unit` by an active Unholy Strength toggle
+    /// (whole points), accounting for fractional base strength crossing a whole point.
+    pub fn borrowed_max_health(&self, unit: EntityId) -> i32 {
+        let Some(world) = self.machine.world.as_deref() else {
+            return 0;
+        };
+        world
+            .of_wire(unit)
+            .map_or(0, |entity| world.unholy_max_hp_loan(entity).to_int())
+    }
+
+    /// Authoritative wire [`EntityId`] of `seat`'s active companion unit (such as Spirit Bear),
+    /// while it stands.
+    pub fn companion(&self, seat: usize) -> Option<EntityId> {
+        let world = self.machine.world.as_deref()?;
+        let hero = self.seat_hero(seat)?;
+        world
+            .lone_druid
+            .bears
+            .iter()
+            .find(|slot| slot.druid == hero)
+            .and_then(|slot| slot.bear)
+            .filter(|&bear| world.entities.contains(bear))
+            .map(crate::game::wire_id)
+    }
+
+    /// Populates `out` with the hero vision audit row for `slot`, reusing `out`'s storage.
+    pub fn vision_audit(&self, slot: SlotId, out: &mut Vec<HeroVisionAudit>) {
+        if let Some(world) = self.machine.world.as_deref() {
+            world.audit_hero_vision_for_slot(slot, out);
+        } else {
+            out.clear();
+        }
+    }
+
+    /// Populates `out` with hero vision audit rows for every playable seat, reusing `out`'s
+    /// storage.
+    pub fn vision_audits(&self, out: &mut Vec<HeroVisionAudit>) {
+        self.machine.audit_hero_vision(out);
+    }
+
+    /// Edge-to-edge distance in world units between two standing entities, or `None` if either
+    /// entity is absent or has no world position.
+    pub fn reach(&self, from: EntityId, to: EntityId) -> Option<Fixed> {
+        let world = self.machine.world.as_deref()?;
+        let a = world.of_wire(from)?;
+        let b = world.of_wire(to)?;
+        let here = world.pos(a)?;
+        let there = world.pos(b)?;
+        let dx = i128::from(here.x.raw) - i128::from(there.x.raw);
+        let dy = i128::from(here.y.raw) - i128::from(there.y.raw);
+        let dist_sq = (dx * dx + dy * dy).max(0) as u128;
+        let center_raw = dist_sq.isqrt().min(i32::MAX as u128) as i32;
+        let edge = Fixed::from_raw(center_raw) - world.hulls(a, b);
+        Some(edge.max(Fixed::ZERO))
+    }
+
+    /// Whether `team` currently sees the authoritative wire entity `unit`.
+    pub fn shows(&self, team: Team, unit: EntityId) -> bool {
+        self.machine.sight().sees_unit(team, unit)
+    }
+
+    /// Authoritative map position of wire entity `unit`, if it has a transform.
+    pub fn unit_pos(&self, unit: EntityId) -> Option<Vec2> {
+        let world = self.machine.world.as_deref()?;
+        let entity = world.of_wire(unit)?;
+        world.transform.get(entity).map(|transform| transform.pos)
+    }
+
+    /// Whether the authoritative wire entity `unit` currently stands alive.
+    pub fn unit_alive(&self, unit: EntityId) -> bool {
+        self.machine
+            .world
+            .as_deref()
+            .and_then(|world| world.of_wire(unit).map(|entity| world.alive(entity)))
+            .unwrap_or(false)
+    }
+
+    /// Whether `seat`'s hero is alive and currently in range of a shop.
+    pub fn hero_at_shop(&self, seat: usize) -> bool {
+        let Some(world) = self.machine.world.as_deref() else {
+            return false;
+        };
+        self.seat_hero(seat)
+            .is_some_and(|hero| world.alive(hero) && world.at_shop(hero))
+    }
+
+    /// Walk progress state of `seat`'s hero.
+    pub fn walk_state(&self, seat: usize) -> WalkState {
+        let Some(world) = self.machine.world.as_deref() else {
+            return WalkState::default();
+        };
+        let Some(hero) = self.seat_hero(seat) else {
+            return WalkState::default();
+        };
+        WalkState {
+            unfinished: world.walk_unfinished(hero),
+            turning_on_the_spot: world.turning_on_the_spot(hero),
+        }
+    }
+
+    /// Captures a read-only omniscient [`PrivilegedSnapshot`] into `out`, reusing its buffers.
+    pub fn privileged_snapshot_into(&self, out: &mut PrivilegedSnapshot) {
+        let world = self
+            .machine
+            .world
+            .as_deref()
+            .expect("LocalMatch always has a spawned world");
+        world.audit_hero_vision(&mut out.audits);
+        let now = world.clock();
+        out.tick = world.tick;
+        out.clock = now;
+        out.horn_tick = world.schedule().horn;
+        out.night = world.time_of_day().night;
+        out.map = self.machine.info().map;
+        out.rules = world.rules;
+        out.death_limit = world
+            .rule_overrides
+            .death_limit
+            .unwrap_or(world.rules.death_limit);
+        out.objectives_mask = world.objectives;
+        out.runes_mask = world.runes;
+        for side in 0..2 {
+            let glyph = &world.glyphs[side];
+            out.glyphs[side] = PrivilegedGlyph {
+                charges: glyph.held(now).charges,
+                structures_active: glyph.structures_until > now,
+                ready_after: glyph.ready_after(now),
+            };
+            out.scan_charges[side] = world.scans.0[side]
+                .map_or_else(
+                    || ScanLedger::untouched(world.schedule(), now),
+                    |held| held.ledger,
+                )
+                .charges;
+            let team = if side == 0 { Team::Radiant } else { Team::Dire };
+            out.shop_stock_left[side] = world
+                .shop_stock
+                .iter()
+                .filter(|entry| entry.team == team)
+                .map(|entry| u32::from(entry.left))
+                .sum();
+        }
+
+        out.seats.clear();
+        for seat in &world.seats {
+            let hero = seat.unit;
+            let alive = hero.is_some_and(|entity| world.alive(entity));
+            let pos = hero
+                .and_then(|entity| world.transform.get(entity))
+                .map_or(Vec2::ZERO, |transform| transform.pos);
+            let hp = hero
+                .and_then(|entity| world.health.get(entity))
+                .map_or(Fixed::ZERO, |health| health.hp);
+            let max_hp = hero
+                .and_then(|entity| world.stats.get(entity))
+                .map_or(Fixed::from_raw(1), |stats| stats.max_hp);
+            let mana = hero
+                .and_then(|entity| world.mana.get(entity))
+                .map_or(Fixed::ZERO, |mana| mana.mana);
+            let max_mana = hero
+                .and_then(|entity| world.stats.get(entity))
+                .map_or(Fixed::from_raw(1), |stats| stats.max_mana);
+            let borrowed_hp = hero.map_or(Fixed::ZERO, |entity| world.unholy_borrowed_hp(entity));
+            let borrowed_max_hp =
+                hero.map_or(Fixed::ZERO, |entity| world.unholy_max_hp_loan(entity));
+            let mut abilities = [None; 8];
+            if let Some(book) = hero.and_then(|entity| world.abilities.get(entity)) {
+                for (dst, slot) in abilities.iter_mut().zip(book.slots.iter()) {
+                    *dst = Some(PrivilegedAbility {
+                        level: slot.level,
+                        cooldown: slot.cooldown,
+                    });
+                }
+            }
+            let mut bag_items = [None; 9];
+            let mut town_portal = None;
+            let mut has_neutral_item = false;
+            if let Some(inv) = hero.and_then(|entity| world.inventory.get(entity)) {
+                for (dst, stack) in bag_items.iter_mut().zip(inv.slots.iter()) {
+                    *dst = stack.as_ref().map(|held| PrivilegedItem {
+                        id: held.id,
+                        cooldown: held.cooldown,
+                    });
+                }
+                if let Some(Some(tp)) = &inv.town_portal {
+                    town_portal = Some(PrivilegedItem {
+                        id: tp.id,
+                        cooldown: tp.cooldown,
+                    });
+                }
+                has_neutral_item = inv.neutral.is_some();
+            }
+            let mut stash_items = [None; 6];
+            for (dst, stack) in stash_items.iter_mut().zip(seat.stash.slots.iter()) {
+                *dst = stack.as_ref().map(|held| PrivilegedItem {
+                    id: held.id,
+                    cooldown: held.cooldown,
+                });
+            }
+            let item_slot_active = core::array::from_fn(|slot| {
+                hero.is_some_and(|entity| world.item_slot_active(entity, slot))
+            });
+            let neutral_item_active = hero.is_some_and(|entity| world.neutral_item_active(entity));
+            out.seats.push(PrivilegedSeat {
+                slot: seat.slot,
+                team: seat.team,
+                hero: seat.hero,
+                unit: hero.map(crate::game::wire_id),
+                pos,
+                alive,
+                dead: seat.dead(),
+                respawn_left: seat.respawn_left,
+                hp,
+                max_hp,
+                mana,
+                max_mana,
+                borrowed_hp,
+                borrowed_max_hp,
+                level: seat.level,
+                xp: seat.xp,
+                gold: seat.gold,
+                earned_gold: seat.net_worth,
+                owned_net_worth: i64::from(world.owned_net_worth(seat)),
+                kills: seat.kills,
+                deaths: seat.deaths,
+                assists: seat.assists,
+                last_hits: seat.last_hits,
+                denies: seat.denies,
+                abandoned: seat.abandoned,
+                buyback_ready_at: seat.buyback.ready_at,
+                buyback_respawn_penalty: seat.buyback.respawn_penalty,
+                stash_count: seat.stash.slots.iter().flatten().count() as u8,
+                courier_alive: seat.courier.is_some() && seat.courier_left == 0,
+                courier_respawn_left: seat.courier_left,
+                teleport_live: seat.teleport.is_some_and(|tp| tp.live),
+                upgrades: seat.upgrades,
+                abilities,
+                bag_items,
+                stash_items,
+                town_portal,
+                has_neutral_item,
+                item_slot_active,
+                neutral_item_active,
+            });
+        }
+
+        out.fountains = [None, None];
+        out.standing_structures = 0;
+        out.objectives.clear();
+        for (entity, &kind) in world.kind.iter() {
+            if kind == UnitKind::Fountain
+                && let Some(side) = world
+                    .team
+                    .get(entity)
+                    .copied()
+                    .and_then(dotaoss_core::side_index)
+                && let Some(transform) = world.transform.get(entity)
+            {
+                out.fountains[side] = Some(transform.pos);
+            }
+            if matches!(kind, UnitKind::Tower | UnitKind::Barracks) && world.alive(entity) {
+                out.standing_structures = out.standing_structures.saturating_add(1);
+            }
+            if !matches!(
+                kind,
+                UnitKind::Tower
+                    | UnitKind::Barracks
+                    | UnitKind::Ancient
+                    | UnitKind::Roshan
+                    | UnitKind::Tormentor
+                    | UnitKind::Watcher
+                    | UnitKind::Outpost
+                    | UnitKind::LotusPool
+                    | UnitKind::TwinGate
+                    | UnitKind::Shrine
+                    | UnitKind::Banner
+            ) {
+                continue;
+            }
+            let team = world.team.get(entity).copied().unwrap_or(Team::Neutral);
+            let pos = world
+                .transform
+                .get(entity)
+                .map_or(Vec2::ZERO, |transform| transform.pos);
+            let hp = world
+                .health
+                .get(entity)
+                .map_or(Fixed::ZERO, |health| health.hp);
+            let max_hp = world
+                .stats
+                .get(entity)
+                .map_or(Fixed::from_raw(1), |stats| stats.max_hp);
+            let (
+                mut backdoor_protection,
+                mut fortified,
+                mut capture_guard,
+                mut lit_for,
+                mut lamp_off,
+                mut shrine_ready,
+                mut twin_gate_active,
+            ) = (false, false, false, None, false, false, false);
+            if let Some(mods) = world.modifiers.get(entity) {
+                for held in mods.iter() {
+                    match held.kind {
+                        ModifierKind::BackdoorProtection => backdoor_protection = true,
+                        ModifierKind::Fortified => fortified = true,
+                        ModifierKind::CaptureGuard => capture_guard = true,
+                        ModifierKind::VisionGrant { side, .. } if lit_for.is_none() => {
+                            lit_for = Some(side);
+                        }
+                        ModifierKind::LampOff => lamp_off = true,
+                        ModifierKind::ShrineReady => shrine_ready = true,
+                        ModifierKind::TwinGateActive => twin_gate_active = true,
+                        _ => {}
+                    }
+                }
+            }
+            let gathering = world.zone.get(entity).and_then(|zone| {
+                let side = zone.side?;
+                (zone.ticks > 0).then_some(GatheringView {
+                    side,
+                    progress: Ticks::new(zone.progress),
+                    ticks: Ticks::new(zone.ticks),
+                })
+            });
+            out.objectives.push(PrivilegedObjective {
+                kind,
+                team,
+                pos,
+                hp,
+                max_hp,
+                alive: world.alive(entity),
+                lane: world.lane.get(entity).map(|lane| lane.0),
+                tier: world.tier.get(entity).map(|tier| tier.0),
+                ranged_barracks: world.rax.get(entity).is_some_and(|rax| rax.ranged),
+                invulnerable: world
+                    .stats
+                    .get(entity)
+                    .is_some_and(|stats| stats.invulnerable),
+                backdoor_protection,
+                fortified,
+                capture_guard,
+                lit_for,
+                lamp_off,
+                shrine_ready,
+                twin_gate_active,
+                lotuses: world.pool.get(entity).map_or(0, |pool| pool.lotuses),
+                gathering,
+            });
+        }
+
+        out.runes.clear();
+        for (entity, rune) in world.rune.iter() {
+            let pos = world
+                .transform
+                .get(entity)
+                .map_or(Vec2::ZERO, |transform| transform.pos);
+            out.runes.push((pos, rune.kind));
+        }
+
+        out.lairs.clear();
+        for lair in &world.lairs {
+            out.lairs.push(PrivilegedBossClock {
+                home: lair.home,
+                alive: lair.unit.is_some(),
+                respawn_at: lair.respawn_at,
+                falls: lair.falls,
+            });
+        }
+        out.tormentor =
+            world
+                .objectives
+                .has(ObjectiveKind::Tormentor)
+                .then_some(PrivilegedBossClock {
+                    home: world.tormentor.home,
+                    alive: world.tormentor.unit.is_some(),
+                    respawn_at: world.tormentor.respawn_at,
+                    falls: world.tormentor.falls,
+                });
+    }
+
+    /// Applies a validated batch of privileged setup cheats without leaving the match in cheat
+    /// mode, then advances one trusted tick so purchases combine and state settles.
+    ///
+    /// On rejection, restores the previous cheat flag and returns `(index, reason)`.
+    pub fn apply_setup_cheats(
+        &mut self,
+        cheats: &[(SlotId, Cheat)],
+    ) -> Result<(), (usize, RejectReason)> {
+        let world = self
+            .machine
+            .world
+            .as_deref_mut()
+            .expect("LocalMatch always has a spawned world");
+        let prev_cheats = world.cheats;
+        world.cheats = true;
+        let mut applied_any = false;
+        let mut failed = None;
+        for (index, &(slot, cheat)) in cheats.iter().enumerate() {
+            let hero = world
+                .seats
+                .iter()
+                .find(|seat| seat.slot == slot)
+                .and_then(|seat| seat.unit);
+            if let Err(reason) = world.check_cheat(slot, hero, &cheat) {
+                failed = Some((index, reason));
+                break;
+            }
+            world.cheat(slot, hero, cheat, &mut Vec::new());
+            applied_any = true;
+        }
+        world.cheats = prev_cheats;
+        if let Some(err) = failed {
+            if applied_any {
+                self.machine.invalidate_projections();
+            }
+            return Err(err);
+        }
+        let mut events = Vec::new();
+        if world.begin_commands(&mut events) {
+            world.tick_world_into(&mut events);
+        }
+        self.machine.invalidate_projections();
+        Ok(())
+    }
+
+    /// Applies a single privileged cheat for `seat` without advancing the simulation tick and
+    /// without enabling match-level cheats. Returns whether the cheat was accepted and applied.
+    pub fn apply_privileged_cheat(&mut self, seat: usize, cheat: Cheat) -> bool {
+        let Some(slot) = self.seats.get(seat).copied() else {
+            return false;
+        };
+        let world = self
+            .machine
+            .world
+            .as_deref_mut()
+            .expect("LocalMatch always has a spawned world");
+        let Some(hero) = world
+            .seats
+            .iter()
+            .find(|held| held.slot == slot)
+            .and_then(|held| held.unit)
+        else {
+            return false;
+        };
+        let prev_cheats = world.cheats;
+        world.cheats = true;
+        let allowed = world.check_cheat(slot, Some(hero), &cheat).is_ok();
+        if allowed {
+            world.cheat(slot, Some(hero), cheat, &mut Vec::new());
+        }
+        world.cheats = prev_cheats;
+        if allowed {
+            self.machine.invalidate_projections();
+        }
+        allowed
+    }
+
+    /// Grants `amount` of earned gold to `seat` (updating both purse and earned net worth)
+    /// without advancing the simulation tick or enabling match-level cheats.
+    pub fn grant_earned_gold(&mut self, seat: usize, amount: CheatGold) -> bool {
+        let Some(slot) = self.seats.get(seat).copied() else {
+            return false;
+        };
+        let world = self
+            .machine
+            .world
+            .as_deref_mut()
+            .expect("LocalMatch always has a spawned world");
+        let Some(seat_idx) = world.seats.iter().position(|held| held.slot == slot) else {
+            return false;
+        };
+        let hero = world.seats[seat_idx].unit;
+        let cheat = Cheat::Gold { amount };
+        let prev_cheats = world.cheats;
+        world.cheats = true;
+        let allowed = world.check_cheat(slot, hero, &cheat).is_ok();
+        if allowed {
+            world.cheat(slot, hero, cheat, &mut Vec::new());
+            world.seats[seat_idx].net_worth =
+                world.seats[seat_idx].net_worth.saturating_add(amount.get());
+        }
+        world.cheats = prev_cheats;
+        if allowed {
+            self.machine.invalidate_projections();
+        }
+        allowed
+    }
+
     /// Authoritative wire [`dotaoss_proto::EntityId`] of the hero `seat` plays, while it stands.
     pub fn hero_wire_id(&self, seat: usize) -> Option<dotaoss_proto::EntityId> {
         self.seat_hero(seat).map(crate::game::wire_id)
@@ -632,50 +1334,50 @@ impl LocalMatch {
             .and_then(|held| held.unit)
     }
 
-    #[cfg(any(test, feature = "unstable"))]
+    #[cfg(any(test, feature = "unstable", feature = "test-support"))]
     fn seat_handle_of(&self, seat: usize, entity: Entity) -> Option<dotaoss_proto::EntityId> {
         let team = *self.teams.get(seat)?;
         self.machine
             .handle_of_wire(team, crate::game::wire_id(entity))
     }
 
-    #[cfg(any(test, feature = "unstable"))]
+    #[cfg(any(test, feature = "unstable", feature = "test-support"))]
     fn seat_entity_named(&self, seat: usize, handle: dotaoss_proto::EntityId) -> Option<Entity> {
         let team = *self.teams.get(seat)?;
         self.machine.entity_named(team, handle)
     }
 
-    /// The world, for an external unstable harness to read.
-    #[cfg(feature = "unstable")]
+    /// The world, for an external test or unstable harness to read.
+    #[cfg(any(feature = "unstable", feature = "test-support"))]
     pub fn world(&self) -> &World {
         self.machine.world()
     }
 
-    /// The world, for an external unstable harness to arrange before the next step.
-    #[cfg(feature = "unstable")]
+    /// The world, for an external test or unstable harness to arrange before the next step.
+    #[cfg(any(feature = "unstable", feature = "test-support"))]
     pub fn world_mut(&mut self) -> &mut World {
         self.machine.world_mut()
     }
 
     /// The hero a seat plays, while it stands.
-    #[cfg(feature = "unstable")]
+    #[cfg(any(feature = "unstable", feature = "test-support"))]
     pub fn hero_of(&self, seat: usize) -> Option<Entity> {
         self.seat_hero(seat)
     }
 
     /// The handle a seat's connection knows an entity by, once the seat was told of it.
-    #[cfg(feature = "unstable")]
+    #[cfg(any(feature = "unstable", feature = "test-support"))]
     pub fn handle_of(&self, seat: usize, entity: Entity) -> Option<dotaoss_proto::EntityId> {
         self.seat_handle_of(seat, entity)
     }
 
     /// The entity a seat's connection names by `handle`, while that name still holds.
-    #[cfg(feature = "unstable")]
+    #[cfg(any(feature = "unstable", feature = "test-support"))]
     pub fn entity_named(&self, seat: usize, handle: dotaoss_proto::EntityId) -> Option<Entity> {
         self.seat_entity_named(seat, handle)
     }
 
-    #[cfg(all(test, not(feature = "unstable")))]
+    #[cfg(all(test, not(any(feature = "unstable", feature = "test-support"))))]
     pub(crate) fn world(&self) -> &World {
         self.machine
             .world
@@ -683,7 +1385,7 @@ impl LocalMatch {
             .expect("LocalMatch always has a spawned world")
     }
 
-    #[cfg(all(test, not(feature = "unstable")))]
+    #[cfg(all(test, not(any(feature = "unstable", feature = "test-support"))))]
     pub(crate) fn world_mut(&mut self) -> &mut World {
         self.machine
             .world
@@ -691,17 +1393,17 @@ impl LocalMatch {
             .expect("LocalMatch always has a spawned world")
     }
 
-    #[cfg(all(test, not(feature = "unstable")))]
+    #[cfg(all(test, not(any(feature = "unstable", feature = "test-support"))))]
     pub(crate) fn hero_of(&self, seat: usize) -> Option<Entity> {
         self.seat_hero(seat)
     }
 
-    #[cfg(all(test, not(feature = "unstable")))]
+    #[cfg(all(test, not(any(feature = "unstable", feature = "test-support"))))]
     pub(crate) fn handle_of(&self, seat: usize, entity: Entity) -> Option<dotaoss_proto::EntityId> {
         self.seat_handle_of(seat, entity)
     }
 
-    #[cfg(all(test, not(feature = "unstable")))]
+    #[cfg(all(test, not(any(feature = "unstable", feature = "test-support"))))]
     pub(crate) fn entity_named(
         &self,
         seat: usize,

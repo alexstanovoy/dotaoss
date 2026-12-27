@@ -1060,6 +1060,27 @@ impl World {
             })
     }
 
+    /// The maximum-health increase a living unit's Unholy Strength currently contributes via
+    /// bonus strength, accounting for fractional base strength crossing a whole strength point.
+    pub(crate) fn unholy_max_hp_loan(&self, entity: Entity) -> Fixed {
+        if !self.alive(entity) {
+            return Fixed::ZERO;
+        }
+        let Some((item, ramp_ticks)) = self.unholy_strength(entity) else {
+            return Fixed::ZERO;
+        };
+        let Some(stats) = self.stats.get(entity) else {
+            return dotaoss_core::unholy_borrowed_hp(item, ramp_ticks);
+        };
+        let str_with = stats.attributes.strength;
+        let bonus_str = dotaoss_core::unholy_strength_bonus_str(item, ramp_ticks);
+        let str_without = (str_with - bonus_str).max(Fixed::ZERO);
+        let hp_delta = (dotaoss_core::strength_health(str_with)
+            - dotaoss_core::strength_health(str_without))
+        .max(0);
+        Fixed::from_int(hp_delta)
+    }
+
     /// Whether the item in one of a living unit's working slots is toggled on, as what the
     /// toggle does reads it. Working slots are the main inventory (`0..INVENTORY_SLOTS`) and
     /// [`dotaoss_proto::NEUTRAL_SLOT`]; the backpack and the stash work nothing. A muted stack,

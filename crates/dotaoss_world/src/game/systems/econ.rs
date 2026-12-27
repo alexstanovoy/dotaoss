@@ -487,7 +487,7 @@ impl World {
     }
 
     /// A player's purse and the current value of their property on the ground or with their team.
-    pub(in crate::game) fn owned_net_worth(&self, seat: &crate::game::Seat) -> i32 {
+    pub(crate) fn owned_net_worth(&self, seat: &crate::game::Seat) -> i32 {
         let carried = self
             .seats
             .iter()

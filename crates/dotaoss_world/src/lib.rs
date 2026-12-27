@@ -31,8 +31,8 @@ pub use crate::game::{
     DraftError as AbilityDraftPickError, EconomyEvent, EconomyEventError, Event, EventVisibility,
     HeroVisionAudit, MAX_DEATH_LIMIT_OVERRIDE, MatchConfig, MatchConfigError, MatchSecrets,
     ModifierDuration, OrderDelay, OrderDelayError, PickError, RefusedOrder, SpawnCategory,
-    SpawnModifier, SpawnModifierError, SpawnSelector, SpawnTarget, check_match_rules,
-    check_order_delays,
+    SpawnModifier, SpawnModifierError, SpawnSelector, SpawnTarget, VisionCreditSource,
+    VisionSourceKind, check_match_rules, check_order_delays, check_spawn_modifier,
 };
 pub use crate::pause::{
     DISCONNECT_ABANDON_TICKS, EARLY_PAUSE_BAN_TICKS, MatchPause, PAUSE_COOLDOWN_TICKS,
@@ -85,6 +85,41 @@ pub const SIM_ID: [u8; 32] = sim_identity::SIM_ID;
 
 /// First 64 bits of [`SIM_ID`], little endian, for match reports and replay metadata.
 pub const SIM_FINGERPRINT: u64 = dotaoss_proto::build_fingerprint(SIM_ID);
+
+#[cfg(any(feature = "unstable", feature = "test-support"))]
+impl Match {
+    /// Borrow the underlying authoritative ECS [`crate::game::World`].
+    #[inline]
+    pub fn world(&self) -> &crate::game::World {
+        self.world
+            .as_deref()
+            .expect("Match world is not spawned until draft/strategy completes")
+    }
+
+    /// Mutably borrow the underlying authoritative ECS [`crate::game::World`].
+    #[inline]
+    pub fn world_mut(&mut self) -> &mut crate::game::World {
+        self.world
+            .as_deref_mut()
+            .expect("Match world is not spawned until draft/strategy completes")
+    }
+}
+
+/// Raw ECS access strictly for external test harnesses building worlds directly.
+#[cfg(feature = "test-support")]
+pub mod test_support {
+    pub use crate::game::*;
+    pub use dotaoss_core::ModifierKind;
+}
+
+/// Unstable raw ECS access strictly for external harnesses migrating off direct `World` reads.
+///
+/// Forbidden for every `dotaoss_*` workspace crate (enforced by `tools/crate_graph.py`).
+#[cfg(feature = "unstable")]
+pub mod unstable {
+    pub use crate::game::*;
+    pub use dotaoss_core::ModifierKind;
+}
 
 #[cfg(test)]
 #[path = "../sim_source.rs"]
@@ -446,33 +481,6 @@ workspace = true
                 err.contains("crates/kits/dotaoss_kit01"),
                 "error should name unvisited kit: {err}"
             );
-        }
-    }
-}
-
-/// Unstable raw ECS access strictly for external harnesses migrating off direct `World` reads.
-///
-/// Forbidden for every `dotaoss_*` workspace crate (enforced by `tools/crate_graph.py`).
-#[cfg(feature = "unstable")]
-pub mod unstable {
-    pub use crate::game::*;
-    pub use dotaoss_core::ModifierKind;
-
-    impl crate::Match {
-        /// Borrow the underlying authoritative ECS [`World`].
-        #[inline]
-        pub fn world(&self) -> &World {
-            self.world
-                .as_deref()
-                .expect("Match world is not spawned until draft/strategy completes")
-        }
-
-        /// Mutably borrow the underlying authoritative ECS [`World`].
-        #[inline]
-        pub fn world_mut(&mut self) -> &mut World {
-            self.world
-                .as_deref_mut()
-                .expect("Match world is not spawned until draft/strategy completes")
         }
     }
 }

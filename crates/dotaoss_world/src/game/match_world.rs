@@ -173,7 +173,7 @@ impl World {
     }
 
     /// Begins a tick, or answers `false` when the match is over and takes no more commands.
-    pub(super) fn begin_commands(&mut self, events: &mut Vec<Event>) -> bool {
+    pub(crate) fn begin_commands(&mut self, events: &mut Vec<Event>) -> bool {
         self.refused.clear();
         if self.map2_finished() {
             return false;

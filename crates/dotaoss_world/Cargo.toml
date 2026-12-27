@@ -14,6 +14,8 @@ categories.workspace = true
 default = []
 bench = []
 phase-profile = []
+# Raw ECS access for external test harnesses building worlds directly.
+test-support = []
 # Unstable raw ECS access for external harnesses migrating onto Match.
 # Forbidden for every workspace crate (enforced by tools/crate_graph.py).
 unstable = []

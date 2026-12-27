@@ -34,6 +34,14 @@ pub struct VisionCreditSource {
     pub owner_seat: Option<SlotId>,
 }
 
+impl VisionCreditSource {
+    /// Authoritative wire [`dotaoss_proto::EntityId`] of the credited sight source.
+    #[inline]
+    pub fn entity_id(&self) -> dotaoss_proto::EntityId {
+        crate::game::wire_id(self.entity)
+    }
+}
+
 /// What the opposing side sees of one seat's hero, at the last sight pass.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HeroVisionAudit {
@@ -49,6 +57,14 @@ pub struct HeroVisionAudit {
     /// is seen: each earns `1/k` of the sighting when `seen_by_enemy &&
     /// !seen_without_wards_or_watchers`. Empty while it is not seen.
     pub marginal_sources: Vec<VisionCreditSource>,
+}
+
+impl HeroVisionAudit {
+    /// Authoritative wire [`dotaoss_proto::EntityId`] of the audited hero.
+    #[inline]
+    pub fn hero_id(&self) -> dotaoss_proto::EntityId {
+        crate::game::wire_id(self.hero)
+    }
 }
 
 impl World {
@@ -80,6 +96,35 @@ impl World {
         }
         out.truncate(filled);
         debug_assert!(out.len() <= self.seats.len());
+    }
+
+    /// Audits the hero of a single `slot` against the opposing side into `out`, reusing `out`'s
+    /// storage. Leaves `out` empty when `slot` has no hero on a playable side.
+    pub fn audit_hero_vision_for_slot(&self, slot: SlotId, out: &mut Vec<HeroVisionAudit>) {
+        let Some((seat, hero, enemy)) = self.seats.iter().find_map(|seat| {
+            (seat.slot == slot)
+                .then(|| Some((seat, seat.unit?, opposing(seat.team)?)))
+                .flatten()
+        }) else {
+            out.clear();
+            return;
+        };
+        if out.is_empty() {
+            out.push(HeroVisionAudit {
+                seat: seat.slot,
+                hero,
+                team: seat.team,
+                seen_by_enemy: false,
+                seen_without_wards_or_watchers: false,
+                marginal_sources: Vec::new(),
+            });
+        }
+        let row = &mut out[0];
+        row.seat = seat.slot;
+        row.hero = hero;
+        row.team = seat.team;
+        self.audit_hero(hero, enemy, row);
+        out.truncate(1);
     }
 
     fn audit_hero(&self, hero: Entity, enemy: Team, out: &mut HeroVisionAudit) {

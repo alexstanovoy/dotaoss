@@ -262,7 +262,12 @@ impl LocalScratch {
 /// the horizon and the search budget, else as near as any state got. Empty
 /// when nothing gets it anywhere; empty and there when it is there already
 /// or cannot step.
-#[cfg(any(feature = "bench", feature = "unstable", test))]
+#[cfg(any(
+    feature = "bench",
+    feature = "unstable",
+    feature = "test-support",
+    test
+))]
 pub fn plan_local(ob: &Obstacles, ask: &LocalAsk, scratch: &mut LocalScratch) -> (Vec<Vec2>, bool) {
     let mut steps = Vec::new();
     let reached = plan_local_into(ob, ask, scratch, &mut steps);
