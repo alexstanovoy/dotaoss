@@ -211,6 +211,7 @@ paths = [
     "tools/panic_audit/**",
     "tools/pins.py",
     "tools/probes/*.lua",
+    "tools/recut/**",
     "tools/red_ledger.py",
     "tools/red_ledger.tsv",
     "tools/scenarios_layout.py",
