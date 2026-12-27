@@ -2,6 +2,7 @@
 //! Tidal Wave (`kunkka_tidal_wave`, Shard), and Ghostship (`kunkka_ghostship`) tests (7.42a build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::{fx, kk_passive_vs};

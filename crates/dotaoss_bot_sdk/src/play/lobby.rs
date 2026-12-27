@@ -1061,6 +1061,7 @@ mod tests {
             chat: dotaoss_world::chat::SeatChat::Off,
             disconnect_grace_ticks: None,
         };
+        use dotaoss_world::MatchKits as _;
         let game = Match::new(&setup, &MatchSecrets::from_seed(909)).expect("ad match");
         let host = Rc::new(RefCell::new(SharedAdHost {
             clock: Cell::new(Duration::ZERO),

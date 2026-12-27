@@ -6,6 +6,8 @@ use dotaoss_core::rules;
 use dotaoss_proto::{
     AbilityId, DamageKind, DeathRecap, HeroId, Inflictor, ItemId, RecapAttacker, UnitKind,
 };
+use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::SeatedBuilder;
 use dotaoss_testkit::{
     ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, item, offset,

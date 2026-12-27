@@ -326,7 +326,7 @@ fn every_numbered_start_is_on_open_ground_in_its_own_base() {
 #[test]
 fn a_ward_on_blocked_ground_inside_the_authored_box_prevents_the_camp_from_filling() {
     let map = map_of(MapId(0));
-    let mut world = crate::game::World::on_map(map);
+    let mut world = crate::game::World::on_map(&crate::KITS, map);
     let field = Clearance::of_map(map);
     let location = map
         .camps
@@ -353,7 +353,7 @@ fn a_ward_on_blocked_ground_inside_the_authored_box_prevents_the_camp_from_filli
                 .is_some_and(|home| home.camp == Some(camp))
         })
     };
-    let mut clear = crate::game::World::on_map(map);
+    let mut clear = crate::game::World::on_map(&crate::KITS, map);
     clear.fill_camps_now();
     assert!(spawned(&clear));
     world.spawn_unit(&dotaoss_core::OBSERVER_WARD, Team::Radiant, at);
@@ -368,7 +368,7 @@ fn a_ward_on_blocked_ground_inside_the_authored_box_prevents_the_camp_from_filli
 #[test]
 fn every_camp_has_a_walkable_spawn_area_inside_its_blocking_box() {
     for map in dota_maps() {
-        let mut world = crate::game::World::on_map(map);
+        let mut world = crate::game::World::on_map(&crate::KITS, map);
         world.fill_camps_now();
         let mut count = vec![0usize; map.camps.len()];
         for entity in world.entities.iter() {
@@ -581,7 +581,7 @@ fn a_hero_on_the_dire_mid_ramp_is_out_of_the_tier_one_towers_reach_and_in_it_a_s
         .min_by_key(|top| distance_squared(**top, at))
         .expect("a river bank near the Dire mid tower");
     let scene = |stand: Vec2| {
-        let mut world = crate::game::World::on_map(map);
+        let mut world = crate::game::World::on_map(&crate::KITS, map);
         let tower = world
             .entities
             .iter()

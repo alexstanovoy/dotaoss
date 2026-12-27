@@ -1,5 +1,6 @@
 //! Rot (`pudge_rot`) and Dismember (`pudge_dismember`) tests for Pudge (`npc_dota_hero_pudge`).
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, StatusFlags, TalentSlot};

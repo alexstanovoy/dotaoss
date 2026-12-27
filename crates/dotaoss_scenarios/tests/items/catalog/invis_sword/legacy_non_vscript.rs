@@ -2,6 +2,7 @@
 //! (`item_invis_sword`).
 
 use dotaoss_proto::{HeroId, Order, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]

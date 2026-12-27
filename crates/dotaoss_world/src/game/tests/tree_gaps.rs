@@ -144,7 +144,7 @@ fn a_tree_in_a_line() -> Gap {
 /// A world on the solo map with a walker (seat 0) at `a` and a feller
 /// (seat 1) with a Tango beside the tree.
 fn forest(gap: &Gap) -> (World, Entity, Entity) {
-    let mut world = World::on_map(map_of(MapId(0)));
+    let mut world = World::on_map(&crate::KITS, map_of(MapId(0)));
     let walker = seat_hero(&mut world, 0, Team::Radiant, gap.a);
     let feller = seat_hero(&mut world, 1, Team::Radiant, gap.feller);
     // The feller's bag is seat 1's.

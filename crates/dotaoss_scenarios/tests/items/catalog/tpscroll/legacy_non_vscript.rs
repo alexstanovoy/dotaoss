@@ -2,6 +2,7 @@
 //! coverage for Town Portal Scroll (`item_tpscroll`, Dota 7.42a build 7029).
 
 use dotaoss_proto::{HeroId, ItemSlot, Order, RejectReason, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{Seat, TestServer, item};
 
 #[test]

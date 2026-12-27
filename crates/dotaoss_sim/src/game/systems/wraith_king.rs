@@ -1,0 +1,37 @@
+//! Wraith King's abilities: Wraithfire Blast, Bone Guard, Mortal Strike, Vampiric Spirit, and Reincarnation.
+
+use dotaoss_proto::{AbilityId as Ab, Vec2};
+
+use crate::engine::{Entity, Specimen, StateHash};
+use crate::game::{IdleState, World};
+
+/// A Bone Guard whose skeletons are still rising.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct RisingGuard {
+    pub wk: Entity,
+    pub level: u8,
+    pub center: Vec2,
+    pub count: u16,
+    pub risen: u16,
+    /// Ticks to the next one.
+    pub wait: u16,
+}
+
+/// Match-scoped Wraith King runtime state. Emits zero bytes to `StateHash` when empty.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
+#[state_hash(ext = 0xcb)]
+pub struct WraithKingState {
+    pub rising: Vec<RisingGuard>,
+}
+
+impl World {
+    /// Whether `ability` is not cast on `unit` for its Wraith Delay: Culling Blade alone (Dota
+    /// 7.42a, build 7029).
+    pub fn wraith_delay_refuses(&self, unit: Entity, ability: Ab) -> bool {
+        ability == Ab::CULLING_BLADE && self.has_wraith_delay(unit)
+    }
+    /// Whether a lethal blow on `unit` would be undone: Reincarnation or a reincarnating item.
+    pub fn reincarnation_ready(&self, unit: Entity) -> bool {
+        self.wk_reincarnation_ready(unit).is_some() || self.reincarnation_item(unit).is_some()
+    }
+}

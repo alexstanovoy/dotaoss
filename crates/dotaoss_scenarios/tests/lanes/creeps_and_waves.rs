@@ -1,6 +1,7 @@
 //! Lane waves, creep progression, early-game side-lane speeds, out-of-lane slow,
 //! and creep/tower targeting & aggro E2E tests (verified against Dota 2 7.42a).
 
+use dotaoss_scenarios::Build as _;
 use std::collections::{BTreeMap, BTreeSet};
 
 use dotaoss_core::{

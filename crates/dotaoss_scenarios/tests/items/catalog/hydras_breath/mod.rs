@@ -12,6 +12,7 @@
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, EffectId as Ef, Fixed, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 /// Passive stats (`+15` STR = `+300` HP, `+30` AGI = `+5.0` armor & `+30` AS, `+25` dmg, `+150`

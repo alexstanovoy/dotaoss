@@ -2,6 +2,7 @@
 
 use dotaoss_core::NeutralKind;
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId, StatusFlags, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::{ench_passive_vs, fx};

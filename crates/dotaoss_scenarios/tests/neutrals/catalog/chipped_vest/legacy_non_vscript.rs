@@ -6,6 +6,7 @@
 //! `bind_illusion`, and passive neutral `Order::Use` rejection check.
 
 use dotaoss_proto::{DamageKind, HeroId, ItemSlot, Order, Target};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, item};
 
 #[test]

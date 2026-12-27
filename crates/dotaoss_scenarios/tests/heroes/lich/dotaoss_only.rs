@@ -3,6 +3,7 @@
 //! (build 7029) via `GetEffectiveCastRange` and `GetAbilityByIndex` + `IsHidden`.
 
 use dotaoss_proto::{AbilityId as Ab, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]

@@ -1,5 +1,6 @@
 //! Runs two filtered Lua hosts and the authoritative lockstep world in one process.
 
+use dotaoss_world::LocalLobbyKits as _;
 use std::{
     ffi::OsString,
     io::{self, Write},

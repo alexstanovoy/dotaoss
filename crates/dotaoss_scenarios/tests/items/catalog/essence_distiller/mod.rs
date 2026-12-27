@@ -14,6 +14,7 @@ mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, EffectId as Ef, Fixed, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, fixed};
 
 /// Passive stats (`+3` all stats = `+60` HP / `+36` mana / `+0.5` armor, `+6` armor -> `+6.5`,

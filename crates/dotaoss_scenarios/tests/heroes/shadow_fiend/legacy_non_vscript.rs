@@ -11,6 +11,7 @@ use dotaoss_proto::{
     Fixed, HeroId, Inflictor, ItemId, LEN_PREFIX, ModifierSpec, Order, RejectReason, StatusFlags,
     Target, Team, UnitKind, Vec2, WorldView, decode_payload, encode_frame_to_vec,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     ARENA_WEST, Checkpoint, DurationExt, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
     arena_offset,

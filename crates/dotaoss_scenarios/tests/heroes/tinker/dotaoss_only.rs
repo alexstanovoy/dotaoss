@@ -6,6 +6,7 @@ use dotaoss_core::{Laying, effect_stat};
 use dotaoss_proto::{
     AbilityId as Ab, EffectId as Ef, Fixed, HeroId, Order, RejectReason, UnitKind,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
 
 #[test]

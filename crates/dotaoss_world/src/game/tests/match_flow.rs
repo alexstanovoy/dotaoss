@@ -28,7 +28,8 @@ fn both_teams_start_on_clear_ground_on_each_map() {
     for id in [0u16, 1] {
         let mut setup = super::support::config_on(MapId(id));
         setup.picks = fiend_against_fiend();
-        let (game, _) = crate::local::LocalMatch::new(&setup, &[]).expect("a match");
+        let (game, _) =
+            crate::local::LocalMatch::new_with(&crate::KITS, &setup, &[]).expect("a match");
         let world = game.world();
         for seat in &world.seats {
             let at = world
@@ -48,7 +49,7 @@ fn changing_the_reliable_share_of_the_same_wallet_changes_the_world_hash() {
     use crate::game::GoldPool;
 
     let wallet = |pool| {
-        let mut world = World::new();
+        let mut world = World::new(&crate::KITS);
         seated_hero(
             &mut world,
             Vec2::from_ints(5000, 5000),
@@ -66,7 +67,7 @@ fn changing_the_reliable_share_of_the_same_wallet_changes_the_world_hash() {
 
 #[test]
 fn a_negative_gold_credit_leaves_the_wallet_and_net_worth_intact() {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     seated_hero(
         &mut world,
         Vec2::from_ints(5000, 5000),
@@ -83,7 +84,7 @@ fn a_negative_gold_credit_leaves_the_wallet_and_net_worth_intact() {
 /// The installed gold cap covers both pools and credits leave it intact.
 #[test]
 fn the_two_gold_pools_share_the_installed_purse_cap() {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     seated_hero(
         &mut world,
         Vec2::from_ints(5000, 5000),
@@ -101,7 +102,7 @@ fn the_two_gold_pools_share_the_installed_purse_cap() {
 /// Recorded negative non-purchase gold never takes from the reliable balance.
 #[test]
 fn a_negative_nonspend_gold_adjustment_stops_at_the_unreliable_balance() {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     seated_hero(
         &mut world,
         Vec2::from_ints(5000, 5000),
@@ -117,7 +118,7 @@ fn a_negative_nonspend_gold_adjustment_stops_at_the_unreliable_balance() {
 
 #[test]
 fn team_slot_ranks_cover_every_occupancy_mask_independent_of_pick_order() {
-    let mut world = World::on_map(dotaoss_core::map_of(MapId(0)));
+    let mut world = World::on_map(&crate::KITS, dotaoss_core::map_of(MapId(0)));
     for occupancy in 0..3u32.pow(10) {
         world.seats.clear();
         let layout = |slot| (occupancy / 3u32.pow(u32::from(slot))) % 3;
@@ -150,7 +151,7 @@ fn team_slot_ranks_cover_every_occupancy_mask_independent_of_pick_order() {
 
 #[test]
 fn abandoning_a_seat_stops_income_and_shares_control_with_allies() {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let at = Vec2::from_ints(5000, 5000);
     let hero = wire_id(seat_hero(&mut world, 0, Team::Radiant, at));
     seat_hero(&mut world, 1, Team::Radiant, at);
@@ -236,7 +237,8 @@ mod economy_events {
 
     #[test]
     fn a_setup_with_an_economic_event_out_of_bounds_is_refused() {
-        let refused = |events: Vec<EconomyEvent>| match LocalMatch::new(
+        let refused = |events: Vec<EconomyEvent>| match LocalMatch::new_with(
+            &crate::KITS,
             &with_events(events),
             &[OrderDelay::NONE],
         ) {
@@ -300,9 +302,9 @@ fn a_match_is_not_set_up_with_a_seat_nobody_can_have() {
         cfg.picks = picks(&teams);
         change(&mut cfg.picks);
         let error = cfg.validate().expect_err("refused");
-        let told = World::try_for_match(&cfg, cfg.rng()).map(drop);
+        let told = World::try_for_match(&crate::KITS, &cfg, cfg.rng()).map(drop);
         assert_eq!(told, Err(error), "no world is made of it");
-        let game = Match::from_config(&cfg, &[], crate::chat::SeatChat::Off);
+        let game = Match::from_config_with(&crate::KITS, &cfg, &[], crate::chat::SeatChat::Off);
         assert!(game.is_err(), "nor a match");
         (error, error.to_string())
     };

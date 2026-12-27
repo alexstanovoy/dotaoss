@@ -1,6 +1,7 @@
 //! Section E: R — Psionic Trap (`templar_assassin_psionic_trap`), D — Trap (`templar_assassin_trap`),
 //! and F (Scepter) — Psionic Projection (`templar_assassin_trap_teleport`).
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};

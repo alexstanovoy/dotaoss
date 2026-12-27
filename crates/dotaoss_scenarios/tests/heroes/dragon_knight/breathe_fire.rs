@@ -1,6 +1,7 @@
 //! Breathe Fire (Q) ranks, mana/CD/damage/duration, L10L/L20L talents, Rapier reduction, dispel, BKB, EDF cast range (build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset, item,
 };

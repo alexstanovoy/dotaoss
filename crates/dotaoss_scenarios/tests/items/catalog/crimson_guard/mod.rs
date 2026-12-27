@@ -15,6 +15,7 @@ mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, EffectId as Ef, Fixed, HeroId, Target, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 use dotaoss_scenarios::helpers::fx;

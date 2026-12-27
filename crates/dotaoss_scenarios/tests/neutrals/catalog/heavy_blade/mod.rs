@@ -1,6 +1,7 @@
 //! Dota 7.42a (`build 7029`) parity tests for Witchbane (`item_heavy_blade`, T4 artifact).
 
 use dotaoss_proto::{AbilityId as Ab, ControlKind, EffectId as Ef, HeroId, ItemId, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset, item};
 
 mod legacy_non_vscript;

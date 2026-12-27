@@ -1,6 +1,7 @@
 //! Lightning Bolt (W) rank sweep, ground search, True Sight, talents, Linken's/Lotus, and status interactions.
 
 use super::*;
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::Interval;
 
 #[test]

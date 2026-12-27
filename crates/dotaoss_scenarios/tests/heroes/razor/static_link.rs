@@ -4,6 +4,7 @@
 //! undispellable, Linken's/Lotus, Refresher same-target lock, and death persistence.
 
 use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, arena_east};
 
 use super::{fx, rz_passive_vs_axe, rz_vs_lion};

@@ -5,6 +5,7 @@
 //! Linken's, and Lotus Orb.
 
 use super::{pudge_foe, sven_foe, vis_hero};
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
 use dotaoss_testkit::Interval;
 

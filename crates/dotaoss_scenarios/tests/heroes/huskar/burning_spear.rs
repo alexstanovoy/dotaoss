@@ -1,6 +1,7 @@
 //! Burning Spear (W) ranks, 2% max HP cost, flat + 0.6% max HP DoT timeline, L15R/L25R talents, orb range, autocast, BKB, dispel, illusions (build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, ControlKind, EffectId as Ef, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, item};
 
 #[test]

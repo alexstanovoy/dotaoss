@@ -21,7 +21,8 @@ impl Flight {
     fn new() -> Self {
         let mut config = mid_config();
         config.cheats = true;
-        let (mut game, _) = LocalMatch::new(&config, &[OrderDelay::NONE]).expect("a match");
+        let (mut game, _) =
+            LocalMatch::new_with(&crate::KITS, &config, &[OrderDelay::NONE]).expect("a match");
         let courier = game.world().seats[0].courier.expect("a courier");
         let seen = Tick::new(game.tick());
         let levels = OutgoingOrder::cheat(1, None, Cheat::Levels { count: 24 }, seen);

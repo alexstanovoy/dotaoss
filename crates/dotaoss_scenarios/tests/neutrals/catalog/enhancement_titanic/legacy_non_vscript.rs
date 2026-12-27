@@ -4,6 +4,7 @@
 
 use dotaoss_core::neutral_enchantment_level;
 use dotaoss_proto::{Fixed, HeroId, Order, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{Seat, TestServer, item};
 
 #[test]

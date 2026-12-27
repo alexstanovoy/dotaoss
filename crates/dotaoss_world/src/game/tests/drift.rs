@@ -1,6 +1,7 @@
 //! What a released server does when carrying an order out finds what its check ruled out: the action is given up, the
 //! drift counted, and the match goes on. The last test gives a match orders no player would, and none drifts.
 
+use crate::kits::LoneDruidKit2 as _;
 use dotaoss_core::rules::{MAX_ORDER_DELAY_TICKS, MAX_ORDERS_PER_TICK};
 use dotaoss_core::{Berth, GoldRange, rules};
 use dotaoss_proto::{
@@ -214,7 +215,7 @@ fn a_scan_without_a_charge_or_with_every_radar_looking_changes_nothing() {
 fn a_radar_does_not_find_a_hero_felled_earlier_in_the_tick() {
     let mut cfg = config();
     cfg.picks = picks(&[Team::Radiant, Team::Dire]);
-    let mut world = World::for_match(&cfg, cfg.rng());
+    let mut world = World::for_match(&crate::KITS, &cfg, cfg.rng());
     world.tick = world.schedule().horn + rules::SCAN_RECHARGE_TICKS * 8;
     let foe = world.seats[1].unit.expect("a hero");
     let look = |world: &mut World| {
@@ -791,7 +792,7 @@ fn a_reflected_cast_nested_too_deep_is_given_up() {
 fn a_hero_no_seat_is_free_for_is_not_created_and_a_players_seat_is_not_removed() {
     let mut cfg = config();
     cfg.picks = picks(&[Team::Radiant; dotaoss_proto::MAX_SEATS]);
-    let mut world = World::for_match(&cfg, cfg.rng());
+    let mut world = World::for_match(&crate::KITS, &cfg, cfg.rng());
     world.drifts.as_released();
     let before = world.hash();
     world.create_hero(HeroId::SVEN, Team::Dire, Vec2::from_ints(7000, 7000));
@@ -954,7 +955,9 @@ fn storm(seed: u64, ticks: u32) -> usize {
         base: draws.below(3) as u32,
         jitter: draws.below(3) as u32,
     };
-    let mut game = Match::from_config(&cfg, &[delay], crate::chat::SeatChat::Off).expect("a match");
+    let mut game =
+        Match::from_config_with(&crate::KITS, &cfg, &[delay], crate::chat::SeatChat::Off)
+            .expect("a match");
     let mut seq = 0;
     let mut admitted = 0;
     let gold = dotaoss_proto::CheatGold::new(90_000).expect("within a purse");

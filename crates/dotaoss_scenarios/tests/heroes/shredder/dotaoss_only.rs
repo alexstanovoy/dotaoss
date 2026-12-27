@@ -1,6 +1,7 @@
 //! What a player is told of how far Timbersaw's spells reach.
 
 use dotaoss_proto::{AbilityId as Ab, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]

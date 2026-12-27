@@ -2,6 +2,7 @@
 //! offered ONLY to Agility heroes in Tier 4 (`50:00`).
 
 use dotaoss_proto::HeroId;
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{Seat, TestServer, item};
 
 #[test]

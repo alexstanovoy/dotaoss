@@ -1,5 +1,7 @@
 //! Turn rates, initial facing, Force Staff, Hurricane Pike, leaps, fissure crossing, forced relocation, and TP landing.
 
+use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::ServerKits as _;
 use std::time::Duration;
 
 use dotaoss_core::CampKind;

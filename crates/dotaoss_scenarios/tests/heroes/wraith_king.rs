@@ -1,6 +1,7 @@
 //! Comprehensive Dota 7.42a (`build 7029`) oracle-verified black-box E2E tests for
 //! Wraith King (`npc_dota_hero_skeleton_king`).
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{

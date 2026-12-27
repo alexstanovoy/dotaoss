@@ -1,6 +1,7 @@
 //! Warpath (R) ranks, independent durations, caps, triggers, interactions, and kit combos (build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId, StatusFlags};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, item};
 
 use super::{bb_vs, face_permanently, fx};

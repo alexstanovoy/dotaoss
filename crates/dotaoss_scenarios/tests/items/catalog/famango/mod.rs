@@ -10,6 +10,7 @@
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 /// Healing Lotus restores `+125` HP and `+125` mana on self or ally within `400u`, enters a `5s`

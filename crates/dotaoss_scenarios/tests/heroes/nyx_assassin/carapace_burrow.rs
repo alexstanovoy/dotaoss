@@ -1,5 +1,6 @@
 //! Section D: E — Spiked Carapace (`nyx_assassin_spiked_carapace`) & Scepter Burrow (`nyx_assassin_burrow`).
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};

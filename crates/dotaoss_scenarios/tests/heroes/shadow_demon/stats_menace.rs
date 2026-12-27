@@ -4,6 +4,7 @@
 use dotaoss_proto::{
     AbilityId as Ab, ControlKind, EffectId as Ef, HeroId, StatusFlags, TalentSlot,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer};
 
 use super::fx;

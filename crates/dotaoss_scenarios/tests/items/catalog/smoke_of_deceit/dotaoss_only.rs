@@ -3,6 +3,7 @@
 
 use dotaoss_core::{Laying, effect_stat};
 use dotaoss_proto::EffectId as Ef;
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{effect, item};
 
 /// The change of move and attack speed `effect` has a row for, as Smoke of Deceit lays it.

@@ -1,6 +1,7 @@
 //! Base stats (every level 1..=30), L10L +175 HP talent, and Afterburner innate tests for Gyrocopter.
 
 use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId, ItemId, TalentSlot, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
 
 use super::{gyro_passive_vs, gyro_vs};

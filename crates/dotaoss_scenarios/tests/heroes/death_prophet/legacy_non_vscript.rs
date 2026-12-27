@@ -7,6 +7,7 @@ use dotaoss_proto::{
     AbilityId as Ab, EffectId as Ef, HeroId, Inflictor, ItemId, ReplayRecord, ServerMsg, Team,
     WorldView,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, SeatSpec, TestServer, arena_offset, east};
 
 use dotaoss_scenarios::helpers::{ab_hits, pvs_pudge, vs_pudge};

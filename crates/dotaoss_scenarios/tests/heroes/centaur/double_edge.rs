@@ -4,6 +4,7 @@
 //! enemy illusions, and BKB).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::{cw_passive_vs_axe, fx};

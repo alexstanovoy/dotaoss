@@ -8,6 +8,7 @@
 mod legacy_non_vscript;
 
 use dotaoss_proto::{AbilityId, ControlKind, HeroId, Target, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, item};
 
 use dotaoss_scenarios::helpers::fx;

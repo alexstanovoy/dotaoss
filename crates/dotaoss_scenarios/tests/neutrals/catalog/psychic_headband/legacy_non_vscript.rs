@@ -2,6 +2,7 @@
 //! (`item_psychic_headband`).
 
 use dotaoss_proto::{Fixed, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, item, neutral_tier_of,
 };

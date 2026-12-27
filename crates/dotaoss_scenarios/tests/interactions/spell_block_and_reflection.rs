@@ -8,6 +8,7 @@ use dotaoss_proto::HeroId;
 use dotaoss_proto::RejectReason;
 use dotaoss_proto::StatusFlags;
 use dotaoss_proto::TalentSlot;
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::ab_key as ab;
 use dotaoss_scenarios::helpers::arena_all;
 use dotaoss_scenarios::helpers::hero_key as hero;

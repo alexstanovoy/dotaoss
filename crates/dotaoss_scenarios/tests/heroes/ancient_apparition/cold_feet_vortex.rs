@@ -1,5 +1,6 @@
 //! Ancient Apparition Q (Cold Feet) and W (Ice Vortex) E2E scenarios.
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};

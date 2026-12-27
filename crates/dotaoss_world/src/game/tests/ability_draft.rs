@@ -49,7 +49,7 @@ fn seats_5v5() -> Vec<(SlotId, Team)> {
         .collect()
 }
 
-pub(super) fn ad_match_config(picks: Vec<Pick>, cheats: bool) -> MatchConfig {
+pub fn ad_match_config(picks: Vec<Pick>, cheats: bool) -> MatchConfig {
     let map = MapId(1);
     MatchConfig {
         match_id: 0xAD742,
@@ -476,7 +476,7 @@ fn world_and_local_match_reject_invalid_drafted_kits() {
 
     // 1. Wrong kit count
     assert_eq!(
-        World::new_ability_draft(&cfg, &[]).err(),
+        World::new_ability_draft(&crate::KITS, &cfg, &[]).err(),
         Some(MatchConfigError::DraftedKit {
             error: DraftKitError::KitCountMismatch {
                 expected: 2,
@@ -488,6 +488,7 @@ fn world_and_local_match_reject_invalid_drafted_kits() {
     // 2. Unknown seat
     assert_eq!(
         World::new_ability_draft(
+            &crate::KITS,
             &cfg,
             &[
                 DraftedKit::new(SlotId::of::<0>(), vec![AbilityId::EARTH_SPIKE]),
@@ -505,6 +506,7 @@ fn world_and_local_match_reject_invalid_drafted_kits() {
     // 3. Duplicate seat
     assert_eq!(
         World::new_ability_draft(
+            &crate::KITS,
             &cfg,
             &[
                 DraftedKit::new(SlotId::of::<0>(), vec![AbilityId::EARTH_SPIKE]),
@@ -522,6 +524,7 @@ fn world_and_local_match_reject_invalid_drafted_kits() {
     // 4. Empty kit
     assert_eq!(
         World::new_ability_draft(
+            &crate::KITS,
             &cfg,
             &[
                 DraftedKit::new(SlotId::of::<0>(), vec![]),
@@ -542,6 +545,7 @@ fn world_and_local_match_reject_invalid_drafted_kits() {
         .collect();
     assert_eq!(
         World::new_ability_draft(
+            &crate::KITS,
             &cfg,
             &[
                 DraftedKit::new(SlotId::of::<0>(), too_many),
@@ -560,6 +564,7 @@ fn world_and_local_match_reject_invalid_drafted_kits() {
     // 6. Duplicate ability in kit
     assert_eq!(
         World::new_ability_draft(
+            &crate::KITS,
             &cfg,
             &[
                 DraftedKit::new(SlotId::of::<0>(), vec![AbilityId::HEX, AbilityId::HEX]),
@@ -578,6 +583,7 @@ fn world_and_local_match_reject_invalid_drafted_kits() {
     // 7. Invalid ability id (out-of-range or standalone linked sub-ability)
     assert_eq!(
         World::new_ability_draft(
+            &crate::KITS,
             &cfg,
             &[
                 DraftedKit::new(SlotId::of::<0>(), vec![AbilityId(9999)]),
@@ -599,6 +605,7 @@ fn world_and_local_match_reject_invalid_drafted_kits() {
     ] {
         assert_eq!(
             World::new_ability_draft(
+                &crate::KITS,
                 &cfg,
                 &[
                     DraftedKit::new(SlotId::of::<0>(), vec![sub]),
@@ -637,7 +644,7 @@ fn world_and_local_match_reject_invalid_drafted_kits() {
         ),
     ];
     let (mut local, streams) =
-        LocalMatch::new_ability_draft(&cfg, &valid_kits, &[OrderDelay::NONE; 2])
+        LocalMatch::new_ability_draft_with(&crate::KITS, &cfg, &valid_kits, &[OrderDelay::NONE; 2])
             .expect("valid LocalMatch::new_ability_draft");
     assert_eq!(streams.len(), 2);
     let empty: [&[OutgoingOrder]; 2] = [&[], &[]];
@@ -686,7 +693,8 @@ fn auto_ability_draft_replaces_cfg_picks_with_drafted_hero_bodies() {
         "drafted hero bodies from pool must be distinct"
     );
 
-    let world = World::new_ability_draft(&cfg, &kits).expect("AD world from auto draft");
+    let world =
+        World::new_ability_draft(&crate::KITS, &cfg, &kits).expect("AD world from auto draft");
     assert_eq!(world.seats[0].hero, expected_picks[0].hero);
     assert_eq!(world.seats[1].hero, expected_picks[1].hero);
     assert_eq!(cfg.info().picks, expected_picks);
@@ -732,7 +740,7 @@ fn spectre_bane_draft(basics: [AbilityId; 3], ultimate: AbilityId) -> (World, Ma
             AbilityId::FINGER_OF_DEATH,
         ),
     ];
-    let mut world = World::new_ability_draft(&cfg, &kits).expect("draft world");
+    let mut world = World::new_ability_draft(&crate::KITS, &cfg, &kits).expect("draft world");
     world.all_vision = true;
     let hero = world.seats[0].unit.unwrap();
     world.level.insert(hero, Level(30));
@@ -885,7 +893,7 @@ fn a_draft_kit_cannot_overbook_simultaneous_buttons() {
 }
 
 #[test]
-pub(super) fn lina_ticks_drafted_battle_hunger_and_procs_counter_helix() {
+pub fn lina_ticks_drafted_battle_hunger_and_procs_counter_helix() {
     use crate::game::carriers::Carrier;
     use AbilityId as Ab;
     use dotaoss_core::ModifierKind;
@@ -954,7 +962,7 @@ fn carrier_index_follows_book_replacement_expiry_and_slot_reuse() {
     use crate::game::{AbilityBook, AbilityState, Modifier, Modifiers};
     use dotaoss_core::ModifierKind;
 
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let first = world.spawn();
     let second = world.spawn();
     let id = AbilityId::COUNTER_HELIX;

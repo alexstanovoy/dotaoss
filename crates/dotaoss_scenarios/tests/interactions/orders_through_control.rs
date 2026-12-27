@@ -1,6 +1,7 @@
 //! What becomes of a standing order when a control or a forced motion cuts across it: the cast
 //! that was under way, the walk, and the attack on a target that cannot be attacked for a while.
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{ControlKind, Fixed, HeroId, ItemId, Vec2};

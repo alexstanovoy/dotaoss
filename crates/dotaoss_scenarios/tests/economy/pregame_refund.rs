@@ -1,6 +1,7 @@
 //! How long what was bought before the start sells for its full price.
 
 use dotaoss_proto::{HeroId, Ticks};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 /// What the shop pays for Blades of Attack (450) bought at the second `bought`, at each of the

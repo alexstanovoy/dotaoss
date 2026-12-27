@@ -18,8 +18,8 @@ use dotaoss_proto::{
     SeatOrder, ServerMsg, SlotId, StatusFlags, Target, Team, Tick, TickRate, Ticks, UnitKind,
     UnitView, Vec2, WorldView,
 };
-use dotaoss_world::local::LocalMatch;
-use dotaoss_world::{MatchConfig, OrderDelay};
+use dotaoss_sim::local::LocalMatch;
+use dotaoss_sim::{MatchConfig, OrderDelay};
 
 use crate::actor::{ActorCmd, SeatHandle, UnitHandle};
 use crate::diag::{format_duration, format_unit_summary, status_names};
@@ -283,6 +283,7 @@ pub(crate) type OwnedRecHandle = (Rc<RefCell<ScenarioRecorder>>, Rc<Cell<u32>>, 
 
 impl TestServer {
     pub(crate) fn start_internal(
+        kit_calls: &'static dotaoss_sim::KitCalls,
         cfg: &MatchConfig,
         ability_draft: Option<&[DraftedKit]>,
         delays: &[OrderDelay],
@@ -290,10 +291,12 @@ impl TestServer {
         with_spectator: bool,
     ) -> (Self, Vec<SeatHandle>) {
         let (local, opening) = match (ability_draft, recorded || with_spectator) {
-            (Some(kits), true) => LocalMatch::new_ability_draft_recorded(cfg, kits, delays),
-            (Some(kits), false) => LocalMatch::new_ability_draft(cfg, kits, delays),
-            (None, true) => LocalMatch::new_recorded(cfg, delays),
-            (None, false) => LocalMatch::new(cfg, delays),
+            (Some(kits), true) => {
+                LocalMatch::new_ability_draft_recorded_with(kit_calls, cfg, kits, delays)
+            }
+            (Some(kits), false) => LocalMatch::new_ability_draft_with(kit_calls, cfg, kits, delays),
+            (None, true) => LocalMatch::new_recorded_with(kit_calls, cfg, delays),
+            (None, false) => LocalMatch::new_with(kit_calls, cfg, delays),
         }
         .expect("dotaoss_testkit: LocalMatch failed to start");
 

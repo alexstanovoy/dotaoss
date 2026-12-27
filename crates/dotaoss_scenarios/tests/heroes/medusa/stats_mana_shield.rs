@@ -2,6 +2,7 @@
 //! (`medusa_mana_shield`, Dota 7.42a build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer};
 
 use super::fx;

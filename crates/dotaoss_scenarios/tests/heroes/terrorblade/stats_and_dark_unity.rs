@@ -3,6 +3,7 @@
 //! 0.5s linger, Manta illusions, and Break) for Terrorblade.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::{fx, tb_passive_vs_pudge};

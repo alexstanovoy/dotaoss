@@ -2,6 +2,7 @@
 //! Tempest Double coverage for Brick (`item_brick`, Dota 7.42a build 7029).
 
 use dotaoss_proto::{HeroId, ItemSlot, Order, RejectReason, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, item, neutral_tier_of};
 
 #[test]

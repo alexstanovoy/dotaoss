@@ -1,5 +1,7 @@
 //! Neutral creep active spell casting — wild camp AI triggers and player-controlled casts.
 
+use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::ServerKits as _;
 use std::time::Duration;
 
 use dotaoss_core::{

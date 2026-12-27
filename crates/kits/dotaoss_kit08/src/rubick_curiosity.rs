@@ -1,0 +1,201 @@
+use crate::kits::RubickKit;
+use dotaoss_core::heroes::rubick::data::{RUBICK_CURIOSITY_V, RUBICK_SPELL_STEAL_V};
+use dotaoss_core::{Dispel, ModifierKind, StatDelta, rules};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef};
+use dotaoss_sim::engine::Entity;
+use dotaoss_sim::game::carriers::Carrier;
+use dotaoss_sim::game::{
+    CuriosityCharge, CuriosityKills, MAX_CURIOSITY_CHARGES, MAX_CURIOSITY_HOLDERS, RemovalReason,
+    World,
+};
+
+#[dotaoss_derive::kit(RubickCuriosityKit)]
+impl World {
+    /// Keeps each holder's Curiosity count shown and settles watched enemies' deaths.
+    pub fn sync_curiosity(&mut self) {
+        self.settle_curiosity_charges();
+        let holders = self.rubick_passive_holders(Ab::CURIOSITY, Ef::CURIOSITY);
+        for &unit in &holders {
+            let stacks = self.curiosity_stacks(unit);
+            self.keep_curiosity(unit, stacks);
+        }
+        self.entity_scratch.recycle(holders);
+    }
+
+    /// Notes the holder's latest damage on each watched hero; a watched hero that fell within the
+    /// grace period of that damage leaves its stacks for good. Expired charges end.
+    fn settle_curiosity_charges(&mut self) {
+        let now = self.tick;
+        let mut charges = std::mem::take(&mut self.rubick.curiosity);
+        let mut credited = [None; MAX_CURIOSITY_HOLDERS];
+        let mut count = 0;
+        charges.retain_mut(|charge| {
+            charge.damaged_at = self.curiosity_damage_at(*charge).or(charge.damaged_at);
+            if self.alive(charge.from) {
+                return charge.expires_at > now;
+            }
+            let grace = self.lv_ticks(charge.holder, &RUBICK_CURIOSITY_V.grace_period, 0);
+            let pair = Some((charge.holder, charge.from));
+            let fresh = !credited[..count].contains(&pair) && count < credited.len();
+            if fresh
+                && charge
+                    .damaged_at
+                    .is_some_and(|at| now.saturating_sub(at) <= grace + 1)
+            {
+                // One death of a watched hero is one kill, however many casts were watched.
+                credited[count] = pair;
+                count += 1;
+                self.add_curiosity_kill(charge.holder);
+            }
+            false
+        });
+        charges.append(&mut self.rubick.curiosity);
+        self.rubick.curiosity = charges;
+    }
+
+    /// Keeps damage from killing blows before the fall spends the seat's damage ledger.
+    pub fn remember_curiosity_damage(&mut self) {
+        let mut charges = std::mem::take(&mut self.rubick.curiosity);
+        for charge in &mut charges {
+            charge.damaged_at = self.curiosity_damage_at(*charge).or(charge.damaged_at);
+        }
+        self.rubick.curiosity = charges;
+    }
+
+    /// The last tick the seat ledger of `charge.from` shows damage by the holder's seat.
+    fn curiosity_damage_at(&self, charge: CuriosityCharge) -> Option<u32> {
+        let by = self.owner_seat_of(charge.holder)?;
+        let seat = self.seat_of(charge.from)?;
+        self.seats[seat]
+            .hurt_by
+            .iter()
+            .find(|held| held.by == by)
+            .and_then(|held| held.damage_at)
+    }
+
+    fn add_curiosity_kill(&mut self, holder: Entity) {
+        let gained = self.lv_int(holder, &RUBICK_CURIOSITY_V.curiosity_per_kill, 0);
+        let gained = u16::try_from(gained.max(0)).unwrap_or(0);
+        let kills = &mut self.rubick.kills;
+        if let Some(row) = kills.iter_mut().find(|row| row.holder == holder) {
+            row.stacks = row.stacks.saturating_add(gained);
+        } else if kills.len() < MAX_CURIOSITY_HOLDERS {
+            kills.push(CuriosityKills {
+                holder,
+                stacks: gained,
+            });
+        }
+    }
+
+    pub fn curiosity_stacks(&self, unit: Entity) -> u16 {
+        if !self.alive(unit)
+            || !self.passive_active(unit, Ab::CURIOSITY)
+            || self.carried_level(unit, Ab::CURIOSITY) == 0
+        {
+            return 0;
+        }
+        let data = &RUBICK_CURIOSITY_V;
+        let per_level = self.lv_int(unit, &data.curiosity_per_level, 0).max(0);
+        // An illusion has what a first level gives and none of what its hero gathered.
+        let level = if self.wears_illusion(unit) {
+            1
+        } else {
+            self.level.get(unit).map_or(1, |level| i32::from(level.0))
+        };
+        let state = &self.rubick;
+        let seen: i32 = state
+            .curiosity
+            .iter()
+            .filter(|charge| charge.holder == unit)
+            .map(|charge| i32::from(charge.stacks))
+            .sum();
+        let kept = state
+            .kills
+            .iter()
+            .find(|row| row.holder == unit)
+            .map_or(0, |row| i32::from(row.stacks));
+        let total = per_level * level + seen + kept;
+        u16::try_from(total.clamp(0, i32::from(u16::MAX))).unwrap_or(0)
+    }
+
+    fn keep_curiosity(&mut self, unit: Entity, stacks: u16) {
+        let kind = (stacks > 0).then_some(ModifierKind::stacks_mod(
+            Ef::CURIOSITY,
+            Dispel::No,
+            stacks,
+            u16::MAX,
+            StatDelta::ZERO,
+        ));
+        let held = self.modifiers.get(unit).and_then(|on_it| {
+            on_it
+                .active()
+                .find(|held| held.kind.effect_id() == Ef::CURIOSITY)
+                .map(|held| dotaoss_core::DeltaModifier {
+                    kind: held.kind,
+                    delta: self.modifiers.delta(held),
+                })
+        });
+        if held == kind {
+            return;
+        }
+        self.remove_effect(unit, RemovalReason::Teardown, Ef::CURIOSITY);
+        if let Some(kind) = kind {
+            self.apply_ability_mod(unit, kind, Some(unit), Ab::CURIOSITY, None);
+        }
+        self.ensure_stats(unit);
+    }
+
+    /// Curiosity watches enemy heroes cast within `charge_radius` of a holder that sees them.
+    pub fn note_curiosity_cast(&mut self, caster: Entity) {
+        if !self.is_non_illusion_hero(caster)
+            || !self.has_carriers(&[Carrier::Ability(Ab::CURIOSITY)])
+        {
+            return;
+        }
+        let Some(from) = self.pos(caster) else {
+            return;
+        };
+        let holders = self.snapshot_carrier(Carrier::Ability(Ab::CURIOSITY), false);
+        for &holder in &holders {
+            let reach = rules::units(self.lv_aoe(holder, &RUBICK_CURIOSITY_V.charge_radius, 0));
+            let watching = self.alive(holder)
+                && self.is_foe(holder, caster)
+                && self.can_see_of(holder, caster)
+                && self.pos(holder).is_some_and(|at| at.within(from, reach));
+            if watching {
+                self.add_curiosity_charge(holder, caster, 1000);
+            }
+        }
+        self.entity_scratch.recycle(holders);
+    }
+
+    /// Spell Steal counts the stolen spell as a cast its thief watched, by `curiosity_steal_factor`.
+    pub fn note_curiosity_steal(&mut self, thief: Entity, donor: Entity) {
+        if self.carried_level(thief, Ab::CURIOSITY) == 0 || !self.entities.contains(donor) {
+            return;
+        }
+        let rank = usize::from(self.carried_level(thief, Ab::SPELL_STEAL).max(1) - 1);
+        let factor = RUBICK_SPELL_STEAL_V.curiosity_steal_factor.at(rank).0;
+        self.add_curiosity_charge(thief, donor, factor);
+    }
+
+    /// Adds a watched cast worth `factor_milli` thousandths of `curiosity_per_spell_cast`.
+    fn add_curiosity_charge(&mut self, holder: Entity, from: Entity, factor_milli: i32) {
+        if self.rubick.curiosity.len() >= MAX_CURIOSITY_CHARGES {
+            return;
+        }
+        let data = &RUBICK_CURIOSITY_V;
+        let per_cast = self
+            .lv_int(holder, &data.curiosity_per_spell_cast, 0)
+            .max(0);
+        let stacks = u16::try_from(per_cast * factor_milli.max(0) / 1000).unwrap_or(0);
+        let ticks = self.lv_ticks(holder, &data.curiosity_duration, 0);
+        self.rubick.curiosity.push(CuriosityCharge {
+            holder,
+            from,
+            stacks,
+            expires_at: self.tick + ticks,
+            damaged_at: None,
+        });
+    }
+}

@@ -20,6 +20,8 @@ members = [
     "crates/dotaoss_server",
     "crates/dotaoss_testkit",
     "crates/dotaoss_wire",
+    "crates/dotaoss_sim",
+    "crates/kits/*",
     "crates/dotaoss_world",
 ]
 # dotaoss_dem_convert, dotaoss_radovid, dotaoss_gym and dotaoss_lua are helpers and hosts for client and bot writers and stay out of a plain cargo build and
@@ -38,6 +40,17 @@ default-members = [
     "crates/dotaoss_server",
     "crates/dotaoss_testkit",
     "crates/dotaoss_wire",
+    "crates/dotaoss_sim",
+    "crates/kits/dotaoss_kit01",
+    "crates/kits/dotaoss_kit02",
+    "crates/kits/dotaoss_kit03",
+    "crates/kits/dotaoss_kit04",
+    "crates/kits/dotaoss_kit05",
+    "crates/kits/dotaoss_kit06",
+    "crates/kits/dotaoss_kit07",
+    "crates/kits/dotaoss_kit08",
+    "crates/kits/dotaoss_kit09",
+    "crates/kits/dotaoss_kit10",
     "crates/dotaoss_world",
 ]
 
@@ -78,6 +91,17 @@ radovid_proto = { path = "../radovid/crates/radovid_proto", default-features = f
 dotaoss_server = { path = "crates/dotaoss_server", version = "=0.1.0", default-features = false }
 dotaoss_testkit = { path = "crates/dotaoss_testkit", version = "=0.1.0", default-features = false }
 dotaoss_wire = { path = "crates/dotaoss_wire", version = "=0.1.0", default-features = false }
+dotaoss_sim = { path = "crates/dotaoss_sim", version = "=0.1.0", default-features = false }
+dotaoss_kit01 = { path = "crates/kits/dotaoss_kit01", version = "=0.1.0", default-features = false }
+dotaoss_kit02 = { path = "crates/kits/dotaoss_kit02", version = "=0.1.0", default-features = false }
+dotaoss_kit03 = { path = "crates/kits/dotaoss_kit03", version = "=0.1.0", default-features = false }
+dotaoss_kit04 = { path = "crates/kits/dotaoss_kit04", version = "=0.1.0", default-features = false }
+dotaoss_kit05 = { path = "crates/kits/dotaoss_kit05", version = "=0.1.0", default-features = false }
+dotaoss_kit06 = { path = "crates/kits/dotaoss_kit06", version = "=0.1.0", default-features = false }
+dotaoss_kit07 = { path = "crates/kits/dotaoss_kit07", version = "=0.1.0", default-features = false }
+dotaoss_kit08 = { path = "crates/kits/dotaoss_kit08", version = "=0.1.0", default-features = false }
+dotaoss_kit09 = { path = "crates/kits/dotaoss_kit09", version = "=0.1.0", default-features = false }
+dotaoss_kit10 = { path = "crates/kits/dotaoss_kit10", version = "=0.1.0", default-features = false }
 dotaoss_world = { path = "crates/dotaoss_world", version = "=0.1.0", default-features = false }
 rand_chacha = { version = "=0.10.0", default-features = false }
 criterion = { version = "=0.8.2", default-features = false }

@@ -15,44 +15,104 @@ const CEILINGS: [(&str, usize); 38] = [
     ("components/transform.rs", 2),
     ("owned_effect.rs", 1),
     ("specialist.rs", 2),
-    ("systems/ancient_apparition.rs", 2),
-    ("systems/bristleback.rs", 1),
-    ("systems/dark_willow.rs", 2),
-    ("systems/dawnbreaker.rs", 3),
-    ("systems/earth_spirit.rs", 3),
-    ("systems/ember_spirit.rs", 1),
-    ("systems/furion.rs", 1),
-    ("systems/grimstroke.rs", 1),
-    ("systems/hoodwink.rs", 3),
-    ("systems/invoker_ticks.rs", 1),
-    ("systems/kunkka.rs", 3),
-    ("systems/magnataur.rs", 1),
-    ("systems/mars.rs", 1),
-    ("systems/medusa.rs", 2),
-    ("systems/mirana.rs", 1),
-    ("systems/muerta.rs", 1),
-    ("systems/nyx_assassin.rs", 1),
-    ("systems/phoenix.rs", 1),
-    ("systems/ringmaster.rs", 3),
-    ("systems/rubick_steal.rs", 1),
-    ("systems/shadow_shaman.rs", 1),
-    ("systems/shredder.rs", 1),
-    ("systems/spectre.rs", 1),
-    ("systems/storm_spirit.rs", 1),
-    ("systems/techies.rs", 3),
-    ("systems/templar_assassin.rs", 2),
-    ("systems/tinker.rs", 2),
-    ("systems/tiny.rs", 1),
-    ("systems/treant.rs", 1),
-    ("systems/tusk.rs", 2),
-    ("systems/venomancer.rs", 1),
-    ("systems/viper.rs", 1),
-    ("systems/void_spirit.rs", 1),
-    ("systems/weaver.rs", 3),
+    ("kits/dotaoss_kit01/ancient_apparition.rs", 2),
+    ("kits/dotaoss_kit02/bristleback.rs", 1),
+    ("kits/dotaoss_kit02/dark_willow.rs", 2),
+    ("kits/dotaoss_kit02/dawnbreaker.rs", 3),
+    ("kits/dotaoss_kit03/earth_spirit.rs", 3),
+    ("kits/dotaoss_kit03/ember_spirit.rs", 1),
+    ("kits/dotaoss_kit03/furion.rs", 1),
+    ("kits/dotaoss_kit04/grimstroke.rs", 1),
+    ("kits/dotaoss_kit04/hoodwink.rs", 3),
+    ("kits/dotaoss_kit04/invoker_ticks.rs", 1),
+    ("kits/dotaoss_kit04/kunkka.rs", 3),
+    ("kits/dotaoss_kit05/magnataur.rs", 1),
+    ("kits/dotaoss_kit05/mars.rs", 1),
+    ("kits/dotaoss_kit06/medusa.rs", 2),
+    ("kits/dotaoss_kit06/mirana.rs", 1),
+    ("kits/dotaoss_kit06/muerta.rs", 1),
+    ("kits/dotaoss_kit06/nyx_assassin.rs", 1),
+    ("kits/dotaoss_kit07/phoenix.rs", 1),
+    ("kits/dotaoss_kit07/ringmaster.rs", 3),
+    ("kits/dotaoss_kit08/rubick_steal.rs", 1),
+    ("kits/dotaoss_kit08/shadow_shaman.rs", 1),
+    ("kits/dotaoss_kit08/shredder.rs", 1),
+    ("kits/dotaoss_kit08/spectre.rs", 1),
+    ("kits/dotaoss_kit09/storm_spirit.rs", 1),
+    ("kits/dotaoss_kit09/techies.rs", 3),
+    ("kits/dotaoss_kit09/templar_assassin.rs", 2),
+    ("kits/dotaoss_kit09/tinker.rs", 2),
+    ("kits/dotaoss_kit09/tiny.rs", 1),
+    ("kits/dotaoss_kit09/treant.rs", 1),
+    ("kits/dotaoss_kit09/tusk.rs", 2),
+    ("kits/dotaoss_kit10/venomancer.rs", 1),
+    ("kits/dotaoss_kit10/viper.rs", 1),
+    ("kits/dotaoss_kit10/void_spirit.rs", 1),
+    ("kits/dotaoss_kit10/weaver.rs", 3),
 ];
 
+fn crates_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("crates directory")
+        .to_path_buf()
+}
+
 fn game_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("src/game")
+    crates_root().join("dotaoss_sim/src/game")
+}
+
+fn resolve_entry(path: &str) -> PathBuf {
+    if let Some(rest) = path.strip_prefix("kits/") {
+        let (kit, file) = rest.split_once('/').expect("kits/<crate>/<file>");
+        crates_root().join("kits").join(kit).join("src").join(file)
+    } else {
+        game_root().join(path)
+    }
+}
+
+fn collect_all_sources() -> Vec<(String, PathBuf)> {
+    let root = game_root();
+    let mut sim_files = Vec::new();
+    rust_files(&root, &mut sim_files).unwrap();
+    let mut out: Vec<(String, PathBuf)> = sim_files
+        .into_iter()
+        .map(|file| {
+            let rel = file
+                .strip_prefix(&root)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
+            (rel, file)
+        })
+        .collect();
+    let kits_dir = crates_root().join("kits");
+    let mut kit_crates: Vec<PathBuf> = fs::read_dir(&kits_dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.is_dir())
+        .collect();
+    kit_crates.sort_unstable();
+    for kit_crate in kit_crates {
+        let kit_name = kit_crate
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        let kit_src = kit_crate.join("src");
+        let mut kit_files = Vec::new();
+        rust_files(&kit_src, &mut kit_files).unwrap();
+        for file in kit_files {
+            let rel = file
+                .strip_prefix(&kit_src)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
+            out.push((format!("kits/{kit_name}/{rel}"), file));
+        }
+    }
+    out.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    out
 }
 
 fn rust_files(directory: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
@@ -104,17 +164,8 @@ fn raw_writes(source: &str) -> usize {
 
 #[test]
 fn positions_are_written_through_a_step_or_a_placement() {
-    let root = game_root();
-    let mut files = Vec::new();
-    rust_files(&root, &mut files).unwrap();
-    files.sort_unstable();
     let mut over = Vec::new();
-    for file in files {
-        let path = file
-            .strip_prefix(&root)
-            .unwrap()
-            .to_string_lossy()
-            .replace('\\', "/");
+    for (path, file) in collect_all_sources() {
         let ceiling = CEILINGS
             .iter()
             .find(|(name, _)| *name == path)
@@ -136,9 +187,8 @@ fn positions_are_written_through_a_step_or_a_placement() {
 
 #[test]
 fn the_ceilings_are_tight() {
-    let root = game_root();
     for (path, ceiling) in CEILINGS {
-        let actual = raw_writes(&fs::read_to_string(root.join(path)).unwrap());
+        let actual = raw_writes(&fs::read_to_string(resolve_entry(path)).unwrap());
         assert_eq!(
             actual, ceiling,
             "{path}: lower its ceiling to the writes it has"

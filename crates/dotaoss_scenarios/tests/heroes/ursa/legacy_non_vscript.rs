@@ -3,6 +3,8 @@
 
 use dotaoss_core::exact_attack_speed;
 use dotaoss_proto::{DraftedKit, RulePreset, SlotId};
+use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_scenarios::helpers::prelude::*;
 
 fn me() -> Seat {

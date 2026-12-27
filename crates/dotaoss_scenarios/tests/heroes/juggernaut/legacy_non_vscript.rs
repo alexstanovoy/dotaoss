@@ -3,6 +3,7 @@
 //! Omnislash 150ms grace period with teleporting target, and Bladeform creep-damage reset.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, Team, UnitKind};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east, east};
 
 #[test]

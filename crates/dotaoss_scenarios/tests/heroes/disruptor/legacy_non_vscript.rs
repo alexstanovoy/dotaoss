@@ -5,6 +5,7 @@
 use dotaoss_proto::{
     AbilityId as Ab, ControlKind, EffectId as Ef, HeroId, ObjectiveKind, ObjectiveSet,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, SeatSpec, TestServer, arena_east, dist_units, east,
 };

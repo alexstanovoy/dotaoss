@@ -1,6 +1,7 @@
 //! Berserker's Blood (E) nonlinear MR/regen/AS scaling, L20R talent, Break, and Shard Cauterize (build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer};
 
 #[test]

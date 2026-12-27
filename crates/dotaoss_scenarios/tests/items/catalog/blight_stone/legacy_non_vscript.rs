@@ -2,6 +2,7 @@
 //! (`item_blight_stone`).
 
 use dotaoss_proto::{EffectId, Fixed, HeroId, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, offset};
 
 #[test]

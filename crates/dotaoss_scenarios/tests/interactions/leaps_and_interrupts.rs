@@ -2,6 +2,7 @@
 //! against Dota 7.42a (build 7029).
 
 use dotaoss_proto::{EffectId, Fixed, ForcedPhase, HeroId, ItemId, StatusFlags, Vec2};
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::{ab_key as ab, hero_key as hero};
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset,

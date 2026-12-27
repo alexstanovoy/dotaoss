@@ -1,5 +1,6 @@
 //! Spell Steal (`rubick_spell_steal`) tests for Rubick (`npc_dota_hero_rubick`).
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, TalentSlot};

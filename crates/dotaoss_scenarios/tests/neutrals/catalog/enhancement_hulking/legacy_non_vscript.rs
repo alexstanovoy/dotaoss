@@ -2,6 +2,7 @@
 //! `item_enhancement_hulking`.
 
 use dotaoss_proto::HeroId;
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{Seat, TestServer, item};
 
 #[test]

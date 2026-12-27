@@ -2,6 +2,7 @@
 //! sellback parity tests for Abyssal Blade (`item_abyssal_blade`).
 
 use dotaoss_proto::{HeroId, Order, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]

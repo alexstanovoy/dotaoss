@@ -3,6 +3,7 @@
 //! Curio boost cannot be oracle-verified.
 
 use dotaoss_proto::{AbilityId as Ab, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east, item, neutral_tier_of};
 
 #[test]

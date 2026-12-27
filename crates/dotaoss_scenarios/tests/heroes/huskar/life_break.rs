@@ -1,6 +1,7 @@
 //! Life Break (R) ranks, CD/L20L, damage/L25L, self-cost MR vs 80% immunity_resist, slow/L10L, Scepter range/taunt, BKB, Linken's, Lotus, interrupts (build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId, ItemSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_offset, item,
 };

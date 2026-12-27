@@ -1,6 +1,7 @@
 //! Base stats (L1–30), L10 talents (+4 Armor, +1.5 Mana Regen), and Defilement innate for Leshrac.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::{fx, leshrac_passive_vs_axe};

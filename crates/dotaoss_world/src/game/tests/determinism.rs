@@ -281,7 +281,7 @@ fn replay_with(
     project_sides: bool,
 ) -> (Vec<(u32, u64, u64)>, Option<u64>) {
     let cfg = config(pinned);
-    let mut world = World::for_match(&cfg, cfg.rng());
+    let mut world = World::for_match(&crate::KITS, &cfg, cfg.rng());
     let mut drivers: Vec<Driver> = (0..cfg.picks.len() as u64)
         .map(|slot| Driver {
             state: ((pinned.seed << 8) | (slot + 1)).wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1,
@@ -479,7 +479,7 @@ fn the_published_match_id_gives_away_neither_the_seed_nor_the_key() {
         cfg.master_key = secrets.master_key;
         cfg.stream = secrets.stream;
         cfg.match_id = secrets.match_id;
-        let mut world = World::for_match(&cfg, cfg.rng());
+        let mut world = World::for_match(&crate::KITS, &cfg, cfg.rng());
         while world.tick < CHECKPOINT_TICKS {
             world.advance_trusted(&[]);
         }
@@ -497,7 +497,7 @@ fn a_cloned_world_plays_on_as_the_original() {
         .find(|pinned| pinned.preset == RulePreset::SoloMid)
         .expect("a solo-mid match is pinned");
     let cfg = config(pinned);
-    let mut world = World::for_match(&cfg, cfg.rng());
+    let mut world = World::for_match(&crate::KITS, &cfg, cfg.rng());
     let mut drivers: Vec<Driver> = (0..cfg.picks.len() as u64)
         .map(|slot| Driver {
             state: ((pinned.seed << 8) | (slot + 1)).wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1,
@@ -564,7 +564,7 @@ fn print_blind_pins() {
 fn whatever_a_view_shows_an_order_on_it_may_name() {
     run_bounded(&PINS, |pinned| {
         let cfg = config(pinned);
-        let mut world = World::for_match(&cfg, cfg.rng());
+        let mut world = World::for_match(&crate::KITS, &cfg, cfg.rng());
         let mut drivers: Vec<Driver> = (0..cfg.picks.len() as u64)
             .map(|slot| Driver {
                 state: ((pinned.seed << 8) | (slot + 1)).wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1,

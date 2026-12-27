@@ -1,5 +1,6 @@
 //! Section C: W — Mind Flare (`nyx_assassin_jolt`).
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId, TalentSlot};

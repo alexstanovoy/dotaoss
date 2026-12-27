@@ -2,6 +2,7 @@
 //! rule for `item_heavy_blade` (Witchbane).
 
 use dotaoss_proto::{HeroId, ItemId, Order, RejectReason, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{Seat, TestServer, item};
 
 #[test]

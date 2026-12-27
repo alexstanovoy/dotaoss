@@ -1,6 +1,7 @@
 //! Shop stock, stack cap, and sellback tests for `item_enchanted_mango` (uses `Order::Buy` / gold reads).
 
 use dotaoss_proto::{HeroId, ItemSlot, Order, RejectReason, Team};
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::{DurationExt, TestServer, item};
 
 #[test]

@@ -12,6 +12,7 @@ mod teleportation_and_force_of_nature;
 mod wrath_of_nature;
 
 use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east,
 };

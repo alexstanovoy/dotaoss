@@ -13,6 +13,7 @@ mod mist_coil;
 mod stats_innate;
 
 use dotaoss_proto::{AbilityId as Ab, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{Seat, SeatHandle, TestServer};
 
 /// Held, no-auto-attack 1v1 arena: Radiant Abaddon vs Dire `foe` at `east(dx)`.

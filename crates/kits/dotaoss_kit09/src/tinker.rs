@@ -1,0 +1,962 @@
+use dotaoss_core::heroes::tinker::TURRET_UNITS;
+use dotaoss_core::heroes::tinker::data::{
+    TINKER_DEPLOY_TURRETS_V, TINKER_KEEN_TELEPORT_V, TINKER_LASER_V,
+    TINKER_MARCH_OF_THE_MACHINES_V, TINKER_WARP_GRENADE_V,
+};
+use dotaoss_core::{
+    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, UnitTargets, clamp_to_map,
+    point_along, rules,
+};
+use dotaoss_proto::{
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period,
+    RelocationCause, Target, Team, UnitKind, Vec2,
+};
+use dotaoss_sim::engine::Entity;
+use dotaoss_sim::game::systems::ground_wave::unit_dir_milli;
+use dotaoss_sim::game::systems::tinker::{
+    DeployedTurret, KeenTeleportChannel, MARCH_DISTANCE, MARCH_RATE, MARCH_STEP,
+    MAX_MARCH_BOTS_PER_OWNER, MAX_MARCH_ZONES_PER_OWNER, MAX_TURRET_DROPS_PER_OWNER,
+    MAX_TURRET_MISSILES_PER_OWNER, MAX_TURRETS_PER_OWNER, MarchBot, MarchZone,
+    SHRINK_RAY_DURATION_TICKS, SHRINK_RAY_MAX_STACKS, TurretDrop, TurretMissile,
+    WARP_FLARE_PROJECTILE_SPEED, WarpFlare, first_missile_wait, keen_scroll,
+};
+use dotaoss_sim::game::{
+    Allegiance, CastCx, CastResult, Pierce, Radius, RemovalReason, StatBonus, TrackingPayload,
+    TrackingProjectile, WENT_OFF, World, retain_state, wire_id,
+};
+
+#[dotaoss_derive::kit(TinkerKit)]
+impl World {
+    /// Q — Laser: Pure damage + 100% Blind; Scepter adds stacking Shrink Ray (-9% max/current HP);
+    /// L25R adds 300 AoE splash. Single Linken's/Lotus reflection via `BlockTiming::Cast`.
+    pub fn cast_laser(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
+        if self.item_wave_c.reflecting
+            && !self.resolve_unit_spell_target(caster, uc.target, Ab::LASER, true)
+        {
+            return WENT_OFF;
+        }
+        let dmg = self.lv_int(caster, &TINKER_LASER_V.laser_damage, level);
+        let blind_ticks = self.lv_ticks(caster, &TINKER_LASER_V.duration, level);
+        let blind = self.laid_stat(Ef::TINKER_LASER_BLIND, caster, level).delta;
+
+        self.apply_laser_hit(caster, uc.target, dmg, blind, blind_ticks);
+        self.apply_shrink_ray(caster, uc.target, level);
+
+        let aoe = self.lv_int(caster, &TINKER_LASER_V.radius_explosion, level);
+        if aoe > 0 {
+            let splash_pct = self.lv_int(caster, &TINKER_LASER_V.splash_pct, level);
+            let splash_dmg = dmg * splash_pct / 100;
+            for enemy in
+                self.enemy_area_targets(caster, uc.to, dotaoss_sim::game::Radius::aoe(aoe), true)
+            {
+                if enemy != uc.target {
+                    self.apply_laser_hit(caster, enemy, splash_dmg, blind, blind_ticks);
+                }
+            }
+        }
+        WENT_OFF
+    }
+
+    fn apply_laser_hit(
+        &mut self,
+        caster: Entity,
+        victim: Entity,
+        hit_dmg: i32,
+        blind: StatDelta,
+        blind_ticks: u32,
+    ) {
+        self.push_spell_hit(Some(caster), Ab::LASER, victim, hit_dmg, Dk::Pure);
+        self.lay_stat_mod(
+            victim,
+            Mk::stat_mod(Ef::TINKER_LASER_BLIND, blind, ModFlags::NONE),
+            caster,
+            Ab::LASER,
+            blind_ticks,
+        );
+    }
+
+    fn apply_shrink_ray(&mut self, caster: Entity, target: Entity, level: usize) {
+        // Dota 7.42a build 6997: Scepter Laser's Shrink Ray does not pierce debuff immunity
+        // and must not bank a dormant reduction to fire after immunity ends.
+        if self.is_debuff_immune(target) {
+            return;
+        }
+        let shrink_pct = self.lv_int(caster, &TINKER_LASER_V.scepter_reduction_pct, level);
+        if shrink_pct <= 0 {
+            return;
+        }
+        self.add_modifier_stacks(
+            target,
+            Some(caster),
+            Some(Inflictor::Ability(Ab::LASER)),
+            Ef::TINKER_SHRINK_RAY,
+            CoreDispel::Basic,
+            1,
+            SHRINK_RAY_MAX_STACKS,
+            StatDelta::ZERO,
+            Some(SHRINK_RAY_DURATION_TICKS),
+        );
+    }
+
+    /// W — March of the Machines: spawns bounded waves of clockwork bots dealing Magical damage
+    /// (and with Scepter, applying Repair Bots HoT to allied heroes).
+    pub fn cast_march_of_the_machines(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (origin, aim, _) = self.point_aimed(cast)?;
+        let owned = self
+            .tinker
+            .march_zones
+            .iter()
+            .filter(|z| z.owner == caster)
+            .count();
+        if owned >= MAX_MARCH_ZONES_PER_OWNER
+            && let Some(idx) = self
+                .tinker
+                .march_zones
+                .iter()
+                .position(|z| z.owner == caster)
+        {
+            self.tinker.march_zones.remove(idx);
+        }
+        let facing = self.facing_of(caster);
+        let (dx, dy, _) = unit_dir_milli(origin, aim, facing);
+        let dur = self
+            .lv_ticks(caster, &TINKER_MARCH_OF_THE_MACHINES_V.duration, level)
+            .clamp(1, u32::from(u16::MAX)) as u16;
+        let scepter = self.has_scepter(caster);
+        self.tinker.march_zones.push(MarchZone {
+            owner: caster,
+            origin,
+            dir_x_milli: dx as i16,
+            dir_y_milli: dy as i16,
+            ticks_left: dur,
+            spawn_accum: 0,
+            level: level as u8,
+            scepter,
+        });
+        WENT_OFF
+    }
+
+    /// E — Deploy Turrets: after `drop_delay`, impacts AoE (Magical damage + knockback, pushing
+    /// caster further if hit) and deploys 3 missile-firing turrets.
+    pub fn cast_deploy_turrets(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (_, aim, side) = self.point_aimed(cast)?;
+        self.owned_effects.records.ground_zones.trim_matches(
+            MAX_TURRET_DROPS_PER_OWNER - 1,
+            |zone| {
+                zone.owner == caster && zone.ability == Ab::DEPLOY_TURRETS && zone.impact.is_some()
+            },
+        );
+        let delay = self
+            .lv_ticks(caster, &TINKER_DEPLOY_TURRETS_V.drop_delay, level)
+            .max(1);
+        let radius = self.lv_int(caster, &TINKER_DEPLOY_TURRETS_V.drop_aoe_radius, level);
+        let scepter = self.has_scepter(caster);
+        self.spawn_ground_zone(dotaoss_sim::game::GroundZone {
+            fells_trees: true,
+            ..dotaoss_sim::game::GroundZone::new(
+                caster,
+                side,
+                Ab::DEPLOY_TURRETS,
+                clamp_to_map(aim),
+                radius,
+                delay,
+            )
+            .with_impact(
+                self.tick,
+                dotaoss_sim::game::GroundImpactPayload::Turret {
+                    level: level as u8,
+                    scepter,
+                },
+            )
+        });
+        WENT_OFF
+    }
+
+    /// D (Shard) — Warp Flare: deals Magical damage, teleports target away (further when closer),
+    /// slows MS, and reduces target's cast & attack range by 40% for 3s.
+    pub fn cast_warp_grenade(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
+        let range = self.ability_cast_range(caster, Ab::WARP_GRENADE, (level + 1) as u8, false);
+        let warp = WarpFlare {
+            origin: uc.from,
+            range: self.reach_of(caster, range),
+            level: level as u8,
+            damage: self.lv_int(caster, &TINKER_WARP_GRENADE_V.damage, level),
+            duration: self.lv_ticks(caster, &TINKER_WARP_GRENADE_V.debuff_duration, level),
+            reflected: self.item_wave_c.reflecting,
+        };
+        self.spawn_tracking_projectile(
+            uc.from,
+            uc.side,
+            TrackingProjectile {
+                owner: caster,
+                target: uc.target,
+                last_pos: uc.to,
+                speed: WARP_FLARE_PROJECTILE_SPEED,
+                disjointable: true,
+                payload: TrackingPayload::WarpFlare(warp),
+            },
+        );
+        WENT_OFF
+    }
+
+    pub fn warp_flare_impact(
+        &mut self,
+        missile: Entity,
+        projectile: TrackingProjectile,
+        warp: WarpFlare,
+    ) {
+        let TrackingProjectile {
+            owner,
+            target,
+            last_pos,
+            ..
+        } = projectile;
+        if !warp.reflected && self.alive(owner) {
+            self.reflect_ability_if_echo_shell(
+                owner,
+                Ab::WARP_GRENADE,
+                warp.level + 1,
+                Target::Unit(wire_id(target)),
+            );
+        }
+        if !self.resolve_unit_spell_target(owner, target, Ab::WARP_GRENADE, true) {
+            return;
+        }
+        self.emit_projectile_landed(
+            missile,
+            Inflictor::Ability(Ab::WARP_GRENADE),
+            owner,
+            target,
+            last_pos,
+        );
+        self.magic_hit(owner, Ab::WARP_GRENADE, target, warp.damage);
+        if !self.blocks_instant_effect(target, false)
+            && !self.is_spell_blocked(target, false)
+            && !self
+                .stats
+                .get(target)
+                .is_some_and(|stats| stats.forced_move_immune)
+        {
+            self.displace_warp_target(target, last_pos, warp);
+        }
+        self.apply_warp_debuff(owner, target, warp);
+    }
+
+    fn apply_warp_debuff(&mut self, owner: Entity, target: Entity, warp: WarpFlare) {
+        self.lay_stat_mod(
+            target,
+            Mk::stat_mod(
+                Ef::TINKER_WARP_GRENADE,
+                self.laid_stat(Ef::TINKER_WARP_GRENADE, owner, usize::from(warp.level))
+                    .delta,
+                ModFlags::NONE,
+            ),
+            owner,
+            Ab::WARP_GRENADE,
+            warp.duration,
+        );
+    }
+
+    fn displace_warp_target(&mut self, target: Entity, at: Vec2, warp: WarpFlare) {
+        let factor = TINKER_WARP_GRENADE_V.warp_distance_factor.first().0;
+        let max = TINKER_WARP_GRENADE_V.max_distance.first().int();
+        let distance = warp.origin.distance_squared(at).isqrt();
+        let remaining = i64::from(rules::units(warp.range).raw) - distance;
+        let raw = (remaining.max(0) * i64::from(factor) / 1000)
+            .min(i64::from(rules::units(max).raw)) as i32;
+        if raw == 0 {
+            return;
+        }
+        let destination = point_along(
+            warp.origin,
+            at,
+            Fixed {
+                raw: (distance as i32).saturating_add(raw),
+            },
+        );
+        let landed = self.resolve_landing_for(target, destination).at;
+        self.place_unit(target, landed, RelocationCause::Forced);
+        self.forget_walk(target);
+    }
+
+    fn eligible_keen_tp_target(
+        &self,
+        caster: Entity,
+        side: Team,
+        level: usize,
+        candidate: Entity,
+    ) -> bool {
+        if candidate == caster || !self.alive(candidate) || self.team.get(candidate) != Some(&side)
+        {
+            return false;
+        }
+        self.kind.get(candidate).is_some_and(|&kind| {
+            dotaoss_core::heroes::tinker::keen_destination_kind(kind, (level + 1) as u8)
+                && (kind != UnitKind::Hero || !self.blocks_ally_targeting(candidate))
+        })
+    }
+
+    fn keen_destination(
+        &self,
+        caster: Entity,
+        level: usize,
+        target: Target,
+    ) -> Option<(Entity, Vec2)> {
+        let (_, anchor, aim) = self.keen_anchor_and_aim(caster, level, target)?;
+        self.open_landing_for(caster, aim)
+            .map(|landing| (anchor, landing))
+    }
+
+    fn keen_anchor_and_aim(
+        &self,
+        caster: Entity,
+        level: usize,
+        target: Target,
+    ) -> Option<(Team, Entity, Vec2)> {
+        let side = *self.team.get(caster)?;
+        let eligible = |unit| self.eligible_keen_tp_target(caster, side, level, unit);
+        let (anchor, clicked) = self.teleport_anchor(target, eligible)?;
+        let scroll = keen_scroll();
+        let aim = self.teleport_aim(
+            caster,
+            anchor,
+            clicked,
+            scroll.min_distance,
+            scroll.max_distance,
+        )?;
+        Some((side, anchor, aim))
+    }
+
+    pub fn keen_teleport_begins(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
+        if !self.alive(caster) || self.rooted(caster) || self.leashed(caster) {
+            return None;
+        }
+        let (anchor, landing) = self.keen_destination(caster, level, target)?;
+        let at = self.pos(anchor)?;
+        let duration = self.keen_channel_ticks_for(caster, anchor, level);
+        if !self.begin_teleport_at(
+            caster,
+            anchor,
+            landing,
+            duration,
+            keen_scroll().sight_radius,
+        ) {
+            return None;
+        }
+        self.tinker
+            .keen_teleports
+            .retain(|channel| channel.caster != caster);
+        self.tinker.keen_teleports.push(KeenTeleportChannel {
+            caster,
+            target_unit: anchor,
+            offset: matches!(target, Target::Unit(_)).then_some(landing - at),
+        });
+        WENT_OFF
+    }
+
+    fn keen_channel_ticks_for(&self, caster: Entity, anchor: Entity, level: usize) -> u32 {
+        let channel_time = if self.kind.get(anchor) == Some(&UnitKind::Outpost) {
+            &TINKER_KEEN_TELEPORT_V.outpost_channel_time
+        } else {
+            &TINKER_KEEN_TELEPORT_V.ability_channel_time
+        };
+        self.lv_ticks(caster, channel_time, level)
+    }
+
+    pub fn keen_teleport_holds(&mut self, caster: Entity, _target: Target) -> bool {
+        if !self.teleport_holds(caster) {
+            return false;
+        }
+        let Some(channel) = self
+            .tinker
+            .keen_teleports
+            .iter()
+            .find(|channel| channel.caster == caster)
+        else {
+            return false;
+        };
+        let Some(offset) = channel.offset else {
+            return true;
+        };
+        let Some(at) = self.pos(channel.target_unit) else {
+            return false;
+        };
+        let landing = clamp_to_map(at + offset);
+        if let Some(teleport) = self.teleport_mut(caster) {
+            teleport.landing = landing;
+        }
+        true
+    }
+
+    pub fn keen_teleport_cancels(&mut self, caster: Entity, _target: Target) {
+        self.tinker
+            .keen_teleports
+            .retain(|channel| channel.caster != caster);
+        self.break_teleport(caster);
+    }
+
+    pub fn keen_teleport_completes(&mut self, caster: Entity, target: Target) {
+        if self.keen_teleport_holds(caster, target)
+            && let Some(teleport) = self.teleport_of(caster)
+        {
+            self.finish_teleport_at(caster, teleport.landing);
+        } else {
+            self.break_teleport(caster);
+        }
+        self.tinker
+            .keen_teleports
+            .retain(|channel| channel.caster != caster);
+    }
+
+    /// R — Rearm: channels and on full completion refreshes all other ability cooldowns (NOT items).
+    pub fn rearm_begins(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        if !self.alive(caster) {
+            return None;
+        }
+        self.apply_ability_mod(
+            caster,
+            Mk::state(Ef::TINKER_REARM, ModFlags::NONE),
+            Some(caster),
+            Ab::REARM,
+            None,
+        );
+        WENT_OFF
+    }
+
+    pub fn rearm_holds(&mut self, caster: Entity, _target: Target) -> bool {
+        self.alive(caster)
+    }
+
+    pub fn rearm_cancels(&mut self, caster: Entity, _target: Target) {
+        self.remove_effect(caster, RemovalReason::Replaced, Ef::TINKER_REARM);
+    }
+
+    pub fn rearm_completes(&mut self, caster: Entity, _target: Target) {
+        self.remove_effect(caster, RemovalReason::Expired, Ef::TINKER_REARM);
+        if !self.alive(caster) {
+            return;
+        }
+        self.refresh_allowed_cooldowns(caster, false, |id| {
+            !matches!(id, Ab::REARM | Ab::CEASELESS_DIRGE)
+        });
+    }
+
+    /// Cleans up Tinker runtime state for `entity` on teardown boundaries.
+    #[inline(never)]
+    pub fn teardown_tinker(&mut self, entity: Entity, full: bool) {
+        self.tinker.keen_teleports.retain(|ch| ch.caster != entity);
+        self.remove_effect(entity, RemovalReason::Teardown, Ef::TINKER_REARM);
+        if full {
+            self.tinker.march_zones.retain(|z| z.owner != entity);
+            self.tinker.march_bots.retain(|b| b.owner != entity);
+            self.tinker.turret_missiles.retain(|m| m.owner != entity);
+            let mut to_despawn = Vec::new();
+            self.tinker.turrets.retain(|t| {
+                if t.owner == entity {
+                    to_despawn.push(t.unit);
+                    false
+                } else {
+                    true
+                }
+            });
+            for u in to_despawn {
+                if self.alive(u) {
+                    self.despawn(u);
+                }
+            }
+        }
+    }
+
+    /// Per-tick pass for Tinker: March of the Machines, Deploy Turrets drops, Turret firing,
+    /// and Turret missiles.
+    #[inline(never)]
+    pub fn tick_tinker(&mut self) {
+        self.tick_march_zones();
+        self.tick_march_bots();
+        self.tick_turrets();
+        self.tick_turret_missiles();
+    }
+
+    fn tick_march_zones(&mut self) {
+        if self.tinker.march_zones.is_empty() {
+            return;
+        }
+        let mut zones = std::mem::take(&mut self.tinker.march_zones);
+        let tps = rules::TICKS_PER_SECOND as u16;
+        zones.retain_mut(|z| {
+            let accumulated = z.spawn_accum + MARCH_RATE as u16;
+            z.spawn_accum = accumulated % tps;
+            for _ in 0..accumulated / tps {
+                self.spawn_march_bot(z);
+            }
+            z.ticks_left = z.ticks_left.saturating_sub(1);
+            z.ticks_left > 0
+        });
+        self.tinker.march_zones = zones;
+    }
+
+    fn spawn_march_bot(&mut self, z: &MarchZone) {
+        let owned = self
+            .tinker
+            .march_bots
+            .iter()
+            .filter(|b| b.owner == z.owner)
+            .count();
+        if owned >= MAX_MARCH_BOTS_PER_OWNER
+            && let Some(idx) = self
+                .tinker
+                .march_bots
+                .iter()
+                .position(|b| b.owner == z.owner)
+        {
+            self.tinker.march_bots.remove(idx);
+        }
+        let lvl = usize::from(z.level);
+        let radius = self.lv_aoe(z.owner, &TINKER_MARCH_OF_THE_MACHINES_V.radius, lvl);
+        let dmg = self.lv_int(z.owner, &TINKER_MARCH_OF_THE_MACHINES_V.damage, lvl);
+        let coll = self.lv_int(
+            z.owner,
+            &TINKER_MARCH_OF_THE_MACHINES_V.collision_radius,
+            lvl,
+        );
+        let splash = self.lv_int(z.owner, &TINKER_MARCH_OF_THE_MACHINES_V.splash_radius, lvl);
+        let (heal, heal_ticks) = if z.scepter {
+            (
+                self.lv_int(
+                    z.owner,
+                    &TINKER_MARCH_OF_THE_MACHINES_V.heal_per_second,
+                    lvl,
+                ),
+                self.lv_ticks(z.owner, &TINKER_MARCH_OF_THE_MACHINES_V.heal_duration, lvl)
+                    .min(u32::from(u16::MAX)) as u16,
+            )
+        } else {
+            (0, 0)
+        };
+        let start = self.march_spawn_point(z, radius);
+        self.tinker.march_bots.push(MarchBot {
+            owner: z.owner,
+            pos: start,
+            dir_x_milli: z.dir_x_milli,
+            dir_y_milli: z.dir_y_milli,
+            dist_left: MARCH_DISTANCE,
+            damage: dmg,
+            collision_r: coll,
+            splash_r: splash,
+            heal_per_sec: heal,
+            heal_ticks,
+        });
+    }
+
+    fn march_spawn_point(&self, z: &MarchZone, radius: i32) -> Vec2 {
+        let span = (radius * 2).max(1) as u32;
+        let bots = u16::try_from(self.tinker.march_bots.len()).unwrap_or(u16::MAX);
+        let lat = (self.spell_choice(z.owner, bots).below(span) as i32) - radius;
+        let (dx, dy) = (i64::from(z.dir_x_milli), i64::from(z.dir_y_milli));
+        let one = i64::from(Fixed::ONE.raw);
+        clamp_to_map(Vec2 {
+            x: Fixed {
+                raw: z.origin.x.raw
+                    + ((-dx * i64::from(radius) - dy * i64::from(lat)) * one / 1000) as i32,
+            },
+            y: Fixed {
+                raw: z.origin.y.raw
+                    + ((-dy * i64::from(radius) + dx * i64::from(lat)) * one / 1000) as i32,
+            },
+        })
+    }
+
+    fn apply_repair_bots_heal(&mut self, b: &MarchBot) {
+        if b.heal_per_sec <= 0 || b.heal_ticks == 0 {
+            return;
+        }
+        let Some(touch) = self.area_query(
+            b.owner,
+            Allegiance::Allies,
+            b.pos,
+            Radius::fixed(b.collision_r),
+            Pierce::Bkb,
+        ) else {
+            return;
+        };
+        for ally in self.area_targets(touch.of_kinds(UnitTargets::HERO)) {
+            self.refresh_repair_bots(ally, b);
+        }
+    }
+
+    fn refresh_repair_bots(&mut self, ally: Entity, bot: &MarchBot) {
+        let since = self
+            .modifiers
+            .get(ally)
+            .and_then(|mods| {
+                mods.active().find_map(|held| match held.kind {
+                    Mk::Periodic {
+                        effect: Ef::TINKER_REPAIR_BOTS,
+                        since,
+                        ..
+                    } => Some(since),
+                    _ => None,
+                })
+            })
+            .unwrap_or(self.tick);
+        let hot = Mk::periodic(
+            Ef::TINKER_REPAIR_BOTS,
+            Period::SECOND,
+            bot.heal_per_sec,
+            Dk::Magical,
+            true,
+            false,
+            since,
+            dotaoss_core::PeriodicStats::ZERO,
+            ModFlags::NONE,
+        );
+        self.lay_mod(
+            ally,
+            hot,
+            bot.owner,
+            Ab::MARCH_OF_THE_MACHINES,
+            u32::from(bot.heal_ticks),
+        );
+    }
+
+    fn tick_march_bots(&mut self) {
+        retain_state!(self.tinker.march_bots, |b| self.fly_march_bot(b));
+    }
+
+    /// Flies a bot one tick on. It mends the allied heroes it passes and bursts on the first
+    /// enemy it touches. Answers whether it flies on.
+    fn fly_march_bot(&mut self, b: &mut MarchBot) -> bool {
+        let step = b.dist_left.min(MARCH_STEP);
+        b.pos = clamp_to_map(
+            b.pos
+                + Vec2 {
+                    x: step * Fixed::from_ratio(i32::from(b.dir_x_milli), 1000),
+                    y: step * Fixed::from_ratio(i32::from(b.dir_y_milli), 1000),
+                },
+        );
+        b.dist_left -= step;
+        self.apply_repair_bots_heal(b);
+        let touches = self
+            .enemy_area_query(b.owner, b.pos, Radius::fixed(b.collision_r), true)
+            .is_some_and(|touch| self.any_in_area(touch));
+        if !touches {
+            return b.dist_left > Fixed::ZERO;
+        }
+        for enemy in self.enemy_area_targets(b.owner, b.pos, Radius::fixed(b.splash_r), true) {
+            self.magic_hit(b.owner, Ab::MARCH_OF_THE_MACHINES, enemy, b.damage);
+        }
+        false
+    }
+
+    pub fn land_turret_zone(
+        &mut self,
+        zone: &dotaoss_sim::game::GroundZone,
+        level: u8,
+        scepter: bool,
+    ) {
+        let drop = TurretDrop {
+            owner: zone.owner,
+            pos: zone.center,
+            level,
+            scepter,
+        };
+        self.impact_turret_drop(drop);
+        self.spawn_deployed_turrets(drop);
+    }
+
+    fn knockback_from_turret_drop(
+        &mut self,
+        drop: TurretDrop,
+        unit: Entity,
+        distance: i32,
+        duration: u32,
+    ) {
+        let Some(transform) = self.transform.get(unit) else {
+            return;
+        };
+        let (dx, dy, _) = unit_dir_milli(drop.pos, transform.pos, transform.facing);
+        let dir = Vec2 {
+            x: Fixed::from_ratio(dx, 1000),
+            y: Fixed::from_ratio(dy, 1000),
+        };
+        self.start_linear_displacement(
+            drop.owner,
+            Inflictor::Ability(Ab::DEPLOY_TURRETS),
+            unit,
+            Some(dir),
+            distance,
+            duration,
+        );
+    }
+
+    fn impact_turret_drop(&mut self, d: TurretDrop) {
+        let lvl = usize::from(d.level);
+        let aoe = self.lv_int(d.owner, &TINKER_DEPLOY_TURRETS_V.drop_aoe_radius, lvl);
+        let dmg = self.lv_int(d.owner, &TINKER_DEPLOY_TURRETS_V.drop_damage, lvl);
+        let kb_enemy = self.lv_int(
+            d.owner,
+            &TINKER_DEPLOY_TURRETS_V.drop_knockback_distance,
+            lvl,
+        );
+        let kb_self = self.lv_int(
+            d.owner,
+            &TINKER_DEPLOY_TURRETS_V.drop_knockback_distance_tinker,
+            lvl,
+        );
+        let foe_duration = self.lv_ticks(
+            d.owner,
+            &TINKER_DEPLOY_TURRETS_V.drop_knockback_duration,
+            lvl,
+        );
+        let self_duration = self.lv_ticks(
+            d.owner,
+            &TINKER_DEPLOY_TURRETS_V.drop_knockback_duration_tinker,
+            lvl,
+        );
+
+        for enemy in
+            self.enemy_area_targets(d.owner, d.pos, dotaoss_sim::game::Radius::aoe(aoe), true)
+        {
+            self.magic_hit(d.owner, Ab::DEPLOY_TURRETS, enemy, dmg);
+            if !self.blocks_instant_effect(enemy, false) {
+                self.knockback_from_turret_drop(d, enemy, kb_enemy, foe_duration);
+            }
+        }
+        if self.alive(d.owner)
+            && let Some(cp) = self.pos(d.owner)
+        {
+            let widened = self.ability_reach(d.owner, Ab::DEPLOY_TURRETS, aoe);
+            if cp.distance_squared(d.pos) <= i64::from(widened.raw).pow(2) {
+                self.knockback_from_turret_drop(d, d.owner, kb_self, self_duration);
+            }
+        }
+    }
+
+    fn spawn_deployed_turrets(&mut self, d: TurretDrop) {
+        let lvl = usize::from(d.level);
+        let count = self
+            .lv_int(d.owner, &TINKER_DEPLOY_TURRETS_V.turrets_per_drop, lvl)
+            .clamp(1, 6);
+        let pr = self.lv_int(
+            d.owner,
+            &TINKER_DEPLOY_TURRETS_V.turret_placement_radius,
+            lvl,
+        );
+        let hp = self.lv_int(d.owner, &TINKER_DEPLOY_TURRETS_V.turret_hp, lvl);
+        let dur = self.lv_ticks(d.owner, &TINKER_DEPLOY_TURRETS_V.turret_duration, lvl);
+        let interval = self.turret_interval(d.owner, d.scepter, lvl);
+        let one = i64::from(Fixed::ONE.raw);
+        const OFFSETS: [(i32, i32); 3] = [(1000, 0), (-500, 866), (-500, -866)];
+        for i in 0..count as usize {
+            let (ox, oy) = OFFSETS[i % OFFSETS.len()];
+            let tpos = clamp_to_map(Vec2 {
+                x: Fixed {
+                    raw: d.pos.x.raw + (i64::from(ox) * i64::from(pr) * one / 1000) as i32,
+                },
+                y: Fixed {
+                    raw: d.pos.y.raw + (i64::from(oy) * i64::from(pr) * one / 1000) as i32,
+                },
+            });
+            let turret_def = &TURRET_UNITS[lvl.min(TURRET_UNITS.len() - 1)];
+            // One after another, the turrets of a drop share out the time between two missiles,
+            // and each lasts from the moment it is up.
+            let stagger = i as u32 * interval / count as u32;
+            let turret = self.spawn_timed_summon(
+                d.owner,
+                Ab::DEPLOY_TURRETS,
+                turret_def,
+                tpos,
+                stagger + dur,
+                None,
+                MAX_TURRETS_PER_OWNER,
+            );
+            let extra_hp = (hp - turret_def.max_hp).max(0);
+            if extra_hp > 0 {
+                self.stat_bonus.insert(
+                    turret,
+                    StatBonus {
+                        max_hp: extra_hp,
+                        damage: 0,
+                        ..Default::default()
+                    },
+                );
+            }
+            self.ensure_stats(turret);
+            self.fill_pools(turret);
+            let activation = self.lv_ticks(d.owner, &TINKER_DEPLOY_TURRETS_V.activation_time, lvl);
+            self.tinker.turrets.push(DeployedTurret {
+                unit: turret,
+                owner: d.owner,
+                level: d.level,
+                scepter: d.scepter,
+                wait: first_missile_wait(interval),
+                activates_at: self.tick + activation + stagger,
+                held: None,
+            });
+        }
+    }
+
+    /// The ticks between two missiles of a turret, which keeps the Scepter it was dropped with.
+    fn turret_interval(&self, owner: Entity, scepter: bool, level: usize) -> u32 {
+        let row = &TINKER_DEPLOY_TURRETS_V.missile_spawn_interval;
+        let interval = self.lv_ticks(owner, row, level);
+        if scepter && !self.has_scepter(owner) {
+            interval.saturating_sub(9).max(1)
+        } else {
+            interval
+        }
+    }
+
+    fn tick_turrets(&mut self) {
+        if self.tinker.turrets.is_empty() {
+            return;
+        }
+        let mut turrets = std::mem::take(&mut self.tinker.turrets);
+        let mut kept = Vec::with_capacity(turrets.len());
+        for mut t in turrets.drain(..) {
+            if !self.alive(t.unit) {
+                continue;
+            }
+            if self.tick >= t.activates_at
+                && let Some(missile) = self.tick_turret(&mut t)
+            {
+                self.tinker.turret_missiles.push(missile);
+            }
+            kept.push(t);
+        }
+        self.tinker.turrets = kept;
+    }
+
+    /// Finds a target for a turret and fires at it once it has waited long enough.
+    fn tick_turret(&mut self, t: &mut DeployedTurret) -> Option<TurretMissile> {
+        let tpos = self.pos(t.unit)?;
+        let lvl = usize::from(t.level);
+        let mut target_r = self.lv_int(t.owner, &TINKER_DEPLOY_TURRETS_V.missile_target_range, lvl);
+        let mut missile_r = self.lv_int(t.owner, &TINKER_DEPLOY_TURRETS_V.missile_range, lvl);
+        let mut speed = self.lv_int(t.owner, &TINKER_DEPLOY_TURRETS_V.missile_speed, lvl);
+        let interval = self.turret_interval(t.owner, t.scepter, lvl);
+        if t.scepter && !self.has_scepter(t.owner) {
+            target_r = target_r * 120 / 100;
+            missile_r = missile_r * 120 / 100;
+            speed = speed * 120 / 100;
+        }
+        let aimed = self.turret_aim(t, tpos, target_r);
+        t.held = aimed.map(|(target, _)| target);
+        let Some((_, aim)) = aimed else {
+            t.wait = t.wait.max(first_missile_wait(interval));
+            return None;
+        };
+        if t.wait > 0 {
+            t.wait -= 1;
+            return None;
+        }
+        let owned_m = self
+            .tinker
+            .turret_missiles
+            .iter()
+            .filter(|m| m.owner == t.owner)
+            .count();
+        if owned_m >= MAX_TURRET_MISSILES_PER_OWNER
+            && let Some(idx) = self
+                .tinker
+                .turret_missiles
+                .iter()
+                .position(|m| m.owner == t.owner)
+        {
+            self.tinker.turret_missiles.remove(idx);
+        }
+        let (dx, dy, _) = unit_dir_milli(tpos, aim, Angle::default());
+        let dmg = self.lv_int(t.owner, &TINKER_DEPLOY_TURRETS_V.missile_damage, lvl);
+        let splash_pct = self.lv_int(t.owner, &TINKER_DEPLOY_TURRETS_V.splash_pct, lvl);
+        let splash_r = self.lv_int(t.owner, &TINKER_DEPLOY_TURRETS_V.radius_explosion, lvl);
+        let width = self.lv_int(t.owner, &TINKER_DEPLOY_TURRETS_V.missile_width, lvl);
+        t.wait = interval.clamp(1, u32::from(u16::MAX)) as u16 - 1;
+        Some(TurretMissile {
+            owner: t.owner,
+            pos: tpos,
+            dir_x_milli: dx as i16,
+            dir_y_milli: dy as i16,
+            speed_per_tick: (speed / rules::TICKS_PER_SECOND as i32).max(1),
+            dist_left: missile_r,
+            damage: dmg,
+            splash_pct,
+            splash_r,
+            width,
+        })
+    }
+
+    /// The hero a turret fires at and where it stands: the one it already fires at while it
+    /// stays a target, else the nearest, equals by the match's seed.
+    fn turret_aim(&self, turret: &DeployedTurret, at: Vec2, range: i32) -> Option<(Entity, Vec2)> {
+        let side = self.team.get(turret.unit).copied()?;
+        let heroes = self
+            .enemy_area_targets(turret.owner, at, Radius::fixed(range), true)
+            .into_iter()
+            .filter(|&unit| self.is_hero(unit) && self.shows(side, unit));
+        let away = |unit: Entity| self.pos(unit).map(|pos| pos.distance_squared(at));
+        let target = self.best_ranked(
+            turret.unit,
+            turret.held,
+            heroes.filter(|&unit| away(unit).is_some()),
+            away,
+        )?;
+        Some((target, self.pos(target)?))
+    }
+
+    fn tick_turret_missiles(&mut self) {
+        retain_state!(self.tinker.turret_missiles, |missile| self
+            .advance_turret_missile(missile));
+    }
+
+    fn advance_turret_missile(&mut self, m: &mut TurretMissile) -> bool {
+        let one = i64::from(Fixed::ONE.raw);
+        m.pos = clamp_to_map(Vec2 {
+            x: Fixed {
+                raw: m.pos.x.raw
+                    + (i64::from(m.dir_x_milli) * i64::from(m.speed_per_tick) * one / 1000) as i32,
+            },
+            y: Fixed {
+                raw: m.pos.y.raw
+                    + (i64::from(m.dir_y_milli) * i64::from(m.speed_per_tick) * one / 1000) as i32,
+            },
+        });
+        m.dist_left -= m.speed_per_tick;
+
+        let touched = self.enemy_area_targets(
+            m.owner,
+            m.pos,
+            dotaoss_sim::game::Radius::aoe(m.width),
+            true,
+        );
+        let hit = self.best_ranked(m.owner, None, touched, |e| {
+            self.pos(e).map_or(i64::MAX, |p| p.distance_squared(m.pos))
+        });
+        if let Some(primary) = hit {
+            self.magic_hit(m.owner, Ab::DEPLOY_TURRETS, primary, m.damage);
+            let splash_dmg = m.damage * m.splash_pct / 100;
+            if splash_dmg > 0 {
+                let center = self.pos(primary).unwrap_or(m.pos);
+                for enemy in self.enemy_area_targets(
+                    m.owner,
+                    center,
+                    dotaoss_sim::game::Radius::aoe(m.splash_r),
+                    true,
+                ) {
+                    if enemy != primary {
+                        self.magic_hit(m.owner, Ab::DEPLOY_TURRETS, enemy, splash_dmg);
+                    }
+                }
+            }
+            return false;
+        }
+        m.dist_left > 0
+    }
+}

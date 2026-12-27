@@ -1,0 +1,36 @@
+[package]
+name = "dotaoss_sim"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "The deterministic 30 Hz DotaOSS match simulation: ECS world, systems, and host-agnostic Match stepping."
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[features]
+testing = []
+default = []
+bench = []
+phase-profile = []
+# Raw ECS access for external test harnesses building worlds directly.
+test-support = []
+# Unstable raw ECS access for external harnesses migrating onto Match.
+# Forbidden for every workspace crate (enforced by tools/crate_graph.py).
+unstable = []
+
+[dependencies]
+dotaoss_core = { workspace = true }
+dotaoss_derive = { workspace = true }
+dotaoss_proto = { workspace = true }
+rand_chacha = { workspace = true }
+tracing = { workspace = true }
+
+
+[dev-dependencies]
+dotaoss_dev_features.workspace = true
+
+[lints]
+workspace = true

@@ -3,6 +3,7 @@
 //! Aegis reincarnation cleanup, and TP Scroll + IMMEDIATE casts (Metamorphosis & Terror Wave).
 
 use dotaoss_proto::{AbilityId as Ab, ControlKind, DamageKind, HeroId, ItemId, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer};
 
 use super::fx;

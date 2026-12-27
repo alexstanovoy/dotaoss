@@ -2,6 +2,7 @@
 //! coverage for Crystalys (`item_lesser_crit`) and `item_recipe_lesser_crit`.
 
 use dotaoss_proto::{HeroId, ItemSlot, Order, RejectReason, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]

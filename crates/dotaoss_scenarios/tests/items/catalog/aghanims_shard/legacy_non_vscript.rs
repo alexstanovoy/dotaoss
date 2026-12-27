@@ -6,6 +6,7 @@
 //! rejection checks (`OutOfStock`, already-owned upgrade).
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, Order, RejectReason, Team};
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::{DurationExt, TestServer, item};
 
 #[test]

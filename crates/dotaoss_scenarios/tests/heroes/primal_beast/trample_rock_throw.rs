@@ -1,6 +1,7 @@
 //! Primal Beast Trample (W) and Shard Rock Throw (D) scenarios (build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, StatusFlags, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::fx;

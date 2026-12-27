@@ -3,6 +3,7 @@
 //! counts are oracle-verified in the parent module.
 
 use dotaoss_proto::{HeroId, ItemSlot, Order, RejectReason, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{Seat, TestServer, item, neutral_tier_of};
 
 #[test]

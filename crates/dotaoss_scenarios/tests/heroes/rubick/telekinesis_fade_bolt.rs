@@ -1,5 +1,6 @@
 //! Telekinesis (`rubick_telekinesis`) and Fade Bolt (`rubick_fade_bolt`) tests for Rubick.
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, TalentSlot};

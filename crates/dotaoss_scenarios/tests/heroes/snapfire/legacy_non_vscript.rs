@@ -4,6 +4,7 @@
 //! they run in dotaoss only.
 
 use dotaoss_proto::{DraftedKit, MAX_ABILITY_SLOTS, SlotId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
 
 fn me() -> Seat {

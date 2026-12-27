@@ -4,6 +4,7 @@
 //! `learnable` wire views, and `reset_hero` teardown.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::{duel, vs_pudge};
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east, arena_offset, dist_units, east};
 

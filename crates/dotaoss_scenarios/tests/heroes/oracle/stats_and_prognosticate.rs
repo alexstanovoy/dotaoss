@@ -1,6 +1,7 @@
 //! Oracle base stats, level growth, Prognosticate innate, Diviner's Deck gate, and CDR stacking.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, fixed};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer};
 
 use super::{duel, lina_foe, oracle_base, sven_ally, trio};

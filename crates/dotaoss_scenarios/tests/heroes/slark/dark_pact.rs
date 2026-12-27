@@ -1,5 +1,6 @@
 //! Section B: Q — Dark Pact (`slark_dark_pact`).
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{

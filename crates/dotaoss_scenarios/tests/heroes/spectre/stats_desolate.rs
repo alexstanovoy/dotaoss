@@ -1,6 +1,7 @@
 //! Spectre base stats, fractional growth precision, and Desolate innate scenarios (build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId, ItemId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::fx;

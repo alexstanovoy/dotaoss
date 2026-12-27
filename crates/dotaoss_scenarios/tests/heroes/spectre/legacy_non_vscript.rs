@@ -4,6 +4,7 @@
 //! Dispersion no-bounce, ResetHero teardown, and Ability Draft pool.
 
 use dotaoss_proto::{BarrierKind, Cheat, ModifierSpec, Order, RejectReason, RuneKind};
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
 
 fn me() -> Seat {

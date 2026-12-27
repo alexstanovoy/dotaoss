@@ -6,6 +6,7 @@
 //! - Aegis death ALSO marks killer with `Ef::RETRIBUTION_TRACKER` on live 7029.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 use dotaoss_scenarios::helpers::fx;

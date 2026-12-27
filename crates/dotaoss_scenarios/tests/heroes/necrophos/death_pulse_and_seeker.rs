@@ -1,6 +1,7 @@
 //! Death Pulse (Q) and Shard Death Seeker (D) tests for Necrophos.
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::fx;

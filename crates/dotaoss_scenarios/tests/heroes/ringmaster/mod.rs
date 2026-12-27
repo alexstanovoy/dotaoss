@@ -13,6 +13,7 @@ mod tame_the_beasts;
 mod wheel_and_souvenirs;
 
 use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, SeatHandle, TestServer};
 
 pub(super) const fn fx(n: i32) -> Fixed {

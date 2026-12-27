@@ -18,7 +18,7 @@ const POLICY: TeardownPolicy = TeardownPolicy::UNTIL_DESPAWN;
 
 #[test]
 fn owner_cap_evicts_its_oldest_entry_and_preserves_other_owners() {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let first = world.spawn();
     let second = world.spawn();
     let mut entries = OwnerBoundedVec::<_, 2, 4>::default();
@@ -42,7 +42,7 @@ fn owner_cap_evicts_its_oldest_entry_and_preserves_other_owners() {
 
 #[test]
 fn match_fifo_evicts_the_oldest_record_across_teams() {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let first = world.spawn();
     let second = world.spawn();
     let mut entries = OwnerBoundedVec::<_, 3, 3>::default();
@@ -68,7 +68,7 @@ fn match_fifo_evicts_the_oldest_record_across_teams() {
 
 #[test]
 fn team_spam_evicts_its_largest_owner_before_an_opponents_sole_effect() {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let ultimate = world.spawn();
     let early = world.spawn();
     let larger = world.spawn();
@@ -106,7 +106,7 @@ fn team_spam_evicts_its_largest_owner_before_an_opponents_sole_effect() {
 
 #[test]
 fn full_opposing_team_falls_back_to_largest_owner_with_oldest_first_ties() {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let [early, late, smallest, incoming] = std::array::from_fn(|_| world.spawn());
     let mut entries = OwnerBoundedVec::<_, 3, 5>::default();
     for (data, owner) in [smallest, early, late, late, early].into_iter().enumerate() {
@@ -124,7 +124,7 @@ fn full_opposing_team_falls_back_to_largest_owner_with_oldest_first_ties() {
 
 #[test]
 fn full_dire_pool_makes_room_for_all_five_radiant_owners() {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let mut entries = OwnerBoundedVec::<u32, 16, 128>::default();
     for _ in 0..8 {
         let owner = world.spawn();
@@ -159,7 +159,7 @@ fn full_dire_pool_makes_room_for_all_five_radiant_owners() {
 
 #[test]
 fn tied_teams_evict_on_the_pushers_team_and_rank_mixed_owners_by_team() {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let [mixed, radiant, dire, incoming] = std::array::from_fn(|_| world.spawn());
     let mut entries = OwnerBoundedVec::<_, 4, 6>::default();
     for (data, (owner, team)) in [
@@ -186,7 +186,7 @@ fn tied_teams_evict_on_the_pushers_team_and_rank_mixed_owners_by_team() {
 
 #[test]
 fn teardown_policy_selects_only_the_exact_lifecycle_reason_and_owner() {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let owner = world.spawn();
     let other = world.spawn();
     let spell = AbilityId::IMPETUS;
@@ -253,7 +253,7 @@ fn lifetime(world: &mut World, owner: Entity, policy: TeardownPolicy, fires_at: 
 
 #[test]
 fn full_lifetime_pool_keeps_the_parent_of_a_new_effect() {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let parent = world.spawn();
     let child = lifetime(&mut world, parent, POLICY, 100);
     let next_oldest = lifetime(&mut world, parent, POLICY, 100);
@@ -278,7 +278,7 @@ fn lifetime_chain(world: &mut World, root: Entity, links: usize) -> Entity {
 
 #[test]
 fn full_lifetime_pool_rejects_insertion_when_every_entry_is_an_ancestor() {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let root = world.spawn();
     let owner = lifetime_chain(&mut world, root, 128);
     let incoming = world.spawn();
@@ -292,7 +292,7 @@ fn full_lifetime_pool_rejects_insertion_when_every_entry_is_an_ancestor() {
 
 #[test]
 fn a_protected_majority_cannot_evict_the_opponents_sole_effect() {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let root = world.spawn();
     let owner = lifetime_chain(&mut world, root, 127);
     let opponent = world.spawn();
@@ -309,7 +309,7 @@ fn a_protected_majority_cannot_evict_the_opponents_sole_effect() {
 #[test]
 #[should_panic(expected = "effect entity is already owned")]
 fn registering_the_same_effect_twice_panics() {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let owner = world.spawn();
     let child = lifetime(&mut world, owner, POLICY, 100);
     register(&mut world, owner, POLICY, timer(child, 100));
@@ -318,7 +318,7 @@ fn registering_the_same_effect_twice_panics() {
 #[test]
 #[should_panic(expected = "effect ownership must be acyclic")]
 fn registering_an_ancestor_as_an_effect_panics() {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let root = world.spawn();
     let child = lifetime(&mut world, root, POLICY, 100);
     let grandchild = lifetime(&mut world, child, POLICY, 100);
@@ -328,7 +328,7 @@ fn registering_an_ancestor_as_an_effect_panics() {
 #[test]
 #[should_panic(expected = "effect team must match its owner")]
 fn registering_with_the_wrong_team_panics() {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let owner = world.spawn();
     world.set_team(owner, Team::Dire);
     let entity = world.spawn();
@@ -337,7 +337,7 @@ fn registering_with_the_wrong_team_panics() {
 
 #[test]
 fn eviction_and_expiry_despawn_the_linked_entity_with_its_sight_row() {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let owner = world.spawn();
     let effects: [Entity; 17] = std::array::from_fn(|_| lifetime(&mut world, owner, POLICY, 1));
     assert!(!world.entities.contains(effects[0]));
@@ -355,7 +355,7 @@ fn eviction_and_expiry_despawn_the_linked_entity_with_its_sight_row() {
 
 #[test]
 fn directly_despawning_a_child_unlinks_it_and_despawns_its_descendants() {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let owner = world.spawn();
     let child = lifetime(&mut world, owner, POLICY, 100);
     let descendant = lifetime(&mut world, child, POLICY, 100);
@@ -431,7 +431,7 @@ fn assert_reincarnation_policy(mut fixture: HeroTestFixture) {
 
 #[test]
 fn world_teardown_applies_spell_loss_and_reset_to_linked_entities() {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let owner = world.spawn();
     let spell = AbilityId::IMPETUS;
     let spell_effect = lifetime(
@@ -900,7 +900,7 @@ fn mover_stops_recording_contacts_at_the_cap() {
 
 #[test]
 fn runtime_is_idle_only_with_all_registries_empty_and_hashes_no_bytes_then() {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let owner = world.spawn();
     let entity = world.spawn();
     let unregistered_hash = world.hash();

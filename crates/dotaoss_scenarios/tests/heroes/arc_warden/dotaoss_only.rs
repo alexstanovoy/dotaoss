@@ -5,6 +5,7 @@
 //! `GetStackCount` and `GetDuration` of its modifiers.
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, Inflictor, RuneKind};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]

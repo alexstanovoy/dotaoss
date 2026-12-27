@@ -3,6 +3,7 @@
 //! (`item_infused_raindrop`).
 
 use dotaoss_proto::{HeroId, ItemId, Team};
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::{DurationExt, TestServer};
 
 #[test]

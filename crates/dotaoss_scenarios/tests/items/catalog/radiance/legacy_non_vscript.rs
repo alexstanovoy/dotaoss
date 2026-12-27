@@ -5,6 +5,8 @@
 //! `Order::LockCombine`, `Order::Disassemble`, and team fog-of-war day vision range queries.
 
 use dotaoss_proto::{HeroId, Team};
+use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_offset};
 
 #[test]

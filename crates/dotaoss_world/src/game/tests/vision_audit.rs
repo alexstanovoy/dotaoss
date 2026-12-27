@@ -90,7 +90,7 @@ fn open_field(world: &World) -> Vec2 {
 
 /// A Radiant hero in seat 0 and a Dire one in seat 1 on open ground, `apart` east.
 fn two_seats(apart: i32) -> (World, Entity, Entity, Vec2) {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let at = open_field(&world);
     let radiant = seat_hero(&mut world, 0, Team::Radiant, at);
     let dire = seat_hero(&mut world, 1, Team::Dire, at + Vec2::from_ints(apart, 0));
@@ -137,7 +137,7 @@ fn an_observer_on_the_cliff_alone_sees_the_hero_a_low_viewer_misses_uphill() {
 fn an_observer_outside_the_roshan_pit_does_not_see_into_it() {
     let map = map_of(MapId(0));
     let zone = map.boss_zones.first().expect("a pit");
-    let mut world = World::on_map(map);
+    let mut world = World::on_map(&crate::KITS, map);
     for unit in world.entities.iter().collect::<Vec<_>>() {
         world.despawn(unit);
     }
@@ -284,7 +284,7 @@ fn a_watcher_match() -> (World, Entity, Vec2) {
             hero: dotaoss_proto::HeroId::SHADOW_FIEND,
         })
         .collect();
-    let mut world = World::for_match(&cfg, cfg.rng());
+    let mut world = World::for_match(&crate::KITS, &cfg, cfg.rng());
     world.clock_shift.game =
         dotaoss_proto::Ticks::new(world.schedule().horn + OBJECTIVES_OPEN_AFTER_HORN);
     let at = map_of(MapId(0)).watchers[4];
@@ -457,7 +457,7 @@ fn audits_agree_with_the_views_while_ten_heroes_walk_to_the_middle() {
             hero: dotaoss_proto::HeroId::SHADOW_FIEND,
         })
         .collect();
-    let mut world = World::for_match(&cfg, cfg.rng());
+    let mut world = World::for_match(&crate::KITS, &cfg, cfg.rng());
     world.clock_shift.game = dotaoss_proto::Ticks::new(world.schedule().horn);
     let middle = Vec2::from_ints(9200, 9200);
     let commands: Vec<TrustedCommand> = world
@@ -698,7 +698,7 @@ fn row_terrain() -> &'static crate::game::MapTerrain {
 /// A world on the demo map and [`row_terrain`] with a Radiant hero a quelling blade in hand
 /// south of the row's middle tree, and that tree.
 fn a_hero_below_the_row() -> (World, Entity, Vec2) {
-    let mut world = World::on_terrain(&MAPS[1], row_terrain());
+    let mut world = World::on_terrain(&crate::KITS, &MAPS[1], row_terrain());
     let middle = Vec2::from_ints(2560, 2048);
     let hero = seated_hero(
         &mut world,
@@ -762,7 +762,7 @@ const POST: dotaoss_core::UnitDef = dotaoss_core::UnitDef {
 
 #[test]
 fn warm_vision_matches_fresh_sight_when_a_viewer_moves_uphill_or_gains_flying_vision() {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     world.sight_scratch.verify_fresh_trace();
     let (low, _, high) = nearby_elevations(&world.ground);
     let target = world.spawn_unit(&POST, Team::Dire, high);
@@ -793,7 +793,7 @@ fn warm_vision_matches_fresh_sight_when_a_viewer_moves_uphill_or_gains_flying_vi
 fn the_client_pictures_the_servers_sight_cell_for_cell() {
     use dotaoss_client::{AckPolicy, ClientSession, MatchStatic, SessionOptions, SightGround};
     let map = map_of(MapId(0));
-    let mut world = World::on_map(map);
+    let mut world = World::on_map(&crate::KITS, map);
     let camp = Vec2::from_ints(10280, 11796);
     for (index, at) in crate::game::tree_positions(map, crate::game::terrain_of(map))
         .into_iter()
@@ -862,7 +862,7 @@ fn a_dire_grant_lights_only_dires_cells_as_the_server_sees_them() {
     use dotaoss_client::{MatchStatic, SightGround};
     use dotaoss_core::{WATCHER, WATCHER_DAY_VISION, WATCHER_NIGHT_VISION};
 
-    let mut world = World::on_map(map_of(MapId(0)));
+    let mut world = World::on_map(&crate::KITS, map_of(MapId(0)));
     let buildings: Vec<_> = world.entities.iter().collect();
     for building in buildings {
         world.despawn(building);
@@ -968,7 +968,7 @@ fn pit_client_fog_matches_server_point_and_grid_sight_across_each_boundary_in_bo
     let statics = MatchStatic::new(&cfg.info()).expect("real full-map metadata");
     for zone in map.boss_zones {
         for target_inside in [false, true] {
-            let mut world = World::on_map(map);
+            let mut world = World::on_map(&crate::KITS, map);
             let others: Vec<_> = world.entities.iter().collect();
             for unit in others {
                 world.despawn(unit);
@@ -1047,7 +1047,7 @@ fn fiend_across_a_cliff(
     dotaoss_proto::Vec2,
     u8,
 ) {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let (low, _, high) = nearby_elevations(&world.ground);
     let (stand, spot) = if uphill { (low, high) } else { (high, low) };
     let fiend = super::support::seat_hero(&mut world, 0, Team::Dire, stand);

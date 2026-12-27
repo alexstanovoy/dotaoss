@@ -3,6 +3,7 @@
 //! haste buff on BM & summons, Linken's & Lotus, Phase Shift immunity, L15L cast range, L25L CD.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::{axe_l1_bkb_magic, axe_l1_magic, bm_passive_vs_axe, fx, pudge_l1_magic};

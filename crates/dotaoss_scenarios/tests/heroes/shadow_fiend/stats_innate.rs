@@ -5,6 +5,7 @@
 //!   Manta illusion excludes Necromastery bonus damage, and hidden innate wire level 1 at spawn RED.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 use dotaoss_scenarios::helpers::fx;

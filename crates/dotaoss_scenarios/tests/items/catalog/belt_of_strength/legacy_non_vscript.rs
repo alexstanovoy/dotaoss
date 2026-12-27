@@ -6,6 +6,7 @@
 //! currently lowered into VScript IR.
 
 use dotaoss_proto::{HeroId, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]

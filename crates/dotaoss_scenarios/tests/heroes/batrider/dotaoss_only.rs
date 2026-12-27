@@ -2,6 +2,7 @@
 //! property, so each expected value here was read off live build 7029 and is quoted where compared.
 
 use dotaoss_proto::{AbilityId as Ab, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer};
 
 fn bar(s: &TestServer, seat: SeatHandle) -> Vec<Ab> {

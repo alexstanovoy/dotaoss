@@ -6,6 +6,7 @@ use dotaoss_proto::{
     AbilityId as Ab, DraftedKit, EffectId as Ef, Fixed, HeroId, Inflictor, SlotId,
     StatusFlags as Sf, Team, UnitKind,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_EAST, ARENA_WEST, DurationExt, Seat, TestServer, arena_east};
 
 use dotaoss_scenarios::helpers::{cast_dmg, pudge_kit, rad};

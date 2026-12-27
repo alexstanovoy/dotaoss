@@ -1,0 +1,292 @@
+use dotaoss_core::heroes::ursa::data::{
+    URSA_EARTHSHOCK_V, URSA_ENRAGE_V, URSA_FURY_SWIPES_V, URSA_OVERPOWER_V,
+};
+use dotaoss_core::{
+    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, point_ahead, rules,
+};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, UnitKind, Vec2};
+use dotaoss_sim::engine::Entity;
+use dotaoss_sim::game::carriers::Carrier;
+use dotaoss_sim::game::systems::ground_wave::unit_dir_milli;
+use dotaoss_sim::game::{
+    CastCx, CastResult, Dispel, DispelPower, Missed, RemovalReason, WENT_OFF, World,
+};
+
+#[dotaoss_derive::kit(UrsaKit)]
+impl World {
+    /// Q — Earthshock: hops forward `hop_distance` over `hop_duration`, then slams on landing
+    /// for AoE Magical damage, slow, and Shard Fury Swipes stacks. Supports L25R 2-charge talent.
+    pub fn cast_earthshock(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        if !self.alive(caster) {
+            return None;
+        }
+        let origin = self.pos(caster)?;
+        let facing = self.transform.get(caster)?.facing;
+        let adjust = self.consume_ability_charge(caster, Ab::EARTHSHOCK)?;
+        let hop_dist = if self.rooted(caster) || self.leashed(caster) {
+            0
+        } else {
+            self.lv_int(caster, &URSA_EARTHSHOCK_V.hop_distance, lvl)
+                .clamp(0, i32::from(u16::MAX)) as u16
+        };
+        let hop_ticks = self
+            .lv_ticks(caster, &URSA_EARTHSHOCK_V.hop_duration, lvl)
+            .clamp(1, u32::from(u8::MAX)) as u8;
+        let ahead = point_ahead(origin, facing, rules::units(1000));
+        let (dir_x_milli, dir_y_milli, _) = unit_dir_milli(origin, ahead, facing);
+        self.lay_mod(
+            caster,
+            Mk::EarthshockHop {
+                dir_x_milli: dir_x_milli as i16,
+                dir_y_milli: dir_y_milli as i16,
+                distance: hop_dist,
+                total_ticks: hop_ticks,
+                step_done: 0,
+                level: lvl as u8,
+            },
+            caster,
+            Ab::EARTHSHOCK,
+            u32::from(hop_ticks).saturating_add(1),
+        );
+        self.forget_walk(caster);
+        Some(adjust)
+    }
+
+    fn land_earthshock(&mut self, caster: Entity, lvl: usize) {
+        let Some(origin) = self.pos(caster).filter(|_| self.alive(caster)) else {
+            return;
+        };
+        let radius = self.lv_int(caster, &URSA_EARTHSHOCK_V.shock_radius, lvl);
+        let damage = self.lv_int(caster, &URSA_EARTHSHOCK_V.ability_damage, lvl);
+        let slow_ticks = self.lv_ticks(caster, &URSA_EARTHSHOCK_V.ability_duration, lvl);
+        let shard_swipes = self.lv_int(caster, &URSA_EARTHSHOCK_V.fury_swipe_stacks_on_hit, lvl);
+        let slow = self.laid_stat(Ef::EARTHSHOCK_SLOW, caster, lvl);
+        let slow_mod = Mk::stat_mod(Ef::EARTHSHOCK_SLOW, slow.delta, ModFlags::NONE);
+        let has_swipes = self.carried_level(caster, Ab::FURY_SWIPES) > 0;
+        for enemy in
+            self.enemy_area_targets(caster, origin, dotaoss_sim::game::Radius::aoe(radius), true)
+        {
+            self.magic_hit(caster, Ab::EARTHSHOCK, enemy, damage);
+            if slow_ticks > 0 {
+                self.lay_stat_mod(enemy, slow_mod, caster, Ab::EARTHSHOCK, slow_ticks);
+            }
+            if shard_swipes > 0 && has_swipes && self.proc_target(caster, enemy) {
+                self.apply_fury_swipes_stacks(caster, enemy, shard_swipes as u16);
+            }
+        }
+    }
+
+    /// W — Overpower: grants fixed-charge max attack speed (+400) and 25% slow resistance for 20s.
+    pub fn cast_overpower(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        if !self.alive(caster) {
+            return None;
+        }
+        let max_attacks = self
+            .lv_int(caster, &URSA_OVERPOWER_V.max_attacks, lvl)
+            .clamp(1, i32::from(u16::MAX)) as u16;
+        let dur = self.lv_ticks(caster, &URSA_OVERPOWER_V.ability_duration, lvl);
+        self.lay_stat_mod(
+            caster,
+            Mk::stacks_mod(
+                Ef::OVERPOWER,
+                CoreDispel::Basic,
+                max_attacks,
+                max_attacks,
+                StatDelta::ZERO,
+            ),
+            caster,
+            Ab::OVERPOWER,
+            dur,
+        );
+        WENT_OFF
+    }
+
+    /// Decrements 1 Overpower strike charge from `attacker`, removing the buff when depleted.
+    pub fn consume_overpower_charge(&mut self, attacker: Entity) {
+        let remaining = self.modifiers.get_mut(attacker).and_then(|m| {
+            m.iter_mut().find_map(|h| match &mut h.kind {
+                Mk::Stacks {
+                    effect: Ef::OVERPOWER,
+                    stacks,
+                    ..
+                } if *stacks > 0 => {
+                    *stacks -= 1;
+                    Some(*stacks)
+                }
+                _ => None,
+            })
+        });
+        if remaining == Some(0) {
+            self.remove_stat_effect(attacker, RemovalReason::Consumed, Ef::OVERPOWER);
+        }
+    }
+
+    /// Consumes an Overpower charge when an attack misses (evasion, blind, uphill).
+    pub fn on_attack_missed_ursa(&mut self, missed: &[Missed]) {
+        for miss in missed {
+            if let Some(attacker) = miss.source
+                && self.entities.contains(attacker)
+            {
+                self.consume_overpower_charge(attacker);
+            }
+        }
+    }
+
+    /// Applies `add` Fury Swipes stacks from `caster` to `target` (piercing Debuff Immunity,
+    /// undispellable, using `bonus_reset_time_roshan` against Roshan) and returns the new stack
+    /// count.
+    pub fn apply_fury_swipes_stacks(&mut self, caster: Entity, target: Entity, add: u16) -> u16 {
+        let fs_level = self.carried_level(caster, Ab::FURY_SWIPES);
+        if fs_level == 0 || add == 0 || !self.alive(target) {
+            return 0;
+        }
+        let lvl = usize::from(fs_level - 1);
+        let dur = if self.kind.get(target) == Some(&UnitKind::Roshan) {
+            self.lv_ticks(caster, &URSA_FURY_SWIPES_V.bonus_reset_time_roshan, lvl)
+        } else {
+            self.lv_ticks(caster, &URSA_FURY_SWIPES_V.bonus_reset_time, lvl)
+        };
+        let prev = self.stacks_of(target, Ef::FURY_SWIPES);
+        let next = prev.saturating_add(add);
+        self.lay_mod(
+            target,
+            Mk::stacks_mod(
+                Ef::FURY_SWIPES,
+                CoreDispel::No,
+                next,
+                u16::MAX,
+                StatDelta::ZERO,
+            ),
+            caster,
+            Ab::FURY_SWIPES,
+            dur.max(1),
+        );
+        next
+    }
+
+    /// Attack-landed hook for Ursa: consumes 1 Overpower charge and applies/refreshes a Fury
+    /// Swipes stack (disabled by Break and on illusions; damage itself rides on the strike).
+    pub fn on_attack_landed_ursa(&mut self, attacker: Entity, target: Entity) {
+        self.consume_overpower_charge(attacker);
+
+        if self.carried_level(attacker, Ab::FURY_SWIPES) == 0
+            || !self.passive_active(attacker, Ab::FURY_SWIPES)
+            || self.wears_illusion(attacker)
+            || !self.proc_target(attacker, target)
+        {
+            return;
+        }
+        self.apply_fury_swipes_stacks(attacker, target, 1);
+    }
+
+    /// R — Enrage: applies a Strong Dispel and grants incoming damage reduction and status
+    /// resistance. With Aghanim's Scepter, castable while stunned with reduced cooldown.
+    pub fn cast_ursa_enrage(&mut self, cast: CastCx) -> CastResult {
+        let (caster, lvl) = (cast.caster, cast.level);
+        if !self.alive(caster) {
+            return None;
+        }
+        self.dispel(caster, Dispel::Debuffs, DispelPower::Strong);
+        // Cast again, it lasts for what was left of it as well.
+        let left = self.modifiers.get(caster).and_then(|on_it| {
+            let mut held = on_it.active();
+            let enrage = held.find(|held| held.kind.effect_id() == Ef::URSA_ENRAGE)?;
+            enrage.ticks_left.get()
+        });
+        let dur = self.lv_ticks(caster, &URSA_ENRAGE_V.duration, lvl) + left.unwrap_or(0);
+        self.lay_stat_mod(
+            caster,
+            self.laid_mod(Ef::URSA_ENRAGE, caster, lvl),
+            caster,
+            Ab::URSA_ENRAGE,
+            dur,
+        );
+        WENT_OFF
+    }
+
+    /// Per-tick Ursa update: advances Earthshock forward hops (interrupted by stun/cyclone/banish,
+    /// slamming on landing) and restores L25R Earthshock ability charges.
+    #[inline(never)]
+    pub fn tick_ursa(&mut self) {
+        // 2. Advance active Earthshock forward hops.
+        let mut landed: Vec<(Entity, usize)> = Vec::new();
+        let mut interrupted: Vec<Entity> = Vec::new();
+        let entities = self.snapshot_carrier(Carrier::Effect(Ef::EARTHSHOCK_MOVE), self.backwards);
+        for unit in entities.iter().copied() {
+            if !self.alive(unit) {
+                continue;
+            }
+            let has_hop = self.modifiers.get(unit).is_some_and(|m| {
+                m.active()
+                    .any(|h| matches!(h.kind, Mk::EarthshockHop { .. }))
+            });
+            if !has_hop {
+                continue;
+            }
+            if self.held(unit) || self.is_cycloned(unit) || self.is_out_of_world(unit) {
+                interrupted.push(unit);
+                continue;
+            }
+            let hop = self.step_earthshock_hop(unit);
+            if let Some((dx, dy, step, done, lvl)) = hop {
+                if step > 0
+                    && let Some(t) = self.transform.get_mut(unit)
+                {
+                    let delta = Vec2 {
+                        x: Fixed::from_ratio(i32::from(dx) * step, 1000),
+                        y: Fixed::from_ratio(i32::from(dy) * step, 1000),
+                    };
+                    t.step_to(dotaoss_core::clamp_to_map(t.pos + delta));
+                }
+                if done {
+                    landed.push((unit, lvl));
+                }
+            }
+        }
+        self.recycle_entity_snapshot(entities);
+        for unit in interrupted {
+            self.remove_modifiers_where(unit, RemovalReason::Replaced, |h| {
+                matches!(h.kind, Mk::EarthshockHop { .. })
+            });
+        }
+        for (unit, lvl) in landed {
+            self.remove_modifiers_where(unit, RemovalReason::Consumed, |h| {
+                matches!(h.kind, Mk::EarthshockHop { .. })
+            });
+            self.land_earthshock(unit, lvl);
+        }
+    }
+
+    fn step_earthshock_hop(&mut self, unit: Entity) -> Option<(i16, i16, i32, bool, usize)> {
+        self.modifiers.get_mut(unit).and_then(|m| {
+            m.iter_mut().find_map(|h| match &mut h.kind {
+                Mk::EarthshockHop {
+                    dir_x_milli,
+                    dir_y_milli,
+                    distance,
+                    total_ticks,
+                    step_done,
+                    level,
+                } => {
+                    let total = u32::from((*total_ticks).max(1));
+                    let prev = u32::from(*step_done);
+                    let next = prev.saturating_add(1).min(total);
+                    let prev_dist = u32::from(*distance) * prev / total;
+                    let next_dist = u32::from(*distance) * next / total;
+                    let step = (next_dist - prev_dist) as i32;
+                    *step_done = next as u8;
+                    Some((
+                        *dir_x_milli,
+                        *dir_y_milli,
+                        step,
+                        next >= total,
+                        usize::from(*level),
+                    ))
+                }
+                _ => None,
+            })
+        })
+    }
+}

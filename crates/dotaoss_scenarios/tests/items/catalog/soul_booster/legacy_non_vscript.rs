@@ -4,6 +4,7 @@
 //! `player().gold()`, and Secret Shop zone checks are outside VScript oracle export.
 
 use dotaoss_proto::{HeroId, ItemSlot, Order, RejectReason, Team};
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::{DurationExt, TestServer};
 
 #[test]

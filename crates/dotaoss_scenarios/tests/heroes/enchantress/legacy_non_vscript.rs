@@ -4,6 +4,7 @@
 //! All standard Dota 7.42a gameplay coverage lives in the sibling oracle-verified modules.
 
 use dotaoss_proto::{AbilityId as Ab, DraftedKit, EffectId as Ef, Fixed, HeroId, SlotId, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, ScenarioBuilder, Seat, SeatHandle, SeatSpec, TestServer,
     arena_east,

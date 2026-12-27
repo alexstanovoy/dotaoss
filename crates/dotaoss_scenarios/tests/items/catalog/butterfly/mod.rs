@@ -8,6 +8,7 @@
 mod legacy_non_vscript;
 
 use dotaoss_proto::{Fixed, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, fixed};
 
 /// Components (`item_eagle + item_talisman_of_evasion + item_quarterstaff`) auto-combine into

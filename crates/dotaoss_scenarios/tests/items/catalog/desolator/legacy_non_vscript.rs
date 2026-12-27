@@ -2,6 +2,8 @@
 //! disassemble grace tests for `item_desolator`.
 
 use dotaoss_proto::{HeroId, Order, Team};
+use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]

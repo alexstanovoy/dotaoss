@@ -10,6 +10,7 @@ use dotaoss_proto::{
     AbilityId as Ab, DraftedKit, EffectId as Ef, EventKind, HeroId, Inflictor, ItemId,
     ModifierSpec, Order, SlotId, StatusFlags, Target, Team, UnitView, Vec2,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, ScenarioBuilder, Seat, SeatSpec, TestServer, arena_east,
     arena_offset,

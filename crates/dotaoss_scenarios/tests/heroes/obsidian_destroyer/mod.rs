@@ -2,6 +2,7 @@
 //! comprehensive black-box scenario suite.
 
 use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId, StatusFlags};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer};
 
 mod arcane_orb;

@@ -89,7 +89,7 @@ fn active_retention_lock_precedes_better_class_replacement() {
 }
 
 fn retention_world(siege: bool, class_zero: bool) -> (World, Entity, Entity, Entity) {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let seeker_kind = if siege { &SIEGE_CREEP } else { &MELEE_CREEP };
     let preferred = if siege { tower_def(1) } else { &MELEE_CREEP };
     let held_kind = if class_zero {

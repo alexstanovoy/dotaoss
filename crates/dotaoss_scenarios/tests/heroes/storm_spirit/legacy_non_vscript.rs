@@ -6,6 +6,7 @@
 
 use dotaoss_core::rules;
 use dotaoss_proto::{DraftedKit, SlotId, Target, UnitActionPhase};
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
 use dotaoss_testkit::arena_offset;
 

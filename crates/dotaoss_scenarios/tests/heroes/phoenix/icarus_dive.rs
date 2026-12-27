@@ -5,6 +5,7 @@
 //!   basic dispel, BKB blocks slow & reduces burn, Root disables cast, Stun cancels mid-dive, silence.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
 };

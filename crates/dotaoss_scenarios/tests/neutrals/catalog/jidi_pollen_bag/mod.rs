@@ -5,6 +5,7 @@ mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{AbilityId, ControlKind, EffectId as Ef, Fixed, HeroId, ItemId, Team, Vec2};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 /// Jidi Pollen Bag (`item_jidi_pollen_bag`, T2 artifact, 25s CD, `900u` radius, `9s` duration,

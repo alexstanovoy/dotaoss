@@ -1,6 +1,7 @@
 //! Base stats, level growth, Quas/Wex/Exort orbs, L20R double orb passives, and Invoke tests.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer};
 
 use super::{E, Q, W, fx, invoke_orbs, invoker_passive_vs, press_invoke, press_orb};

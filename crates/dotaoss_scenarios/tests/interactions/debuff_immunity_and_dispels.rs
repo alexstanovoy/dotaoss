@@ -7,6 +7,7 @@ use dotaoss_proto::Fixed;
 use dotaoss_proto::HeroId;
 use dotaoss_proto::ItemId;
 use dotaoss_proto::Vec2;
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::ab_key as ab;
 use dotaoss_scenarios::helpers::hero_key as hero;
 use dotaoss_testkit::ARENA_WEST;

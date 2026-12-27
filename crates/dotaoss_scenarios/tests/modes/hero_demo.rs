@@ -12,6 +12,7 @@ use dotaoss_proto::{
     HeroId, ItemId, Order, RejectReason, RulePreset, RuneKind, ServerMsg, StatusFlags, TalentSlot,
     Target, Team, UnitKind, Vec2, WorkshopCastabilityView,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, SeatedBuilder, TestServer};
 
 fn offset(p: Vec2, dx: i32, dy: i32) -> Vec2 {

@@ -3,6 +3,7 @@
 //! flat + % CDR (L20R -30s + Octarine 20%), Aegis reincarnation, and Scepter backpack/drop.
 
 use dotaoss_proto::{AbilityId as Ab, DamageKind, HeroId, ItemId, ItemSlot, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::fx;

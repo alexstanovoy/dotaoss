@@ -3,6 +3,7 @@
 //! Kaya snapshot vs dynamic, and death-mid-flight.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::{axe_l1_bkb_magic, axe_l1_magic, bm_passive_vs_axe, land_one_hit};

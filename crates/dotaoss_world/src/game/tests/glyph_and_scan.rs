@@ -21,7 +21,7 @@ mod glyph {
     /// side to fall bring its next charge within a second, and a later fall nothing.
     #[test]
     fn the_kept_refresh_brings_the_charge_when_the_first_buildings_fall() {
-        let mut world = World::on_map(map_of(MapId(0)));
+        let mut world = World::on_map(&crate::KITS, map_of(MapId(0)));
         seat_hero(&mut world, 0, Team::Radiant, Vec2::from_ints(3000, 3000));
         let ready = world.schedule().glyph_first_use();
         run_to(&mut world, ready);
@@ -85,7 +85,7 @@ mod scan {
         let mut cfg = mid_config();
         cfg.cheats = true;
         assert_eq!(cfg.map, DOTA_ID);
-        let mut world = World::for_match(&cfg, cfg.rng());
+        let mut world = World::for_match(&crate::KITS, &cfg, cfg.rng());
         world.settle();
         world
     }

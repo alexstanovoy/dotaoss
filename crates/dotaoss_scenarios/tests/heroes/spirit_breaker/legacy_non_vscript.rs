@@ -4,6 +4,7 @@
 //!    and hidden from Dire's view (per-team effect audience visibility unsupported in VScript).
 
 use dotaoss_proto::{DraftedKit, SlotId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
 
 #[test]

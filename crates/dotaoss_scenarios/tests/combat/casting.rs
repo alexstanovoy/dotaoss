@@ -1,6 +1,7 @@
 //! Casting lifecycle, Dota 7.42a turn-to-cast timing curves, banish & forced-motion
 //! arbitration, and channel / Echo Shell / Soulbind rules.
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_client::IssuedOrder;

@@ -7,6 +7,7 @@ use dotaoss_proto::{
     AbilityId as Ab, AbilitySlot, DamageKind as Dk, HeroId as Hero, ItemId as Item, ItemSlot,
     Order, RejectReason, Vec2,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer, fixed};
 
 const BASE: Vec2 = Vec2::from_ints(8400, 4384);

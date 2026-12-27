@@ -1,5 +1,6 @@
 //! Section B: Q — Sprout (`furion_sprout`).
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_core::NeutralKind;

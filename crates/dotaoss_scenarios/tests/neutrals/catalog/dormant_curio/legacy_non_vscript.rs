@@ -3,6 +3,7 @@
 //! `curio_boost` or `Order::CraftNeutral` / mid-timeline `EquipNeutral`).
 
 use dotaoss_proto::{DamageKind, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{Seat, TestServer, item};
 
 #[test]

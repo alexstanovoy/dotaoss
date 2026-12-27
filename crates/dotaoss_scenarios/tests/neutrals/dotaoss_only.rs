@@ -3,6 +3,7 @@
 
 use dotaoss_core::{Laying, NeutralAbility, NeutralKind, ability_def, effect_def, effect_stat};
 use dotaoss_proto::{HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
 use dotaoss_testkit::effect;
 

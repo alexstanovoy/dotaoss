@@ -13,6 +13,7 @@ mod rocket_barrage;
 mod stats_afterburner;
 
 use dotaoss_proto::{AbilityId as Ab, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{Seat, SeatHandle, TestServer};
 
 /// Held, no-auto-attack 1v1 arena: Radiant Gyrocopter vs Dire `foe` at `east(dx)`.

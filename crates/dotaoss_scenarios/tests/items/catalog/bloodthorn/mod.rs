@@ -12,6 +12,7 @@ mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, EffectId as Ef, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 /// Passive stats (`+25` INT = `+300` mana & `+3.125%` MR, `+20` dmg, `+70` AS), active Soul Rend

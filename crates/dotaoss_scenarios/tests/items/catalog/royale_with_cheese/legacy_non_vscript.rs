@@ -2,6 +2,7 @@
 //! reason check; the 3x Greater Healing Lotus + Cheese combine moved to the oracle suite in `mod.rs`).
 
 use dotaoss_proto::{HeroId, Order, RejectReason, Team};
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::{TestServer, item};
 
 #[test]

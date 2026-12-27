@@ -2,6 +2,7 @@
 //! (`witch_doctor_voodoo_restoration`, Dota 7.42a build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team, Vec2};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
 
 use super::fx;

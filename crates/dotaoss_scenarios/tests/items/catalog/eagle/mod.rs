@@ -1,6 +1,7 @@
 //! Dota 7.42a (`build 7029`) parity tests for Eaglesong (`item_eagle`).
 
 use dotaoss_proto::{Fixed, HeroId, ItemId, ItemSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 mod legacy_non_vscript;

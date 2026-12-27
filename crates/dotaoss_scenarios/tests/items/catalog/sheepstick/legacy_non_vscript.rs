@@ -3,6 +3,7 @@
 //! `item_recipe_sheepstick`.
 
 use dotaoss_proto::{HeroId, Order, Team};
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::{DurationExt, TestServer};
 
 #[test]

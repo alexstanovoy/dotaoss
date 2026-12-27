@@ -10,6 +10,7 @@ use dotaoss_proto::{
     AbilityId, AbilitySlot, Cheat, HeroId, ItemId, MapId, ModifierSpec, Order, RulePreset,
     ServerMsg, SlotId, Target, Team, Vec2,
 };
+use dotaoss_world::LocalLobbyKits as _;
 use dotaoss_world::local::LocalLobby;
 
 fn hero(key: &str) -> HeroId {

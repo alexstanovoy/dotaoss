@@ -135,7 +135,7 @@ mod fiend {
     fn fiend_and_a_mark(
         apart: i32,
     ) -> (crate::game::World, crate::game::Entity, crate::game::Entity) {
-        let mut world = crate::game::World::new();
+        let mut world = crate::game::World::new(&crate::KITS);
         let fiend = super::super::support::seated_hero(
             &mut world,
             dotaoss_proto::Vec2::from_ints(5000, 5000),
@@ -289,7 +289,7 @@ mod pudge {
     fn pudge_and_a_mark(
         apart: i32,
     ) -> (crate::game::World, crate::game::Entity, crate::game::Entity) {
-        let mut world = crate::game::World::new();
+        let mut world = crate::game::World::new(&crate::KITS);
         let pudge = super::super::support::seated_hero(
             &mut world,
             dotaoss_proto::Vec2::from_ints(5000, 5000),

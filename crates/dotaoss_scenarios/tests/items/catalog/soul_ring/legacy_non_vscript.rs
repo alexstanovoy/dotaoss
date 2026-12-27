@@ -2,6 +2,7 @@
 //! Ring (`item_soul_ring`) and `item_recipe_soul_ring`.
 
 use dotaoss_proto::{HeroId, ItemSlot, Order, RejectReason, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]

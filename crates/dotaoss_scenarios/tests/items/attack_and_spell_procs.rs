@@ -2,6 +2,8 @@
 //! Ethereal Blade, Mage Slayer, Witch Blade, Parasma, Hydra's Breath, Diffusal/Disperser,
 //! Echo Sabre, Orb of Corrosion vs Desolator, and Revenant's Brooch vs hero crits.
 
+use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::ServerKits as _;
 use std::time::Duration;
 
 use dotaoss_core::{ItemPotency, ROSHAN_DAY_PIT, item_def};

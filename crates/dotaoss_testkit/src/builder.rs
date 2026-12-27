@@ -7,7 +7,7 @@ use dotaoss_proto::{
     AbilityId, Cheat, ControlKind, DraftedKit, HeroId, ItemId, MapId, MatchRules, ModifierSpec,
     Pick, RulePreset, SlotId, TalentSlot, Team, TickMode, TickRate, UnitKind, Vec2,
 };
-use dotaoss_world::{
+use dotaoss_sim::{
     EconomyEvent as ServerEconomyEvent, MatchConfig, ModifierDuration as ServerModifierDuration,
     OrderDelay as ServerOrderDelay, SpawnCategory as ServerSpawnCategory,
     SpawnModifier as ServerSpawnModifier, SpawnSelector as ServerSpawnSelector,
@@ -626,7 +626,11 @@ impl ScenarioBuilder {
     }
 
     #[track_caller]
-    fn build_seats(self, seats: &[SeatSpec]) -> (TestServer, Vec<SeatHandle>) {
+    fn build_seats(
+        self,
+        kits: &'static dotaoss_sim::KitCalls,
+        seats: &[SeatSpec],
+    ) -> (TestServer, Vec<SeatHandle>) {
         assert!(
             !seats.is_empty(),
             "dotaoss_testkit: scenario requires at least one seat"
@@ -739,6 +743,7 @@ impl ScenarioBuilder {
         }
 
         let (mut server, handles) = TestServer::start_internal(
+            kits,
             &cfg,
             self.ability_draft.as_deref(),
             &delays,
@@ -995,8 +1000,8 @@ impl<const N: usize> SeatedBuilder<N> {
 
     #[track_caller]
     #[must_use]
-    pub fn build(self) -> (TestServer, [SeatHandle; N]) {
-        let (server, handles) = self.builder.build_seats(&self.seats);
+    pub fn build_with(self, kits: &'static dotaoss_sim::KitCalls) -> (TestServer, [SeatHandle; N]) {
+        let (server, handles) = self.builder.build_seats(kits, &self.seats);
         let arr: [SeatHandle; N] = handles.try_into().expect("seat handle count matches N");
         (server, arr)
     }
@@ -1017,8 +1022,8 @@ impl DynSeatedBuilder {
 
     #[track_caller]
     #[must_use]
-    pub fn build(self) -> (TestServer, Vec<SeatHandle>) {
-        self.builder.build_seats(&self.seats)
+    pub fn build_with(self, kits: &'static dotaoss_sim::KitCalls) -> (TestServer, Vec<SeatHandle>) {
+        self.builder.build_seats(kits, &self.seats)
     }
 }
 
@@ -1045,17 +1050,25 @@ impl TestServer {
 
     #[track_caller]
     #[must_use]
-    pub fn arena_duel(radiant: HeroId, dire: HeroId) -> (Self, [SeatHandle; 2]) {
-        Self::arena([Seat::rad(radiant), Seat::dire(dire).at(ARENA_EAST)]).build()
+    pub fn arena_duel_with(
+        kits: &'static dotaoss_sim::KitCalls,
+        radiant: HeroId,
+        dire: HeroId,
+    ) -> (Self, [SeatHandle; 2]) {
+        Self::arena([Seat::rad(radiant), Seat::dire(dire).at(ARENA_EAST)]).build_with(kits)
     }
 
     #[track_caller]
     #[must_use]
-    pub fn fountain_duel(radiant: HeroId, dire: HeroId) -> (Self, [SeatHandle; 2]) {
+    pub fn fountain_duel_with(
+        kits: &'static dotaoss_sim::KitCalls,
+        radiant: HeroId,
+        dire: HeroId,
+    ) -> (Self, [SeatHandle; 2]) {
         Self::builder()
             .arena_defaults()
             .keep_fountain_linger()
             .seats([Seat::rad(radiant), Seat::dire(dire)])
-            .build()
+            .build_with(kits)
     }
 }

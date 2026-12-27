@@ -2,6 +2,7 @@
 //! holder's hands.
 
 use dotaoss_proto::HeroId;
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 /// Live Dota 7.42a (`build 7029`): `GetEffectiveCastRange` for `item_arcane_blink` grows from

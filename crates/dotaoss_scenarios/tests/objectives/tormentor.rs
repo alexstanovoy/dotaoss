@@ -1,5 +1,6 @@
 //! End-to-end tests for Dota 7.42a Tormentor (`npc_dota_miniboss`) and Greater Horn of Battle.
 
+use dotaoss_scenarios::Build as _;
 use std::cell::RefCell;
 use std::time::Duration;
 

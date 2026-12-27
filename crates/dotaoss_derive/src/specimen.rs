@@ -35,19 +35,25 @@ pub fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     let (impl_generics, type_generics, where_clause) = generics.split_for_impl();
     // The trait exists in test builds only, and so does what implements it.
     Ok(quote! {
-        #[cfg(test)]
+        #[allow(
+            unexpected_cfgs,
+            reason = "Specimen supports both cfg(test) and crates with a testing feature"
+        )]
         const _: () = {
-            use #support as __dotaoss_world;
-            #[automatically_derived]
-            impl #impl_generics __dotaoss_world::Specimen for #name #type_generics #where_clause {
-                fn low() -> Self {
-                    #low
-                }
+            #[cfg(any(test, feature = "testing"))]
+            const _: () = {
+                use #support as __dotaoss_world;
+                #[automatically_derived]
+                impl #impl_generics __dotaoss_world::Specimen for #name #type_generics #where_clause {
+                    fn low() -> Self {
+                        #low
+                    }
 
-                fn high() -> Self {
-                    #high
+                    fn high() -> Self {
+                        #high
+                    }
                 }
-            }
+            };
         };
     })
 }

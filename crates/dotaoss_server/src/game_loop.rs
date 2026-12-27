@@ -34,6 +34,7 @@ use crate::net::{
 use crate::outside::{Ask, Outside, wire_seconds};
 use crate::replay::ReplayWriter;
 use crate::spectators::Spectators;
+use dotaoss_world::MatchKits as _;
 use dotaoss_world::{
     AbilityDraftConfig, AdTimings, AllPickTimings, CmTimings, DraftPhase, DraftSeat, DraftSetup,
     HostFact, Match as WorldMatch, MatchAction, MatchCommand, MatchSecrets, MatchSetup, OrderDelay,
@@ -3920,6 +3921,7 @@ mod tests {
 
     fn match_full_view() -> dotaoss_proto::WorldView {
         let cfg = test_match_config(dotaoss_core::DOTA_ID, dotaoss_proto::RulePreset::Default);
+        use dotaoss_world::MatchKits as _;
         let mut game = super::WorldMatch::from_config(&cfg, &[], crate::chat::SeatChat::Pings)
             .expect("valid match");
         game.record().view.clone()
@@ -4086,6 +4088,7 @@ mod tests {
                 cheats: true,
                 ..test_match_config(dotaoss_core::DOTA_ID, dotaoss_proto::RulePreset::SoloMid)
             };
+            use dotaoss_world::MatchKits as _;
             let mut game = super::WorldMatch::from_config(&cfg, &[], crate::chat::SeatChat::Pings)
                 .expect("valid match");
             let fountains = game.info().fountains;

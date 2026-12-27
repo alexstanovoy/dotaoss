@@ -1,6 +1,7 @@
 //! Base stats, per-level growth, Switch Discipline innate (Katana/Sai stats, CD scaling, L10R swap bonus, Silence/Invis/TP, shared CD, Scepter window & backpack) (build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId, ItemSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_offset, item};
 
 use super::fx;

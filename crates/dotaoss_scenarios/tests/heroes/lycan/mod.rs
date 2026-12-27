@@ -12,6 +12,7 @@ mod stats_pack_hunter;
 mod summon_wolves;
 
 use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{Seat, SeatHandle, TestServer};
 
 pub(super) const WOLF_KEYS: [&str; 4] = [

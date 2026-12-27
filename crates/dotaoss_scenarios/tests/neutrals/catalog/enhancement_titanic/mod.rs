@@ -9,6 +9,7 @@
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, item};
 
 /// Titanic scales from Level 1 (Tier 2: `+10%` base attack damage, `+11%` status resistance,

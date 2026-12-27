@@ -165,6 +165,7 @@ mod tests {
             skip_fountain_linger: false,
             catalogue: dotaoss_core::Catalogue::FULL,
         };
+        use dotaoss_world::MatchKits as _;
         let mut game =
             dotaoss_world::Match::from_config(&cfg, &[], dotaoss_world::chat::SeatChat::Pings)
                 .expect("valid match");

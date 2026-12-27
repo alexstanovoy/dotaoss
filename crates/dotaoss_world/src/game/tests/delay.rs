@@ -27,7 +27,7 @@ fn walk(seq: u32) -> Order {
 /// walk took effect on it and the delay the view of that tick carries.
 fn play(delay: OrderDelay, ticks: u32) -> Vec<(Option<u32>, Vec<OrderDelayView>)> {
     let cfg = config();
-    let mut world = World::for_match(&cfg, cfg.rng());
+    let mut world = World::for_match(&crate::KITS, &cfg, cfg.rng());
     let mut line = DelayLine::new(&cfg, &[delay]).expect("a delay within bounds");
     let mut refused = Vec::new();
     let mut ticked = Vec::new();
@@ -108,7 +108,7 @@ fn without_a_delay_every_order_takes_effect_on_the_next_tick() {
 #[test]
 fn an_order_that_no_longer_holds_on_its_tick_is_refused_then() {
     let cfg = config();
-    let mut world = World::for_match(&cfg, cfg.rng());
+    let mut world = World::for_match(&crate::KITS, &cfg, cfg.rng());
     let mut line = DelayLine::new(&cfg, &[OrderDelay { base: 1, jitter: 0 }]).expect("bounded");
     let boots = Order::Buy {
         item: ItemId::BOOTS,
@@ -153,7 +153,7 @@ fn cheats_given_on_one_tick_all_take_effect() {
         cheats: true,
         ..config()
     };
-    let mut world = World::for_match(&cfg, cfg.rng());
+    let mut world = World::for_match(&crate::KITS, &cfg, cfg.rng());
     let mut line = DelayLine::new(&cfg, &[]).expect("no delay");
     let seen = Some(world.tick);
     for (seq, cmd) in [
@@ -196,7 +196,7 @@ fn cheats_given_on_one_tick_all_take_effect() {
 #[test]
 fn purchases_given_on_one_tick_all_take_effect() {
     let cfg = config();
-    let mut world = World::for_match(&cfg, cfg.rng());
+    let mut world = World::for_match(&crate::KITS, &cfg, cfg.rng());
     let mut line = DelayLine::new(&cfg, &[]).expect("no delay");
     let seen = Some(world.tick);
     let buy = |item| Order::Buy { item };
@@ -227,7 +227,7 @@ fn purchases_given_on_one_tick_all_take_effect() {
 #[test]
 fn an_order_given_on_a_view_of_a_tick_still_to_come_is_refused_as_not_ready() {
     let cfg = config();
-    let world = World::for_match(&cfg, cfg.rng());
+    let world = World::for_match(&crate::KITS, &cfg, cfg.rng());
     let mut line = DelayLine::new(&cfg, &[]).expect("no delay");
     for seen in [world.tick + 1, world.tick + 50, u32::MAX] {
         assert_eq!(
@@ -249,7 +249,7 @@ fn invalid_unqueued_cast_or_use_neither_evicts_same_tick_move_nor_desyncs_order_
     use dotaoss_proto::{AbilitySlot, ItemSlot};
 
     let cfg = config();
-    let mut world = World::for_match(&cfg, cfg.rng());
+    let mut world = World::for_match(&crate::KITS, &cfg, cfg.rng());
     let mut line = DelayLine::new(&cfg, &[]).expect("no delay");
     let mut client = ClientSession::seat(
         MatchStatic::new(&cfg.info()).expect("match"),
@@ -380,7 +380,7 @@ fn enemy_held_order_never_changes_my_admission() {
         team: Team::Dire,
         hero: HeroId::SHADOW_FIEND,
     });
-    let world = World::for_match(&cfg, cfg.rng());
+    let world = World::for_match(&crate::KITS, &cfg, cfg.rng());
     for delay in [OrderDelay::NONE, OrderDelay { base: 2, jitter: 0 }] {
         let mut line = DelayLine::new(&cfg, &[delay]).expect("valid delay");
         let seen = Some(world.tick);

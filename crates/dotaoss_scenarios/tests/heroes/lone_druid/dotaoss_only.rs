@@ -3,6 +3,7 @@
 //! 7029 server (`FindAllModifiers` + `GetName`/`GetStackCount`/`GetDuration`).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
 
 use super::ld_passive_vs_pudge;

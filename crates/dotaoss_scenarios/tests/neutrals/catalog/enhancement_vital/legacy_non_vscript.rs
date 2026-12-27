@@ -1,6 +1,7 @@
 //! Non-VScript shop-rejection tests for Vital Enchantment (`item_enhancement_vital`).
 
 use dotaoss_proto::{HeroId, Order, RejectReason};
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::{TestServer, item};
 
 #[test]

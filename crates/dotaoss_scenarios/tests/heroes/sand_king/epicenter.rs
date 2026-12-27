@@ -1,5 +1,6 @@
 //! Section E: R — Epicenter (`sandking_epicenter`) + Shard passive pulse.
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};

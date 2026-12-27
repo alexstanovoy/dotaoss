@@ -5,6 +5,7 @@
 use dotaoss_replay::meta::MetaRecord;
 use dotaoss_replay::meta::Recorder;
 use dotaoss_replay::meta::decode as decode_meta;
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::SeatedBuilder;
 use std::time::Duration;
 

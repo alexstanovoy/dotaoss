@@ -11,6 +11,7 @@
 //! non-VScript checks (Ability Draft, vision_radius, reset_hero, item_aghanims_shard_roshan).
 mod legacy_non_vscript;
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_core::NeutralKind;

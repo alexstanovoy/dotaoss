@@ -1,6 +1,7 @@
 //! Riki base stats, growth, innate Backstab, and Cloak and Dagger tests (build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset, item};
 
 use super::fx;

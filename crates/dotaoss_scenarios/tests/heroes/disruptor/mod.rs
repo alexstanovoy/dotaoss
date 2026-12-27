@@ -8,6 +8,7 @@ mod stats_repulsion;
 mod thunder_strike;
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, StatusFlags};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer};
 
 pub(super) use dotaoss_scenarios::helpers::fx;

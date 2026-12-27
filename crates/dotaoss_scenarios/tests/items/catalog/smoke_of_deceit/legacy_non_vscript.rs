@@ -8,6 +8,7 @@
 //!   cost (`50`) are not observable in VScript oracle.
 
 use dotaoss_proto::{Fixed, HeroId, Order, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, TestServer, ability, arena_east, arena_offset, effect,
 };

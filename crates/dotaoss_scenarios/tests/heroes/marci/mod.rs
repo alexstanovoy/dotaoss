@@ -13,6 +13,7 @@ mod stats_delivery;
 mod unleash;
 
 use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{Seat, SeatHandle, TestServer};
 
 pub(super) fn fx(n: i32) -> Fixed {

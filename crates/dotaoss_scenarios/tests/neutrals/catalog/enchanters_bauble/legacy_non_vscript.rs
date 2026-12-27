@@ -2,6 +2,7 @@
 //! tests for Enchanter's Bauble (`item_enchanters_bauble`).
 
 use dotaoss_proto::{Fixed, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, Seat, TestServer, item, neutral_tier_of};
 
 #[test]

@@ -6,6 +6,7 @@ use dotaoss_proto::{
     AbilityId, AbilitySlot, Cheat, EntityId, Fixed, HeroId, ItemId, ItemSlot, Order, RulePreset,
     SlotId, Target, Team, UnitKind, Vec2,
 };
+use dotaoss_world::LocalMatchKits as _;
 
 const KEYS: Keys = support::DEFAULT_KEYS;
 

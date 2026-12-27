@@ -1,6 +1,7 @@
 //! Base stats, per-level growth, stat talents (L10L +7 STR, L15L +35 dmg), and Succubus innate (proximity spell lifesteal, Break, innate L1) (build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::fx;

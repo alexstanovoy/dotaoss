@@ -3,6 +3,7 @@
 //! Break interaction, Manta illusion, and hidden innate wire level 1 at spawn).
 
 use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId, ItemId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer};
 
 use dotaoss_scenarios::helpers::fx;

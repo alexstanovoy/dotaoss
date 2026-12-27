@@ -1,6 +1,7 @@
 //! Dota 7.42a (`build 7029`) parity tests for Seeds of Serenity (`item_seeds_of_serenity`, Tier 1).
 
 use dotaoss_proto::{ControlKind, EffectId as Ef, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, item};
 
 mod legacy_non_vscript;

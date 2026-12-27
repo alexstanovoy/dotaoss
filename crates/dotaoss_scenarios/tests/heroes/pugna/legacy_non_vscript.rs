@@ -8,6 +8,7 @@ use dotaoss_proto::{
     AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId, ItemSlot, Order, StatusFlags,
     Target, Team, UnitKind,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_EAST, ARENA_WEST, DurationExt, Seat, TestServer, arena_east, item};
 
 use dotaoss_scenarios::helpers::{

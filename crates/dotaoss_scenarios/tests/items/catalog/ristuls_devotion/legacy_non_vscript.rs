@@ -5,6 +5,7 @@
 //! `Order::Disassemble`, and direct `mana_regen` property reads.
 
 use dotaoss_proto::{Fixed, HeroId, Team};
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::{DurationExt, Interval, TestServer};
 
 #[test]

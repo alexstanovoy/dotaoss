@@ -1,6 +1,7 @@
 //! Bramble Maze (Q) ranks, DoT tick counts, arming/stagger timeline, consumption, Gleipnir, BKB, dispel, invis (build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, item};
 
 use super::fx;

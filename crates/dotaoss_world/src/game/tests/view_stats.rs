@@ -156,7 +156,7 @@ fn zeus_in_his_fountain() -> (crate::game::World, crate::game::Entity) {
     let mut config = super::support::config_on(dotaoss_proto::MapId(0));
     config.cheats = true;
     config.picks[0].hero = HeroId::ZEUS;
-    let mut world = crate::game::World::for_match(&config, config.rng());
+    let mut world = crate::game::World::for_match(&crate::KITS, &config, config.rng());
     let hero = world.seats[0].unit.expect("Zeus is stood up");
     world.cheats = true;
     super::support::run(&mut world, 30);

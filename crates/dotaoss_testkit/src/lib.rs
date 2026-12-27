@@ -1,6 +1,6 @@
 //! Shared black-box causal test framework for `DotaOSS` end-to-end scenarios.
 //!
-//! [`TestServer`] drives [`dotaoss_world::local::LocalMatch`] strictly through its public wire
+//! [`TestServer`] drives [`dotaoss_sim::local::LocalMatch`] strictly through its public wire
 //! match/session interface ([`dotaoss_proto::Order`] and [`dotaoss_proto::Cheat`]), validates every
 //! simulation update through real client sessions when `feature = "parity"` is enabled,
 //! synchronizes via causal events and [`std::time::Duration`] rather than raw server ticks, and
@@ -45,7 +45,7 @@ pub use combat::{
 };
 pub use dotaoss_proto::fixed;
 pub use interval::{Interval, Rounding};
-pub use neutral::{neutral_duel, neutral_tier_of};
+pub use neutral::{neutral_duel_with, neutral_tier_of};
 pub use observe::{
     AssertBool, AssertEq, AssertOrd, Observed, ObservedAbility, ObservedActor, ObservedDamage,
     ObservedItem,
@@ -59,12 +59,12 @@ pub use view::{
 };
 pub use world::{GlyphState, ScanRadar, ScanState};
 
-/// Public black-box `dotaoss_world::Match` & `LocalMatch` match/draft/pause facade for
+/// Public black-box `dotaoss_sim::Match` & `LocalMatch` match/draft/pause facade for
 /// deterministic scenarios (zero ECS/World internals).
 pub mod draft_match {
-    pub use dotaoss_world::chat::SeatChat;
-    pub use dotaoss_world::local::{LocalError, LocalMatch, LocalMessage};
-    pub use dotaoss_world::{
+    pub use dotaoss_sim::chat::SeatChat;
+    pub use dotaoss_sim::local::{LocalError, LocalMatch, LocalMessage};
+    pub use dotaoss_sim::{
         AD_EXTRA_HEROES, AD_PICK_TIMEOUT_TICKS, ALL_PICK_PENALTY_TICKS, ALL_PICK_SELECT_TICKS,
         AbilityDraftConfig, AbilityDraftPickError, AdTimings, AllPickTimings, CmTimings,
         DISCONNECT_ABANDON_TICKS, DraftAction, DraftPhase, DraftSeat, DraftSetup, DraftSetupError,

@@ -2,6 +2,7 @@
 //! `IsHidden`.
 
 use dotaoss_proto::{AbilityId as Ab, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 /// The script marks the innate `DOTA_ABILITY_BEHAVIOR_INNATE_UI` and does not hide it, like Smoldering

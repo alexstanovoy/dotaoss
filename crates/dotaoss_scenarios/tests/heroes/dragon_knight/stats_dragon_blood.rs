@@ -1,6 +1,7 @@
 //! Base stats, per-level growth, L10R damage, L15L HP, L25R Dragon Blood, EDF 1.5x amp, and Break (build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer};
 
 use super::{dk_passive_vs, fx};

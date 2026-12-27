@@ -2,6 +2,7 @@
 //! `item_travel_boots` + `item_recipe_travel_boots`.
 
 use dotaoss_proto::{HeroId, Order, Team};
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::{DurationExt, TestServer};
 
 #[test]

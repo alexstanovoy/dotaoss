@@ -2,6 +2,7 @@
 //! `IsHidden` and `FindAllModifiers`.
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, Inflictor};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer};
 
 fn shown_bar(s: &TestServer, seat: SeatHandle) -> Vec<Ab> {

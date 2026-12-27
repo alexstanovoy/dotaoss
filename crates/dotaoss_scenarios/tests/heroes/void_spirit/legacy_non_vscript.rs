@@ -6,6 +6,7 @@
 
 use dotaoss_core::{DOTA_ID, exact_attack_speed, move_towards};
 use dotaoss_proto::{ModifierSpec, Target};
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
 
 fn me() -> Seat {

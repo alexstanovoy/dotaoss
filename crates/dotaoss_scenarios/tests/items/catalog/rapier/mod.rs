@@ -10,6 +10,7 @@
 mod legacy_non_vscript;
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 /// Sacred Relic + Demon Edge auto-combine into Divine Rapier (`+350` physical dmg in default

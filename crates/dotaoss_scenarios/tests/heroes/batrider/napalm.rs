@@ -1,5 +1,6 @@
 //! Section C: Q — Sticky Napalm (`batrider_sticky_napalm`).
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{

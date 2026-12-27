@@ -4,6 +4,7 @@
 //! secondary!), Lotus Orb, and Kaya drop mid-burn.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
 
 use dotaoss_scenarios::helpers::fx;

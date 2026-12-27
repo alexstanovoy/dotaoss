@@ -133,27 +133,52 @@ def close_delim(text: str, idx: int, opener: str = "{", closer: str = "}") -> in
 
 
 def strip_comments_and_strings(text: str) -> str:
-    """Replace comments and string literals with spaces so identifier scans stay accurate."""
+    """Replace comments and string literals (including raw strings) with spaces."""
     out: list[str] = []
     i = 0
     n = len(text)
     while i < n:
+        ch = text[i]
         if text.startswith("//", i):
             nl = text.find("\n", i)
             i = n if nl == -1 else nl
             out.append(" ")
         elif text.startswith("/*", i):
-            end = text.find("*/", i + 2)
-            i = n if end == -1 else end + 2
+            depth = 1
+            i += 2
+            while i < n and depth > 0:
+                if text.startswith("/*", i):
+                    depth += 1
+                    i += 2
+                elif text.startswith("*/", i):
+                    depth -= 1
+                    i += 2
+                else:
+                    i += 1
             out.append(" ")
-        elif text[i] == '"':
+        elif ch in ("r", "b", "c") and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")):
+            j = i + 1 if ch == "r" else (i + 2 if i + 1 < n and text[i + 1] == "r" else -1)
+            if j > 0:
+                hashes = 0
+                while j < n and text[j] == "#":
+                    hashes += 1
+                    j += 1
+                if j < n and text[j] == '"':
+                    end_delim = '"' + ("#" * hashes)
+                    end = text.find(end_delim, j + 1)
+                    i = n if end == -1 else end + len(end_delim)
+                    out.append(" ")
+                    continue
+            out.append(ch)
+            i += 1
+        elif ch == '"':
             i += 1
             while i < n and text[i] != '"':
                 i += 2 if text[i] == "\\" else 1
             i += 1
             out.append(" ")
         else:
-            out.append(text[i])
+            out.append(ch)
             i += 1
     return "".join(out)
 
@@ -1128,7 +1153,7 @@ def wire_testkit_and_scenarios(
             f"scenarios Cargo.toml: remove heroes_{old}",
         )
     kit_targets = "".join(
-        f'[[test]]\nname = "heroes_{k}"\npath = "tests/_targets/heroes_{k}.rs"\n\n'
+        f'[[test]]\nname = "heroes_k{k.removeprefix("kit")}"\npath = "tests/_targets/heroes_k{k.removeprefix("kit")}.rs"\n\n'
         for k in kit_names
     )
     # Insert kit targets right before the first remaining `[[test]]` block.
@@ -1314,7 +1339,7 @@ pub fn run_in_dotaoss(
 """
         sc_lib_path.write_text(sc_lib, encoding="utf-8")
 
-    # Verify and rewrite scenario hero targets (`heroes_kit01` .. `heroes_kit10`) with zero dropped modules!
+    # Verify and rewrite scenario hero targets (`heroes_k01` .. `heroes_k10`) with zero dropped modules!
     hero_mods = collect_scenario_hero_modules(sc_dir)
     was_mods: set[str] = set()
     for old in ("a_d", "e_l", "m_r", "s_z"):
@@ -1332,11 +1357,12 @@ pub fn run_in_dotaoss(
 
     for k in kit_names:
         members = [m for m in sorted(hero_mods) if hero_to_kit[m] == k]
+        short = "k" + k.removeprefix("kit")
         body = (
             f"//! Hero scenarios for `{k}`.\n"
             + "".join(f'#[path = "../heroes/{hero_mods[m]}"]\nmod {m};\n' for m in members)
         )
-        (sc_dir / f"tests/_targets/heroes_{k}.rs").write_text(body, encoding="utf-8")
+        (sc_dir / f"tests/_targets/heroes_{short}.rs").write_text(body, encoding="utf-8")
 
     # Wire `Build as _` / `ServerKits as _` / `neutral_duel` / `run_in_dotaoss` into scenario files.
     server_kit_re = re.compile(
@@ -1536,15 +1562,25 @@ def recut(
     saved_clippy_toml = (old_world / "clippy.toml").read_text(encoding="utf-8")
     saved_bench_main = (old_world / "benches/dummy/main.rs").read_text(encoding="utf-8")
     saved_cov_test = (old_world / "tests/coverage_determinism.rs").read_text(encoding="utf-8")
+    saved_laning_alloc_test = (old_world / "tests/laning_alloc_budget.rs").read_text(encoding="utf-8")
+    saved_steady_alloc_test = (old_world / "tests/steady_state_alloc.rs").read_text(encoding="utf-8")
     saved_world_lib = (old_world / "src/lib.rs").read_text(encoding="utf-8")
 
     # Move engine into `crates/dotaoss_sim`
     shutil.move(str(old_world), str(sim_dir))
-    for remove_rel in ("build.rs", "sim_source.rs", "tests/coverage_determinism.rs"):
+    for remove_rel in (
+        "build.rs",
+        "sim_source.rs",
+        "tests/coverage_determinism.rs",
+        "tests/laning_alloc_budget.rs",
+        "tests/steady_state_alloc.rs",
+    ):
         p = sim_dir / remove_rel
         if not p.is_file():
             raise SystemExit(f"recut: expected {p} to exist")
         p.unlink()
+    if (sim_dir / "tests").is_dir() and not any((sim_dir / "tests").iterdir()):
+        (sim_dir / "tests").rmdir()
     if (sim_dir / "benches").is_dir():
         shutil.rmtree(sim_dir / "benches")
 
@@ -1791,7 +1827,12 @@ def recut(
             p.name == "mod.rs"
             and "/game/" in p.as_posix()
             and "tests" not in p.as_posix()
-            and p not in (game_dir / "components/mod.rs", systems_dir / "stats/mod.rs")
+            and p
+            not in (
+                game_dir / "components/mod.rs",
+                game_dir / "project/mod.rs",
+                systems_dir / "stats/mod.rs",
+            )
         ):
             src_map[p] = re.sub(r"^mod (\w+);", r"pub mod \1;", src_map[p], flags=re.M)
 
@@ -1964,13 +2005,20 @@ rust-version.workspace = true
 license.workspace = true
 publish = false
 
+[features]
+default = []
+
 [dependencies]
 dotaoss_core = {{ workspace = true }}
+dotaoss_data = {{ workspace = true }}
 dotaoss_derive = {{ workspace = true }}
 dotaoss_proto = {{ workspace = true }}
 dotaoss_sim = {{ workspace = true }}
 rand_chacha = {{ workspace = true }}
 tracing = {{ workspace = true }}
+
+[dev-dependencies]
+dotaoss_dev_features.workspace = true
 
 [lints]
 workspace = true
@@ -2187,6 +2235,155 @@ pub static KITS: dotaoss_sim::KitCalls = dotaoss_sim::KitCalls {{
 {kits_entries}
 }};
 
+/// Convenience [`Match`] constructors bound to [`KITS`].
+pub trait MatchKits: Sized {{
+    fn new(setup: &MatchSetup, secrets: &MatchSecrets) -> Result<Self, SetupError>;
+    fn new_waiting(setup: &MatchSetup, secrets: &MatchSecrets) -> Result<Self, SetupError>;
+    fn from_config(
+        cfg: &MatchConfig,
+        delays: &[OrderDelay],
+        chat: chat::SeatChat,
+    ) -> Result<Self, SetupError>;
+    fn from_ability_draft(
+        cfg: &mut MatchConfig,
+        delays: &[OrderDelay],
+        chat: chat::SeatChat,
+    ) -> Result<Self, SetupError>;
+    fn from_ability_draft_kits(
+        cfg: &MatchConfig,
+        drafted: &[dotaoss_proto::DraftedKit],
+        delays: &[OrderDelay],
+        chat: chat::SeatChat,
+    ) -> Result<Self, SetupError>;
+}}
+
+impl MatchKits for Match {{
+    fn new(setup: &MatchSetup, secrets: &MatchSecrets) -> Result<Self, SetupError> {{
+        Self::new_with(&KITS, setup, secrets)
+    }}
+    fn new_waiting(setup: &MatchSetup, secrets: &MatchSecrets) -> Result<Self, SetupError> {{
+        Self::new_waiting_with(&KITS, setup, secrets)
+    }}
+    fn from_config(
+        cfg: &MatchConfig,
+        delays: &[OrderDelay],
+        chat: chat::SeatChat,
+    ) -> Result<Self, SetupError> {{
+        Self::from_config_with(&KITS, cfg, delays, chat)
+    }}
+    fn from_ability_draft(
+        cfg: &mut MatchConfig,
+        delays: &[OrderDelay],
+        chat: chat::SeatChat,
+    ) -> Result<Self, SetupError> {{
+        Self::from_ability_draft_with(&KITS, cfg, delays, chat)
+    }}
+    fn from_ability_draft_kits(
+        cfg: &MatchConfig,
+        drafted: &[dotaoss_proto::DraftedKit],
+        delays: &[OrderDelay],
+        chat: chat::SeatChat,
+    ) -> Result<Self, SetupError> {{
+        Self::from_ability_draft_kits_with(&KITS, cfg, drafted, delays, chat)
+    }}
+}}
+
+/// Convenience [`local::LocalMatch`] constructors bound to [`KITS`].
+pub trait LocalMatchKits: Sized {{
+    fn new(
+        cfg: &MatchConfig,
+        delays: &[OrderDelay],
+    ) -> Result<(Self, Vec<Vec<dotaoss_proto::ServerMsg>>), local::LocalError>;
+    fn new_recorded(
+        cfg: &MatchConfig,
+        delays: &[OrderDelay],
+    ) -> Result<(Self, Vec<Vec<dotaoss_proto::ServerMsg>>), local::LocalError>;
+    fn new_ability_draft(
+        cfg: &MatchConfig,
+        drafted: &[dotaoss_proto::DraftedKit],
+        delays: &[OrderDelay],
+    ) -> Result<(Self, Vec<Vec<dotaoss_proto::ServerMsg>>), local::LocalError>;
+    fn new_ability_draft_recorded(
+        cfg: &MatchConfig,
+        drafted: &[dotaoss_proto::DraftedKit],
+        delays: &[OrderDelay],
+    ) -> Result<(Self, Vec<Vec<dotaoss_proto::ServerMsg>>), local::LocalError>;
+    fn new_shared(
+        cfg: &MatchConfig,
+        delays: &[OrderDelay],
+        recorded: bool,
+    ) -> Result<(Self, Vec<Vec<local::LocalMessage>>), local::LocalError>;
+}}
+
+impl LocalMatchKits for local::LocalMatch {{
+    fn new(
+        cfg: &MatchConfig,
+        delays: &[OrderDelay],
+    ) -> Result<(Self, Vec<Vec<dotaoss_proto::ServerMsg>>), local::LocalError> {{
+        Self::new_with(&KITS, cfg, delays)
+    }}
+    fn new_recorded(
+        cfg: &MatchConfig,
+        delays: &[OrderDelay],
+    ) -> Result<(Self, Vec<Vec<dotaoss_proto::ServerMsg>>), local::LocalError> {{
+        Self::new_recorded_with(&KITS, cfg, delays)
+    }}
+    fn new_ability_draft(
+        cfg: &MatchConfig,
+        drafted: &[dotaoss_proto::DraftedKit],
+        delays: &[OrderDelay],
+    ) -> Result<(Self, Vec<Vec<dotaoss_proto::ServerMsg>>), local::LocalError> {{
+        Self::new_ability_draft_with(&KITS, cfg, drafted, delays)
+    }}
+    fn new_ability_draft_recorded(
+        cfg: &MatchConfig,
+        drafted: &[dotaoss_proto::DraftedKit],
+        delays: &[OrderDelay],
+    ) -> Result<(Self, Vec<Vec<dotaoss_proto::ServerMsg>>), local::LocalError> {{
+        Self::new_ability_draft_recorded_with(&KITS, cfg, drafted, delays)
+    }}
+    fn new_shared(
+        cfg: &MatchConfig,
+        delays: &[OrderDelay],
+        recorded: bool,
+    ) -> Result<(Self, Vec<Vec<local::LocalMessage>>), local::LocalError> {{
+        Self::new_shared_with(&KITS, cfg, delays, recorded)
+    }}
+}}
+
+/// Convenience [`local::LocalLobby`] constructors bound to [`KITS`].
+pub trait LocalLobbyKits: Sized {{
+    fn new(
+        map: dotaoss_proto::MapId,
+        rules: dotaoss_proto::RulePreset,
+        seed: u64,
+        same_heroes: bool,
+    ) -> Result<Self, local::LocalError>;
+    fn with_cm_config(
+        map: dotaoss_proto::MapId,
+        seed: u64,
+        cm_config: dotaoss_core::CaptainsModeConfig,
+    ) -> Result<Self, local::LocalError>;
+}}
+
+impl LocalLobbyKits for local::LocalLobby {{
+    fn new(
+        map: dotaoss_proto::MapId,
+        rules: dotaoss_proto::RulePreset,
+        seed: u64,
+        same_heroes: bool,
+    ) -> Result<Self, local::LocalError> {{
+        Self::new_with(&KITS, map, rules, seed, same_heroes)
+    }}
+    fn with_cm_config(
+        map: dotaoss_proto::MapId,
+        seed: u64,
+        cm_config: dotaoss_core::CaptainsModeConfig,
+    ) -> Result<Self, local::LocalError> {{
+        Self::with_cm_config_with(&KITS, map, seed, cm_config)
+    }}
+}}
+
 {sim_id_block}
 """
     facade_lib_path = facade_dir / "src/lib.rs"
@@ -2200,6 +2397,20 @@ pub static KITS: dotaoss_sim::KitCalls = dotaoss_sim::KitCalls {{
         "coverage_determinism: Match::new_with",
     )
     (facade_dir / "tests/coverage_determinism.rs").write_text(cov_updated, encoding="utf-8")
+    laning_updated = replace_all_required(
+        saved_laning_alloc_test,
+        "Match::new(",
+        "Match::new_with(&dotaoss_world::KITS, ",
+        "laning_alloc_budget: Match::new_with",
+    )
+    (facade_dir / "tests/laning_alloc_budget.rs").write_text(laning_updated, encoding="utf-8")
+    steady_updated = replace_all_required(
+        saved_steady_alloc_test,
+        "Match::new(",
+        "Match::new_with(&dotaoss_world::KITS, ",
+        "steady_state_alloc: Match::new_with",
+    )
+    (facade_dir / "tests/steady_state_alloc.rs").write_text(steady_updated, encoding="utf-8")
 
     bench_updated = replace_all_required(
         saved_bench_main,

@@ -5,6 +5,7 @@
 //! All standard Dota 7.42a gameplay coverage lives in the sibling oracle-verified modules.
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer};
 
 /// `pct` more resistance over `bp` of it, to the nearest basis point.

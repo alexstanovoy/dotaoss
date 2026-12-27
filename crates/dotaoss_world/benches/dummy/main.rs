@@ -79,7 +79,7 @@ fn map2(c: &mut Criterion) {
     group.throughput(Throughput::Elements(u64::from(SKIRMISH_TICKS)));
     group.bench_function(BenchmarkId::new("map2_skirmish", SKIRMISH_TICKS), |b| {
         b.iter_batched(
-            SkirmishBench::build,
+            || SkirmishBench::build_with(&dotaoss_world::KITS),
             |mut skirmish| {
                 for _ in 0..SKIRMISH_TICKS {
                     skirmish.step();
@@ -95,7 +95,7 @@ fn map2(c: &mut Criterion) {
 /// Plays the skirmish once and checks its fingerprints and that it lasts
 /// the whole window.
 fn check_skirmish() {
-    let mut skirmish = SkirmishBench::build();
+    let mut skirmish = SkirmishBench::build_with(&dotaoss_world::KITS);
     for _ in 0..SKIRMISH_TICKS {
         skirmish.step();
     }
@@ -120,7 +120,7 @@ fn micro(c: &mut Criterion) {
 
 /// A dummy warmed up and ready for a measured window.
 fn ready() -> DummyBench {
-    let mut dummy = DummyBench::build(true);
+    let mut dummy = DummyBench::build_with(&dotaoss_world::KITS, true);
     play(&mut dummy, WARMUP_TICKS);
     dummy
 }
@@ -180,7 +180,7 @@ fn bench_capsule(group: &mut BenchmarkGroup<'_, WallTime>) {
 
 /// Measures the local plan search from a fixed hero ask round fixed bodies.
 fn bench_plan(group: &mut BenchmarkGroup<'_, WallTime>) {
-    let mut bench = PlanBench::new();
+    let mut bench = PlanBench::new_with(&dotaoss_world::KITS);
     assert_eq!(bench.digest(), PLAN_DIGEST, "the plan-search answers moved");
     group.throughput(Throughput::Elements(bench.len()));
     group.bench_function("plan_local", |b| {
@@ -190,7 +190,7 @@ fn bench_plan(group: &mut BenchmarkGroup<'_, WallTime>) {
 
 /// Measures reach and hostility between the dummy's bodies.
 fn bench_targeting(group: &mut BenchmarkGroup<'_, WallTime>) {
-    let bench = TargetingBench::new();
+    let bench = TargetingBench::new_with(&dotaoss_world::KITS);
     assert_eq!(
         bench.digest(),
         TARGETING_DIGEST,

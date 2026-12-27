@@ -3,6 +3,7 @@
 
 use dotaoss_core::effect_def;
 use dotaoss_proto::HeroId;
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, effect};
 
 #[test]

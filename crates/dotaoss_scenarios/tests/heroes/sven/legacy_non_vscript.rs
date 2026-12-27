@@ -1,6 +1,7 @@
 //! Genuinely non-VScript-exportable legacy Sven tests (fog-of-war flying vision via `.with_fog()`
 //! and spectator `can_see` — `dotaoss_testkit` VScript exporter does not model fog-of-war checks).
 
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
 use dotaoss_testkit::arena_offset;
 

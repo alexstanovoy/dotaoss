@@ -22,5 +22,5 @@ pub use ir::{
     UnsupportedReason, WaitEventIr,
 };
 pub use recorder::export_dir;
-pub use runner::run_in_dotaoss;
+pub use runner::run_in_dotaoss_with;
 pub use rust_emit::{emit_dotaoss_testkit_rust, hero_const_expr};

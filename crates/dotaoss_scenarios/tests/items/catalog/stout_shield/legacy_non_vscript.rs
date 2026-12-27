@@ -1,6 +1,7 @@
 //! Non-VScript shop restriction test for obsolete `item_stout_shield`.
 
 use dotaoss_proto::{HeroId, Order, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, item};
 
 #[test]

@@ -13,6 +13,7 @@ mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, EffectId as Ef, Fixed, HeroId, ItemId, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, fixed};
 
 /// Passive `+17` armor and Freezing Aura (`-40` AS, self-expanded to `1260u` by Shiva's own `+60`

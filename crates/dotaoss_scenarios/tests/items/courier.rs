@@ -6,6 +6,8 @@ use dotaoss_proto::{
     AbilityId, AbilitySlot, ActivityFlags, Angle, EffectId, Fixed, HeroId, ItemId, ItemSlot,
     ModifierSpec, Order, RejectReason, RuneKind, SlotId, StatusFlags, Target, Team, UnitKind, Vec2,
 };
+use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::{
     ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
     item, offset,

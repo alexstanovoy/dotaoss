@@ -1,6 +1,8 @@
 //! Item stats/lineages, lifesteal & spell lifesteal, AoE bonuses, Ghost Form,
 //! magic block (Infused Raindrops & BKB MR), Refresher Orb, and item visibility/fog.
 
+use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::ServerKits as _;
 use std::time::Duration;
 
 use dotaoss_core::NeutralKind;

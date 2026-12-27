@@ -1,6 +1,8 @@
 //! E2E tests for Consumables, Bottle, Town Portal Scroll, Ally-Use, Blood Grenade,
 //! Mango/Stick regen, Trees/Quelling/Tango, Treads, Phase, Blink, and cross-item regressions.
 
+use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::ServerKits as _;
 use std::time::Duration;
 
 use dotaoss_core::{NeutralKind, rules};

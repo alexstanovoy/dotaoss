@@ -2,6 +2,7 @@
 //! Curse of the Oldgrowth debuff folding.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
 
 #[test]

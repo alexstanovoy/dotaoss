@@ -1,6 +1,7 @@
 //! Attribute Shift (D/F) and Morph (R) + Scepter/Shard tests for Morphling.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::fx;

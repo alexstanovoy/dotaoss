@@ -4,6 +4,7 @@
 //! kits) cannot replay, so they run in dotaoss only.
 
 use dotaoss_proto::{DraftedKit, SlotId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
 use dotaoss_testkit::arena_offset;
 

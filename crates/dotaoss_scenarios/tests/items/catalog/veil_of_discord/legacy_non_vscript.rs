@@ -2,6 +2,7 @@
 //! for Veil of Discord (`item_veil_of_discord`) + `item_recipe_veil_of_discord`.
 
 use dotaoss_proto::{EffectId as Ef, HeroId, Order, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer};
 
 #[test]

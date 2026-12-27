@@ -1,6 +1,7 @@
 //! Dota 7.42a (`build 7029`) parity tests for Quelling Blade (`item_quelling_blade`).
 
 use dotaoss_proto::{HeroId, ItemId, ItemSlot, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
 
 mod dotaoss_only;

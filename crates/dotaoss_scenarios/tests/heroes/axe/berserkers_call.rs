@@ -1,5 +1,6 @@
 //! Section C: Q — Berserker's Call (`axe_berserkers_call`).
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};

@@ -3,6 +3,8 @@
 //! `item_recipe_octarine_core`.
 
 use dotaoss_proto::{HeroId, Order, Team};
+use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::{DurationExt, TestServer};
 
 #[test]

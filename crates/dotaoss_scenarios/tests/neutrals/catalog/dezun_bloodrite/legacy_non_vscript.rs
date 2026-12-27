@@ -2,6 +2,7 @@
 //! tests for Dezun Bloodrite (`item_dezun_bloodrite`).
 
 use dotaoss_proto::{EffectId as Ef, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, item, neutral_tier_of};
 
 #[test]

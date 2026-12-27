@@ -1,5 +1,6 @@
 //! Meat Hook (`pudge_meat_hook`) tests for Pudge (`npc_dota_hero_pudge`).
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_core::NeutralKind;

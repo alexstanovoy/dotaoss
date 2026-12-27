@@ -1,5 +1,6 @@
 //! Section D: W — Reality Rift (`chaos_knight_reality_rift`).
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{

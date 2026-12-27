@@ -4,6 +4,7 @@
 
 use dotaoss_core::DOTA_ID;
 use dotaoss_proto::{ControlKind, EffectId as Ef, ForcedPhase, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::ab_key as ab;
 use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer, arena_east, effect};
 

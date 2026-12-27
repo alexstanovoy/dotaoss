@@ -3,6 +3,7 @@
 //! coverage for Eul's Scepter of Divinity (`item_cyclone`, Dota 7.42a build 7029).
 
 use dotaoss_proto::{HeroId, Order, RejectReason, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, item};
 
 #[test]

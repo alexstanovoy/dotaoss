@@ -1,5 +1,6 @@
 //! E — Atrophy Aura (`abyssal_underlord_atrophy_aura`) and R — Fiend's Gate (`abyssal_underlord_dark_portal`).
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{

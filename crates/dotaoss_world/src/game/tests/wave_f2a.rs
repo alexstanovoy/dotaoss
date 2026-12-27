@@ -42,7 +42,7 @@ fn item_id(key: &str) -> ItemId {
 }
 
 fn arena_heroes(hero_a: HeroId, hero_b: HeroId, dist: i32) -> (World, Entity, Entity) {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     world.all_vision = true;
     let origin = Vec2::from_ints(9000, 9000);
     let a = spawn_seated(&mut world, 0, Team::Radiant, hero_a, origin);

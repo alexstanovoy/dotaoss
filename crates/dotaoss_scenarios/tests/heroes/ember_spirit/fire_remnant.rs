@@ -2,6 +2,7 @@
 //! (`ember_spirit_activate_fire_remnant`).
 
 use dotaoss_proto::{AbilityId as Ab, ControlKind, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::{ember_passive_vs_sven, fx, sven_l1_magic};

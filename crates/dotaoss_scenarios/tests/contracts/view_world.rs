@@ -3,6 +3,8 @@
 //! objective readiness & click legality parity, position discontinuities,
 //! summon/illusion lifetimes, and snapshot `skipped_ticks` decode bounds.
 
+use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::ServerKits as _;
 use std::time::Duration;
 
 use dotaoss_core::admission::{UnknownReason, Verdict};

@@ -1,6 +1,7 @@
 //! Non-VScript shop economy tests for Band of Elvenskin (`item_boots_of_elves`).
 
 use dotaoss_proto::{HeroId, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]

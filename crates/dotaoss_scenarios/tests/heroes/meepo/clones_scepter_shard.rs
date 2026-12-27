@@ -1,5 +1,6 @@
 //! Divided We Stand (R), Scepter Dig (`MEEPO_PETRIFY`), and Shard Fling tests for Meepo.
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{

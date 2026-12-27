@@ -15,6 +15,7 @@
 mod legacy_non_vscript;
 
 use dotaoss_proto::{AbilityId, ControlKind, EffectId, HeroId, ItemId, StatusFlags};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, fixed, item};
 
 /// Stonefeather Satchel defaults to Feathers mode (`+15` MS -> `325`, `+0` armor -> `3.0`,

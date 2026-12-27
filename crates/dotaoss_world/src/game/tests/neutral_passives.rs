@@ -15,7 +15,7 @@ fn at(dx: i32) -> Vec2 {
 
 /// A world in the first minutes of the day whose heroes do not fall.
 fn day() -> World {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     world.tick = world.schedule().horn;
     world.immortal_heroes = true;
     world.creeps_halted = true;

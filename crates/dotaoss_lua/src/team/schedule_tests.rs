@@ -9,7 +9,7 @@ fn failed_path_callback_releases_each_slot_and_later_seats_keep_their_turn() {
         Seat::rad(HeroId::LINA),
         Seat::dire(HeroId::KUNKKA),
     ])
-    .build();
+    .build_with(&dotaoss_world::KITS);
     let seats = [first, second].map(|seat| BotSeat {
         slot: SlotId::new(u8::try_from(seat.index()).expect("seat index")).expect("slot"),
         hero: seat.hero(),

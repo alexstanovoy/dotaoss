@@ -1,6 +1,7 @@
 //! Geomagnetic Grip (E), Enchant Remnant (Scepter), and Magnetize (R) scenarios for Earth Spirit.
 
 use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::fx;

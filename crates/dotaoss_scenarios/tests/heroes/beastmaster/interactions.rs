@@ -2,6 +2,7 @@
 //! backpack swaps, Aegis death persistence, Silence/Root cast rules, flat + % CDR stacking.
 
 use dotaoss_proto::{AbilityId as Ab, ControlKind, DamageKind, HeroId, ItemId, ItemSlot, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::{bm_passive_vs_axe, fx};

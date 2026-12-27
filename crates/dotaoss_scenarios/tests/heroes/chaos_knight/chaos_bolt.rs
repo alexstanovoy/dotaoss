@@ -1,5 +1,6 @@
 //! Section C: Q — Chaos Bolt (`chaos_knight_chaos_bolt`).
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId, TalentSlot, Team};

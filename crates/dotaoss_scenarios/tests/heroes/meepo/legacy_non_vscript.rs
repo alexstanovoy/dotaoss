@@ -1,6 +1,7 @@
 //! Legacy Meepo tests covering non-VScript features (`AbilityDraft`, `FogOfWar`, `map_trees`,
 //! `spawn_camp_neutral`, `Roshan`, `Order::Take`/`Learn`, and cross-hero death/save attributions).
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_core::NeutralKind;

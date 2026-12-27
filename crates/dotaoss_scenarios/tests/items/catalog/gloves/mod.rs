@@ -1,6 +1,7 @@
 //! Dota 7.42a (`build 7029`) parity tests for Gloves of Haste (`item_gloves`).
 
 use dotaoss_proto::{Fixed, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 mod legacy_non_vscript;

@@ -2,6 +2,7 @@
 //! `item_wraith_band` + `item_recipe_wraith_band` (uses `Order::Buy`, `SetCombineLock`, `Disassemble`).
 
 use dotaoss_proto::{AbilityId, Fixed, HeroId, Team};
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, TestServer, arena_east, item};
 
 #[test]

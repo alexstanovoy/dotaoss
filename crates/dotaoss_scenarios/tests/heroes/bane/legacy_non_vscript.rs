@@ -12,6 +12,7 @@ use dotaoss_proto::{
     AbilityId as Ab, DamageKind, DraftedKit, EffectId as Ef, EventKind, Fixed, HeroId, Inflictor,
     ObjectiveKind, ObjectiveSet, ServerMsg, SlotId, Team,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east, east, offset};
 
 use dotaoss_scenarios::helpers::{cast_on_hits, vs_pudge};

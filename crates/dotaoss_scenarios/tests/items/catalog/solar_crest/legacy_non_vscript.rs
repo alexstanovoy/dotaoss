@@ -2,6 +2,7 @@
 //! and sellback rules for Solar Crest (`item_solar_crest`).
 
 use dotaoss_proto::{HeroId, Order, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]

@@ -2,6 +2,7 @@
 //! with `GetCastRange` and `GetCastRangeBonus`.
 
 use dotaoss_proto::{AbilityId as Ab, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 /// The reach the client is told of Force Staff and of Lion's Hex.

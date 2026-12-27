@@ -3,6 +3,7 @@
 //! `item_recipe_skypiercer`.
 
 use dotaoss_proto::{HeroId, ItemId, Order, StatusFlags, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]

@@ -72,7 +72,7 @@ fn upgraded_creep_stats_and_bounties_match_both_sides_installed_rows() {
                 } else {
                     intervals.min(rules::WAVE_UPGRADE_CAP)
                 } as i32;
-                let mut world = World::new();
+                let mut world = World::new(&crate::KITS);
                 let creep = world.spawn_creep(def, side, Vec2::from_ints(5000, 5000), 0, intervals);
                 world.settle();
                 let stats = world.stats.get(creep).expect("settled creep");
@@ -370,7 +370,7 @@ fn assert_cross_owner_spectre_illusion_tracks_template(
 
 #[test]
 fn idle_lane_creep_skips_stat_flush_after_its_first_tick() {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let creep = world.spawn_unit(&MELEE_CREEP, Team::Radiant, Vec2::from_ints(9000, 9000));
     world.settle();
     assert!(world.stats_were_flushed(creep));
@@ -447,7 +447,7 @@ fn map2_stat_flush_skips_most_bodies_in_lane_play() {
         team: Team::Dire,
         hero: HeroId::SHADOW_FIEND,
     });
-    let mut world = World::for_match(&config, config.rng());
+    let mut world = World::for_match(&crate::KITS, &config, config.rng());
     world.clock_shift.game = dotaoss_proto::Ticks::new(world.schedule().first_wave() - 1);
     // Sample live waves and camps after the first minute's natural spawns.
     for _ in 0..=rules::NEUTRAL_SPAWN_PERIOD_TICKS {
@@ -650,7 +650,7 @@ fn countdowns_invalidate_each_decaying_stat_modifier() {
 }
 
 fn assert_countdown_changes_stats(kind: dotaoss_core::DeltaModifier, duration: u32, changes: u8) {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let creep = plain_creep(&mut world);
     let modifier = Modifier::from_delta(kind, None, None, Some(duration));
     assert!(modifier.modifier.clock_affects_stats(), "{kind:?}");
@@ -681,7 +681,7 @@ fn ensuring_an_aura_receiver_notices_break_after_the_source_was_settled() {
     use dotaoss_core::{Buff, Stat};
     use dotaoss_proto::EffectId;
 
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let source = plain_creep(&mut world);
     let receiver = plain_creep(&mut world);
     let aura = crate::game::StatBuff {
@@ -710,7 +710,7 @@ fn chilling_touch_cooldown_dirties_the_range_only_when_it_becomes_ready() {
     use crate::game::{AbilityBook, AbilityState};
     use dotaoss_proto::AbilityId;
 
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let creep = plain_creep(&mut world);
     world.wtf = true;
     world.mana.insert(creep, Mana::new(Fixed::ZERO));
@@ -744,7 +744,7 @@ fn chilling_touch_cooldown_dirties_the_range_only_when_it_becomes_ready() {
 
 #[test]
 fn cached_structure_guard_expires_when_its_protector_falls() {
-    let mut world = World::on_map(map_of(MapId(0)));
+    let mut world = World::on_map(&crate::KITS, map_of(MapId(0)));
     let tower = |world: &World, tier| {
         let (_, _, at) = world
             .map
@@ -773,7 +773,7 @@ fn cached_structure_guard_expires_when_its_protector_falls() {
 fn modifier_admission_respects_pierces_and_waits_out_debuff_immunity() {
     use crate::game::{ApplyCtx, BkbRule, SrRule};
 
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let unit = plain_creep(&mut world);
     let immunity = ModifierKind::SpellImmunity;
     world.put_modifier(unit, Modifier::new(immunity, None, None, None));

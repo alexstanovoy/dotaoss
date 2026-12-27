@@ -2,6 +2,7 @@
 //! its body takes back: cooldowns, charges, the Town Portal Scroll, Refresher Orb, Black King Bar.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, Vec2};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
 };

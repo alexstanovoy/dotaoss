@@ -1,5 +1,6 @@
 //! Section C: E — Hammer of Purity (`omniknight_hammer_of_purity`).
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId, TalentSlot};

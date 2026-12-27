@@ -1,5 +1,6 @@
 //! Roshan boss lifecycle, pit rules, vision, combat abilities, and On-The-Move migration.
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_core::{

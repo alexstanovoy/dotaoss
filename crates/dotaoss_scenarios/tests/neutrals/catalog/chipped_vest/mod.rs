@@ -9,6 +9,7 @@ mod legacy_non_vscript;
 
 use dotaoss_core::NeutralKind;
 use dotaoss_proto::{AbilityId, HeroId, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, item};
 
 use dotaoss_scenarios::helpers::ab_key;

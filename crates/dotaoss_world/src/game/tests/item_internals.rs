@@ -2,7 +2,7 @@
 
 /// Retired 7.41f Guardian Greaves modifier internal check + shared test helpers used by `on_attack`.
 /// Behavioral item stat & defense tests live in `crates/dotaoss_scenarios/tests/items_shop/`.
-pub(super) mod item_numbers {
+pub mod item_numbers {
     use dotaoss_core::{ModifierKind, rules};
     use dotaoss_proto::{EventKind, Fixed, HeroId, ItemId, Order, SlotId, Team, Vec2};
 
@@ -13,7 +13,7 @@ pub(super) mod item_numbers {
     fn hero_out_of_fountain(hero: HeroId) -> (World, Entity) {
         let mut cfg = config();
         cfg.picks[0].hero = hero;
-        let mut world = World::for_match(&cfg, cfg.rng());
+        let mut world = World::for_match(&crate::KITS, &cfg, cfg.rng());
         let unit = world.seats[0].unit.expect("stood up");
         world.transform.get_mut(unit).expect("standing").pos = Vec2::from_ints(9000, 9216);
         run(&mut world, rules::FOUNTAIN_HEAL_LINGER_TICKS + 1);
@@ -22,7 +22,7 @@ pub(super) mod item_numbers {
 
     /// A hero walked out of the fountain past its lingering mending, after its seat bought `items`
     /// through the shop, one a tick, into its first slots.
-    pub(crate) fn out_of_fountain_after_buying(items: &[ItemId]) -> (World, Entity) {
+    pub fn out_of_fountain_after_buying(items: &[ItemId]) -> (World, Entity) {
         let (mut world, hero) = a_hero_with_gold(30_000);
         for (slot, &item) in items.iter().enumerate() {
             let gold_before = world.seats[0].gold;
@@ -50,7 +50,7 @@ pub(super) mod item_numbers {
     }
 
     /// An enemy hero at a spot.
-    pub(crate) fn foe_hero(world: &mut World, at: Vec2) -> Entity {
+    pub fn foe_hero(world: &mut World, at: Vec2) -> Entity {
         world.spawn_hero(Team::Dire, at, SlotId::of::<1>(), HeroId::SHADOW_FIEND)
     }
 
@@ -120,7 +120,7 @@ mod item_wave_c {
     }
 
     fn two_heroes(h1: HeroId, team2: Team, h2: HeroId, dx: i32) -> (World, Entity, Entity) {
-        let mut world = World::new();
+        let mut world = World::new(&crate::KITS);
         let a = spawn_hero(&mut world, Team::Radiant, h1, Vec2::from_ints(5000, 5000));
         let b = spawn_hero(&mut world, team2, h2, Vec2::from_ints(5000 + dx, 5000));
         (world, a, b)

@@ -2,6 +2,7 @@
 //! (`item_recipe_wraith_band`).
 
 use dotaoss_proto::{Fixed, HeroId, ItemId, ItemSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 mod legacy_non_vscript;

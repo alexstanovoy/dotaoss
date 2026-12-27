@@ -18,7 +18,7 @@ fn match_with_roshan() -> World {
     let mut cfg = config_on(MapId(0));
     cfg.rules.objectives = ObjectiveSet::of(ObjectiveKind::Roshan);
     cfg.rules.runes = dotaoss_proto::RuneSet::NONE;
-    let mut world = World::for_match(&cfg, cfg.rng());
+    let mut world = World::for_match(&crate::KITS, &cfg, cfg.rng());
     world.creeps_halted = true;
     world
 }
@@ -208,7 +208,7 @@ fn migrating_boss_on_open_ground() -> (World, crate::game::Entity, crate::game::
         no_wards: &[],
         ..MAPS[1]
     };
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     world.map = &MAP;
     world.creeps_halted = true;
     world.immortal_heroes = true;
@@ -410,7 +410,7 @@ fn migration_simultaneous_landings_keep_every_victim_still_in_both_tick_orders()
     use dotaoss_core::{HERO, ROSHAN};
     use dotaoss_proto::{DamageKind, Fixed, Inflictor, Team, Vec2};
     for backwards in [false, true] {
-        let mut world = World::new();
+        let mut world = World::new(&crate::KITS);
         world.creeps_halted = true;
         world.backwards = backwards;
         let source = world.spawn_unit(&ROSHAN, Team::Neutral, Vec2::from_ints(5000, 4000));
@@ -536,7 +536,7 @@ fn migration_begins_with_its_full_controller_when_the_boss_modifier_store_is_ful
 // “Base respawn timer now decreases by 1 minute every time Roshan is defeated”.
 #[test]
 fn roshan_minute_206_growth_saturates_without_fixed_overflow() {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     world.tick = world.schedule().horn + 206 * 60 * dotaoss_core::rules::TICKS_PER_SECOND;
     let roshan = world.spawn_neutral(
         dotaoss_core::NeutralKind::Roshan,

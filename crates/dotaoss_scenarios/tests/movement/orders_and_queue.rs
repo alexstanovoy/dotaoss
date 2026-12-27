@@ -14,6 +14,8 @@ use dotaoss_proto::Target;
 use dotaoss_proto::Team;
 use dotaoss_proto::UnitKind;
 use dotaoss_proto::Vec2;
+use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_scenarios::helpers::pt;
 use dotaoss_testkit::ARENA_WEST;
 use dotaoss_testkit::DurationExt;

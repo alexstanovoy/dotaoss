@@ -44,6 +44,7 @@ use dotaoss_proto::UnitKind as Uk;
 use dotaoss_proto::UnitView;
 use dotaoss_proto::Vec2;
 use dotaoss_proto::WorldView;
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::has_ev;
 use dotaoss_scenarios::helpers::is_lane_creep;
 use dotaoss_scenarios::helpers::pt;

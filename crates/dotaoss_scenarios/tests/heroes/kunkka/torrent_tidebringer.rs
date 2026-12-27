@@ -1,6 +1,7 @@
 //! Torrent (`kunkka_torrent`) and Tidebringer (`kunkka_tidebringer`) tests (7.42a build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::{fx, kk_passive_vs, kk_vs};

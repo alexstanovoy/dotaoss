@@ -23,6 +23,7 @@ mod tree_dance_primal_spring;
 mod wukongs_command;
 
 use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId, Vec2};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, Seat, SeatHandle, TestServer};
 
 /// Dire fountain position for Dire TP Scroll channel tests.

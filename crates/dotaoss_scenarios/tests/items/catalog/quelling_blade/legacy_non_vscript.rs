@@ -3,6 +3,7 @@
 //! `DOTA_UNIT_ORDER_CAST_TARGET_TREE` with a tree index to chop planted trees).
 
 use dotaoss_proto::{ControlKind, HeroId, Team};
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, TestServer, arena_east};
 
 #[test]

@@ -4,7 +4,7 @@ use dotaoss_proto::{PlantedTreeView, Team, TreeKind, Vec2, WorldView};
 
 #[test]
 fn planted_tree_kind_and_identity_survive_snapshot_restore_after_later_removal() {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let ordinary = Vec2::from_ints(5000, 5000);
     let acorn = Vec2::from_ints(5300, 5000);
     world.trees.plant(ordinary, 90);
@@ -36,7 +36,7 @@ fn planted_tree_kind_and_identity_survive_snapshot_restore_after_later_removal()
 
 #[test]
 fn planted_tree_memory_retains_seen_kind_but_does_not_disclose_unseen_creation_ids() {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let unseen = Vec2::from_ints(5000, 5000);
     let seen = Vec2::from_ints(6000, 6000);
     world.trees.plant(unseen, 90);

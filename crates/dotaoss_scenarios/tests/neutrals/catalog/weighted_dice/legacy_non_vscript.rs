@@ -2,6 +2,7 @@
 //! for Weighted Dice (`item_weighted_dice`).
 
 use dotaoss_proto::{DamageKind, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, item, neutral_tier_of};
 
 #[test]

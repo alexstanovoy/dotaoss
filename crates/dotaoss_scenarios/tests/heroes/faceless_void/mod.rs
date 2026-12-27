@@ -25,6 +25,7 @@ mod time_lock;
 mod time_walk;
 
 use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId, ItemId, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, offset};
 
 pub(super) const fn fx(n: i32) -> Fixed {

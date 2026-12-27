@@ -3,6 +3,7 @@
 //! (`GetEffectiveCastRange`, and the move and attack speed the modifiers give).
 
 use dotaoss_core::{Laying, effect_stat};
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
 
 fn reach(ability: Ab) -> [i32; 4] {

@@ -4,6 +4,7 @@
 mod legacy_non_vscript;
 
 use dotaoss_proto::{Fixed, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 /// Alert enchantment (`item_enhancement_alert`, T1 vs T3):

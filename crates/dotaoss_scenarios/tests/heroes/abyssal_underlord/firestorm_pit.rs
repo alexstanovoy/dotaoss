@@ -1,5 +1,6 @@
 //! Q — Firestorm (`abyssal_underlord_firestorm`) and W — Pit of Malice (`abyssal_underlord_pit_of_malice`).
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};

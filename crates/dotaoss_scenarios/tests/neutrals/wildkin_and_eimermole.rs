@@ -4,6 +4,7 @@
 
 use dotaoss_core::{Laying, NeutralAbility, NeutralKind, effect_stat};
 use dotaoss_proto::DemoUnit;
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
 use dotaoss_testkit::{Interval, offset};
 

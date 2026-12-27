@@ -63,6 +63,7 @@ pub fn emit_dotaoss_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidenc
     if !usage.proto_imports.is_empty() {
         emit_use_line(&mut out, "dotaoss_proto", &usage.proto_imports);
     }
+    writeln!(out, "use dotaoss_scenarios::Build as _;").expect("write to String");
     if !usage.testkit_imports.is_empty() {
         emit_use_line(&mut out, "dotaoss_testkit", &usage.testkit_imports);
     }
@@ -2110,5 +2111,28 @@ mod margins {
             ),
             "{rust}"
         );
+    }
+
+    #[test]
+    fn emitted_test_imports_scenarios_build_trait() {
+        let mut sc = ScenarioIr::new("build_import_smoke");
+        sc.setup.heroes.push(HeroSetupIr::new(
+            "rad_0",
+            TeamIr::Radiant,
+            "npc_dota_hero_axe",
+            Pos2::new(0.0, 0.0),
+        ));
+        let ev = OracleEvidence {
+            dota_build: "7.42a".into(),
+            seed: None,
+            summary: String::new(),
+            diffs: Vec::new(),
+        };
+        let rust = emit_dotaoss_testkit_rust(&sc, &ev);
+        assert!(
+            rust.contains("use dotaoss_scenarios::Build as _;"),
+            "emitted test must import Build trait for `.build()`:\n{rust}"
+        );
+        assert!(rust.contains(".build();"), "{rust}");
     }
 }

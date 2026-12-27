@@ -1,6 +1,7 @@
 //! What the client is told about Ash Legion Shield: its barrier and its effect.
 
 use dotaoss_proto::{EffectId as Ef, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, item};
 
 /// The block it has left is told as a barrier. Its effect counts nothing.

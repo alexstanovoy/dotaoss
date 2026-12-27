@@ -11,7 +11,7 @@ const CAMP: Vec2 = Vec2::from_ints(5000, 5000);
 
 /// A world in daylight where heroes never die.
 fn day() -> World {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     world.tick = world.schedule().horn;
     world.immortal_heroes = true;
     world.creeps_halted = true;

@@ -2,6 +2,7 @@
 //! for Alchemist (`npc_dota_hero_alchemist`).
 
 use dotaoss_proto::{AbilityId as Ab, ControlKind, Fixed, HeroId, StatusFlags, TalentSlot, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::{alch_vs_sven, fx};

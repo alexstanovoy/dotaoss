@@ -301,7 +301,8 @@ fn kit_gate_oracle_covers_review_regressions_and_cross_kit_ability_draft() {
 #[should_panic(expected = "skipped probe changed world state")]
 fn kit_gate_oracle_rejects_a_state_change() {
     with_kit_gate_checks(|| {
-        crate::game::World::new().verify_skipped_kit_tick("probe", |world| world.tick += 1);
+        crate::game::World::new(&crate::KITS)
+            .verify_skipped_kit_tick("probe", |world| world.tick += 1);
     });
 }
 
@@ -309,7 +310,7 @@ fn kit_gate_oracle_rejects_a_state_change() {
 #[should_panic(expected = "skipped kit batch (2 kits: clean..=mutator) changed world state")]
 fn kit_gate_batch_rejects_a_state_change_inside_a_multi_kit_run() {
     with_kit_gate_checks(|| {
-        let mut world = crate::game::World::new();
+        let mut world = crate::game::World::new(&crate::KITS);
         let _ = with_kit_gate_batch(|| {
             world.record_skipped_kit_tick("clean", |_| {});
             world.record_skipped_kit_tick("mutator", |world| world.tick += 1);
@@ -321,7 +322,7 @@ fn kit_gate_batch_rejects_a_state_change_inside_a_multi_kit_run() {
 #[test]
 fn kit_gate_batch_hashes_once_per_contiguous_skipped_run() {
     with_kit_gate_checks(|| {
-        let mut world = crate::game::World::new();
+        let mut world = crate::game::World::new(&crate::KITS);
         let hash_calls = world.step_kit_effects_batched();
         assert!(
             hash_calls > 0 && hash_calls <= 8,

@@ -7,6 +7,7 @@ use dotaoss_proto::{
     AbilityId as Ab, ControlKind, DamageKind, EffectId as Ef, HeroId, ItemId, ItemSlot,
     StatusFlags, TalentSlot, Target, Team, Vec2,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::{SPIRIT_KEY, et_passive_vs, fx};

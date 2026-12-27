@@ -2,6 +2,7 @@
 //! enemy towers and observer wards for Possessed Mask (`item_possessed_mask`).
 
 use dotaoss_proto::{HeroId, ItemId, Team, UnitKind};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east, item, neutral_tier_of, offset};
 
 #[test]

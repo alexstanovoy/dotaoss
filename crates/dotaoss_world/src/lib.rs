@@ -1,48 +1,358 @@
-//! Deterministic 30 Hz simulation for DotaOSS.
+//! Thin facade assembling `dotaoss_sim` with all 10 hero kit crates (`crates/kits/dotaoss_kit01..10`).
 //!
-//! [`Match`] is the host-agnostic match state machine. [`engine`] and [`game`]
-//! hold the internal ECS and Dota mechanics; everything a participant is allowed
-//! to see leaves through `dotaoss_proto`, while randomness and hidden state stay
-//! inside this crate.
+//! Hidden simulation state stays sealed behind the public [`Match`] API unless the `unstable`
+//! feature is explicitly enabled (which `tools/crate_graph.py` forbids for every workspace crate):
+//!
+//! ```compile_fail,E0616
+//! # fn read(game: &dotaoss_world::Match) {
+//! let _ = &game.world;
+//! # }
+//! ```
+//!
+//! ```compile_fail,E0433
+//! # fn peek() {
+//! let _: dotaoss_world::game::World = unreachable!();
+//! # }
+//! ```
+//!
+//! ```compile_fail,E0433
+//! # fn peek() {
+//! let _: dotaoss_world::engine::Entity = unreachable!();
+//! # }
+//! ```
 
+#![cfg_attr(
+    not(any(feature = "unstable", feature = "test-support")),
+    doc = "```compile_fail,E0599\n# fn read(game: &dotaoss_world::Match) {\nlet _ = game.world();\n# }\n```"
+)]
 #![forbid(unsafe_code)]
 
-#[cfg(any(feature = "bench", test))]
+#[cfg(feature = "bench")]
 #[doc(hidden)]
-pub mod bench_support;
-pub mod chat;
-pub mod draft;
-pub(crate) mod engine;
-pub(crate) mod game;
-pub mod lobby;
-pub mod local;
-pub mod pause;
-pub mod profile;
-mod session;
-
-pub use crate::draft::{
+pub use dotaoss_sim::bench_support;
+#[cfg(feature = "test-support")]
+pub use dotaoss_sim::test_support;
+#[cfg(feature = "unstable")]
+pub use dotaoss_sim::unstable;
+pub use dotaoss_sim::{
     AD_EXTRA_HEROES, AD_PICK_TIMEOUT_TICKS, ALL_PICK_PENALTY_TICKS, ALL_PICK_SELECT_TICKS,
-    AdTimings, AllPickTimings, CmTimings, DraftAction, DraftPhase, DraftSeat, DraftSetupError,
-    DraftSubmitError, MatchAction, STRATEGY_TICKS, cm_tick_ms, late_pick_gold_lost,
+    AbilityDraftConfig, AbilityDraftError, AbilityDraftPickError, AdTimings, AllPickTimings,
+    CmTimings, Command, DISCONNECT_ABANDON_TICKS, DRIFT_COUNTER, DraftAction, DraftPhase,
+    DraftSeat, DraftSetup, DraftSetupError, DraftSubmitError, EARLY_PAUSE_BAN_TICKS, EconomyEvent,
+    EconomyEventError, Event, EventVisibility, HeroVisionAudit, HostFact, MAX_DEATH_LIMIT_OVERRIDE,
+    Match, MatchAction, MatchCommand, MatchConfig, MatchConfigError, MatchPause, MatchSecrets,
+    MatchSetup, ModifierDuration, NoSuchSeat, OrderDelay, OrderDelayError, Outcome,
+    PAUSE_COOLDOWN_TICKS, PAUSE_MAX_TICKS, PAUSE_MIN_TICKS, PAUSE_NORMAL_LOCK_TICKS, Phase,
+    PickError, ProjectionKey, ProjectorState, RefusedOrder, STRATEGY_TICKS, Sandbox, SetupError,
+    Side, SideRecord, Sight, SpawnCategory, SpawnModifier, SpawnModifierError, SpawnSelector,
+    SpawnTarget, SpectatorRecord, StepReport, SubmitError, VisionCreditSource, VisionSourceKind,
+    WorldHash, chat, check_match_rules, check_order_delays, check_spawn_modifier,
+    clamp_event_batch, cm_tick_ms, draft, late_pick_gold_lost, lobby, local, pause, profile,
 };
-pub use crate::game::perspective::clamp_event_batch;
-pub use crate::game::{
-    AbilityDraftConfig, AbilityDraftError, Command, DRIFT_COUNTER,
-    DraftError as AbilityDraftPickError, EconomyEvent, EconomyEventError, Event, EventVisibility,
-    HeroVisionAudit, MAX_DEATH_LIMIT_OVERRIDE, MatchConfig, MatchConfigError, MatchSecrets,
-    ModifierDuration, OrderDelay, OrderDelayError, PickError, RefusedOrder, SpawnCategory,
-    SpawnModifier, SpawnModifierError, SpawnSelector, SpawnTarget, VisionCreditSource,
-    VisionSourceKind, check_match_rules, check_order_delays, check_spawn_modifier,
+
+#[cfg(test)]
+#[cfg(feature = "testing")]
+pub(crate) use dotaoss_sim::{engine, session};
+
+#[cfg(test)]
+#[cfg(feature = "testing")]
+pub(crate) mod game {
+    pub(crate) use dotaoss_sim::game::*;
+    #[cfg(test)]
+    #[cfg(feature = "testing")]
+    mod tests;
+}
+
+
+/// Complete hero kit function table assembled from `crates/kits/dotaoss_kit01..10`.
+pub static KITS: dotaoss_sim::KitCalls = dotaoss_sim::KitCalls {
+    abaddon: dotaoss_kit01::ABADDON,
+    abyssal_underlord: dotaoss_kit01::ABYSSAL_UNDERLORD,
+    alchemist: dotaoss_kit01::ALCHEMIST,
+    ancient_apparition: dotaoss_kit01::ANCIENT_APPARITION,
+    antimage: dotaoss_kit01::ANTIMAGE,
+    arc_warden: dotaoss_kit01::ARC_WARDEN,
+    axe: dotaoss_kit01::AXE,
+    bane: dotaoss_kit01::BANE,
+    batrider: dotaoss_kit01::BATRIDER,
+    beastmaster: dotaoss_kit01::BEASTMASTER,
+    bex: dotaoss_kit01::BEX,
+    bloodseeker: dotaoss_kit01::BLOODSEEKER,
+    bounty_hunter: dotaoss_kit01::BOUNTY_HUNTER,
+    brewlings: dotaoss_kit02::BREWLINGS,
+    brewmaster: dotaoss_kit02::BREWMASTER,
+    bristleback: dotaoss_kit02::BRISTLEBACK,
+    broodmother: dotaoss_kit02::BROODMOTHER,
+    centaur: dotaoss_kit02::CENTAUR,
+    chaos_knight: dotaoss_kit02::CHAOS_KNIGHT,
+    chen: dotaoss_kit02::CHEN,
+    clinkz: dotaoss_kit02::CLINKZ,
+    crystal_maiden: dotaoss_kit02::CRYSTAL_MAIDEN,
+    dark_seer: dotaoss_kit02::DARK_SEER,
+    dark_willow: dotaoss_kit02::DARK_WILLOW,
+    dawnbreaker: dotaoss_kit02::DAWNBREAKER,
+    dazzle: dotaoss_kit02::DAZZLE,
+    death_prophet: dotaoss_kit03::DEATH_PROPHET,
+    disruptor: dotaoss_kit03::DISRUPTOR,
+    doom_bringer: dotaoss_kit03::DOOM_BRINGER,
+    dragon_knight: dotaoss_kit03::DRAGON_KNIGHT,
+    drow_ranger: dotaoss_kit03::DROW_RANGER,
+    earth_spirit: dotaoss_kit03::EARTH_SPIRIT,
+    earthshaker: dotaoss_kit03::EARTHSHAKER,
+    elder_titan: dotaoss_kit03::ELDER_TITAN,
+    ember_spirit: dotaoss_kit03::EMBER_SPIRIT,
+    enchantress: dotaoss_kit03::ENCHANTRESS,
+    enigma: dotaoss_kit03::ENIGMA,
+    faceless_void: dotaoss_kit03::FACELESS_VOID,
+    feast: dotaoss_kit05::FEAST,
+    fiend: dotaoss_kit08::FIEND,
+    furion: dotaoss_kit03::FURION,
+    grimstroke: dotaoss_kit04::GRIMSTROKE,
+    gyrocopter: dotaoss_kit04::GYROCOPTER,
+    hoodwink: dotaoss_kit04::HOODWINK,
+    hook: dotaoss_kit07::HOOK,
+    huskar: dotaoss_kit04::HUSKAR,
+    invoker: dotaoss_kit04::INVOKER,
+    invoker_spells: dotaoss_kit04::INVOKER_SPELLS,
+    invoker_ticks: dotaoss_kit04::INVOKER_TICKS,
+    jakiro: dotaoss_kit04::JAKIRO,
+    juggernaut: dotaoss_kit04::JUGGERNAUT,
+    keeper_of_the_light: dotaoss_kit04::KEEPER_OF_THE_LIGHT,
+    kez: dotaoss_kit04::KEZ,
+    kez_ticks: dotaoss_kit04::KEZ_TICKS,
+    kunkka: dotaoss_kit04::KUNKKA,
+    largo: dotaoss_kit05::LARGO,
+    legion_commander: dotaoss_kit05::LEGION_COMMANDER,
+    leshrac: dotaoss_kit05::LESHRAC,
+    lich: dotaoss_kit05::LICH,
+    life_stealer: dotaoss_kit05::LIFE_STEALER,
+    lina: dotaoss_kit05::LINA,
+    lion: dotaoss_kit05::LION,
+    lone_druid: dotaoss_kit05::LONE_DRUID,
+    luna: dotaoss_kit05::LUNA,
+    lycan: dotaoss_kit05::LYCAN,
+    magnataur: dotaoss_kit05::MAGNATAUR,
+    marci: dotaoss_kit05::MARCI,
+    mars: dotaoss_kit05::MARS,
+    medusa: dotaoss_kit06::MEDUSA,
+    meepo: dotaoss_kit06::MEEPO,
+    mirana: dotaoss_kit06::MIRANA,
+    monkey_king: dotaoss_kit06::MONKEY_KING,
+    morphling: dotaoss_kit06::MORPHLING,
+    morphling_ticks: dotaoss_kit06::MORPHLING_TICKS,
+    muerta: dotaoss_kit06::MUERTA,
+    naga_siren: dotaoss_kit06::NAGA_SIREN,
+    necrophos: dotaoss_kit06::NECROPHOS,
+    night_stalker: dotaoss_kit06::NIGHT_STALKER,
+    nyx_assassin: dotaoss_kit06::NYX_ASSASSIN,
+    obsidian_destroyer: dotaoss_kit06::OBSIDIAN_DESTROYER,
+    ogre_magi: dotaoss_kit06::OGRE_MAGI,
+    omniknight: dotaoss_kit06::OMNIKNIGHT,
+    oracle: dotaoss_kit06::ORACLE,
+    pangolier: dotaoss_kit07::PANGOLIER,
+    phantom_assassin: dotaoss_kit07::PHANTOM_ASSASSIN,
+    phantom_lancer: dotaoss_kit07::PHANTOM_LANCER,
+    phoenix: dotaoss_kit07::PHOENIX,
+    primal_beast: dotaoss_kit07::PRIMAL_BEAST,
+    puck: dotaoss_kit07::PUCK,
+    pudge: dotaoss_kit07::PUDGE,
+    pugna: dotaoss_kit07::PUGNA,
+    queen_of_pain: dotaoss_kit07::QUEEN_OF_PAIN,
+    rattletrap: dotaoss_kit07::RATTLETRAP,
+    razor: dotaoss_kit07::RAZOR,
+    riki: dotaoss_kit07::RIKI,
+    ringmaster: dotaoss_kit07::RINGMASTER,
+    rubick: dotaoss_kit08::RUBICK,
+    rubick_curiosity: dotaoss_kit08::RUBICK_CURIOSITY,
+    rubick_steal: dotaoss_kit08::RUBICK_STEAL,
+    sand_king: dotaoss_kit08::SAND_KING,
+    shadow_demon: dotaoss_kit08::SHADOW_DEMON,
+    shadow_shaman: dotaoss_kit08::SHADOW_SHAMAN,
+    shredder: dotaoss_kit08::SHREDDER,
+    silencer: dotaoss_kit08::SILENCER,
+    skywrath_mage: dotaoss_kit08::SKYWRATH_MAGE,
+    slardar: dotaoss_kit08::SLARDAR,
+    slark: dotaoss_kit08::SLARK,
+    snapfire: dotaoss_kit08::SNAPFIRE,
+    sniper: dotaoss_kit08::SNIPER,
+    spectre: dotaoss_kit08::SPECTRE,
+    spirit_breaker: dotaoss_kit08::SPIRIT_BREAKER,
+    storm_spirit: dotaoss_kit09::STORM_SPIRIT,
+    sven: dotaoss_kit09::SVEN,
+    techies: dotaoss_kit09::TECHIES,
+    templar_assassin: dotaoss_kit09::TEMPLAR_ASSASSIN,
+    terrorblade: dotaoss_kit09::TERRORBLADE,
+    tidehunter: dotaoss_kit09::TIDEHUNTER,
+    tinker: dotaoss_kit09::TINKER,
+    tiny: dotaoss_kit09::TINY,
+    treant: dotaoss_kit09::TREANT,
+    troll_warlord: dotaoss_kit09::TROLL_WARLORD,
+    tusk: dotaoss_kit09::TUSK,
+    undying: dotaoss_kit09::UNDYING,
+    ursa: dotaoss_kit09::URSA,
+    vengefulspirit: dotaoss_kit10::VENGEFULSPIRIT,
+    venomancer: dotaoss_kit10::VENOMANCER,
+    viper: dotaoss_kit10::VIPER,
+    visage: dotaoss_kit10::VISAGE,
+    void_spirit: dotaoss_kit10::VOID_SPIRIT,
+    warlock: dotaoss_kit10::WARLOCK,
+    weaver: dotaoss_kit10::WEAVER,
+    windrunner: dotaoss_kit10::WINDRUNNER,
+    winter_wyvern: dotaoss_kit10::WINTER_WYVERN,
+    wisp: dotaoss_kit10::WISP,
+    witch_doctor: dotaoss_kit10::WITCH_DOCTOR,
+    wraith_king: dotaoss_kit10::WRAITH_KING,
+    zeus: dotaoss_kit10::ZEUS,
 };
-pub use crate::pause::{
-    DISCONNECT_ABANDON_TICKS, EARLY_PAUSE_BAN_TICKS, MatchPause, PAUSE_COOLDOWN_TICKS,
-    PAUSE_MAX_TICKS, PAUSE_MIN_TICKS, PAUSE_NORMAL_LOCK_TICKS,
-};
-pub use session::{
-    DraftSetup, HostFact, Match, MatchCommand, MatchSetup, NoSuchSeat, Outcome, Phase,
-    ProjectionKey, ProjectorState, Sandbox, SetupError, Side, SideRecord, Sight, SpectatorRecord,
-    StepReport, SubmitError, WorldHash,
-};
+
+/// Convenience [`Match`] constructors bound to [`KITS`].
+pub trait MatchKits: Sized {
+    fn new(setup: &MatchSetup, secrets: &MatchSecrets) -> Result<Self, SetupError>;
+    fn new_waiting(setup: &MatchSetup, secrets: &MatchSecrets) -> Result<Self, SetupError>;
+    fn from_config(
+        cfg: &MatchConfig,
+        delays: &[OrderDelay],
+        chat: chat::SeatChat,
+    ) -> Result<Self, SetupError>;
+    fn from_ability_draft(
+        cfg: &mut MatchConfig,
+        delays: &[OrderDelay],
+        chat: chat::SeatChat,
+    ) -> Result<Self, SetupError>;
+    fn from_ability_draft_kits(
+        cfg: &MatchConfig,
+        drafted: &[dotaoss_proto::DraftedKit],
+        delays: &[OrderDelay],
+        chat: chat::SeatChat,
+    ) -> Result<Self, SetupError>;
+}
+
+impl MatchKits for Match {
+    fn new(setup: &MatchSetup, secrets: &MatchSecrets) -> Result<Self, SetupError> {
+        Self::new_with(&KITS, setup, secrets)
+    }
+    fn new_waiting(setup: &MatchSetup, secrets: &MatchSecrets) -> Result<Self, SetupError> {
+        Self::new_waiting_with(&KITS, setup, secrets)
+    }
+    fn from_config(
+        cfg: &MatchConfig,
+        delays: &[OrderDelay],
+        chat: chat::SeatChat,
+    ) -> Result<Self, SetupError> {
+        Self::from_config_with(&KITS, cfg, delays, chat)
+    }
+    fn from_ability_draft(
+        cfg: &mut MatchConfig,
+        delays: &[OrderDelay],
+        chat: chat::SeatChat,
+    ) -> Result<Self, SetupError> {
+        Self::from_ability_draft_with(&KITS, cfg, delays, chat)
+    }
+    fn from_ability_draft_kits(
+        cfg: &MatchConfig,
+        drafted: &[dotaoss_proto::DraftedKit],
+        delays: &[OrderDelay],
+        chat: chat::SeatChat,
+    ) -> Result<Self, SetupError> {
+        Self::from_ability_draft_kits_with(&KITS, cfg, drafted, delays, chat)
+    }
+}
+
+/// Convenience [`local::LocalMatch`] constructors bound to [`KITS`].
+pub trait LocalMatchKits: Sized {
+    fn new(
+        cfg: &MatchConfig,
+        delays: &[OrderDelay],
+    ) -> Result<(Self, Vec<Vec<dotaoss_proto::ServerMsg>>), local::LocalError>;
+    fn new_recorded(
+        cfg: &MatchConfig,
+        delays: &[OrderDelay],
+    ) -> Result<(Self, Vec<Vec<dotaoss_proto::ServerMsg>>), local::LocalError>;
+    fn new_ability_draft(
+        cfg: &MatchConfig,
+        drafted: &[dotaoss_proto::DraftedKit],
+        delays: &[OrderDelay],
+    ) -> Result<(Self, Vec<Vec<dotaoss_proto::ServerMsg>>), local::LocalError>;
+    fn new_ability_draft_recorded(
+        cfg: &MatchConfig,
+        drafted: &[dotaoss_proto::DraftedKit],
+        delays: &[OrderDelay],
+    ) -> Result<(Self, Vec<Vec<dotaoss_proto::ServerMsg>>), local::LocalError>;
+    fn new_shared(
+        cfg: &MatchConfig,
+        delays: &[OrderDelay],
+        recorded: bool,
+    ) -> Result<(Self, Vec<Vec<local::LocalMessage>>), local::LocalError>;
+}
+
+impl LocalMatchKits for local::LocalMatch {
+    fn new(
+        cfg: &MatchConfig,
+        delays: &[OrderDelay],
+    ) -> Result<(Self, Vec<Vec<dotaoss_proto::ServerMsg>>), local::LocalError> {
+        Self::new_with(&KITS, cfg, delays)
+    }
+    fn new_recorded(
+        cfg: &MatchConfig,
+        delays: &[OrderDelay],
+    ) -> Result<(Self, Vec<Vec<dotaoss_proto::ServerMsg>>), local::LocalError> {
+        Self::new_recorded_with(&KITS, cfg, delays)
+    }
+    fn new_ability_draft(
+        cfg: &MatchConfig,
+        drafted: &[dotaoss_proto::DraftedKit],
+        delays: &[OrderDelay],
+    ) -> Result<(Self, Vec<Vec<dotaoss_proto::ServerMsg>>), local::LocalError> {
+        Self::new_ability_draft_with(&KITS, cfg, drafted, delays)
+    }
+    fn new_ability_draft_recorded(
+        cfg: &MatchConfig,
+        drafted: &[dotaoss_proto::DraftedKit],
+        delays: &[OrderDelay],
+    ) -> Result<(Self, Vec<Vec<dotaoss_proto::ServerMsg>>), local::LocalError> {
+        Self::new_ability_draft_recorded_with(&KITS, cfg, drafted, delays)
+    }
+    fn new_shared(
+        cfg: &MatchConfig,
+        delays: &[OrderDelay],
+        recorded: bool,
+    ) -> Result<(Self, Vec<Vec<local::LocalMessage>>), local::LocalError> {
+        Self::new_shared_with(&KITS, cfg, delays, recorded)
+    }
+}
+
+/// Convenience [`local::LocalLobby`] constructors bound to [`KITS`].
+pub trait LocalLobbyKits: Sized {
+    fn new(
+        map: dotaoss_proto::MapId,
+        rules: dotaoss_proto::RulePreset,
+        seed: u64,
+        same_heroes: bool,
+    ) -> Result<Self, local::LocalError>;
+    fn with_cm_config(
+        map: dotaoss_proto::MapId,
+        seed: u64,
+        cm_config: dotaoss_core::CaptainsModeConfig,
+    ) -> Result<Self, local::LocalError>;
+}
+
+impl LocalLobbyKits for local::LocalLobby {
+    fn new(
+        map: dotaoss_proto::MapId,
+        rules: dotaoss_proto::RulePreset,
+        seed: u64,
+        same_heroes: bool,
+    ) -> Result<Self, local::LocalError> {
+        Self::new_with(&KITS, map, rules, seed, same_heroes)
+    }
+    fn with_cm_config(
+        map: dotaoss_proto::MapId,
+        seed: u64,
+        cm_config: dotaoss_core::CaptainsModeConfig,
+    ) -> Result<Self, local::LocalError> {
+        Self::with_cm_config_with(&KITS, map, seed, cm_config)
+    }
+}
 
 mod sim_identity {
     const fn hex_nibble(byte: u8) -> u8 {
@@ -485,4 +795,155 @@ workspace = true
             );
         }
     }
+}
+
+/// All hero kit extension traits, re-exported for whole-world tests.
+pub mod kits {
+    pub use dotaoss_kit01::abaddon::AbaddonKit;
+    pub use dotaoss_kit01::abyssal_underlord::AbyssalUnderlordKit;
+    pub use dotaoss_kit01::alchemist::AlchemistKit;
+    pub use dotaoss_kit01::ancient_apparition::AncientApparitionKit;
+    pub use dotaoss_kit01::antimage::AntimageKit;
+    pub use dotaoss_kit01::arc_warden::ArcWardenKit;
+    pub use dotaoss_kit01::axe::AxeKit;
+    pub use dotaoss_kit01::bane::BaneKit;
+    pub use dotaoss_kit01::batrider::BatriderKit;
+    pub use dotaoss_kit01::beastmaster::BeastmasterKit;
+    pub use dotaoss_kit01::bex::BexKit;
+    pub use dotaoss_kit01::bloodseeker::BloodseekerKit;
+    pub use dotaoss_kit01::bounty_hunter::BountyHunterKit;
+    pub use dotaoss_kit02::brewlings::BrewlingsKit;
+    pub use dotaoss_kit02::brewmaster::BrewmasterKit;
+    pub use dotaoss_kit02::bristleback::BristlebackKit;
+    pub use dotaoss_kit02::broodmother::BroodmotherKit;
+    pub use dotaoss_kit02::centaur::CentaurKit;
+    pub use dotaoss_kit02::chaos_knight::ChaosKnightKit;
+    pub use dotaoss_kit02::chen::ChenKit;
+    pub use dotaoss_kit02::clinkz::ClinkzKit;
+    pub use dotaoss_kit02::crystal_maiden::CrystalMaidenKit;
+    pub use dotaoss_kit02::dark_seer::DarkSeerKit;
+    pub use dotaoss_kit02::dark_willow::DarkWillowKit;
+    pub use dotaoss_kit02::dawnbreaker::DawnbreakerKit;
+    pub use dotaoss_kit02::dazzle::DazzleKit;
+    pub use dotaoss_kit03::death_prophet::DeathProphetKit;
+    pub use dotaoss_kit03::disruptor::DisruptorKit;
+    pub use dotaoss_kit03::doom_bringer::DoomBringerKit;
+    pub use dotaoss_kit03::dragon_knight::DragonKnightKit;
+    pub use dotaoss_kit03::drow_ranger::DrowRangerKit;
+    pub use dotaoss_kit03::earth_spirit::EarthSpiritKit;
+    pub use dotaoss_kit03::earthshaker::EarthshakerKit;
+    pub use dotaoss_kit03::elder_titan::ElderTitanKit;
+    pub use dotaoss_kit03::ember_spirit::EmberSpiritKit;
+    pub use dotaoss_kit03::enchantress::EnchantressKit;
+    pub use dotaoss_kit03::enigma::EnigmaKit;
+    pub use dotaoss_kit03::faceless_void::FacelessVoidKit;
+    pub use dotaoss_kit03::furion::FurionKit;
+    pub use dotaoss_kit04::grimstroke::GrimstrokeKit;
+    pub use dotaoss_kit04::gyrocopter::GyrocopterKit;
+    pub use dotaoss_kit04::hoodwink::HoodwinkKit;
+    pub use dotaoss_kit04::huskar::HuskarKit;
+    pub use dotaoss_kit04::invoker::InvokerKit;
+    pub use dotaoss_kit04::invoker_spells::InvokerSpellsKit;
+    pub use dotaoss_kit04::invoker_spells::InvokerSpellsKit2;
+    pub use dotaoss_kit04::invoker_ticks::InvokerTicksKit;
+    pub use dotaoss_kit04::invoker_ticks::InvokerTicksKit2;
+    pub use dotaoss_kit04::invoker_ticks::InvokerTicksKit3;
+    pub use dotaoss_kit04::jakiro::JakiroKit;
+    pub use dotaoss_kit04::juggernaut::JuggernautKit;
+    pub use dotaoss_kit04::keeper_of_the_light::KeeperOfTheLightKit;
+    pub use dotaoss_kit04::kez::KezKit;
+    pub use dotaoss_kit04::kez::KezKit2;
+    pub use dotaoss_kit04::kez::KezKit3;
+    pub use dotaoss_kit04::kez_ticks::KezTicksKit;
+    pub use dotaoss_kit04::kez_ticks::KezTicksKit2;
+    pub use dotaoss_kit04::kunkka::KunkkaKit;
+    pub use dotaoss_kit05::feast::FeastKit;
+    pub use dotaoss_kit05::largo::LargoKit;
+    pub use dotaoss_kit05::legion_commander::LegionCommanderKit;
+    pub use dotaoss_kit05::leshrac::LeshracKit;
+    pub use dotaoss_kit05::lich::LichKit;
+    pub use dotaoss_kit05::life_stealer::LifeStealerKit;
+    pub use dotaoss_kit05::lina::LinaKit;
+    pub use dotaoss_kit05::lion::LionKit;
+    pub use dotaoss_kit05::lone_druid::LoneDruidKit;
+    pub use dotaoss_kit05::lone_druid::LoneDruidKit2;
+    pub use dotaoss_kit05::luna::LunaKit;
+    pub use dotaoss_kit05::lycan::LycanKit;
+    pub use dotaoss_kit05::magnataur::MagnataurKit;
+    pub use dotaoss_kit05::marci::MarciKit;
+    pub use dotaoss_kit05::mars::MarsKit;
+    pub use dotaoss_kit06::medusa::MedusaKit;
+    pub use dotaoss_kit06::meepo::MeepoKit;
+    pub use dotaoss_kit06::mirana::MiranaKit;
+    pub use dotaoss_kit06::monkey_king::MonkeyKingKit;
+    pub use dotaoss_kit06::morphling::MorphlingKit;
+    pub use dotaoss_kit06::morphling::MorphlingKit2;
+    pub use dotaoss_kit06::morphling::MorphlingKit3;
+    pub use dotaoss_kit06::morphling_ticks::MorphlingTicksKit;
+    pub use dotaoss_kit06::muerta::MuertaKit;
+    pub use dotaoss_kit06::naga_siren::NagaSirenKit;
+    pub use dotaoss_kit06::necrophos::NecrophosKit;
+    pub use dotaoss_kit06::night_stalker::NightStalkerKit;
+    pub use dotaoss_kit06::nyx_assassin::NyxAssassinKit;
+    pub use dotaoss_kit06::obsidian_destroyer::ObsidianDestroyerKit;
+    pub use dotaoss_kit06::ogre_magi::OgreMagiKit;
+    pub use dotaoss_kit06::omniknight::OmniknightKit;
+    pub use dotaoss_kit06::oracle::OracleKit;
+    pub use dotaoss_kit07::hook::HookKit;
+    pub use dotaoss_kit07::pangolier::PangolierKit;
+    pub use dotaoss_kit07::phantom_assassin::PhantomAssassinKit;
+    pub use dotaoss_kit07::phantom_lancer::PhantomLancerKit;
+    pub use dotaoss_kit07::phoenix::PhoenixKit;
+    pub use dotaoss_kit07::primal_beast::PrimalBeastKit;
+    pub use dotaoss_kit07::puck::PuckKit;
+    pub use dotaoss_kit07::pudge::PudgeKit;
+    pub use dotaoss_kit07::pugna::PugnaKit;
+    pub use dotaoss_kit07::queen_of_pain::QueenOfPainKit;
+    pub use dotaoss_kit07::rattletrap::RattletrapKit;
+    pub use dotaoss_kit07::razor::RazorKit;
+    pub use dotaoss_kit07::riki::RikiKit;
+    pub use dotaoss_kit07::ringmaster::RingmasterKit;
+    pub use dotaoss_kit08::fiend::FiendKit;
+    pub use dotaoss_kit08::rubick::RubickKit;
+    pub use dotaoss_kit08::rubick_curiosity::RubickCuriosityKit;
+    pub use dotaoss_kit08::rubick_steal::RubickStealKit;
+    pub use dotaoss_kit08::sand_king::SandKingKit;
+    pub use dotaoss_kit08::shadow_demon::ShadowDemonKit;
+    pub use dotaoss_kit08::shadow_shaman::ShadowShamanKit;
+    pub use dotaoss_kit08::shredder::ShredderKit;
+    pub use dotaoss_kit08::silencer::SilencerKit;
+    pub use dotaoss_kit08::skywrath_mage::SkywrathMageKit;
+    pub use dotaoss_kit08::slardar::SlardarKit;
+    pub use dotaoss_kit08::slark::SlarkKit;
+    pub use dotaoss_kit08::snapfire::SnapfireKit;
+    pub use dotaoss_kit08::sniper::SniperKit;
+    pub use dotaoss_kit08::spectre::SpectreKit;
+    pub use dotaoss_kit08::spirit_breaker::SpiritBreakerKit;
+    pub use dotaoss_kit09::storm_spirit::StormSpiritKit;
+    pub use dotaoss_kit09::sven::SvenKit;
+    pub use dotaoss_kit09::techies::TechiesKit;
+    pub use dotaoss_kit09::templar_assassin::TemplarAssassinKit;
+    pub use dotaoss_kit09::terrorblade::TerrorbladeKit;
+    pub use dotaoss_kit09::tidehunter::TidehunterKit;
+    pub use dotaoss_kit09::tinker::TinkerKit;
+    pub use dotaoss_kit09::tiny::TinyKit;
+    pub use dotaoss_kit09::treant::TreantKit;
+    pub use dotaoss_kit09::troll_warlord::TrollWarlordKit;
+    pub use dotaoss_kit09::troll_warlord::TrollWarlordKit2;
+    pub use dotaoss_kit09::tusk::TuskKit;
+    pub use dotaoss_kit09::undying::UndyingKit;
+    pub use dotaoss_kit09::ursa::UrsaKit;
+    pub use dotaoss_kit10::vengefulspirit::VengefulspiritKit;
+    pub use dotaoss_kit10::venomancer::VenomancerKit;
+    pub use dotaoss_kit10::viper::ViperKit;
+    pub use dotaoss_kit10::visage::VisageKit;
+    pub use dotaoss_kit10::void_spirit::VoidSpiritKit;
+    pub use dotaoss_kit10::warlock::WarlockKit;
+    pub use dotaoss_kit10::weaver::WeaverKit;
+    pub use dotaoss_kit10::windrunner::WindrunnerKit;
+    pub use dotaoss_kit10::winter_wyvern::WinterWyvernKit;
+    pub use dotaoss_kit10::wisp::WispKit;
+    pub use dotaoss_kit10::witch_doctor::WitchDoctorKit;
+    pub use dotaoss_kit10::wraith_king::WraithKingKit;
+    pub use dotaoss_kit10::zeus::ZeusKit;
 }

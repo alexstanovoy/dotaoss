@@ -7,6 +7,7 @@ use dotaoss_core::admission::Verdict;
 use dotaoss_proto::{
     AbilityId as Ab, AbilitySlot, HeroId, Order, RejectReason, RuneKind, TalentSlot,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east, arena_offset};
 
 use dotaoss_scenarios::helpers::{duel, pickup_rune, pvs_pudge};

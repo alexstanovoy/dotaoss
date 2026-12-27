@@ -2,6 +2,7 @@
 //! tests: ranks, talents (L20R/L25L/L25R), transform stun/disjoint/dispel, BKB, illusions,
 //! anti-heal, and Aegis reincarnation.
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{

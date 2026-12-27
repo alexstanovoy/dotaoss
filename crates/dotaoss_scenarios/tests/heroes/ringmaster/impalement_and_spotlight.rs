@@ -1,6 +1,7 @@
 //! Section D: E — Impalement Arts (`ringmaster_impalement`) & Shard — Spotlight (`ringmaster_spotlight`).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team, UnitKind};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::{fx, rm_passive_vs_pudge};

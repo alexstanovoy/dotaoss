@@ -11,6 +11,7 @@ mod spiderlings;
 mod stats_innate;
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, Team, Vec2};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer, UnitHandle, offset};
 
 pub(super) const SPIDERLING_KEY: &str = "npc_dota_broodmother_spiderling";

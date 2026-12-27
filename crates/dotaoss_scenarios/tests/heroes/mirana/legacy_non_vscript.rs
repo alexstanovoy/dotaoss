@@ -4,6 +4,7 @@ use dotaoss_proto::{
     AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, StatusFlags as Sf, TalentSlot, Team,
     Vec2,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer};
 
 use dotaoss_scenarios::helpers::{ab_amounts, passive_vs_pudge, rad};

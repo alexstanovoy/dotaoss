@@ -2,6 +2,7 @@
 //! `FindAllModifiers`, `GetStackCount` and `GetDuration`.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, Inflictor};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_offset};
 
 /// Live holds one `modifier_ember_spirit_fire_remnant_timer`, "Fire Remnants expire after 45

@@ -1,5 +1,6 @@
 //! End-to-end tests for Dota 7.42a map objectives: Outposts, Watchers, and Shrines of Wisdom.
 
+use dotaoss_scenarios::Build as _;
 use std::cell::RefCell;
 
 use dotaoss_core::{

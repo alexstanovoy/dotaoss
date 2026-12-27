@@ -5,6 +5,7 @@
 
 use dotaoss_core::NeutralKind;
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, StatusFlags};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
 
 use dotaoss_scenarios::helpers::{arena, pt};

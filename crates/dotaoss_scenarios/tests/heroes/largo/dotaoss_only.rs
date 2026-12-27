@@ -4,6 +4,7 @@
 
 use dotaoss_core::{Dec, Laying, effect_stat};
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]

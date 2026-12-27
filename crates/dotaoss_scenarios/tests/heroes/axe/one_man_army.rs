@@ -1,6 +1,7 @@
 //! Section B: Innate — One Man Army (`axe_one_man_army`).
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::fx;

@@ -5,6 +5,7 @@
 //!   the current VScript exporter).
 
 use dotaoss_proto::{AbilityId as Ab, ControlKind, Fixed, HeroId, ItemId, StatusFlags as Sf, Vec2};
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::rad;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer};
 

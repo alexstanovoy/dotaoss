@@ -11,7 +11,7 @@ use super::ir::{
     DotaOSSRunResult, HeroSetupIr, LearnedAbilityIr, NeutralItemIr, OrderIr, Pos2, ScenarioIr,
     StatusFlagKind, StepIr, TeamIr,
 };
-use super::runner::run_in_dotaoss;
+use super::runner::run_in_dotaoss_with;
 
 /// Wide, flat, dry, tower-free, treeless clearing (`dota = (2032, 5732)`, `z = 128.0`):
 /// verified in both `DotaOSS` (`dota_map.bin`) and live Dota 7.42a across the entire 1600x640u
@@ -595,8 +595,13 @@ pub(super) fn make_hero(
     h
 }
 
-fn run_in_dotaoss_safe(scenario: &ScenarioIr) -> Result<DotaOSSRunResult, String> {
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_in_dotaoss(scenario))) {
+fn run_in_dotaoss_safe(
+    kits: &'static dotaoss_sim::KitCalls,
+    scenario: &ScenarioIr,
+) -> Result<DotaOSSRunResult, String> {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        run_in_dotaoss_with(kits, scenario)
+    })) {
         Ok(res) => res,
         Err(_) => Err("run_in_dotaoss panicked during setup/execution".to_string()),
     }
@@ -607,6 +612,7 @@ fn run_in_dotaoss_safe(scenario: &ScenarioIr) -> Result<DotaOSSRunResult, String
 ///
 /// Returns `(scenario, dotaoss_result)`.
 pub fn generate_calibrated_scenario(
+    kits: &'static dotaoss_sim::KitCalls,
     index: usize,
     cfg: &FuzzConfig,
 ) -> Result<(ScenarioIr, DotaOSSRunResult), String> {
@@ -650,11 +656,11 @@ pub fn generate_calibrated_scenario(
         }
 
         // Pass 1: run in DotaOSS to capture exact ground-truth DotaOSS state at every checkpoint.
-        match run_in_dotaoss_safe(&scenario) {
+        match run_in_dotaoss_safe(kits, &scenario) {
             Ok(probe) => {
                 attach_calibrated_assertions(&mut scenario, &probe);
                 // Pass 2: re-run with populated assertions so DotaOSSRunResult carries every assertion outcome.
-                match run_in_dotaoss_safe(&scenario) {
+                match run_in_dotaoss_safe(kits, &scenario) {
                     Ok(final_res) => return Ok((scenario, final_res)),
                     Err(err) => last_err = err,
                 }
@@ -673,6 +679,7 @@ pub fn generate_calibrated_scenario(
 /// passive stacking, regeneration, mitigation, spell lifesteal, and damage-triggered effects
 /// independently of the random spell catalogue. Indices beyond the catalogue return an error.
 pub fn generate_item_passive_scenario(
+    kits: &'static dotaoss_sim::KitCalls,
     index: usize,
     cfg: &FuzzConfig,
 ) -> Result<(ScenarioIr, DotaOSSRunResult), String> {
@@ -687,11 +694,12 @@ pub fn generate_item_passive_scenario(
     for hero in &mut scenario.setup.heroes {
         hero.items = vec![item.key.to_string(); copies];
     }
-    calibrate_catalogue_scenario(scenario)
+    calibrate_catalogue_scenario(kits, scenario)
 }
 
 /// Enumerates every current neutral artifact and each tier's legal enchantments.
 pub fn generate_neutral_passive_scenario(
+    kits: &'static dotaoss_sim::KitCalls,
     index: usize,
     cfg: &FuzzConfig,
 ) -> Result<(ScenarioIr, DotaOSSRunResult), String> {
@@ -747,7 +755,7 @@ pub fn generate_neutral_passive_scenario(
             curio_boost: false,
         });
     }
-    calibrate_catalogue_scenario(scenario)
+    calibrate_catalogue_scenario(kits, scenario)
 }
 
 fn passive_duel(name: String, cfg: &FuzzConfig) -> ScenarioIr {
@@ -806,6 +814,7 @@ fn passive_duel(name: String, cfg: &FuzzConfig) -> ScenarioIr {
 /// Enumerates the active spell catalogue in base, upgraded, and status-resistant duels.
 /// Prerequisite-dependent spells can remain inert; the checkpoints expose that outcome.
 pub fn generate_hero_ability_scenario(
+    kits: &'static dotaoss_sim::KitCalls,
     index: usize,
     cfg: &FuzzConfig,
 ) -> Result<(ScenarioIr, DotaOSSRunResult), String> {
@@ -868,15 +877,16 @@ pub fn generate_hero_ability_scenario(
             assertions: Vec::new(),
         }));
     }
-    calibrate_catalogue_scenario(scenario)
+    calibrate_catalogue_scenario(kits, scenario)
 }
 
 fn calibrate_catalogue_scenario(
+    kits: &'static dotaoss_sim::KitCalls,
     mut scenario: ScenarioIr,
 ) -> Result<(ScenarioIr, DotaOSSRunResult), String> {
-    let probe = run_in_dotaoss_safe(&scenario)?;
+    let probe = run_in_dotaoss_safe(kits, &scenario)?;
     attach_calibrated_assertions(&mut scenario, &probe);
-    let result = run_in_dotaoss_safe(&scenario)?;
+    let result = run_in_dotaoss_safe(kits, &scenario)?;
     Ok((scenario, result))
 }
 

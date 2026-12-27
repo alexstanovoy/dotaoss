@@ -11,6 +11,7 @@ mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, EffectId as Ef, HeroId, ItemId, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, fixed};
 
 /// Passive Armlet bonuses (`+15` dmg, `+25` AS, `+6` armor, `+5` HP regen), Unholy Strength

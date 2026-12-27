@@ -1,6 +1,7 @@
 //! Base stats, per-level growth, L10L INT talent, Pixie Dust innate, and linked Bedlam/Terrorize (build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, item};
 
 use super::{dw_passive_vs, fx};

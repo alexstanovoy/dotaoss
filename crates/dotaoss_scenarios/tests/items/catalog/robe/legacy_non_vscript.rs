@@ -1,6 +1,7 @@
 //! Shop economy & sellback tests for `item_robe` (uses `Order::Buy` / gold reads).
 
 use dotaoss_proto::{HeroId, Team};
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::{DurationExt, TestServer};
 
 #[test]

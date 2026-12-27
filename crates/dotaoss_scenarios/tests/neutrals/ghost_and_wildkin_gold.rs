@@ -5,6 +5,7 @@
 
 use dotaoss_core::{Laying, NeutralAbility, NeutralKind, StatDelta, effect_stat};
 use dotaoss_proto::{AbilityId as Ab, ControlKind, Fixed, HeroId, Team, UnitKind};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, effect};
 
 /// Live Dota 7029: Ghost spawns with `500` HP, `400` mana, `2.0` armor, `320` MS, `38..43` dmg,

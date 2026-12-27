@@ -10,6 +10,8 @@ use dotaoss_proto::{
     AbilityId, EventKind, HeroId, ItemId, LotusTier, ObjectiveKind, ObjectiveSet, RejectReason,
     RulePreset, RuneSet, Target, Team, UnitKind,
 };
+use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::{
     ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, SeatSpec, TeamView, TestServer,
 };

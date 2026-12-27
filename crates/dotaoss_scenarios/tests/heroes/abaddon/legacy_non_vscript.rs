@@ -6,6 +6,7 @@
 use dotaoss_proto::{
     AbilityId as Ab, EffectId as Ef, HeroId, ObjectiveKind, ObjectiveSet, Order, Team,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, Seat, TestServer, east};
 
 use dotaoss_scenarios::helpers::{duel, pvs_pudge};

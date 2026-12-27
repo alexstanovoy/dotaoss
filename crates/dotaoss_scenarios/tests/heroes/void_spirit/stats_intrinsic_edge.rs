@@ -2,6 +2,7 @@
 //! growth precision scenarios (build 7029).
 
 use dotaoss_proto::{Fixed, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer};
 
 use super::fx;

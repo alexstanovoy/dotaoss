@@ -3,6 +3,7 @@
 
 use dotaoss_core::{Laying, effect_def, effect_stat};
 use dotaoss_proto::{EffectId as Ef, HeroId, Inflictor};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, item};
 
 #[test]

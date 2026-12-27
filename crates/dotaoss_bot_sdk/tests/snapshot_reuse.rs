@@ -1,6 +1,7 @@
 //! A snapshot captured into the memory of a retired one is the snapshot a fresh capture gives, and
 //! takes no memory of its own.
 
+use dotaoss_world::LocalMatchKits as _;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::collections::BTreeMap;

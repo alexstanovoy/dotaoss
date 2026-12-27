@@ -12,6 +12,7 @@
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, HeroId, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 use dotaoss_scenarios::helpers::fx;

@@ -5,6 +5,7 @@
 use dotaoss_proto::{
     DamageKind, EffectId, Fixed, HeroId, ItemSlot, Order, RejectReason, Team, UnitKind, Vec2,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, item, offset};
 
 #[test]

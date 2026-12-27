@@ -2,6 +2,7 @@
 //! channel/TP interrupt, respawn reset, illusion kill, Linken's/Lotus/BKB/Eul's, and Kaya drop.
 
 use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::{disruptor_passive_vs_axe, disruptor_vs_axe, fx, use_bkb};

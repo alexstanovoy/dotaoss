@@ -5,6 +5,7 @@ use dotaoss_proto::{
     AbilityId as Ab, Attributes, DamageKind, Disassembly, EffectId as Ef, Fixed, HeroId, ItemId,
     ItemSlot, Order, RuneKind, SlotId, StatusFlags as Sf, TalentSlot, Target, Team, UnitKind, Vec2,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     ARENA_EAST, ARENA_WEST, DurationExt, IntoItem, Seat, SeatHandle, TestServer, TryOrder,
     UnitHandle, arena_east, east,

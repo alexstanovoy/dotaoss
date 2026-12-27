@@ -1,5 +1,6 @@
 //! Section B: Q — Time Walk (`faceless_void_time_walk`) & D — Reverse Time Walk (`faceless_void_time_walk_reverse`).
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, ControlKind, EffectId as Ef, HeroId, ItemId, TalentSlot};

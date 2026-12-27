@@ -13,6 +13,7 @@ use dotaoss_proto::{
     ModifierSpec, ObjectiveKind, ObjectiveSet, Order, RulePreset, RuneKind, StatusFlags as Sf,
     Target, Team, UnitActionPhase, UnitKind as Uk, UnitView, Vec2,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, SeatedBuilder, TestServer, UnitHandle,
     arena_east, item, neutral_tier_of, offset,

@@ -2,6 +2,7 @@
 //! at T1 L1 / T2 L2 / T3 L3; excluded from STR & AGI pools).
 
 use dotaoss_proto::HeroId;
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{Seat, TestServer, item};
 
 #[test]

@@ -30,7 +30,8 @@ fn ability_draft_7029_timings_snake_order_and_quotas() {
 
     let mut ad = AdTimings::standard(four_seats());
     ad.strategy_ticks = 0;
-    let mut m = Match::new(
+    let mut m = Match::new_with(
+        &dotaoss_world::KITS,
         &base_setup(RulePreset::Default, DraftSetup::AbilityDraft(ad)),
         &MatchSecrets::from_seed(301),
     )
@@ -151,7 +152,8 @@ fn ability_draft_timeout_autofills_deterministically() {
     let run = |seed: u64| {
         let mut ad = AdTimings::standard(four_seats());
         ad.strategy_ticks = 0;
-        let mut m = Match::new(
+        let mut m = Match::new_with(
+            &dotaoss_world::KITS,
             &base_setup(RulePreset::Default, DraftSetup::AbilityDraft(ad)),
             &MatchSecrets::from_seed(seed),
         )

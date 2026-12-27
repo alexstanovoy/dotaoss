@@ -4,6 +4,7 @@ use dotaoss_proto::AbilityId as Ab;
 use dotaoss_proto::EffectId as Ef;
 use dotaoss_proto::Fixed;
 use dotaoss_proto::HeroId;
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::ab_key as ab;
 use dotaoss_scenarios::helpers::hero_key as hero;
 use dotaoss_testkit::ARENA_WEST;

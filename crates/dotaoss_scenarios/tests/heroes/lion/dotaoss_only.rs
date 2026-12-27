@@ -5,6 +5,7 @@
 //! `IsCurrentlyHorizontalMotionControlled` and `IsCurrentlyVerticalMotionControlled`.
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer, arena_east, effect};
 
 /// How high a client is told that a hero is carried, if it is told that it is carried at all.

@@ -12,6 +12,7 @@ mod stats_innate;
 mod vacuum_surge;
 
 use dotaoss_proto::{AbilityId as Ab, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{Seat, SeatHandle, TestServer};
 
 /// Held, no-auto-attack 1v1 arena: Radiant Dark Seer vs Dire `foe` at `east(dx)`.

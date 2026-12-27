@@ -1,6 +1,7 @@
 //! Enchantress Q — Impetus (`enchantress_impetus`, build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId, TalentSlot, Team, TickRate};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::ench_vs;

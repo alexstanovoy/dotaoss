@@ -2,6 +2,7 @@
 //! disassemble, and sellback parity tests for Silver Edge (`item_silver_edge`).
 
 use dotaoss_proto::{HeroId, ItemId, Order, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]

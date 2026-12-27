@@ -3,6 +3,7 @@
 
 use dotaoss_core::{Laying, effect_def, effect_stat};
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{Seat, TestServer};
 
 #[test]

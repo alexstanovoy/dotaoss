@@ -3,6 +3,7 @@
 //! - Multi-seed equal-distance tie-breaking, >16 bounce sweep, 14-treant cap (`summons_of`),
 //!   Treant gold bounty (`EventKind::Died { bounty }`), and Treant bonus hero damage inflictor check.
 
+use dotaoss_scenarios::Build as _;
 use std::collections::BTreeSet;
 
 use dotaoss_core::rules;

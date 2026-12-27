@@ -7,6 +7,7 @@
 mod legacy_non_vscript;
 
 use dotaoss_proto::{DamageKind, Fixed, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, fixed};
 
 /// Ultimate Orb grants `+15` all stats (`+300` max HP at 20 HP/STR, `+180` max mana, `+2.5` armor,

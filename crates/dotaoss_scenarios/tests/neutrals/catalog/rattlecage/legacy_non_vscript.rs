@@ -2,6 +2,7 @@
 //! skip, and non-purchasable shop rule for `item_rattlecage`.
 
 use dotaoss_proto::{DamageKind, HeroId, Order, RejectReason, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, item};
 
 #[test]

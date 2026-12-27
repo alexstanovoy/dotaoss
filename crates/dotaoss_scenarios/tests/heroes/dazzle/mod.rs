@@ -10,6 +10,7 @@ mod shallow_grave;
 mod stats_weave;
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, StatusFlags};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer, UnitHandle};
 
 pub(super) use dotaoss_scenarios::helpers::fx;

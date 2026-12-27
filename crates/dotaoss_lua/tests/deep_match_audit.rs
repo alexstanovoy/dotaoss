@@ -9,6 +9,7 @@
 mod support;
 
 #[cfg(feature = "native")]
+use dotaoss_world::LocalMatchKits as _;
 use std::collections::BTreeMap;
 #[cfg(feature = "native")]
 use std::path::Path;

@@ -42,7 +42,8 @@ fn base_on(
     config.rules = dotaoss_core::rules_for(map, preset);
     config.cheats = true;
     config.picks[0].hero = hero;
-    let (mut local, _) = LocalMatch::new(&config, &[OrderDelay::NONE]).expect("match");
+    let (mut local, _) =
+        LocalMatch::new_with(&crate::KITS, &config, &[OrderDelay::NONE]).expect("match");
     for (index, cheat) in [
         Cheat::Levels { count: 24 },
         Cheat::AllVision { on: true },
@@ -642,7 +643,8 @@ fn server_learn_rejects_empty_hidden_cancel_and_unraisable_slots() {
     let mut cfg = mid_config();
     cfg.cheats = true;
     cfg.picks[0].hero = HeroId::NAGA_SIREN;
-    let (mut local, _) = LocalMatch::new(&cfg, &[OrderDelay::NONE]).expect("match");
+    let (mut local, _) =
+        LocalMatch::new_with(&crate::KITS, &cfg, &[OrderDelay::NONE]).expect("match");
     let hero = local.hero_of(0).expect("hero");
 
     assert_eq!(AbilitySlot::new(20), None);

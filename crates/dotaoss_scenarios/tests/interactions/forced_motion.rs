@@ -2,6 +2,7 @@
 //! one body, and bodies latched on to a host.
 
 use dotaoss_proto::{Fixed, HeroId, ItemId, Vec2};
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::ab_key as ab;
 use dotaoss_testkit::{
     DurationExt, Interval, Seat, SeatHandle, SeatSpec, TestServer, arena_east, effect,

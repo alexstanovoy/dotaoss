@@ -1,6 +1,7 @@
 //! Dota 7.42a (`build 7029`) parity tests for Sange and Yasha (`item_sange_and_yasha`).
 
 use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId, ItemId, ItemSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer};
 
 mod legacy_non_vscript;

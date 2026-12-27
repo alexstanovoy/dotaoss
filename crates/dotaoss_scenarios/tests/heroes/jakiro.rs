@@ -1,6 +1,7 @@
 //! Comprehensive Dota 7.42a (`build 7029`) oracle-verified black-box E2E tests for
 //! Jakiro (`npc_dota_hero_jakiro`).
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{
@@ -1539,6 +1540,7 @@ fn jakiro_aether_lens_extends_dual_breath_and_ice_path_reach() {
 
 mod dotaoss_only {
     use dotaoss_proto::{AbilityId as Ab, HeroId};
+    use dotaoss_scenarios::Build as _;
     use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
     #[test]

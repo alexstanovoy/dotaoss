@@ -15,6 +15,7 @@ mod stats_and_unstable_current;
 mod storm_surge;
 
 use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{Seat, SeatHandle, TestServer};
 
 /// Integer fixed-point shorthand.

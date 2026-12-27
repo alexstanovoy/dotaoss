@@ -1,6 +1,7 @@
 //! Base stats, level growth, and Spider's Milk innate tests for Broodmother.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset, offset,
 };

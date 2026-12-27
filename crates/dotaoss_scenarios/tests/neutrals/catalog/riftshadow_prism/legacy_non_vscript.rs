@@ -2,6 +2,7 @@
 //! for Riftshadow Prism (`item_riftshadow_prism`).
 
 use dotaoss_proto::HeroId;
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, item, neutral_tier_of};
 
 #[test]

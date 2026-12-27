@@ -2,6 +2,7 @@
 //! live Dota 7.42a (`build 7029`) with `GetBaseDamageMin` and `GetBaseDamageMax`.
 
 use dotaoss_proto::HeroId;
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, item};
 
 /// Live Dota 7.42a (`build 7029`): L10 Lion with Manta Style and Weighted Dice has base damage

@@ -6,6 +6,7 @@ use dotaoss_proto::{
     AbilityId as Ab, EffectId as Ef, Fixed, HeroId, Inflictor, ItemId, Order, StatusFlags as Sf,
     Target, Team, UnitKind, Vec2,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer, UnitHandle, arena_east};
 
 use dotaoss_scenarios::helpers::{arena_passive, dire, passive_vs_pudge, rad};

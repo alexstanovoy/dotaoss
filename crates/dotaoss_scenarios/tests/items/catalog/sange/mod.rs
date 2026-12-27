@@ -10,6 +10,7 @@
 mod legacy_non_vscript;
 
 use dotaoss_proto::{Fixed, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer};
 
 /// Recipe + components auto-combine into Sange; grants `+16` STR (`+320` max HP, `+16` dmg on

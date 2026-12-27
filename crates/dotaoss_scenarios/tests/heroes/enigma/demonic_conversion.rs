@@ -1,5 +1,6 @@
 //! Section C: W — Demonic Summoning (`enigma_demonic_conversion`).
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId, TalentSlot};

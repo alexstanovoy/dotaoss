@@ -4,6 +4,7 @@
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, Fixed, HeroId, ItemSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east, arena_offset};
 
 fn fx(n: i32) -> Fixed {

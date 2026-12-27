@@ -5,6 +5,7 @@
 //!   Gleipnir radius check, Kaya drop mid-flight, IMMEDIATE mid-TP Scroll, and silence.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Vec2};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
 };

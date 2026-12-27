@@ -30,6 +30,7 @@ use dotaoss_proto::{
     AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId as Hero, ItemId as Item, TalentSlot,
     Team, Vec2,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
     arena_offset,

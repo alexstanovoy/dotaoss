@@ -2,6 +2,7 @@
 //! Life Break vs Roshan (Spell Block + 0 damage on Roshan).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, UnitKind, Vec2};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]

@@ -4,6 +4,7 @@
 
 use dotaoss_core::{NeutralAbility, NeutralKind};
 use dotaoss_proto::{HeroId, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset, fixed};
 
 #[test]

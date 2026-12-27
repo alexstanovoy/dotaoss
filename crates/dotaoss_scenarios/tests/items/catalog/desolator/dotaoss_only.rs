@@ -3,6 +3,7 @@
 
 use dotaoss_core::{Laying, effect_stat};
 use dotaoss_proto::{EffectId as Ef, Fixed, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{Seat, TestServer};
 
 /// Live counts the damage that Soul Stealer has gathered on the item.

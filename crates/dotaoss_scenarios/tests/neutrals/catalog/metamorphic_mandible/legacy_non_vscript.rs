@@ -2,6 +2,7 @@
 //! for Metamorphic Mandible (`item_metamorphic_mandible`).
 
 use dotaoss_proto::{EffectId as Ef, HeroId, Order, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer};
 
 #[test]

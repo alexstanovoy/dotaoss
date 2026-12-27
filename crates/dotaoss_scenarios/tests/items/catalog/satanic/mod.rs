@@ -11,6 +11,7 @@
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, EffectId as Ef, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer};
 
 /// Passive stats (`+25` STR = `+500` HP & `+25` STR dmg on Mars, `+25` bonus dmg -> `+50` dmg,

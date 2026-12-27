@@ -3,6 +3,7 @@
 use dotaoss_proto::{
     AbilityId as Ab, CreepTier, EffectId as Ef, HeroId, ItemId, TalentSlot, Team, UnitKind,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
 
 use super::{E, Q, W, fx, invoke_orbs, invoker_passive_vs, press_invoke, press_orb};

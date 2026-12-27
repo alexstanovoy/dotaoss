@@ -11,6 +11,7 @@ mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, fixed};
 
 /// Carrying 1x `item_foragers_stats` grants passive `+3` MS (`310 -> 313`), and eating it grants

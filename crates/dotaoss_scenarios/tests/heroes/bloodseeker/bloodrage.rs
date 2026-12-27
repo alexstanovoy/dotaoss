@@ -1,5 +1,6 @@
 //! Section C: Q — Bloodrage (`bloodseeker_bloodrage`).
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, ControlKind, EffectId as Ef, HeroId, ItemId, TalentSlot};

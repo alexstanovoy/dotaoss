@@ -1,6 +1,7 @@
 //! Internal Spell Steal bookkeeping, carrier index, kit-tick gate, and despawn invariants.
 //! Behavioral hero tests live in `crates/dotaoss_scenarios/tests/heroes_o_s/rubick.rs`.
 
+use crate::kits::RubickStealKit as _;
 use dotaoss_core::{ModFlags, ModifierKind, rules};
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, SlotId, Target, Team, Vec2};
 

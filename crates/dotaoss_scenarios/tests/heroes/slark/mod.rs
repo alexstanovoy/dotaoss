@@ -26,6 +26,7 @@ mod shadow_dance_shroud;
 use dotaoss_proto::{
     AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east};
 
 pub(super) const fn fx(n: i32) -> Fixed {

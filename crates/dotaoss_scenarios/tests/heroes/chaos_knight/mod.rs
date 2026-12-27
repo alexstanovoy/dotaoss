@@ -12,6 +12,7 @@ mod legacy_non_vscript;
 mod phantasm;
 mod reality_rift;
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{

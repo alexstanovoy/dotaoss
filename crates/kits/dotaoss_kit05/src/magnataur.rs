@@ -1,0 +1,895 @@
+use dotaoss_core::heroes::magnataur::data::MAGNATAUR_SHOCKWAVE;
+use dotaoss_core::heroes::magnataur::data::{
+    MAGNATAUR_EMPOWER_V, MAGNATAUR_HORN_TOSS_V, MAGNATAUR_REVERSE_POLARITY_V,
+    MAGNATAUR_SHOCKWAVE_V, MAGNATAUR_SKEWER_V,
+};
+use dotaoss_core::{
+    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, facing_gap, facing_towards,
+    isqrt64, move_towards, per_tick, percent_to_bp, point_ahead, rules, segment_distance_squared,
+};
+use dotaoss_proto::{
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Team, UnitKind,
+    Vec2,
+};
+use dotaoss_sim::engine::Entity;
+use dotaoss_sim::game::systems::cast_helpers::{step_in_direction, unit_direction};
+use dotaoss_sim::game::systems::magnataur::{
+    HornToss, MAX_HORN_TOSSES, MAX_SHOCKWAVE_PULLS, MAX_SHOCKWAVES, MAX_SKEWERS,
+    RP_PULL_FRONT_OFFSET, Shockwave, ShockwavePull, Skewer,
+};
+use dotaoss_sim::game::{
+    CastCx, CastResult, Landed, Radius, RemovalReason, WENT_OFF, World, push_bounded, retain_state,
+};
+
+#[dotaoss_derive::kit(MagnataurKit)]
+impl World {
+    /// Solid Core innate: returns the forced-movement / knockback distance multiplier in percent
+    /// (`50` when Solid Core is active and not broken, `100` otherwise).
+    pub fn solid_core_knockback_scale_pct(&self, target: Entity) -> i32 {
+        let kb_resist = self
+            .stats
+            .get(target)
+            .map_or(0, |s| s.knockback_resist_bp(true));
+        (rules::NOMINAL_BP - kb_resist).max(0) * 100 / rules::NOMINAL_BP
+    }
+
+    /// Q — Shockwave: launches a linear wave that deals Magical damage (hits BKB'd enemies),
+    /// pulls non-BKB enemies toward Magnus, and slows them. With L25R talent, it returns
+    /// through Magnus and travels another 200 units, hitting enemies again on the way back.
+    pub fn cast_shockwave(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
+        let (from, to, side) = self.validate_point_cast(caster, Ab::SHOCKWAVE, target, Some(0))?;
+        let fallback = self.facing_of(caster);
+        let dir = unit_direction(from, to, fallback);
+        let speed = self
+            .lv_int(caster, &MAGNATAUR_SHOCKWAVE_V.shock_speed, level)
+            .max(1);
+        let width = self.lv_aoe(caster, &MAGNATAUR_SHOCKWAVE_V.shock_width, level);
+        let damage = self.lv_int(caster, &MAGNATAUR_SHOCKWAVE_V.shock_damage, level);
+        let slow_pct = -self
+            .laid_stat(Ef::MAGNATAUR_SHOCKWAVE, caster, level)
+            .delta
+            .move_speed_pct();
+        let slow_ticks = self
+            .lv_ticks(caster, &MAGNATAUR_SHOCKWAVE_V.basic_slow_duration, level)
+            .max(1);
+        let pull_distance = self.lv_int(caster, &MAGNATAUR_SHOCKWAVE_V.pull_distance, level);
+        let pull_ticks = self
+            .lv_ticks(caster, &MAGNATAUR_SHOCKWAVE_V.pull_duration, level)
+            .max(1);
+        let return_damage_pct =
+            self.lv_int(caster, &MAGNATAUR_SHOCKWAVE_V.return_damage_pct, level);
+        let bonus_dist = self.lv_int(
+            caster,
+            &MAGNATAUR_SHOCKWAVE_V.return_shockwave_bonus_distance,
+            level,
+        );
+        let base_range = MAGNATAUR_SHOCKWAVE
+            .cast_range
+            .first()
+            .copied()
+            .unwrap_or(1200);
+
+        push_bounded(
+            &mut self.magnataur.waves,
+            MAX_SHOCKWAVES,
+            Shockwave {
+                owner: caster,
+                team: side,
+                pos: from,
+                origin: from,
+                dir,
+                distance_left: rules::units(base_range.max(1)),
+                speed_per_tick: per_tick(rules::units(speed)),
+                width,
+                damage,
+                slow_pct,
+                slow_ticks,
+                pull_distance,
+                pull_ticks,
+                return_damage_pct,
+                return_offset: step_in_direction(Vec2::ZERO, dir, rules::units(-bonus_dist)),
+                returning: false,
+                hit: Vec::new(),
+            },
+        );
+        WENT_OFF
+    }
+
+    /// W — Empower: friendly buff granting bonus base attack damage and melee cleave.
+    /// The caster's stronger bonus is passive.
+    pub fn cast_empower(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let aimed = self.unit_aimed(cast)?;
+        let on = aimed.target;
+        if self.team.get(on) != self.team.get(caster)
+            || dotaoss_core::cast_unit_refusal(Ab::EMPOWER, on == caster, true, Default::default())
+                .is_some()
+        {
+            return None;
+        }
+        let valid_kind = self.kind.get(on).copied().is_some_and(|k| {
+            matches!(
+                k,
+                UnitKind::Hero
+                    | UnitKind::CreepMelee
+                    | UnitKind::CreepFlagbearer
+                    | UnitKind::CreepRanged
+                    | UnitKind::CreepSiege
+                    | UnitKind::CreepNeutral
+            )
+        });
+        if !valid_kind {
+            return None;
+        }
+        let dur = self
+            .lv_ticks(caster, &MAGNATAUR_EMPOWER_V.empower_duration, level)
+            .max(1);
+        self.lay_stat_mod(
+            on,
+            self.laid_mod(Ef::MAGNATAUR_EMPOWER, caster, level),
+            caster,
+            Ab::EMPOWER,
+            dur,
+        );
+        WENT_OFF
+    }
+
+    /// Applies Empower melee cleave on an attack landed by `by` against `on`.
+    pub fn empower_cleave_on_attack(&mut self, by: Entity, on: Entity, blow: &Landed) {
+        if self.wears_illusion(by) || !self.foes(by, on) {
+            return;
+        }
+        if self
+            .stats
+            .get(by)
+            .is_none_or(|s| s.projectile_speed.is_some())
+        {
+            return;
+        }
+        let buff_source = self.modifiers.get(by).and_then(|mods| {
+            mods.active()
+                .find(|h| h.kind.effect_id() == Ef::MAGNATAUR_EMPOWER)
+                .and_then(|h| h.source)
+        });
+        let passive_lvl = if self.passive_active(by, Ab::EMPOWER) {
+            self.carried_level(by, Ab::EMPOWER)
+        } else {
+            0
+        };
+        let (source, lvl, is_self) = if let Some(src) = buff_source {
+            let l = self.carried_level(src, Ab::EMPOWER).max(1);
+            (src, usize::from(l - 1), src == by)
+        } else if passive_lvl > 0 {
+            (by, usize::from(passive_lvl - 1), true)
+        } else {
+            return;
+        };
+        let base_cleave = self.lv_int(source, &MAGNATAUR_EMPOWER_V.cleave_damage_pct, lvl);
+        let self_mult = self.lv_int(source, &MAGNATAUR_EMPOWER_V.self_multiplier, lvl);
+        let cleave_pct = if is_self {
+            base_cleave * (100 + self_mult) / 100
+        } else {
+            base_cleave
+        };
+        if cleave_pct <= 0 {
+            return;
+        }
+        let start_radius = self.lv_int(by, &MAGNATAUR_EMPOWER_V.cleave_starting_width, lvl);
+        let end_radius = self.lv_int(by, &MAGNATAUR_EMPOWER_V.cleave_ending_width, lvl);
+        let distance = self.lv_int(by, &MAGNATAUR_EMPOWER_V.cleave_distance, lvl);
+        self.cleave_cone(
+            by,
+            Inflictor::Ability(Ab::EMPOWER),
+            blow,
+            (cleave_pct, cleave_pct),
+            (
+                Radius::aoe(start_radius),
+                Radius::aoe(end_radius),
+                Radius::aoe(distance),
+            ),
+        );
+    }
+
+    /// E — Skewer: dashes forward toward target point (clamped to `range`), destroying trees and
+    /// dragging enemy heroes in front of Magnus. On arrival (or interrupt), deals base + distance
+    /// Magical damage and slows dragged enemies; the debuff immune take the damage where they
+    /// stand. With Shard, deals bonus damage on tree/cliff hits.
+    pub fn cast_skewer(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
+        if self.rooted(caster) || self.leashed(caster) {
+            return None;
+        }
+        let (from, to, side) = self.validate_point_cast(caster, Ab::SKEWER, target, Some(0))?;
+        let fallback = self.facing_of(caster);
+        let dir = unit_direction(from, to, fallback);
+        if let Some(t) = self.transform.get_mut(caster) {
+            t.facing = if to == from {
+                fallback
+            } else {
+                facing_towards(from, to)
+            };
+        }
+        let max_range = self.lv_int(caster, &MAGNATAUR_SKEWER_V.range, level).max(1);
+        let req_dist = isqrt64((to - from).length_squared()) as i32;
+        let max_raw = rules::units(max_range).raw;
+        let actual_raw = if to == from {
+            max_raw
+        } else {
+            req_dist.clamp(rules::units(1).raw, max_raw)
+        };
+        let skewer = self.prepare_skewer(caster, level, side, from, dir, Fixed { raw: actual_raw });
+        self.finish_owned_skewers(caster, true);
+        if self.magnataur.skewers.len() >= MAX_SKEWERS {
+            let evicted = self.magnataur.skewers.remove(0);
+            self.finish_skewer(&evicted, true);
+        }
+        self.forget_walk(caster);
+        self.magnataur.skewers.push(skewer);
+        WENT_OFF
+    }
+
+    fn prepare_skewer(
+        &self,
+        caster: Entity,
+        level: usize,
+        team: Team,
+        from: Vec2,
+        dir: Vec2,
+        distance_left: Fixed,
+    ) -> Skewer {
+        let data = &MAGNATAUR_SKEWER_V;
+        let speed = self.lv_int(caster, &data.skewer_speed, level).max(1);
+        Skewer {
+            owner: caster,
+            team,
+            from,
+            dir,
+            distance_left,
+            speed_per_tick: per_tick(rules::units(speed)),
+            radius: self.lv_aoe(caster, &data.skewer_radius, level),
+            tree_radius: self.lv_aoe(caster, &data.tree_radius, level),
+            base_damage: self.lv_int(caster, &data.skewer_damage, level),
+            damage_distance_pct: self.lv_int(caster, &data.damage_distance_pct, level),
+            slow_pct: -self
+                .laid_stat(Ef::MAGNATAUR_SKEWER_SLOW, caster, level)
+                .delta
+                .move_speed_pct(),
+            slow_ticks: self.lv_ticks(caster, &data.slow_duration, level).max(1),
+            tree_hit_damage: self.lv_int(caster, &data.tree_hit_damage, level),
+            cliff_hit_damage: self.lv_int(caster, &data.cliff_hit_damage, level),
+            terrain_cd_ticks: self
+                .lv_ticks(caster, &data.terrain_hit_cooldown, level)
+                .min(u32::from(u16::MAX)) as u16,
+            terrain_cd_left: 0,
+            last_tier: self.ground.tier(from),
+            passengers: Vec::new(),
+            brushed: Vec::new(),
+        }
+    }
+
+    fn finish_owned_skewers(&mut self, owner: Entity, deal_damage: bool) {
+        let owned: Vec<_> = self
+            .magnataur
+            .skewers
+            .extract_if(.., |skewer| skewer.owner == owner)
+            .collect();
+        for skewer in owned {
+            self.finish_skewer(&skewer, deal_damage);
+        }
+    }
+
+    /// D — Horn Toss (Scepter): tosses enemies in front of Magnus to behind him with airborne
+    /// stun, Magical damage, and a stun where they land. BKB'd enemies still take the damage. The
+    /// slow its values name does nothing (Dota 7.42a, build 7029).
+    pub fn cast_horn_toss(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        if !self.alive(caster) {
+            return None;
+        }
+        let (Some(t), Some(side)) = (
+            self.transform.get(caster).copied(),
+            self.team.get(caster).copied(),
+        ) else {
+            return None;
+        };
+        let data = &MAGNATAUR_HORN_TOSS_V;
+        let radius = self.lv_int(caster, &data.radius, level);
+        let damage = self.lv_int(caster, &data.damage, level);
+        let air_ticks = self
+            .lv_ticks(caster, &data.air_duration, level)
+            .clamp(1, u32::from(u16::MAX)) as u16;
+        let stun_ticks = self.lv_ticks(caster, &data.stun_duration, level).max(1);
+
+        let pull_offset = rules::units(self.lv_int(caster, &data.pull_offset, level));
+        let dest_offset = rules::units(self.lv_int(caster, &data.destination_offset, level));
+        let pull_angle = self.lv_int(caster, &data.pull_angle, level);
+        let half_angle = ((i64::from(pull_angle) * 65536) / 720).clamp(0, 32768) as u16;
+        let origin = point_ahead(t.pos, t.facing, pull_offset);
+        let behind = Angle {
+            brads: t.facing.brads.wrapping_add(32768),
+        };
+        let landing = dotaoss_core::clamp_to_map(point_ahead(t.pos, behind, dest_offset));
+
+        // Include debuff-immune enemies for the damage-only hit.
+        for target in self.enemy_area_targets(caster, origin, Radius::aoe(radius), true) {
+            let Some(from) = self.pos(target) else {
+                continue;
+            };
+            let in_cone = from == t.pos
+                || from.within(t.pos, pull_offset)
+                || facing_gap(t.facing, facing_towards(t.pos, from)) <= half_angle;
+            if in_cone {
+                self.launch_horn_toss(
+                    HornToss {
+                        target,
+                        owner: caster,
+                        team: side,
+                        from,
+                        to: landing,
+                        stun_ticks,
+                        total_ticks: air_ticks,
+                        elapsed: 0,
+                    },
+                    damage,
+                );
+            }
+        }
+        WENT_OFF
+    }
+
+    fn launch_horn_toss(&mut self, toss: HornToss, damage: i32) {
+        let victim = toss.target;
+        // Dota 7.42a build 6997: Horn Toss deals its magical damage on cast, before the target lands.
+        self.push_hit(
+            Some(toss.owner),
+            victim,
+            damage,
+            Dk::Magical,
+            Some(Inflictor::Ability(Ab::HORN_TOSS)),
+        );
+        if self.blocks_instant_effect(victim, false) || self.forced_move_immune(victim) {
+            return;
+        }
+        if self.magnataur.horn_tosses.len() >= MAX_HORN_TOSSES {
+            let evicted = self.magnataur.horn_tosses.remove(0);
+            self.land_horn_toss(evicted);
+        }
+        self.magnataur.horn_tosses.retain(|ht| ht.target != victim);
+        self.forget_walk(victim);
+        self.lay_stat_mod(
+            victim,
+            Mk::state(Ef::MAGNATAUR_HORN_TOSS, ModFlags::UNDISPELLABLE),
+            toss.owner,
+            Ab::HORN_TOSS,
+            u32::from(toss.total_ticks) + 1,
+        );
+        self.magnataur.horn_tosses.push(toss);
+    }
+
+    /// R — Reverse Polarity: BKB-piercing AoE pull in front of Magnus, stun, and Magical damage.
+    /// With L15R talent, grants +14 all stats per enemy hero hit for 20s.
+    pub fn cast_reverse_polarity(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        if !self.alive(caster) {
+            return None;
+        }
+        let t = self.transform.get(caster).copied()?;
+        let data = &MAGNATAUR_REVERSE_POLARITY_V;
+        let pull_radius = self.lv_int(caster, &data.pull_radius, level);
+        let damage = self.lv_int(caster, &data.polarity_damage, level);
+        let stun_ticks = self
+            .lv_ticks(caster, &data.hero_stun_duration, level)
+            .max(1);
+        let stat_dur = self.lv_ticks(caster, &data.stat_buff_duration, level);
+        let pull_spot = dotaoss_core::clamp_to_map(point_ahead(
+            t.pos,
+            t.facing,
+            rules::units(RP_PULL_FRONT_OFFSET),
+        ));
+
+        let mut heroes_hit: u16 = 0;
+        for victim in self.enemy_area_targets(caster, t.pos, Radius::aoe(pull_radius), true) {
+            if self.is_hero(victim) && !self.wears_illusion(victim) {
+                heroes_hit = heroes_hit.saturating_add(1);
+            }
+            self.pull_and_stun_with_reverse_polarity(caster, victim, pull_spot, stun_ticks);
+            self.push_hit(
+                Some(caster),
+                victim,
+                damage,
+                Dk::Magical,
+                Some(Inflictor::Ability(Ab::REVERSE_POLARITY)),
+            );
+        }
+        self.grant_reverse_polarity_stats(caster, level, heroes_hit, stat_dur);
+        WENT_OFF
+    }
+
+    fn pull_and_stun_with_reverse_polarity(
+        &mut self,
+        caster: Entity,
+        victim: Entity,
+        pull_spot: Vec2,
+        stun_ticks: u32,
+    ) {
+        if !self.stats.get(victim).is_some_and(|s| s.forced_move_immune) {
+            let landing = self.resolve_landing_for(victim, pull_spot).at;
+            self.place_unit(victim, landing, dotaoss_proto::RelocationCause::Forced);
+            self.forget_walk(victim);
+        }
+        self.lay_stat_mod(
+            victim,
+            Mk::Marker {
+                effect: Ef::MAGNATAUR_RP_STUN,
+            },
+            caster,
+            Ab::REVERSE_POLARITY,
+            stun_ticks,
+        );
+    }
+
+    fn grant_reverse_polarity_stats(
+        &mut self,
+        caster: Entity,
+        level: usize,
+        heroes_hit: u16,
+        duration: u32,
+    ) {
+        let per_stack = self.laid_stat(Ef::MAGNATAUR_RP_STATS, caster, level).delta;
+        if heroes_hit == 0 || per_stack.str_tenths <= 0 || duration == 0 {
+            return;
+        }
+        self.lay_stat_mod(
+            caster,
+            Mk::stacks_mod(
+                Ef::MAGNATAUR_RP_STATS,
+                CoreDispel::Basic,
+                heroes_hit,
+                10,
+                per_stack,
+            ),
+            caster,
+            Ab::REVERSE_POLARITY,
+            duration,
+        );
+    }
+
+    #[inline(never)]
+    pub fn tick_magnataur(&mut self) {
+        if self.magnataur.is_idle() {
+            return;
+        }
+        self.tick_magnus_shockwaves();
+        self.tick_shockwave_pulls();
+        self.tick_skewers();
+        self.tick_horn_tosses();
+    }
+
+    fn tick_magnus_shockwaves(&mut self) {
+        retain_state!(self.magnataur.waves, |wave| self.tick_shockwave(wave));
+    }
+
+    fn tick_shockwave(&mut self, wave: &mut Shockwave) -> bool {
+        let prev = wave.pos;
+        if wave.returning {
+            let goal = dotaoss_core::clamp_to_map(
+                self.pos(wave.owner).unwrap_or(wave.origin) + wave.return_offset,
+            );
+            wave.dir = unit_direction(prev, goal, Angle::default());
+            let rem = Fixed {
+                raw: isqrt64((goal - prev).length_squared()) as i32,
+            };
+            wave.distance_left = rem;
+        }
+        let step = wave.speed_per_tick.min(wave.distance_left);
+        let next = dotaoss_core::clamp_to_map(step_in_direction(prev, wave.dir, step));
+        wave.pos = next;
+        wave.distance_left = Fixed {
+            raw: wave.distance_left.raw.saturating_sub(step.raw).max(0),
+        };
+
+        let victims: Vec<Entity> = self
+            .entities
+            .iter()
+            .filter(|&e| {
+                !wave.hit.contains(&e)
+                    && self.valid_area_enemy(wave.team, e, true)
+                    && self.pos(e).is_some_and(|p| {
+                        let hull = self.hull.get(e).map_or(Fixed::ZERO, |h| h.bound);
+                        let r = i64::from(rules::units(wave.width).raw + hull.raw);
+                        segment_distance_squared(p, prev, next) <= r * r
+                    })
+            })
+            .collect();
+
+        for victim in victims {
+            wave.hit.push(victim);
+            self.hit_with_shockwave(wave, victim);
+        }
+        if wave.distance_left > Fixed::ZERO {
+            return true;
+        }
+        if wave.returning || wave.return_damage_pct <= 0 {
+            return false;
+        }
+
+        wave.returning = true;
+        wave.hit.clear();
+        wave.damage = wave.damage * wave.return_damage_pct / 100;
+        let goal = dotaoss_core::clamp_to_map(
+            self.pos(wave.owner).unwrap_or(wave.origin) + wave.return_offset,
+        );
+        wave.distance_left = Fixed {
+            raw: isqrt64((goal - wave.pos).length_squared()) as i32,
+        };
+        wave.distance_left > Fixed::ZERO
+    }
+
+    fn hit_with_shockwave(&mut self, wave: &Shockwave, victim: Entity) {
+        self.push_hit(
+            Some(wave.owner),
+            victim,
+            wave.damage,
+            Dk::Magical,
+            Some(Inflictor::Ability(Ab::SHOCKWAVE)),
+        );
+        if !self.alive(victim) {
+            return;
+        }
+        self.lay_stat_mod(
+            victim,
+            Mk::stat_mod(
+                Ef::MAGNATAUR_SHOCKWAVE,
+                StatDelta {
+                    move_speed_bp: percent_to_bp(-wave.slow_pct),
+                    ..StatDelta::ZERO
+                },
+                ModFlags::NONE,
+            ),
+            wave.owner,
+            Ab::SHOCKWAVE,
+            wave.slow_ticks,
+        );
+        if !self.blocks_instant_effect(victim, false) {
+            self.start_shockwave_pull(wave, victim);
+        }
+    }
+
+    fn start_shockwave_pull(&mut self, wave: &Shockwave, victim: Entity) {
+        if self.stats.get(victim).is_some_and(|s| s.forced_move_immune) {
+            return;
+        }
+        let Some(from) = self.pos(victim) else {
+            return;
+        };
+        let scale = self.solid_core_knockback_scale_pct(victim);
+        let pull_distance = wave.pull_distance * scale / 100;
+        if pull_distance <= 0 {
+            return;
+        }
+
+        let goal = self.pos(wave.owner).unwrap_or(wave.origin);
+        let direction = unit_direction(from, goal, Angle::default());
+        let distance = rules::units(pull_distance);
+        let aim = dotaoss_core::clamp_to_map(step_in_direction(from, direction, distance));
+        let speed_per_tick = Fixed {
+            raw: (i64::from(distance.raw) / i64::from(wave.pull_ticks.max(1))).max(1) as i32,
+        };
+        if self.magnataur.pulls.len() >= MAX_SHOCKWAVE_PULLS {
+            self.magnataur.pulls.remove(0);
+        }
+        self.magnataur.pulls.retain(|pull| pull.target != victim);
+        self.magnataur.pulls.push(ShockwavePull {
+            target: victim,
+            aim,
+            speed_per_tick,
+            ticks_left: wave.pull_ticks.min(u32::from(u16::MAX)) as u16,
+        });
+        self.lay_mod(
+            victim,
+            Mk::Marker {
+                effect: Ef::MAGNATAUR_SHOCKWAVE_PULL,
+            },
+            wave.owner,
+            Ab::SHOCKWAVE,
+            wave.pull_ticks,
+        );
+    }
+
+    fn tick_shockwave_pulls(&mut self) {
+        retain_state!(self.magnataur.pulls, |pull| {
+            if !self.alive(pull.target) || pull.ticks_left == 0 {
+                return false;
+            }
+            let Some(pos) = self.pos(pull.target) else {
+                return false;
+            };
+            let next = move_towards(pos, pull.aim, pull.speed_per_tick);
+            pull.ticks_left = pull.ticks_left.saturating_sub(1);
+            let final_pos = if pull.ticks_left == 0 || next == pull.aim {
+                self.resolve_landing_for(pull.target, next).at
+            } else {
+                next
+            };
+            if let Some(t) = self.transform.get_mut(pull.target) {
+                t.step_to(final_pos);
+            }
+            self.forget_walk(pull.target);
+            pull.ticks_left > 0 && next != pull.aim
+        });
+    }
+
+    fn tick_skewers(&mut self) {
+        retain_state!(self.magnataur.skewers, |skewer| {
+            if self.tick_skewer(skewer) {
+                return true;
+            }
+            self.finish_skewer(skewer, true);
+            false
+        });
+    }
+
+    fn tick_skewer(&mut self, skewer: &mut Skewer) -> bool {
+        if !self.alive(skewer.owner)
+            || self.held(skewer.owner)
+            || self.feared(skewer.owner)
+            || self.hexed(skewer.owner)
+            || self.push.contains(skewer.owner)
+        {
+            return false;
+        }
+        let Some(prev) = self.pos(skewer.owner) else {
+            return false;
+        };
+        let step = skewer.speed_per_tick.min(skewer.distance_left);
+        let next = dotaoss_core::clamp_to_map(step_in_direction(prev, skewer.dir, step));
+        skewer.distance_left = Fixed {
+            raw: skewer.distance_left.raw.saturating_sub(step.raw).max(0),
+        };
+        if let Some(t) = self.transform.get_mut(skewer.owner) {
+            t.step_to(next);
+        }
+        self.forget_walk(skewer.owner);
+
+        // Felling a tree emits an event, which records the contact used by Shard.
+        let event_count = self.events.len();
+        self.fell_trees_along(prev, next, skewer.tree_radius, skewer.owner);
+        let hit_tree = self.events.len() > event_count;
+        let new_tier = self.ground.tier(next);
+        let hit_cliff = new_tier != skewer.last_tier;
+        skewer.last_tier = new_tier;
+
+        self.move_skewer_passengers(skewer, next);
+        self.apply_skewer_terrain_damage(skewer, hit_tree, hit_cliff);
+        skewer.distance_left > Fixed::ZERO
+    }
+
+    /// How near its victims Skewer comes: where it reaches one, it holds one.
+    fn skewer_reach(&self, skewer: &Skewer, victim: Entity) -> Fixed {
+        let hull = self.hull.get(victim).map_or(Fixed::ZERO, |h| h.bound);
+        rules::units(skewer.radius) + hull
+    }
+
+    fn move_skewer_passengers(&mut self, skewer: &mut Skewer, next: Vec2) {
+        let met: Vec<Entity> = self
+            .entities
+            .iter()
+            .filter(|&e| {
+                e != skewer.owner
+                    && self.is_hero(e)
+                    && self.valid_area_enemy(skewer.team, e, true)
+                    && !skewer.passengers.contains(&e)
+                    && !skewer.brushed.contains(&e)
+                    && !self.stats.get(e).is_some_and(|s| s.forced_move_immune)
+                    && self
+                        .pos(e)
+                        .is_some_and(|p| p.within(next, self.skewer_reach(skewer, e)))
+            })
+            .collect();
+        for victim in met {
+            if self.blocks_instant_effect(victim, false) {
+                skewer.brushed.push(victim);
+                self.hurt_with_skewer(skewer, victim);
+            } else {
+                skewer.passengers.push(victim);
+            }
+        }
+
+        // Drag all passengers in front of Magnus.
+        skewer.passengers.retain(|&unit| self.alive(unit));
+        for &unit in &skewer.passengers {
+            let drag_pos = dotaoss_core::clamp_to_map(step_in_direction(
+                next,
+                skewer.dir,
+                self.skewer_reach(skewer, unit),
+            ));
+            if let Some(vt) = self.transform.get_mut(unit) {
+                vt.step_to(drag_pos);
+            }
+            self.forget_walk(unit);
+            self.lay_mod(
+                unit,
+                Mk::Marker {
+                    effect: Ef::MAGNATAUR_SKEWER_IMPACT,
+                },
+                skewer.owner,
+                Ab::SKEWER,
+                2,
+            );
+        }
+    }
+
+    fn apply_skewer_terrain_damage(
+        &mut self,
+        skewer: &mut Skewer,
+        hit_tree: bool,
+        hit_cliff: bool,
+    ) {
+        if skewer.terrain_cd_left > 0 {
+            skewer.terrain_cd_left = skewer.terrain_cd_left.saturating_sub(1);
+            return;
+        }
+        if skewer.passengers.is_empty() {
+            return;
+        }
+        let bonus = if hit_cliff && skewer.cliff_hit_damage > 0 {
+            skewer.cliff_hit_damage
+        } else if hit_tree && skewer.tree_hit_damage > 0 {
+            skewer.tree_hit_damage
+        } else {
+            return;
+        };
+        for &passenger in &skewer.passengers {
+            self.push_hit(
+                Some(skewer.owner),
+                passenger,
+                bonus,
+                Dk::Magical,
+                Some(Inflictor::Ability(Ab::SKEWER)),
+            );
+        }
+        skewer.terrain_cd_left = skewer.terrain_cd_ticks;
+    }
+
+    /// The damage of Skewer to a victim where it stands: the farther from where the dash began, the
+    /// more.
+    fn hurt_with_skewer(&mut self, skewer: &Skewer, victim: Entity) {
+        let Some(at) = self.pos(victim) else {
+            return;
+        };
+        let distance = isqrt64(at.distance_squared(skewer.from)) >> Fixed::FRAC_BITS;
+        let bonus = (distance * i64::from(skewer.damage_distance_pct) / 100)
+            .clamp(0, i64::from(i32::MAX)) as i32;
+        self.push_hit(
+            Some(skewer.owner),
+            victim,
+            skewer.base_damage.saturating_add(bonus),
+            Dk::Magical,
+            Some(Inflictor::Ability(Ab::SKEWER)),
+        );
+    }
+
+    fn finish_skewer(&mut self, sk: &Skewer, deal_damage: bool) {
+        if self.alive(sk.owner)
+            && let Some(pos) = self.pos(sk.owner)
+        {
+            let landed = self.resolve_landing_for(sk.owner, pos).at;
+            if let Some(t) = self.transform.get_mut(sk.owner) {
+                t.step_to(landed);
+            }
+        }
+        for &unit in &sk.passengers {
+            if !self.alive(unit) {
+                continue;
+            }
+            if let Some(pos) = self.pos(unit) {
+                let landed = self.resolve_landing_for(unit, pos).at;
+                if let Some(t) = self.transform.get_mut(unit) {
+                    t.step_to(landed);
+                }
+            }
+            self.remove_effect(unit, RemovalReason::Consumed, Ef::MAGNATAUR_SKEWER_IMPACT);
+            if deal_damage {
+                self.hurt_with_skewer(sk, unit);
+                self.lay_mod(
+                    unit,
+                    Mk::stat_mod(
+                        Ef::MAGNATAUR_SKEWER_SLOW,
+                        StatDelta {
+                            move_speed_bp: percent_to_bp(-sk.slow_pct),
+                            ..StatDelta::ZERO
+                        },
+                        ModFlags::NONE,
+                    ),
+                    sk.owner,
+                    Ab::SKEWER,
+                    sk.slow_ticks,
+                );
+            }
+            self.ensure_stats(unit);
+        }
+    }
+
+    fn tick_horn_tosses(&mut self) {
+        let tosses = std::mem::take(&mut self.magnataur.horn_tosses);
+        let mut kept = Vec::with_capacity(tosses.len());
+        for mut ht in tosses {
+            if !self.alive(ht.target) {
+                continue;
+            }
+            ht.elapsed = ht.elapsed.saturating_add(1);
+            let dur = i64::from(ht.total_ticks.max(1));
+            let age = i64::from(ht.elapsed.min(ht.total_ticks));
+            let interp = |a: Fixed, b: Fixed| Fixed {
+                raw: (i64::from(a.raw) + (i64::from(b.raw) - i64::from(a.raw)) * age / dur) as i32,
+            };
+            let next = Vec2 {
+                x: interp(ht.from.x, ht.to.x),
+                y: interp(ht.from.y, ht.to.y),
+            };
+            if ht.elapsed >= ht.total_ticks {
+                self.land_horn_toss(ht);
+            } else {
+                if let Some(t) = self.transform.get_mut(ht.target) {
+                    t.step_to(next);
+                }
+                self.forget_walk(ht.target);
+                kept.push(ht);
+            }
+        }
+        self.magnataur.horn_tosses = kept;
+    }
+
+    fn land_horn_toss(&mut self, ht: HornToss) {
+        if !self.alive(ht.target) {
+            return;
+        }
+        let landed = self.resolve_landing_for(ht.target, ht.to).at;
+        if let Some(t) = self.transform.get_mut(ht.target) {
+            t.step_to(landed);
+        }
+        self.forget_walk(ht.target);
+        self.lay_mod(
+            ht.target,
+            Mk::Marker {
+                effect: Ef::MAGNATAUR_HORN_TOSS,
+            },
+            ht.owner,
+            Ab::HORN_TOSS,
+            ht.stun_ticks,
+        );
+    }
+
+    #[inline(never)]
+    pub fn teardown_magnataur(&mut self, entity: Entity, full: bool) {
+        self.magnataur.pulls.retain(|p| p.target != entity);
+        self.magnataur.horn_tosses.retain(|ht| ht.target != entity);
+        for sk in &mut self.magnataur.skewers {
+            sk.passengers.retain(|&unit| unit != entity);
+        }
+        self.finish_owned_skewers(entity, !full);
+        if full {
+            self.magnataur.waves.retain(|w| w.owner != entity);
+            let cancelled: Vec<_> = self
+                .magnataur
+                .horn_tosses
+                .extract_if(.., |toss| toss.owner == entity)
+                .collect();
+            for toss in cancelled {
+                self.remove_stat_modifiers_where(toss.target, RemovalReason::Teardown, |held| {
+                    held.kind.effect_id() == Ef::MAGNATAUR_HORN_TOSS && held.source == Some(entity)
+                });
+            }
+            self.remove_modifiers_where(entity, RemovalReason::Teardown, |h| {
+                matches!(
+                    h.kind.effect_id(),
+                    Ef::MAGNATAUR_EMPOWER
+                        | Ef::MAGNATAUR_RP_STATS
+                        | Ef::MAGNATAUR_SKEWER_IMPACT
+                        | Ef::MAGNATAUR_HORN_TOSS
+                )
+            });
+        }
+    }
+}

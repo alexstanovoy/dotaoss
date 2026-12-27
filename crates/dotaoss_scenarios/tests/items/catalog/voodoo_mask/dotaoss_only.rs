@@ -5,6 +5,7 @@
 //! for 0 HP from `item_voodoo_mask`).
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, Team, Vec2};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 /// Live Dota 7029: Pugna with Voodoo Mask casting Nether Blast onto an enemy T1 tower heals 0 HP

@@ -4,6 +4,7 @@
 
 use dotaoss_core::{Laying, NeutralAbility, NeutralKind, effect_def, effect_stat};
 use dotaoss_proto::{AbilityId as Ab, EffectId, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east};
 
 #[test]

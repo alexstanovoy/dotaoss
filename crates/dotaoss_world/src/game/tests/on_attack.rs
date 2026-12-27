@@ -133,7 +133,7 @@ fn prd_invariants_for_uphill_evasion_multiple_damage_blocks_and_crit_slot_swap()
     use dotaoss_proto::{HeroId, ItemSlot, Order, SlotId, UnitKind};
 
     // 1. Uphill miss against a 0% evasion target must not initialize or advance PrdBank.evasion.
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     world.all_vision = true;
     let sniper = super::support::spawn_seated(
         &mut world,
@@ -186,7 +186,7 @@ fn prd_invariants_for_uphill_evasion_multiple_damage_blocks_and_crit_slot_swap()
                     hero: HeroId::SVEN,
                 },
             ];
-            let mut w = World::for_match(&cfg, cfg.rng());
+            let mut w = World::for_match(&crate::KITS, &cfg, cfg.rng());
             let a = w.seats[0].unit.unwrap();
             let s = w.seats[1].unit.unwrap();
             w.transform.get_mut(a).unwrap().pos = Vec2::from_ints(8000, 5000);
@@ -216,7 +216,7 @@ fn prd_invariants_for_uphill_evasion_multiple_damage_blocks_and_crit_slot_swap()
     }
 
     // 3. Swapping Crystalys from slot 0 to slot 1 relocates its PRD state with the item.
-    let mut swap_w = World::new();
+    let mut swap_w = World::new(&crate::KITS);
     swap_w.all_vision = true;
     let a = super::support::spawn_seated(
         &mut swap_w,

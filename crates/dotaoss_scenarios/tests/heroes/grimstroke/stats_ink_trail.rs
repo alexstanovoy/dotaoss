@@ -1,6 +1,7 @@
 //! Base stats, level 1–30 growth, and Ink Trail innate tests for Grimstroke (7.42a build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::{fx, grim_passive_vs, grim_vs};

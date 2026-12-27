@@ -1,6 +1,7 @@
 //! Dota 7.42a (`build 7029`) parity tests for Dormant Curio (`item_dormant_curio`, Tier 1).
 
 use dotaoss_proto::{Fixed, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, item};
 
 mod legacy_non_vscript;

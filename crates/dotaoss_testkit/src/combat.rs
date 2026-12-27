@@ -109,56 +109,86 @@ impl TestServer {
 
     #[track_caller]
     #[must_use]
-    pub fn arena_duel_at(radiant: HeroId, dire: HeroId, dx: i32) -> (Self, [SeatHandle; 2]) {
-        Self::arena([Seat::rad(radiant), Seat::dire(dire).east(dx)]).build()
+    pub fn arena_duel_at_with(
+        kits: &'static dotaoss_sim::KitCalls,
+        radiant: HeroId,
+        dire: HeroId,
+        dx: i32,
+    ) -> (Self, [SeatHandle; 2]) {
+        Self::arena([Seat::rad(radiant), Seat::dire(dire).east(dx)]).build_with(kits)
     }
 
     #[track_caller]
     #[must_use]
-    pub fn arena_duel_facing(radiant: HeroId, dire: HeroId, dx: i32) -> (Self, [SeatHandle; 2]) {
+    pub fn arena_duel_facing_with(
+        kits: &'static dotaoss_sim::KitCalls,
+        radiant: HeroId,
+        dire: HeroId,
+        dx: i32,
+    ) -> (Self, [SeatHandle; 2]) {
         Self::arena([Seat::rad(radiant), Seat::dire(dire).east(dx)])
             .facing_each_other()
-            .build()
+            .build_with(kits)
     }
 
     #[track_caller]
     #[must_use]
-    pub fn arena_duel_held(radiant: HeroId, dire: HeroId, dx: i32) -> (Self, [SeatHandle; 2]) {
+    pub fn arena_duel_held_with(
+        kits: &'static dotaoss_sim::KitCalls,
+        radiant: HeroId,
+        dire: HeroId,
+        dx: i32,
+    ) -> (Self, [SeatHandle; 2]) {
         Self::arena([Seat::rad(radiant).held(), Seat::dire(dire).east(dx).held()])
             .facing_each_other()
-            .build()
+            .build_with(kits)
     }
 
     #[track_caller]
     #[must_use]
-    pub fn arena_duel_fog(radiant: HeroId, dire: HeroId, dx: i32) -> (Self, [SeatHandle; 2]) {
+    pub fn arena_duel_fog_with(
+        kits: &'static dotaoss_sim::KitCalls,
+        radiant: HeroId,
+        dire: HeroId,
+        dx: i32,
+    ) -> (Self, [SeatHandle; 2]) {
         Self::arena([Seat::rad(radiant), Seat::dire(dire).east(dx)])
             .with_fog()
             .with_spectator()
             .facing_each_other()
-            .build()
+            .build_with(kits)
     }
 
     #[track_caller]
     #[must_use]
-    pub fn arena_trio(r0: HeroId, r1: HeroId, d0: HeroId) -> (Self, [SeatHandle; 3]) {
+    pub fn arena_trio_with(
+        kits: &'static dotaoss_sim::KitCalls,
+        r0: HeroId,
+        r1: HeroId,
+        d0: HeroId,
+    ) -> (Self, [SeatHandle; 3]) {
         Self::arena([
             Seat::rad(r0),
             Seat::rad(r1).offset(0, 200),
             Seat::dire(d0).east(250),
         ])
-        .build()
+        .build_with(kits)
     }
 
     #[track_caller]
     #[must_use]
-    pub fn arena_vs_two(r0: HeroId, d0: HeroId, d1: HeroId) -> (Self, [SeatHandle; 3]) {
+    pub fn arena_vs_two_with(
+        kits: &'static dotaoss_sim::KitCalls,
+        r0: HeroId,
+        d0: HeroId,
+        d1: HeroId,
+    ) -> (Self, [SeatHandle; 3]) {
         Self::arena([
             Seat::rad(r0),
             Seat::dire(d0).east(250),
             Seat::dire(d1).offset(250, 200),
         ])
-        .build()
+        .build_with(kits)
     }
 
     // --- Creep, Summon & Illusion Helpers ---

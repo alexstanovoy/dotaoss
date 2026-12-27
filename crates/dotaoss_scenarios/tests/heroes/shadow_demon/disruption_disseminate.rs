@@ -1,6 +1,7 @@
 //! Disruption (`shadow_demon_disruption`) and Disseminate (`shadow_demon_disseminate`) tests
 //! for Shadow Demon (`npc_dota_hero_shadow_demon`).
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};

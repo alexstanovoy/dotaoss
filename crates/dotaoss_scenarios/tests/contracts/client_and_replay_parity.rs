@@ -8,6 +8,7 @@ use dotaoss_client::Observer;
 use dotaoss_client::SessionError;
 use dotaoss_client::SessionOptions;
 use dotaoss_proto::RulePreset;
+use dotaoss_scenarios::Build as _;
 use std::collections::VecDeque;
 use std::io::Cursor;
 use std::time::Duration;

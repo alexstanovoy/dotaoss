@@ -2,6 +2,7 @@
 //! Draught (`item_mana_draught`). (`Seat::neutral_curio` is not currently exported by
 //! `dotaoss_testkit`.)
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{EffectId, HeroId, ItemSlot, Order, RejectReason, Target};

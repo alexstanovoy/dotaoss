@@ -1,6 +1,7 @@
 //! Section B: Q — Refraction (`templar_assassin_refraction`).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer};
 
 use super::{fx, ta_passive_vs_lion};

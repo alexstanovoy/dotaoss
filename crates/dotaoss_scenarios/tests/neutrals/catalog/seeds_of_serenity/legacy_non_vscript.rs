@@ -2,6 +2,7 @@
 //! `item_seeds_of_serenity`.
 
 use dotaoss_proto::{HeroId, Order, RejectReason, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{Seat, TestServer, item};
 
 #[test]

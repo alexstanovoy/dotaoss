@@ -1,6 +1,7 @@
 //! Omnislash (R) ranks, mana/CD/duration, L15R/L25R talents, invuln, Basic Dispel, BKB, Ethereal/Invis early end, Linken's, Lotus, grace period, AoE cap (build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_offset, item};
 
 #[test]

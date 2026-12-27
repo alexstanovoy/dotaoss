@@ -1,6 +1,7 @@
 //! End-to-end tests for Dota 7.42a Twin Gates.
 
 use dotaoss_proto::UnitView;
+use dotaoss_scenarios::Build as _;
 use std::cell::RefCell;
 
 use dotaoss_core::{DOTA_ID, DOTA_TWIN_GATES, WARP_MANA, facing_towards, map_of, rules};

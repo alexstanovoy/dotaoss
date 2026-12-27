@@ -4,6 +4,7 @@
 //! - Crystal Clone statue Midas / Dominator / Overlord gold refusal
 
 use dotaoss_proto::{AbilityId as Ab, DraftedKit, EffectId as Ef, HeroId, ItemId, SlotId, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Seat, SeatSpec, TestServer, arena_east, dist_units, offset,
 };

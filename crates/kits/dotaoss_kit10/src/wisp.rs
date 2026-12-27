@@ -1,0 +1,883 @@
+use dotaoss_core::heroes::wisp::data::WISP_TETHER;
+use dotaoss_core::heroes::wisp::data::{
+    WISP_OVERCHARGE_V, WISP_RELOCATE_V, WISP_SPIRITS_V, WISP_TETHER_V,
+};
+use dotaoss_core::{ModFlags, ModifierKind, StatDelta, per_tick, rules};
+use dotaoss_proto::{AbilityId, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
+use dotaoss_sim::game::systems::cast_helpers::dist_units;
+use dotaoss_sim::game::systems::wisp::{
+    MAX_SPIRIT_CREEP_TOUCHES, MAX_WISP_RELOCATES, MAX_WISP_SPIRITS, MAX_WISP_TETHERS,
+    RelocateState, SPIRIT_CREEP_TOUCH_COOLDOWN, SpiritOrbit, SpiritParticle, SpiritTouch,
+    TETHER_LATCH_STOP_DIST, TetherLink, point_to_segment_dist_sq, tether_share,
+};
+use dotaoss_sim::game::{
+    Candidates, CastCx, CastResult, Entity, InstantAttackSpec, Landed, Modifier, ModifierRuntime,
+    RemovalReason, WENT_OFF, World, push_bounded, retain_state,
+};
+
+#[dotaoss_derive::kit(WispKit)]
+impl World {
+    #[must_use]
+    pub fn wisp_tether_ally(&self, caster: Entity) -> Option<Entity> {
+        self.wisp
+            .tethers
+            .iter()
+            .find(|t| t.caster == caster)
+            .map(|t| t.ally)
+    }
+
+    #[must_use]
+    pub fn wisp_spirits_radius(&self, caster: Entity) -> Option<i32> {
+        self.wisp
+            .spirits
+            .iter()
+            .find(|s| s.caster == caster)
+            .map(|s| s.radius.to_int())
+    }
+
+    /// Q — Tether: latches onto a friendly hero or creep.
+    pub fn cast_wisp_tether(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
+        let Target::Unit(id) = target else {
+            return None;
+        };
+        let ally = self.of_wire(id)?;
+        let valid_kind = self
+            .kind
+            .get(ally)
+            .is_some_and(|&k| dotaoss_core::kind_def(k).struck_by_area_spells);
+        if ally == caster
+            || !self.alive(caster)
+            || !self.alive(ally)
+            || !valid_kind
+            || self.team.get(ally) != self.team.get(caster)
+            || !self.can_see_of(caster, ally)
+            || self.blocks_ally_targeting(ally)
+        {
+            return None;
+        }
+        let idx = level.min(3);
+        let range = WISP_TETHER.cast_range.first().copied().unwrap_or(1600);
+        if !self.within_reach(
+            caster,
+            ally,
+            rules::units(self.reach_of(caster, range) + rules::CAST_RANGE_MOTION_BUFFER),
+        ) {
+            return None;
+        }
+        self.apply_wisp_tether(caster, ally, idx);
+        WENT_OFF
+    }
+
+    fn apply_wisp_tether(&mut self, caster: Entity, ally: Entity, idx: usize) {
+        self.break_wisp_tether(caster);
+        if self.wisp.tethers.len() >= MAX_WISP_TETHERS {
+            self.break_wisp_tether(self.wisp.tethers[0].caster);
+        }
+        let latch_dist = self.lv_int(caster, &WISP_TETHER_V.latch_distance, idx);
+        let needs_latch = match (self.pos(caster), self.pos(ally)) {
+            (Some(a), Some(b)) => dist_units(a, b) > latch_dist,
+            _ => false,
+        };
+        let latching = !self.rooted(caster)
+            && !self.leashed(caster)
+            && needs_latch
+            && self.start_body_follow(
+                caster,
+                ally,
+                AbilityId::WISP_TETHER,
+                Fixed::from_int(self.lv_int(caster, &WISP_TETHER_V.latch_speed, idx)),
+                rules::units(TETHER_LATCH_STOP_DIST),
+                dotaoss_sim::game::FollowControl::HardInterrupt,
+            );
+        self.put_modifier(
+            caster,
+            Modifier::from_delta(
+                ModifierKind::stat_mod(EffectId::WISP_TETHER, StatDelta::ZERO, ModFlags::NONE),
+                Some(caster),
+                Some(Inflictor::Ability(AbilityId::WISP_TETHER)),
+                None,
+            )
+            .with_extra(dotaoss_sim::game::ModifierExtra {
+                runtime: Some(ModifierRuntime::TetherRestoration(Fixed::ZERO)),
+                ..Default::default()
+            }),
+        );
+        self.apply_ability_mod(
+            ally,
+            self.laid_mod(EffectId::WISP_TETHER_HASTE, caster, idx),
+            Some(caster),
+            AbilityId::WISP_TETHER,
+            None,
+        );
+        self.wisp.tethers.push(TetherLink {
+            caster,
+            ally,
+            level: (idx + 1) as u8,
+            latching,
+            base_speed: self
+                .def
+                .get(caster)
+                .map_or(Fixed::ZERO, |def| Fixed::from_int(def.0.move_speed)),
+            last_beam_dmg_tick: 0,
+        });
+        if let Some(pool) = self.mana.get_mut(caster) {
+            pool.tether_restoration = Some(Fixed::ZERO);
+        }
+        self.lock_tether_break(caster);
+        self.mirror_overcharge_to_ally(caster, ally);
+        self.ensure_stats(caster);
+        self.ensure_stats(ally);
+    }
+
+    /// A new tether cannot be broken at once: Break Tether comes with its own cooldown running.
+    fn lock_tether_break(&mut self, caster: Entity) {
+        let lockout = self.ability_cooldown(caster, AbilityId::WISP_TETHER_BREAK, 1);
+        if let Some(book) = self.abilities.get_mut(caster)
+            && let Some(slot) = book
+                .slots
+                .iter_mut()
+                .find(|slot| slot.id == AbilityId::WISP_TETHER_BREAK)
+        {
+            slot.cooldown = lockout;
+        }
+    }
+
+    /// Break Tether sub-ability.
+    pub fn cast_wisp_tether_break(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        if !self.is_wisp_tethered(caster) {
+            return None;
+        }
+        self.break_wisp_tether(caster);
+        WENT_OFF
+    }
+
+    pub fn break_wisp_tether(&mut self, caster: Entity) {
+        let Some(pos) = self.wisp.tethers.iter().position(|t| t.caster == caster) else {
+            return;
+        };
+        let link = self.wisp.tethers.remove(pos);
+        self.stop_body_follow(caster, AbilityId::WISP_TETHER);
+        if let Some(pool) = self.mana.get_mut(caster) {
+            pool.tether_restoration = None;
+        }
+        self.remove_effect(caster, RemovalReason::Teardown, EffectId::WISP_TETHER);
+        if self.entities.contains(link.ally) {
+            self.remove_stat_modifiers_where(link.ally, RemovalReason::Teardown, |h| {
+                h.source == Some(caster)
+                    && matches!(
+                        h.kind.effect_id(),
+                        EffectId::WISP_TETHER_HASTE | EffectId::WISP_OVERCHARGE
+                    )
+            });
+        }
+        if self.entities.contains(caster) {
+            self.ensure_stats(caster);
+        }
+    }
+
+    fn mirror_overcharge_to_ally(&mut self, caster: Entity, ally: Entity) {
+        let existing = self.modifiers.get(caster).and_then(|m| {
+            m.active()
+                .find(|h| h.kind.effect_id() == EffectId::WISP_OVERCHARGE)
+                .cloned()
+        });
+        if let Some(mut oc) = existing {
+            oc.source = Some(caster);
+            self.put_stat_modifier(ally, self.modifiers.input_from(oc));
+        }
+    }
+
+    /// Spirits summons a timed wave, or detonates the current passive orbit with Scepter.
+    pub fn cast_wisp_spirits(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        if !self.alive(caster) {
+            return None;
+        }
+        let index = level.min(3);
+        let passive = self.lv_int(caster, &WISP_SPIRITS_V.scepter_slow_pct, index) > 0;
+        if let Some(pos) = self.wisp.spirits.iter().position(|s| s.caster == caster) {
+            let mut orbit = self.wisp.spirits.remove(pos);
+            let wisps = std::mem::take(&mut orbit.wisps);
+            self.explode_all_spirits(&orbit, &wisps);
+            if passive {
+                orbit.spawn_accum = 0;
+                orbit.pending_spawns = 0;
+                orbit.scepter_passive = true;
+                self.wisp.spirits.push(orbit);
+            }
+        } else if passive {
+            self.ensure_scepter_spirit_orbit(caster, (index + 1) as u8);
+        }
+        if !passive {
+            self.start_timed_spirits(caster, index);
+        }
+        WENT_OFF
+    }
+
+    fn start_timed_spirits(&mut self, caster: Entity, index: usize) {
+        let data = &WISP_SPIRITS_V;
+        let radius = self.selected_spirits_radius(caster, index);
+        let duration = self.lv_ticks(caster, &data.spirit_duration, index).max(1);
+        let count = self.lv_int(caster, &data.spirit_amount, index).clamp(1, 5) as u8;
+        if self.wisp.spirits.len() >= MAX_WISP_SPIRITS {
+            let old = self.wisp.spirits.remove(0);
+            self.remove_effect(old.caster, RemovalReason::Teardown, EffectId::WISP_SPIRITS);
+        }
+        self.wisp.spirits.push(SpiritOrbit {
+            pending_spawns: count - 1,
+            remaining_ticks: duration,
+            ..SpiritOrbit::starting(caster, (index + 1) as u8, radius)
+        });
+        self.lay_mod(
+            caster,
+            ModifierKind::state(EffectId::WISP_SPIRITS, ModFlags::NONE),
+            caster,
+            AbilityId::WISP_SPIRITS,
+            duration,
+        );
+    }
+
+    pub fn toggle_wisp_spirits_in(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let orbit = self.wisp.spirits.iter_mut().find(|s| s.caster == caster)?;
+        orbit.direction = if orbit.direction == -1 { 0 } else { -1 };
+        WENT_OFF
+    }
+
+    pub fn toggle_wisp_spirits_out(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let orbit = self.wisp.spirits.iter_mut().find(|s| s.caster == caster)?;
+        orbit.direction = if orbit.direction == 1 { 0 } else { 1 };
+        WENT_OFF
+    }
+
+    fn explode_spirit_at(
+        &mut self,
+        caster: Entity,
+        level_idx: usize,
+        pos: Vec2,
+        candidates: &Candidates,
+    ) {
+        let data = &WISP_SPIRITS_V;
+        let explode_r = self.lv_int(caster, &data.explode_radius, level_idx);
+        let hero_dmg = self.lv_int(caster, &data.hero_damage, level_idx);
+        let slow = self
+            .laid_stat(EffectId::WISP_SPIRITS_SLOW, caster, level_idx)
+            .delta;
+        let slow_dur = self.lv_ticks(caster, &data.scepter_slow_duration, level_idx);
+        for enemy in self.wisp_enemies_near(
+            caster,
+            pos,
+            self.ability_reach(caster, AbilityId::WISP_SPIRITS, explode_r),
+            candidates,
+            true,
+        ) {
+            self.magic_hit(caster, AbilityId::WISP_SPIRITS, enemy, hero_dmg);
+            if slow.move_speed_bp < 0
+                && slow_dur > 0
+                && self.is_hero_or_creep_hero(enemy)
+                && !self.wears_illusion(enemy)
+            {
+                self.lay_stat_mod(
+                    enemy,
+                    ModifierKind::stat_mod(EffectId::WISP_SPIRITS_SLOW, slow, ModFlags::NONE),
+                    caster,
+                    AbilityId::WISP_SPIRITS,
+                    slow_dur,
+                );
+            }
+        }
+    }
+
+    fn explode_all_spirits(&mut self, orbit: &SpiritOrbit, wisps: &[Option<SpiritParticle>; 5]) {
+        let Some(center) = self.pos(orbit.caster) else {
+            return;
+        };
+        let candidates = self.candidates();
+        let level = usize::from(orbit.level.saturating_sub(1)).min(3);
+        for (place, _) in (0..).zip(wisps).filter(|(_, held)| held.is_some()) {
+            let pos = orbit.place_of(place, center);
+            self.explode_spirit_at(orbit.caster, level, pos, &candidates);
+        }
+    }
+
+    fn wisp_enemies_near(
+        &self,
+        caster: Entity,
+        center: Vec2,
+        reach: Fixed,
+        candidates: &Candidates,
+        widen_by_hull: bool,
+    ) -> Vec<Entity> {
+        let Some(&side) = self.team.get(caster) else {
+            return Vec::new();
+        };
+        let mut enemies: Vec<_> = self
+            .near(caster, center, reach, candidates)
+            .filter(|&enemy| self.valid_area_enemy(side, enemy, true))
+            .filter(|&enemy| {
+                let hull = if widen_by_hull {
+                    self.hull.get(enemy).map_or(Fixed::ZERO, |hull| hull.bound)
+                } else {
+                    Fixed::ZERO
+                };
+                self.pos(enemy)
+                    .is_some_and(|pos| pos.within(center, reach + hull))
+            })
+            .collect();
+        enemies.sort_unstable();
+        enemies
+    }
+
+    /// E — Overcharge: attack speed, spell amp, and % max-HP regen on Io and tethered ally.
+    pub fn cast_wisp_overcharge(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        if !self.alive(caster) {
+            return None;
+        }
+        let idx = level.min(3);
+        let data = &WISP_OVERCHARGE_V;
+        let dur = self.lv_ticks(caster, &data.duration, idx);
+        let hp_regen_milli_pct = self.lv(caster, &data.hp_regen, idx).0;
+        let flags = if self.lv_int(caster, &data.unslowable, idx) > 0 {
+            ModFlags::UNSLOWABLE
+        } else {
+            ModFlags::NONE
+        };
+        self.put_stat_modifier(
+            caster,
+            Modifier::from_delta(
+                ModifierKind::stat_mod(
+                    EffectId::WISP_OVERCHARGE,
+                    self.laid_stat(EffectId::WISP_OVERCHARGE, caster, idx).delta,
+                    flags,
+                ),
+                Some(caster),
+                Some(Inflictor::Ability(AbilityId::WISP_OVERCHARGE)),
+                Some(dur),
+            )
+            .with_extra(dotaoss_sim::game::ModifierExtra {
+                runtime: Some(ModifierRuntime::OverchargeRegen(hp_regen_milli_pct)),
+                ..Default::default()
+            }),
+        );
+        if let Some(ally) = self.wisp_tether_ally(caster) {
+            self.mirror_overcharge_to_ally(caster, ally);
+        }
+        WENT_OFF
+    }
+
+    /// R — Relocate: global delayed teleport for Io and tethered allied hero with auto-return.
+    pub fn cast_wisp_relocate(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
+        let origin = self.pos(caster).filter(|_| !self.is_out_of_world(caster))?;
+        let dest = if dotaoss_core::relocate_fountain_target(
+            AbilityId::WISP_RELOCATE,
+            &target,
+            dotaoss_sim::game::wire_id(caster),
+        ) {
+            let side = self.team.get(caster).copied()?;
+            dotaoss_core::fountain_landing_aim(self.map, side)
+        } else if let Target::Pos(pos) = target {
+            pos
+        } else {
+            return None;
+        };
+        let dest = self.open_landing_for(caster, dest)?;
+        let idx = level.min(2);
+        let delay = self
+            .lv_ticks(caster, &WISP_RELOCATE_V.cast_delay, idx)
+            .max(1);
+        self.wisp.relocates.retain(|r| r.caster != caster);
+        push_bounded(
+            &mut self.wisp.relocates,
+            MAX_WISP_RELOCATES,
+            RelocateState {
+                caster,
+                level: (idx + 1) as u8,
+                origin,
+                dest,
+                phase: 0,
+                ticks_left: delay,
+            },
+        );
+        WENT_OFF
+    }
+
+    /// L25L talent (`special_bonus_unique_wisp_4`): Io attacks tethered ally's target at 50% dmg.
+    pub fn on_attack_landed_wisp(
+        &mut self,
+        attacker: Entity,
+        target: Entity,
+        inflictor: Option<Inflictor>,
+    ) {
+        if self.wisp.tether_attacking
+            || inflictor == Some(Inflictor::Ability(AbilityId::WISP_TETHER))
+            || self.wisp.tethers.is_empty()
+            || !self.alive(attacker)
+            || !self.alive(target)
+            || self.kind.get(attacker) != Some(&UnitKind::Hero)
+        {
+            return;
+        }
+        let linked: Vec<(Entity, usize)> = self
+            .wisp
+            .tethers
+            .iter()
+            .filter(|t| t.ally == attacker)
+            .map(|t| (t.caster, usize::from(t.level.saturating_sub(1)).min(3)))
+            .collect();
+        if linked.is_empty() {
+            return;
+        }
+        self.wisp.tether_attacking = true;
+        for (caster, lvl_idx) in linked {
+            if !self.alive(caster) || self.wears_illusion(caster) {
+                continue;
+            }
+            let pct = self.lv_int(caster, &WISP_TETHER_V.tether_attack_damage_pct, lvl_idx);
+            if pct > 0 {
+                self.perform_instant_attack(InstantAttackSpec {
+                    damage_scale_bp: (pct as u16).saturating_mul(100),
+                    inflictor: Some(dotaoss_proto::Inflictor::Ability(AbilityId::WISP_TETHER)),
+                    ..InstantAttackSpec::with_procs(caster, target)
+                });
+            }
+        }
+        self.wisp.tether_attacking = false;
+    }
+
+    #[inline(never)]
+    pub fn tick_wisp(&mut self) {
+        if !self.wisp.tethers.is_empty() || !self.wisp.spirits.is_empty() {
+            let candidates = self.candidates();
+            self.tick_wisp_tethers(&candidates);
+            self.tick_wisp_spirits(&candidates);
+        }
+        self.ensure_scepter_spirits();
+        self.tick_wisp_relocates();
+    }
+
+    fn tick_wisp_tethers(&mut self, candidates: &Candidates) {
+        for index in (0..self.wisp.tethers.len()).rev() {
+            let mut link = self.wisp.tethers[index];
+            if self.step_tether_link_motion(&mut link) {
+                self.transfer_tether_restoration(link);
+                self.apply_tether_beam_collision(&mut link, candidates);
+                self.wisp.tethers[index] = link;
+            } else {
+                self.break_wisp_tether(link.caster);
+            }
+        }
+    }
+
+    fn step_tether_link_motion(&mut self, link: &mut TetherLink) -> bool {
+        if !self.alive(link.caster)
+            || !self.alive(link.ally)
+            || self.team.get(link.caster) != self.team.get(link.ally)
+        {
+            return false;
+        }
+        let (Some(c_pos), Some(a_pos)) = (self.pos(link.caster), self.pos(link.ally)) else {
+            return false;
+        };
+        let lvl_idx = usize::from(link.level.saturating_sub(1)).min(3);
+        link.latching = self.body_follows(link.caster, AbilityId::WISP_TETHER);
+        if link.latching {
+            return true;
+        }
+        let break_r = self.lv_aoe(link.caster, &WISP_TETHER_V.radius, lvl_idx);
+        dist_units(c_pos, a_pos) <= break_r
+    }
+
+    fn transfer_tether_restoration(&mut self, link: TetherLink) {
+        let level = usize::from(link.level.saturating_sub(1)).min(3);
+        let health = self
+            .modifiers
+            .tether_restoration(link.caster, false)
+            .map_or(Fixed::ZERO, std::mem::take);
+        let mana = self
+            .mana
+            .get_mut(link.caster)
+            .and_then(|pool| pool.tether_restoration.as_mut().map(std::mem::take))
+            .unwrap_or(Fixed::ZERO);
+        let mana_percent = self.lv_int(link.caster, &WISP_TETHER_V.tether_mana_amp, level);
+        let mana_gained = self.restore_mana_via(
+            link.ally,
+            tether_share(mana, mana_percent),
+            dotaoss_sim::game::systems::restoration::ManaRestore::Tether,
+        );
+        let mut healed = Fixed::ZERO;
+        if health > Fixed::ZERO {
+            let percent = self.lv_int(link.caster, &WISP_TETHER_V.tether_heal_amp, level);
+            let amount = dotaoss_sim::game::systems::restoration::outgoing_heal(
+                Some(link.caster),
+                link.ally,
+                tether_share(health, percent),
+                &self.stats,
+            );
+            healed = dotaoss_sim::game::systems::restoration::heal_no_tether(
+                link.ally,
+                amount,
+                &self.stats,
+                &mut self.health,
+                &mut self.modifiers,
+            );
+        }
+        self.tell_healed(
+            (link.caster, Inflictor::Ability(AbilityId::WISP_TETHER)),
+            link.ally,
+            healed.to_int(),
+            mana_gained.to_int(),
+        );
+    }
+
+    fn apply_tether_beam_collision(&mut self, link: &mut TetherLink, candidates: &Candidates) {
+        let (Some(start), Some(end)) = (self.pos(link.caster), self.pos(link.ally)) else {
+            return;
+        };
+        let middle = start + (end - start) * Fixed::from_ratio(1, 2);
+        let reach = Fixed::from_int(dist_units(start, end) / 2 + 64);
+        let enemies = self.wisp_enemies_near(link.caster, middle, reach, candidates, false);
+        let level = usize::from(link.level.saturating_sub(1)).min(3);
+        let slow = self
+            .laid_stat(EffectId::WISP_TETHER_SLOW, link.caster, level)
+            .delta;
+        let slow_ticks = self
+            .lv_ticks(link.caster, &WISP_TETHER_V.slow_duration, level)
+            .max(1);
+        let dps = self.lv_int(link.caster, &WISP_TETHER_V.damage, level);
+        let rate = self
+            .lv_ticks(link.caster, &WISP_TETHER_V.tick_rate, level)
+            .max(1);
+        let beat = if self.tick.saturating_sub(link.last_beam_dmg_tick) >= rate {
+            (i64::from(dps) * i64::from(rate) / i64::from(rules::TICKS_PER_SECOND)) as i32
+        } else {
+            0
+        };
+        for enemy in enemies {
+            let hull = i64::from(self.hull.get(enemy).map_or(24, |h| h.bound.to_int()).max(1));
+            if !self
+                .pos(enemy)
+                .is_some_and(|pos| point_to_segment_dist_sq(pos, start, end) <= hull * hull)
+            {
+                continue;
+            }
+            self.slow_tether_beam_enemy(link.caster, enemy, slow, slow_ticks);
+            if beat > 0 {
+                link.last_beam_dmg_tick = self.tick;
+                self.magic_hit(link.caster, AbilityId::WISP_TETHER, enemy, beat);
+            }
+        }
+    }
+
+    fn slow_tether_beam_enemy(
+        &mut self,
+        caster: Entity,
+        enemy: Entity,
+        slow: StatDelta,
+        duration: u32,
+    ) {
+        self.lay_stat_mod(
+            enemy,
+            ModifierKind::stat_mod(EffectId::WISP_TETHER_SLOW, slow, ModFlags::NONE),
+            caster,
+            AbilityId::WISP_TETHER,
+            duration,
+        );
+    }
+
+    #[inline(never)]
+    pub fn on_damage_wisp(&mut self, blows: &[Landed]) {
+        for blow in blows {
+            if blow.amount <= 0
+                || blow.removal
+                || !blow.spell
+                || blow.inflictor != Some(Inflictor::Ability(AbilityId::WISP_TETHER))
+            {
+                continue;
+            }
+            let Some(caster) = blow.source.filter(|&caster| self.alive(caster)) else {
+                continue;
+            };
+            let level = usize::from(
+                self.carried_level(caster, AbilityId::WISP_TETHER)
+                    .saturating_sub(1),
+            )
+            .min(3);
+            let percent = self.lv_int(caster, &WISP_TETHER_V.damage_to_heal, level);
+            let amount = tether_share(blow.health_lost, percent);
+            self.heal_from_ability(caster, caster, AbilityId::WISP_TETHER, amount);
+        }
+    }
+
+    fn ensure_scepter_spirits(&mut self) {
+        for hero in self.kit_carrying_heroes() {
+            let level = self.carried_level(hero, AbilityId::WISP_SPIRITS);
+            if level > 0
+                && self.alive(hero)
+                && !self.wisp.spirits.iter().any(|orbit| orbit.caster == hero)
+                && self.lv_int(
+                    hero,
+                    &WISP_SPIRITS_V.scepter_slow_pct,
+                    usize::from(level - 1).min(3),
+                ) > 0
+            {
+                self.ensure_scepter_spirit_orbit(hero, level);
+            }
+        }
+    }
+
+    fn ensure_scepter_spirit_orbit(&mut self, caster: Entity, level: u8) {
+        if self.wisp.spirits.len() >= MAX_WISP_SPIRITS {
+            return;
+        }
+        let radius = self.selected_spirits_radius(caster, usize::from(level - 1).min(3));
+        self.wisp.spirits.push(SpiritOrbit {
+            scepter_passive: true,
+            ..SpiritOrbit::starting(caster, level, radius)
+        });
+    }
+
+    fn selected_spirits_radius(&self, caster: Entity, index: usize) -> Fixed {
+        self.wisp
+            .spirit_radii
+            .iter()
+            .find(|&&(owner, _)| owner == caster)
+            .map_or_else(
+                || self.lv_fixed(caster, &WISP_SPIRITS_V.default_radius, index),
+                |&(_, radius)| {
+                    let min = self.lv_fixed(caster, &WISP_SPIRITS_V.min_range, index);
+                    let max =
+                        Fixed::from_int(self.lv_aoe(caster, &WISP_SPIRITS_V.max_range, index));
+                    radius.max(min).min(max)
+                },
+            )
+    }
+
+    fn tick_wisp_spirits(&mut self, candidates: &Candidates) {
+        retain_state!(self.wisp.spirits, |orbit| self
+            .step_spirit_orbit(orbit, candidates));
+    }
+
+    fn step_spirit_orbit(&mut self, orbit: &mut SpiritOrbit, candidates: &Candidates) -> bool {
+        let Some(center) = self.pos(orbit.caster).filter(|_| self.alive(orbit.caster)) else {
+            return false;
+        };
+        orbit.level = self.carried_level(orbit.caster, AbilityId::WISP_SPIRITS);
+        if orbit.level == 0 {
+            return false;
+        }
+        let index = usize::from(orbit.level - 1).min(3);
+        let passive = self.lv_int(orbit.caster, &WISP_SPIRITS_V.scepter_slow_pct, index) > 0;
+        if passive && !orbit.scepter_passive {
+            orbit.pending_spawns = 0;
+            orbit.spawn_accum = 0;
+        }
+        orbit.scepter_passive = passive;
+        if !passive && orbit.remaining_ticks == 0 {
+            return false;
+        }
+        let old_radius = orbit.radius;
+        self.advance_spirit_spawns_and_radius(orbit, index);
+        if orbit.radius != old_radius {
+            let radii = &mut self.wisp.spirit_radii;
+            if let Some((_, radius)) = radii.iter_mut().find(|(owner, _)| *owner == orbit.caster) {
+                *radius = orbit.radius;
+            } else {
+                if radii.len() >= MAX_WISP_SPIRITS {
+                    radii.remove(0);
+                }
+                radii.push((orbit.caster, orbit.radius));
+            }
+        }
+        orbit.remaining_ticks = orbit.remaining_ticks.saturating_sub(1);
+        let expired = !passive && orbit.remaining_ticks == 0;
+        for place in 0..orbit.wisps.len() {
+            let pos = orbit.place_of(place as u16, center);
+            let Some(particle) = orbit.wisps[place].as_mut() else {
+                continue;
+            };
+            if expired || self.spirit_touches_hero(orbit.caster, index, pos, candidates) {
+                self.explode_spirit_at(orbit.caster, index, pos, candidates);
+                orbit.wisps[place] = None;
+            } else {
+                self.spirit_hits_creeps(orbit.caster, index, pos, particle, candidates);
+            }
+        }
+        passive
+            || (!expired && (orbit.pending_spawns > 0 || orbit.wisps.iter().any(Option::is_some)))
+    }
+
+    fn spirit_touches_hero(
+        &self,
+        caster: Entity,
+        level: usize,
+        pos: Vec2,
+        candidates: &Candidates,
+    ) -> bool {
+        let radius = self.lv_fixed(caster, &WISP_SPIRITS_V.hero_hit_radius, level);
+        self.wisp_enemies_near(caster, pos, radius, candidates, false)
+            .into_iter()
+            .any(|enemy| self.is_hero_or_creep_hero(enemy) && !self.wears_illusion(enemy))
+    }
+
+    fn spirit_hits_creeps(
+        &mut self,
+        caster: Entity,
+        level: usize,
+        pos: Vec2,
+        particle: &mut SpiritParticle,
+        candidates: &Candidates,
+    ) {
+        let radius = self.lv_int(caster, &WISP_SPIRITS_V.hit_radius, level);
+        let damage = self.lv_int(caster, &WISP_SPIRITS_V.creep_damage, level);
+        particle
+            .creep_touches
+            .retain(|touch| touch.ready_at > self.tick);
+        for enemy in self.wisp_enemies_near(
+            caster,
+            pos,
+            self.ability_reach(caster, AbilityId::WISP_SPIRITS, radius),
+            candidates,
+            true,
+        ) {
+            if (self.is_hero_or_creep_hero(enemy) && !self.wears_illusion(enemy))
+                || particle
+                    .creep_touches
+                    .iter()
+                    .any(|touch| touch.victim == enemy)
+                || particle.creep_touches.len() >= MAX_SPIRIT_CREEP_TOUCHES
+            {
+                continue;
+            }
+            particle.creep_touches.push(SpiritTouch {
+                victim: enemy,
+                ready_at: self.tick.saturating_add(SPIRIT_CREEP_TOUCH_COOLDOWN),
+            });
+            self.magic_hit(caster, AbilityId::WISP_SPIRITS, enemy, damage);
+        }
+    }
+
+    fn advance_spirit_spawns_and_radius(&self, orbit: &mut SpiritOrbit, idx: usize) {
+        let data = &WISP_SPIRITS_V;
+        let spawn_ticks = self.lv_ticks(orbit.caster, &data.spirit_spawn_time, idx);
+        orbit.spawn_next(spawn_ticks);
+        orbit.turn();
+        if orbit.direction != 0 {
+            let min_r = self.lv_fixed(orbit.caster, &data.min_range, idx);
+            let max_r = Fixed::from_int(self.lv_aoe(orbit.caster, &data.max_range, idx));
+            let rate = per_tick(Fixed::from_int(self.lv_int(
+                orbit.caster,
+                &data.spirit_movement_rate,
+                idx,
+            )));
+            if orbit.direction < 0 {
+                orbit.radius = (orbit.radius - rate).max(min_r);
+                if orbit.radius <= min_r {
+                    orbit.direction = 0;
+                }
+            } else {
+                orbit.radius = (orbit.radius + rate).min(max_r);
+                if orbit.radius >= max_r {
+                    orbit.direction = 0;
+                }
+            }
+        }
+    }
+
+    fn tick_wisp_relocates(&mut self) {
+        retain_state!(self.wisp.relocates, |relocate| self
+            .step_wisp_relocate(relocate));
+    }
+
+    fn step_wisp_relocate(&mut self, relocate: &mut RelocateState) -> bool {
+        let caster = relocate.caster;
+        if !self.alive(caster)
+            || (relocate.phase == 0 && !self.action_allows_relocate_delay(caster))
+        {
+            return false;
+        }
+        if relocate.ticks_left > 1 {
+            relocate.ticks_left -= 1;
+            return true;
+        }
+        if relocate.phase != 0 {
+            self.wisp_teleport_pair(caster, relocate.origin);
+            return false;
+        }
+        if self.silenced(caster) || self.rooted(caster) {
+            return false;
+        }
+        let Some(origin) = self.pos(caster) else {
+            return false;
+        };
+        if !self.wisp_teleport_pair(caster, relocate.dest) {
+            return false;
+        }
+        relocate.origin = origin;
+        relocate.phase = 1;
+        let level = usize::from(relocate.level.saturating_sub(1)).min(2);
+        let duration = self
+            .lv_ticks(caster, &WISP_RELOCATE_V.return_time, level)
+            .max(1);
+        relocate.ticks_left = duration;
+        self.lay_mod(
+            caster,
+            ModifierKind::state(EffectId::WISP_RELOCATE_RETURN, ModFlags::NONE),
+            caster,
+            AbilityId::WISP_RELOCATE,
+            duration,
+        );
+        true
+    }
+
+    /// Takes Io and whom he is tethered to away. No leash holds either, nor a Duel his ally.
+    fn wisp_teleport_pair(&mut self, caster: Entity, destination: Vec2) -> bool {
+        if self.in_duel(caster) {
+            return false;
+        }
+        use dotaoss_sim::game::systems::teleport::TeleportKind;
+        if self
+            .land_teleport(caster, destination, TeleportKind::Unleashed)
+            .is_none()
+        {
+            return false;
+        }
+        self.target.remove(caster);
+        self.forget_walk(caster);
+        if let Some(ally) = self.wisp_tether_ally(caster)
+            && self.is_hero_or_creep_hero(ally)
+            && self.can_carry_dueling_ally(caster, ally)
+            && self
+                .land_teleport(ally, destination, TeleportKind::Unleashed)
+                .is_some()
+        {
+            self.target.remove(ally);
+            self.forget_walk(ally);
+        }
+        true
+    }
+
+    #[inline(never)]
+    pub fn teardown_wisp(&mut self, entity: Entity, full: bool) {
+        self.break_wisp_tether(entity);
+        let linked_casters: Vec<Entity> = self
+            .wisp
+            .tethers
+            .iter()
+            .filter(|t| t.ally == entity)
+            .map(|t| t.caster)
+            .collect();
+        for c in linked_casters {
+            self.break_wisp_tether(c);
+        }
+        self.wisp.spirits.retain(|s| s.caster != entity);
+        self.wisp.relocates.retain(|r| r.caster != entity);
+        if full {
+            self.wisp.spirit_radii.retain(|&(owner, _)| owner != entity);
+        }
+    }
+}

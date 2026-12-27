@@ -5,27 +5,36 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish = false
-description = "The deterministic 30 Hz DotaOSS match simulation: ECS world, systems, and host-agnostic Match stepping."
+description = "Thin facade assembling dotaoss_sim and all hero kit crates with SIM_ID."
 readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
 
 [features]
 default = []
-bench = []
-phase-profile = []
+bench = ["dotaoss_sim/bench"]
+phase-profile = ["dotaoss_sim/phase-profile"]
+testing = ["dotaoss_sim/testing"]
 # Raw ECS access for external test harnesses building worlds directly.
-test-support = []
+test-support = ["dotaoss_sim/test-support"]
 # Unstable raw ECS access for external harnesses migrating onto Match.
 # Forbidden for every workspace crate (enforced by tools/crate_graph.py).
-unstable = []
+unstable = ["dotaoss_sim/unstable"]
 
 [dependencies]
 dotaoss_core = { workspace = true }
-dotaoss_derive = { workspace = true }
 dotaoss_proto = { workspace = true }
-rand_chacha = { workspace = true }
-tracing = { workspace = true }
+dotaoss_sim = { workspace = true }
+dotaoss_kit01 = { workspace = true }
+dotaoss_kit02 = { workspace = true }
+dotaoss_kit03 = { workspace = true }
+dotaoss_kit04 = { workspace = true }
+dotaoss_kit05 = { workspace = true }
+dotaoss_kit06 = { workspace = true }
+dotaoss_kit07 = { workspace = true }
+dotaoss_kit08 = { workspace = true }
+dotaoss_kit09 = { workspace = true }
+dotaoss_kit10 = { workspace = true }
 
 [build-dependencies]
 prettyplease.workspace = true

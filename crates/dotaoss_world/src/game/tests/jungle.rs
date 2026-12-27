@@ -19,7 +19,7 @@ fn a_camp_with_one_roster_refills_with_it_after_clearing() {
         camps: &[CAMP],
         ..dotaoss_core::MAPS[0]
     };
-    let mut world = World::on_map(&MAP);
+    let mut world = World::on_map(&crate::KITS, &MAP);
     let creeps = |world: &World| {
         world
             .entities
@@ -395,7 +395,7 @@ impl Paced {
 /// A match on the Dota map with one Radiant hero, every step an order of its seat.
 fn a_full_map_hero() -> (World, Entity) {
     let cfg = config_on(MapId(0));
-    let world = World::for_match(&cfg, cfg.rng());
+    let world = World::for_match(&crate::KITS, &cfg, cfg.rng());
     let hero = world.seats[0].unit.expect("stood up");
     (world, hero)
 }
@@ -438,7 +438,7 @@ fn put(world: &mut World, entity: Entity, at: Vec2) {
 
 #[test]
 fn neutral_camp_leash_window_resets_only_when_whole_camp_returns_home() {
-    let mut world = World::on_map(dotaoss_core::map_of(dotaoss_core::DOTA_ID));
+    let mut world = World::on_map(&crate::KITS, dotaoss_core::map_of(dotaoss_core::DOTA_ID));
     let camp_pos = dotaoss_core::map_of(dotaoss_core::DOTA_ID).camps[0].pos;
     let c1 = world.spawn_neutral(dotaoss_core::NeutralKind::Kobold, camp_pos, 0, 0);
     let c2 = world.spawn_neutral(
@@ -478,7 +478,7 @@ fn gold_creep_intrinsic_multiplies_its_spawned_stats_and_kill_bounties() {
         team: Team::Radiant,
         hero: HeroId::SVEN,
     }];
-    let mut world = World::for_match(&cfg, cfg.rng());
+    let mut world = World::for_match(&crate::KITS, &cfg, cfg.rng());
     world.all_vision = true;
     let hero = world.seats[0].unit.expect("hero");
     put(&mut world, hero, Vec2::from_ints(8000, 5000));

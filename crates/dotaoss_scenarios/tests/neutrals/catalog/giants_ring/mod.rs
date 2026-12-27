@@ -3,6 +3,7 @@
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, HeroId, Target};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, item};
 
 #[test]

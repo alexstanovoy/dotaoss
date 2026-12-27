@@ -5,6 +5,7 @@
 //! - Distance-scaled zip damage (`6/10/14` per 100u at 600u & 800u; pre-step distance).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 #[test]

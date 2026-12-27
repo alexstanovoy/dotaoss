@@ -1,6 +1,7 @@
 //! Section C: W — Teleportation (`furion_teleportation`), E — Nature's Call
 //! (`furion_force_of_nature`) & D (Shard) — Curse of the Oldgrowth (`furion_curse_of_the_forest`).
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};

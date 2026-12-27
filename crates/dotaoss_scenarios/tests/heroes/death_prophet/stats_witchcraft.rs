@@ -2,6 +2,7 @@
 
 use dotaoss_core::Talent;
 use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId, ItemId, StatusFlags, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
 
 use super::{dp_passive_vs, dp_vs};

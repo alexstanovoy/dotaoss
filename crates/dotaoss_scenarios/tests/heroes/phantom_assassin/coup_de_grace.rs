@@ -1,6 +1,7 @@
 //! Phantom Assassin Coup de Grace (R) / Deadly Focus (`MARK_OF_DEATH`) scenarios (build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, StatusFlags, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer};
 
 #[test]

@@ -1,6 +1,7 @@
 //! Section C: W — March of the Machines (`tinker_march_of_the_machines`) &
 //! E — Deploy Turrets (`tinker_deploy_turrets`).
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};

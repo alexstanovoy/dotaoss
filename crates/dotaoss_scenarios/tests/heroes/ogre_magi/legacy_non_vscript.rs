@@ -7,6 +7,7 @@
 use dotaoss_proto::{
     AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, StatusFlags, TalentSlot,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
 
 use dotaoss_scenarios::helpers::{arena, assert_no_dmg_by, draft_arena};

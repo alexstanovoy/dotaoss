@@ -183,14 +183,16 @@ def move_tests(repo_root: Path, num_kits: int = 10) -> None:
             replace_cfg,
             text,
         )
-        # Keep `local.rs`'s private `#[cfg(any(test, feature = "unstable"))]` helpers gated as-is
-        # so `dotaoss_sim --lib --features testing` compiles with zero dead_code / unused_imports.
-        if path.name != "local.rs":
-            updated = re.sub(
-                r'#\[cfg\(any\(test,(?!\s*feature\s*=\s*"testing")',
-                '#[cfg(any(test, feature = "testing",',
-                updated,
-            )
+        updated = re.sub(
+            r'#\[cfg\(any\(test,(?!\s*feature\s*=\s*"testing")',
+            '#[cfg(any(test, feature = "testing",',
+            updated,
+        )
+        updated = re.sub(
+            r'#\[cfg\(all\(test,\s*not\(feature\s*=\s*"unstable"\)\)\)\]',
+            '#[cfg(all(any(test, feature = "testing"), not(feature = "unstable")))]',
+            updated,
+        )
         updated = re.sub(
             r"cfg_attr\(\s*test,",
             'cfg_attr(any(test, feature = "testing"),',
@@ -254,7 +256,7 @@ def move_tests(repo_root: Path, num_kits: int = 10) -> None:
         facade_lib = replace_once(
             facade_lib,
             "pub use dotaoss_sim::*;\n\n/// Complete hero kit function table",
-            "pub use dotaoss_sim::*;\npub mod game {\n    pub use dotaoss_sim::game::*;\n    #[cfg(test)]\n    mod tests;\n}\n\n/// Complete hero kit function table",
+            "pub use dotaoss_sim::*;\npub mod game {\n    pub use dotaoss_sim::game::*;\n    #[cfg(all(test, feature = \"testing\"))]\n    mod tests;\n}\n\n/// Complete hero kit function table",
             "facade lib.rs: add pub mod game",
         )
     if "pub mod kits {" not in facade_lib:
@@ -264,12 +266,12 @@ def move_tests(repo_root: Path, num_kits: int = 10) -> None:
 
     facade_toml_path = facade_dir / "Cargo.toml"
     facade_toml = facade_toml_path.read_text(encoding="utf-8")
-    if 'features = ["testing"' not in facade_toml:
+    if 'testing = ["dotaoss_sim/testing"]' not in facade_toml:
         facade_toml = replace_once(
             facade_toml,
-            "[dev-dependencies]\n",
-            '[dev-dependencies]\ndotaoss_sim = { workspace = true, features = ["testing", "bench", "unstable"] }\n',
-            "facade Cargo.toml: dotaoss_sim testing dev-dep",
+            "[features]\n",
+            '[features]\ntesting = ["dotaoss_sim/testing"]\n',
+            "facade Cargo.toml: add testing feature",
         )
         facade_toml_path.write_text(facade_toml, encoding="utf-8")
 

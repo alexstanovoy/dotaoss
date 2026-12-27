@@ -1,6 +1,7 @@
 //! Counterspell (`antimage_counterspell`) and Mana Void (`antimage_mana_void`) tests for
 //! Anti-Mage (`npc_dota_hero_antimage`).
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{

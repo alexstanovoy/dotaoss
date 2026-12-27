@@ -1,6 +1,7 @@
 //! Dota 7.42a (`build 7029`) parity tests for Slippers of Agility (`item_slippers`).
 
 use dotaoss_proto::{Fixed, HeroId, ItemId, ItemSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
 
 mod legacy_non_vscript;

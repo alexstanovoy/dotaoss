@@ -5,6 +5,7 @@
 
 use dotaoss_core::effect_def;
 use dotaoss_proto::{HeroId, Inflictor};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, item};
 
 /// A client finds the tooltip, the icon and the particles of an effect by its name.

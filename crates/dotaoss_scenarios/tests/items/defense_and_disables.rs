@@ -4,6 +4,7 @@
 //! Abyssal Blade, Orchid, Bloodthorn, Ethereal Blade, Nullifier, Soul Ring, Moon Shard,
 //! and Voodoo Mask + Queen of Pain Succubus.
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_core::{EFFECTS, item_by_key, rules};

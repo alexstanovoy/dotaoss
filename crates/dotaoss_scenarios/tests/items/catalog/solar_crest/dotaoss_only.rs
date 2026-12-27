@@ -2,6 +2,7 @@
 //! read off live Dota 7029.
 
 use dotaoss_core::{Laying, effect_stat};
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
 use dotaoss_testkit::item;
 

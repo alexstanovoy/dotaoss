@@ -19,7 +19,7 @@ fn phase_observations_ignore_hidden_target_properties_for_every_stage() {
         night_vision: 200,
         ..MELEE_CREEP
     };
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let actor = seated_hero(&mut world, Vec2::from_ints(1000, 1000), HeroId::PUDGE);
     let target = world.spawn_unit(&MELEE_CREEP, Team::Neutral, Vec2::from_ints(1500, 1000));
     world.spawn_unit(&EYE, Team::Dire, Vec2::from_ints(1000, 1150));
@@ -163,7 +163,7 @@ fn phase_observations_ignore_hidden_target_properties_for_every_stage() {
 
 #[test]
 fn sixty_idle_visible_units_pay_only_the_absent_phase_tag() {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     for n in 0..60 {
         world.spawn_unit(
             &MELEE_CREEP,

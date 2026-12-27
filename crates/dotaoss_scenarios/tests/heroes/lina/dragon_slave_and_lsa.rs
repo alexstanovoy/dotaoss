@@ -1,6 +1,7 @@
 //! Dragon Slave (Q) and Light Strike Array (W) scenarios for Lina.
 
 use dotaoss_proto::{AbilityId as Ab, DamageKind, HeroId, ItemId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::{lina_passive_vs_axe, lina_vs_axe, use_bkb};

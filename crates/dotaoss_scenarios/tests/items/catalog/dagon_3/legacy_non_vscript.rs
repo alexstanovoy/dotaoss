@@ -2,6 +2,7 @@
 //! enemy-illusion kill coverage for Dagon Level 3 (`item_dagon_3`).
 
 use dotaoss_proto::{HeroId, ItemSlot, Order, RejectReason, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
 
 #[test]

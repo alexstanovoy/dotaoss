@@ -2,6 +2,7 @@
 //! combine-lock coverage for Disperser (`item_disperser`) and `item_recipe_disperser`.
 
 use dotaoss_proto::{HeroId, ItemSlot, Order, RejectReason, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, item};
 
 #[test]

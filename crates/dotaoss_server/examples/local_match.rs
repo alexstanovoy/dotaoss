@@ -23,6 +23,7 @@ use dotaoss_proto::{
 };
 use dotaoss_server::replay::ReplayWriter;
 use dotaoss_server::{MatchConfig, OrderDelay, local::LocalMatch};
+use dotaoss_world::LocalMatchKits as _;
 
 fn main() {
     let mut args = std::env::args().skip(1);

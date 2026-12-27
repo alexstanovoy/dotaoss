@@ -1,5 +1,6 @@
 //! Which unit of Dota's a body is, as the snapshot of a viewer and the replay of a side tell it.
 
+use crate::kits::LoneDruidKit2 as _;
 use dotaoss_core::{MELEE_CREEP, SENTRY_WARD};
 use dotaoss_proto::{HeroId, Target, Team, UnitTemplateId, UnitView, Vec2};
 
@@ -153,7 +154,7 @@ fn lane_creeps_buildings_wards_and_couriers_are_told_as_the_units_of_their_side(
 fn the_buildings_of_the_map_are_each_told_by_their_dota_names() {
     use dotaoss_proto::UnitKind::{Barracks, Tower};
 
-    let view = World::on_map(dotaoss_core::map_of(dotaoss_core::DOTA_ID)).view_full();
+    let view = World::on_map(&crate::KITS, dotaoss_core::map_of(dotaoss_core::DOTA_ID)).view_full();
     let keys_of = |kind, team| {
         let mut keys: Vec<&str> = view
             .units

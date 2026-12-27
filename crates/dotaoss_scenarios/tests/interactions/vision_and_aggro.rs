@@ -1,6 +1,7 @@
 //! Fog-of-war attack/cast reveal radius and AI-only summon order resistance.
 
 use dotaoss_proto::{AbilityId as Ab, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
 
 /// Attacking from fog reveals a 200-unit circle around the attacker.

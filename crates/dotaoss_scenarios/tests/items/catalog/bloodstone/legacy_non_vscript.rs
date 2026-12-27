@@ -1,6 +1,7 @@
 //! Non-VScript shop, combine, lock-combine, 10s disassemble grace, and sellback rules for Bloodstone.
 
 use dotaoss_proto::{HeroId, Order, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]

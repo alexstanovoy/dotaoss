@@ -1,6 +1,7 @@
 //! Non-VScript shop, combine, ALWAYS-disassemble, lock-combine, and sellback rules for Vanguard.
 
 use dotaoss_proto::{HeroId, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]

@@ -7,6 +7,7 @@ use dotaoss_core::DOTA_RUNE_SPOTS;
 use dotaoss_proto::{
     AbilityId as Ab, DraftedKit, EffectId as Ef, Fixed, HeroId, RuneKind, SlotId, Team, Vec2,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east,
 };

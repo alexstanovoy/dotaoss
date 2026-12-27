@@ -1,6 +1,7 @@
 //! The rule functions in `dotaoss_core` that a client reads but the server never
 //! calls, set against a world that plays by its own code.
 
+use crate::kits::RubickCuriosityKit as _;
 use dotaoss_core::{
     HEROES, aim_ticks, attributes_at_level, base_damage_least, facing_gap, facing_towards,
     heading_of, lane_creep_def, latest_wave, map_of, point_along, rules, tower_tier_at, wave_at,
@@ -19,7 +20,7 @@ use dotaoss_core::heroes::void_spirit::data::VOID_SPIRIT_INTRINSIC_EDGE_V;
 fn a_heros_view_shows_the_attributes_and_least_damage_the_core_computes_for_its_level() {
     for (index, hero_def) in HEROES.iter().enumerate() {
         let id = dotaoss_proto::HeroId(index as u16);
-        let mut world = World::new();
+        let mut world = World::new(&crate::KITS);
         let hero = seated_hero(&mut world, Vec2::from_ints(5000, 5000), id);
         for level in 1..=rules::HERO_MAX_LEVEL {
             world.level.insert(hero, Level(level));
@@ -134,7 +135,7 @@ fn stone_caller_bonus(level: u8, least_damage: i32) -> i32 {
 fn a_body_faces_its_target_in_the_ticks_aim_ticks_counts() {
     let at = Vec2::from_ints(5000, 5000);
     for brads in [0u16, 1_000, 5_000, 16_384, 32_768, 50_000, 65_000] {
-        let mut world = World::new();
+        let mut world = World::new(&crate::KITS);
         let hero = hero_at(&mut world, at);
         let target = world.spawn_unit(
             &dotaoss_core::MELEE_CREEP,
@@ -168,7 +169,7 @@ fn a_body_faces_its_target_in_the_ticks_aim_ticks_counts() {
 #[test]
 fn the_tower_of_a_team_at_a_position_has_the_tier_the_core_names() {
     let map = map_of(MapId(0));
-    let world = World::on_map(map);
+    let world = World::on_map(&crate::KITS, map);
     let mut towers = 0;
     for entity in world.entities.iter() {
         if world.kind.get(entity) != Some(&UnitKind::Tower) {
@@ -197,7 +198,7 @@ fn the_tower_of_a_team_at_a_position_has_the_tier_the_core_names() {
 #[test]
 fn every_wave_has_the_number_upgrades_and_bodies_the_core_names() {
     let map = map_of(MapId(1));
-    let mut world = World::on_map(map);
+    let mut world = World::on_map(&crate::KITS, map);
     let schedule = world.schedule();
     assert_eq!(latest_wave(0, schedule), None);
     let last = schedule.first_wave() + 15 * rules::WAVE_PERIOD_TICKS;
@@ -246,7 +247,7 @@ fn patch_742a_cooldowns_and_mana_costs_reach_the_server() {
     use dotaoss_proto::{AbilityId as Ab, HeroId as Hero};
 
     let check = |hero, ability, ranks: &[(u8, u32)]| {
-        let mut world = World::new();
+        let mut world = World::new(&crate::KITS);
         let unit = seated_hero(&mut world, Vec2::from_ints(5000, 5000), hero);
         for &(rank, seconds) in ranks {
             assert_eq!(
@@ -274,7 +275,7 @@ fn patch_742a_cooldowns_and_mana_costs_reach_the_server() {
         &[(1, 13), (2, 11), (3, 9), (4, 7)],
     );
 
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let king = seated_hero(&mut world, Vec2::from_ints(5000, 5000), Hero::WRAITH_KING);
     for (rank, cost) in [(1, 70), (2, 85), (3, 100), (4, 115)] {
         assert_eq!(world.ability_mana_cost(king, Ab::BONE_GUARD, rank), cost);
@@ -292,7 +293,7 @@ fn patch_742a_wraith_king_and_omniknight_gain_one_and_a_half_agility() {
         dotaoss_proto::HeroId::WRAITH_KING,
         dotaoss_proto::HeroId::OMNIKNIGHT,
     ] {
-        let mut world = World::new();
+        let mut world = World::new(&crate::KITS);
         let hero = seated_hero(&mut world, Vec2::from_ints(5000, 5000), id);
         world.step();
         let before = shown(&world, None, hero).attributes.agility;
@@ -326,7 +327,7 @@ fn backdoor_protection_reduces_non_attack_illusion_damage_and_ignores_hp_removal
             hero: HeroId::SVEN,
         },
     ];
-    let mut world = World::for_match(&cfg, cfg.rng());
+    let mut world = World::for_match(&crate::KITS, &cfg, cfg.rng());
     world.all_vision = true;
     let axe = world.seats[0].unit.expect("axe");
     world.transform.get_mut(axe).unwrap().pos = Vec2::from_ints(8000, 5000);

@@ -2,6 +2,7 @@
 //! for Jidi Pollen Bag (`item_jidi_pollen_bag`).
 
 use dotaoss_proto::{HeroId, Order, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east};
 
 #[test]

@@ -2,6 +2,7 @@
 //! tests for Fallen Sky (`item_fallen_sky`).
 
 use dotaoss_proto::HeroId;
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, item, neutral_tier_of,
 };

@@ -6,6 +6,8 @@
 
 use dotaoss_core::{DOTA_ID, map_of};
 use dotaoss_proto::{Fixed, HeroId, Order, RejectReason, Target, Vec2};
+use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, item};
 
 #[test]

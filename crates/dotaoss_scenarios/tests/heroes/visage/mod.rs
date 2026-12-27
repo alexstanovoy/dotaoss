@@ -6,6 +6,7 @@ mod familiars_satg;
 mod grave_chill;
 mod soul_assumption;
 
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
 use dotaoss_testkit::Interval;
 

@@ -4,12 +4,14 @@
 
 use dotaoss_core::{HEROES, hero_def};
 use dotaoss_proto::{Angle, Fixed, HeroId, StatusFlags, Vec2};
+use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::run_in_dotaoss;
 use dotaoss_testkit::vscript::{
     AssertionIr, AssertionKind, CheatOpIr, CheckpointIr, CompileError, ControlKindIr, DamageKindIr,
     DotaBugRef, FuzzConfig, HeroSetupIr, LearnedAbilityIr, OracleEvidence, OrderIr, Pos2,
     PropertyDiff, SCENARIO_IR_SCHEMA_VERSION, ScenarioIr, StatusFlagKind, StepIr, TeamIr,
     UnsupportedReason, VscriptOptions, WaitEventIr, catalog, compile_to_vscript,
-    emit_dotaoss_testkit_rust, generate_calibrated_scenario, run_in_dotaoss, shrink_scenario,
+    emit_dotaoss_testkit_rust, generate_calibrated_scenario, shrink_scenario,
 };
 use dotaoss_testkit::{
     ARENA_EAST, ARENA_WEST, DurationExt, Interval, ScenarioBuilder, Seat, fixed,
@@ -450,6 +452,7 @@ fn emit_dotaoss_testkit_rust_produces_idiomatic_black_box_test() {
     };
     let rust = emit_dotaoss_testkit_rust(&sc, &ev);
     assert!(rust.contains("#[test]"));
+    assert!(rust.contains("use dotaoss_scenarios::Build as _;"));
     assert!(rust.contains("fn sven_storm_bolt_and_bkb_vs_pudge()"));
     assert!(rust.contains("ScenarioBuilder::new()"));
     assert!(rust.contains("HeroId::SVEN"));
@@ -534,8 +537,10 @@ fn fuzzer_generates_deterministic_calibrated_scenarios_and_shrinks() {
         seed: 1337,
         ..FuzzConfig::default()
     };
-    let (sc_a, res_a) = generate_calibrated_scenario(0, &cfg).expect("fuzz scenario 0");
-    let (sc_b, _) = generate_calibrated_scenario(0, &cfg).expect("fuzz scenario 0 repeat");
+    let (sc_a, res_a) =
+        generate_calibrated_scenario(&dotaoss_world::KITS, 0, &cfg).expect("fuzz scenario 0");
+    let (sc_b, _) = generate_calibrated_scenario(&dotaoss_world::KITS, 0, &cfg)
+        .expect("fuzz scenario 0 repeat");
     assert_eq!(
         sc_a, sc_b,
         "fuzzer must be 100% deterministic for fixed seed"
@@ -567,7 +572,8 @@ fn fuzzer_generates_deterministic_calibrated_scenarios_and_shrinks() {
 
     // Also verify all 5 fuzz archetypes across 10 indices compile and pass in DotaOSS.
     for idx in 0..10 {
-        let (sc, res) = generate_calibrated_scenario(idx, &cfg).expect("fuzz scenario");
+        let (sc, res) =
+            generate_calibrated_scenario(&dotaoss_world::KITS, idx, &cfg).expect("fuzz scenario");
         assert!(res.passed, "fuzz idx {idx} ({}) failed in DotaOSS", sc.name);
         compile_to_vscript(&sc, &VscriptOptions::default()).expect("compile fuzz scenario");
     }
@@ -587,7 +593,8 @@ fn expanded_fuzzer_covers_multi_hero_chains_real_attacks_and_mixed_units_without
     let mut saw_mixed_or_save = false;
 
     for idx in 0..64 {
-        let (sc, res) = generate_calibrated_scenario(idx, &cfg).expect("generate fuzz scenario");
+        let (sc, res) = generate_calibrated_scenario(&dotaoss_world::KITS, idx, &cfg)
+            .expect("generate fuzz scenario");
         assert!(res.passed, "fuzz idx {idx} ({}) failed in DotaOSS", sc.name);
         assert!(sc.assertion_count() > 0);
         for h in &sc.setup.heroes {

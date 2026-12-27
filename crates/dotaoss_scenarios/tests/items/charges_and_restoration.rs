@@ -1,6 +1,8 @@
 //! Item charge & restoration mechanics: Urn of Shadows, Spirit Vessel, Holy Locket,
 //! Phylactery, Caduceus, Bloodslinger, Essence Distiller, and Consecrated Wraps.
 
+use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::ServerKits as _;
 use std::time::Duration;
 
 use dotaoss_proto::{

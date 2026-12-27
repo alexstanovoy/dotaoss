@@ -14,6 +14,7 @@ use dotaoss_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, HeroId as Hero, RuneKind,
     StatusFlags as Sf, Vec2,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     ARENA_EAST, ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east,
     arena_offset, fixed,

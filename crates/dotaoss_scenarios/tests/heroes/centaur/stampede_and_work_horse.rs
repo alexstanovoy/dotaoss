@@ -8,6 +8,7 @@
 //! Global ally-Stampede trample/courier tests stay in `legacy_non_vscript.rs`.
 
 use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::{cw_passive_vs_axe, fx};

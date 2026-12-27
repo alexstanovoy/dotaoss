@@ -8,6 +8,7 @@ mod stats_and_poison_sting;
 mod venomous_gale_and_snakebite;
 
 use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId, StatusFlags as Sf};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer};
 
 pub(super) fn fx(n: i32) -> Fixed {

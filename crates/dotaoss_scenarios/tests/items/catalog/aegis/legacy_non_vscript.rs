@@ -2,6 +2,7 @@
 //! regeneration coverage for Aegis of the Immortal (`item_aegis`).
 
 use dotaoss_proto::{DamageKind, EffectId, HeroId, ItemSlot, Order, RejectReason, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, item};
 
 #[test]

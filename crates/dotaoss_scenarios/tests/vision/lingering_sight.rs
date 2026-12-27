@@ -1,6 +1,7 @@
 //! How long a spell keeps its spot in sight for the side of its caster.
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::fountain;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
 

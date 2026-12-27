@@ -7,6 +7,7 @@ use dotaoss_proto::EventKind;
 use dotaoss_proto::ReplayRecord;
 use dotaoss_proto::ServerMsg;
 use dotaoss_proto::Target;
+use dotaoss_scenarios::Build as _;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 

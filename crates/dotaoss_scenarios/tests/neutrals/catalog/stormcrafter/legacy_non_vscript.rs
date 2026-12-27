@@ -2,6 +2,7 @@
 //! non-purchasable shop rule for `item_stormcrafter`.
 
 use dotaoss_proto::{HeroId, Order, RejectReason, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east, item};
 
 #[test]

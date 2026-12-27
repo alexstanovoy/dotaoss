@@ -6,6 +6,7 @@ use dotaoss_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, HeroId as Hero, StatusFlags as Sf,
     Team,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset,
     fixed,
@@ -1137,6 +1138,7 @@ fn earthshaker_slugger_does_not_launch_body_on_enemy_illusion_kill() {
 mod dotaoss_only {
     use dotaoss_core::{Laying, effect_stat};
     use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId as Hero};
+    use dotaoss_scenarios::Build as _;
     use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
     /// Live Dota 7.42a (`GetEffectiveCastRange`): Scepter Enchant Totem reports 950 cast range.

@@ -3,6 +3,7 @@
 use dotaoss_client::hero_demo::{AddonEffect, DemoState, hero_demo_cheats};
 use dotaoss_core::DEMO_ID;
 use dotaoss_proto::{HeroId, RulePreset};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 /// Presses the button of the stock addon that adds `item` to the selected hero, and returns

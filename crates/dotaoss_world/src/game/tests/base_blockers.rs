@@ -29,7 +29,7 @@ fn match_heroes(heroes: [HeroId; 2], immortal: bool) -> World {
             hero: heroes[i],
         })
         .collect();
-    let mut world = World::for_match(&cfg, cfg.rng());
+    let mut world = World::for_match(&crate::KITS, &cfg, cfg.rng());
     issue(&mut world, 0, Cheat::StartGame);
     world
 }
@@ -561,7 +561,7 @@ fn solo_mid_and_demo_maps_have_no_team_base_fields_or_field_sight() {
     ] {
         let rules = dotaoss_core::rules_for(map, preset);
         assert!(!rules.base_blockers);
-        let world = World::on_map_with_rules(map_of(map), rules);
+        let world = World::on_map_with_rules(&crate::KITS, map_of(map), rules);
         assert!(world.active_base_blockers().is_empty());
     }
 }
@@ -581,8 +581,8 @@ fn solo_mid_lane_routes_ignore_disabled_base_blockers() {
         base_blockers: &[],
         ..*dota
     }));
-    let mut solo_world = World::on_map_with_rules(dota, solo_mid);
-    let mut clear_world = World::on_map_with_rules(no_blockers, solo_mid);
+    let mut solo_world = World::on_map_with_rules(&crate::KITS, dota, solo_mid);
+    let mut clear_world = World::on_map_with_rules(&crate::KITS, no_blockers, solo_mid);
     assert_eq!(
         solo_world.walked_lanes(),
         clear_world.walked_lanes(),
@@ -603,8 +603,8 @@ fn solo_mid_lane_routes_ignore_disabled_base_blockers() {
         base_blockers: blockers,
         ..*dota
     }));
-    let mut default_world = World::on_map_with_rules(blocked_map, default);
-    let mut gated_solo_world = World::on_map_with_rules(blocked_map, solo_mid);
+    let mut default_world = World::on_map_with_rules(&crate::KITS, blocked_map, default);
+    let mut gated_solo_world = World::on_map_with_rules(&crate::KITS, blocked_map, solo_mid);
     assert_ne!(
         default_world.walked_lanes()[0][0],
         clear_mid,
@@ -1150,7 +1150,7 @@ fn neutral_skeletons_and_tree_walkers_respect_both_teams_base_fields() {
     ];
     for (centre, vertical, _) in GATES {
         for def in kinds {
-            let mut world = World::on_map(map_of(MapId(0)));
+            let mut world = World::on_map(&crate::KITS, map_of(MapId(0)));
             let across = if vertical {
                 Vec2::from_ints(70, 0)
             } else {

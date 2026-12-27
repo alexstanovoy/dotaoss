@@ -12,6 +12,7 @@ mod malefice;
 mod midnight_pulse_and_black_hole;
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, TalentSlot, Vec2};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east};
 
 pub(super) const fn fx(n: i32) -> Fixed {

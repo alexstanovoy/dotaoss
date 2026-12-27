@@ -15,6 +15,7 @@ mod spirit_form_solar_wisp;
 mod stats_innate_chakra;
 
 use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{Seat, SeatHandle, TestServer};
 
 pub(super) const WISP_KEY: &str = "npc_dota_ignis_fatuus";

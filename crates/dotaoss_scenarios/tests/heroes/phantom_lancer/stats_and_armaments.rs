@@ -1,6 +1,7 @@
 //! Base stats (L1–30) and Illusory Armaments (Innate) scenarios for Phantom Lancer.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, offset};
 
 use super::fx;

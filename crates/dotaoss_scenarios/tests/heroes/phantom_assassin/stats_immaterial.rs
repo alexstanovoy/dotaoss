@@ -1,6 +1,7 @@
 //! Phantom Assassin base stats, per-level growth, and Immaterial behavioral evasion (build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId, ItemId, StatusFlags, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer};
 
 use super::{fx, pa_passive_vs};

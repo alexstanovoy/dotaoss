@@ -375,7 +375,7 @@ fn invokers(count: usize) -> (DelayLine, World, Entity, Vec<Entity>) {
     let mut cfg = config();
     cfg.picks = picks(&[Team::Radiant]);
     cfg.picks[0].hero = HeroId::INVOKER;
-    let mut world = World::for_match(&cfg, cfg.rng());
+    let mut world = World::for_match(&crate::KITS, &cfg, cfg.rng());
     let hero = hero_of(&world);
     hand_item(&mut world, hero, SCEPTER_ITEM, 0);
     let copies = (0..count)
@@ -601,22 +601,57 @@ const CALLED_FROM: [(&str, &[&str]); 42] = [
     ("use_scan", &["admission/apply.rs"]),
     ("eject_from_stash", &["admission/apply.rs"]),
     ("make_purchase", &["admission/apply.rs", "systems/gear.rs"]),
-    ("buy_bear_shard", &["admission/apply.rs"]),
+    (
+        "buy_bear_shard",
+        &[
+            "admission/apply.rs",
+            "kits/dotaoss_kit05/lib.rs",
+            "systems/kit_calls/lone_druid.rs",
+        ],
+    ),
     ("craft_neutral", &["admission/apply.rs"]),
     ("carry_out_sale", &["admission/apply.rs", "systems/gear.rs"]),
     ("swap_item", &["admission/apply.rs", "systems/gear.rs"]),
     ("disassemble_item", &["admission/apply.rs"]),
     ("set_combine_lock", &["admission/apply.rs"]),
-    ("toggle_auto_cast", &["admission/apply.rs"]),
-    ("choose_upgrade", &["admission/apply.rs"]),
-    ("consume_edda", &["admission/apply.rs"]),
+    (
+        "toggle_auto_cast",
+        &[
+            "admission/apply.rs",
+            "kits/dotaoss_kit09/lib.rs",
+            "systems/kit_calls/sven.rs",
+        ],
+    ),
+    (
+        "choose_upgrade",
+        &[
+            "admission/apply.rs",
+            "kits/dotaoss_kit04/lib.rs",
+            "systems/kit_calls/invoker.rs",
+        ],
+    ),
+    (
+        "consume_edda",
+        &[
+            "admission/apply.rs",
+            "kits/dotaoss_kit10/lib.rs",
+            "systems/kit_calls/winter_wyvern.rs",
+        ],
+    ),
     ("apply_learn", &["admission/apply.rs", "systems/gear.rs"]),
     (
         "apply_learn_attribute_bonus",
         &["admission/apply.rs", "systems/gear.rs"],
     ),
     ("take_talent", &["admission/apply.rs", "systems/gear.rs"]),
-    ("take_bear_talent", &["systems/gear.rs"]),
+    (
+        "take_bear_talent",
+        &[
+            "kits/dotaoss_kit05/lib.rs",
+            "systems/gear.rs",
+            "systems/kit_calls/lone_druid.rs",
+        ],
+    ),
     // A Ward Dispenser's stack has a method of this name, which the world's calls.
     ("switch_ward", &["admission/apply.rs", "systems/ward.rs"]),
     // What an order to the body has it do, and the public methods that do the same.
@@ -638,22 +673,62 @@ fn sources() -> Vec<(String, TokenStream)> {
             }
         }
     }
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut files = Vec::new();
-    gather(&root, &mut files);
-    files.sort();
-    files
-        .iter()
-        .map(|path| {
-            let source = fs::read_to_string(path).expect("a source");
-            let within = path.strip_prefix(&root).expect("under the root");
-            let name = within.strip_prefix("game").map_or_else(
-                |_| format!("../{}", within.display()),
-                |name| name.display().to_string(),
-            );
-            (name, source.parse().expect("Rust"))
-        })
-        .collect()
+    let crates_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("crates directory");
+    let sim_root = crates_root.join("dotaoss_sim/src");
+    let mut out = Vec::new();
+    let mut sim_files = Vec::new();
+    gather(&sim_root, &mut sim_files);
+    sim_files.sort();
+    for path in sim_files {
+        let source = fs::read_to_string(&path).expect("a source");
+        let within = path.strip_prefix(&sim_root).expect("under sim root");
+        let name = within.strip_prefix("game").map_or_else(
+            |_| format!("../{}", within.display()),
+            |name| name.display().to_string(),
+        );
+        out.push((name, source.parse().expect("Rust")));
+    }
+    let world_root = crates_root.join("dotaoss_world/src");
+    let mut world_files = Vec::new();
+    gather(&world_root, &mut world_files);
+    world_files.sort();
+    for path in world_files {
+        let source = fs::read_to_string(&path).expect("a world facade source");
+        let within = path.strip_prefix(&world_root).expect("under world root");
+        out.push((
+            format!("world/{}", within.display()),
+            source.parse().expect("Rust"),
+        ));
+    }
+    let kits_dir = crates_root.join("kits");
+    let mut kit_crates: Vec<PathBuf> = fs::read_dir(&kits_dir)
+        .expect("crates/kits directory")
+        .map(|entry| entry.expect("kit dir entry").path())
+        .filter(|path| path.is_dir())
+        .collect();
+    kit_crates.sort();
+    for kit_crate in kit_crates {
+        let kit_name = kit_crate
+            .file_name()
+            .expect("kit crate name")
+            .to_string_lossy()
+            .into_owned();
+        let kit_src = kit_crate.join("src");
+        let mut kit_files = Vec::new();
+        gather(&kit_src, &mut kit_files);
+        kit_files.sort();
+        for path in kit_files {
+            let source = fs::read_to_string(&path).expect("a kit source");
+            let within = path.strip_prefix(&kit_src).expect("under kit src");
+            out.push((
+                format!("kits/{kit_name}/{}", within.display()),
+                source.parse().expect("Rust"),
+            ));
+        }
+    }
+    out
 }
 
 /// Reports every call of a method, and every path that names one, outside the modules only tests are built with.
@@ -692,7 +767,13 @@ fn test_only(tokens: &[TokenTree]) -> bool {
     let [TokenTree::Punct(pound), TokenTree::Group(attribute), ..] = tokens else {
         return false;
     };
-    pound.as_char() == '#' && attribute.to_string().replace(' ', "") == "[cfg(test)]"
+    if pound.as_char() != '#' {
+        return false;
+    }
+    let normalized = attribute.to_string().replace(' ', "");
+    normalized == "[cfg(test)]"
+        || normalized == r#"[cfg(any(test,feature="testing"))]"#
+        || normalized == r#"[cfg(all(test,feature="testing"))]"#
 }
 
 fn ends_item(token: &TokenTree) -> bool {
@@ -741,7 +822,7 @@ fn the_scan_for_callers_sees_calls_and_paths_and_passes_tests_by() {
 
 #[test]
 fn every_kind_of_order_has_a_label_of_its_own_and_there_are_few() {
-    let source = include_str!("../book_order.rs");
+    let source = include_str!("../../../../dotaoss_sim/src/game/book_order.rs");
     let labels: Vec<&str> = source
         .split("fn label(&self) -> &'static str {")
         .skip(1)

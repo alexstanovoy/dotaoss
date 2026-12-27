@@ -3,6 +3,7 @@
 
 use dotaoss_core::{Laying, effect_def, effect_stat};
 use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, Inflictor};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer, arena_east};
 
 fn arena(skills: &[(Ab, u8)]) -> (TestServer, [SeatHandle; 2]) {

@@ -2,6 +2,7 @@
 //! offered to Strength & Agility heroes, NOT offered to Intelligence or Universal heroes.
 
 use dotaoss_proto::HeroId;
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{Seat, TestServer, item};
 
 #[test]

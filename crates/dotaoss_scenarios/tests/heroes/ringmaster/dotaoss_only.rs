@@ -3,6 +3,7 @@
 
 use dotaoss_core::{Laying, effect_stat};
 use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId, ItemId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer, arena_east, effect};
 
 /// Visible buttons on the hero's ability bar, left to right.

@@ -4,6 +4,7 @@
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, HeroId, ItemSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east, arena_offset};
 
 /// L1 Lion: base mana 75 + 19*12 = 303.

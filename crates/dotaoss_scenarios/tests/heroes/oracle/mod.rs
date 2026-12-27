@@ -10,6 +10,7 @@ mod rain_of_destiny;
 mod stats_and_prognosticate;
 
 use dotaoss_proto::HeroId;
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{Seat, SeatHandle, TestServer};
 
 pub(super) fn duel(oracle: Seat, foe: Seat) -> (TestServer, [SeatHandle; 2]) {

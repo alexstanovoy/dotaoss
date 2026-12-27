@@ -4,6 +4,7 @@ mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{HeroId, ItemSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 /// Dagon 2 (`item_dagon_2`, 4100g = Dagon 1 3000 + `item_recipe_dagon` 1100):

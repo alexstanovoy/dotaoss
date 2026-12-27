@@ -4,6 +4,7 @@
 //! they run in dotaoss only.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, StatusFlags as Sf};
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::{dire, rad};
 use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer, UnitHandle, arena_east};
 

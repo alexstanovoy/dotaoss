@@ -1,6 +1,7 @@
 //! Secret Shop, economy & sellback tests for `item_eagle` (uses `Order::Buy` / gold reads).
 
 use dotaoss_proto::{Fixed, HeroId, Order, RejectReason, Team};
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::{DurationExt, TestServer, item};
 
 #[test]

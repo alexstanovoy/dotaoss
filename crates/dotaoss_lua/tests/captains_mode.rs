@@ -1,3 +1,4 @@
+use dotaoss_world::LocalLobbyKits as _;
 use std::collections::BTreeSet;
 
 use dotaoss_bot_sdk::BotSession;

@@ -2,6 +2,7 @@
 //! disassembly charge preservation coverage for Magic Stick (`item_magic_stick`).
 
 use dotaoss_proto::{AbilityId, HeroId, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
 
 #[test]

@@ -1,6 +1,7 @@
 //! Section D: E — Flame Guard (`ember_spirit_flame_guard`).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::ember_passive_vs_sven;

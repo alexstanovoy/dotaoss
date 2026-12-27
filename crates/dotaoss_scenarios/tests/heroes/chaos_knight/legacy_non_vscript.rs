@@ -2,6 +2,7 @@
 //! which each engine draws from its own random stream.
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId, StatusFlags};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]

@@ -44,8 +44,19 @@ const CEILINGS: [(&str, usize, usize); 29] = [
     ("world.rs", 1, 15),
 ];
 
+/// Exact shrink-only ceiling on generated `KitCalls` dispatch rows across
+/// `crates/dotaoss_sim/src/game/systems/kit_calls/*.rs` so cross-kit hooks cannot silently grow.
+const KIT_CALLS_ROW_CEILING: usize = 1525;
+
+fn crates_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("crates directory")
+        .to_path_buf()
+}
+
 fn game_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("src/game")
+    crates_root().join("dotaoss_sim/src/game")
 }
 
 fn rust_files(directory: &Path, recursive: bool, files: &mut Vec<PathBuf>) -> io::Result<()> {
@@ -80,11 +91,63 @@ fn runtime_has_no_hero_id_paths() {
                 .map(|line| format!("{}:{line}", path.display())),
         );
     }
+    let kits_dir = crates_root().join("kits");
+    let mut kit_crates: Vec<PathBuf> = fs::read_dir(&kits_dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.is_dir())
+        .collect();
+    kit_crates.sort_unstable();
+    for kit_crate in kit_crates {
+        let kit_name = kit_crate.file_name().unwrap().to_string_lossy();
+        let kit_src = kit_crate.join("src");
+        let mut kit_files = Vec::new();
+        rust_files(&kit_src, true, &mut kit_files).unwrap();
+        kit_files.sort_unstable();
+        for file in kit_files {
+            let rel = file.strip_prefix(&kit_src).unwrap();
+            let [hero, ..] = scan_file(&kit_src, rel);
+            hits.extend(
+                hero.into_iter()
+                    .map(|line| format!("kits/{kit_name}/{}:{line}", rel.display())),
+            );
+        }
+    }
     assert!(
         hits.is_empty(),
         "{} runtime HeroId references:\n{}",
         hits.len(),
         hits.join("\n")
+    );
+}
+
+#[test]
+fn kit_calls_dispatch_rows_stay_within_ceiling() {
+    let kit_calls_dir = game_root().join("systems/kit_calls");
+    let mut files = Vec::new();
+    rust_files(&kit_calls_dir, false, &mut files).unwrap();
+    files.sort_unstable();
+    let mut total_rows = 0usize;
+    for file in files {
+        if file.file_name().is_some_and(|name| name == "mod.rs") {
+            continue;
+        }
+        let source = fs::read_to_string(&file).unwrap();
+        let parsed =
+            syn::parse_file(&source).unwrap_or_else(|error| panic!("{}: {error}", file.display()));
+        for item in parsed.items {
+            if let syn::Item::Struct(item_struct) = item
+                && item_struct.ident == "Calls"
+            {
+                total_rows += item_struct.fields.len();
+            }
+        }
+    }
+    check_ceiling(
+        "systems/kit_calls/*",
+        "KitCalls row",
+        KIT_CALLS_ROW_CEILING,
+        total_rows,
     );
 }
 
@@ -472,7 +535,7 @@ fn scanner_counts_braced_tuple_fields_and_ignores_impl_bodies_as_constructors() 
 #[test]
 fn scanner_counts_id_alias_declarations_without_a_local_use() {
     assert_eq!(
-        scan("pub(crate) use dotaoss_proto::HeroId as RoHero;", false).unwrap()[0],
+        scan("pub use dotaoss_proto::HeroId as RoHero;", false).unwrap()[0],
         [1]
     );
     assert_eq!(

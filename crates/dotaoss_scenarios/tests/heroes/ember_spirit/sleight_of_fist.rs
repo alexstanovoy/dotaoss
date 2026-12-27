@@ -1,5 +1,6 @@
 //! Section C: W — Sleight of Fist (`ember_spirit_sleight_of_fist`).
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{

@@ -6,6 +6,8 @@ use dotaoss_proto::{
     AbilityId, ControlKind, CreepSide, CreepTier, DamageKind, EffectId, Fixed, HeroId, ItemId,
     ModifierSpec, Order, RejectReason, StatusFlags, TalentSlot, Team, UnitKind, Vec2,
 };
+use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::{
     ARENA_EAST, ARENA_WEST, DurationExt, Seat, SpawnCategory, SpawnModifier, SpawnSelector,
     TestServer, arena_east, arena_offset, offset,

@@ -4,6 +4,7 @@
 //! for. Every expected row is the one a dedicated build 7029 server holds at the same moment of
 //! the same scenario: `GetStackCount`, `GetDuration` and `GetDieTime` of `FindAllModifiers`.
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId};

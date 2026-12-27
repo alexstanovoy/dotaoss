@@ -1,3 +1,4 @@
+use crate::kits::LoneDruidKit2 as _;
 use dotaoss_core::{NeutralKind, Odds, rules, ticks_of_ms};
 use dotaoss_proto::game_limits::MAX_ABILITY_SLOTS;
 use dotaoss_proto::{

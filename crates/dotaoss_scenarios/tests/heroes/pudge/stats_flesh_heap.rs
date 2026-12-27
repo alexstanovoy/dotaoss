@@ -1,6 +1,7 @@
 //! Base stats, level growth, Flesh Heap innate (`pudge_innate_graft_flesh`), and Meat Shield
 //! (`pudge_flesh_heap`) tests for Pudge (`npc_dota_hero_pudge`).
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, ControlKind, EffectId as Ef, HeroId, TalentSlot, Team};

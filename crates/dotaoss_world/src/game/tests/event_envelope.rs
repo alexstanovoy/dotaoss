@@ -136,7 +136,7 @@ fn event_batch_clamping_keeps_higher_priority_facts_in_chronological_order() {
 
 #[test]
 fn own_unit_wearing_enemy_vision_grant_withholds_grant_from_own_view() {
-    let mut world = crate::game::World::new();
+    let mut world = crate::game::World::new(&crate::KITS);
     let rad = crate::game::tests::support::seated_hero(
         &mut world,
         Vec2::from_ints(5000, 5000),

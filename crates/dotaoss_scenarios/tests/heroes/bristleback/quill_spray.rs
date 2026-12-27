@@ -1,6 +1,7 @@
 //! Quill Spray (W) rank sweep, travel wave, stacking, cap, AoE, interactions, and autocast (build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, ControlKind, EffectId as Ef, HeroId, ItemId, StatusFlags};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset, item,
 };

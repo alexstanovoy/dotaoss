@@ -1,6 +1,7 @@
 //! Reaper's Scythe (R, incl. `unwired.txt` `mana_per_kill` audit) tests for Necrophos.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 #[test]

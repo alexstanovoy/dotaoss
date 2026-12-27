@@ -1,6 +1,7 @@
 //! Wyrm's Wrath (E) Magical attack bonus + Break + illusions, and Shard Fireball (D) timeline, linger, EDF range, BKB, dispel, 4-zone cap (build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, item};
 
 use super::fx;

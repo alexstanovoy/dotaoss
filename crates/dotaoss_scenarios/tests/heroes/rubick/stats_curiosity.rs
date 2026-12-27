@@ -2,6 +2,7 @@
 //! (`rubick_arcane_supremacy`) tests for Rubick (`npc_dota_hero_rubick`).
 
 use dotaoss_proto::{AbilityId as Ab, ControlKind, HeroId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::fx;

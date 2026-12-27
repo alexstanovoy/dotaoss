@@ -6,6 +6,7 @@ mod dotaoss_only;
 mod rage_fervor_trance;
 
 use dotaoss_proto::{AbilityId as Ab, ControlKind, DamageKind as Dk, Fixed, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 pub(super) fn me() -> Seat {

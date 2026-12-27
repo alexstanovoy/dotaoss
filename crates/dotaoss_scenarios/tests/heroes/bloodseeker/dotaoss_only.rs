@@ -4,6 +4,7 @@
 //! The expected ones are those a dedicated build 7029 server holds in the same scenario.
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, Inflictor};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer};
 
 use dotaoss_scenarios::helpers::fx;

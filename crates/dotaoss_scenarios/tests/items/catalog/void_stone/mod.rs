@@ -6,6 +6,7 @@
 mod legacy_non_vscript;
 
 use dotaoss_proto::{HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer};
 
 /// Void Stone grants `+1.75` mana regen/s and stacks linearly across multiple copies.

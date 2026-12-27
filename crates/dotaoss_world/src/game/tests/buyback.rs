@@ -17,7 +17,7 @@ fn demo_local() -> LocalMatch {
     cfg.rules = rules_for(DEMO_ID, RulePreset::Default);
     cfg.picks = fiend_against_fiend();
     cfg.cheats = true;
-    LocalMatch::new(&cfg, &[OrderDelay::NONE, OrderDelay::NONE])
+    LocalMatch::new_with(&crate::KITS, &cfg, &[OrderDelay::NONE, OrderDelay::NONE])
         .expect("demo match")
         .0
 }

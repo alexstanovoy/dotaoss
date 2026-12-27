@@ -2,6 +2,7 @@
 //! (disassemblable even AFTER the 10s grace window!) tests for `item_sange_and_yasha`.
 
 use dotaoss_proto::{HeroId, Team};
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::{DurationExt, TestServer};
 
 #[test]

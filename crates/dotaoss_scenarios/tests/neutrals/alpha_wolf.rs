@@ -4,6 +4,7 @@
 
 use dotaoss_core::{ModifierKind, NeutralAbility, NeutralKind};
 use dotaoss_proto::{AbilityId as Ab, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east, arena_offset, effect, fixed};
 
 /// Live Dota 7029: wild Alpha Wolf has 600 HP, 3 armor, 350 MS, and 33 avg damage with

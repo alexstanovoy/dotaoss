@@ -1,6 +1,7 @@
 //! What a player is told of Pugna's spells: cast reach and Nether Ward zap events.
 
 use dotaoss_proto::{AbilityId as Ab, EventKind, HeroId, Inflictor};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
 
 #[test]

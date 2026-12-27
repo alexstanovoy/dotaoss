@@ -14,6 +14,7 @@ use dotaoss_proto::{
     AbilitySlot, ItemId, Order, OutgoingOrder, RejectReason, ServerMsg, SlotId, Target, TickMode,
     Vec2,
 };
+use dotaoss_world::LocalMatchKits as _;
 use dotaoss_world::local::LocalMatch;
 use dotaoss_world::{MatchConfig, OrderDelay};
 

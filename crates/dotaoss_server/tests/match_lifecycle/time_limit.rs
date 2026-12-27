@@ -8,6 +8,7 @@
 //! stands still takes no further than a tick or two past them, never comes near the map's own
 //! end.
 
+use dotaoss_world::LocalMatchKits as _;
 use std::io;
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};

@@ -2,6 +2,7 @@
 //! preservation coverage for Bloodslinger (`item_bloodslinger`) and `item_recipe_bloodslinger`.
 
 use dotaoss_proto::{HeroId, ItemSlot, Order, RejectReason, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]

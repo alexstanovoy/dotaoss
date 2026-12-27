@@ -4,6 +4,7 @@ use dotaoss_proto::{
     AbilityId as Ab, ControlKind, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, RejectReason,
     StatusFlags,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, UnitHandle, arena_east, east};
 
 use dotaoss_scenarios::helpers::{duel, fx, pduel, pvs_pudge};

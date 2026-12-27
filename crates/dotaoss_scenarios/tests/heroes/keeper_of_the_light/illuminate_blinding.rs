@@ -1,6 +1,7 @@
 //! Illuminate (Q), Illuminate End, Spirit Form ghost heal, and Blinding Light (W) tests for KotL.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
 };

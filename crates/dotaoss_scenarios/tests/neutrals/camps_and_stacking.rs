@@ -1,6 +1,7 @@
 //! End-to-end tests for Dota 7.42a neutral camps, spawn blocking, stacking,
 //! leashing, sleep/aggro, upgrades, and safe-lane pulling.
 
+use dotaoss_scenarios::Build as _;
 use std::cell::RefCell;
 use std::time::Duration;
 

@@ -4,6 +4,7 @@
 use dotaoss_client::hero_demo::{AddonEffect, DemoState, hero_demo_cheats};
 use dotaoss_core::DEMO_ID;
 use dotaoss_proto::{Cheat, RulePreset};
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
 
 #[test]

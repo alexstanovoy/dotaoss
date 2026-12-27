@@ -1,6 +1,7 @@
 //! Base stats, per-level growth, and Bladeform innate (12-stack cap, hero-level scaling, linger, Break, L10L, hero-relative timer) (build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer};
 
 use super::{fx, jugg_passive_vs};

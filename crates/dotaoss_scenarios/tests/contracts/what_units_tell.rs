@@ -5,6 +5,7 @@ use dotaoss_core::{DOTA_ID, HEROES, is_hero_innate, map_of};
 use dotaoss_proto::{
     AbilityId as Ab, HeroId, ObjectiveReadiness, RuneSet, StatusFlags, UnitKind, UnitView, Vec2,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, IntoActor, Seat, SeatHandle, TestServer, arena_east, arena_offset,
 };

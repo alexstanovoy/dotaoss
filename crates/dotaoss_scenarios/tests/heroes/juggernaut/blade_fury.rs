@@ -1,6 +1,7 @@
 //! Blade Fury (Q) ranks, 25-tick cadence, 80% immunity_resist, start/end Basic Dispel, L15L MS, L20L CD, Gleipnir, Scepter, TP Scroll (build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId, ItemSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_offset, item};
 
 use super::fx;

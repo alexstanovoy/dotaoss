@@ -1,6 +1,7 @@
 //! What the client is told of Dagon 4's reach (Dota 7.42a, build 7029).
 
 use dotaoss_proto::HeroId;
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]

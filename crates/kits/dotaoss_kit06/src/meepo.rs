@@ -1,0 +1,688 @@
+use dotaoss_core::heroes::meepo::data::{
+    MEEPO_DIVIDED_WE_STAND_V, MEEPO_EARTHBIND_V, MEEPO_FLING_RELEASE_V, MEEPO_GEOMANCY_V,
+    MEEPO_PETRIFY_V, MEEPO_POOF_V, MEEPO_RANSACK_V,
+};
+use dotaoss_core::{
+    Buff, Control, ModFlags, ModifierKind, Stat, clamp_to_map, kind_def, point_along, rules,
+};
+use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, UnitKind, Vec2};
+use dotaoss_sim::engine::Entity;
+use dotaoss_sim::game::systems::meepo::{CLONE_OFFSETS, MEEPO_GROUP};
+use dotaoss_sim::game::{
+    CastCx, CastResult, DeathGroup, EarthbindNet, FlingHold, GeomancyStacks, HeroBodyRole, Hit,
+    InventoryRole, Level, MAX_EARTHBIND_NETS, Modifier, RemovalReason, WENT_OFF, World, level_of,
+};
+
+#[dotaoss_derive::kit(MeepoKit)]
+impl World {
+    /// Q: a net that roots where it lands and breaks the teleports it catches.
+    pub fn cast_earthbind(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (from, aim, _) = self.point_aimed(cast)?;
+        if self.meepo.nets.len() >= MAX_EARTHBIND_NETS {
+            return None;
+        }
+        let speed = self.lv_int(caster, &MEEPO_EARTHBIND_V.speed, level).max(1);
+        let distance =
+            dotaoss_core::isqrt64(from.distance_squared(aim)) / i64::from(Fixed::ONE.raw);
+        let flight = distance * i64::from(rules::TICKS_PER_SECOND) / i64::from(speed);
+        self.meepo.nets.push(EarthbindNet {
+            caster,
+            at: aim,
+            lands_at: self
+                .tick
+                .saturating_add(u32::try_from(flight.max(1)).unwrap_or(u32::MAX)),
+            level: u8::try_from(level).unwrap_or(0),
+        });
+        WENT_OFF
+    }
+
+    fn land_earthbind_nets(&mut self) {
+        let tick = self.tick;
+        let (landed, flying): (Vec<EarthbindNet>, _) = std::mem::take(&mut self.meepo.nets)
+            .into_iter()
+            .partition(|net| net.lands_at <= tick);
+        self.meepo.nets = flying;
+        for net in landed {
+            let level = usize::from(net.level);
+            let radius = self.lv_int(net.caster, &MEEPO_EARTHBIND_V.radius, level);
+            let duration = self.lv_ticks(net.caster, &MEEPO_EARTHBIND_V.duration, level);
+            let root = ModifierKind::Control {
+                control: Control::Root,
+                effect: EffectId::EARTHBIND,
+            };
+            let victims = self.enemy_area_targets(
+                net.caster,
+                net.at,
+                dotaoss_sim::game::Radius::aoe(radius),
+                false,
+            );
+            for victim in victims {
+                if self.kind.get(victim) == Some(&UnitKind::Roshan) {
+                    continue;
+                }
+                let ability = AbilityId::EARTHBIND;
+                self.lay_mod(victim, root, net.caster, ability, duration);
+                self.earthbind_true_strike(net.caster, victim, level, duration);
+                if !self.blocks_instant_effect(victim, false) {
+                    self.break_teleport(victim);
+                }
+                self.ensure_stats(victim);
+            }
+        }
+    }
+
+    /// The true strike talent: attacks on a netted unit cannot miss while it is held.
+    fn earthbind_true_strike(&mut self, caster: Entity, on: Entity, level: usize, ticks: u32) {
+        if self.lv_int(caster, &MEEPO_EARTHBIND_V.true_strike, level) <= 0 {
+            return;
+        }
+        let kind = dotaoss_sim::game::StatBuff {
+            effect: EffectId::EARTHBIND,
+            buff: Buff::flat(&[(Stat::TrueStrikeTaken, 1)]),
+            undispellable: false,
+        };
+        self.lay_mod(on, kind, caster, AbilityId::EARTHBIND, ticks);
+    }
+
+    fn meepo_main(&self, unit: Entity) -> Entity {
+        match self.hero_body_role.get(unit) {
+            Some(HeroBodyRole::MeepoClone { main, .. }) => *main,
+            _ => unit,
+        }
+    }
+
+    /// Where Poof may land: any living Meepo of the caster's seat, its illusions too (6997
+    /// tooltip: "Can teleport to Meepo illusions"), and the caster itself. A thief of Poof
+    /// (Spell Steal, Morph) is no Meepo, so it may Poof only onto itself; a drafted Poof
+    /// takes any ally in reach instead.
+    fn poof_destinations(&self, caster: Entity) -> Vec<Entity> {
+        let Some(seat) = self.owner_seat_of(caster) else {
+            return self.meepo_bodies(caster);
+        };
+        let filter = dotaoss_sim::game::BodyFilter {
+            main: true,
+            clones: true,
+            illusions: true,
+            ..dotaoss_sim::game::BodyFilter::default()
+        };
+        let mut bodies = self.seat_bodies(seat, filter);
+        let drafted = self.drafted_kits.enabled;
+        bodies.retain(|&body| {
+            self.alive(body)
+                && (drafted
+                    || body == caster
+                    || self.has_ability_slot(body, AbilityId::DIVIDED_WE_STAND))
+                && self
+                    .illusion
+                    .get(body)
+                    .is_none_or(|illusion| self.owner_seat_of(illusion.of) == Some(seat))
+        });
+        bodies
+    }
+
+    /// Poof burns enemies at its departure and arrival.
+    pub fn cast_poof(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
+        let (Some(destination), Some(from)) =
+            (self.poof_destination(caster, target), self.pos(caster))
+        else {
+            return None;
+        };
+        let aim = self.pos(destination)?;
+        self.poof_burst(caster, from, level);
+        let landing = self
+            .open_landing_for(caster, aim)
+            .unwrap_or_else(|| self.resolve_landing_for(caster, aim).at);
+        self.land_teleport(
+            caster,
+            landing,
+            dotaoss_sim::game::systems::teleport::TeleportKind::Spell,
+        );
+        self.poof_burst(caster, landing, level);
+        WENT_OFF
+    }
+
+    fn poof_burst(&mut self, caster: Entity, at: Vec2, level: usize) {
+        let radius = self.lv_int(caster, &MEEPO_POOF_V.radius, level);
+        let damage = self.lv_int(caster, &MEEPO_POOF_V.poof_damage, level);
+        let victims =
+            self.enemy_area_targets(caster, at, dotaoss_sim::game::Radius::aoe(radius), false);
+        for &victim in victims.iter() {
+            let ability = AbilityId::POOF;
+            self.magic_hit(caster, ability, victim, damage);
+        }
+    }
+
+    /// E: each attack steals health from what it hits, healing every living Meepo.
+    pub fn on_attack_landed_meepo(&mut self, by: Entity, on: Entity) {
+        if !self.struck_by_area_spells(on)
+            || !self.passive_active(by, AbilityId::RANSACK)
+            || !self.foes(by, on)
+            || !self.alive(on)
+        {
+            return;
+        }
+        if self.learned_rank(by, AbilityId::GEOMANCY).is_some() {
+            let water_stacks = self.geomancy_water_stacks(by);
+            if water_stacks > 0 {
+                let delta = self
+                    .laid_stat(EffectId::GEOSTRIKE_DEBUFF, by, 0)
+                    .delta
+                    .scaled(water_stacks);
+                let slow =
+                    ModifierKind::stat_mod(EffectId::GEOSTRIKE_DEBUFF, delta, ModFlags::NONE);
+                self.lay_stat_mod(
+                    on,
+                    slow,
+                    by,
+                    AbilityId::GEOMANCY,
+                    MEEPO_GEOMANCY_V.water_slow_duration.at(0).secs().ticks(),
+                );
+            }
+        }
+        let Some(rank) = self.learned_rank(by, AbilityId::RANSACK) else {
+            return;
+        };
+        let mut steal = self.lv_int(by, &MEEPO_RANSACK_V.health_steal_heroes, rank);
+        if !self.is_hero_or_creep_hero(on) {
+            steal = steal * 60 / 100;
+        }
+        if steal <= 0 {
+            return;
+        }
+        let inflictor = Some(Inflictor::Ability(AbilityId::RANSACK));
+        let mut theft = Hit::spell_damage(Some(by), inflictor, on, steal, DamageKind::Pure);
+        theft.pierces_immunity = true;
+        self.hits.push_back(theft);
+        for body in self.meepo_bodies(by) {
+            self.heal_from_ability(by, body, AbilityId::RANSACK, Fixed::from_int(steal));
+        }
+    }
+
+    /// Scepter: Dig, an invulnerable stone that continuously regenerates health over its duration.
+    pub fn cast_meepo_petrify(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        if !self.alive(caster) {
+            return None;
+        }
+        let kind = self.laid_mod(EffectId::MEEPO_PETRIFY, caster, 0);
+        let ticks = self.lv_ticks(caster, &MEEPO_PETRIFY_V.duration, 0);
+        let ability = AbilityId::MEEPO_PETRIFY;
+        self.cancel_action(caster);
+        self.dispel(
+            caster,
+            dotaoss_sim::game::Dispel::Debuffs,
+            dotaoss_sim::game::DispelPower::Basic,
+        );
+        self.lay_mod(caster, kind, caster, ability, ticks);
+        self.ensure_stats(caster);
+        WENT_OFF
+    }
+
+    /// Shard: Divided We Stand picks up a Meepo or an allied creep beside the caster.
+    pub fn cast_divided_we_stand(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
+        let reach = self.lv_int(caster, &MEEPO_DIVIDED_WE_STAND_V.ability_cast_range, level);
+        let aimed = self.validate_unit_cast(
+            caster,
+            AbilityId::DIVIDED_WE_STAND,
+            target,
+            Some(reach),
+            false,
+        )?;
+        let carried = aimed.target;
+        let liftable = self.meepo_bodies(caster).contains(&carried)
+            || self
+                .kind
+                .get(carried)
+                .is_some_and(|&kind| kind_def(kind).creep);
+        let busy = |hold: &FlingHold| {
+            [hold.carrier, hold.carried]
+                .iter()
+                .any(|&unit| unit == caster || unit == carried)
+        };
+        if !self.has_shard(caster)
+            || carried == caster
+            || self.team.get(carried) != Some(&aimed.side)
+            || !liftable
+            || self.meepo.holds.len() >= MAX_EARTHBIND_NETS
+            || self.meepo.holds.iter().any(busy)
+        {
+            return None;
+        }
+        let hold = self.lv_ticks(caster, &MEEPO_FLING_RELEASE_V.hold_duration, level);
+        let until = self.tick.saturating_add(hold.max(1));
+        self.meepo.holds.push(FlingHold {
+            carrier: caster,
+            carried,
+            until,
+        });
+        self.mark_fling_hold(caster, carried, hold.max(1));
+        WENT_OFF
+    }
+
+    /// The carrier cannot attack while it carries; the carried unit can do nothing at all.
+    fn mark_fling_hold(&mut self, carrier: Entity, carried: Entity, ticks: u32) {
+        let marks = [
+            (carrier, EffectId::FLING_CARRIER),
+            (carried, EffectId::FLING_CARRIED),
+        ];
+        for (unit, effect) in marks {
+            let kind = ModifierKind::Marker { effect };
+            let inflictor = Some(Inflictor::Ability(AbilityId::DIVIDED_WE_STAND));
+            let held = Modifier::new(kind, Some(carrier), inflictor, Some(ticks));
+            self.apply_modifier(
+                dotaoss_sim::game::systems::modifiers::ApplyCtx::fixed(unit),
+                held,
+            );
+            self.cancel_action(unit);
+            self.ensure_stats(unit);
+        }
+    }
+
+    /// Ends a carry, setting the carried unit down at `at`.
+    fn end_fling_hold(&mut self, hold: FlingHold, at: Vec2) {
+        self.meepo.holds.retain(|held| *held != hold);
+        for (unit, effect) in [
+            (hold.carrier, EffectId::FLING_CARRIER),
+            (hold.carried, EffectId::FLING_CARRIED),
+        ] {
+            self.remove_modifiers_where(unit, RemovalReason::Consumed, |held| {
+                held.kind.effect_id() == effect
+            });
+            self.ensure_stats(unit);
+        }
+        if self.alive(hold.carried) {
+            let landing = self
+                .open_landing_for(hold.carried, at)
+                .unwrap_or_else(|| self.resolve_landing_for(hold.carried, at).at);
+            self.land_teleport(
+                hold.carried,
+                landing,
+                dotaoss_sim::game::systems::teleport::TeleportKind::Spell,
+            );
+        }
+    }
+
+    /// Shard: throws the carried unit toward a point at `fling_movespeed`, no farther than the
+    /// rank's range, damaging and slowing enemies where it lands.
+    pub fn cast_fling_release(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let hold = self.fling_hold_of(caster)?;
+        let (from, aim, _) = self.point_aimed(cast)?;
+        let level = level_of(self, caster, AbilityId::DIVIDED_WE_STAND);
+        let range = Fixed::from_int(self.lv_int(caster, &MEEPO_FLING_RELEASE_V.range, level));
+        let gap = Fixed {
+            raw: i32::try_from(dotaoss_core::isqrt64(from.distance_squared(aim)))
+                .unwrap_or(i32::MAX),
+        };
+        let clamped_gap = gap.min(range);
+        let aim = point_along(from, aim, clamped_gap);
+        let speed = self
+            .talented(
+                caster,
+                dotaoss_core::heroes::meepo::data::MEEPO_FLING_RELEASE.value("fling_movespeed"),
+                level,
+            )
+            .trunc()
+            .max(1);
+        let flight_ticks = u32::try_from(
+            (i64::from(clamped_gap.raw) * i64::from(rules::TICKS_PER_SECOND))
+                / (i64::from(speed) * i64::from(Fixed::ONE.raw)),
+        )
+        .unwrap_or(1)
+        .max(1);
+
+        // End the hold without teleporting so damage sharing stops immediately while the flung
+        // unit travels through the air.
+        self.meepo.holds.retain(|held| *held != hold);
+        self.remove_effect(
+            hold.carrier,
+            RemovalReason::Consumed,
+            EffectId::FLING_CARRIER,
+        );
+        self.ensure_stats(hold.carrier);
+        self.remove_effect(
+            hold.carried,
+            RemovalReason::Consumed,
+            EffectId::FLING_CARRIED,
+        );
+        if !self.alive(hold.carried) {
+            return WENT_OFF;
+        }
+        if let Some(transform) = self.transform.get_mut(hold.carried) {
+            transform.step_to(from);
+        }
+        let push = self.push_from(
+            caster,
+            Inflictor::Ability(AbilityId::FLING_RELEASE),
+            [from, aim],
+            Fixed::from_int(speed),
+        );
+        let landed_immediately = !self.start_forced_motion(hold.carried, push);
+        if landed_immediately {
+            let landing = self
+                .open_landing_for(hold.carried, aim)
+                .unwrap_or_else(|| self.resolve_landing_for(hold.carried, aim).at);
+            self.land_teleport(
+                hold.carried,
+                landing,
+                dotaoss_sim::game::systems::teleport::TeleportKind::Spell,
+            );
+            self.ensure_stats(hold.carried);
+            self.fling_impact(caster, landing, level);
+        } else {
+            let inflight = Modifier::new(
+                ModifierKind::Marker {
+                    effect: EffectId::FLING_CARRIED,
+                },
+                Some(caster),
+                Some(Inflictor::Ability(AbilityId::FLING_RELEASE)),
+                Some(flight_ticks.saturating_add(4)),
+            );
+            self.apply_modifier(
+                dotaoss_sim::game::systems::modifiers::ApplyCtx::fixed(hold.carried),
+                inflight,
+            );
+            self.ensure_stats(hold.carried);
+        }
+        WENT_OFF
+    }
+
+    fn tick_fling_flights(&mut self) {
+        let mut landed: Vec<(Entity, Entity)> = Vec::new();
+        for unit in self.entities.iter() {
+            let Some(caster) = self.modifiers.get(unit).and_then(|mods| {
+                mods.active().find_map(|held| {
+                    (held.kind.effect_id() == EffectId::FLING_CARRIED
+                        && held.inflictor == Some(Inflictor::Ability(AbilityId::FLING_RELEASE)))
+                    .then_some(held.source)
+                    .flatten()
+                })
+            }) else {
+                continue;
+            };
+            let flying = self
+                .push
+                .get(unit)
+                .is_some_and(|push| push.inflictor == Inflictor::Ability(AbilityId::FLING_RELEASE));
+            if !flying {
+                landed.push((unit, caster));
+            }
+        }
+        for (unit, caster) in landed {
+            self.remove_modifiers_where(unit, RemovalReason::Consumed, |held| {
+                held.kind.effect_id() == EffectId::FLING_CARRIED
+                    && held.inflictor == Some(Inflictor::Ability(AbilityId::FLING_RELEASE))
+            });
+            self.ensure_stats(unit);
+            if self.alive(unit)
+                && let Some(at) = self.pos(unit)
+            {
+                let level = level_of(self, caster, AbilityId::DIVIDED_WE_STAND);
+                self.fling_impact(caster, at, level);
+            }
+        }
+    }
+
+    /// Keeps each carried unit with its carrier, and sets it down when the hold runs out.
+    fn tick_fling_holds(&mut self) {
+        let tick = self.tick;
+        for hold in self.meepo.holds.clone() {
+            let carrier = self.pos(hold.carrier).filter(|_| self.alive(hold.carrier));
+            match carrier {
+                Some(at) if self.alive(hold.carried) && tick < hold.until => {
+                    if let Some(transform) = self.transform.get_mut(hold.carried) {
+                        transform.step_to(at);
+                    }
+                }
+                Some(at) => self.end_fling_hold(hold, at),
+                None => {
+                    let at = self.pos(hold.carried).unwrap_or_default();
+                    self.end_fling_hold(hold, at);
+                }
+            }
+        }
+    }
+
+    fn fling_impact(&mut self, caster: Entity, at: Vec2, level: usize) {
+        let radius = self.lv_int(caster, &MEEPO_FLING_RELEASE_V.impact_radius, level);
+        let damage = self.lv_int(caster, &MEEPO_FLING_RELEASE_V.fling_damage, level);
+        let slow = self.laid_mod(EffectId::FLING_SLOW, caster, level);
+        let duration = self.lv_ticks(caster, &MEEPO_FLING_RELEASE_V.fling_slow_duration, level);
+        let victims =
+            self.enemy_area_targets(caster, at, dotaoss_sim::game::Radius::aoe(radius), false);
+        for &victim in victims.iter() {
+            let ability = AbilityId::FLING_RELEASE;
+            self.magic_hit(caster, ability, victim, damage);
+            self.lay_mod(victim, slow, caster, ability, duration);
+            self.ensure_stats(victim);
+        }
+    }
+
+    /// R: each seat hero holding Divided We Stand keeps one clone a level while it lives.
+    fn tick_divided_we_stand(&mut self) {
+        let mains: Vec<(Entity, usize)> = self
+            .seats
+            .iter()
+            .filter_map(|seat| seat.unit)
+            .filter_map(|main| {
+                let level = self.carried_level(main, AbilityId::DIVIDED_WE_STAND);
+                let present = self.alive(main) && !self.is_out_of_world(main);
+                (level > 0 && present && !self.wears_illusion(main))
+                    .then_some((main, usize::from(level)))
+            })
+            .collect();
+        for (main, wanted) in mains {
+            let clones = self.linked_members(main).count();
+            for index in clones..wanted.min(CLONE_OFFSETS.len()) {
+                if !self.spawn_meepo_clone(main, index) {
+                    break;
+                }
+            }
+            for clone in self.linked_members(main).collect::<Vec<_>>() {
+                self.follow_main_meepo(main, clone);
+            }
+        }
+    }
+
+    fn spawn_meepo_clone(&mut self, main: Entity, index: usize) -> bool {
+        let (Some(at), Some(&side), Some(slot)) = (
+            self.pos(main),
+            self.team.get(main),
+            self.owner_seat_of(main),
+        ) else {
+            return false;
+        };
+        let Some(hero) = self.seat(slot).map(|seat| seat.hero) else {
+            return false;
+        };
+        let (x, y) = CLONE_OFFSETS[index];
+        let clone = self.spawn_hero(side, clamp_to_map(at + Vec2::from_ints(x, y)), slot, hero);
+        // A clone's bag is the main's, mirrored: its own starting scroll would be a second one.
+        self.inventory.remove(clone);
+        let role = HeroBodyRole::MeepoClone {
+            main,
+            clone_index: u8::try_from(index).unwrap_or(0),
+        };
+        if let Some(book) = self.abilities.get(main).cloned() {
+            let mut book = book;
+            book.slots.iter_mut().for_each(|held| held.cooldown = 0);
+            self.abilities.insert(clone, book);
+        }
+        self.level
+            .insert(clone, self.level.get(main).copied().unwrap_or(Level(1)));
+        self.ensure_stats(clone);
+        self.fill_pools(clone);
+        let linked = self.set_hero_body_role(clone, role)
+            && self.set_inventory_role(clone, InventoryRole::CloneMirroredCDs)
+            && self.link_meepo_clone(main, clone, slot.index());
+        if !linked {
+            self.despawn(clone);
+            return false;
+        }
+        self.follow_main_meepo(main, clone);
+        self.tell_unit_spawned(
+            clone,
+            Some(main),
+            Some(Inflictor::Ability(AbilityId::DIVIDED_WE_STAND)),
+        );
+        true
+    }
+
+    fn link_meepo_clone(&mut self, main: Entity, clone: Entity, slot: u8) -> bool {
+        if self.linked_members(main).next().is_some() {
+            return self.add_linked_member(main, clone);
+        }
+        let group = DeathGroup {
+            main,
+            members: vec![clone],
+        };
+        self.register_linked_death(MEEPO_GROUP | u32::from(slot), group)
+    }
+
+    /// A clone stands at its main's hero level, with its ranks and talents.
+    fn follow_main_meepo(&mut self, main: Entity, clone: Entity) {
+        let level = self.level.get(main).copied().unwrap_or(Level(1));
+        if self.level.get(clone) != Some(&level) {
+            self.level.insert(clone, level);
+        }
+        let Some(source) = self.abilities.get(main) else {
+            return;
+        };
+        let ranks: Vec<(AbilityId, u8)> = source
+            .slots
+            .iter()
+            .map(|held| (held.id, held.level))
+            .collect();
+        let talents = source.talents;
+        let attribute_bonus = source.attribute_bonus;
+        let Some(book) = self.abilities.get(clone) else {
+            return;
+        };
+        let stale = book.talents != talents
+            || book.attribute_bonus != attribute_bonus
+            || ranks
+                .iter()
+                .zip(&book.slots)
+                .any(|(&(id, rank), held)| held.id == id && held.level != rank);
+        if !stale {
+            return;
+        }
+        if let Some(book) = self.abilities.get_mut(clone) {
+            book.talents = talents;
+            book.attribute_bonus = attribute_bonus;
+            for (held, &(id, rank)) in book.slots.iter_mut().zip(&ranks) {
+                if held.id == id {
+                    held.level = rank;
+                }
+            }
+        }
+        self.ensure_stats(clone);
+    }
+
+    /// Counts living, unbroken Meepo bodies in `unit`'s group currently standing in water.
+    fn geomancy_water_stacks(&self, unit: Entity) -> u16 {
+        let count = self
+            .meepo_bodies(unit)
+            .into_iter()
+            .filter(|&body| {
+                self.passive_active(body, AbilityId::GEOMANCY)
+                    && !self.wears_illusion(body)
+                    && self.carried_level(body, AbilityId::GEOMANCY) > 0
+                    && self.pos(body).is_some_and(|at| self.in_water(at))
+            })
+            .count();
+        u16::try_from(count).unwrap_or(u16::MAX)
+    }
+
+    /// Innate (Geomancy): each living, unbroken Meepo body shares its terrain bonuses
+    /// (dirt move speed, tree HP regen) with every sibling Meepo body of the same seat.
+    fn tick_meepo_geomancy(&mut self) {
+        let radius = rules::units(MEEPO_GEOMANCY_V.tree_radius.at(0).int());
+        let mut mains: Vec<Entity> = self
+            .entities
+            .iter()
+            .filter(|&unit| {
+                self.alive(unit)
+                    && !self.wears_illusion(unit)
+                    && self.carried_level(unit, AbilityId::GEOMANCY) > 0
+            })
+            .map(|unit| self.meepo_main(unit))
+            .collect();
+        mains.sort_unstable();
+        mains.dedup();
+        let mut next: Vec<GeomancyStacks> = Vec::new();
+        for main in mains {
+            let bodies: Vec<Entity> = self
+                .meepo_bodies(main)
+                .into_iter()
+                .filter(|&body| {
+                    !self.wears_illusion(body) && self.carried_level(body, AbilityId::GEOMANCY) > 0
+                })
+                .collect();
+            let mut dirt = 0u8;
+            let mut trees = 0u8;
+            for &body in &bodies {
+                if !self.passive_active(body, AbilityId::GEOMANCY) {
+                    continue;
+                }
+                let Some(at) = self.pos(body) else {
+                    continue;
+                };
+                if !self.in_water(at) {
+                    dirt = dirt.saturating_add(1);
+                }
+                if self.has_standing_tree_within(at, radius) {
+                    trees = trees.saturating_add(1);
+                }
+            }
+            for body in bodies {
+                next.push(GeomancyStacks {
+                    unit: body,
+                    dirt,
+                    trees,
+                });
+            }
+        }
+        next.sort_unstable_by_key(|entry| entry.unit);
+        if next == self.meepo.geomancy {
+            return;
+        }
+        let prev = std::mem::replace(&mut self.meepo.geomancy, next);
+        for entry in &prev {
+            if self.meepo.geomancy_of(entry.unit) != Some(*entry)
+                && self.entities.contains(entry.unit)
+            {
+                self.ensure_stats(entry.unit);
+            }
+        }
+        let current = self.meepo.geomancy.clone();
+        for entry in current {
+            if prev.iter().find(|old| old.unit == entry.unit) != Some(&entry) {
+                self.ensure_stats(entry.unit);
+            }
+        }
+    }
+
+    #[inline(never)]
+    pub fn tick_meepo(&mut self) {
+        self.prune_meepo_earners(None);
+        self.land_earthbind_nets();
+        self.tick_fling_holds();
+        self.tick_fling_flights();
+        self.tick_divided_we_stand();
+        self.tick_meepo_geomancy();
+    }
+
+    /// Drops what Meepo's state holds for a unit leaving the world.
+    pub fn teardown_meepo(&mut self, entity: Entity) {
+        self.prune_meepo_earners(Some(entity));
+        self.meepo.nets.retain(|net| net.caster != entity);
+        self.meepo
+            .holds
+            .retain(|hold| hold.carrier != entity && hold.carried != entity);
+        self.meepo.geomancy.retain(|entry| entry.unit != entity);
+    }
+}

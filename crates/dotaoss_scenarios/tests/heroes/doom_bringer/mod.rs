@@ -3,6 +3,7 @@
 
 mod dotaoss_only;
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_core::{NeutralAbility, NeutralKind};

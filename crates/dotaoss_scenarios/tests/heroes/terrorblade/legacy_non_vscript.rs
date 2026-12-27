@@ -3,6 +3,7 @@
 //! (`RejectReason::NotYourUnit`), enemy `view_of()` snapshot inspection, and `Cheat::ResetHero`.
 
 use dotaoss_proto::{Order, RejectReason};
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
 
 fn me() -> Seat {

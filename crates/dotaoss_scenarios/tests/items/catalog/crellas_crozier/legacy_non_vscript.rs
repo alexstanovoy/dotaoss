@@ -2,6 +2,7 @@
 //! (`item_crellas_crozier`) + `item_recipe_crellas_crozier`.
 
 use dotaoss_proto::{HeroId, Order, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]

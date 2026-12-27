@@ -5,6 +5,7 @@
 //! `RejectReason` verification.
 
 use dotaoss_proto::{HeroId, ItemSlot, Order, RejectReason, Target};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, item};
 
 #[test]

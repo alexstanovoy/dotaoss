@@ -1,6 +1,7 @@
 //! Leap (E) and Moonlight Shadow (R) scenarios for Mirana.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::{fx, mirana_passive_vs_axe, use_bkb};

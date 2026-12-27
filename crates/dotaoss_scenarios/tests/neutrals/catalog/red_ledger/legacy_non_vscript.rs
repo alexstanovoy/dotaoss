@@ -4,6 +4,7 @@
 
 use dotaoss_core::{NEUTRAL_CRAFTING, neutral_artifact_tier};
 use dotaoss_proto::{DamageKind, EventKind, Order, RejectReason, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
 use dotaoss_testkit::item;
 

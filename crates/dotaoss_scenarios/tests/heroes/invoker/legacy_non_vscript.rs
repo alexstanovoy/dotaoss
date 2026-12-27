@@ -15,6 +15,7 @@ use dotaoss_proto::{
     Inflictor, ItemId, Order, OutgoingOrder, RejectReason, SlotId, StatusFlags, Target, Team,
     UnitKind, UpgradeKind, Vec2,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     ARENA_EAST, ARENA_WEST, DurationExt, ScenarioBuilder, Seat, SeatHandle, SeatSpec, TestServer,
     arena_east, arena_offset,

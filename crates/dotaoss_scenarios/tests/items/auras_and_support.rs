@@ -7,6 +7,8 @@ use dotaoss_proto::{
     ItemSlot, ModifierSpec, Order, RejectReason, RulePreset, RuneKind, RuneSet, SlotId,
     StatusFlags, Target, Team, UnitKind, Vec2,
 };
+use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Rounding, Seat, SeatHandle, TestServer, arena_east, item,
     neutral_tier_of, offset,

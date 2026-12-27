@@ -10,6 +10,7 @@
 mod legacy_non_vscript;
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer};
 
 /// Recipe + components auto-combine into Kaya; grants `+16` INT (`+192` max mana, `+16` dmg on

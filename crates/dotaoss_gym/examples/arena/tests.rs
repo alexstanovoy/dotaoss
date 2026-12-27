@@ -1,4 +1,5 @@
 use dotaoss_proto::{HeroId, SlotId, Team};
+use dotaoss_world::LocalLobbyKits as _;
 use serde_json::Value;
 
 use super::{LocalLobby, ModuleBank, Options, play, play_with_activity_profiles};

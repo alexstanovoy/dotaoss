@@ -44,7 +44,7 @@ fn idle_march_hashes_identically_to_its_waypoint_and_nonzero_off_lane_differs() 
 }
 
 fn dense_walk() -> (World, Vec<crate::game::Entity>) {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let start = Vec2::from_ints(5000, 5000);
     let hero = seated_hero(&mut world, start, HeroId::PUDGE);
     let mut bodies = vec![hero];
@@ -105,7 +105,7 @@ fn warm_walk_matches_cold_scratch_through_dense_hero_creep_separation() {
 }
 
 fn fissure_world() -> (World, crate::game::Entity) {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let shaker = seated_hero(&mut world, Vec2::from_ints(4600, 5000), HeroId::EARTHSHAKER);
     let mover = seat_hero(&mut world, 1, Team::Dire, Vec2::from_ints(4990, 5000));
     world.fissures.push(crate::game::Fissure {
@@ -200,7 +200,7 @@ fn fissure_clear_allows_same_side_centerline_and_end_cap_outward_escape() {
 
 #[test]
 fn dead_and_banished_units_excluded_from_bodies_and_narrow_hull_bound_queried() {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let hero = seated_hero(&mut world, Vec2::from_ints(5000, 5000), HeroId::PUDGE);
     let dead_creep = world.spawn_unit(&MELEE_CREEP, Team::Dire, Vec2::from_ints(5035, 5000));
     world.health.get_mut(dead_creep).unwrap().hp = Fixed::ZERO;

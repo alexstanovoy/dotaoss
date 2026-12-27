@@ -10,7 +10,7 @@ use crate::local::LocalMatch;
 
 use super::support::{config, fiend_against_fiend};
 
-pub(super) fn mid_config() -> MatchConfig {
+pub fn mid_config() -> MatchConfig {
     MatchConfig {
         starting_gold_lost: Vec::new(),
         economy_events: Vec::new(),
@@ -28,7 +28,8 @@ pub(super) fn mid_config() -> MatchConfig {
 #[test]
 fn a_non_hero_kills_gold_is_hidden_from_the_other_side() {
     let cfg = mid_config();
-    let (mut local, _) = LocalMatch::new(&cfg, &[OrderDelay::NONE]).expect("a match");
+    let (mut local, _) =
+        LocalMatch::new_with(&crate::KITS, &cfg, &[OrderDelay::NONE]).expect("a match");
     let killer = local.hero_of(0).expect("Radiant hero");
     let witness = local.hero_of(1).expect("Dire hero");
     let world = local.world_mut();
@@ -82,7 +83,8 @@ fn a_non_hero_kills_gold_is_hidden_from_the_other_side() {
 #[test]
 fn a_recorded_match_keeps_the_records_of_a_servers_replay() {
     let cfg = mid_config();
-    let (mut local, _) = LocalMatch::new_recorded(&cfg, &[OrderDelay::NONE]).expect("a match");
+    let (mut local, _) =
+        LocalMatch::new_recorded_with(&crate::KITS, &cfg, &[OrderDelay::NONE]).expect("a match");
     let attack = OutgoingOrder::unit(
         1,
         None,
@@ -132,7 +134,8 @@ fn calls_use_team_handles_on_the_stream_and_world_handles_on_the_tape() {
         Speaker, TeamCall,
     };
     let cfg = crate::game::tests::support::config();
-    let (mut game, _) = LocalMatch::new_recorded(&cfg, &[]).expect("recorded match");
+    let (mut game, _) =
+        LocalMatch::new_recorded_with(&crate::KITS, &cfg, &[]).expect("recorded match");
     game.take_records();
     let hero = game.hero_of(0).expect("hero");
     let handle = game.handle_of(0, hero).expect("hero is named");
@@ -177,7 +180,8 @@ fn calls_use_team_handles_on_the_stream_and_world_handles_on_the_tape() {
 fn a_local_order_from_a_view_still_to_come_is_refused_and_the_match_goes_on() {
     use dotaoss_proto::RejectReason;
     let cfg = mid_config();
-    let (mut local, _) = LocalMatch::new(&cfg, &[OrderDelay::NONE]).expect("a match");
+    let (mut local, _) =
+        LocalMatch::new_with(&crate::KITS, &cfg, &[OrderDelay::NONE]).expect("a match");
     let hero = local.hero_of(0).expect("standing");
     let from = local.world().pos(hero).expect("standing");
     let walk = Order::Move {
@@ -227,7 +231,8 @@ fn a_local_order_from_a_view_still_to_come_is_refused_and_the_match_goes_on() {
 
 #[test]
 fn neutral_items_enabled_by_default_in_standard_dota_match() {
-    let mut lobby = crate::local::LocalLobby::new(
+    let mut lobby = crate::local::LocalLobby::new_with(
+        &crate::KITS,
         dotaoss_core::DOTA_ID,
         dotaoss_proto::RulePreset::Default,
         1,
@@ -249,7 +254,8 @@ fn neutral_items_enabled_by_default_in_standard_dota_match() {
 
 #[test]
 fn local_lobby_state_steps_underlying_match_into_late_phase() {
-    let mut lobby = crate::local::LocalLobby::new(
+    let mut lobby = crate::local::LocalLobby::new_with(
+        &crate::KITS,
         dotaoss_core::DOTA_ID,
         dotaoss_proto::RulePreset::Default,
         71,
@@ -279,4 +285,156 @@ fn local_lobby_state_steps_underlying_match_into_late_phase() {
         dotaoss_core::rules::STARTING_GOLD - 30,
         "LocalLobby must advance Match's own draft clock so late picks incur the 2g/s penalty"
     );
+}
+
+
+#[test]
+fn apply_setup_cheats_is_atomic_respects_bounds_and_records_contiguous_ticks() {
+    use crate::LocalMatchKits as _;
+    use crate::local::{LocalMatch, SetupCheatError};
+    use dotaoss_proto::{Cheat, CheatGold, EntityId, RejectReason, ReplayRecord, ServerMsg, UnitKind};
+    let mut cfg = crate::game::tests::support::config();
+    cfg.cheats = false;
+    let (mut game, _) = LocalMatch::new_recorded(&cfg, &[]).expect("recorded local match");
+    let slot0 = game.seat_slot(0).expect("slot 0");
+    let recorded_ticks = |game: &mut LocalMatch| -> Vec<u32> {
+        game.take_records()
+            .into_iter()
+            .filter_map(|rec| match rec {
+                ReplayRecord::Msg(ServerMsg::Spectate(full)) => Some(full.tick.index()),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(recorded_ticks(&mut game), vec![1]);
+
+    // 1. Rejected batch leaves gold, tick, hash, and recording tape completely untouched.
+    let gold_before = game.world().seats[0].gold;
+    let hash_before = game.hash();
+    let tick_before = game.tick();
+    let bad_target = EntityId::new(u32::MAX, 1);
+    let err = game.apply_setup_cheats(&[
+        (
+            slot0,
+            Cheat::Gold {
+                amount: CheatGold::of::<5000>(),
+            },
+        ),
+        (
+            slot0,
+            Cheat::Destroy {
+                target: dotaoss_proto::Target::Unit(bad_target),
+            },
+        ),
+    ]);
+    assert!(matches!(
+        err,
+        Err(SetupCheatError::Rejected { index: 1, .. })
+    ));
+    assert_eq!(game.world().seats[0].gold, gold_before);
+    assert_eq!(game.hash(), hash_before);
+    assert_eq!(game.tick(), tick_before);
+    assert!(!game.world().cheats);
+    assert!(recorded_ticks(&mut game).is_empty());
+
+    // 2. Duplicate Destroy inside one batch rolls back cleanly on index 1.
+    let tower = game
+        .full_view()
+        .units
+        .iter()
+        .find(|u| u.kind == UnitKind::Tower)
+        .expect("a tower")
+        .id;
+    let dup_err = game.apply_setup_cheats(&[
+        (
+            slot0,
+            Cheat::Destroy {
+                target: dotaoss_proto::Target::Unit(tower),
+            },
+        ),
+        (
+            slot0,
+            Cheat::Destroy {
+                target: dotaoss_proto::Target::Unit(tower),
+            },
+        ),
+    ]);
+    assert!(matches!(
+        dup_err,
+        Err(SetupCheatError::Rejected { index: 1, .. })
+    ));
+    assert!(
+        game.unit_alive(tower),
+        "tower stays alive on rejected batch"
+    );
+    assert_eq!(game.hash(), hash_before);
+
+    // 3. Persistent switches are rejected on a cheat-free match.
+    for switch in [
+        Cheat::Wtf { on: true },
+        Cheat::AllVision { on: true },
+        Cheat::CreepSpawning { on: false },
+        Cheat::Invulnerable { on: true },
+        Cheat::DemoTowers { on: false },
+        Cheat::DemoCreeps { on: false },
+    ] {
+        assert_eq!(
+            game.apply_setup_cheats(&[(slot0, switch)]),
+            Err(SetupCheatError::Rejected {
+                index: 0,
+                reason: RejectReason::NoCheats,
+            })
+        );
+        assert!(!game.apply_privileged_cheat(0, switch));
+    }
+    assert!(!game.world().wtf);
+    assert!(!game.world().all_vision);
+    assert!(!game.world().creeps_halted);
+    assert!(!game.world().seats[0].invulnerable);
+
+    // 4. Paused match refuses apply_setup_cheats without advancing.
+    game.match_action(slot0, dotaoss_proto::MatchAction::DebugPause)
+        .expect("debug pause");
+    assert_eq!(
+        game.apply_setup_cheats(&[(
+            slot0,
+            Cheat::Gold {
+                amount: CheatGold::of::<100>(),
+            },
+        )]),
+        Err(SetupCheatError::Paused)
+    );
+    assert_eq!(game.tick(), tick_before);
+    game.resume_debug_pause();
+
+    // 5. Stepping + valid apply_setup_cheats + stepping yields contiguous recorded ticks [1, 2, 3, 4].
+    let _ = game.step(&[&[]]).expect("tick 2");
+    let t2 = recorded_ticks(&mut game);
+    assert_eq!(t2, vec![2]);
+    game.apply_setup_cheats(&[(
+        slot0,
+        Cheat::Gold {
+            amount: CheatGold::of::<250>(),
+        },
+    )])
+    .expect("setup tick 3");
+    let t3 = recorded_ticks(&mut game);
+    assert_eq!(t3, vec![3]);
+    assert_eq!(game.world().seats[0].gold, gold_before + 250);
+    let _ = game.step(&[&[]]).expect("tick 4");
+    let t4 = recorded_ticks(&mut game);
+    assert_eq!(t4, vec![4]);
+
+    // 6. Tick limit refuses further apply_setup_cheats.
+    let mut limited = game.with_tick_limit(Some(4));
+    assert_eq!(
+        limited.apply_setup_cheats(&[(
+            slot0,
+            Cheat::Gold {
+                amount: CheatGold::of::<100>(),
+            },
+        )]),
+        Err(SetupCheatError::TickLimit { tick: 4, limit: 4 })
+    );
+    assert_eq!(limited.tick(), 4);
 }

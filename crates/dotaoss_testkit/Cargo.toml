@@ -10,11 +10,6 @@ description = "Shared black-box causal test framework for DotaOSS end-to-end, vi
 [lib]
 doctest = false
 
-[[bin]]
-name = "dotaoss_vscript_fuzz"
-path = "src/bin/dotaoss_vscript_fuzz.rs"
-doctest = false
-
 [features]
 default = []
 parity = [
@@ -39,12 +34,13 @@ dotaoss_proto.workspace = true
 dotaoss_replay = { workspace = true, optional = true }
 dotaoss_server = { workspace = true, optional = true }
 dotaoss_wire = { workspace = true, optional = true }
-dotaoss_world.workspace = true
+dotaoss_sim.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
 dotaoss_dev_features.workspace = true
+dotaoss_world.workspace = true
 
 [lints]
 workspace = true

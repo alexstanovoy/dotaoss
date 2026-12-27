@@ -1,5 +1,6 @@
 //! Section D: E — Nightmare (`bane_nightmare`) & Nightmare End (`bane_nightmare_end`).
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};

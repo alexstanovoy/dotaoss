@@ -4,6 +4,7 @@
 //! outside VScript oracle export.
 
 use dotaoss_proto::{HeroId, ItemSlot, Order, RejectReason};
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::{TestServer, item};
 
 #[test]

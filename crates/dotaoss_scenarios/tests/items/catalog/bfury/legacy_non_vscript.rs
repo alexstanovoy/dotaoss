@@ -8,6 +8,7 @@
 //!   `DOTA_UNIT_ORDER_CAST_POSITION` instead of `DOTA_UNIT_ORDER_CAST_TARGET_TREE`.
 
 use dotaoss_proto::{HeroId, ItemSlot, Order, RejectReason, Team};
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_scenarios::helpers::prelude::*;
 use dotaoss_testkit::{DurationExt, Interval, TestServer, offset};
 

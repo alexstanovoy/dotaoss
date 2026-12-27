@@ -10,6 +10,8 @@ use dotaoss_proto::{
     MAX_EVENTS_PER_BATCH, MAX_ORDERS_PER_TICK, MAX_PLANTED_TREES, MAX_SEATS, MAX_STATIC_TREES,
     ModifierSpec, ServerMsg, SlotId, Team, UnitKind as Uk, Vec2, encode_frame_to_vec,
 };
+use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::{
     ARENA_WEST, Checkpoint, DurationExt, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
     offset,

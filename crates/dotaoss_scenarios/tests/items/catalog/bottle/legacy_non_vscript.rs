@@ -2,6 +2,7 @@
 //! expiry coverage for Bottle (`item_bottle`).
 
 use dotaoss_proto::{HeroId, ItemSlot, Order, RejectReason, RuneKind, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, offset};
 
 #[test]

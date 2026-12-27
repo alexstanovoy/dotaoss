@@ -2,6 +2,7 @@
 //! lock-combine, disassemble, and sellback tests for Boots of Travel 2 (`item_travel_boots_2`).
 
 use dotaoss_proto::{HeroId, Order, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]

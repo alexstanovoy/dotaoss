@@ -4,6 +4,7 @@
 //! timing, and Kaya & Sange drop mid-flight.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer};
 
 use super::{axe_l1_magic, fx, pudge_l1_magic, rz_passive_vs_axe};

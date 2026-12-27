@@ -2,6 +2,7 @@
 //! King Bar (`item_black_king_bar`) and `item_recipe_black_king_bar`.
 
 use dotaoss_proto::{HeroId, ItemSlot, Order, RejectReason, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]

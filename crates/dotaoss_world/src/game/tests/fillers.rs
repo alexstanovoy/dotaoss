@@ -10,7 +10,7 @@ use super::support::*;
 
 #[test]
 fn fillers_wait_on_a_tier_three_and_pay_the_killer_when_they_fall() {
-    let mut world = World::on_map(map_of(MapId(0)));
+    let mut world = World::on_map(&crate::KITS, map_of(MapId(0)));
     for team in [Team::Radiant, Team::Dire] {
         let count = world
             .entities

@@ -5,6 +5,7 @@ use dotaoss_core::DOTA_TWIN_GATES;
 use dotaoss_proto::{
     AbilityId as Ab, AttackTarget, HeroId, Order, RuneSet, StatusFlags, UnitKind, Vec2,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
 };

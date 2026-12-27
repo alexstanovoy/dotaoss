@@ -7,6 +7,7 @@ use dotaoss_core::NeutralKind;
 use dotaoss_proto::{
     AbilityId as Ab, EffectId as Ef, HeroId, Inflictor, ItemId, ProjectileModel, Team, UnitKind,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east};
 
 #[test]

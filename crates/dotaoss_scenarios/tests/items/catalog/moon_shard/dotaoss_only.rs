@@ -1,6 +1,7 @@
 //! What the client is told of a consumed Moon Shard (Dota 7.42a, build 7029).
 
 use dotaoss_proto::HeroId;
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 /// Live Dota 7.42a build 7029 places a permanent `modifier_item_moon_shard_consumed` buff on the

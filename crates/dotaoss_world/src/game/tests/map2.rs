@@ -55,7 +55,7 @@ fn config_preset(map: MapId, preset: RulePreset) -> MatchConfig {
 
 fn match_world(map: MapId) -> World {
     let config = config(map);
-    let world = World::for_match(&config, config.rng());
+    let world = World::for_match(&crate::KITS, &config, config.rng());
     assert_eq!(world.seats.len(), 2);
     assert_eq!(world.victor(), None);
     world
@@ -63,7 +63,7 @@ fn match_world(map: MapId) -> World {
 
 fn match_world_default(map: MapId) -> World {
     let config = config_default(map);
-    let world = World::for_match(&config, config.rng());
+    let world = World::for_match(&crate::KITS, &config, config.rng());
     assert_eq!(world.seats.len(), 2);
     assert_eq!(world.victor(), None);
     world
@@ -158,8 +158,12 @@ fn map0_and_map2_share_every_landmark_lane_route_and_tree() {
 
 #[test]
 fn map0_and_map2_passability_terrain_and_sight_match_in_every_cell() {
-    let full = World::on_map(map_of(MapId(0)));
-    let mid = World::on_map_with_rules(map_of(MID_MAP), solo_mid_rules(map_of(MID_MAP)));
+    let full = World::on_map(&crate::KITS, map_of(MapId(0)));
+    let mid = World::on_map_with_rules(
+        &crate::KITS,
+        map_of(MID_MAP),
+        solo_mid_rules(map_of(MID_MAP)),
+    );
     let full_field = Clearance::of_map(full.map);
     let mid_field = Clearance::of_map(mid.map);
     assert_eq!(full_field.circles(), mid_field.circles());
@@ -283,16 +287,16 @@ fn invalid_rule_overrides_are_refused_by_match_config() {
 #[test]
 fn rule_overrides_change_world_hash_only_when_set() {
     let base_cfg = config(MID_MAP);
-    let base_hash = World::for_match(&base_cfg, base_cfg.rng()).hash();
+    let base_hash = World::for_match(&crate::KITS, &base_cfg, base_cfg.rng()).hash();
 
     let mut death_cfg = config(MID_MAP);
     death_cfg.death_limit_override = Some(4);
-    let death_hash = World::for_match(&death_cfg, death_cfg.rng()).hash();
+    let death_hash = World::for_match(&crate::KITS, &death_cfg, death_cfg.rng()).hash();
     assert_ne!(base_hash, death_hash);
 
     let mut respawn_cfg = config(MID_MAP);
     respawn_cfg.fixed_respawn_override = Some(150);
-    let respawn_hash = World::for_match(&respawn_cfg, respawn_cfg.rng()).hash();
+    let respawn_hash = World::for_match(&crate::KITS, &respawn_cfg, respawn_cfg.rng()).hash();
     assert_ne!(base_hash, respawn_hash);
     assert_ne!(death_hash, respawn_hash);
 }

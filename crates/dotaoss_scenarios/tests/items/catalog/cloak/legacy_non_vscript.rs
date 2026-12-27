@@ -4,6 +4,7 @@
 //! oracle export (`Order::Buy` marks `raw_reads`; gold has no `ObservedActor` field).
 
 use dotaoss_proto::{HeroId, Order, RejectReason, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, item};
 
 #[test]

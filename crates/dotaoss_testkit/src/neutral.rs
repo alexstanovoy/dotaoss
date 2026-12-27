@@ -39,7 +39,8 @@ impl<'a> ActorCmd<'a> {
 /// `tier` (`1..=4`) via [`Cheat::EquipNeutral`], optionally with Dormant Curio potency boost.
 #[track_caller]
 #[must_use]
-pub fn neutral_duel(
+pub fn neutral_duel_with(
+    kits: &'static dotaoss_sim::KitCalls,
     radiant_hero: HeroId,
     dire_hero: HeroId,
     tier: u8,
@@ -63,5 +64,5 @@ pub fn neutral_duel(
         .at_game_time(0)
         .seed(7)
         .seats([rad, SeatSpec::dire(dire_hero).at(ARENA_EAST)])
-        .build()
+        .build_with(kits)
 }

@@ -1,6 +1,7 @@
 //! Inner Fire (Q) ranks, HP cost, MR vs Kaya, Silence (not Disarm), knockback distances, phased, TP cancel, Gleipnir, BKB (build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, item};
 
 use super::fx;

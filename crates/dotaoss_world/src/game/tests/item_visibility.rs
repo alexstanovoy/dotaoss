@@ -61,7 +61,7 @@ fn apply_faded_invis(world: &mut World, unit: crate::game::Entity) {
 fn hidden_and_pathing_transition_history_moves_the_world_fingerprint() {
     use dotaoss_proto::{AbilityId, HeroId, SlotId};
 
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let origin = Vec2::from_ints(5000, 5000);
     let caster = world.spawn_hero(Team::Radiant, origin, SlotId::of::<0>(), HeroId::SVEN);
     let puck = world.spawn_hero(
@@ -104,7 +104,7 @@ fn corrosive_haze_on_neutral_retains_sight_when_source_slot_recycled_before_firs
     use dotaoss_core::{ModFlags, ModifierKind};
     use dotaoss_proto::{EffectId, HeroId, SlotId};
 
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let far_radiant = Vec2::from_ints(1000, 1000);
     let creep_pos = Vec2::from_ints(9000, 9000);
     let probe_pos = creep_pos + Vec2::from_ints(150, 0);

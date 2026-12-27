@@ -3,6 +3,7 @@
 //! and Tempest Double mutual-tether recursion guard.
 
 use dotaoss_proto::{DraftedKit, SlotId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
 
 fn me() -> Seat {

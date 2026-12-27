@@ -4,6 +4,7 @@
 //! `FindAllModifiers`).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId as Hero, ItemId as Item, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer};
 
 fn bar(s: &TestServer, hero: SeatHandle) -> Vec<&'static str> {

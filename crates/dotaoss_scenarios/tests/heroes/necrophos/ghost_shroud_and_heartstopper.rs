@@ -1,6 +1,7 @@
 //! Ghost Shroud (W) and Heartstopper Aura (E, incl. Scepter + L20L + L20R) tests for Necrophos.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::fx;

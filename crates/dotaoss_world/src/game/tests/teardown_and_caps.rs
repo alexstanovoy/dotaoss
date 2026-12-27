@@ -967,7 +967,7 @@ fn earlier_despawned_summon_still_credits_its_owner_for_the_camp() {
 
 #[test]
 fn a_reused_slot_forgets_the_previous_killers_attribution() {
-    let mut world = crate::game::World::new();
+    let mut world = crate::game::World::new(&crate::KITS);
     let killer = world.spawn_unit(&dotaoss_core::RANGED_CREEP, Team::Dire, Vec2::ZERO);
     assert!(world.despawn(killer));
     assert_eq!(
@@ -1153,36 +1153,67 @@ fn timed_summon_eviction_and_remove_hero_leave_zero_table_rows() {
 
 #[test]
 fn raw_entity_slot_release_is_confined_to_world_teardown_across_entire_crate() {
-    let src_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut stack = vec![src_dir.clone()];
-    while let Some(dir) = stack.pop() {
-        for entry in std::fs::read_dir(&dir).expect("read_dir") {
-            let path = entry.expect("dir entry").path();
-            let rel = path.strip_prefix(&src_dir).unwrap();
-            if rel.components().any(|c| c.as_os_str() == "tests") {
-                continue;
-            }
-            if path.is_dir() {
-                stack.push(path);
-                continue;
-            }
-            if path.extension().and_then(|ext| ext.to_str()) != Some("rs") {
-                continue;
-            }
-            let src = std::fs::read_to_string(&path).expect("read source");
-            if rel != std::path::Path::new("engine/entity.rs") {
-                assert!(
-                    !src.contains(".entities.free("),
-                    "raw .entities.free() forbidden in src/{}",
-                    rel.display()
-                );
-                if src.contains("free_after_teardown(") {
-                    assert_eq!(
-                        rel,
-                        std::path::Path::new("game/world.rs"),
-                        "free_after_teardown allowed only in game/world.rs, found in src/{}",
+    let crates_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("crates directory");
+    let mut roots: Vec<(String, std::path::PathBuf)> = vec![
+        (
+            "dotaoss_sim".to_owned(),
+            crates_root.join("dotaoss_sim/src"),
+        ),
+        (
+            "dotaoss_world".to_owned(),
+            crates_root.join("dotaoss_world/src"),
+        ),
+    ];
+    let mut kit_crates: Vec<std::path::PathBuf> = std::fs::read_dir(crates_root.join("kits"))
+        .expect("crates/kits")
+        .map(|entry| entry.expect("kit dir").path())
+        .filter(|path| path.is_dir())
+        .collect();
+    kit_crates.sort();
+    for kit_crate in kit_crates {
+        let name = kit_crate
+            .file_name()
+            .expect("kit name")
+            .to_string_lossy()
+            .into_owned();
+        roots.push((format!("kits/{name}"), kit_crate.join("src")));
+    }
+
+    for (crate_label, src_dir) in roots {
+        let mut stack = vec![src_dir.clone()];
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir).expect("read_dir") {
+                let path = entry.expect("dir entry").path();
+                let rel = path.strip_prefix(&src_dir).unwrap();
+                if rel.components().any(|c| c.as_os_str() == "tests") {
+                    continue;
+                }
+                if path.is_dir() {
+                    stack.push(path);
+                    continue;
+                }
+                if path.extension().and_then(|ext| ext.to_str()) != Some("rs") {
+                    continue;
+                }
+                let src = std::fs::read_to_string(&path).expect("read source");
+                let is_entity_slot =
+                    crate_label == "dotaoss_sim" && rel == std::path::Path::new("engine/entity.rs");
+                if !is_entity_slot {
+                    assert!(
+                        !src.contains(".entities.free("),
+                        "raw .entities.free() forbidden in {crate_label}/src/{}",
                         rel.display()
                     );
+                    if src.contains("free_after_teardown(") {
+                        assert!(
+                            crate_label == "dotaoss_sim"
+                                && rel == std::path::Path::new("game/world.rs"),
+                            "free_after_teardown allowed only in dotaoss_sim/src/game/world.rs, found in {crate_label}/src/{}",
+                            rel.display()
+                        );
+                    }
                 }
             }
         }

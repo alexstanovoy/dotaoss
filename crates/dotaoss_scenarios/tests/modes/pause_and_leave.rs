@@ -53,7 +53,8 @@ fn pause_enforces_7029_early_ban_cooldown_locks_resume_and_max_duration() {
     assert_eq!(PAUSE_RESUME_TICKS, 90);
     assert_eq!(PAUSE_MAX_TICKS, 300 * 30);
 
-    let mut m = Match::new(
+    let mut m = Match::new_with(
+        &dotaoss_world::KITS,
         &four_player_fixed_setup(None, Vec::new()),
         &MatchSecrets::from_seed(401),
     )
@@ -179,7 +180,8 @@ fn pause_enforces_7029_early_ban_cooldown_locks_resume_and_max_duration() {
 
 #[test]
 fn pause_disconnect_episode_lock_is_shared_and_never_rearms() {
-    let mut m = Match::new(
+    let mut m = Match::new_with(
+        &dotaoss_world::KITS,
         &four_player_fixed_setup(None, Vec::new()),
         &MatchSecrets::from_seed(402),
     )
@@ -245,7 +247,8 @@ fn pause_disconnect_episode_lock_is_shared_and_never_rearms() {
 fn disconnect_grace_abandons_at_exact_9000_sim_ticks_and_freezes_while_paused() {
     assert_eq!(DISCONNECT_ABANDON_TICKS, 5 * 60 * 30);
 
-    let mut m = Match::new(
+    let mut m = Match::new_with(
+        &dotaoss_world::KITS,
         &four_player_fixed_setup(Some(DISCONNECT_ABANDON_TICKS), Vec::new()),
         &MatchSecrets::from_seed(403),
     )
@@ -309,7 +312,8 @@ fn leave_in_draft_or_strategy_cancels_match_and_mid_match_forfeits_team() {
             dummy: false,
         },
     ];
-    let mut draft_match = Match::new(
+    let mut draft_match = Match::new_with(
+        &dotaoss_world::KITS,
         &base_setup(
             RulePreset::SoloMid,
             DraftSetup::AllPick(AllPickTimings::standard(seats)),
@@ -334,7 +338,8 @@ fn leave_in_draft_or_strategy_cancels_match_and_mid_match_forfeits_team() {
         }]
     );
 
-    let mut live = Match::new(
+    let mut live = Match::new_with(
+        &dotaoss_world::KITS,
         &four_player_fixed_setup(None, vec![OrderDelay { base: 3, jitter: 0 }; 4]),
         &MatchSecrets::from_seed(405),
     )
@@ -385,7 +390,8 @@ fn host_abandoned_pre_spawn_cancels_abandoned_blocks_say_and_both_team_abandon_e
         DraftSeat::player(SlotId::of::<1>(), Team::Dire),
         DraftSeat::player(SlotId::of::<0>(), Team::Radiant),
     ];
-    let mut pre = Match::new(
+    let mut pre = Match::new_with(
+        &dotaoss_world::KITS,
         &base_setup(
             RulePreset::Default,
             DraftSetup::AllPick(AllPickTimings::standard(seats)),
@@ -401,7 +407,8 @@ fn host_abandoned_pre_spawn_cancels_abandoned_blocks_say_and_both_team_abandon_e
 
     // 2. Both teams abandoning on the same tick via disconnect grace ends Match with winner: None,
     //    and an abandoned seat cannot submit Say.
-    let mut both = Match::new(
+    let mut both = Match::new_with(
+        &dotaoss_world::KITS,
         &four_player_fixed_setup(Some(10), Vec::new()),
         &MatchSecrets::from_seed(406),
     )

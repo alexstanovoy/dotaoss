@@ -6,6 +6,8 @@ use dotaoss_proto::{
     AbilityId as Ab, EntityId, EventKind, HeroId, Inflictor, ObjectiveKind, RuneSet, Team, Ticks,
     UnitKind, UnitView, UpgradeKind, Vec2,
 };
+use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_scenarios::{
     frames,
     helpers::{kill_roshan, pt},

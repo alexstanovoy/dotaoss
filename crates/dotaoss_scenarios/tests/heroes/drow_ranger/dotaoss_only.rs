@@ -2,6 +2,7 @@
 //! property, so each value here was read off live by script and is quoted where it is compared.
 
 use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer, arena_east};
 
 /// The modifiers told on a hero that name one of Drow Ranger's, in order.

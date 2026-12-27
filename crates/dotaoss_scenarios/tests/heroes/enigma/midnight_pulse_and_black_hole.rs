@@ -1,5 +1,6 @@
 //! Section D: E — Midnight Pulse (`enigma_midnight_pulse`) & R — Black Hole (`enigma_black_hole`).
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId, TalentSlot};

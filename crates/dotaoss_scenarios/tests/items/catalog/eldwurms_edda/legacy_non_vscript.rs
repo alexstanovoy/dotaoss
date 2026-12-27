@@ -7,6 +7,7 @@ use dotaoss_proto::{
     AbilityId as Ab, AbilitySlot, EffectId as Ef, Fixed, HeroId, ItemId, ItemSlot, Order,
     RejectReason, Team,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, item};
 
 #[test]

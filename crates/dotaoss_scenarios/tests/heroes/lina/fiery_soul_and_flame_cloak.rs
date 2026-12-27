@@ -1,6 +1,7 @@
 //! Fiery Soul (E) and Aghanim's Scepter Flame Cloak (D) scenarios for Lina.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Vec2};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::{fx, lina_passive_vs_axe};

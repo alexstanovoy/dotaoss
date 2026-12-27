@@ -9,6 +9,7 @@
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 /// Observer Ward stacks charges, spends 1 charge on plant with `1.0s` CD (deleting item at 0

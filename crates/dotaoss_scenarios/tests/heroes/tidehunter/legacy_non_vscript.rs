@@ -5,6 +5,7 @@
 
 use dotaoss_core::{NeutralKind, Talent};
 use dotaoss_proto::{BarrierKind, RuneKind};
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
 
 fn me() -> Seat {

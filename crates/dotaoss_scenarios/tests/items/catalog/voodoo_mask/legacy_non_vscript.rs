@@ -2,6 +2,7 @@
 //! non-shareable ally-mute tests for Voodoo Mask (`item_voodoo_mask`).
 
 use dotaoss_proto::{HeroId, ItemId, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]

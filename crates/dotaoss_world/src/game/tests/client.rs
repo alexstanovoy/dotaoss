@@ -47,7 +47,8 @@ fn seated() -> (LocalMatch, BotSession) {
 
 fn seated_with(options: SessionOptions) -> (LocalMatch, BotSession) {
     let cfg = mid_config();
-    let (local, mut seats) = LocalMatch::new(&cfg, &[OrderDelay::NONE]).expect("a match");
+    let (local, mut seats) =
+        LocalMatch::new_with(&crate::KITS, &cfg, &[OrderDelay::NONE]).expect("a match");
     let mut session = session_with(info_of(&seats[0]), 0, options);
     for message in seats[0].drain(1..) {
         session.ingest(message, &mut ()).expect("folds");
@@ -319,7 +320,7 @@ fn public_lair_timer_uses_death_relative_game_time_and_only_public_team_evidence
         cfg.map = MapId(0);
         cfg.rules = dotaoss_core::default_rules(dotaoss_core::map_of(MapId(0)));
         cfg.rules.objectives = ObjectiveSet::of(ObjectiveKind::Roshan);
-        let mut world = World::for_match(&cfg, cfg.rng());
+        let mut world = World::for_match(&crate::KITS, &cfg, cfg.rng());
         world.creeps_halted = true;
         world.lairs[0].falls = falls - 1;
         let boss = world.lairs[0].unit.expect("boss");

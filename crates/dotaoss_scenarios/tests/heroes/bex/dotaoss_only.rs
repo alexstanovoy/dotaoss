@@ -2,6 +2,7 @@
 //! property, so each value here was read off live by script and is quoted where it is compared.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer, arena_east};
 
 /// The buttons shown, in order.

@@ -2,6 +2,7 @@
 //! amplifications, what is returned of it, and what it takes of the health.
 
 use dotaoss_proto::{DamageKind, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::ab_key as ab;
 use dotaoss_testkit::{DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east};
 

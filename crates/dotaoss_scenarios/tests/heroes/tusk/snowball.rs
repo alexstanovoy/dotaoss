@@ -1,6 +1,7 @@
 //! Snowball (W) + Launch Snowball rank sweep, ally boarding, talents, Linken's/Lotus, BKB, root/leash, and dispels.
 
 use super::*;
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{Interval, arena_offset};
 
 #[test]

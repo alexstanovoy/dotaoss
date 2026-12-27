@@ -4,6 +4,7 @@
 //! pinned by the oracle RED `serrated_shiv_proc_damage_is_reported_as_attack_damage`, not here.
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId, Order, RejectReason, Target};
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_scenarios::helpers::prelude::*;
 use dotaoss_scenarios::helpers::try_use_neutral;
 use dotaoss_testkit::{Interval, TestServer, item};

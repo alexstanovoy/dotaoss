@@ -7,6 +7,7 @@
 #[path = "support/mod.rs"]
 mod support;
 
+use dotaoss_world::LocalMatchKits as _;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};

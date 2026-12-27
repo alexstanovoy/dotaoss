@@ -3,6 +3,7 @@
 //! Manta illusion bouncing, Break, and cancelled attack windup.
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 #[test]

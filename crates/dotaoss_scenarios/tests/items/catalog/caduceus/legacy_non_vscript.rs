@@ -2,6 +2,7 @@
 //! and sellback rules for Caduceus (`item_caduceus`).
 
 use dotaoss_proto::{HeroId, Order, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]

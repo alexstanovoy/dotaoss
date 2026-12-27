@@ -1,6 +1,7 @@
 //! Dota 7.42a (`build 7029`) parity tests for Gunpowder Gauntlets (`item_gunpowder_gauntlets`, T2).
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, item};
 
 mod legacy_non_vscript;

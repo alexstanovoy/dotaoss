@@ -4,6 +4,7 @@
 //! Break preserves earned regen).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_offset};
 
 use dotaoss_scenarios::helpers::fx;

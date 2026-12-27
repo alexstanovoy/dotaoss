@@ -9,7 +9,7 @@ use dotaoss_proto::{Team, Vec2};
 
 use crate::game::World;
 
-pub(super) fn creep_bounty_cases() -> impl Iterator<Item = (String, &'static UnitDef, u32)> {
+pub fn creep_bounty_cases() -> impl Iterator<Item = (String, &'static UnitDef, u32)> {
     let last_lane_step = u32::MAX / (rules::WAVE_PERIOD_TICKS * rules::WAVE_UPGRADE_PERIOD);
     let lane = dotaoss_core::FIXED_UNIT_DEFS
         .into_iter()
@@ -47,7 +47,7 @@ fn capture_creep_bounty_fixture() {
     );
     println!("FIXTURE # Kind | last step | step zero | odd-step increment | even-step increment");
     for (name, def, last_step) in creep_bounty_cases() {
-        let mut world = World::new();
+        let mut world = World::new(&crate::KITS);
         let at = Vec2::from_ints(5000, 5000);
         let neutral = dotaoss_core::NEUTRALS
             .iter()

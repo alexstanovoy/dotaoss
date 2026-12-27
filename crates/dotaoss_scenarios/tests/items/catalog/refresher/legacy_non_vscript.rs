@@ -2,6 +2,7 @@
 //! disassemble, and sellback parity tests for Refresher Orb (`item_refresher`).
 
 use dotaoss_proto::{HeroId, Order, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]

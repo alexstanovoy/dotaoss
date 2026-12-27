@@ -3,6 +3,7 @@
 //! and 550 MS cap for Centaur Warrunner.
 
 use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::{cw_passive_vs_axe, fx};

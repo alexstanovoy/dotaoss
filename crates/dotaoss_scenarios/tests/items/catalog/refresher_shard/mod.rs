@@ -4,6 +4,7 @@
 mod legacy_non_vscript;
 
 use dotaoss_proto::{AbilityId as Ab, ControlKind, Fixed, HeroId, Team, Vec2};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 /// Refresher Shard (`item_refresher_shard`, 1000g unpurchasable, `ITEM_FULLY_SHAREABLE`, 1 charge,

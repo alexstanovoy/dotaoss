@@ -1,0 +1,1029 @@
+use dotaoss_core::heroes::largo::data::{
+    LARGO_AMPHIBIAN_RHAPSODY_V, LARGO_CATCHY_LICK_V, LARGO_CROAK_OF_GENIUS_V, LARGO_ENCORE_V,
+    LARGO_FROGSTOMP_V, LARGO_SONG_DOUBLE_TIME_V, LARGO_SONG_FIGHT_SONG_V,
+    LARGO_SONG_GOOD_VIBRATIONS_V,
+};
+use dotaoss_core::{Dispel, Laying, ModFlags, ModifierKind, rules};
+use dotaoss_proto::{
+    AbilityId, DamageKind, EffectId, Fixed, Inflictor, Period, Target, UnitKind, Vec2,
+};
+use dotaoss_sim::engine::Entity;
+use dotaoss_sim::game::systems::cadence::period_of;
+use dotaoss_sim::game::systems::largo::{
+    FrogstompZone, LickRunePull, MAX_LARGO_FROGSTOMPS, MAX_LARGO_RHAPSODIES, MAX_LARGO_RUNE_PULLS,
+    RhapsodyStance,
+};
+use dotaoss_sim::game::{
+    CastCx, CastResult, Dispel as DispelTarget, DispelPower, Modifier, WENT_OFF, World,
+    push_bounded, retain_state,
+};
+
+#[dotaoss_derive::kit(LargoKit)]
+impl World {
+    fn encore_has_shard_repeat(&self, caster: Entity) -> bool {
+        self.passive_active(caster, AbilityId::ENCORE)
+            && !self.wears_illusion(caster)
+            && self.has_ability_or_innate(caster, AbilityId::ENCORE)
+            && self.lv_int(caster, &LARGO_ENCORE_V.repeat_buff, 0) > 0
+    }
+
+    pub fn encore_repeat(&mut self, caster: Entity, ability: AbilityId, target: Target) {
+        let Target::Unit(id) = target else { return };
+        let Some(original) = self.of_wire(id) else {
+            return;
+        };
+        if !self.encore_has_shard_repeat(caster)
+            || !self.is_non_illusion_hero(original)
+            || self.team.get(original) != self.team.get(caster)
+            || self.push.contains(original)
+            || self.held_by_hook(original)
+            || self.is_out_of_world(original)
+        {
+            return;
+        }
+        let Some(def) =
+            dotaoss_core::ability_def(ability).filter(|def| def.aim == dotaoss_proto::Aim::Unit)
+        else {
+            return;
+        };
+        let inflictor = Some(Inflictor::Ability(ability));
+        let has_buff = self.modifiers.get(original).is_some_and(|mods| {
+            mods.active().any(|held| {
+                held.source == Some(caster)
+                    && held.inflictor == inflictor
+                    && held.ticks_left.is_some()
+                    && dotaoss_core::effect_def(held.kind.effect_id())
+                        .is_some_and(|effect| !effect.harmful)
+            })
+        });
+        if !has_buff {
+            return;
+        }
+        let recipient = if caster == original {
+            let range =
+                self.ability_cast_range(caster, ability, self.carried_level(caster, ability), true);
+            self.nearest_encore_ally(caster, def, range)
+        } else {
+            Some(caster)
+        };
+        if let Some(ally) = recipient
+            && let Some(hooks) = dotaoss_sim::game::ability_hooks(ability)
+        {
+            let target = Target::Unit(dotaoss_sim::game::wire_id(ally));
+            let repeat = CastCx::of(self, caster, ability, target);
+            (hooks.on_cast)(self, repeat);
+        }
+    }
+
+    pub fn encore_repeat_item(
+        &mut self,
+        caster: Entity,
+        (item, def): (dotaoss_proto::ItemId, &dotaoss_core::ItemDef),
+        target: Target,
+    ) {
+        if !self.encore_has_shard_repeat(caster) || self.item_wave_c.reflecting {
+            return;
+        }
+        let original = match target {
+            Target::Unit(id) => self.of_wire(id),
+            Target::None => Some(caster),
+            _ => None,
+        };
+        let Some(original) = original else { return };
+        if !self.is_non_illusion_hero(original)
+            || !self.alive(original)
+            || self.team.get(original) != self.team.get(caster)
+            || self.push.contains(original)
+            || self.held_by_hook(original)
+            || self.is_out_of_world(original)
+        {
+            return;
+        }
+        let recipient = if caster == original {
+            self.nearest_encore_item_ally(caster, def.cast_range)
+        } else {
+            Some(caster)
+        };
+        let Some(ally) = recipient else { return };
+        self.apply_encore_item(caster, ally, (item, def), target);
+    }
+
+    fn apply_encore_item(
+        &mut self,
+        caster: Entity,
+        ally: Entity,
+        (item, def): (dotaoss_proto::ItemId, &dotaoss_core::ItemDef),
+        original_target: Target,
+    ) {
+        let reach = self.reach_of(caster, def.cast_range);
+        let target = Target::Unit(dotaoss_sim::game::wire_id(ally));
+        match def.effect {
+            dotaoss_core::UseSpec::SpellShield(dotaoss_core::SpellShieldSpec::Reflect {
+                duration,
+            }) => {
+                self.dispel(ally, DispelTarget::Debuffs, DispelPower::Basic);
+                self.put_modifier(
+                    ally,
+                    Modifier::new(
+                        ModifierKind::EchoShell,
+                        Some(caster),
+                        Some(Inflictor::Item(item)),
+                        Some(duration),
+                    ),
+                );
+            }
+            dotaoss_core::UseSpec::SpellShield(dotaoss_core::SpellShieldSpec::Block {
+                duration,
+            }) if ally == caster => {
+                self.put_modifier(
+                    ally,
+                    Modifier::new(
+                        ModifierKind::SpellBlock,
+                        Some(caster),
+                        Some(Inflictor::Item(item)),
+                        Some(duration),
+                    ),
+                );
+            }
+            dotaoss_core::UseSpec::Invisibility(spec) if spec.ally_castable => {
+                let _ = self.use_invisibility(caster, item, target, spec, reach);
+            }
+            dotaoss_core::UseSpec::StaticCharge => {
+                let _ = self.cast_static_charge(caster, target, reach);
+            }
+            dotaoss_core::UseSpec::TargetEffect(spec)
+                if !spec.ally_grants.is_empty() && matches!(original_target, Target::Unit(_)) =>
+            {
+                let _ = self.use_target_effect(caster, item, def, spec, target);
+            }
+            dotaoss_core::UseSpec::SoulRelease(spec)
+                if matches!(original_target, Target::Unit(_)) =>
+            {
+                let _ = self.use_soul_release(caster, item, target, spec);
+            }
+            _ => {}
+        }
+    }
+
+    fn nearest_encore_item_ally(&self, caster: Entity, range: i32) -> Option<Entity> {
+        let at = self.pos(caster)?;
+        let reach = self.reach_of(caster, range);
+        self.allies_in_radius(caster, at, reach, false)
+            .into_iter()
+            .filter(|&ally| {
+                ally != caster
+                    && self.is_non_illusion_hero(ally)
+                    && !self.is_escape_boxed(ally)
+                    && !self.blocks_ally_targeting(ally)
+                    && !self.is_out_of_world(ally)
+                    && !self.push.contains(ally)
+                    && !self.held_by_hook(ally)
+                    && self.within_reach(caster, ally, rules::units(reach))
+            })
+            .filter_map(|ally| {
+                self.pos(ally).map(|pos| {
+                    (
+                        ally,
+                        (pos.x - at.x)
+                            .squared_raw()
+                            .saturating_add((pos.y - at.y).squared_raw()),
+                    )
+                })
+            })
+            .min_by_key(|&(ally, distance)| (distance, ally))
+            .map(|(ally, _)| ally)
+    }
+
+    fn nearest_encore_ally(
+        &self,
+        caster: Entity,
+        def: &dotaoss_core::AbilityDef,
+        range: i32,
+    ) -> Option<Entity> {
+        let at = self.pos(caster)?;
+        self.allies_in_radius(caster, at, self.reach_of(caster, range), false)
+            .into_iter()
+            .filter(|&ally| {
+                self.is_non_illusion_hero(ally)
+                    && self.aimable(caster, def, ally)
+                    && !self.blocks_ally_targeting(ally)
+                    && !self.is_out_of_world(ally)
+                    && !self.push.contains(ally)
+                    && !self.held_by_hook(ally)
+                    && self.within_reach(caster, ally, rules::units(self.reach_of(caster, range)))
+            })
+            .filter_map(|ally| {
+                self.pos(ally).map(|pos| {
+                    (
+                        ally,
+                        (pos.x - at.x)
+                            .squared_raw()
+                            .saturating_add((pos.y - at.y).squared_raw()),
+                    )
+                })
+            })
+            .min_by_key(|&(ally, distance)| (distance, ally))
+            .map(|(ally, _)| ally)
+    }
+
+    pub fn groovin_stacks(&self, entity: Entity) -> u16 {
+        self.stacks_of(entity, EffectId::LARGO_GROOVIN)
+    }
+
+    // -------------------------------------------------------------------------
+    // Q — Catchy Lick
+    // -------------------------------------------------------------------------
+
+    pub fn cast_catchy_lick(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
+        if let Some(rune) = self.rune_target(caster, AbilityId::CATCHY_LICK, target) {
+            let adjust = self.consume_ability_charge(caster, AbilityId::CATCHY_LICK)?;
+            self.start_lick_rune_pull(caster, rune, level)?;
+            return Some(adjust);
+        }
+        let uc = self.unit_aimed(cast)?;
+        let on = uc.target;
+        let is_ally = self.team.get(on) == self.team.get(caster);
+        if !is_ally
+            && self.item_wave_c.reflecting
+            && !self.resolve_unit_spell_target(caster, on, AbilityId::CATCHY_LICK, true)
+        {
+            return WENT_OFF;
+        }
+        let cd_adjust = self.consume_ability_charge(caster, AbilityId::CATCHY_LICK)?;
+        let polarity = if is_ally {
+            DispelTarget::Debuffs
+        } else {
+            DispelTarget::Buffs
+        };
+        let dispelled = self.dispel(on, polarity, DispelPower::Basic);
+        if dispelled {
+            self.ensure_stats(on);
+            self.grant_catchy_lick_regen(caster, level);
+        }
+        if is_ally || !self.blocks_instant_effect(on, false) {
+            self.pull_catchy_lick_target(caster, on, uc.from, uc.to, is_ally, level);
+        }
+        if !is_ally {
+            let dmg = self.lv_int(caster, &LARGO_CATCHY_LICK_V.damage, level);
+            self.hits.push_back(
+                dotaoss_sim::game::Hit::spell_damage(
+                    Some(caster),
+                    Some(Inflictor::Ability(AbilityId::CATCHY_LICK)),
+                    on,
+                    dmg,
+                    DamageKind::Magical,
+                )
+                .with_effect(dotaoss_sim::game::HitEffect::CatchyLick { rank: level as u8 }),
+            );
+        }
+        Some(cd_adjust)
+    }
+
+    /// The rune `target` names, when `caster` may take it with `ability`: seen, free and in reach.
+    pub fn rune_target(
+        &self,
+        caster: Entity,
+        ability: AbilityId,
+        target: Target,
+    ) -> Option<Entity> {
+        let Target::Unit(id) = target else {
+            return None;
+        };
+        let rune = self.of_wire(id)?;
+        let side = *self.team.get(caster)?;
+        let level = self.carried_level(caster, ability);
+        let range = self.ability_cast_range(caster, ability, level, false);
+        let reach = rules::units(self.reach_of(caster, range) + rules::CAST_RANGE_MOTION_BUFFER);
+        (self.rune.contains(rune)
+            && self.shows(side, rune)
+            && !self.rune_is_dragged(rune)
+            && self.within_reach(caster, rune, reach))
+        .then_some(rune)
+    }
+
+    fn start_lick_rune_pull(&mut self, caster: Entity, rune: Entity, level: usize) -> Option<()> {
+        let (start, end) = (self.pos(rune)?, self.pos(caster)?);
+        let duration = self.lv_ticks(caster, &LARGO_CATCHY_LICK_V.pull_duration, level);
+        if self.largo.rune_pulls.len() == MAX_LARGO_RUNE_PULLS {
+            self.largo.rune_pulls.remove(0);
+        }
+        if let Some(held) = self.rune.get_mut(rune) {
+            held.away = true;
+        }
+        let end = self.resolve_landing_for(rune, end).at;
+        self.largo.rune_pulls.push(LickRunePull {
+            caster,
+            rune,
+            start,
+            end,
+            start_tick: self.tick,
+            duration: duration.max(1),
+        });
+        Some(())
+    }
+
+    fn tick_lick_runes(&mut self) {
+        retain_state!(self.largo.rune_pulls, |pull| {
+            if !self.entities.contains(pull.rune) {
+                return false;
+            }
+            let Some(transform) = self.transform.get_mut(pull.rune) else {
+                return false;
+            };
+            let age = (self.tick - pull.start_tick).min(pull.duration) as i32;
+            let duration = pull.duration as i32;
+            let lerp = |start: Fixed, end: Fixed| Fixed {
+                raw: start.raw
+                    + (((i64::from(end.raw) - i64::from(start.raw)) * i64::from(age))
+                        / i64::from(duration)) as i32,
+            };
+            transform.step_to(Vec2 {
+                x: lerp(pull.start.x, pull.end.x),
+                y: lerp(pull.start.y, pull.end.y),
+            });
+            age < duration
+        });
+    }
+
+    fn grant_catchy_lick_regen(&mut self, caster: Entity, level: usize) {
+        let dur = self.lv_ticks(caster, &LARGO_CATCHY_LICK_V.buff_duration, level);
+        self.lay_stat_mod(
+            caster,
+            ModifierKind::stat_mod(
+                EffectId::LARGO_CATCHY_LICK_BUFF,
+                self.laid_stat(EffectId::LARGO_CATCHY_LICK_BUFF, caster, level)
+                    .delta,
+                Default::default(),
+            ),
+            caster,
+            AbilityId::CATCHY_LICK,
+            dur,
+        );
+    }
+
+    fn pull_catchy_lick_target(
+        &mut self,
+        caster: Entity,
+        on: Entity,
+        from: Vec2,
+        to: Vec2,
+        is_ally: bool,
+        level: usize,
+    ) {
+        let pull = if is_ally {
+            &LARGO_CATCHY_LICK_V.pull_distance_ally
+        } else {
+            &LARGO_CATCHY_LICK_V.pull_distance
+        };
+        if from == to {
+            return;
+        }
+        let aim =
+            dotaoss_core::move_towards(to, from, rules::units(self.lv_int(caster, pull, level)));
+        let duration = self.lv_ticks(caster, &LARGO_CATCHY_LICK_V.pull_duration, level);
+        self.start_ability_motion(on, caster, AbilityId::CATCHY_LICK, aim, duration, 0);
+    }
+
+    // -------------------------------------------------------------------------
+    // W — Frogstomp
+    // -------------------------------------------------------------------------
+
+    pub fn cast_frogstomp(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (_, center, _) = self.point_aimed(cast)?;
+        let radius = self.lv_int(caster, &LARGO_FROGSTOMP_V.radius, level);
+        let total = self.lv_int(caster, &LARGO_FROGSTOMP_V.total_ticks, level) as u8;
+        let interval = self
+            .lv_ticks(caster, &LARGO_FROGSTOMP_V.stomp_interval, level)
+            .max(1) as u16;
+        let delay = self
+            .lv_ticks(caster, &LARGO_FROGSTOMP_V.delay, level)
+            .max(1) as u16;
+        push_bounded(
+            &mut self.largo.frogstomps,
+            MAX_LARGO_FROGSTOMPS,
+            FrogstompZone {
+                caster,
+                center,
+                level: level as u8,
+                active: false,
+                radius,
+                stomps_left: total,
+                period: period_of(interval),
+                next_stomp_ticks: delay,
+            },
+        );
+        WENT_OFF
+    }
+
+    fn execute_frogstomp_pulse(&mut self, zone: FrogstompZone) {
+        let lvl = usize::from(zone.level);
+        let dmg = self.lv_int(zone.caster, &LARGO_FROGSTOMP_V.damage_per_stomp, lvl);
+        let stun_ticks = self
+            .lv_ticks(zone.caster, &LARGO_FROGSTOMP_V.stun_duration, lvl)
+            .max(1);
+        for enemy in self.enemy_area_targets(
+            zone.caster,
+            zone.center,
+            dotaoss_sim::game::Radius::aoe(zone.radius),
+            true,
+        ) {
+            self.magic_hit(zone.caster, AbilityId::FROGSTOMP, enemy, dmg);
+            self.lay_stat_mod(
+                enemy,
+                ModifierKind::Stunned,
+                zone.caster,
+                AbilityId::FROGSTOMP,
+                stun_ticks,
+            );
+        }
+    }
+
+    fn refresh_frogstomp_slow(&mut self, zone: FrogstompZone) {
+        let slow = self
+            .laid_stat(
+                EffectId::LARGO_FROGSTOMP_SLOW,
+                zone.caster,
+                usize::from(zone.level),
+            )
+            .delta;
+        for enemy in self.enemy_area_targets(
+            zone.caster,
+            zone.center,
+            dotaoss_sim::game::Radius::aoe(zone.radius),
+            true,
+        ) {
+            self.lay_stat_mod(
+                enemy,
+                ModifierKind::stat_mod(EffectId::LARGO_FROGSTOMP_SLOW, slow, Default::default()),
+                zone.caster,
+                AbilityId::FROGSTOMP,
+                2,
+            );
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // E — Croak of Genius
+    // -------------------------------------------------------------------------
+
+    pub fn cast_croak_of_genius(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
+        self.apply_croak_buff(caster, uc.target, level);
+        WENT_OFF
+    }
+
+    fn apply_croak_buff(&mut self, caster: Entity, recipient: Entity, level: usize) {
+        let dur = self.lv_ticks(caster, &LARGO_CROAK_OF_GENIUS_V.duration, level);
+        self.put_stat_modifier(
+            recipient,
+            Modifier::new(
+                ModifierKind::Marker {
+                    effect: EffectId::LARGO_CROAK_OF_GENIUS_BUFF,
+                },
+                Some(caster),
+                Some(Inflictor::Ability(AbilityId::CROAK_OF_GENIUS)),
+                Some(dur),
+            )
+            .with_cached_radius(Some(level as i32)),
+        );
+    }
+
+    pub fn on_mana_spent_largo(&mut self, spender: Entity, mana_spent: i32) {
+        let reduction = self.lv_ticks(spender, &LARGO_CROAK_OF_GENIUS_V.duration_reduction, 0);
+        if mana_spent <= 0 {
+            return;
+        }
+        let Some(mods) = self.modifiers.get_mut(spender) else {
+            return;
+        };
+        let mut changed = false;
+        for held in mods.iter_mut().filter(|h| h.ticks_left != Some(0)) {
+            if held.kind.effect_id() == EffectId::LARGO_CROAK_OF_GENIUS_BUFF
+                && held.source != Some(spender)
+                && let Some(left) = held.ticks_left.get()
+            {
+                held.ticks_left = dotaoss_sim::game::OptTicks::some(left.saturating_sub(reduction));
+                changed = true;
+            }
+        }
+        if changed {
+            self.ensure_stats(spender);
+        }
+    }
+
+    #[inline(never)]
+    pub fn on_damage_largo(&mut self, felt: &[dotaoss_sim::game::Landed]) {
+        for hit in felt {
+            let Some(source) = hit.source else { continue };
+            if hit.amount <= 0 || hit.removal || hit.reflected {
+                continue;
+            }
+            if hit.fatal
+                && let dotaoss_sim::game::HitEffect::CatchyLick { rank } = hit.effect
+                && self.alive(source)
+            {
+                self.grant_catchy_lick_regen(source, usize::from(rank));
+            }
+            if hit.spell_amp_eligible() && self.team.get(source) != self.team.get(hit.target) {
+                self.on_spell_damage_largo(
+                    source,
+                    hit.target,
+                    hit.dealt_damage.health(),
+                    hit.inflictor,
+                );
+            }
+        }
+    }
+
+    fn on_spell_damage_largo(
+        &mut self,
+        attacker: Entity,
+        victim: Entity,
+        dealt: Fixed,
+        inflictor: Option<Inflictor>,
+    ) {
+        if dealt <= Fixed::ZERO || inflictor == Some(Inflictor::Ability(AbilityId::CROAK_OF_GENIUS))
+        {
+            return;
+        }
+        let Some((caster, level)) = self.modifiers.get(attacker).and_then(|m| {
+            m.active().find_map(|h| {
+                (h.kind.effect_id() == EffectId::LARGO_CROAK_OF_GENIUS_BUFF).then(|| {
+                    (
+                        h.source.unwrap_or(attacker),
+                        self.modifiers.cached_radius(h).unwrap_or(0).max(0) as usize,
+                    )
+                })
+            })
+        }) else {
+            return;
+        };
+        let max_dist = self.lv_int(caster, &LARGO_CROAK_OF_GENIUS_V.max_distance, level);
+        if let (Some(ap), Some(vp)) = (self.pos(attacker), self.pos(victim))
+            && !ap.within(vp, rules::units(max_dist))
+        {
+            return;
+        }
+        let pct = self.lv_int(caster, &LARGO_CROAK_OF_GENIUS_V.damage_portion_pct, level);
+        let dur_secs = self
+            .lv_int(caster, &LARGO_CROAK_OF_GENIUS_V.damage_duration, level)
+            .max(1);
+        let per_sec = dealt.mul_ratio(pct, 100 * dur_secs).max(Fixed::ONE);
+        let (per_sec, fraction) =
+            Modifier::split_damage_amount(dotaoss_core::Damage::fixed(per_sec));
+        let hp_pct = self.lv_int(caster, &LARGO_CROAK_OF_GENIUS_V.damage_hp_pct, level);
+        let duration = dur_secs as u32 * rules::TICKS_PER_SECOND;
+        self.put_modifier(
+            victim,
+            Modifier::from_delta(
+                ModifierKind::periodic(
+                    EffectId::LARGO_CROAK_OF_GENIUS_DEBUFF,
+                    Period::SECOND,
+                    per_sec,
+                    DamageKind::Magical,
+                    false,
+                    true,
+                    self.tick,
+                    dotaoss_core::PeriodicStats::ZERO,
+                    Default::default(),
+                ),
+                Some(caster),
+                Some(Inflictor::Ability(AbilityId::CROAK_OF_GENIUS)),
+                Some(duration),
+            )
+            .with_damage_fraction(fraction)
+            .with_cached_radius(Some(hp_pct)),
+        );
+    }
+
+    // -------------------------------------------------------------------------
+    // R — Amphibian Rhapsody & 3 Rhythm Songs
+    // -------------------------------------------------------------------------
+
+    pub fn toggle_amphibian_rhapsody(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        if !self.alive(caster) {
+            return None;
+        }
+        if self.is_in_amphibian_rhapsody(caster) {
+            self.end_amphibian_rhapsody(caster);
+            return WENT_OFF;
+        }
+        let interval = self
+            .lv_ticks(caster, &LARGO_AMPHIBIAN_RHAPSODY_V.rhythm_interval, level)
+            .max(1) as u16;
+        let grace = self
+            .lv_ticks(
+                caster,
+                &LARGO_AMPHIBIAN_RHAPSODY_V.rhythm_grace_period,
+                level,
+            )
+            .max(1) as u16;
+        self.apply_ability_mod(
+            caster,
+            ModifierKind::Marker {
+                effect: EffectId::LARGO_AMPHIBIAN_RHAPSODY,
+            },
+            Some(caster),
+            AbilityId::AMPHIBIAN_RHAPSODY,
+            None,
+        );
+        if self.largo.rhapsodies.len() >= MAX_LARGO_RHAPSODIES {
+            self.end_amphibian_rhapsody(self.largo.rhapsodies[0].caster);
+        }
+        self.largo.rhapsodies.push(RhapsodyStance {
+            caster,
+            level: level as u8,
+            beat_timer: grace,
+            beat_interval: interval,
+            grace_ticks: grace,
+            strummed_this_beat: 0,
+            first_song_this_beat: None,
+            strummed: false,
+        });
+        if let Some(book) = self.abilities.get_mut(caster) {
+            let r_lvl = (level + 1) as u8;
+            for slot in &mut book.slots {
+                if Self::is_largo_song(slot.id) {
+                    slot.level = r_lvl;
+                }
+            }
+        }
+        self.ensure_stats(caster);
+        WENT_OFF
+    }
+
+    pub fn end_amphibian_rhapsody(&mut self, caster: Entity) {
+        self.largo.rhapsodies.retain(|r| r.caster != caster);
+        let removed = self.remove_effect(
+            caster,
+            dotaoss_sim::game::RemovalReason::Expired,
+            EffectId::LARGO_AMPHIBIAN_RHAPSODY,
+        );
+        if removed > 0 {
+            self.ensure_stats(caster);
+        }
+    }
+
+    fn set_groovin_stacks(&mut self, caster: Entity, level: usize, stacks: u16) {
+        self.remove_effect(
+            caster,
+            dotaoss_sim::game::RemovalReason::Replaced,
+            EffectId::LARGO_GROOVIN,
+        );
+        if stacks == 0 {
+            self.ensure_stats(caster);
+            return;
+        }
+        let max_stacks = self.lv_int(caster, &LARGO_AMPHIBIAN_RHAPSODY_V.max_stacks, level) as u16;
+        let linger = self.lv_ticks(caster, &LARGO_AMPHIBIAN_RHAPSODY_V.stack_duration, level);
+        self.lay_stat_mod(
+            caster,
+            ModifierKind::stacks_mod(
+                EffectId::LARGO_GROOVIN,
+                Dispel::No,
+                stacks.min(max_stacks.max(1)),
+                max_stacks.max(1),
+                self.laid_stat(EffectId::LARGO_GROOVIN, caster, level).delta,
+            ),
+            caster,
+            AbilityId::AMPHIBIAN_RHAPSODY,
+            linger,
+        );
+        if !self.largo.groovin_casters.contains(&caster)
+            && self.largo.groovin_casters.len() < MAX_LARGO_RHAPSODIES
+        {
+            self.largo.groovin_casters.push(caster);
+        }
+    }
+
+    pub fn cast_largo_song(&mut self, cast: CastCx) -> CastResult {
+        let (caster, song) = (cast.caster, cast.ability);
+        let r_idx = self
+            .largo
+            .rhapsodies
+            .iter()
+            .position(|r| r.caster == caster)?;
+        let stance = self.largo.rhapsodies[r_idx];
+        let lvl = usize::from(stance.level);
+        let double_song = self.lv_int(caster, &LARGO_AMPHIBIAN_RHAPSODY_V.double_song, lvl) > 0;
+        let max_per_beat = if double_song { 2 } else { 1 };
+        let on_beat = stance.beat_timer <= stance.grace_ticks * 2;
+        if !on_beat
+            || stance.strummed_this_beat >= max_per_beat
+            || stance.first_song_this_beat == Some(song)
+        {
+            return WENT_OFF;
+        }
+        let is_double_strum = stance.strummed_this_beat == 1 && double_song;
+        {
+            let st = &mut self.largo.rhapsodies[r_idx];
+            st.strummed_this_beat += 1;
+            st.strummed = true;
+            if st.first_song_this_beat.is_none() {
+                st.first_song_this_beat = Some(song);
+            }
+        }
+        if !stance.strummed {
+            self.lay_down_arms_to_strum(caster);
+        }
+        // The second song of a chord counts the stacks he had before it.
+        let stacks = self.groovin_stacks(caster);
+        self.set_groovin_stacks(caster, lvl, stacks.saturating_add(1));
+        let Some(pos) = self.pos(caster) else {
+            return WENT_OFF;
+        };
+        let radius = self.lv_int(caster, &LARGO_AMPHIBIAN_RHAPSODY_V.radius, lvl);
+        match song {
+            AbilityId::LARGO_SONG_FIGHT_SONG => {
+                self.apply_fight_song(caster, pos, radius, lvl);
+            }
+            AbilityId::LARGO_SONG_DOUBLE_TIME => self.apply_double_time(caster, pos, radius, lvl),
+            AbilityId::LARGO_SONG_GOOD_VIBRATIONS => {
+                self.apply_good_vibrations(caster, pos, radius, lvl)
+            }
+            _ => {}
+        }
+        if is_double_strum
+            && (song == AbilityId::LARGO_SONG_FIGHT_SONG
+                || stance.first_song_this_beat == Some(AbilityId::LARGO_SONG_FIGHT_SONG))
+        {
+            let bonus = self.lv_int(caster, &LARGO_SONG_FIGHT_SONG_V.damage_per_stack, lvl)
+                * i32::from(stacks);
+            self.fight_song_damage(caster, pos, radius, bonus);
+        }
+        WENT_OFF
+    }
+
+    fn lay_down_arms_to_strum(&mut self, caster: Entity) {
+        self.remove_effect(
+            caster,
+            dotaoss_sim::game::RemovalReason::Replaced,
+            EffectId::LARGO_AMPHIBIAN_RHAPSODY,
+        );
+        self.apply_ability_mod(
+            caster,
+            ModifierKind::state(EffectId::LARGO_AMPHIBIAN_RHAPSODY, ModFlags::DISARMED),
+            Some(caster),
+            AbilityId::AMPHIBIAN_RHAPSODY,
+            None,
+        );
+    }
+
+    fn apply_fight_song(&mut self, caster: Entity, pos: Vec2, radius: i32, lvl: usize) {
+        let burst = self.lv_int(caster, &LARGO_SONG_FIGHT_SONG_V.burst_damage, lvl);
+        self.fight_song_damage(caster, pos, radius, burst);
+        let spell_amp = self
+            .laid_stat(EffectId::LARGO_FIGHT_SONG_BUFF, caster, lvl)
+            .delta;
+        let dur = self.lv_ticks(caster, &LARGO_SONG_FIGHT_SONG_V.battle_burst_duration, lvl);
+        for ally in self.allies_in_radius(caster, pos, radius, true) {
+            if self.kind.get(ally) != Some(&UnitKind::Hero) {
+                continue;
+            }
+            self.put_stat_modifier(
+                ally,
+                Modifier::from_delta(
+                    ModifierKind::stat_mod(
+                        EffectId::LARGO_FIGHT_SONG_BUFF,
+                        spell_amp,
+                        Default::default(),
+                    ),
+                    Some(caster),
+                    Some(Inflictor::Ability(AbilityId::LARGO_SONG_FIGHT_SONG)),
+                    Some(dur),
+                )
+                .with_cached_radius(Some(lvl as i32)),
+            );
+        }
+    }
+
+    fn fight_song_damage(&mut self, caster: Entity, pos: Vec2, radius: i32, damage: i32) {
+        if damage <= 0 {
+            return;
+        }
+        for enemy in
+            self.enemy_area_targets(caster, pos, dotaoss_sim::game::Radius::aoe(radius), true)
+        {
+            self.magic_hit(caster, AbilityId::LARGO_SONG_FIGHT_SONG, enemy, damage);
+        }
+    }
+
+    fn apply_double_time(&mut self, caster: Entity, pos: Vec2, radius: i32, lvl: usize) {
+        let haste = self
+            .laid_stat(EffectId::LARGO_DOUBLE_TIME_BUFF, caster, lvl)
+            .delta;
+        let dur = self.lv_ticks(
+            caster,
+            &LARGO_SONG_DOUBLE_TIME_V.movement_burst_duration,
+            lvl,
+        );
+        let sr_dur = self.lv_ticks(
+            caster,
+            &LARGO_SONG_DOUBLE_TIME_V.slow_resistance_burst_duration,
+            lvl,
+        );
+        for ally in self.allies_in_radius(caster, pos, radius, true) {
+            self.lay_mod(
+                ally,
+                ModifierKind::stat_mod(EffectId::LARGO_DOUBLE_TIME_BUFF, haste, Default::default()),
+                caster,
+                AbilityId::LARGO_SONG_DOUBLE_TIME,
+                dur,
+            );
+            self.put_stat_modifier(
+                ally,
+                Modifier::from_delta(
+                    ModifierKind::state(EffectId::LARGO_DOUBLE_TIME_SLOWRES, Default::default()),
+                    Some(caster),
+                    Some(Inflictor::Ability(AbilityId::LARGO_SONG_DOUBLE_TIME)),
+                    Some(sr_dur),
+                )
+                .with_cached_radius(Some(lvl as i32)),
+            );
+        }
+    }
+
+    fn apply_good_vibrations(&mut self, caster: Entity, pos: Vec2, radius: i32, lvl: usize) {
+        let heal_amt = self.lv_int(caster, &LARGO_SONG_GOOD_VIBRATIONS_V.heal_burst, lvl);
+        for ally in self.allies_in_radius(caster, pos, radius, true) {
+            if self.kind.get(ally) != Some(&UnitKind::Hero) {
+                continue;
+            }
+            self.heal_from_ability(
+                caster,
+                ally,
+                AbilityId::LARGO_SONG_GOOD_VIBRATIONS,
+                Fixed::from_int(heal_amt),
+            );
+        }
+    }
+
+    pub fn on_attack_landed_largo(&mut self, by: Entity, on: Entity, dealt: dotaoss_core::Damage) {
+        if dealt == dotaoss_core::Damage::ZERO
+            || self.structure(on)
+            || self.kind.get(on) == Some(&UnitKind::Ward)
+        {
+            return;
+        }
+        let Some((caster, level)) = self.modifiers.get(by).and_then(|m| {
+            m.active().find_map(|h| {
+                (h.kind.effect_id() == EffectId::LARGO_FIGHT_SONG_BUFF).then(|| {
+                    (
+                        h.source.unwrap_or(by),
+                        self.modifiers.cached_radius(h).unwrap_or(0).max(0) as usize,
+                    )
+                })
+            })
+        }) else {
+            return;
+        };
+        let bonus_pct = self.lv_int(caster, &LARGO_SONG_FIGHT_SONG_V.magic_damage_bonus, level);
+        let extra = dealt.percent(bonus_pct).health();
+        if extra > Fixed::ZERO {
+            self.hits.push_back(dotaoss_sim::game::Hit::spell_damage(
+                Some(by),
+                Some(Inflictor::Ability(AbilityId::LARGO_SONG_FIGHT_SONG)),
+                on,
+                extra,
+                DamageKind::Magical,
+            ));
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Per-tick (split cleanly <= 70 LOC each) & Teardown
+    // -------------------------------------------------------------------------
+
+    #[inline(never)]
+    pub fn tick_largo(&mut self) {
+        if self.largo.is_idle() {
+            return;
+        }
+        self.tick_frogstomps();
+        self.tick_lick_runes();
+        self.tick_largo_rhapsodies();
+        self.tick_groovin_ally_armors();
+    }
+
+    fn tick_frogstomps(&mut self) {
+        if self.largo.frogstomps.is_empty() {
+            return;
+        }
+        let mut zones = std::mem::take(&mut self.largo.frogstomps);
+        let mut kept = Vec::with_capacity(zones.len());
+        for mut z in zones.drain(..) {
+            if z.stomps_left == 0 {
+                continue;
+            }
+            z.next_stomp_ticks = z.next_stomp_ticks.saturating_sub(1);
+            if z.next_stomp_ticks == 0 {
+                self.execute_frogstomp_pulse(z);
+                z.active = true;
+                z.stomps_left -= 1;
+                z.next_stomp_ticks = z.period.nearest_ticks();
+            }
+            if z.active {
+                self.refresh_frogstomp_slow(z);
+            }
+            if z.stomps_left > 0 {
+                kept.push(z);
+            }
+        }
+        self.largo.frogstomps = kept;
+    }
+
+    fn tick_largo_rhapsodies(&mut self) {
+        if self.largo.rhapsodies.is_empty() {
+            return;
+        }
+        let mut list = std::mem::take(&mut self.largo.rhapsodies);
+        let mut kept = Vec::with_capacity(list.len());
+        for mut rh in list.drain(..) {
+            if !self.alive(rh.caster) {
+                continue;
+            }
+            rh.beat_timer += 1;
+            if rh.beat_timer >= rh.beat_interval {
+                rh.beat_timer = 0;
+                if rh.strummed_this_beat == 0 {
+                    let cur = self.groovin_stacks(rh.caster);
+                    if cur > 0 {
+                        self.set_groovin_stacks(rh.caster, usize::from(rh.level), cur - 1);
+                    }
+                }
+                rh.strummed_this_beat = 0;
+                rh.first_song_this_beat = None;
+            }
+            kept.push(rh);
+        }
+        self.largo.rhapsodies = kept;
+    }
+
+    fn tick_groovin_ally_armors(&mut self) {
+        retain_state!(self.largo.groovin_casters, |&mut caster| {
+            if !self.alive(caster) || self.groovin_stacks(caster) == 0 {
+                return false;
+            }
+            let lvl = usize::from(
+                self.carried_level(caster, AbilityId::AMPHIBIAN_RHAPSODY)
+                    .saturating_sub(1),
+            );
+            self.pulse_groovin_ally_armor(caster, lvl);
+            true
+        });
+    }
+
+    fn pulse_groovin_ally_armor(&mut self, caster: Entity, lvl: usize) {
+        let ally_pct = self.lv_int(caster, &LARGO_AMPHIBIAN_RHAPSODY_V.armor_ally_pct, lvl);
+        let stacks = i32::from(self.groovin_stacks(caster));
+        if ally_pct <= 0 || stacks <= 0 {
+            return;
+        }
+        let Some(pos) = self.pos(caster) else {
+            return;
+        };
+        let ally_armor = {
+            let values = self.caster_values(caster);
+            let laying = Laying::new(lvl, &values).with_stacks(stacks as u16);
+            Self::effect_stat(EffectId::LARGO_GROOVIN_ALLY_ARMOR, &laying).delta
+        };
+        let radius = self.lv_int(caster, &LARGO_AMPHIBIAN_RHAPSODY_V.radius, lvl);
+        for ally in self.allies_in_radius(caster, pos, radius, false) {
+            self.lay_stat_mod(
+                ally,
+                ModifierKind::stat_mod(
+                    EffectId::LARGO_GROOVIN_ALLY_ARMOR,
+                    ally_armor,
+                    Default::default(),
+                ),
+                caster,
+                AbilityId::AMPHIBIAN_RHAPSODY,
+                15,
+            );
+        }
+    }
+
+    #[inline(never)]
+    pub fn teardown_largo(&mut self, entity: Entity, full: bool) {
+        self.end_amphibian_rhapsody(entity);
+        self.largo
+            .rune_pulls
+            .retain(|r| r.rune != entity && (!full || r.caster != entity));
+        if full {
+            self.largo.frogstomps.retain(|f| f.caster != entity);
+            self.largo.groovin_casters.retain(|&c| c != entity);
+            self.remove_modifiers_where(entity, dotaoss_sim::game::RemovalReason::Teardown, |h| {
+                matches!(
+                    h.kind.effect_id(),
+                    EffectId::LARGO_GROOVIN
+                        | EffectId::LARGO_CROAK_OF_GENIUS_BUFF
+                        | EffectId::LARGO_CATCHY_LICK_BUFF
+                )
+            });
+        }
+    }
+}

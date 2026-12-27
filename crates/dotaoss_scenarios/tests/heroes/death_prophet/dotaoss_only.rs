@@ -4,6 +4,7 @@
 //! those a dedicated build 7029 server holds at the same moment of the same scenario: `GetName`,
 //! `GetStackCount` and `GetDuration` of its modifiers.
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId};

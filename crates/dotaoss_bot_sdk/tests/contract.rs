@@ -1,6 +1,7 @@
 //! Contract tests for the `dotaoss_bot_sdk` crate (`Bot`, `BotSession`, `Memory`,
 //! `estimate`, admission legality, deterministic seeding, and replay parity).
 
+use dotaoss_world::LocalMatchKits as _;
 use std::io::Cursor;
 use std::num::NonZeroU64;
 

@@ -3,6 +3,7 @@
 //! Shadow Blade, Silver Edge, Dust of Appearance, Gem of True Sight, Smoke of Deceit,
 //! Phase Boots, Gleipnir, and Nullifier interactions.
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_core::{NeutralKind, effect_def, facing_gap};

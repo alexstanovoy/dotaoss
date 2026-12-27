@@ -2,6 +2,7 @@ use dotaoss_bot_sdk::BotSession;
 use dotaoss_client::{AckPolicy, Ingested, MatchStatic, SessionOptions};
 use dotaoss_core::{Catalogue, DOTA_ID, rules_for};
 use dotaoss_proto::{HeroId, MapId, Pick, RulePreset, ServerMsg, SlotId, Team, TickMode, Vec2};
+use dotaoss_world::LocalMatchKits as _;
 use dotaoss_world::local::{LocalMatch, LocalMessage};
 use dotaoss_world::{MatchConfig, OrderDelay, SpawnModifier};
 

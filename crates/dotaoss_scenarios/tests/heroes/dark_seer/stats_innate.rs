@@ -1,6 +1,7 @@
 //! Base stats (every level 1..=30), L10L armor talent, and Aggrandize innate tests for Dark Seer.
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer};
 
 use super::ds_passive_vs;

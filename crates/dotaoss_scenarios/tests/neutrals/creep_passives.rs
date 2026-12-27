@@ -5,6 +5,8 @@ use dotaoss_proto::{
     AbilityId, ControlKind, DamageKind, EntityId, Fixed, HeroId, ItemId, StatusFlags, Team, Ticks,
     Vec2,
 };
+use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east,
 };

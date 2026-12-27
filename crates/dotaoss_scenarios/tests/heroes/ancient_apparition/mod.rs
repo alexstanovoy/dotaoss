@@ -31,6 +31,7 @@ mod touch_blast;
 
 use dotaoss_core::NeutralKind;
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot, Vec2};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_offset};
 
 pub(super) const DIRE_FOUNTAIN: Vec2 = Vec2::from_ints(16368, 15808);

@@ -91,7 +91,8 @@ fn five_vs_five_setup() -> MatchSetup {
 fn post_horn_laning_window_stays_within_alloc_budget() {
     let setup = five_vs_five_setup();
     let secrets = MatchSecrets::from_seed(0x5050_6666_u64);
-    let mut game = Match::new(&setup, &secrets).expect("valid 5v5 setup");
+    let mut game =
+        Match::new_with(&dotaoss_world::KITS, &setup, &secrets).expect("valid 5v5 setup");
 
     // Advance past the horn + 40 seconds (1200 ticks) so multiple lane waves have spawned,
     // met in all three lanes, fought, launched ranged projectiles, and warmed projection buffers.

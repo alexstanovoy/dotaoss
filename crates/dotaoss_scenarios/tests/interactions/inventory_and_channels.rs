@@ -1,6 +1,7 @@
 //! What ends a channel and what goes on beside one, and what a hero wears and learns at the edges
 //! of its life.
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{ControlKind, DamageKind, Fixed, HeroId, Team, Vec2};

@@ -1,6 +1,7 @@
 //! Base stats, level 1–30 growth, and Admiral's Rum innate tests for Kunkka (7.42a build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
 
 use super::{fx, kk_passive_vs, kk_vs};

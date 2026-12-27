@@ -17,6 +17,7 @@ use dotaoss_proto::StatusFlags as Sf;
 use dotaoss_proto::Target;
 use dotaoss_proto::Team;
 use dotaoss_proto::Vec2;
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::ab_key as ab;
 use dotaoss_scenarios::helpers::fountain;
 use dotaoss_scenarios::helpers::has_ev;

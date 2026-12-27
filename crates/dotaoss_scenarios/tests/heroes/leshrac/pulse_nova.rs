@@ -2,6 +2,7 @@
 //! live rank-up/talent while ON, BKB, Silence/Stun, Kaya drop, Manta illusion, and TP Scroll.
 
 use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, ItemId, TalentSlot, Vec2};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, SeatHandle, TestServer, arena_east, offset,
 };

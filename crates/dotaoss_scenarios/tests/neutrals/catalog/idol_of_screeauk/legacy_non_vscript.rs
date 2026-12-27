@@ -5,6 +5,7 @@
 //! and multi-swing stochastic evasion counting.
 
 use dotaoss_proto::{DamageKind, HeroId, StatusFlags};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, item};
 
 #[test]

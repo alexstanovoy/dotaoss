@@ -13,7 +13,11 @@ use dotaoss_proto::{
     UnitView, Vec2, WorldView,
 };
 
-pub(crate) fn stats() -> Stats {
+#[allow(
+    dead_code,
+    reason = "shared test fixture helper also used by sim tests"
+)]
+pub fn stats() -> Stats {
     Stats {
         max_hp: Fixed::from_int(20),
         max_mana: Fixed::from_int(20),
@@ -126,24 +130,24 @@ pub(crate) fn stats() -> Stats {
     }
 }
 
-pub(crate) fn health(hp: i32) -> Health {
+pub fn health(hp: i32) -> Health {
     Health {
         hp: Fixed::from_int(hp),
     }
 }
 
-pub(crate) fn config() -> MatchConfig {
+pub fn config() -> MatchConfig {
     config_on(MapId(1))
 }
 
 /// [`config`] on another map with its default rules. Select both together: changing
 /// only `map` retains the previous map's rules after their split in 2f459989.
-pub(crate) fn config_on(map: MapId) -> MatchConfig {
+pub fn config_on(map: MapId) -> MatchConfig {
     config_with_rules(map, dotaoss_proto::RulePreset::Default)
 }
 
 /// [`config`] on another map and rule preset.
-pub(crate) fn config_with_rules(map: MapId, preset: dotaoss_proto::RulePreset) -> MatchConfig {
+pub fn config_with_rules(map: MapId, preset: dotaoss_proto::RulePreset) -> MatchConfig {
     MatchConfig {
         starting_gold_lost: Vec::new(),
         economy_events: Vec::new(),
@@ -172,36 +176,36 @@ pub(crate) fn config_with_rules(map: MapId, preset: dotaoss_proto::RulePreset) -
 }
 
 /// Sets one of a hero's ability slots to a level.
-pub(crate) fn set_level(world: &mut World, hero: Entity, slot: usize, level: u8) {
+pub fn set_level(world: &mut World, hero: Entity, slot: usize, level: u8) {
     world.abilities.get_mut(hero).expect("a kit").slots[slot].level = level;
 }
 
 /// Steps a world `ticks` times.
-pub(crate) fn run(world: &mut World, ticks: u32) {
+pub fn run(world: &mut World, ticks: u32) {
     for _ in 0..ticks {
         world.step();
     }
 }
 
 /// A match on [`config`] and its one hero, before any tick.
-pub(crate) fn match_hero() -> (World, Entity) {
-    let world = World::for_match(&config(), config().rng());
+pub fn match_hero() -> (World, Entity) {
+    let world = World::for_match(&crate::KITS, &config(), config().rng());
     let hero = world.seats[0].unit.expect("stood up");
     (world, hero)
 }
 
 /// Shadow Fiend against Shadow Fiend: Radiant in seat 0, Dire in seat 1.
-pub(crate) fn fiend_against_fiend() -> Vec<Pick> {
+pub fn fiend_against_fiend() -> Vec<Pick> {
     picks(&[Team::Radiant, Team::Dire])
 }
 
 /// A Radiant hero of the plain kind for seat 0, unseated.
-pub(crate) fn hero_at(world: &mut World, at: Vec2) -> Entity {
+pub fn hero_at(world: &mut World, at: Vec2) -> Entity {
     world.spawn_hero(Team::Radiant, at, SlotId::of::<0>(), HeroId::SHADOW_FIEND)
 }
 
 /// A Radiant hero of one kind sat in a fresh seat 0 with no gold.
-pub(crate) fn seated_hero(world: &mut World, at: Vec2, hero: HeroId) -> Entity {
+pub fn seated_hero(world: &mut World, at: Vec2, hero: HeroId) -> Entity {
     let unit = world.spawn_hero(Team::Radiant, at, SlotId::of::<0>(), hero);
     let mut seat = Seat::new(
         SlotId::of::<0>(),
@@ -216,7 +220,7 @@ pub(crate) fn seated_hero(world: &mut World, at: Vec2, hero: HeroId) -> Entity {
 }
 
 /// A hero of the plain kind sat in a fresh seat of a side with no gold.
-pub(crate) fn seat_hero(world: &mut World, slot: u8, team: Team, at: Vec2) -> Entity {
+pub fn seat_hero(world: &mut World, slot: u8, team: Team, at: Vec2) -> Entity {
     let slot = SlotId::new(slot).expect("test seat slot fits");
     let hero = world.spawn_hero(team, at, slot, HeroId::SHADOW_FIEND);
     let mut seat = Seat::new(slot, team, HeroId::SHADOW_FIEND, 0, rules::STASH_SLOTS);
@@ -226,7 +230,7 @@ pub(crate) fn seat_hero(world: &mut World, slot: u8, team: Team, at: Vec2) -> En
 }
 
 /// What the death the events tell of paid its killer.
-pub(crate) fn paid(events: &[Event]) -> Option<i32> {
+pub fn paid(events: &[Event]) -> Option<i32> {
     events.iter().find_map(|event| match event.kind() {
         EventKind::Died { bounty, .. } => bounty,
         _ => None,
@@ -234,7 +238,7 @@ pub(crate) fn paid(events: &[Event]) -> Option<i32> {
 }
 
 /// A unit as a side's view shows it, or the full view for `None`.
-pub(crate) fn shown(world: &World, side: Option<Team>, unit: Entity) -> UnitView {
+pub fn shown(world: &World, side: Option<Team>, unit: Entity) -> UnitView {
     let view = side.map_or_else(|| world.view_full(), |team| world.view(team));
     view.units
         .into_iter()
@@ -244,14 +248,14 @@ pub(crate) fn shown(world: &World, side: Option<Team>, unit: Entity) -> UnitView
 
 /// What a replay shows `team` of `world` as it stands: the fogless snapshot and the side facts
 /// the recording keeps beside it, projected with the handles the world's own views carry.
-pub(crate) fn replay_view(world: &World, team: Team) -> WorldView {
+pub fn replay_view(world: &World, team: Team) -> WorldView {
     let raw = world.view_full();
     let facts = world.side_facts(&raw, &mut ProjectScratch::default());
     dotaoss_core::projection::project_view_for_team(&raw, team, Some(&facts))
 }
 
 /// Who an entity is mid-swing at, if it is mid-swing at all.
-pub(crate) fn swinging(world: &World, entity: Entity) -> Option<Entity> {
+pub fn swinging(world: &World, entity: Entity) -> Option<Entity> {
     match world.action.get(entity).map(|action| action.state) {
         Some(ActionState::Attack {
             target,
@@ -262,7 +266,7 @@ pub(crate) fn swinging(world: &World, entity: Entity) -> Option<Entity> {
 }
 
 /// A creep of a side with a mind of its own.
-pub(crate) fn thinking_creep_of(world: &mut World, team: Team, at: Vec2) -> Entity {
+pub fn thinking_creep_of(world: &mut World, team: Team, at: Vec2) -> Entity {
     let creep = world.spawn_unit(&MELEE_CREEP, team, at);
     world.lane_ai.insert(
         creep,
@@ -279,7 +283,7 @@ pub(crate) fn thinking_creep_of(world: &mut World, team: Team, at: Vec2) -> Enti
 }
 
 /// Seat 0 gives its hero an order, and the world advances one tick.
-pub(crate) fn seat_order(world: &mut World, order: Order) -> Vec<Event> {
+pub fn seat_order(world: &mut World, order: Order) -> Vec<Event> {
     world.advance_trusted(&[Command::unit(
         SlotId::of::<0>(),
         None,
@@ -291,24 +295,24 @@ pub(crate) fn seat_order(world: &mut World, order: Order) -> Vec<Event> {
 }
 
 /// Seat 0 gives a seat-level order, and the world advances one tick.
-pub(crate) fn seat_seat_order(world: &mut World, order: dotaoss_proto::SeatOrder) -> Vec<Event> {
+pub fn seat_seat_order(world: &mut World, order: dotaoss_proto::SeatOrder) -> Vec<Event> {
     world.advance_trusted(&[Command::seat(SlotId::of::<0>(), order, 0).into()])
 }
 
 /// Seat 0 executes a cheat, and the world advances one tick.
-pub(crate) fn seat_cheat(world: &mut World, cheat: dotaoss_proto::Cheat) -> Vec<Event> {
+pub fn seat_cheat(world: &mut World, cheat: dotaoss_proto::Cheat) -> Vec<Event> {
     world.advance_trusted(&[Command::cheat(SlotId::of::<0>(), None, cheat, 0).into()])
 }
 
 /// Seat 0 casts one of its hero's slots, and the world advances one tick.
-pub(crate) fn cast(world: &mut World, slot: u8, target: Target) -> Vec<Event> {
+pub fn cast(world: &mut World, slot: u8, target: Target) -> Vec<Event> {
     let slot = button_of_book_slot(world, 0, slot);
     seat_order(world, Order::Cast { slot, target })
 }
 
 /// A spot with nothing standing within 800 units, and hero-sized room from
 /// 100 west to 700 east of it, 200 either side.
-pub(crate) fn an_empty_spot(world: &World) -> Vec2 {
+pub fn an_empty_spot(world: &World) -> Vec2 {
     for row in 0..16 {
         for step in 0..60 {
             let at = Vec2::from_ints(5600 + step * 100, 6000 + row * 200);
@@ -335,7 +339,7 @@ pub(crate) fn an_empty_spot(world: &World) -> Vec2 {
 }
 
 /// Puts an effect with no source on a unit for `ticks` ticks.
-pub(crate) fn put_on(
+pub fn put_on(
     world: &mut World,
     entity: Entity,
     kind: impl Into<dotaoss_core::DeltaModifier>,
@@ -348,7 +352,7 @@ pub(crate) fn put_on(
 }
 
 /// Lays one item in a hero's first slot.
-pub(crate) fn hand_item(world: &mut World, hero: Entity, item: ItemId, charges: u8) {
+pub fn hand_item(world: &mut World, hero: Entity, item: ItemId, charges: u8) {
     let owner = world.owner.get(hero).copied().unwrap_or(SlotId::of::<0>());
     let mut stack = fresh_stack(item, charges);
     stack.owner = owner;
@@ -358,7 +362,7 @@ pub(crate) fn hand_item(world: &mut World, hero: Entity, item: ItemId, charges: 
 }
 
 /// An untouched stack of one item for seat 0.
-pub(crate) fn fresh_stack(item: ItemId, charges: u8) -> ItemStack {
+pub fn fresh_stack(item: ItemId, charges: u8) -> ItemStack {
     ItemStack {
         touched: false,
         life: 0,
@@ -366,12 +370,12 @@ pub(crate) fn fresh_stack(item: ItemId, charges: u8) -> ItemStack {
     }
 }
 
-pub(crate) fn slot_of(world: &World, hero: Entity, at: usize) -> Option<ItemStack> {
+pub fn slot_of(world: &World, hero: Entity, at: usize) -> Option<ItemStack> {
     world.inventory.get(hero).and_then(|bag| bag.slots[at])
 }
 
 /// The standing structure at a spot, however it is guarded.
-pub(crate) fn structure_at(world: &World, pos: Vec2) -> Entity {
+pub fn structure_at(world: &World, pos: Vec2) -> Entity {
     world
         .entities
         .iter()
@@ -387,13 +391,13 @@ pub(crate) fn structure_at(world: &World, pos: Vec2) -> Entity {
 }
 
 /// Whether the structure at a spot may be struck.
-pub(crate) fn open_at(world: &World, pos: Vec2) -> bool {
+pub fn open_at(world: &World, pos: Vec2) -> bool {
     let it = structure_at(world, pos);
     !world.stats.get(it).expect("settled").invulnerable
 }
 
 /// Takes a structure at a spot down the way a fight would.
-pub(crate) fn fell_at(world: &mut World, pos: Vec2) {
+pub fn fell_at(world: &mut World, pos: Vec2) {
     let it = structure_at(world, pos);
     let mut events = Vec::new();
     world.bury(vec![(it, None)], &mut events);
@@ -401,12 +405,12 @@ pub(crate) fn fell_at(world: &mut World, pos: Vec2) {
 }
 
 /// Magic damage told of on one unit.
-pub(crate) fn burns_on(events: &[Event], unit: Entity) -> Vec<i32> {
+pub fn burns_on(events: &[Event], unit: Entity) -> Vec<i32> {
     blows_on(events, unit, DamageKind::Magical)
 }
 
 /// What each blow of `dealt` damage in `events` took from `unit`.
-pub(crate) fn blows_on(events: &[Event], unit: Entity, dealt: DamageKind) -> Vec<i32> {
+pub fn blows_on(events: &[Event], unit: Entity, dealt: DamageKind) -> Vec<i32> {
     events
         .iter()
         .filter_map(|event| match event.kind() {
@@ -422,7 +426,7 @@ pub(crate) fn blows_on(events: &[Event], unit: Entity, dealt: DamageKind) -> Vec
 }
 
 /// Shadow Fiend picks for `teams`, numbered `SlotId(0..teams.len())`.
-pub(crate) fn picks(teams: &[Team]) -> Vec<Pick> {
+pub fn picks(teams: &[Team]) -> Vec<Pick> {
     teams
         .iter()
         .enumerate()
@@ -436,24 +440,24 @@ pub(crate) fn picks(teams: &[Team]) -> Vec<Pick> {
 
 /// Shared `N`-seat [`crate::local::LocalMatch`] test driver tracking snapshots, events,
 /// rejections, match end, and optional wire recordings.
-pub(crate) struct LocalDriver<const N: usize> {
-    pub(crate) local: crate::local::LocalMatch,
-    pub(crate) seq: u32,
-    pub(crate) views: [dotaoss_proto::WorldView; N],
-    pub(crate) events: [Vec<EventKind>; N],
-    pub(crate) rejected: [Vec<RejectReason>; N],
-    pub(crate) wire: [Vec<u8>; N],
-    pub(crate) record_wire: bool,
-    pub(crate) over: Option<Team>,
+pub struct LocalDriver<const N: usize> {
+    pub local: crate::local::LocalMatch,
+    pub seq: u32,
+    pub views: [dotaoss_proto::WorldView; N],
+    pub events: [Vec<EventKind>; N],
+    pub rejected: [Vec<RejectReason>; N],
+    pub wire: [Vec<u8>; N],
+    pub record_wire: bool,
+    pub over: Option<Team>,
 }
 
 impl<const N: usize> LocalDriver<N> {
-    pub(crate) fn new(cfg: &MatchConfig, recorded: bool, record_wire: bool) -> Self {
+    pub fn new(cfg: &MatchConfig, recorded: bool, record_wire: bool) -> Self {
         let delays = [crate::game::OrderDelay::NONE; N];
         let (local, opening) = if recorded {
-            crate::local::LocalMatch::new_recorded(cfg, &delays)
+            crate::local::LocalMatch::new_recorded_with(&crate::KITS, cfg, &delays)
         } else {
-            crate::local::LocalMatch::new(cfg, &delays)
+            crate::local::LocalMatch::new_with(&crate::KITS, cfg, &delays)
         }
         .expect("a match");
         let mut driver = Self {
@@ -470,7 +474,7 @@ impl<const N: usize> LocalDriver<N> {
         driver
     }
 
-    pub(crate) fn take(&mut self, streams: Vec<Vec<dotaoss_proto::ServerMsg>>) {
+    pub fn take(&mut self, streams: Vec<Vec<dotaoss_proto::ServerMsg>>) {
         for (seat, stream) in streams.into_iter().enumerate() {
             self.events[seat].clear();
             self.rejected[seat].clear();
@@ -494,7 +498,7 @@ impl<const N: usize> LocalDriver<N> {
         }
     }
 
-    pub(crate) fn step_naming(&mut self, orders: [&[(Option<dotaoss_proto::EntityId>, Order)]; N]) {
+    pub fn step_naming(&mut self, orders: [&[(Option<dotaoss_proto::EntityId>, Order)]; N]) {
         let seen = dotaoss_proto::Tick::new(self.local.tick());
         let out: [Vec<dotaoss_proto::OutgoingOrder>; N] = std::array::from_fn(|seat| {
             orders[seat]
@@ -517,7 +521,7 @@ impl<const N: usize> LocalDriver<N> {
         self.take(streams);
     }
 
-    pub(crate) fn step_recorded(&mut self, orders: [&[dotaoss_proto::RecordedOrder]; N]) {
+    pub fn step_recorded(&mut self, orders: [&[dotaoss_proto::RecordedOrder]; N]) {
         let seen = dotaoss_proto::Tick::new(self.local.tick());
         let out: [Vec<dotaoss_proto::OutgoingOrder>; N] = std::array::from_fn(|seat| {
             orders[seat]
@@ -538,19 +542,14 @@ impl<const N: usize> LocalDriver<N> {
         self.take(streams);
     }
 
-    pub(crate) fn give(
-        &mut self,
-        seat: usize,
-        unit: Option<dotaoss_proto::EntityId>,
-        order: Order,
-    ) {
+    pub fn give(&mut self, seat: usize, unit: Option<dotaoss_proto::EntityId>, order: Order) {
         let given = [(unit, order)];
         let mut orders: [&[(Option<dotaoss_proto::EntityId>, Order)]; N] = [&[]; N];
         orders[seat] = &given;
         self.step_naming(orders);
     }
 
-    pub(crate) fn give_cheat(
+    pub fn give_cheat(
         &mut self,
         seat: usize,
         unit: Option<dotaoss_proto::EntityId>,
@@ -565,19 +564,19 @@ impl<const N: usize> LocalDriver<N> {
         self.step_recorded(orders);
     }
 
-    pub(crate) fn run(&mut self, ticks: u32) {
+    pub fn run(&mut self, ticks: u32) {
         for _ in 0..ticks {
             self.step_naming([&[]; N]);
         }
     }
 
-    pub(crate) fn view(&self, seat: usize) -> &dotaoss_proto::WorldView {
+    pub fn view(&self, seat: usize) -> &dotaoss_proto::WorldView {
         &self.views[seat]
     }
 }
 
 /// Minimal internal white-box arena fixture for `dotaoss_server --lib` unit tests.
-pub(crate) struct HeroTestFixture {
+pub struct HeroTestFixture {
     pub world: World,
     pub hero: Entity,
     pub foe: Entity,
@@ -610,7 +609,8 @@ impl HeroTestFixture {
                 Ab::FINGER_OF_DEATH,
             ),
         ];
-        let mut world = World::new_ability_draft(&config, &kits).expect("draft match");
+        let mut world =
+            World::new_ability_draft(&crate::KITS, &config, &kits).expect("draft match");
         let hero = world.seats[0].unit.expect("drafting hero");
         let foe = world.seats[1].unit.expect("opponent");
         let mid = Vec2::from_ints(9000, 9000);
@@ -672,7 +672,7 @@ impl HeroTestFixture {
     }
 
     pub fn new(hero_id: HeroId, enemy_offset: i32) -> Self {
-        let mut world = World::new();
+        let mut world = World::new(&crate::KITS);
         world.all_vision = true;
         let mid = Vec2::from_ints(9000, 9000);
         let hero = spawn_seated(&mut world, 0, Team::Radiant, hero_id, mid);
@@ -786,7 +786,7 @@ impl HeroTestFixture {
     }
 }
 
-pub(crate) fn projected_slot(world: &World, unit: Entity, id: AbilityId) -> AbilitySlot {
+pub fn projected_slot(world: &World, unit: Entity, id: AbilityId) -> AbilitySlot {
     let view = world.view_full();
     let unit = view
         .units
@@ -801,7 +801,7 @@ pub(crate) fn projected_slot(world: &World, unit: Entity, id: AbilityId) -> Abil
     AbilitySlot::new(index as u8).expect("projected ability slot fits")
 }
 
-pub(crate) fn face_toward(world: &mut World, unit: Entity, toward: Vec2) {
+pub fn face_toward(world: &mut World, unit: Entity, toward: Vec2) {
     let at = world.pos(unit).expect("the unit stands");
     world
         .transform
@@ -819,13 +819,7 @@ fn face_each_other(world: &mut World, one: Entity, other: Entity) {
     face_toward(world, other, one_at);
 }
 
-pub(crate) fn spawn_seated(
-    world: &mut World,
-    slot: u8,
-    team: Team,
-    hero: HeroId,
-    at: Vec2,
-) -> Entity {
+pub fn spawn_seated(world: &mut World, slot: u8, team: Team, hero: HeroId, at: Vec2) -> Entity {
     let slot = SlotId::new(slot).expect("test seat slot fits");
     let unit = world.spawn_hero(team, at, slot, hero);
     let mut seat = Seat::new(slot, team, hero, 0, rules::STASH_SLOTS);
@@ -834,7 +828,7 @@ pub(crate) fn spawn_seated(
     unit
 }
 
-pub(crate) fn order_for(world: &mut World, slot: u8, order: Order) {
+pub fn order_for(world: &mut World, slot: u8, order: Order) {
     let slot = SlotId::new(slot).expect("test seat slot fits");
     world.advance_trusted(&[
         Command::unit(slot, None, order, dotaoss_proto::QueueMode::Now, 0).into(),
@@ -846,7 +840,7 @@ pub(crate) fn order_for(world: &mut World, slot: u8, order: Order) {
     );
 }
 
-pub(crate) fn cheat_for(world: &mut World, slot: u8, cheat: dotaoss_proto::Cheat) {
+pub fn cheat_for(world: &mut World, slot: u8, cheat: dotaoss_proto::Cheat) {
     let slot = SlotId::new(slot).expect("test seat slot fits");
     world.advance_trusted(&[Command::cheat(slot, None, cheat, 0).into()]);
     assert!(
@@ -875,7 +869,7 @@ fn button_of_book_slot(world: &World, seat: u8, book_slot: u8) -> AbilitySlot {
     }
 }
 
-pub(crate) fn cast_for(world: &mut World, slot: u8, ability: u8, target: Target) {
+pub fn cast_for(world: &mut World, slot: u8, ability: u8, target: Target) {
     let caster = world
         .seats
         .get(usize::from(slot))
@@ -900,11 +894,11 @@ pub(crate) fn cast_for(world: &mut World, slot: u8, ability: u8, target: Target)
     );
 }
 
-pub(crate) fn stats_of(world: &World, entity: Entity) -> Stats {
+pub fn stats_of(world: &World, entity: Entity) -> Stats {
     *world.stats.get(entity).expect("stats")
 }
 
-pub(crate) fn give_item(world: &mut World, unit: Entity, owner: SlotId, item: ItemId) {
+pub fn give_item(world: &mut World, unit: Entity, owner: SlotId, item: ItemId) {
     let stack = ItemStack::bought(item, owner, world.tick).expect("valid item");
     let bag = world.inventory.get_mut(unit).expect("inventory");
     let slot = bag
@@ -917,7 +911,7 @@ pub(crate) fn give_item(world: &mut World, unit: Entity, owner: SlotId, item: It
     world.refresh_stats();
 }
 
-pub(crate) fn set_level_and_skills(
+pub fn set_level_and_skills(
     world: &mut World,
     hero: Entity,
     hero_level: u8,
@@ -948,7 +942,7 @@ pub(crate) fn set_level_and_skills(
     }
 }
 
-pub(crate) fn grant_talent(world: &mut World, hero: Entity, talent: Talent) {
+pub fn grant_talent(world: &mut World, hero: Entity, talent: Talent) {
     let book = world.abilities.get_mut(hero).expect("book");
     let tree = book.tree.expect("talent tree");
     let idx = tree
@@ -962,29 +956,29 @@ pub(crate) fn grant_talent(world: &mut World, hero: Entity, talent: Talent) {
     world.refresh_stats();
 }
 
-pub(crate) fn grant_scepter(world: &mut World, hero: Entity) {
+pub fn grant_scepter(world: &mut World, hero: Entity) {
     world.grant_upgrade_on(hero, dotaoss_core::HeroUpgrade::Scepter);
     world.refresh_stats();
 }
 
-pub(crate) fn grant_shard(world: &mut World, hero: Entity) {
+pub fn grant_shard(world: &mut World, hero: Entity) {
     world.grant_upgrade_on(hero, dotaoss_core::HeroUpgrade::Shard);
     world.refresh_stats();
 }
 
-pub(crate) fn step_ticks(world: &mut World, ticks: u32) {
+pub fn step_ticks(world: &mut World, ticks: u32) {
     for _ in 0..ticks {
         world.advance_trusted(&[]);
     }
 }
 
-pub(crate) fn spawn_creep(world: &mut World, team: Team, pos: Vec2) -> Entity {
+pub fn spawn_creep(world: &mut World, team: Team, pos: Vec2) -> Entity {
     let creep = world.spawn_unit(&MELEE_CREEP, team, pos);
     world.refresh_stats();
     creep
 }
 
-pub(crate) fn push_attack_hit(world: &mut World, attacker: Entity, target: Entity, amount: i32) {
+pub fn push_attack_hit(world: &mut World, attacker: Entity, target: Entity, amount: i32) {
     let mut hit = Hit::spell_damage(Some(attacker), None, target, amount, DamageKind::Physical)
         .at_share(rules::NOMINAL_BP);
     hit.attack = true;
@@ -993,14 +987,14 @@ pub(crate) fn push_attack_hit(world: &mut World, attacker: Entity, target: Entit
     world.step();
 }
 
-pub(crate) fn full_mana(world: &mut World, entity: Entity) {
+pub fn full_mana(world: &mut World, entity: Entity) {
     let max = world.stats.get(entity).expect("stats").max_mana;
     if let Some(mp) = world.mana.get_mut(entity) {
         mp.mana = max;
     }
 }
 
-pub(crate) fn give_item_key(world: &mut World, hero: Entity, slot: usize, key: &str) -> ItemId {
+pub fn give_item_key(world: &mut World, hero: Entity, slot: usize, key: &str) -> ItemId {
     let item = dotaoss_core::item_by_key(key).unwrap_or_else(|| panic!("missing item {key}"));
     let owner = world
         .seats
@@ -1014,7 +1008,7 @@ pub(crate) fn give_item_key(world: &mut World, hero: Entity, slot: usize, key: &
     item
 }
 
-pub(crate) fn give_item_slot(world: &mut World, hero: Entity, item: ItemId) -> usize {
+pub fn give_item_slot(world: &mut World, hero: Entity, item: ItemId) -> usize {
     let slot_id = world.owner.get(hero).copied().unwrap_or(SlotId::of::<0>());
     let def = dotaoss_core::item_def(item).expect("item registered");
     let stack = ItemStack::granted(item, slot_id, world.tick, def.charges);

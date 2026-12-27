@@ -1,6 +1,7 @@
 //! Ensnare (W), Reel In (D, incl. Scepter BKB / `unwired.txt`), and Rip Tide (E) tests for Naga Siren.
 
 use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId, ItemId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
 };

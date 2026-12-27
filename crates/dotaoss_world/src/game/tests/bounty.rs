@@ -23,7 +23,7 @@ fn one_kill(world: &mut World, def: &'static UnitDef, upgrades: u32) -> (i32, i3
 }
 
 fn spread(def: &'static UnitDef, upgrades: u32, kills: i32) -> (i32, i32, i32, i32) {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     seat_hero(&mut world, 0, Team::Radiant, Vec2::from_ints(5000, 5000));
     let (mut low, mut high, mut sum, mut xp) = (i32::MAX, i32::MIN, 0, 0);
     for _ in 0..kills {

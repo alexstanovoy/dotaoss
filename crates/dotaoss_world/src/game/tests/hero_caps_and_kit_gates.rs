@@ -455,7 +455,8 @@ mod meepo {
         let mut config = super::super::local::mid_config();
         config.picks[0].hero = HeroId::MEEPO;
         config.cheats = true;
-        let (mut local, _) = crate::local::LocalMatch::new(&config, &[]).expect("local match");
+        let (mut local, _) =
+            crate::local::LocalMatch::new_with(&crate::KITS, &config, &[]).expect("local match");
         let cheats = [
             Cheat::StartGame,
             Cheat::Levels { count: 25 },

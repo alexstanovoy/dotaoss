@@ -227,6 +227,7 @@ mod huskar {
 /// Internal draft-budget and rocket capacity invariant tests for Clockwerk.
 /// Behavioral hero tests live in `crates/dotaoss_scenarios/tests/heroes_o_s/rattletrap.rs`.
 mod rattletrap {
+    use crate::kits::RattletrapKit as _;
     use dotaoss_proto::{AbilityId as Ab, DraftedKit, HeroId, Pick, SlotId, Target, Team};
 
     use super::super::support::{HeroTestFixture, grant_scepter};

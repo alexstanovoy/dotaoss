@@ -3,6 +3,7 @@
 //! excludes Wrath of God green damage).
 
 use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 use dotaoss_scenarios::helpers::fx;

@@ -2,6 +2,7 @@
 //! (`item_polliwog_charm`).
 
 use dotaoss_proto::{HeroId, ItemSlot, Order, RejectReason};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, Seat, TestServer, item, neutral_tier_of};
 
 #[test]

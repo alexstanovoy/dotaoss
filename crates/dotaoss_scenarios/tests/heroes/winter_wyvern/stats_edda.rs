@@ -1,6 +1,7 @@
 //! Base stats (L1–L30), L10L damage talent, and Eldwurm's Edda innate for Winter Wyvern.
 
 use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer};
 
 use super::fx;

@@ -1,6 +1,7 @@
 //! Runes on the Dota 7.42a map: spawn schedules, fog/event privacy, pickup/attack orders,
 //! per-rune effects, cheat spawning, stacked-Bounty ring geometry, and disjoint behavior.
 
+use dotaoss_scenarios::Build as _;
 use std::collections::{BTreeSet, HashSet};
 
 use dotaoss_core::{DOTA_ID, POWER_ROTATION, RUNE_SPACING, map_of, rules};

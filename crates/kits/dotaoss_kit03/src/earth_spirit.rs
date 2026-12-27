@@ -1,0 +1,1304 @@
+use dotaoss_core::heroes::earth_spirit::data::{
+    EARTH_SPIRIT_BOULDER_SMASH, EARTH_SPIRIT_GEOMAGNETIC_GRIP, EARTH_SPIRIT_PETRIFY,
+};
+use dotaoss_core::heroes::earth_spirit::data::{
+    EARTH_SPIRIT_BOULDER_SMASH_V, EARTH_SPIRIT_GEOMAGNETIC_GRIP_V, EARTH_SPIRIT_MAGNETIZE_V,
+    EARTH_SPIRIT_PETRIFY_V, EARTH_SPIRIT_ROLLING_BOULDER_V, EARTH_SPIRIT_STONE_CALLER_V,
+};
+use dotaoss_core::heroes::earth_spirit::{
+    GEOMAGNETIC_GRIP_HERO_STOP, MAGNETIZE_BEATS_PER_INTERVAL, ROLLING_BOULDER_PAST_HERO,
+};
+use dotaoss_core::{
+    Damage, ModFlags, ModifierKind, StatDelta, clamp_to_map, move_towards, per_tick, percent_to_bp,
+    point_along, rules,
+};
+use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Vec2};
+use dotaoss_sim::engine::Entity;
+use dotaoss_sim::game::systems::earth_spirit::{
+    EarthSpiritUnit, KickParams, PETRIFY_EFFECTS, step_in_dir,
+};
+use dotaoss_sim::game::systems::ground_wave::unit_dir_milli;
+use dotaoss_sim::game::{
+    CastCx, CastResult, CooldownAdjust, GeomagneticPull, Hit, KickedStone, MAX_EARTH_SPIRIT_KICKS,
+    MAX_EARTH_SPIRIT_PETRIFIES, MAX_EARTH_SPIRIT_PULLS, MAX_EARTH_SPIRIT_ROLLS, MAX_STONE_REMNANTS,
+    MAX_STONE_REMNANTS_PER_OWNER, MagnetizeClock, Modifier, PetrifyState, RemovalReason,
+    RollingBoulderState, StoneRemnant, WENT_OFF, World, plain, wire_id,
+};
+
+#[dotaoss_derive::kit(EarthSpiritKit)]
+impl World {
+    pub fn earth_spirit_cast_range(
+        &self,
+        caster: Entity,
+        ability: AbilityId,
+        level: usize,
+        target: Target,
+    ) -> Option<i32> {
+        let mark = match target {
+            Target::Unit(id) => self.of_wire(id),
+            _ => None,
+        };
+        let allied = mark.is_some_and(|on| self.team.get(on) == self.team.get(caster));
+        let range = match ability {
+            AbilityId::BOULDER_SMASH => {
+                let search =
+                    self.lv_aoe(caster, &EARTH_SPIRIT_BOULDER_SMASH_V.rock_search_aoe, level);
+                if mark.is_some_and(|on| self.earth_spirit_petrified(on)) {
+                    search
+                } else if matches!(target, Target::Pos(_))
+                    && self.pos(caster).is_some_and(|from| {
+                        self.find_nearest_stone(from, search).is_some()
+                            || self
+                                .find_nearest_petrified(caster, ability, from, search)
+                                .is_some()
+                    })
+                {
+                    self.lv_int(caster, &EARTH_SPIRIT_BOULDER_SMASH_V.rock_distance, level)
+                } else {
+                    EARTH_SPIRIT_BOULDER_SMASH.cast_range[0]
+                }
+            }
+            AbilityId::GEOMAGNETIC_GRIP
+                if allied && mark.is_some_and(|on| !self.earth_spirit_petrified(on)) =>
+            {
+                self.lv_int(
+                    caster,
+                    &EARTH_SPIRIT_GEOMAGNETIC_GRIP_V.cast_range_heroes,
+                    level,
+                )
+            }
+            AbilityId::GEOMAGNETIC_GRIP => {
+                let ranges = EARTH_SPIRIT_GEOMAGNETIC_GRIP.cast_range;
+                ranges[level.min(ranges.len() - 1)]
+            }
+            AbilityId::PETRIFY if allied => {
+                self.lv_int(caster, &EARTH_SPIRIT_PETRIFY_V.ally_cast_range, level)
+            }
+            AbilityId::PETRIFY => EARTH_SPIRIT_PETRIFY.cast_range[0],
+            _ => return None,
+        };
+        Some(range)
+    }
+
+    fn earth_spirit_petrified(&self, unit: Entity) -> bool {
+        self.has_effect(unit, EffectId::EARTH_SPIRIT_PETRIFIED)
+            || (!self.is_debuff_immune(unit)
+                && self.has_effect(unit, EffectId::EARTH_SPIRIT_PETRIFIED_ENEMY))
+    }
+
+    fn earth_spirit_unit(
+        &self,
+        caster: Entity,
+        ability: AbilityId,
+        unit: Entity,
+    ) -> Option<EarthSpiritUnit> {
+        let allied = self.team.get(unit)? == self.team.get(caster)?;
+        let petrified = self.earth_spirit_petrified(unit);
+        let status = dotaoss_proto::StatusFlags {
+            bits: (u32::from(self.rooted(unit)) * dotaoss_proto::StatusFlags::ROOTED)
+                | (u32::from(self.leashed(unit)) * dotaoss_proto::StatusFlags::LEASHED),
+        };
+        if !self.alive(caster)
+            || !self.alive(unit)
+            || dotaoss_core::cast_unit_refusal(ability, unit == caster, allied, status).is_some()
+            || (!self.item_wave_c.reflecting && !self.can_see_of(caster, unit))
+            || (allied && caster != unit && self.blocks_ally_targeting(unit))
+            || !self.spell_reaches(ability, unit)
+            || (!allied && self.blocks_instant_effect(unit, false))
+            || self
+                .stats
+                .get(unit)
+                .is_none_or(|s| s.out_of_world || (s.invulnerable && !petrified))
+            || !dotaoss_core::ability_def(ability)?
+                .targets
+                .takes(*self.kind.get(unit)?, allied)
+        {
+            return None;
+        }
+        let eligible = match ability {
+            AbilityId::BOULDER_SMASH => unit != caster || petrified,
+            AbilityId::GEOMAGNETIC_GRIP => {
+                unit != caster && (allied || petrified) && !self.locked_in_place(unit)
+            }
+            AbilityId::PETRIFY => self.is_hero(unit),
+            _ => false,
+        };
+        eligible.then_some(EarthSpiritUnit {
+            entity: unit,
+            allied,
+            petrified,
+        })
+    }
+
+    fn earth_spirit_unit_in_reach(
+        &self,
+        caster: Entity,
+        ability: AbilityId,
+        level: usize,
+        unit: Entity,
+    ) -> Option<EarthSpiritUnit> {
+        let target = self.earth_spirit_unit(caster, ability, unit)?;
+        let range =
+            self.earth_spirit_cast_range(caster, ability, level, Target::Unit(wire_id(unit)))?;
+        let reach = self.reach_of(caster, range) + rules::CAST_RANGE_MOTION_BUFFER;
+        (self.item_wave_c.reflecting || self.within_reach(caster, unit, rules::units(reach)))
+            .then_some(target)
+    }
+
+    fn find_nearest_stone(&self, center: Vec2, radius: i32) -> Option<usize> {
+        let lim = rules::units(radius.max(0));
+        self.earth_spirit
+            .stones
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| self.alive(s.id) && s.pos.within(center, lim))
+            .min_by_key(|(_, s)| (s.pos.distance_squared(center), s.id))
+            .map(|(i, _)| i)
+    }
+
+    fn find_nearest_petrified(
+        &self,
+        caster: Entity,
+        ability: AbilityId,
+        center: Vec2,
+        radius: i32,
+    ) -> Option<Entity> {
+        let reach = rules::units(radius);
+        self.earth_spirit
+            .petrifies
+            .iter()
+            .filter_map(|p| {
+                let unit = self.earth_spirit_unit(caster, ability, p.target)?;
+                let at = self.pos(unit.entity)?;
+                (unit.petrified && at.within(center, reach))
+                    .then_some((at.distance_squared(center), unit.entity))
+            })
+            .min()
+            .map(|(_, unit)| unit)
+    }
+
+    fn grant_stone_used_buff(&mut self, caster: Entity) {
+        if self.carried_level(caster, AbilityId::STONE_CALLER) == 0 {
+            return;
+        }
+        let duration = self.lv_ticks(caster, &EARTH_SPIRIT_STONE_CALLER_V.buff_duration, 0);
+        self.lay_stat_mod(
+            caster,
+            ModifierKind::state(EffectId::STONE_CALLER_BUFF, ModFlags::NONE),
+            caster,
+            AbilityId::STONE_CALLER,
+            duration,
+        );
+    }
+
+    /// D (Innate) — Stone Remnant: spends 1 charge to place an invulnerable Stone Remnant.
+    pub fn cast_stone_caller(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let (_, aim, _) = self.point_aimed(cast)?;
+        self.consume_ability_charge(caster, AbilityId::STONE_CALLER)?;
+        self.evict_excess_stones(caster);
+        let dur = self
+            .lv_ticks(caster, &EARTH_SPIRIT_STONE_CALLER_V.duration, 0)
+            .max(1);
+        let id = self.spawn_remnant_unit(
+            caster,
+            &dotaoss_core::REMNANT_UNIT,
+            AbilityId::STONE_CALLER,
+            aim,
+            dur,
+        );
+        self.earth_spirit.stones.push(StoneRemnant {
+            id,
+            owner: caster,
+            pos: aim,
+            magnetized: false,
+            explosion_left: 0,
+        });
+        self.ensure_stats(caster);
+        WENT_OFF
+    }
+
+    fn remove_stone(&mut self, index: usize) {
+        let stone = self.earth_spirit.stones.remove(index);
+        self.despawn(stone.id);
+    }
+
+    fn evict_excess_stones(&mut self, caster: Entity) {
+        if self
+            .earth_spirit
+            .stones
+            .iter()
+            .filter(|s| s.owner == caster)
+            .count()
+            >= MAX_STONE_REMNANTS_PER_OWNER
+            && let Some(index) = self
+                .earth_spirit
+                .stones
+                .iter()
+                .position(|s| s.owner == caster)
+        {
+            self.remove_stone(index);
+        }
+        if self.earth_spirit.stones.len() >= MAX_STONE_REMNANTS {
+            self.remove_stone(0);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn push_kick(
+        &mut self,
+        owner: Entity,
+        stone_id: Option<Entity>,
+        unit: Option<Entity>,
+        pos: Vec2,
+        dir: (i32, i32),
+        dist: i32,
+        p: &KickParams,
+        hit: Vec<Entity>,
+        remnant: bool,
+    ) {
+        self.replace_earth_spirit_motion(stone_id, unit);
+        if self.earth_spirit.kicks.len() >= MAX_EARTH_SPIRIT_KICKS {
+            let evicted = self.earth_spirit.kicks.remove(0);
+            self.land_earth_spirit_unit(evicted.unit);
+        }
+        let origin = self.running_cast_origin(Some(owner));
+        self.earth_spirit.kicks.push(KickedStone {
+            owner,
+            stone_id,
+            unit,
+            pos,
+            dir_x: dir.0,
+            dir_y: dir.1,
+            distance_left: rules::units(dist),
+            speed_per_tick: per_tick(rules::units(p.speed)),
+            radius: p.radius,
+            damage: p.damage,
+            slow_pct: p.slow_pct,
+            slow_ticks: p.slow_ticks,
+            origin,
+            remnant,
+            hit,
+        });
+    }
+
+    pub fn cast_boulder_smash(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
+        let from = self.pos(caster).filter(|_| self.alive(caster))?;
+        let data = &EARTH_SPIRIT_BOULDER_SMASH_V;
+        let params = KickParams {
+            radius: self.lv_int(caster, &data.radius, level),
+            damage: self.lv_int(caster, &data.rock_damage, level),
+            slow_pct: -self
+                .laid_stat(EffectId::BOULDER_SMASH_SLOW, caster, level)
+                .delta
+                .move_speed_pct(),
+            slow_ticks: self.lv_ticks(caster, &data.duration, level),
+            speed: self.lv_int(caster, &data.speed, level).max(1),
+            rock_dist: self.lv_int(caster, &data.rock_distance, level),
+            unit_dist: self.lv_int(caster, &data.unit_distance, level),
+        };
+        match target {
+            Target::Pos(aim) => {
+                plain(self.kick_at_point(caster, from, clamp_to_map(aim), level, &params))
+            }
+            Target::Unit(id) => {
+                let unit = self.of_wire(id).and_then(|u| {
+                    self.earth_spirit_unit_in_reach(caster, AbilityId::BOULDER_SMASH, level, u)
+                })?;
+                if unit.shieldable()
+                    && self.item_wave_c.reflecting
+                    && !self.resolve_unit_spell_target(
+                        caster,
+                        unit.entity,
+                        AbilityId::BOULDER_SMASH,
+                        true,
+                    )
+                {
+                    return WENT_OFF;
+                }
+                let at = self.pos(unit.entity).unwrap_or(from);
+                self.kick_unit(
+                    caster,
+                    unit,
+                    at,
+                    self.earth_spirit_direction(caster, from, at),
+                    &params,
+                );
+                WENT_OFF
+            }
+            Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => None,
+        }
+    }
+
+    fn earth_spirit_direction(&self, caster: Entity, from: Vec2, aim: Vec2) -> (i32, i32) {
+        let facing = self.facing_of(caster);
+        let (x, y, _) = unit_dir_milli(from, aim, facing);
+        (x, y)
+    }
+
+    fn kick_at_point(
+        &mut self,
+        caster: Entity,
+        from: Vec2,
+        aim: Vec2,
+        level: usize,
+        p: &KickParams,
+    ) -> bool {
+        let ability = AbilityId::BOULDER_SMASH;
+        let range = self.earth_spirit_cast_range(caster, ability, level, Target::Pos(aim));
+        if self
+            .validate_point_cast(caster, ability, Target::Pos(aim), range)
+            .is_none()
+        {
+            return false;
+        }
+        let search = self.lv_aoe(caster, &EARTH_SPIRIT_BOULDER_SMASH_V.rock_search_aoe, level);
+        let dir = self.earth_spirit_direction(caster, from, aim);
+        if let Some(index) = self.find_nearest_stone(from, search) {
+            let stone = self.earth_spirit.stones[index];
+            self.push_kick(
+                caster,
+                Some(stone.id),
+                None,
+                stone.pos,
+                dir,
+                p.rock_dist,
+                p,
+                Vec::new(),
+                true,
+            );
+            self.grant_stone_used_buff(caster);
+            return true;
+        }
+        let unit = self
+            .find_nearest_petrified(caster, ability, from, search)
+            .or_else(|| self.smash_fallback_unit(caster, aim, level));
+        let Some(unit) = unit.and_then(|u| self.earth_spirit_unit(caster, ability, u)) else {
+            return false;
+        };
+        self.kick_unit(caster, unit, self.pos(unit.entity).unwrap_or(from), dir, p);
+        true
+    }
+
+    fn smash_fallback_unit(&self, caster: Entity, aim: Vec2, level: usize) -> Option<Entity> {
+        self.entities
+            .iter()
+            .filter_map(|entity| {
+                let unit = self.earth_spirit_unit_in_reach(
+                    caster,
+                    AbilityId::BOULDER_SMASH,
+                    level,
+                    entity,
+                )?;
+                (!unit.petrified).then_some((self.pos(entity)?.distance_squared(aim), entity))
+            })
+            .min()
+            .map(|(_, entity)| entity)
+    }
+
+    fn kick_unit(
+        &mut self,
+        caster: Entity,
+        unit: EarthSpiritUnit,
+        at: Vec2,
+        dir: (i32, i32),
+        p: &KickParams,
+    ) {
+        let mut hit = Vec::new();
+        if unit.shieldable() {
+            self.magic_hit(caster, AbilityId::BOULDER_SMASH, unit.entity, p.damage);
+            hit.push(unit.entity);
+        }
+        let distance = if unit.petrified {
+            p.rock_dist
+        } else {
+            p.unit_dist
+        };
+        self.push_kick(
+            caster,
+            None,
+            Some(unit.entity),
+            at,
+            dir,
+            distance,
+            p,
+            hit,
+            unit.petrified,
+        );
+        if unit.petrified {
+            self.grant_stone_used_buff(caster);
+        }
+    }
+
+    fn propagate_to_magnetized(
+        &mut self,
+        caster: Entity,
+        victim: Entity,
+        ability: AbilityId,
+        kind: dotaoss_core::DeltaModifier,
+        ticks: u32,
+    ) {
+        if !self.is_magnetized_by(victim, caster) {
+            return;
+        }
+        let others: Vec<Entity> = self
+            .earth_spirit
+            .magnetize
+            .iter()
+            .filter(|m| m.source == caster && m.unit != caster)
+            .map(|m| m.unit)
+            .filter(|&e| e != victim && self.alive(e) && self.is_magnetized_by(e, caster))
+            .collect();
+        for other in others {
+            self.lay_stat_mod(other, kind, caster, ability, ticks);
+        }
+    }
+
+    fn apply_boulder_smash_slow(
+        &mut self,
+        caster: Entity,
+        victim: Entity,
+        slow_pct: i16,
+        slow_ticks: u32,
+    ) {
+        let slow_mod = ModifierKind::stat_mod(
+            EffectId::BOULDER_SMASH_SLOW,
+            StatDelta {
+                move_speed_bp: percent_to_bp(-slow_pct.abs()),
+                ..StatDelta::ZERO
+            },
+            ModFlags::NONE,
+        );
+        self.lay_stat_mod(
+            victim,
+            slow_mod,
+            caster,
+            AbilityId::BOULDER_SMASH,
+            slow_ticks,
+        );
+        self.propagate_to_magnetized(
+            caster,
+            victim,
+            AbilityId::BOULDER_SMASH,
+            slow_mod,
+            slow_ticks,
+        );
+    }
+
+    fn apply_geomagnetic_silence(&mut self, caster: Entity, victim: Entity, silence_ticks: u32) {
+        let sil_mod = ModifierKind::state(EffectId::GEOMAGNETIC_GRIP_SILENCE, ModFlags::NONE);
+        self.lay_stat_mod(
+            victim,
+            sil_mod,
+            caster,
+            AbilityId::GEOMAGNETIC_GRIP,
+            silence_ticks,
+        );
+        self.propagate_to_magnetized(
+            caster,
+            victim,
+            AbilityId::GEOMAGNETIC_GRIP,
+            sil_mod,
+            silence_ticks,
+        );
+    }
+
+    fn is_magnetized_by(&self, unit: Entity, caster: Entity) -> bool {
+        self.modifiers.get(unit).is_some_and(|m| {
+            m.active().any(|h| {
+                h.kind.effect_id() == EffectId::EARTH_SPIRIT_MAGNETIZE && h.source == Some(caster)
+            })
+        })
+    }
+
+    /// W — Rolling Boulder: brief windup then invulnerable roll stopping behind the first enemy hero
+    /// for Stun + Magical damage; consuming a Stone Remnant doubles distance/speed & extends Stun.
+    pub fn cast_rolling_boulder(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (from, aim, _) = self.point_aimed(cast)?;
+        let d = &EARTH_SPIRIT_ROLLING_BOULDER_V;
+        let fallback = self.facing_of(caster);
+        let (dir_x, dir_y, _) = unit_dir_milli(from, aim, fallback);
+        let speed = self.lv_int(caster, &d.speed, level).max(1);
+        let rock_speed = self.lv_int(caster, &d.rock_speed, level).max(speed);
+        let caster_str = self
+            .stats
+            .get(caster)
+            .map_or(0, |s| s.attributes.strength.to_int().max(0));
+        let damage = self.lv_int(caster, &d.damage, level)
+            + (caster_str * self.lv_int(caster, &d.damage_str, level)) / 100;
+
+        self.cancel_earth_spirit_roll(caster);
+        if self.earth_spirit.rolls.len() >= MAX_EARTH_SPIRIT_ROLLS {
+            let evicted = self.earth_spirit.rolls.remove(0);
+            self.finish_earth_spirit_roll(evicted.caster);
+        }
+        let distance = rules::units(self.lv_int(caster, &d.distance, level));
+        let roll = RollingBoulderState {
+            caster,
+            dir_x,
+            dir_y,
+            delay_left: self.lv_ticks(caster, &d.delay, level) as u16,
+            distance,
+            distance_left: distance,
+            speed_per_tick: per_tick(rules::units(speed)),
+            rock_speed_per_tick: per_tick(rules::units(rock_speed)),
+            rock_dist_mult: self
+                .lv_int(caster, &d.rock_distance_multiplier, level)
+                .max(1),
+            radius: self.lv_int(caster, &d.radius, level),
+            damage,
+            stun_ticks: self.lv_ticks(caster, &d.stun_duration, level),
+            rock_bonus_stun_ticks: self.lv_ticks(caster, &d.rock_bonus_duration, level),
+            boosted: false,
+            hit: Vec::new(),
+        };
+        self.earth_spirit.rolls.push(roll);
+        self.hold_rolling_boulder(caster, ModFlags::NONE);
+        WENT_OFF
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn push_pull(
+        &mut self,
+        owner: Entity,
+        stone_id: Option<Entity>,
+        unit: Option<Entity>,
+        pos: Vec2,
+        target_pos: Vec2,
+        level: usize,
+        remnant: bool,
+    ) {
+        self.replace_earth_spirit_motion(stone_id, unit);
+        if self.earth_spirit.pulls.len() >= MAX_EARTH_SPIRIT_PULLS {
+            let evicted = self.earth_spirit.pulls.remove(0);
+            self.land_earth_spirit_unit(evicted.unit);
+        }
+        let pull_speed = if remnant {
+            &EARTH_SPIRIT_GEOMAGNETIC_GRIP_V.pull_units_per_second
+        } else {
+            &EARTH_SPIRIT_GEOMAGNETIC_GRIP_V.pull_units_per_second_heroes
+        };
+        let pull = GeomagneticPull {
+            owner,
+            stone_id,
+            unit,
+            pos,
+            target_pos,
+            remnant,
+            distance_left: rules::units(self.lv_int(
+                owner,
+                &EARTH_SPIRIT_GEOMAGNETIC_GRIP_V.total_pull_distance,
+                level,
+            )),
+            speed_per_tick: per_tick(rules::units(self.lv_int(owner, pull_speed, level).max(1))),
+            radius: self.lv_int(owner, &EARTH_SPIRIT_GEOMAGNETIC_GRIP_V.radius, level),
+            damage: if remnant {
+                self.lv_int(owner, &EARTH_SPIRIT_GEOMAGNETIC_GRIP_V.rock_damage, level)
+            } else {
+                0
+            },
+            silence_ticks: self.lv_ticks(owner, &EARTH_SPIRIT_GEOMAGNETIC_GRIP_V.duration, level),
+            hit: Vec::new(),
+        };
+        self.earth_spirit.pulls.push(pull);
+        if remnant {
+            self.grant_stone_used_buff(owner);
+        }
+    }
+
+    pub fn cast_geomagnetic_grip(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
+        let from = self.pos(caster)?;
+        let ability = AbilityId::GEOMAGNETIC_GRIP;
+        if let Target::Unit(id) = target {
+            let unit = self
+                .of_wire(id)
+                .and_then(|u| self.earth_spirit_unit_in_reach(caster, ability, level, u))?;
+            self.push_pull(
+                caster,
+                None,
+                Some(unit.entity),
+                self.pos(unit.entity).unwrap_or(from),
+                from,
+                level,
+                unit.petrified,
+            );
+            return WENT_OFF;
+        }
+        let range = self.earth_spirit_cast_range(caster, ability, level, target);
+        let (_, aim, _) = self.validate_point_cast(caster, ability, target, range)?;
+        let search = self.lv_aoe(caster, &EARTH_SPIRIT_GEOMAGNETIC_GRIP_V.radius, level);
+        if let Some(index) = self.find_nearest_stone(aim, search) {
+            let stone = self.earth_spirit.stones[index];
+            self.push_pull(caster, Some(stone.id), None, stone.pos, from, level, true);
+        } else {
+            let unit = self
+                .find_nearest_petrified(caster, ability, aim, search)
+                .filter(|&u| {
+                    self.earth_spirit_unit_in_reach(caster, ability, level, u)
+                        .is_some()
+                })?;
+            let at = self.pos(unit).unwrap_or(aim);
+            self.push_pull(caster, None, Some(unit), at, from, level, true);
+        }
+        WENT_OFF
+    }
+
+    fn nearby_enchant_stone(&self, caster: Entity, aim: Vec2) -> Option<usize> {
+        let radius = self.lv_aoe(caster, &EARTH_SPIRIT_BOULDER_SMASH_V.rock_search_aoe, 0);
+        self.find_nearest_stone(clamp_to_map(aim), radius)
+    }
+
+    pub fn cast_petrify(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
+        if let Target::Pos(aim) = target {
+            let index = self.nearby_enchant_stone(caster, aim)?;
+            let stone = self.earth_spirit.stones[index];
+            let cooldown = self.cooldown_after_rate(caster, 5 * rules::TICKS_PER_SECOND);
+            self.validate_point_cast(caster, AbilityId::PETRIFY, Target::Pos(stone.pos), None)?;
+            self.remove_stone(index);
+            self.grant_stone_used_buff(caster);
+            self.shatter_petrify(caster, stone.pos, self.petrify_shatter(caster, caster));
+            return Some(CooldownAdjust::Set(cooldown));
+        }
+        let Target::Unit(id) = target else {
+            return None;
+        };
+        let unit =
+            self.earth_spirit_unit_in_reach(caster, AbilityId::PETRIFY, level, self.of_wire(id)?)?;
+        if unit.shieldable()
+            && self.item_wave_c.reflecting
+            && !self.resolve_unit_spell_target(caster, unit.entity, AbilityId::PETRIFY, true)
+        {
+            return WENT_OFF;
+        }
+        self.petrify_hero(caster, unit);
+        WENT_OFF
+    }
+
+    fn petrify_shatter(&self, caster: Entity, target: Entity) -> PetrifyState {
+        PetrifyState {
+            caster,
+            target,
+            engaged: self.earth_spirit_petrified(target),
+            damage: self.lv_int(caster, &EARTH_SPIRIT_PETRIFY_V.damage, 0),
+            aoe: self.lv_int(caster, &EARTH_SPIRIT_PETRIFY_V.aoe, 0),
+        }
+    }
+
+    fn petrify_hero(&mut self, caster: Entity, unit: EarthSpiritUnit) {
+        self.finish_petrify(unit.entity, false);
+        if self.earth_spirit.petrifies.len() >= MAX_EARTH_SPIRIT_PETRIFIES {
+            self.finish_petrify(self.earth_spirit.petrifies[0].target, false);
+        }
+        let effect = if unit.allied {
+            PETRIFY_EFFECTS[0]
+        } else {
+            PETRIFY_EFFECTS[1]
+        };
+        let duration = self.lv_ticks(caster, &EARTH_SPIRIT_PETRIFY_V.duration, 0);
+        let flags = ModFlags::REVEALED.when(!unit.allied);
+        self.lay_mod(
+            unit.entity,
+            ModifierKind::state(effect, flags),
+            caster,
+            AbilityId::PETRIFY,
+            duration,
+        );
+        let shatter = self.petrify_shatter(caster, unit.entity);
+        self.earth_spirit.petrifies.push(shatter);
+        self.ensure_stats(unit.entity);
+    }
+
+    pub fn finish_petrify(&mut self, target: Entity, expired: bool) {
+        let Some(index) = self
+            .earth_spirit
+            .petrifies
+            .iter()
+            .position(|p| p.target == target)
+        else {
+            return;
+        };
+        let petrify = self.earth_spirit.petrifies.remove(index);
+        self.remove_modifiers_where(target, RemovalReason::Teardown, |h| {
+            PETRIFY_EFFECTS.contains(&h.kind.effect_id())
+        });
+        if petrify.engaged {
+            self.land_after_petrify(target);
+        }
+        if expired
+            && petrify.engaged
+            && self.alive(target)
+            && let Some(at) = self.pos(target)
+        {
+            self.shatter_petrify(petrify.caster, at, petrify);
+        }
+    }
+
+    fn land_after_petrify(&mut self, unit: Entity) {
+        self.replace_earth_spirit_motion(None, Some(unit));
+        self.ensure_stats(unit);
+        self.land_earth_spirit_unit(Some(unit));
+    }
+
+    fn shatter_petrify(&mut self, caster: Entity, at: Vec2, petrify: PetrifyState) {
+        for enemy in self.enemy_area_targets(
+            caster,
+            at,
+            dotaoss_sim::game::Radius::aoe(petrify.aoe),
+            true,
+        ) {
+            if enemy == petrify.target {
+                continue;
+            }
+            self.magic_hit(caster, AbilityId::PETRIFY, enemy, petrify.damage);
+        }
+    }
+
+    pub fn cast_magnetize(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let from = self.pos(caster)?;
+        let data = &EARTH_SPIRIT_MAGNETIZE_V;
+        let radius = self.lv_int(caster, &data.cast_radius, level);
+        for enemy in
+            self.enemy_area_targets(caster, from, dotaoss_sim::game::Radius::aoe(radius), true)
+        {
+            self.apply_magnetize(caster, enemy, level);
+        }
+        if self.lv_int(caster, &data.magnetize_self, level) > 0 {
+            self.apply_magnetize(caster, caster, level);
+        }
+        WENT_OFF
+    }
+
+    /// The ticks between two beats of Magnetize, each of which deals its share of the interval's
+    /// damage.
+    fn magnetize_beat(&self, source: Entity, level: usize) -> u32 {
+        let interval = self.lv_ticks(source, &EARTH_SPIRIT_MAGNETIZE_V.damage_interval, level);
+        (interval / MAGNETIZE_BEATS_PER_INTERVAL).max(1)
+    }
+
+    fn apply_magnetize(&mut self, source: Entity, unit: Entity, level: usize) {
+        let data = &EARTH_SPIRIT_MAGNETIZE_V;
+        let duration = self.lv_ticks(source, &data.damage_duration, level);
+        let interval = self.magnetize_beat(source, level);
+        let dps = self.lv_int(source, &data.damage_per_second, level);
+        let prior = self
+            .earth_spirit
+            .magnetize
+            .iter_mut()
+            .find(|m| m.source == source && m.unit == unit);
+        if let Some(clock) = prior {
+            clock.dps = dps;
+            clock.level = level as u8;
+        } else {
+            self.earth_spirit.magnetize.push(MagnetizeClock {
+                source,
+                unit,
+                level: level as u8,
+                dps,
+                next_beat: self.tick.saturating_add(interval),
+            });
+        }
+        // Status resistance applies to Magnetize's propagated disables, while its damage runs
+        // on its own clock and the full duration is refreshed by each stone.
+        self.apply_modifier(
+            dotaoss_sim::game::systems::modifiers::ApplyCtx::fixed(unit),
+            Modifier::from_delta(
+                ModifierKind::state(EffectId::EARTH_SPIRIT_MAGNETIZE, ModFlags::NONE),
+                Some(source),
+                Some(Inflictor::Ability(AbilityId::MAGNETIZE)),
+                Some(duration),
+            ),
+        );
+    }
+
+    fn land_earth_spirit_unit(&mut self, unit: Option<Entity>) {
+        let Some(unit) = unit.filter(|&u| self.alive(u)) else {
+            return;
+        };
+        if let Some(at) = self.pos(unit) {
+            let landed = self.resolve_landing_for(unit, at).at;
+            if let Some(transform) = self.transform.get_mut(unit) {
+                transform.step_to(landed);
+            }
+        }
+    }
+
+    fn replace_earth_spirit_motion(&mut self, stone: Option<Entity>, unit: Option<Entity>) {
+        let matches = |stone_id, moved| {
+            (stone.is_some() && stone_id == stone) || (unit.is_some() && moved == unit)
+        };
+        self.earth_spirit
+            .kicks
+            .retain(|k| !matches(k.stone_id, k.unit));
+        self.earth_spirit
+            .pulls
+            .retain(|p| !matches(p.stone_id, p.unit));
+    }
+
+    fn cancel_earth_spirit_roll(&mut self, caster: Entity) {
+        if let Some(index) = self
+            .earth_spirit
+            .rolls
+            .iter()
+            .position(|r| r.caster == caster)
+        {
+            self.earth_spirit.rolls.remove(index);
+            self.finish_earth_spirit_roll(caster);
+        }
+    }
+
+    fn finish_earth_spirit_roll(&mut self, caster: Entity) {
+        self.remove_stat_effect(
+            caster,
+            RemovalReason::Teardown,
+            EffectId::ROLLING_BOULDER_CASTER,
+        );
+        self.land_earth_spirit_unit(Some(caster));
+    }
+
+    #[inline(never)]
+    pub fn teardown_earth_spirit(&mut self, entity: Entity, full: bool) {
+        self.cancel_earth_spirit_roll(entity);
+        let victims: Vec<_> = self
+            .earth_spirit
+            .petrifies
+            .iter()
+            .filter(|p| p.target == entity || (full && p.caster == entity))
+            .map(|p| p.target)
+            .collect();
+        for victim in victims {
+            self.finish_petrify(victim, false);
+        }
+        self.teardown_earth_spirit_motion(entity, full);
+        let clocks = std::mem::take(&mut self.earth_spirit.magnetize);
+        for clock in clocks {
+            if clock.unit == entity || (full && clock.source == entity) {
+                self.remove_modifiers_where(clock.unit, RemovalReason::Teardown, |h| {
+                    h.source == Some(clock.source)
+                        && h.effect_id() == EffectId::EARTH_SPIRIT_MAGNETIZE
+                });
+            } else {
+                self.earth_spirit.magnetize.push(clock);
+            }
+        }
+        if full {
+            for index in (0..self.earth_spirit.stones.len()).rev() {
+                if self.earth_spirit.stones[index].owner == entity {
+                    self.remove_stone(index);
+                }
+            }
+            self.death_prophet
+                .charges
+                .retain(|c| !(c.owner == entity && c.ability == AbilityId::STONE_CALLER));
+        }
+    }
+
+    fn teardown_earth_spirit_motion(&mut self, entity: Entity, full: bool) {
+        let remove = |owner, unit| unit == Some(entity) || (full && owner == entity);
+        let units: Vec<_> = self
+            .earth_spirit
+            .kicks
+            .iter()
+            .map(|k| (k.owner, k.unit))
+            .chain(self.earth_spirit.pulls.iter().map(|p| (p.owner, p.unit)))
+            .filter(|&(owner, unit)| remove(owner, unit))
+            .filter_map(|(_, unit)| unit)
+            .collect();
+        self.earth_spirit.kicks.retain(|k| !remove(k.owner, k.unit));
+        self.earth_spirit.pulls.retain(|p| !remove(p.owner, p.unit));
+        for unit in units {
+            self.land_earth_spirit_unit(Some(unit));
+        }
+    }
+
+    #[inline(never)]
+    pub fn tick_earth_spirit(&mut self) {
+        self.tick_earth_spirit_petrifies();
+        self.tick_earth_spirit_rolls();
+        self.tick_earth_spirit_kicks();
+        self.tick_earth_spirit_pulls();
+        self.tick_earth_spirit_magnetize();
+        self.tick_earth_spirit_stones();
+    }
+
+    fn move_earth_spirit_subject(
+        &mut self,
+        stone: Option<Entity>,
+        unit: Option<Entity>,
+        at: Vec2,
+        remnant: bool,
+    ) -> bool {
+        if let Some(id) = stone {
+            let Some(stone) = self.earth_spirit.stones.iter_mut().find(|s| s.id == id) else {
+                return false;
+            };
+            if let Some(transform) = self.transform.get_mut(id) {
+                transform.step_to(at);
+                stone.pos = at;
+                return true;
+            }
+            return false;
+        }
+        let Some(unit) =
+            unit.filter(|&u| self.alive(u) && (!remnant || self.earth_spirit_petrified(u)))
+        else {
+            return false;
+        };
+        let Some(transform) = self.transform.get_mut(unit) else {
+            return false;
+        };
+        transform.step_to(at);
+        true
+    }
+
+    fn tick_earth_spirit_kicks(&mut self) {
+        let kicks = std::mem::take(&mut self.earth_spirit.kicks);
+        for mut kick in kicks {
+            let step = kick.speed_per_tick.min(kick.distance_left);
+            kick.pos = step_in_dir(kick.pos, kick.dir_x, kick.dir_y, step);
+            kick.distance_left -= step;
+            if self.move_earth_spirit_subject(kick.stone_id, kick.unit, kick.pos, kick.remnant) {
+                self.hit_boulder_smash_enemies(&mut kick);
+                if kick.distance_left.raw > 0 {
+                    self.earth_spirit.kicks.push(kick);
+                    continue;
+                }
+            }
+            self.land_earth_spirit_unit(kick.unit);
+        }
+    }
+
+    fn hit_boulder_smash_enemies(&mut self, kick: &mut KickedStone) {
+        for enemy in self.enemy_area_targets(
+            kick.owner,
+            kick.pos,
+            dotaoss_sim::game::Radius::aoe(kick.radius),
+            true,
+        ) {
+            if kick.hit.contains(&enemy) || Some(enemy) == kick.unit {
+                continue;
+            }
+            kick.hit.push(enemy);
+            self.push_late_spell_hit(
+                kick.origin,
+                Some(kick.owner),
+                AbilityId::BOULDER_SMASH,
+                enemy,
+                kick.damage,
+                DamageKind::Magical,
+            );
+            if kick.remnant {
+                self.apply_boulder_smash_slow(kick.owner, enemy, kick.slow_pct, kick.slow_ticks);
+            }
+        }
+    }
+
+    fn start_rolling_boulder_cooldown(&mut self, caster: Entity) {
+        if self.wtf {
+            return;
+        }
+        let level = self.carried_level(caster, AbilityId::ROLLING_BOULDER);
+        if level == 0 {
+            return;
+        }
+        let cooldown = self.ability_cooldown(caster, AbilityId::ROLLING_BOULDER, level);
+        if let Some(book) = self.abilities.get_mut(caster)
+            && let Some(slot) = book
+                .slots
+                .iter_mut()
+                .find(|slot| slot.id == AbilityId::ROLLING_BOULDER)
+        {
+            slot.cooldown = cooldown;
+        }
+    }
+
+    fn tick_earth_spirit_rolls(&mut self) {
+        let rolls = std::mem::take(&mut self.earth_spirit.rolls);
+        for mut roll in rolls {
+            if self.step_rolling_boulder(&mut roll) {
+                self.start_rolling_boulder_cooldown(roll.caster);
+                self.earth_spirit.rolls.push(roll);
+            } else {
+                self.finish_earth_spirit_roll(roll.caster);
+                self.start_rolling_boulder_cooldown(roll.caster);
+            }
+        }
+    }
+
+    fn step_rolling_boulder(&mut self, roll: &mut RollingBoulderState) -> bool {
+        if !self.alive(roll.caster) || self.held(roll.caster) {
+            return false;
+        }
+        if roll.delay_left > 0 {
+            roll.delay_left -= 1;
+            if roll.delay_left == 0 {
+                self.hold_rolling_boulder(roll.caster, ModFlags::INVULNERABLE);
+            }
+            return true;
+        }
+        let Some(at) = self.pos(roll.caster) else {
+            return false;
+        };
+        if !roll.boosted
+            && let Some(index) = self.find_nearest_stone(at, roll.radius)
+        {
+            self.remove_stone(index);
+            self.grant_stone_used_buff(roll.caster);
+            roll.boosted = true;
+            let longer = roll.distance.raw.saturating_mul(roll.rock_dist_mult - 1);
+            roll.distance_left.raw = roll.distance_left.raw.saturating_add(longer);
+            roll.speed_per_tick = roll.rock_speed_per_tick;
+            roll.stun_ticks = roll.stun_ticks.saturating_add(roll.rock_bonus_stun_ticks);
+        }
+        let step = roll.speed_per_tick.min(roll.distance_left);
+        let next = step_in_dir(at, roll.dir_x, roll.dir_y, step);
+        roll.distance_left -= step;
+        if let Some(transform) = self.transform.get_mut(roll.caster) {
+            transform.step_to(next);
+        }
+        if let Some(hero) = self.hit_rolling_boulder_enemies(roll, next) {
+            self.roll_past(roll, hero);
+            return false;
+        }
+        roll.distance_left.raw > 0
+    }
+
+    /// Ends a roll on the far side of the enemy hero it struck.
+    fn roll_past(&mut self, roll: &RollingBoulderState, hero: Entity) {
+        let Some(at) = self.pos(hero) else {
+            return;
+        };
+        let past = rules::units(ROLLING_BOULDER_PAST_HERO);
+        let landing = step_in_dir(at, roll.dir_x, roll.dir_y, past);
+        if let Some(transform) = self.transform.get_mut(roll.caster) {
+            transform.step_to(landing);
+        }
+    }
+
+    /// Holds the caster in its roll: rooted and phased from the windup on, and invulnerable once it
+    /// travels.
+    fn hold_rolling_boulder(&mut self, caster: Entity, travel: ModFlags) {
+        self.apply_ability_stat_mod(
+            caster,
+            ModifierKind::state(EffectId::ROLLING_BOULDER_CASTER, travel),
+            Some(caster),
+            AbilityId::ROLLING_BOULDER,
+            None,
+        );
+    }
+
+    /// Strikes every enemy the roll touches, and names the hero that stops it.
+    fn hit_rolling_boulder_enemies(
+        &mut self,
+        roll: &mut RollingBoulderState,
+        at: Vec2,
+    ) -> Option<Entity> {
+        for enemy in self.enemy_area_targets(
+            roll.caster,
+            at,
+            dotaoss_sim::game::Radius::aoe(roll.radius),
+            true,
+        ) {
+            if roll.hit.contains(&enemy) {
+                continue;
+            }
+            roll.hit.push(enemy);
+            self.magic_hit(roll.caster, AbilityId::ROLLING_BOULDER, enemy, roll.damage);
+            self.lay_stat_mod(
+                enemy,
+                ModifierKind::Stunned,
+                roll.caster,
+                AbilityId::ROLLING_BOULDER,
+                roll.stun_ticks,
+            );
+            if self.is_hero(enemy) {
+                return Some(enemy);
+            }
+        }
+        None
+    }
+
+    fn tick_earth_spirit_pulls(&mut self) {
+        let pulls = std::mem::take(&mut self.earth_spirit.pulls);
+        for mut pull in pulls {
+            if pull.unit.is_some_and(|unit| self.locked_in_place(unit)) {
+                self.land_earth_spirit_unit(pull.unit);
+                continue;
+            }
+            pull.target_pos = self.pos(pull.owner).unwrap_or(pull.target_pos);
+            let from = pull.pos;
+            let step = pull.speed_per_tick.min(pull.distance_left);
+            let next = move_towards(from, pull.target_pos, step);
+            pull.distance_left -= step;
+            let apart = if pull.remnant {
+                Fixed::ZERO
+            } else {
+                rules::units(GEOMAGNETIC_GRIP_HERO_STOP)
+            };
+            let arrived = next.within(pull.target_pos, apart);
+            pull.pos = if !arrived {
+                next
+            } else if from.within(pull.target_pos, apart) {
+                from
+            } else {
+                point_along(pull.target_pos, from, apart)
+            };
+            if self.move_earth_spirit_subject(pull.stone_id, pull.unit, pull.pos, pull.remnant) {
+                self.hit_geomagnetic_grip_enemies(&mut pull);
+                if !arrived && pull.distance_left.raw > 0 {
+                    self.earth_spirit.pulls.push(pull);
+                    continue;
+                }
+            }
+            self.land_earth_spirit_unit(pull.unit);
+        }
+    }
+
+    fn hit_geomagnetic_grip_enemies(&mut self, pull: &mut GeomagneticPull) {
+        for enemy in self.enemy_area_targets(
+            pull.owner,
+            pull.pos,
+            dotaoss_sim::game::Radius::aoe(pull.radius),
+            true,
+        ) {
+            if pull.hit.contains(&enemy) || Some(enemy) == pull.unit {
+                continue;
+            }
+            pull.hit.push(enemy);
+            if pull.damage > 0 {
+                self.magic_hit(pull.owner, AbilityId::GEOMAGNETIC_GRIP, enemy, pull.damage);
+            }
+            self.apply_geomagnetic_silence(pull.owner, enemy, pull.silence_ticks);
+        }
+    }
+
+    fn tick_earth_spirit_petrifies(&mut self) {
+        for index in (0..self.earth_spirit.petrifies.len()).rev() {
+            let state = self.earth_spirit.petrifies[index];
+            let target = state.target;
+            if !self.alive(target)
+                || !PETRIFY_EFFECTS
+                    .iter()
+                    .any(|&effect| self.has_effect(target, effect))
+            {
+                self.finish_petrify(target, false);
+                continue;
+            }
+            let engaged = self.earth_spirit_petrified(target);
+            if state.engaged && !engaged {
+                self.land_after_petrify(target);
+            }
+            self.earth_spirit.petrifies[index].engaged = engaged;
+        }
+    }
+
+    fn tick_earth_spirit_magnetize(&mut self) {
+        let clocks = std::mem::take(&mut self.earth_spirit.magnetize);
+        for mut clock in clocks {
+            if !self.alive(clock.unit) || !self.is_magnetized_by(clock.unit, clock.source) {
+                continue;
+            }
+            if self.tick >= clock.next_beat {
+                self.hit_magnetize(clock);
+                let interval = self.magnetize_beat(clock.source, usize::from(clock.level));
+                clock.next_beat = self.tick.saturating_add(interval);
+            }
+            self.earth_spirit.magnetize.push(clock);
+        }
+        let clocks = self.earth_spirit.magnetize.clone();
+        for clock in clocks {
+            if let Some(at) = self.pos(clock.unit) {
+                self.trigger_magnetized_stones(clock, at);
+            }
+        }
+    }
+
+    pub fn finish_magnetize(&mut self, unit: Entity, source: Entity, expired: bool) {
+        if let Some(index) = self
+            .earth_spirit
+            .magnetize
+            .iter()
+            .position(|m| m.unit == unit && m.source == source)
+        {
+            let clock = self.earth_spirit.magnetize.remove(index);
+            if expired && self.alive(unit) && self.tick >= clock.next_beat {
+                self.hit_magnetize(clock);
+            }
+        }
+    }
+
+    /// One beat of Magnetize. The Earth Spirit that magnetized itself takes no damage of it.
+    fn hit_magnetize(&mut self, clock: MagnetizeClock) {
+        if clock.unit == clock.source {
+            return;
+        }
+        let share = Damage::whole(clock.dps).ratio(1, i64::from(MAGNETIZE_BEATS_PER_INTERVAL));
+        self.hits.push_back(
+            Hit::spell_damage(
+                Some(clock.source),
+                Some(Inflictor::Ability(AbilityId::MAGNETIZE)),
+                clock.unit,
+                share,
+                DamageKind::Magical,
+            )
+            .with_pierces_immunity(true),
+        );
+    }
+
+    fn trigger_magnetized_stones(&mut self, clock: MagnetizeClock, at: Vec2) {
+        let data = &EARTH_SPIRIT_MAGNETIZE_V;
+        let level = usize::from(clock.level);
+        let search = rules::units(self.lv_aoe(clock.source, &data.rock_search_radius, level));
+        let delay = self
+            .lv_ticks(clock.source, &data.rock_explosion_delay, level)
+            .max(1);
+        let radius = self.lv_int(clock.source, &data.rock_explosion_radius, level);
+        let mut triggered = Vec::new();
+        for stone in &mut self.earth_spirit.stones {
+            if stone.owner == clock.source && !stone.magnetized && stone.pos.within(at, search) {
+                stone.magnetized = true;
+                stone.explosion_left = delay;
+                triggered.push(stone.pos);
+            }
+        }
+        let reach = self.ability_reach(clock.source, AbilityId::MAGNETIZE, radius);
+        let self_hull = self.hull.get(clock.source).map_or(Fixed::ZERO, |h| h.bound);
+        for at in triggered {
+            self.grant_stone_used_buff(clock.source);
+            for enemy in self.enemy_area_targets(
+                clock.source,
+                at,
+                dotaoss_sim::game::Radius::aoe(radius),
+                true,
+            ) {
+                self.apply_magnetize(clock.source, enemy, level);
+            }
+            if self.alive(clock.source)
+                && self.is_magnetized_by(clock.source, clock.source)
+                && self
+                    .pos(clock.source)
+                    .is_some_and(|pos| pos.within(at, reach + self_hull))
+            {
+                self.apply_magnetize(clock.source, clock.source, level);
+            }
+        }
+    }
+
+    fn tick_earth_spirit_stones(&mut self) {
+        for index in (0..self.earth_spirit.stones.len()).rev() {
+            let stone = &mut self.earth_spirit.stones[index];
+            if !self.entities.contains(stone.id) {
+                self.earth_spirit.stones.remove(index);
+            } else if stone.magnetized {
+                stone.explosion_left = stone.explosion_left.saturating_sub(1);
+                if stone.explosion_left == 0 {
+                    self.remove_stone(index);
+                }
+            }
+        }
+    }
+}

@@ -4,6 +4,7 @@
 //! visibility checks are not observable in VScript oracle.
 
 use dotaoss_proto::{HeroId, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer};
 
 #[test]

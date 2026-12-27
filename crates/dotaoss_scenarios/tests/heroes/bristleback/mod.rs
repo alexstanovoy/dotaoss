@@ -12,6 +12,7 @@ mod stats_prickly;
 mod warpath;
 
 use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId, Vec2};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer};
 
 pub(super) const fn fx(n: i32) -> Fixed {

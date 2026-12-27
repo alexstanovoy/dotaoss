@@ -3,6 +3,7 @@
 
 use dotaoss_core::NeutralKind;
 use dotaoss_proto::RulePreset;
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
 use dotaoss_testkit::arena_offset;
 

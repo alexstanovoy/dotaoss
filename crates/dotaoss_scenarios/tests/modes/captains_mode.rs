@@ -45,7 +45,8 @@ fn captains_mode_7029_full_draft_enforces_order_roles_and_reserve() {
         config: Some(cfg),
         strategy_ticks: 0,
     };
-    let mut m = Match::new(
+    let mut m = Match::new_with(
+        &dotaoss_world::KITS,
         &base_setup(RulePreset::CaptainsMode, DraftSetup::CaptainsMode(cm)),
         &MatchSecrets::from_seed(201),
     )
@@ -296,7 +297,8 @@ fn captains_mode_timeouts_auto_captain_skip_ban_auto_pick_and_auto_assign() {
         config: Some(cm_config),
         strategy_ticks: 0,
     };
-    let mut m = Match::new(
+    let mut m = Match::new_with(
+        &dotaoss_world::KITS,
         &base_setup(RulePreset::CaptainsMode, DraftSetup::CaptainsMode(cm)),
         &MatchSecrets::from_seed(202),
     )

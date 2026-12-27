@@ -10,6 +10,7 @@
 //! Wave delay/damage/fear/creeps/BKB/dispel/Kaya drop) is verified live against Dota 7029 here!
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::{fx, pudge_l1_magic};

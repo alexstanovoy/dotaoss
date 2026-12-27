@@ -1,6 +1,7 @@
 //! Dota 7.42a (`build 7029`) parity tests for Enchanted Mango (`item_enchanted_mango`).
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId, ItemSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east};
 
 mod legacy_non_vscript;

@@ -2,6 +2,7 @@
 //! Boots of Travel 2 (`item_travel_boots_2`), and `item_recipe_travel_boots`.
 
 use dotaoss_proto::{Fixed, HeroId, ItemId, ItemSlot, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 mod legacy_non_vscript;

@@ -2,6 +2,7 @@
 //! and shop unpurchasability rules for Alert enchantment (`item_enhancement_alert`).
 
 use dotaoss_proto::{HeroId, Order, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east};
 
 #[test]

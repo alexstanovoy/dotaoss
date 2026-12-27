@@ -83,7 +83,7 @@ fn a_creeps_spawn_tier_changes_its_world_fingerprint() {
         ),
     ] {
         let spawn = |def| {
-            let mut world = World::new();
+            let mut world = World::new(&crate::KITS);
             let creep = world.spawn_creep(def, Team::Radiant, Vec2::from_ints(5000, 5000), 0, 0);
             world.settle();
             world.health.get_mut(creep).expect("creep health").hp = Fixed::from_int(200);
@@ -110,7 +110,7 @@ fn a_creeps_spawn_tier_changes_its_world_fingerprint() {
 
 #[test]
 fn normal_creeps_use_no_tier_hash_row_even_after_an_upgraded_slot_is_reused() {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let upgraded = world.spawn_creep(
         &dotaoss_core::MEGA_MELEE_CREEP,
         Team::Radiant,
@@ -280,5 +280,5 @@ fn a_match_with_nobody_in_it(match_id: u64, map: dotaoss_proto::MapId) -> crate:
         skip_fountain_linger: false,
         catalogue: dotaoss_core::Catalogue::FULL,
     };
-    World::for_match(&config, config.rng())
+    World::for_match(&crate::KITS, &config, config.rng())
 }

@@ -1,6 +1,7 @@
 //! What the client is told about Lotus Orb: how far it reaches in its holder's hands.
 
 use dotaoss_proto::HeroId;
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]

@@ -1,6 +1,7 @@
 //! Non-VScript shop, combine, lock-combine, ALWAYS-disassemble, and sellback rules for Perseverance.
 
 use dotaoss_proto::{HeroId, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]

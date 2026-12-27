@@ -1,6 +1,7 @@
 //! What the client is told about Broodmother: her brood's bar, her marks and the reach of her casts.
 
 use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::summons;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer};
 

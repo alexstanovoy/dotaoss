@@ -1,6 +1,7 @@
 //! Healing Ward (W) ranks, % max HP regen, Shard +1.5%, L10R -12s CD, linger, Gleipnir, and Blade Dance (E) crit, L20R, L25L lifesteal, Break (build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, item};
 
 #[test]

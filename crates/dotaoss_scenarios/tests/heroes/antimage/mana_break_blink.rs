@@ -1,6 +1,7 @@
 //! Mana Break (`antimage_mana_break`), Aghanim's Scepter Empowered Mana Break, and
 //! Blink (`antimage_blink`) tests for Anti-Mage (`npc_dota_hero_antimage`).
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{

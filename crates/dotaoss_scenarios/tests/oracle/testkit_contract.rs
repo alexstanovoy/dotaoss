@@ -2,6 +2,9 @@
 //! static boundary guards, causal waits, happens-before ordering, `IntoTalent`, `Duration`
 //! staging, replay parity, wire order-legality parity, neutral crafting, and builder guards.
 
+use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::ServerKits as _;
+use dotaoss_scenarios::neutral_duel;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -16,7 +19,7 @@ use dotaoss_proto::{
 };
 use dotaoss_testkit::{
     ARENA_EAST, ARENA_WEST, CausalEvent, DurationExt, EconomyEvent, Seat, SeatSpec, SpawnCategory,
-    SpawnModifier, SpawnSelector, TestServer, neutral_duel, neutral_tier_of, without_handles,
+    SpawnModifier, SpawnSelector, TestServer, neutral_tier_of, without_handles,
 };
 
 fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {

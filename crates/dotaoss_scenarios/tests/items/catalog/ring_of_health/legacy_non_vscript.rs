@@ -5,6 +5,7 @@
 //! property read, and `Order::Disassemble`.
 
 use dotaoss_proto::{Fixed, HeroId, Order, RejectReason, Team};
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::{DurationExt, Interval, Rounding, TestServer, item};
 
 #[test]

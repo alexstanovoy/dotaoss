@@ -1,6 +1,7 @@
 //! Starbreaker (`dawnbreaker_fire_wreath`) and Luminosity (`dawnbreaker_luminosity`) tests
 //! for Dawnbreaker (`npc_dota_hero_dawnbreaker`).
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{

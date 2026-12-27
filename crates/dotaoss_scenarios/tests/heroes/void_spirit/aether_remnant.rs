@@ -2,6 +2,7 @@
 //! BKB block, Silence block, and pull-not-stunned RED scenarios (build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_offset};
 
 #[test]

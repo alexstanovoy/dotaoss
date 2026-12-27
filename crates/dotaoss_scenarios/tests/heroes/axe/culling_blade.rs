@@ -1,5 +1,6 @@
 //! Section F: R — Culling Blade (`axe_culling_blade`).
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};

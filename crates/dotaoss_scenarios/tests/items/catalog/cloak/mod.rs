@@ -7,6 +7,7 @@
 mod legacy_non_vscript;
 
 use dotaoss_proto::{DamageKind, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer};
 
 /// Cloak grants `18%` magic resistance that stacks multiplicatively with base `25%` + INT MR

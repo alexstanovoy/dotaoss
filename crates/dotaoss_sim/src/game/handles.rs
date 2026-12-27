@@ -1,0 +1,284 @@
+//! The names each side knows the entities it is told of by.
+//!
+//! Delegates per-side handle aliasing, ChaCha8 handle shuffling, and disguise rotation to
+//! [`dotaoss_core::projection::SideHandles`], seeded from [`MatchConfig::projection_key`], so
+//! live team feeds and projected replay feeds use the exact same handle bijection.
+
+use dotaoss_core::projection::{DisguiseGroup, ProjectionKey, SWEEP_TICKS, Side, SideHandles};
+use dotaoss_proto::{Cheat, EntityId, EventKind, Order, SlotOrder, Team, WorldView};
+
+use crate::game::systems::cadence::{beats, period_of};
+use crate::game::{MatchConfig, World};
+
+/// An order in the simulation's handles. Only [`Handles::heard`] makes one, so no name a peer sent is ever taken for the
+/// simulation's own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[must_use]
+pub struct HeardOrder {
+    unit: Option<EntityId>,
+    order: Order,
+}
+
+impl HeardOrder {
+    /// The unit it is for; its seat's own hero when it names none.
+    pub const fn unit(&self) -> Option<EntityId> {
+        self.unit
+    }
+
+    pub const fn order(&self) -> Order {
+        self.order
+    }
+}
+
+/// A cheat in the simulation's handles, as [`HeardOrder`] is an order. Only [`Handles::heard_cheat`] makes one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[must_use]
+pub struct HeardCheat {
+    unit: Option<EntityId>,
+    cheat: Cheat,
+}
+
+impl HeardCheat {
+    pub const fn unit(&self) -> Option<EntityId> {
+        self.unit
+    }
+
+    pub const fn cheat(&self) -> Cheat {
+        self.cheat
+    }
+}
+
+/// The names of every side that has seats.
+#[derive(Clone, Debug)]
+pub struct Handles {
+    key: ProjectionKey,
+    sides: [SideHandles; 2],
+    /// Every hero with illusions of it standing, as of the tick last told.
+    disguised: Vec<DisguiseGroup>,
+    /// The tick `disguised` was learned on.
+    disguised_at: Option<u32>,
+}
+
+impl Handles {
+    /// No names given yet, for a match whose world is as it was set up,
+    /// before its first tick.
+    pub fn new(cfg: &MatchConfig, world: &World) -> Handles {
+        let key = cfg.projection_key();
+        let founding = world
+            .entities
+            .iter()
+            .map(|entity| entity.index().0 + 1)
+            .max()
+            .unwrap_or(0);
+        Handles {
+            key,
+            sides: [
+                SideHandles::new(Team::Radiant, key, founding),
+                SideHandles::new(Team::Dire, key, founding),
+            ],
+            disguised: Vec::new(),
+            disguised_at: None,
+        }
+    }
+
+    /// Independent 256-bit key seeding both sides' handle shuffle streams.
+    #[inline]
+    pub const fn key(&self) -> ProjectionKey {
+        self.key
+    }
+
+    /// Read-only view of one side's shared [`SideHandles`] table.
+    #[inline]
+    pub fn side_handles(&self, side: Side) -> &SideHandles {
+        &self.sides[side.index()]
+    }
+
+    fn side(&self, team: Team) -> Option<&SideHandles> {
+        Side::from_team(team).map(|side| &self.sides[side.index()])
+    }
+
+    fn side_mut(&mut self, team: Team) -> Option<&mut SideHandles> {
+        Side::from_team(team).map(|side| &mut self.sides[side.index()])
+    }
+
+    /// Puts a side's names into a view through its eyes, sorted again by
+    /// them. A view of everything is left as it is.
+    pub fn tell_view(&mut self, world: &World, view: &mut WorldView) {
+        if view.viewer.is_some() {
+            self.learn_disguises(world);
+        }
+        self.tell_view_as_learned(world, view);
+    }
+
+    /// Learns which heroes `world` shows disguised, for every side told of its tick:
+    /// what disguises a hero is the world's, the same whichever side is told.
+    pub fn learn_disguises(&mut self, world: &World) {
+        disguises_into(world, &mut self.disguised);
+        self.disguised_at = Some(world.tick);
+    }
+
+    /// [`Handles::tell_view`] with the disguises [`Handles::learn_disguises`] learned
+    /// of the same world, left as it was since.
+    pub fn tell_view_as_learned(&mut self, world: &World, view: &mut WorldView) {
+        let Some(viewer) = view.viewer else {
+            return;
+        };
+        assert_eq!(
+            self.disguised_at,
+            Some(world.tick),
+            "a view is told with the disguises of its own tick"
+        );
+        let Some(side_idx) = Side::from_team(viewer).map(Side::index) else {
+            return;
+        };
+        let side = &mut self.sides[side_idx];
+        let view_tick = view.tick.index();
+        if beats(view_tick, period_of(SWEEP_TICKS)) {
+            side.sweep(view_tick, |entity| world.of_wire(entity).is_some());
+        }
+        side.unmask(&self.disguised, |id| {
+            world.of_wire(id).is_some_and(|e| world.shows(viewer, e))
+        });
+        side.rename(view_tick, |visit| view.visit_ids(visit));
+        view.canonicalize_after_rename();
+    }
+
+    /// Puts a side's names into the events it is told of on a tick, after
+    /// the view of that tick.
+    pub fn tell_events(&mut self, team: Team, tick: u32, events: &mut [EventKind]) {
+        if let Some(side) = self.side_mut(team) {
+            side.rename(tick, |visit| {
+                events.iter_mut().for_each(|e| e.visit_ids(visit))
+            });
+        }
+    }
+
+    /// Puts a side's names into the orders it is told of on a tick, after
+    /// the view of that tick.
+    pub fn tell_orders(&mut self, team: Team, tick: u32, orders: &mut [SlotOrder]) {
+        if let Some(side) = self.side_mut(team) {
+            side.rename(tick, |visit| {
+                orders.iter_mut().for_each(|given| given.visit_ids(visit))
+            });
+        }
+    }
+
+    /// The visible disguising illusions a side is told of standing for the hero behind a
+    /// [`EventKind::LevelUp`] of the other side's, as of the tick last told.
+    pub fn illusions_of(&self, team: Team, hero: EntityId) -> &[EntityId] {
+        self.side(team).map_or(&[], |side| side.illusions_of(hero))
+    }
+
+    /// Whether `hero` is an opposing hero disguised by Mischief as of the tick last told.
+    pub fn is_mischief_from(&self, team: Team, hero: EntityId) -> bool {
+        self.disguised
+            .iter()
+            .any(|disguise| disguise.hero == hero && disguise.team != team && disguise.mischief)
+    }
+
+    /// Whether `hero` is an opposing hero with standing illusions or an active
+    /// Mischief disguise as of the tick last told.
+    pub fn is_disguised_from(&self, team: Team, hero: EntityId) -> bool {
+        self.disguised.iter().any(|disguise| {
+            disguise.hero == hero
+                && disguise.team != team
+                && (!disguise.illusions.is_empty() || disguise.mischief)
+        })
+    }
+
+    /// Whether `id` is either an opposing disguised hero or one of its standing
+    /// illusions as of the tick last told.
+    pub fn is_disguise_body(&self, team: Team, id: EntityId) -> bool {
+        self.disguised.iter().any(|disguise| {
+            disguise.team != team
+                && (!disguise.illusions.is_empty() || disguise.mischief)
+                && (disguise.hero == id || disguise.illusions.contains(&id))
+        })
+    }
+
+    /// An order a seat of a side gave, in the simulation's handles. A name
+    /// the side was never given, or no longer holds, names nothing.
+    pub fn heard(&self, side: Side, unit: Option<EntityId>, order: Order) -> HeardOrder {
+        let (unit, order) = self
+            .side_handles(side)
+            .translate_incoming_order(unit, order);
+        HeardOrder { unit, order }
+    }
+
+    /// A cheat a seat of a side gave, in the simulation's handles.
+    pub fn heard_cheat(&self, side: Side, unit: Option<EntityId>, cheat: Cheat) -> HeardCheat {
+        let (unit, cheat) = self
+            .side_handles(side)
+            .translate_incoming_cheat(unit, cheat);
+        HeardCheat { unit, cheat }
+    }
+
+    /// A line a seat of a side said, in the simulation's handles: a name the
+    /// side was never given, or no longer holds, names nothing.
+    pub fn heard_line(&self, side: Side, line: &mut dotaoss_proto::Line) {
+        self.side_handles(side).translate_incoming_line(line);
+    }
+
+    /// The name a side was given for an entity, if it was told of it.
+    pub fn name_of(&self, team: Team, entity: EntityId) -> Option<EntityId> {
+        self.side(team)?.name_of(entity)
+    }
+}
+
+/// Every hero with illusions of it standing in `world`, or disguised by
+/// Mischief, and their illusions, in slot order, into `disguised`.
+fn disguises_into(world: &World, disguised: &mut Vec<DisguiseGroup>) {
+    disguised.clear();
+    for (entity, illusion) in world.illusion.iter() {
+        if !world.entities.contains(entity) || world.shows_as(entity) == entity {
+            continue;
+        }
+        let Some(&team) = world.team.get(illusion.of) else {
+            continue;
+        };
+        if world.team.get(entity) != Some(&team) {
+            continue;
+        }
+        let hero = crate::game::wire_id(illusion.of);
+        match disguised.iter_mut().find(|disguise| disguise.hero == hero) {
+            Some(disguise) => {
+                disguise.illusions.push(crate::game::wire_id(entity));
+                disguise.newest = disguise.newest.max(illusion.made);
+            }
+            None => disguised.push(DisguiseGroup {
+                team,
+                hero,
+                illusions: vec![crate::game::wire_id(entity)],
+                newest: illusion.made,
+                mischief: false,
+            }),
+        }
+    }
+    for (entity, _) in world.hero.iter() {
+        if !world.entities.contains(entity) {
+            continue;
+        }
+        let Some(&team) = world.team.get(entity) else {
+            continue;
+        };
+        let enemy = match team {
+            Team::Radiant => Team::Dire,
+            Team::Dire => Team::Radiant,
+            Team::Neutral | Team::Demo => continue,
+        };
+        if !world.mischief_disguises(Some(enemy), entity) {
+            continue;
+        }
+        let hero = crate::game::wire_id(entity);
+        match disguised.iter_mut().find(|disguise| disguise.hero == hero) {
+            Some(disguise) => disguise.mischief = true,
+            None => disguised.push(DisguiseGroup {
+                team,
+                hero,
+                illusions: Vec::new(),
+                newest: 0,
+                mischief: true,
+            }),
+        }
+    }
+}

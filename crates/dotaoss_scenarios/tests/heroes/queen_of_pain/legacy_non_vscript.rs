@@ -4,6 +4,7 @@
 use dotaoss_proto::{
     AbilityId as Ab, EffectId as Ef, EventKind, HeroId, Inflictor, ItemId, RuneKind, StatusFlags,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::passive_arena;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, IntoItem, Seat, TestServer, arena_east};
 

@@ -40,7 +40,8 @@ fn all_pick_7029_timings_and_late_gold_penalty() {
     ap.penalty_ticks = 300; // 10 s
     ap.strategy_ticks = 0;
 
-    let mut m = Match::new(
+    let mut m = Match::new_with(
+        &dotaoss_world::KITS,
         &base_setup(RulePreset::Default, DraftSetup::AllPick(ap)),
         &secrets,
     )
@@ -128,7 +129,8 @@ fn all_pick_strategy_phase_runs_for_humans_and_skips_for_bots() {
     let mut bot_ap = AllPickTimings::standard(two_seats(true));
     bot_ap.same_heroes = true;
     bot_ap.strategy_ticks = STRATEGY_TICKS;
-    let mut bots = Match::new(
+    let mut bots = Match::new_with(
+        &dotaoss_world::KITS,
         &base_setup(RulePreset::Default, DraftSetup::AllPick(bot_ap)),
         &secrets,
     )
@@ -157,7 +159,8 @@ fn all_pick_strategy_phase_runs_for_humans_and_skips_for_bots() {
     let mut human_ap = AllPickTimings::standard(mixed_seats);
     human_ap.same_heroes = true;
     human_ap.strategy_ticks = 45;
-    let mut human = Match::new(
+    let mut human = Match::new_with(
+        &dotaoss_world::KITS,
         &base_setup(RulePreset::Default, DraftSetup::AllPick(human_ap)),
         &secrets,
     )
@@ -193,7 +196,8 @@ fn all_pick_rules_enforce_allowed_pool_uniqueness_and_lock_on_ready() {
     let mut ap = AllPickTimings::standard(two_seats(true));
     ap.allowed_heroes = Some(vec![HeroId::SHADOW_FIEND, HeroId::PUDGE]);
     ap.same_heroes = false;
-    let mut m = Match::new(
+    let mut m = Match::new_with(
+        &dotaoss_world::KITS,
         &base_setup(RulePreset::Default, DraftSetup::AllPick(ap)),
         &secrets,
     )
@@ -271,7 +275,8 @@ fn all_pick_timeout_autofill_is_deterministic_and_respects_constraints() {
         ap.select_ticks = 15;
         ap.penalty_ticks = 15;
         ap.strategy_ticks = 0;
-        let mut m = Match::new(
+        let mut m = Match::new_with(
+            &dotaoss_world::KITS,
             &base_setup(RulePreset::Default, DraftSetup::AllPick(ap)),
             &secrets,
         )

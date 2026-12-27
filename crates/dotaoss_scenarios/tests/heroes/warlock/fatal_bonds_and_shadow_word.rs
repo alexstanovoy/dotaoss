@@ -1,6 +1,7 @@
 //! Fatal Bonds (Q) and Shadow Word (W, incl. `unwired.txt` `tick_interval` audit) tests for Warlock.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::fx;

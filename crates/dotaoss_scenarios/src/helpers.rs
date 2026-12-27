@@ -1,6 +1,7 @@
 //! Unified setup, arena, combat, neutral/Roshan, and draft-match helpers shared by
 //! every `dotaoss_scenarios` integration test binary.
 
+use crate::Build as _;
 use std::time::Duration;
 
 use dotaoss_core::{

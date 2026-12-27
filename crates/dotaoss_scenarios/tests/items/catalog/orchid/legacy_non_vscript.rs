@@ -2,6 +2,7 @@
 //! disassemble grace, and standalone recipe sellback tests for `item_orchid` + `item_recipe_orchid`.
 
 use dotaoss_proto::{HeroId, Order, Team};
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::{DurationExt, TestServer};
 
 #[test]

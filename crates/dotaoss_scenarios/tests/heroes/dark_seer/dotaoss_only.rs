@@ -5,6 +5,7 @@
 //! `GetAbilityByIndex`, `IsHidden`, and `GetEffectiveCastRange`.
 
 use dotaoss_proto::{AbilityId as Ab, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 /// Live build 7029: without Aghanim's Scepter, `dark_seer_normal_punch` is hidden on the ability

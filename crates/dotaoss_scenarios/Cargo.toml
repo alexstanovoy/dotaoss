@@ -13,6 +13,9 @@ test = false
 doctest = false
 
 [dependencies]
+dotaoss_world = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
 dotaoss_core.workspace = true
 dotaoss_proto.workspace = true
 dotaoss_testkit = { workspace = true, features = ["parity"] }
@@ -24,20 +27,44 @@ dotaoss_dev_features.workspace = true
 dotaoss_replay = { workspace = true, features = ["reader", "writer"] }
 
 [[test]]
-name = "heroes_a_d"
-path = "tests/_targets/heroes_a_d.rs"
+name = "heroes_k01"
+path = "tests/_targets/heroes_k01.rs"
 
 [[test]]
-name = "heroes_e_l"
-path = "tests/_targets/heroes_e_l.rs"
+name = "heroes_k02"
+path = "tests/_targets/heroes_k02.rs"
 
 [[test]]
-name = "heroes_m_r"
-path = "tests/_targets/heroes_m_r.rs"
+name = "heroes_k03"
+path = "tests/_targets/heroes_k03.rs"
 
 [[test]]
-name = "heroes_s_z"
-path = "tests/_targets/heroes_s_z.rs"
+name = "heroes_k04"
+path = "tests/_targets/heroes_k04.rs"
+
+[[test]]
+name = "heroes_k05"
+path = "tests/_targets/heroes_k05.rs"
+
+[[test]]
+name = "heroes_k06"
+path = "tests/_targets/heroes_k06.rs"
+
+[[test]]
+name = "heroes_k07"
+path = "tests/_targets/heroes_k07.rs"
+
+[[test]]
+name = "heroes_k08"
+path = "tests/_targets/heroes_k08.rs"
+
+[[test]]
+name = "heroes_k09"
+path = "tests/_targets/heroes_k09.rs"
+
+[[test]]
+name = "heroes_k10"
+path = "tests/_targets/heroes_k10.rs"
 
 [[test]]
 name = "items"
@@ -89,3 +116,8 @@ path = "tests/oracle/main.rs"
 
 [lints]
 workspace = true
+
+[[bin]]
+name = "dotaoss_vscript_fuzz"
+path = "src/bin/dotaoss_vscript_fuzz.rs"
+doctest = false

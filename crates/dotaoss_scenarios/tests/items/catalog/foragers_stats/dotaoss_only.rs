@@ -2,6 +2,7 @@
 //! property, so each value here was read off live by script and is quoted where it is compared.
 
 use dotaoss_proto::HeroId;
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer};
 
 /// The modifiers of a forager's find told on a hero, in order.

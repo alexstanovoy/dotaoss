@@ -11,6 +11,7 @@ mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{AbilityId as Ab, ControlKind, EffectId as Ef, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east, arena_offset, item,
 };

@@ -3,6 +3,7 @@
 
 use dotaoss_core::{Laying, NeutralAbility, NeutralKind, effect_stat};
 use dotaoss_proto::{AbilityId as Ab, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::spell_fx;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east, arena_offset};
 

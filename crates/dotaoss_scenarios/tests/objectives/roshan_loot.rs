@@ -1,5 +1,6 @@
 //! Roshan loot drops, Aegis/Cheese/Banner/Refresher Shard lifecycle, and physical inventory guards.
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_core::{DOTA_ID, item_by_key, map_of, rules};

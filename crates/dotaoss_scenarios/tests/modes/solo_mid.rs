@@ -20,6 +20,7 @@ use dotaoss_proto::UnitKind as Uk;
 use dotaoss_replay::meta::MetaRecord;
 use dotaoss_replay::meta::Recorder;
 use dotaoss_replay::meta::decode as decode_meta;
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::has_ev;
 use dotaoss_testkit::ARENA_EAST;
 use dotaoss_testkit::ARENA_WEST;

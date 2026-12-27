@@ -4,6 +4,7 @@
 mod legacy_non_vscript;
 
 use dotaoss_proto::{AbilityId as Ab, ControlKind, Fixed, HeroId, ItemSlot, Team, Vec2};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 /// Refresher Orb (`item_refresher`, 5000g = Ring of Tarrasque 1700 + Tiara of Selemene 1700 + Recipe 1600):

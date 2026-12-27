@@ -4,6 +4,7 @@
 //! non-reflection.
 
 use dotaoss_proto::{AbilityId as Ab, ControlKind, HeroId, ItemId, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::{cw_vs_lion, lion_l1_phys};

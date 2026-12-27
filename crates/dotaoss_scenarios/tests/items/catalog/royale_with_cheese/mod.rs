@@ -1,6 +1,7 @@
 //! Dota 7.42a (`build 7029`) parity tests for Block of Cheese (`item_royale_with_cheese`).
 
 use dotaoss_proto::{AbilityId as Ab, ControlKind, DamageKind, Fixed, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 mod dotaoss_only;

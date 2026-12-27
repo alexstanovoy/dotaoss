@@ -1,6 +1,7 @@
 //! What the client is told about Phoenix: its bar while Sun Ray burns and its Fire Spirits' counter.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
 
 #[test]

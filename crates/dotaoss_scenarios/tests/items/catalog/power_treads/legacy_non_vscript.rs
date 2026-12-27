@@ -7,6 +7,7 @@
 //! which live Dota ignores for this `IMMEDIATE | NO_TARGET` item.
 
 use dotaoss_proto::{Attribute, HeroId, ItemSlot, Order, RejectReason};
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::{DurationExt, TestServer};
 
 #[test]

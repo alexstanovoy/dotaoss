@@ -4,6 +4,7 @@
 //! `Order::SwitchWard` is not lowered by `dotaoss_testkit`'s VScript recorder.
 
 use dotaoss_proto::{HeroId, Order, RejectReason, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east, item};
 
 #[test]

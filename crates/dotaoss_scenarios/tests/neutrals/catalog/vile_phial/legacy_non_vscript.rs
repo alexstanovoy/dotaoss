@@ -2,6 +2,7 @@
 //! reduction) tests for Vile Phial (`item_vile_phial`).
 
 use dotaoss_proto::{HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, effect, item, neutral_tier_of};
 
 #[test]

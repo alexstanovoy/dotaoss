@@ -8,6 +8,7 @@
 //!   gold cost (`90`), and unsellable shared Tango are not observable in VScript.
 
 use dotaoss_proto::{DamageKind, EffectId, Fixed, HeroId, Team, Vec2};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 #[test]

@@ -2,6 +2,8 @@
 //! lock-combine, and 10s disassemble grace tests for `item_mage_slayer`.
 
 use dotaoss_proto::{HeroId, Order, Team};
+use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::{DurationExt, TestServer};
 
 #[test]

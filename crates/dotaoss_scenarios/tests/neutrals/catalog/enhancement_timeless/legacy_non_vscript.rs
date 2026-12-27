@@ -3,6 +3,7 @@
 
 use dotaoss_core::{NEUTRAL_CRAFTING, neutral_enchantment_level};
 use dotaoss_proto::{Order, RejectReason, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
 use dotaoss_testkit::item;
 

@@ -1,6 +1,7 @@
 //! Shadow Strike (Q) ranks, DoT timeline, exponential slow decay, L15R interval, Manta disjoint, Linken's, BKB, Scepter AoE/pop/death/backpack, and Blink (W) ranks, min/max clamp, Root, L25R CD, Shard departure/arrival & BKB (build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, ItemSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset, item,
 };

@@ -16,7 +16,7 @@ const NOBODY_THERE: EntityId = EntityId::new(9_999, 1);
 fn duel() -> (World, Entity, Entity) {
     let mut cfg = config();
     cfg.picks = fiend_against_fiend();
-    let mut world = World::for_match(&cfg, cfg.rng());
+    let mut world = World::for_match(&crate::KITS, &cfg, cfg.rng());
     let [hero, foe] = [0, 1].map(|seat| world.seats[seat].unit.expect("a hero"));
     hand_item(&mut world, hero, ItemId::TANGO, 3);
     world.seats[0].gold = 0;

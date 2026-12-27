@@ -4,6 +4,7 @@
 //! Kaya drop dynamic spell amp, Refresher stacking double Eclipse, and casting without Lucent Beam.
 
 use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 #[test]

@@ -1,6 +1,7 @@
 //! What a player is told of how far Scythe of Vyse reaches.
 
 use dotaoss_proto::{HeroId, StatusFlags};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{Seat, TestServer};
 
 #[test]

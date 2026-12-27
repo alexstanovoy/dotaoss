@@ -2,6 +2,7 @@
 
 use dotaoss_core::exact_attack_speed;
 use dotaoss_proto::{ModifierSpec, RuneKind};
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
 use dotaoss_testkit::arena_offset;
 

@@ -12,6 +12,7 @@ mod purification;
 mod repel_and_guardian_angel;
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east};
 
 pub(super) const fn fx(n: i32) -> Fixed {

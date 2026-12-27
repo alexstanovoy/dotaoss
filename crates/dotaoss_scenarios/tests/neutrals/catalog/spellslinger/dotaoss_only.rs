@@ -2,6 +2,7 @@
 //! with `GetStackCount` and `GetDuration`.
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, Inflictor};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east, item};
 
 /// Live's `modifier_spellslinger_restore`, "Recovering mana from a cast spell", counts what is

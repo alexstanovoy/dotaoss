@@ -2,6 +2,7 @@
 //! `GetStackCount`.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, ForcedPhase, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
 
 /// The count grows with the way its victim walks: 24 after a second of it on live.

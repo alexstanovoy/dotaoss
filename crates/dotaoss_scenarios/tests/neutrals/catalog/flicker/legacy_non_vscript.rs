@@ -4,6 +4,7 @@
 //! `dotaoss_testkit` VScript gaps: Dormant Curio `curio_boost` setup and Tier 4 crafting metadata.
 
 use dotaoss_proto::HeroId;
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, dist_units, item};
 
 #[test]

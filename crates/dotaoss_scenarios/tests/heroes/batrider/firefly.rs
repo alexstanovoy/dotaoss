@@ -1,5 +1,6 @@
 //! Section E: E — Firefly (`batrider_firefly`).
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot};

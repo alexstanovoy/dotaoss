@@ -145,7 +145,7 @@ fn a_match_set_up_in_process_refuses_the_hero_demo_without_cheats() {
         cheats: false,
         ..config()
     };
-    let refused = LocalMatch::new(&cfg, &[OrderDelay::NONE])
+    let refused = LocalMatch::new_with(&crate::KITS, &cfg, &[OrderDelay::NONE])
         .err()
         .expect("refused");
     assert_eq!(

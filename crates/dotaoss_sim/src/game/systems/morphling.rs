@@ -1,0 +1,101 @@
+//! Morphling (`npc_dota_hero_morphling`): Waveform, Adaptive Strike, Attribute Shift and
+//! Morph. What the casts leave running is ticked in `morphling_ticks`.
+
+use dotaoss_core::heroes::morphling::{MORPH_HUD, SHIFT_HUD};
+use dotaoss_core::{ModFlags, ModifierKind};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef};
+
+pub const MAX_MORPH_ECHOES: usize = 4 * MAX_MORPHLINGS;
+
+use crate::game::{AbilityBook, AbilityState, HudSlots, MAX_MORPHLINGS, SlotProvenance};
+
+/// HUD slots a body's other visible abilities fill around the two shifts and its ultimate.
+pub const OTHER_HUD: [usize; 5] = [0, 1, 2, 6, 7];
+
+/// Gives a book holding both Attribute Shifts the Oracle B17 HUD: its other visible abilities
+/// from slot 0, the shifts at 3 and 4, and its ultimate at 5.
+pub fn lay_out_shifts(book: &mut AbilityBook) {
+    let find = |id: Ab| book.slots.iter().position(|held| held.id == id);
+    let (Some(agility), Some(strength)) =
+        (find(Ab::ATTRIBUTE_SHIFT_AGI), find(Ab::ATTRIBUTE_SHIFT_STR))
+    else {
+        return;
+    };
+    if book.explicit_hud().is_some() {
+        return;
+    }
+    let shown = |at: usize| {
+        let id = book.slots[at].id;
+        !dotaoss_core::ABILITIES[usize::from(id.0)].every_unit
+            && dotaoss_core::ability_def(id).is_some_and(|def| !def.hidden)
+            && at != agility
+            && at != strength
+    };
+    let ultimate = (0..book.slots.len()).find(|&at| {
+        shown(at) && dotaoss_core::ability_def(book.slots[at].id).is_some_and(|def| def.ultimate)
+    });
+    let mut hud: HudSlots = [None; dotaoss_proto::game_limits::MAX_ABILITY_SLOTS];
+    let others = (0..book.slots.len()).filter(|&at| shown(at) && Some(at) != ultimate);
+    for (position, at) in OTHER_HUD.into_iter().zip(others) {
+        hud[position] = u8::try_from(at).ok();
+    }
+    hud[usize::from(SHIFT_HUD[0])] = u8::try_from(agility).ok();
+    hud[usize::from(SHIFT_HUD[1])] = u8::try_from(strength).ok();
+    hud[usize::from(MORPH_HUD)] = ultimate.and_then(|at| u8::try_from(at).ok());
+    let laid = book.set_hud_slots(hud);
+    debug_assert!(laid, "the shift HUD names held entries once each");
+}
+
+/// HUD slots a form's companion actions take, in order, beside its three copied spells at 0, 1
+/// and 2 and the toggle at 5.
+pub const FORM_COMPANION_HUD: [usize; 4] = [3, 4, 6, 7];
+
+/// Lays a Morph form into `book`: each copied entry (`copied`, with its HUD slot) and the
+/// companion actions of each, all of one grant, then the toggle where `own_hud` holds it. Gives
+/// the form's HUD.
+pub fn lay_morph_form(
+    book: &mut AbilityBook,
+    copied: &[(AbilityState, Option<u8>)],
+    own_hud: &HudSlots,
+) -> HudSlots {
+    let mut hud: HudSlots = [None; dotaoss_proto::game_limits::MAX_ABILITY_SLOTS];
+    // The toggle keeps the slot Morph had: 5 on Morphling, anywhere on a drafted body.
+    let toggle = book
+        .slots
+        .iter()
+        .position(|held| held.id == Ab::MORPH_REPLICATE)
+        .and_then(|at| u8::try_from(at).ok());
+    let toggle_at = own_hud
+        .iter()
+        .position(|&entry| entry.is_some() && entry == toggle);
+    let mut companion_slots = FORM_COMPANION_HUD
+        .into_iter()
+        .filter(|&place| Some(place) != toggle_at);
+    for (original_slot, (held, shown)) in copied.iter().enumerate() {
+        let source = SlotProvenance::MorphedOverlay {
+            original_slot: u8::try_from(original_slot).unwrap_or(u8::MAX),
+        };
+        let Some(entry) = book.push_entry(*held, source) else {
+            continue;
+        };
+        let Some(at) = shown else {
+            continue;
+        };
+        hud[usize::from(*at)] = Some(entry);
+        let pushed = book.push_companions(*held, source, std::iter::empty());
+        for companion in pushed.into_iter().flatten() {
+            if let Some(place) = companion_slots.next() {
+                hud[place] = u8::try_from(companion).ok();
+            }
+        }
+    }
+    if let Some(at) = toggle_at {
+        hud[at] = toggle;
+    }
+    hud
+}
+
+/// A self buff of Morphling's.
+pub fn own_mod(effect: Ef) -> dotaoss_core::DeltaModifier {
+    ModifierKind::state(effect, ModFlags::NONE)
+}

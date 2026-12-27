@@ -5,6 +5,7 @@
 
 use dotaoss_core::{Laying, effect_def, effect_stat};
 use dotaoss_proto::{DamageKind, EffectId as Ef, Fixed, HeroId, Inflictor, ItemView};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer, item};
 
 fn wrapped() -> (TestServer, [SeatHandle; 2]) {

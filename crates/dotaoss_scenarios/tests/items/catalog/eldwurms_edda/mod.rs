@@ -15,6 +15,7 @@ mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, fixed};
 
 /// Winter Wyvern starts with `item_eldwurms_edda` in her neutral slot with zero passive stat

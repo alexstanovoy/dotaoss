@@ -1,6 +1,7 @@
 //! Base stats, level 1–30 growth, and Encore innate (+ Shard) tests for Largo (7.42a build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 use super::{fx, largo_passive_vs};

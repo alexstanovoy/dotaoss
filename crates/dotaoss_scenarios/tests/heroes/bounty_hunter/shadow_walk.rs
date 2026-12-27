@@ -1,6 +1,7 @@
 //! Shadow Walk (`bounty_hunter_wind_walk`) and Aghanim's Shard Friendly Shadow
 //! (`bounty_hunter_wind_walk_ally`) tests for Bounty Hunter.
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{

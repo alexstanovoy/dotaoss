@@ -1,6 +1,8 @@
 //! E2E tests for Shop, Economy, Sell Price, Dead Shop/Purchases, Enemy Base Shop,
 //! Purchase Rules, Stacking, Secret Shop, Ordered Inventory, and Flagbearer Gold.
 
+use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::ServerKits as _;
 use std::collections::BTreeSet;
 use std::time::Duration;
 

@@ -1,6 +1,7 @@
 //! Shadow Poison (`shadow_demon_shadow_poison`), Demonic Purge (`shadow_demon_demonic_purge`),
 //! and Aghanim's Shard Demonic Cleanse (`shadow_demon_demonic_cleanse`) tests for Shadow Demon.
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, TalentSlot};

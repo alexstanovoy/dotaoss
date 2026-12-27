@@ -1,0 +1,649 @@
+use dotaoss_core::heroes::naga_siren::data::{
+    NAGA_SIREN_EELSKIN_V, NAGA_SIREN_ENSNARE_V, NAGA_SIREN_MIRROR_IMAGE_V, NAGA_SIREN_REEL_IN_V,
+    NAGA_SIREN_RIP_TIDE_V, NAGA_SIREN_SONG_OF_THE_SIREN_V,
+};
+use dotaoss_core::{ItemPotency, ModFlags, ModifierKind, move_towards, per_tick, rules};
+use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind};
+use dotaoss_sim::engine::Entity;
+use dotaoss_sim::game::systems::illusion::{IllusionLifetime, IllusionSpec};
+use dotaoss_sim::game::systems::naga_siren::{
+    MAX_MIRROR_IMAGE_ILLUSIONS_PER_OWNER, MirrorImageIllusion, MirrorImageSplit, SONG_LINGER_TICKS,
+    SONG_PERCENT_DENOMINATOR, song_heals_at,
+};
+use dotaoss_sim::game::{
+    CastCx, CastResult, CooldownAdjust, Modifier, RemovalReason, UnitOrder, WENT_OFF, World, plain,
+};
+
+#[dotaoss_derive::kit(NagaSirenKit)]
+impl World {
+    #[inline(never)]
+    pub fn clear_naga_siren_state(&mut self, entity: Entity, full: bool) {
+        self.naga_siren.splits.retain(|s| s.caster != entity);
+        self.naga_siren.rip_tide_hits.retain(|&(e, _)| e != entity);
+        let family = if self.carried_level(entity, AbilityId::EELSKIN) > 0 {
+            self.illusion_family(entity)
+        } else {
+            Vec::new()
+        };
+        for unit in family {
+            if self.remove_modifiers_where(unit, RemovalReason::Teardown, |held| {
+                held.source == Some(entity) && held.kind.effect_id() == EffectId::NAGA_EELSKIN
+            }) > 0
+            {
+                self.ensure_stats(unit);
+            }
+        }
+        if full {
+            self.remove_mirror_images(entity);
+        }
+        self.clear_ensnare_projectiles(entity);
+    }
+
+    fn remove_mirror_images(&mut self, owner: Entity) {
+        let mut old = Vec::new();
+        self.naga_siren.illusions.retain(|entry| {
+            if entry.owner == owner {
+                old.push(entry.illusion);
+                false
+            } else {
+                entry.illusion != owner && self.entities.contains(entry.illusion)
+            }
+        });
+        for illusion in old {
+            self.despawn(illusion);
+        }
+    }
+
+    /// Q — Mirror Image: disjoint + brief invulnerable split, which ends in a Basic Dispel and Naga
+    /// illusions.
+    pub fn cast_mirror_image(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        if !self.alive(caster) || self.hero.get(caster).is_none() {
+            return None;
+        }
+        let invuln_ticks = self
+            .lv_ticks(caster, &NAGA_SIREN_MIRROR_IMAGE_V.invuln_duration, level)
+            .max(1);
+        self.disjoint(caster);
+        self.call_off_aims_at(caster);
+        self.set_order(caster, UnitOrder::Stand);
+
+        self.remove_mirror_images(caster);
+
+        self.lay_mod(
+            caster,
+            ModifierKind::state(EffectId::MIRROR_IMAGE_INVULN, ModFlags::NONE),
+            caster,
+            AbilityId::MIRROR_IMAGE,
+            invuln_ticks,
+        );
+        self.naga_siren.splits.retain(|s| s.caster != caster);
+        self.naga_siren.splits.push(MirrorImageSplit {
+            caster,
+            level: level as u8,
+            land_tick: self.tick + invuln_ticks,
+        });
+        self.ensure_stats(caster);
+        WENT_OFF
+    }
+
+    fn finish_mirror_image_split(&mut self, caster: Entity, level: usize) {
+        let Some(from) = self
+            .transform
+            .get(caster)
+            .copied()
+            .filter(|_| self.alive(caster))
+        else {
+            return;
+        };
+        self.dispel(
+            caster,
+            dotaoss_sim::game::Dispel::Debuffs,
+            dotaoss_sim::game::DispelPower::Basic,
+        );
+        let count = self
+            .lv_int(caster, &NAGA_SIREN_MIRROR_IMAGE_V.images_count, level)
+            .clamp(1, MAX_MIRROR_IMAGE_ILLUSIONS_PER_OWNER as i32) as usize;
+        let duration_ticks = self
+            .lv_ticks(caster, &NAGA_SIREN_MIRROR_IMAGE_V.illusion_duration, level)
+            .max(1);
+        let outgoing = self.lv_int(caster, &NAGA_SIREN_MIRROR_IMAGE_V.outgoing_damage, level);
+        let incoming = self.lv_int(caster, &NAGA_SIREN_MIRROR_IMAGE_V.incoming_damage, level);
+        let dealt_bp = (100 + outgoing).max(0) * rules::NOMINAL_BP / 100;
+        let taken_bp = (100 + incoming).max(100) * rules::NOMINAL_BP / 100;
+
+        for nth in 0..count {
+            let raw_pos = self.illusion_ring_pos(caster, from, nth, count);
+            let pos = self.resolve_landing_for(caster, raw_pos).at;
+            if let Some(illusion) = self.spawn_illusion(IllusionSpec {
+                owner: caster,
+                template_unit: caster,
+                pos,
+                facing: from.facing,
+                dealt_bp,
+                taken_bp,
+                item_potency: ItemPotency::ILLUSION,
+                inflictor: Some(Inflictor::Ability(AbilityId::MIRROR_IMAGE)),
+                lifetime: IllusionLifetime::OnIllusion(duration_ticks),
+                bounty_override: None,
+                copy_hp_mana: true,
+            }) {
+                self.naga_siren.illusions.push(MirrorImageIllusion {
+                    owner: caster,
+                    illusion,
+                });
+            }
+        }
+        self.call_off_aims_at(caster);
+        self.settle();
+        self.update_naga_eelskin();
+    }
+
+    /// W — Ensnare: homing disjointable projectile applying Root (and Break + BKB pierce with Scepter).
+    pub fn cast_ensnare(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
+        let dur = self.lv_ticks(caster, &NAGA_SIREN_ENSNARE_V.duration, level);
+        let speed = self
+            .lv_int(caster, &NAGA_SIREN_ENSNARE_V.net_speed, level)
+            .max(1);
+        let pierces_bkb =
+            self.lv_int(caster, &NAGA_SIREN_ENSNARE_V.can_target_magic_immune, level) > 0;
+        let does_break = self.lv_int(caster, &NAGA_SIREN_ENSNARE_V.does_break, level) > 0;
+        let flags = ModFlags::REVEALED.and(ModFlags::BROKEN.when(does_break));
+        let ensnare_mod = ModifierKind::state(EffectId::ENSNARE, flags);
+        self.spawn_spell_projectile(
+            caster,
+            uc.target,
+            AbilityId::ENSNARE,
+            speed,
+            true,
+            0,
+            DamageKind::Magical,
+            0,
+            Some(ensnare_mod),
+            dur,
+            0,
+            pierces_bkb,
+            true,
+        );
+        WENT_OFF
+    }
+
+    pub fn on_ensnare_impact(
+        &mut self,
+        caster: Entity,
+        victim: Entity,
+        ensnare_mod: dotaoss_core::DeltaModifier,
+        dur: u32,
+    ) {
+        if !self.alive(victim) || self.ensnare_excludes_target(victim) {
+            return;
+        }
+        // Build 6997: the net roots without interrupting the victim's channel.
+        self.lay_stat_mod(victim, ensnare_mod, caster, AbilityId::ENSNARE, dur);
+        self.try_reel_in_autocast(caster);
+    }
+
+    fn try_reel_in_autocast(&mut self, caster: Entity) {
+        if !self.alive(caster)
+            || self.is_casting(caster)
+            || self.is_channelling(caster)
+            || self.pending_cast(caster).is_some()
+            || self.item_wave_c.reflecting
+        {
+            return;
+        }
+        let Some((index, _)) = self.abilities.get(caster).and_then(|book| {
+            book.slots.iter().enumerate().find(|(_, slot)| {
+                slot.id == AbilityId::REEL_IN_AD
+                    && slot.auto_cast
+                    && slot.level > 0
+                    && slot.cooldown == 0
+            })
+        }) else {
+            return;
+        };
+        if self.reel_in_steps(caster).is_empty() {
+            return;
+        }
+        self.order_cast(
+            caster,
+            dotaoss_sim::game::PendingCast::Ability {
+                slot: dotaoss_sim::game::BookSlot::new(index as u8),
+                target: Target::None,
+            },
+        );
+    }
+
+    pub fn reel_in_begins(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        (!self.reel_in_steps(caster).is_empty()).then_some(CooldownAdjust::None)
+    }
+
+    pub fn reel_in_holds(&mut self, caster: Entity, _target: Target) -> bool {
+        let steps = self.reel_in_steps(caster);
+        for &(target, next, still_pulling) in &steps {
+            if let Some(transform) = self.transform.get_mut(target) {
+                transform.step_to(next);
+            }
+            if still_pulling {
+                self.apply_modifier(
+                    dotaoss_sim::game::systems::modifiers::ApplyCtx::fixed(target),
+                    Modifier::from_delta(
+                        ModifierKind::state(EffectId::REEL_IN, ModFlags::NONE),
+                        Some(caster),
+                        Some(Inflictor::Ability(AbilityId::REEL_IN)),
+                        Some(1),
+                    ),
+                );
+            }
+        }
+        steps.iter().any(|&(_, _, still_pulling)| still_pulling)
+    }
+
+    pub fn reel_in_ends(&mut self, _caster: Entity, _target: Target) {}
+
+    fn reel_in_steps(&self, caster: Entity) -> Vec<(Entity, dotaoss_proto::Vec2, bool)> {
+        let Some(pos) = self.pos(caster).filter(|_| self.alive(caster)) else {
+            return Vec::new();
+        };
+        let radius = rules::units(self.lv_aoe(caster, &NAGA_SIREN_REEL_IN_V.radius, 0));
+        let stop = rules::units(self.lv_int(caster, &NAGA_SIREN_REEL_IN_V.min_pull_distance, 0));
+        let step = per_tick(rules::units(self.lv_int(
+            caster,
+            &NAGA_SIREN_REEL_IN_V.pull_strength,
+            0,
+        )));
+        let candidates = self.near(caster, pos, radius, &self.candidates);
+        candidates
+            .filter_map(|target| {
+                if !self.reel_in_eligible(caster, target) {
+                    return None;
+                }
+                let from = self.pos(target)?;
+                if !from.within(pos, radius) || from.within(pos, stop) {
+                    return None;
+                }
+                let distance = Fixed {
+                    raw: dotaoss_core::isqrt64(from.distance_squared(pos)) as i32,
+                };
+                let remaining = distance - stop;
+                let next = move_towards(from, pos, step.min(remaining));
+                let hull = self.hull.get(target).map_or(Fixed::ZERO, |h| h.collision);
+                self.walking_obstacles(target, &[])
+                    .clear(from, next, hull)
+                    .then_some((target, next, step < remaining))
+            })
+            .collect()
+    }
+
+    fn reel_in_eligible(&self, caster: Entity, target: Entity) -> bool {
+        let immune =
+            self.is_debuff_immune(target) || self.stats.get(target).is_some_and(|s| s.spell_immune);
+        self.alive(target)
+            && self.foes(caster, target)
+            && self
+                .stats
+                .get(target)
+                .is_some_and(|stats| !stats.out_of_world)
+            && self.modifiers.get(target).is_some_and(|mods| {
+                mods.active().any(|held| {
+                    held.source == Some(caster)
+                        && held.kind.effect_id() == EffectId::ENSNARE
+                        && !dotaoss_sim::game::modifier_suppressed_by_immunity(held, immune)
+                })
+            })
+    }
+
+    /// E — Rip Tide passive: every Nth attack landed by Naga or illusions carrying Rip Tide
+    /// releases AoE Magical damage + armor reduction around the carrier group (breakable, AD-ready).
+    pub fn on_attack_landed_naga_siren(&mut self, by: Entity, on: Entity) {
+        if self.structure(on) || self.kind.get(on) == Some(&UnitKind::Ward) {
+            return;
+        }
+        let lvl = self.carried_level(by, AbilityId::RIP_TIDE);
+        if lvl == 0 || !self.passive_active(by, AbilityId::RIP_TIDE) || !self.alive(by) {
+            return;
+        }
+        let owner = self.illusion.get(by).map_or(by, |ill| ill.owner());
+        // If `owner` is a living Rip Tide carrier on the same team (e.g. Naga's own illusions)
+        // and is currently broken, Break suppresses Rip Tide on its illusions too.
+        if owner != by
+            && self.alive(owner)
+            && self.team.get(owner) == self.team.get(by)
+            && self.carried_level(owner, AbilityId::RIP_TIDE) > 0
+            && !self.passive_active(owner, AbilityId::RIP_TIDE)
+        {
+            return;
+        }
+        let idx = usize::from(lvl - 1);
+        let threshold = self.lv_int(by, &NAGA_SIREN_RIP_TIDE_V.hits, idx).max(1) as u8;
+        if self.bump_rip_tide_counter(owner, threshold) {
+            self.trigger_rip_tide(by, owner, idx);
+        }
+    }
+
+    fn bump_rip_tide_counter(&mut self, owner: Entity, threshold: u8) -> bool {
+        let count = if let Some(entry) = self
+            .naga_siren
+            .rip_tide_hits
+            .iter_mut()
+            .find(|(e, _)| *e == owner)
+        {
+            entry.1 = entry.1.saturating_add(1);
+            entry.1
+        } else {
+            self.naga_siren.rip_tide_hits.push((owner, 1));
+            1
+        };
+        if count < threshold {
+            return false;
+        }
+        if let Some(entry) = self
+            .naga_siren
+            .rip_tide_hits
+            .iter_mut()
+            .find(|(e, _)| *e == owner)
+        {
+            entry.1 = 0;
+        }
+        true
+    }
+
+    fn trigger_rip_tide(&mut self, carrier: Entity, group_owner: Entity, idx: usize) {
+        let side = self.team.get(carrier).copied();
+        let radius = self.lv_int(carrier, &NAGA_SIREN_RIP_TIDE_V.radius, idx);
+        let family: Vec<Entity> = self
+            .entities
+            .iter()
+            .filter(|&unit| {
+                self.alive(unit)
+                    && self.team.get(unit).copied() == side
+                    && self.carried_level(unit, AbilityId::RIP_TIDE) > 0
+                    && self.illusion.get(unit).map_or(unit, |ill| ill.owner()) == group_owner
+            })
+            .collect();
+        let mut victims = Vec::new();
+        for origin in family {
+            if let Some(pos) = self.pos(origin) {
+                victims.extend(self.enemy_area_targets(
+                    carrier,
+                    pos,
+                    dotaoss_sim::game::Radius::aoe(radius),
+                    true,
+                ));
+            }
+        }
+        victims.sort_unstable_by_key(|&unit| unit);
+        victims.dedup();
+        let dmg = self.lv_int(carrier, &NAGA_SIREN_RIP_TIDE_V.damage, idx);
+        let dur = self.lv_ticks(carrier, &NAGA_SIREN_RIP_TIDE_V.duration, idx);
+        let credit = if self.alive(group_owner) && self.team.get(group_owner).copied() == side {
+            group_owner
+        } else {
+            carrier
+        };
+        let debuff = self.laid_mod(EffectId::RIP_TIDE, carrier, idx);
+        for enemy in victims {
+            self.magic_hit(credit, AbilityId::RIP_TIDE, enemy, dmg);
+            self.lay_stat_mod(enemy, debuff, credit, AbilityId::RIP_TIDE, dur);
+        }
+    }
+
+    /// R — Song of the Siren: puts nearby non-BKB enemies to Sleep (stunned + invulnerable)
+    /// and heals nearby allies (% max HP/s, plus Shard % max mana/s).
+    pub fn cast_song_of_the_siren(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        if !self.alive(caster) {
+            return None;
+        }
+        let dur = self.lv_ticks(caster, &NAGA_SIREN_SONG_OF_THE_SIREN_V.duration, level);
+        self.put_modifier(
+            caster,
+            Modifier::from_delta(
+                ModifierKind::state(EffectId::SONG_OF_THE_SIREN_AURA, ModFlags::NONE),
+                Some(caster),
+                Some(Inflictor::Ability(AbilityId::SONG_OF_THE_SIREN)),
+                Some(dur),
+            )
+            .with_cached_radius(Some(level as i32)),
+        );
+        self.pulse_song_of_the_siren(caster, level, false);
+        WENT_OFF
+    }
+
+    /// Song of the Siren Cancel: stops emitting the aura.
+    pub fn cast_song_of_the_siren_cancel(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let ended = self.remove_effect(
+            caster,
+            RemovalReason::Removed,
+            EffectId::SONG_OF_THE_SIREN_AURA,
+        ) > 0;
+        self.ensure_stats(caster);
+        plain(ended)
+    }
+
+    fn pulse_song_of_the_siren(&mut self, caster: Entity, level: usize, do_heal_beat: bool) {
+        let Some(pos) = self.pos(caster).filter(|_| self.alive(caster)) else {
+            return;
+        };
+        let radius = self.lv_int(caster, &NAGA_SIREN_SONG_OF_THE_SIREN_V.radius, level);
+        let sleep = ModifierKind::state(EffectId::SONG_OF_THE_SIREN, ModFlags::NONE);
+        for enemy in self.song_targets(caster, pos, radius) {
+            if self.is_debuff_immune(enemy) || self.stats.get(enemy).is_some_and(|s| s.spell_immune)
+            {
+                continue;
+            }
+            let held = Modifier::from_delta(
+                sleep,
+                Some(caster),
+                Some(Inflictor::Ability(AbilityId::SONG_OF_THE_SIREN)),
+                Some(SONG_LINGER_TICKS),
+            );
+            let ctx = dotaoss_sim::game::systems::modifiers::ApplyCtx::fixed(enemy);
+            if !self.renew_modifier_input(ctx, &held) {
+                self.apply_modifier(ctx, held);
+                self.ensure_stats(enemy);
+            }
+        }
+        self.pulse_song_healing(caster, pos, radius, level, do_heal_beat);
+    }
+
+    fn song_targets(&self, caster: Entity, pos: dotaoss_proto::Vec2, radius: i32) -> Vec<Entity> {
+        let reach = self.ability_reach(caster, AbilityId::SONG_OF_THE_SIREN, radius);
+        self.near(caster, pos, reach, &self.candidates)
+            .filter(|&target| {
+                let hull = self.hull.get(target).map_or(Fixed::ZERO, |h| h.bound);
+                self.alive(target)
+                    && self.foes(caster, target)
+                    && self.kind.get(target).is_some_and(|&kind| {
+                        let def = dotaoss_core::kind_def(kind);
+                        kind != UnitKind::Roshan && def.selectable && def.struck_by_area_spells
+                    })
+                    && !self.ensnare_excludes_target(target)
+                    && self
+                        .pos(target)
+                        .is_some_and(|at| at.within(pos, reach + hull))
+            })
+            .collect()
+    }
+
+    fn pulse_song_healing(
+        &mut self,
+        caster: Entity,
+        pos: dotaoss_proto::Vec2,
+        radius: i32,
+        level: usize,
+        do_heal_beat: bool,
+    ) {
+        let heal_pct = self.lv_int(caster, &NAGA_SIREN_SONG_OF_THE_SIREN_V.heal_pct, level);
+        let mana_pct = self.lv_int(caster, &NAGA_SIREN_SONG_OF_THE_SIREN_V.mana_pct, level);
+        if heal_pct <= 0 && mana_pct <= 0 {
+            return;
+        }
+        let heal_buff = ModifierKind::state(EffectId::SONG_OF_THE_SIREN_HEALING, ModFlags::NONE);
+        let mut allies = self.allies_in_radius(caster, pos, radius, true);
+        if !allies.contains(&caster) {
+            allies.push(caster);
+        }
+        for ally in allies {
+            self.lay_mod(
+                ally,
+                heal_buff,
+                caster,
+                AbilityId::SONG_OF_THE_SIREN,
+                SONG_LINGER_TICKS,
+            );
+            if !do_heal_beat {
+                continue;
+            }
+            if let Some(st) = self.stats.get(ally).copied() {
+                if heal_pct > 0 {
+                    let heal = st.max_hp.mul_ratio(heal_pct, SONG_PERCENT_DENOMINATOR);
+                    self.heal_from_ability(caster, ally, AbilityId::SONG_OF_THE_SIREN, heal);
+                }
+                if mana_pct > 0 {
+                    let mana_add = st.max_mana.mul_ratio(mana_pct, SONG_PERCENT_DENOMINATOR);
+                    self.restore_mana_from_ability(
+                        caster,
+                        ally,
+                        AbilityId::SONG_OF_THE_SIREN,
+                        mana_add,
+                    );
+                }
+            }
+        }
+    }
+
+    pub fn illusion_family(&self, owner: Entity) -> Vec<Entity> {
+        let mut family = vec![owner];
+        family.extend(self.entities.iter().filter(|&unit| {
+            self.alive(unit)
+                && self
+                    .illusion
+                    .get(unit)
+                    .is_some_and(|illusion| illusion.owner() == owner)
+        }));
+        family
+    }
+
+    fn update_naga_eelskin(&mut self) {
+        let carriers: Vec<Entity> = self
+            .entities
+            .iter()
+            .filter(|&unit| self.alive(unit) && self.carried_level(unit, AbilityId::EELSKIN) > 0)
+            .collect();
+        let mut groups: Vec<(Entity, dotaoss_proto::Team)> = Vec::new();
+        for &unit in &carriers {
+            let group_owner = self.illusion.get(unit).map_or(unit, |ill| ill.owner());
+            let Some(&side) = self.team.get(unit) else {
+                continue;
+            };
+            let key = (group_owner, side);
+            if !groups.contains(&key) {
+                groups.push(key);
+            }
+        }
+        for (group_owner, side) in groups {
+            let family: Vec<Entity> = carriers
+                .iter()
+                .copied()
+                .filter(|&unit| {
+                    self.team.get(unit) == Some(&side)
+                        && self.illusion.get(unit).map_or(unit, |ill| ill.owner()) == group_owner
+                })
+                .collect();
+            let owner_broken = self.alive(group_owner)
+                && self.team.get(group_owner) == Some(&side)
+                && self.carried_level(group_owner, AbilityId::EELSKIN) > 0
+                && !self.passive_active(group_owner, AbilityId::EELSKIN);
+            for &unit in &family {
+                let radius = rules::units(self.lv_aoe(unit, &NAGA_SIREN_EELSKIN_V.radius, 0));
+                let per_unit = self.lv(unit, &NAGA_SIREN_EELSKIN_V.evasion_per_naga, 0).0;
+                let count = self
+                    .pos(unit)
+                    .filter(|_| !owner_broken && self.passive_active(unit, AbilityId::EELSKIN))
+                    .map_or(0, |at| {
+                        family
+                            .iter()
+                            .filter(|&&member| {
+                                self.pos(member).is_some_and(|pos| pos.within(at, radius))
+                            })
+                            .count() as i32
+                    });
+                self.sync_eelskin_for_unit(unit, group_owner, (count * per_unit).clamp(0, 100_000));
+            }
+        }
+    }
+
+    fn sync_eelskin_for_unit(&mut self, unit: Entity, owner: Entity, evasion: i32) {
+        let matches = |held: &Modifier| {
+            held.source == Some(owner) && held.kind.effect_id() == EffectId::NAGA_EELSKIN
+        };
+        let current = self
+            .modifiers
+            .get(unit)
+            .and_then(|mods| mods.active().find(|held| matches(held)))
+            .and_then(|held| self.modifiers.cached_radius(held))
+            .unwrap_or(0);
+        if current == evasion {
+            return;
+        }
+        if evasion == 0 {
+            self.remove_modifiers_where(unit, RemovalReason::Replaced, matches);
+        } else {
+            self.put_modifier(
+                unit,
+                Modifier::from_delta(
+                    ModifierKind::state(EffectId::NAGA_EELSKIN, ModFlags::NONE),
+                    Some(owner),
+                    Some(Inflictor::Ability(AbilityId::EELSKIN)),
+                    None,
+                )
+                .with_cached_radius(Some(evasion)),
+            );
+        }
+        self.ensure_stats(unit);
+    }
+
+    pub fn tick_song(&mut self, caster: Entity, aura: &Modifier, level: usize) {
+        if self.is_swallowed(caster) {
+            self.cast_song_of_the_siren_cancel(CastCx::at_level(
+                caster,
+                AbilityId::SONG_OF_THE_SIREN_CANCEL,
+                0,
+                Target::None,
+            ));
+        } else if let (Some(left), Some(total)) = (aura.ticks_left.get(), aura.ticks_total.get()) {
+            let elapsed = total.saturating_sub(left);
+            self.pulse_song_of_the_siren(caster, level, song_heals_at(elapsed));
+        }
+    }
+
+    /// Resolves due Mirror Image splits and refreshes Eelskin evasion.
+    #[inline(never)]
+    pub fn tick_naga_siren(&mut self) {
+        if !self.naga_siren.splits.is_empty() {
+            let mut due = Vec::new();
+            self.naga_siren.splits.retain(|split| {
+                if self.tick >= split.land_tick {
+                    due.push(*split);
+                    false
+                } else {
+                    true
+                }
+            });
+            for split in due {
+                self.finish_mirror_image_split(split.caster, usize::from(split.level));
+            }
+        }
+        if !self.naga_siren.illusions.is_empty() {
+            self.naga_siren
+                .illusions
+                .retain(|entry| self.entities.contains(entry.illusion));
+        }
+        self.update_naga_eelskin();
+    }
+}

@@ -11,6 +11,7 @@ use dotaoss_proto::{
     EntityId, Fixed, HeroId, ItemId, ItemSlot, Order, RejectReason as Rj, RulePreset, RuneKind,
     StatusFlags as Sf, Target, Team, UnitKind as Uk, Vec2,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     ARENA_EAST, ARENA_WEST, Checkpoint, DurationExt, Seat, SeatHandle, TestServer, arena_offset,
     dist_units,

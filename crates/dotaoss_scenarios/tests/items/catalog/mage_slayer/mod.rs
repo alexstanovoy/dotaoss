@@ -1,6 +1,7 @@
 //! Dota 7.42a (`build 7029`) parity tests for Mage Slayer (`item_mage_slayer`, 0g recipe).
 
 use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, ItemSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 mod dotaoss_only;

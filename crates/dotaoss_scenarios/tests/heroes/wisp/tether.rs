@@ -5,6 +5,7 @@
 //! incl. BKB, 1.0s break lockout CD, active Tether CD, and L25R 50% ally-attack instant attack.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::fx;

@@ -5,6 +5,7 @@
 mod dotaoss_only;
 
 use dotaoss_core::NeutralKind;
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
 use dotaoss_testkit::{Interval, arena_offset, fixed};
 

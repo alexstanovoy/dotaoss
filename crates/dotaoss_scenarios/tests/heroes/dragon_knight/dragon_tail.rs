@@ -1,6 +1,7 @@
 //! Dragon Tail (W) ranks, melee splash, Wyrm's Wrath AoE, EDF ranged projectile, Linken's/Lotus, Blink disjoint, BKB (build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId, StatusFlags};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset, item,
 };

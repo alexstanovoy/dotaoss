@@ -1,6 +1,7 @@
 //! Section B: Q — Frost Arrows (`drow_ranger_frost_arrows`) + Aghanim's Scepter (Hypothermia).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer};
 
 use super::fx;

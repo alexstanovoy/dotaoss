@@ -1,6 +1,7 @@
 //! Base stats (every level 1..=30) and Withering Mist innate tests for Abaddon.
 
 use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer};
 
 use super::{abaddon_passive_vs, abaddon_vs};

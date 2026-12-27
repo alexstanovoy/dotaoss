@@ -215,6 +215,7 @@ mod yasha;
 mod yasha_and_kaya;
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, Team, Vec2};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_offset, fixed,
 };

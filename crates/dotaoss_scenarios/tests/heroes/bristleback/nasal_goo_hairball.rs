@@ -1,6 +1,7 @@
 //! Viscous Nasal Goo (Q) and Hairball (Aghanim's Shard) tests for Bristleback (build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, ControlKind, EffectId as Ef, HeroId, ItemId, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, item};
 
 use super::{bb_vs, fx};

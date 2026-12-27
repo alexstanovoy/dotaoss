@@ -19,7 +19,10 @@ use super::ir::{
 
 /// Executes `scenario` natively through `dotaoss_testkit` and returns full checkpoint captures and
 /// assertion outcomes.
-pub fn run_in_dotaoss(scenario: &ScenarioIr) -> Result<DotaOSSRunResult, String> {
+pub fn run_in_dotaoss_with(
+    kits: &'static dotaoss_sim::KitCalls,
+    scenario: &ScenarioIr,
+) -> Result<DotaOSSRunResult, String> {
     if let Some(reason) = &scenario.unsupported {
         return Err(format!("unsupported scenario: {reason:?}"));
     }
@@ -154,7 +157,7 @@ pub fn run_in_dotaoss(scenario: &ScenarioIr) -> Result<DotaOSSRunResult, String>
         };
     }
 
-    let (mut server, handles) = builder.seats_vec(seats).build();
+    let (mut server, handles) = builder.seats_vec(seats).build_with(kits);
     // Prevent recursive recording when run_in_dotaoss is called while DOTAOSS_EXPORT_VSCRIPT is set.
     server.disable_vscript_recording();
 

@@ -2,6 +2,7 @@
 //! sellback tests for Wind Waker (`item_wind_waker`) + `item_recipe_wind_waker`.
 
 use dotaoss_proto::{HeroId, Order, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]

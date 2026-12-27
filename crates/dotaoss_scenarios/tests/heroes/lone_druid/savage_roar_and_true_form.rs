@@ -1,5 +1,6 @@
 //! Section D: E — Savage Roar (`lone_druid_savage_roar`) & R — True Form (`lone_druid_true_form`).
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team, UnitKind};

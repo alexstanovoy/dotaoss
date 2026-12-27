@@ -7,7 +7,7 @@ fn match_with_roshan() -> World {
     let mut cfg = config_on(MapId(0));
     cfg.rules.objectives = ObjectiveSet::of(ObjectiveKind::Roshan);
     cfg.rules.runes = dotaoss_proto::RuneSet::NONE;
-    let mut world = World::for_match(&cfg, cfg.rng());
+    let mut world = World::for_match(&crate::KITS, &cfg, cfg.rng());
     world.creeps_halted = true;
     world
 }
@@ -81,7 +81,7 @@ fn physical_inventory_copied_sale_marks_never_pay_gold_including_on_the_illusion
     use dotaoss_proto::{SlotId, Vec2};
     for expires_now in [false, true] {
         let cfg = config_on(dotaoss_proto::MapId(0));
-        let mut world = World::for_match(&cfg, cfg.rng());
+        let mut world = World::for_match(&crate::KITS, &cfg, cfg.rng());
         let hero = world.seats[0].unit.expect("stood up");
         hand_item(&mut world, hero, ItemId::BOOTS, 1);
         world.transform.get_mut(hero).expect("hero").pos = Vec2::from_ints(8000, 9600);

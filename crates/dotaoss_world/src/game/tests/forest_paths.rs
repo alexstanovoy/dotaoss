@@ -154,7 +154,7 @@ impl Gridnav {
 /// How far a hero walks from one spot to another when ordered there, in
 /// sixteenths, or None when it does not get there within twenty seconds.
 fn walked(map: &'static dotaoss_core::MapDef, from: Vec2, to: Vec2) -> Option<i64> {
-    let mut world = World::on_map(map);
+    let mut world = World::on_map(&crate::KITS, map);
     let hero = world.spawn_hero(Team::Dire, from, SlotId::of::<0>(), HeroId::SHADOW_FIEND);
     world.settle();
     world.set_order(hero, UnitOrder::Move { pos: to });

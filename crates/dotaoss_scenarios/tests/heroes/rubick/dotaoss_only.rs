@@ -3,6 +3,7 @@
 
 use dotaoss_core::{Laying, effect_stat};
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, Inflictor};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer, arena_offset};
 
 fn shown_bar(s: &TestServer, seat: SeatHandle) -> Vec<Ab> {

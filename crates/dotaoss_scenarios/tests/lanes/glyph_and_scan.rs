@@ -8,6 +8,7 @@ use dotaoss_proto::{
     ReplayRecord, RulePreset, RuneKind, ServerMsg, StatusFlags as Sf, Team, UnitKind as Uk, Vec2,
     encode_frame_to_vec,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     ARENA_EAST, ARENA_WEST, DurationExt, GlyphState, ScanState, Seat, SeatHandle, TestServer,
     UnitHandle,

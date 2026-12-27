@@ -62,12 +62,14 @@ fn fixed_picks_and_the_same_drafted_picks_reach_the_same_state_at_the_horn() {
         },
     ];
 
-    let mut fixed = Match::new(
+    let mut fixed = Match::new_with(
+        &dotaoss_world::KITS,
         &base_setup(RulePreset::SoloMid, DraftSetup::Fixed(picks)),
         &secrets,
     )
     .expect("fixed setup");
-    let mut ap = Match::new(
+    let mut ap = Match::new_with(
+        &dotaoss_world::KITS,
         &base_setup(
             RulePreset::SoloMid,
             DraftSetup::AllPick(AllPickTimings::standard(seats)),
@@ -151,7 +153,8 @@ fn captains_mode_draft_and_fixed_picks_reach_the_same_state_at_the_horn() {
         config: Some(CaptainsModeConfig::standard(Team::Radiant)),
         strategy_ticks: 0,
     };
-    let mut drafted = Match::new(
+    let mut drafted = Match::new_with(
+        &dotaoss_world::KITS,
         &base_setup(RulePreset::CaptainsMode, DraftSetup::CaptainsMode(cm)),
         &secrets,
     )
@@ -239,7 +242,8 @@ fn captains_mode_draft_and_fixed_picks_reach_the_same_state_at_the_horn() {
 
     step_until_spawned(&mut drafted, 10);
     assert_eq!(drafted.phase(), Phase::PreGame);
-    let mut fixed = Match::new(
+    let mut fixed = Match::new_with(
+        &dotaoss_world::KITS,
         &base_setup(RulePreset::CaptainsMode, DraftSetup::Fixed(picks)),
         &secrets,
     )
@@ -274,7 +278,8 @@ fn ability_draft_and_fixed_ability_draft_reach_the_same_state_at_the_horn() {
     // Keep 1 strategy tick so we can read the final completed kits before spawning Playing.
     ad_timings.strategy_ticks = 0;
 
-    let mut drafted = Match::new(
+    let mut drafted = Match::new_with(
+        &dotaoss_world::KITS,
         &base_setup(RulePreset::Default, DraftSetup::AbilityDraft(ad_timings)),
         &secrets,
     )
@@ -364,7 +369,8 @@ fn ability_draft_and_fixed_ability_draft_reach_the_same_state_at_the_horn() {
         })
         .collect();
 
-    let mut fixed = Match::new(
+    let mut fixed = Match::new_with(
+        &dotaoss_world::KITS,
         &base_setup(
             RulePreset::Default,
             DraftSetup::FixedAbilityDraft { picks, kits },

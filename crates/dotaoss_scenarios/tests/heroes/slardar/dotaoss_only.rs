@@ -2,6 +2,7 @@
 //! does not see them, so every value below was read off live Dota 7029.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]

@@ -3,6 +3,7 @@
 //! projected wire slot stability, standalone ultimates, Edda level-5 scaling,
 //! Lotus reflection, illusions, Kez Sai actions, and Planar Pocket redirects.
 
+use dotaoss_scenarios::Build as _;
 use std::collections::BTreeMap;
 
 use dotaoss_client::IssuedOrder;

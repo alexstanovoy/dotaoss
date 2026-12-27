@@ -2,6 +2,7 @@
 //! Tier 1 L1 / Tier 2 L2 / Tier 3 L3).
 
 use dotaoss_proto::{AbilityId as Ab, DamageKind, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, item};
 
 mod legacy_non_vscript;

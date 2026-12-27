@@ -1,6 +1,7 @@
 //! What the client is told about Essence Distiller, read off live Dota 7029.
 
 use dotaoss_proto::HeroId;
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, item};
 
 #[test]

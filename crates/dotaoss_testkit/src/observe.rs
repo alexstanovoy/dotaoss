@@ -2215,7 +2215,7 @@ mod fixed_ord_recording_tests {
             .no_creeps()
             .all_vision(true)
             .seats([seat_spec.clone()])
-            .build();
+            .build_with(&dotaoss_world::KITS);
         let seats_slice = [seat_spec];
         let mut rec = ScenarioRecorder::new(
             PathBuf::new(),
@@ -2344,7 +2344,7 @@ mod fixed_ord_recording_tests {
             .no_creeps()
             .all_vision(true)
             .seats([seat_spec.clone()])
-            .build();
+            .build_with(&dotaoss_world::KITS);
         let seats_slice = [seat_spec];
         let mut rec = ScenarioRecorder::new(
             PathBuf::new(),
@@ -2441,7 +2441,7 @@ mod ability_observation_tests {
         let (server, [sven]) = ScenarioBuilder::new()
             .no_creeps()
             .seats([Seat::rad(HeroId::SVEN).at(ARENA_WEST).level(6).passive()])
-            .build();
+            .build_with(&dotaoss_world::KITS);
         (server, sven)
     }
 

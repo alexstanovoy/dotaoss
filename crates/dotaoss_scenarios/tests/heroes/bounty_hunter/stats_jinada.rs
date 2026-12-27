@@ -1,6 +1,7 @@
 //! Base stats, level growth, Big Game Hunter innate (`bounty_hunter_big_game_hunter`),
 //! and Jinada (`bounty_hunter_jinada`) tests for Bounty Hunter.
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, ControlKind, HeroId, StatusFlags, TalentSlot};

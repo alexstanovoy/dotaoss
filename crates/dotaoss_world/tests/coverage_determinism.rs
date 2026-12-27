@@ -762,7 +762,8 @@ impl<'a> MatchDriver<'a> {
             disconnect_grace_ticks: None,
         };
         let secrets = MatchSecrets::from_seed(seed);
-        let mut game = Match::new(&setup, &secrets).expect("start 5v5 coverage match");
+        let mut game = Match::new_with(&dotaoss_world::KITS, &setup, &secrets)
+            .expect("start 5v5 coverage match");
         let picks_h = hash_picks(name, seed, &picks);
         let _ = game.step();
         let open_h = game.hash().0;

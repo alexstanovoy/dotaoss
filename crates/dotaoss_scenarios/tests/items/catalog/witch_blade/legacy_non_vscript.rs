@@ -2,6 +2,7 @@
 //! (`item_witch_blade`, `item_recipe_witch_blade`).
 
 use dotaoss_proto::{HeroId, ItemSlot, Order, RejectReason, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]

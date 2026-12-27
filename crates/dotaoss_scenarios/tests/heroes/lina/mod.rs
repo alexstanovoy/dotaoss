@@ -8,6 +8,7 @@ mod legacy_non_vscript;
 mod stats_and_slow_burn;
 
 use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId, StatusFlags};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer};
 
 pub(super) fn fx(n: i32) -> Fixed {

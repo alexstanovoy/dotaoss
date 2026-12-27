@@ -4,6 +4,7 @@
 
 use dotaoss_core::{Laying, NECRONOMICON_ARCHER_PURGE, effect_stat};
 use dotaoss_proto::{EffectId as Ef, EventKind, HeroId, Inflictor};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
 
 /// Live Dota 7029: Demonic Archer's Purge applies `modifier_necronomicon_archer_purge`, not

@@ -2,6 +2,7 @@
 //! Dota 7.42a (`build 7029`) with `GetEffectiveCastRange`.
 
 use dotaoss_proto::HeroId;
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{Seat, TestServer, item};
 
 /// Live Dota 7.42a (`build 7029`): Tier-1 Keen-Eyed (`+100` cast range) raises Blink Dagger's

@@ -1,6 +1,7 @@
 //! Section E: D — Glacier (Shard, `drow_ranger_glacier`) & R — Marksmanship (`drow_ranger_marksmanship`).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::{drow_passive_vs_sven, fx};

@@ -4,6 +4,7 @@ use dotaoss_proto::{
     StatusFlags, UnitKind, Vec2,
 };
 use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer, ability, arena_east, item};
+use dotaoss_world::LocalLobbyKits as _;
 
 fn workshop(seats: &[SeatHandle], scripts: &[(&str, &str)]) -> LuaTeam {
     let mut modules = ModuleBank::new(SCRIPT_LIMITS);
@@ -45,7 +46,7 @@ fn ward_dispenser_toggle_state_identifies_the_active_ward() {
         Seat::rad(HeroId::LINA).items(["item_ward_observer", "item_ward_sentry"]),
         Seat::dire(HeroId::KUNKKA),
     ])
-    .build();
+    .build_with(&dotaoss_world::KITS);
     let mut lua = workshop(
         &[bot],
         &[(
@@ -73,7 +74,7 @@ fn self_cast_switches_ward_dispenser_without_spending_a_charge() {
         Seat::rad(HeroId::LINA).items(["item_ward_observer", "item_ward_sentry"]),
         Seat::dire(HeroId::KUNKKA),
     ])
-    .build();
+    .build_with(&dotaoss_world::KITS);
     let mut lua = workshop(
         &[bot],
         &[(
@@ -110,7 +111,7 @@ fn a_no_target_dispenser_use_leaves_the_active_ward_alone() {
         Seat::rad(HeroId::LINA).items(["item_ward_observer", "item_ward_sentry"]),
         Seat::dire(HeroId::KUNKKA),
     ])
-    .build();
+    .build_with(&dotaoss_world::KITS);
     let mut lua = workshop(
         &[bot],
         &[(
@@ -147,7 +148,7 @@ fn require_shares_a_module_that_reads_get_bot_between_teammates() {
         Seat::dire(HeroId::KUNKKA),
         Seat::dire(HeroId::SVEN),
     ])
-    .build();
+    .build_with(&dotaoss_world::KITS);
     let scripts = [
         (
             "team_util",
@@ -188,7 +189,7 @@ fn visible_enemy_castability_and_cooldown_sentinels_are_independent() {
             .item(ItemId::MAGIC_WAND),
     ])
     .with_fog()
-    .build();
+    .build_with(&dotaoss_world::KITS);
     let mut lua = workshop(
         &[bot],
         &[(
@@ -253,7 +254,8 @@ fn visible_enemy_castability_and_cooldown_sentinels_are_independent() {
 #[test]
 fn a_nonfinite_mode_desire_leaves_other_modes_running() {
     // Dota 7.42a, build 6997: a NaN push desire leaves the laning Think running.
-    let (server, [bot, _]) = TestServer::arena_duel(HeroId::HUSKAR, HeroId::KUNKKA);
+    let (server, [bot, _]) =
+        TestServer::arena_duel_with(&dotaoss_world::KITS, HeroId::HUSKAR, HeroId::KUNKKA);
     let mut lua = workshop(
         &[bot],
         &[
@@ -282,7 +284,8 @@ fn a_nonfinite_mode_desire_leaves_other_modes_running() {
 #[test]
 fn a_takeover_think_suppresses_modes_and_ability_item_usage_but_keeps_item_purchase() {
     // Dota 7.42a, build 6997: a hero takeover and its item purchase script run together.
-    let (mut server, [bot, _]) = TestServer::fountain_duel(HeroId::TINY, HeroId::KUNKKA);
+    let (mut server, [bot, _]) =
+        TestServer::fountain_duel_with(&dotaoss_world::KITS, HeroId::TINY, HeroId::KUNKKA);
     let mut lua = workshop(
         &[bot],
         &[
@@ -332,7 +335,8 @@ fn a_takeover_think_suppresses_modes_and_ability_item_usage_but_keeps_item_purch
 #[test]
 fn height_levels_increase_downhill() {
     // Dota 7.42a, build 6997: the fountain, base, lane and river read 1 through 4.
-    let (server, [bot, _]) = TestServer::arena_duel(HeroId::LINA, HeroId::KUNKKA);
+    let (server, [bot, _]) =
+        TestServer::arena_duel_with(&dotaoss_world::KITS, HeroId::LINA, HeroId::KUNKKA);
     let mut lua = workshop(
         &[bot],
         &[(
@@ -358,7 +362,7 @@ fn a_bot_can_read_its_moving_teammates_current_action() {
         Seat::rad(HeroId::BOUNTY_HUNTER).passive(),
         Seat::dire(HeroId::KUNKKA).passive(),
     ])
-    .build();
+    .build_with(&dotaoss_world::KITS);
     let origin = server.session(moving).own_hero().expect("hero").pos;
     server
         .hero(moving)
@@ -388,7 +392,8 @@ fn a_bot_can_read_its_moving_teammates_current_action() {
 #[test]
 fn the_teleport_modifier_is_visible_during_its_channel() {
     // Dota 7.42a, build 6997: a unit reading a scroll shows modifier_teleporting.
-    let (mut server, [bot, _]) = TestServer::fountain_duel(HeroId::LINA, HeroId::KUNKKA);
+    let (mut server, [bot, _]) =
+        TestServer::fountain_duel_with(&dotaoss_world::KITS, HeroId::LINA, HeroId::KUNKKA);
     server.hero(bot).refresh();
     let mut lua = workshop(
         &[bot],
@@ -422,7 +427,8 @@ fn the_teleport_modifier_is_visible_during_its_channel() {
 #[test]
 fn an_invulnerable_tower_exposes_its_modifier() {
     // Dota 7.42a, build 6997: the T2 is invulnerable while the T1 stands.
-    let (server, [bot, _]) = TestServer::fountain_duel(HeroId::LINA, HeroId::KUNKKA);
+    let (server, [bot, _]) =
+        TestServer::fountain_duel_with(&dotaoss_world::KITS, HeroId::LINA, HeroId::KUNKKA);
     let mut lua = workshop(
         &[bot],
         &[(
@@ -448,7 +454,7 @@ fn active_force_staff_push_exposes_its_modifier() {
         Seat::rad(HeroId::LINA).item("item_force_staff").passive(),
         Seat::dire(HeroId::KUNKKA).passive(),
     ])
-    .build();
+    .build_with(&dotaoss_world::KITS);
     server.hero(bot).use_item_on("item_force_staff", bot);
     server.wait_until(2.s(), "Force Staff starts pushing", |server| {
         server
@@ -481,7 +487,7 @@ fn boots_of_travel_expose_the_incoming_teleport_on_the_destination_unit() {
         Seat::rad(HeroId::LINA).passive(),
         Seat::dire(HeroId::KUNKKA).passive(),
     ])
-    .build();
+    .build_with(&dotaoss_world::KITS);
     server
         .hero(traveller)
         .refresh()
@@ -511,7 +517,7 @@ fn both_neutral_slots_are_visible_on_a_visible_enemy() {
         Seat::dire(HeroId::KUNKKA).neutral(1, artifact, Some(enchantment)),
     ])
     .neutral_items(true)
-    .build();
+    .build_with(&dotaoss_world::KITS);
     let mut lua = workshop(
         &[bot],
         &[(
@@ -544,7 +550,7 @@ fn legacy_courier_purchase_for_another_seat_returns_68_without_an_order() {
             Seat::rad(HeroId::LINA),
             Seat::dire(HeroId::KUNKKA),
         ])
-        .build();
+        .build_with(&dotaoss_world::KITS);
     let mut lua = workshop(
         &[bot],
         &[(
@@ -573,7 +579,7 @@ fn a_full_courier_delivers_its_cargo_when_the_stash_has_another_item() {
         Seat::rad(HeroId::LINA).gold(2000).passive(),
         Seat::dire(HeroId::KUNKKA).passive(),
     ])
-    .build();
+    .build_with(&dotaoss_world::KITS);
     let courier = server.courier(bot).expect("courier");
     let capacity = server.actor_view(courier).as_view().items.len();
     let stash_capacity = server
@@ -653,7 +659,8 @@ fn a_full_courier_delivers_its_cargo_when_the_stash_has_another_item() {
 #[test]
 fn world_bounds_report_the_playable_dota_world() {
     // Dota 7.42a, build 6997: Lua reports the asymmetric engine bounds.
-    let (server, [bot, _]) = TestServer::arena_duel(HeroId::LINA, HeroId::KUNKKA);
+    let (server, [bot, _]) =
+        TestServer::arena_duel_with(&dotaoss_world::KITS, HeroId::LINA, HeroId::KUNKKA);
     let mut lua = workshop(
         &[bot],
         &[(
@@ -676,7 +683,7 @@ fn an_enemy_heros_net_worth_is_private() {
         Seat::rad(HeroId::LINA),
         Seat::dire(HeroId::KUNKKA).item(ItemId::BLINK_DAGGER),
     ])
-    .build();
+    .build_with(&dotaoss_world::KITS);
     let mut lua = workshop(
         &[bot],
         &[(
@@ -699,7 +706,7 @@ fn workshop_debug_pause_pauses_the_match_and_returns_no_values() {
     let (mut server, [bot, _]) = TestServer::builder()
         .cheats(false)
         .seats([Seat::rad(HeroId::LINA), Seat::dire(HeroId::KUNKKA)])
-        .build();
+        .build_with(&dotaoss_world::KITS);
     let mut lua = workshop(
         &[bot],
         &[(
@@ -732,7 +739,8 @@ fn workshop_debug_pause_pauses_the_match_and_returns_no_values() {
 #[test]
 fn all_pick_accepts_a_pick_ninety_seconds_into_hero_selection() {
     // Dota 7.42a, build 6997: All Pick remains in hero selection for 105 seconds.
-    let (_, [bot, _]) = TestServer::arena_duel(HeroId::LINA, HeroId::KUNKKA);
+    let (_, [bot, _]) =
+        TestServer::arena_duel_with(&dotaoss_world::KITS, HeroId::LINA, HeroId::KUNKKA);
     let mut lua = workshop(
         &[bot],
         &[(
@@ -772,7 +780,8 @@ fn all_pick_accepts_a_pick_ninety_seconds_into_hero_selection() {
 #[test]
 fn invalid_incoming_damage_does_not_abort_the_script() {
     // Dota 7.42a, build 6997, accepts these numbers but is wrong to return a negative damage value.
-    let (server, [bot, _]) = TestServer::arena_duel(HeroId::LINA, HeroId::KUNKKA);
+    let (server, [bot, _]) =
+        TestServer::arena_duel_with(&dotaoss_world::KITS, HeroId::LINA, HeroId::KUNKKA);
     let mut lua = workshop(
         &[bot],
         &[(
@@ -793,7 +802,8 @@ fn invalid_incoming_damage_does_not_abort_the_script() {
 #[test]
 fn neutral_unit_list_contains_neutral_map_objectives() {
     // Dota 7.42a, build 6997: this list includes both pools, XP shrines and Twin Gates.
-    let (server, [bot, _]) = TestServer::arena_duel(HeroId::LINA, HeroId::KUNKKA);
+    let (server, [bot, _]) =
+        TestServer::arena_duel_with(&dotaoss_world::KITS, HeroId::LINA, HeroId::KUNKKA);
     let mut lua = workshop(
         &[bot],
         &[(
@@ -818,7 +828,8 @@ fn neutral_unit_list_contains_neutral_map_objectives() {
 #[test]
 fn level_one_offensive_power_uses_four_seconds_of_attacks() {
     // Dota 7.42a, build 6997: level-one Lina with 53 damage and a 1.322 second attack interval reads 160.34.
-    let (mut server, [bot, _]) = TestServer::arena_duel(HeroId::LINA, HeroId::KUNKKA);
+    let (mut server, [bot, _]) =
+        TestServer::arena_duel_with(&dotaoss_world::KITS, HeroId::LINA, HeroId::KUNKKA);
     server.advance(30.s());
     let mut lua = workshop(
         &[bot],
@@ -846,7 +857,7 @@ fn workshop_damage_callback_receives_the_observed_attacker_and_victim() {
             .passive()
             .learn(ability("lina_dragon_slave"), 1),
     ])
-    .build();
+    .build_with(&dotaoss_world::KITS);
     let mut lua = workshop(
         &[bot],
         &[(
@@ -892,7 +903,7 @@ fn workshop_callbacks_name_summon_and_illusion_attackers_for_hero_damage() {
             .item(ItemId::MANTA)
             .held(),
     ])
-    .build();
+    .build_with(&dotaoss_world::KITS);
     let at = server.view(lina).pos + Vec2::from_ints(0, 100);
     let centaur = server.spawn_demo_neutral_at(chen, dotaoss_core::NeutralKind::CentaurKhan, at);
     server
@@ -976,7 +987,7 @@ fn workshop_cast_callback_names_a_cast_capable_illusion() {
             .scepter()
             .passive(),
     ])
-    .build();
+    .build_with(&dotaoss_world::KITS);
     let mut lua = workshop(
         &[bot],
         &[(
@@ -1019,7 +1030,8 @@ fn workshop_cast_callback_names_a_cast_capable_illusion() {
 #[test]
 fn dead_courier_triggers_its_workshop_callback_once() {
     // Dota 7.42a, build 6997: courier deaths report the courier's side in a table.
-    let (mut server, [bot, _]) = TestServer::fountain_duel(HeroId::LINA, HeroId::KUNKKA);
+    let (mut server, [bot, _]) =
+        TestServer::fountain_duel_with(&dotaoss_world::KITS, HeroId::LINA, HeroId::KUNKKA);
     let courier = server.courier(bot).expect("courier");
     let mut lua = workshop(
         &[bot],
@@ -1050,7 +1062,8 @@ fn dead_courier_triggers_its_workshop_callback_once() {
 #[test]
 fn an_unreachable_path_request_completes_with_an_empty_path() {
     // Dota 7.42a, build 6997: an unavailable route calls back with zero distance, its ID and empty waypoints.
-    let (mut server, [bot, _]) = TestServer::arena_duel(HeroId::LINA, HeroId::KUNKKA);
+    let (mut server, [bot, _]) =
+        TestServer::arena_duel_with(&dotaoss_world::KITS, HeroId::LINA, HeroId::KUNKKA);
     let mut lua = workshop(
         &[bot],
         &[(
@@ -1089,7 +1102,7 @@ fn workshop_cast_callback_receives_the_ability_handle_and_location() {
             .learn(ability("lina_dragon_slave"), 1),
         Seat::dire(HeroId::KUNKKA).passive(),
     ])
-    .build();
+    .build_with(&dotaoss_world::KITS);
     let mut lua = workshop(
         &[bot],
         &[(
@@ -1132,7 +1145,7 @@ fn workshop_roshan_death_callback_receives_the_killer() {
         Seat::dire(HeroId::KUNKKA).passive(),
     ])
     .with_spectator()
-    .build();
+    .build_with(&dotaoss_world::KITS);
     server.start_game();
     let is_roshan = |unit: &dotaoss_proto::UnitView| unit.kind == dotaoss_proto::UnitKind::Roshan;
     let position = server
@@ -1194,7 +1207,7 @@ fn assert_roshan_callback_in_fog(hide_killer: bool) {
     ])
     .with_fog()
     .with_spectator()
-    .build();
+    .build_with(&dotaoss_world::KITS);
     server.start_game();
     let pit = server
         .full_view()
@@ -1254,7 +1267,8 @@ fn assert_roshan_callback_in_fog(hide_killer: bool) {
 #[test]
 fn workshop_thinkers_include_the_allied_base_blocker_bodies() {
     // Dota 7.42a, build 6997: the two allied field rows expose thirty thinker handles.
-    let (server, [bot, _]) = TestServer::arena_duel(HeroId::LINA, HeroId::KUNKKA);
+    let (server, [bot, _]) =
+        TestServer::arena_duel_with(&dotaoss_world::KITS, HeroId::LINA, HeroId::KUNKKA);
     let mut lua = workshop(
         &[bot],
         &[(

@@ -3,6 +3,7 @@
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, Fixed, HeroId, Team, Vec2};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 /// Cheese (`item_cheese`, 1000g unpurchasable, `ITEM_FULLY_SHAREABLE`, 1 charge, 40s CD):

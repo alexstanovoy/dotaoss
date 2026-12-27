@@ -6,6 +6,7 @@
 
 use dotaoss_core::Talent;
 use dotaoss_proto::{EntityId, EventKind, ItemSlot, Order};
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
 use dotaoss_testkit::arena_offset;
 

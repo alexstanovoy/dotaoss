@@ -6,6 +6,7 @@
 //! and unit-targeted damage on `bind_illusion`.
 
 use dotaoss_proto::{DamageKind, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, item};
 
 #[test]

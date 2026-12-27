@@ -1,6 +1,7 @@
 //! What the client is told about Alchemist: his bar, his Greed counter and the reach of his casts.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]

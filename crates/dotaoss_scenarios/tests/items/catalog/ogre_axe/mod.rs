@@ -7,6 +7,7 @@
 mod legacy_non_vscript;
 
 use dotaoss_proto::{Fixed, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, fixed};
 
 /// Ogre Axe grants `+10` STR (`+200` max HP, `+1.0` HP/s regen, `+10` damage on STR hero,

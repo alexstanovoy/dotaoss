@@ -16,7 +16,7 @@ fn global_random_streams_advance_between_draws() {
 
 #[test]
 fn world_hash_changes_when_hidden_random_state_advances() {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let before = world.hash();
     world.rng.global(Purpose::Wave).next_u32();
     assert_ne!(world.hash(), before);
@@ -24,7 +24,7 @@ fn world_hash_changes_when_hidden_random_state_advances() {
 
 #[test]
 fn world_hash_changes_when_an_evasion_sequence_advances() {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let entity = world.spawn();
     let stream = world
         .rng
@@ -95,7 +95,8 @@ fn state_hash_distinguishes_relocated_item_prd_streams() {
                 },
             ];
             let (mut local, _) =
-                LocalMatch::new(&cfg, &[OrderDelay::NONE, OrderDelay::NONE]).expect("match");
+                LocalMatch::new_with(&crate::KITS, &cfg, &[OrderDelay::NONE, OrderDelay::NONE])
+                    .expect("match");
             let setup = [
                 OutgoingOrder::cheat(
                     1,

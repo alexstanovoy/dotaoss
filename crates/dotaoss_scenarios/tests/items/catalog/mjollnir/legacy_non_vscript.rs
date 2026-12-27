@@ -2,6 +2,7 @@
 //! tests for Mjollnir (`item_mjollnir`) + `item_recipe_mjollnir`.
 
 use dotaoss_proto::{HeroId, ItemId, Order, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]

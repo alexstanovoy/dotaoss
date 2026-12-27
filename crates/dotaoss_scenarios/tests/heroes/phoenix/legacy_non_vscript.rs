@@ -2,6 +2,7 @@
 //! - `s.is_night()` temporary daytime check during Supernova (not exposed in VScript oracle).
 //! - Wire `view_of(...).projectiles` linear projectile publication check (wire-only check).
 
+use dotaoss_scenarios::Build as _;
 use std::cell::Cell;
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, Inflictor};

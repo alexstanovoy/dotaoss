@@ -4,6 +4,7 @@
 use dotaoss_proto::{
     AbilityId as Ab, CreepTier, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, Team, UnitKind,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 const fn fx(n: i32) -> Fixed {

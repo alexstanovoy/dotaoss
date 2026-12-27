@@ -4,6 +4,7 @@
 
 use dotaoss_client::IssuedOrder;
 use dotaoss_proto::{AbilitySlot, Cheat, DraftedKit, ItemSlot, ModifierSpec, Order, SlotId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
 
 fn me() -> Seat {

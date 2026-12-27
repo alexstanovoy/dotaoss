@@ -6,6 +6,7 @@
 use dotaoss_proto::{
     AbilityId as Ab, EffectId as Ef, EventKind, Fixed, HeroId, ItemId, StatusFlags, Team,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::{HOME, PUDGE_DRAFT, draft_arena, home_dx, passive_arena, pt};
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 

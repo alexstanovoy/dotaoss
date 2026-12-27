@@ -1,6 +1,7 @@
 //! Pudge (`npc_dota_hero_pudge`) black-box causal E2E tests (covers legacy `pudge.rs` and
 //! `pudge_talents.rs`).
 
+use dotaoss_scenarios::Build as _;
 use std::cell::Cell;
 
 use dotaoss_core::{Dec, Ms, NeutralKind, rules};

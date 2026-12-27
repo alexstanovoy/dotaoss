@@ -36,7 +36,7 @@ struct Seen {
 /// called.
 fn play(busy: bool) -> Seen {
     let (mut local, mut streams) =
-        LocalMatch::new(&mid_config(), &[OrderDelay::NONE]).expect("a match");
+        LocalMatch::new_with(&crate::KITS, &mid_config(), &[OrderDelay::NONE]).expect("a match");
     let mut seen = Seen {
         told: Vec::new(),
         raw: Vec::new(),
@@ -112,7 +112,7 @@ fn handles_tell_view_canonicalizes_tethers_by_translated_id() {
     use dotaoss_proto::{AbilityId, EntityId, Inflictor, TetherView, WorldView};
 
     let cfg = mid_config();
-    let world = World::for_match(&cfg, cfg.rng());
+    let world = World::for_match(&crate::KITS, &cfg, cfg.rng());
     let mut handles = Handles::new(&cfg, &world);
     let mut view = WorldView {
         tick: dotaoss_proto::Tick::new(10),
@@ -143,7 +143,7 @@ fn handles_tell_view_canonicalizes_tethers_by_translated_id() {
 fn a_name_the_simulation_gives_a_unit_means_nothing_from_a_seat() {
     let mut cfg = config();
     cfg.picks = fiend_against_fiend();
-    let mut world = World::for_match(&cfg, cfg.rng());
+    let mut world = World::for_match(&crate::KITS, &cfg, cfg.rng());
     world.step();
     let mut handles = Handles::new(&cfg, &world);
     let mut view = world.view(Team::Radiant);

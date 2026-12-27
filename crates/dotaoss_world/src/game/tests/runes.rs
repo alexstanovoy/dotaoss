@@ -19,11 +19,11 @@ use super::support::*;
 /// its seats Shadow Fiends of the sides given, before any tick.
 fn rune_match(sides: &[Team]) -> World {
     let cfg = rune_config(sides);
-    World::for_match(&cfg, cfg.rng())
+    World::for_match(&crate::KITS, &cfg, cfg.rng())
 }
 
 /// The setup of [`rune_match`].
-pub(super) fn rune_config(sides: &[Team]) -> crate::game::MatchConfig {
+pub fn rune_config(sides: &[Team]) -> crate::game::MatchConfig {
     let mut cfg = config_on(MapId(0));
     cfg.rules.runes = RuneSet::ALL;
     cfg.rules.objectives = ObjectiveSet::NONE;
@@ -41,7 +41,7 @@ pub(super) fn rune_config(sides: &[Team]) -> crate::game::MatchConfig {
 
 /// Steps the one tick whose game clock is `clock`, whatever came before it.
 /// [`step_at`] the game clock's minute `minute` of the world's match, `off` ticks from it.
-pub(super) fn step_at_minute(world: &mut World, minute: u32, off: i32) -> Vec<Event> {
+pub fn step_at_minute(world: &mut World, minute: u32, off: i32) -> Vec<Event> {
     let clock = world
         .schedule()
         .at_minute(minute)
@@ -49,23 +49,23 @@ pub(super) fn step_at_minute(world: &mut World, minute: u32, off: i32) -> Vec<Ev
     step_at(world, clock)
 }
 
-pub(super) fn step_at(world: &mut World, clock: u32) -> Vec<Event> {
+pub fn step_at(world: &mut World, clock: u32) -> Vec<Event> {
     world.tick = clock - 1 - world.clock_shift.game.count();
     world.step()
 }
 
 /// The runes lying anywhere, as the view of everything tells.
-pub(super) fn lying(world: &World) -> Vec<dotaoss_proto::RuneView> {
+pub fn lying(world: &World) -> Vec<dotaoss_proto::RuneView> {
     world.view_full().runes
 }
 
 /// The hero of a seat.
-pub(super) fn hero(world: &World, slot: usize) -> Entity {
+pub fn hero(world: &World, slot: usize) -> Entity {
     world.seats[slot].unit.expect("standing")
 }
 
 /// Puts a hero at a spot, standing still.
-pub(super) fn place(world: &mut World, unit: Entity, at: Vec2) {
+pub fn place(world: &mut World, unit: Entity, at: Vec2) {
     world.transform.get_mut(unit).expect("standing").pos = at;
     world.set_order(unit, UnitOrder::Stand);
     world.settle();

@@ -6,6 +6,7 @@
 mod legacy_non_vscript;
 
 use dotaoss_proto::{DamageKind, Fixed, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, fixed};
 
 /// Diadem grants `+6` all stats (`+120` max HP at 20 HP/STR, `+72` max mana, `+1.0` armor,

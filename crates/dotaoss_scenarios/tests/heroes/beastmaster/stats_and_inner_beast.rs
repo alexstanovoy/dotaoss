@@ -1,6 +1,7 @@
 //! Base stats, level 1–30 growth, Inner Beast innate, and stat/damage talents for Beastmaster.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::{bm_passive_vs_axe, bm_vs_lion, fx};

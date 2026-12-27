@@ -4,6 +4,7 @@
 //! STR scaling damage, and negative orders (ally, no mana, silenced).
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 #[test]

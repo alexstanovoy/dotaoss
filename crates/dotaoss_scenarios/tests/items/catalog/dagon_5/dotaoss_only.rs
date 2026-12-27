@@ -4,6 +4,7 @@
 //! `GetEffectiveCastRange` of the item on a dedicated build 7029 server.
 
 use dotaoss_proto::HeroId;
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 /// The reach told of `item` in the hands of a Lion who holds nothing else.

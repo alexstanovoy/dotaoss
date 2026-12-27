@@ -2,7 +2,7 @@
 use super::*;
 use dotaoss_proto::AbilitySlot;
 
-pub(super) fn perpendicular(vertical: bool, units: i32) -> Vec2 {
+pub fn perpendicular(vertical: bool, units: i32) -> Vec2 {
     if vertical {
         Vec2::from_ints(units, 0)
     } else {

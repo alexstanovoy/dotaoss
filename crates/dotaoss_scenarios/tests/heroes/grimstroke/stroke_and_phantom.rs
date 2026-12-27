@@ -1,6 +1,7 @@
 //! Stroke of Fate (`grimstroke_dark_artistry`) and Phantom's Embrace (`grimstroke_ink_creature`) tests (7.42a build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::{fx, grim_passive_vs, grim_vs};

@@ -1,5 +1,6 @@
 //! Towers, Buildings, Fountain, and Backdoor Protection E2E tests (verified against Dota 2 7.42a).
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_client::IssuedOrder;

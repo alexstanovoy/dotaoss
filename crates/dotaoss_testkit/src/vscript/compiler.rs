@@ -3663,7 +3663,7 @@ mod tests {
     use super::{VscriptOptions, compile_to_vscript};
     use crate::vscript::ir::{AssertionKind, CheatOpIr, OrderIr, StepIr};
     use crate::vscript::recorder::ScenarioRecorder;
-    use crate::vscript::run_in_dotaoss;
+    use crate::vscript::run_in_dotaoss_with;
     use crate::{ARENA_WEST, DurationExt, Interval, ScenarioBuilder, Seat, arena_east};
 
     fn attach_recorder(
@@ -3725,7 +3725,7 @@ mod tests {
         let (mut s, [a, foe]) = ScenarioBuilder::new()
             .arena_defaults()
             .seats(seats.clone())
-            .build();
+            .build_with(&dotaoss_world::KITS);
         attach_recorder(&mut s, &seats, Some(true));
         s.hero(foe).damage_on(a, 100, DamageKind::Pure);
         let missing_atk_ir = take_ir(s);
@@ -3736,7 +3736,7 @@ mod tests {
         let (mut s2, [a2, foe2]) = ScenarioBuilder::new()
             .arena_defaults()
             .seats(seats.clone())
-            .build();
+            .build_with(&dotaoss_world::KITS);
         attach_recorder(&mut s2, &seats, Some(true));
         s2.hero(foe2).hit_unattributed(a2, 100, DamageKind::Pure);
         s2.hero(foe2).hit(a2, 50, DamageKind::Pure);
@@ -3770,7 +3770,7 @@ mod tests {
             .arena_defaults()
             .all_vision(false)
             .seats(seats.clone())
-            .build();
+            .build_with(&dotaoss_world::KITS);
         attach_recorder(&mut s, &seats, Some(false));
         s.hero(lion).use_item("item_power_treads");
         s.observe_visible(lion, foe).assert_false();
@@ -4033,7 +4033,8 @@ mod tests {
         dotaoss_sc
             .steps
             .retain(|s| !matches!(s, StepIr::WaitUntil { .. }));
-        let res = run_in_dotaoss(&dotaoss_sc).expect("run damage-by-kind in DotaOSS");
+        let res = run_in_dotaoss_with(&dotaoss_world::KITS, &dotaoss_sc)
+            .expect("run damage-by-kind in DotaOSS");
         assert!(res.passed, "expected pure damage check to pass: {res:?}");
         assert_eq!(
             res.captures[0].actors[0]
@@ -4076,7 +4077,8 @@ mod tests {
                 assertions: Vec::new(),
             }),
         ];
-        let hpl_res = run_in_dotaoss(&hp_loss_sc).expect("run Heartstopper HP loss in DotaOSS");
+        let hpl_res = run_in_dotaoss_with(&dotaoss_world::KITS, &hp_loss_sc)
+            .expect("run Heartstopper HP loss in DotaOSS");
         let cent_cap = &hpl_res.captures[0].actors[0];
         assert!(
             cent_cap.hp_loss_taken > 0,
@@ -4156,7 +4158,7 @@ mod tests {
         let (mut s, [axe, _lion]) = ScenarioBuilder::new()
             .arena_defaults()
             .seats(seats.clone())
-            .build();
+            .build_with(&dotaoss_world::KITS);
         attach_recorder(&mut s, &seats, Some(true));
         s.hero(axe)
             .try_order(dotaoss_proto::Order::Buy {
@@ -4186,7 +4188,7 @@ mod tests {
         let (mut s2, [axe2, _lion2]) = ScenarioBuilder::new()
             .arena_defaults()
             .seats(seats2.clone())
-            .build();
+            .build_with(&dotaoss_world::KITS);
         attach_recorder(&mut s2, &seats2, Some(true));
         s2.hero(axe2).move_to(arena_east(300)).until_departed();
         let move_ir = take_ir(s2);
@@ -4252,7 +4254,7 @@ mod tests {
         let (mut s, [lina, pudge]) = ScenarioBuilder::new()
             .arena_defaults()
             .seats(seats.clone())
-            .build();
+            .build_with(&dotaoss_world::KITS);
         attach_recorder(&mut s, &seats, Some(true));
         s.hero(lina).set_vitals(Some(200), None);
         s.hero(lina).use_item("item_faerie_fire").until_cast();
@@ -4347,7 +4349,8 @@ mod tests {
                 }
             }
         }
-        let run_res = run_in_dotaoss(&wrong_exact).expect("run in dotaoss");
+        let run_res =
+            run_in_dotaoss_with(&dotaoss_world::KITS, &wrong_exact).expect("run in dotaoss");
         assert!(!run_res.passed, "HpBeatRange must enforce exact in DotaOSS");
     }
 }

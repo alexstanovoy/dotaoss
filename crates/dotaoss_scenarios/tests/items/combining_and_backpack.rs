@@ -1,6 +1,8 @@
 //! E2E tests for Item Combining, Disassembly, Backpack Grace, Slot/Ability Charges,
 //! and Shared Cooldowns.
 
+use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::ServerKits as _;
 use std::time::Duration;
 
 use dotaoss_core::{Catalogue, DOTA_ID, DisassembleRule, ITEMS, NeutralKind, item_def, map_of};
@@ -1237,7 +1239,8 @@ fn same_tick_purchases_refuse_the_second_and_record_both_attempts_in_replay() {
         skip_fountain_linger: false,
     };
 
-    let (mut local, opening) = LocalMatch::new_recorded(&cfg, &[]).expect("recorded local match");
+    let (mut local, opening) = LocalMatch::new_recorded_with(&dotaoss_world::KITS, &cfg, &[])
+        .expect("recorded local match");
     let cost = item_def(ItemId::BOOTS).expect("boots").cost;
     assert_eq!(cost, 500);
 

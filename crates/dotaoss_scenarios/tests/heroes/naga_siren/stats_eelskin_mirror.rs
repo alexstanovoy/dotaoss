@@ -1,6 +1,7 @@
 //! Base stats, level growth, Eelskin innate (incl. L15L + Break), Mirror Image (Q), and stat talents for Naga Siren.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::fx;

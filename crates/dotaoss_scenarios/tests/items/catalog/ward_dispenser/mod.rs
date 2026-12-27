@@ -9,6 +9,7 @@
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east};
 
 /// Observer + Sentry auto-combines into Ward Dispenser; extra wards merge in; planting the last

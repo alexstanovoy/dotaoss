@@ -3,6 +3,7 @@
 //! fog-of-war byte-identity & Infest privacy, all 22 hidden-body mechanics,
 //! offensive/reactive/fogged `ItemProc` events with replay parity, and order-legality edge cases.
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_core::admission::{Facts, UnknownReason, Verdict};

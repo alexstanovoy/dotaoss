@@ -1,6 +1,7 @@
 //! Non-VScript shop upgrade and sellback parity tests for Dagon 4 (`item_dagon_4`).
 
 use dotaoss_proto::{HeroId, Order, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]

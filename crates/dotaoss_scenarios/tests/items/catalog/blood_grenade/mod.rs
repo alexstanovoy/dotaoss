@@ -11,6 +11,7 @@
 mod legacy_non_vscript;
 
 use dotaoss_proto::{EffectId as Ef, Fixed, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, fixed};
 
 /// Blood Grenade grants `+50` max HP per charge (`+100` for a 2-stack), spends `75` HP non-lethally

@@ -3,6 +3,7 @@
 //! `GetAbilityByIndex` + `IsHidden`, `GetEffectiveCastRange`, and `FindAllModifiers`.
 
 use dotaoss_proto::{AbilityId as Ab, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 /// Visible ability slots on Dragon Knight's bar, left to right.

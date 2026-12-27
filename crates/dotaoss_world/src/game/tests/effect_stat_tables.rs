@@ -75,8 +75,15 @@ const SNAPSHOT: &[&str] = &[
 /// laying above cannot name keeps its count here.
 const LITERALS: &[(&str, usize)] = &[];
 
+fn crates_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("crates directory")
+        .to_path_buf()
+}
+
 fn game_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("src/game")
+    crates_root().join("dotaoss_sim/src/game")
 }
 
 fn rust_files(directory: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
@@ -247,22 +254,45 @@ fn scan(source: &str) -> Scan {
     scan
 }
 
-/// Every game source by its path under `src/game`, scanned.
+/// Every game source across `dotaoss_sim/src/game` and `crates/kits/*/src`, scanned.
 fn game_scans() -> BTreeMap<String, Scan> {
     let root = game_root();
+    let mut out = BTreeMap::new();
     let mut files = Vec::new();
     rust_files(&root, &mut files).unwrap();
-    files
-        .into_iter()
-        .map(|file| {
-            let path = file
-                .strip_prefix(&root)
+    for file in files {
+        let path = file
+            .strip_prefix(&root)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        out.insert(path, scan(&fs::read_to_string(&file).unwrap()));
+    }
+    let kits_dir = crates_root().join("kits");
+    let mut kit_crates: Vec<PathBuf> = fs::read_dir(&kits_dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.is_dir())
+        .collect();
+    kit_crates.sort_unstable();
+    for kit_crate in kit_crates {
+        let kit_name = kit_crate.file_name().unwrap().to_string_lossy();
+        let kit_src = kit_crate.join("src");
+        let mut kit_files = Vec::new();
+        rust_files(&kit_src, &mut kit_files).unwrap();
+        for file in kit_files {
+            let rel = file
+                .strip_prefix(&kit_src)
                 .unwrap()
                 .to_string_lossy()
                 .replace('\\', "/");
-            (path, scan(&fs::read_to_string(&file).unwrap()))
-        })
-        .collect()
+            out.insert(
+                format!("kits/{kit_name}/{rel}"),
+                scan(&fs::read_to_string(&file).unwrap()),
+            );
+        }
+    }
+    out
 }
 
 /// The registry's effects by their Rust name.

@@ -160,7 +160,7 @@ fn move_deep_inside_wide_unwalkable_block_approaches_edge_instead_of_freezing() 
 
 #[test]
 fn move_to_tight_body_clearance_spot_retries_at_collision_radius() {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let body = rules::units(rules::HERO_COLLISION);
     let start = Vec2::from_ints(3200, 3200);
     // Target node sits 29u from a circle's edge: fits collision (27u) but not plan_radius (32u).

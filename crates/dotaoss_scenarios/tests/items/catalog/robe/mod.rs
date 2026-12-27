@@ -1,6 +1,7 @@
 //! Dota 7.42a (`build 7029`) parity tests for Robe of the Magi (`item_robe`).
 
 use dotaoss_proto::{DamageKind, HeroId, ItemId, ItemSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
 
 mod legacy_non_vscript;

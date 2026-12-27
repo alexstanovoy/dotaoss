@@ -1,6 +1,7 @@
 //! Section E: Shard Crystal Clone (`crystal_maiden_crystal_clone`) &
 //! R — Freezing Field (`crystal_maiden_freezing_field` / `crystal_maiden_freezing_field_stop`).
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};

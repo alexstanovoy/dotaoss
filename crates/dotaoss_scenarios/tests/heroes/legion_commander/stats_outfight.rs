@@ -1,6 +1,7 @@
 //! Base stats, level 1–30 growth, and Outfight Them! innate tests for Legion Commander (7.42a build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer};
 
 use super::{fx, lc_passive_vs};

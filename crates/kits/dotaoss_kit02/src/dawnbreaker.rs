@@ -1,0 +1,1090 @@
+use dotaoss_core::heroes::dawnbreaker::FLARE_LINGER;
+use dotaoss_core::heroes::dawnbreaker::data::{
+    DAWNBREAKER_CELESTIAL_HAMMER_V as CELESTIAL_HAMMER_V,
+    DAWNBREAKER_FIRE_WREATH_V as STARBREAKER_V, DAWNBREAKER_LUMINOSITY_V as LUMINOSITY_V,
+    DAWNBREAKER_SOLAR_GUARDIAN_V as SOLAR_GUARDIAN_V,
+};
+use dotaoss_core::heroes::dawnbreaker::stats::StarbreakerForm;
+use dotaoss_core::{
+    Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map,
+    facing_towards, move_towards, per_tick, percent_to_bp, point_ahead, rules,
+    segment_distance_squared,
+};
+use dotaoss_proto::{
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, RelocationCause,
+    Target, Vec2,
+};
+use dotaoss_sim::engine::Entity;
+use dotaoss_sim::game::carriers::Carrier;
+use dotaoss_sim::game::systems::cadence::period_of;
+use dotaoss_sim::game::systems::cast_helpers::unit_direction;
+use dotaoss_sim::game::systems::dawnbreaker::flare_due;
+use dotaoss_sim::game::{
+    CastCx, CastResult, CelestialHammerFlight, GroundZone, HammerPhase, InstantAttackSpec,
+    MAX_CELESTIAL_HAMMERS, MAX_SOLAR_GUARDIANS, MAX_STARBREAKERS, Modifier, RemovalReason,
+    SolarDay, SolarGuardianFlight, StarbreakerCombo, WENT_OFF, World, ZoneDef, level_of, plain,
+};
+
+#[dotaoss_derive::kit(DawnbreakerKit)]
+impl World {
+    /// Q — Starbreaker: 3-stage melee combo (2 swipes + 1 overhead smash with bonus damage &
+    /// stun). Shard grants Debuff Immunity, +50% MR, and free movement at -35% speed.
+    pub fn cast_starbreaker(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
+        if self.dawnbreaker.hammers.iter().any(|h| h.owner == caster) {
+            return None;
+        }
+        let (from, to, _) = self.validate_point_cast(caster, Ab::STARBREAKER, target, Some(0))?;
+        let fallback = self.facing_of(caster);
+        let aim_facing = if to == from {
+            fallback
+        } else {
+            facing_towards(from, to)
+        };
+        if let Some(t) = self.transform.get_mut(caster) {
+            t.facing = aim_facing;
+        }
+        let dir = unit_direction(from, to, aim_facing);
+        let total_ticks = self
+            .lv_ticks(caster, &STARBREAKER_V.duration, level)
+            .clamp(3, u32::from(u16::MAX)) as u16;
+        let move_speed = self.lv_int(caster, &STARBREAKER_V.movement_speed, level);
+        let shard = self.has_shard(caster);
+
+        self.dawnbreaker.starbreakers.retain(|s| s.caster != caster);
+        if self.dawnbreaker.starbreakers.len() >= MAX_STARBREAKERS {
+            let evicted = self.dawnbreaker.starbreakers.remove(0);
+            self.end_starbreaker_mod(evicted.caster);
+        }
+        self.begin_starbreaker_mod(caster, level, shard, total_ticks);
+        self.dawnbreaker.starbreakers.push(StarbreakerCombo {
+            caster,
+            level: level as u8,
+            facing: aim_facing,
+            dir,
+            speed_per_tick: per_tick(rules::units(move_speed)),
+            shard,
+            elapsed_ticks: 0,
+            total_ticks,
+            hits_done: 0,
+        });
+        WENT_OFF
+    }
+
+    fn begin_starbreaker_mod(
+        &mut self,
+        caster: Entity,
+        level: usize,
+        shard: bool,
+        total_ticks: u16,
+    ) {
+        if shard {
+            self.ensure_stats(caster);
+            let before_ms = self.stats.get(caster).map_or(0, |s| s.move_speed.to_int());
+            let min_ms = self
+                .lv_int(caster, &STARBREAKER_V.movement_speed, level)
+                .max(0);
+            let floor = min_ms.min(before_ms);
+            let flags = ModFlags::DEBUFF_IMMUNE;
+            self.lay_stat_mod(
+                caster,
+                Mk::stat_mod(
+                    Ef::STARBREAKER_CASTER,
+                    self.laid_stat(Ef::STARBREAKER_CASTER, caster, level).delta,
+                    flags,
+                ),
+                caster,
+                Ab::STARBREAKER,
+                u32::from(total_ticks) + 1,
+            );
+            self.ensure_stats(caster);
+            let after_ms = self.stats.get(caster).map_or(0, |s| s.move_speed.to_int());
+            if after_ms < floor {
+                let flat_cut = (before_ms - floor).max(0).min(i32::from(i16::MAX)) as u16;
+                let floored = {
+                    let values = self.caster_values(caster);
+                    let laying = Laying::new(level, &values)
+                        .with_form(StarbreakerForm::Floored)
+                        .with_stacks(flat_cut);
+                    Self::effect_stat(Ef::STARBREAKER_CASTER, &laying).delta
+                };
+                self.lay_stat_mod(
+                    caster,
+                    Mk::stat_mod(Ef::STARBREAKER_CASTER, floored, flags),
+                    caster,
+                    Ab::STARBREAKER,
+                    u32::from(total_ticks) + 1,
+                );
+                self.ensure_stats(caster);
+            }
+        } else {
+            self.lay_stat_mod(
+                caster,
+                Mk::stat_mod(Ef::STARBREAKER_CASTER, StatDelta::ZERO, ModFlags::NONE),
+                caster,
+                Ab::STARBREAKER,
+                u32::from(total_ticks) + 1,
+            );
+            self.forget_walk(caster);
+        }
+    }
+
+    fn end_starbreaker_mod(&mut self, caster: Entity) {
+        self.remove_stat_effect(caster, RemovalReason::Teardown, Ef::STARBREAKER_CASTER);
+    }
+
+    /// W — Celestial Hammer: throws hammer toward target up to `range`, dealing Magical damage
+    /// outbound, pausing, and returning. Casting Converge pulls caster and hammer together leaving
+    /// a burning slow trail.
+    pub fn cast_celestial_hammer(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
+        if self
+            .dawnbreaker
+            .starbreakers
+            .iter()
+            .any(|s| s.caster == caster)
+        {
+            return None;
+        }
+        let (from, to, side) =
+            self.validate_point_cast(caster, Ab::CELESTIAL_HAMMER, target, Some(0))?;
+        let dest = self.celestial_hammer_destination(caster, level, from, to);
+        let speed = self
+            .lv_int(caster, &CELESTIAL_HAMMER_V.projectile_speed, level)
+            .max(1);
+        let radius = self.lv_int(caster, &CELESTIAL_HAMMER_V.projectile_radius, level);
+        let damage = self.lv_int(caster, &CELESTIAL_HAMMER_V.hammer_damage, level);
+        let pause_left = self
+            .lv_ticks(caster, &CELESTIAL_HAMMER_V.pause_duration, level)
+            .min(u32::from(u16::MAX)) as u16;
+        let burn_dps = self.lv_int(caster, &CELESTIAL_HAMMER_V.burn_damage, level);
+        let burn_interval = self
+            .lv_ticks(caster, &CELESTIAL_HAMMER_V.burn_interval, level)
+            .max(1) as u16;
+        let burn_ticks = self
+            .lv_ticks(caster, &CELESTIAL_HAMMER_V.flare_debuff_duration, level)
+            .max(1);
+        let flare_radius = self.lv_int(caster, &CELESTIAL_HAMMER_V.flare_radius, level);
+        let move_slow_pct = -self
+            .laid_stat(Ef::CELESTIAL_HAMMER_BURN, caster, level)
+            .delta
+            .move_speed_pct();
+        let targets_allies = self.lv_int(caster, &CELESTIAL_HAMMER_V.targets_allies, level) > 0;
+
+        self.dawnbreaker.hammers.retain(|h| h.owner != caster);
+        if self.dawnbreaker.hammers.len() >= MAX_CELESTIAL_HAMMERS {
+            self.dawnbreaker.hammers.remove(0);
+        }
+        self.dawnbreaker.hammers.push(CelestialHammerFlight {
+            owner: caster,
+            thrown_at: self.tick,
+            team: side,
+            level: level as u8,
+            phase: HammerPhase::Outbound,
+            pos: from,
+            target: dest,
+            midpoint: dest,
+            speed_per_tick: per_tick(rules::units(speed)),
+            radius,
+            damage,
+            pause_left,
+            burn_dps,
+            burn_interval,
+            burn_ticks,
+            flare_radius,
+            move_slow_pct,
+            targets_allies,
+            hit_out: Vec::new(),
+            hit_back: Vec::new(),
+            hammer_trail: rules::units(flare_radius),
+            pull_trail: rules::units(flare_radius),
+        });
+        WENT_OFF
+    }
+
+    fn celestial_hammer_destination(
+        &self,
+        caster: Entity,
+        level: usize,
+        from: Vec2,
+        to: Vec2,
+    ) -> Vec2 {
+        let fallback = self.facing_of(caster);
+        let dir = unit_direction(from, to, fallback);
+        let max_range = rules::units(self.lv_int(caster, &CELESTIAL_HAMMER_V.range, level).max(1));
+        if to == from {
+            clamp_to_map(Vec2 {
+                x: Fixed {
+                    raw: from.x.raw
+                        + ((i64::from(dir.x.raw) * i64::from(max_range.raw)) >> Fixed::FRAC_BITS)
+                            as i32,
+                },
+                y: Fixed {
+                    raw: from.y.raw
+                        + ((i64::from(dir.y.raw) * i64::from(max_range.raw)) >> Fixed::FRAC_BITS)
+                            as i32,
+                },
+            })
+        } else if from.within(to, max_range) {
+            clamp_to_map(to)
+        } else {
+            clamp_to_map(move_towards(from, to, max_range))
+        }
+    }
+
+    /// D — Converge: pulls Dawnbreaker and her active Celestial Hammer together, leaving a
+    /// burning slow fire trail along Dawnbreaker's path.
+    pub fn cast_converge(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        if !self.alive(caster) || self.rooted(caster) || self.leashed(caster) {
+            return None;
+        }
+        let cpos = self.pos(caster)?;
+        let idx = self.dawnbreaker.hammers.iter().position(|h| {
+            h.owner == caster && matches!(h.phase, HammerPhase::Outbound | HammerPhase::Paused)
+        })?;
+        let level = usize::from(self.dawnbreaker.hammers[idx].level);
+        let hammer_pos = self.dawnbreaker.hammers[idx].pos;
+        let raw_mid = Vec2 {
+            x: Fixed {
+                raw: ((i64::from(cpos.x.raw) + i64::from(hammer_pos.x.raw)) / 2) as i32,
+            },
+            y: Fixed {
+                raw: ((i64::from(cpos.y.raw) + i64::from(hammer_pos.y.raw)) / 2) as i32,
+            },
+        };
+        let max_travel = rules::units(self.lv_int(caster, &CELESTIAL_HAMMER_V.range, level).max(1));
+        let capped_mid = if cpos.within(raw_mid, max_travel) {
+            raw_mid
+        } else {
+            clamp_to_map(move_towards(cpos, hammer_pos, max_travel))
+        };
+        let h = &mut self.dawnbreaker.hammers[idx];
+        h.midpoint = capped_mid;
+        h.phase = HammerPhase::Converging;
+        self.forget_walk(caster);
+        WENT_OFF
+    }
+
+    /// E — Luminosity on-attack-landed: accumulates stacks or consumes empowered crit buff to heal
+    /// Dawnbreaker and nearby allied heroes by what the attack took past armor and barriers.
+    pub fn on_attack_landed_dawnbreaker(
+        &mut self,
+        attacker: Entity,
+        target: Entity,
+        dealt: dotaoss_core::Damage,
+    ) {
+        if !self.passive_active(attacker, Ab::LUMINOSITY)
+            || self.wears_illusion(attacker)
+            || !self.alive(attacker)
+            || !self.foes(attacker, target)
+        {
+            return;
+        }
+        let lvl = self.carried_level(attacker, Ab::LUMINOSITY);
+        if lvl == 0 {
+            return;
+        }
+        let idx = usize::from(lvl - 1);
+        let needed = self
+            .lv_int(attacker, &LUMINOSITY_V.attack_count, idx)
+            .max(1) as u16;
+        let stacks = self.stacks_of(attacker, Ef::LUMINOSITY_BUFF);
+
+        if stacks >= needed {
+            // Consume Luminosity buff and heal self + nearby allied heroes.
+            self.remove_effect(attacker, RemovalReason::Consumed, Ef::LUMINOSITY_BUFF);
+            self.heal_with_luminosity(attacker, target, dealt, idx);
+        } else {
+            let next = (stacks + 1).min(needed);
+            self.remove_effect(attacker, RemovalReason::Replaced, Ef::LUMINOSITY_BUFF);
+            self.apply_ability_mod(
+                attacker,
+                Mk::stacks_mod(
+                    Ef::LUMINOSITY_BUFF,
+                    CoreDispel::No,
+                    next,
+                    needed,
+                    StatDelta::ZERO,
+                ),
+                Some(attacker),
+                Ab::LUMINOSITY,
+                None,
+            );
+        }
+    }
+
+    fn heal_with_luminosity(
+        &mut self,
+        attacker: Entity,
+        target: Entity,
+        dealt: dotaoss_core::Damage,
+        idx: usize,
+    ) {
+        if dealt > dotaoss_core::Damage::ZERO {
+            let heal_pct = self.lv_int(attacker, &LUMINOSITY_V.heal_pct, idx);
+            let creep_pct = self.lv_int(attacker, &LUMINOSITY_V.heal_from_creeps, idx);
+            let ally_pct = self.lv_int(attacker, &LUMINOSITY_V.allied_healing_pct, idx);
+            let heal_radius = self.lv_int(attacker, &LUMINOSITY_V.heal_radius, idx);
+
+            let mut self_heal = dealt.percent(heal_pct);
+            if !self.is_hero(target) {
+                // `heal_from_creeps` is what a creep takes off the heal.
+                self_heal = self_heal.percent(100 - creep_pct);
+            }
+            if self_heal > dotaoss_core::Damage::ZERO {
+                self.heal_from_ability(attacker, attacker, Ab::LUMINOSITY, self_heal.health());
+                let ally_heal = self_heal.percent(ally_pct);
+                if ally_heal > dotaoss_core::Damage::ZERO
+                    && let Some(pos) = self.pos(attacker)
+                {
+                    let allies = self.allies_in_radius(attacker, pos, heal_radius, true);
+                    for ally in allies {
+                        if ally == attacker || !self.is_hero(ally) {
+                            continue;
+                        }
+                        self.heal_from_ability(attacker, ally, Ab::LUMINOSITY, ally_heal.health());
+                    }
+                }
+            }
+        }
+    }
+
+    /// R — Solar Guardian channel start: anchors on nearest living allied hero (within
+    /// `max_offset_distance` of target point), forces daytime, and begins pulsing damage & heal.
+    pub fn solar_guardian_start(&mut self, cast: CastCx) -> CastResult {
+        let (caster, target) = (cast.caster, cast.target);
+        let level = level_of(self, caster, Ab::SOLAR_GUARDIAN);
+        let (_, to, side) =
+            self.validate_point_cast(caster, Ab::SOLAR_GUARDIAN, target, Some(0))?;
+        let center = self.solar_guardian_center(caster, level, side, to)?;
+        self.dawnbreaker
+            .hammers
+            .retain(|hammer| hammer.owner != caster);
+        let radius = self.lv_int(caster, &SOLAR_GUARDIAN_V.radius, level);
+        let pulse_damage = self.lv_int(caster, &SOLAR_GUARDIAN_V.base_damage, level);
+        let pulse_heal = self.lv_int(caster, &SOLAR_GUARDIAN_V.base_heal, level);
+        let land_damage = self.lv_int(caster, &SOLAR_GUARDIAN_V.land_damage, level);
+        let land_stun_ticks = self
+            .lv_ticks(caster, &SOLAR_GUARDIAN_V.land_stun_duration, level)
+            .max(1);
+        let pulse_interval = self
+            .lv_ticks(caster, &SOLAR_GUARDIAN_V.pulse_interval, level)
+            .max(1) as u16;
+        // The script still holds a longer airtime for the Scepter, and a pace to steer it by, that
+        // the ability no longer reads (Dota 7.42a, build 7029).
+        let airtime_left = self
+            .lv_ticks(caster, &SOLAR_GUARDIAN_V.airtime_duration, level)
+            .clamp(1, u32::from(u16::MAX)) as u16;
+        let scepter_aura_ticks =
+            self.lv_ticks(caster, &SOLAR_GUARDIAN_V.scepter_aura_duration, level);
+        self.extend_solar_day(caster, level);
+
+        self.dawnbreaker.guardians.retain(|g| g.owner != caster);
+        if self.dawnbreaker.guardians.len() >= MAX_SOLAR_GUARDIANS {
+            self.dawnbreaker.guardians.remove(0);
+        }
+        let flight = SolarGuardianFlight {
+            owner: caster,
+            team: side,
+            level: level as u8,
+            center,
+            radius,
+            pulse_damage,
+            pulse_heal,
+            land_damage,
+            land_stun_ticks,
+            pulse_interval,
+            next_pulse_in: pulse_interval,
+            airborne: false,
+            airtime_left,
+            scepter_aura_ticks,
+        };
+        // The first pulse comes with the cast, so that the last one comes with the landing.
+        self.pulse_solar_guardian(&flight);
+        self.dawnbreaker.guardians.push(flight);
+        plain(true)
+    }
+
+    fn extend_solar_day(&mut self, caster: Entity, level: usize) {
+        let day_ticks = self.lv_ticks(caster, &SOLAR_GUARDIAN_V.daytime_duration, level);
+        if day_ticks > 0 {
+            let until = self.tick.saturating_add(day_ticks);
+            let days = &mut self.dawnbreaker.solar_days;
+            match days.iter_mut().find(|day| day.owner == caster) {
+                Some(day) => day.until = day.until.max(until),
+                None => {
+                    if days.len() >= dotaoss_proto::limits::MAX_SEATS {
+                        days.remove(0);
+                    }
+                    days.push(SolarDay {
+                        owner: caster,
+                        until,
+                    });
+                }
+            }
+        }
+    }
+
+    fn solar_guardian_center(
+        &self,
+        caster: Entity,
+        level: usize,
+        side: dotaoss_proto::Team,
+        to: Vec2,
+    ) -> Option<Vec2> {
+        let max_offset =
+            rules::units(self.lv_int(caster, &SOLAR_GUARDIAN_V.max_offset_distance, level));
+        // Find nearest living allied hero (including Dawnbreaker herself in Dota 7.42a).
+        let nearest_ally = self
+            .entities
+            .iter()
+            .filter(|&e| {
+                self.alive(e)
+                    && self.team.get(e) == Some(&side)
+                    && self.is_hero(e)
+                    && !self.wears_illusion(e)
+            })
+            .filter_map(|e| {
+                let p = self.pos(e)?;
+                Some((p.distance_squared(to), e.index().0, p))
+            })
+            .min_by_key(|&(d2, idx, _)| (d2, idx))
+            .map(|(_, _, p)| p)?;
+
+        Some(if nearest_ally.within(to, max_offset) {
+            clamp_to_map(to)
+        } else {
+            clamp_to_map(move_towards(nearest_ally, to, max_offset))
+        })
+    }
+
+    /// R — Solar Guardian per-tick channel hook: pulses Magical damage + allied heal every 0.5s.
+    pub fn solar_guardian_during(&mut self, caster: Entity, _target: Target) -> bool {
+        let Some(idx) = self
+            .dawnbreaker
+            .guardians
+            .iter()
+            .position(|g| g.owner == caster && !g.airborne && g.airtime_left > 0)
+        else {
+            return false;
+        };
+        let fire = {
+            let g = &mut self.dawnbreaker.guardians[idx];
+            if g.next_pulse_in <= 1 {
+                g.next_pulse_in = g.pulse_interval;
+                true
+            } else {
+                g.next_pulse_in -= 1;
+                false
+            }
+        };
+        if fire {
+            let g = self.dawnbreaker.guardians[idx].clone();
+            self.pulse_solar_guardian(&g);
+        }
+        true
+    }
+
+    /// R — Solar Guardian channel cancelled: aborts before takeoff.
+    pub fn solar_guardian_cancel(&mut self, caster: Entity, _target: Target) {
+        self.dawnbreaker
+            .guardians
+            .retain(|g| !(g.owner == caster && !g.airborne && g.airtime_left > 0));
+    }
+
+    /// R — Solar Guardian channel completed: Dawnbreaker leaps into the air (invulnerable) until
+    /// `airtime_left` expires or `DAWNBREAKER_LAND` is cast.
+    pub fn solar_guardian_complete(&mut self, caster: Entity, _target: Target) {
+        let Some(g) = self
+            .dawnbreaker
+            .guardians
+            .iter_mut()
+            .find(|g| g.owner == caster && !g.airborne && g.airtime_left > 0)
+        else {
+            return;
+        };
+        g.airborne = true;
+        let dur = u32::from(g.airtime_left) + 2;
+        self.handoff_forced_motion_to_owner(caster);
+        self.lay_mod(
+            caster,
+            Mk::Marker {
+                effect: Ef::SOLAR_GUARDIAN_AIR,
+            },
+            caster,
+            Ab::SOLAR_GUARDIAN,
+            dur,
+        );
+        self.forget_walk(caster);
+        self.ensure_stats(caster);
+    }
+
+    /// F — Land (`dawnbreaker_land`): lands immediately while airborne during Solar Guardian.
+    pub fn cast_dawnbreaker_land(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let idx = self
+            .dawnbreaker
+            .guardians
+            .iter()
+            .position(|g| g.owner == caster && g.airborne)?;
+        let mut flight = self.dawnbreaker.guardians.remove(idx);
+        self.finish_solar_guardian_landing(&flight);
+        if flight.scepter_aura_ticks > 0 {
+            flight.airborne = false;
+            flight.airtime_left = 0;
+            flight.next_pulse_in = flight.pulse_interval;
+            self.dawnbreaker.guardians.push(flight);
+        }
+        WENT_OFF
+    }
+
+    fn pulse_solar_guardian(&mut self, g: &SolarGuardianFlight) {
+        let enemies = self.enemy_area_targets(
+            g.owner,
+            g.center,
+            dotaoss_sim::game::Radius::aoe(g.radius),
+            true,
+        );
+        for enemy in enemies {
+            self.magic_hit(g.owner, Ab::SOLAR_GUARDIAN, enemy, g.pulse_damage);
+        }
+        let allies = self.allies_in_radius(g.owner, g.center, g.radius, true);
+        for ally in allies {
+            if !self.is_hero(ally) {
+                continue;
+            }
+            self.heal_from_ability(
+                g.owner,
+                ally,
+                Ab::SOLAR_GUARDIAN,
+                Fixed::from_int(g.pulse_heal),
+            );
+        }
+    }
+
+    fn finish_solar_guardian_landing(&mut self, g: &SolarGuardianFlight) {
+        self.remove_effect(g.owner, RemovalReason::Teardown, Ef::SOLAR_GUARDIAN_AIR);
+        if self.alive(g.owner) {
+            let landed = self.resolve_landing_for(g.owner, clamp_to_map(g.center)).at;
+            self.place_unit(g.owner, landed, RelocationCause::Teleport);
+            self.forget_walk(g.owner);
+            self.ensure_stats(g.owner);
+        }
+        let enemies = self.enemy_area_targets(
+            g.owner,
+            g.center,
+            dotaoss_sim::game::Radius::aoe(g.radius),
+            true,
+        );
+        for enemy in enemies {
+            self.magic_hit(g.owner, Ab::SOLAR_GUARDIAN, enemy, g.land_damage);
+            if self.alive(enemy) {
+                self.lay_stat_mod(
+                    enemy,
+                    Mk::Marker {
+                        effect: Ef::SOLAR_GUARDIAN_STUN,
+                    },
+                    g.owner,
+                    Ab::SOLAR_GUARDIAN,
+                    g.land_stun_ticks,
+                );
+            }
+        }
+    }
+
+    /// Per-tick Dawnbreaker update: advances Starbreaker combos, Celestial Hammer flights,
+    /// Solar Guardian airborne flights, and Break of Dawn daytime passive.
+    #[inline(never)]
+    pub fn tick_dawnbreaker(&mut self) {
+        let now = self.tick;
+        self.dawnbreaker.solar_days.retain(|day| day.until > now);
+        self.tick_starbreakers();
+        self.tick_celestial_hammers();
+        self.tick_solar_guardians();
+        self.tick_break_of_dawn();
+    }
+
+    fn tick_starbreakers(&mut self) {
+        if self.dawnbreaker.starbreakers.is_empty() {
+            return;
+        }
+        let combos = std::mem::take(&mut self.dawnbreaker.starbreakers);
+        let mut kept = Vec::with_capacity(combos.len());
+        for mut sb in combos {
+            if !self.alive(sb.caster) {
+                self.end_starbreaker_mod(sb.caster);
+                continue;
+            }
+            if !sb.shard && self.held(sb.caster) {
+                self.end_starbreaker_mod(sb.caster);
+                continue;
+            }
+            sb.elapsed_ticks += 1;
+            // A root holds her where she stands and lets the combo go on.
+            if !sb.shard
+                && !self.rooted(sb.caster)
+                && let Some(pos) = self.pos(sb.caster)
+            {
+                let next = clamp_to_map(Vec2 {
+                    x: Fixed {
+                        raw: pos.x.raw
+                            + ((i64::from(sb.dir.x.raw) * i64::from(sb.speed_per_tick.raw))
+                                >> Fixed::FRAC_BITS) as i32,
+                    },
+                    y: Fixed {
+                        raw: pos.y.raw
+                            + ((i64::from(sb.dir.y.raw) * i64::from(sb.speed_per_tick.raw))
+                                >> Fixed::FRAC_BITS) as i32,
+                    },
+                });
+                if let Some(t) = self.transform.get_mut(sb.caster) {
+                    t.step_to(next);
+                }
+                self.moved(sb.caster, pos, next);
+            }
+
+            let t1 = sb.total_ticks / 3;
+            let t2 = (sb.total_ticks * 2) / 3;
+            let t3 = sb.total_ticks;
+            let lvl = usize::from(sb.level);
+
+            if sb.hits_done == 0 && sb.elapsed_ticks >= t1 {
+                sb.hits_done = 1;
+                self.starbreaker_swipe(sb.caster, lvl);
+            } else if sb.hits_done == 1 && sb.elapsed_ticks >= t2 {
+                sb.hits_done = 2;
+                self.starbreaker_swipe(sb.caster, lvl);
+            } else if sb.hits_done == 2 && sb.elapsed_ticks >= t3 {
+                sb.hits_done = 3;
+                self.starbreaker_smash(sb.caster, lvl, sb.facing);
+            }
+
+            if sb.elapsed_ticks >= sb.total_ticks {
+                self.end_starbreaker_mod(sb.caster);
+                let self_stun = self.lv_ticks(sb.caster, &STARBREAKER_V.self_stun_duration, lvl);
+                if self_stun > 0 && self.alive(sb.caster) {
+                    self.apply_modifier(
+                        dotaoss_sim::game::systems::modifiers::ApplyCtx::fixed(sb.caster),
+                        Modifier::new(
+                            Mk::Stunned,
+                            Some(sb.caster),
+                            Some(Inflictor::Ability(Ab::STARBREAKER)),
+                            Some(self_stun),
+                        )
+                        .with_pierces_immunity(true),
+                    );
+                    self.ensure_stats(sb.caster);
+                    self.forget_walk(sb.caster);
+                }
+            } else {
+                kept.push(sb);
+            }
+        }
+        self.dawnbreaker.starbreakers = kept;
+    }
+
+    fn starbreaker_swipe(&mut self, caster: Entity, level: usize) {
+        let Some(pos) = self.pos(caster) else {
+            return;
+        };
+        let radius = self.lv_int(caster, &STARBREAKER_V.swipe_radius, level);
+        let bonus = self.lv_int(caster, &STARBREAKER_V.swipe_damage, level);
+        let slow_ticks = self
+            .lv_ticks(caster, &STARBREAKER_V.sweep_stun_duration, level)
+            .max(1);
+        let slow = self.laid_stat(Ef::STARBREAKER_SLOW, caster, level).delta;
+        let victims =
+            self.enemy_area_targets(caster, pos, dotaoss_sim::game::Radius::aoe(radius), true);
+        for victim in victims {
+            self.perform_instant_attack(InstantAttackSpec {
+                true_strike: true,
+                can_miss: false,
+                roll_damage: true,
+                bonus_flat_damage: bonus,
+                reveal_attacker: true,
+                ..InstantAttackSpec::with_procs(caster, victim)
+            });
+            if self.alive(victim) {
+                self.put_stat_modifier(
+                    victim,
+                    Modifier::from_delta(
+                        Mk::stat_mod(Ef::STARBREAKER_SLOW, slow, ModFlags::NONE),
+                        Some(caster),
+                        Some(Inflictor::Ability(Ab::STARBREAKER)),
+                        Some(slow_ticks),
+                    )
+                    .with_pierces_immunity(false),
+                );
+            }
+        }
+    }
+
+    fn starbreaker_smash(&mut self, caster: Entity, level: usize, facing: dotaoss_proto::Angle) {
+        let Some(pos) = self.pos(caster) else {
+            return;
+        };
+        let dist =
+            rules::units(self.lv_int(caster, &STARBREAKER_V.smash_distance_from_hero, level));
+        let smash_center = clamp_to_map(point_ahead(pos, facing, dist));
+        let radius = self.lv_int(caster, &STARBREAKER_V.smash_radius, level);
+        let bonus = self.lv_int(caster, &STARBREAKER_V.smash_damage, level);
+        let stun_ticks = self
+            .lv_ticks(caster, &STARBREAKER_V.smash_stun_duration, level)
+            .max(1);
+        let victims = self.enemy_area_targets(
+            caster,
+            smash_center,
+            dotaoss_sim::game::Radius::aoe(radius),
+            true,
+        );
+        for victim in victims {
+            self.perform_instant_attack(InstantAttackSpec {
+                true_strike: true,
+                can_miss: false,
+                roll_damage: true,
+                bonus_flat_damage: bonus,
+                reveal_attacker: true,
+                ..InstantAttackSpec::with_procs(caster, victim)
+            });
+            if self.alive(victim) {
+                self.put_stat_modifier(
+                    victim,
+                    Modifier::new(
+                        Mk::Marker {
+                            effect: Ef::STARBREAKER_SMASH_STUN,
+                        },
+                        Some(caster),
+                        Some(Inflictor::Ability(Ab::STARBREAKER)),
+                        Some(stun_ticks),
+                    )
+                    .with_pierces_immunity(false),
+                );
+            }
+        }
+    }
+
+    fn tick_celestial_hammers(&mut self) {
+        if self.dawnbreaker.hammers.is_empty() {
+            return;
+        }
+        let hammers = std::mem::take(&mut self.dawnbreaker.hammers);
+        let mut kept = Vec::with_capacity(hammers.len());
+        for mut h in hammers {
+            if !self.alive(h.owner) {
+                continue;
+            }
+            match h.phase {
+                HammerPhase::Outbound if h.thrown_at == self.tick => kept.push(h),
+                HammerPhase::Outbound => {
+                    let prev = h.pos;
+                    let next = move_towards(prev, h.target, h.speed_per_tick);
+                    h.pos = next;
+                    self.hammer_hit_along(&mut h, prev, next, true);
+                    if h.pos == h.target {
+                        h.phase = HammerPhase::Paused;
+                    }
+                    kept.push(h);
+                }
+                HammerPhase::Paused => {
+                    self.add_fow_viewer(h.team, h.pos, h.radius, 2);
+                    if h.pause_left <= 1 {
+                        h.phase = HammerPhase::Returning;
+                    } else {
+                        h.pause_left -= 1;
+                    }
+                    kept.push(h);
+                }
+                HammerPhase::Returning => {
+                    let Some(cpos) = self.pos(h.owner) else {
+                        continue;
+                    };
+                    let prev = h.pos;
+                    let next = move_towards(prev, cpos, h.speed_per_tick);
+                    h.pos = next;
+                    self.hammer_hit_along(&mut h, prev, next, false);
+                    if flare_due(&mut h.hammer_trail, h.flare_radius, prev, next) {
+                        self.lay_flare(&h, next);
+                    }
+                    if !h.pos.within(cpos, h.speed_per_tick) {
+                        kept.push(h);
+                    }
+                }
+                HammerPhase::Converging => {
+                    let Some(cpos) = self.pos(h.owner) else {
+                        continue;
+                    };
+                    if !self.converge_celestial_hammer(&mut h, cpos) {
+                        kept.push(h);
+                    }
+                }
+            }
+        }
+        self.dawnbreaker.hammers = kept;
+    }
+
+    fn converge_celestial_hammer(&mut self, h: &mut CelestialHammerFlight, cpos: Vec2) -> bool {
+        let prev_h = h.pos;
+        let next_h = move_towards(prev_h, h.midpoint, h.speed_per_tick);
+        h.pos = next_h;
+        self.hammer_hit_along(h, prev_h, next_h, false);
+
+        let next_c = clamp_to_map(move_towards(cpos, h.midpoint, h.speed_per_tick));
+        if let Some(t) = self.transform.get_mut(h.owner) {
+            t.step_to(next_c);
+        }
+        self.moved(h.owner, cpos, next_c);
+        if flare_due(&mut h.pull_trail, h.flare_radius, cpos, next_c) {
+            self.lay_flare(h, next_c);
+        }
+        if flare_due(&mut h.hammer_trail, h.flare_radius, prev_h, next_h) {
+            self.lay_flare(h, next_h);
+        }
+
+        let arrived = next_c == h.midpoint && next_h == h.midpoint;
+        if arrived {
+            let landed = self.resolve_landing_for(h.owner, next_c).at;
+            if let Some(t) = self.transform.get_mut(h.owner) {
+                t.step_to(landed);
+            }
+            self.forget_walk(h.owner);
+        }
+        arrived
+    }
+
+    fn hammer_hit_along(
+        &mut self,
+        h: &mut CelestialHammerFlight,
+        prev: Vec2,
+        next: Vec2,
+        outbound: bool,
+    ) {
+        let reach = self.ability_reach(h.owner, Ab::CELESTIAL_HAMMER, h.radius);
+        let hit_list = if outbound {
+            &mut h.hit_out
+        } else {
+            &mut h.hit_back
+        };
+        let candidates = self.take_entity_snapshot();
+        for other in candidates.iter().copied() {
+            if hit_list.contains(&other) || !self.valid_area_enemy(h.team, other, true) {
+                continue;
+            }
+            let Some(vpos) = self.pos(other) else {
+                continue;
+            };
+            let hull = self.hull.get(other).map_or(Fixed::ZERO, |hl| hl.bound);
+            if segment_distance_squared(vpos, prev, next) <= (reach + hull).squared_raw() {
+                hit_list.push(other);
+                self.magic_hit(h.owner, Ab::CELESTIAL_HAMMER, other, h.damage);
+            }
+        }
+        self.recycle_entity_snapshot(candidates);
+    }
+
+    /// Leaves a flare of the fire trail at `at`. It is Converge's, whichever way the hammer comes
+    /// back, and however many lie over one another a unit burns by one clock.
+    fn lay_flare(&mut self, h: &CelestialHammerFlight, at: Vec2) {
+        let pulse_dmg = (i64::from(h.burn_dps) * i64::from(h.burn_interval)
+            / i64::from(rules::TICKS_PER_SECOND))
+        .max(1) as i32;
+        let burn_debuff = Mk::periodic(
+            Ef::CELESTIAL_HAMMER_BURN,
+            period_of(h.burn_interval),
+            pulse_dmg,
+            Dk::Magical,
+            false,
+            true,
+            self.tick,
+            dotaoss_core::PeriodicStats {
+                move_speed_bp: percent_to_bp(-h.move_slow_pct),
+                ..dotaoss_core::PeriodicStats::ZERO
+            },
+            ModFlags::NONE,
+        );
+        let flare = || {
+            GroundZone::new(
+                h.owner,
+                h.team,
+                Ab::CONVERGE,
+                at,
+                h.flare_radius,
+                h.burn_ticks,
+            )
+        };
+        let burning = GroundZone {
+            affect_enemies: true,
+            pierces_bkb: true,
+            ..flare()
+        };
+        self.spawn_ground_zone(burning.keeping(ZoneDef {
+            debuff: burn_debuff,
+            linger: FLARE_LINGER,
+        }));
+        if h.targets_allies {
+            let ally_speed = Mk::stat_mod(
+                Ef::CELESTIAL_HAMMER_BURN,
+                StatDelta {
+                    move_speed_bp: percent_to_bp(h.move_slow_pct),
+                    ..StatDelta::ZERO
+                },
+                ModFlags::NONE,
+            );
+            self.spawn_ground_zone(GroundZone {
+                period: Some(Period::of_ticks::<3>()),
+                damage: 0,
+                is_heal: false,
+                affect_allies: true,
+                pierces_bkb: true,
+                heroes_only: false,
+                modifier: Some(ally_speed),
+                modifier_ticks: 5,
+                ..flare()
+            });
+        }
+    }
+
+    fn tick_solar_guardians(&mut self) {
+        if self.dawnbreaker.guardians.is_empty() {
+            return;
+        }
+        let guardians = std::mem::take(&mut self.dawnbreaker.guardians);
+        let mut kept = Vec::with_capacity(guardians.len());
+        for mut g in guardians {
+            if !self.alive(g.owner) {
+                self.remove_effect(g.owner, RemovalReason::Teardown, Ef::SOLAR_GUARDIAN_AIR);
+                continue;
+            }
+            if !g.airborne {
+                if g.airtime_left > 0 {
+                    kept.push(g);
+                } else {
+                    if let Some(pos) = self.pos(g.owner) {
+                        g.center = pos;
+                    }
+                    if g.next_pulse_in <= 1 {
+                        g.next_pulse_in = g.pulse_interval;
+                        self.pulse_solar_guardian(&g);
+                    } else {
+                        g.next_pulse_in -= 1;
+                    }
+                    if g.scepter_aura_ticks > 1 {
+                        g.scepter_aura_ticks -= 1;
+                        kept.push(g);
+                    }
+                }
+                continue;
+            }
+
+            if g.next_pulse_in <= 1 {
+                g.next_pulse_in = g.pulse_interval;
+                self.pulse_solar_guardian(&g);
+            } else {
+                g.next_pulse_in -= 1;
+            }
+            if g.airtime_left <= 1 {
+                self.finish_solar_guardian_landing(&g);
+                if g.scepter_aura_ticks > 0 {
+                    g.airborne = false;
+                    g.airtime_left = 0;
+                    g.next_pulse_in = g.pulse_interval;
+                    kept.push(g);
+                }
+            } else {
+                g.airtime_left -= 1;
+                kept.push(g);
+            }
+        }
+        self.dawnbreaker.guardians = kept;
+    }
+
+    fn tick_break_of_dawn(&mut self) {
+        let candidates = self.snapshot_carrier(Carrier::Ability(Ab::BREAK_OF_DAWN), self.backwards);
+        for unit in candidates.iter().copied() {
+            if !self.alive(unit)
+                || self.wears_illusion(unit)
+                || self.carried_level(unit, Ab::BREAK_OF_DAWN) == 0
+            {
+                continue;
+            }
+            let held_bp = self.modifiers.get(unit).and_then(|m| {
+                m.active().find_map(|h| match h.kind {
+                    Mk::StatMod {
+                        effect: Ef::BREAK_OF_DAWN,
+                        ..
+                    } => Some(self.modifiers.delta(h).damage_bp),
+                    _ => None,
+                })
+            });
+            let Some(day_share) = self.break_of_dawn_day_share(unit) else {
+                if held_bp.is_some() {
+                    self.remove_stat_effect(unit, RemovalReason::Expired, Ef::BREAK_OF_DAWN);
+                }
+                continue;
+            };
+            let (left, length) = day_share;
+            let dawn = {
+                let values = self.caster_values(unit);
+                let laying = Laying::new(0, &values).with_age(length.saturating_sub(left), length);
+                Self::effect_stat(Ef::BREAK_OF_DAWN, &laying).delta
+            };
+            let damage_bp = dawn.damage_bp;
+            self.lay_mod(
+                unit,
+                Mk::stat_mod(Ef::BREAK_OF_DAWN, dawn, ModFlags::NONE),
+                unit,
+                Ab::BREAK_OF_DAWN,
+                2,
+            );
+            if held_bp != Some(damage_bp) {
+                self.ensure_stats(unit);
+            }
+        }
+        self.recycle_entity_snapshot(candidates);
+    }
+
+    /// The share of Break of Dawn's full bonus `unit` holds now, as `(numerator, denominator)`,
+    /// or `None` without daylight or while broken. A natural day wears the bonus down from full
+    /// at dawn to nothing at dusk; a day Dawnbreaker forces herself, or any forced day over the
+    /// natural night, holds it at full.
+    fn break_of_dawn_day_share(&self, unit: Entity) -> Option<(u32, u32)> {
+        if self.time_of_day().night || !self.passive_active(unit, Ab::BREAK_OF_DAWN) {
+            return None;
+        }
+        let own_day = self
+            .dawnbreaker
+            .solar_days
+            .iter()
+            .any(|day| day.owner == unit && day.until > self.tick);
+        let natural = dotaoss_core::time_of_day(
+            self.clock().saturating_add(self.clock_shift.day.count()),
+            self.schedule(),
+        );
+        if own_day || natural.night {
+            return Some((1, 1));
+        }
+        Some((natural.ticks_left, rules::HALF_DAY_TICKS))
+    }
+
+    /// Clean teardown of all Dawnbreaker state on death, reincarnation, or ResetHero.
+    #[inline(never)]
+    pub fn teardown_dawnbreaker(&mut self, entity: Entity, full: bool) {
+        self.dawnbreaker.starbreakers.retain(|s| s.caster != entity);
+        self.dawnbreaker.hammers.retain(|h| h.owner != entity);
+        self.dawnbreaker.guardians.retain(|g| g.owner != entity);
+        if full {
+            self.dawnbreaker
+                .solar_days
+                .retain(|day| day.owner != entity);
+        }
+        self.remove_modifiers_where(entity, RemovalReason::Teardown, |h| {
+            matches!(
+                h.kind.effect_id(),
+                Ef::STARBREAKER_CASTER
+                    | Ef::SOLAR_GUARDIAN_AIR
+                    | Ef::LUMINOSITY_BUFF
+                    | Ef::BREAK_OF_DAWN
+            )
+        });
+    }
+}

@@ -3,6 +3,7 @@
 //! a meteor that rolls and a blast that hits nobody, wherever they have sight. What a cast was
 //! aimed at stays with the caster's side.
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, EventKind, HeroId, Inflictor, Team, Vec2};

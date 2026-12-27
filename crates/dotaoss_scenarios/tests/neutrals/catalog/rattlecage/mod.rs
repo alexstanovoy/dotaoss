@@ -1,6 +1,7 @@
 //! Dota 7.42a (`build 7029`) parity tests for Rattlecage (`item_rattlecage`, T3 artifact).
 
 use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, item};
 
 mod legacy_non_vscript;

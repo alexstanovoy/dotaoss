@@ -2,6 +2,7 @@
 //! Dota 7.42a (`build 7029`) with `FindAllModifiers` and `GetStackCount`.
 
 use dotaoss_proto::{DamageKind, HeroId, Inflictor};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, item};
 
 /// Live Dota 7.42a (`build 7029`): after taking 300 Pure damage, Prophet's Pendulum displays

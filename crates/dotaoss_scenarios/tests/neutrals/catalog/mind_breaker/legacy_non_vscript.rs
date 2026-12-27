@@ -1,6 +1,7 @@
 //! Non-VScript shop, Tier 4 Madstone crafting, and Dormant Curio + Evolved multiplicative scaling
 //! coverage for Mind Breaker (`item_mind_breaker`, Tier 4 neutral).
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_core::{NEUTRAL_CRAFTING, neutral_artifact_tier};

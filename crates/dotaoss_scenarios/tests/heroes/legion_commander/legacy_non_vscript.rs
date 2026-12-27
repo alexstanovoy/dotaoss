@@ -3,6 +3,7 @@
 //! - Alchemist Scepter synthesis + fixed-respawn death persistence (kept intact from original `legion_commander.rs`).
 
 use dotaoss_proto::{AbilityId as Ab, DraftedKit, EffectId as Ef, HeroId, ItemId, SlotId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_EAST, ARENA_WEST, DurationExt, Seat, TestServer, without_handles};
 
 use dotaoss_scenarios::helpers::{pudge_kit, rad};

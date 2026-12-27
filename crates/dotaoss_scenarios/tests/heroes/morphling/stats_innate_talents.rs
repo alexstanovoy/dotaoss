@@ -1,6 +1,7 @@
 //! Base stats, level growth, Ebb and Flow innate, Break, and stat talents for Morphling.
 
 use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer};
 
 use super::fx;

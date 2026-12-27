@@ -5,6 +5,7 @@
 //! `Order::Disassemble`, and building target queries.
 
 use dotaoss_proto::{Fixed, HeroId, Order, RejectReason, Team, UnitKind};
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::{DurationExt, TestServer, offset};
 
 #[test]

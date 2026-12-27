@@ -7,6 +7,7 @@
 //! VScript exporter omits vector target binding for `marci_companion_run` (Dota falls back to `(0,0)`).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
 
 use super::fx;

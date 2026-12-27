@@ -2,6 +2,7 @@
 //! `GetStackCount`.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 /// What is left of a barrier is told by `barriers`; Dota's icon has no number.

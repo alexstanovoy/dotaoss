@@ -2,6 +2,7 @@
 //! not `observe()` properties, so each expected value was read off live by script and is quoted.
 
 use dotaoss_proto::{AbilityId as Ab, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
 
 #[test]

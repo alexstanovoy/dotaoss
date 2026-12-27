@@ -2,6 +2,7 @@
 //! Tempest Double check is oracle-verified in `mod.rs`).
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, Order, Team, UnitKind};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east, item};
 
 #[test]

@@ -4,6 +4,7 @@
 //! flags, and modifier names were read off a dedicated build 7029 server in the same scenarios.
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
 
 #[test]

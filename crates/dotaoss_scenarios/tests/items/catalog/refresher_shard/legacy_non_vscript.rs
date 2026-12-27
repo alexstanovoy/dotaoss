@@ -2,6 +2,7 @@
 //! for Refresher Shard (`item_refresher_shard`).
 
 use dotaoss_proto::{HeroId, Order, Team, Vec2};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]

@@ -1,0 +1,1507 @@
+use dotaoss_core::heroes::ringmaster::SPOTLIGHT_HEADINGS;
+use dotaoss_core::heroes::ringmaster::data::{
+    RINGMASTER_DARK_CARNIVAL_SOUVENIRS_V, RINGMASTER_FUNHOUSE_MIRROR_V, RINGMASTER_IMPALEMENT_V,
+    RINGMASTER_SPOTLIGHT_V, RINGMASTER_STRONGMAN_TONIC_V, RINGMASTER_SUMMON_UNICYCLE_V,
+    RINGMASTER_TAME_THE_BEASTS_V, RINGMASTER_THE_BOX_V, RINGMASTER_WHEEL_V,
+    RINGMASTER_WHOOPEE_CUSHION_V,
+};
+use dotaoss_core::{
+    Dispel, ItemPotency, Laying, ModFlags, ModifierKind, StatDelta, facing_gap, facing_towards,
+    isqrt64, point_ahead, rules,
+};
+use dotaoss_proto::{
+    AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Period, Target, UnitKind, Vec2,
+};
+use dotaoss_sim::engine::Entity;
+use dotaoss_sim::game::systems::cadence::{beats, period_of};
+use dotaoss_sim::game::systems::ground_wave::unit_dir_milli;
+use dotaoss_sim::game::systems::illusion::{IllusionLifetime, IllusionSpec};
+use dotaoss_sim::game::systems::ringmaster::{
+    EscapeBox, ImpalementDagger, MAX_ESCAPE_BOXES, MAX_IMPALEMENT_DAGGERS, MAX_RINGMASTER_CHANNELS,
+    MAX_RINGMASTER_CHARGES, MAX_SPOTLIGHT_CONTACTS, MAX_SPOTLIGHTS, MAX_WHEEL_CONTACTS, MAX_WHEELS,
+    MirrorSplit, RADIAL_8_MILLI, SOUVENIR_POOL, SouvenirTracker, SpotlightZone, StrongmanDose,
+    UnicycleRide, WheelBeacon, WhipChannel, mirror_phase, strongman_held, whip_damage,
+};
+use dotaoss_sim::game::{
+    CastCx, CastResult, Dispel as DispelTarget, DispelPower, GroundZone, Purpose, WENT_OFF, World,
+    retain_state, wire_id,
+};
+
+#[dotaoss_derive::kit(RingmasterKit)]
+impl World {
+    // -------------------------------------------------------------------------
+    // Q — Tame the Beasts & Crack
+    // -------------------------------------------------------------------------
+
+    pub fn tame_the_beasts_begins(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let (_, center, _) = self.point_aimed(cast)?;
+        let level = self
+            .carried_level(caster, AbilityId::TAME_THE_BEASTS)
+            .clamp(1, 4)
+            - 1;
+        let max_ticks = self
+            .ability_duration(caster, AbilityId::TAME_THE_BEASTS, level + 1)
+            .max(1) as u16;
+        self.ringmaster.channels.retain(|c| c.caster != caster);
+        if self.ringmaster.channels.len() == MAX_RINGMASTER_CHANNELS {
+            let evicted = self.ringmaster.channels.remove(0);
+            self.remove_effect(
+                evicted.caster,
+                dotaoss_sim::game::RemovalReason::Expired,
+                EffectId::RINGMASTER_WHIP_CHANNEL,
+            );
+            self.cancel_action(evicted.caster);
+            self.ensure_stats(evicted.caster);
+        }
+        self.ringmaster.channels.push(WhipChannel {
+            caster,
+            center,
+            level,
+            elapsed_ticks: 0,
+            max_ticks,
+            cracked: false,
+        });
+        let lvl = usize::from(level);
+        if self.lv_int(
+            caster,
+            &RINGMASTER_TAME_THE_BEASTS_V.has_debuff_immunity,
+            lvl,
+        ) > 0
+        {
+            self.lay_stat_mod(
+                caster,
+                self.laid_mod(EffectId::RINGMASTER_WHIP_CHANNEL, caster, lvl),
+                caster,
+                AbilityId::TAME_THE_BEASTS,
+                u32::from(max_ticks) + 1,
+            );
+        }
+        WENT_OFF
+    }
+
+    pub fn tame_the_beasts_holds(&mut self, caster: Entity, _target: Target) -> bool {
+        let Some(ch) = self
+            .ringmaster
+            .channels
+            .iter_mut()
+            .find(|c| c.caster == caster)
+        else {
+            return false;
+        };
+        if ch.cracked {
+            return false;
+        }
+        ch.elapsed_ticks = ch.elapsed_ticks.saturating_add(1).min(ch.max_ticks);
+        true
+    }
+
+    pub fn tame_the_beasts_ends(&mut self, caster: Entity, _target: Target) {
+        self.crack_tame_the_beasts(caster);
+    }
+
+    pub fn tame_the_beasts_completes(&mut self, caster: Entity, _target: Target) {
+        if let Some(channel) = self
+            .ringmaster
+            .channels
+            .iter_mut()
+            .find(|channel| channel.caster == caster)
+        {
+            channel.elapsed_ticks = channel.max_ticks;
+        }
+        self.crack_tame_the_beasts(caster);
+    }
+
+    pub fn cast_tame_the_beasts_crack(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        if !self.is_channeling_tame_the_beasts(caster) {
+            return None;
+        }
+        self.crack_tame_the_beasts(caster);
+        self.cancel_action(caster);
+        WENT_OFF
+    }
+
+    fn crack_tame_the_beasts(&mut self, caster: Entity) {
+        let Some(idx) = self
+            .ringmaster
+            .channels
+            .iter()
+            .position(|c| c.caster == caster)
+        else {
+            return;
+        };
+        let ch = self.ringmaster.channels.remove(idx);
+        self.remove_effect(
+            caster,
+            dotaoss_sim::game::RemovalReason::Expired,
+            EffectId::RINGMASTER_WHIP_CHANNEL,
+        );
+        if ch.cracked || !self.alive(caster) {
+            return;
+        }
+        let lvl = usize::from(ch.level);
+        let ratio =
+            (i64::from(ch.elapsed_ticks) * 1000 / i64::from(ch.max_ticks.max(1))).clamp(0, 1000);
+        let start_r = self.lv_int(caster, &RINGMASTER_TAME_THE_BEASTS_V.start_width, lvl);
+        let end_r = self.lv_int(caster, &RINGMASTER_TAME_THE_BEASTS_V.end_width, lvl);
+        let radius = (i64::from(start_r) - i64::from(start_r - end_r) * ratio / 1000) as i32;
+        let dmg_min = self.lv_int(caster, &RINGMASTER_TAME_THE_BEASTS_V.damage_min, lvl);
+        let damage = whip_damage(dmg_min, ratio);
+        let fear_min =
+            self.lv_ticks(caster, &RINGMASTER_TAME_THE_BEASTS_V.fear_duration_min, lvl) as i64;
+        let fear_max =
+            self.lv_ticks(caster, &RINGMASTER_TAME_THE_BEASTS_V.fear_duration_max, lvl) as i64;
+        let fear_ticks = ((fear_min + (fear_max - fear_min) * ratio / 1000).max(1)) as u32;
+        for enemy in self.enemy_area_targets(
+            caster,
+            ch.center,
+            dotaoss_sim::game::Radius::aoe(radius),
+            true,
+        ) {
+            self.magic_hit(caster, AbilityId::TAME_THE_BEASTS, enemy, damage);
+            self.lay_stat_mod(
+                enemy,
+                ModifierKind::state(EffectId::RINGMASTER_WHIP_FEAR, ModFlags::NONE),
+                caster,
+                AbilityId::TAME_THE_BEASTS,
+                fear_ticks,
+            );
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // W — Escape Act
+    // -------------------------------------------------------------------------
+
+    pub fn cast_escape_act(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let uc = self.unit_aimed(cast)?;
+        if self.team.get(uc.target) != self.team.get(caster) {
+            return None;
+        }
+        let cd_adjust = self.consume_ability_charge(caster, AbilityId::ESCAPE_ACT)?;
+        let ally = uc.target;
+        if self.lv_int(caster, &RINGMASTER_THE_BOX_V.strong_dispel, level) > 0 {
+            self.dispel(ally, DispelTarget::Debuffs, DispelPower::Strong);
+        }
+        if self.ringmaster.boxes.len() == MAX_ESCAPE_BOXES {
+            let evicted = self.ringmaster.boxes.remove(0);
+            self.end_escape_box(evicted);
+        }
+        self.apply_escape_act_buff(caster, ally, level);
+        let escape_box = EscapeBox {
+            caster,
+            target: ally,
+            origin: uc.to,
+            leash_radius: self.lv_int(caster, &RINGMASTER_THE_BOX_V.leash_radius, level),
+            level: level as u8,
+            scepter: self.lv_int(caster, &RINGMASTER_THE_BOX_V.explosion_damage, level) > 0,
+            flying: self.lv_int(caster, &RINGMASTER_THE_BOX_V.grant_flying, level) > 0,
+        };
+        self.ringmaster.boxes.push(escape_box);
+        Some(cd_adjust)
+    }
+
+    fn apply_escape_act_buff(&mut self, caster: Entity, ally: Entity, level: usize) {
+        let dur = self.lv_ticks(caster, &RINGMASTER_THE_BOX_V.invis_duration, level);
+        let mut flags = ModFlags::UNSLOWABLE;
+        if self.lv_int(caster, &RINGMASTER_THE_BOX_V.grant_flying, level) > 0 {
+            flags = flags
+                .and(ModFlags::FLIES)
+                .and(ModFlags::FLYING_VISION)
+                .and(ModFlags::FREE_PATHING);
+        }
+        self.lay_stat_mod(
+            ally,
+            ModifierKind::stat_mod(
+                EffectId::RINGMASTER_ESCAPE_ACT,
+                self.laid_stat(EffectId::RINGMASTER_ESCAPE_ACT, caster, level)
+                    .delta,
+                flags,
+            ),
+            caster,
+            AbilityId::ESCAPE_ACT,
+            dur,
+        );
+    }
+
+    fn end_escape_box(&mut self, bx: EscapeBox) {
+        self.remove_stat_modifiers_where(
+            bx.target,
+            dotaoss_sim::game::RemovalReason::Expired,
+            |held| {
+                held.kind.effect_id() == EffectId::RINGMASTER_ESCAPE_ACT
+                    && held.source == Some(bx.caster)
+            },
+        );
+        if bx.flying
+            && self.alive(bx.target)
+            && let Some(at) = self.pos(bx.target)
+        {
+            self.relocate_unit(bx.target, at, dotaoss_sim::game::RelocateSpec::default());
+        }
+    }
+
+    fn pop_escape_box(&mut self, bx: EscapeBox) {
+        self.end_escape_box(bx);
+        if !bx.scepter {
+            return;
+        }
+        let Some(pos) = self.pos(bx.target) else {
+            return;
+        };
+        let lvl = usize::from(bx.level);
+        let exp_radius = self.lv_int(bx.caster, &RINGMASTER_THE_BOX_V.explosion_radius, lvl);
+        let exp_dmg = self.lv_int(bx.caster, &RINGMASTER_THE_BOX_V.explosion_damage, lvl);
+        for enemy in self.enemy_area_targets(
+            bx.caster,
+            pos,
+            dotaoss_sim::game::Radius::aoe(exp_radius),
+            true,
+        ) {
+            self.magic_hit(bx.caster, AbilityId::ESCAPE_ACT, enemy, exp_dmg);
+        }
+        let count = self.lv_int(bx.caster, &RINGMASTER_THE_BOX_V.launch_daggers_count, lvl);
+        let range = self.lv_int(bx.caster, &RINGMASTER_THE_BOX_V.launch_daggers_range, lvl);
+        if range > 0
+            && let Some(rank) = self.learned_rank(bx.caster, AbilityId::IMPALEMENT_ARTS)
+        {
+            for &(dx, dy) in RADIAL_8_MILLI.iter().take(count.clamp(0, 8) as usize) {
+                self.spawn_impalement_dagger(bx.caster, pos, dx as i16, dy as i16, range, rank);
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // E — Impalement Arts
+    // -------------------------------------------------------------------------
+
+    pub fn cast_impalement_arts(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (from, to, _) = self.point_aimed(cast)?;
+        let adj = self.consume_ability_charge(caster, AbilityId::IMPALEMENT_ARTS)?;
+        let fallback = self.facing_of(caster);
+        let (dx, dy, _) = unit_dir_milli(from, to, fallback);
+        let range =
+            self.ability_cast_range(caster, AbilityId::IMPALEMENT_ARTS, (level + 1) as u8, false);
+        self.spawn_impalement_dagger(caster, from, dx as i16, dy as i16, range, level);
+        Some(adj)
+    }
+
+    fn spawn_impalement_dagger(
+        &mut self,
+        caster: Entity,
+        origin: Vec2,
+        dx_milli: i16,
+        dy_milli: i16,
+        range: i32,
+        level: usize,
+    ) {
+        if self.ringmaster.daggers.len() >= MAX_IMPALEMENT_DAGGERS {
+            self.ringmaster.daggers.remove(0);
+        }
+        let speed = self.lv_int(caster, &RINGMASTER_IMPALEMENT_V.dagger_speed, level);
+        let width = self.lv_int(caster, &RINGMASTER_IMPALEMENT_V.dagger_width, level);
+        let pass = self.lv_int(caster, &RINGMASTER_IMPALEMENT_V.dagger_pass_through, level);
+        self.ringmaster.daggers.push(ImpalementDagger {
+            caster,
+            pos: origin,
+            dir_x_milli: dx_milli,
+            dir_y_milli: dy_milli,
+            speed_per_tick: Fixed::from_ratio(speed, rules::TICKS_PER_SECOND as i32),
+            width,
+            remaining_dist: rules::units(range),
+            level: level as u8,
+            remaining_hits: (1 + pass.max(0)) as u8,
+            hit: Vec::new(),
+        });
+    }
+
+    fn apply_impalement_hit(&mut self, caster: Entity, victim: Entity, level: usize) {
+        let impact = self.lv_int(caster, &RINGMASTER_IMPALEMENT_V.damage_impact, level);
+        self.magic_hit(caster, AbilityId::IMPALEMENT_ARTS, victim, impact);
+        let slow_dur = self.lv_ticks(caster, &RINGMASTER_IMPALEMENT_V.slow_duration, level);
+        self.lay_mod(
+            victim,
+            self.laid_mod(EffectId::RINGMASTER_IMPALEMENT_SLOW, caster, level),
+            caster,
+            AbilityId::IMPALEMENT_ARTS,
+            slow_dur,
+        );
+        let bleed_dur = self.lv_ticks(caster, &RINGMASTER_IMPALEMENT_V.bleed_duration, level);
+        let interval = self
+            .lv_ticks(caster, &RINGMASTER_IMPALEMENT_V.tick_interval, level)
+            .max(1) as u16;
+        let tick_dmg = if self.kind.get(victim) == Some(&UnitKind::Hero) {
+            let pct = self.lv_int(caster, &RINGMASTER_IMPALEMENT_V.bleed_health_pct, level);
+            let max_hp = self.stats.get(victim).map_or(0, |s| s.max_hp.to_int());
+            (i64::from(max_hp) * i64::from(pct) / 100) as i32
+        } else {
+            self.lv_int(caster, &RINGMASTER_IMPALEMENT_V.bleed_creep_dps, level)
+        };
+        self.lay_stat_mod(
+            victim,
+            ModifierKind::periodic(
+                EffectId::RINGMASTER_IMPALEMENT_BLEED,
+                period_of(interval),
+                tick_dmg.max(1),
+                DamageKind::Magical,
+                false,
+                true,
+                self.tick,
+                dotaoss_core::PeriodicStats::ZERO,
+                ModFlags::NONE,
+            ),
+            caster,
+            AbilityId::IMPALEMENT_ARTS,
+            bleed_dur,
+        );
+    }
+
+    // -------------------------------------------------------------------------
+    // Shard — Spotlight
+    // -------------------------------------------------------------------------
+
+    pub fn cast_spotlight(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let (origin, center, side) = self.point_aimed(cast)?;
+        let duration = self.lv_ticks(caster, &RINGMASTER_SPOTLIGHT_V.duration, 0);
+        if self.ringmaster.spotlights.len() == MAX_SPOTLIGHTS {
+            let evicted = self.ringmaster.spotlights.remove(0);
+            self.end_spotlight(evicted);
+        }
+        self.ringmaster.spotlights.push(SpotlightZone {
+            caster,
+            origin,
+            center,
+            side,
+            ticks_left: duration as u16,
+            age: 0,
+            contacts: Vec::new(),
+        });
+        WENT_OFF
+    }
+
+    /// The beams run to the zone's centre together, then sweep it in the shape of a rose: each
+    /// crosses the centre and is as far out as the cosine of three times its heading.
+    fn spotlight_beams(&self, zone: &SpotlightZone) -> [Vec2; 3] {
+        let caster = zone.caster;
+        let speed = self.lv_int(caster, &RINGMASTER_SPOTLIGHT_V.initial_speed, 0);
+        let advance = Fixed::from_ratio(speed, rules::TICKS_PER_SECOND as i32).max(Fixed::EPSILON);
+        let way = isqrt64(zone.origin.distance_squared(zone.center)).unsigned_abs();
+        let arrival = way.div_ceil(u64::from(advance.raw.unsigned_abs()));
+        let arrival = u16::try_from(arrival).unwrap_or(u16::MAX);
+        let Some(swept) = zone.age.checked_sub(arrival) else {
+            let run = Fixed {
+                raw: advance.raw.saturating_mul(i32::from(zone.age)),
+            };
+            return [dotaoss_core::move_towards(zone.origin, zone.center, run); 3];
+        };
+        let radius = rules::units(self.lv_int(caster, &RINGMASTER_SPOTLIGHT_V.sweep_radius, 0));
+        let radians = i64::from(self.lv(caster, &RINGMASTER_SPOTLIGHT_V.sweep_speed, 0).0);
+        let turned =
+            radians * i64::from(swept) * 65_536 / (6_283 * i64::from(rules::TICKS_PER_SECOND));
+        SPOTLIGHT_HEADINGS.map(|start| {
+            let heading = start.wrapping_add(turned as u16);
+            let petal = Angle {
+                brads: heading.wrapping_mul(SPOTLIGHT_HEADINGS.len() as u16),
+            };
+            let out = point_ahead(Vec2::ZERO, petal, radius).x;
+            point_ahead(zone.center, Angle { brads: heading }, out)
+        })
+    }
+
+    fn illuminate_spotlight_targets(&mut self, zone: &mut SpotlightZone) {
+        let beams = self.spotlight_beams(zone);
+        let radius = self.lv_int(zone.caster, &RINGMASTER_SPOTLIGHT_V.radius, 0);
+        let linger = self.lv_ticks(zone.caster, &RINGMASTER_SPOTLIGHT_V.linger_duration, 0);
+        let blinding = self
+            .laid_stat(EffectId::RINGMASTER_SPOTLIGHT_DEBUFF, zone.caster, 0)
+            .delta;
+        for beam in beams {
+            for enemy in self.enemy_area_targets(
+                zone.caster,
+                beam,
+                dotaoss_sim::game::Radius::aoe(radius),
+                true,
+            ) {
+                if let Some((_, expiry)) = zone.contacts.iter_mut().find(|(unit, _)| *unit == enemy)
+                {
+                    *expiry = self.tick + linger;
+                } else if zone.contacts.len() < MAX_SPOTLIGHT_CONTACTS {
+                    zone.contacts.push((enemy, self.tick + linger));
+                } else {
+                    continue;
+                }
+                self.lay_stat_mod(
+                    enemy,
+                    ModifierKind::stat_mod(
+                        EffectId::RINGMASTER_SPOTLIGHT_DEBUFF,
+                        blinding,
+                        ModFlags::NONE,
+                    ),
+                    zone.caster,
+                    AbilityId::SPOTLIGHT,
+                    linger,
+                );
+            }
+        }
+    }
+
+    fn tick_spotlight_contacts(&mut self, zone: &mut SpotlightZone) {
+        zone.contacts
+            .retain(|&(unit, expiry)| self.tick < expiry && self.alive(unit));
+        let interval = self
+            .lv_ticks(zone.caster, &RINGMASTER_SPOTLIGHT_V.pulse_interval, 0)
+            .max(1);
+        if !beats(u32::from(zone.age), period_of(interval)) {
+            return;
+        }
+        let pct = self.lv_int(
+            zone.caster,
+            &RINGMASTER_SPOTLIGHT_V.illusion_percent_damage,
+            0,
+        );
+        for &(unit, _) in &zone.contacts {
+            let Some(at) = self.pos(unit) else { continue };
+            self.add_fow_viewer_with_truesight(zone.side, at, 32, rules::units(32), interval);
+            if !self.wears_illusion(unit) {
+                continue;
+            }
+            let max_hp = self
+                .stats
+                .get(unit)
+                .map_or(0, |stats| stats.max_hp.to_int());
+            let amount = i64::from(max_hp) * i64::from(pct) * i64::from(interval)
+                / (100 * i64::from(rules::TICKS_PER_SECOND));
+            self.hits.push_back(
+                dotaoss_sim::game::Hit::spell_damage(
+                    Some(zone.caster),
+                    Some(Inflictor::Ability(AbilityId::SPOTLIGHT)),
+                    unit,
+                    amount as i32,
+                    DamageKind::Pure,
+                )
+                .unamplified()
+                .with_removal(true)
+                .with_pierces_immunity(true),
+            );
+        }
+    }
+
+    fn end_spotlight(&mut self, zone: SpotlightZone) {
+        for (unit, _) in zone.contacts {
+            self.remove_modifiers_where(unit, dotaoss_sim::game::RemovalReason::Expired, |held| {
+                held.kind.effect_id() == EffectId::RINGMASTER_SPOTLIGHT_DEBUFF
+                    && held.source == Some(zone.caster)
+            });
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // R — Wheel of Wonder
+    // -------------------------------------------------------------------------
+
+    pub fn cast_wheel_of_wonder(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level) = (cast.caster, cast.level);
+        let (from, mut to, _) = self.point_aimed(cast)?;
+        let minimum = rules::units(self.lv_int(caster, &RINGMASTER_WHEEL_V.min_range, level));
+        if from.within(to, minimum) {
+            let facing = if from == to {
+                self.facing_of(caster)
+            } else {
+                facing_towards(from, to)
+            };
+            to = dotaoss_core::clamp_to_map(point_ahead(from, facing, minimum));
+        }
+        let speed = self.lv_int(caster, &RINGMASTER_WHEEL_V.projectile_speed, level);
+        let radius = self.lv_int(caster, &RINGMASTER_WHEEL_V.mesmerize_radius, level);
+        let trap_dur = self.lv_ticks(caster, &RINGMASTER_WHEEL_V.trap_duration, level) as u16;
+        if self.ringmaster.wheels.len() >= MAX_WHEELS {
+            let evicted = self.ringmaster.wheels.remove(0);
+            self.end_wheel(&evicted);
+        }
+        let token = (1..=MAX_WHEELS as i32)
+            .find(|token| {
+                self.ringmaster
+                    .wheels
+                    .iter()
+                    .all(|wheel| wheel.token != *token)
+            })
+            .expect("one wheel token is available");
+        self.ringmaster.wheels.push(WheelBeacon {
+            token,
+            caster,
+            pos: from,
+            target: to,
+            speed_per_tick: Fixed::from_ratio(speed, rules::TICKS_PER_SECOND as i32),
+            rolling: true,
+            level: level as u8,
+            radius,
+            trap_ticks_left: trap_dur,
+            detonate_ticks_left: None,
+            aura_timer: 0,
+            face_progress: Vec::new(),
+            mesmerized: Vec::new(),
+            aura_targets: Vec::new(),
+            knocked: Vec::new(),
+        });
+        WENT_OFF
+    }
+
+    fn explode_wheel(&mut self, wheel: &WheelBeacon) {
+        let lvl = usize::from(wheel.level);
+        let dmg = self.lv_int(wheel.caster, &RINGMASTER_WHEEL_V.explosion_damage, lvl);
+        for enemy in self.enemy_area_targets(
+            wheel.caster,
+            wheel.pos,
+            dotaoss_sim::game::Radius::aoe(wheel.radius),
+            true,
+        ) {
+            self.magic_hit(wheel.caster, AbilityId::WHEEL_OF_WONDER, enemy, dmg);
+        }
+        self.end_wheel(wheel);
+    }
+
+    fn end_wheel(&mut self, wheel: &WheelBeacon) {
+        for &unit in wheel.mesmerized.iter().chain(&wheel.aura_targets) {
+            if self.remove_modifiers_where_with_extra(
+                unit,
+                dotaoss_sim::game::RemovalReason::Expired,
+                |held, extra| {
+                    matches!(
+                        held.kind.effect_id(),
+                        EffectId::RINGMASTER_WHEEL_MESMERIZE | EffectId::RINGMASTER_WHEEL_SLOW
+                    ) && extra.cached_radius == Some(wheel.token)
+                },
+            ) != 0
+            {
+                self.ensure_stats(unit);
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Innate — Dark Carnival Barker (Souvenirs)
+    // -------------------------------------------------------------------------
+
+    #[inline(never)]
+    pub fn on_hero_death_ringmaster(&mut self, fall: &dotaoss_sim::game::FallenBody) {
+        if !self.is_primary_hero(fall.root) {
+            return;
+        }
+        let dead = fall.root;
+        let (Some(dead_side), Some(dead_pos)) =
+            (self.team.get(fall.body).copied(), self.pos(fall.body))
+        else {
+            return;
+        };
+        if self.has_ability_or_innate(dead, AbilityId::DARK_CARNIVAL_SOUVENIRS)
+            && self.passive_active(dead, AbilityId::DARK_CARNIVAL_SOUVENIRS)
+            && self
+                .ringmaster
+                .souvenirs
+                .iter()
+                .find(|s| s.unit == dead)
+                .is_none_or(|s| s.charges == 0)
+        {
+            self.grant_souvenir_charge(dead);
+        }
+        let mut earners = Vec::new();
+        for u in self.entities.iter() {
+            if u == dead
+                || !self.alive(u)
+                || self.wears_illusion(u)
+                || !self.passive_active(u, AbilityId::DARK_CARNIVAL_SOUVENIRS)
+                || self.team.get(u) == Some(&dead_side)
+                || !self.has_ability_or_innate(u, AbilityId::DARK_CARNIVAL_SOUVENIRS)
+            {
+                continue;
+            }
+            let range = self.lv_int(
+                u,
+                &RINGMASTER_DARK_CARNIVAL_SOUVENIRS_V.souvenir_collection_range,
+                0,
+            );
+            if self
+                .pos(u)
+                .is_some_and(|p| p.within(dead_pos, rules::units(range)))
+            {
+                earners.push(u);
+            }
+        }
+        for earner in earners {
+            self.grant_souvenir_charge(earner);
+        }
+    }
+
+    fn pick_random_souvenir(&mut self, unit: Entity) -> AbilityId {
+        let mut stream = self
+            .rng
+            .for_unit_at_tick(Purpose::Souvenir, wire_id(unit), self.tick);
+        let idx = stream.below(SOUVENIR_POOL.len() as u32) as usize;
+        SOUVENIR_POOL[idx]
+    }
+
+    pub fn grant_souvenir_charge(&mut self, unit: Entity) {
+        let rolled = self.pick_random_souvenir(unit);
+        let idx = if let Some(i) = self
+            .ringmaster
+            .souvenirs
+            .iter()
+            .position(|s| s.unit == unit)
+        {
+            i
+        } else {
+            self.ringmaster.souvenirs.push(SouvenirTracker {
+                unit,
+                charges: 0,
+                current: None,
+            });
+            self.ringmaster.souvenirs.len() - 1
+        };
+        let tracker = &mut self.ringmaster.souvenirs[idx];
+        tracker.charges = tracker.charges.saturating_add(1).min(99);
+        if tracker.current.is_none() {
+            tracker.current = Some(rolled);
+        }
+        let active_id = tracker.current.unwrap_or(rolled);
+        let charges = tracker.charges;
+        self.set_souvenir_slot(unit, active_id);
+        self.sync_souvenir_stack_modifier(unit, charges);
+    }
+
+    fn set_souvenir_slot(&mut self, unit: Entity, id: AbilityId) {
+        if let Some(book) = self.abilities.get_mut(unit)
+            && let Some(slot) = book
+                .slots
+                .iter_mut()
+                .find(|held| Self::is_souvenir_slot(held.id))
+        {
+            slot.id = id;
+            slot.level = 1;
+        }
+    }
+
+    fn sync_souvenir_stack_modifier(&mut self, unit: Entity, charges: u8) {
+        self.remove_effect(
+            unit,
+            dotaoss_sim::game::RemovalReason::Replaced,
+            EffectId::RINGMASTER_SOUVENIR_CHARGES,
+        );
+        if charges > 0 {
+            self.apply_ability_mod(
+                unit,
+                ModifierKind::stacks_mod(
+                    EffectId::RINGMASTER_SOUVENIR_CHARGES,
+                    Dispel::No,
+                    u16::from(charges),
+                    99,
+                    StatDelta::ZERO,
+                ),
+                Some(unit),
+                AbilityId::DARK_CARNIVAL_SOUVENIRS,
+                None,
+            );
+        }
+    }
+
+    fn consume_souvenir_charge(&mut self, unit: Entity, expected: AbilityId) -> bool {
+        let Some(idx) = self
+            .ringmaster
+            .souvenirs
+            .iter()
+            .position(|s| s.unit == unit && s.charges > 0 && s.current == Some(expected))
+        else {
+            return false;
+        };
+        let next_roll = self.pick_random_souvenir(unit);
+        let tracker = &mut self.ringmaster.souvenirs[idx];
+        tracker.charges -= 1;
+        let left = tracker.charges;
+        tracker.current = (left > 0).then_some(next_roll);
+        let slot = tracker.current.unwrap_or(AbilityId::EMPTY_SOUVENIR);
+        self.set_souvenir_slot(unit, slot);
+        self.sync_souvenir_stack_modifier(unit, left);
+        true
+    }
+
+    pub fn cast_funhouse_mirror(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        if !self.alive(caster) || !self.consume_souvenir_charge(caster, AbilityId::FUNHOUSE_MIRROR)
+        {
+            return None;
+        }
+        if self.ringmaster.mirror_splits.len() == MAX_RINGMASTER_CHANNELS {
+            let evicted = self.ringmaster.mirror_splits.remove(0);
+            self.remove_stat_modifiers_where(
+                evicted.caster,
+                dotaoss_sim::game::RemovalReason::Expired,
+                mirror_phase,
+            );
+        }
+        let duration = self.lv_ticks(caster, &RINGMASTER_FUNHOUSE_MIRROR_V.invuln_duration, 0);
+        self.disjoint(caster);
+        self.call_off_aims_at(caster);
+        self.lay_mod(
+            caster,
+            ModifierKind::MantaPhase,
+            caster,
+            AbilityId::FUNHOUSE_MIRROR,
+            duration,
+        );
+        self.ringmaster.mirror_splits.push(MirrorSplit {
+            caster,
+            land_tick: self.tick + duration,
+        });
+        self.ensure_stats(caster);
+        WENT_OFF
+    }
+
+    fn finish_mirror_split(&mut self, caster: Entity) {
+        if !self.alive(caster) {
+            return;
+        }
+        let Some(pos) = self.pos(caster) else {
+            return;
+        };
+        let dur = self.lv_ticks(caster, &RINGMASTER_FUNHOUSE_MIRROR_V.illusion_duration, 0);
+        let melee = self
+            .def
+            .get(caster)
+            .is_some_and(|d| d.0.attack_range <= 200);
+        let dealt = if melee {
+            &RINGMASTER_FUNHOUSE_MIRROR_V.tooltip_damage_outgoing_melee
+        } else {
+            &RINGMASTER_FUNHOUSE_MIRROR_V.tooltip_damage_outgoing_ranged
+        };
+        let dealt_pct = self.lv_int(caster, dealt, 0);
+        let taken_pct = self.lv_int(
+            caster,
+            &RINGMASTER_FUNHOUSE_MIRROR_V.tooltip_damage_incoming_total_pct,
+            0,
+        );
+        let spawn_pos = self
+            .resolve_landing_for(caster, pos + Vec2::from_ints(72, 0))
+            .at;
+        let _ = self.spawn_illusion(IllusionSpec {
+            owner: caster,
+            template_unit: caster,
+            pos: spawn_pos,
+            facing: self.facing_of(caster),
+            dealt_bp: dealt_pct * 100,
+            taken_bp: taken_pct * 100,
+            item_potency: ItemPotency::from_percent(25),
+            lifetime: IllusionLifetime::OnIllusion(dur),
+            inflictor: Some(Inflictor::Ability(AbilityId::FUNHOUSE_MIRROR)),
+            bounty_override: None,
+            copy_hp_mana: true,
+        });
+    }
+
+    pub fn cast_strongman_tonic(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        let uc = self.unit_aimed(cast)?;
+        if self.team.get(uc.target) != self.team.get(caster)
+            || !self.consume_souvenir_charge(caster, AbilityId::STRONGMAN_TONIC)
+        {
+            return None;
+        }
+        let hero_level = i32::from(self.level.get(caster).map_or(1, |l| l.0));
+        let strength = {
+            let values = self.caster_values(caster);
+            let laying = Laying::new(0, &values).with_caster_level(hero_level);
+            Self::effect_stat(EffectId::RINGMASTER_STRONGMAN_TONIC, &laying).delta
+        };
+        let dur = self.lv_ticks(caster, &RINGMASTER_STRONGMAN_TONIC_V.duration, 0);
+        let speed = self.lv_int(caster, &RINGMASTER_STRONGMAN_TONIC_V.projectile_speed, 0);
+        let buff = ModifierKind::stat_mod(
+            EffectId::RINGMASTER_STRONGMAN_TONIC,
+            strength,
+            ModFlags::NONE,
+        );
+        self.spawn_spell_projectile(
+            caster,
+            uc.target,
+            AbilityId::STRONGMAN_TONIC,
+            speed,
+            false,
+            0,
+            DamageKind::Magical,
+            0,
+            Some(buff),
+            dur,
+            0,
+            false,
+            false,
+        );
+        WENT_OFF
+    }
+
+    pub fn track_strongman_tonic(
+        &mut self,
+        source: Entity,
+        on: Entity,
+        buff: dotaoss_core::DeltaModifier,
+    ) {
+        let ModifierKind::StatMod { .. } = buff.kind else {
+            return;
+        };
+        let delta = buff.delta;
+        let full = self.lv_ticks(
+            source,
+            &RINGMASTER_STRONGMAN_TONIC_V.effect_strength_max_duration,
+            0,
+        );
+        let duration = self.lv_ticks(source, &RINGMASTER_STRONGMAN_TONIC_V.duration, 0);
+        self.ringmaster.tonics.retain(|dose| dose.target != on);
+        if self.ringmaster.tonics.len() == MAX_RINGMASTER_CHARGES {
+            let evicted = self.ringmaster.tonics.remove(0);
+            self.remove_strongman_dose(evicted);
+        }
+        self.ringmaster.tonics.push(StrongmanDose {
+            source,
+            target: on,
+            strength: delta.str_tenths,
+            decay_ticks: duration.saturating_sub(full).max(1),
+        });
+    }
+
+    fn tick_strongman_tonics(&mut self) {
+        retain_state!(self.ringmaster.tonics, |dose| {
+            let mut keep = false;
+            let mut updated = false;
+            self.modifiers.edit_matching_with_delta(
+                dose.target,
+                |held| {
+                    strongman_held(held, dose.source)
+                        && matches!(held.kind, ModifierKind::StatMod { .. })
+                },
+                |held, _extra, delta| {
+                    if updated {
+                        return;
+                    }
+                    updated = true;
+                    let Some(ticks) = held.ticks_left.get() else {
+                        return;
+                    };
+                    let left = i64::from(ticks.min(dose.decay_ticks));
+                    delta.str_tenths =
+                        (i64::from(dose.strength) * left / i64::from(dose.decay_ticks)) as i16;
+                    keep = ticks > 0;
+                },
+            );
+            keep
+        });
+    }
+
+    fn remove_strongman_dose(&mut self, dose: StrongmanDose) {
+        self.remove_stat_modifiers_where(
+            dose.target,
+            dotaoss_sim::game::RemovalReason::Expired,
+            |held| strongman_held(held, dose.source),
+        );
+    }
+
+    pub fn cast_whoopee_cushion(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        if !self.alive(caster) || !self.consume_souvenir_charge(caster, AbilityId::WHOOPEE_CUSHION)
+        {
+            return None;
+        }
+        let (Some(origin), Some(side)) = (self.pos(caster), self.team.get(caster).copied()) else {
+            return None;
+        };
+        let facing = self.facing_of(caster);
+        let dist = self.lv_int(caster, &RINGMASTER_WHOOPEE_CUSHION_V.leap_distance, 0);
+        let aim = point_ahead(origin, facing, rules::units(dist));
+        let landed = self.resolve_landing_for(caster, aim).at;
+        self.place_unit(caster, landed, dotaoss_proto::RelocationCause::Blink);
+        let cloud_r = self.lv_int(caster, &RINGMASTER_WHOOPEE_CUSHION_V.fart_cloud_radius, 0);
+        let cloud_dur = self.lv_ticks(caster, &RINGMASTER_WHOOPEE_CUSHION_V.fart_cloud_duration, 0);
+        let linger = self.lv_ticks(
+            caster,
+            &RINGMASTER_WHOOPEE_CUSHION_V.fart_cloud_aura_linger_duration,
+            0,
+        );
+        self.spawn_ground_zone(GroundZone {
+            period: Some(Period::of_ticks::<3>()),
+            affect_enemies: true,
+            modifier: Some(self.laid_mod(EffectId::RINGMASTER_WHOOPEE_CUSHION_SLOW, caster, 0)),
+            modifier_ticks: linger,
+            ..GroundZone::new(
+                caster,
+                side,
+                AbilityId::WHOOPEE_CUSHION,
+                origin,
+                cloud_r,
+                cloud_dur,
+            )
+        });
+        WENT_OFF
+    }
+
+    pub fn cast_summon_unicycle(&mut self, cast: CastCx) -> CastResult {
+        let caster = cast.caster;
+        if !self.alive(caster) || !self.consume_souvenir_charge(caster, AbilityId::SUMMON_UNICYCLE)
+        {
+            return None;
+        }
+        let dur = self.lv_ticks(caster, &RINGMASTER_SUMMON_UNICYCLE_V.mount_duration, 0);
+        let grace =
+            self.lv_ticks(caster, &RINGMASTER_SUMMON_UNICYCLE_V.damage_grace_period, 0) as u16;
+        let thresh = self.lv_int(caster, &RINGMASTER_SUMMON_UNICYCLE_V.damage_threshold, 0);
+        let base_ms = self
+            .stats
+            .get(caster)
+            .map_or(310, |s| s.move_speed.to_int());
+        self.lay_mod(
+            caster,
+            ModifierKind::state(EffectId::RINGMASTER_UNICYCLE, ModFlags::UNBOUNDED_SPEED),
+            caster,
+            AbilityId::SUMMON_UNICYCLE,
+            dur,
+        );
+        self.ringmaster.unicycles.retain(|u| u.unit != caster);
+        if self.ringmaster.unicycles.len() == MAX_RINGMASTER_CHANNELS {
+            self.dismount_unicycle(self.ringmaster.unicycles[0].unit);
+        }
+        self.ringmaster.unicycles.push(UnicycleRide {
+            unit: caster,
+            grace_ticks_left: grace,
+            damage_threshold: thresh,
+            base_speed: base_ms,
+            mounted_tick: self.tick,
+        });
+        self.ensure_stats(caster);
+        WENT_OFF
+    }
+
+    #[inline(never)]
+    pub fn on_damage_ringmaster(&mut self, victim: Entity, source: Option<Entity>, dealt: i32) {
+        if dealt <= 0 || self.ringmaster.unicycles.is_empty() {
+            return;
+        }
+        let Some(src) = source else {
+            return;
+        };
+        if self.kind.get(src) != Some(&UnitKind::Hero)
+            || self.team.get(src) == self.team.get(victim)
+        {
+            return;
+        }
+        let dismount = self
+            .ringmaster
+            .unicycles
+            .iter()
+            .any(|u| u.unit == victim && u.grace_ticks_left == 0 && dealt > u.damage_threshold);
+        if dismount {
+            self.dismount_unicycle(victim);
+        }
+    }
+
+    pub fn dismount_unicycle(&mut self, unit: Entity) {
+        self.ringmaster.unicycles.retain(|ride| ride.unit != unit);
+        self.clear_unicycle_modifier(unit);
+    }
+
+    fn clear_unicycle_modifier(&mut self, unit: Entity) {
+        if self.remove_effect(
+            unit,
+            dotaoss_sim::game::RemovalReason::Expired,
+            EffectId::RINGMASTER_UNICYCLE,
+        ) > 0
+        {
+            self.ensure_stats(unit);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Per-tick (split cleanly <= 70 LOC each) & Teardown
+    // -------------------------------------------------------------------------
+
+    #[inline(never)]
+    pub fn tick_ringmaster(&mut self) {
+        if self.ringmaster.is_idle() {
+            return;
+        }
+        self.tick_ringmaster_unicycles();
+        self.tick_mirror_splits();
+        self.tick_strongman_tonics();
+        self.tick_ringmaster_boxes();
+        self.tick_ringmaster_daggers();
+        self.tick_ringmaster_spotlights();
+        self.tick_ringmaster_wheels();
+    }
+
+    fn tick_mirror_splits(&mut self) {
+        retain_state!(self.ringmaster.mirror_splits, |split| {
+            if self.tick < split.land_tick {
+                return true;
+            }
+            self.finish_mirror_split(split.caster);
+            false
+        });
+    }
+
+    fn tick_ringmaster_unicycles(&mut self) {
+        retain_state!(self.ringmaster.unicycles, |ride| {
+            if !self.alive(ride.unit) || !self.has_effect(ride.unit, EffectId::RINGMASTER_UNICYCLE)
+            {
+                return false;
+            }
+            let attacking = self.action.get(ride.unit).is_some_and(|action| {
+                matches!(action.state, dotaoss_sim::game::ActionState::Attack { .. })
+            });
+            let collision = self.motion.get(ride.unit).is_some_and(|motion| {
+                motion.blocked.is_some() || motion.stalled > 0 || motion.trace.is_some()
+            });
+            if attacking || self.is_channelling(ride.unit) || collision {
+                self.clear_unicycle_modifier(ride.unit);
+                return false;
+            }
+            self.accelerate_unicycle(*ride);
+            ride.grace_ticks_left = ride.grace_ticks_left.saturating_sub(1);
+            true
+        });
+    }
+
+    fn accelerate_unicycle(&mut self, ride: UnicycleRide) {
+        let maximum = self.lv_int(ride.unit, &RINGMASTER_SUMMON_UNICYCLE_V.max_speed, 0);
+        let acceleration = self.lv_int(ride.unit, &RINGMASTER_SUMMON_UNICYCLE_V.acceleration, 0);
+        let elapsed = (self.tick - ride.mounted_tick) as i32;
+        let speed = (acceleration * elapsed / rules::TICKS_PER_SECOND as i32)
+            .min((maximum - ride.base_speed).max(0));
+        let mut updated = false;
+        self.modifiers.edit_matching_with_delta(
+            ride.unit,
+            |held| {
+                matches!(
+                    held.kind,
+                    ModifierKind::StatMod {
+                        effect: EffectId::RINGMASTER_UNICYCLE,
+                        ..
+                    }
+                )
+            },
+            |_held, _extra, delta| {
+                if !updated {
+                    delta.move_speed = speed as i16;
+                    updated = true;
+                }
+            },
+        );
+    }
+
+    fn tick_ringmaster_boxes(&mut self) {
+        if self.ringmaster.boxes.is_empty() {
+            return;
+        }
+        let mut popped = Vec::new();
+        let mut i = 0;
+        while i < self.ringmaster.boxes.len() {
+            let bx = self.ringmaster.boxes[i];
+            let has_buff = self.alive(bx.target)
+                && self.modifiers.get(bx.target).is_some_and(|m| {
+                    m.active()
+                        .any(|h| h.kind.effect_id() == EffectId::RINGMASTER_ESCAPE_ACT)
+                });
+            let out = self.pos(bx.target).is_none_or(|p| {
+                !p.within(
+                    bx.origin,
+                    self.ability_reach(bx.caster, AbilityId::ESCAPE_ACT, bx.leash_radius),
+                )
+            });
+            if !has_buff || out {
+                popped.push(self.ringmaster.boxes.remove(i));
+            } else {
+                i += 1;
+            }
+        }
+        for bx in popped {
+            self.pop_escape_box(bx);
+        }
+    }
+
+    fn tick_ringmaster_daggers(&mut self) {
+        if self.ringmaster.daggers.is_empty() {
+            return;
+        }
+        let mut daggers = std::mem::take(&mut self.ringmaster.daggers);
+        let mut kept = Vec::with_capacity(daggers.len());
+        for mut d in daggers.drain(..) {
+            let step = d.speed_per_tick.min(d.remaining_dist);
+            if step <= Fixed::ZERO {
+                continue;
+            }
+            let prev = d.pos;
+            d.pos = Vec2 {
+                x: d.pos.x
+                    + Fixed {
+                        raw: (i64::from(step.raw) * i64::from(d.dir_x_milli) / 1000) as i32,
+                    },
+                y: d.pos.y
+                    + Fixed {
+                        raw: (i64::from(step.raw) * i64::from(d.dir_y_milli) / 1000) as i32,
+                    },
+            };
+            d.remaining_dist -= step;
+            let vision = self.lv_int(
+                d.caster,
+                &RINGMASTER_IMPALEMENT_V.dagger_vision,
+                usize::from(d.level),
+            );
+            if let Some(side) = self.team.get(d.caster).copied() {
+                self.add_fow_viewer(side, d.pos, vision, 2);
+            }
+            let mut contacts = self.enemies_in_line(d.caster, prev, d.pos, d.width, true);
+            contacts
+                .sort_by_key(|&victim| self.dagger_contact(d.caster, victim, prev, d.pos, d.width));
+            for v in contacts {
+                if d.hit.contains(&v) {
+                    continue;
+                }
+                d.hit.push(v);
+                self.apply_impalement_hit(d.caster, v, usize::from(d.level));
+                d.remaining_hits = d.remaining_hits.saturating_sub(1);
+                if d.remaining_hits == 0 {
+                    break;
+                }
+            }
+            if d.remaining_hits > 0 && d.remaining_dist > Fixed::ZERO {
+                kept.push(d);
+            }
+        }
+        self.ringmaster.daggers = kept;
+    }
+
+    fn dagger_contact(
+        &self,
+        caster: Entity,
+        victim: Entity,
+        from: Vec2,
+        to: Vec2,
+        width: i32,
+    ) -> i64 {
+        let at = self.pos(victim).unwrap_or(from);
+        let length = |point: Vec2| (i64::from(point.x.raw), i64::from(point.y.raw));
+        let (dx, dy) = length(to - from);
+        let (x, y) = length(at - from);
+        let distance = isqrt64(dx * dx + dy * dy).max(1);
+        let along = (dx * x + dy * y) / distance;
+        let across = (dx * y - dy * x) / distance;
+        let radius = i64::from(
+            (self.ability_reach(caster, AbilityId::IMPALEMENT_ARTS, width)
+                + self.hull.get(victim).map_or(Fixed::ZERO, |hull| hull.bound))
+            .raw,
+        );
+        (along - isqrt64((radius * radius - across * across).max(0))).max(0)
+    }
+
+    fn tick_ringmaster_spotlights(&mut self) {
+        retain_state!(self.ringmaster.spotlights, |zone| {
+            zone.age += 1;
+            if zone.ticks_left > 0 {
+                zone.ticks_left -= 1;
+                self.illuminate_spotlight_targets(zone);
+            }
+            self.tick_spotlight_contacts(zone);
+            zone.ticks_left > 0 || !zone.contacts.is_empty()
+        });
+    }
+
+    fn tick_ringmaster_wheels(&mut self) {
+        if self.ringmaster.wheels.is_empty() {
+            return;
+        }
+        let mut wheels = std::mem::take(&mut self.ringmaster.wheels);
+        let mut kept = Vec::with_capacity(wheels.len());
+        for mut w in wheels.drain(..) {
+            if w.rolling {
+                self.step_rolling_wheel(&mut w);
+                kept.push(w);
+            } else if !self.step_active_wheel(&mut w) {
+                kept.push(w);
+            }
+        }
+        self.ringmaster.wheels = kept;
+    }
+
+    fn step_rolling_wheel(&mut self, w: &mut WheelBeacon) {
+        let from = w.pos;
+        let rx = i64::from(w.target.x.raw) - i64::from(from.x.raw);
+        let ry = i64::from(w.target.y.raw) - i64::from(from.y.raw);
+        let travel = facing_towards(from, w.target);
+        let dist_raw = isqrt64(rx * rx + ry * ry);
+        let step_raw = i64::from(w.speed_per_tick.raw);
+        if dist_raw <= step_raw || dist_raw == 0 {
+            w.pos = w.target;
+            w.rolling = false;
+        } else {
+            w.pos = Vec2 {
+                x: Fixed {
+                    raw: (i64::from(w.pos.x.raw) + rx * step_raw / dist_raw) as i32,
+                },
+                y: Fixed {
+                    raw: (i64::from(w.pos.y.raw) + ry * step_raw / dist_raw) as i32,
+                },
+            };
+        }
+        let lvl = usize::from(w.level);
+        let radius = self.lv_int(w.caster, &RINGMASTER_WHEEL_V.knockback_radius, lvl);
+        let distance =
+            rules::units(self.lv_int(w.caster, &RINGMASTER_WHEEL_V.knockback_distance, lvl));
+        let duration = self.lv_ticks(w.caster, &RINGMASTER_WHEEL_V.knockback_duration, lvl);
+        let height = self.lv_int(w.caster, &RINGMASTER_WHEEL_V.knockback_height, lvl);
+        for enemy in self.enemy_area_targets(
+            w.caster,
+            w.pos,
+            dotaoss_sim::game::Radius::aoe(radius),
+            false,
+        ) {
+            if w.knocked.len() == MAX_WHEEL_CONTACTS
+                || w.knocked.contains(&enemy)
+                || self.blocks_instant_effect(enemy, false)
+            {
+                continue;
+            }
+            if let Some(at) = self.pos(enemy) {
+                // Dota 7.42a build 6997: Wheel of Wonder knocks enemies perpendicularly aside
+                // from its travel path rather than forward along it.
+                let dx = i64::from(at.x.raw) - i64::from(from.x.raw);
+                let dy = i64::from(at.y.raw) - i64::from(from.y.raw);
+                let side = if rx * dy - ry * dx >= 0 {
+                    Angle {
+                        brads: travel.brads.wrapping_add(16_384),
+                    }
+                } else {
+                    Angle {
+                        brads: travel.brads.wrapping_sub(16_384),
+                    }
+                };
+                let destination = point_ahead(at, side, distance);
+                if self.start_ability_motion(
+                    enemy,
+                    w.caster,
+                    AbilityId::WHEEL_OF_WONDER,
+                    destination,
+                    duration,
+                    height,
+                ) {
+                    w.knocked.push(enemy);
+                }
+            }
+        }
+    }
+
+    fn step_active_wheel(&mut self, w: &mut WheelBeacon) -> bool {
+        let lvl = usize::from(w.level);
+        let aura_int = self
+            .lv_ticks(w.caster, &RINGMASTER_WHEEL_V.aura_tick_interval, lvl)
+            .max(1) as u16;
+        let aura_dps = self.lv_int(w.caster, &RINGMASTER_WHEEL_V.aura_damage, lvl);
+        let aura_slow = self
+            .laid_stat(EffectId::RINGMASTER_WHEEL_SLOW, w.caster, lvl)
+            .delta;
+        let face_req = self
+            .lv_ticks(w.caster, &RINGMASTER_WHEEL_V.face_duration, lvl)
+            .max(1) as u16;
+        let wheel_stun = self
+            .lv_ticks(w.caster, &RINGMASTER_WHEEL_V.wheel_stun, lvl)
+            .max(1) as u16;
+        w.aura_timer += 1;
+        let do_dot = w.aura_timer >= aura_int;
+        if do_dot {
+            w.aura_timer = 0;
+        }
+        let beat_dmg = (aura_dps * i32::from(aura_int) / rules::TICKS_PER_SECOND as i32).max(1);
+        let enemies = self.enemy_area_targets(
+            w.caster,
+            w.pos,
+            dotaoss_sim::game::Radius::aoe(w.radius),
+            true,
+        );
+        w.face_progress.retain(|(unit, _)| enemies.contains(unit));
+        w.aura_targets.retain(|unit| {
+            self.modifiers.get(*unit).is_some_and(|mods| {
+                mods.active().any(|held| {
+                    held.kind.effect_id() == EffectId::RINGMASTER_WHEEL_SLOW
+                        && self.modifiers.cached_radius(held) == Some(w.token)
+                })
+            })
+        });
+        for enemy in enemies {
+            if !w.aura_targets.contains(&enemy) && w.aura_targets.len() < MAX_WHEEL_CONTACTS {
+                w.aura_targets.push(enemy);
+            }
+            self.apply_wheel_aura(w, enemy, aura_slow, if do_dot { beat_dmg } else { 0 });
+            self.check_wheel_mesmerize(w, enemy, face_req, wheel_stun);
+            self.ensure_stats(enemy);
+        }
+        let explode = if let Some(ref mut det) = w.detonate_ticks_left {
+            *det = det.saturating_sub(1);
+            *det == 0
+        } else {
+            w.trap_ticks_left = w.trap_ticks_left.saturating_sub(1);
+            w.trap_ticks_left == 0
+        };
+        if explode {
+            self.explode_wheel(w);
+        }
+        explode
+    }
+
+    fn apply_wheel_aura(
+        &mut self,
+        w: &WheelBeacon,
+        enemy: Entity,
+        aura_slow: StatDelta,
+        beat_dmg: i32,
+    ) {
+        if w.aura_targets.contains(&enemy) && !self.blocks_instant_effect(enemy, false) {
+            self.put_modifier(
+                enemy,
+                dotaoss_sim::game::Modifier::from_delta(
+                    ModifierKind::stat_mod(
+                        EffectId::RINGMASTER_WHEEL_SLOW,
+                        aura_slow,
+                        ModFlags::NONE,
+                    ),
+                    Some(w.caster),
+                    Some(Inflictor::Ability(AbilityId::WHEEL_OF_WONDER)),
+                    Some(15),
+                )
+                .with_cached_radius(Some(w.token)),
+            );
+        }
+        if beat_dmg > 0 {
+            self.magic_hit(w.caster, AbilityId::WHEEL_OF_WONDER, enemy, beat_dmg);
+        }
+    }
+
+    fn check_wheel_mesmerize(
+        &mut self,
+        w: &mut WheelBeacon,
+        enemy: Entity,
+        face_req: u16,
+        wheel_stun: u16,
+    ) {
+        if self.kind.get(enemy) != Some(&UnitKind::Hero)
+            || w.mesmerized.contains(&enemy)
+            || w.mesmerized.len() == MAX_WHEEL_CONTACTS
+        {
+            return;
+        }
+        if self.blocks_instant_effect(enemy, false) {
+            w.face_progress.retain(|(e, _)| *e != enemy);
+            return;
+        }
+        let Some(tr) = self.transform.get(enemy).copied() else {
+            return;
+        };
+        // Facing within ~85 degrees of the wheel (`vision_cone = 0.087` -> acos(0.087) ~= 85 deg).
+        if facing_gap(tr.facing, facing_towards(tr.pos, w.pos)) > 15_473 {
+            w.face_progress.retain(|(e, _)| *e != enemy);
+            return;
+        }
+        let ticks = if let Some((_, t)) = w.face_progress.iter_mut().find(|(e, _)| *e == enemy) {
+            *t = t.saturating_add(1);
+            *t
+        } else if w.face_progress.len() < MAX_WHEEL_CONTACTS {
+            w.face_progress.push((enemy, 1));
+            1
+        } else {
+            return;
+        };
+        // The first of these ticks only begins the look.
+        if ticks > face_req {
+            w.face_progress.retain(|(unit, _)| *unit != enemy);
+            w.mesmerized.push(enemy);
+            let rem = *w.detonate_ticks_left.get_or_insert(wheel_stun);
+            self.put_modifier(
+                enemy,
+                dotaoss_sim::game::Modifier::from_delta(
+                    ModifierKind::stat_mod_stackable(
+                        EffectId::RINGMASTER_WHEEL_MESMERIZE,
+                        StatDelta::ZERO,
+                        ModFlags::NONE,
+                    ),
+                    Some(w.caster),
+                    Some(Inflictor::Ability(AbilityId::WHEEL_OF_WONDER)),
+                    Some(u32::from(rem).max(1)),
+                )
+                .with_cached_radius(Some(w.token)),
+            );
+        }
+    }
+
+    fn teardown_ringmaster_recipients(&mut self, entity: Entity, full: bool) {
+        let mut tonics = std::mem::take(&mut self.ringmaster.tonics);
+        tonics.retain(|&dose| {
+            if dose.target != entity && (!full || dose.source != entity) {
+                return true;
+            }
+            self.remove_strongman_dose(dose);
+            false
+        });
+        self.ringmaster.tonics = tonics;
+    }
+
+    #[inline(never)]
+    pub fn teardown_ringmaster(&mut self, entity: Entity, full: bool) {
+        self.ringmaster.channels.retain(|c| c.caster != entity);
+        self.teardown_ringmaster_recipients(entity, full);
+        let mut boxes = std::mem::take(&mut self.ringmaster.boxes);
+        boxes.retain(|&bx| {
+            if bx.target != entity && (!full || bx.caster != entity) {
+                return true;
+            }
+            self.end_escape_box(bx);
+            false
+        });
+        self.ringmaster.boxes = boxes;
+        self.ringmaster.unicycles.retain(|u| u.unit != entity);
+        self.ringmaster
+            .mirror_splits
+            .retain(|split| split.caster != entity);
+        self.remove_modifiers_where(
+            entity,
+            dotaoss_sim::game::RemovalReason::Teardown,
+            mirror_phase,
+        );
+        self.remove_modifiers_where(entity, dotaoss_sim::game::RemovalReason::Teardown, |h| {
+            matches!(
+                h.kind.effect_id(),
+                EffectId::RINGMASTER_WHIP_CHANNEL
+                    | EffectId::RINGMASTER_ESCAPE_ACT
+                    | EffectId::RINGMASTER_UNICYCLE
+            )
+        });
+        if full {
+            self.ringmaster.daggers.retain(|d| d.caster != entity);
+            let spotlights = std::mem::take(&mut self.ringmaster.spotlights);
+            for zone in spotlights {
+                if zone.caster == entity {
+                    self.end_spotlight(zone);
+                } else {
+                    self.ringmaster.spotlights.push(zone);
+                }
+            }
+            retain_state!(self.ringmaster.wheels, |wheel| {
+                if wheel.caster != entity {
+                    return true;
+                }
+                self.end_wheel(wheel);
+                false
+            });
+            self.ringmaster.souvenirs.retain(|s| s.unit != entity);
+            self.set_souvenir_slot(entity, AbilityId::EMPTY_SOUVENIR);
+            self.remove_effect(
+                entity,
+                dotaoss_sim::game::RemovalReason::Teardown,
+                EffectId::RINGMASTER_SOUVENIR_CHARGES,
+            );
+        }
+    }
+}

@@ -6,6 +6,7 @@ mod grip_petrify_magnetize;
 mod smash_roll;
 
 use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId, ItemId, Vec2};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 pub(super) const DIRE_FOUNTAIN: Vec2 = Vec2::from_ints(16368, 15808);

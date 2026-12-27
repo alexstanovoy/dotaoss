@@ -1,6 +1,7 @@
 //! Shadow Realm (W) fade, untargetability, ramping damage timeline, Scepter, disjoint, and TP channel (build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, ItemSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, item};
 
 use super::fx;

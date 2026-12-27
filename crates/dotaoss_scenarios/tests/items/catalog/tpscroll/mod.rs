@@ -10,6 +10,7 @@
 mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, HeroId, Team, Vec2};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, fixed};
 
 /// TP Scroll spends `75` mana and 1 charge, puts an `80s` cooldown (reduced to `64s` by Octarine

@@ -5,6 +5,7 @@
 //! gold/refund queries, `Order::Disassemble`, and direct `attack_speed` observation.
 
 use dotaoss_proto::{HeroId, Order, RejectReason, Team};
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::{DurationExt, TestServer};
 
 #[test]

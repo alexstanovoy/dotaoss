@@ -2,6 +2,7 @@
 //! (`item_recipe_phase_boots`).
 
 use dotaoss_proto::{ControlKind, EffectId as Ef, Fixed, HeroId, ItemId, ItemSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 mod legacy_non_vscript;

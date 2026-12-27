@@ -27,7 +27,7 @@ fn watcher_path_match(map: MapId, preset: dotaoss_proto::RulePreset) -> World {
         team: Team::Radiant,
         hero: HeroId::SHADOW_FIEND,
     }];
-    let mut world = World::for_match(&cfg, cfg.rng());
+    let mut world = World::for_match(&crate::KITS, &cfg, cfg.rng());
     world.clock_shift.game = dotaoss_proto::Ticks::new(world.schedule().horn);
     world
 }
@@ -88,7 +88,7 @@ fn a_watcher_by_a_lane_creep_opens_no_early_aggro_as_a_neutral_creep_does() {
     // Before the free-aggro mark a lane creep is called on only when it is
     // already busy: an enemy lane creep or a neutral creep within reach.
     let aggroable = |beside: fn(&mut World, Vec2)| {
-        let mut world = World::new();
+        let mut world = World::new(&crate::KITS);
         let at = an_empty_spot(&world);
         let creep = thinking_creep_of(&mut world, Team::Radiant, at);
         beside(&mut world, at + Vec2::from_ints(0, 150));

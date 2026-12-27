@@ -1,5 +1,6 @@
 //! Avalanche and Toss rank sweeps, timelines, talents, Shard, and interactions for Tiny.
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, TalentSlot, Team};

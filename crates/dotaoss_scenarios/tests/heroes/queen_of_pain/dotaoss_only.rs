@@ -3,6 +3,7 @@
 
 use dotaoss_core::{Laying, effect_stat};
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, ForcedPhase, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
 
 /// The script marks the innate `DOTA_ABILITY_BEHAVIOR_INNATE_UI` and does not hide it, like Smoldering

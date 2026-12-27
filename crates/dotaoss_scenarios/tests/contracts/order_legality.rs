@@ -1,5 +1,6 @@
 //! Client-vs-server wire order-legality parity suite.
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_core::admission::{UnknownReason, Verdict};

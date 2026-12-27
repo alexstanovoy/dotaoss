@@ -11,6 +11,7 @@ use dotaoss_proto::{
     AbilityId as Ab, DamageKind, EffectId as Ef, EventKind, Fixed, HeroId, Inflictor, ItemId,
     StatusFlags as Sf, TalentSlot,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 use dotaoss_scenarios::helpers::{dire, rad, wait_ab_hit};

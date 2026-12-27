@@ -2,6 +2,7 @@
 //! L15R duration talent, Gleipnir AoE probe, Basic dispel, Linken's, Lotus, and BKB.
 
 use super::{pudge_foe, sven_foe, vis_hero};
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
 use dotaoss_testkit::Interval;
 use std::time::Duration;

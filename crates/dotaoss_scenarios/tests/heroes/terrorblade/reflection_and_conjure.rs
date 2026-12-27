@@ -4,6 +4,7 @@
 //! incoming damage, L10R -2s CD, L20R +8s duration, enemy-illusion exclusion, and the 10-illusion cap.
 
 use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::{fx, tb_passive_vs_pudge};

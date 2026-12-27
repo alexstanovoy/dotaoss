@@ -14,7 +14,7 @@ const STAND_IN_TICKS: u32 = 20 * dotaoss_core::rules::TICKS_PER_SECOND;
 /// (its souls among them), health and mana, facing as it does and standing
 /// still, an illusion of it for [`STAND_IN_TICKS`], the other side's aims at
 /// the hero called off.
-pub(super) fn stand_in_illusion(world: &mut World, hero: Entity, at: Vec2) -> Entity {
+pub fn stand_in_illusion(world: &mut World, hero: Entity, at: Vec2) -> Entity {
     let team = *world.team.get(hero).expect("a side");
     let slot = *world.owner.get(hero).expect("a seat");
     let kind = *world.hero.get(hero).expect("a hero");
@@ -163,7 +163,7 @@ fn illusions_in_a_5v5_wear_their_seen_heros_sheet_and_their_side_sees_their_own(
         skip_fountain_linger: false,
         catalogue: dotaoss_core::Catalogue::FULL,
     };
-    let mut world = crate::game::World::for_match(&cfg, cfg.rng());
+    let mut world = crate::game::World::for_match(&crate::KITS, &cfg, cfg.rng());
     for hero in world
         .seats
         .iter()

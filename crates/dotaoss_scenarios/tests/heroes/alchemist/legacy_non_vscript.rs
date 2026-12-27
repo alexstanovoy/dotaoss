@@ -9,6 +9,7 @@ use dotaoss_proto::{
     AbilityId as Ab, EffectId as Ef, HeroId, Order, RejectReason, RuneKind, TalentSlot, Target,
     Team,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer, arena_east, east};
 
 fn pickup_bounty_rune(s: &mut TestServer, picker: SeatHandle, earner: SeatHandle) -> i32 {

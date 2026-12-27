@@ -4,6 +4,7 @@
 //! Golem 60% Slow Resistance, Golem gold/CS bounty (`unwired.txt` #4 `golem_gold_bounty_scepter` audit),
 //! Golem cap (4), Upheaval L15R ally AS & ResetHero teardown, planted tree felling, creep-killed vs Laguna-killed imps.
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_core::rules;

@@ -9,7 +9,7 @@ use super::support::*;
 
 #[test]
 fn a_siege_creep_uses_seeded_rank_for_exactly_equal_targets() {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let at = Vec2::from_ints(5000, 5000);
     let siege = world.spawn_unit(&SIEGE_CREEP, Team::Radiant, at);
     let candidates: Vec<_> = (0..12)
@@ -32,7 +32,7 @@ fn a_siege_creep_uses_seeded_rank_for_exactly_equal_targets() {
 
 #[test]
 fn a_building_never_shoots_the_jungle_and_a_creep_only_at_a_pull_camp() {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let tower = world.spawn_unit(tower_def(1), Team::Radiant, Vec2::from_ints(1000, 1000));
     let creep = world.spawn_unit(&MELEE_CREEP, Team::Radiant, Vec2::from_ints(1000, 1000));
     let hero = hero_at(&mut world, Vec2::from_ints(1000, 1000));
@@ -74,7 +74,7 @@ fn a_building_never_shoots_the_jungle_and_a_creep_only_at_a_pull_camp() {
 
 /// A Radiant thinking creep set on a Dire one beside it, and that one.
 fn a_creep_on_its_prey() -> (World, Entity, Entity) {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let creep = thinking_creep(&mut world, Vec2::from_ints(5000, 5000));
     let prey = world.spawn_unit(&MELEE_CREEP, Team::Dire, Vec2::from_ints(5100, 5000));
     world.settle();
@@ -151,7 +151,7 @@ fn a_target_carried_since_the_last_pass_is_seen_only_where_the_sight_judges_it()
 
 #[test]
 fn an_attack_order_a_hero_aims_at_itself_moves_nobody() {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let at = Vec2::from_ints(5000, 5000);
     let creep = thinking_creep(&mut world, at);
     let hero = world.spawn_hero(
@@ -191,7 +191,7 @@ fn an_attack_order_a_hero_aims_at_itself_moves_nobody() {
 
 #[test]
 fn siege_creeps_do_not_switch_aggro_to_towers_attacking_allied_heroes() {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     world.all_vision = true;
     let siege_pos = Vec2::from_ints(8000, 5000);
     let axe = super::support::seated_hero(

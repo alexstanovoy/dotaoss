@@ -3,6 +3,8 @@
 //! Meteor Hammer & Starforge, Mjollnir Static Charge, Divine Rapier, Borrowed items,
 //! and Stonefeather Satchel toggle.
 
+use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::ServerKits as _;
 use std::collections::BTreeSet;
 
 use dotaoss_core::{NeutralKind, facing_gap, move_towards, rules};

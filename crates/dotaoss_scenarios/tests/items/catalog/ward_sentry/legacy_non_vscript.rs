@@ -2,6 +2,7 @@
 //! Sentry Ward (`item_ward_sentry`); the Tempest Double check is oracle-verified in `mod.rs`.
 
 use dotaoss_proto::{HeroId, Order, Team, UnitKind};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east, item};
 
 #[test]

@@ -2,6 +2,8 @@
 //! (`collision`/`bound`, `planted_trees`/`effect_remaining`/`reset_hero`, `.immortal_heroes()`,
 //! `ability_on()`, and `observe_until`/`action_phase` illusion checks).
 
+use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::ServerKits as _;
 use std::cell::Cell;
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, StatusFlags};

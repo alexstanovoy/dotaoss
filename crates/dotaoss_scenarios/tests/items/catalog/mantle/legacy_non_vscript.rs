@@ -1,6 +1,7 @@
 //! Non-VScript shop, gold refund, and Null Talisman combine rules for Mantle of Intelligence.
 
 use dotaoss_proto::{HeroId, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]

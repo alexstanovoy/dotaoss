@@ -4,6 +4,7 @@
 //! status resist, L25R +1.0s talent, and dynamic Kaya drop mid-windup.
 
 use dotaoss_proto::{AbilityId as Ab, ControlKind, DamageKind, EffectId as Ef, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::{axe_l1_bkb_magic, axe_l1_magic, cw_passive_vs_axe, fx};

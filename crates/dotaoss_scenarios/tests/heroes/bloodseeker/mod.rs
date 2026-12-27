@@ -11,6 +11,7 @@ mod rupture;
 mod thirst;
 
 use dotaoss_proto::{AbilityId as Ab, DamageKind, HeroId, ItemId, TalentSlot, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, offset,
 };

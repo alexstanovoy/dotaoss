@@ -3,6 +3,7 @@
 
 use dotaoss_core::{NeutralAbility, NeutralKind};
 use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
 };

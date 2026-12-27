@@ -3,6 +3,7 @@
 //! for Io (`npc_dota_hero_wisp`).
 
 use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer};
 
 use super::{fx, io_passive_vs_pudge};

@@ -1,6 +1,7 @@
 //! Primal Beast base stats, fractional STR/INT growth precision, and Colossal innate (build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::fx;

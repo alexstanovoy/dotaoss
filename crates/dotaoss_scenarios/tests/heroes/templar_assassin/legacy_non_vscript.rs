@@ -9,6 +9,7 @@
 //! - `psionic_trap_does_not_block_camps_and_has_fragile_pips`: uses neutral camp spawn boxes
 //!   + `vision_radius` check + Gem True Sight on hidden ward.
 
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
 
 use dotaoss_core::DOTA_ID;

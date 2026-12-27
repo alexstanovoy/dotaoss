@@ -2,6 +2,7 @@
 //! physical spells, Basic dispel, Scepter charges/silence/backpack/death, and BKB scenarios (build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer};
 
 #[test]

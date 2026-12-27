@@ -9,15 +9,15 @@ use super::local::mid_config;
 use super::support::run;
 use crate::game::{Command, Entity, Event, World};
 
-pub(super) const RADIANT: SlotId = SlotId::of::<0>();
-pub(super) const DIRE: SlotId = SlotId::of::<1>();
+pub const RADIANT: SlotId = SlotId::of::<0>();
+pub const DIRE: SlotId = SlotId::of::<1>();
 
-pub(super) fn duel_world(enabled: bool, stream: u64) -> World {
+pub fn duel_world(enabled: bool, stream: u64) -> World {
     let mut cfg = mid_config();
     cfg.cheats = true;
     cfg.neutral_items = enabled;
     cfg.stream = stream;
-    let mut world = World::for_match(&cfg, cfg.rng());
+    let mut world = World::for_match(&crate::KITS, &cfg, cfg.rng());
     world.settle();
     world
 }
@@ -26,25 +26,25 @@ fn cmd(slot: SlotId, order: Order) -> Command {
     Command::unit(slot, None, order, dotaoss_proto::QueueMode::Now, 0)
 }
 
-pub(super) fn give(world: &mut World, slot: SlotId, order: Order) -> Vec<Event> {
+pub fn give(world: &mut World, slot: SlotId, order: Order) -> Vec<Event> {
     assert_eq!(world.validate_order(slot, None, &order), Ok(()));
     world.advance_trusted(&[cmd(slot, order).into()])
 }
 
-pub(super) fn hero_of(world: &World, slot: SlotId) -> Entity {
+pub fn hero_of(world: &World, slot: SlotId) -> Entity {
     world.seat(slot).and_then(|s| s.unit).expect("hero unit")
 }
 
-pub(super) fn cheat(world: &mut World, slot: SlotId, cheat: Cheat) -> Vec<Event> {
+pub fn cheat(world: &mut World, slot: SlotId, cheat: Cheat) -> Vec<Event> {
     assert_eq!(world.validate_cheat(slot, None, &cheat), Ok(()));
     world.advance_trusted(&[Command::cheat(slot, None, cheat, 0).into()])
 }
 
-pub(super) fn start_game(world: &mut World) {
+pub fn start_game(world: &mut World) {
     cheat(world, RADIANT, Cheat::StartGame);
 }
 
-pub(super) fn grant_madstone(world: &mut World, slot: SlotId, amount: u16) {
+pub fn grant_madstone(world: &mut World, slot: SlotId, amount: u16) {
     cheat(
         world,
         slot,
@@ -71,7 +71,7 @@ fn every_new_neutral_item_and_level_propagates_its_carried_stats_to_the_hero() {
         for (hero_id, ranged) in [(HeroId::SHADOW_FIEND, true), (HeroId::PUDGE, false)] {
             for level in 1..=levels {
                 let carried = def.carried_at(ranged, level);
-                let mut world = World::new();
+                let mut world = World::new(&crate::KITS);
                 // Shift clock to night when verifying night_vision so Stats.vision reads night.
                 if carried.night_vision != 0 {
                     let now = world.time_of_day();
@@ -280,7 +280,7 @@ fn every_new_neutral_item_and_level_propagates_its_carried_stats_to_the_hero() {
     // Quickened (+14/+22/+30 flat_move_speed) DOES stack with Boots of Speed.
     let fleet = item_by_key("item_enhancement_fleetfooted").expect("fleetfooted");
     let quick = item_by_key("item_enhancement_quickened").expect("quickened");
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let hero = world.spawn_hero(
         Team::Radiant,
         Vec2::from_ints(5000, 5000),

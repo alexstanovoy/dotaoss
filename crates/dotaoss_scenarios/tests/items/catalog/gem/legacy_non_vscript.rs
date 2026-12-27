@@ -3,6 +3,7 @@
 //! (`item_gem`).
 
 use dotaoss_proto::{DamageKind, HeroId, ItemId, ItemSlot, Order, RejectReason, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east, item};
 
 #[test]

@@ -2,6 +2,7 @@
 //! Io / Wisp (`npc_dota_hero_wisp`).
 
 use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{Seat, SeatHandle, TestServer};
 
 mod dotaoss_only;

@@ -2,6 +2,7 @@
 //! (`item_dagon`..`item_dagon_5`, `item_recipe_dagon`).
 
 use dotaoss_proto::{HeroId, ItemSlot, Order, RejectReason, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]

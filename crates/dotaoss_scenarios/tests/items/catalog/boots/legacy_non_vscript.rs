@@ -1,6 +1,7 @@
 //! Non-VScript shop economy and combine-lock coverage for Boots of Speed (`item_boots`).
 
 use dotaoss_proto::{HeroId, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]

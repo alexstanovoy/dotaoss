@@ -2,6 +2,7 @@
 //! (`item_headdress`) and `item_recipe_headdress`.
 
 use dotaoss_proto::{HeroId, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]

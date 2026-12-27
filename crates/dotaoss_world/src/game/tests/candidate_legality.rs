@@ -559,7 +559,7 @@ fn scenario_with_cheats(hero: HeroId, state: State, bits: u64, cheats: bool) -> 
     config.picks[0].hero = hero;
     config.cheats = cheats;
     config.neutral_items = true;
-    let (mut local, _) = LocalMatch::new(&config, &[]).expect("local match");
+    let (mut local, _) = LocalMatch::new_with(&crate::KITS, &config, &[]).expect("local match");
     // Enable cheats strictly for fixture setup when testing production `cheats = false` matches.
     local.world_mut().cheats = true;
     let setup_cheats = [
@@ -1093,7 +1093,7 @@ fn parity_match_on(hero: HeroId, catalogue: dotaoss_core::Catalogue) -> Parity {
     config.cheats = true;
     config.neutral_items = true;
     let info = config.info();
-    let (mut local, _) = LocalMatch::new(&config, &[]).expect("local match");
+    let (mut local, _) = LocalMatch::new_with(&crate::KITS, &config, &[]).expect("local match");
     let cheats = [
         Cheat::StartGame,
         Cheat::AllVision { on: true },
@@ -1515,7 +1515,9 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
             hero: HeroId::PUDGE,
         },
     ];
-    let mut m = Match::from_config(&cfg, &[OrderDelay::NONE; 4], SeatChat::Pings).expect("match");
+    let mut m =
+        Match::from_config_with(&crate::KITS, &cfg, &[OrderDelay::NONE; 4], SeatChat::Pings)
+            .expect("match");
     let geometry = MatchGeometry::new(m.info()).expect("geometry");
 
     // Step 1 tick so initial units and sight settle.

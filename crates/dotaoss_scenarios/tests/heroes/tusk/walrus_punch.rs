@@ -2,6 +2,7 @@
 
 use super::*;
 use dotaoss_proto::fixed;
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::Interval;
 
 #[test]

@@ -7,6 +7,7 @@
 
 use dotaoss_core::NeutralKind;
 use dotaoss_proto::{HeroId, Order, RejectReason, Team};
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::{DurationExt, TestServer};
 
 #[test]

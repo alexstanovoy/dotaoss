@@ -2,6 +2,7 @@
 //! Dandelion Amulet (`item_dandelion_amulet`).
 
 use dotaoss_proto::HeroId;
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, item, neutral_tier_of};
 
 #[test]

@@ -5,6 +5,7 @@
 //! and `player().gold()` are outside VScript oracle export.
 
 use dotaoss_proto::HeroId;
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::{DurationExt, TestServer};
 
 #[test]

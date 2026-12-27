@@ -5,6 +5,7 @@
 //! `Order::Disassemble`, and building damage queries.
 
 use dotaoss_proto::{HeroId, Order, RejectReason, Team, UnitKind};
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::{DurationExt, TestServer, offset};
 
 #[test]

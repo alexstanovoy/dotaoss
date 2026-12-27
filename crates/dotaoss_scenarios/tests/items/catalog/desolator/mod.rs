@@ -1,6 +1,7 @@
 //! Dota 7.42a (`build 7029`) parity tests for Desolator (`item_desolator`, 0g recipe).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, ItemSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 mod dotaoss_only;

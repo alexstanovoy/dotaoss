@@ -5,6 +5,7 @@ use dotaoss_proto::AbilityId;
 use dotaoss_proto::EffectId as Ef;
 use dotaoss_proto::EffectId;
 use dotaoss_proto::HeroId;
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::ab_key as ab;
 use dotaoss_scenarios::helpers::arena_all;
 use dotaoss_scenarios::helpers::hero_key as hero;

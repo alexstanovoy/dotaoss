@@ -2,6 +2,7 @@
 //! and `fuzz/seeds/`:
 //! `cargo run --manifest-path fuzz/Cargo.toml --example seeds`.
 
+use dotaoss_world::LocalMatchKits as _;
 use std::path::Path;
 
 use dotaoss_proto::{

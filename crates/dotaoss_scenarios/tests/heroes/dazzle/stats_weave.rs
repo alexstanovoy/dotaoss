@@ -1,6 +1,7 @@
 //! Base stats (L1–30) and Innate Weave (`dazzle_innate_weave`) scenarios for Dazzle.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::{dazzle_passive_vs_axe, dazzle_vs_axe, fx, use_bkb};

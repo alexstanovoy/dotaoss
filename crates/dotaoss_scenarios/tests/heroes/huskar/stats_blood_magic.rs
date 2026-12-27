@@ -1,6 +1,7 @@
 //! Base stats, per-level growth, Blood Magic innate (0 mana, non-lethal HP cost, Break), and L15L Lifesteal (build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer};
 
 use super::{fx, huskar_passive_vs};

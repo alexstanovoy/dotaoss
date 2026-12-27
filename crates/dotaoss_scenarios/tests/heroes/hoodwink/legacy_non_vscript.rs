@@ -4,6 +4,7 @@
 //! (`dota_all_vision 1`, fixed hero kits) cannot replay, so they run in dotaoss only.
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId, StatusFlags, TalentSlot, Vec2};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east, arena_offset};
 
 #[test]

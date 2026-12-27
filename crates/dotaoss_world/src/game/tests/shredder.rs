@@ -10,7 +10,7 @@ use crate::game::Tree;
 /// Laying the forest from nothing must give what laying it only about the
 /// trees that came or went left: the same sight block, the same circles and
 /// room on the ground, and the same lane routes.
-pub(super) fn assert_forest_laid_as_from_scratch(world: &mut crate::game::World) {
+pub fn assert_forest_laid_as_from_scratch(world: &mut crate::game::World) {
     let planted: Vec<Vec2> = world.trees.planted().iter().map(|tree| tree.at).collect();
     let sight = dotaoss_core::SightBlock::lay(
         &|at| world.ground.tier(at),
@@ -64,7 +64,8 @@ pub(super) fn assert_forest_laid_as_from_scratch(world: &mut crate::game::World)
 }
 
 fn map_world() -> (crate::game::World, crate::game::Entity) {
-    let world = crate::game::World::on_map(dotaoss_core::map_of(dotaoss_proto::MapId(0)));
+    let world =
+        crate::game::World::on_map(&crate::KITS, dotaoss_core::map_of(dotaoss_proto::MapId(0)));
     let feller = world.entities.iter().next().expect("a map has buildings");
     (world, feller)
 }

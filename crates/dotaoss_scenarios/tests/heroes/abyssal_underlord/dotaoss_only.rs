@@ -2,6 +2,7 @@
 //! and `GetStackCount` on Dota 7.42a build 7029.
 
 use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_offset};
 
 #[test]

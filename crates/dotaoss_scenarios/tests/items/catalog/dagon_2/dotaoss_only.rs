@@ -2,6 +2,7 @@
 //! `GetCastRange` and `GetCastRangeBonus`.
 
 use dotaoss_proto::HeroId;
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 /// The nuke reaches 640 and the item adds 90 to every cast of its owner, its own as well.

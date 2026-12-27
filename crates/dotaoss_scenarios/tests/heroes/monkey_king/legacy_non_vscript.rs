@@ -3,6 +3,7 @@
 //! refusal on bare ground, `reset_hero` determinism, `UnitView` Mischief disguise + fog/replay
 //! projection, 15:00 Tormentor clock, HotD dominated neutral Tree Dance CD, and raw slot casts.
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_core::NeutralKind;

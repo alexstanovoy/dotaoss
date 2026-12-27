@@ -4,6 +4,7 @@
 use dotaoss_proto::{
     ControlKind, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, ItemSlot, Team,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 mod dotaoss_only;

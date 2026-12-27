@@ -5,6 +5,7 @@
 
 use dotaoss_core::rules;
 use dotaoss_proto::{DraftedKit, EventKind, ModifierSpec, SlotId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
 
 fn me() -> Seat {

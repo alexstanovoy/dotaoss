@@ -1,6 +1,7 @@
 //! What the client is told about Lycan: his wolves' bar and the mark of his pack.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
 
 use super::WOLF_KEYS;

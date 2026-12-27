@@ -35,7 +35,7 @@ fn brads_nearest(degrees: f64) -> u16 {
 /// A hero with a Blink Dagger in its first slot, facing `degrees` round from a point due east of
 /// it, and that point.
 fn blinker(hero_id: HeroId, degrees: f64) -> (World, Entity, Vec2) {
-    let mut world = World::new();
+    let mut world = World::new(&crate::KITS);
     let hero = seated_hero(&mut world, START, hero_id);
     world.transform.get_mut(hero).expect("alive").facing = Angle {
         brads: brads_nearest(-degrees),

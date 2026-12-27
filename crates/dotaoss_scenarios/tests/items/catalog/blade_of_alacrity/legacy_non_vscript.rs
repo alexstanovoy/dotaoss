@@ -4,6 +4,7 @@
 //! and `player().gold()` and does not emulate home-shop refund windows.
 
 use dotaoss_proto::HeroId;
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::{DurationExt, TestServer};
 
 #[test]

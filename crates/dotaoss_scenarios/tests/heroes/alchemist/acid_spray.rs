@@ -1,6 +1,7 @@
 //! Acid Spray (`alchemist_acid_spray`) rank sweep, timeline, AoE/Gleipnir boundary, L15R talent,
 //! aura linger, BKB, Ethereal, Kaya spell amp, Refresher stacking, dead caster, and illusion tests.
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, StatusFlags, TalentSlot};

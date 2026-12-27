@@ -1,6 +1,7 @@
 //! Non-VScript shop-rejection and tier-pool tests for Tough Enchantment (`item_enhancement_tough`).
 
 use dotaoss_proto::{HeroId, Order, RejectReason};
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::{TestServer, item};
 
 #[test]

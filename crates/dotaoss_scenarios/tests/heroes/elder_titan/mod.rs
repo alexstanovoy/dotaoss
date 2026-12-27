@@ -13,6 +13,7 @@ mod natural_order;
 mod stats_momentum;
 
 use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{Seat, SeatHandle, TestServer};
 
 pub(super) const SPIRIT_KEY: &str = "npc_dota_elder_titan_ancestral_spirit";

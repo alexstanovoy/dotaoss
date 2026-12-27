@@ -75,6 +75,7 @@ use dotaoss_proto::{
     ReplayRecord, ServerMsg, SlotId, SlotOrder, Team, Tick, TickMode, Vec2, WorldView,
 };
 use dotaoss_replay::meta::{Meta, Recorder};
+use dotaoss_world::LocalMatchKits as _;
 use dotaoss_world::local::{
     LocalError, LocalMatch, LocalMessage, LocalSharedStep, PrivilegedSnapshot, SetupCheatError,
     WalkState, wire_streams,

@@ -2,6 +2,7 @@
 //! `FindAllModifiers`.
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, Inflictor};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, item};
 
 /// Live's `modifier_item_harmonizer` is not hidden: "Mana costs reduced by ... Spell Lifesteal

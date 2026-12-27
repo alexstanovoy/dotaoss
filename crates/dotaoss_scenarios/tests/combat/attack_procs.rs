@@ -1,6 +1,7 @@
 //! Attack-proc items: Crystalys, Daedalus, Revenant's Brooch, Skull Basher,
 //! Battle Fury, Maelstrom, Specialist's Array, Vanguard/innate block, Sticky Napalm, and MKB vs Siege.
 
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::IntoActor;
 use std::time::Duration;
 

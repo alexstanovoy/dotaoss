@@ -2,6 +2,7 @@
 //! parity, neutral slot lifecycle, enchantments (Greedy, Evolved, Timeless, Audacious, Crude,
 //! Manic, Tough, Nimble, Hulking, Keen-Eyed, Mystical, Titanic), and Tier 1–4 artifacts.
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_client::IssuedOrder;

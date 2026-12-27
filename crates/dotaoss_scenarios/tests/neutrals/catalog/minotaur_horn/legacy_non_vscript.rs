@@ -2,6 +2,7 @@
 //! (`item_minotaur_horn`). (`Seat::neutral_curio` is not currently exported by `dotaoss_testkit`.)
 
 use dotaoss_proto::{HeroId, Order, RejectReason};
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_scenarios::helpers::prelude::*;
 use dotaoss_testkit::{TestServer, item};
 

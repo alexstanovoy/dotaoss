@@ -3,6 +3,7 @@
 //! Both expectations were measured live on Dota 7.42a (`build 7029`).
 
 use dotaoss_proto::{EffectId as Ef, HeroId, Team, Ticks};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east, arena_offset, item};
 
 #[test]

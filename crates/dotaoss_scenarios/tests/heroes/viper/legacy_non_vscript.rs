@@ -6,6 +6,7 @@
 
 use dotaoss_core::NeutralKind;
 use dotaoss_proto::{Order, RejectReason};
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
 
 fn me() -> Seat {

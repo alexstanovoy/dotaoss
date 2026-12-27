@@ -2,6 +2,7 @@
 //! Hurricane Pike (`item_hurricane_pike`) + `item_recipe_hurricane_pike`.
 
 use dotaoss_proto::{HeroId, Order, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]

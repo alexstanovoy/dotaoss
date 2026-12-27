@@ -1,6 +1,7 @@
 //! Base stats (L1–30) and Celestial Quiver (innate) scenarios for Mirana.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::{fx, mirana_passive_vs_axe};

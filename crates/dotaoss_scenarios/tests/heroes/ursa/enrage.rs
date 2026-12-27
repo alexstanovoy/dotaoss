@@ -2,6 +2,7 @@
 //! Refresher duration stacking, and IMMEDIATE Earthshock/Enrage mid-TP Scroll tests (build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, ItemSlot, StatusFlags};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_offset, item};
 
 use super::fx;

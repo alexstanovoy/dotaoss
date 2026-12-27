@@ -1,5 +1,6 @@
 //! Whirling Axes (Ranged & Melee) E2E scenarios for Troll Warlord (Dota 7.42a build 7029).
 
+use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{

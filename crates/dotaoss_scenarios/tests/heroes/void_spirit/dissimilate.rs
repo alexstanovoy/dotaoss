@@ -4,6 +4,7 @@
 use dotaoss_proto::{
     AbilityId as Ab, EffectId as Ef, HeroId, ItemId, StatusFlags, TalentSlot, Vec2,
 };
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 #[test]

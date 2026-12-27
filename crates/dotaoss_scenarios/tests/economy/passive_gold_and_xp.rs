@@ -5,6 +5,7 @@ use dotaoss_core::passive_gold_by;
 use dotaoss_core::rules;
 use dotaoss_proto::HeroId;
 use dotaoss_proto::ItemId;
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::ARENA_EAST;
 use dotaoss_testkit::ARENA_WEST;
 use dotaoss_testkit::DurationExt;

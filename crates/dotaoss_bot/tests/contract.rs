@@ -1,6 +1,7 @@
 //! Contract tests for `dotaoss_bot` (`StockBot` admission legality, replay corpus determinism,
 //! and pinned Solo Mid / 5v5 deterministic digests).
 
+use dotaoss_world::LocalMatchKits as _;
 use std::io::Cursor;
 
 use dotaoss_bot::StockBot;

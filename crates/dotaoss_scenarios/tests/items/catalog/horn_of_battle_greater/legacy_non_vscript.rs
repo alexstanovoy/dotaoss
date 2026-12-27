@@ -5,6 +5,7 @@
 //! `Order::Buy`, and `RejectReason` are outside VScript oracle export.
 
 use dotaoss_proto::{HeroId, ItemSlot, Order, RejectReason, Team, UnitKind};
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::{DurationExt, TestServer, item};
 
 #[test]

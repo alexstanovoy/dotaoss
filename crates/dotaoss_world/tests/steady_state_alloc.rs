@@ -96,7 +96,8 @@ fn five_vs_five_setup() -> MatchSetup {
 fn steady_state_step_allocates_nothing() {
     let setup = five_vs_five_setup();
     let secrets = MatchSecrets::from_seed(0x5050_5555_u64);
-    let mut game = Match::new(&setup, &secrets).expect("valid 5v5 setup");
+    let mut game =
+        Match::new_with(&dotaoss_world::KITS, &setup, &secrets).expect("valid 5v5 setup");
 
     // Issue movement orders to all 10 heroes so walking, pathing, visibility, auras,
     // and full/side projections all run during warm-up and measurement.
@@ -216,7 +217,8 @@ fn steady_state_step_allocates_nothing() {
     };
 
     // 1. All Pick drafting + Strategy countdown.
-    let mut ap_match = Match::new(
+    let mut ap_match = Match::new_with(
+        &dotaoss_world::KITS,
         &base_setup(DraftSetup::AllPick(AllPickTimings::standard(seats.clone()))),
         &secrets,
     )
@@ -275,7 +277,8 @@ fn steady_state_step_allocates_nothing() {
     );
 
     // 2. Captains Mode drafting.
-    let mut cm_match = Match::new(
+    let mut cm_match = Match::new_with(
+        &dotaoss_world::KITS,
         &base_setup(DraftSetup::CaptainsMode(CmTimings::standard(seats.clone()))),
         &secrets,
     )
@@ -292,7 +295,8 @@ fn steady_state_step_allocates_nothing() {
     );
 
     // 3. Ability Draft drafting.
-    let mut ad_match = Match::new(
+    let mut ad_match = Match::new_with(
+        &dotaoss_world::KITS,
         &base_setup(DraftSetup::AbilityDraft(AdTimings::standard(seats))),
         &secrets,
     )
@@ -320,7 +324,8 @@ fn steady_state_step_allocates_nothing() {
         immortal_heroes: true,
         ..Default::default()
     });
-    let mut combat = Match::new(&combat_setup, &secrets).expect("valid combat setup");
+    let mut combat =
+        Match::new_with(&dotaoss_world::KITS, &combat_setup, &secrets).expect("valid combat setup");
     let mut seq = 1u32;
     let submit_order = |m: &mut Match, seat: u8, order: Order, must_accept: bool, seq: &mut u32| {
         let tick = m.tick();

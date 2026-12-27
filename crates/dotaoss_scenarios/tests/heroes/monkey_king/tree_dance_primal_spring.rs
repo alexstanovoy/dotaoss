@@ -1,6 +1,7 @@
 //! Monkey King Tree Dance (W) and Primal Spring (E/D) scenarios (build 7029).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::{fx, mk_passive_vs, mk_tree};

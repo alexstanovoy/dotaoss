@@ -2,6 +2,7 @@
 //! tests for `item_arcane_blink` + `item_recipe_arcane_blink`.
 
 use dotaoss_proto::{HeroId, Order, Team};
+use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::{DurationExt, TestServer};
 
 #[test]

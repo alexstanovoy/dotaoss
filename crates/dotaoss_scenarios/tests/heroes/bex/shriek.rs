@@ -1,6 +1,7 @@
 //! E — Shriek of Shuggoth (`bex_shriek` & `bex_shriek_stop`) scenarios for Bex & Bogg.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::{bex_passive_vs_axe, use_bkb};
