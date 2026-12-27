@@ -2,6 +2,9 @@
 """Deterministic, idempotent codemod migrating Hit and InstantAttackSpec constructors
 to require an explicit non-default dotaoss_core::Credit argument.
 
+Fails closed on any unknown enclosing function for unmigrated InstantAttackSpec calls
+and rejects silent `Credit::from_option(..., Credit::World)` fallbacks in production code.
+
 Usage:
     python3 tools/codemods/hit_credit.py [--check]
 """
@@ -24,64 +27,75 @@ HIT_ARG_INDEX = {
 }
 
 HIT_FALLBACK = {
-    "spell_damage": "dotaoss_core::Credit::World",
+    "spell_damage": "dotaoss_core::Credit::Body",
     "attack_bonus": "dotaoss_core::Credit::Attack",
     "health_cost": "dotaoss_core::Credit::Body",
     "returned": "dotaoss_core::Credit::Body",
     "reflection": "dotaoss_core::Credit::Body",
 }
 
-# Semantic Credit for InstantAttackSpec::with_procs / plain call sites by enclosing function name.
+# Verified single-field Credit for InstantAttackSpec::with_procs / plain call sites by enclosing
+# function name. Unknown functions fail closed instead of defaulting to Credit::Attack.
 INSTANT_ATTACK_CREDIT_BY_FN: dict[str, str] = {
     "proc_defiant_shell": "dotaoss_core::Credit::Item(DEFIANT_SHELL)",
-    "apply_grapple_arrival": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::GRAPPLING_CLAW)",
+    "apply_grapple_arrival": "dotaoss_core::Credit::Attack",
     "spell_hit_impact": "dotaoss_core::Credit::Ability(ability)",
     "apply_mist_coil_target": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::MIST_COIL)",
-    "tick_armageddon_charge": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::ARMAGEDDON)",
-    "tick_barrage_wave": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::BURNING_BARRAGE)",
+    "tick_armageddon_charge": "dotaoss_core::Credit::Attack",
+    "tick_barrage_wave": "dotaoss_core::Credit::Attack",
     "searing_multishot": "dotaoss_core::Credit::Attack",
-    "starbreaker_swipe": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::STARBREAKER)",
-    "starbreaker_smash": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::STARBREAKER)",
+    "starbreaker_swipe": "dotaoss_core::Credit::Attack",
+    "starbreaker_smash": "dotaoss_core::Credit::Attack",
     "apply_shadow_wave": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::SHADOW_WAVE)",
     "step_sleight_for": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::SLEIGHT_OF_FIST)",
-    "tick_delayed_time_locks": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::TIME_LOCK)",
+    "tick_delayed_time_locks": "dotaoss_core::Credit::Attack",
     "trigger_flak_cannon": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::FLAK_CANNON)",
-    "tick_side_gunners": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::FLAK_CANNON)",
-    "apply_acorn_hit": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::HOODWINK_ACORN_SHOT)",
+    "tick_side_gunners": "dotaoss_core::Credit::Attack",
+    "apply_acorn_hit": "dotaoss_core::Credit::Attack",
     "tick_double_troubles": "dotaoss_core::Credit::Attack",
-    "enter_omnislash": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::OMNISLASH)",
-    "perform_omnislash_step": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::OMNISLASH)",
-    "strike_echo_line": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::ECHO_SLASH)",
+    "enter_omnislash": "dotaoss_core::Credit::Attack",
+    "perform_omnislash_step": "dotaoss_core::Credit::Attack",
+    "strike_echo_line": "dotaoss_core::Credit::Ability(Ab::ECHO_SLASH)",
     "pull_katana_out": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::KAZURAI_KATANA)",
-    "strike_raptor_dance": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::RAPTOR_DANCE)",
+    "strike_raptor_dance": "dotaoss_core::Credit::Ability(Ab::RAPTOR_DANCE)",
     "kez_attack_landed": "dotaoss_core::Credit::from_option(falcon, dotaoss_core::Credit::Attack)",
-    "on_attack_landed_legion_commander": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::MOMENT_OF_COURAGE)",
-    "tick_infest_attacks": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::INFEST)",
+    "on_attack_landed_legion_commander": "dotaoss_core::Credit::Attack",
+    "tick_infest_attacks": "dotaoss_core::Credit::Attack",
     "leap_moon_glaive": "dotaoss_core::Credit::from_inflictor(MOON_GLAIVE)",
-    "strike_gods_rebuke": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::GODS_REBUKE)",
-    "trigger_medusa_split_shot": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::SPLIT_SHOT)",
+    "strike_gods_rebuke": "dotaoss_core::Credit::Attack",
+    "trigger_medusa_split_shot": "dotaoss_core::Credit::Attack",
     "strike_with_staff": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::BOUNDLESS_STRIKE)",
-    "soldier_attack_nearest": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::WUKONGS_COMMAND)",
-    "tick_waveforms": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::WAVEFORM)",
-    "maybe_trigger_gunslinger": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::GUNSLINGER)",
-    "slash": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::SWASHBUCKLE)",
-    "stifling_dagger_impact": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::STIFLING_DAGGER)",
-    "phase_shift_attacks": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::PHASE_SHIFT)",
-    "fire_dream_coil": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::DREAM_COIL)",
-    "instant_riki_attack": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::TRICKS_OF_THE_TRADE)",
-    "stinger_attack": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::SCORPION_STRIKE)",
+    "soldier_attack_nearest": "dotaoss_core::Credit::Attack",
+    "tick_waveforms": "dotaoss_core::Credit::Attack",
+    "maybe_trigger_gunslinger": "dotaoss_core::Credit::Attack",
+    "slash": "dotaoss_core::Credit::Attack",
+    "stifling_dagger_impact": "dotaoss_core::Credit::Attack",
+    "phase_shift_attacks": "dotaoss_core::Credit::Attack",
+    "fire_dream_coil": "dotaoss_core::Credit::Attack",
+    "instant_riki_attack": "dotaoss_core::Credit::Attack",
+    "stinger_attack": "dotaoss_core::Credit::Attack",
     "bounce_glaive": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::GLAIVES_OF_WISDOM)",
     "assassinate_attack": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::ASSASSINATE)",
     "anchor_smash_attack": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::ANCHOR_SMASH)",
-    "impact_tree_throw": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::TINY_TREE_GRAB)",
-    "fire_fervor_shard": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::FERVOR)",
-    "cast_walrus_punch": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::WALRUS_PUNCH)",
+    "impact_tree_throw": "dotaoss_core::Credit::Ability(proj.ability)",
+    "fire_fervor_shard": "dotaoss_core::Credit::Attack",
+    "cast_walrus_punch": "dotaoss_core::Credit::Attack",
     "resolve_undying_bite": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::UNDYING_BITE)",
     "apply_astral_step_hit": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::ASTRAL_STEP)",
-    "launch_geminate_strike": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::GEMINATE_ATTACK)",
-    "tick_focus_fires": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::FOCUSFIRE)",
+    "launch_geminate_strike": "dotaoss_core::Credit::Attack",
+    "tick_focus_fires": "dotaoss_core::Credit::Attack",
     "on_attack_landed_wisp": "dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::WISP_TETHER)",
+    "time_lock_excludes_item_bash_in_normal_mode_and_allows_it_in_ability_draft": "dotaoss_core::Credit::Attack",
+    "mind_breaker_silence_ticks": "dotaoss_core::Credit::Attack",
 }
+
+SILENT_WORLD_DEFAULT_RE = re.compile(
+    r"Credit::from_option\s*\([^)]*Credit::World\b"
+)
+
+
+class UnknownInstantAttackFnError(ValueError):
+    """Raised when an unmigrated InstantAttackSpec call appears in an unlisted function."""
 
 
 def find_matching(text: str, start: int, open_ch: str, close_ch: str) -> int:
@@ -159,13 +173,13 @@ def split_top_level_spans(text: str, base: int) -> list[tuple[int, int]]:
 
 def convert_inflictor_expr(expr: str, fallback: str) -> str:
     s = expr.strip()
-    if "Credit::" in s:
+    if "Credit::" in s or s == "credit":
         return s
     if s == "None":
         return fallback
-    # Some(Inflictor::Ability(...)) or Some(dotaoss_proto::Inflictor::Ability(...))
     m = re.fullmatch(
-        r"Some\(\s*(?:dotaoss_proto::)?Inflictor::(Ability|Item)\(([\s\S]+)\)\s*\)", s
+        r"Some\(\s*(?:dotaoss_proto::)?Inflictor::(Ability|Item|MapRule)\(([\s\S]+)\)\s*\)",
+        s,
     )
     if m:
         variant, inner = m.group(1), m.group(2).strip()
@@ -183,8 +197,20 @@ def enclosing_fn_name(text: str, pos: int) -> str | None:
     return matches[-1].group(1) if matches else None
 
 
+def check_production_invariants(text: str, path_label: str = "<input>") -> list[str]:
+    """Verify no silent Credit::World fallbacks remain in production code."""
+    errors: list[str] = []
+    # Strip #[cfg(test)] tail for production checks.
+    prod = text.split("#[cfg(test)]", 1)[0]
+    for m in SILENT_WORLD_DEFAULT_RE.finditer(prod):
+        line = prod[: m.start()].count("\n") + 1
+        errors.append(
+            f"{path_label}:{line}: forbidden silent Credit::World fallback `{m.group(0)}`"
+        )
+    return errors
+
+
 def transform_file(text: str) -> str:
-    # Skip hit.rs and strike.rs internal constructor definitions
     edits: list[tuple[int, int, str]] = []
 
     hit_pat = re.compile(
@@ -212,18 +238,20 @@ def transform_file(text: str) -> str:
         close_paren = find_matching(text, open_paren, "(", ")")
         spans = split_top_level_spans(text[open_paren + 1 : close_paren], open_paren + 1)
         if len(spans) != 2:
-            # Already has 3 arguments (credit supplied)
             continue
         fn_name = enclosing_fn_name(text, m.start())
-        credit = INSTANT_ATTACK_CREDIT_BY_FN.get(fn_name or "", "dotaoss_core::Credit::Attack")
-        # Insert `, <credit>` right before the closing paren (accounting for trailing comma)
+        if not fn_name or fn_name not in INSTANT_ATTACK_CREDIT_BY_FN:
+            raise UnknownInstantAttackFnError(
+                f"unknown enclosing function {fn_name!r} for InstantAttackSpec::{m.group(1)}; "
+                "add an audited Credit entry to INSTANT_ATTACK_CREDIT_BY_FN"
+            )
+        credit = INSTANT_ATTACK_CREDIT_BY_FN[fn_name]
         inner = text[open_paren + 1 : close_paren]
         stripped_r = inner.rstrip()
+        insert_at = open_paren + 1 + len(stripped_r)
         if stripped_r.endswith(","):
-            insert_at = open_paren + 1 + len(stripped_r)
             edits.append((insert_at, insert_at, f" {credit},"))
         else:
-            insert_at = open_paren + 1 + len(stripped_r)
             edits.append((insert_at, insert_at, f", {credit}"))
 
     if not edits:
@@ -255,13 +283,26 @@ def main(argv: list[str]) -> int:
         if p not in skip and "/project/" not in str(p)
     ]
     changed = 0
+    invariant_errors: list[str] = []
     for path in targets:
         original = path.read_text(encoding="utf-8")
-        updated = transform_file(original)
+        try:
+            updated = transform_file(original)
+        except UnknownInstantAttackFnError as err:
+            print(f"hit_credit: {path.relative_to(ROOT)}: {err}", file=sys.stderr)
+            return 1
+        if "/tests/" not in path.as_posix():
+            invariant_errors.extend(
+                check_production_invariants(updated, str(path.relative_to(ROOT)))
+            )
         if updated != original:
             changed += 1
             if not args.check:
                 path.write_text(updated, encoding="utf-8")
+    if invariant_errors:
+        for err in invariant_errors:
+            print(f"hit_credit: {err}", file=sys.stderr)
+        return 1
     if args.check:
         if changed:
             print(f"hit_credit: {changed} files out of date", file=sys.stderr)

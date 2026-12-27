@@ -100,7 +100,7 @@ const IMPORTED_PINS: [Pin; 4] = [
     Pin {
         file: "crates/dotaoss_core/src/ability.rs",
         function: "ability_def",
-        body: 0xe5c0d99243461981,
+        body: 0x5999de44ba158389,
     },
     Pin {
         file: "crates/dotaoss_core/src/hero_data.rs",

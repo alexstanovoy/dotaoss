@@ -86,9 +86,9 @@ def replace_max_one_minus_one(text: str) -> str:
 def replace_reflecting_reads(text: str, allow_reflect: bool) -> str:
     if not allow_reflect:
         return text
-    # Replace read-only `self.item_wave_c.reflecting` (not followed by ` =` assignment)
+    # Replace read-only `self.item_wave_c.reflecting` / `self.cast_tracking.reflecting` (not assignments)
     return re.sub(
-        r"\bself\.item_wave_c\.reflecting\b(?!\s*=)",
+        r"\bself\.(?:item_wave_c|cast_tracking)\.reflecting\b(?!\s*=)",
         "self.is_reflecting_cast()",
         text,
     )

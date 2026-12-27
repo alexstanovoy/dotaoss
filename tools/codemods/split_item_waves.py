@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deterministic, idempotent codemod for Stage 2 ITEMS seam.
+"""Deterministic, idempotent codemod for semantic item-runtime table splits.
 
 Rewrites field accesses from the legacy monolithic `item_wave_c`, `item_wave_d`,
 and `item_wave_e` world state structs to their semantically split replacements:
@@ -18,8 +18,8 @@ and `item_wave_e` world state structs to their semantically split replacements:
 - `item_wave_c.temp_mana_fractions`    -> `temp_mana.temp_mana_fractions`
 - `item_wave_c.dust_zones`             -> `item_zones.dust_zones`
 - `item_wave_c.smoke_spreads`          -> `item_zones.smoke_spreads`
-- `item_wave_c.echo_cooldowns`         -> `item_zones.echo_cooldowns`
-- `item_wave_c.spell_proc_cooldowns`   -> `item_zones.spell_proc_cooldowns`
+- `item_wave_c.echo_cooldowns`         -> `item_proc_counters.echo_cooldowns`
+- `item_wave_c.spell_proc_cooldowns`   -> `item_proc_counters.spell_proc_cooldowns`
 - `item_wave_d.ground_distillers`      -> `soul_bottles.ground_distillers`
 - `item_wave_e.manta_splits`           -> `manta.splits`
 - `item_wave_e.manta_illusions`        -> `manta.illusions`
@@ -66,8 +66,8 @@ FIELD_REWRITES: list[tuple[str, str, str, str]] = [
     ("item_wave_c", "temp_mana_fractions", "temp_mana", "temp_mana_fractions"),
     ("item_wave_c", "dust_zones", "item_zones", "dust_zones"),
     ("item_wave_c", "smoke_spreads", "item_zones", "smoke_spreads"),
-    ("item_wave_c", "echo_cooldowns", "item_zones", "echo_cooldowns"),
-    ("item_wave_c", "spell_proc_cooldowns", "item_zones", "spell_proc_cooldowns"),
+    ("item_wave_c", "echo_cooldowns", "item_proc_counters", "echo_cooldowns"),
+    ("item_wave_c", "spell_proc_cooldowns", "item_proc_counters", "spell_proc_cooldowns"),
     ("item_wave_d", "ground_distillers", "soul_bottles", "ground_distillers"),
     ("item_wave_e", "manta_splits", "manta", "splits"),
     ("item_wave_e", "manta_illusions", "manta", "illusions"),
@@ -127,14 +127,14 @@ def iter_rs_files() -> list[pathlib.Path]:
     return files
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--check",
         action="store_true",
         help="Verify no files need changes without modifying them.",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     files = iter_rs_files()
     changed: list[pathlib.Path] = []
