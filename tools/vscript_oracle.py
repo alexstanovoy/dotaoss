@@ -89,6 +89,8 @@ end
 function oracle_damage_listener:DeclareFunctions()
   return {
     MODIFIER_EVENT_ON_TAKEDAMAGE,
+    MODIFIER_EVENT_ON_DAMAGE_HPLOSS,
+    MODIFIER_EVENT_ON_DAMAGE_HP_LOSS_SELF,
     MODIFIER_EVENT_ON_ATTACK,
     MODIFIER_EVENT_ON_ABILITY_EXECUTED,
     MODIFIER_EVENT_ON_ABILITY_FULLY_CAST,
@@ -97,6 +99,14 @@ function oracle_damage_listener:DeclareFunctions()
 end
 
 function oracle_damage_listener:OnTakeDamage(params)
+  if _G.__oracle_on_take_damage then _G.__oracle_on_take_damage(params) end
+end
+
+function oracle_damage_listener:OnDamageHPLoss(params)
+  if _G.__oracle_on_take_damage then _G.__oracle_on_take_damage(params) end
+end
+
+function oracle_damage_listener:OnDamageHPLossSelf(params)
   if _G.__oracle_on_take_damage then _G.__oracle_on_take_damage(params) end
 end
 
@@ -756,9 +766,34 @@ def summarize_stability(
     game_times = [round(float(r.get("game_time", 0.0)), 4) for r in run_records]
     start_phases = [int(round(gt * 30.0)) % 3 for gt in game_times]
     runs_ok = bool(run_records) and (expected_runs is None or len(run_records) == expected_runs)
-    all_passed = bool(run_records) and all(
-        isinstance(r.get("result"), dict) and bool(r["result"].get("passed"))
-        for r in run_records
+    has_all_results = bool(run_records) and all(isinstance(r.get("result"), dict) for r in run_records)
+    run_statuses: list[str] = []
+    run_errors: list[str | None] = []
+    for r in run_records:
+        res_obj = r.get("result")
+        asserts = r.get("assertions", [])
+        if isinstance(res_obj, dict):
+            st = classify_case_outcome(res_obj, asserts, [], [])[0]
+            err_msg = case_error(res_obj, asserts)
+        else:
+            st = "error"
+            err_msg = "missing ORACLE_CASE_RESULT"
+        run_statuses.append(st)
+        run_errors.append(err_msg)
+    all_passed = has_all_results and all(bool(r["result"].get("passed")) for r in run_records)
+    consistent_status = (
+        run_statuses[0]
+        if runs_ok and has_all_results and len(set(run_statuses)) == 1
+        else None
+    )
+    same_error = len(set(run_errors)) == 1
+    stable = (
+        runs_ok
+        and has_all_results
+        and complete_assertions
+        and consistent_status is not None
+        and (consistent_status != "error" or same_error)
+        and len(varying) == 0
     )
 
     out: dict[str, Any] = {
@@ -767,7 +802,9 @@ def summarize_stability(
         "start_phases": start_phases,
         "phases_covered": sorted(set(start_phases)),
         "all_passed": all_passed,
-        "stable": runs_ok and complete_assertions and all_passed and len(varying) == 0,
+        "run_statuses": run_statuses,
+        "consistent_status": consistent_status,
+        "stable": stable,
         "varying_assertions": varying,
         "assertions": assertions_summary,
     }
@@ -1187,39 +1224,14 @@ def classify_case_outcome(
     return status, unexpected_failed, xfail_asserts, xpass_asserts
 
 
-def _latest_compiler_source_mtime(repo_root: Path) -> float:
-    """Returns the newest mtime across VScript compiler sources in `dotaoss_testkit`."""
-    newest = 0.0
-    vscript_dir = repo_root / "crates" / "dotaoss_testkit" / "src" / "vscript"
-    candidates: list[Path] = []
-    if vscript_dir.is_dir():
-        candidates.extend(vscript_dir.glob("*.rs"))
-    actor_rs = repo_root / "crates" / "dotaoss_testkit" / "src" / "actor.rs"
-    if actor_rs.is_file():
-        candidates.append(actor_rs)
-    for src in candidates:
-        with contextlib.suppress(OSError):
-            newest = max(newest, src.stat().st_mtime)
-    return newest
-
-
 def resolve_compiler_bin(explicit: str = "", repo_root: Path | None = None) -> Path:
-    """Finds or builds `dotaoss_vscript_fuzz` so `.scenario.json` calibration runs real `compile_to_vscript` output."""
+    """Builds `dotaoss_vscript_fuzz` via Cargo so `.scenario.json` calibration always uses fresh output."""
     if explicit:
         p = Path(explicit).resolve()
         if not p.is_file():
             raise ValueError(f"--compiler-bin not found: {p}")
         return p
     root = repo_root if repo_root is not None else Path(__file__).resolve().parent.parent
-    src_mtime = _latest_compiler_source_mtime(root)
-    for profile in ("test-release", "release", "debug"):
-        cand = root / "target" / profile / "dotaoss_vscript_fuzz"
-        if cand.is_file():
-            try:
-                if cand.stat().st_mtime >= src_mtime:
-                    return cand
-            except OSError:
-                pass
     cargo_toml = root / "Cargo.toml"
     if not cargo_toml.is_file():
         raise ValueError(

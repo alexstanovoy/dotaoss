@@ -148,6 +148,13 @@
       }
     },
     {
+      "step": "cheat",
+      "op": {
+        "op": "wtf",
+        "on": false
+      }
+    },
+    {
       "step": "advance_ticks",
       "ticks": 3
     },
@@ -189,6 +196,19 @@
         "amount": 200,
         "kind": "physical",
         "attributed": false
+      }
+    },
+    {
+      "step": "checkpoint",
+      "label": "pre_soul_ring",
+      "capture_actors": [],
+      "assertions": []
+    },
+    {
+      "step": "cheat",
+      "op": {
+        "op": "mark_damage_window",
+        "label": "w_hploss"
       }
     },
     {
@@ -243,13 +263,22 @@
           }
         },
         {
+          "id": "soul_ring_hp_drop",
+          "actor": "dire_1",
+          "kind": {
+            "kind": "hp_delta_range",
+            "from_checkpoint": "pre_soul_ring",
+            "min": -185,
+            "max": -120
+          }
+        },
+        {
           "id": "hploss_excluded",
           "actor": "dire_1",
           "kind": {
-            "kind": "damage_taken_range",
-            "window": "w_kinds",
-            "min": 250,
-            "max": 450
+            "kind": "damage_taken_eq",
+            "window": "w_hploss",
+            "expected": 0
           }
         }
       ]

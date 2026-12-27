@@ -342,6 +342,36 @@ class VscriptOracleTests(unittest.TestCase):
         s_short = oracle.summarize_stability(noisy_runs, expected_runs=5)
         self.assertFalse(s_short["stable"])
 
+        # Deterministic identical failures report stable=True with consistent_status == "mismatch",
+        # distinct from genuine run-to-run flake (stable=False, consistent_status=None).
+        det_fail_lines = [
+            'ORACLE_RUN_START {"scenario":"df","run":1,"game_time":10.0}',
+            'ORACLE_JSON {"type":"assert","scenario":"df","checkpoint":"cp_0","id":"a_0","actor":"rad_0","property":"pos","passed":false,"outcome":"fail","expected":"0","actual":"150","tick":10}',
+            'ORACLE_CASE_RESULT {"scenario":"df","passed":false,"assertions_total":1,"assertions_passed":0,"assertions_failed":1,"ticks":10}',
+            'ORACLE_RUN_START {"scenario":"df","run":2,"game_time":10.0333}',
+            'ORACLE_JSON {"type":"assert","scenario":"df","checkpoint":"cp_0","id":"a_0","actor":"rad_0","property":"pos","passed":false,"outcome":"fail","expected":"0","actual":"150","tick":10}',
+            'ORACLE_CASE_RESULT {"scenario":"df","passed":false,"assertions_total":1,"assertions_passed":0,"assertions_failed":1,"ticks":10}',
+        ]
+        s_det_fail = oracle.summarize_stability(oracle.parse_oracle_output_runs(det_fail_lines), expected_runs=2)
+        self.assertTrue(s_det_fail["stable"])
+        self.assertFalse(s_det_fail["all_passed"])
+        self.assertEqual(s_det_fail["consistent_status"], "mismatch")
+        self.assertEqual(s_det_fail["varying_assertions"], [])
+
+        flaky_lines = [
+            'ORACLE_RUN_START {"scenario":"fl","run":1,"game_time":10.0}',
+            'ORACLE_JSON {"type":"assert","scenario":"fl","checkpoint":"cp_0","id":"a_0","actor":"rad_0","property":"pos","passed":true,"outcome":"pass","expected":"[0, 25]","actual":"21","tick":10}',
+            'ORACLE_CASE_RESULT {"scenario":"fl","passed":true,"assertions_total":1,"assertions_passed":1,"assertions_failed":0,"ticks":10}',
+            'ORACLE_RUN_START {"scenario":"fl","run":2,"game_time":10.0333}',
+            'ORACLE_JSON {"type":"assert","scenario":"fl","checkpoint":"cp_0","id":"a_0","actor":"rad_0","property":"pos","passed":false,"outcome":"fail","expected":"[0, 25]","actual":"35","tick":10}',
+            'ORACLE_CASE_RESULT {"scenario":"fl","passed":false,"assertions_total":1,"assertions_passed":0,"assertions_failed":1,"ticks":10}',
+        ]
+        s_flaky = oracle.summarize_stability(oracle.parse_oracle_output_runs(flaky_lines), expected_runs=2)
+        self.assertFalse(s_flaky["stable"])
+        self.assertFalse(s_flaky["all_passed"])
+        self.assertIsNone(s_flaky["consistent_status"])
+        self.assertEqual(s_flaky["varying_assertions"], ["cp_0/a_0:rad_0.pos"])
+
     def test_errored_batch_case_retries_once_at_batch_size_1(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -729,6 +759,22 @@ class VscriptOracleTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "no Cargo workspace"):
                 oracle.resolve_compiler_bin("", repo_root=root)
 
+            # Even when a pre-existing compiler binary is present on disk, resolve_compiler_bin
+            # unconditionally runs `cargo build` so edits in dotaoss_core/observe/fuzz bin cannot go stale.
+            ws = root / "ws"
+            prebuilt = ws / "target" / "test-release" / "dotaoss_vscript_fuzz"
+            prebuilt.parent.mkdir(parents=True)
+            prebuilt.write_text("stale-bin", encoding="utf-8")
+            (ws / "Cargo.toml").write_text("[workspace]\n", encoding="utf-8")
+            with patch("subprocess.run", return_value=SimpleNamespace(returncode=0, stdout="", stderr="")) as mock_cargo:
+                got = oracle.resolve_compiler_bin("", repo_root=ws)
+            self.assertEqual(got, prebuilt)
+            mock_cargo.assert_called_once()
+            self.assertEqual(
+                mock_cargo.call_args.args[0],
+                ["cargo", "build", "--locked", "--profile", "test-release", "--bin", "dotaoss_vscript_fuzz"],
+            )
+
             # Negative guard must fail calibration if the interrupted-cast case wrongly passes,
             # and batch-vs-alone check must fail if standalone actuals diverge from batched actuals.
             cal_dir = root / "cal"
@@ -813,7 +859,9 @@ class VscriptOracleTests(unittest.TestCase):
                 pos_names.append(str(obj["name"]))
         self.assertEqual(len(pos_names), 12)
         self.assertEqual(len(set(pos_names)), 12)
-        self.assertGreaterEqual(len(neg_names), 1)
+        self.assertGreaterEqual(len(neg_names), 2)
+        self.assertIn("MODIFIER_EVENT_ON_DAMAGE_HPLOSS", oracle.ORACLE_DAMAGE_LISTENER_LUA)
+        self.assertIn("MODIFIER_EVENT_ON_DAMAGE_HP_LOSS_SELF", oracle.ORACLE_DAMAGE_LISTENER_LUA)
 
 
 if __name__ == "__main__":

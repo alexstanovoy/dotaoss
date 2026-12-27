@@ -49,6 +49,25 @@
         "items": [
           "item_heart"
         ]
+      },
+      {
+        "id": "rad_2",
+        "team": "radiant",
+        "hero_key": "npc_dota_hero_viper",
+        "level": 10,
+        "pos": {
+          "x": 13248.0,
+          "y": 5250.0
+        },
+        "held": true,
+        "no_auto_attack": true,
+        "facing_deg": 0.0,
+        "abilities": [
+          {
+            "ability_key": "viper_poison_attack",
+            "level": 4
+          }
+        ]
       }
     ],
     "trees": [
@@ -89,6 +108,15 @@
       "expect_rejected": false
     },
     {
+      "step": "order",
+      "actor": "rad_2",
+      "order": {
+        "kind": "toggle_auto",
+        "ability_key": "viper_poison_attack"
+      },
+      "expect_rejected": false
+    },
+    {
       "step": "advance_ticks",
       "ticks": 3
     },
@@ -119,6 +147,15 @@
           "kind": {
             "kind": "ability_on",
             "ability_key": "hoodwink_acorn_shot",
+            "expected": true
+          }
+        },
+        {
+          "id": "poison_autocast_on",
+          "actor": "rad_2",
+          "kind": {
+            "kind": "ability_on",
+            "ability_key": "viper_poison_attack",
             "expected": true
           }
         }
