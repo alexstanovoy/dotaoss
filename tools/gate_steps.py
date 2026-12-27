@@ -118,6 +118,7 @@ def static_steps(plan: Plan) -> list[Step]:
         Step("check-allow-reasons", STATIC, python("check_allow_reasons.py")),
         Step("no-hand-unitdefs", STATIC, python("no_hand_unitdefs.py")),
         Step("check-measured", STATIC, python("check_measured.py")),
+        Step("check-effect-modifiers", STATIC, python("check_effect_modifiers.py")),
         Step("no-systems-gameplay-consts", STATIC, python("no_systems_gameplay_consts.py")),
         Step("no-amp-snapshot", STATIC, python("no_amp_snapshot.py")),
         Step("no-wall-clock-tests", STATIC, python("no_wall_clock_tests.py")),

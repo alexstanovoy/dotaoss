@@ -6,6 +6,7 @@
 
 #![forbid(unsafe_code)]
 
+mod coverage;
 mod emit;
 mod entity;
 mod forest;
@@ -47,6 +48,11 @@ fn demo_ground_bin_path() -> PathBuf {
     repo().join("crates/dotaoss_data/src/map/demo_map.bin")
 }
 
+/// The fail-closed `.vmap` entity-class coverage manifest.
+fn coverage_path() -> PathBuf {
+    repo().join("tools/import_map/coverage.tsv")
+}
+
 enum GeneratedContent {
     Text(String),
     Binary(Vec<u8>),
@@ -57,10 +63,15 @@ struct GeneratedFile {
     content: GeneratedContent,
 }
 
-/// Generate every table and binary map blob with the same formatting as the workspace.
+/// Generate every table, binary map blob, and fail-closed entity-class coverage manifest.
 fn generate(dota: Option<&Path>) -> Result<Vec<GeneratedFile>, String> {
     let map = install::Map::open(dota, install::DOTA)?;
     let demo = install::Map::open(dota, install::HERO_DEMO)?;
+    let counts = coverage::audit_maps(
+        &coverage::POLICY,
+        &[("dota", &map.entities), ("hero_demo_main", &demo.entities)],
+    )?;
+    let coverage_tsv = coverage::manifest(&format!("{}{}.", emit::BUILD_LINE, map.build), &counts);
     let (dota_rs, dota_bin) = ground(&map, &forest::DOTA_NAMES)?;
     let (demo_rs, demo_bin) = ground(&demo, &forest::DEMO_NAMES)?;
     Ok(vec![
@@ -83,6 +94,10 @@ fn generate(dota: Option<&Path>) -> Result<Vec<GeneratedFile>, String> {
         GeneratedFile {
             path: demo_ground_bin_path(),
             content: GeneratedContent::Binary(demo_bin),
+        },
+        GeneratedFile {
+            path: coverage_path(),
+            content: GeneratedContent::Text(coverage_tsv),
         },
     ])
 }

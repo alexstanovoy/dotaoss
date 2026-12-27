@@ -280,8 +280,13 @@ fn point_of(entity: Entity) -> Result<String, String> {
 /// `BuildingPose { facing, height }` of a map building entity (yaw in brads and whole world elevation `z`).
 fn pose_of(entity: Entity) -> Result<String, String> {
     let [_, _, z] = entity.at()?;
-    let height = i16::try_from(whole(z))
-        .map_err(|_| format!("{} {}: elevation {z} out of i16 range", entity.class(), entity.id()))?;
+    let height = i16::try_from(whole(z)).map_err(|_| {
+        format!(
+            "{} {}: elevation {z} out of i16 range",
+            entity.class(),
+            entity.id()
+        )
+    })?;
     let brads = (whole(entity.yaw()?.rem_euclid(360.0) / 360.0 * 65536.0) % 65536) as u16;
     Ok(format!(
         "BuildingPose {{ facing: Angle {{ brads: {brads} }}, height: {height} }}"

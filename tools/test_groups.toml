@@ -88,7 +88,7 @@ groups = ["import_items", "import_map"]
 [[route]]
 # Documents, the licence, and the fuzz targets (the gate's fuzz-smoke step builds and exercises them); deny.toml is the gate's
 # deny step, which always runs.
-paths = ["**.md", "LICENSE", ".gitattributes", ".gitignore", "deny.toml", "fuzz/**", "crates/*/fuzz/**"]
+paths = ["**.md", "LICENSE", ".gitignore", ".gitattributes", "deny.toml", "fuzz/**", "crates/*/fuzz/**"]
 groups = []
 
 [[route]]
@@ -196,6 +196,9 @@ paths = [
     "tools/bot_api_census.py",
     "tools/bot_api_reference.tsv",
     "tools/check_allow_reasons.py",
+    "tools/check_effect_modifiers.py",
+    "tools/verified_effect_modifiers.tsv",
+    "tools/non_libserver_effects.tsv",
     "tools/check_measured.py",
     "tools/codemods/**",
     "tools/measured_file_only.tsv",

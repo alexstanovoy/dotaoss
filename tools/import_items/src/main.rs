@@ -530,6 +530,7 @@ mod tests {
             "crates/dotaoss_data/src/map/dota_map.rs",
             "crates/dotaoss_data/src/map/demo_map.rs",
             "tools/import_items/coverage.tsv",
+            "tools/import_map/coverage.tsv",
         ]
         .into_iter()
         .map(str::to_owned)
