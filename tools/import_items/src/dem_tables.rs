@@ -1,4 +1,4 @@
-//! Generators for `crates/dotaoss_dem_convert/src/valve_{heroes,items}.rs` directly from the
+//! Generators for `crates/dotaoss_bridge/src/valve_{heroes,items}.rs` directly from the
 //! installed Dota 2 VPK (`scripts/npc/heroes/npc_dota_hero_*.txt` `HeroID` and
 //! `scripts/npc/npc_ability_ids.txt` `ItemAbilities -> Locked`).
 
@@ -10,7 +10,7 @@ use heatel::keyvalues::Kv;
 use crate::install::{BASE_HERO, MainPackage};
 use crate::registry;
 
-/// Alias keys accepted by `dotaoss_dem_convert::catalogue::ITEM_KEY_ALIASES` alongside registered
+/// Alias keys accepted by `dotaoss_bridge::ITEM_KEY_ALIASES` alongside registered
 /// live `ids.txt` items.
 const EXTRA_DEM_ITEM_KEYS: &[&str] = &[
     "item_divine_regalia_broken",
@@ -19,7 +19,7 @@ const EXTRA_DEM_ITEM_KEYS: &[&str] = &[
     "item_foragers_stats",
 ];
 
-/// Generates `crates/dotaoss_dem_convert/src/valve_heroes.rs` from every hero script in VPK.
+/// Generates `crates/dotaoss_bridge/src/valve_heroes.rs` from every hero script in VPK.
 pub fn valve_heroes(package: &MainPackage) -> Result<String, String> {
     let mut paths: Vec<(String, String)> = package
         .vpk()
@@ -68,7 +68,7 @@ fn emit_heroes(build: &str, by_id: &BTreeMap<i32, String>) -> String {
          //! Read from {build}.\n\
          \n\
          /// Dota 2 numeric hero ID -> internal hero key (`npc_dota_hero_*`), sorted by ID.\n\
-         pub(crate) const VALVE_HERO_KEYS: &[(i32, &str)] = &[\n"
+         pub const VALVE_HERO_KEYS: &[(i32, &str)] = &[\n"
     );
     for (id, key) in by_id {
         let _ = writeln!(out, "    ({id}, {key:?}),");
@@ -77,7 +77,7 @@ fn emit_heroes(build: &str, by_id: &BTreeMap<i32, String>) -> String {
         "];\n\
          \n\
          /// Looks up a Dota numeric hero ID (`m_nSelectedHeroID`).\n\
-         pub(crate) fn hero_key_from_valve_id(id: i32) -> Option<&'static str> {\n\
+         pub fn hero_key_from_valve_id(id: i32) -> Option<&'static str> {\n\
              VALVE_HERO_KEYS\n\
                  .binary_search_by_key(&id, |&(hid, _)| hid)\n\
                  .ok()\n\
@@ -87,8 +87,8 @@ fn emit_heroes(build: &str, by_id: &BTreeMap<i32, String>) -> String {
     out
 }
 
-/// Generates `crates/dotaoss_dem_convert/src/valve_items.rs` from `scripts/npc/npc_ability_ids.txt`,
-/// filtered to items resolvable by `dotaoss_dem_convert` (registered `ids.txt` live items plus
+/// Generates `crates/dotaoss_bridge/src/valve_items.rs` from `scripts/npc/npc_ability_ids.txt`,
+/// filtered to items resolvable by `dotaoss_bridge` (registered `ids.txt` live items plus
 /// `ITEM_KEY_ALIASES`).
 pub fn valve_items(package: &MainPackage, registry_text: &str) -> Result<String, String> {
     let kv = package.kv("scripts/npc/npc_ability_ids.txt")?;
@@ -148,7 +148,7 @@ fn emit_items(build: &str, by_id: &BTreeMap<u32, String>) -> String {
          //! Read from {build}.\n\
          \n\
          /// Dota 2 numeric item ID -> internal item key (`item_*`), sorted by ID.\n\
-         pub(crate) const VALVE_ITEM_KEYS: &[(u32, &str)] = &[\n"
+         pub const VALVE_ITEM_KEYS: &[(u32, &str)] = &[\n"
     );
     for (id, key) in by_id {
         let _ = writeln!(out, "    ({id}, {key:?}),");
@@ -157,7 +157,7 @@ fn emit_items(build: &str, by_id: &BTreeMap<u32, String>) -> String {
         "];\n\
          \n\
          /// Looks up a Dota numeric item ID (from purchase orders or shop stock).\n\
-         pub(crate) fn item_key_from_valve_id(id: u32) -> Option<&'static str> {\n\
+         pub fn item_key_from_valve_id(id: u32) -> Option<&'static str> {\n\
              VALVE_ITEM_KEYS\n\
                  .binary_search_by_key(&id, |&(vid, _)| vid)\n\
                  .ok()\n\

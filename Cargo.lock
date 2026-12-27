@@ -514,6 +514,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "dotaoss_bridge"
+version = "0.1.0"
+dependencies = [
+ "dotaoss_data",
+ "dotaoss_dev_features",
+ "dotaoss_proto",
+]
+
+[[package]]
 name = "dotaoss_client"
 version = "0.1.0"
 dependencies = [

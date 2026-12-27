@@ -208,7 +208,7 @@ def wasm_steps(plan: Plan, release: bool) -> list[Step]:
         return Step(f"{kind}{name}", "wasm", fixed(*command), not set(crates).isdisjoint(plan.crates), plan.unchanged(*crates))
 
     return [
-        checked("", ("dotaoss_client", "dotaoss_core", "dotaoss_data", "dotaoss_proto"), "-p", "dotaoss_client", "-p", "dotaoss_proto"),
+        checked("", ("dotaoss_bridge", "dotaoss_client", "dotaoss_core", "dotaoss_data", "dotaoss_proto"), "-p", "dotaoss_bridge", "-p", "dotaoss_client", "-p", "dotaoss_proto"),
         checked("-world", ("dotaoss_world", "dotaoss_derive"), "-p", "dotaoss_world", "--no-default-features"),
         checked("-bot-sdk", ("dotaoss_bot_sdk",), "-p", "dotaoss_bot_sdk", "--no-default-features"),
         checked("-bot", ("dotaoss_bot",), "-p", "dotaoss_bot", "--no-default-features"),

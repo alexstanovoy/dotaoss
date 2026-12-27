@@ -14,11 +14,12 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = "dotaoss_"
 WEB = "wasm32-unknown-unknown"
-BROWSER = {"proto", "data", "core", "world", "client", "wire", "replay", "bot_sdk", "bot", "lua", "radovid"}
-EMPTY_DEFAULT = {"proto", "data", "core", "world", "wire", "replay", "client", "bot_sdk", "bot", "lua", "testkit"}
+BROWSER = {"proto", "data", "bridge", "core", "world", "client", "wire", "replay", "bot_sdk", "bot", "lua", "radovid"}
+EMPTY_DEFAULT = {"proto", "data", "bridge", "core", "world", "wire", "replay", "client", "bot_sdk", "bot", "lua", "testkit"}
 NORMAL = {
     "proto": set(),
     "data": {"proto"},
+    "bridge": {"data", "proto"},
     "wire": {"proto"},
     "core": {"data", "proto"},
     "derive": set(),
@@ -32,9 +33,9 @@ NORMAL = {
     # `gym` depends optionally on `replay` solely for in-memory `replay::meta` recording
     # (no file/stream I/O; `zstd` and `ruzstd` remain unconditionally banned below).
     "gym": {"bot_sdk", "client", "core", "world", "proto", "replay"},
-    "dem_convert": {"core", "proto", "replay"},
+    "dem_convert": {"bridge", "core", "proto", "replay"},
     "radovid": {"client", "core", "proto"},
-    "testkit": {"world", "core", "proto", "client", "replay", "server", "wire"},
+    "testkit": {"bridge", "world", "core", "proto", "client", "replay", "server", "wire"},
     "scenarios": {"core", "proto", "testkit"},
     "dev_features": set(),
 }
@@ -59,11 +60,12 @@ DEV = {
 }
 CLIENT_DRIVERS = {"socket2", "mio", "getrandom", "rustls", "tungstenite", "webpki-roots", "js-sys", "wasm-bindgen", "web-sys"}
 FORBIDDEN = {
-    "data": {"core", "world", "wire", "server", "client", "bot", "bot_sdk", "gym", "lua", "replay", "testkit", "dem_convert", "radovid"},
-    "wire": {"data", "core", "world", "client", "replay", "server"},
-    "replay": {"world", "wire", "client", "server"},
-    "core": {"world", "wire", "server", "client", "bot", "bot_sdk", "gym", "lua", "replay", "testkit"},
-    "world": {"wire", "server", "client", "bot", "bot_sdk", "replay", "testkit"},
+    "data": {"bridge", "core", "world", "wire", "server", "client", "bot", "bot_sdk", "gym", "lua", "replay", "testkit", "dem_convert", "radovid"},
+    "bridge": {"core", "world", "wire", "server", "client", "bot", "bot_sdk", "gym", "lua", "replay", "testkit", "dem_convert", "radovid"},
+    "wire": {"data", "bridge", "core", "world", "client", "replay", "server"},
+    "replay": {"bridge", "world", "wire", "client", "server"},
+    "core": {"bridge", "world", "wire", "server", "client", "bot", "bot_sdk", "gym", "lua", "replay", "testkit"},
+    "world": {"bridge", "wire", "server", "client", "bot", "bot_sdk", "replay", "testkit"},
     "client": {"world", "server"},
     "bot_sdk": {"bot", "lua", "gym", "world", "server"},
     "bot": {"lua", "gym", "world", "server"},
@@ -157,7 +159,7 @@ def violations(root: str, features: set[str], packages: set[str]) -> set[str]:
             banned.update({"getrandom", "tungstenite"})
         if "web" not in features:
             banned.add("web-sys")
-    if root in {"data", "core"}:
+    if root in {"data", "bridge", "core"}:
         banned.update({"tokio", "mio", "socket2", "getrandom"})
     if root == "replay":
         banned.update({"tokio", "socket2", "getrandom"})

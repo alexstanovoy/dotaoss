@@ -4,6 +4,7 @@ exclude = ["fuzz", "crates/dotaoss_lua/fuzz"]
 members = [
     "crates/dotaoss_bot",
     "crates/dotaoss_bot_sdk",
+    "crates/dotaoss_bridge",
     "crates/dotaoss_dem_convert",
     "crates/dotaoss_client",
     "crates/dotaoss_core",
@@ -26,6 +27,7 @@ members = [
 default-members = [
     "crates/dotaoss_bot",
     "crates/dotaoss_bot_sdk",
+    "crates/dotaoss_bridge",
     "crates/dotaoss_client",
     "crates/dotaoss_core",
     "crates/dotaoss_data",

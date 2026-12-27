@@ -459,11 +459,11 @@ fn run_items_and_heroes(
         ),
         (ability_draft::output_path(&repo()), ad),
         (
-            repo().join("crates/dotaoss_dem_convert/src/valve_heroes.rs"),
+            repo().join("crates/dotaoss_bridge/src/valve_heroes.rs"),
             valve_heroes,
         ),
         (
-            repo().join("crates/dotaoss_dem_convert/src/valve_items.rs"),
+            repo().join("crates/dotaoss_bridge/src/valve_items.rs"),
             valve_items,
         ),
     ];
@@ -524,8 +524,8 @@ mod tests {
             "crates/dotaoss_data/src/unit_data.rs",
             "crates/dotaoss_core/src/unit_data.rs",
             "crates/dotaoss_data/src/ability_draft_data.rs",
-            "crates/dotaoss_dem_convert/src/valve_heroes.rs",
-            "crates/dotaoss_dem_convert/src/valve_items.rs",
+            "crates/dotaoss_bridge/src/valve_heroes.rs",
+            "crates/dotaoss_bridge/src/valve_items.rs",
             "crates/dotaoss_data/src/map_data.rs",
             "crates/dotaoss_data/src/map/dota_map.rs",
             "crates/dotaoss_data/src/map/demo_map.rs",
@@ -713,7 +713,7 @@ mod tests {
             crate::rustfmt(&crate::dem_tables::valve_heroes(&package).expect("valve heroes"))
                 .expect("formatted valve heroes");
         let committed = std::fs::read_to_string(
-            crate::repo().join("crates/dotaoss_dem_convert/src/valve_heroes.rs"),
+            crate::repo().join("crates/dotaoss_bridge/src/valve_heroes.rs"),
         )
         .expect("committed valve heroes");
         assert!(
@@ -724,10 +724,9 @@ mod tests {
             &crate::dem_tables::valve_items(&package, &registry).expect("valve items"),
         )
         .expect("formatted valve items");
-        let committed = std::fs::read_to_string(
-            crate::repo().join("crates/dotaoss_dem_convert/src/valve_items.rs"),
-        )
-        .expect("committed valve items");
+        let committed =
+            std::fs::read_to_string(crate::repo().join("crates/dotaoss_bridge/src/valve_items.rs"))
+                .expect("committed valve items");
         assert!(
             crate::emit::same_items(&committed, &valve_items),
             "valve_items.rs is stale"

@@ -1,0 +1,24 @@
+[package]
+name = "dotaoss_bridge"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Bidirectional Dota 7.42a <-> DotaOSS dictionary and order codec."
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[features]
+default = []
+
+[dependencies]
+dotaoss_data.workspace = true
+dotaoss_proto.workspace = true
+
+[dev-dependencies]
+dotaoss_dev_features.workspace = true
+
+[lints]
+workspace = true

@@ -11,8 +11,9 @@
 //! - `[neutral_ability_values]`: every active `(ABILITY_*, key)` in `neutral_data.rs`.
 //!
 //! Scans all non-test production Rust code across workspace crates (`dotaoss_world`,
-//! `dotaoss_server`, `dotaoss_client`, `dotaoss_core`, `dotaoss_data` non-generated, `dotaoss_bot`,
-//! `dotaoss_bot_sdk`, `dotaoss_lua`, `dotaoss_dem_convert`) in a single `syn::visit::Visit` pass
+//! `dotaoss_server`, `dotaoss_client`, `dotaoss_core`, `dotaoss_data` non-generated,
+//! `dotaoss_bridge`, `dotaoss_bot`, `dotaoss_bot_sdk`, `dotaoss_lua`, `dotaoss_dem_convert`) in a
+//! single `syn::visit::Visit` pass
 //! per file, excluding `#[cfg(test)]` items, `tests/` trees, generated tables, `const _`
 //! assertions, dead private items, discarded `let _ = d.field;` reads, and pass-through
 //! `ItemData -> ItemDef` copies whose `ItemDef` field is never read in production.
@@ -34,12 +35,13 @@ use syn::{
 
 use crate::repo;
 
-const ALL_SOURCES: [&str; 9] = [
+const ALL_SOURCES: [&str; 10] = [
     "crates/dotaoss_world/src",
     "crates/dotaoss_server/src",
     "crates/dotaoss_client/src",
     "crates/dotaoss_core/src",
     "crates/dotaoss_data/src",
+    "crates/dotaoss_bridge/src",
     "crates/dotaoss_bot/src",
     "crates/dotaoss_bot_sdk/src",
     "crates/dotaoss_lua/src",
@@ -395,6 +397,8 @@ fn production_sources(overrides: &BTreeMap<PathBuf, String>) -> Vec<(PathBuf, St
         "crates/dotaoss_data/src/map/tree_crosswalk.rs",
         "crates/dotaoss_core/src/unit_data.rs",
         "crates/dotaoss_core/src/data_watch.rs",
+        "crates/dotaoss_bridge/src/valve_heroes.rs",
+        "crates/dotaoss_bridge/src/valve_items.rs",
         "crates/dotaoss_dem_convert/src/valve_heroes.rs",
         "crates/dotaoss_dem_convert/src/valve_items.rs",
     ] {

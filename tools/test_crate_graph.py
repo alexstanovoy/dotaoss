@@ -27,7 +27,7 @@ class CrateGraph(unittest.TestCase):
         self.assertEqual(graph.declarations(pinned), [])
 
     def test_library_crates_must_keep_empty_default_features(self):
-        for root in ("proto", "core", "world", "wire", "replay", "client", "bot_sdk", "bot", "lua", "testkit"):
+        for root in ("proto", "data", "bridge", "core", "world", "wire", "replay", "client", "bot_sdk", "bot", "lua", "testkit"):
             package = dict(name=graph.PREFIX + root, features={"default": ["extra"]}, dependencies=[])
             self.assertIn(f"{graph.PREFIX}{root} must keep default = []", graph.declarations(package))
 
