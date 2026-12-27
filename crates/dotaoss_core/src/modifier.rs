@@ -2726,7 +2726,9 @@ impl StatCombine {
         match self {
             Self::Sum => acc.saturating_add(value),
             Self::BestOf => {
-                if value.unsigned_abs() > acc.unsigned_abs() {
+                if value.unsigned_abs() > acc.unsigned_abs()
+                    || (value.unsigned_abs() == acc.unsigned_abs() && value > acc)
+                {
                     value
                 } else {
                     acc

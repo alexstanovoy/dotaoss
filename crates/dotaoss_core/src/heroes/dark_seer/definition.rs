@@ -88,7 +88,7 @@ const EFFECTS: &[EffectDef] = &[
     dispellable_debuff(EffectId::DARK_SEER_SURGE_TRAIL.0, "modifier_dark_seer_surge_trail", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Aura { linger: dotaoss_proto::Ticks::new(30) },
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

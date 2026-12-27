@@ -15,7 +15,7 @@ pub const HERO: HeroEntry = HeroEntry {
         debuff(16, "modifier_pudge_rot", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Unverified,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Fixed,
@@ -48,7 +48,7 @@ pub const HERO: HeroEntry = HeroEntry {
         hidden(100, "modifier_pudge_meat_hook_followthrough", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Endless,
+    clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -62,7 +62,7 @@ pub const HERO: HeroEntry = HeroEntry {
         buff(137, "modifier_pudge_swallow_hide", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Unverified,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

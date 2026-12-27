@@ -102,7 +102,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::VENOMANCER_PLAGUE_WARD.0, "modifier_venomancer_plague_ward", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -132,7 +132,7 @@ const EFFECTS: &[EffectDef] = &[
     debuff(EffectId::VENOMANCER_NOXIOUS_PLAGUE_SECONDARY.0, "modifier_venomancer_noxious_plague_secondary", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Unverified,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

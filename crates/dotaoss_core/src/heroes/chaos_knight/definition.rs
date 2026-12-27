@@ -68,7 +68,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::ARMAGEDDON_WINDUP.0, "modifier_chaos_knight_armageddon_windup", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -88,7 +88,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::ARMAGEDDON_SPEED.0, "modifier_chaos_knight_armageddon_speed", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

@@ -48,7 +48,7 @@ const EFFECTS: &[EffectDef] = &[
     debuff(EffectId::MARS_SPEAR_IMPALE.0, "modifier_mars_spear_impale", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -92,7 +92,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::MARS_BULWARK_ACTIVE.0, "modifier_mars_bulwark_active", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -102,7 +102,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::MARS_DAUNTLESS.0, "modifier_mars_dauntless", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

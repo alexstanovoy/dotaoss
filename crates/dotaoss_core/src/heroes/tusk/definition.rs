@@ -89,7 +89,7 @@ const EFFECTS: &[EffectDef] = &[
     dispellable_debuff(EffectId::TUSK_ICE_SHARDS_SLOW.0, "modifier_tusk_ice_shards_slow", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Aura { linger: dotaoss_proto::Ticks::new(15) },
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -194,7 +194,7 @@ const EFFECTS: &[EffectDef] = &[
     dispellable_debuff(EffectId::TUSK_WALRUS_PUNCH_SLOW.0, "modifier_tusk_walrus_punch_slow", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Unverified,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

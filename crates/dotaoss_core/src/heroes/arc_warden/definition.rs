@@ -72,7 +72,7 @@ const EFFECTS: &[EffectDef] = &[
     debuff(EffectId::TEMPEST_DOUBLE_PENALTY.0, "modifier_arc_warden_tempest_double", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

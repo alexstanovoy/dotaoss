@@ -97,6 +97,7 @@ pub struct Sums {
     pub damage: i32,
     pub move_speed: i32,
     pub move_speed_bp: i32,
+    pub pace: Fixed,
     pub attack_speed: Fixed,
     pub agility: Fixed,
     pub strength: Fixed,
@@ -115,12 +116,57 @@ pub struct Sums {
     pub status_resist_pct: i32,
     pub evasion_pct: i32,
     pub magic_resist_bp: i32,
-    pub slow_resist_kept_bp: Option<i64>,
+    /// Exact reduced rational `(num, den)` representing the remaining slow fraction across
+    /// multiplicative slow-resist sources so accumulation is strictly order-invariant.
+    slow_resist_ratio: Option<(u128, u128)>,
     pub restoration_cut_bp: i32,
-    pub best_ethereal_pct: Option<i32>,
+}
+
+fn gcd_u128(mut a: u128, mut b: u128) -> u128 {
+    while b != 0 {
+        let r = a % b;
+        a = b;
+        b = r;
+    }
+    if a == 0 { 1 } else { a }
+}
+
+fn mul_reduced_ratio(num: u128, den: u128, factor_num: u128, factor_den: u128) -> (u128, u128) {
+    if num == 0 || factor_num == 0 {
+        return (0, 1);
+    }
+    let g1 = gcd_u128(num, factor_den);
+    let g2 = gcd_u128(factor_num, den);
+    let n_a = num / g1;
+    let d_b = factor_den / g1;
+    let n_b = factor_num / g2;
+    let d_a = den / g2;
+    match (n_a.checked_mul(n_b), d_a.checked_mul(d_b)) {
+        (Some(n), Some(d)) => {
+            let g = gcd_u128(n, d);
+            (n / g, d / g)
+        }
+        _ => {
+            let denom = if d_b == 0 { 1 } else { d_b };
+            let scaled = n_a.saturating_mul(n_b / 100) / denom;
+            let g = gcd_u128(scaled, d_a);
+            (scaled / g, d_a / g)
+        }
+    }
 }
 
 impl Sums {
+    /// Remaining slow fraction in basis points (`0..=NOMINAL_BP`), evaluated once from the exact
+    /// reduced rational so insertion order never changes the result.
+    #[must_use]
+    pub fn slow_resist_kept_bp(&self) -> Option<i64> {
+        let (num, den) = self.slow_resist_ratio?;
+        let nominal = rules::NOMINAL_BP as u128;
+        let g = gcd_u128(nominal, den);
+        let bp = num.saturating_mul(nominal / g) / (den / g);
+        Some(bp as i64)
+    }
+
     /// Accumulates one [`EffectStat`] row scaled by `stacks` using additive semantics.
     /// Call order does not affect the resulting [`Sums`].
     pub fn add(&mut self, row: &EffectStat, stacks: u16) {
@@ -144,6 +190,7 @@ impl Sums {
             self.move_speed_bp,
             row.delta.move_speed_bp.saturating_mul(count),
         );
+        self.pace += row.pace * Fixed::from_int(count);
         self.attack_speed += (row.attack_speed
             + Fixed::from_int(i32::from(row.delta.attack_speed)))
             * Fixed::from_int(count);
@@ -198,15 +245,13 @@ impl Sums {
                 .saturating_mul(count),
         );
         if row.slow_resist_bp != 0 && stacks > 0 {
-            let kept = self
-                .slow_resist_kept_bp
-                .unwrap_or(i64::from(rules::NOMINAL_BP));
-            let single = i64::from((rules::NOMINAL_BP - row.slow_resist_bp).max(0));
-            let mut acc = kept;
+            let (mut num, mut den) = self.slow_resist_ratio.unwrap_or((1, 1));
+            let single = (rules::NOMINAL_BP - row.slow_resist_bp).max(0) as u128;
+            let nominal = rules::NOMINAL_BP as u128;
             for _ in 0..stacks {
-                acc = acc * single / i64::from(rules::NOMINAL_BP);
+                (num, den) = mul_reduced_ratio(num, den, single, nominal);
             }
-            self.slow_resist_kept_bp = Some(acc);
+            self.slow_resist_ratio = Some((num, den));
         }
         if row.restoration_cut_bp != 0 {
             self.restoration_cut_bp = combine.fold(
@@ -987,5 +1032,143 @@ mod tests {
             ]
             .is_sorted()
         );
+    }
+
+    #[test]
+    fn sums_all_fields_including_slow_resist_are_strictly_order_invariant() {
+        use super::Sums;
+        use crate::{StatCombine, StatDelta};
+
+        let make_row = |armor_t,
+                        dmg,
+                        ms,
+                        ms_bp,
+                        pace,
+                        aspd,
+                        agi,
+                        str_t,
+                        int_t,
+                        hpr,
+                        mpr,
+                        ar,
+                        cr,
+                        sa,
+                        inc,
+                        out,
+                        ha,
+                        oha,
+                        hra,
+                        ta,
+                        sr,
+                        ev,
+                        mr,
+                        slow_r,
+                        rest_cut| {
+            EffectStat {
+                delta: StatDelta {
+                    armor_tenths: armor_t,
+                    damage: dmg,
+                    move_speed: ms,
+                    move_speed_bp: ms_bp,
+                    attack_speed: aspd,
+                    agi_tenths: agi,
+                    str_tenths: str_t,
+                    int_tenths: int_t,
+                    hp_regen_hundredths: hpr,
+                    mana_regen_hundredths: mpr,
+                    attack_range: ar,
+                    cast_range: cr,
+                    spell_amp_pct: sa,
+                    incoming_damage_bp: inc,
+                    outgoing_damage_pct: out,
+                    heal_amp_pct: ha,
+                    outgoing_heal_amp_pct: oha,
+                    hp_regen_amp_pct: hra,
+                    total_armor_pct: ta,
+                    status_resist_pct: sr,
+                    evasion_pct: ev,
+                    magic_resist_pct: 0,
+                    ..StatDelta::ZERO
+                },
+                attack_speed: Fixed::from_ratio(aspd as i32, 4),
+                agility: Fixed::from_ratio(agi as i32, 8),
+                hp_regen: Fixed::from_ratio(hpr, 100),
+                pace: Fixed::from_ratio(pace, 10),
+                armor: Fixed::from_ratio(armor_t as i32, 20),
+                strength: Fixed::from_ratio(str_t as i32, 8),
+                // Non-reducing basis-point values that previously differed by 1 bp across orders.
+                slow_resist_bp: slow_r,
+                restoration_cut_bp: rest_cut,
+                magic_resist_bp: mr,
+            }
+        };
+
+        let rows = [
+            (
+                make_row(
+                    -25, 11, 15, -1800, -12, 20, 15, 30, 10, 125, 50, 75, 100, 8, -500, 12, 10, 5,
+                    15, 10, 15, 10, 1200, 1500, -2000,
+                ),
+                1u16,
+            ),
+            (
+                make_row(
+                    40, -7, -20, 2200, 25, -10, -5, 10, 20, -40, 25, 0, 50, -3, 750, -5, -8, 12,
+                    -5, 0, 10, 15, -800, 3333, -3500,
+                ),
+                2u16,
+            ),
+            (
+                make_row(
+                    13, 29, 20, -2200, 7, 35, 22, -15, 5, 300, -10, 125, -25, 14, 250, 20, 25, -4,
+                    10, -5, 5, 25, 500, 1111, 3500,
+                ),
+                1u16,
+            ),
+            (
+                make_row(
+                    -10, 4, -5, 900, -3, 12, 8, 12, -10, 60, 80, 50, 75, 4, -100, 6, 3, 7, 8, 12,
+                    20, 5, -1200, 2719, -1500,
+                ),
+                1u16,
+            ),
+            (
+                make_row(
+                    7, 19, 30, 500, 11, 5, 3, 4, 9, 15, 15, 25, 25, 2, 100, 3, 4, 2, 1, 3, 0, 8,
+                    250, 0, 0,
+                ),
+                3u16,
+            ),
+        ];
+
+        for combine in [StatCombine::Sum, StatCombine::BestOf] {
+            let mut base = Sums::default();
+            for &(ref row, stacks) in &rows {
+                base.add_with(row, stacks, combine);
+            }
+            assert!(base.slow_resist_kept_bp().is_some());
+
+            // Deterministic xorshift64 Fisher-Yates across 256 permutations.
+            let mut rng = 0x5EED_CAFE_BABE_1234u64;
+            let mut perm = [0usize, 1, 2, 3, 4];
+            for _ in 0..256 {
+                for i in (1..perm.len()).rev() {
+                    rng ^= rng << 13;
+                    rng ^= rng >> 7;
+                    rng ^= rng << 17;
+                    let j = (rng as usize) % (i + 1);
+                    perm.swap(i, j);
+                }
+                let mut candidate = Sums::default();
+                for idx in perm {
+                    candidate.add_with(&rows[idx].0, rows[idx].1, combine);
+                }
+                assert_eq!(
+                    candidate, base,
+                    "order sensitivity for combine={combine:?} perm={perm:?}"
+                );
+                assert_eq!(candidate.slow_resist_kept_bp(), base.slow_resist_kept_bp());
+            }
+        }
     }
 }

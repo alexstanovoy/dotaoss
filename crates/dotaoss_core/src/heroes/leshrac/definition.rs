@@ -92,7 +92,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::LESHRAC_PULSE_NOVA.0, "modifier_leshrac_pulse_nova", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

@@ -78,7 +78,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::ROLLING_BOULDER_CASTER.0, "modifier_earth_spirit_rolling_boulder_caster", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -156,7 +156,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::EARTH_SPIRIT_MAGNETIZE_SELF.0, "modifier_earth_spirit_magnetize_self", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Unverified,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

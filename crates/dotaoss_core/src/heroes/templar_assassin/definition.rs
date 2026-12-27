@@ -89,7 +89,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::MELD.0, "modifier_templar_assassin_meld", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -109,7 +109,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::PSIONIC_TRAP_UNIT.0, "modifier_templar_assassin_trap", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -129,7 +129,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::INNER_PEACE.0, "modifier_templar_assassin_inner_peace", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

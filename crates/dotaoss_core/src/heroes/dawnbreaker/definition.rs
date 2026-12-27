@@ -101,7 +101,7 @@ const EFFECTS: &[EffectDef] = &[
     ..dispellable_debuff(EffectId::CELESTIAL_HAMMER_BURN.0, "modifier_dawnbreaker_converge", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Aura { linger: dotaoss_proto::Ticks::new(30) },
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -112,7 +112,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::LUMINOSITY_BUFF.0, "modifier_dawnbreaker_luminosity_attack_buff", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::Stacks { most: u16::MAX },
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

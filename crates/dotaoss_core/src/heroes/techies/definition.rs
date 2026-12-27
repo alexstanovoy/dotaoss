@@ -134,7 +134,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::PROXIMITY_MINE.0, "modifier_techies_land_mine", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

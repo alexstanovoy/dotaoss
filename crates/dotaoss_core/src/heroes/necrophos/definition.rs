@@ -27,7 +27,7 @@ pub const HERO: HeroEntry = HeroEntry {
         debuff(243, "modifier_necrolyte_ghost_shroud_aura_effect", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Aura { linger: dotaoss_proto::Ticks::new(15) },
+    clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -37,7 +37,7 @@ pub const HERO: HeroEntry = HeroEntry {
         debuff(244, "modifier_necrolyte_heartstopper_aura_effect", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Aura { linger: dotaoss_proto::Ticks::new(15) },
+    clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Fixed,
@@ -80,7 +80,7 @@ pub const HERO: HeroEntry = HeroEntry {
         buff(248, "modifier_necrolyte_death_seeker", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

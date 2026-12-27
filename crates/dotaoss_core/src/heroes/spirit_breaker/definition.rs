@@ -61,7 +61,7 @@ pub const EFFECTS: &[EffectDef] = &[
     buff(EffectId::CHARGE_OF_DARKNESS.0, "modifier_spirit_breaker_charge_of_darkness", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -73,7 +73,7 @@ pub const EFFECTS: &[EffectDef] = &[
     ..buff(EffectId::CHARGE_OF_DARKNESS_TARGET.0, "modifier_spirit_breaker_charge_of_darkness_target", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -117,7 +117,7 @@ pub const EFFECTS: &[EffectDef] = &[
     fleeting(EffectId::GREATER_BASH_SPEED.0, "modifier_spirit_breaker_greater_bash_speed", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Unverified,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

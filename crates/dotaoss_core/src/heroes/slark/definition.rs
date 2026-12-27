@@ -13,7 +13,7 @@ pub const HERO: HeroEntry = HeroEntry {
         buff(278, "modifier_slark_dark_pact", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -23,7 +23,7 @@ pub const HERO: HeroEntry = HeroEntry {
         buff(279, "modifier_slark_pounce", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -75,7 +75,7 @@ pub const HERO: HeroEntry = HeroEntry {
     ..debuff(284, "modifier_slark_essence_shift_debuff_counter", crate::EffectPolicy {
     stack: crate::StackPolicy::Multiple,
     count: crate::Count::Rows,
-    clock: crate::Clock::Endless,
+    clock: crate::Clock::Unverified,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -106,7 +106,7 @@ pub const HERO: HeroEntry = HeroEntry {
         buff(287, "modifier_slark_shadow_dance_passive_regen", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Unverified,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

@@ -153,7 +153,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::DRUNKEN_BRAWLER.0, "modifier_brewmaster_drunken_brawler", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -163,7 +163,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::BREWED_UP.0, "modifier_brewmaster_drunken_brawler_brewed_up", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Unverified,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -183,7 +183,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::EARTH_ELEMENT.0, "modifier_brewmaster_earth_spell_immunity", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -213,7 +213,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::PERMANENT_PHASE.0, "modifier_brewmaster_fire_phase", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

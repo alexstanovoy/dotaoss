@@ -90,7 +90,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::BUNNY_HOP.0, "modifier_enchantress_bunny_hop", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Unverified,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -130,7 +130,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::RABBLEROUSER.0, "modifier_enchantress_rabblerouser", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Unverified,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

@@ -139,7 +139,7 @@ const EFFECTS: &[EffectDef] = &[
     gathered(EffectId::THUNDERHIDE_DRUM.0, "modifier_beastmaster_thunderhide_drum_aura", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::Stacks { most: u16::MAX },
-    clock: crate::Clock::Endless,
+    clock: crate::Clock::Timed,
     illusions: crate::Inherit::Yes,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

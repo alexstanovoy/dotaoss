@@ -43,7 +43,7 @@ pub const HERO: HeroEntry = HeroEntry {
     ..hidden(156, "modifier_queenofpain_succubus", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Endless,
+    clock: crate::Clock::Unverified,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

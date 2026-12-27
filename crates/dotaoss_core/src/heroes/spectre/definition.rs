@@ -79,7 +79,7 @@ const EFFECTS: &[EffectDef] = &[
     crate::effect::hidden(EffectId::SPECTRAL_DAGGER_PATH_PHASED.0, "modifier_spectre_spectral_dagger_path_phased", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Endless,
+    clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -89,7 +89,7 @@ const EFFECTS: &[EffectDef] = &[
     crate::effect::hidden(EffectId::SHADOW_STEP_ILLUSION.0, "modifier_spectre_shadow_step_illusion", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Endless,
+    clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -99,7 +99,7 @@ const EFFECTS: &[EffectDef] = &[
     crate::effect::hidden(EffectId::HAUNT.0, "modifier_spectre_haunt", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Endless,
+    clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -109,7 +109,7 @@ const EFFECTS: &[EffectDef] = &[
     crate::effect::hidden(EffectId::REALITY.0, "modifier_spectre_reality", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Endless,
+    clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

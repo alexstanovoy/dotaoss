@@ -65,7 +65,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::CELESTIAL_QUIVER.0, "modifier_mirana_celestial_quiver", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Unverified,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

@@ -129,7 +129,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::TINKER_REARM.0, "modifier_tinker_rearm", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

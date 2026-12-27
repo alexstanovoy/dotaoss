@@ -107,7 +107,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::GRAVEKEEPERS_CLOAK.0, "modifier_visage_gravekeepers_cloak", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -117,7 +117,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::GRAVEKEEPERS_CLOAK_AURA.0, "modifier_visage_gravekeepers_cloak_aura", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

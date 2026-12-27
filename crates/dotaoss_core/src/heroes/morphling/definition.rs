@@ -96,7 +96,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::ATTRIBUTE_SHIFT_AGI.0, "modifier_morphling_morph_agi", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -106,7 +106,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::ATTRIBUTE_SHIFT_STR.0, "modifier_morphling_morph_str", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

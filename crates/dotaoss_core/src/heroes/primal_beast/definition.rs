@@ -68,7 +68,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::ONSLAUGHT_RUSH.0, "modifier_primal_beast_onslaught_movement_adjustable", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -118,7 +118,7 @@ const EFFECTS: &[EffectDef] = &[
     dispellable_debuff(EffectId::UPROAR_BREAK.0, "modifier_primal_beast_uproar_break", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Unverified,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

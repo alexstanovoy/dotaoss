@@ -74,7 +74,7 @@ pub const EFFECTS: &[EffectDef] = &[
     fleeting(EffectId::PRESS_THE_ATTACK_IMMUNITY.0, "modifier_legion_commander_press_the_attack_immunity", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Unverified,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -84,7 +84,7 @@ pub const EFFECTS: &[EffectDef] = &[
     buff(EffectId::MOMENT_OF_COURAGE.0, "modifier_legion_commander_moment_of_courage", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::Stacks { most: u16::MAX },
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

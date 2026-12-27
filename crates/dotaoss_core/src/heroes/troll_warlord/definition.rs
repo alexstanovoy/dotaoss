@@ -45,7 +45,7 @@ pub const EFFECTS: &[EffectDef] = &[
     buff(EffectId::TROLL_MELEE_STANCE.0, "modifier_troll_warlord_berserkers_rage", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::Yes,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -95,7 +95,7 @@ pub const EFFECTS: &[EffectDef] = &[
     buff(EffectId::FERVOR_STACKS.0, "modifier_troll_warlord_fervor_stacks", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::Stacks { most: u16::MAX },
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::SuppressEffect,
     resist: crate::Resist::Scaled,

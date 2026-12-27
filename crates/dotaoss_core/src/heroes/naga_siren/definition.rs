@@ -60,7 +60,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::NAGA_EELSKIN.0, "modifier_naga_siren_eelskin", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -124,7 +124,7 @@ const EFFECTS: &[EffectDef] = &[
     debuff(EffectId::SONG_OF_THE_SIREN.0, "modifier_naga_siren_song_of_the_siren", crate::EffectPolicy {
     stack: crate::StackPolicy::PerSource,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Aura { linger: dotaoss_proto::Ticks::new(12) },
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

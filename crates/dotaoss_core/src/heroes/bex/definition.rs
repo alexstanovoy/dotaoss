@@ -225,7 +225,7 @@ pub const EFFECTS: &[EffectDef] = &[
     hidden(EffectId::BEX_HOWLING_MASS_HORROR_RETALIATE_TRACKER.0, "modifier_bex_howling_mass_horror_retaliate_tracker", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Endless,
+    clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Fixed,
@@ -245,7 +245,7 @@ pub const EFFECTS: &[EffectDef] = &[
     debuff(EffectId::BEX_ENGORGE_VICTIM.0, "modifier_bex_engorge_victim", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Fixed,

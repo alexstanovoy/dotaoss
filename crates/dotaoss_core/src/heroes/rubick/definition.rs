@@ -116,7 +116,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::CURIOSITY.0, "modifier_rubick_curiosity", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::Stacks { most: u16::MAX },
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

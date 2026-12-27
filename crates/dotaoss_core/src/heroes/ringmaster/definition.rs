@@ -178,7 +178,7 @@ pub const EFFECTS: &[EffectDef] = &[
     fleeting(EffectId::RINGMASTER_STRONGMAN_TONIC.0, "modifier_ringmaster_strongman_tonic_buff", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Unverified,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -188,7 +188,7 @@ pub const EFFECTS: &[EffectDef] = &[
     debuff(EffectId::RINGMASTER_WHOOPEE_CUSHION_SLOW.0, "modifier_ringmaster_whoopee_cushion_debuff", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Unverified,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

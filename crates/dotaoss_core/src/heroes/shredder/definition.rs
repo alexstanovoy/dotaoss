@@ -59,7 +59,7 @@ pub const EFFECTS: &[EffectDef] = &[
     buff(EffectId::TIMBER_CHAIN.0, "modifier_shredder_timber_chain", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -109,7 +109,7 @@ pub const EFFECTS: &[EffectDef] = &[
     buff(EffectId::CHAKRAM_DISARM.0, "modifier_shredder_chakram_disarm", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

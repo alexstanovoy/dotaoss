@@ -99,7 +99,7 @@ const EFFECTS: &[EffectDef] = &[
     debuff(EffectId::IMMOLATION_DEBUFF.0, "modifier_ember_spirit_immolation_debuff", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Unverified,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

@@ -63,7 +63,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::SLARDAR_BASH_COUNTER.0, "modifier_slardar_bash_active", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::Stacks { most: u16::MAX },
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

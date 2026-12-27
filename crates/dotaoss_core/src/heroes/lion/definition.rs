@@ -31,7 +31,7 @@ pub const HERO: HeroEntry = HeroEntry {
         debuff(145, "modifier_lion_mana_drain", crate::EffectPolicy {
     stack: crate::StackPolicy::PerSource,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -41,7 +41,7 @@ pub const HERO: HeroEntry = HeroEntry {
         buff(146, "modifier_lion_mana_drain_immunity", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -93,7 +93,7 @@ pub const HERO: HeroEntry = HeroEntry {
         fleeting(151, "modifier_lion_to_hell_and_back_buff", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

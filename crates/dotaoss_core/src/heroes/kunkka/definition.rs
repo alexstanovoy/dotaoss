@@ -99,7 +99,7 @@ pub const EFFECTS: &[EffectDef] = &[
     debuff(EffectId::TIDEBRINGER_ARMOR_PIERCE.0, "modifier_kunkka_tidebringer_armor_pierce", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Unverified,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

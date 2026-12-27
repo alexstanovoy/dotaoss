@@ -87,7 +87,7 @@ pub const EFFECTS: &[EffectDef] = &[
     buff(EffectId::INFEST.0, "modifier_life_stealer_infest", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -108,7 +108,7 @@ pub const EFFECTS: &[EffectDef] = &[
     ..buff(EffectId::INFEST_EFFECT.0, "modifier_life_stealer_infest_effect", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

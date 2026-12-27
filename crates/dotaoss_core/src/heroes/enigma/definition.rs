@@ -83,7 +83,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::ENIGMA_EIDOLON.0, "modifier_demonic_conversion", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -103,7 +103,7 @@ const EFFECTS: &[EffectDef] = &[
     debuff(EffectId::ENIGMA_EVENT_HORIZON.0, "modifier_enigma_event_horizon_aura_effect", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Aura { linger: dotaoss_proto::Ticks::new(15) },
+    clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

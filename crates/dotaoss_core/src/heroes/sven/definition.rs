@@ -48,7 +48,7 @@ pub const HERO: HeroEntry = HeroEntry {
         buff(142, "modifier_sven_stormbolt_hide", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

@@ -1237,15 +1237,16 @@ pub fn stack_policy(kind: ModifierKind, effect: dotaoss_proto::EffectId) -> Stac
     {
         return StackPolicy::Multiple;
     }
-    let row = dotaoss_core::effect_def(effect);
+    let row = dotaoss_core::effect_def(effect).map(dotaoss_core::EffectDef::row);
     if let (ModifierKind::StatMod { stackable, .. }, Some(row)) = (kind, row) {
-        debug_assert!(
-            !stackable || row.stack_policy() == StackPolicy::Multiple,
-            "stackable StatMod laid on non-Multiple effect {effect:?}"
+        debug_assert_eq!(
+            stackable,
+            row.stack == StackPolicy::Multiple,
+            "StatMod stackable flag disagrees with EffectRow stack policy for {effect:?}"
         );
-        return row.stack_policy();
+        return row.stack;
     }
-    row.map_or(StackPolicy::Replace, dotaoss_core::EffectDef::stack_policy)
+    row.map_or(StackPolicy::Replace, |row| row.stack)
 }
 
 /// Whether putting `fresh` on takes `held` off, driven by declarative [`StackPolicy`]

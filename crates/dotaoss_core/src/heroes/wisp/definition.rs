@@ -80,7 +80,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::WISP_TETHER.0, "modifier_wisp_tether", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -90,7 +90,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::WISP_TETHER_HASTE.0, "modifier_wisp_tether_haste", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

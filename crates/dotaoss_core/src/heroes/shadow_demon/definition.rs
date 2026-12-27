@@ -101,7 +101,7 @@ pub const EFFECTS: &[EffectDef] = &[
     buff(EffectId::SHADOW_DEMON_DEMONIC_CLEANSE.0, "modifier_shadow_demon_demonic_cleanse", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -111,7 +111,7 @@ pub const EFFECTS: &[EffectDef] = &[
     debuff(EffectId::SHADOW_DEMON_PURGE_SLOW.0, "modifier_shadow_demon_purge_slow", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

@@ -85,7 +85,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::LYCAN_WOLF_INVIS.0, "modifier_lycan_summon_wolves_invis", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -135,7 +135,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::WOLF_BITE.0, "modifier_lycan_wolf_bite", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Unverified,
     illusions: crate::Inherit::Yes,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -165,7 +165,7 @@ const EFFECTS: &[EffectDef] = &[
     hidden(EffectId::SHAPESHIFT_TRANSFORM.0, "modifier_lycan_shapeshift_transform", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Endless,
+    clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

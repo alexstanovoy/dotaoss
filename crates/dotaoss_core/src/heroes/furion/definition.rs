@@ -66,7 +66,7 @@ const EFFECTS: &[EffectDef] = &[
     fleeting(EffectId::TELEPORTATION_SHIELD.0, "modifier_furion_teleport_shield", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Unverified,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -96,7 +96,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::WRATH_OF_NATURE_BUFF.0, "modifier_furion_wrathofnature_buff_counter", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Unverified,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -106,7 +106,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::SPIRIT_OF_THE_FOREST.0, "modifier_furion_spirit_of_the_forest", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Unverified,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

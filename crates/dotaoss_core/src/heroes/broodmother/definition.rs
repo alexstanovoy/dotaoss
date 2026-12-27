@@ -89,7 +89,7 @@ const EFFECTS: &[EffectDef] = &[
     ..buff(EffectId::INSATIABLE_HUNGER.0, "modifier_broodmother_insatiable_hunger", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Endless,
+    clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

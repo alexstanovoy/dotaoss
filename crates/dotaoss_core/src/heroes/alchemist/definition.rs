@@ -45,7 +45,7 @@ pub const EFFECTS: &[EffectDef] = &[
     debuff(EffectId::ACID_SPRAY.0, "modifier_alchemist_acid_spray", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Aura { linger: dotaoss_proto::Ticks::new(15) },
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -85,7 +85,7 @@ pub const EFFECTS: &[EffectDef] = &[
     buff(EffectId::GOBLINS_GREED.0, "modifier_alchemist_goblins_greed", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::Stacks { most: u16::MAX },
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Unverified,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

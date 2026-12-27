@@ -83,7 +83,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::BONE_GUARD_SUMMON.0, "modifier_skeleton_king_bone_guard_summon", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

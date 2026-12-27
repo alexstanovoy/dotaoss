@@ -145,7 +145,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::HOOKSHOT.0, "modifier_rattletrap_hookshot", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

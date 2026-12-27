@@ -55,7 +55,7 @@ const EFFECTS: &[EffectDef] = &[
     fleeting(EffectId::MIST_COIL_ALLY_BUFF.0, "modifier_abaddon_mist_coil_ally_buff", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Unverified,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

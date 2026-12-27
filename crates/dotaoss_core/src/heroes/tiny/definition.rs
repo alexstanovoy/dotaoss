@@ -109,7 +109,7 @@ pub const EFFECTS: &[EffectDef] = &[
     buff(EffectId::TINY_TREE_GRAB.0, "modifier_tiny_tree_grab", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::Stacks { most: u16::MAX },
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

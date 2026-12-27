@@ -87,7 +87,7 @@ const EFFECTS: &[EffectDef] = &[
     ..buff(EffectId::ORACLE_FATES_EDICT_RESISTANCE.0, "modifier_oracle_fates_edict_resistance", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Unverified,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -131,7 +131,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::ORACLE_PROGNOSTICATE.0, "modifier_oracle_prognosticate", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

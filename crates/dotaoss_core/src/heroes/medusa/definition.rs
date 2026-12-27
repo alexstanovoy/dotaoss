@@ -52,7 +52,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::MEDUSA_SPLIT_SHOT.0, "modifier_medusa_split_shot", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::Yes,
     breaks: crate::BreakPolicy::SuppressEffect,
     resist: crate::Resist::Scaled,

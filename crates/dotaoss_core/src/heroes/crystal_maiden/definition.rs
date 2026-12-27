@@ -55,7 +55,7 @@ pub const HERO: HeroEntry = HeroEntry {
         buff(303, "modifier_crystal_maiden_brilliance_aura_effect", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Aura { linger: dotaoss_proto::Ticks::new(15) },
+    clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

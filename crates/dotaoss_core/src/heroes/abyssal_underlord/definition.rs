@@ -76,7 +76,7 @@ const EFFECTS: &[EffectDef] = &[
     debuff(EffectId::ATROPHY_AURA_DEBUFF.0, "modifier_abyssal_underlord_atrophy_aura_effect", crate::EffectPolicy {
     stack: crate::StackPolicy::PerSource,
     count: crate::Count::None,
-    clock: crate::Clock::Aura { linger: dotaoss_proto::Ticks::new(15) },
+    clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -86,7 +86,7 @@ const EFFECTS: &[EffectDef] = &[
     gathered(EffectId::ATROPHY_AURA_DAMAGE.0, "modifier_abyssal_underlord_atrophy_aura_dmg_buff_counter", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::Stacks { most: u16::MAX },
-    clock: crate::Clock::Endless,
+    clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

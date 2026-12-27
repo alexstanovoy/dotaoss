@@ -77,7 +77,7 @@ pub const EFFECTS: &[EffectDef] = &[
     debuff(EffectId::ICE_VORTEX.0, "modifier_ice_vortex", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Aura { linger: dotaoss_proto::Ticks::new(15) },
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

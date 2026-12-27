@@ -73,7 +73,7 @@ pub const EFFECTS: &[EffectDef] = &[
     buff(EffectId::NYX_BURROW.0, "modifier_nyx_assassin_burrow", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -115,7 +115,7 @@ pub const EFFECTS: &[EffectDef] = &[
     buff(EffectId::NYX_SCARAB_METABOLISM.0, "modifier_nyx_assassin_scarab_metabolism", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

@@ -62,7 +62,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::HEALING_WARD_HEAL.0, "modifier_juggernaut_healing_ward_heal", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Aura { linger: dotaoss_proto::Ticks::new(75) },
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -72,7 +72,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::BLADEFORM.0, "modifier_juggernaut_bladeform", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::Stacks { most: u16::MAX },
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

@@ -78,7 +78,7 @@ pub const EFFECTS: &[EffectDef] = &[
     buff(EffectId::TREE_DANCE_PERCH.0, "modifier_monkey_king_bounce_perch", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -136,7 +136,7 @@ pub const EFFECTS: &[EffectDef] = &[
     buff(EffectId::MISCHIEF_TRANSFORM.0, "modifier_monkey_king_transform", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -156,7 +156,7 @@ pub const EFFECTS: &[EffectDef] = &[
     buff(EffectId::WUKONGS_COMMAND_SOLDIER.0, "modifier_monkey_king_fur_army_soldier", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Unverified,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

@@ -138,7 +138,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::LONE_DRUID_SPIRIT_LINK_SPEED.0, "modifier_lone_druid_spirit_link", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -158,7 +158,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::SPIRIT_BEAR_RETURN.0, "modifier_lone_druid_spirit_bear_return", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Unverified,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -168,7 +168,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::LONE_DRUID_STORED_SPIRIT.0, "modifier_lone_druid_summon_druid_death_deferral", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

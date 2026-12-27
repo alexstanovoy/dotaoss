@@ -31,9 +31,6 @@ pub enum StackPolicy {
     LockoutFamily(u8),
 }
 
-/// Stage 2 effect-row vocabulary alias for [`StackPolicy`].
-pub type Stack = StackPolicy;
-
 /// What an effect's icon counter displays.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Count {
@@ -56,6 +53,8 @@ pub enum Clock {
     Aura { linger: Ticks },
     /// Countdown pauses while any state bit in the mask is active on the wearer.
     StopsWhile(u32),
+    /// Clock behavior has not yet been traced at runtime.
+    Unverified,
 }
 
 /// Whether an illusion spawned from a wearer inherits this effect.
@@ -63,20 +62,6 @@ pub enum Clock {
 pub enum Inherit {
     Yes,
     No,
-}
-
-/// Whether Break suppresses an already-applied effect on its wearer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum UnderBreak {
-    Stays,
-    Stops,
-}
-
-/// Whether status resistance scales an effect's duration.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StatusResist {
-    Shortens,
-    Fixed,
 }
 
 /// The four explicit operations on an effect clock, by one name each.
@@ -147,12 +132,12 @@ pub struct EffectPolicy {
 pub struct EffectRow {
     pub id: EffectId,
     pub origin: Origin,
-    pub stack: Stack,
+    pub stack: StackPolicy,
     pub count: Count,
     pub clock: Clock,
     pub illusions: Inherit,
-    pub breaks: UnderBreak,
-    pub resist: StatusResist,
+    pub breaks: BreakPolicy,
+    pub resist: Resist,
     pub immunity: ImmunityPolicy,
     pub beat: TickSchedule,
 }
@@ -192,16 +177,6 @@ pub enum BreakPolicy {
     SuppressEffect,
 }
 
-impl BreakPolicy {
-    #[must_use]
-    pub const fn under_break(self) -> UnderBreak {
-        match self {
-            Self::GateTrigger => UnderBreak::Stays,
-            Self::SuppressEffect => UnderBreak::Stops,
-        }
-    }
-}
-
 /// Which team can learn that a visible unit wears an effect.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EffectAudience {
@@ -237,16 +212,6 @@ pub enum Resist {
     /// It lasts as long as it was given: a countdown that fires a resisted effect later, a lifetime Dota fixes, or a
     /// pulse carrier whose beats are resisted one by one as they fire.
     Fixed,
-}
-
-impl Resist {
-    #[must_use]
-    pub const fn status_resist(self) -> StatusResist {
-        match self {
-            Self::Scaled => StatusResist::Shortens,
-            Self::Fixed => StatusResist::Fixed,
-        }
-    }
 }
 
 /// One entry of the effect list.
@@ -375,8 +340,8 @@ impl EffectDef {
             count: self.count,
             clock: self.clock,
             illusions: self.illusions,
-            breaks: self.break_policy.under_break(),
-            resist: self.resist.status_resist(),
+            breaks: self.break_policy,
+            resist: self.resist,
             immunity: self.immunity,
             beat: self.tick_schedule,
         }
@@ -487,7 +452,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             EffectPolicy {
                 stack: StackPolicy::Replace,
                 count: Count::None,
-                clock: Clock::Timed,
+                clock: Clock::Unverified,
                 illusions: Inherit::No,
                 breaks: BreakPolicy::GateTrigger,
                 resist: Resist::Scaled,
@@ -531,7 +496,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             stack: StackPolicy::Replace,
             count: Count::None,
             clock: Clock::Aura {
-                linger: dotaoss_proto::Ticks::new(15),
+                linger: dotaoss_proto::Ticks::new(90),
             },
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
@@ -565,7 +530,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             EffectPolicy {
                 stack: StackPolicy::Replace,
                 count: Count::None,
-                clock: Clock::Timed,
+                clock: Clock::Unverified,
                 illusions: Inherit::No,
                 breaks: BreakPolicy::GateTrigger,
                 resist: Resist::Scaled,
@@ -583,7 +548,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             EffectPolicy {
                 stack: StackPolicy::Replace,
                 count: Count::None,
-                clock: Clock::Timed,
+                clock: Clock::Unverified,
                 illusions: Inherit::No,
                 breaks: BreakPolicy::GateTrigger,
                 resist: Resist::Scaled,
@@ -641,7 +606,9 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Aura {
+                linger: dotaoss_proto::Ticks::new(15),
+            },
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -734,7 +701,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::PerSource,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Unverified,
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -958,7 +925,9 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Aura {
+                linger: dotaoss_proto::Ticks::new(15),
+            },
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -988,7 +957,9 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Aura {
+                linger: dotaoss_proto::Ticks::new(15),
+            },
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -1018,7 +989,9 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Aura {
+                linger: dotaoss_proto::Ticks::new(15),
+            },
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -1136,7 +1109,9 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::PerSource,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Aura {
+                linger: dotaoss_proto::Ticks::new(15),
+            },
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -1150,7 +1125,9 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Aura {
+                linger: dotaoss_proto::Ticks::new(15),
+            },
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -1192,7 +1169,9 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::PerSource,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Aura {
+                linger: dotaoss_proto::Ticks::new(3),
+            },
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -1206,7 +1185,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Endless,
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -1223,7 +1202,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             EffectPolicy {
                 stack: StackPolicy::Replace,
                 count: Count::None,
-                clock: Clock::Timed,
+                clock: Clock::Unverified,
                 illusions: Inherit::No,
                 breaks: BreakPolicy::GateTrigger,
                 resist: Resist::Scaled,
@@ -1269,7 +1248,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Endless,
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -1287,7 +1266,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Endless,
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -1306,7 +1285,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Endless,
+            clock: Clock::Unverified,
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -1368,7 +1347,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Endless,
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -1385,7 +1364,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             EffectPolicy {
                 stack: StackPolicy::Replace,
                 count: Count::None,
-                clock: Clock::Timed,
+                clock: Clock::Unverified,
                 illusions: Inherit::No,
                 breaks: BreakPolicy::GateTrigger,
                 resist: Resist::Scaled,
@@ -1554,7 +1533,9 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Aura {
+                linger: dotaoss_proto::Ticks::new(15),
+            },
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -1639,7 +1620,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Endless,
+            clock: Clock::Timed,
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -1653,7 +1634,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Endless,
+            clock: Clock::Timed,
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -1681,7 +1662,9 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Aura {
+                linger: dotaoss_proto::Ticks::new(15),
+            },
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -1711,7 +1694,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Unverified,
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -1725,7 +1708,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Unverified,
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -1739,7 +1722,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Unverified,
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -1753,7 +1736,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Unverified,
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -1767,7 +1750,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::PerSource,
             count: Count::None,
-            clock: Clock::Endless,
+            clock: Clock::Unverified,
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -1807,7 +1790,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             EffectPolicy {
                 stack: StackPolicy::Replace,
                 count: Count::None,
-                clock: Clock::Timed,
+                clock: Clock::Endless,
                 illusions: Inherit::No,
                 breaks: BreakPolicy::GateTrigger,
                 resist: Resist::Scaled,
@@ -1822,7 +1805,9 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Aura {
+                linger: dotaoss_proto::Ticks::new(15),
+            },
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -1836,7 +1821,9 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Aura {
+                linger: dotaoss_proto::Ticks::new(15),
+            },
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -1850,7 +1837,9 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Aura {
+                linger: dotaoss_proto::Ticks::new(15),
+            },
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -1864,7 +1853,9 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Aura {
+                linger: dotaoss_proto::Ticks::new(15),
+            },
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -1892,7 +1883,9 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Aura {
+                linger: dotaoss_proto::Ticks::new(15),
+            },
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -1923,7 +1916,9 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Aura {
+                linger: dotaoss_proto::Ticks::new(15),
+            },
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -1965,7 +1960,9 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Aura {
+                linger: dotaoss_proto::Ticks::new(15),
+            },
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -1979,7 +1976,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Endless,
+            clock: Clock::Unverified,
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -1993,7 +1990,9 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Aura {
+                linger: dotaoss_proto::Ticks::new(15),
+            },
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -2007,7 +2006,9 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Aura {
+                linger: dotaoss_proto::Ticks::new(15),
+            },
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -2021,7 +2022,9 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Aura {
+                linger: dotaoss_proto::Ticks::new(15),
+            },
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -2035,7 +2038,9 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Aura {
+                linger: dotaoss_proto::Ticks::new(15),
+            },
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -2049,7 +2054,9 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Aura {
+                linger: dotaoss_proto::Ticks::new(15),
+            },
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -2077,7 +2084,9 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Aura {
+                linger: dotaoss_proto::Ticks::new(15),
+            },
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -2110,7 +2119,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             EffectPolicy {
                 stack: StackPolicy::Replace,
                 count: Count::None,
-                clock: Clock::Timed,
+                clock: Clock::Unverified,
                 illusions: Inherit::No,
                 breaks: BreakPolicy::GateTrigger,
                 resist: Resist::Scaled,
@@ -2128,7 +2137,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             EffectPolicy {
                 stack: StackPolicy::Replace,
                 count: Count::None,
-                clock: Clock::Endless,
+                clock: Clock::Unverified,
                 illusions: Inherit::No,
                 breaks: BreakPolicy::GateTrigger,
                 resist: Resist::Scaled,
@@ -2143,7 +2152,9 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Aura {
+                linger: dotaoss_proto::Ticks::new(15),
+            },
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -2213,7 +2224,9 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Aura {
+                linger: dotaoss_proto::Ticks::new(15),
+            },
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -2227,7 +2240,9 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Aura {
+                linger: dotaoss_proto::Ticks::new(15),
+            },
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -2303,7 +2318,9 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Aura {
+                linger: dotaoss_proto::Ticks::new(15),
+            },
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -2333,7 +2350,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             EffectPolicy {
                 stack: StackPolicy::Replace,
                 count: Count::None,
-                clock: Clock::Timed,
+                clock: Clock::Unverified,
                 illusions: Inherit::No,
                 breaks: BreakPolicy::GateTrigger,
                 resist: Resist::Scaled,
@@ -2421,7 +2438,9 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Aura {
+                linger: dotaoss_proto::Ticks::new(15),
+            },
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -2435,7 +2454,9 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Aura {
+                linger: dotaoss_proto::Ticks::new(15),
+            },
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -2687,7 +2708,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::Stacks { most: u16::MAX },
-            clock: Clock::Endless,
+            clock: Clock::Unverified,
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -3078,7 +3099,9 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Aura {
+                linger: dotaoss_proto::Ticks::new(15),
+            },
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -3189,7 +3212,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Endless,
             illusions: Inherit::Yes,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -3218,7 +3241,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Endless,
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -3289,7 +3312,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Endless,
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -3303,7 +3326,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Endless,
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -3331,7 +3354,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Endless,
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -3375,7 +3398,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             EffectPolicy {
                 stack: StackPolicy::Replace,
                 count: Count::None,
-                clock: Clock::Endless,
+                clock: Clock::Timed,
                 illusions: Inherit::No,
                 breaks: BreakPolicy::GateTrigger,
                 resist: Resist::Scaled,
@@ -3419,7 +3442,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Unverified,
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -3433,7 +3456,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Unverified,
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -3447,7 +3470,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Unverified,
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -3463,7 +3486,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             EffectPolicy {
                 stack: StackPolicy::Replace,
                 count: Count::None,
-                clock: Clock::Endless,
+                clock: Clock::Unverified,
                 illusions: Inherit::No,
                 breaks: BreakPolicy::GateTrigger,
                 resist: Resist::Scaled,
@@ -3478,7 +3501,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::Stacks { most: u16::MAX },
-            clock: Clock::Endless,
+            clock: Clock::Unverified,
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -3521,7 +3544,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Unverified,
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -3535,7 +3558,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Unverified,
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -3563,7 +3586,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Endless,
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -3619,7 +3642,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Endless,
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -3675,7 +3698,9 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Aura {
+                linger: dotaoss_proto::Ticks::new(15),
+            },
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -3733,7 +3758,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             EffectPolicy {
                 stack: StackPolicy::Replace,
                 count: Count::None,
-                clock: Clock::Timed,
+                clock: Clock::Unverified,
                 illusions: Inherit::No,
                 breaks: BreakPolicy::GateTrigger,
                 resist: Resist::Scaled,
@@ -3750,7 +3775,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             EffectPolicy {
                 stack: StackPolicy::Replace,
                 count: Count::None,
-                clock: Clock::Timed,
+                clock: Clock::Unverified,
                 illusions: Inherit::No,
                 breaks: BreakPolicy::GateTrigger,
                 resist: Resist::Scaled,
@@ -3765,7 +3790,9 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Aura {
+                linger: dotaoss_proto::Ticks::new(15),
+            },
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -3793,7 +3820,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Endless,
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -3811,7 +3838,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             EffectPolicy {
                 stack: StackPolicy::Replace,
                 count: Count::None,
-                clock: Clock::Timed,
+                clock: Clock::Unverified,
                 illusions: Inherit::No,
                 breaks: BreakPolicy::GateTrigger,
                 resist: Resist::Scaled,
@@ -3901,7 +3928,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         EffectPolicy {
             stack: StackPolicy::Replace,
             count: Count::None,
-            clock: Clock::Timed,
+            clock: Clock::Endless,
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
@@ -3950,7 +3977,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             EffectPolicy {
                 stack: StackPolicy::Replace,
                 count: Count::None,
-                clock: Clock::Timed,
+                clock: Clock::Endless,
                 illusions: Inherit::No,
                 breaks: BreakPolicy::GateTrigger,
                 resist: Resist::Scaled,
@@ -3970,7 +3997,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             EffectPolicy {
                 stack: StackPolicy::Replace,
                 count: Count::None,
-                clock: Clock::Endless,
+                clock: Clock::Unverified,
                 illusions: Inherit::No,
                 breaks: BreakPolicy::GateTrigger,
                 resist: Resist::Scaled,
@@ -3988,7 +4015,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             EffectPolicy {
                 stack: StackPolicy::Replace,
                 count: Count::None,
-                clock: Clock::Endless,
+                clock: Clock::Unverified,
                 illusions: Inherit::No,
                 breaks: BreakPolicy::GateTrigger,
                 resist: Resist::Scaled,
@@ -4105,8 +4132,8 @@ mod tests {
             assert_eq!(row.id, def.id);
             assert_eq!(row.stack, def.stack_policy());
             assert_eq!(row.illusions, def.illusions);
-            assert_eq!(row.breaks, def.break_policy.under_break());
-            assert_eq!(row.resist, def.resist.status_resist());
+            assert_eq!(row.breaks, def.break_policy);
+            assert_eq!(row.resist, def.resist);
             assert_eq!(row.immunity, def.immunity);
             assert_eq!(row.beat, def.tick_schedule);
             if def.key.starts_with("bota_") {
