@@ -162,18 +162,21 @@ pub fn run_in_dotaoss(scenario: &ScenarioIr) -> Result<DotaOSSRunResult, String>
     let mut actors: BTreeMap<String, ActorRef> = BTreeMap::new();
     for (h, &seat) in scenario.setup.heroes.iter().zip(&handles) {
         actors.insert(h.id.clone(), ActorRef::Seat(seat));
+        for _ in 0..h.attribute_bonus {
+            server.hero(seat).level_attribute();
+        }
         if let Some(rel_gold) = h.reliable_gold {
             server.hero(seat).reliable_gold(rel_gold);
         }
         for m in &h.modifiers {
-            match *m {
+            match m {
                 ModifierSetupIr::Control {
                     control,
                     duration_secs,
                 } => {
                     server.hero(seat).control(
                         seat,
-                        ir_to_control_kind(control),
+                        ir_to_control_kind(*control),
                         duration_secs.max(0.05).s(),
                     );
                 }
@@ -183,7 +186,11 @@ pub fn run_in_dotaoss(scenario: &ScenarioIr) -> Result<DotaOSSRunResult, String>
                 ModifierSetupIr::Invulnerable => {
                     server.hero(seat).invulnerable(true);
                 }
-                ModifierSetupIr::RawModifier { .. } => {}
+                ModifierSetupIr::RawModifier { modifier_key, .. } => {
+                    return Err(format!(
+                        "unsupported raw modifier setup '{modifier_key}' in DotaOSS runner"
+                    ));
+                }
             }
         }
     }
@@ -340,10 +347,14 @@ pub fn run_in_dotaoss(scenario: &ScenarioIr) -> Result<DotaOSSRunResult, String>
                 let Some(ActorRef::Seat(seat)) = actors.get(owner).copied() else {
                     return Err(format!("summon owner '{owner}' must be a hero seat"));
                 };
-                let ability = resolve_ability_key(ability_key)
-                    .ok_or_else(|| format!("unknown summon ability '{ability_key}'"))?;
                 let before = server.current_tick();
-                let unit = server.summoned(seat, ability, unit_key, *ordinal);
+                let unit = if ability_key.is_empty() {
+                    server.summoned_by_template(seat, unit_key, *ordinal)
+                } else {
+                    let ability = resolve_ability_key(ability_key)
+                        .ok_or_else(|| format!("unknown summon ability '{ability_key}'"))?;
+                    server.summoned(seat, ability, unit_key, *ordinal)
+                };
                 virtual_tick = virtual_tick.saturating_add(server.current_tick() - before);
                 actors.insert(actor.clone(), ActorRef::Unit(unit));
             }
@@ -698,6 +709,14 @@ fn apply_ir_order(
             };
             server.actor(actor).try_order(Order::Swap { from, to })
         }
+        OrderIr::PickupRune { rune } => {
+            let rune_id = *runes
+                .get(rune)
+                .ok_or_else(|| format!("unknown rune target '{rune}'"))?;
+            server.actor(actor).try_order(Order::Take {
+                target: dotaoss_proto::TakeTarget(rune_id),
+            })
+        }
     };
     Ok(!res.is_accepted())
 }
@@ -752,11 +771,11 @@ fn apply_ir_cheat(
             kind,
             attributed,
         } => {
-            let tgt = get(actors, target)?;
-            let atk = match attacker {
-                Some(name) => get(actors, name)?,
-                None => tgt,
+            let Some(atk_name) = attacker.as_deref() else {
+                return Err("Hit cheat requires an explicit attacker actor".to_string());
             };
+            let tgt = get(actors, target)?;
+            let atk = get(actors, atk_name)?;
             let Some(target_resolved) =
                 try_resolve_actor_target(server, atk.controller().index(), tgt)
             else {
@@ -772,10 +791,41 @@ fn apply_ir_cheat(
         }
         CheatOpIr::ResetCooldowns {
             actor,
+            spells,
             restore_vitals,
         } => {
             let a = get(actors, actor)?;
-            server.actor(a).refresh_hero(true, *restore_vitals);
+            server.actor(a).refresh_hero(*spells, *restore_vitals);
+        }
+        CheatOpIr::RefreshAll => {
+            server.hero(viewer).refresh();
+        }
+        CheatOpIr::Gold {
+            actor,
+            amount,
+            reliable,
+        } => {
+            let a = get(actors, actor)?;
+            if *reliable {
+                server.actor(a).reliable_gold(*amount);
+            } else {
+                server.actor(a).add_gold(*amount);
+            }
+        }
+        CheatOpIr::AddExperience { actor, amount } => {
+            let a = get(actors, actor)?;
+            let exp = dotaoss_proto::CheatExperience::new(*amount)
+                .ok_or_else(|| format!("Cheat::Experience out of bounds: {amount}"))?;
+            server.actor(a).cheat(Cheat::Experience { amount: exp });
+        }
+        CheatOpIr::CreepSpawning { on } => {
+            server.world_cheat(Cheat::CreepSpawning { on: *on });
+        }
+        CheatOpIr::AllVision { on } => {
+            server.all_vision(*on);
+        }
+        CheatOpIr::Wtf { on } => {
+            server.wtf(*on);
         }
         CheatOpIr::ApplyControl {
             caster,
@@ -783,11 +833,11 @@ fn apply_ir_cheat(
             control,
             duration_secs,
         } => {
-            let tgt = get(actors, target)?;
-            let c = match caster {
-                Some(name) => get(actors, name)?,
-                None => tgt,
+            let Some(caster_name) = caster.as_deref() else {
+                return Err("ApplyControl cheat requires an explicit caster actor".to_string());
             };
+            let tgt = get(actors, target)?;
+            let c = get(actors, caster_name)?;
             server.actor(c).control(
                 tgt,
                 ir_to_control_kind(*control),
@@ -1432,7 +1482,7 @@ fn eval_dotaoss_assertion(
         id: a.id.clone(),
         checkpoint: cp_label.to_string(),
         actor: a.actor.clone(),
-        property: String::new(),
+        property: assertion_property_name(&a.kind),
         passed,
         expected: match &a.derivation {
             Some(source) => format!("{expected} from {source}"),
@@ -1441,6 +1491,93 @@ fn eval_dotaoss_assertion(
         actual,
         tick,
     })
+}
+
+fn assertion_property_name(kind: &AssertionKind) -> String {
+    match kind {
+        AssertionKind::HpEq { .. }
+        | AssertionKind::HpRange { .. }
+        | AssertionKind::HpBeatRange { .. } => "hp".to_string(),
+        AssertionKind::MaxHpRange { .. } => "max_hp".to_string(),
+        AssertionKind::MaxManaRange { .. } => "max_mana".to_string(),
+        AssertionKind::HealthFractionEq { .. } | AssertionKind::HealthFractionRange { .. } => {
+            "health_fraction".to_string()
+        }
+        AssertionKind::HpDeltaEq { .. }
+        | AssertionKind::HpDeltaRange { .. }
+        | AssertionKind::HpDeltaBeatRange { .. } => "hp_delta".to_string(),
+        AssertionKind::ManaEq { .. } | AssertionKind::ManaRange { .. } => "mana".to_string(),
+        AssertionKind::Alive { .. } => "alive".to_string(),
+        AssertionKind::PositionOutside { .. } => "outside".to_string(),
+        AssertionKind::PosEq { .. } | AssertionKind::PosWithin { .. } => "pos_dist".to_string(),
+        AssertionKind::StatusFlag { flag, .. } => {
+            format!("status.{}", format!("{flag:?}").to_ascii_lowercase())
+        }
+        AssertionKind::HasEffect { effect_key, .. } => format!("effect.{effect_key}"),
+        AssertionKind::AbilityCooldownEq { ability_key, .. }
+        | AssertionKind::AbilityCooldownEq10Hz { ability_key, .. }
+        | AssertionKind::AbilityCooldownRange { ability_key, .. }
+        | AssertionKind::AbilityCooldownRange10Hz { ability_key, .. } => {
+            format!("ability_cd.{ability_key}")
+        }
+        AssertionKind::AbilityChargesEq { ability_key, .. } => {
+            format!("ability_charges.{ability_key}")
+        }
+        AssertionKind::AbilityLevelEq { ability_key, .. } => {
+            format!("ability_level.{ability_key}")
+        }
+        AssertionKind::ItemCooldownEq { item_key, .. }
+        | AssertionKind::ItemCooldownEq10Hz { item_key, .. }
+        | AssertionKind::ItemCooldownRange { item_key, .. }
+        | AssertionKind::ItemCooldownRange10Hz { item_key, .. } => {
+            format!("item_cd.{item_key}")
+        }
+        AssertionKind::CooldownReadyElapsedEq { .. }
+        | AssertionKind::CooldownReadyElapsedRange { .. } => "cooldown_ready_at".to_string(),
+        AssertionKind::ItemChargesEq { item_key, .. } => format!("item_charges.{item_key}"),
+        AssertionKind::HasItem { item_key, .. } => format!("has_item.{item_key}"),
+        AssertionKind::ArmorEq { .. } | AssertionKind::ArmorRange { .. } => "armor".to_string(),
+        AssertionKind::MoveSpeedEq { .. } | AssertionKind::MoveSpeedRange { .. } => {
+            "move_speed".to_string()
+        }
+        AssertionKind::AttackDamageEq { .. } | AssertionKind::AttackDamageRange { .. } => {
+            "attack_damage".to_string()
+        }
+        AssertionKind::DamageTakenEq {
+            damage_kind,
+            inflictor,
+            ..
+        }
+        | AssertionKind::DamageTakenRange {
+            damage_kind,
+            inflictor,
+            ..
+        }
+        | AssertionKind::DamageTakenBeatRange {
+            damage_kind,
+            inflictor,
+            ..
+        } => {
+            let dk = match damage_kind {
+                Some(super::ir::DamageKindIr::Physical) => ".physical",
+                Some(super::ir::DamageKindIr::Magical) => ".magical",
+                Some(super::ir::DamageKindIr::Pure) => ".pure",
+                None => "",
+            };
+            let infl = inflictor
+                .as_deref()
+                .map_or_else(String::new, |k| format!(".{k}"));
+            format!("damage_taken{dk}{infl}")
+        }
+        AssertionKind::OrderRejected { .. } => "order_rejected".to_string(),
+        AssertionKind::XpEq { .. } | AssertionKind::XpRange { .. } => "xp".to_string(),
+        AssertionKind::XpDeltaEq { .. } | AssertionKind::XpDeltaRange { .. } => {
+            "xp_delta".to_string()
+        }
+        AssertionKind::AbilityOn { ability_key, .. } => format!("ability_on.{ability_key}"),
+        AssertionKind::RuneExists { .. } => "rune_exists".to_string(),
+        AssertionKind::VisibleTo { viewer, .. } => format!("visible_to.{viewer}"),
+    }
 }
 
 #[allow(

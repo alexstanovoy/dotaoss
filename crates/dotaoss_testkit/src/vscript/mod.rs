@@ -6,6 +6,7 @@ pub mod compiler;
 pub mod fuzzer;
 mod fuzzer_expanded;
 pub mod ir;
+pub mod order_encode;
 pub(crate) mod recorder;
 pub mod runner;
 pub mod rust_emit;

@@ -291,8 +291,9 @@ pub const fn status_flag_from_bit(bit: u32) -> Option<StatusFlagKind> {
 /// Note:
 /// - In Dota 7.42a, BKB sets `u:IsDebuffImmune()` (`IsMagicImmune()` returns `false`), so
 ///   `DebuffImmune` checks both `IsDebuffImmune` and `IsMagicImmune`.
-/// - `u:IsAttackImmune()` is also true during Dark Willow's untargetable Shadow Realm, so
-///   `Ethereal` explicitly excludes `modifier_dark_willow_shadow_realm_buff`.
+/// - `Ethereal` checks the explicit Dota 7.42a ethereal modifier list via `is_ethereal(u)` rather
+///   than `u:IsAttackImmune()`, because invulnerability (fountain, banish, untargetability) also
+///   sets `IsAttackImmune()` without making the unit ethereal.
 #[must_use]
 pub const fn dota_status_expr(flag: StatusFlagKind) -> &'static str {
     match flag {
@@ -302,9 +303,7 @@ pub const fn dota_status_expr(flag: StatusFlagKind) -> &'static str {
         StatusFlagKind::Muted => "u:IsMuted()",
         StatusFlagKind::Hexed => "u:IsHexed()",
         StatusFlagKind::Disarmed => "u:IsDisarmed()",
-        StatusFlagKind::Ethereal => {
-            "(u:IsAttackImmune() and not u:HasModifier(\"modifier_dark_willow_shadow_realm_buff\") and not u:HasModifier(\"modifier_ringmaster_the_box_buff\") and not u:HasModifier(\"modifier_phoenix_supernova_hiding\") and not u:HasModifier(\"modifier_obsidian_destroyer_astral_imprisonment_prison\"))"
-        }
+        StatusFlagKind::Ethereal => "is_ethereal(u)",
         StatusFlagKind::DebuffImmune => {
             "((u.IsDebuffImmune and u:IsDebuffImmune()) or u:IsMagicImmune())"
         }
@@ -398,20 +397,10 @@ pub fn ir_to_demo_unit(unit: &SpawnUnitKindIr) -> Option<DemoUnit> {
     }
 }
 
-/// Returns `true` when `item_key` is a toggleable item in `dotaoss_core` (e.g. `item_armlet`,
-/// `item_berserkers_sabatons`, `item_radiance`, `item_rapier`), which Dota 2 requires
-/// `DOTA_UNIT_ORDER_CAST_TOGGLE` to activate rather than `DOTA_UNIT_ORDER_CAST_NO_TARGET`.
+/// Returns `true` when `item_key` is a toggleable item in Dota 7.42a (`Behavior::TOGGLE`, e.g.
+/// `item_armlet`, `item_berserkers_sabatons`, `item_radiance`, `item_rapier`), which requires
+/// `DOTA_UNIT_ORDER_CAST_TOGGLE` rather than `DOTA_UNIT_ORDER_CAST_NO_TARGET`.
 #[must_use]
 pub(crate) fn is_toggle_item(item_key: &str) -> bool {
-    dotaoss_core::item_by_key(item_key)
-        .and_then(dotaoss_core::item_def)
-        .is_some_and(|def| {
-            def.behavior.has(dotaoss_core::Behavior::TOGGLE)
-                || matches!(
-                    def.effect,
-                    dotaoss_core::UseSpec::Toggle
-                        | dotaoss_core::UseSpec::UnholyToggle
-                        | dotaoss_core::UseSpec::RapierToggle
-                )
-        })
+    super::order_encode::is_toggle_item(item_key)
 }

@@ -619,6 +619,10 @@ pub enum OrderIr {
         from_slot: u8,
         to_slot: u8,
     },
+    /// Picks up a spawned rune entity (`DOTA_UNIT_ORDER_PICKUP_RUNE`).
+    PickupRune {
+        rune: String,
+    },
 }
 
 /// Staging and cheat operations executable mid-timeline.
@@ -660,7 +664,34 @@ pub enum CheatOpIr {
     },
     ResetCooldowns {
         actor: String,
+        #[serde(default = "default_true")]
+        spells: bool,
         restore_vitals: bool,
+    },
+    /// Refreshes all heroes' cooldowns and vitals (`Cheat::Refresh`).
+    RefreshAll,
+    /// Adjusts an actor seat's unreliable or reliable gold.
+    Gold {
+        actor: String,
+        amount: i32,
+        reliable: bool,
+    },
+    /// Grants experience points to a hero.
+    AddExperience {
+        actor: String,
+        amount: u32,
+    },
+    /// Enables or disables lane/neutral creep spawning.
+    CreepSpawning {
+        on: bool,
+    },
+    /// Enables or disables arena-wide shared vision.
+    AllVision {
+        on: bool,
+    },
+    /// Enables or disables WTF mode (`dota_ability_debug`).
+    Wtf {
+        on: bool,
     },
     ApplyControl {
         #[serde(default, skip_serializing_if = "Option::is_none")]

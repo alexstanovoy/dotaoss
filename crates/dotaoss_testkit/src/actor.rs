@@ -480,6 +480,7 @@ impl<'a> ActorCmd<'a> {
     target_cheats!(
         damage_on(target, amount: u16, kind: DamageKind) => Cheat::Damage { target, amount: dotaoss_proto::CheatDamage::new(amount).expect("cheat damage within bounds"), kind },
         hit(target, amount: u32, kind: DamageKind) => Cheat::Hit { target, amount: dotaoss_proto::CheatHitDamage::new(amount).expect("cheat hit damage within bounds"), kind, attributed: true },
+        hit_unattributed(target, amount: u32, kind: DamageKind) => Cheat::Hit { target, amount: dotaoss_proto::CheatHitDamage::new(amount).expect("cheat hit damage within bounds"), kind, attributed: false },
         destroy(target) => Cheat::Destroy { target },
         clear_modifiers(target) => Cheat::ClearModifiers { target },
     );
@@ -1109,9 +1110,11 @@ impl<'a> OrderReceipt<'a> {
         if let PendingKind::Move(dest) = self.kind {
             return self.wait_move_arrival(dest, DEFAULT_WAIT);
         }
+        let tick_before = self.cmd.server.current_tick();
+        let max_ticks = self.cmd.server.duration_to_ticks_min1(DEFAULT_WAIT);
         let (seat_idx, uid) = (self.cmd.seat.index(), self.cmd.unit_entity_id());
         let desc = format!("{:?} did not complete", self.kind);
-        self.wait_for(DEFAULT_WAIT, seat_idx, uid, &desc, |r| match r.kind {
+        let r = self.wait_for(DEFAULT_WAIT, seat_idx, uid, &desc, |r| match r.kind {
             PendingKind::Move(_) => unreachable!(),
             PendingKind::Cast(_) | PendingKind::UseItem(_) => {
                 let Some(u) = r.cmd.try_current_unit() else {
@@ -1126,8 +1129,57 @@ impl<'a> OrderReceipt<'a> {
                 r.committed(r.kind) && !busy && u.channel().is_none() && u.queue().is_empty()
             }
             PendingKind::Attack => r.attack_landed(),
-        })
-        .cmd
+        });
+        let event =
+            match r.kind {
+                PendingKind::Move(_) => unreachable!(),
+                PendingKind::Cast(ab) => r
+                    .cmd
+                    .server
+                    .resolve_entity_rec_name(seat_idx, r.actor_id)
+                    .and_then(|actor| {
+                        ability_key(ab).map(|k| WaitEventIr::CastComplete {
+                            actor,
+                            ability_key: k.to_string(),
+                        })
+                    }),
+                PendingKind::UseItem(it) => r
+                    .cmd
+                    .server
+                    .resolve_entity_rec_name(seat_idx, r.actor_id)
+                    .and_then(|actor| {
+                        item_key(it).map(|k| WaitEventIr::ItemUsed {
+                            actor,
+                            item_key: k.to_string(),
+                        })
+                    }),
+                PendingKind::Attack => r.events_since_issue().iter().rev().find_map(|ev| match &ev
+                    .kind
+                {
+                    EventKind::Damaged {
+                        target,
+                        inflictor: None,
+                        ..
+                    } => r
+                        .cmd
+                        .server
+                        .resolve_entity_rec_name(seat_idx, *target)
+                        .map(|victim| WaitEventIr::Damage {
+                            victim,
+                            inflictor: Some("__attack__".to_string()),
+                        }),
+                    _ => None,
+                }),
+            };
+        if let Some(event) = event {
+            r.cmd.server.record_causal_wait(
+                tick_before,
+                r.cmd.server.current_tick(),
+                event,
+                max_ticks,
+            );
+        }
+        r.cmd
     }
 
     receipt_defaults!(
@@ -1197,15 +1249,38 @@ impl<'a> OrderReceipt<'a> {
             !matches!(self.kind, PendingKind::Move(_)),
             "until_launched requires Attack, Cast, or UseItem"
         );
+        let tick_before = self.cmd.server.current_tick();
+        let max_ticks = self.cmd.server.duration_to_ticks_min1(timeout);
         let (seat_idx, uid) = (self.cmd.seat.index(), self.cmd.unit_entity_id());
         let desc = format!("{:?} by {:?} did not launch", self.kind, self.actor_id);
-        self.wait_for(timeout, seat_idx, uid, &desc, |r| match r.kind {
+        let r = self.wait_for(timeout, seat_idx, uid, &desc, |r| match r.kind {
             PendingKind::Attack => r.events_since_issue().iter().any(|ev| matches!(ev.kind, EventKind::AttackLaunched { attacker, .. } if attacker == r.actor_id)),
             PendingKind::Cast(ab) => r.projectile_launched(Inflictor::Ability(ab)),
             PendingKind::UseItem(it) => r.projectile_launched(Inflictor::Item(it)),
             PendingKind::Move(_) => unreachable!(),
-        })
-        .cmd
+        });
+        if let Some(actor) = r.cmd.server.resolve_entity_rec_name(seat_idx, r.actor_id) {
+            let ev = match r.kind {
+                PendingKind::Cast(ab) => ability_key(ab).map(|k| WaitEventIr::CastComplete {
+                    actor,
+                    ability_key: k.to_string(),
+                }),
+                PendingKind::UseItem(it) => item_key(it).map(|k| WaitEventIr::ItemUsed {
+                    actor,
+                    item_key: k.to_string(),
+                }),
+                PendingKind::Attack | PendingKind::Move(_) => None,
+            };
+            if let Some(event) = ev {
+                r.cmd.server.record_causal_wait(
+                    tick_before,
+                    r.cmd.server.current_tick(),
+                    event,
+                    max_ticks,
+                );
+            }
+        }
+        r.cmd
     }
 
     #[track_caller]
@@ -1321,11 +1396,39 @@ impl<'a> OrderReceipt<'a> {
                 PendingKind::Move(_) => panic!("until_hit_on requires Attack, Cast, or UseItem"),
             })
         });
+        let damaged_target = r.events_since_issue().iter().any(|ev| match r.kind {
+            PendingKind::Attack => matches!(
+                ev.kind,
+                EventKind::Damaged {
+                    source: Some(s),
+                    target: t,
+                    inflictor: None,
+                    ..
+                } if s == r.actor_id && t == tgt_id
+            ),
+            PendingKind::Cast(ab) => matches!(
+                ev.kind,
+                EventKind::Damaged {
+                    target: t,
+                    inflictor: Some(Inflictor::Ability(id)),
+                    ..
+                } if t == tgt_id && id == ab
+            ),
+            PendingKind::UseItem(it) => matches!(
+                ev.kind,
+                EventKind::Damaged {
+                    target: t,
+                    inflictor: Some(Inflictor::Item(id)),
+                    ..
+                } if t == tgt_id && id == it
+            ),
+            PendingKind::Move(_) => false,
+        });
         let victim = match target.target_actor() {
             Some(actor) => r.cmd.server.resolve_actor_rec_name(actor),
             None => r.cmd.server.resolve_entity_rec_name(seat_idx, tgt_id),
         };
-        if let Some(victim) = victim {
+        if damaged_target && let Some(victim) = victim {
             let inflictor = match r.kind {
                 PendingKind::Attack => Some("__attack__".to_string()),
                 PendingKind::Cast(ab) => ability_key(ab).map(str::to_string),

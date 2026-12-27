@@ -20,7 +20,7 @@ use dotaoss_proto::{
 
 use super::catalog::{
     ability_key, angle_to_deg, control_kind_to_ir, damage_kind_to_ir, demo_unit_to_ir, hero_key,
-    item_key, status_flag_from_bit, talent_key, team_to_ir,
+    is_toggle_item, item_key, status_flag_from_bit, talent_key, team_to_ir,
 };
 use super::compiler::{VscriptOptions, compile_to_vscript};
 use super::ir::{
@@ -397,6 +397,9 @@ impl ScenarioRecorder {
             return;
         }
         let Some(owner) = self.seat_name(owner_seat).map(str::to_string) else {
+            self.mark_unsupported(UnsupportedReason::Other(format!(
+                "courier owner seat {owner_seat} has no actor"
+            )));
             return;
         };
         self.sync_ticks(current_tick);
@@ -469,9 +472,6 @@ impl ScenarioRecorder {
                     self.last_tick = Tick::new(tick_after);
                     return;
                 }
-                if matches!(other, Order::Buy { .. }) {
-                    self.note_raw_read("VScript emulates purchases without a shop order".into());
-                }
                 if let Some(ir_order) = lower_order(actor_view, other, resolve_entity, seat_hero) {
                     // A tried order's outcome is an expectation only when the test asserts it
                     // (`TryOrder::expect_*`): DotaOSS's own answer is not Dota's rule.
@@ -531,6 +531,9 @@ impl ScenarioRecorder {
             },
             Cheat::SetFacing { target, toward } => {
                 let Some(t) = resolve_target_actor(target) else {
+                    self.mark_unsupported(UnsupportedReason::DynamicUnitLookup(
+                        "SetFacing target".into(),
+                    ));
                     return;
                 };
                 CheatOpIr::SetFacing {
@@ -548,6 +551,9 @@ impl ScenarioRecorder {
                 buffs,
             } => {
                 let Some(t) = resolve_target_actor(target) else {
+                    self.mark_unsupported(UnsupportedReason::DynamicUnitLookup(
+                        "Dispel target".into(),
+                    ));
                     return;
                 };
                 CheatOpIr::Dispel {
@@ -563,6 +569,9 @@ impl ScenarioRecorder {
                 attributed,
             } => {
                 let Some(t) = resolve_target_actor(target) else {
+                    self.mark_unsupported(UnsupportedReason::DynamicUnitLookup(
+                        "Hit target".into(),
+                    ));
                     return;
                 };
                 CheatOpIr::Hit {
@@ -579,6 +588,9 @@ impl ScenarioRecorder {
                 kind,
             } => {
                 let Some(t) = resolve_target_actor(target) else {
+                    self.mark_unsupported(UnsupportedReason::DynamicUnitLookup(
+                        "Damage target".into(),
+                    ));
                     return;
                 };
                 CheatOpIr::Hit {
@@ -589,12 +601,10 @@ impl ScenarioRecorder {
                     attributed: false,
                 }
             }
-            Cheat::Refresh => CheatOpIr::ResetCooldowns {
+            Cheat::Refresh => CheatOpIr::RefreshAll,
+            Cheat::RefreshHero { spells, health } => CheatOpIr::ResetCooldowns {
                 actor: actor_name.to_string(),
-                restore_vitals: true,
-            },
-            Cheat::RefreshHero { health, .. } => CheatOpIr::ResetCooldowns {
-                actor: actor_name.to_string(),
+                spells,
                 restore_vitals: health,
             },
             Cheat::Control {
@@ -603,6 +613,9 @@ impl ScenarioRecorder {
                 ticks,
             } => {
                 let Some(t) = resolve_target_actor(target) else {
+                    self.mark_unsupported(UnsupportedReason::DynamicUnitLookup(
+                        "Control target".into(),
+                    ));
                     return;
                 };
                 CheatOpIr::ApplyControl {
@@ -614,6 +627,9 @@ impl ScenarioRecorder {
             }
             Cheat::Stun { target, ticks } => {
                 let Some(t) = resolve_target_actor(target) else {
+                    self.mark_unsupported(UnsupportedReason::DynamicUnitLookup(
+                        "Stun target".into(),
+                    ));
                     return;
                 };
                 CheatOpIr::ApplyControl {
@@ -625,6 +641,9 @@ impl ScenarioRecorder {
             }
             Cheat::SpellImmunity { target, ticks } => {
                 let Some(t) = resolve_target_actor(target) else {
+                    self.mark_unsupported(UnsupportedReason::DynamicUnitLookup(
+                        "SpellImmunity target".into(),
+                    ));
                     return;
                 };
                 CheatOpIr::ApplySpellImmunity {
@@ -635,6 +654,9 @@ impl ScenarioRecorder {
             }
             Cheat::Item { item } => {
                 let Some(ik) = item_key(item) else {
+                    self.mark_unsupported(UnsupportedReason::Other(format!(
+                        "unknown item in Cheat::Item: {item:?}"
+                    )));
                     return;
                 };
                 CheatOpIr::GrantItem {
@@ -655,6 +677,9 @@ impl ScenarioRecorder {
                     .and_then(|v| v.abilities.get(usize::from(slot)))
                     .and_then(|ab| ability_key(ab.id))
                 else {
+                    self.mark_unsupported(UnsupportedReason::Other(format!(
+                        "unmapped ability slot {slot:?} in Cheat::LearnAbility"
+                    )));
                     return;
                 };
                 CheatOpIr::LearnAbilityCheat {
@@ -677,6 +702,9 @@ impl ScenarioRecorder {
             },
             Cheat::Destroy { target } => {
                 let Some(t) = resolve_target_actor(target) else {
+                    self.mark_unsupported(UnsupportedReason::DynamicUnitLookup(
+                        "Destroy target".into(),
+                    ));
                     return;
                 };
                 CheatOpIr::DestroyUnit { actor: t }
@@ -686,14 +714,51 @@ impl ScenarioRecorder {
                 duration_secs: 20.0,
             },
             Cheat::TimeOfDay { night } => CheatOpIr::TimeOfDay { night },
-            Cheat::Gold { .. }
-            | Cheat::ReliableGold { .. }
-            | Cheat::CreepSpawning { .. }
-            | Cheat::AllVision { .. }
-            | Cheat::StartGame => return,
-            Cheat::SpawnUnit { .. } => return, // Recorded via record_spawn_unit with assigned handle
-            other => {
-                self.mark_unsupported(UnsupportedReason::DemoOnlyCheat(format!("{other:?}")));
+            Cheat::Gold { amount } => CheatOpIr::Gold {
+                actor: actor_name.to_string(),
+                amount: amount.get(),
+                reliable: false,
+            },
+            Cheat::ReliableGold { amount } => CheatOpIr::Gold {
+                actor: actor_name.to_string(),
+                amount: amount.get(),
+                reliable: true,
+            },
+            Cheat::CreepSpawning { on } => CheatOpIr::CreepSpawning { on },
+            Cheat::AllVision { on } => CheatOpIr::AllVision { on },
+            Cheat::Wtf { on } => CheatOpIr::Wtf { on },
+            Cheat::Experience { amount } => CheatOpIr::AddExperience {
+                actor: actor_name.to_string(),
+                amount: amount.get(),
+            },
+            // Recorded via record_spawn_unit with the newly spawned entity handle.
+            Cheat::SpawnUnit { .. } => return,
+            Cheat::StartGame
+            | Cheat::ApplyModifier { .. }
+            | Cheat::ClearModifiers { .. }
+            | Cheat::LevelBots { .. }
+            | Cheat::CreateHero { .. }
+            | Cheat::SpawnCreeps
+            | Cheat::SpawnNeutrals
+            | Cheat::KillCreeps { .. }
+            | Cheat::ResetHero
+            | Cheat::CreateCreeps { .. }
+            | Cheat::SpawnRune { .. }
+            | Cheat::ResetBuyback
+            | Cheat::RemoveHero
+            | Cheat::UnlearnAbilities
+            | Cheat::Restore { .. }
+            | Cheat::Madstone { .. }
+            | Cheat::SetGameTime { .. }
+            | Cheat::DemoTowers { .. }
+            | Cheat::DemoSwapTeam
+            | Cheat::DemoDummy
+            | Cheat::DemoChangeHero { .. }
+            | Cheat::DemoCreeps { .. }
+            | Cheat::DemoRune { .. }
+            | Cheat::DemoSpawnUnit { .. }
+            | Cheat::EquipNeutral { .. } => {
+                self.mark_unsupported(UnsupportedReason::DemoOnlyCheat(format!("{cheat:?}")));
                 return;
             }
         };
@@ -780,6 +845,9 @@ impl ScenarioRecorder {
             return;
         }
         let Some(owner) = self.seat_name(owner_seat).map(str::to_string) else {
+            self.mark_unsupported(UnsupportedReason::Other(format!(
+                "illusion owner seat {owner_seat} has no actor"
+            )));
             return;
         };
         self.sync_ticks(current_tick);
@@ -1449,16 +1517,7 @@ fn lower_order(
         }
         Order::Use { slot, target } => {
             let ik = item_at(slot)?;
-            // Power Treads uses `DOTA_UNIT_ORDER_CAST_NO_TARGET` in Dota 7.42a (probe P-01:
-            // `CAST_TOGGLE` on Treads is a silent no-op).
-            let is_toggle = matches!(
-                ik.as_str(),
-                "item_armlet"
-                    | "item_berserkers_sabatons"
-                    | "item_radiance"
-                    | "item_ring_of_basilius"
-                    | "item_buckler"
-            );
+            let is_toggle = is_toggle_item(&ik);
             match target {
                 Target::None if is_toggle => Some(OrderIr::ToggleItem { item_key: ik }),
                 Target::None => Some(OrderIr::UseItemNoTarget { item_key: ik }),
@@ -1470,7 +1529,7 @@ fn lower_order(
                     item_key: ik,
                     pos: Pos2::from_vec2(p),
                 }),
-                _ => None,
+                Target::Vector { .. } | Target::VectorUnit { .. } => None,
             }
         }
         Order::Learn { slot } => Some(OrderIr::LearnAbility {
@@ -1499,6 +1558,18 @@ fn lower_order(
             item_key: item_at(slot)?,
             target: resolve_entity(id)?,
         }),
+        Order::Put {
+            target: PutTarget::None,
+            ..
+        } => None,
+        Order::Take { target } => {
+            let target_name = resolve_entity(target.entity())?;
+            if target_name.starts_with("rune_") {
+                Some(OrderIr::PickupRune { rune: target_name })
+            } else {
+                None
+            }
+        }
         Order::Swap { from, to } => Some(OrderIr::SwapItems {
             from_slot: from.index(),
             to_slot: to.index(),
@@ -1506,7 +1577,15 @@ fn lower_order(
         Order::ToggleAuto { slot } => Some(OrderIr::ToggleAuto {
             ability_key: ability_at(slot)?,
         }),
-        _ => None,
+        Order::LearnAttributeBonus
+        | Order::SwitchWard { .. }
+        | Order::MoveDirection { .. }
+        | Order::Disassemble { .. }
+        | Order::SetCombineLock { .. }
+        | Order::CraftNeutral { .. }
+        | Order::ConsumeEdda { .. }
+        | Order::Patrol { .. }
+        | Order::ChooseUpgrade { .. } => None,
     }
 }
 

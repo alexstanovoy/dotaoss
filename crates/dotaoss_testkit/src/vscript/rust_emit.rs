@@ -20,6 +20,7 @@ struct EmitUsage {
     testkit_imports: BTreeSet<&'static str>,
     used_actors: BTreeSet<String>,
     hp_snapshots: BTreeSet<(String, String)>,
+    xp_snapshots: BTreeSet<(String, String)>,
     uses_start_mark: bool,
     used_damage_windows: BTreeSet<String>,
     hero_ids: BTreeSet<String>,
@@ -127,11 +128,14 @@ pub fn emit_dotaoss_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidenc
     writeln!(out, "        .build();").expect("write to String");
 
     for (h, var) in scenario.setup.heroes.iter().zip(&hero_vars) {
+        for _ in 0..h.attribute_bonus {
+            writeln!(out, "    s.hero({var}).level_attribute();").expect("write to String");
+        }
         if let Some(rel_gold) = h.reliable_gold {
             writeln!(out, "    s.hero({var}).reliable_gold({rel_gold});").expect("write to String");
         }
         for m in &h.modifiers {
-            match *m {
+            match m {
                 ModifierSetupIr::Control {
                     control,
                     duration_secs,
@@ -139,8 +143,8 @@ pub fn emit_dotaoss_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidenc
                     writeln!(
                         out,
                         "    s.hero({var}).control({var}, ControlKind::{}, {});",
-                        control_variant(control),
-                        rust_secs(duration_secs)
+                        control_variant(*control),
+                        rust_secs(*duration_secs)
                     )
                     .expect("write to String");
                 }
@@ -148,7 +152,7 @@ pub fn emit_dotaoss_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidenc
                     writeln!(
                         out,
                         "    s.hero({var}).spell_immune({});",
-                        rust_secs(duration_secs)
+                        rust_secs(*duration_secs)
                     )
                     .expect("write to String");
                 }
@@ -156,7 +160,16 @@ pub fn emit_dotaoss_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidenc
                     writeln!(out, "    s.hero({var}).invulnerable(true);")
                         .expect("write to String");
                 }
-                ModifierSetupIr::RawModifier { .. } => {}
+                ModifierSetupIr::RawModifier {
+                    modifier_key,
+                    duration_secs,
+                } => {
+                    writeln!(
+                        out,
+                        "    // Raw modifier setup (not directly representable via black-box API): {modifier_key} ({duration_secs:.3}s)"
+                    )
+                    .expect("write to String");
+                }
             }
         }
     }
@@ -229,15 +242,28 @@ pub fn emit_dotaoss_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidenc
                 ordinal,
             } => {
                 let (actor, owner) = (sanitize_ident(actor), sanitize_ident(owner));
-                writeln!(
-                    out,
-                    "    let {actor} = s.summoned({owner}, ability({ability_key:?}), {unit_key:?}, {ordinal});"
-                ).expect("write to String");
+                if ability_key.is_empty() {
+                    writeln!(
+                        out,
+                        "    let {actor} = s.summoned_by_template({owner}, {unit_key:?}, {ordinal});"
+                    )
+                    .expect("write to String");
+                } else {
+                    writeln!(
+                        out,
+                        "    let {actor} = s.summoned({owner}, ability({ability_key:?}), {unit_key:?}, {ordinal});"
+                    )
+                    .expect("write to String");
+                }
             }
             StepIr::Checkpoint(cp) => {
                 if !cp.assertions.is_empty()
                     || usage
                         .hp_snapshots
+                        .iter()
+                        .any(|(label, _)| label == &cp.label)
+                    || usage
+                        .xp_snapshots
                         .iter()
                         .any(|(label, _)| label == &cp.label)
                 {
@@ -248,6 +274,13 @@ pub fn emit_dotaoss_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidenc
                     if label == &cp.label {
                         let var = sanitize_ident(actor_id);
                         writeln!(out, "    let hp_{cp_var}_{var} = s.observe({var}).hp;")
+                            .expect("write to String");
+                    }
+                }
+                for (label, actor_id) in &usage.xp_snapshots {
+                    if label == &cp.label {
+                        let var = sanitize_ident(actor_id);
+                        writeln!(out, "    let xp_{cp_var}_{var} = s.observe({var}).xp;")
                             .expect("write to String");
                     }
                 }
@@ -279,7 +312,7 @@ fn scenario_needs_mut(scenario: &ScenarioIr) -> bool {
             .setup
             .heroes
             .iter()
-            .any(|h| !h.modifiers.is_empty() || h.reliable_gold.is_some())
+            .any(|h| !h.modifiers.is_empty() || h.reliable_gold.is_some() || h.attribute_bonus > 0)
         || scenario
             .steps
             .iter()
@@ -302,7 +335,7 @@ fn scan_usage(scenario: &ScenarioIr) -> EmitUsage {
         {
             u.testkit_imports.insert("ability");
         }
-        if h.reliable_gold.is_some() {
+        if h.reliable_gold.is_some() || h.attribute_bonus > 0 {
             u.used_actors.insert(h.id.clone());
         }
         for m in &h.modifiers {
@@ -412,6 +445,9 @@ fn scan_usage(scenario: &ScenarioIr) -> EmitUsage {
                     OrderIr::SwapItems { .. } => {
                         u.proto_imports.insert("ItemSlot");
                     }
+                    OrderIr::PickupRune { rune } => {
+                        u.used_actors.insert(rune.clone());
+                    }
                     _ => {}
                 }
             }
@@ -422,6 +458,7 @@ fn scan_usage(scenario: &ScenarioIr) -> EmitUsage {
                 | CheatOpIr::Teleport { actor, .. }
                 | CheatOpIr::Dispel { actor, .. }
                 | CheatOpIr::ResetCooldowns { actor, .. }
+                | CheatOpIr::Gold { actor, .. }
                 | CheatOpIr::GrantItem { actor, .. }
                 | CheatOpIr::GrantUpgrade { actor, .. }
                 | CheatOpIr::MaxAbilities { actor }
@@ -430,10 +467,17 @@ fn scan_usage(scenario: &ScenarioIr) -> EmitUsage {
                 | CheatOpIr::Invulnerable { actor, .. } => {
                     u.used_actors.insert(actor.clone());
                 }
-                CheatOpIr::LevelUp { actor, .. } => {
+                CheatOpIr::LevelUp { actor, .. } | CheatOpIr::AddExperience { actor, .. } => {
                     u.proto_imports.insert("Cheat");
                     u.used_actors.insert(actor.clone());
                 }
+                CheatOpIr::RefreshAll => {
+                    mark_viewer(&mut u);
+                }
+                CheatOpIr::CreepSpawning { .. } => {
+                    u.proto_imports.insert("Cheat");
+                }
+                CheatOpIr::AllVision { .. } | CheatOpIr::Wtf { .. } => {}
                 CheatOpIr::LearnAbilityCheat { actor, .. } => {
                     u.testkit_imports.insert("ability");
                     u.used_actors.insert(actor.clone());
@@ -473,8 +517,15 @@ fn scan_usage(scenario: &ScenarioIr) -> EmitUsage {
                 }
                 CheatOpIr::TimeOfDay { .. } | CheatOpIr::MarkDamageWindow { .. } => {}
             },
-            StepIr::BindSummon { actor, owner, .. } => {
-                u.testkit_imports.insert("ability");
+            StepIr::BindSummon {
+                actor,
+                owner,
+                ability_key,
+                ..
+            } => {
+                if !ability_key.is_empty() {
+                    u.testkit_imports.insert("ability");
+                }
                 u.used_actors.insert(actor.clone());
                 u.used_actors.insert(owner.clone());
             }
@@ -496,6 +547,15 @@ fn scan_usage(scenario: &ScenarioIr) -> EmitUsage {
                             from_checkpoint, ..
                         } => {
                             u.hp_snapshots
+                                .insert((from_checkpoint.clone(), a.actor.clone()));
+                        }
+                        AssertionKind::XpDeltaEq {
+                            from_checkpoint, ..
+                        }
+                        | AssertionKind::XpDeltaRange {
+                            from_checkpoint, ..
+                        } => {
+                            u.xp_snapshots
                                 .insert((from_checkpoint.clone(), a.actor.clone()));
                         }
                         AssertionKind::HealthFractionEq { .. }
@@ -961,6 +1021,14 @@ fn emit_rust_order(
             )
             .expect("write to String");
         }
+        OrderIr::PickupRune { rune } => {
+            writeln!(
+                out,
+                "    s.{actor_method}({actor}).take({});",
+                sanitize_ident(rune)
+            )
+            .expect("write to String");
+        }
     }
 }
 
@@ -1013,27 +1081,78 @@ fn emit_rust_cheat(out: &mut String, viewer: &str, op: &CheatOpIr, usage: &EmitU
             target,
             amount,
             kind,
-            ..
+            attributed,
         } => {
             let t = sanitize_ident(target);
-            let a = attacker
-                .as_deref()
-                .map_or_else(|| t.clone(), sanitize_ident);
-            writeln!(
-                out,
-                "    s.hit({a}, {t}, {amount}, DamageKind::{});",
-                damage_variant(*kind)
-            )
-            .expect("write to String");
+            let a_id = attacker.as_deref().unwrap_or(target);
+            let a = sanitize_ident(a_id);
+            let m = method_of(a_id);
+            if *attributed {
+                writeln!(
+                    out,
+                    "    s.{m}({a}).hit({t}, {amount}, DamageKind::{});",
+                    damage_variant(*kind)
+                )
+                .expect("write to String");
+            } else {
+                writeln!(
+                    out,
+                    "    s.{m}({a}).hit_unattributed({t}, {amount}, DamageKind::{});",
+                    damage_variant(*kind)
+                )
+                .expect("write to String");
+            }
         }
         CheatOpIr::ResetCooldowns {
             actor,
+            spells,
             restore_vitals,
         } => {
             let a = sanitize_ident(actor);
             let m = method_of(actor);
-            writeln!(out, "    s.{m}({a}).refresh_hero(true, {restore_vitals});")
-                .expect("write to String");
+            writeln!(
+                out,
+                "    s.{m}({a}).refresh_hero({spells}, {restore_vitals});"
+            )
+            .expect("write to String");
+        }
+        CheatOpIr::RefreshAll => {
+            writeln!(out, "    s.hero({viewer}).refresh();").expect("write to String");
+        }
+        CheatOpIr::Gold {
+            actor,
+            amount,
+            reliable,
+        } => {
+            let a = sanitize_ident(actor);
+            let m = method_of(actor);
+            if *reliable {
+                writeln!(out, "    s.{m}({a}).reliable_gold({amount});").expect("write to String");
+            } else {
+                writeln!(out, "    s.{m}({a}).add_gold({amount});").expect("write to String");
+            }
+        }
+        CheatOpIr::AddExperience { actor, amount } => {
+            let a = sanitize_ident(actor);
+            let m = method_of(actor);
+            writeln!(
+                out,
+                "    s.{m}({a}).cheat(Cheat::Experience {{ amount: dotaoss_proto::CheatExperience::new({amount}).expect(\"xp within bounds\") }});"
+            )
+            .expect("write to String");
+        }
+        CheatOpIr::CreepSpawning { on } => {
+            writeln!(
+                out,
+                "    s.world_cheat(Cheat::CreepSpawning {{ on: {on} }});"
+            )
+            .expect("write to String");
+        }
+        CheatOpIr::AllVision { on } => {
+            writeln!(out, "    s.all_vision({on});").expect("write to String");
+        }
+        CheatOpIr::Wtf { on } => {
+            writeln!(out, "    s.wtf({on});").expect("write to String");
         }
         CheatOpIr::ApplyControl {
             caster,
@@ -1680,9 +1799,10 @@ fn emit_rust_assertion(out: &mut String, viewer: &str, a: &AssertionIr) {
             from_checkpoint,
             expected,
         } => {
+            let fc = sanitize_ident(from_checkpoint);
             writeln!(
                 out,
-                "    // XP delta from {from_checkpoint}: expected {expected}"
+                "    (s.observe({var}).xp - xp_{fc}_{var}){bug}.assert_eq({expected});"
             )
             .expect("write to String");
         }
@@ -1691,9 +1811,10 @@ fn emit_rust_assertion(out: &mut String, viewer: &str, a: &AssertionIr) {
             min,
             max,
         } => {
+            let fc = sanitize_ident(from_checkpoint);
             writeln!(
                 out,
-                "    // XP delta from {from_checkpoint}: expected {min}..={max}"
+                "    (s.observe({var}).xp - xp_{fc}_{var}){bug}.assert_in(dotaoss_testkit::Interval::data({source:?}, {min}..={max}));"
             )
             .expect("write to String");
         }

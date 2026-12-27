@@ -5,8 +5,8 @@ use crate::observe::fixed_to_f64;
 use core::fmt::{self, Write as _};
 
 use super::catalog::{
-    MAP_HALF, deg_to_forward_xy, dota_control_modifier, dota_damage_type_const,
-    dota_spawn_unit_name, dota_status_expr, dota_team_const, dotaoss_to_dota_xy, is_toggle_item,
+    MAP_HALF, angle_to_deg, deg_to_forward_xy, dota_control_modifier, dota_damage_type_const,
+    dota_spawn_unit_name, dota_status_expr, dota_team_const, dotaoss_to_dota_xy, ir_to_team,
     resolve_ability_key, resolve_hero_key, resolve_item_key,
 };
 use super::ir::{
@@ -14,6 +14,7 @@ use super::ir::{
     ModifierSetupIr, OrderIr, Pos2, ScenarioIr, StatusFlagKind, StepIr, UnitSetupIr,
     UnsupportedReason, WaitEventIr,
 };
+use super::order_encode::emit_order_lua;
 
 /// Options controlling VScript code generation.
 #[derive(Clone, Debug)]
@@ -137,7 +138,7 @@ fn validate_scenario(scenario: &ScenarioIr) -> Result<(), CompileError> {
                 ..
             } => {
                 check_actor(&actors, owner)?;
-                if resolve_ability_key(ability_key).is_none() {
+                if !ability_key.is_empty() && resolve_ability_key(ability_key).is_none() {
                     return Err(CompileError::UnknownAbility(ability_key.clone()));
                 }
                 actors.push(actor.as_str());
@@ -225,9 +226,13 @@ fn check_actor(actors: &[&str], actor: &str) -> Result<(), CompileError> {
 fn validate_order(actors: &[&str], order: &OrderIr) -> Result<(), CompileError> {
     match order {
         OrderIr::AttackUnit { target } => check_actor(actors, target),
+        OrderIr::CastVector { .. } | OrderIr::CastVectorUnit { .. } => {
+            Err(CompileError::Unsupported(UnsupportedReason::Other(
+                "vector-targeted orders are unsupported on VScript dedicated server".to_string(),
+            )))
+        }
         OrderIr::CastNoTarget { ability_key }
         | OrderIr::CastPoint { ability_key, .. }
-        | OrderIr::CastVector { ability_key, .. }
         | OrderIr::ToggleAbility { ability_key }
         | OrderIr::ToggleAuto { ability_key }
         | OrderIr::LearnAbility { ability_key } => {
@@ -245,11 +250,6 @@ fn validate_order(actors: &[&str], order: &OrderIr) -> Result<(), CompileError> 
         OrderIr::CastTarget {
             ability_key,
             target,
-        }
-        | OrderIr::CastVectorUnit {
-            ability_key,
-            target,
-            ..
         } => {
             if resolve_ability_key(ability_key).is_none() {
                 return Err(CompileError::UnknownAbility(ability_key.clone()));
@@ -273,6 +273,7 @@ fn validate_order(actors: &[&str], order: &OrderIr) -> Result<(), CompileError> 
             }
             check_actor(actors, target)
         }
+        OrderIr::PickupRune { rune } => check_actor(actors, rune),
         OrderIr::MoveTo { .. }
         | OrderIr::AttackMove { .. }
         | OrderIr::Stop
@@ -290,6 +291,8 @@ fn validate_cheat<'a>(actors: &mut Vec<&'a str>, op: &'a CheatOpIr) -> Result<()
         | CheatOpIr::Teleport { actor, .. }
         | CheatOpIr::Dispel { actor, .. }
         | CheatOpIr::ResetCooldowns { actor, .. }
+        | CheatOpIr::Gold { actor, .. }
+        | CheatOpIr::AddExperience { actor, .. }
         | CheatOpIr::GrantUpgrade { actor, .. }
         | CheatOpIr::LevelUp { actor, .. }
         | CheatOpIr::MaxAbilities { actor }
@@ -314,13 +317,24 @@ fn validate_cheat<'a>(actors: &mut Vec<&'a str>, op: &'a CheatOpIr) -> Result<()
         CheatOpIr::Hit {
             attacker, target, ..
         } => {
-            if let Some(a) = attacker {
-                check_actor(actors, a)?;
-            }
+            let Some(a) = attacker else {
+                return Err(CompileError::Unsupported(UnsupportedReason::Other(
+                    "hit cheat requires an explicit attacker actor so Dota never counts it as self-damage".to_string(),
+                )));
+            };
+            check_actor(actors, a)?;
             check_actor(actors, target)
         }
-        CheatOpIr::ApplyControl { caster, target, .. }
-        | CheatOpIr::ApplySpellImmunity { caster, target, .. } => {
+        CheatOpIr::ApplyControl { caster, target, .. } => {
+            let Some(c) = caster else {
+                return Err(CompileError::Unsupported(UnsupportedReason::Other(
+                    "control cheat requires an explicit caster actor".to_string(),
+                )));
+            };
+            check_actor(actors, c)?;
+            check_actor(actors, target)
+        }
+        CheatOpIr::ApplySpellImmunity { caster, target, .. } => {
             if let Some(c) = caster {
                 check_actor(actors, c)?;
             }
@@ -334,7 +348,11 @@ fn validate_cheat<'a>(actors: &mut Vec<&'a str>, op: &'a CheatOpIr) -> Result<()
             actors.push(id.as_str());
             Ok(())
         }
-        CheatOpIr::PlantTree { .. }
+        CheatOpIr::RefreshAll
+        | CheatOpIr::CreepSpawning { .. }
+        | CheatOpIr::AllVision { .. }
+        | CheatOpIr::Wtf { .. }
+        | CheatOpIr::PlantTree { .. }
         | CheatOpIr::TimeOfDay { .. }
         | CheatOpIr::MarkDamageWindow { .. } => Ok(()),
     }
@@ -474,10 +492,17 @@ local function clear_auto_attributes(u)
   if u.CalculateStatBonus then u:CalculateStatBonus(true) end
 end
 
-local function find_item_by_name(u, name)
+-- Active slots (0..5), TP scroll (15), neutral artifact (16), neutral enchantment (17).
+local ACTIVE_SLOTS = {0, 1, 2, 3, 4, 5, 15, 16, 17}
+-- Carried slots include backpack (6..8) and exclude stash (9..14).
+local CARRIED_SLOTS = {0, 1, 2, 3, 4, 5, 6, 7, 8, 15, 16, 17}
+local STASH_SLOTS = {9, 10, 11, 12, 13, 14}
+local ALL_SLOTS = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17}
+
+local function find_item_in_slots(u, name, slots)
   if not safe_valid(u) then return nil end
-  for slot = 0, 16 do
-    local it = u:GetItemInSlot(slot)
+  for i = 1, #slots do
+    local it = u:GetItemInSlot(slots[i])
     if it and not it:IsNull() and it:GetName() == name then
       return it
     end
@@ -485,13 +510,50 @@ local function find_item_by_name(u, name)
   return nil
 end
 
+local function find_item_by_name(u, name)
+  return find_item_in_slots(u, name, CARRIED_SLOTS)
+end
+
+local function find_item_any_slot(u, name)
+  return find_item_in_slots(u, name, ALL_SLOTS)
+end
+
 local function item_in_inventory(u, target)
   if not safe_valid(u) or not safe_valid(target) then return false end
-  for slot = 0, 16 do
-    local it = u:GetItemInSlot(slot)
+  for i = 1, #CARRIED_SLOTS do
+    local it = u:GetItemInSlot(CARRIED_SLOTS[i])
     if it == target then
       return true
     end
+  end
+  return false
+end
+
+local function find_item_slot(u, target)
+  if not safe_valid(u) or not safe_valid(target) then return -1 end
+  for i = 1, #ALL_SLOTS do
+    local s = ALL_SLOTS[i]
+    if u:GetItemInSlot(s) == target then return s end
+  end
+  return -1
+end
+
+local ETHEREAL_MODIFIERS = {
+  "modifier_ghost_state",
+  "modifier_item_ethereal_blade_ethereal",
+  "modifier_pugna_decrepify",
+  "modifier_necrolyte_ghost_shroud_active",
+  "modifier_necrophos_death_seeker_ethereal",
+  "modifier_leshrac_decrepify",
+  "modifier_muerta_pierce_the_veil_buff",
+  "modifier_muerta_spectral_slug_ethereal",
+  "modifier_muerta_spectral_blast_ethereal",
+}
+
+local function is_ethereal(u)
+  if not safe_alive(u) then return false end
+  for i = 1, #ETHEREAL_MODIFIERS do
+    if u:HasModifier(ETHEREAL_MODIFIERS[i]) then return true end
   end
   return false
 end
@@ -512,12 +574,7 @@ local function read_statuses(u)
   if u:IsMuted() then out[#out + 1] = "muted" end
   if u:IsHexed() then out[#out + 1] = "hexed" end
   if u:IsDisarmed() then out[#out + 1] = "disarmed" end
-  if u:IsAttackImmune()
-    and not u:HasModifier("modifier_dark_willow_shadow_realm_buff")
-    and not u:HasModifier("modifier_ringmaster_the_box_buff")
-    and not u:HasModifier("modifier_phoenix_supernova_hiding")
-    and not u:HasModifier("modifier_obsidian_destroyer_astral_imprisonment_prison")
-  then out[#out + 1] = "ethereal" end
+  if is_ethereal(u) then out[#out + 1] = "ethereal" end
   if (u.IsDebuffImmune and u:IsDebuffImmune()) or u:IsMagicImmune() then out[#out + 1] = "debuff_immune" end
   if u:IsInvulnerable() then out[#out + 1] = "invulnerable" end
   if u:IsInvisible() then out[#out + 1] = "invisible" end
@@ -584,14 +641,60 @@ local function hero_gold(u)
   return 0
 end
 
-local function count_items(u, name)
+local function count_items_in_slots(u, name, slots)
   local n = 0
   if not safe_valid(u) then return 0 end
-  for slot = 0, 16 do
-    local it = u:GetItemInSlot(slot)
+  for i = 1, #slots do
+    local it = u:GetItemInSlot(slots[i])
     if it and not it:IsNull() and it:GetName() == name then n = n + 1 end
   end
   return n
+end
+
+local function count_items(u, name)
+  return count_items_in_slots(u, name, CARRIED_SLOTS)
+end
+
+local function count_items_all_slots(u, name)
+  return count_items_in_slots(u, name, ALL_SLOTS)
+end
+
+local function find_target_tree(ab, p)
+  if not safe_valid(ab) then return nil end
+  local tt = ab.GetAbilityTargetType and ab:GetAbilityTargetType() or 0
+  if math.floor(tt / DOTA_UNIT_TARGET_TREE) % 2 ~= 1 then return nil end
+  local tree = nil
+  for _, t in ipairs(GridNav:GetAllTreesAroundPoint(p, 64, true)) do
+    if tree == nil or (t:GetAbsOrigin() - p):Length2D() < (tree:GetAbsOrigin() - p):Length2D() then
+      tree = t
+    end
+  end
+  return tree
+end
+
+local function tree_target_index(t)
+  if not safe_valid(t) then return -1 end
+  if GetTreeIdForEntityIndex then
+    local tid = GetTreeIdForEntityIndex(t:entindex())
+    if tid ~= nil and tid >= 0 then return tid end
+  end
+  if _G.__oracle_world_tree_count == nil then
+    local trees = Entities and Entities.FindAllByClassname and Entities:FindAllByClassname("ent_dota_tree") or {}
+    _G.__oracle_world_tree_count = #trees
+  end
+  return (_G.__oracle_world_tree_count or 0) + t:entindex()
+end
+
+local function find_team_fountain_pos(team)
+  if Entities and Entities.FindAllByClassname then
+    for _, f in ipairs(Entities:FindAllByClassname("ent_dota_fountain")) do
+      if safe_valid(f) and f:GetTeamNumber() == team then
+        return f:GetAbsOrigin()
+      end
+    end
+  end
+  if team == DOTA_TEAM_BADGUYS then return Vector(7000, 6500, 256) end
+  return Vector(-7000, -6500, 256)
 end
 
 -- What a unit looks like before an order, so the next tick can tell whether Dota took it.
@@ -600,17 +703,21 @@ local function order_state(u, kind, obj, name)
     error("missing ability or item for " .. kind)
   end
   local s = { kind = kind, obj = obj, name = name, idle = u:IsIdle(), moving = u:IsMoving(),
-    pos = u:GetAbsOrigin(), mana = u:GetMana(), gold = hero_gold(u), items = name and count_items(u, name) or 0 }
+    pos = u:GetAbsOrigin(), mana = u:GetMana(), gold = hero_gold(u),
+    items = name and count_items(u, name) or 0,
+    items_all = name and count_items_all_slots(u, name) or 0 }
   if kind == "attack" then
     s.attacking, s.target = u:IsAttacking(), u:GetAttackTarget()
   elseif kind == "cast" or kind == "item" then
     s.active = obj:IsInAbilityPhase() or obj:IsChanneling() or u:GetCurrentActiveAbility() == obj
   end
   if obj ~= nil and not obj:IsNull() then
-    s.cd = obj:GetCooldownTimeRemaining()
-    s.level = obj:GetLevel()
+    s.cd = obj.GetCooldownTimeRemaining and obj:GetCooldownTimeRemaining() or 0
+    s.level = obj.GetLevel and obj:GetLevel() or 0
     s.hidden = obj.IsHidden and obj:IsHidden() or false
     s.toggle = obj.GetToggleState and obj:GetToggleState() or false
+    s.auto_cast = obj.GetAutoCastState and obj:GetAutoCastState() or false
+    s.alt_cast = obj.GetAltCastState and obj:GetAltCastState() or false
     s.charges = obj.GetCurrentCharges and obj:GetCurrentCharges() or 0
     s.slot = obj.GetItemSlot and obj:GetItemSlot() or -1
   end
@@ -637,18 +744,44 @@ local function order_taken(u, s)
       or obj:GetCooldownTimeRemaining() > s.cd + 0.01 or u:GetMana() < s.mana - 0.5
       or (obj.IsHidden and obj:IsHidden() ~= s.hidden)
       or (obj.GetToggleState and obj:GetToggleState() ~= s.toggle)
+      or (obj.GetAutoCastState and obj:GetAutoCastState() ~= s.auto_cast)
+      or (obj.GetAltCastState and obj:GetAltCastState() ~= s.alt_cast)
       or (obj.GetCurrentCharges and obj:GetCurrentCharges() ~= s.charges) or false
   elseif s.kind == "learn" then
     return obj ~= nil and not obj:IsNull() and obj:GetLevel() > s.level
   elseif s.kind == "buy" then
-    return hero_gold(u) < s.gold or count_items(u, s.name) > s.items
-  elseif s.kind == "sell" or s.kind == "drop" then
+    if s.buy_ok ~= nil then return s.buy_ok end
+    return hero_gold(u) < s.gold or count_items_all_slots(u, s.name) > s.items_all
+  elseif s.kind == "sell" then
+    if s.sell_ok ~= nil then return s.sell_ok end
+    if obj:IsNull() or count_items_all_slots(u, s.name) < s.items_all then return true end
+    return false
+  elseif s.kind == "drop" then
     if obj:IsNull() or count_items(u, s.name) < s.items then return true end
-    -- Even a legal in-shop sale can be a no-op on a dedicated server. An unchanged
-    -- item alone cannot prove the order was rejected. A drop may still be approaching.
     return nil
   elseif s.kind == "swap" then
     return obj ~= nil and not obj:IsNull() and obj:GetItemSlot() ~= s.slot
+  elseif s.kind == "pickup_rune" then
+    return started or not safe_valid(obj) or (u:GetAbsOrigin() - s.pos):Length2D() > 0.5
+  end
+  return false
+end
+
+local function is_protected_entity(e)
+  if not safe_valid(e) then return true end
+  local cn = e:GetClassname() or ""
+  if cn == "worldent" or cn == "dota_gamerules" or cn == "dota_player_manager"
+     or cn == "dota_player_controller" or cn == "player"
+     or cn == "dota_data_radiant" or cn == "dota_data_dire"
+     or cn == "dota_data_neutral" or cn == "dota_data_spectator"
+     or cn == "dota_data_custom1" or cn == "dota_data_nonspectator"
+     or cn == "ent_dota_fountain" or cn == "ent_dota_shop"
+     or cn == "ent_dota_tree" or cn == "dota_fow_blocker_node"
+     or string.sub(cn, 1, 17) == "info_player_start"
+     or string.sub(cn, 1, 4) == "env_" or string.sub(cn, 1, 5) == "func_"
+     or string.sub(cn, 1, 8) == "trigger_" or string.sub(cn, 1, 6) == "point_"
+     or string.sub(cn, 1, 6) == "logic_" then
+    return true
   end
   return false
 end
@@ -728,11 +861,149 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
     writeln!(out, "  local current_tick = 0").expect("write to String");
     writeln!(out, "  local anchor = {}", lua_vec(scenario.setup.anchor)).expect("write to String");
 
-    // Snapshot pre-existing entities around arena so cleanup only removes entities spawned during this scenario.
+    // Snapshot all pre-existing entities across the whole map so cleanup removes every entity
+    // spawned during this scenario (including distant projectiles, walls, wards, and runes).
     out.push_str(
         r#"  local pre_existing = {}
-  for _, e in ipairs(Entities:FindAllInSphere(anchor, 4500)) do
-    if safe_valid(e) then pre_existing[e:entindex()] = true end
+  if Entities and Entities.First and Entities.Next then
+    local e = Entities:First()
+    while e ~= nil do
+      if safe_valid(e) then pre_existing[e:entindex()] = true end
+      e = Entities:Next(e)
+    end
+  else
+    for _, e in ipairs(Entities:FindAllInSphere(anchor, 4500)) do
+      if safe_valid(e) then pre_existing[e:entindex()] = true end
+    end
+  end
+
+  if LinkLuaModifier then
+    pcall(LinkLuaModifier, "lm_take_no_damage", "lm_take_no_damage", LUA_MODIFIER_MOTION_NONE)
+    pcall(LinkLuaModifier, "oracle_damage_listener", "oracle_damage_listener", LUA_MODIFIER_MOTION_NONE)
+  end
+
+  local case_stock = {}
+  local modified_stock = {}
+  local function order_buy_item(u, item_key, valve_id, secret_shop, init_stock)
+    if valve_id == nil or not safe_valid(u) then return false end
+    local pid = u:GetPlayerOwnerID()
+    if pid == nil or pid < 0 or not PlayerResource then return false end
+    local team = u:GetTeamNumber()
+    local at_home = u.IsInRangeOfShop and u:IsInRangeOfShop(0, true) or false
+    local at_secret = u.IsInRangeOfShop and u:IsInRangeOfShop(2, true) or false
+    if secret_shop and not at_secret then return false end
+    local is_courier = u.IsCourier and u:IsCourier() or false
+    if is_courier and not at_home and not secret_shop then return false end
+    local cost = GetItemCost and GetItemCost(item_key) or -1
+    if cost < 0 or PlayerResource:GetGold(pid) < cost then return false end
+    local stock_key = nil
+    local cur_stock = nil
+    if init_stock ~= nil then
+      stock_key = tostring(team) .. ":" .. item_key
+      cur_stock = case_stock[stock_key]
+      if cur_stock == nil then
+        local eng = GameRules and GameRules.GetItemStockCount and GameRules:GetItemStockCount(team, item_key, -1) or 0
+        cur_stock = (eng > 0) and eng or init_stock
+        modified_stock[stock_key] = { team = team, item = item_key, initial = cur_stock }
+      end
+      if cur_stock <= 0 then return false end
+    end
+    local to_stash = (not is_courier) and (not secret_shop) and (not at_home)
+    local free_stash = nil
+    if to_stash then
+      for i = 1, #STASH_SLOTS do
+        local s = STASH_SLOTS[i]
+        if u:GetItemInSlot(s) == nil then free_stash = s; break end
+      end
+      if free_stash == nil then return false end
+    else
+      local has_room = false
+      for s = 0, 8 do
+        if u:GetItemInSlot(s) == nil then has_room = true; break end
+      end
+      if not has_room and not is_courier then
+        for i = 1, #STASH_SLOTS do
+          local s = STASH_SLOTS[i]
+          if u:GetItemInSlot(s) == nil then free_stash = s; to_stash = true; has_room = true; break end
+        end
+      end
+      if not has_room then return false end
+    end
+    PlayerResource:SpendGold(pid, cost, DOTA_ModifyGold_PurchaseItem)
+    local it = u:AddItemByName(item_key)
+    if not safe_valid(it) then
+      PlayerResource:ModifyGold(pid, cost, false, 0)
+      return false
+    end
+    if it.SetPurchaser then it:SetPurchaser(u) end
+    if it.SetPurchaseTime then it:SetPurchaseTime(GameRules:GetGameTime()) end
+    if it.SetSellable then it:SetSellable(true) end
+    if to_stash and free_stash ~= nil then
+      local cur_slot = find_item_slot(u, it)
+      if cur_slot >= 0 and cur_slot <= 8 then
+        u:SwapItems(cur_slot, free_stash)
+      end
+    end
+    if stock_key ~= nil and cur_stock ~= nil then
+      case_stock[stock_key] = cur_stock - 1
+      if GameRules and GameRules.SetItemStockCount then
+        GameRules:SetItemStockCount(cur_stock - 1, team, item_key, -1)
+      end
+    end
+    return true
+  end
+
+  local function order_sell_item(u, it)
+    if not safe_valid(u) or not safe_valid(it) then return false end
+    local slot = find_item_slot(u, it)
+    if slot < 0 then return false end
+    local in_stash = (slot >= 9 and slot <= 14)
+    local at_home = u.IsInRangeOfShop and u:IsInRangeOfShop(0, true) or false
+    if not in_stash and not at_home then return false end
+    if it.IsSellable and not it:IsSellable() then return false end
+    if u.SellItem then
+      u:SellItem(it)
+      return true
+    end
+    return false
+  end
+
+  local item_helper = nil
+  local item_helper_items = {}
+  local ITEM_BACKED_MODIFIERS = {
+    modifier_black_king_bar_immune = "item_black_king_bar",
+    modifier_ghost_state = "item_ghost",
+    modifier_sheepstick_debuff = "item_sheepstick",
+    modifier_silver_edge_debuff = "item_silver_edge",
+  }
+  local function ensure_item_helper()
+    if safe_valid(item_helper) then return item_helper end
+    local fpos = find_team_fountain_pos(DOTA_TEAM_GOODGUYS)
+    local h = CreateUnitByName("npc_dota_hero_wisp", fpos, false, nil, nil, DOTA_TEAM_GOODGUYS)
+    if safe_valid(h) then
+      spawned[#spawned + 1] = h
+      h:AddNoDraw()
+      h:SetIdleAcquire(false)
+      h:AddNewModifier(h, nil, "modifier_invulnerable", {})
+      for _, ik in ipairs({"item_black_king_bar", "item_ghost", "item_sheepstick", "item_silver_edge"}) do
+        local it = h:AddItemByName(ik)
+        if safe_valid(it) then item_helper_items[ik] = it end
+      end
+      pcall(function() h:AddNewModifier(h, nil, "oracle_damage_listener", {}) end)
+      item_helper = h
+    end
+    return item_helper
+  end
+
+  local function add_item_backed_modifier(target, caster, mod_name, duration_secs)
+    if not safe_alive(target) then return nil end
+    local backing_key = ITEM_BACKED_MODIFIERS[mod_name]
+    local ability = nil
+    if backing_key ~= nil then
+      ensure_item_helper()
+      ability = item_helper_items[backing_key]
+    end
+    return target:AddNewModifier(caster, ability, mod_name, {duration = duration_secs})
   end
 
   local function record_assert(cp, aid, actor, prop, passed, expected, actual, bug_id, bug_reason)
@@ -809,6 +1080,12 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
     assert_range(cp, aid, actor, prop, actual, expected - step, expected + step, ...)
   end
 
+  local function assert_armor(cp, aid, actor, prop, actual, expected, ...)
+    -- Four float32 ULPs plus the Q16.16 projection step absorb intermediate armor float32 rounding.
+    local step = 4 * float_step(expected) + 1/65536
+    assert_range(cp, aid, actor, prop, actual, expected - step, expected + step, ...)
+  end
+
   local function assert_cooldown(cp, aid, actor, prop, actual, expected, ...)
     -- The engine subtracts game time from a floating-point expiry. Ready is exact.
     local step = expected == 0 and 0 or float_step(GameRules:GetGameTime() + expected)
@@ -817,17 +1094,17 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
 
   local function assert_cooldown_10hz(cp, aid, actor, prop, actual, lo, hi, ...)
     -- Live Dota 7.42a steps cooldown getters on a 10 Hz think clock anchored at cast/use + 1 tick
-    -- and ends cooldowns up to 4 ticks after nominal expiry (probe P-06). Callers must read on
-    -- live's 0.1 s grid (multiples of 3 ticks from cast/use): off-grid reads quantize down up to
-    -- ~0.09 s below nominal and are rejected by this lag-only window (0.002 s float32 epsilon
-    -- below `lo`, up to 4 ticks = +0.135 s above `hi`).
+    -- and ends cooldowns up to 4 ticks after nominal expiry. Callers must read on live's 0.1 s
+    -- grid (multiples of 3 ticks from cast/use): off-grid reads quantize down up to ~0.09 s below
+    -- nominal and are rejected by this lag-only window (0.002 s float32 epsilon below `lo`, up to
+    -- 4 ticks = +0.135 s above `hi`).
     local adj_lo = math.max(0, lo - 0.002)
     local adj_hi = hi + (4.0 / 30.0) + 0.002
     assert_range(cp, aid, actor, prop, actual, adj_lo, adj_hi, ...)
   end
 
   local function assert_cooldown_ready_10hz(cp, aid, actor, prop, actual, lo, hi, ...)
-    -- `IsCooldownReady()` flips true 0..4 ticks after nominal expiry on live's 10 Hz clock (P-06).
+    -- `IsCooldownReady()` flips true 0..4 ticks after nominal expiry on live's 10 Hz clock.
     -- Lag-only: zero early slack (0.002 s float32 representation epsilon only) and up to 4 ticks lag.
     local adj_lo = math.max(0, lo - 0.002)
     local adj_hi = hi + (4.0 / 30.0) + 0.002
@@ -870,33 +1147,137 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
     pending_order_checks = keep
   end
 
-  local hurt_listener = ListenToGameEvent("entity_hurt", function(ev)
-    local vid = ev.entindex_killed
-    local name = vid and ent_to_actor[vid] or nil
-    if name then
-      local dmg = ev.damage or 0
-      damage_taken[name] = (damage_taken[name] or 0) + dmg
-      damage_hits[name] = (damage_hits[name] or 0) + 1
-      local infl_key = "__attack__"
-      if ev.entindex_inflictor then
-        local inf = EntIndexToHScript(ev.entindex_inflictor)
-        if inf and not inf:IsNull() and inf.GetAbilityName then
-          infl_key = inf:GetAbilityName()
+  local ability_ev_seq = {}
+  local channel_fin_seq = {}
+  local function get_ability_ev_seq(u, ab_name)
+    if not safe_valid(u) then return 0 end
+    return ability_ev_seq[tostring(u:entindex()) .. ":" .. tostring(ab_name)] or 0
+  end
+  local function get_channel_fin_seq(u, ab_name)
+    if not safe_valid(u) then return 0 end
+    local specific = channel_fin_seq[tostring(u:entindex()) .. ":" .. tostring(ab_name)] or 0
+    local global_any = channel_fin_seq["*:" .. tostring(ab_name)] or 0
+    return specific + global_any
+  end
+  local function record_ability_ev(ev)
+    local ab_name = ev and ev.abilityname or nil
+    if not ab_name then return end
+    local cid = ev.caster_entindex
+    if cid ~= nil then
+      local k = tostring(cid) .. ":" .. tostring(ab_name)
+      ability_ev_seq[k] = (ability_ev_seq[k] or 0) + 1
+    elseif ev.PlayerID ~= nil and ev.PlayerID >= 0 then
+      for _, u in pairs(actors) do
+        if safe_valid(u) and u.GetPlayerOwnerID and u:GetPlayerOwnerID() == ev.PlayerID then
+          local k = tostring(u:entindex()) .. ":" .. tostring(ab_name)
+          ability_ev_seq[k] = (ability_ev_seq[k] or 0) + 1
         end
       end
-      local map = damage_taken_by_infl[name]
-      if not map then map = {}; damage_taken_by_infl[name] = map end
-      map[infl_key] = (map[infl_key] or 0) + dmg
-      local hits = damage_hits_by_infl[name]
-      if not hits then hits = {}; damage_hits_by_infl[name] = hits end
-      hits[infl_key] = (hits[infl_key] or 0) + 1
     end
+  end
+  local ability_used_listener = ListenToGameEvent("dota_player_used_ability", record_ability_ev, nil)
+  local non_player_ability_listener = ListenToGameEvent("dota_non_player_used_ability", record_ability_ev, nil)
+  local channel_fin_listener = ListenToGameEvent("dota_ability_channel_finished", function(ev)
+    local ab_name = ev and ev.abilityname or nil
+    if not ab_name then return end
+    local cid = ev.caster_entindex
+    local k = (cid ~= nil and tostring(cid) or "*") .. ":" .. tostring(ab_name)
+    channel_fin_seq[k] = (channel_fin_seq[k] or 0) + 1
+  end, nil)
+  _G.__oracle_on_ability_fully_cast = function(params)
+    if not params or not safe_valid(params.unit) or not safe_valid(params.ability) then return end
+    local ab_name = params.ability.GetAbilityName and params.ability:GetAbilityName() or nil
+    if not ab_name then return end
+    local k = tostring(params.unit:entindex()) .. ":" .. tostring(ab_name)
+    ability_ev_seq[k] = (ability_ev_seq[k] or 0) + 1
+  end
+  _G.__oracle_on_ability_end_channel = function(params)
+    if not params or not safe_valid(params.unit) or not safe_valid(params.ability) then return end
+    local ab_name = params.ability.GetAbilityName and params.ability:GetAbilityName() or nil
+    if not ab_name then return end
+    local k = tostring(params.unit:entindex()) .. ":" .. tostring(ab_name)
+    channel_fin_seq[k] = (channel_fin_seq[k] or 0) + 1
+  end
+
+  local damage_taken_by_kind = {}
+  local hp_loss_taken = {}
+  local damage_listener_active = false
+  local function record_damage_event(vid, dmg, infl_key, dmg_type, dmg_flags)
+    local name = vid and ent_to_actor[vid] or nil
+    if not name then return end
+    dmg = dmg or 0
+    -- Zero-damage blocked hits are not combat damage hits.
+    if dmg <= 0 then return end
+    dmg_flags = dmg_flags or 0
+    local hploss_flag = DOTA_DAMAGE_FLAG_HPLOSS or 32
+    local is_hp_loss = (hploss_flag > 0) and (
+      (bit and bit.band and (bit.band(dmg_flags, hploss_flag) ~= 0))
+      or (math.floor(dmg_flags / hploss_flag) % 2 == 1)
+    )
+    if is_hp_loss then
+      hp_loss_taken[name] = (hp_loss_taken[name] or 0) + dmg
+      return
+    end
+    damage_taken[name] = (damage_taken[name] or 0) + dmg
+    damage_hits[name] = (damage_hits[name] or 0) + 1
+    local map = damage_taken_by_infl[name]
+    if not map then map = {}; damage_taken_by_infl[name] = map end
+    map[infl_key] = (map[infl_key] or 0) + dmg
+    local hits = damage_hits_by_infl[name]
+    if not hits then hits = {}; damage_hits_by_infl[name] = hits end
+    hits[infl_key] = (hits[infl_key] or 0) + 1
+    if dmg_type ~= nil then
+      local km = damage_taken_by_kind[name]
+      if not km then km = {}; damage_taken_by_kind[name] = km end
+      km[dmg_type] = (km[dmg_type] or 0) + dmg
+    end
+  end
+
+  _G.__oracle_on_take_damage = function(params)
+    if not params then return end
+    damage_listener_active = true
+    local u = params.unit
+    if not safe_valid(u) then return end
+    local infl_key = "__attack__"
+    local inf = params.inflictor
+    if safe_valid(inf) and inf.GetAbilityName then
+      infl_key = inf:GetAbilityName()
+    end
+    record_damage_event(u:entindex(), params.damage, infl_key, params.damage_type, params.damage_flags)
+  end
+
+  local hurt_listener = ListenToGameEvent("entity_hurt", function(ev)
+    if damage_listener_active then return end
+    local vid = ev.entindex_killed
+    local infl_key = "__attack__"
+    if ev.entindex_inflictor then
+      local inf = EntIndexToHScript(ev.entindex_inflictor)
+      if inf and not inf:IsNull() and inf.GetAbilityName then
+        infl_key = inf:GetAbilityName()
+      end
+    end
+    record_damage_event(vid, ev.damage, infl_key, nil, ev.damagebits)
   end, nil)
 
   local function cleanup()
+    _G.__oracle_on_take_damage = nil
+    _G.__oracle_on_ability_fully_cast = nil
+    _G.__oracle_on_ability_end_channel = nil
     if hurt_listener then
       StopListeningToGameEvent(hurt_listener)
       hurt_listener = nil
+    end
+    if ability_used_listener then
+      StopListeningToGameEvent(ability_used_listener)
+      ability_used_listener = nil
+    end
+    if non_player_ability_listener then
+      StopListeningToGameEvent(non_player_ability_listener)
+      non_player_ability_listener = nil
+    end
+    if channel_fin_listener then
+      StopListeningToGameEvent(channel_fin_listener)
+      channel_fin_listener = nil
     end
     for _, t in ipairs(temp_trees) do
       if safe_valid(t) then UTIL_Remove(t) end
@@ -904,13 +1285,41 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
     for _, u in ipairs(spawned) do
       if safe_valid(u) then UTIL_Remove(u) end
     end
-    for _, e in ipairs(Entities:FindAllInSphere(anchor, 4500)) do
-      if safe_valid(e) and not pre_existing[e:entindex()] then
-        local cn = e:GetClassname()
-        if cn == "dota_item_drop" or cn == "npc_dota_creature" or cn == "npc_dota_ward_base"
-           or cn == "npc_dota_ward_base_truesight" or string.find(cn, "npc_dota_") then
+    if Entities and Entities.First and Entities.Next then
+      local to_remove = {}
+      local e = Entities:First()
+      while e ~= nil do
+        if safe_valid(e) then
+          local eid = e:entindex()
+          if not pre_existing[eid] and e ~= thinker and not is_protected_entity(e) then
+            to_remove[#to_remove + 1] = e
+          end
+        end
+        e = Entities:Next(e)
+      end
+      for i = 1, #to_remove do
+        if safe_valid(to_remove[i]) then UTIL_Remove(to_remove[i]) end
+      end
+    else
+      for _, e in ipairs(Entities:FindAllInSphere(anchor, 4500)) do
+        if safe_valid(e) and not pre_existing[e:entindex()] and not is_protected_entity(e) then
           UTIL_Remove(e)
         end
+      end
+    end
+    if _G.__oracle_team_seats and PlayerResource then
+      for _, pool in pairs(_G.__oracle_team_seats) do
+        for _, pid in pairs(pool) do
+          if pid ~= nil and pid >= 0 then
+            PlayerResource:SetGold(pid, 0, true)
+            PlayerResource:SetGold(pid, 0, false)
+          end
+        end
+      end
+    end
+    if GameRules and GameRules.SetItemStockCount then
+      for _, st in pairs(modified_stock) do
+        GameRules:SetItemStockCount(st.initial, st.team, st.item, -1)
       end
     end
     if GridNav and GridNav.RegrowAllTrees then
@@ -919,8 +1328,15 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
     for _, fv in ipairs(fow_viewers) do
       if RemoveFOWViewer and fv[2] ~= nil then RemoveFOWViewer(fv[1], fv[2]) end
     end
-    Convars:SetInt("dota_all_vision", 1)
-    if SendToServerConsole then SendToServerConsole("dota_all_vision 1") end
+    Convars:SetInt("dota_all_vision", 0)
+    if SendToServerConsole then SendToServerConsole("dota_all_vision 0") end
+    Convars:SetInt("dota_creeps_no_spawning", 1)
+    if SendToServerConsole then SendToServerConsole("dota_creeps_no_spawning 1") end
+    Convars:SetInt("dota_ability_debug", 0)
+    if SendToServerConsole then SendToServerConsole("dota_ability_debug 0") end
+    Convars:SetInt("dota_player_units_auto_attack_mode", 0)
+    Convars:SetInt("dota_player_units_auto_attack_after_spell", 0)
+    if GameRules and GameRules.SetTimeOfDay then GameRules:SetTimeOfDay(0.25) end
   end
 
   -- Reuse a bounded pool of bot seats per team (<= 24/team; Dota caps ~28 bot seats/team) so
@@ -937,7 +1353,7 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
     local pid = pool[idx]
     if pid ~= nil then
       local p = PlayerResource and PlayerResource:GetPlayer(pid) or nil
-      if p ~= nil then return p end
+      if p ~= nil then return p, pid end
     end
     if GameRules and GameRules.AddBotPlayerWithEntityScript then
       local key = tostring(team) .. ":" .. tostring(idx)
@@ -949,11 +1365,11 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
         UTIL_Remove(bot)
         if bpid ~= nil and bpid >= 0 then
           pool[idx] = bpid
-          return PlayerResource and PlayerResource:GetPlayer(bpid) or nil
+          return PlayerResource and PlayerResource:GetPlayer(bpid) or nil, bpid
         end
       end
     end
-    return nil
+    return nil, -1
   end
 "#,
     );
@@ -972,27 +1388,51 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
         "    if GridNav and GridNav.RegrowAllTrees then GridNav:RegrowAllTrees() end"
     )
     .expect("write to String");
-    if scenario.setup.heroes.iter().any(|h| h.no_auto_attack) {
-        writeln!(
-            out,
-            "    Convars:SetInt(\"dota_player_units_auto_attack_mode\", 0)"
-        )
+    let auto_atk_val = if scenario.setup.heroes.iter().any(|h| h.no_auto_attack) {
+        0
+    } else {
+        2
+    };
+    writeln!(
+        out,
+        "    Convars:SetInt(\"dota_player_units_auto_attack_mode\", {auto_atk_val})"
+    )
+    .expect("write to String");
+    writeln!(
+        out,
+        "    Convars:SetInt(\"dota_player_units_auto_attack_after_spell\", {auto_atk_val})"
+    )
+    .expect("write to String");
+    let creeps_no_spawn = if scenario.setup.disable_creeps { 1 } else { 0 };
+    writeln!(
+        out,
+        "    Convars:SetInt(\"dota_creeps_no_spawning\", {creeps_no_spawn})"
+    )
+    .expect("write to String");
+    writeln!(
+        out,
+        "    if SendToServerConsole then SendToServerConsole(\"dota_creeps_no_spawning {creeps_no_spawn}\") end"
+    )
+    .expect("write to String");
+    let wtf_val = if scenario.setup.wtf { 1 } else { 0 };
+    writeln!(out, "    Convars:SetInt(\"dota_ability_debug\", {wtf_val})")
         .expect("write to String");
-        writeln!(
-            out,
-            "    Convars:SetInt(\"dota_player_units_auto_attack_after_spell\", 0)"
-        )
-        .expect("write to String");
-    }
+    writeln!(
+        out,
+        "    if SendToServerConsole then SendToServerConsole(\"dota_ability_debug {wtf_val}\") end"
+    )
+    .expect("write to String");
+    // Always keep `dota_all_vision 0` so invisibility and fog detection match real Dota; when the
+    // scenario requests shared arena vision, grant it via `AddFOWViewer(..., false)` only.
+    writeln!(out, "    Convars:SetInt(\"dota_all_vision\", 0)").expect("write to String");
+    writeln!(
+        out,
+        "    if SendToServerConsole then SendToServerConsole(\"dota_all_vision 0\") end"
+    )
+    .expect("write to String");
     if scenario.setup.all_vision {
         let dur_secs = (scenario.total_ticks() / u32::from(hz)).max(1) + 30;
         let r = options.vision_radius;
-        writeln!(out, "    Convars:SetInt(\"dota_all_vision\", 1)").expect("write to String");
-        writeln!(
-            out,
-            "    if SendToServerConsole then SendToServerConsole(\"dota_all_vision 1\") end"
-        )
-        .expect("write to String");
         writeln!(
             out,
             "    fow_viewers[#fow_viewers + 1] = {{ DOTA_TEAM_GOODGUYS, AddFOWViewer(DOTA_TEAM_GOODGUYS, anchor, {r}, {dur_secs}, false) }}"
@@ -1003,14 +1443,8 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
             "    fow_viewers[#fow_viewers + 1] = {{ DOTA_TEAM_BADGUYS, AddFOWViewer(DOTA_TEAM_BADGUYS, anchor, {r}, {dur_secs}, false) }}"
         )
         .expect("write to String");
-    } else {
-        writeln!(out, "    Convars:SetInt(\"dota_all_vision\", 0)").expect("write to String");
-        writeln!(
-            out,
-            "    if SendToServerConsole then SendToServerConsole(\"dota_all_vision 0\") end"
-        )
-        .expect("write to String");
     }
+    writeln!(out, "    ensure_item_helper()").expect("write to String");
     // Unconditionally reset time of day (day = 0.25 unless night == Some(true)) so prior
     // night cases in a batch never bleed into later daytime scenarios.
     let tod = if scenario.setup.night == Some(true) {
@@ -1080,38 +1514,69 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
     )
     .expect("write to String");
     for (step_idx, step) in scenario.steps.iter().enumerate() {
-        // An accepted `UseItem*`/`ToggleItem` order followed immediately by a 1-tick sync and
-        // `WaitUntil(ItemUsed)` executes synchronously inside Dota's `ExecuteOrderFromTable`:
-        // advancing 1 tick before `ItemUsed` shifts instant items +1 tick late relative to
-        // `DotaOSS`. Polling `ItemUsed` starting on the order tick resolves instant items at
-        // `dt = 0` (matching `DotaOSS`) while non-instant items still wait tick-by-tick.
+        // An accepted cast or item order followed immediately by a 1-tick sync and
+        // `WaitUntil(CastComplete | ItemUsed)` can fire synchronously on the order tick:
+        // advancing 1 tick before polling shifts instant casts/items +1 tick late relative to
+        // `DotaOSS`. Polling immediately starting on the order tick resolves instant abilities
+        // and items at `dt = 0` while non-instant casts still wait tick-by-tick.
         if let StepIr::AdvanceTicks { ticks: 1 } = step
             && step_idx > 0
             && let Some(StepIr::Order {
                 actor: order_actor,
-                order:
+                order,
+                expect_rejected: None,
+            }) = scenario.steps.get(step_idx - 1)
+            && let Some(StepIr::WaitUntil { event, .. }) = scenario.steps.get(step_idx + 1)
+        {
+            let matches_item = matches!(
+                (order, event),
+                (
                     OrderIr::UseItemNoTarget { item_key }
                     | OrderIr::UseItemTarget { item_key, .. }
                     | OrderIr::UseItemPoint { item_key, .. }
                     | OrderIr::ToggleItem { item_key },
-                expect_rejected: None,
-            }) = scenario.steps.get(step_idx - 1)
-            && let Some(StepIr::WaitUntil {
-                event:
                     WaitEventIr::ItemUsed {
                         actor: wait_actor,
                         item_key: wait_item,
-                    },
-                ..
-            }) = scenario.steps.get(step_idx + 1)
-            && wait_actor == order_actor
-            && wait_item == item_key
-        {
-            continue;
+                    }
+                ) if wait_actor == order_actor && wait_item == item_key
+            );
+            let matches_cast = matches!(
+                (order, event),
+                (
+                    OrderIr::CastNoTarget { ability_key }
+                    | OrderIr::CastTarget { ability_key, .. }
+                    | OrderIr::CastPoint { ability_key, .. }
+                    | OrderIr::ToggleAbility { ability_key },
+                    WaitEventIr::CastComplete {
+                        actor: wait_actor,
+                        ability_key: wait_ab,
+                    }
+                ) if wait_actor == order_actor && wait_ab == ability_key
+            );
+            if matches_item || matches_cast {
+                continue;
+            }
         }
         match step {
             StepIr::AdvanceTicks { ticks } => {
                 if *ticks > 0 {
+                    // Clear stale pre-order cast/item snapshots when advancing ticks without an
+                    // immediately following causal wait for the same order.
+                    let followed_by_cast_or_item_wait = matches!(
+                        scenario.steps.get(step_idx + 1),
+                        Some(StepIr::WaitUntil {
+                            event: WaitEventIr::CastComplete { .. } | WaitEventIr::ItemUsed { .. },
+                            ..
+                        })
+                    );
+                    if !followed_by_cast_or_item_wait {
+                        writeln!(
+                            out,
+                            "  steps[#steps + 1] = {{ kind = \"exec\", fn = function() pre_cast_snap = {{}}; pre_item_snap = {{}} end }}"
+                        )
+                        .expect("write to String");
+                    }
                     writeln!(
                         out,
                         "  steps[#steps + 1] = {{ kind = \"advance\", ticks = {ticks} }}"
@@ -1156,10 +1621,10 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
             StepIr::BindSummon {
                 actor,
                 owner,
+                ability_key,
                 unit_key,
                 ordinal,
-                ..
-            } => emit_summon_binding(out, actor, owner, unit_key, *ordinal),
+            } => emit_summon_binding(out, actor, owner, ability_key, unit_key, *ordinal),
             StepIr::BindIllusion {
                 actor,
                 owner,
@@ -1293,10 +1758,23 @@ end
     );
 }
 
-/// Binds the `ordinal`-th (by entity index) live unit named `unit_key` that `owner` owns, waiting
-/// up to 90 ticks for it; the case errors when it never appears, it never spawns a substitute.
-fn emit_summon_binding(out: &mut String, actor: &str, owner: &str, unit_key: &str, ordinal: u8) {
-    let (actor, owner, key) = (lua_str(actor), lua_str(owner), lua_str(unit_key));
+/// Binds the `ordinal`-th (by entity index) live unit named `unit_key` summoned by `owner`
+/// (optionally filtered by `ability_key`), waiting up to 90 ticks; matches entity identity
+/// without conflating ownerless `-1` players.
+fn emit_summon_binding(
+    out: &mut String,
+    actor: &str,
+    owner: &str,
+    ability_key: &str,
+    unit_key: &str,
+    ordinal: u8,
+) {
+    let (actor, owner, ab_key, key) = (
+        lua_str(actor),
+        lua_str(owner),
+        lua_str(ability_key),
+        lua_str(unit_key),
+    );
     let index = u16::from(ordinal) + 1;
     writeln!(
         out,
@@ -1305,6 +1783,9 @@ fn emit_summon_binding(out: &mut String, actor: &str, owner: &str, unit_key: &st
     .expect("write to String");
     writeln!(out, "    done = function(ctx)").expect("write to String");
     writeln!(out, "      local owner = actors[{owner}]").expect("write to String");
+    writeln!(out, "      if not safe_valid(owner) then return false end").expect("write to String");
+    writeln!(out, "      local owner_pid = owner:GetPlayerOwnerID()").expect("write to String");
+    writeln!(out, "      local want_ab = {ab_key}").expect("write to String");
     writeln!(out, "      local matches = {{}}").expect("write to String");
     writeln!(
         out,
@@ -1312,8 +1793,30 @@ fn emit_summon_binding(out: &mut String, actor: &str, owner: &str, unit_key: &st
     ).expect("write to String");
     writeln!(
         out,
-        "        if u ~= owner and u:GetUnitName() == {key} and (u:GetOwnerEntity() == owner or u:GetPlayerOwnerID() == owner:GetPlayerOwnerID()) then matches[#matches + 1] = u end"
-    ).expect("write to String");
+        "        if u ~= owner and u:GetUnitName() == {key} then"
+    )
+    .expect("write to String");
+    writeln!(
+        out,
+        "          local mk = u:FindModifierByName(\"modifier_kill\")"
+    )
+    .expect("write to String");
+    writeln!(
+        out,
+        "          local owned = (u:GetOwner() == owner) or (u:GetOwnerEntity() == owner) or (mk ~= nil and mk:GetCaster() == owner) or (owner_pid ~= nil and owner_pid >= 0 and u:GetPlayerOwnerID() == owner_pid)"
+    )
+    .expect("write to String");
+    writeln!(
+        out,
+        "          local ab_ok = true; if want_ab ~= \"\" and mk ~= nil then local ma = mk:GetAbility(); if safe_valid(ma) and ma.GetAbilityName then ab_ok = (ma:GetAbilityName() == want_ab) end end"
+    )
+    .expect("write to String");
+    writeln!(
+        out,
+        "          if owned and ab_ok then matches[#matches + 1] = u end"
+    )
+    .expect("write to String");
+    writeln!(out, "        end").expect("write to String");
     writeln!(out, "      end").expect("write to String");
     writeln!(
         out,
@@ -1338,7 +1841,7 @@ fn emit_summon_binding(out: &mut String, actor: &str, owner: &str, unit_key: &st
 }
 
 /// Binds the `ordinal`-th (by entity index) live illusion of `owner`'s hero, waiting up to 30
-/// ticks for it; the case errors when it never appears.
+/// ticks for it; matches via `modifier_illusion:GetCaster() == owner` or valid `pid >= 0`.
 fn emit_illusion_binding(out: &mut String, actor: &str, owner: &str, ordinal: u8) {
     let (actor, owner) = (lua_str(actor), lua_str(owner));
     let index = u16::from(ordinal) + 1;
@@ -1349,6 +1852,8 @@ fn emit_illusion_binding(out: &mut String, actor: &str, owner: &str, ordinal: u8
     .expect("write to String");
     writeln!(out, "    done = function(ctx)").expect("write to String");
     writeln!(out, "      local owner = actors[{owner}]").expect("write to String");
+    writeln!(out, "      if not safe_valid(owner) then return false end").expect("write to String");
+    writeln!(out, "      local owner_pid = owner:GetPlayerOwnerID()").expect("write to String");
     writeln!(out, "      local matches = {{}}").expect("write to String");
     writeln!(
         out,
@@ -1356,8 +1861,22 @@ fn emit_illusion_binding(out: &mut String, actor: &str, owner: &str, ordinal: u8
     ).expect("write to String");
     writeln!(
         out,
-        "        if u ~= owner and u:IsIllusion() and u:GetUnitName() == owner:GetUnitName() and u:GetPlayerOwnerID() == owner:GetPlayerOwnerID() then matches[#matches + 1] = u end"
-    ).expect("write to String");
+        "        if u ~= owner and u:IsIllusion() and u:GetUnitName() == owner:GetUnitName() then"
+    )
+    .expect("write to String");
+    writeln!(
+        out,
+        "          local im = u:FindModifierByName(\"modifier_illusion\")"
+    )
+    .expect("write to String");
+    writeln!(
+        out,
+        "          local owned = (im ~= nil and im:GetCaster() == owner) or (u:GetOwner() == owner) or (u:GetOwnerEntity() == owner) or (owner_pid ~= nil and owner_pid >= 0 and u:GetPlayerOwnerID() == owner_pid)"
+    )
+    .expect("write to String");
+    writeln!(out, "          if owned then matches[#matches + 1] = u end")
+        .expect("write to String");
+    writeln!(out, "        end").expect("write to String");
     writeln!(out, "      end").expect("write to String");
     writeln!(
         out,
@@ -1398,7 +1917,17 @@ fn emit_courier_binding(out: &mut String, actor: &str, owner: &str) {
     writeln!(out, "    local ctrl = owner:GetPlayerOwner()").expect("write to String");
     writeln!(
         out,
-        "    local c = ctrl and ctrl:SpawnCourierAtPosition(owner:GetAbsOrigin()) or nil"
+        "    if ctrl == nil then ctrl, pid = ensure_seat_owner(owner:GetTeamNumber(), 0) end"
+    )
+    .expect("write to String");
+    writeln!(
+        out,
+        "    local fpos = find_team_fountain_pos(owner:GetTeamNumber())"
+    )
+    .expect("write to String");
+    writeln!(
+        out,
+        "    local c = ctrl and ctrl:SpawnCourierAtPosition(fpos) or nil"
     )
     .expect("write to String");
     writeln!(
@@ -1406,7 +1935,11 @@ fn emit_courier_binding(out: &mut String, actor: &str, owner: &str) {
         "    if not safe_valid(c) then error(\"courier spawn failed\") end"
     )
     .expect("write to String");
-    writeln!(out, "    c:SetControllableByPlayer(pid, true)").expect("write to String");
+    writeln!(
+        out,
+        "    if pid ~= nil and pid >= 0 then c:SetControllableByPlayer(pid, true) end"
+    )
+    .expect("write to String");
     writeln!(
         out,
         "    actors[{actor}] = c; ent_to_actor[c:entindex()] = {actor}; damage_taken[{actor}] = 0; spawned[#spawned + 1] = c"
@@ -1520,11 +2053,11 @@ fn emit_wait_step(out: &mut String, event: &WaitEventIr, max_ticks: u32, comment
             let ak = lua_str(ability_key);
             writeln!(
                 out,
-                "    init = function(ctx) local u = actors[{a}]; local ab = safe_valid(u) and u:FindAbilityByName({ak}) or nil; local sk = {a} .. \":\" .. {ak}; local sn = pre_cast_snap[sk]; pre_cast_snap[sk] = nil; ctx.ent = sn and sn.ent or (ab and ab:entindex() or nil); ctx.base_cd = sn and sn.cd or (ab and ab:GetCooldownTimeRemaining() or 0); ctx.base_mana = sn and sn.mana or (safe_alive(u) and u:GetMana() or 0); ctx.saw_phase = false end,"
+                "    init = function(ctx) local u = actors[{a}]; local ab = safe_valid(u) and u:FindAbilityByName({ak}) or nil; local sk = {a} .. \":\" .. {ak}; local sn = pre_cast_snap[sk]; pre_cast_snap[sk] = nil; ctx.ent = sn and sn.ent or (ab and ab:entindex() or nil); ctx.base_cd = sn and sn.cd or (ab and ab:GetCooldownTimeRemaining() or 0); ctx.base_mana = sn and sn.mana or (safe_alive(u) and u:GetMana() or 0); ctx.base_ev_seq = sn and sn.ev_seq or get_ability_ev_seq(u, {ak}); ctx.base_fin_seq = sn and sn.fin_seq or get_channel_fin_seq(u, {ak}); ctx.saw_phase = false end,"
             ).expect("write to String");
             writeln!(
                 out,
-                "    done = function(ctx) local u = actors[{a}]; if not safe_valid(u) then return false end; local ab = nil; if ctx.ent ~= nil then ab = EntIndexToHScript(ctx.ent) else ab = u:FindAbilityByName({ak}) end; if not safe_valid(ab) then return false end; if ab:IsInAbilityPhase() then ctx.saw_phase = true end; if ab:GetCooldownTimeRemaining() > ctx.base_cd + 0.05 then return true end; if ctx.saw_phase and not ab:IsInAbilityPhase() and not u:IsChanneling() then return true end; if u:GetMana() < ctx.base_mana - 1 then return true end; return false end,"
+                "    done = function(ctx) local u = actors[{a}]; if not safe_valid(u) then return false end; local ab = nil; if ctx.ent ~= nil then ab = EntIndexToHScript(ctx.ent) else ab = u:FindAbilityByName({ak}) end; if not safe_valid(ab) then return false end; if ab:IsInAbilityPhase() then ctx.saw_phase = true end; if get_channel_fin_seq(u, {ak}) > ctx.base_fin_seq then return true end; if get_ability_ev_seq(u, {ak}) > ctx.base_ev_seq and not ab:IsChanneling() then return true end; if ab:GetCooldownTimeRemaining() > ctx.base_cd + 0.05 then return true end; if ctx.saw_phase and not ab:IsInAbilityPhase() and not u:IsChanneling() then return true end; if u:GetMana() < ctx.base_mana - 1 then return true end; return false end,"
             ).expect("write to String");
         }
         WaitEventIr::ItemUsed { actor, item_key } => {
@@ -1532,11 +2065,11 @@ fn emit_wait_step(out: &mut String, event: &WaitEventIr, max_ticks: u32, comment
             let ik = lua_str(item_key);
             writeln!(
                 out,
-                "    init = function(ctx) local u = actors[{a}]; local it = find_item_by_name(u, {ik}); local sk = {a} .. \":\" .. {ik}; local sn = pre_item_snap[sk]; pre_item_snap[sk] = nil; if sn ~= nil then ctx.existed = sn.existed; ctx.ent = sn.ent; ctx.base_cd = sn.cd; ctx.base_ch = sn.ch else ctx.existed = (it ~= nil); ctx.ent = it and it:entindex() or nil; ctx.base_cd = it and it:GetCooldownTimeRemaining() or 0; ctx.base_ch = it and it:GetCurrentCharges() or 0 end end,"
+                "    init = function(ctx) local u = actors[{a}]; local it = find_item_by_name(u, {ik}); local sk = {a} .. \":\" .. {ik}; local sn = pre_item_snap[sk]; pre_item_snap[sk] = nil; if sn ~= nil then ctx.existed = sn.existed; ctx.ent = sn.ent; ctx.base_cd = sn.cd; ctx.base_ch = sn.ch; ctx.base_ev_seq = sn.ev_seq or get_ability_ev_seq(u, {ik}) else ctx.existed = (it ~= nil); ctx.ent = it and it:entindex() or nil; ctx.base_cd = it and it:GetCooldownTimeRemaining() or 0; ctx.base_ch = it and it:GetCurrentCharges() or 0; ctx.base_ev_seq = get_ability_ev_seq(u, {ik}) end end,"
             ).expect("write to String");
             writeln!(
                 out,
-                "    done = function(ctx) local u = actors[{a}]; if not safe_valid(u) then return false end; local it = nil; if ctx.ent ~= nil then it = EntIndexToHScript(ctx.ent) else it = find_item_by_name(u, {ik}) end; if ctx.existed and (it == nil or not safe_valid(it) or not item_in_inventory(u, it)) then return true end; if safe_valid(it) and (it:GetCooldownTimeRemaining() > ctx.base_cd + 0.05 or it:GetCurrentCharges() < ctx.base_ch) then return true end; return false end,"
+                "    done = function(ctx) local u = actors[{a}]; if not safe_valid(u) then return false end; local it = nil; if ctx.ent ~= nil then it = EntIndexToHScript(ctx.ent) else it = find_item_by_name(u, {ik}) end; if get_ability_ev_seq(u, {ik}) > ctx.base_ev_seq then return true end; if ctx.existed and (it == nil or not safe_valid(it) or not item_in_inventory(u, it)) then return true end; if safe_valid(it) and (it:GetCooldownTimeRemaining() > ctx.base_cd + 0.05 or it:GetCurrentCharges() < ctx.base_ch) then return true end; return false end,"
             ).expect("write to String");
         }
         WaitEventIr::Arrived { actor, pos, radius } => {
@@ -1583,32 +2116,46 @@ fn emit_hero_setup(out: &mut String, h: &HeroSetupIr, team_slot: usize, comments
     }
     writeln!(out, "    do").expect("write to String");
     writeln!(out, "      local p = {pos}").expect("write to String");
+    writeln!(
+        out,
+        "      local owner, ctrl_pid = ensure_seat_owner({team}, {team_slot})"
+    )
+    .expect("write to String");
     if h.teleport_requires_halt {
-        writeln!(
-            out,
-            "      local owner = ensure_seat_owner({team}, {team_slot})"
-        )
-        .expect("write to String");
         writeln!(
             out,
             "      local u = CreateUnitByName({key}, p, true, nil, owner, {team})"
         )
         .expect("write to String");
     } else {
-        // Probe P-01: `dota_player_teleport_requires_halt` is a client-only convar; an ownerless
-        // hero cancels teleport channels on incoming orders on dedicated server.
+        // `dota_player_teleport_requires_halt` is client-only; an ownerless hero cancels
+        // teleport channels on incoming orders on dedicated server while still retaining a real
+        // team controlling player for hero-owned spells and neutral casts.
         writeln!(
             out,
             "      local u = CreateUnitByName({key}, p, true, nil, nil, {team})"
         )
         .expect("write to String");
     }
+    writeln!(
+        out,
+        "      if ctrl_pid ~= nil and ctrl_pid >= 0 then u:SetControllableByPlayer(ctrl_pid, true) end"
+    )
+    .expect("write to String");
     writeln!(out, "      spawned[#spawned + 1] = u").expect("write to String");
     writeln!(out, "      place_exact({id}, u, p)").expect("write to String");
-    writeln!(out, "      u:SetIdleAcquire(false)").expect("write to String");
+    let idle_acq = if h.no_auto_attack { "false" } else { "true" };
+    writeln!(out, "      u:SetIdleAcquire({idle_acq})").expect("write to String");
     writeln!(out, "      actors[{id}] = u").expect("write to String");
     writeln!(out, "      ent_to_actor[u:entindex()] = {id}").expect("write to String");
     writeln!(out, "      damage_taken[{id}] = 0").expect("write to String");
+    let init_rel = h.reliable_gold.unwrap_or(0).max(0);
+    let init_unrel = h.gold.unwrap_or(0).max(0);
+    writeln!(
+        out,
+        "      if ctrl_pid ~= nil and ctrl_pid >= 0 and PlayerResource then PlayerResource:SetGold(ctrl_pid, {init_rel}, true); PlayerResource:SetGold(ctrl_pid, {init_unrel}, false) end"
+    )
+    .expect("write to String");
     if h.level > 1 {
         writeln!(
             out,
@@ -1701,11 +2248,14 @@ fn emit_hero_setup(out: &mut String, h: &HeroSetupIr, team_slot: usize, comments
     if h.held {
         writeln!(out, "      u:Hold()").expect("write to String");
     }
-    if let Some(deg) = h.facing_deg {
-        let (fx, fy) = deg_to_forward_xy(deg);
-        writeln!(out, "      u:SetForwardVector(Vector({fx:.5}, {fy:.5}, 0))")
-            .expect("write to String");
-    }
+    // Always set forward vector AFTER `u:Hold()`, because `Hold()` rotates a unit east unless
+    // facing is explicitly restored to `h.facing_deg` or the team's default spawn facing.
+    let facing_deg = h.facing_deg.unwrap_or_else(|| {
+        angle_to_deg(dotaoss_core::rules::hero_spawn_facing(ir_to_team(h.team)))
+    });
+    let (fx, fy) = deg_to_forward_xy(facing_deg);
+    writeln!(out, "      u:SetForwardVector(Vector({fx:.5}, {fy:.5}, 0))")
+        .expect("write to String");
     // Restore full vitals after leveling/items before applying explicit vitals overrides.
     writeln!(out, "      u:SetHealth(u:GetMaxHealth())").expect("write to String");
     writeln!(out, "      u:SetMana(u:GetMaxMana())").expect("write to String");
@@ -1772,21 +2322,22 @@ fn emit_hero_post_modifiers(out: &mut String, h: &HeroSetupIr, all_heroes: &[Her
                 let mname = lua_str(dota_control_modifier(*control));
                 writeln!(
                     out,
-                    "      u:AddNewModifier(foe, nil, {mname}, {{duration = {duration_secs:.3}}})"
+                    "      add_item_backed_modifier(u, foe, {mname}, {duration_secs:.3})"
                 )
                 .expect("write to String");
             }
             ModifierSetupIr::SpellImmunity { duration_secs } => {
                 writeln!(
                     out,
-                    "      u:AddNewModifier(u, nil, \"modifier_black_king_bar_immune\", {{duration = {duration_secs:.3}}})"
+                    "      add_item_backed_modifier(u, u, \"modifier_black_king_bar_immune\", {duration_secs:.3})"
                 ).expect("write to String");
             }
             ModifierSetupIr::Invulnerable => {
                 writeln!(
                     out,
-                    "      u:AddNewModifier(u, nil, \"modifier_invulnerable\", {{duration = 600.0}})"
-                ).expect("write to String");
+                    "      u:AddNewModifier(u, nil, \"lm_take_no_damage\", {{}})"
+                )
+                .expect("write to String");
             }
             ModifierSetupIr::RawModifier {
                 modifier_key,
@@ -1795,7 +2346,7 @@ fn emit_hero_post_modifiers(out: &mut String, h: &HeroSetupIr, all_heroes: &[Her
                 let mname = lua_str(modifier_key);
                 writeln!(
                     out,
-                    "      u:AddNewModifier(foe, nil, {mname}, {{duration = {duration_secs:.3}}})"
+                    "      add_item_backed_modifier(u, foe, {mname}, {duration_secs:.3})"
                 )
                 .expect("write to String");
             }
@@ -1846,341 +2397,7 @@ fn emit_order(
     expect_rejected: Option<bool>,
     comments: bool,
 ) {
-    let a = lua_str(actor);
-    if comments {
-        writeln!(out, "    -- Order({actor}): {order:?}").expect("write to String");
-    }
-    writeln!(out, "    do").expect("write to String");
-    writeln!(out, "      local u = actors[{a}]").expect("write to String");
-    writeln!(
-        out,
-        r#"      if not safe_valid(u) then error("order actor unavailable") end"#
-    )
-    .expect("write to String");
-    writeln!(out, "      last_order_rejected[{a}] = nil").expect("write to String");
-    writeln!(out, "        snap_pre_order_dmg()").expect("write to String");
-    writeln!(out, "        local obs = nil").expect("write to String");
-    match order {
-        OrderIr::MoveTo { pos } => {
-            let p = lua_vec(*pos);
-            writeln!(out, "        obs = order_state(u, \"move\", nil, nil)")
-                .expect("write to String");
-            writeln!(
-                out,
-                "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_MOVE_TO_POSITION, Position = {p}, Queue = false}})"
-            ).expect("write to String");
-        }
-        OrderIr::AttackUnit { target } => {
-            let t = lua_str(target);
-            writeln!(out, "        local tgt = actors[{t}]").expect("write to String");
-            writeln!(out, "        obs = order_state(u, \"attack\", nil, nil)")
-                .expect("write to String");
-            writeln!(
-                out,
-                "        if not safe_valid(tgt) then error(\"missing order target\") end; ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_ATTACK_TARGET, TargetIndex = tgt:entindex(), Queue = false}})"
-            ).expect("write to String");
-        }
-        OrderIr::AttackMove { pos } => {
-            let p = lua_vec(*pos);
-            writeln!(out, "        obs = order_state(u, \"attack\", nil, nil)")
-                .expect("write to String");
-            writeln!(
-                out,
-                "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_ATTACK_MOVE, Position = {p}, Queue = false}})"
-            ).expect("write to String");
-        }
-        OrderIr::Stop => {
-            writeln!(
-                out,
-                "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_STOP, Queue = false}})"
-            ).expect("write to String");
-        }
-        OrderIr::Hold => {
-            writeln!(
-                out,
-                "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_HOLD_POSITION, Queue = false}})"
-            ).expect("write to String");
-        }
-        OrderIr::CastNoTarget { ability_key } => {
-            let ak = lua_str(ability_key);
-            writeln!(out, "        local ab = u:FindAbilityByName({ak})").expect("write to String");
-            writeln!(
-                out,
-                "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ ent = ab and ab:entindex() or nil, cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0 }}"
-            ).expect("write to String");
-            writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)")
-                .expect("write to String");
-            writeln!(
-                out,
-                "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_NO_TARGET, AbilityIndex = ab:entindex(), Queue = false}})"
-            ).expect("write to String");
-        }
-        OrderIr::CastTarget {
-            ability_key,
-            target,
-        } => {
-            let ak = lua_str(ability_key);
-            let t = lua_str(target);
-            writeln!(out, "        local ab = u:FindAbilityByName({ak})").expect("write to String");
-            writeln!(
-                out,
-                "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ ent = ab and ab:entindex() or nil, cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0 }}"
-            ).expect("write to String");
-            writeln!(out, "        local tgt = actors[{t}]").expect("write to String");
-            writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)")
-                .expect("write to String");
-            writeln!(
-                out,
-                "        if not safe_valid(tgt) then error(\"missing order target\") end; ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_TARGET, TargetIndex = tgt:entindex(), AbilityIndex = ab:entindex(), Queue = false}})"
-            ).expect("write to String");
-        }
-        OrderIr::CastPoint { ability_key, pos } => {
-            let ak = lua_str(ability_key);
-            let p = lua_vec(*pos);
-            writeln!(out, "        local ab = u:FindAbilityByName({ak})").expect("write to String");
-            writeln!(
-                out,
-                "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ ent = ab and ab:entindex() or nil, cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0 }}"
-            ).expect("write to String");
-            writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)")
-                .expect("write to String");
-            // An ability that targets trees is cast on the tree at the point, as a player clicks it.
-            writeln!(
-                out,
-                "        local tree = nil; if math.floor(ab:GetAbilityTargetType() / DOTA_UNIT_TARGET_TREE) % 2 == 1 then for _, t in ipairs(GridNav:GetAllTreesAroundPoint({p}, 64, true)) do if tree == nil or (t:GetAbsOrigin() - {p}):Length2D() < (tree:GetAbsOrigin() - {p}):Length2D() then tree = t end end end"
-            ).expect("write to String");
-            writeln!(
-                out,
-                "        if tree then ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_TARGET_TREE, TargetIndex = GetTreeIdForEntityIndex(tree:entindex()), AbilityIndex = ab:entindex(), Queue = false}})"
-            ).expect("write to String");
-            writeln!(
-                out,
-                "        else ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_POSITION, Position = {p}, AbilityIndex = ab:entindex(), Queue = false}}) end"
-            ).expect("write to String");
-        }
-        // Note (R-07): on Dota 7.42a dedicated server, VScript `ExecuteOrderFromTable` leaves
-        // `DOTA_UNIT_ORDER_VECTOR_TARGET_POSITION` at map origin `(0, 0, 0)` regardless of
-        // ownership or player controller; vector-cast scenarios must align along the ray toward
-        // `(0, 0)` when verifying against live Dota.
-        OrderIr::CastVector {
-            ability_key,
-            start,
-            end,
-        } => {
-            let ak = lua_str(ability_key);
-            let ps = lua_vec(*start);
-            let pe = lua_vec(*end);
-            writeln!(out, "        local ab = u:FindAbilityByName({ak})").expect("write to String");
-            writeln!(
-                out,
-                "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ ent = ab and ab:entindex() or nil, cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0 }}"
-            ).expect("write to String");
-            writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)")
-                .expect("write to String");
-            writeln!(
-                out,
-                "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_VECTOR_TARGET_POSITION, Position = {pe}, AbilityIndex = ab:entindex(), Queue = false}}); ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_POSITION, Position = {ps}, AbilityIndex = ab:entindex(), Queue = false}})"
-            ).expect("write to String");
-        }
-        OrderIr::CastVectorUnit {
-            ability_key,
-            target,
-            end,
-        } => {
-            let ak = lua_str(ability_key);
-            let t = lua_str(target);
-            let pe = lua_vec(*end);
-            writeln!(out, "        local ab = u:FindAbilityByName({ak})").expect("write to String");
-            writeln!(
-                out,
-                "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ ent = ab and ab:entindex() or nil, cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0 }}"
-            ).expect("write to String");
-            writeln!(out, "        local tgt = actors[{t}]").expect("write to String");
-            writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)")
-                .expect("write to String");
-            writeln!(
-                out,
-                "        if not safe_valid(tgt) then error(\"missing order target\") end; ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_VECTOR_TARGET_POSITION, Position = {pe}, AbilityIndex = ab:entindex(), Queue = false}}); ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_TARGET, TargetIndex = tgt:entindex(), AbilityIndex = ab:entindex(), Queue = false}})"
-            ).expect("write to String");
-        }
-        OrderIr::UseItemNoTarget { item_key } => {
-            let ik = lua_str(item_key);
-            let order_type = if is_toggle_item(item_key) {
-                "DOTA_UNIT_ORDER_CAST_TOGGLE"
-            } else {
-                "DOTA_UNIT_ORDER_CAST_NO_TARGET"
-            };
-            writeln!(out, "        local it = find_item_by_name(u, {ik})")
-                .expect("write to String");
-            writeln!(
-                out,
-                "        pre_item_snap[{a} .. \":\" .. {ik}] = {{ existed = (it ~= nil), ent = it and it:entindex() or nil, cd = it and it:GetCooldownTimeRemaining() or 0, ch = it and it:GetCurrentCharges() or 0 }}"
-            ).expect("write to String");
-            writeln!(out, "        obs = order_state(u, \"item\", it, nil)")
-                .expect("write to String");
-            writeln!(
-                out,
-                "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = {order_type}, AbilityIndex = it:entindex(), Queue = false}})"
-            ).expect("write to String");
-        }
-        OrderIr::UseItemTarget { item_key, target } => {
-            let ik = lua_str(item_key);
-            let t = lua_str(target);
-            writeln!(out, "        local it = find_item_by_name(u, {ik})")
-                .expect("write to String");
-            writeln!(
-                out,
-                "        pre_item_snap[{a} .. \":\" .. {ik}] = {{ existed = (it ~= nil), ent = it and it:entindex() or nil, cd = it and it:GetCooldownTimeRemaining() or 0, ch = it and it:GetCurrentCharges() or 0 }}"
-            ).expect("write to String");
-            writeln!(out, "        local tgt = actors[{t}]").expect("write to String");
-            writeln!(out, "        obs = order_state(u, \"item\", it, nil)")
-                .expect("write to String");
-            writeln!(
-                out,
-                "        if not safe_valid(tgt) then error(\"missing order target\") end; ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_TARGET, TargetIndex = tgt:entindex(), AbilityIndex = it:entindex(), Queue = false}})"
-            ).expect("write to String");
-        }
-        OrderIr::UseItemPoint { item_key, pos } => {
-            let ik = lua_str(item_key);
-            let p = lua_vec(*pos);
-            writeln!(out, "        local it = find_item_by_name(u, {ik})")
-                .expect("write to String");
-            writeln!(
-                out,
-                "        pre_item_snap[{a} .. \":\" .. {ik}] = {{ existed = (it ~= nil), ent = it and it:entindex() or nil, cd = it and it:GetCooldownTimeRemaining() or 0, ch = it and it:GetCurrentCharges() or 0 }}"
-            ).expect("write to String");
-            writeln!(out, "        obs = order_state(u, \"item\", it, nil)")
-                .expect("write to String");
-            writeln!(
-                out,
-                "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_POSITION, Position = {p}, AbilityIndex = it:entindex(), Queue = false}})"
-            ).expect("write to String");
-        }
-        OrderIr::ToggleAbility { ability_key } => {
-            let ak = lua_str(ability_key);
-            writeln!(out, "        local ab = u:FindAbilityByName({ak})").expect("write to String");
-            writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)")
-                .expect("write to String");
-            writeln!(
-                out,
-                "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_TOGGLE, AbilityIndex = ab:entindex(), Queue = false}})"
-            ).expect("write to String");
-        }
-        OrderIr::ToggleAuto { ability_key } => {
-            let ak = lua_str(ability_key);
-            writeln!(out, "        local ab = u:FindAbilityByName({ak})").expect("write to String");
-            writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)")
-                .expect("write to String");
-            writeln!(
-                out,
-                "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_TOGGLE_AUTO, AbilityIndex = ab:entindex(), Queue = false}})"
-            ).expect("write to String");
-        }
-        OrderIr::ToggleItem { item_key } => {
-            let ik = lua_str(item_key);
-            writeln!(out, "        local it = find_item_by_name(u, {ik})")
-                .expect("write to String");
-            writeln!(
-                out,
-                "        pre_item_snap[{a} .. \":\" .. {ik}] = {{ existed = (it ~= nil), ent = it and it:entindex() or nil, cd = it and it:GetCooldownTimeRemaining() or 0, ch = it and it:GetCurrentCharges() or 0 }}"
-            ).expect("write to String");
-            writeln!(out, "        obs = order_state(u, \"item\", it, nil)")
-                .expect("write to String");
-            writeln!(
-                out,
-                "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_TOGGLE, AbilityIndex = it:entindex(), Queue = false}})"
-            ).expect("write to String");
-        }
-        OrderIr::LearnAbility { ability_key } => {
-            let ak = lua_str(ability_key);
-            writeln!(out, "        local ab = u:FindAbilityByName({ak})").expect("write to String");
-            writeln!(out, "        obs = order_state(u, \"learn\", ab, nil)")
-                .expect("write to String");
-            writeln!(
-                out,
-                "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_TRAIN_ABILITY, AbilityIndex = ab:entindex(), PlayerID = u:GetPlayerOwnerID(), Queue = false}})"
-            ).expect("write to String");
-        }
-        OrderIr::LearnTalent { talent_key } => {
-            let tk = lua_str(talent_key);
-            writeln!(out, "        local t = u:FindAbilityByName({tk})").expect("write to String");
-            writeln!(out, "        obs = order_state(u, \"learn\", t, nil)")
-                .expect("write to String");
-            writeln!(
-                out,
-                "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_TRAIN_ABILITY, AbilityIndex = t:entindex(), PlayerID = u:GetPlayerOwnerID(), Queue = false}})"
-            ).expect("write to String");
-        }
-        OrderIr::BuyItem { item_key } => {
-            // Dota's purchase order takes a numeric item id VScript cannot look up by name: the
-            // purchase is the order's rule instead, gold for the item's cost.
-            let ik = lua_str(item_key);
-            writeln!(out, "        obs = order_state(u, \"buy\", nil, {ik})")
-                .expect("write to String");
-            writeln!(
-                out,
-                "        local cost = GetItemCost({ik}); local pid = u:GetPlayerOwnerID(); if pid >= 0 and PlayerResource:GetGold(pid) >= cost then PlayerResource:SpendGold(pid, cost, DOTA_ModifyGold_PurchaseItem); u:AddItemByName({ik}) end"
-            ).expect("write to String");
-        }
-        OrderIr::SellItem { item_key } => {
-            let ik = lua_str(item_key);
-            writeln!(out, "        local it = find_item_by_name(u, {ik})")
-                .expect("write to String");
-            writeln!(out, "        obs = order_state(u, \"sell\", it, {ik})")
-                .expect("write to String");
-            writeln!(
-                out,
-                "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_SELL_ITEM, AbilityIndex = it:entindex(), PlayerID = u:GetPlayerOwnerID(), Queue = false}})"
-            ).expect("write to String");
-        }
-        OrderIr::DropItem { item_key, pos } => {
-            let ik = lua_str(item_key);
-            let p = lua_vec(*pos);
-            writeln!(out, "        local it = find_item_by_name(u, {ik})")
-                .expect("write to String");
-            writeln!(out, "        obs = order_state(u, \"drop\", it, {ik})")
-                .expect("write to String");
-            writeln!(
-                out,
-                "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_DROP_ITEM, AbilityIndex = it:entindex(), Position = {p}, PlayerID = u:GetPlayerOwnerID(), Queue = false}})"
-            ).expect("write to String");
-        }
-        OrderIr::GiveItem { item_key, target } => {
-            let (ik, t) = (lua_str(item_key), lua_str(target));
-            writeln!(
-                out,
-                "        local it, tgt = find_item_by_name(u, {ik}), actors[{t}]"
-            )
-            .expect("write to String");
-            writeln!(out, "        obs = order_state(u, \"drop\", it, {ik})")
-                .expect("write to String");
-            writeln!(
-                out,
-                "        if not safe_valid(tgt) then error(\"missing order target\") end; ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_GIVE_ITEM, TargetIndex = tgt:entindex(), AbilityIndex = it:entindex(), PlayerID = u:GetPlayerOwnerID(), Queue = false}})"
-            ).expect("write to String");
-        }
-        OrderIr::SwapItems { from_slot, to_slot } => {
-            writeln!(out, "        local it = u:GetItemInSlot({from_slot})")
-                .expect("write to String");
-            writeln!(out, "        obs = order_state(u, \"swap\", it, nil)")
-                .expect("write to String");
-            writeln!(
-                out,
-                "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_MOVE_ITEM, AbilityIndex = it:entindex(), TargetIndex = {to_slot}, PlayerID = u:GetPlayerOwnerID(), Queue = false}})"
-            ).expect("write to String");
-        }
-    }
-    // Dota answers an order on the unit's next think.
-    let exp_lua = match expect_rejected {
-        Some(true) => "true",
-        Some(false) => "false",
-        None => "nil",
-    };
-    writeln!(
-        out,
-        "        if obs ~= nil then pending_order_checks[#pending_order_checks + 1] = {{ actor = {a}, unit = u, obs = obs, due = current_tick + 1, expect_rejected = {exp_lua} }} end"
-    ).expect("write to String");
-    writeln!(out, "    end").expect("write to String");
+    emit_order_lua(out, actor, order, expect_rejected, comments);
 }
 
 fn emit_cheat(out: &mut String, op: &CheatOpIr, comments: bool) {
@@ -2257,39 +2474,42 @@ fn emit_cheat(out: &mut String, op: &CheatOpIr, comments: bool) {
             attributed,
         } => {
             let t = lua_str(target);
-            let atk_expr = attacker.as_deref().map_or_else(
-                || format!("actors[{t}]"),
-                |a| format!("actors[{}]", lua_str(a)),
+            let atk = lua_str(
+                attacker
+                    .as_deref()
+                    .expect("validate_cheat guarantees Hit has explicit attacker"),
             );
             let dt = dota_damage_type_const(*kind);
-            // Probe P-05: unattributed hits (`damage_on` / `attacker == None`) must carry
-            // `DOTA_DAMAGE_FLAG_NO_SPELL_AMPLIFICATION` so the victim's own Kaya/spell amp does
-            // not inflate self-attributed `ApplyDamage`.
-            let flags = if attacker.is_none() || !*attributed {
+            // Unattributed hits (`attributed == false`) carry `NO_SPELL_AMPLIFICATION` so the
+            // attacker's Kaya / spell amp does not inflate flat test damage.
+            let flags = if !*attributed {
                 "DOTA_DAMAGE_FLAG_NO_SPELL_AMPLIFICATION"
             } else {
                 "DOTA_DAMAGE_FLAG_NONE"
             };
             writeln!(
                 out,
-                "    do local v = actors[{t}]; local atk = {atk_expr}; if safe_alive(v) and safe_valid(atk) then ApplyDamage({{victim = v, attacker = atk, damage = {amount}, damage_type = {dt}, damage_flags = {flags}}}) end end"
+                "    do local v = actors[{t}]; local atk = actors[{atk}]; if safe_alive(v) and safe_valid(atk) then ApplyDamage({{victim = v, attacker = atk, damage = {amount}, damage_type = {dt}, damage_flags = {flags}}}) end end"
             ).expect("write to String");
         }
         CheatOpIr::ResetCooldowns {
             actor,
+            spells,
             restore_vitals,
         } => {
             let a = lua_str(actor);
             writeln!(out, "    do local u = actors[{a}]; if safe_valid(u) then")
                 .expect("write to String");
-            writeln!(
-                out,
-                "      for i = 0, u:GetAbilityCount() - 1 do local ab = u:GetAbilityByIndex(i); if ab then ab:EndCooldown() end end"
-            ).expect("write to String");
-            writeln!(
-                out,
-                "      for slot = 0, 16 do local it = u:GetItemInSlot(slot); if it then it:EndCooldown() end end"
-            ).expect("write to String");
+            if *spells {
+                writeln!(
+                    out,
+                    "      for i = 0, u:GetAbilityCount() - 1 do local ab = u:GetAbilityByIndex(i); if ab then ab:EndCooldown() end end"
+                ).expect("write to String");
+                writeln!(
+                    out,
+                    "      for i = 1, #ALL_SLOTS do local it = u:GetItemInSlot(ALL_SLOTS[i]); if it then it:EndCooldown() end end"
+                ).expect("write to String");
+            }
             if *restore_vitals {
                 writeln!(
                     out,
@@ -2298,6 +2518,66 @@ fn emit_cheat(out: &mut String, op: &CheatOpIr, comments: bool) {
             }
             writeln!(out, "    end end").expect("write to String");
         }
+        CheatOpIr::RefreshAll => {
+            writeln!(
+                out,
+                "    for _, u in pairs(actors) do if safe_valid(u) and u.GetAbilityCount then for i = 0, u:GetAbilityCount() - 1 do local ab = u:GetAbilityByIndex(i); if ab then ab:EndCooldown() end end; for i = 1, #ALL_SLOTS do local it = u:GetItemInSlot(ALL_SLOTS[i]); if it then it:EndCooldown() end end; if safe_alive(u) then u:SetHealth(u:GetMaxHealth()); u:SetMana(u:GetMaxMana()) end end end"
+            ).expect("write to String");
+        }
+        CheatOpIr::Gold {
+            actor,
+            amount,
+            reliable,
+        } => {
+            let a = lua_str(actor);
+            let rel = if *reliable { "true" } else { "false" };
+            writeln!(
+                out,
+                "    do local u = actors[{a}]; if safe_valid(u) and PlayerResource then local pid = u:GetPlayerOwnerID(); if pid ~= nil and pid >= 0 then PlayerResource:ModifyGold(pid, {amount}, {rel}, 0) end end end"
+            ).expect("write to String");
+        }
+        CheatOpIr::AddExperience { actor, amount } => {
+            let a = lua_str(actor);
+            writeln!(
+                out,
+                "    do local u = actors[{a}]; if safe_valid(u) and u.AddExperience then u:AddExperience({amount}, DOTA_ModifyXP_Unspecified or 0, false, true) end end"
+            ).expect("write to String");
+        }
+        CheatOpIr::CreepSpawning { on } => {
+            let v = if *on { 0 } else { 1 };
+            writeln!(out, "    Convars:SetInt(\"dota_creeps_no_spawning\", {v})")
+                .expect("write to String");
+            writeln!(
+                out,
+                "    if SendToServerConsole then SendToServerConsole(\"dota_creeps_no_spawning {v}\") end"
+            ).expect("write to String");
+        }
+        CheatOpIr::AllVision { on } => {
+            if *on {
+                writeln!(
+                    out,
+                    "    fow_viewers[#fow_viewers + 1] = {{ DOTA_TEAM_GOODGUYS, AddFOWViewer(DOTA_TEAM_GOODGUYS, anchor, 3000, 600, false) }}"
+                ).expect("write to String");
+                writeln!(
+                    out,
+                    "    fow_viewers[#fow_viewers + 1] = {{ DOTA_TEAM_BADGUYS, AddFOWViewer(DOTA_TEAM_BADGUYS, anchor, 3000, 600, false) }}"
+                ).expect("write to String");
+            } else {
+                writeln!(
+                    out,
+                    "    for _, fv in ipairs(fow_viewers) do if RemoveFOWViewer and fv[2] ~= nil then RemoveFOWViewer(fv[1], fv[2]) end end; fow_viewers = {{}}"
+                ).expect("write to String");
+            }
+        }
+        CheatOpIr::Wtf { on } => {
+            let v = if *on { 1 } else { 0 };
+            writeln!(out, "    Convars:SetInt(\"dota_ability_debug\", {v})")
+                .expect("write to String");
+            writeln!(
+                out,
+                "    if SendToServerConsole then SendToServerConsole(\"dota_ability_debug {v}\") end"
+            ).expect("write to String");
+        }
         CheatOpIr::ApplyControl {
             caster,
             target,
@@ -2305,14 +2585,15 @@ fn emit_cheat(out: &mut String, op: &CheatOpIr, comments: bool) {
             duration_secs,
         } => {
             let t = lua_str(target);
-            let c_expr = caster.as_deref().map_or_else(
-                || format!("actors[{t}]"),
-                |c| format!("actors[{}]", lua_str(c)),
+            let c = lua_str(
+                caster
+                    .as_deref()
+                    .expect("validate_cheat guarantees ApplyControl has explicit caster"),
             );
             let mname = lua_str(dota_control_modifier(*control));
             writeln!(
                 out,
-                "    do local v = actors[{t}]; local c = {c_expr}; if safe_alive(v) then v:AddNewModifier(c, nil, {mname}, {{duration = {duration_secs:.3}}}) end end"
+                "    do local v = actors[{t}]; local c = actors[{c}]; if safe_alive(v) and safe_valid(c) then add_item_backed_modifier(v, c, {mname}, {duration_secs:.3}) end end"
             ).expect("write to String");
         }
         CheatOpIr::ApplySpellImmunity {
@@ -2327,7 +2608,7 @@ fn emit_cheat(out: &mut String, op: &CheatOpIr, comments: bool) {
             );
             writeln!(
                 out,
-                "    do local v = actors[{t}]; local c = {c_expr}; if safe_alive(v) then v:AddNewModifier(c, nil, \"modifier_black_king_bar_immune\", {{duration = {duration_secs:.3}}}) end end"
+                "    do local v = actors[{t}]; local c = {c_expr}; if safe_alive(v) then add_item_backed_modifier(v, c, \"modifier_black_king_bar_immune\", {duration_secs:.3}) end end"
             ).expect("write to String");
         }
         CheatOpIr::GrantItem { actor, item_key } => {
@@ -2393,12 +2674,12 @@ fn emit_cheat(out: &mut String, op: &CheatOpIr, comments: bool) {
             if *on {
                 writeln!(
                     out,
-                    "    do local u = actors[{a}]; if safe_alive(u) then u:AddNewModifier(u, nil, \"modifier_invulnerable\", {{duration = 600.0}}) end end"
+                    "    do local u = actors[{a}]; if safe_alive(u) then u:AddNewModifier(u, nil, \"lm_take_no_damage\", {{}}) end end"
                 ).expect("write to String");
             } else {
                 writeln!(
                     out,
-                    "    do local u = actors[{a}]; if safe_valid(u) then u:RemoveModifierByName(\"modifier_invulnerable\") end end"
+                    "    do local u = actors[{a}]; if safe_valid(u) then u:RemoveModifierByName(\"lm_take_no_damage\") end end"
                 ).expect("write to String");
             }
         }
@@ -2887,7 +3168,7 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             let expected = fixed_to_f64(*expected);
             writeln!(
                 out,
-                "        assert_stat({cp}, {aid}, {actor}, \"armor\", safe_valid(u) and u:GetPhysicalArmorValue(false) or -999, {expected}{bug})"
+                "        assert_armor({cp}, {aid}, {actor}, \"armor\", safe_valid(u) and u:GetPhysicalArmorValue(false) or -999, {expected}{bug})"
             ).expect("write to String");
         }
         AssertionKind::ArmorRange { min, max } => {
@@ -3027,7 +3308,7 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             let bug_only = lua_bug_args(a.expected_dota_bug.as_ref());
             writeln!(
                 out,
-                "        local ab = safe_valid(u) and u:FindAbilityByName({ak}) or nil; if ab == nil then assert_missing_ability({cp}, {aid}, {actor}, {prop}, {exp}, {ak}{bug_only}) else local on = ((ab.GetToggleState and ab:GetToggleState()) or (ab.GetAutoCastState and ab:GetAutoCastState()) or false); assert_bool({cp}, {aid}, {actor}, {prop}, on, {exp}{bug}) end"
+                "        local ab = safe_valid(u) and u:FindAbilityByName({ak}) or nil; if ab == nil then assert_missing_ability({cp}, {aid}, {actor}, {prop}, {exp}, {ak}{bug_only}) else local on = ((ab.GetToggleState and ab:GetToggleState()) or (ab.GetAutoCastState and ab:GetAutoCastState()) or (ab.GetAltCastState and ab:GetAltCastState()) or false); assert_bool({cp}, {aid}, {actor}, {prop}, on, {exp}{bug}) end"
             ).expect("write to String");
         }
         AssertionKind::RuneExists { expected } => {
@@ -3222,7 +3503,7 @@ mod tests {
     }
 
     #[test]
-    fn unattributed_damage_on_emits_no_spell_amplification_flag() {
+    fn missing_attacker_or_caster_fails_compilation_while_unattributed_hit_emits_flag() {
         let seats = [
             Seat::rad(HeroId::ABADDON)
                 .at(ARENA_WEST)
@@ -3236,8 +3517,19 @@ mod tests {
             .build();
         attach_recorder(&mut s, &seats, Some(true));
         s.hero(foe).damage_on(a, 100, DamageKind::Pure);
-        s.hero(foe).hit(a, 50, DamageKind::Pure);
-        let ir = take_ir(s);
+        let missing_atk_ir = take_ir(s);
+        let err = compile_to_vscript(&missing_atk_ir, &VscriptOptions::default())
+            .expect_err("Hit with attacker: None must fail compilation");
+        assert!(err.to_string().contains("explicit attacker"), "{err}");
+
+        let (mut s2, [a2, foe2]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .seats(seats.clone())
+            .build();
+        attach_recorder(&mut s2, &seats, Some(true));
+        s2.hero(foe2).hit_unattributed(a2, 100, DamageKind::Pure);
+        s2.hero(foe2).hit(a2, 50, DamageKind::Pure);
+        let ir = take_ir(s2);
         let lua = compile_to_vscript(&ir, &VscriptOptions::default()).expect("compile lua");
         assert!(
             lua.contains("damage = 100, damage_type = DAMAGE_TYPE_PURE, damage_flags = DOTA_DAMAGE_FLAG_NO_SPELL_AMPLIFICATION"),
@@ -3292,15 +3584,127 @@ mod tests {
 
         let lua = compile_to_vscript(&ir, &VscriptOptions::default()).expect("compile lua");
         assert!(lua.contains("Convars:SetInt(\"dota_all_vision\", 0)"));
-        assert!(lua.contains("Convars:SetInt(\"dota_all_vision\", 1)"));
+        assert!(!lua.contains("Convars:SetInt(\"dota_all_vision\", 1)"));
+        assert!(!lua.contains("AddFOWViewer("));
         assert!(lua.contains("IsLocationVisible(viewer_u:GetTeamNumber(), u:GetAbsOrigin())"));
         assert!(lua.contains("art:SetLevel(2); u:AddItem(art)"));
         assert!(lua.contains(
             "CreateUnitByName(\"npc_dota_hero_lion\", p, true, nil, nil, DOTA_TEAM_GOODGUYS)"
         ));
+        assert!(lua.contains("SetControllableByPlayer(ctrl_pid, true)"));
         assert!(lua.contains("DOTA_UNIT_ORDER_CAST_NO_TARGET"));
         assert!(!lua.contains("DOTA_UNIT_ORDER_CAST_TOGGLE"));
         assert!(lua.contains("MAX_SEATS_PER_TEAM = 24"));
+    }
+
+    #[test]
+    fn oracle_compiler_fixes_cover_items_vision_slots_ethereal_trees_alt_and_cleanup() {
+        use crate::vscript::ir::{
+            ControlKindIr, HeroSetupIr, ModifierSetupIr, Pos2, ScenarioIr, TeamIr,
+        };
+
+        let mut sc = ScenarioIr::new("oracle_fixes_unit_contract");
+        sc.setup.all_vision = true;
+        sc.setup.disable_creeps = false;
+        let mut rad = HeroSetupIr::new(
+            "rad_0",
+            TeamIr::Radiant,
+            "npc_dota_hero_doom_bringer",
+            Pos2::from_vec2(ARENA_WEST),
+        );
+        rad.held = true;
+        rad.no_auto_attack = false;
+        rad.modifiers
+            .push(ModifierSetupIr::SpellImmunity { duration_secs: 6.0 });
+        rad.modifiers.push(ModifierSetupIr::Invulnerable);
+        rad.items.push("item_quelling_blade".into());
+        rad.items.push("item_stonefeather_satchel".into());
+
+        let mut dire = HeroSetupIr::new(
+            "dire_1",
+            TeamIr::Dire,
+            "npc_dota_hero_axe",
+            Pos2::from_vec2(arena_east(300)),
+        );
+        dire.held = true;
+        dire.no_auto_attack = true;
+        dire.modifiers.push(ModifierSetupIr::Control {
+            control: ControlKindIr::Hex,
+            duration_secs: 3.5,
+        });
+        sc.setup.heroes = vec![rad, dire];
+        sc.steps = vec![
+            StepIr::Order {
+                actor: "rad_0".into(),
+                order: OrderIr::ToggleAuto {
+                    ability_key: "doom_bringer_devour".into(),
+                },
+                expect_rejected: Some(false),
+            },
+            StepIr::Order {
+                actor: "rad_0".into(),
+                order: OrderIr::UseItemPoint {
+                    item_key: "item_quelling_blade".into(),
+                    pos: Pos2::from_vec2(arena_east(100)),
+                },
+                expect_rejected: Some(false),
+            },
+            StepIr::Order {
+                actor: "rad_0".into(),
+                order: OrderIr::UseItemNoTarget {
+                    item_key: "item_stonefeather_satchel".into(),
+                },
+                expect_rejected: Some(false),
+            },
+            StepIr::Order {
+                actor: "rad_0".into(),
+                order: OrderIr::BuyItem {
+                    item_key: "item_branches".into(),
+                },
+                expect_rejected: Some(true),
+            },
+        ];
+
+        let lua = compile_to_vscript(&sc, &VscriptOptions::default()).expect("compile lua");
+        assert!(lua.contains("add_item_backed_modifier("));
+        assert!(lua.contains("lm_take_no_damage"));
+        assert!(lua.contains("oracle_damage_listener"));
+        assert!(lua.contains("dota_creeps_no_spawning\", 0"));
+        assert!(!lua.contains("dota_all_vision\", 1"));
+        assert!(lua.contains("AddFOWViewer(DOTA_TEAM_GOODGUYS"));
+        assert!(lua.contains("DOTA_UNIT_ORDER_CAST_TOGGLE_ALT"));
+        assert!(lua.contains("DOTA_UNIT_ORDER_CAST_TARGET_TREE"));
+        assert!(lua.contains("CARRIED_SLOTS = {0, 1, 2, 3, 4, 5, 6, 7, 8, 15, 16, 17}"));
+        assert!(lua.contains("is_ethereal(u)"));
+        assert!(!lua.contains("u:IsAttackImmune()"));
+        assert!(lua.contains("assert_armor("));
+        assert!(lua.contains("4 * float_step(expected) + 1/65536"));
+        assert!(lua.contains("Entities:First()"));
+        assert!(lua.contains("u:SetIdleAcquire(true)"));
+        assert!(lua.contains("u:SetIdleAcquire(false)"));
+        assert!(lua.contains("order_buy_item(u, \"item_branches\", 16, false, nil)"));
+        // Facing restored AFTER u:Hold().
+        let hold_pos = lua.find("u:Hold()").expect("Hold emitted");
+        let fwd_pos = lua[hold_pos..]
+            .find("u:SetForwardVector(")
+            .expect("SetForwardVector emitted after Hold");
+        assert!(fwd_pos > 0);
+
+        // Vector-targeted orders must fail compilation explicitly.
+        let mut vec_sc = sc.clone();
+        vec_sc.steps.push(StepIr::Order {
+            actor: "rad_0".into(),
+            order: OrderIr::CastVector {
+                ability_key: "pangolier_swashbuckle".into(),
+                start: Pos2::from_vec2(ARENA_WEST),
+                end: Pos2::from_vec2(arena_east(200)),
+            },
+            expect_rejected: None,
+        });
+        assert!(
+            compile_to_vscript(&vec_sc, &VscriptOptions::default()).is_err(),
+            "vector-targeted order must fail compilation"
+        );
     }
 
     #[test]
