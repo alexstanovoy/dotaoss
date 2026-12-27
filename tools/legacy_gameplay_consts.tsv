@@ -877,7 +877,6 @@ const	crates/dotaoss_sim/src/game/components/invoker.rs	MAX_INVOKER_FRONTS
 const	crates/dotaoss_sim/src/game/components/invoker.rs	MAX_ORBS
 const	crates/dotaoss_sim/src/game/components/invoker.rs	MAX_ORB_RINGS
 const	crates/dotaoss_sim/src/game/components/invoker.rs	MAX_WALL_CHILLS
-const	crates/dotaoss_sim/src/game/components/item_wave_e.rs	MAX_PENDING_METEORS
 const	crates/dotaoss_sim/src/game/components/jakiro.rs	MAX_DOUBLE_TROUBLE_SHOTS
 const	crates/dotaoss_sim/src/game/components/jakiro.rs	MAX_DUAL_BREATH_FIRES
 const	crates/dotaoss_sim/src/game/components/jakiro.rs	MAX_ICE_PATHS

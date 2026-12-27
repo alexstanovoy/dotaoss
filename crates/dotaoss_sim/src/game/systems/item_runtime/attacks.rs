@@ -355,7 +355,11 @@ impl World {
                     modifier.source,
                     dotaoss_core::Credit::from_option(
                         modifier.inflictor,
-                        dotaoss_core::Credit::World,
+                        if modifier.source.is_some() {
+                            dotaoss_core::Credit::Body
+                        } else {
+                            dotaoss_core::Credit::World
+                        },
                     ),
                     on,
                     amount,
@@ -489,7 +493,7 @@ impl World {
             return None;
         }
         if self
-            .item_zones
+            .item_proc_counters
             .echo_cooldowns
             .iter()
             .any(|&(e, cd)| e == attacker && cd > 0)
@@ -501,14 +505,14 @@ impl World {
             .find_map(|def| def.echo_strike.map(|spec| (def.id, spec)))?;
         let cd = self.cooldown_after_rate(attacker, spec.cooldown_ticks);
         if let Some(entry) = self
-            .item_zones
+            .item_proc_counters
             .echo_cooldowns
             .iter_mut()
             .find(|(e, _)| *e == attacker)
         {
             entry.1 = cd;
         } else if cd > 0 {
-            self.item_zones.echo_cooldowns.push((attacker, cd));
+            self.item_proc_counters.echo_cooldowns.push((attacker, cd));
         }
         self.mirror_passive_item_cooldown(attacker, cd, |def| def.echo_strike.is_some());
         let haste = ModifierKind::stat_mod(
@@ -578,7 +582,7 @@ impl World {
             .max_by_key(|(_, spec)| spec.enemy_damage + spec.ally_heal);
         let Some((item, spec)) = best else { return };
         let (enemy_cd, ally_cd) = self
-            .item_zones
+            .item_proc_counters
             .spell_proc_cooldowns
             .iter()
             .find(|&&(entity, _, _)| entity == caster)
@@ -679,7 +683,7 @@ impl World {
 
     fn set_spell_proc_cd(&mut self, caster: Entity, enemy_cd: u32, ally_cd: u32) {
         if let Some(entry) = self
-            .item_zones
+            .item_proc_counters
             .spell_proc_cooldowns
             .iter_mut()
             .find(|(e, _, _)| *e == caster)
@@ -687,7 +691,7 @@ impl World {
             entry.1 = enemy_cd;
             entry.2 = ally_cd;
         } else if enemy_cd > 0 || ally_cd > 0 {
-            self.item_zones
+            self.item_proc_counters
                 .spell_proc_cooldowns
                 .push((caster, enemy_cd, ally_cd));
         }
@@ -729,11 +733,13 @@ impl World {
             .attack_proc_waits
             .retain(|&(carrier, _, until)| until > self.tick && self.entities.contains(carrier));
         // 1. Tick passive cooldowns.
-        self.item_zones.echo_cooldowns.retain_mut(|(_, cd)| {
-            *cd = cd.saturating_sub(1);
-            *cd > 0
-        });
-        self.item_zones
+        self.item_proc_counters
+            .echo_cooldowns
+            .retain_mut(|(_, cd)| {
+                *cd = cd.saturating_sub(1);
+                *cd > 0
+            });
+        self.item_proc_counters
             .spell_proc_cooldowns
             .retain_mut(|(_, enemy, ally)| {
                 *enemy = enemy.saturating_sub(1);

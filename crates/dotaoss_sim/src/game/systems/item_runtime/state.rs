@@ -359,26 +359,17 @@ impl crate::engine::Specimen for TempManaState {
     }
 }
 
-/// Ground item clouds (Dust of Appearance, Smoke of Deceit) and per-entity passive item proc
-/// cooldowns (Echo Strike, Phylactery / Caduceus).
+/// Ground item clouds (Dust of Appearance, Smoke of Deceit).
 /// Empty by default, contributing zero bytes to the world fingerprint when unused.
 #[derive(Clone, Debug, Default, PartialEq, Eq, IdleState)]
 pub struct ItemZonesState {
     pub dust_zones: Vec<DustZone>,
     pub smoke_spreads: Vec<SmokeSpread>,
-    /// Per-entity passive Echo Strike (Echo Sabre / Harpoon) remaining cooldown ticks.
-    pub echo_cooldowns: Vec<(Entity, u32)>,
-    /// Per-entity passive Phylactery / Caduceus cooldowns: `(entity, enemy_cd, ally_cd)`.
-    pub spell_proc_cooldowns: Vec<(Entity, u32, u32)>,
 }
 
 impl StateHash for ItemZonesState {
     fn state_hash(&self, fnv: &mut Fnv) {
-        if self.dust_zones.is_empty()
-            && self.smoke_spreads.is_empty()
-            && self.echo_cooldowns.is_empty()
-            && self.spell_proc_cooldowns.is_empty()
-        {
+        if self.dust_zones.is_empty() && self.smoke_spreads.is_empty() {
             return;
         }
         fnv.u8(0xa5);
@@ -407,17 +398,9 @@ impl StateHash for ItemZonesState {
                 entity.state_hash(fnv);
             }
         }
-        fnv.u32(self.echo_cooldowns.len() as u32);
-        for &(entity, cd) in &self.echo_cooldowns {
-            entity.state_hash(fnv);
-            fnv.u32(cd);
-        }
-        fnv.u32(self.spell_proc_cooldowns.len() as u32);
-        for &(entity, enemy_cd, ally_cd) in &self.spell_proc_cooldowns {
-            entity.state_hash(fnv);
-            fnv.u32(enemy_cd);
-            fnv.u32(ally_cd);
-        }
+        // Preserve the pinned `0xa5` frame suffix when cooldowns are idle.
+        fnv.u32(0);
+        fnv.u32(0);
     }
 }
 
@@ -449,8 +432,6 @@ impl crate::engine::Specimen for ItemZonesState {
                 move_pct: 25,
                 affected: vec![crate::engine::Specimen::high()],
             }],
-            echo_cooldowns: vec![(crate::engine::Specimen::high(), 150)],
-            spell_proc_cooldowns: vec![(crate::engine::Specimen::high(), 240, 120)],
         }
     }
 }
@@ -459,6 +440,7 @@ impl crate::engine::Specimen for ItemZonesState {
 mod item_state_split_tests {
     use super::*;
     use crate::engine::Specimen;
+    use crate::game::{ItemProcCounterState, MantaState, MeteorChannelState, SoulBottleState};
 
     fn hash_of<T: StateHash>(value: &T) -> u64 {
         let mut fnv = Fnv::new();
@@ -487,5 +469,17 @@ mod item_state_split_tests {
 
         assert_eq!(hash_of(&ItemZonesState::default()), empty);
         assert_ne!(hash_of(&ItemZonesState::high()), empty);
+
+        assert_eq!(hash_of(&SoulBottleState::default()), empty);
+        assert_ne!(hash_of(&SoulBottleState::high()), empty);
+
+        assert_eq!(hash_of(&MantaState::default()), empty);
+        assert_ne!(hash_of(&MantaState::high()), empty);
+
+        assert_eq!(hash_of(&MeteorChannelState::default()), empty);
+        assert_ne!(hash_of(&MeteorChannelState::high()), empty);
+
+        assert_eq!(hash_of(&ItemProcCounterState::default()), empty);
+        assert_ne!(hash_of(&ItemProcCounterState::high()), empty);
     }
 }

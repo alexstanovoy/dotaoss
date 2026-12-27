@@ -223,6 +223,14 @@ impl<A: StateHash, B: StateHash> StateHash for (A, B) {
     }
 }
 
+impl<A: StateHash, B: StateHash, C: StateHash> StateHash for (A, B, C) {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        self.0.state_hash(fnv);
+        self.1.state_hash(fnv);
+        self.2.state_hash(fnv);
+    }
+}
+
 impl StateHash for Entity {
     fn state_hash(&self, fnv: &mut Fnv) {
         fnv.entity(*self);
@@ -349,6 +357,16 @@ mod specimens {
 
         fn high() -> Self {
             (A::high(), B::high())
+        }
+    }
+
+    impl<A: Specimen, B: Specimen, C: Specimen> Specimen for (A, B, C) {
+        fn low() -> Self {
+            (A::low(), B::low(), C::low())
+        }
+
+        fn high() -> Self {
+            (A::high(), B::high(), C::high())
         }
     }
 

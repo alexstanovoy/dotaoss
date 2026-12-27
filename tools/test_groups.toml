@@ -1346,7 +1346,7 @@ paths = [
     "crates/dotaoss_sim/src/game/systems/support.rs",
     "crates/dotaoss_sim/src/game/systems/teleport.rs",
     "crates/dotaoss_sim/src/game/components/handling.rs",
-    "crates/dotaoss_sim/src/game/components/item_wave_e.rs",
+    "crates/dotaoss_sim/src/game/components/item_actives.rs",
     "crates/dotaoss_sim/src/game/components/courier.rs",
     "crates/dotaoss_sim/src/game/components/grenade.rs",
     "crates/dotaoss_sim/src/game/components/area_wave.rs",

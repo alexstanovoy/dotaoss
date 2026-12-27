@@ -822,8 +822,10 @@ impl World {
     /// / `RefreshHero`.
     fn refresh_unit_internal_cooldowns(&mut self, unit: Entity) {
         self.refresh_ability_charges(unit);
-        self.item_zones.echo_cooldowns.retain(|&(e, _)| e != unit);
-        self.item_zones
+        self.item_proc_counters
+            .echo_cooldowns
+            .retain(|&(e, _)| e != unit);
+        self.item_proc_counters
             .spell_proc_cooldowns
             .retain(|&(e, _, _)| e != unit);
         self.razor.storm_surge_cds.retain(|c| c.owner != unit);

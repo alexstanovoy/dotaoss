@@ -288,9 +288,12 @@ fn refresh_resets_internal_cooldowns_and_charges() {
     }
 
     // Seed internal cooldowns & charges across all tracked hero/item systems.
-    fx.world.item_zones.echo_cooldowns.push((fx.hero, 150));
     fx.world
-        .item_zones
+        .item_proc_counters
+        .echo_cooldowns
+        .push((fx.hero, 150));
+    fx.world
+        .item_proc_counters
         .spell_proc_cooldowns
         .push((fx.hero, 180, 90));
     fx.world.razor.storm_surge_cds.push(StormSurgeCooldown {
@@ -337,8 +340,8 @@ fn refresh_resets_internal_cooldowns_and_charges() {
         },
     );
 
-    assert!(fx.world.item_zones.echo_cooldowns.is_empty());
-    assert!(fx.world.item_zones.spell_proc_cooldowns.is_empty());
+    assert!(fx.world.item_proc_counters.echo_cooldowns.is_empty());
+    assert!(fx.world.item_proc_counters.spell_proc_cooldowns.is_empty());
     let midas_after = fx.world.inventory.get(fx.hero).unwrap().slots[midas_slot]
         .as_ref()
         .unwrap();

@@ -1,14 +1,15 @@
-//! World-level deterministic state for Item Wave E (Manta Style splits, Meteor Hammer /
-//! Starforge channels & impacts, Aeon Disk escalating proc counts). Contributes zero bytes to
-//! `World`'s state hash when empty.
+//! World-level deterministic state for active item mechanics (Manta Style splits, Meteor Hammer /
+//! Starforge channels & impacts, Aeon Disk / Mjollnir / Echo Strike / Phylactery proc counters and
+//! passive cooldowns). Contributes zero bytes to `World`'s state hash when empty.
 
 use dotaoss_proto::{ItemId, SlotId, Team, Vec2};
 
-use crate::engine::{Specimen, StateHash};
+use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::{Entity, IdleState};
 
 /// Maximum pending Meteor Hammer / Starforge drops across a match (bounded DoS cap).
-pub const MAX_PENDING_METEORS: usize = 64;
+pub const MAX_PENDING_METEORS: usize =
+    dotaoss_proto::limits::MAX_SEATS * dotaoss_proto::limits::MAX_SEATS;
 
 /// A pending Manta Style split waiting its `0.1s` (`3` tick) invulnerability window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
@@ -91,13 +92,46 @@ pub struct MeteorChannelState {
     pub channeling: Vec<ChannelingMeteor>,
 }
 
-/// Item reactive proc counters (Aeon Disk escalating cooldown procs, Mjollnir Static Charge draws).
+/// Item reactive proc counters and passive proc cooldowns (Aeon Disk escalating cooldown procs,
+/// Mjollnir Static Charge draws, Echo Strike cooldowns, Phylactery / Caduceus cooldowns).
 /// Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, IdleState)]
 pub struct ItemProcCounterState {
-    #[state_hash(ext = 0xc3)]
     pub aeon_procs: Vec<AeonProcCount>,
     /// Holders rolled in the latest tick with a Static Charge roll; older ticks are dropped.
-    #[state_hash(ext = 0xc4)]
     pub static_charge_draws: Vec<StaticChargeDraws>,
+    /// Per-entity passive Echo Strike (Echo Sabre / Harpoon) remaining cooldown ticks.
+    pub echo_cooldowns: Vec<(Entity, u32)>,
+    /// Per-entity passive Phylactery / Caduceus cooldowns: `(entity, enemy_cd, ally_cd)`.
+    pub spell_proc_cooldowns: Vec<(Entity, u32, u32)>,
+}
+
+impl StateHash for ItemProcCounterState {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        // Preserve the pinned `0xa5` layout for passive item proc cooldowns when zones are idle.
+        if !self.echo_cooldowns.is_empty() || !self.spell_proc_cooldowns.is_empty() {
+            fnv.u8(0xa5);
+            fnv.u32(0);
+            fnv.u32(0);
+            fnv.u32(self.echo_cooldowns.len() as u32);
+            for &(entity, cd) in &self.echo_cooldowns {
+                entity.state_hash(fnv);
+                fnv.u32(cd);
+            }
+            fnv.u32(self.spell_proc_cooldowns.len() as u32);
+            for &(entity, enemy_cd, ally_cd) in &self.spell_proc_cooldowns {
+                entity.state_hash(fnv);
+                fnv.u32(enemy_cd);
+                fnv.u32(ally_cd);
+            }
+        }
+        if !self.aeon_procs.is_empty() {
+            fnv.u8(0xc3);
+            self.aeon_procs.state_hash(fnv);
+        }
+        if !self.static_charge_draws.is_empty() {
+            fnv.u8(0xc4);
+            self.static_charge_draws.state_hash(fnv);
+        }
+    }
 }

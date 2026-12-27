@@ -247,7 +247,7 @@ world_tables! {
         /// Fractional temporary-mana spend ledger.
         /// Empty by default, contributing zero bytes to the world fingerprint when unused.
         pub temp_mana: @lazy crate::game::TempManaState;
-        /// Dust/Smoke clouds and Echo Strike / Phylactery / Caduceus cooldowns.
+        /// Dust of Appearance and Smoke of Deceit ground clouds.
         /// Empty by default, contributing zero bytes to the world fingerprint when unused.
         pub item_zones: @lazy crate::game::ItemZonesState;
         /// Essence Distiller ground soul bottles.
@@ -259,7 +259,7 @@ world_tables! {
         /// Active Meteor Hammer / Starforge channels.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub meteor_channels: @lazy crate::game::MeteorChannelState;
-        /// Aeon Disk escalating proc counts and Mjollnir Static Charge draws.
+        /// Aeon Disk proc counts, Mjollnir Static Charge draws, and Echo Strike / Phylactery cooldowns.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub item_proc_counters: @lazy crate::game::ItemProcCounterState;
         /// Active Sniper Shrapnel zones, charges, and Assassinate kill tracking.
@@ -1029,9 +1029,14 @@ impl World {
         kind: dotaoss_proto::DamageKind,
         inflictor: Option<Inflictor>,
     ) {
+        let fallback = if source.is_some() {
+            dotaoss_core::Credit::Body
+        } else {
+            dotaoss_core::Credit::World
+        };
         self.hits.push_back(Hit::spell_damage(
             source,
-            dotaoss_core::Credit::from_option(inflictor, dotaoss_core::Credit::World),
+            dotaoss_core::Credit::from_option(inflictor, fallback),
             target,
             amount,
             kind,
@@ -1116,9 +1121,14 @@ impl World {
         kind: dotaoss_proto::DamageKind,
         inflictor: Option<Inflictor>,
     ) {
+        let fallback = if source.is_some() {
+            dotaoss_core::Credit::Body
+        } else {
+            dotaoss_core::Credit::World
+        };
         self.push_sparing_hit(Hit::spell_damage(
             source,
-            dotaoss_core::Credit::from_option(inflictor, dotaoss_core::Credit::World),
+            dotaoss_core::Credit::from_option(inflictor, fallback),
             target,
             amount,
             kind,
@@ -1166,10 +1176,9 @@ impl World {
         kind: dotaoss_proto::DamageKind,
     ) -> Hit {
         let share_bp = self.outgoing_damage_amp_bp(Some(by), kind);
-        let inflictor = Some(Inflictor::Ability(ability));
         Hit::attack_bonus(
             Some(by),
-            dotaoss_core::Credit::from_option(inflictor, dotaoss_core::Credit::Attack),
+            dotaoss_core::Credit::Ability(ability),
             on,
             amount,
             kind,
@@ -1188,10 +1197,15 @@ impl World {
         effect: crate::game::HitEffect,
         inflictor: Option<Inflictor>,
     ) {
+        let fallback = if source.is_some() {
+            dotaoss_core::Credit::Body
+        } else {
+            dotaoss_core::Credit::World
+        };
         self.hits.push_back(
             Hit::spell_damage(
                 source,
-                dotaoss_core::Credit::from_option(inflictor, dotaoss_core::Credit::World),
+                dotaoss_core::Credit::from_option(inflictor, fallback),
                 target,
                 amount,
                 kind,
@@ -1675,10 +1689,6 @@ impl World {
             self.sniper.shrapnel_charges.retain(|c| c.owner != entity);
         }
         if !self.item_zones.is_idle() {
-            self.item_zones.echo_cooldowns.retain(|&(e, _)| e != entity);
-            self.item_zones
-                .spell_proc_cooldowns
-                .retain(|&(e, _, _)| e != entity);
             self.item_zones.dust_zones.retain(|z| z.source != entity);
             self.item_zones.smoke_spreads.retain(|s| s.source != entity);
         }
@@ -1695,10 +1705,16 @@ impl World {
                 .illusions
                 .retain(|m| m.owner != entity && m.illusion != entity);
         }
-        if let Some(s) = slot
-            && !self.item_proc_counters.aeon_procs.is_empty()
-        {
-            self.item_proc_counters.aeon_procs.retain(|p| p.slot != s);
+        if !self.item_proc_counters.is_idle() {
+            self.item_proc_counters
+                .echo_cooldowns
+                .retain(|&(e, _)| e != entity);
+            self.item_proc_counters
+                .spell_proc_cooldowns
+                .retain(|&(e, _, _)| e != entity);
+            if let Some(s) = slot {
+                self.item_proc_counters.aeon_procs.retain(|p| p.slot != s);
+            }
         }
         if reset && !self.illusion.is_empty() {
             let owned_illusions: Vec<Entity> = self
