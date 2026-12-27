@@ -387,6 +387,7 @@ class VscriptOracleTests(unittest.TestCase):
                     "--scenarios", str(sc_dir),
                     "--out-json", str(out_json),
                     "--batch-size", "2",
+                    "--no-calibrate",
                 ])
             self.assertEqual(rc, 0)
             self.assertEqual(calls, [["case_a", "case_b"], ["case_b"]])
@@ -498,8 +499,188 @@ class VscriptOracleTests(unittest.TestCase):
             self.assertTrue(callable(preexec))
         else:
             self.assertIsNone(preexec)
+        console.send.assert_any_call("dota_all_vision 0")
+        self.assertNotIn("dota_all_vision 1", [c.args[0] for c in console.send.call_args_list])
         console.send.assert_any_call("quit")
         console.close.assert_called_once_with()
+
+    def test_compare_captures_checks_position_attack_damage_and_damage_total(self) -> None:
+        base = [{
+            "label": "cp",
+            "actors": [{
+                "actor": "rad_0", "alive": True, "hp": 600, "max_hp": 600,
+                "mana": 200.0, "max_mana": 200.0, "armor": 3.0, "magic_resist": 0.25,
+                "move_speed": 300.0, "pos": {"x": 1000.0, "y": 2000.0},
+                "attack_damage_min": 50, "attack_damage_max": 56, "damage_taken_total": 100,
+                "statuses": [],
+            }],
+        }]
+        diverged = [{
+            "checkpoint": "cp",
+            "actors": [{
+                "actor": "rad_0", "alive": True, "hp": 600, "max_hp": 600,
+                "mana": 200.0, "max_mana": 200.0, "armor": 3.0, "magic_resist": 0.25,
+                "move_speed": 300.0, "pos": {"x": 1025.0, "y": 2000.0},
+                "attack_damage_min": 60, "attack_damage_max": 66, "damage_taken_total": 120,
+                "statuses": [],
+            }],
+        }]
+        props = {d["property"] for d in oracle.compare_captures(base, diverged)}
+        self.assertEqual(props, {"pos", "attack_damage_min", "attack_damage_max", "damage_taken_total"})
+
+    def test_batch_driver_isolates_case_errors_and_continues_batch(self) -> None:
+        lua = oracle.build_batch_driver_lua("b02", [("s1", "b02/c1"), ("s2", "b02/c2")], 45.0)
+        self.assertIn("emergency_cleanup", lua)
+        abort_block = lua.split("local function abort(msg)", 1)[1].split("local function cleaned()", 1)[0]
+        self.assertIn("emergency_cleanup", abort_block)
+        self.assertIn("next_case", abort_block)
+        self.assertNotIn("finish()", abort_block)
+
+    def test_xpass_and_xfail_are_not_masked_by_raw_reads(self) -> None:
+        bug = {"id": "valve-bug", "reason": "expected failure"}
+        st_xpass = oracle.classify_case_outcome(
+            {"expected_dota_bug": bug},
+            [{"id": "a_0", "passed": True, "expected_dota_bug": bug}],
+            [],
+            ["raw read"],
+        )[0]
+        self.assertEqual(st_xpass, "xpass")
+        st_xfail = oracle.classify_case_outcome(
+            {"expected_dota_bug": bug},
+            [{"id": "a_0", "passed": False, "expected_dota_bug": bug}],
+            [],
+            ["raw read"],
+        )[0]
+        self.assertEqual(st_xfail, "xfail")
+
+    def test_timescale_gt_1_discrepancy_re_verifies_at_timescale_1(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            mirror_bin = root / "work" / "mirror" / "game" / "bin" / "linuxsteamrt64"
+            mirror_bin.mkdir(parents=True)
+            (mirror_bin / "dota2").write_text("", encoding="utf-8")
+            (root / "work" / "mirror" / "game" / "dota").mkdir(parents=True)
+            (root / "work" / "mirror" / "game" / "dota" / "steam.inf").write_text(
+                "ClientVersion=7029\n", encoding="utf-8"
+            )
+            sc_dir = root / "sc"
+            sc_dir.mkdir()
+            (sc_dir / "fast_flake.lua").write_text(
+                "-- Auto-generated Dota 7.42a VScript oracle scenario\n-- Scenario: fast_flake\n"
+                "if _G.ORACLE_BATCH_MODE then\n  return {}\nend\n-- ORACLE_EOF\n",
+                encoding="utf-8",
+            )
+            seen_timescales: list[float] = []
+
+            def fake_run(_m, _h, _r, _idx, _cases, **kw):
+                ts = float(kw["timescale"])
+                seen_timescales.append(ts)
+                if ts > 1.0:
+                    return (
+                        {"fast_flake": {"scenario": "fast_flake", "passed": False, "assertions_total": 1, "assertions_passed": 0, "assertions_failed": 1, "ticks": 10}},
+                        {"fast_flake": [{"id": "a_0", "passed": False, "outcome": "fail", "actual": "1"}]},
+                        {},
+                        0.1,
+                    )
+                return (
+                    {"fast_flake": {"scenario": "fast_flake", "passed": True, "assertions_total": 1, "assertions_passed": 1, "assertions_failed": 0, "ticks": 10}},
+                    {"fast_flake": [{"id": "a_0", "passed": True, "outcome": "pass", "actual": "2"}]},
+                    {},
+                    0.1,
+                )
+
+            out_json = root / "out.json"
+            with patch.object(oracle, "run_dota_batch", side_effect=fake_run):
+                rc = oracle.main([
+                    "--work-dir", str(root / "work"),
+                    "--scenarios", str(sc_dir),
+                    "--out-json", str(out_json),
+                    "--timescale", "10",
+                    "--no-calibrate",
+                ])
+            self.assertEqual(rc, 0)
+            self.assertEqual(seen_timescales, [10.0, 1.0])
+            report = json.loads(out_json.read_text(encoding="utf-8"))
+            self.assertEqual(report["counts"]["pass"], 1)
+            self.assertEqual(report["timescale_reverified"], 1)
+            self.assertTrue(report["cases"][0]["timescale_reverified"])
+            self.assertEqual(report["cases"][0]["initial_timescale_status"], "mismatch")
+
+    def test_calibration_preflight_blocks_batch_on_failure_and_passes_on_green(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            mirror_bin = root / "work" / "mirror" / "game" / "bin" / "linuxsteamrt64"
+            mirror_bin.mkdir(parents=True)
+            (mirror_bin / "dota2").write_text("", encoding="utf-8")
+            (root / "work" / "mirror" / "game" / "dota").mkdir(parents=True)
+            (root / "work" / "mirror" / "game" / "dota" / "steam.inf").write_text(
+                "ClientVersion=7029\n", encoding="utf-8"
+            )
+            cal_dir = root / "cal"
+            cal_dir.mkdir()
+            (cal_dir / "c1.lua").write_text("-- Scenario: cal_1\n", encoding="utf-8")
+            sc_dir = root / "sc"
+            sc_dir.mkdir()
+            (sc_dir / "user_case.lua").write_text(
+                "-- Auto-generated Dota 7.42a VScript oracle scenario\n-- Scenario: user_case\n"
+                "if _G.ORACLE_BATCH_MODE then\n  return {}\nend\n-- ORACLE_EOF\n",
+                encoding="utf-8",
+            )
+
+            # Failing calibration aborts with exit code 1 before running user scenarios.
+            calls: list[list[str]] = []
+
+            def fail_cal(_m, _h, _r, _idx, cases, **kw):
+                calls.append([c[0] for c in cases])
+                self.assertEqual(kw["timescale"], 1.0)
+                return (
+                    {"cal_1": {"scenario": "cal_1", "passed": False, "assertions_total": 1, "assertions_passed": 0, "assertions_failed": 1}},
+                    {"cal_1": [{"id": "a_0", "passed": False, "outcome": "fail"}]},
+                    {},
+                    0.1,
+                )
+
+            with patch.object(oracle, "run_dota_batch", side_effect=fail_cal):
+                rc = oracle.main([
+                    "--work-dir", str(root / "work"),
+                    "--scenarios", str(sc_dir),
+                    "--out-json", str(root / "out_fail.json"),
+                    "--calibration-dir", str(cal_dir),
+                ])
+            self.assertEqual(rc, 1)
+            self.assertEqual(calls, [["cal_1"]])
+
+            # Passing --calibrate exits 0 cleanly.
+            def pass_cal(_m, _h, _r, _idx, cases, **kw):
+                return (
+                    {"cal_1": {"scenario": "cal_1", "passed": True, "assertions_total": 1, "assertions_passed": 1, "assertions_failed": 0}},
+                    {"cal_1": [{"id": "a_0", "passed": True, "outcome": "pass"}]},
+                    {},
+                    0.1,
+                )
+
+            with patch.object(oracle, "run_dota_batch", side_effect=pass_cal):
+                rc_ok = oracle.main([
+                    "--work-dir", str(root / "work"),
+                    "--calibrate",
+                    "--calibration-dir", str(cal_dir),
+                ])
+            self.assertEqual(rc_ok, 0)
+
+    def test_committed_calibration_suite_has_12_well_formed_cases(self) -> None:
+        cal_dir = oracle.DEFAULT_CALIBRATION_DIR
+        self.assertTrue(cal_dir.is_dir(), f"missing calibration dir: {cal_dir}")
+        cases, unsupported = oracle.discover_inputs([str(cal_dir)])
+        self.assertEqual(unsupported, [])
+        self.assertEqual(len(cases), 12)
+        names = [name for name, _ in cases]
+        self.assertEqual(len(set(names)), 12)
+        for name, lua_path in cases:
+            text = lua_path.read_text(encoding="utf-8")
+            self.assertIn(f"-- Scenario: {name}", text)
+            self.assertIn("ORACLE_BATCH_MODE", text)
+            self.assertIn("ORACLE_CASE_RESULT", text)
+            self.assertIn("-- ORACLE_EOF", text)
 
 
 if __name__ == "__main__":

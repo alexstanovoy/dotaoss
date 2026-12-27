@@ -16,6 +16,7 @@ from collections.abc import Callable
 import contextlib
 import ctypes
 import json
+import math
 import os
 import re
 import shutil
@@ -30,6 +31,81 @@ from typing import Any, BinaryIO
 
 PR_SET_PDEATHSIG = 1
 WRITABLE_DIRS = {"cfg", "save", "rpt", "replays", "screenshots", "logs", "demos"}
+DEFAULT_CALIBRATION_DIR = Path(__file__).resolve().parent / "oracle_calibration"
+
+LM_TAKE_NO_DAMAGE_LUA = """lm_take_no_damage = class({})
+
+function lm_take_no_damage:DeclareFunctions()
+  return {
+    MODIFIER_PROPERTY_ABSOLUTE_NO_DAMAGE_MAGICAL,
+    MODIFIER_PROPERTY_ABSOLUTE_NO_DAMAGE_PHYSICAL,
+    MODIFIER_PROPERTY_ABSOLUTE_NO_DAMAGE_PURE,
+  }
+end
+
+function lm_take_no_damage:GetTexture()
+  return "modifier_invulnerable"
+end
+
+function lm_take_no_damage:GetAbsoluteNoDamageMagical()
+  return 1
+end
+
+function lm_take_no_damage:GetAbsoluteNoDamagePhysical()
+  return 1
+end
+
+function lm_take_no_damage:GetAbsoluteNoDamagePure()
+  return 1
+end
+
+function lm_take_no_damage:IsPurgable()
+  return false
+end
+"""
+
+ORACLE_DAMAGE_LISTENER_LUA = """oracle_damage_listener = class({})
+
+function oracle_damage_listener:IsHidden()
+  return true
+end
+
+function oracle_damage_listener:IsPurgable()
+  return false
+end
+
+function oracle_damage_listener:DeclareFunctions()
+  return {
+    MODIFIER_EVENT_ON_TAKEDAMAGE,
+    MODIFIER_EVENT_ON_ABILITY_EXECUTED,
+    MODIFIER_EVENT_ON_ABILITY_FULLY_CAST,
+    MODIFIER_EVENT_ON_ABILITY_END_CHANNEL,
+  }
+end
+
+function oracle_damage_listener:OnTakeDamage(params)
+  if _G.__oracle_on_take_damage then _G.__oracle_on_take_damage(params) end
+end
+
+function oracle_damage_listener:OnAbilityExecuted(params)
+  if _G.__oracle_on_ability_executed then _G.__oracle_on_ability_executed(params) end
+end
+
+function oracle_damage_listener:OnAbilityFullyCast(params)
+  if _G.__oracle_on_ability_fully_cast then _G.__oracle_on_ability_fully_cast(params) end
+end
+
+function oracle_damage_listener:OnAbilityEndChannel(params)
+  if _G.__oracle_on_ability_end_channel then _G.__oracle_on_ability_end_channel(params) end
+end
+"""
+
+
+def install_runtime_modifiers(vscripts_dir: Path) -> None:
+    """Writes Lua modifiers required by compiled oracle scenarios into `scripts/vscripts/`."""
+    vscripts_dir.mkdir(parents=True, exist_ok=True)
+    (vscripts_dir / "lm_take_no_damage.lua").write_text(LM_TAKE_NO_DAMAGE_LUA, encoding="utf-8")
+    (vscripts_dir / "oracle_damage_listener.lua").write_text(ORACLE_DAMAGE_LISTENER_LUA, encoding="utf-8")
 
 
 def make_pdeathsig_preexec(sig: int = signal.SIGKILL) -> Callable[[], None] | None:
@@ -112,6 +188,7 @@ def prepare_mirror(dota_game_dir: Path, mirror_game: Path, home_dir: Path, steam
         destination = vscripts / name
         if src.exists() and not (destination.exists() or destination.is_symlink()):
             destination.symlink_to(src, target_is_directory=True)
+    install_runtime_modifiers(vscripts)
 
     sdk_dir = home_dir / ".steam" / "sdk64"
     sdk_dir.mkdir(parents=True, exist_ok=True)
@@ -346,6 +423,79 @@ local total = #CASES
 local active = nil
 local driver = SpawnEntityFromTableSynchronous("info_target", {{targetname = "oracle_batch_driver"}})
 
+local BATCH_BASELINE = {{}}
+if Entities and Entities.First and Entities.Next then
+  local e = Entities:First()
+  while e ~= nil do
+    if not e:IsNull() then BATCH_BASELINE[e:entindex()] = true end
+    e = Entities:Next(e)
+  end
+end
+
+local function driver_is_protected(e)
+  if e == nil or e:IsNull() or e == driver then return true end
+  local cn = e:GetClassname() or ""
+  return cn == "worldent" or cn == "dota_gamerules" or cn == "dota_player_manager"
+    or cn == "dota_player_controller" or cn == "player"
+    or cn == "dota_data_radiant" or cn == "dota_data_dire"
+    or cn == "dota_data_neutral" or cn == "dota_data_spectator"
+    or cn == "dota_data_custom1" or cn == "dota_data_nonspectator"
+    or cn == "ent_dota_fountain" or cn == "ent_dota_shop"
+    or cn == "ent_dota_tree" or cn == "dota_fow_blocker_node"
+    or string.sub(cn, 1, 17) == "info_player_start"
+    or string.sub(cn, 1, 4) == "env_" or string.sub(cn, 1, 5) == "func_"
+    or string.sub(cn, 1, 8) == "trigger_" or string.sub(cn, 1, 6) == "point_"
+    or string.sub(cn, 1, 6) == "logic_"
+end
+
+local function emergency_cleanup()
+  _G.__oracle_on_take_damage = nil
+  _G.__oracle_on_ability_executed = nil
+  _G.__oracle_on_ability_fully_cast = nil
+  _G.__oracle_on_ability_end_channel = nil
+  if Entities and Entities.FindByClassname then
+    local gr = Entities:FindByClassname(nil, "dota_gamerules")
+    if gr and not gr:IsNull() then gr:SetContextThink("oracle_step", nil, 0) end
+  end
+  if Entities and Entities.First and Entities.Next then
+    local doomed = {{}}
+    local e = Entities:First()
+    while e ~= nil do
+      if not e:IsNull() and not BATCH_BASELINE[e:entindex()] and not driver_is_protected(e) then
+        doomed[#doomed + 1] = e
+      end
+      e = Entities:Next(e)
+    end
+    for i = 1, #doomed do
+      if doomed[i] and not doomed[i]:IsNull() then UTIL_Remove(doomed[i]) end
+    end
+  end
+  if _G.__oracle_team_seats and PlayerResource then
+    for _, pool in pairs(_G.__oracle_team_seats) do
+      for _, pid in pairs(pool) do
+        if pid ~= nil and pid >= 0 then
+          PlayerResource:SetGold(pid, 0, true)
+          PlayerResource:SetGold(pid, 0, false)
+        end
+      end
+    end
+  end
+  if GridNav and GridNav.RegrowAllTrees then GridNav:RegrowAllTrees() end
+  if Convars then
+    Convars:SetInt("dota_all_vision", 0)
+    Convars:SetInt("dota_creeps_no_spawning", 1)
+    Convars:SetInt("dota_ability_debug", 0)
+    Convars:SetInt("dota_player_units_auto_attack_mode", 0)
+    Convars:SetInt("dota_player_units_auto_attack_after_spell", 0)
+  end
+  if SendToServerConsole then
+    SendToServerConsole("dota_all_vision 0")
+    SendToServerConsole("dota_creeps_no_spawning 1")
+    SendToServerConsole("dota_ability_debug 0")
+  end
+  if GameRules and GameRules.SetTimeOfDay then GameRules:SetTimeOfDay(0.25) end
+end
+
 local function emit_err(name, msg)
   local esc = tostring(msg):gsub("\\\\", "\\\\\\\\"):gsub('"', '\\\\"'):gsub("\\n", " ")
   print(string.format('ORACLE_CASE_RESULT {{"assertions_failed":0,"assertions_passed":0,"assertions_total":0,"error":"%s","passed":false,"scenario":"%s","ticks":0}}', esc, name))
@@ -363,16 +513,19 @@ local function launch_next()
   idx = idx + 1
   active = entry
 
-  -- Without the compiler's post-cleanup callback the arena cannot be reused safely.
+  -- Isolate per-case errors: clean the arena and continue to the next case instead of aborting the batch.
   local function abort(msg)
     if active ~= entry then return end
     active = nil
+    driver:SetContextThink("oracle_watchdog", nil, 0)
+    pcall(emergency_cleanup)
     emit_err(entry.name, msg)
-    finish()
+    driver:SetContextThink("oracle_launch_" .. idx, next_case, 0)
   end
   local function cleaned()
     if active ~= entry then return end
     active = nil
+    driver:SetContextThink("oracle_watchdog", nil, 0)
     -- Defer even a synchronous setup failure until after UTIL_Remove has taken effect.
     driver:SetContextThink("oracle_launch_" .. idx, next_case, 0)
   end
@@ -631,6 +784,7 @@ def run_dota_batch(
     runs_out: list[dict[str, Any]] | None = None,
 ) -> tuple[dict[str, dict[str, Any]], dict[str, list[dict[str, Any]]], dict[str, list[dict[str, Any]]], float]:
     vscripts_dir = mirror_game / "dota" / "scripts" / "vscripts"
+    install_runtime_modifiers(vscripts_dir)
     batch_tag = f"oracle_batch_{batch_idx:03d}"
     batch_dir = vscripts_dir / batch_tag
     if batch_dir.exists():
@@ -691,7 +845,7 @@ def run_dota_batch(
             return {}, {}, {}, time.monotonic() - t0
 
         console.send("dota_creeps_no_spawning 1")
-        console.send("dota_all_vision 1")
+        console.send("dota_all_vision 0")
         console.send("dota_dev forcegamestart")
         if not console.wait(r"DOTA_GAMERULES_STATE_GAME_IN_PROGRESS", boot_timeout, source="net"):
             return {}, {}, {}, time.monotonic() - t0
@@ -737,6 +891,9 @@ HP_ROUNDING = 1
 MANA_ROUNDING = 1.0
 FLOAT_EPS = 0.001
 RATE_EPS = 0.01
+POS_EPS = 1.0
+ATTACK_DAMAGE_ROUNDING = 1
+DAMAGE_TOTAL_ROUNDING = 1
 
 
 def compare_captures(
@@ -784,6 +941,15 @@ def compare_captures(
                     "checkpoint": label, "actor": name, "property": "mana",
                     "dotaoss_value": f"{float(ba['mana']):.1f}", "dota_value": f"{float(da['mana']):.1f}",
                 })
+            if isinstance(ba.get("pos"), dict) and isinstance(da.get("pos"), dict):
+                bx, by = float(ba["pos"].get("x", 0.0)), float(ba["pos"].get("y", 0.0))
+                dx, dy = float(da["pos"].get("x", 0.0)), float(da["pos"].get("y", 0.0))
+                if math.hypot(bx - dx, by - dy) > POS_EPS:
+                    diffs.append({
+                        "checkpoint": label, "actor": name, "property": "pos",
+                        "dotaoss_value": f"({bx:.2f}, {by:.2f})",
+                        "dota_value": f"({dx:.2f}, {dy:.2f})",
+                    })
             if abs(float(ba["armor"]) - float(da["armor"])) > FLOAT_EPS:
                 diffs.append({
                     "checkpoint": label, "actor": name, "property": "armor",
@@ -804,6 +970,27 @@ def compare_captures(
                     "checkpoint": label, "actor": name, "property": "move_speed",
                     "dotaoss_value": f"{float(ba['move_speed']):.1f}", "dota_value": f"{float(da['move_speed']):.1f}",
                 })
+            if "attack_damage_min" in ba and "attack_damage_min" in da:
+                if abs(int(ba["attack_damage_min"]) - int(da["attack_damage_min"])) > ATTACK_DAMAGE_ROUNDING:
+                    diffs.append({
+                        "checkpoint": label, "actor": name, "property": "attack_damage_min",
+                        "dotaoss_value": str(ba["attack_damage_min"]),
+                        "dota_value": str(da["attack_damage_min"]),
+                    })
+            if "attack_damage_max" in ba and "attack_damage_max" in da:
+                if abs(int(ba["attack_damage_max"]) - int(da["attack_damage_max"])) > ATTACK_DAMAGE_ROUNDING:
+                    diffs.append({
+                        "checkpoint": label, "actor": name, "property": "attack_damage_max",
+                        "dotaoss_value": str(ba["attack_damage_max"]),
+                        "dota_value": str(da["attack_damage_max"]),
+                    })
+            if "damage_taken_total" in ba and "damage_taken_total" in da:
+                if abs(int(ba["damage_taken_total"]) - int(da["damage_taken_total"])) > DAMAGE_TOTAL_ROUNDING:
+                    diffs.append({
+                        "checkpoint": label, "actor": name, "property": "damage_taken_total",
+                        "dotaoss_value": str(ba["damage_taken_total"]),
+                        "dota_value": str(da["damage_taken_total"]),
+                    })
             b_st = sorted(ba.get("statuses", []))
             d_st = sorted(da.get("statuses", []))
             if b_st != d_st:
@@ -925,15 +1112,81 @@ def classify_case_outcome(
         status = "error"
     elif unexpected_failed or (prop_diffs and not sc_bug):
         status = "mismatch"
-    elif raw_reads or res.get("raw_read_count") or not dota_asserts or not res.get("think_order_ok", True):
-        status = "partial"
+    elif xpass_asserts:
+        # Surface unexpected passes loudly: raw_reads must never hide an xpass as partial.
+        status = "xpass"
     elif xfail_asserts or (sc_bug and prop_diffs):
         status = "xfail"
     elif has_bug_expectation:
         status = "xpass"
+    elif raw_reads or res.get("raw_read_count") or not dota_asserts or not res.get("think_order_ok", True):
+        status = "partial"
     else:
         status = "pass"
     return status, unexpected_failed, xfail_asserts, xpass_asserts
+
+
+def run_calibration_preflight(
+    calibration_dir: Path,
+    mirror_game: Path,
+    home_dir: Path,
+    run_dir: Path,
+    *,
+    batch_idx: int,
+    game_port: int,
+    netcon_port: int,
+    boot_timeout: float,
+    case_timeout: float,
+    map_name: str,
+) -> tuple[bool, dict[str, Any], float]:
+    """Runs all oracle calibration cases at 1x timescale and verifies 100% pass."""
+    cal_cases, _ = discover_inputs([str(calibration_dir)])
+    if not cal_cases:
+        return False, {"passed": 0, "total": 0, "error": f"no calibration scripts in {calibration_dir}", "cases": []}, 0.0
+    res_map, asserts_map, caps_map, elapsed = run_dota_batch(
+        mirror_game,
+        home_dir,
+        run_dir,
+        batch_idx,
+        cal_cases,
+        game_port=game_port,
+        netcon_port=netcon_port,
+        timescale=1.0,
+        boot_timeout=boot_timeout,
+        case_timeout=case_timeout,
+        map_name=map_name,
+        shift=(0.0, 0.0),
+        stability_runs=1,
+    )
+    entries: list[dict[str, Any]] = []
+    passed_count = 0
+    for name, lua_path in cal_cases:
+        res = res_map.get(name)
+        asserts = asserts_map.get(name, [])
+        if res is None:
+            entries.append({
+                "scenario": name,
+                "lua_path": str(lua_path),
+                "status": "error",
+                "error": "missing ORACLE_CASE_RESULT",
+                "assertions": asserts,
+            })
+            continue
+        status, failed, xf, xp = classify_case_outcome(res, asserts, [], [])
+        if status == "pass":
+            passed_count += 1
+        entries.append({
+            "scenario": name,
+            "lua_path": str(lua_path),
+            "status": status,
+            "error": case_error(res, asserts),
+            "assertions_total": len(asserts),
+            "failed_assertions": failed,
+            "xfail_assertions": xf,
+            "xpass_assertions": xp,
+        })
+    ok = passed_count == len(cal_cases)
+    return ok, {"passed": passed_count, "total": len(cal_cases), "ok": ok, "cases": entries}, elapsed
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -942,9 +1195,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--steamclient-so", default=os.environ.get("DOTAOSS_STEAMCLIENT_SO", ""), help="Optional path to steamclient.so.")
     parser.add_argument("--home-dir", default="", help="Writable HOME for Dota server (default: <work-dir>/home).")
     parser.add_argument("--work-dir", required=True, help="Writable directory for mirror and run logs.")
-    parser.add_argument("--scenarios", nargs="+", required=True, help="Compiled .lua files or directories.")
+    parser.add_argument("--scenarios", nargs="+", default=[], help="Compiled .lua files or directories.")
     parser.add_argument("--dotaoss-results", default="", help="Optional JSON results from DotaOSS run-dotaoss.")
-    parser.add_argument("--out-json", required=True, help="Output path for structured JSON oracle report.")
+    parser.add_argument("--out-json", default="", help="Output path for structured JSON oracle report.")
     parser.add_argument("--batch-size", type=int, default=40, help="Scenarios per dedicated server session (default: 40).")
     parser.add_argument("--timescale", type=float, default=10.0, help="host_timescale for 30 Hz stepping (default: 10.0).")
     parser.add_argument("--port", type=int, default=0, help="Game UDP port (0 = auto free port).")
@@ -953,6 +1206,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--case-timeout", type=float, default=20.0, help="Per-case wall-clock timeout in seconds.")
     parser.add_argument("--map", default="dota", help="Map name to load (default: dota).")
     parser.add_argument("--limit", type=int, default=0, help="Optional cap on number of scenarios to execute (0 = all).")
+    parser.add_argument(
+        "--calibrate", action="store_true",
+        help="Run the oracle calibration suite at 1x timescale and exit 0 iff every calibration case passes.",
+    )
+    parser.add_argument(
+        "--no-calibrate", action="store_true",
+        help="Skip the automatic calibration preflight before running oracle batches.",
+    )
+    parser.add_argument(
+        "--calibration-dir", default=str(DEFAULT_CALIBRATION_DIR),
+        help="Directory containing oracle calibration .lua cases.",
+    )
     parser.add_argument(
         "--stability", type=int, default=1,
         help="Run each scenario N times at staggered start times in one session and report assertion value ranges.",
@@ -972,6 +1237,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
+    if not args.calibrate and not args.scenarios:
+        print("error: --scenarios is required unless --calibrate is passed", file=sys.stderr)
+        return 2
+    if not args.calibrate and not args.out_json:
+        print("error: --out-json is required unless --calibrate is passed", file=sys.stderr)
+        return 2
     if args.stability < 1:
         print(f"error: --stability must be >= 1, got {args.stability}", file=sys.stderr)
         return 2
@@ -993,6 +1264,60 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     dota_build = detect_dota_build(Path(args.dota_game_dir).resolve() if args.dota_game_dir else mirror_game)
+    cal_dir = Path(args.calibration_dir).resolve()
+    total_wall = 0.0
+    next_batch_idx = 0
+    calibration_report: dict[str, Any] | None = None
+
+    should_calibrate = args.calibrate or (
+        not args.no_calibrate and cal_dir.is_dir() and any(cal_dir.glob("*.lua"))
+    )
+    if should_calibrate:
+        cal_ok, calibration_report, cal_elapsed = run_calibration_preflight(
+            cal_dir,
+            mirror_game,
+            home_dir,
+            run_dir,
+            batch_idx=next_batch_idx,
+            game_port=args.port,
+            netcon_port=args.netcon_port,
+            boot_timeout=args.boot_timeout,
+            case_timeout=args.case_timeout,
+            map_name=args.map,
+        )
+        next_batch_idx += 1
+        total_wall += cal_elapsed
+        print(
+            f"vscript_oracle calibration [{dota_build}]: "
+            f"{calibration_report['passed']}/{calibration_report['total']} pass "
+            f"wall={cal_elapsed:.2f}s"
+        )
+        if not cal_ok:
+            for c in calibration_report.get("cases", []):
+                if c["status"] != "pass":
+                    print(
+                        f"  CALIBRATION FAIL [{c['status']}]: {c['scenario']} "
+                        f"error={c.get('error')} failed={c.get('failed_assertions')}",
+                        file=sys.stderr,
+                    )
+            if args.out_json:
+                out_path = Path(args.out_json)
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+                out_path.write_text(
+                    json.dumps({"dota_build": dota_build, "calibration": calibration_report}, indent=2),
+                    encoding="utf-8",
+                )
+            return 1
+        if args.calibrate and not args.scenarios:
+            if args.out_json:
+                out_path = Path(args.out_json)
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+                out_path.write_text(
+                    json.dumps({"dota_build": dota_build, "calibration": calibration_report}, indent=2),
+                    encoding="utf-8",
+                )
+            return 0
+
     lua_cases, unsupported = discover_inputs(args.scenarios)
     if args.limit > 0:
         lua_cases = lua_cases[: args.limit]
@@ -1077,9 +1402,9 @@ def main(argv: list[str] | None = None) -> int:
         else:
             valid_cases.append((name, lua_path))
 
-    total_wall = 0.0
     batch_size = max(1, args.batch_size)
-    next_batch_idx = 1
+    if next_batch_idx == 0:
+        next_batch_idx = 1
 
     for start in range(0, len(valid_cases), batch_size):
         chunk = valid_cases[start : start + batch_size]
@@ -1107,6 +1432,7 @@ def main(argv: list[str] | None = None) -> int:
         for rec in run_records:
             by_sc_runs.setdefault(rec["scenario"], []).append(rec)
 
+        chunk_entries: list[tuple[str, Path, dict[str, Any]]] = []
         for name, lua_path in chunk:
             if args.stability > 1:
                 sc_runs = by_sc_runs.get(name, [])
@@ -1125,10 +1451,74 @@ def main(argv: list[str] | None = None) -> int:
                     asserts_map.get(name, []),
                     caps_map.get(name, []),
                 )
+            chunk_entries.append((name, lua_path, entry))
 
-            # Automatic 1x retry at batch size 1 whenever a multi-case batch errors on a case.
-            if entry["status"] == "error" and len(chunk) > 1 and not args.no_retry:
+        # Re-verify ANY non-error discrepancy observed at timescale > 1.0 in one batched 1x run.
+        reverify_indices: list[int] = []
+        if args.timescale > 1.0:
+            for idx_in_chunk, (_nm, _lp, entry) in enumerate(chunk_entries):
+                if entry["status"] in {"mismatch", "xpass"}:
+                    reverify_indices.append(idx_in_chunk)
+
+        if reverify_indices:
+            reverify_cases = [(chunk_entries[i][0], chunk_entries[i][1]) for i in reverify_indices]
+            rv_runs: list[dict[str, Any]] = []
+            rv_res, rv_asserts, rv_caps, rv_elapsed = run_dota_batch(
+                mirror_game,
+                home_dir,
+                run_dir,
+                next_batch_idx,
+                reverify_cases,
+                game_port=args.port,
+                netcon_port=args.netcon_port,
+                timescale=1.0,
+                boot_timeout=args.boot_timeout,
+                case_timeout=args.case_timeout,
+                map_name=args.map,
+                shift=(shift_x, shift_y),
+                stability_runs=args.stability,
+                runs_out=rv_runs if args.stability > 1 else None,
+            )
+            next_batch_idx += 1
+            total_wall += rv_elapsed
+            rv_by_sc: dict[str, list[dict[str, Any]]] = {}
+            for rec in rv_runs:
+                rv_by_sc.setdefault(rec["scenario"], []).append(rec)
+            for idx_in_chunk in reverify_indices:
+                name, lua_path, old_entry = chunk_entries[idx_in_chunk]
+                first_status = old_entry["status"]
+                if args.stability > 1:
+                    r_sc = rv_by_sc.get(name, [])
+                    primary = next((r for r in r_sc if r["result"] is None or not r["result"].get("passed")), r_sc[0] if r_sc else None)
+                    new_entry = build_case_entry(
+                        name,
+                        lua_path,
+                        primary["result"] if primary else None,
+                        primary["assertions"] if primary else [],
+                        primary["captures"] if primary else [],
+                        stability_records=r_sc,
+                    )
+                else:
+                    new_entry = build_case_entry(
+                        name,
+                        lua_path,
+                        rv_res.get(name),
+                        rv_asserts.get(name, []),
+                        rv_caps.get(name, []),
+                    )
+                new_entry["timescale_reverified"] = True
+                new_entry["initial_timescale_status"] = first_status
+                chunk_entries[idx_in_chunk] = (name, lua_path, new_entry)
+
+        # Retry errored cases individually at batch size 1 (and 1x timescale if timescale > 1.0).
+        for idx_in_chunk, (name, lua_path, entry) in enumerate(chunk_entries):
+            needs_error_reverify = args.timescale > 1.0 and entry["status"] == "error" and not entry.get("timescale_reverified")
+            needs_batch_retry = entry["status"] == "error" and len(chunk) > 1 and not args.no_retry
+            if needs_error_reverify or needs_batch_retry:
+                first_status = entry.get("initial_timescale_status") or entry["status"]
                 first_error = entry.get("error")
+                was_reverified = bool(entry.get("timescale_reverified"))
+                retry_timescale = 1.0 if args.timescale > 1.0 else args.timescale
                 retry_runs: list[dict[str, Any]] = []
                 r_res, r_asserts, r_caps, r_elapsed = run_dota_batch(
                     mirror_game,
@@ -1138,7 +1528,7 @@ def main(argv: list[str] | None = None) -> int:
                     [(name, lua_path)],
                     game_port=args.port,
                     netcon_port=args.netcon_port,
-                    timescale=args.timescale,
+                    timescale=retry_timescale,
                     boot_timeout=args.boot_timeout,
                     case_timeout=args.case_timeout,
                     map_name=args.map,
@@ -1167,9 +1557,15 @@ def main(argv: list[str] | None = None) -> int:
                         r_asserts.get(name, []),
                         r_caps.get(name, []),
                     )
-                entry["retried"] = True
-                entry["first_error"] = first_error
+                if needs_batch_retry:
+                    entry["retried"] = True
+                    entry["first_error"] = first_error
+                if needs_error_reverify or was_reverified:
+                    entry["timescale_reverified"] = True
+                    entry["initial_timescale_status"] = first_status
+                chunk_entries[idx_in_chunk] = (name, lua_path, entry)
 
+        for _name, _lua_path, entry in chunk_entries:
             all_case_reports.append(entry)
 
     counts = {
@@ -1183,6 +1579,7 @@ def main(argv: list[str] | None = None) -> int:
     }
     executed = len(all_case_reports)
     retried_count = sum(1 for r in all_case_reports if r.get("retried"))
+    timescale_reverified_count = sum(1 for r in all_case_reports if r.get("timescale_reverified"))
     spm = (executed / total_wall * 60.0) if total_wall > 0 else 0.0
     varying_cases = sum(
         1 for r in all_case_reports if isinstance(r.get("stability"), dict) and not r["stability"].get("stable", True)
@@ -1191,6 +1588,7 @@ def main(argv: list[str] | None = None) -> int:
         "dota_build": dota_build,
         "executed": executed,
         "retried": retried_count,
+        "timescale_reverified": timescale_reverified_count,
         "counts": counts,
         "wall_secs": round(total_wall, 3),
         "scenarios_per_min": round(spm, 2),
@@ -1203,10 +1601,20 @@ def main(argv: list[str] | None = None) -> int:
         "cases": all_case_reports,
         "unsupported_cases": unsupported,
     }
+    if calibration_report is not None:
+        summary["calibration"] = calibration_report
 
     out_path = Path(args.out_json)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+
+    if counts["xpass"] > 0:
+        xpass_names = [r["scenario"] for r in all_case_reports if r["status"] == "xpass"]
+        print(
+            f"WARNING: XPASS ({counts['xpass']} case(s) unexpectedly passed in live Dota — "
+            f"Valve bug may be fixed): {', '.join(xpass_names)}",
+            file=sys.stderr,
+        )
 
     stab_note = f" stability={args.stability} varying={varying_cases}" if args.stability > 1 else ""
     print(
