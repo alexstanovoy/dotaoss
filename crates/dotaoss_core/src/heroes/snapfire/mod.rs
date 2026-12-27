@@ -1,8 +1,6 @@
 //! Snapfire (`npc_dota_hero_snapfire`) at Dota 7.42's numbers.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/snapfire_data.rs"));
-}
+pub use dotaoss_data::heroes::snapfire as data;
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId};
@@ -14,7 +12,7 @@ use crate::{
     ticks_of_ms, unit_from_hero_data,
 };
 
-include!(concat!(env!("OUT_DIR"), "/hero_snapfire.rs"));
+include!("definition.rs");
 
 /// How far Scatterblast's talent knocks back a target it leaves no distance to, in world units: one
 /// at the edge of `point_blank_range` not at all (measured on build 7029).

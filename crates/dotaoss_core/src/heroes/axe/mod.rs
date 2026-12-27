@@ -1,8 +1,6 @@
 //! Axe (`npc_dota_hero_axe`), Dota 7.42.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/axe_data.rs"));
-}
+pub use dotaoss_data::heroes::axe as data;
 pub mod formulas;
 pub mod kit;
 pub mod numbers;
@@ -18,4 +16,4 @@ use crate::EffectDef;
 use crate::effect::{buff, debuff, dispellable_debuff, fleeting, gathered};
 use crate::heroes::HeroEntry;
 
-include!(concat!(env!("OUT_DIR"), "/hero_axe.rs"));
+include!("definition.rs");

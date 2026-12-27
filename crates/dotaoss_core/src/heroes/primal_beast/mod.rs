@@ -1,8 +1,6 @@
 //! Primal Beast (`npc_dota_hero_primal_beast`) at Dota 7.42's numbers.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/primal_beast_data.rs"));
-}
+pub use dotaoss_data::heroes::primal_beast as data;
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId};
@@ -18,4 +16,4 @@ use crate::{
 /// and 25 degrees to either side.
 pub const ROCK_FRAGMENT_HEADINGS: [u16; 3] = [0, 4_551, 60_985];
 
-include!(concat!(env!("OUT_DIR"), "/hero_primal_beast.rs"));
+include!("definition.rs");

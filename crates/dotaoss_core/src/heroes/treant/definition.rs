@@ -1,40 +1,87 @@
-unit!(400);
-
+pub const TREANT: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_TREANT, 400);
 /// How often Nature's Grasp damages whoever stands in the vines (Dota 7.42a, build 7029).
 pub const NATURES_GRASP_INTERVAL: crate::Ms = crate::Ms(250);
-
-abilities!(
-    NATURES_GRASP,
-    LEECH_SEED.with_attack_windup(),
-    LIVING_ARMOR
-        .with_behavior_flags(crate::Behavior::UNIT_TARGET)
-        .with_at_an_enemy(false)
-        .with_targets(TargetFilter::ANY),
-    EYES_IN_THE_FOREST.with_shard(true).with_hidden(false),
+pub const NATURES_GRASP: AbilityDef = ability_from_data(
+    AbilityId::NATURES_GRASP,
+    &data::TREANT_NATURES_GRASP,
 );
+pub const LEECH_SEED: AbilityDef = ability_from_data(
+        AbilityId::LEECH_SEED,
+        &data::TREANT_LEECH_SEED,
+    )
+    .with_attack_windup();
+pub const LIVING_ARMOR: AbilityDef = ability_from_data(
+        AbilityId::LIVING_ARMOR,
+        &data::TREANT_LIVING_ARMOR,
+    )
+    .with_behavior_flags(crate::Behavior::UNIT_TARGET)
+    .with_at_an_enemy(false)
+    .with_targets(TargetFilter::ANY);
+pub const EYES_IN_THE_FOREST: AbilityDef = ability_from_data(
+        AbilityId::EYES_IN_THE_FOREST,
+        &data::TREANT_EYES_IN_THE_FOREST,
+    )
+    .with_shard(true)
+    .with_hidden(false);
 pub const NATURES_GUISE: AbilityDef = AbilityDef {
     passive: false,
     ..ability_from_data(AbilityId::NATURES_GUISE, &data::TREANT_NATURES_GUISE)
 };
-abilities!(OVERGROWTH);
-
-pub const HERO_DEF: HeroDef = hero_def!(registry, imported, NATURES_GUISE, None,);
-
+pub const OVERGROWTH: AbilityDef = ability_from_data(
+    AbilityId::OVERGROWTH,
+    &data::TREANT_OVERGROWTH,
+);
+pub const HERO_DEF: HeroDef = HeroDef {
+    id: HeroId::TREANT,
+    key: "npc_dota_hero_treant",
+    unit: &TREANT,
+    abilities: &[
+        AbilityId::NATURES_GRASP,
+        AbilityId::LEECH_SEED,
+        AbilityId::LIVING_ARMOR,
+        AbilityId::EYES_IN_THE_FOREST,
+        AbilityId::NATURES_GUISE,
+        AbilityId::OVERGROWTH,
+    ],
+    innate: Some(AbilityId::NATURES_GUISE),
+    talents: None,
+};
 const EFFECTS: &[EffectDef] = &[
-    effect!(buff, NATURES_GUISE).with_stat(stats::natures_guise),
-    effect!(debuff, NATURES_GUISE_CD),
-    effect!(dispellable_debuff, NATURES_GRASP).with_stat(stats::natures_grasp),
-    effect!(dispellable_debuff, LEECH_SEED).with_states(crate::StateRow::always(
-        crate::State::ROOTED.union(crate::State::DISARMED),
-    )),
+    buff(EffectId::NATURES_GUISE.0, "modifier_treant_natures_guise_invis")
+        .with_stat(stats::natures_guise),
+    debuff(
+        EffectId::NATURES_GUISE_CD.0,
+        "modifier_treant_natures_guise_damage_cooldown",
+    ),
+    dispellable_debuff(EffectId::NATURES_GRASP.0, "modifier_treant_natures_grasp_damage")
+        .with_stat(stats::natures_grasp),
+    dispellable_debuff(EffectId::LEECH_SEED.0, "modifier_treant_leech_seed_slow")
+        .with_states(
+            crate::StateRow::always(crate::State::ROOTED.union(crate::State::DISARMED)),
+        ),
     EffectDef {
         dispellable: true,
-        ..effect!(buff, LIVING_ARMOR).with_stat(stats::living_armor)
+        ..buff(EffectId::LIVING_ARMOR.0, "modifier_treant_living_armor")
+            .with_stat(stats::living_armor)
     },
-    effect!(dispellable_debuff, OVERGROWTH).with_states(crate::StateRow::always(
-        crate::State::ROOTED.union(crate::State::DISARMED),
-    )),
-    effect!(buff, SUPER_BLOOM).with_states(crate::StateRow::always(crate::State::PHASED)),
+    dispellable_debuff(EffectId::OVERGROWTH.0, "modifier_treant_overgrowth")
+        .with_states(
+            crate::StateRow::always(crate::State::ROOTED.union(crate::State::DISARMED)),
+        ),
+    buff(EffectId::SUPER_BLOOM.0, "modifier_treant_super_bloom")
+        .with_states(crate::StateRow::always(crate::State::PHASED)),
 ];
-
-hero_entry!(HERO_DEF, declared, EFFECTS);
+pub const HERO: HeroEntry = HeroEntry {
+    def: HERO_DEF,
+    abilities: &[
+        NATURES_GRASP,
+        LEECH_SEED,
+        LIVING_ARMOR,
+        EYES_IN_THE_FOREST,
+        NATURES_GUISE,
+        OVERGROWTH,
+    ],
+    effects: EFFECTS,
+    data: &data::NPC_DOTA_HERO_TREANT,
+    ability_data: data::ABILITY_ROWS,
+};

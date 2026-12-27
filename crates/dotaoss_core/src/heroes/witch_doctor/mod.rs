@@ -1,8 +1,6 @@
 //! Witch Doctor (`npc_dota_hero_witch_doctor`) at Dota 7.42's numbers.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/witch_doctor_data.rs"));
-}
+pub use dotaoss_data::heroes::witch_doctor as data;
 pub mod formulas;
 pub mod kit;
 pub mod numbers;
@@ -17,4 +15,4 @@ use crate::EffectDef;
 use crate::effect::{buff, debuff};
 use crate::heroes::HeroEntry;
 
-include!(concat!(env!("OUT_DIR"), "/hero_witch_doctor.rs"));
+include!("definition.rs");

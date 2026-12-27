@@ -14,12 +14,13 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = "dotaoss_"
 WEB = "wasm32-unknown-unknown"
-BROWSER = {"proto", "core", "world", "client", "wire", "replay", "bot_sdk", "bot", "lua", "radovid"}
-EMPTY_DEFAULT = {"proto", "core", "world", "wire", "replay", "client", "bot_sdk", "bot", "lua", "testkit"}
+BROWSER = {"proto", "data", "core", "world", "client", "wire", "replay", "bot_sdk", "bot", "lua", "radovid"}
+EMPTY_DEFAULT = {"proto", "data", "core", "world", "wire", "replay", "client", "bot_sdk", "bot", "lua", "testkit"}
 NORMAL = {
     "proto": set(),
+    "data": {"proto"},
     "wire": {"proto"},
-    "core": {"proto"},
+    "core": {"data", "proto"},
     "derive": set(),
     "world": {"core", "proto", "derive"},
     "replay": {"proto", "core"},
@@ -58,7 +59,8 @@ DEV = {
 }
 CLIENT_DRIVERS = {"socket2", "mio", "getrandom", "rustls", "tungstenite", "webpki-roots", "js-sys", "wasm-bindgen", "web-sys"}
 FORBIDDEN = {
-    "wire": {"core", "world", "client", "replay", "server"},
+    "data": {"core", "world", "wire", "server", "client", "bot", "bot_sdk", "gym", "lua", "replay", "testkit", "dem_convert", "radovid"},
+    "wire": {"data", "core", "world", "client", "replay", "server"},
     "replay": {"world", "wire", "client", "server"},
     "core": {"world", "wire", "server", "client", "bot", "bot_sdk", "gym", "lua", "replay", "testkit"},
     "world": {"wire", "server", "client", "bot", "bot_sdk", "replay", "testkit"},
@@ -155,7 +157,7 @@ def violations(root: str, features: set[str], packages: set[str]) -> set[str]:
             banned.update({"getrandom", "tungstenite"})
         if "web" not in features:
             banned.add("web-sys")
-    if root == "core":
+    if root in {"data", "core"}:
         banned.update({"tokio", "mio", "socket2", "getrandom"})
     if root == "replay":
         banned.update({"tokio", "socket2", "getrandom"})

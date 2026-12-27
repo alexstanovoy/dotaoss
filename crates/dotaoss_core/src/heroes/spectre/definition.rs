@@ -1,46 +1,87 @@
-unit!(700);
-
-abilities!(
-    SPECTRAL_DAGGER
-        .with_behavior_flags(crate::Behavior::UNIT_TARGET)
-        .with_block(BlockTiming::Impact),
-    SHADOW_STEP.with_block(BlockTiming::Cast),
-    DISPERSION.with_passive(false).with_behavior_flags(crate::Behavior::IMMEDIATE),
-    REALITY.with_hidden(false).with_behavior_flags(crate::Behavior::IMMEDIATE),
-    HAUNT,
-    DESOLATE,
+pub const SPECTRE: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_SPECTRE, 700);
+pub const SPECTRAL_DAGGER: AbilityDef = ability_from_data(
+        AbilityId::SPECTRAL_DAGGER,
+        &data::SPECTRE_SPECTRAL_DAGGER,
+    )
+    .with_behavior_flags(crate::Behavior::UNIT_TARGET)
+    .with_block(BlockTiming::Impact);
+pub const SHADOW_STEP: AbilityDef = ability_from_data(
+        AbilityId::SHADOW_STEP,
+        &data::SPECTRE_SHADOW_STEP,
+    )
+    .with_block(BlockTiming::Cast);
+pub const DISPERSION: AbilityDef = ability_from_data(
+        AbilityId::DISPERSION,
+        &data::SPECTRE_DISPERSION,
+    )
+    .with_passive(false)
+    .with_behavior_flags(crate::Behavior::IMMEDIATE);
+pub const REALITY: AbilityDef = ability_from_data(
+        AbilityId::REALITY,
+        &data::SPECTRE_REALITY,
+    )
+    .with_hidden(false)
+    .with_behavior_flags(crate::Behavior::IMMEDIATE);
+pub const HAUNT: AbilityDef = ability_from_data(AbilityId::HAUNT, &data::SPECTRE_HAUNT);
+pub const DESOLATE: AbilityDef = ability_from_data(
+    AbilityId::DESOLATE,
+    &data::SPECTRE_DESOLATE,
 );
-
-pub const HERO_DEF: HeroDef = hero_def!(
-    data,
-    [
-        SPECTRAL_DAGGER,
-        SHADOW_STEP,
-        DISPERSION,
-        REALITY,
-        HAUNT,
-        DESOLATE
+pub const HERO_DEF: HeroDef = HeroDef {
+    id: HeroId::SPECTRE,
+    key: data::NPC_DOTA_HERO_SPECTRE.key,
+    unit: &SPECTRE,
+    abilities: &[
+        AbilityId::SPECTRAL_DAGGER,
+        AbilityId::SHADOW_STEP,
+        AbilityId::DISPERSION,
+        AbilityId::REALITY,
+        AbilityId::HAUNT,
+        AbilityId::DESOLATE,
     ],
-    DESOLATE,
-    None,
-);
-
+    innate: Some(AbilityId::DESOLATE),
+    talents: None,
+};
 const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, SPECTRAL_DAGGER_TRACK),
-    effect!(dispellable_debuff, SPECTRAL_DAGGER_PATH).with_stat(stats::spectral_dagger_path),
+    dispellable_debuff(
+        EffectId::SPECTRAL_DAGGER_TRACK.0,
+        "modifier_spectre_spectral_dagger",
+    ),
+    dispellable_debuff(
+            EffectId::SPECTRAL_DAGGER_PATH.0,
+            "modifier_spectre_spectral_dagger_in_path",
+        )
+        .with_stat(stats::spectral_dagger_path),
     EffectDef {
         dispellable: true,
-        ..effect!(buff, SPECTRAL_DAGGER_HASTE).with_stat(stats::spectral_dagger_haste)
+        ..buff(
+                EffectId::SPECTRAL_DAGGER_HASTE.0,
+                "modifier_spectre_spectral_dagger_haste",
+            )
+            .with_stat(stats::spectral_dagger_haste)
     },
-    effect!(crate::effect::hidden, SPECTRAL_DAGGER_PATH_PHASED),
-    effect!(crate::effect::hidden, SHADOW_STEP_ILLUSION).with_stat(stats::shadow_step_illusion),
-    effect!(crate::effect::hidden, HAUNT),
-    effect!(crate::effect::hidden, REALITY),
+    crate::effect::hidden(
+        EffectId::SPECTRAL_DAGGER_PATH_PHASED.0,
+        "modifier_spectre_spectral_dagger_path_phased",
+    ),
+    crate::effect::hidden(
+            EffectId::SHADOW_STEP_ILLUSION.0,
+            "modifier_spectre_shadow_step_illusion",
+        )
+        .with_stat(stats::shadow_step_illusion),
+    crate::effect::hidden(EffectId::HAUNT.0, "modifier_spectre_haunt"),
+    crate::effect::hidden(EffectId::REALITY.0, "modifier_spectre_reality"),
     EffectDef {
         dispellable: true,
-        ..effect!(buff, DISPERSION_BOOST)
+        ..buff(EffectId::DISPERSION_BOOST.0, "modifier_spectre_dispersion_boost")
     },
-    effect!(dispellable_debuff, HAUNT_FEAR).with_stat(stats::haunt_fear),
+    dispellable_debuff(EffectId::HAUNT_FEAR.0, "modifier_spectre_haunt_fear")
+        .with_stat(stats::haunt_fear),
 ];
-
-hero_entry!(HERO_DEF, declared, EFFECTS);
+pub const HERO: HeroEntry = HeroEntry {
+    def: HERO_DEF,
+    abilities: &[SPECTRAL_DAGGER, SHADOW_STEP, DISPERSION, REALITY, HAUNT, DESOLATE],
+    effects: EFFECTS,
+    data: &data::NPC_DOTA_HERO_SPECTRE,
+    ability_data: data::ABILITY_ROWS,
+};

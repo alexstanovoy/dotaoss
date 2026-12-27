@@ -1,8 +1,6 @@
 //! Queen of Pain: her numbers, her body, her abilities, her talents and her formulas.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/queen_of_pain_data.rs"));
-}
+pub use dotaoss_data::heroes::queen_of_pain as data;
 pub mod formulas;
 pub mod kit;
 pub mod numbers;
@@ -20,4 +18,4 @@ use crate::EffectDef;
 use crate::effect::{debuff, dispellable_debuff, hidden};
 use crate::heroes::HeroEntry;
 
-include!(concat!(env!("OUT_DIR"), "/hero_queen_of_pain.rs"));
+include!("definition.rs");

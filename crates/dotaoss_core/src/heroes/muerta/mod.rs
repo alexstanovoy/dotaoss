@@ -1,8 +1,6 @@
 //! Muerta (`npc_dota_hero_muerta`) — Dota 7.42 hero definition.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/muerta_data.rs"));
-}
+pub use dotaoss_data::heroes::muerta as data;
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId};
@@ -14,4 +12,4 @@ use crate::{
     unit_from_hero_data,
 };
 
-include!(concat!(env!("OUT_DIR"), "/hero_muerta.rs"));
+include!("definition.rs");

@@ -1,8 +1,6 @@
 //! Death Prophet (`npc_dota_hero_death_prophet`) at Dota 7.42's numbers.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/death_prophet_data.rs"));
-}
+pub use dotaoss_data::heroes::death_prophet as data;
 pub mod formulas;
 pub mod kit;
 pub mod numbers;
@@ -21,4 +19,4 @@ use crate::EffectDef;
 use crate::effect::{buff, debuff, dispellable_debuff, hidden};
 use crate::heroes::HeroEntry;
 
-include!(concat!(env!("OUT_DIR"), "/hero_death_prophet.rs"));
+include!("definition.rs");

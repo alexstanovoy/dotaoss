@@ -1,8 +1,6 @@
 //! Bloodseeker (`npc_dota_hero_bloodseeker`) at Dota 7.42's numbers.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/bloodseeker_data.rs"));
-}
+pub use dotaoss_data::heroes::bloodseeker as data;
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId};
@@ -15,4 +13,4 @@ use crate::{
     unit_from_hero_data,
 };
 
-include!(concat!(env!("OUT_DIR"), "/hero_bloodseeker.rs"));
+include!("definition.rs");

@@ -1,9 +1,7 @@
 //! Silencer (`npc_dota_hero_silencer`): Arcane Curse, Glaives of Wisdom, Last Word,
 //! Brain Drain (innate), and Global Silence.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/silencer_data.rs"));
-}
+pub use dotaoss_data::heroes::silencer as data;
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId};
@@ -14,4 +12,4 @@ use crate::{
     unit_from_hero_data,
 };
 
-include!(concat!(env!("OUT_DIR"), "/hero_silencer.rs"));
+include!("definition.rs");

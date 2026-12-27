@@ -1,7 +1,7 @@
-//! `import_items`: writes `crates/dotaoss_core/src/data/items.rs` from the `scripts/npc/items.txt`
-//! of a local Dota 2 install, for every item the id registry names, and
-//! `crates/dotaoss_core/src/heroes_data.rs` from the hero scripts, for every hero of [`HEROES`], and
-//! `crates/dotaoss_core/src/neutral_data.rs` from the unit and ability scripts, for every neutral kind
+//! `import_items`: writes `crates/dotaoss_data/src/items.rs` from the `scripts/npc/items.txt`
+//! of a local Dota 2 install, for every item the id registry names,
+//! `crates/dotaoss_data/src/heroes/*/data.rs` from the hero scripts, for every hero of [`HEROES`], and
+//! `crates/dotaoss_data/src/neutral_data.rs` from the unit and ability scripts, for every neutral kind
 //! of the id registry but Roshan (whose rows `boss.rs` writes). A
 //! development tool, never a build step: the tables it writes are committed, hold numbers and
 //! Dota's internal names only, and name the client build they were read from.
@@ -56,12 +56,12 @@ fn repo() -> PathBuf {
 
 /// The committed table.
 fn table_path() -> PathBuf {
-    repo().join("crates/dotaoss_core/src/data/items.rs")
+    repo().join("crates/dotaoss_data/src/items.rs")
 }
 
-/// Per-hero generated data path (`crates/dotaoss_core/src/heroes/<dir>/data.rs`).
+/// Per-hero generated data path (`crates/dotaoss_data/src/heroes/<dir>/data.rs`).
 fn hero_data_path(dir: &str) -> PathBuf {
-    repo().join(format!("crates/dotaoss_core/src/heroes/{dir}/data.rs"))
+    repo().join(format!("crates/dotaoss_data/src/heroes/{dir}/data.rs"))
 }
 
 /// The manifest of what becomes of every key of the scripts the tool reads.
@@ -79,19 +79,19 @@ const POLICIES: [&coverage::Policy; 6] = [
     &neutral::ABILITY_POLICY,
 ];
 
-/// Shared generic talents table (`crates/dotaoss_core/src/heroes/shared_talents_data.rs`).
+/// Shared generic talents table (`crates/dotaoss_data/src/heroes/shared_talents_data.rs`).
 fn shared_talents_path() -> PathBuf {
-    repo().join("crates/dotaoss_core/src/heroes/shared_talents_data.rs")
+    repo().join("crates/dotaoss_data/src/heroes/shared_talents_data.rs")
 }
 
-/// Sparse small-hull hero table (`crates/dotaoss_core/src/hero_hulls.rs`).
+/// Sparse small-hull hero table (`crates/dotaoss_data/src/hero_hulls.rs`).
 fn hero_hulls_path() -> PathBuf {
-    repo().join("crates/dotaoss_core/src/hero_hulls.rs")
+    repo().join("crates/dotaoss_data/src/hero_hulls.rs")
 }
 
-/// Sparse movement-speed activity-modifier table (`crates/dotaoss_core/src/hero_activity.rs`).
+/// Sparse movement-speed activity-modifier table (`crates/dotaoss_data/src/hero_activity.rs`).
 fn hero_activity_path() -> PathBuf {
-    repo().join("crates/dotaoss_core/src/hero_activity.rs")
+    repo().join("crates/dotaoss_data/src/hero_activity.rs")
 }
 
 /// The client build the committed tables were read from: the `Read from` line of the item table,
@@ -251,7 +251,7 @@ fn hero_dir(key: &str) -> &'static str {
 
 /// The committed neutral creep table.
 fn neutrals_path() -> PathBuf {
-    repo().join("crates/dotaoss_core/src/neutral_data.rs")
+    repo().join("crates/dotaoss_data/src/neutral_data.rs")
 }
 
 /// The id registry.
@@ -382,7 +382,7 @@ fn run() -> Result<(), String> {
     }
     let creeps = rustfmt(&creeps::table(&package)?)?;
     check_or_write(
-        &repo().join("crates/dotaoss_core/src/creep_data.rs"),
+        &repo().join("crates/dotaoss_data/src/creep_data.rs"),
         &creeps,
         args.check,
         &build,
@@ -393,15 +393,22 @@ fn run() -> Result<(), String> {
     import_neutrals(&package, args.check)?;
     let boss = rustfmt(&boss::table(&package)?)?;
     check_or_write(
-        &repo().join("crates/dotaoss_core/src/roshan_data.rs"),
+        &repo().join("crates/dotaoss_data/src/roshan_data.rs"),
         &boss,
         args.check,
         &build,
     )?;
     let units = rustfmt(&units::table(&package)?)?;
     check_or_write(
-        &repo().join("crates/dotaoss_core/src/unit_data.rs"),
+        &repo().join("crates/dotaoss_data/src/unit_data.rs"),
         &units,
+        args.check,
+        &build,
+    )?;
+    let core_units = rustfmt(&units::core_table(&build))?;
+    check_or_write(
+        &repo().join("crates/dotaoss_core/src/unit_data.rs"),
+        &core_units,
         args.check,
         &build,
     )?;
@@ -445,7 +452,7 @@ fn run_items_and_heroes(
         (hero_hulls_path(), rustfmt(&hero_tables.hero_hulls)?),
         (hero_activity_path(), rustfmt(&hero_tables.hero_activity)?),
         (
-            repo().join("crates/dotaoss_core/src/neutral_item_data.rs"),
+            repo().join("crates/dotaoss_data/src/neutral_item_data.rs"),
             neutral,
         ),
         (ability_draft::output_path(&repo()), ad),
@@ -506,26 +513,27 @@ mod tests {
     #[test]
     fn every_committed_table_names_the_build_it_was_read_from() {
         let mut files: Vec<String> = [
-            "crates/dotaoss_core/src/data/items.rs",
-            "crates/dotaoss_core/src/heroes/shared_talents_data.rs",
-            "crates/dotaoss_core/src/hero_hulls.rs",
-            "crates/dotaoss_core/src/hero_activity.rs",
-            "crates/dotaoss_core/src/creep_data.rs",
-            "crates/dotaoss_core/src/roshan_data.rs",
+            "crates/dotaoss_data/src/items.rs",
+            "crates/dotaoss_data/src/heroes/shared_talents_data.rs",
+            "crates/dotaoss_data/src/hero_hulls.rs",
+            "crates/dotaoss_data/src/hero_activity.rs",
+            "crates/dotaoss_data/src/creep_data.rs",
+            "crates/dotaoss_data/src/roshan_data.rs",
+            "crates/dotaoss_data/src/unit_data.rs",
             "crates/dotaoss_core/src/unit_data.rs",
-            "crates/dotaoss_core/src/ability_draft_data.rs",
+            "crates/dotaoss_data/src/ability_draft_data.rs",
             "crates/dotaoss_dem_convert/src/valve_heroes.rs",
             "crates/dotaoss_dem_convert/src/valve_items.rs",
-            "crates/dotaoss_core/src/map_data.rs",
-            "crates/dotaoss_core/src/map/dota_map.rs",
-            "crates/dotaoss_core/src/map/demo_map.rs",
+            "crates/dotaoss_data/src/map_data.rs",
+            "crates/dotaoss_data/src/map/dota_map.rs",
+            "crates/dotaoss_data/src/map/demo_map.rs",
             "tools/import_items/coverage.tsv",
         ]
         .into_iter()
         .map(str::to_owned)
         .collect();
         for &(_, dir) in crate::HEROES {
-            files.push(format!("crates/dotaoss_core/src/heroes/{dir}/data.rs"));
+            files.push(format!("crates/dotaoss_data/src/heroes/{dir}/data.rs"));
         }
         for file in files {
             let text = std::fs::read_to_string(crate::repo().join(&file)).expect("a table");
@@ -655,7 +663,7 @@ mod tests {
         let creeps = crate::rustfmt(&crate::creeps::table(&package).expect("lane creep scripts"))
             .expect("formatted creep data");
         let committed =
-            std::fs::read_to_string(crate::repo().join("crates/dotaoss_core/src/creep_data.rs"))
+            std::fs::read_to_string(crate::repo().join("crates/dotaoss_data/src/creep_data.rs"))
                 .expect("committed creep data");
         assert!(
             crate::emit::same_items(&committed, &creeps),
@@ -664,7 +672,7 @@ mod tests {
         let boss = crate::rustfmt(&crate::boss::table(&package).expect("boss scripts"))
             .expect("formatted scripts");
         let committed =
-            std::fs::read_to_string(crate::repo().join("crates/dotaoss_core/src/roshan_data.rs"))
+            std::fs::read_to_string(crate::repo().join("crates/dotaoss_data/src/roshan_data.rs"))
                 .expect("committed boss data");
         assert!(
             crate::emit::same_items(&committed, &boss),
@@ -673,11 +681,20 @@ mod tests {
         let units = crate::rustfmt(&crate::units::table(&package).expect("unit scripts"))
             .expect("formatted unit data");
         let committed =
-            std::fs::read_to_string(crate::repo().join("crates/dotaoss_core/src/unit_data.rs"))
+            std::fs::read_to_string(crate::repo().join("crates/dotaoss_data/src/unit_data.rs"))
                 .expect("committed unit data");
         assert!(
             crate::emit::same_items(&committed, &units),
-            "unit_data.rs is stale"
+            "dotaoss_data/src/unit_data.rs is stale"
+        );
+        let core_units = crate::rustfmt(&crate::units::core_table(&package.build))
+            .expect("formatted core unit data");
+        let committed =
+            std::fs::read_to_string(crate::repo().join("crates/dotaoss_core/src/unit_data.rs"))
+                .expect("committed core unit data");
+        assert!(
+            crate::emit::same_items(&committed, &core_units),
+            "dotaoss_core/src/unit_data.rs is stale"
         );
         let source = crate::install::read_from(&package).expect("an install");
         let registry = std::fs::read_to_string(crate::registry_path()).expect("the registry");
@@ -1071,7 +1088,7 @@ fn all_118_heroes_parse_and_emit_cleanly() {
 #[test]
 #[ignore = "requires the pinned Dota install"]
 fn the_generated_neutral_crafting_table_matches_its_sources() {
-    let output = repo().join("crates/dotaoss_core/src/neutral_item_data.rs");
+    let output = repo().join("crates/dotaoss_data/src/neutral_item_data.rs");
     let pinned = pinned_install();
     let package = install::MainPackage::open(pinned.as_deref()).expect("open vpk");
     let items = install::read_from(&package).expect("the item table");

@@ -1,9 +1,5 @@
 //! The planted Banner: hit-count health and a protection aura, by its item level.
-const ITEM_ROSHANS_BANNER: crate::ScriptData = crate::ScriptData {
-    behavior: crate::Behavior::NONE,
-    key: "item_roshans_banner",
-    values: crate::item_table::script_values(dotaoss_proto::ItemId::ROSHANS_BANNER),
-};
+const ITEM_ROSHANS_BANNER: &crate::ItemData = &dotaoss_data::items::ITEM_ROSHANS_BANNER;
 
 /// Each upgrade of the planted ward uses the same script's health and aura rows.
 static BANNER_AURAS: [[crate::Aura; 1]; 3] = [[banner_aura(0)], [banner_aura(1)], [banner_aura(2)]];

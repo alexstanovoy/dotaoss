@@ -1,8 +1,6 @@
 //! Bounty Hunter (`npc_dota_hero_bounty_hunter`) at Dota 7.42's numbers.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/bounty_hunter_data.rs"));
-}
+pub use dotaoss_data::heroes::bounty_hunter as data;
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId};
@@ -15,4 +13,4 @@ use crate::{
     unit_from_hero_data,
 };
 
-include!(concat!(env!("OUT_DIR"), "/hero_bounty_hunter.rs"));
+include!("definition.rs");

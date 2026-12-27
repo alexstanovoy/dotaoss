@@ -244,24 +244,24 @@ fn defined_once(file: &str, what: &str, key: &str) -> Result<(), String> {
 
 /// The block of a retired unit the committed table holds, for a unit the install no longer has.
 fn committed_unit(committed: &str, key: &str) -> Option<String> {
-    let start = committed.find(&format!(
-        "pub(crate) const {}: NeutralUnitData",
-        key.to_uppercase()
-    ))?;
+    let upper = key.to_uppercase();
+    let start = committed
+        .find(&format!("pub const {upper}: NeutralUnitData"))
+        .or_else(|| committed.find(&format!("pub(crate) const {upper}: NeutralUnitData")))?;
     let rest = &committed[start..];
     let end = rest.find("\n};\n")? + "\n};\n".len();
-    let block = &rest[..end];
+    let block = rest[..end].replace("pub(crate) const ", "pub const ");
     if block.contains("offered: true,") {
         Some(block.replace("offered: true,", "offered: false,"))
     } else if block.contains("offered: false,") {
-        Some(block.to_owned())
+        Some(block)
     } else {
         let key_line = format!("    key: \"{key}\",\n");
         Some(block.replacen(&key_line, &format!("{key_line}    offered: false,\n"), 1))
     }
 }
 
-/// The source of `crates/dotaoss_core/src/neutral_data.rs`, with `committed` the table now in the
+/// The source of `crates/dotaoss_data/src/neutral_data.rs`, with `committed` the table now in the
 /// repository (the rows of a retired unit the install no longer has are carried over from it).
 pub fn table(
     package: &crate::install::MainPackage,
@@ -389,12 +389,12 @@ pub fn table(
         write_retired(&mut out, retired)?;
     }
     overrides::check_abilities(&ability_keys)?;
-    out.push_str("\n/// Cast definitions from the same rows as the neutral spell mechanics.\npub(crate) const CAST_ROWS: &[AbilityData] = &[\n");
+    out.push_str("\n/// Cast definitions from the same rows as the neutral spell mechanics.\npub const CAST_ROWS: &[AbilityData] = &[\n");
     out.push_str(&cast_rows);
     out.push_str("];\n");
     let _ = write!(
         out,
-        "\n/// Every neutral unit row above, in the registry's order.\npub(crate) const UNIT_ROWS: &[&NeutralUnitData] = &[{}];\n\n/// Every neutral ability row above.\npub(crate) const ABILITY_ROWS: &[&ScriptData] = &[{}];\n",
+        "\n/// Every neutral unit row above, in the registry's order.\npub const UNIT_ROWS: &[&NeutralUnitData] = &[{}];\n\n/// Every neutral ability row above.\npub const ABILITY_ROWS: &[&ScriptData] = &[{}];\n\n/// Retired placeholder slot 89 preserved in wire order.\npub const RESERVED_89: ScriptData = ScriptData::new(\"bota_kobold_disarm_passive\", &[]);\n",
         rows(keys.iter().map(String::as_str)),
         rows(ability_keys.iter().map(|key| ability_identity(key)))
             + &overrides::RETIRED
@@ -426,7 +426,7 @@ fn header() -> String {
         "\nuse crate::{AbilityData, Behavior as B, Dec as D, Ms, NeutralUnitData, ScriptData, TargetFlags as F, TargetTeam, UnitAttack, UnitHull, UnitMovement, UnitTargets as T};\n\n\
          macro_rules! ability {\n    \
          ($name:ident = $key:literal, $behavior:expr; $(($k:literal, [$($v:expr),* $(,)?])),* $(,)?) => {\n        \
-         pub(crate) const $name: ScriptData = ScriptData::new($key, &[$(($k, &[$(D($v)),*])),*]).with_behavior($behavior);\n    \
+         pub const $name: ScriptData = ScriptData::new($key, &[$(($k, &[$(D($v)),*])),*]).with_behavior($behavior);\n    \
          };\n\
          }\n",
     );
@@ -494,7 +494,7 @@ fn write_unit(
         .collect::<Result<_, _>>()?;
     let _ = writeln!(
         out,
-        "\npub(crate) const {}: NeutralUnitData = NeutralUnitData {{\n    key: \"{key}\",",
+        "\npub const {}: NeutralUnitData = NeutralUnitData {{\n    key: \"{key}\",",
         key.to_uppercase(),
     );
     if !live {
@@ -629,7 +629,11 @@ fn write_unit(
             }
             "StatusHealthRegen" => {
                 if value != 500 {
-                    let _ = writeln!(out, "    health_regen: D::of(\"{}\"),", decimal(value));
+                    let _ = writeln!(
+                        out,
+                        "    health_regen: D::of(\"{}\").per_second(),",
+                        decimal(value)
+                    );
                 }
             }
             "StatusMana" => {
@@ -640,7 +644,11 @@ fn write_unit(
             }
             "StatusManaRegen" => {
                 if value != 1000 {
-                    let _ = writeln!(out, "    mana_regen: D::of(\"{}\"),", decimal(value));
+                    let _ = writeln!(
+                        out,
+                        "    mana_regen: D::of(\"{}\").per_second(),",
+                        decimal(value)
+                    );
                 }
             }
             "VisionDaytimeRange" => {
@@ -1467,7 +1475,7 @@ mod tests {
     /// marked not offered.
     #[test]
     fn a_retired_unit_gone_from_the_install_is_kept_from_the_committed_table() {
-        let committed = "pub(crate) const NPC_DOTA_NEUTRAL_GONE: NeutralUnitData = NeutralUnitData {\n    key: \"npc_dota_neutral_gone\",\n    offered: true,\n};\n\npub(crate) const OTHER: u8 = 1;\n";
+        let committed = "pub const NPC_DOTA_NEUTRAL_GONE: NeutralUnitData = NeutralUnitData {\n    key: \"npc_dota_neutral_gone\",\n    offered: true,\n};\n\npub const OTHER: u8 = 1;\n";
         let kept = committed_unit(committed, "npc_dota_neutral_gone").expect("the row");
         assert!(kept.contains("offered: false,"), "{kept}");
         assert!(!kept.contains("OTHER"), "{kept}");

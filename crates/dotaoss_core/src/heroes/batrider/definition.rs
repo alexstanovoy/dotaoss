@@ -1,48 +1,66 @@
-unit!(540);
-
+pub const BATRIDER: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_BATRIDER, 540);
 pub const STICKY_NAPALM: AbilityDef = AbilityDef {
-    behavior: (ability_from_data(AbilityId::STICKY_NAPALM, &data::BATRIDER_STICKY_NAPALM)).behavior.and(crate::Behavior::IGNORE_CAST_ANGLE),
+    behavior: (ability_from_data(
+        AbilityId::STICKY_NAPALM,
+        &data::BATRIDER_STICKY_NAPALM,
+    ))
+        .behavior
+        .and(crate::Behavior::IGNORE_CAST_ANGLE),
     ..ability_from_data(AbilityId::STICKY_NAPALM, &data::BATRIDER_STICKY_NAPALM)
 };
-abilities!(
-    FLAMEBREAK,
-    FIREFLY,
-    SMOLDERING_RESIN,
-    FLAMING_LASSO.with_block(BlockTiming::Cast),
+pub const FLAMEBREAK: AbilityDef = ability_from_data(
+    AbilityId::FLAMEBREAK,
+    &data::BATRIDER_FLAMEBREAK,
 );
-
-pub const HERO_DEF: HeroDef = hero_def!(
-    registry,
-    [
-        STICKY_NAPALM,
-        FLAMEBREAK,
-        FIREFLY,
-        SMOLDERING_RESIN,
-        FLAMING_LASSO
+pub const FIREFLY: AbilityDef = ability_from_data(
+    AbilityId::FIREFLY,
+    &data::BATRIDER_FIREFLY,
+);
+pub const SMOLDERING_RESIN: AbilityDef = ability_from_data(
+    AbilityId::SMOLDERING_RESIN,
+    &data::BATRIDER_SMOLDERING_RESIN,
+);
+pub const FLAMING_LASSO: AbilityDef = ability_from_data(
+        AbilityId::FLAMING_LASSO,
+        &data::BATRIDER_FLAMING_LASSO,
+    )
+    .with_block(BlockTiming::Cast);
+pub const HERO_DEF: HeroDef = HeroDef {
+    id: HeroId::BATRIDER,
+    key: "npc_dota_hero_batrider",
+    unit: &BATRIDER,
+    abilities: &[
+        AbilityId::STICKY_NAPALM,
+        AbilityId::FLAMEBREAK,
+        AbilityId::FIREFLY,
+        AbilityId::SMOLDERING_RESIN,
+        AbilityId::FLAMING_LASSO,
     ],
-    SMOLDERING_RESIN,
-    None,
-);
-
+    innate: Some(AbilityId::SMOLDERING_RESIN),
+    talents: None,
+};
 const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, STICKY_NAPALM)
+    dispellable_debuff(EffectId::STICKY_NAPALM.0, "modifier_batrider_sticky_napalm")
         .with_stat(stats::sticky_napalm)
         .with_fixed_duration(),
-    effect!(crate::effect::debuff, SMOLDERING_RESIN)
+    crate::effect::debuff(
+            EffectId::SMOLDERING_RESIN.0,
+            "modifier_batrider_smoldering_resin_debuff",
+        )
         .with_stack_policy(crate::StackPolicy::Multiple),
-    effect!(dispellable_debuff, FLAMEBREAK_BURN).with_stat(stats::flamebreak_burn),
-    effect!(buff, FIREFLY).with_stat(stats::firefly),
+    dispellable_debuff(EffectId::FLAMEBREAK_BURN.0, "modifier_flamebreak_damage")
+        .with_stat(stats::flamebreak_burn),
+    buff(EffectId::FIREFLY.0, "modifier_batrider_firefly").with_stat(stats::firefly),
     EffectDef {
         per_source: true,
         strong_dispellable: true,
-        ..effect!(strong_debuff, FLAMING_LASSO)
+        ..strong_debuff(EffectId::FLAMING_LASSO.0, "modifier_batrider_flaming_lasso")
     },
-    effect!(buff, FLAMING_LASSO_SELF),
+    buff(EffectId::FLAMING_LASSO_SELF.0, "modifier_batrider_flaming_lasso_self"),
 ];
-
-hero_entry!(
-    HERO_DEF,
-    &[
+pub const HERO: HeroEntry = HeroEntry {
+    def: HERO_DEF,
+    abilities: &[
         STICKY_NAPALM,
         FLAMEBREAK,
         FIREFLY,
@@ -56,5 +74,7 @@ hero_entry!(
             )
         },
     ],
-    EFFECTS,
-);
+    effects: EFFECTS,
+    data: &data::NPC_DOTA_HERO_BATRIDER,
+    ability_data: data::ABILITY_ROWS,
+};

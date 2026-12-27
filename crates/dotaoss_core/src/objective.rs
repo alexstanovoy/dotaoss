@@ -11,9 +11,7 @@
 //! version `v`; `[LIQ page]` Liquipedia's article (read 2026-10-24, the Twin
 //! Gate's 2026-11-06); `[FAN page]` the Dota 2 Wiki's.
 
-use dotaoss_proto::{
-    AbilityId, Aim, Angle, Fixed, GameSpan, ObjectiveKind, ObjectiveSet, Team, UnitKind, Vec2,
-};
+use dotaoss_proto::{AbilityId, Aim, Fixed, GameSpan, ObjectiveKind, ObjectiveSet, UnitKind};
 
 use crate::ability::BARE_ABILITY;
 use crate::{AbilityDef, Pierces, StructureId, TargetFilter, UnitDef, Until, rules};
@@ -61,21 +59,8 @@ pub const CAPTURE_DURATION: GameSpan = crate::unit_data::ABILITY_CAPTURE
     .span();
 pub const CAPTURE_TICKS: u32 = rules::dota_ticks(CAPTURE_DURATION);
 
-/// One Outpost of a map: where it stands, the side it starts with and that
-/// guards it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct OutpostDef {
-    /// Where it stands.
-    pub at: Vec2,
-    /// The side on whose half it stands: it holds the Outpost at the start,
-    /// and the other side may capture it only once one of this side's
-    /// tier-two towers has fallen [LIQ Buildings, Neutral Buildings; LOC
-    /// `DOTA_Tooltip_modifier_watch_tower_invulnerable_Description`].
-    pub home: Team,
-}
-
-/// The Dota map's two Outposts [PN 7.38: the corner ones are gone].
 pub use crate::map_data::DOTA_OUTPOSTS;
+pub use dotaoss_data::OutpostDef;
 
 /// When the other side may capture an Outpost of its home side: once any
 /// of that side's tier-two towers is down.
@@ -223,7 +208,7 @@ pub use crate::map_data::DOTA_SHRINES;
 pub const SHRINE: UnitDef = crate::unit_data::XP_FOUNTAIN_DEF
     .with_kind(UnitKind::Shrine)
     .with_armor(0)
-    .with_hp_regen(Fixed::ZERO)
+    .with_hp_regen(crate::PerSecond::ZERO)
     .with_collision(0)
     .with_invulnerable(true);
 
@@ -274,61 +259,8 @@ pub const WARP_CHANNEL_TICKS: u32 = rules::dota_ticks(WARP_CHANNEL);
 pub const WARP_MANA: i32 = crate::unit_data::TWIN_GATE_PORTAL_WARP
     .first("AbilityManaCost")
     .int();
-/// Where a warp lands: the other gate's centre moved 140 along the map's
-/// y axis, south, the way both gates face (yaw 270 and 267.6 [ENT:193962,
-/// ENT:194065]). The server's `twin_gate_portal_warp` adds -140.0 to the
-/// other gate's origin's y (+140.0 to its x for the Templar gates of
-/// another mode only) and finds clear space for the unit there [BIN]; the
-/// unit is then turned to face away from the gate it came out of [BIN].
-pub const WARP_EXIT_SOUTH: i32 = 140;
-
-/// One Twin Gate of a map: where it stands, which way it faces and where a
-/// unit that warps to it comes out.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TwinGateDef {
-    /// Where it stands.
-    pub at: Vec2,
-    /// The way it faces.
-    pub facing: Angle,
-    /// Where a unit carried to it lands, before open ground is looked for
-    /// round it: [`WARP_EXIT_SOUTH`] south of `at`.
-    pub exit: Vec2,
-    /// The side whose look it takes on: Dota draws `npc_dota_portal1`, the
-    /// north-western gate, in the Dire's colours and the other in the
-    /// Radiant's [BIN: `modifier_twin_gate_fx` picks
-    /// `team_portal_dire_ambient.vpcf` for `npc_dota_portal1`]; it belongs
-    /// to neither [LIQ Buildings/Neutral Buildings].
-    pub look: Team,
-}
-
-/// A Twin Gate at a world spot given in hundredths of a unit, already
-/// shifted by half the map, facing `yaw` in hundredths of a degree.
-pub(crate) const fn twin_gate(
-    x_hundredths: i32,
-    y_hundredths: i32,
-    yaw_hundredths: i32,
-    look: Team,
-) -> TwinGateDef {
-    let at = Vec2 {
-        x: Fixed::from_ratio(x_hundredths, 100),
-        y: Fixed::from_ratio(y_hundredths, 100),
-    };
-    TwinGateDef {
-        at,
-        facing: Angle {
-            brads: ((yaw_hundredths as i64 * 65536 + 18_000) / 36_000) as u16,
-        },
-        exit: Vec2 {
-            x: at.x,
-            y: Fixed::from_ratio(y_hundredths - WARP_EXIT_SOUTH * 100, 100),
-        },
-        look,
-    }
-}
-
-/// The Dota map's two Twin Gates, at the map's north-western and
-/// south-eastern corners [PN 7.38, PN 7.41]; each carries to the other.
 pub use crate::map_data::DOTA_TWIN_GATES;
+pub use dotaoss_data::{TwinGateDef, WARP_EXIT_SOUTH};
 
 /// A Twin Gate: an invulnerable building of the neutral team on the filler hull
 /// (`npc_dota_unit_twin_gate`).

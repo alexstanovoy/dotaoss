@@ -2173,16 +2173,14 @@ fn project_cast_ranges(
             }
             dotaoss_core::CastRange::Value(value) => {
                 let at_rank = |rank| {
-                    let value = value.held_at_hero_level(rank, hero_level, |grant| match grant {
+                    value.held_at_hero_level(rank, hero_level, |grant| match grant {
                         dotaoss_core::BonusRef::Talent { key, .. } => learned(key),
                         dotaoss_core::BonusRef::Scepter => upgrades.scepter_blessing,
                         dotaoss_core::BonusRef::Shard => upgrades.shard,
                         _ => false,
-                    });
-                    i64::from(value.0)
+                    })
                 };
-                dotaoss_core::Dec(dotaoss_core::edda_value(value.ranks(), rank, at_rank) as i32)
-                    .trunc()
+                dotaoss_core::Dec::edda_at(value.ranks(), rank, at_rank).trunc()
             }
             _ => dotaoss_core::ability_cast_range(ability.id, level),
         };

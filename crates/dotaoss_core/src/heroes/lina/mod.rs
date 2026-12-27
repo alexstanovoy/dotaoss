@@ -1,8 +1,6 @@
 //! Lina (`npc_dota_hero_lina`) at Dota 7.42's numbers.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/lina_data.rs"));
-}
+pub use dotaoss_data::heroes::lina as data;
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId};
@@ -15,4 +13,4 @@ use crate::{
     unit_from_hero_data,
 };
 
-include!(concat!(env!("OUT_DIR"), "/hero_lina.rs"));
+include!("definition.rs");

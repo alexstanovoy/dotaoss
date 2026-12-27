@@ -1,8 +1,6 @@
 //! Earth Spirit (`npc_dota_hero_earth_spirit`), Dota 7.42.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/earth_spirit_data.rs"));
-}
+pub use dotaoss_data::heroes::earth_spirit as data;
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, Aim, EffectId, HeroId, UnitKind};
@@ -14,4 +12,4 @@ use crate::{
     unit_from_hero_data,
 };
 
-include!(concat!(env!("OUT_DIR"), "/hero_earth_spirit.rs"));
+include!("definition.rs");

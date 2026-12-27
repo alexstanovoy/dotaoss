@@ -16,11 +16,11 @@ use crate::value_policy;
 pub struct HeroTables {
     /// `(hero_key, source)` for each hero's `heroes/<mod>/data.rs`.
     pub heroes: Vec<(String, String)>,
-    /// Source of `crates/dotaoss_core/src/heroes/shared_talents_data.rs`.
+    /// Source of `crates/dotaoss_data/src/heroes/shared_talents_data.rs`.
     pub shared_talents: String,
-    /// Source of `crates/dotaoss_core/src/hero_hulls.rs`.
+    /// Source of `crates/dotaoss_data/src/hero_hulls.rs`.
     pub hero_hulls: String,
-    /// Source of `crates/dotaoss_core/src/hero_activity.rs`.
+    /// Source of `crates/dotaoss_data/src/hero_activity.rs`.
     pub hero_activity: String,
 }
 
@@ -187,7 +187,7 @@ fn shared_talents_file(source: &HeroSource, heroes: &[Hero]) -> Result<String, S
         .join(", ");
     let _ = write!(
         out,
-        "\n/// Every shared generic talent row above.\npub(crate) const SHARED_TALENT_ROWS: &[&AbilityData] = &[{rows}];\n",
+        "\n/// Every shared generic talent row above.\npub const SHARED_TALENT_ROWS: &[&AbilityData] = &[{rows}];\n",
     );
     Ok(shared_header(&source.build) + &out)
 }
@@ -274,7 +274,17 @@ fn write_hero(out: &mut String, hero: &Hero) -> Result<(), String> {
     for (field, number) in fields {
         let _ = writeln!(out, "        {field}: {number},");
     }
+    if hero.attack_range_buffer != 0 {
+        let _ = writeln!(out, "        attack_range_buffer: {},", hero.attack_range_buffer);
+    }
     out.push_str("    }\n");
+    if !hero.roles.is_empty() {
+        let role_entries = hero
+            .roles
+            .iter()
+            .map(|(role, level)| format!("{role}: {level}"));
+        emit_rows::write_filled(out, "    roles: ", &emit_rows::list(role_entries));
+    }
     let rows = hero
         .abilities
         .iter()

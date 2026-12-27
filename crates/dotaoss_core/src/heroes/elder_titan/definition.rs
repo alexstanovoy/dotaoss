@@ -1,9 +1,10 @@
-unit!(970);
-
+pub const ELDER_TITAN: UnitDef = unit_from_hero_data(
+    &data::NPC_DOTA_HERO_ELDER_TITAN,
+    970,
+);
 /// How long Natural Order stays on an enemy that has left its aura, twice as long as other auras do.
 /// The script has no value for it (Dota 7.42a, build 7029).
-pub const NATURAL_ORDER_LINGER: Ms = Ms::secs("1");
-
+pub const NATURAL_ORDER_LINGER: Ms = dotaoss_data::measured::NATURAL_ORDER_LINGER;
 pub const ASTRAL_SPIRIT_UNIT: UnitDef = crate::unit_data::ELDER_TITAN_ANCESTRAL_SPIRIT_DEF
     .with_kind(UnitKind::CreepNeutral)
     .with_creep_hero(true)
@@ -13,134 +14,117 @@ pub const ASTRAL_SPIRIT_UNIT: UnitDef = crate::unit_data::ELDER_TITAN_ANCESTRAL_
     .with_ancient(true)
     .with_tree_walking(true)
     .with_innate(&[crate::ModifierKind::Phased]);
-
-/// Astral Spirit's Echo Stomp from the hero script in client 6997.
-pub const ELDER_TITAN_ECHO_STOMP_SPIRIT: AbilityData = AbilityData {
-    key: "elder_titan_echo_stomp_spirit",
-    damage: Some(DamageKind::Magical),
-    values: &[
-        V::plain_aoe("radius", &[D::of("475")]),
-        V::plain(
-            "sleep_duration",
-            &[D::of("2"), D::of("2.8"), D::of("3.6"), D::of("4.4")],
-        ),
-        V::with(
-            "stomp_damage",
-            &[D::of("65"), D::of("110"), D::of("155"), D::of("200")],
-            &[(
-                "special_bonus_unique_elder_titan_2",
-                Bonus::Add(&[D::of("65")]),
-            )],
-        ),
-        V::with(
-            "wake_damage_limit",
-            &[D::of("100"), D::of("150"), D::of("200"), D::of("250")],
-            &[(
-                "special_bonus_unique_elder_titan_4",
-                Bonus::Add(&[D::of("210")]),
-            )],
-        ),
-    ],
-    ..AbilityData::DEFAULT
+pub use dotaoss_data::heroes::companion_abilities::{
+    ELDER_TITAN_ECHO_STOMP_SPIRIT, ELDER_TITAN_ECHO_STOMP_SPIRIT_V, EchoStompSpiritValues,
 };
-
-/// The values of [`ELDER_TITAN_ECHO_STOMP_SPIRIT`] a stomp reads, which the generated tables do
-/// not carry.
-#[derive(Clone, Copy, Debug)]
-pub struct EchoStompSpiritValues {
-    pub radius: Lv,
-    pub sleep_duration: Lv,
-    pub stomp_damage: Lv,
-    pub wake_damage_limit: Lv,
-}
-
-/// The values of [`ELDER_TITAN_ECHO_STOMP_SPIRIT`].
-pub const ELDER_TITAN_ECHO_STOMP_SPIRIT_V: EchoStompSpiritValues = EchoStompSpiritValues {
-    radius: Lv::plain(ELDER_TITAN_ECHO_STOMP_SPIRIT.value("radius")),
-    sleep_duration: Lv::plain(ELDER_TITAN_ECHO_STOMP_SPIRIT.value("sleep_duration")),
-    stomp_damage: Lv::new(
-        ELDER_TITAN_ECHO_STOMP_SPIRIT.value("stomp_damage"),
-        &[R::talent(0, "special_bonus_unique_elder_titan_2")],
-    ),
-    wake_damage_limit: Lv::new(
-        ELDER_TITAN_ECHO_STOMP_SPIRIT.value("wake_damage_limit"),
-        &[R::talent(2, "special_bonus_unique_elder_titan_4")],
-    ),
-};
-
-abilities!(
-    ECHO_STOMP.with_behavior_flags(crate::Behavior::ALT_CASTABLE),
-    ANCESTRAL_SPIRIT,
-    NATURAL_ORDER,
-    MOVE_SPIRIT
-        .with_hidden(false)
-        .with_granted_at(1)
-        .with_bar(crate::BarRule::WhileCompanionReady)
-        .with_behavior_flags(crate::Behavior::IMMEDIATE)
-        .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL)
-        .with_behavior_flags(crate::Behavior::IGNORE_SILENCE)
-        .with_cast_while_stunned(true),
-    RETURN_SPIRIT
-        .with_hidden(false)
-        .with_granted_at(1)
-        .with_behavior_flags(crate::Behavior::IMMEDIATE)
-        .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL)
-        .with_behavior_flags(crate::Behavior::IGNORE_SILENCE)
-        .with_cast_while_stunned(true),
-    EARTH_SPLITTER,
+pub const ECHO_STOMP: AbilityDef = ability_from_data(
+        AbilityId::ECHO_STOMP,
+        &data::ELDER_TITAN_ECHO_STOMP,
+    )
+    .with_behavior_flags(crate::Behavior::ALT_CASTABLE);
+pub const ANCESTRAL_SPIRIT: AbilityDef = ability_from_data(
+    AbilityId::ANCESTRAL_SPIRIT,
+    &data::ELDER_TITAN_ANCESTRAL_SPIRIT,
 );
-
+pub const NATURAL_ORDER: AbilityDef = ability_from_data(
+    AbilityId::NATURAL_ORDER,
+    &data::ELDER_TITAN_NATURAL_ORDER,
+);
+pub const MOVE_SPIRIT: AbilityDef = ability_from_data(
+        AbilityId::MOVE_SPIRIT,
+        &data::ELDER_TITAN_MOVE_SPIRIT,
+    )
+    .with_hidden(false)
+    .with_granted_at(1)
+    .with_bar(crate::BarRule::WhileCompanionReady)
+    .with_behavior_flags(crate::Behavior::IMMEDIATE)
+    .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL)
+    .with_behavior_flags(crate::Behavior::IGNORE_SILENCE)
+    .with_cast_while_stunned(true);
+pub const RETURN_SPIRIT: AbilityDef = ability_from_data(
+        AbilityId::RETURN_SPIRIT,
+        &data::ELDER_TITAN_RETURN_SPIRIT,
+    )
+    .with_hidden(false)
+    .with_granted_at(1)
+    .with_behavior_flags(crate::Behavior::IMMEDIATE)
+    .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL)
+    .with_behavior_flags(crate::Behavior::IGNORE_SILENCE)
+    .with_cast_while_stunned(true);
+pub const EARTH_SPLITTER: AbilityDef = ability_from_data(
+    AbilityId::EARTH_SPLITTER,
+    &data::ELDER_TITAN_EARTH_SPLITTER,
+);
 pub const TALENT_CLEAVE_40: AbilityDef = ability_from_data(
-    AbilityId::TALENT_CLEAVE_40,
-    &super::shared_talents_data::SPECIAL_BONUS_CLEAVE_40,
-)
-.with_hidden(true);
-
-abilities!(MOMENTUM.with_granted_at(1),);
-
-pub const HERO_DEF: HeroDef = hero_def!(
-    data,
-    [
-        ECHO_STOMP,
-        ANCESTRAL_SPIRIT,
-        NATURAL_ORDER,
-        MOVE_SPIRIT,
-        RETURN_SPIRIT,
-        EARTH_SPLITTER,
-        MOMENTUM,
+        AbilityId::TALENT_CLEAVE_40,
+        &super::shared_talents_data::SPECIAL_BONUS_CLEAVE_40,
+    )
+    .with_hidden(true);
+pub const MOMENTUM: AbilityDef = ability_from_data(
+        AbilityId::MOMENTUM,
+        &data::ELDER_TITAN_MOMENTUM,
+    )
+    .with_granted_at(1);
+pub const HERO_DEF: HeroDef = HeroDef {
+    id: HeroId::ELDER_TITAN,
+    key: data::NPC_DOTA_HERO_ELDER_TITAN.key,
+    unit: &ELDER_TITAN,
+    abilities: &[
+        AbilityId::ECHO_STOMP,
+        AbilityId::ANCESTRAL_SPIRIT,
+        AbilityId::NATURAL_ORDER,
+        AbilityId::MOVE_SPIRIT,
+        AbilityId::RETURN_SPIRIT,
+        AbilityId::EARTH_SPLITTER,
+        AbilityId::MOMENTUM,
     ],
-    MOMENTUM,
-    None
-);
-
+    innate: Some(AbilityId::MOMENTUM),
+    talents: None,
+};
 const EFFECTS: &[EffectDef] = &[
     EffectDef {
         strong_dispellable: true,
-        ..effect!(debuff, ECHO_STOMP_SLEEP).with_states(crate::StateRow::always(
-            crate::State::STUNNED.union(crate::State::DISARMED),
-        ))
+        ..debuff(EffectId::ECHO_STOMP_SLEEP.0, "modifier_elder_titan_echo_stomp")
+            .with_states(
+                crate::StateRow::always(
+                    crate::State::STUNNED.union(crate::State::DISARMED),
+                ),
+            )
     },
     EffectDef {
         dispellable: true,
-        ..effect!(buff, ANCESTRAL_SPIRIT_BUFF).with_stat(stats::ancestral_spirit_buff)
+        ..buff(
+                EffectId::ANCESTRAL_SPIRIT_BUFF.0,
+                "modifier_elder_titan_ancestral_spirit_buff",
+            )
+            .with_stat(stats::ancestral_spirit_buff)
     },
-    effect!(buff, ANCESTRAL_SPIRIT_IMMUNITY)
+    buff(
+            EffectId::ANCESTRAL_SPIRIT_IMMUNITY.0,
+            "modifier_elder_titan_ancestral_spirit_immunity",
+        )
         .with_stat(stats::ancestral_spirit_immunity)
         .with_states(crate::StateRow::always(crate::State::DEBUFF_IMMUNE)),
     EffectDef {
         per_source: true,
-        ..effect!(debuff, NATURAL_ORDER_ARMOR)
+        ..debuff(
+            EffectId::NATURAL_ORDER_ARMOR.0,
+            "modifier_elder_titan_natural_order_armor",
+        )
     },
     EffectDef {
         per_source: true,
-        ..effect!(debuff, NATURAL_ORDER_MAGIC_RESIST)
+        ..debuff(
+            EffectId::NATURAL_ORDER_MAGIC_RESIST.0,
+            "modifier_elder_titan_natural_order_magic_resistance",
+        )
     },
-    effect!(dispellable_debuff, EARTH_SPLITTER).with_stat(stats::earth_splitter),
+    dispellable_debuff(EffectId::EARTH_SPLITTER.0, "modifier_elder_titan_earth_splitter")
+        .with_stat(stats::earth_splitter),
 ];
-
-hero_entry!(
-    HERO_DEF,
-    &[
+pub const HERO: HeroEntry = HeroEntry {
+    def: HERO_DEF,
+    abilities: &[
         ECHO_STOMP,
         ANCESTRAL_SPIRIT,
         NATURAL_ORDER,
@@ -150,5 +134,7 @@ hero_entry!(
         EARTH_SPLITTER,
         MOMENTUM,
     ],
-    EFFECTS,
-);
+    effects: EFFECTS,
+    data: &data::NPC_DOTA_HERO_ELDER_TITAN,
+    ability_data: data::ABILITY_ROWS,
+};

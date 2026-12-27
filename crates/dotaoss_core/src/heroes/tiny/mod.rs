@@ -1,9 +1,7 @@
 //! Tiny (`npc_dota_hero_tiny`): Avalanche, Toss, Tree Grab / Tree Throw,
 //! Tree Volley (Aghanim's Scepter), Grow, and Insurmountable (innate).
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/tiny_data.rs"));
-}
+pub use dotaoss_data::heroes::tiny as data;
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, Aim, EffectId, HeroId};
@@ -15,4 +13,4 @@ use crate::{
     unit_from_hero_data,
 };
 
-include!(concat!(env!("OUT_DIR"), "/hero_tiny.rs"));
+include!("definition.rs");

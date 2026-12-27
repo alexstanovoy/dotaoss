@@ -3,6 +3,9 @@
 #[path = "../rules_source.rs"]
 mod rules_source;
 
+#[path = "../../dotaoss_data/data_files.rs"]
+mod data_files;
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -582,8 +585,8 @@ fn the_build_uses_the_same_identity_as_the_source_contract() {
         dotaoss_core::BUILD_FINGERPRINT
     );
     assert_eq!(
-        identity.generated["hero_zeus.rs"],
-        include_str!(concat!(env!("OUT_DIR"), "/hero_zeus.rs"))
+        identity.generated["registered_heroes.rs"],
+        include_str!(concat!(env!("OUT_DIR"), "/registered_heroes.rs"))
     );
 }
 
@@ -720,8 +723,8 @@ fn read_only_ability_projection_does_not_change_the_simulation_identity() {
     );
     assert!(
         candidate
-            .modules
-            .contains("crates/dotaoss_core/src/roshan_data.rs"),
+            .files
+            .contains("crates/dotaoss_data/src/roshan_data.rs"),
         "authoritative shared data remains in the rules graph"
     );
     control.write(
@@ -833,13 +836,13 @@ fn included_binary_map_blobs_are_hashed_into_rules_identity() {
     assert!(
         identity
             .files
-            .contains("crates/dotaoss_core/src/map/dota_map.bin"),
+            .contains("crates/dotaoss_data/src/map/dota_map.bin"),
         "dota_map.bin must be part of the rules identity"
     );
     assert!(
         identity
             .files
-            .contains("crates/dotaoss_core/src/map/demo_map.bin"),
+            .contains("crates/dotaoss_data/src/map/demo_map.bin"),
         "demo_map.bin must be part of the rules identity"
     );
 
@@ -874,5 +877,23 @@ fn included_binary_map_blobs_are_hashed_into_rules_identity() {
     assert_eq!(
         rules_source::hash_name("crates/dotaoss_core/src/rules.rs"),
         "crates/dotaoss_core/src/rules.rs",
+    );
+}
+
+#[test]
+fn rules_identity_watches_every_dotaoss_data_file() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let rules_id = rules_source::identity(&root).expect("valid rules identity");
+    let data_id =
+        data_files::scan(&root.join("crates/dotaoss_data")).expect("valid dotaoss_data identity");
+    assert_eq!(data_id.data_id, dotaoss_core::DATA_ID);
+    let rules_data_files: std::collections::BTreeSet<String> = rules_id
+        .files
+        .iter()
+        .filter_map(|path| path.strip_prefix("crates/dotaoss_data/").map(str::to_owned))
+        .collect();
+    assert_eq!(
+        rules_data_files, data_id.files,
+        "crates/dotaoss_core/src/data_watch.rs must list every file tracked by dotaoss_data::DATA_ID"
     );
 }

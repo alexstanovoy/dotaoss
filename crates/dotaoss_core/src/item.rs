@@ -1417,28 +1417,7 @@ pub enum AllyUse {
     Give { item: Option<ItemId> },
 }
 
-/// When a combined item may be taken apart: Dota's `ItemDisassembleRule`
-/// (`DOTA_ITEM_DISASSEMBLE_ALWAYS` and `_NEVER`), and the rule of an item
-/// that names none.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DisassembleRule {
-    /// For [`rules::DISASSEMBLY_WINDOW_TICKS`] after it was combined, until
-    /// it is used or leaves its owner's hands. What an item that names no
-    /// rule gets.
-    Window,
-    /// At any time (`DOTA_ITEM_DISASSEMBLE_ALWAYS`).
-    Always,
-    /// Never (`DOTA_ITEM_DISASSEMBLE_NEVER`).
-    Never,
-}
-
-/// Dota 7.42a `ItemShareability` classification from `items.txt`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ItemShareability {
-    NotShareable,
-    PartiallyShareable,
-    FullyShareable,
-}
+pub use dotaoss_data::{DisassembleRule, ItemShareability};
 
 impl ItemDef {
     /// Whether this stack's current charges are shown and checked before use.

@@ -16,7 +16,7 @@ use crate::item_data::str_eq;
 use crate::unit::NO_GROWTH;
 use crate::{
     AbilityData, AbilityDef, Behavior, Growth, HERO, HeroDef, Pierces, Talent, TalentTree,
-    TargetFilter, TargetTeam, UnitDef, UnitTargets, fixed, per_tick_of,
+    TargetFilter, TargetTeam, UnitDef, UnitTargets, fixed,
 };
 
 /// Pudge: heavy, slow, and swings by hand, at his script's numbers. His backswing the script

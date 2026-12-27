@@ -889,8 +889,8 @@ fn dismember_bites_six_times_pulls_heals_pre_mitigation_and_aether_lens() {
         sf(190).level(15).no_auto_attack(),
     );
     let bite = dotaoss_core::dismember_bite_damage(
-        Dec::of("80"),
-        Dec::of("0.3"),
+        Dec(80_000),
+        Dec(300),
         s.view(p).attributes.strength,
         Ms::secs("2.75"),
         6,

@@ -16,9 +16,14 @@ pub enum Reason {
     /// A rule DotaOSS models from another source: a hand table, another key, another file.
     ModelledElsewhere,
     /// A rule DotaOSS does not model yet.
+    #[cfg_attr(not(test), allow(dead_code))]
     Unmodelled,
     /// A deprecated or obsolete script key whose mechanic is no longer live in Dota 7.42a.
     Retired,
+    /// A script key used exclusively by an unsupported game mode (such as Turbo).
+    UnsupportedMode,
+    /// A Dota AI / bot-evaluation hint key with zero effect on simulation rules.
+    AiHint,
 }
 
 /// What becomes of a key.
@@ -88,6 +93,8 @@ pub fn name(fate: Fate) -> &'static str {
         Fate::LeftOut(Reason::ModelledElsewhere) => "left_out:modelled_elsewhere",
         Fate::LeftOut(Reason::Unmodelled) => "left_out:unmodelled",
         Fate::LeftOut(Reason::Retired) => "left_out:retired",
+        Fate::LeftOut(Reason::UnsupportedMode) => "left_out:unsupported_mode",
+        Fate::LeftOut(Reason::AiHint) => "left_out:ai_hint",
     }
 }
 

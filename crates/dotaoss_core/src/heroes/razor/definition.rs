@@ -1,16 +1,17 @@
-hero_entry!(
-    HERO_DEF,
-    &[
+pub const HERO: HeroEntry = HeroEntry {
+    def: HERO_DEF,
+    abilities: &[
         PLASMA_FIELD,
         STATIC_LINK,
         STORM_SURGE,
         UNSTABLE_CURRENT,
-        EYE_OF_THE_STORM
+        EYE_OF_THE_STORM,
     ],
-    &[
+    effects: &[
         dispellable_debuff(293, "modifier_razor_plasma_field_slow"),
         buff(294, "modifier_razor_static_link_buff"),
-        debuff(295, "modifier_razor_static_link_debuff").with_immunity(crate::ImmunityPolicy::Pierces),
+        debuff(295, "modifier_razor_static_link_debuff")
+            .with_immunity(crate::ImmunityPolicy::Pierces),
         dispellable_debuff(296, "modifier_razor_storm_surge_slow"),
         EffectDef {
             stack: crate::StackPolicy::Multiple,
@@ -22,4 +23,6 @@ hero_entry!(
             ..buff(299, "modifier_razor_unstable_current")
         },
     ],
-);
+    data: &data::NPC_DOTA_HERO_RAZOR,
+    ability_data: data::ABILITY_ROWS,
+};

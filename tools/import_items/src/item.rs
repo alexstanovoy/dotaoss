@@ -56,6 +56,18 @@ pub struct Item {
     /// `ItemDisassembleRule` without its `DOTA_ITEM_DISASSEMBLE_` prefix: `ALWAYS` or `NEVER`;
     /// none where the item names none.
     pub disassemble: Option<&'static str>,
+    /// `ItemAllowCombineFromGround` (defaults to `true`).
+    pub allow_combine_from_ground: bool,
+    /// `ItemContributesToNetWorthWhenDropped` (defaults to `true`).
+    pub contributes_to_net_worth_when_dropped: bool,
+    /// `ItemRecipeConsumesCharges` (defaults to `false`).
+    pub recipe_consumes_charges: bool,
+    /// `ItemShareability`: `PartiallyShareable` or `FullyShareable`; `None` for not shareable.
+    pub shareability: Option<&'static str>,
+    /// `SpeciallyAllowedInNeutralSlot` (defaults to `false`).
+    pub specially_allowed_in_neutral_slot: bool,
+    /// `ItemSupport` (defaults to `false`).
+    pub support: bool,
     /// A recipe's `ItemResult` and its `ItemRequirements`, each a list of item keys.
     pub recipe: Option<Recipe>,
     /// `AbilityValues` by key, one number a level.
@@ -166,10 +178,7 @@ pub const POLICY: Policy = Policy {
         ),
         ("FightRecapLevel", Fate::LeftOut(Reason::Presentation)),
         ("HasSubAbility", Fate::LeftOut(Reason::ModelledElsewhere)),
-        (
-            "ItemAllowCombineFromGround",
-            Fate::LeftOut(Reason::Unmodelled),
-        ),
+        ("ItemAllowCombineFromGround", Fate::Read),
         ("ItemAlertable", Fate::LeftOut(Reason::Presentation)),
         ("ItemCastOnPickup", Fate::LeftOut(Reason::ModelledElsewhere)),
         ("AutoPickup", Fate::LeftOut(Reason::ModelledElsewhere)),
@@ -177,16 +186,13 @@ pub const POLICY: Policy = Policy {
             "ItemCanBeConsumed",
             Fate::LeftOut(Reason::ModelledElsewhere),
         ),
-        (
-            "ItemContributesToNetWorthWhenDropped",
-            Fate::LeftOut(Reason::Unmodelled),
-        ),
+        ("ItemContributesToNetWorthWhenDropped", Fate::Read),
         ("ItemDeclarations", Fate::LeftOut(Reason::Presentation)),
         ("ItemDisplayCharges", Fate::LeftOut(Reason::Presentation)),
         ("ItemHideCharges", Fate::LeftOut(Reason::Presentation)),
         (
             "ItemInitialStockTimeTurbo",
-            Fate::LeftOut(Reason::Unmodelled),
+            Fate::LeftOut(Reason::UnsupportedMode),
         ),
         (
             "ItemIsNeutralActiveDrop",
@@ -199,17 +205,14 @@ pub const POLICY: Policy = Policy {
         ("ItemPermanent", Fate::LeftOut(Reason::ModelledElsewhere)),
         ("ItemQuality", Fate::LeftOut(Reason::Presentation)),
         ("ItemRecipe", Fate::LeftOut(Reason::ModelledElsewhere)),
-        (
-            "ItemRecipeConsumesCharges",
-            Fate::LeftOut(Reason::Unmodelled),
-        ),
+        ("ItemRecipeConsumesCharges", Fate::Read),
         (
             "ItemRequiresCharges",
             Fate::LeftOut(Reason::ModelledElsewhere),
         ),
-        ("ItemShareability", Fate::LeftOut(Reason::Unmodelled)),
+        ("ItemShareability", Fate::Read),
         ("ItemShopTags", Fate::LeftOut(Reason::Presentation)),
-        ("ItemSupport", Fate::LeftOut(Reason::Unmodelled)),
+        ("ItemSupport", Fate::Read),
         ("MaxLevel", Fate::LeftOut(Reason::ModelledElsewhere)),
         ("MaxUpgradeLevel", Fate::LeftOut(Reason::ModelledElsewhere)),
         ("Model", Fate::LeftOut(Reason::Presentation)),
@@ -223,10 +226,7 @@ pub const POLICY: Policy = Policy {
             "ShowGiveIndicatorOnTargetCast",
             Fate::LeftOut(Reason::Presentation),
         ),
-        (
-            "SpeciallyAllowedInNeutralSlot",
-            Fate::LeftOut(Reason::Unmodelled),
-        ),
+        ("SpeciallyAllowedInNeutralSlot", Fate::Read),
         // Deprecated Meepo Pack Rat facet flag (all hero facets are deprecated in 7.42a).
         (
             "SpeciallyBannedFromNeutralSlot",
@@ -497,6 +497,18 @@ fn fields(key: &str, script: Script) -> Result<Item, String> {
             "DOTA_ITEM_DISASSEMBLE_",
             &["ALWAYS", "NEVER"],
         )?,
+        allow_combine_from_ground: script.flag("ItemAllowCombineFromGround", true)?,
+        contributes_to_net_worth_when_dropped: script
+            .flag("ItemContributesToNetWorthWhenDropped", true)?,
+        recipe_consumes_charges: script.flag("ItemRecipeConsumesCharges", false)?,
+        shareability: match script.text("ItemShareability")? {
+            None | Some("") | Some("ITEM_NOT_SHAREABLE") => None,
+            Some("ITEM_PARTIALLY_SHAREABLE") => Some("PartiallyShareable"),
+            Some("ITEM_FULLY_SHAREABLE") => Some("FullyShareable"),
+            Some(other) => return Err(format!("unknown ItemShareability {other:?}")),
+        },
+        specially_allowed_in_neutral_slot: script.flag("SpeciallyAllowedInNeutralSlot", false)?,
+        support: script.flag("ItemSupport", false)?,
         recipe: script.recipe()?,
         values: values(script.0)?,
         aoe: marked(script.0, AOE_FLAG)?,

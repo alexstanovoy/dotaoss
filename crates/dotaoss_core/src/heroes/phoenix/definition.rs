@@ -1,72 +1,109 @@
-unit!(633);
-
+pub const PHOENIX: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_PHOENIX, 633);
 /// Phoenix's Supernova Sun egg (`npc_dota_phoenix_sun`), destroyed only by hero attacks.
 pub const PHOENIX_SUN_UNIT: UnitDef = crate::unit_data::PHOENIX_SUN_DEF
     .with_kind(UnitKind::Ward)
-    .with_max_hp(data::PHOENIX_SUPERNOVA_V.max_hero_attacks.first().int() * crate::QUARTERS_A_PIP)
+    .with_max_hp(
+        data::PHOENIX_SUPERNOVA_V.max_hero_attacks.first().int() * crate::QUARTERS_A_PIP,
+    )
     .with_hit_count(Some(HitCount::pips(false)));
-
-abilities!(
-    ICARUS_DIVE,
-    FIRE_SPIRITS,
-    SUN_RAY,
-    SUN_RAY_TOGGLE_MOVE
-        .with_hidden(false)
-        .with_behavior_flags(crate::Behavior::IMMEDIATE)
-        .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL),
-    SUPERNOVA.with_targets(TargetFilter::of(&[UnitKind::Hero], true)),
-    LAUNCH_FIRE_SPIRIT.with_hidden(false),
-    ICARUS_DIVE_STOP
-        .with_hidden(false)
-        .with_behavior_flags(crate::Behavior::IMMEDIATE)
-        .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL),
-    SUN_RAY_STOP
-        .with_hidden(false)
-        .with_behavior_flags(crate::Behavior::IMMEDIATE)
-        .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL),
-    DYING_LIGHT,
+pub const ICARUS_DIVE: AbilityDef = ability_from_data(
+    AbilityId::ICARUS_DIVE,
+    &data::PHOENIX_ICARUS_DIVE,
 );
-
-pub const HERO_DEF: HeroDef = hero_def!(
-    registry,
-    [
-        ICARUS_DIVE,
-        FIRE_SPIRITS,
-        SUN_RAY,
-        SUN_RAY_TOGGLE_MOVE,
-        SUPERNOVA,
-        DYING_LIGHT
+pub const FIRE_SPIRITS: AbilityDef = ability_from_data(
+    AbilityId::FIRE_SPIRITS,
+    &data::PHOENIX_FIRE_SPIRITS,
+);
+pub const SUN_RAY: AbilityDef = ability_from_data(
+    AbilityId::SUN_RAY,
+    &data::PHOENIX_SUN_RAY,
+);
+pub const SUN_RAY_TOGGLE_MOVE: AbilityDef = ability_from_data(
+        AbilityId::SUN_RAY_TOGGLE_MOVE,
+        &data::PHOENIX_SUN_RAY_TOGGLE_MOVE,
+    )
+    .with_hidden(false)
+    .with_behavior_flags(crate::Behavior::IMMEDIATE)
+    .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL);
+pub const SUPERNOVA: AbilityDef = ability_from_data(
+        AbilityId::SUPERNOVA,
+        &data::PHOENIX_SUPERNOVA,
+    )
+    .with_targets(TargetFilter::of(&[UnitKind::Hero], true));
+pub const LAUNCH_FIRE_SPIRIT: AbilityDef = ability_from_data(
+        AbilityId::LAUNCH_FIRE_SPIRIT,
+        &data::PHOENIX_LAUNCH_FIRE_SPIRIT,
+    )
+    .with_hidden(false);
+pub const ICARUS_DIVE_STOP: AbilityDef = ability_from_data(
+        AbilityId::ICARUS_DIVE_STOP,
+        &data::PHOENIX_ICARUS_DIVE_STOP,
+    )
+    .with_hidden(false)
+    .with_behavior_flags(crate::Behavior::IMMEDIATE)
+    .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL);
+pub const SUN_RAY_STOP: AbilityDef = ability_from_data(
+        AbilityId::SUN_RAY_STOP,
+        &data::PHOENIX_SUN_RAY_STOP,
+    )
+    .with_hidden(false)
+    .with_behavior_flags(crate::Behavior::IMMEDIATE)
+    .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL);
+pub const DYING_LIGHT: AbilityDef = ability_from_data(
+    AbilityId::DYING_LIGHT,
+    &data::PHOENIX_DYING_LIGHT,
+);
+pub const HERO_DEF: HeroDef = HeroDef {
+    id: HeroId::PHOENIX,
+    key: "npc_dota_hero_phoenix",
+    unit: &PHOENIX,
+    abilities: &[
+        AbilityId::ICARUS_DIVE,
+        AbilityId::FIRE_SPIRITS,
+        AbilityId::SUN_RAY,
+        AbilityId::SUN_RAY_TOGGLE_MOVE,
+        AbilityId::SUPERNOVA,
+        AbilityId::DYING_LIGHT,
     ],
-    DYING_LIGHT,
-    None,
-);
-
+    innate: Some(AbilityId::DYING_LIGHT),
+    talents: None,
+};
 const EFFECTS: &[EffectDef] = &[
-    effect!(buff, ICARUS_DIVE).with_states(crate::StateRow::always(
-        crate::State::FLYING_MOVEMENT.union(crate::State::PHASED),
-    )),
-    effect!(dispellable_debuff, ICARUS_DIVE_BURN).with_stat(stats::icarus_dive_burn),
-    effect!(buff, FIRE_SPIRIT_COUNT),
-    effect!(dispellable_debuff, FIRE_SPIRIT_BURN).with_stat(stats::fire_spirit_burn),
-    effect!(buff, SUN_RAY).with_states(crate::StateRow::always(
-        crate::State::DISARMED
-            .union(crate::State::FLYING_MOVEMENT)
-            .union(crate::State::PHASED),
-    )),
-    effect!(debuff, DYING_LIGHT_DEBUFF),
-    effect!(buff, SUPERNOVA_HIDING).with_states(crate::StateRow::always(
-        crate::State::PHASED
-            .union(crate::State::MUTED)
-            .union(crate::State::ROOTED)
-            .union(crate::State::DISARMED),
-    )),
-    effect!(buff, PHOENIX_SUN),
-    effect!(debuff, PHOENIX_SUN_DEBUFF),
+    buff(EffectId::ICARUS_DIVE.0, "modifier_phoenix_icarus_dive")
+        .with_states(
+            crate::StateRow::always(
+                crate::State::FLYING_MOVEMENT.union(crate::State::PHASED),
+            ),
+        ),
+    dispellable_debuff(EffectId::ICARUS_DIVE_BURN.0, "modifier_phoenix_icarus_dive_burn")
+        .with_stat(stats::icarus_dive_burn),
+    buff(EffectId::FIRE_SPIRIT_COUNT.0, "modifier_phoenix_fire_spirit_count"),
+    dispellable_debuff(EffectId::FIRE_SPIRIT_BURN.0, "modifier_phoenix_fire_spirit_burn")
+        .with_stat(stats::fire_spirit_burn),
+    buff(EffectId::SUN_RAY.0, "modifier_phoenix_sun_ray")
+        .with_states(
+            crate::StateRow::always(
+                crate::State::DISARMED
+                    .union(crate::State::FLYING_MOVEMENT)
+                    .union(crate::State::PHASED),
+            ),
+        ),
+    debuff(EffectId::DYING_LIGHT_DEBUFF.0, "modifier_phoenix_dying_light_debuff"),
+    buff(EffectId::SUPERNOVA_HIDING.0, "modifier_phoenix_supernova_hiding")
+        .with_states(
+            crate::StateRow::always(
+                crate::State::PHASED
+                    .union(crate::State::MUTED)
+                    .union(crate::State::ROOTED)
+                    .union(crate::State::DISARMED),
+            ),
+        ),
+    buff(EffectId::PHOENIX_SUN.0, "modifier_phoenix_sun"),
+    debuff(EffectId::PHOENIX_SUN_DEBUFF.0, "modifier_phoenix_sun_debuff"),
 ];
-
-hero_entry!(
-    HERO_DEF,
-    &[
+pub const HERO: HeroEntry = HeroEntry {
+    def: HERO_DEF,
+    abilities: &[
         ICARUS_DIVE,
         FIRE_SPIRITS,
         SUN_RAY,
@@ -77,5 +114,7 @@ hero_entry!(
         SUN_RAY_STOP,
         DYING_LIGHT,
     ],
-    EFFECTS,
-);
+    effects: EFFECTS,
+    data: &data::NPC_DOTA_HERO_PHOENIX,
+    ability_data: data::ABILITY_ROWS,
+};

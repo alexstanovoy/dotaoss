@@ -19,7 +19,7 @@ use crate::unit::NO_GROWTH;
 use crate::{
     AbilityData, AbilityDef, Behavior, BlockTiming, Growth, HERO, HeroDef, HitCount, ModifierKind,
     OBSERVER_WARD, Pierces, Talent, TalentTree, TargetFilter, TargetTeam, UnitDef, UnitTargets,
-    fixed, per_tick_of, stated_breakable,
+    fixed, stated_breakable,
 };
 
 /// Tidehunter: melee strength hero at Dota 7.42's numbers.

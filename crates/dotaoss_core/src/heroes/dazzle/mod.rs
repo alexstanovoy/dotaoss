@@ -2,9 +2,7 @@
 //! Through the Realm (Aghanim's Shard), Weave (`dazzle_innate_weave` innate),
 //! and Nothl Projection / End Projection.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/dazzle_data.rs"));
-}
+pub use dotaoss_data::heroes::dazzle as data;
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId, UnitKind};
@@ -16,4 +14,4 @@ use crate::{
     ability_from_data, unit_from_hero_data,
 };
 
-include!(concat!(env!("OUT_DIR"), "/hero_dazzle.rs"));
+include!("definition.rs");

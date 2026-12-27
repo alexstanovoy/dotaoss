@@ -1,8 +1,6 @@
 //! Rubick (`npc_dota_hero_rubick`), Dota 7.42a.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/rubick_data.rs"));
-}
+pub use dotaoss_data::heroes::rubick as data;
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId};
@@ -18,4 +16,4 @@ use crate::{
 pub const TELEKINESIS_FRIENDLY_THROW_PCT: &AbilityValue =
     data::RUBICK_TELEKINESIS.value("shard_max_land_distance_bonus_pct");
 
-include!(concat!(env!("OUT_DIR"), "/hero_rubick.rs"));
+include!("definition.rs");

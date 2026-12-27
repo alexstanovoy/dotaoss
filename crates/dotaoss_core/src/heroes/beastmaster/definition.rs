@@ -1,5 +1,7 @@
-unit!(700);
-
+pub const BEASTMASTER: UnitDef = unit_from_hero_data(
+    &data::NPC_DOTA_HERO_BEASTMASTER,
+    700,
+);
 const fn razorback_unit(level: usize) -> UnitDef {
     let v = &data::BEASTMASTER_SUMMON_RAZORBACK_V;
     crate::unit_data::BEASTMASTER_BOAR_DEF
@@ -10,14 +12,12 @@ const fn razorback_unit(level: usize) -> UnitDef {
         .with_move_speed(v.boar_base_movespeed.at(level).int())
         .with_bounty_xp(v.boar_base_xp_bounty.at(level).int())
 }
-
 pub const RAZORBACK_UNITS: [UnitDef; 4] = [
     razorback_unit(0),
     razorback_unit(1),
     razorback_unit(2),
     razorback_unit(3),
 ];
-
 const fn raptor_unit(level: usize) -> UnitDef {
     let v = &data::BEASTMASTER_SUMMON_RAPTOR_V;
     let vision = v.hawk_base_vision_range.at(level).int();
@@ -30,88 +30,114 @@ const fn raptor_unit(level: usize) -> UnitDef {
         .with_bounty_gold(GoldRange::exactly(v.hawk_base_gold_bounty.at(level).int()))
         .with_bounty_xp(v.hawk_base_xp_bounty.at(level).int())
 }
-
 pub const RAPTOR_UNITS: [UnitDef; 4] = [
     raptor_unit(0),
     raptor_unit(1),
     raptor_unit(2),
     raptor_unit(3),
 ];
-
 pub const THUNDERHIDE_UNIT: UnitDef = crate::unit_data::BEASTMASTER_THUNDERHIDE_DEF
     .with_kind(UnitKind::CreepNeutral)
     .with_max_hp(
-        data::BEASTMASTER_SUMMON_THUNDERHIDE_V
-            .thunderhide_base_max_health
-            .first()
-            .int(),
+        data::BEASTMASTER_SUMMON_THUNDERHIDE_V.thunderhide_base_max_health.first().int(),
     )
     .with_damage(
-        data::BEASTMASTER_SUMMON_THUNDERHIDE_V
-            .thunderhide_base_damage
-            .first()
-            .int(),
+        data::BEASTMASTER_SUMMON_THUNDERHIDE_V.thunderhide_base_damage.first().int(),
         0,
     )
     .with_attack_backswing(500)
     .with_move_speed(
-        data::BEASTMASTER_SUMMON_THUNDERHIDE_V
-            .thunderhide_base_movespeed
-            .first()
-            .int(),
+        data::BEASTMASTER_SUMMON_THUNDERHIDE_V.thunderhide_base_movespeed.first().int(),
     )
     .with_bounty_xp(
-        data::BEASTMASTER_SUMMON_THUNDERHIDE_V
-            .thunderhide_base_xp_bounty
-            .first()
-            .int(),
+        data::BEASTMASTER_SUMMON_THUNDERHIDE_V.thunderhide_base_xp_bounty.first().int(),
     );
-
-abilities!(
-    imported,
-    INNER_BEAST.with_granted_at(1),
-    SUMMON_THUNDERHIDE.with_scepter(true).with_hidden(false),
-    PRIMAL_ROAR.with_block(BlockTiming::Cast),
+pub const WILD_AXES: AbilityDef = ability_from_data(
+    AbilityId::WILD_AXES,
+    &data::BEASTMASTER_WILD_AXES,
 );
-
-pub const HERO_DEF: HeroDef = hero_def!(
-    data,
-    [
-        WILD_AXES,
-        SUMMON_RAZORBACK,
-        SUMMON_RAPTOR,
-        SUMMON_THUNDERHIDE,
-        PRIMAL_ROAR,
-        INNER_BEAST,
+pub const SUMMON_RAZORBACK: AbilityDef = ability_from_data(
+    AbilityId::SUMMON_RAZORBACK,
+    &data::BEASTMASTER_SUMMON_RAZORBACK,
+);
+pub const SUMMON_RAPTOR: AbilityDef = ability_from_data(
+    AbilityId::SUMMON_RAPTOR,
+    &data::BEASTMASTER_SUMMON_RAPTOR,
+);
+pub const INNER_BEAST: AbilityDef = ability_from_data(
+        AbilityId::INNER_BEAST,
+        &data::BEASTMASTER_INNER_BEAST,
+    )
+    .with_granted_at(1);
+pub const SUMMON_THUNDERHIDE: AbilityDef = ability_from_data(
+        AbilityId::SUMMON_THUNDERHIDE,
+        &data::BEASTMASTER_SUMMON_THUNDERHIDE,
+    )
+    .with_scepter(true)
+    .with_hidden(false);
+pub const PRIMAL_ROAR: AbilityDef = ability_from_data(
+        AbilityId::PRIMAL_ROAR,
+        &data::BEASTMASTER_PRIMAL_ROAR,
+    )
+    .with_block(BlockTiming::Cast);
+pub const HERO_DEF: HeroDef = HeroDef {
+    id: HeroId::BEASTMASTER,
+    key: data::NPC_DOTA_HERO_BEASTMASTER.key,
+    unit: &BEASTMASTER,
+    abilities: &[
+        AbilityId::WILD_AXES,
+        AbilityId::SUMMON_RAZORBACK,
+        AbilityId::SUMMON_RAPTOR,
+        AbilityId::SUMMON_THUNDERHIDE,
+        AbilityId::PRIMAL_ROAR,
+        AbilityId::INNER_BEAST,
     ],
-    INNER_BEAST,
-    None
-);
-
+    innate: Some(AbilityId::INNER_BEAST),
+    talents: None,
+};
 const EFFECTS: &[EffectDef] = &[
     EffectDef {
         per_source: true,
-        ..effect!(dispellable_debuff, WILD_AXES_AMP)
+        ..dispellable_debuff(
+            EffectId::WILD_AXES_AMP.0,
+            "modifier_beastmaster_axe_stack_counter",
+        )
     },
-    effect!(dispellable_debuff, BOAR_POISON).with_stat(stats::boar_poison),
-    effect!(dispellable_debuff, RAPTOR_ROOT),
-    effect!(buff, INNER_BEAST).with_stat(stats::inner_beast),
+    dispellable_debuff(
+            EffectId::BOAR_POISON.0,
+            "modifier_beastmaster_boar_poison_effect",
+        )
+        .with_stat(stats::boar_poison),
+    dispellable_debuff(EffectId::RAPTOR_ROOT.0, "modifier_beastmaster_hawk_dive_root"),
+    buff(EffectId::INNER_BEAST.0, "modifier_beastmaster_inner_beast")
+        .with_stat(stats::inner_beast),
     EffectDef {
         inherited_by_illusions: true,
-        ..effect!(gathered, THUNDERHIDE_DRUM).with_stat(stats::thunderhide_drum)
+        ..gathered(
+                EffectId::THUNDERHIDE_DRUM.0,
+                "modifier_beastmaster_thunderhide_drum_aura",
+            )
+            .with_stat(stats::thunderhide_drum)
     },
-    effect!(dispellable_debuff, THUNDERHIDE_SLAM).with_stat(stats::thunderhide_slam),
-    effect!(dispellable_debuff, PRIMAL_ROAR_SLOW).with_stat(stats::primal_roar_slow),
+    dispellable_debuff(
+            EffectId::THUNDERHIDE_SLAM.0,
+            "modifier_beastmaster_thunderhide_slam",
+        )
+        .with_stat(stats::thunderhide_slam),
+    dispellable_debuff(
+            EffectId::PRIMAL_ROAR_SLOW.0,
+            "modifier_beastmaster_primal_roar_slow",
+        )
+        .with_stat(stats::primal_roar_slow),
     EffectDef {
         dispellable: true,
-        ..effect!(buff, PRIMAL_ROAR_SPEED)
+        ..buff(EffectId::PRIMAL_ROAR_SPEED.0, "modifier_beastmaster_primal_roar_speed")
     }
-    .with_stat(stats::primal_roar_speed),
+        .with_stat(stats::primal_roar_speed),
 ];
-
-hero_entry!(
-    HERO_DEF,
-    &[
+pub const HERO: HeroEntry = HeroEntry {
+    def: HERO_DEF,
+    abilities: &[
         WILD_AXES,
         SUMMON_RAZORBACK,
         SUMMON_RAPTOR,
@@ -119,5 +145,7 @@ hero_entry!(
         PRIMAL_ROAR,
         INNER_BEAST,
     ],
-    EFFECTS,
-);
+    effects: EFFECTS,
+    data: &data::NPC_DOTA_HERO_BEASTMASTER,
+    ability_data: data::ABILITY_ROWS,
+};

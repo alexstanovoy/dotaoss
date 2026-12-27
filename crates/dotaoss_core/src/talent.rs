@@ -528,7 +528,11 @@ pub enum StatTalent {
 /// Resolves an imported [`AbilityData`](crate::AbilityData) row for a generic
 /// `special_bonus_<stat>_<N>` talent to its [`StatTalent`], or `None` for hero-specific talents.
 pub fn stat_talent_of_data(data: &crate::AbilityData) -> Option<StatTalent> {
-    let key = data.key;
+    let val = data.find("value")?.first();
+    stat_talent_of_key(data.key, val)
+}
+
+fn stat_talent_of_key(key: &str, val: crate::Dec) -> Option<StatTalent> {
     let digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
     let suffix_is_digits = |prefix: &str| key.strip_prefix(prefix).is_some_and(digits);
     let regen_suffix = |prefix: &str| {
@@ -539,7 +543,6 @@ pub fn stat_talent_of_data(data: &crate::AbilityData) -> Option<StatTalent> {
             )
         })
     };
-    let val = data.find("value")?.first();
     if regen_suffix("special_bonus_hp_regen_") {
         return Some(StatTalent::HpRegen(val.0 / 100));
     }
@@ -693,71 +696,63 @@ mod tests {
 
     #[test]
     fn extended_stat_talents_and_hero_talent_keys_resolve() {
-        use crate::{AbilityData, AbilityValue, Dec};
-
-        macro_rules! sample {
-            ($key:expr, $val:expr) => {{
-                const DATA: AbilityData = AbilityData {
-                    key: $key,
-                    max_level: 1,
-                    values: &[AbilityValue::plain("value", &[Dec::of($val)])],
-                    ..AbilityData::DEFAULT
-                };
-                &DATA
-            }};
-        }
+        use crate::Dec;
 
         assert_eq!(
-            stat_talent_of_data(sample!("special_bonus_mp_250", "250")),
+            stat_talent_of_key("special_bonus_mp_250", Dec(250_000)),
             Some(StatTalent::Mana(250))
         );
         assert_eq!(
-            stat_talent_of_data(sample!("special_bonus_hp_regen_6", "6")),
+            stat_talent_of_key("special_bonus_hp_regen_6", Dec(6_000)),
             Some(StatTalent::HpRegen(60))
         );
         assert_eq!(
-            stat_talent_of_data(sample!("special_bonus_mp_regen_2", "1.5")),
+            stat_talent_of_key("special_bonus_mp_regen_2", Dec(1_500)),
             Some(StatTalent::MpRegen(15))
         );
         assert_eq!(
-            stat_talent_of_data(sample!("special_bonus_all_stats_8", "8")),
+            stat_talent_of_key("special_bonus_all_stats_8", Dec(8_000)),
             Some(StatTalent::AllStats(8))
         );
         assert_eq!(
-            stat_talent_of_data(sample!("special_bonus_attack_range_100", "100")),
+            stat_talent_of_key("special_bonus_attack_range_100", Dec(100_000)),
             Some(StatTalent::AttackRange(100))
         );
         assert_eq!(
-            stat_talent_of_data(sample!("special_bonus_cast_range_125", "125")),
+            stat_talent_of_key("special_bonus_cast_range_125", Dec(125_000)),
             Some(StatTalent::CastRange(125))
         );
         assert_eq!(
-            stat_talent_of_data(sample!("special_bonus_evasion_15", "15")),
+            stat_talent_of_key("special_bonus_evasion_15", Dec(15_000)),
             Some(StatTalent::Evasion(15))
         );
         assert_eq!(
-            stat_talent_of_data(sample!("special_bonus_lifesteal_12", "12")),
+            stat_talent_of_key("special_bonus_lifesteal_12", Dec(12_000)),
             Some(StatTalent::Lifesteal(12))
         );
         assert_eq!(
-            stat_talent_of_data(sample!("special_bonus_spell_amplify_8", "8")),
+            stat_talent_of_key("special_bonus_spell_amplify_8", Dec(8_000)),
             Some(StatTalent::SpellAmp(8))
         );
         assert_eq!(
-            stat_talent_of_data(sample!("special_bonus_cooldown_reduction_10", "10")),
+            stat_talent_of_key("special_bonus_cooldown_reduction_10", Dec(10_000)),
             Some(StatTalent::CooldownReduction(10))
         );
         assert_eq!(
-            stat_talent_of_data(sample!("special_bonus_status_resistance_15", "15")),
+            stat_talent_of_key("special_bonus_status_resistance_15", Dec(15_000)),
             Some(StatTalent::StatusResistance(15))
         );
         assert_eq!(
-            stat_talent_of_data(sample!("special_bonus_slow_resistance_20", "20")),
+            stat_talent_of_key("special_bonus_slow_resistance_20", Dec(20_000)),
             Some(StatTalent::SlowResistance(20))
         );
         assert_eq!(
-            stat_talent_of_data(sample!("special_bonus_night_vision_400", "400")),
+            stat_talent_of_key("special_bonus_night_vision_400", Dec(400_000)),
             Some(StatTalent::NightVision(400))
+        );
+        assert_eq!(
+            stat_talent_of_data(&crate::heroes::shared_talents_data::SPECIAL_BONUS_CAST_RANGE_125),
+            Some(StatTalent::CastRange(125))
         );
 
         let cm_keys = hero_talent_keys(HeroId::CRYSTAL_MAIDEN).expect("CM talent keys");

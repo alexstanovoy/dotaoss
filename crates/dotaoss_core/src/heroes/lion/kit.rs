@@ -18,7 +18,7 @@ use crate::item_data::str_eq;
 use crate::unit::NO_GROWTH;
 use crate::{
     AbilityData, AbilityDef, Behavior, BlockTiming, Growth, HERO, HeroDef, Pierces, Talent,
-    TalentTree, TargetFilter, TargetTeam, UnitDef, UnitTargets, fixed, per_tick_of,
+    TalentTree, TargetFilter, TargetTeam, UnitDef, UnitTargets, fixed,
 };
 
 /// Lion: ranged intelligence hero at Dota 7.42's numbers (`BaseAttackSpeed` 115).

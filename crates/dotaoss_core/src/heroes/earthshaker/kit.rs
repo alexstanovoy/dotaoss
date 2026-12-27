@@ -17,8 +17,7 @@ use crate::item_data::str_eq;
 use crate::unit::NO_GROWTH;
 use crate::{
     AbilityData, AbilityDef, Behavior, Growth, HERO, HeroDef, ModifierKind, Pierces, Talent,
-    TalentTree, TargetFilter, TargetTeam, UnitDef, UnitTargets, fixed, per_tick_of,
-    stated_breakable,
+    TalentTree, TargetFilter, TargetTeam, UnitDef, UnitTargets, fixed, stated_breakable,
 };
 
 /// Earthshaker: melee strength hero at Dota 7.42's numbers.

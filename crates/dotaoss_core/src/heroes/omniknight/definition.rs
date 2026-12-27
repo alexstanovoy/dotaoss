@@ -1,29 +1,35 @@
-data_refs!(
-    PURIFICATION_DATA = OMNIKNIGHT_PURIFICATION,
-    REPEL_DATA = OMNIKNIGHT_MARTYR,
-    HAMMER_OF_PURITY_DATA = OMNIKNIGHT_HAMMER_OF_PURITY,
-    DEGEN_AURA_DATA = OMNIKNIGHT_DEGEN_AURA,
-    GUARDIAN_ANGEL_DATA = OMNIKNIGHT_GUARDIAN_ANGEL,
+pub const PURIFICATION_DATA: &AbilityData = &data::OMNIKNIGHT_PURIFICATION;
+pub const REPEL_DATA: &AbilityData = &data::OMNIKNIGHT_MARTYR;
+pub const HAMMER_OF_PURITY_DATA: &AbilityData = &data::OMNIKNIGHT_HAMMER_OF_PURITY;
+pub const DEGEN_AURA_DATA: &AbilityData = &data::OMNIKNIGHT_DEGEN_AURA;
+pub const GUARDIAN_ANGEL_DATA: &AbilityData = &data::OMNIKNIGHT_GUARDIAN_ANGEL;
+pub const OMNIKNIGHT: UnitDef = unit_from_hero_data(
+    &data::NPC_DOTA_HERO_OMNIKNIGHT,
+    567,
 );
-
-unit!(567);
-
-abilities!(
-    PURIFICATION,
-    REPEL.with_cast_range(CastRange::Value(
-        &data::OMNIKNIGHT_MARTYR_V.ability_cast_range,
-    )),
-    HAMMER_OF_PURITY.with_attack_windup(),
+pub const PURIFICATION: AbilityDef = ability_from_data(
+    AbilityId::PURIFICATION,
+    &data::OMNIKNIGHT_PURIFICATION,
 );
-
+pub const REPEL: AbilityDef = ability_from_data(
+        AbilityId::REPEL,
+        &data::OMNIKNIGHT_MARTYR,
+    )
+    .with_cast_range(CastRange::Value(&data::OMNIKNIGHT_MARTYR_V.ability_cast_range));
+pub const HAMMER_OF_PURITY: AbilityDef = ability_from_data(
+        AbilityId::HAMMER_OF_PURITY,
+        &data::OMNIKNIGHT_HAMMER_OF_PURITY,
+    )
+    .with_attack_windup();
 pub const DEGEN_AURA: AbilityDef = AbilityDef {
     max_level: 1,
     granted_at: Some(1),
     ..ability_from_data(AbilityId::DEGEN_AURA, &data::OMNIKNIGHT_DEGEN_AURA)
 };
-
-abilities!(GUARDIAN_ANGEL);
-
+pub const GUARDIAN_ANGEL: AbilityDef = ability_from_data(
+    AbilityId::GUARDIAN_ANGEL,
+    &data::OMNIKNIGHT_GUARDIAN_ANGEL,
+);
 const ABILITY_IDS: &[AbilityId] = &[
     AbilityId::PURIFICATION,
     AbilityId::REPEL,
@@ -31,7 +37,6 @@ const ABILITY_IDS: &[AbilityId] = &[
     AbilityId::GUARDIAN_ANGEL,
     AbilityId::DEGEN_AURA,
 ];
-
 const ABILITIES: &[AbilityDef] = &[
     PURIFICATION,
     REPEL,
@@ -39,19 +44,36 @@ const ABILITIES: &[AbilityDef] = &[
     GUARDIAN_ANGEL,
     DEGEN_AURA,
 ];
-
 const EFFECTS: &[EffectDef] = &[
-    effect!(fleeting, OMNIKNIGHT_MARTYR).with_stat(stats::repel),
-    effect!(dispellable_debuff, HAMMER_OF_PURITY_SLOW).with_stat(stats::hammer_of_purity_slow),
-    effect!(fleeting, HAMMER_OF_PURITY_HEAL),
-    effect!(debuff, DEGEN_AURA_EFFECT).with_stat(stats::degen_aura_effect),
-    effect!(buff, GUARDIAN_ANGEL_SELF),
-    effect!(buff, GUARDIAN_ANGEL).with_stat(stats::guardian_angel),
-    effect!(buff, PURIFICATION_RECAST),
+    fleeting(EffectId::OMNIKNIGHT_MARTYR.0, "modifier_omniknight_martyr")
+        .with_stat(stats::repel),
+    dispellable_debuff(
+            EffectId::HAMMER_OF_PURITY_SLOW.0,
+            "modifier_omniknight_hammer_of_purity_bomb",
+        )
+        .with_stat(stats::hammer_of_purity_slow),
+    fleeting(
+        EffectId::HAMMER_OF_PURITY_HEAL.0,
+        "modifier_omniknight_hammer_of_purity_heal",
+    ),
+    debuff(EffectId::DEGEN_AURA_EFFECT.0, "modifier_omniknight_degen_aura_effect")
+        .with_stat(stats::degen_aura_effect),
+    buff(EffectId::GUARDIAN_ANGEL_SELF.0, "modifier_omninight_guardian_angel_self_buff"),
+    buff(EffectId::GUARDIAN_ANGEL.0, "modifier_omninight_guardian_angel")
+        .with_stat(stats::guardian_angel),
+    buff(EffectId::PURIFICATION_RECAST.0, "modifier_omniknight_purification_recast"),
 ];
-
-hero_entry!(
-    hero_def!(data, ABILITY_IDS, DEGEN_AURA, None),
-    ABILITIES,
-    EFFECTS
-);
+pub const HERO: HeroEntry = HeroEntry {
+    def: HeroDef {
+        id: HeroId::OMNIKNIGHT,
+        key: data::NPC_DOTA_HERO_OMNIKNIGHT.key,
+        unit: &OMNIKNIGHT,
+        abilities: ABILITY_IDS,
+        innate: Some(AbilityId::DEGEN_AURA),
+        talents: None,
+    },
+    abilities: ABILITIES,
+    effects: EFFECTS,
+    data: &data::NPC_DOTA_HERO_OMNIKNIGHT,
+    ability_data: data::ABILITY_ROWS,
+};

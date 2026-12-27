@@ -1,12 +1,10 @@
-unit!(300);
-
+pub const UNDYING: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_UNDYING, 300);
 const fn tombstone(base: UnitDef) -> UnitDef {
     base.with_facing_class(Some(crate::UnitFacingClass::Tombstone))
         .with_kind(UnitKind::Ward)
         .with_ancient(false)
         .with_hit_count(Some(HitCount::pips(false)))
 }
-
 /// Undying's Tombstone summons (`npc_dota_unit_tombstone1` through `4`).
 pub static TOMBSTONE_UNITS: [UnitDef; 4] = [
     tombstone(crate::unit_data::UNDYING_TOMBSTONE_1_DEF),
@@ -14,36 +12,79 @@ pub static TOMBSTONE_UNITS: [UnitDef; 4] = [
     tombstone(crate::unit_data::UNDYING_TOMBSTONE_3_DEF),
     tombstone(crate::unit_data::UNDYING_TOMBSTONE_4_DEF),
 ];
-
 /// Undying's Tombstone Zombie (`npc_dota_unit_undying_zombie`).
 pub static TOMBSTONE_ZOMBIE_UNIT: UnitDef = crate::unit_data::UNDYING_TOMBSTONE_ZOMBIE_DEF
     .with_kind(UnitKind::CreepNeutral)
     .with_attack_backswing(300)
     .with_spell_immune(true)
     .with_hit_count(Some(HitCount::pips(false)));
-
-abilities!(
-    imported,
-    SOUL_RIP
-        .with_at_an_enemy(false)
-        .with_targets(TargetFilter::ANY),
-    UNDYING_BITE
-        .with_shard(true)
-        .with_hidden(false),
+pub const DECAY: AbilityDef = ability_from_data(AbilityId::DECAY, &data::UNDYING_DECAY);
+pub const SOUL_RIP: AbilityDef = ability_from_data(
+        AbilityId::SOUL_RIP,
+        &data::UNDYING_SOUL_RIP,
+    )
+    .with_at_an_enemy(false)
+    .with_targets(TargetFilter::ANY);
+pub const TOMBSTONE: AbilityDef = ability_from_data(
+    AbilityId::TOMBSTONE,
+    &data::UNDYING_TOMBSTONE,
 );
-
-pub const HERO_DEF: HeroDef = hero_def!(registry, imported, CEASELESS_DIRGE, None,);
-
+pub const UNDYING_BITE: AbilityDef = ability_from_data(
+        AbilityId::UNDYING_BITE,
+        &data::UNDYING_BITE,
+    )
+    .with_shard(true)
+    .with_hidden(false);
+pub const CEASELESS_DIRGE: AbilityDef = ability_from_data(
+    AbilityId::CEASELESS_DIRGE,
+    &data::UNDYING_CEASELESS_DIRGE,
+);
+pub const FLESH_GOLEM: AbilityDef = ability_from_data(
+    AbilityId::FLESH_GOLEM,
+    &data::UNDYING_FLESH_GOLEM,
+);
+pub const HERO_DEF: HeroDef = HeroDef {
+    id: HeroId::UNDYING,
+    key: "npc_dota_hero_undying",
+    unit: &UNDYING,
+    abilities: &[
+        AbilityId::DECAY,
+        AbilityId::SOUL_RIP,
+        AbilityId::TOMBSTONE,
+        AbilityId::UNDYING_BITE,
+        AbilityId::CEASELESS_DIRGE,
+        AbilityId::FLESH_GOLEM,
+    ],
+    innate: Some(AbilityId::CEASELESS_DIRGE),
+    talents: None,
+};
 const EFFECTS: &[EffectDef] = &[
-    effect!(debuff, DECAY_DEBUFF).with_stat(stats::decay_debuff),
-    effect!(buff, DECAY_BUFF).with_stat(stats::decay_buff),
-    effect!(dispellable_debuff, TOMBSTONE_ZOMBIE_DEATHLUST).with_immunity(crate::ImmunityPolicy::Pierces).with_stat(stats::tombstone_zombie_deathlust),
-    effect!(strong_debuff, UNDYING_BITE)
+    debuff(EffectId::DECAY_DEBUFF.0, "modifier_undying_decay_debuff_counter")
+        .with_stat(stats::decay_debuff),
+    buff(EffectId::DECAY_BUFF.0, "modifier_undying_decay_buff_counter")
+        .with_stat(stats::decay_buff),
+    dispellable_debuff(
+            EffectId::TOMBSTONE_ZOMBIE_DEATHLUST.0,
+            "modifier_undying_tombstone_zombie_modifier",
+        )
+        .with_immunity(crate::ImmunityPolicy::Pierces)
+        .with_stat(stats::tombstone_zombie_deathlust),
+    strong_debuff(EffectId::UNDYING_BITE.0, "modifier_undying_bite")
         .with_stat(stats::undying_bite)
         .with_states(crate::StateRow::always(crate::State::SILENCED)),
-    effect!(buff, FLESH_GOLEM).with_stat(stats::flesh_golem),
-    effect!(dispellable_debuff, FLESH_GOLEM_PLAGUE).with_stat(stats::flesh_golem_plague),
-    effect!(buff, CEASELESS_DIRGE_BUFF),
+    buff(EffectId::FLESH_GOLEM.0, "modifier_undying_flesh_golem")
+        .with_stat(stats::flesh_golem),
+    dispellable_debuff(
+            EffectId::FLESH_GOLEM_PLAGUE.0,
+            "modifier_undying_flesh_golem_slow",
+        )
+        .with_stat(stats::flesh_golem_plague),
+    buff(EffectId::CEASELESS_DIRGE_BUFF.0, "modifier_undying_ceaseless_dirge_buff"),
 ];
-
-hero_entry!(HERO_DEF, declared, EFFECTS);
+pub const HERO: HeroEntry = HeroEntry {
+    def: HERO_DEF,
+    abilities: &[DECAY, SOUL_RIP, TOMBSTONE, UNDYING_BITE, CEASELESS_DIRGE, FLESH_GOLEM],
+    effects: EFFECTS,
+    data: &data::NPC_DOTA_HERO_UNDYING,
+    ability_data: data::ABILITY_ROWS,
+};

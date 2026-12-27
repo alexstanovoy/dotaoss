@@ -1,8 +1,6 @@
 //! Disruptor (`npc_dota_hero_disruptor`) — Dota 7.42 hero definition.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/disruptor_data.rs"));
-}
+pub use dotaoss_data::heroes::disruptor as data;
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId};
@@ -14,4 +12,4 @@ use crate::{
     unit_from_hero_data,
 };
 
-include!(concat!(env!("OUT_DIR"), "/hero_disruptor.rs"));
+include!("definition.rs");

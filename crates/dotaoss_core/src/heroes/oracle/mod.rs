@@ -1,8 +1,6 @@
 //! Oracle (`npc_dota_hero_oracle`), Dota 7.42.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/oracle_data.rs"));
-}
+pub use dotaoss_data::heroes::oracle as data;
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId, UnitKind};
@@ -15,4 +13,4 @@ use crate::{
     unit_from_hero_data,
 };
 
-include!(concat!(env!("OUT_DIR"), "/hero_oracle.rs"));
+include!("definition.rs");

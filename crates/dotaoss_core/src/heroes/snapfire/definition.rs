@@ -1,17 +1,24 @@
-data_refs!(
-    SCATTERBLAST_DATA = SNAPFIRE_SCATTERBLAST,
-    FIRESNAP_COOKIE_DATA = SNAPFIRE_FIRESNAP_COOKIE,
-    LIL_SHREDDER_DATA = SNAPFIRE_LIL_SHREDDER,
-    GOBBLE_UP_DATA = SNAPFIRE_GOBBLE_UP,
-    SPIT_CREEP_DATA = SNAPFIRE_SPIT_CREEP,
-    MORTIMER_KISSES_DATA = SNAPFIRE_MORTIMER_KISSES,
-    BOOMSTICK_DATA = SNAPFIRE_BOOMSTICK,
+pub const SCATTERBLAST_DATA: &AbilityData = &data::SNAPFIRE_SCATTERBLAST;
+pub const FIRESNAP_COOKIE_DATA: &AbilityData = &data::SNAPFIRE_FIRESNAP_COOKIE;
+pub const LIL_SHREDDER_DATA: &AbilityData = &data::SNAPFIRE_LIL_SHREDDER;
+pub const GOBBLE_UP_DATA: &AbilityData = &data::SNAPFIRE_GOBBLE_UP;
+pub const SPIT_CREEP_DATA: &AbilityData = &data::SNAPFIRE_SPIT_CREEP;
+pub const MORTIMER_KISSES_DATA: &AbilityData = &data::SNAPFIRE_MORTIMER_KISSES;
+pub const BOOMSTICK_DATA: &AbilityData = &data::SNAPFIRE_BOOMSTICK;
+pub const SNAPFIRE: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_SNAPFIRE, 400);
+pub const SCATTERBLAST: AbilityDef = ability_from_data(
+        AbilityId::SCATTERBLAST,
+        &data::SNAPFIRE_SCATTERBLAST,
+    )
+    .with_range(0);
+pub const FIRESNAP_COOKIE: AbilityDef = ability_from_data(
+    AbilityId::FIRESNAP_COOKIE,
+    &data::SNAPFIRE_FIRESNAP_COOKIE,
 );
-
-unit!(400);
-
-abilities!(SCATTERBLAST.with_range(0), FIRESNAP_COOKIE, LIL_SHREDDER,);
-
+pub const LIL_SHREDDER: AbilityDef = ability_from_data(
+    AbilityId::LIL_SHREDDER,
+    &data::SNAPFIRE_LIL_SHREDDER,
+);
 pub const GOBBLE_UP: AbilityDef = AbilityDef {
     at_an_enemy: false,
     targets: TargetFilter::ANY,
@@ -19,9 +26,12 @@ pub const GOBBLE_UP: AbilityDef = AbilityDef {
         .with_scepter(true)
         .with_hidden(false)
 };
-
-abilities!(SPIT_CREEP.with_scepter(true).with_hidden(false),);
-
+pub const SPIT_CREEP: AbilityDef = ability_from_data(
+        AbilityId::SPIT_CREEP,
+        &data::SNAPFIRE_SPIT_CREEP,
+    )
+    .with_scepter(true)
+    .with_hidden(false);
 pub const MORTIMER_KISSES: AbilityDef = AbilityDef {
     duration: ticks_of_ms(5500),
     channel: crate::ChannelPolicy {
@@ -30,9 +40,10 @@ pub const MORTIMER_KISSES: AbilityDef = AbilityDef {
     },
     ..ability_from_data(AbilityId::MORTIMER_KISSES, &data::SNAPFIRE_MORTIMER_KISSES)
 };
-
-abilities!(BOOMSTICK);
-
+pub const BOOMSTICK: AbilityDef = ability_from_data(
+    AbilityId::BOOMSTICK,
+    &data::SNAPFIRE_BOOMSTICK,
+);
 const ABILITY_IDS: &[AbilityId] = &[
     AbilityId::SCATTERBLAST,
     AbilityId::FIRESNAP_COOKIE,
@@ -42,7 +53,6 @@ const ABILITY_IDS: &[AbilityId] = &[
     AbilityId::MORTIMER_KISSES,
     AbilityId::BOOMSTICK,
 ];
-
 const ABILITIES: &[AbilityDef] = &[
     SCATTERBLAST,
     FIRESNAP_COOKIE,
@@ -52,36 +62,64 @@ const ABILITIES: &[AbilityDef] = &[
     MORTIMER_KISSES,
     BOOMSTICK,
 ];
-
 const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, SNAPFIRE_SCATTERBLAST_SLOW).with_stat(stats::scatterblast_slow),
+    dispellable_debuff(
+            EffectId::SNAPFIRE_SCATTERBLAST_SLOW.0,
+            "modifier_snapfire_scatterblast_slow",
+        )
+        .with_stat(stats::scatterblast_slow),
     EffectDef {
         dispellable: true,
-        ..effect!(buff, SNAPFIRE_LIL_SHREDDER_BUFF).with_stat(stats::lil_shredder_buff)
+        ..buff(
+                EffectId::SNAPFIRE_LIL_SHREDDER_BUFF.0,
+                "modifier_snapfire_lil_shredder_buff",
+            )
+            .with_stat(stats::lil_shredder_buff)
     },
-    effect!(dispellable_debuff, SNAPFIRE_LIL_SHREDDER_DEBUFF).with_stat(stats::lil_shredder_debuff),
-    effect!(debuff, SNAPFIRE_GOBBLE_UP_UNIT).with_states(crate::StateRow::always(
-        crate::State::OUT_OF_GAME
-            .union(crate::State::HIDDEN_BODY)
-            .union(crate::State::INVULNERABLE)
-            .union(crate::State::INVISIBLE)
-            .union(crate::State::PHASED)
-            .union(crate::State::SILENCED)
-            .union(crate::State::ROOTED)
-            .union(crate::State::MUTED)
-            .union(crate::State::DISARMED)
-            .union(crate::State::ETHEREAL),
-    )),
-    effect!(buff, SNAPFIRE_GOBBLE_UP_BELLY),
-    effect!(buff, SNAPFIRE_MORTIMER_KISSES)
+    dispellable_debuff(
+            EffectId::SNAPFIRE_LIL_SHREDDER_DEBUFF.0,
+            "modifier_snapfire_lil_shredder_debuff",
+        )
+        .with_stat(stats::lil_shredder_debuff),
+    debuff(EffectId::SNAPFIRE_GOBBLE_UP_UNIT.0, "modifier_snapfire_gobble_up_creep")
+        .with_states(
+            crate::StateRow::always(
+                crate::State::OUT_OF_GAME
+                    .union(crate::State::HIDDEN_BODY)
+                    .union(crate::State::INVULNERABLE)
+                    .union(crate::State::INVISIBLE)
+                    .union(crate::State::PHASED)
+                    .union(crate::State::SILENCED)
+                    .union(crate::State::ROOTED)
+                    .union(crate::State::MUTED)
+                    .union(crate::State::DISARMED)
+                    .union(crate::State::ETHEREAL),
+            ),
+        ),
+    buff(
+        EffectId::SNAPFIRE_GOBBLE_UP_BELLY.0,
+        "modifier_snapfire_gobble_up_belly_has_unit",
+    ),
+    buff(EffectId::SNAPFIRE_MORTIMER_KISSES.0, "modifier_snapfire_mortimer_kisses")
         .with_states(crate::StateRow::always(crate::State::PHASED)),
-    effect!(dispellable_debuff, SNAPFIRE_MAGMA_BURN_SLOW)
+    dispellable_debuff(
+            EffectId::SNAPFIRE_MAGMA_BURN_SLOW.0,
+            "modifier_snapfire_magma_burn_slow",
+        )
         .with_stat(stats::magma_burn_slow)
         .with_tick_schedule(crate::TickSchedule::ImmediateNoFinal),
 ];
-
-hero_entry!(
-    hero_def!(data, ABILITY_IDS, BOOMSTICK, None),
-    ABILITIES,
-    EFFECTS
-);
+pub const HERO: HeroEntry = HeroEntry {
+    def: HeroDef {
+        id: HeroId::SNAPFIRE,
+        key: data::NPC_DOTA_HERO_SNAPFIRE.key,
+        unit: &SNAPFIRE,
+        abilities: ABILITY_IDS,
+        innate: Some(AbilityId::BOOMSTICK),
+        talents: None,
+    },
+    abilities: ABILITIES,
+    effects: EFFECTS,
+    data: &data::NPC_DOTA_HERO_SNAPFIRE,
+    ability_data: data::ABILITY_ROWS,
+};

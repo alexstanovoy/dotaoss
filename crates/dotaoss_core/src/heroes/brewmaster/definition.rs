@@ -1,24 +1,71 @@
-unit!(650);
-
-abilities!(
-    THUNDER_CLAP,
-    CINDER_BREW,
-    DRUNKEN_BRAWLER,
-    LIQUID_COURAGE.with_granted_at(1),
-    PRIMAL_SPLIT,
-    HURL_BOULDER.with_block(BlockTiming::Impact),
-    DEMOLISH,
-    EARTH_ELEMENT,
-    DISPEL_MAGIC,
-    STORM_CYCLONE.with_block(BlockTiming::Cast),
-    WIND_WALK,
+pub const BREWMASTER: UnitDef = unit_from_hero_data(
+    &data::NPC_DOTA_HERO_BREWMASTER,
+    650,
 );
-
-abilities!(CINDER_DASH, PERMANENT_IMMOLATION, PERMANENT_PHASE,);
-
+pub const THUNDER_CLAP: AbilityDef = ability_from_data(
+    AbilityId::THUNDER_CLAP,
+    &data::BREWMASTER_THUNDER_CLAP,
+);
+pub const CINDER_BREW: AbilityDef = ability_from_data(
+    AbilityId::CINDER_BREW,
+    &data::BREWMASTER_CINDER_BREW,
+);
+pub const DRUNKEN_BRAWLER: AbilityDef = ability_from_data(
+    AbilityId::DRUNKEN_BRAWLER,
+    &data::BREWMASTER_DRUNKEN_BRAWLER,
+);
+pub const LIQUID_COURAGE: AbilityDef = ability_from_data(
+        AbilityId::LIQUID_COURAGE,
+        &data::BREWMASTER_LIQUID_COURAGE,
+    )
+    .with_granted_at(1);
+pub const PRIMAL_SPLIT: AbilityDef = ability_from_data(
+    AbilityId::PRIMAL_SPLIT,
+    &data::BREWMASTER_PRIMAL_SPLIT,
+);
+pub const HURL_BOULDER: AbilityDef = ability_from_data(
+        AbilityId::HURL_BOULDER,
+        &data::BREWMASTER_EARTH_HURL_BOULDER,
+    )
+    .with_block(BlockTiming::Impact);
+pub const DEMOLISH: AbilityDef = ability_from_data(
+    AbilityId::DEMOLISH,
+    &data::BREWMASTER_EARTH_PULVERIZE,
+);
+pub const EARTH_ELEMENT: AbilityDef = ability_from_data(
+    AbilityId::EARTH_ELEMENT,
+    &data::BREWMASTER_EARTH_SPELL_IMMUNITY,
+);
+pub const DISPEL_MAGIC: AbilityDef = ability_from_data(
+    AbilityId::DISPEL_MAGIC,
+    &data::BREWMASTER_STORM_DISPEL_MAGIC,
+);
+pub const STORM_CYCLONE: AbilityDef = ability_from_data(
+        AbilityId::STORM_CYCLONE,
+        &data::BREWMASTER_STORM_CYCLONE,
+    )
+    .with_block(BlockTiming::Cast);
+pub const WIND_WALK: AbilityDef = ability_from_data(
+    AbilityId::WIND_WALK,
+    &data::BREWMASTER_STORM_WIND_WALK,
+);
+pub const CINDER_DASH: AbilityDef = ability_from_data(
+    AbilityId::CINDER_DASH,
+    &data::BREWMASTER_FIRE_PULL,
+);
+pub const PERMANENT_IMMOLATION: AbilityDef = ability_from_data(
+    AbilityId::PERMANENT_IMMOLATION,
+    &data::BREWMASTER_FIRE_PERMANENT_IMMOLATION,
+);
+pub const PERMANENT_PHASE: AbilityDef = ability_from_data(
+    AbilityId::PERMANENT_PHASE,
+    &data::BREWMASTER_FIRE_PHASE,
+);
 /// Each Brewling's slot five: hidden and refused until a Scepter enables it.
-abilities!(PRIMAL_SPLIT_CANCEL);
-
+pub const PRIMAL_SPLIT_CANCEL: AbilityDef = ability_from_data(
+    AbilityId::PRIMAL_SPLIT_CANCEL,
+    &data::BREWMASTER_PRIMAL_SPLIT_CANCEL,
+);
 /// The `Level` `npc_units.txt` gives the Brewlings of each Primal Split rank: 7 at the first,
 /// 8 at the others (`npc_dota_brewmaster_earth_2` to `_4`, and so for Storm and Fire).
 pub const BREWLING_LEVELS: [u8; 4] = [
@@ -27,12 +74,9 @@ pub const BREWLING_LEVELS: [u8; 4] = [
     crate::unit_data::BREWMASTER_EARTH_3_DEF.base_level,
     crate::unit_data::BREWMASTER_EARTH_4_DEF.base_level,
 ];
-
 const fn brewling(base: UnitDef) -> UnitDef {
-    base.with_kind(UnitKind::CreepNeutral)
-        .with_attack_backswing(500)
+    base.with_kind(UnitKind::CreepNeutral).with_attack_backswing(500)
 }
-
 /// The Earth, Storm and Fire Brewlings in their return priority, each at Primal Split's
 /// levels one to three and the Scepter's fourth (imported from `npc_units.txt`).
 pub const BREWLING_UNITS: [[UnitDef; 4]; 3] = [
@@ -55,50 +99,68 @@ pub const BREWLING_UNITS: [[UnitDef; 4]; 3] = [
         brewling(crate::unit_data::BREWMASTER_FIRE_4_DEF),
     ],
 ];
-
 /// Each Brewling's three spells, in its HUD slots zero to two.
 pub const BREWLING_KITS: [[AbilityId; 3]; 3] = [
-    [
-        AbilityId::HURL_BOULDER,
-        AbilityId::DEMOLISH,
-        AbilityId::EARTH_ELEMENT,
-    ],
-    [
-        AbilityId::DISPEL_MAGIC,
-        AbilityId::STORM_CYCLONE,
-        AbilityId::WIND_WALK,
-    ],
-    [
-        AbilityId::CINDER_DASH,
-        AbilityId::PERMANENT_IMMOLATION,
-        AbilityId::PERMANENT_PHASE,
-    ],
+    [AbilityId::HURL_BOULDER, AbilityId::DEMOLISH, AbilityId::EARTH_ELEMENT],
+    [AbilityId::DISPEL_MAGIC, AbilityId::STORM_CYCLONE, AbilityId::WIND_WALK],
+    [AbilityId::CINDER_DASH, AbilityId::PERMANENT_IMMOLATION, AbilityId::PERMANENT_PHASE],
 ];
-
-pub const HERO_DEF: HeroDef = hero_def!(
-    data,
-    [
+pub const HERO_DEF: HeroDef = HeroDef {
+    id: HeroId::BREWMASTER,
+    key: data::NPC_DOTA_HERO_BREWMASTER.key,
+    unit: &BREWMASTER,
+    abilities: &[
+        AbilityId::THUNDER_CLAP,
+        AbilityId::CINDER_BREW,
+        AbilityId::DRUNKEN_BRAWLER,
+        AbilityId::LIQUID_COURAGE,
+        AbilityId::PRIMAL_SPLIT,
+    ],
+    innate: Some(AbilityId::LIQUID_COURAGE),
+    talents: None,
+};
+const EFFECTS: &[EffectDef] = &[
+    dispellable_debuff(EffectId::THUNDER_CLAP.0, "modifier_brewmaster_thunder_clap")
+        .with_stat(stats::thunder_clap),
+    dispellable_debuff(EffectId::CINDER_BREW.0, "modifier_brewmaster_cinder_brew")
+        .with_stat(stats::cinder_brew),
+    dispellable_debuff(
+            EffectId::CINDER_BREW_IGNITE.0,
+            "modifier_brewmaster_cinder_brew_ignite",
+        )
+        .with_tick_schedule(crate::TickSchedule::OverPulses),
+    buff(EffectId::DRUNKEN_BRAWLER.0, "modifier_brewmaster_drunken_brawler")
+        .with_stat(stats::drunken_brawler),
+    buff(EffectId::BREWED_UP.0, "modifier_brewmaster_drunken_brawler_brewed_up"),
+    buff(EffectId::LIQUID_COURAGE.0, "modifier_brewmaster_liquid_courage")
+        .with_stat(stats::liquid_courage),
+    buff(EffectId::EARTH_ELEMENT.0, "modifier_brewmaster_earth_spell_immunity")
+        .with_stat(stats::earth_element),
+    dispellable_debuff(EffectId::STORM_CYCLONE.0, "modifier_brewmaster_storm_cyclone"),
+    buff(EffectId::WIND_WALK.0, "modifier_brewmaster_storm_wind_walk"),
+    buff(EffectId::PERMANENT_PHASE.0, "modifier_brewmaster_fire_phase")
+        .with_stat(stats::permanent_phase),
+];
+pub const HERO: HeroEntry = HeroEntry {
+    def: HERO_DEF,
+    abilities: &[
         THUNDER_CLAP,
         CINDER_BREW,
         DRUNKEN_BRAWLER,
         LIQUID_COURAGE,
-        PRIMAL_SPLIT
+        PRIMAL_SPLIT,
+        HURL_BOULDER,
+        DEMOLISH,
+        EARTH_ELEMENT,
+        DISPEL_MAGIC,
+        STORM_CYCLONE,
+        WIND_WALK,
+        CINDER_DASH,
+        PERMANENT_IMMOLATION,
+        PERMANENT_PHASE,
+        PRIMAL_SPLIT_CANCEL,
     ],
-    LIQUID_COURAGE,
-    None,
-);
-
-const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, THUNDER_CLAP).with_stat(stats::thunder_clap),
-    effect!(dispellable_debuff, CINDER_BREW).with_stat(stats::cinder_brew),
-    effect!(dispellable_debuff, CINDER_BREW_IGNITE).with_tick_schedule(crate::TickSchedule::OverPulses),
-    effect!(buff, DRUNKEN_BRAWLER).with_stat(stats::drunken_brawler),
-    effect!(buff, BREWED_UP),
-    effect!(buff, LIQUID_COURAGE).with_stat(stats::liquid_courage),
-    effect!(buff, EARTH_ELEMENT).with_stat(stats::earth_element),
-    effect!(dispellable_debuff, STORM_CYCLONE),
-    effect!(buff, WIND_WALK),
-    effect!(buff, PERMANENT_PHASE).with_stat(stats::permanent_phase),
-];
-
-hero_entry!(HERO_DEF, declared, EFFECTS);
+    effects: EFFECTS,
+    data: &data::NPC_DOTA_HERO_BREWMASTER,
+    ability_data: data::ABILITY_ROWS,
+};

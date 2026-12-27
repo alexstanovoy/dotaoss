@@ -1,8 +1,6 @@
 //! Lone Druid (`npc_dota_hero_lone_druid`) and his Spirit Bear, Dota 7.42a.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/lone_druid_data.rs"));
-}
+pub use dotaoss_data::heroes::lone_druid as data;
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, Attributes, EffectId, HeroId, UnitKind};
@@ -10,16 +8,16 @@ use dotaoss_proto::{AbilityId, Attributes, EffectId, HeroId, UnitKind};
 use crate::effect::{buff, dispellable_debuff};
 use crate::heroes::HeroEntry;
 use crate::{
-    AbilityData, AbilityDef, AbilityValue as V, Behavior as B, BlockTiming, Bonus, BonusRef,
-    Dec as D, EffectDef, Growth, HeroDef, Lv, Ms, UnitDef, ability_from_data, unit_from_hero_data,
+    AbilityData, AbilityDef, BlockTiming, EffectDef, Growth, HeroDef, UnitDef, ability_from_data,
+    unit_from_hero_data,
 };
 
-include!(concat!(env!("OUT_DIR"), "/hero_lone_druid.rs"));
+include!("definition.rs");
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{StatTalent, stat_talent};
+    use crate::{BonusRef, StatTalent, stat_talent};
 
     /// Each of the bear's five generic talents is a stat the derive step adds.
     #[test]

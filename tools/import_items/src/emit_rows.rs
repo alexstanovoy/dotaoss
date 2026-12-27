@@ -169,6 +169,12 @@ fn value_parts(
     if value.aoe {
         head.push_str("aoe ");
     }
+    if let Some(display) = value.display_type {
+        let _ = write!(head, "display({display}) ");
+    }
+    if let Some(damage_tooltip) = value.damage_type_tooltip {
+        let _ = write!(head, "damage_tooltip({damage_tooltip}) ");
+    }
     let mut parts: Vec<String> = value
         .levels
         .iter()
@@ -308,6 +314,12 @@ fn cost_fields(ability: &Ability) -> Result<Vec<Field>, String> {
         let range = whole_levels(ability, "AbilityCastRange", &ability.cast_range)?;
         fields.push(("cast_range", range));
     }
+    if ability.cast_range_buffer != 0 {
+        fields.push((
+            "cast_range_buffer",
+            vec![ability.cast_range_buffer.to_string()],
+        ));
+    }
     if ability.channel != [0] {
         fields.push(("channel", numbers(&ability.channel)));
     }
@@ -317,6 +329,10 @@ fn cost_fields(ability: &Ability) -> Result<Vec<Field>, String> {
     if ability.mana != [0] {
         let mana = whole_levels(ability, "AbilityManaCost", &ability.mana)?;
         fields.push(("mana", mana));
+    }
+    if ability.health_cost != [0] {
+        let health_cost = whole_levels(ability, "AbilityHealthCost", &ability.health_cost)?;
+        fields.push(("health_cost", health_cost));
     }
     Ok(fields)
 }
@@ -360,6 +376,9 @@ fn targeting_fields(ability: &Ability) -> Vec<Field> {
     }
     if let Some(linked) = &ability.linked {
         fields.push(("linked", vec![format!("\"{linked}\"")]));
+    }
+    if let Some(shared_cooldown) = &ability.shared_cooldown {
+        fields.push(("shared_cooldown", vec![format!("\"{shared_cooldown}\"")]));
     }
     if let Some(breakable) = ability.breakable {
         fields.push(("breakable", vec![breakable.to_string()]));

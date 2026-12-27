@@ -1,8 +1,6 @@
 //! Huskar (`npc_dota_hero_huskar`) — Dota 7.42 hero definition.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/huskar_data.rs"));
-}
+pub use dotaoss_data::heroes::huskar as data;
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, Aim, EffectId, HeroId};
@@ -13,7 +11,7 @@ use crate::{
     AbilityData, AbilityDef, EffectDef, HeroDef, UnitDef, ability_from_data, unit_from_hero_data,
 };
 
-include!(concat!(env!("OUT_DIR"), "/hero_huskar.rs"));
+include!("definition.rs");
 
 const fn isqrt_u128(n: u128) -> u128 {
     if n < 2 {

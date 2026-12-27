@@ -15,12 +15,7 @@ const WALKABLE_BIT: u8 = 0x80;
 /// Maximum Wandering Waters downstream movement speed and speed cap bonus (7.41+).
 pub const WANDERING_WATERS_MAX_BONUS: i32 = 150;
 
-/// One control node of a `dota_movespeed_modifier_path` spline (Wandering Waters or lane corridor).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct StreamNode {
-    pub at: Vec2,
-    pub radius: i32,
-}
+pub use dotaoss_data::StreamNode;
 
 /// The elevation tier of a terrain cell.
 #[inline]

@@ -2,23 +2,9 @@
 
 use dotaoss_proto::UnitKind;
 
-/// Byte-identical source mirrored in dotaoss_core and gemdota_client; included in rule identity.
-pub const UNIT_FACING_SOURCE: &str = include_str!("../data/unit_facing.tsv");
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ClassFacing {
-    pub class: UnitFacingClass,
-    pub kind: UnitKind,
-    pub kind_default: bool,
-    pub native_class: &'static str,
-    pub base_class: &'static str,
-    pub map_class: Option<&'static str>,
-    pub turns_to_target: bool,
-    pub attack_requires_facing: bool,
-    pub evidence: &'static str,
-}
-
-include!("facing_policy_data.rs");
+pub use dotaoss_data::{
+    ClassFacing, UNIT_FACING_CLASSES, UNIT_FACING_SHA256, UNIT_FACING_SOURCE, UnitFacingClass,
+};
 
 /// Whether a class begins its swing before it has come round to its target and turns on while
 /// the attack winds up, as Dota's Serpent and Plague Wards do (neither waits for the turn to

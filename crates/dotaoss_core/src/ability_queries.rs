@@ -8,7 +8,11 @@ use dotaoss_proto::{AbilityId, ItemId, TickRate, Ticks};
 const MAX_RESISTED_CHANNEL_MULTIPLIER: u32 = 4;
 
 fn max_dec(slice: &[Dec]) -> Dec {
-    slice.iter().copied().max_by_key(|d| d.0).unwrap_or(Dec(0))
+    slice
+        .iter()
+        .copied()
+        .max_by_key(|d| d.raw())
+        .unwrap_or(Dec::ZERO)
 }
 
 fn level_dec(levels: &[Dec], rank: usize) -> Dec {
@@ -16,7 +20,7 @@ fn level_dec(levels: &[Dec], rank: usize) -> Dec {
         .get(rank)
         .or_else(|| levels.last())
         .copied()
-        .unwrap_or(Dec(0))
+        .unwrap_or(Dec::ZERO)
 }
 
 fn value_at_rank_with_mask(value: &AbilityValue, rank: usize, mask: u32) -> Dec {
@@ -29,26 +33,27 @@ fn value_at_rank_with_mask(value: &AbilityValue, rank: usize, mask: u32) -> Dec 
     v
 }
 
-fn max_positive_at_rank(value: &AbilityValue, rank: usize) -> Dec {
-    let mut best = level_dec(value.levels, rank).0;
+fn max_positive_at_rank(value: &AbilityValue, rank: usize) -> i32 {
+    let mut best = level_dec(value.levels, rank).raw();
     for &(_, bonus) in value.bonuses {
         match bonus {
-            Bonus::Set(levels) => best = best.max(max_dec(levels).0),
+            Bonus::Set(levels) => best = best.max(max_dec(levels).raw()),
             Bonus::Add(levels) => {
-                let add = max_dec(levels).0;
+                let add = max_dec(levels).raw();
                 if add > 0 {
                     best = best.saturating_add(add);
                 }
             }
-            Bonus::Times(factor) if factor.0 > 1000 => {
-                best = ((i64::from(best) * i64::from(factor.0)) / 1000).min(i64::from(i32::MAX))
+            Bonus::Times(factor) if factor.raw() > 1000 => {
+                best = ((i64::from(best) * i64::from(factor.raw())) / 1000).min(i64::from(i32::MAX))
                     as i32;
             }
-            Bonus::Percent(pct) if pct.0 > 0 => {
-                best = best.saturating_add((i64::from(best) * i64::from(pct.0) / 100_000) as i32);
+            Bonus::Percent(pct) if pct.raw() > 0 => {
+                best =
+                    best.saturating_add((i64::from(best) * i64::from(pct.raw()) / 100_000) as i32);
             }
             Bonus::PercentLevels(levels) => {
-                let pct = max_dec(levels).0;
+                let pct = max_dec(levels).raw();
                 if pct > 0 {
                     best = best.saturating_add((i64::from(best) * i64::from(pct) / 100_000) as i32);
                 }
@@ -56,7 +61,7 @@ fn max_positive_at_rank(value: &AbilityValue, rank: usize) -> Dec {
             _ => {}
         }
     }
-    Dec(best)
+    best
 }
 
 fn max_value_ticks(value: &AbilityValue) -> u32 {
@@ -67,20 +72,18 @@ fn max_value_ticks(value: &AbilityValue) -> u32 {
         for mask in 0u32..(1u32 << value.bonuses.len()) {
             for rank in 0..=max_rank {
                 let v = crate::edda_value(ranks, rank, |r| {
-                    i64::from(value_at_rank_with_mask(value, r, mask).0)
+                    i64::from(value_at_rank_with_mask(value, r, mask).raw())
                 });
                 best = best.max(v);
             }
         }
     } else {
         for rank in 0..=max_rank {
-            let v = crate::edda_value(ranks, rank, |r| i64::from(max_positive_at_rank(value, r).0));
+            let v = crate::edda_value(ranks, rank, |r| i64::from(max_positive_at_rank(value, r)));
             best = best.max(v);
         }
     }
-    Dec(best.clamp(0, i64::from(i32::MAX)) as i32)
-        .secs()
-        .ticks()
+    Ms(best.clamp(0, i64::from(i32::MAX)) as u32).ticks()
 }
 
 fn max_channel_slice_ticks(channel: &[Ms]) -> u32 {
@@ -249,7 +252,7 @@ mod tests {
                         let d = crate::edda_value(ranks, rank, |r| {
                             i64::from(value_at_rank_with_mask(val, r, mask).0)
                         });
-                        let ticks = Dec(d.max(0) as i32).secs().ticks();
+                        let ticks = Ms(d.max(0) as u32).ticks();
                         assert!(
                             bound >= ticks,
                             "{} rank {rank} mask {mask:#x}: {ticks} > bound {bound}",

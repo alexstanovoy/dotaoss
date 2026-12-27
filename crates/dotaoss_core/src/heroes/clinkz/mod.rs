@@ -1,8 +1,6 @@
 //! Clinkz (`npc_dota_hero_clinkz`) at Dota 7.42a's numbers.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/clinkz_data.rs"));
-}
+pub use dotaoss_data::heroes::clinkz as data;
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, Angle, EffectId, HeroId, UnitKind};
@@ -20,4 +18,4 @@ pub const SKELETON_RING_START: Angle = Angle { brads: 49_152 };
 /// away.
 pub const SKELETON_OUTER_COUNT: u32 = 2;
 
-include!(concat!(env!("OUT_DIR"), "/hero_clinkz.rs"));
+include!("definition.rs");

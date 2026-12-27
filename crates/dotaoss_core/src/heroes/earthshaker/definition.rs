@@ -1,9 +1,8 @@
 use crate::{State, StateRow};
-
-hero_entry!(
-    HERO_DEF,
-    &[FISSURE, ENCHANT_TOTEM, AFTERSHOCK, ECHO_SLAM, SLUGGER],
-    &[
+pub const HERO: HeroEntry = HeroEntry {
+    def: HERO_DEF,
+    abilities: &[FISSURE, ENCHANT_TOTEM, AFTERSHOCK, ECHO_SLAM, SLUGGER],
+    effects: &[
         EffectDef {
             states: StateRow::always(State::STUNNED),
             strong_dispellable: true,
@@ -29,4 +28,6 @@ hero_entry!(
             ..buff(241, "modifier_earthshaker_slugger")
         },
     ],
-);
+    data: &data::NPC_DOTA_HERO_EARTHSHAKER,
+    ability_data: data::ABILITY_ROWS,
+};

@@ -22,6 +22,10 @@ pub struct Hero {
     pub base_attack_speed: Milli,
     pub melee: bool,
     pub small_hull: bool,
+    /// `AttackRangeBuffer` (extra attack-motion buffer over the default), when set.
+    pub attack_range_buffer: i32,
+    /// `Role` / `Rolelevels` pairs `(HeroRole variant name, level 1..=3)`.
+    pub roles: Vec<(&'static str, u8)>,
     /// `MovementSpeedActivityModifiers` pairs `(modifier_name, min_speed)`, sorted by threshold.
     pub move_speed_modifiers: Vec<(String, i32)>,
     /// The abilities of the slots `Ability1` to `Ability9`, in slot order, plus castable
@@ -68,6 +72,18 @@ pub const NUMBERS: [&str; 23] = [
 
 /// The `AttributePrimary`s DotaOSS models (`ALL` = Universal).
 const PRIMARIES: [&str; 4] = ["AGILITY", "ALL", "INTELLECT", "STRENGTH"];
+
+/// The 8 Valve hero `Role` names (`npc_heroes.txt`).
+const ROLES: [&str; 8] = [
+    "Carry",
+    "Disabler",
+    "Durable",
+    "Escape",
+    "Initiator",
+    "Nuker",
+    "Pusher",
+    "Support",
+];
 
 /// Default first talent slot (`Ability10`) when `AbilityTalentStart` is omitted, and highest
 /// numbered ability/talent slot a hero script carries (`Ability24`).
@@ -128,7 +144,7 @@ pub const POLICY: Policy = Policy {
             "AttackRangeActivityModifiers",
             Fate::LeftOut(Reason::Presentation),
         ),
-        ("AttackRangeBuffer", Fate::LeftOut(Reason::Unmodelled)),
+        ("AttackRangeBuffer", Fate::Read),
         (
             "AttackSpeedActivityModifiers",
             Fate::LeftOut(Reason::Presentation),
@@ -194,8 +210,8 @@ pub const POLICY: Policy = Policy {
         ("ReleaseTimestamp", Fate::LeftOut(Reason::Presentation)),
         ("RenderablePortrait", Fate::LeftOut(Reason::Presentation)),
         ("RingRadius", Fate::LeftOut(Reason::Presentation)),
-        ("Role", Fate::LeftOut(Reason::Presentation)),
-        ("Rolelevels", Fate::LeftOut(Reason::Presentation)),
+        ("Role", Fate::Read),
+        ("Rolelevels", Fate::Read),
         (
             "ShowcasePlayIdleExpression",
             Fate::LeftOut(Reason::Presentation),
@@ -307,6 +323,8 @@ pub fn read(source: &HeroSource, key: &str) -> Result<Hero, String> {
         },
         Some(Kv::Block(_)) => return Err(fail("BoundsHullName is a block".into())),
     };
+    let attack_range_buffer = attack_range_buffer_of(hero).map_err(fail)?;
+    let roles = roles_of(hero).map_err(fail)?;
     let move_speed_modifiers = move_speed_modifiers_of(hero).map_err(fail)?;
     let dropped = dropped_facets(hero).map_err(fail)?;
     let mut abilities = slotted_abilities(hero, key, talent_start, &dropped)?;
@@ -336,6 +354,8 @@ pub fn read(source: &HeroSource, key: &str) -> Result<Hero, String> {
         base_attack_speed,
         melee,
         small_hull,
+        attack_range_buffer,
+        roles,
         move_speed_modifiers,
         abilities,
         data_abilities,
@@ -343,6 +363,78 @@ pub fn read(source: &HeroSource, key: &str) -> Result<Hero, String> {
         talents,
         shared_talents,
     })
+}
+
+/// Parses `AttackRangeBuffer` as a whole non-negative integer (0 when absent).
+fn attack_range_buffer_of(hero: &Kv) -> Result<i32, String> {
+    match hero.get("AttackRangeBuffer") {
+        None => Ok(0),
+        Some(Kv::Text(raw)) if raw.trim().is_empty() => Ok(0),
+        Some(Kv::Text(raw)) => {
+            let v = dec::whole(raw.trim()).map_err(|e| format!("AttackRangeBuffer: {e}"))?;
+            i32::try_from(v)
+                .ok()
+                .filter(|&n| n >= 0)
+                .ok_or_else(|| format!("AttackRangeBuffer out of range: {raw:?}"))
+        }
+        Some(Kv::Block(_)) => Err("AttackRangeBuffer is a block".into()),
+    }
+}
+
+/// Parses comma-separated `Role` and `Rolelevels` into `(HeroRole variant, level 1..=3)` pairs.
+fn roles_of(hero: &Kv) -> Result<Vec<(&'static str, u8)>, String> {
+    let role_text = match hero.get("Role") {
+        None => None,
+        Some(Kv::Text(raw)) if raw.trim().is_empty() => None,
+        Some(Kv::Text(raw)) => Some(raw.trim()),
+        Some(Kv::Block(_)) => return Err("Role is a block".into()),
+    };
+    let level_text = match hero.get("Rolelevels") {
+        None => None,
+        Some(Kv::Text(raw)) if raw.trim().is_empty() => None,
+        Some(Kv::Text(raw)) => Some(raw.trim()),
+        Some(Kv::Block(_)) => return Err("Rolelevels is a block".into()),
+    };
+    match (role_text, level_text) {
+        (None, None) => Ok(Vec::new()),
+        (Some(_), None) | (None, Some(_)) => {
+            Err("Role and Rolelevels must both be present or both absent".into())
+        }
+        (Some(roles_raw), Some(levels_raw)) => {
+            let roles: Vec<&'static str> = roles_raw
+                .split(',')
+                .map(|part| {
+                    let trimmed = part.trim();
+                    ROLES
+                        .iter()
+                        .copied()
+                        .find(|&known| known == trimmed)
+                        .ok_or_else(|| format!("unknown Role {trimmed:?}"))
+                })
+                .collect::<Result<_, _>>()?;
+            let levels: Vec<u8> = levels_raw
+                .split(',')
+                .map(|part| {
+                    let trimmed = part.trim();
+                    let v = trimmed
+                        .parse::<u8>()
+                        .map_err(|_| format!("invalid Rolelevels entry {trimmed:?}"))?;
+                    if !(1..=3).contains(&v) {
+                        return Err(format!("Rolelevels entry {v} out of range 1..=3"));
+                    }
+                    Ok(v)
+                })
+                .collect::<Result<_, _>>()?;
+            if roles.len() != levels.len() {
+                return Err(format!(
+                    "Role ({}) and Rolelevels ({}) counts differ",
+                    roles.len(),
+                    levels.len()
+                ));
+            }
+            Ok(roles.into_iter().zip(levels).collect())
+        }
+    }
 }
 
 /// Parses a `MovementSpeedActivityModifiers` block into `(modifier_name, min_speed)` pairs sorted

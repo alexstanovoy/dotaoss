@@ -1,8 +1,6 @@
 //! Ogre Magi (`npc_dota_hero_ogre_magi`), Dota 7.42.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/ogre_magi_data.rs"));
-}
+pub use dotaoss_data::heroes::ogre_magi as data;
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId};
@@ -15,4 +13,4 @@ use crate::{
     unit_from_hero_data,
 };
 
-include!(concat!(env!("OUT_DIR"), "/hero_ogre_magi.rs"));
+include!("definition.rs");

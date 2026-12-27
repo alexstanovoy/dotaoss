@@ -112,7 +112,7 @@ class RulesIdentityBuildTests(unittest.TestCase):
             self.assertNotEqual(self.script_identity(tree, build_script)[0][0], initial[0], "wire.txt changes must move BUILD_ID")
             wire_txt.write_text(wire_txt_source)
 
-            data = tree / "crates/dotaoss_core/src/data/items.rs"
+            data = tree / "crates/dotaoss_data/src/items.rs"
             original_data = data.read_text()
             self.assertIn(data.resolve(), watched, "build.rs must watch imported item data")
             price = re.compile(r"(const ITEM_BOTTLE:.*?cost: )(\d+)", re.S)
@@ -335,9 +335,9 @@ class RulesIdentityBuildTests(unittest.TestCase):
         return tuple(ran.stdout.strip().split())
 
     def append_item(self, tree, item_id):
-        data = tree / "crates/dotaoss_core/src/data/items.rs"
+        data = tree / "crates/dotaoss_data/src/items.rs"
         source = data.read_text()
-        row = re.search(r"pub\(crate\) const ITEM_BOOTS: ItemData = ItemData \{.*?^\};", source, re.M | re.S)
+        row = re.search(r"pub const ITEM_BOOTS: ItemData = ItemData \{.*?^\};", source, re.M | re.S)
         self.assertIsNotNone(row, "a simple imported row exists")
         appended = row[0].replace("ITEM_BOOTS", "ITEM_RULES_TEST").replace("ItemId(0)", f"ItemId({item_id})").replace('"item_boots"', '"item_rules_test"')
         data.write_text(source + "\n" + appended + "\n")
@@ -355,7 +355,7 @@ class RulesIdentityBuildTests(unittest.TestCase):
         registry.write_text(registry.read_text().rstrip() + f"\nitem {item_id} live item_rules_test\n")
 
     def make_tree(self, tree):
-        for crate in ("dotaoss_core", "dotaoss_proto", "dotaoss_dev_features"):
+        for crate in ("dotaoss_core", "dotaoss_data", "dotaoss_proto", "dotaoss_dev_features"):
             shutil.copytree(ROOT / "crates" / crate, tree / "crates" / crate)
         shutil.copytree(ROOT / "crates/dotaoss_world/src", tree / "crates/dotaoss_world/src")
         for codec_rel in (
@@ -377,7 +377,7 @@ class RulesIdentityBuildTests(unittest.TestCase):
         manifest = (ROOT / "Cargo.toml").read_text()
         rest = manifest[manifest.index("[workspace.package]"):]
         (tree / "Cargo.toml").write_text(
-            '[workspace]\nresolver = "3"\nmembers = ["crates/dotaoss_core", "crates/dotaoss_proto", "crates/dotaoss_dev_features", "probe"]\n' + rest
+            '[workspace]\nresolver = "3"\nmembers = ["crates/dotaoss_core", "crates/dotaoss_data", "crates/dotaoss_proto", "crates/dotaoss_dev_features", "probe"]\n' + rest
         )
         shutil.copyfile(ROOT / "Cargo.lock", tree / "Cargo.lock")
         (tree / ".gitignore").write_text("/target/\n")

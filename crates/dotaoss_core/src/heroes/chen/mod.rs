@@ -1,8 +1,6 @@
 //! Chen (`npc_dota_hero_chen`), Dota 7.42a.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/chen_data.rs"));
-}
+pub use dotaoss_data::heroes::chen as data;
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId, UnitKind};
@@ -17,4 +15,4 @@ use crate::{
 /// How long a buff Chen renews on every tick lasts: enough not to lapse between two of them.
 pub const RENEWED_BUFF_TICKS: u32 = 2;
 
-include!(concat!(env!("OUT_DIR"), "/hero_chen.rs"));
+include!("definition.rs");

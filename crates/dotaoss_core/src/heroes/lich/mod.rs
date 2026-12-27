@@ -1,8 +1,6 @@
 //! Lich (`npc_dota_hero_lich`) at Dota 7.42's numbers.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/lich_data.rs"));
-}
+pub use dotaoss_data::heroes::lich as data;
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId, Period, UnitKind};
@@ -14,4 +12,4 @@ use crate::{
     TargetFilter, UnitDef, ability_from_data, unit_from_hero_data,
 };
 
-include!(concat!(env!("OUT_DIR"), "/hero_lich.rs"));
+include!("definition.rs");

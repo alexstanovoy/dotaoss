@@ -1,8 +1,6 @@
 //! Dark Seer (`npc_dota_hero_dark_seer`) — Dota 7.42 hero definition.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/dark_seer_data.rs"));
-}
+pub use dotaoss_data::heroes::dark_seer as data;
 pub mod stats;
 
 use std::num::NonZeroU32;
@@ -24,4 +22,4 @@ pub const SURGE_TRAIL_STEP: i32 = 110;
 pub const SURGE_TRAIL_LINGER: NonZeroU32 =
     NonZeroU32::new(crate::rules::TICKS_PER_SECOND).expect("a second is not empty");
 
-include!(concat!(env!("OUT_DIR"), "/hero_dark_seer.rs"));
+include!("definition.rs");

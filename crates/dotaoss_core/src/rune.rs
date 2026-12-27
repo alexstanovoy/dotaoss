@@ -3,7 +3,7 @@
 //!
 
 use dotaoss_proto::{
-    Angle, Fixed, GameSpan, ItemId, MAX_RUNES_AT_SPOT, MAX_SNAPSHOT_RUNES, RuneKind, RuneSet, Team,
+    Angle, Fixed, GameSpan, ItemId, MAX_RUNES_AT_SPOT, MAX_SNAPSHOT_RUNES, RuneKind, RuneSet,
     TickRate, Vec2,
 };
 
@@ -24,27 +24,8 @@ pub const POWER_RUNES: RuneSet = RuneSet::ALL
 /// including Illusion (Dota 7.42).
 pub const POWER_ROTATION: RuneSet = POWER_RUNES;
 
-/// Where a rune spot lies on the map.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RuneSpotKind {
-    /// A river spot: water and power runes appear here, and the first pair of
-    /// Bounty Runes.
-    River,
-    /// A bounty spot in the jungle of a side.
-    Jungle(Team),
-}
-
-/// One rune spot of a map.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RuneSpot {
-    /// Where runes lie.
-    pub at: Vec2,
-    /// What appears here.
-    pub kind: RuneSpotKind,
-}
-
-/// The Dota map's rune spots, the river first.
 pub use crate::map_data::DOTA_RUNE_SPOTS;
+pub use dotaoss_data::{RuneSpot, RuneSpotKind};
 
 /// A schedule that fires once every `period` ticks of the game clock from
 /// `first` ticks past the horn on.

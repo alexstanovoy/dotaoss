@@ -1,8 +1,6 @@
 //! Dark Willow (`npc_dota_hero_dark_willow`) — Dota 7.42 hero definition.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/dark_willow_data.rs"));
-}
+pub use dotaoss_data::heroes::dark_willow as data;
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId};
@@ -14,4 +12,4 @@ use crate::{
     unit_from_hero_data,
 };
 
-include!(concat!(env!("OUT_DIR"), "/hero_dark_willow.rs"));
+include!("definition.rs");

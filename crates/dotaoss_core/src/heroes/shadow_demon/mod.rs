@@ -2,9 +2,7 @@
 //! Shadow Poison (+ Release), Demonic Cleanse (Aghanim's Shard),
 //! Demonic Purge, and Menace innate.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/shadow_demon_data.rs"));
-}
+pub use dotaoss_data::heroes::shadow_demon as data;
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId, UnitKind};
@@ -16,4 +14,4 @@ use crate::{
     ability_from_data, unit_from_hero_data,
 };
 
-include!(concat!(env!("OUT_DIR"), "/hero_shadow_demon.rs"));
+include!("definition.rs");

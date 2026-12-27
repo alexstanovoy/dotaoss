@@ -732,30 +732,8 @@ pub fn stall_ticks(facing: Angle, wanted: Angle, rate: u16) -> u32 {
 }
 
 /// Angles off a cast's aim, in degrees, that [`CAST_TOLERANCE_ROWS`] give a tolerance for.
-const CAST_TOLERANCE_ANGLES: [i32; 5] = [11, 45, 90, 135, 180];
-
-/// How far off its aim a caster may still be, in tenths of a degree, when it begins a cast, for a
-/// caster that turns at the first rate and at the second (`MovementTurnRate` 0.6 and 1.0, the
-/// slowest and the fastest hero), by how far off its aim it was when the cast was first in reach
-/// ([`CAST_TOLERANCE_ANGLES`]; the line between two of them in between, the first value below
-/// the first and the last above the last).
-///
-/// Measured on Dota's server: a caster is let begin while it is still coming round, by this much
-/// the more the further it had to come round and the faster it turns. Held short of its point by
-/// a set gap every tick, a Juggernaut (0.6), Pudge (0.7), Mars (0.8), Shadow Fiend (0.9) and Kez
-/// (1.0) begin at the gaps these rows give to within a tenth of a degree, at each of ten angles
-/// (Dota 7.42a build 6997); a rate between the two rows is on the line between them.
-/// Casters that turn slower than 0.6 (neutral creeps) were not measured and take the first row.
-const CAST_TOLERANCE_ROWS: [(i32, [i32; 5]); 2] = [
-    (
-        crate::turn_rate_brads(crate::item_data::Dec::of("0.6")) as i32,
-        [132, 324, 588, 840, 1104],
-    ),
-    (
-        crate::turn_rate_brads(crate::item_data::Dec::of("1.0")) as i32,
-        [132, 384, 732, 1080, 1416],
-    ),
-];
+const CAST_TOLERANCE_ANGLES: [i32; 5] = dotaoss_data::measured::CAST_TOLERANCE_ANGLES;
+const CAST_TOLERANCE_ROWS: [(i32, [i32; 5]); 2] = dotaoss_data::measured::CAST_TOLERANCE_ROWS;
 
 /// How far off its aim a caster may be, in brads, when it begins a cast, given how far off it
 /// stood, in brads, the first tick the cast was in reach, and how fast it turns, in brads a tick.
@@ -966,8 +944,8 @@ mod tests {
     fn a_cast_tolerance_is_the_measured_one_at_each_knot_for_the_slowest_and_the_fastest_hero() {
         let brads = |degrees: i64| (degrees * 65_536 / 360) as u16;
         let tenths = |tolerance: u16| (i64::from(tolerance) * 3_600 + 32_768) / 65_536;
-        let slowest = crate::turn_rate_brads(crate::item_data::Dec::of("0.6"));
-        let fastest = crate::turn_rate_brads(crate::item_data::Dec::of("1.0"));
+        let slowest = crate::turn_rate_brads(crate::Dec(600));
+        let fastest = crate::turn_rate_brads(crate::Dec(1000));
         for (degrees, slow, fast) in [
             (45, 324, 384),
             (90, 588, 732),
@@ -991,8 +969,8 @@ mod tests {
     fn a_cast_tolerance_is_the_first_rows_below_the_slowest_rate_and_the_last_rows_above_the_fastest()
      {
         let gap = (90 * 65_536 / 360) as u16;
-        let slowest = crate::turn_rate_brads(crate::item_data::Dec::of("0.6"));
-        let fastest = crate::turn_rate_brads(crate::item_data::Dec::of("1.0"));
+        let slowest = crate::turn_rate_brads(crate::Dec(600));
+        let fastest = crate::turn_rate_brads(crate::Dec(1000));
         assert_eq!(
             cast_tolerance(gap, slowest / 2),
             cast_tolerance(gap, slowest)

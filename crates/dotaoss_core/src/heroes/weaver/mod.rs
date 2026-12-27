@@ -1,9 +1,7 @@
 //! Weaver (`npc_dota_hero_weaver`): The Swarm, Shukuchi, Geminate Attack,
 //! Time Lapse (+ Scepter Ally Time Lapse), and Threads of Fate innate.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/weaver_data.rs"));
-}
+pub use dotaoss_data::heroes::weaver as data;
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId, UnitKind};
@@ -14,4 +12,4 @@ use crate::{
     unit_from_hero_data,
 };
 
-include!(concat!(env!("OUT_DIR"), "/hero_weaver.rs"));
+include!("definition.rs");

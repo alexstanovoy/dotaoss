@@ -27,7 +27,7 @@ pub fn same_items(one: &str, other: &str) -> bool {
     items(one) == items(other)
 }
 
-/// The source of `crates/dotaoss_core/src/data/items.rs` for the registered items.
+/// The source of `crates/dotaoss_data/src/items.rs` for the registered items.
 pub fn table(source: &Source, registered: &[Registered]) -> Result<String, String> {
     let items = source.items();
     // An item the game no longer lists keeps its row and its id, holding nothing and offered
@@ -126,7 +126,7 @@ fn header(build: &str) -> String {
         }
     }
     out.push_str(
-        "\nuse dotaoss_proto::ItemId;\n\nuse crate::{Behavior as B, Dec as D, DisassembleRule, Dispel, Immunity, ItemData, ItemLimits, Ms, StockData, TargetFlags as F, TargetTeam, UnitTargets as T};\n",
+        "\nuse dotaoss_proto::ItemId;\n\nuse crate::{Behavior as B, Dec as D, DisassembleRule, Dispel, Immunity, ItemData, ItemLimits, ItemShareability, Ms, StockData, TargetFlags as F, TargetTeam, UnitTargets as T};\n",
     );
     out
 }
@@ -214,7 +214,7 @@ fn builds(items: &Kv, registered: &[Registered], result: &str) -> Result<Vec<Bui
 fn write_row(out: &mut String, entry: &Registered, row: &Item, builds: &[Build]) {
     let _ = writeln!(
         out,
-        "\npub(crate) const {}: ItemData = ItemData {{\n    id: ItemId({}),\n    key: \"{}\",",
+        "\npub const {}: ItemData = ItemData {{\n    id: ItemId({}),\n    key: \"{}\",",
         row.key.to_uppercase(),
         entry.id,
         row.key,
@@ -334,6 +334,24 @@ fn write_rules(out: &mut String, row: &Item) {
             _ => "DisassembleRule::Never",
         };
         let _ = writeln!(out, "    disassemble: {rule},");
+    }
+    if !row.allow_combine_from_ground {
+        out.push_str("    allow_combine_from_ground: false,\n");
+    }
+    if !row.contributes_to_net_worth_when_dropped {
+        out.push_str("    contributes_to_net_worth_when_dropped: false,\n");
+    }
+    if row.recipe_consumes_charges {
+        out.push_str("    recipe_consumes_charges: true,\n");
+    }
+    if let Some(shareability) = row.shareability {
+        let _ = writeln!(out, "    shareability: ItemShareability::{shareability},");
+    }
+    if row.specially_allowed_in_neutral_slot {
+        out.push_str("    specially_allowed_in_neutral_slot: true,\n");
+    }
+    if row.support {
+        out.push_str("    support: true,\n");
     }
 }
 

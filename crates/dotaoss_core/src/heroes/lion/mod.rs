@@ -1,9 +1,7 @@
 //! Lion: his numbers, his body, his abilities, his talents, and the pure
 //! functions of them.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/lion_data.rs"));
-}
+pub use dotaoss_data::heroes::lion as data;
 pub mod formulas;
 pub mod kit;
 pub mod numbers;
@@ -18,4 +16,4 @@ use crate::EffectDef;
 use crate::effect::{buff, debuff, fleeting, gathered};
 use crate::heroes::HeroEntry;
 
-include!(concat!(env!("OUT_DIR"), "/hero_lion.rs"));
+include!("definition.rs");

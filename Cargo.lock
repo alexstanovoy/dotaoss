@@ -530,6 +530,7 @@ dependencies = [
 name = "dotaoss_core"
 version = "0.1.0"
 dependencies = [
+ "dotaoss_data",
  "dotaoss_dev_features",
  "dotaoss_proto",
  "prettyplease",
@@ -539,6 +540,19 @@ dependencies = [
  "syn 2.0.119",
  "thiserror 2.0.20",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "dotaoss_data"
+version = "0.1.0"
+dependencies = [
+ "dotaoss_dev_features",
+ "dotaoss_proto",
+ "prettyplease",
+ "proc-macro2",
+ "quote",
+ "sha2",
+ "syn 2.0.119",
 ]
 
 [[package]]

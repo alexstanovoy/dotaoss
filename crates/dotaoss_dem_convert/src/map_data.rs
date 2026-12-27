@@ -1,21 +1,12 @@
 //! Dota map static geometry (`dotaoss_core::map`), opaque fog-blocker cells,
 //! `MatchInfo` construction, and structure spatial classification.
 
-mod earlier_map;
-
 use std::sync::OnceLock;
 
-use dotaoss_core::map::{TERRAIN_CELLS, Terrain};
+use dotaoss_core::map::{MapEdition, TERRAIN_CELLS, TRM_TO_MAP_TREE, Terrain, earlier_map};
 use dotaoss_core::vision::SightMap;
 use dotaoss_core::{MapDef, rules};
 use dotaoss_proto::{MatchInfo, Pick, RulePreset, ShopZoneView, Team, TickMode, UnitKind, Vec2};
-
-use crate::tree_crosswalk::TRM_TO_MAP_TREE;
-
-/// The number replay headers carry (`CDemoFileHeader::build_num`) for the builds of Dota 7.42a up to 6999.
-const HEADER_OF_EARLIER_BUILDS: i32 = 10_982;
-/// The number they carry for the builds from 7023 on.
-const HEADER_OF_LATER_BUILDS: i32 = 10_996;
 
 /// Decoded static terrain, forest, and opaque fog-blocker cells of the Dota map, as one span of
 /// its builds had them.
@@ -33,10 +24,9 @@ impl DotaMapData {
     /// The map of the builds whose replays carry `header_build`, or `None` for builds whose map is not known.
     pub(crate) fn of_build(header_build: i32) -> Option<&'static Self> {
         static EARLIER: OnceLock<DotaMapData> = OnceLock::new();
-        match header_build {
-            HEADER_OF_EARLIER_BUILDS => Some(EARLIER.get_or_init(Self::earlier)),
-            HEADER_OF_LATER_BUILDS => Some(Self::latest()),
-            _ => None,
+        match MapEdition::from_replay_build(header_build)? {
+            MapEdition::Until6999 => Some(EARLIER.get_or_init(Self::earlier)),
+            MapEdition::Current => Some(Self::latest()),
         }
     }
 

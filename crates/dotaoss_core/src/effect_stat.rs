@@ -637,10 +637,8 @@ mod tests {
 
     /// Every value a bonus gives, had by a caster holding them all.
     fn bonused(value: &Lv, rank: usize) -> Dec {
-        match script_value(value, rank) {
-            Dec(0) => Dec(10_000),
-            held => held,
-        }
+        let held = script_value(value, rank);
+        if held == Dec::ZERO { Dec(10_000) } else { held }
     }
 
     /// Every effect with a table, laid by what lays it.

@@ -1,8 +1,6 @@
 //! Necrophos (`npc_dota_hero_necrolyte`) at Dota 7.42's numbers.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/necrophos_data.rs"));
-}
+pub use dotaoss_data::heroes::necrophos as data;
 pub mod formulas;
 pub mod kit;
 pub mod numbers;
@@ -21,4 +19,4 @@ use crate::EffectDef;
 use crate::effect::{buff, debuff, gathered};
 use crate::heroes::HeroEntry;
 
-include!(concat!(env!("OUT_DIR"), "/hero_necrophos.rs"));
+include!("definition.rs");

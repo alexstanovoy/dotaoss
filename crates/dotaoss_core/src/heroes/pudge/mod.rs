@@ -1,9 +1,7 @@
 //! Pudge: the hook, the rot, the meat shield, the flesh heap and the
 //! dismember.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/pudge_data.rs"));
-}
+pub use dotaoss_data::heroes::pudge as data;
 mod formulas;
 mod kit;
 pub(crate) mod numbers;
@@ -16,4 +14,4 @@ use crate::EffectDef;
 use crate::effect::{buff, debuff, gathered, hidden};
 use crate::heroes::HeroEntry;
 
-include!(concat!(env!("OUT_DIR"), "/hero_pudge.rs"));
+include!("definition.rs");

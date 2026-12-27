@@ -184,10 +184,7 @@ pub const HERO_SPAWN_OFFSET: i32 = 280;
 // Lanes. Lane 0 is mid across the middle; lane 1 is top, up the west edge
 // and along the north edge; lane 2 is bottom along the south and east.
 
-pub const LANE_MID: u8 = 0;
-pub const LANE_TOP: u8 = 1;
-/// The bottom lane.
-pub const LANE_BOT: u8 = 2;
+pub use dotaoss_data::{LANE_BOT, LANE_MID, LANE_TOP};
 /// A lane waypoint counts as passed within this distance.
 pub const LANE_WAYPOINT_RADIUS: i32 = 250;
 
@@ -723,9 +720,9 @@ pub const HERO_ATTRIBUTES: Attributes = Attributes {
 };
 /// Attributes a hero gains per level past the first.
 pub const HERO_ATTRIBUTES_PER_LEVEL: crate::AttributeGain = crate::AttributeGain {
-    strength: crate::Dec::of("2.0"),
-    agility: crate::Dec::of("2.8"),
-    intelligence: crate::Dec::of("1.8"),
+    strength: dotaoss_data::measured::DEFAULT_HERO_ATTR_GAIN.0,
+    agility: dotaoss_data::measured::DEFAULT_HERO_ATTR_GAIN.1,
+    intelligence: dotaoss_data::measured::DEFAULT_HERO_ATTR_GAIN.2,
 };
 /// Extra health per level past the first, before strength.
 pub const HERO_HP_PER_LEVEL: i32 = 46;
@@ -733,10 +730,10 @@ pub const HERO_HP_PER_LEVEL: i32 = 46;
 pub const HERO_MANA_PER_LEVEL: i32 = 8;
 /// Extra attack damage per level past the first, before the primary attribute.
 pub const HERO_ATTACK_DAMAGE_PER_LEVEL: i32 = 3;
-/// Health per tick a hero mends before strength.
-pub const HERO_HP_REGEN: Fixed = crate::per_tick_of(crate::Dec::of("0.25"));
-/// Mana per tick a hero mends before intelligence.
-pub const HERO_MANA_REGEN: Fixed = crate::per_tick_of(crate::Dec::of("0.25"));
+/// Health per second a hero mends before strength.
+pub const HERO_HP_REGEN: crate::PerSecond = dotaoss_data::measured::HERO_BASE_HP_REGEN;
+/// Mana per second a hero mends before intelligence.
+pub const HERO_MANA_REGEN: crate::PerSecond = dotaoss_data::measured::HERO_BASE_MANA_REGEN;
 /// Highest hero level.
 pub const HERO_MAX_LEVEL: u8 = 30;
 /// Total experience required at each level in 7.42, indexed by `level - 1`.
@@ -796,8 +793,9 @@ pub const MELEE_CREEP_ATTACK_BACKSWING: u32 = 533;
 pub const MELEE_CREEP_BOUNTY: GoldRange = GoldRange::new(34, 39);
 /// Melee creep experience.
 pub const MELEE_CREEP_XP: i32 = 57;
-/// Health per tick a melee creep mends; half a point a second.
-pub const MELEE_CREEP_HP_REGEN: Fixed = crate::per_tick_of(crate::Dec::of("0.5"));
+/// Health per second a melee creep mends; half a point a second.
+pub const MELEE_CREEP_HP_REGEN: crate::PerSecond =
+    dotaoss_data::measured::MELEE_CREEP_BASE_HP_REGEN;
 
 /// Ranged creep health.
 pub const RANGED_CREEP_HP: i32 = 300;
@@ -825,8 +823,9 @@ pub const RANGED_CREEP_PROJECTILE_SPEED: i32 = 900;
 pub const RANGED_CREEP_BOUNTY: GoldRange = GoldRange::new(43, 52);
 /// Ranged creep experience.
 pub const RANGED_CREEP_XP: i32 = 69;
-/// Health per tick a ranged creep mends; two points a second.
-pub const RANGED_CREEP_HP_REGEN: Fixed = crate::per_tick_of(crate::Dec::of("2"));
+/// Health per second a ranged creep mends; two points a second.
+pub const RANGED_CREEP_HP_REGEN: crate::PerSecond =
+    dotaoss_data::measured::RANGED_CREEP_BASE_HP_REGEN;
 
 /// Siege creep health.
 pub const SIEGE_CREEP_HP: i32 = 935;
@@ -929,7 +928,7 @@ pub const TOWER_ATTACK_SPEED: i32 = 110;
 /// A `MovementTurnRate` of 1 or more, in brads per tick (25.2 degrees a tick: no rate turns a body
 /// faster). A tower's KV carries it, but the tower class does not apply it;
 /// [`crate::unit_facing_policy`] determines whether this value reaches derived stats.
-pub const TOWER_TURN_RATE_BRADS: u16 = crate::turn_rate_brads(crate::Dec::of("1"));
+pub const TOWER_TURN_RATE_BRADS: u16 = dotaoss_data::measured::TURN_RATE_10_BRADS;
 /// Gold paid to the hero that strikes a tower down, on top of its team
 /// bounty, indexed by tier minus one: fixed since Dota 7.42 ("Buildings no longer have variable
 /// last hit bounties"; Tier 1 "decreased from 110-130 to 100", Tier 2 "130-150 to 125", Tier 3
@@ -1105,8 +1104,8 @@ const _: () = {
 pub const RAX_MELEE_HP: i32 = 2200;
 /// Melee barracks armor.
 pub const RAX_MELEE_ARMOR: i32 = 15;
-/// Health per tick a melee barracks mends; five a second.
-pub const RAX_MELEE_HP_REGEN: Fixed = crate::per_tick_of(crate::Dec::of("5"));
+/// Health per second a melee barracks mends; five a second.
+pub const RAX_MELEE_HP_REGEN: crate::PerSecond = dotaoss_data::measured::RAX_MELEE_BASE_HP_REGEN;
 /// Ranged barracks health.
 pub const RAX_RANGED_HP: i32 = 1300;
 /// Ranged barracks armor.
@@ -1145,8 +1144,8 @@ pub const FILLER_NIGHT_VISION: i32 = 600;
 
 /// Ancient health.
 pub const ANCIENT_HP: i32 = 4500;
-/// Health per tick the Ancient mends; twelve a second.
-pub const ANCIENT_HP_REGEN: Fixed = crate::per_tick_of(crate::Dec::of("12"));
+/// Health per second the Ancient mends; twelve a second.
+pub const ANCIENT_HP_REGEN: crate::PerSecond = dotaoss_data::measured::ANCIENT_BASE_HP_REGEN;
 /// Ancient armor (`npc_dota_goodguys_fort`).
 pub const ANCIENT_ARMOR: i32 = 23;
 /// The Radiant Ancient's collision size, its own model's.
@@ -1279,10 +1278,10 @@ pub const TOWER_ATTACK_BACKSWING: u32 = TOWER_ATTACK_TIME - TOWER_ATTACK_POINT;
 pub const FOUNTAIN_ATTACK_BACKSWING: u32 = 0;
 /// How fast a unit turns, in brads per tick: a `MovementTurnRate` of 0.5, as
 /// [`crate::turn_rate_brads`] reads it (19.2 degrees a tick).
-pub const TURN_RATE_BRADS: u16 = crate::turn_rate_brads(crate::Dec::of("0.5"));
+pub const TURN_RATE_BRADS: u16 = dotaoss_data::measured::TURN_RATE_05_BRADS;
 /// How fast a quick unit turns, in brads per tick: a `MovementTurnRate` of
 /// 0.9, read the same way (24.3 degrees a tick).
-pub const FAST_TURN_RATE_BRADS: u16 = crate::turn_rate_brads(crate::Dec::of("0.9"));
+pub const FAST_TURN_RATE_BRADS: u16 = dotaoss_data::measured::TURN_RATE_09_BRADS;
 /// A unit starts a swing or non-instant cast only when facing within this error
 /// of its target, in brads: 11.5 degrees.
 pub const ATTACK_ANGLE_BRADS: u16 = 2094;

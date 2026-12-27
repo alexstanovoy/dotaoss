@@ -99,6 +99,7 @@ root = "dotaoss_server"
 
 [reviewed_includes]
 "dotaoss_core@0.1.0" = ["include!(OUT_DIR)", "path-attr(external)"]
+"dotaoss_data@0.1.0" = ["include!(OUT_DIR)"]
 "dotaoss_proto@0.1.0" = ["include!(OUT_DIR)"]
 "dotaoss_world@0.1.0" = ["path-attr(external)"]
 "libc@0.2.189" = ["path-attr(external)"]

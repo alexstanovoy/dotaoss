@@ -346,7 +346,7 @@ fn emit(
 
 /// Output path for `ability_draft_data.rs`.
 pub fn output_path(repo: &Path) -> std::path::PathBuf {
-    repo.join("crates/dotaoss_core/src/ability_draft_data.rs")
+    repo.join("crates/dotaoss_data/src/ability_draft_data.rs")
 }
 
 #[cfg(test)]

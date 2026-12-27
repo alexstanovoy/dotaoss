@@ -1,8 +1,6 @@
 //! Legion Commander (`npc_dota_hero_legion_commander`) — Dota 7.42 hero definition.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/legion_commander_data.rs"));
-}
+pub use dotaoss_data::heroes::legion_commander as data;
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId};
@@ -13,4 +11,4 @@ use crate::{
     unit_from_hero_data,
 };
 
-include!(concat!(env!("OUT_DIR"), "/hero_legion_commander.rs"));
+include!("definition.rs");

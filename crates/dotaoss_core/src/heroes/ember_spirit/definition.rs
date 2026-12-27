@@ -1,18 +1,35 @@
-unit!(300);
-
-abilities!(SEARING_CHAINS, SLEIGHT_OF_FIST, FLAME_GUARD);
-
+pub const EMBER_SPIRIT: UnitDef = unit_from_hero_data(
+    &data::NPC_DOTA_HERO_EMBER_SPIRIT,
+    300,
+);
+pub const SEARING_CHAINS: AbilityDef = ability_from_data(
+    AbilityId::SEARING_CHAINS,
+    &data::EMBER_SPIRIT_SEARING_CHAINS,
+);
+pub const SLEIGHT_OF_FIST: AbilityDef = ability_from_data(
+    AbilityId::SLEIGHT_OF_FIST,
+    &data::EMBER_SPIRIT_SLEIGHT_OF_FIST,
+);
+pub const FLAME_GUARD: AbilityDef = ability_from_data(
+    AbilityId::FLAME_GUARD,
+    &data::EMBER_SPIRIT_FLAME_GUARD,
+);
 pub const ACTIVATE_FIRE_REMNANT: AbilityDef = AbilityDef {
     range: 0,
     ..ability_from_data(
-        AbilityId::ACTIVATE_FIRE_REMNANT,
-        &data::EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT,
-    )
-    .with_hidden(false)
+            AbilityId::ACTIVATE_FIRE_REMNANT,
+            &data::EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT,
+        )
+        .with_hidden(false)
 };
-
-abilities!(IMMOLATION, FIRE_REMNANT);
-
+pub const IMMOLATION: AbilityDef = ability_from_data(
+    AbilityId::IMMOLATION,
+    &data::EMBER_SPIRIT_IMMOLATION,
+);
+pub const FIRE_REMNANT: AbilityDef = ability_from_data(
+    AbilityId::FIRE_REMNANT,
+    &data::EMBER_SPIRIT_FIRE_REMNANT,
+);
 const ABILITY_IDS: &[AbilityId] = &[
     AbilityId::SEARING_CHAINS,
     AbilityId::SLEIGHT_OF_FIST,
@@ -21,7 +38,6 @@ const ABILITY_IDS: &[AbilityId] = &[
     AbilityId::IMMOLATION,
     AbilityId::FIRE_REMNANT,
 ];
-
 const ABILITIES: &[AbilityDef] = &[
     SEARING_CHAINS,
     SLEIGHT_OF_FIST,
@@ -30,27 +46,46 @@ const ABILITIES: &[AbilityDef] = &[
     IMMOLATION,
     FIRE_REMNANT,
 ];
-
 const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, SEARING_CHAINS)
+    dispellable_debuff(
+            EffectId::SEARING_CHAINS.0,
+            "modifier_ember_spirit_searing_chains",
+        )
         .with_states(crate::StateRow::always(crate::State::ROOTED)),
-    effect!(buff, SLEIGHT_OF_FIST_CASTER).with_states(crate::StateRow::always(
-        crate::State::INVULNERABLE
-            .union(crate::State::PHASED)
-            .union(crate::State::DISARMED),
-    )),
+    buff(
+            EffectId::SLEIGHT_OF_FIST_CASTER.0,
+            "modifier_ember_spirit_sleight_of_fist_caster",
+        )
+        .with_states(
+            crate::StateRow::always(
+                crate::State::INVULNERABLE
+                    .union(crate::State::PHASED)
+                    .union(crate::State::DISARMED),
+            ),
+        ),
     EffectDef {
         dispellable: true,
-        ..effect!(buff, FLAME_GUARD)
+        ..buff(EffectId::FLAME_GUARD.0, "modifier_ember_spirit_flame_guard")
     },
-    effect!(buff, FIRE_REMNANT_DASH).with_states(crate::StateRow::always(
-        crate::State::INVULNERABLE.union(crate::State::PHASED),
-    )),
-    effect!(debuff, IMMOLATION_DEBUFF),
+    buff(EffectId::FIRE_REMNANT_DASH.0, "modifier_ember_spirit_fire_remnant")
+        .with_states(
+            crate::StateRow::always(
+                crate::State::INVULNERABLE.union(crate::State::PHASED),
+            ),
+        ),
+    debuff(EffectId::IMMOLATION_DEBUFF.0, "modifier_ember_spirit_immolation_debuff"),
 ];
-
-hero_entry!(
-    hero_def!(data, ABILITY_IDS, IMMOLATION, None),
-    ABILITIES,
-    EFFECTS
-);
+pub const HERO: HeroEntry = HeroEntry {
+    def: HeroDef {
+        id: HeroId::EMBER_SPIRIT,
+        key: data::NPC_DOTA_HERO_EMBER_SPIRIT.key,
+        unit: &EMBER_SPIRIT,
+        abilities: ABILITY_IDS,
+        innate: Some(AbilityId::IMMOLATION),
+        talents: None,
+    },
+    abilities: ABILITIES,
+    effects: EFFECTS,
+    data: &data::NPC_DOTA_HERO_EMBER_SPIRIT,
+    ability_data: data::ABILITY_ROWS,
+};

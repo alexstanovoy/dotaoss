@@ -1,5 +1,4 @@
-unit!(500);
-
+pub const WEAVER: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_WEAVER, 500);
 /// Swarm beetle summon (`npc_dota_weaver_swarm`) latching onto an enemy unit (destroyable by
 /// fixed hero/creep attacks).
 pub const SWARM_BEETLE_UNIT: UnitDef = crate::unit_data::WEAVER_SWARM_DEF
@@ -9,20 +8,52 @@ pub const SWARM_BEETLE_UNIT: UnitDef = crate::unit_data::WEAVER_SWARM_DEF
     .with_no_attack()
     .with_turn_rate(crate::rules::TURN_RATE_BRADS)
     .with_hit_count(Some(HitCount::pips(false)));
-
-pub const HERO_DEF: HeroDef = hero_def!(data, imported, THREADS_OF_FATE, None,);
-
-abilities!(
-    imported,
-    SHUKUCHI.with_behavior_flags(crate::Behavior::IMMEDIATE).with_behavior_flags(crate::Behavior::IGNORE_CHANNEL),
-    GEMINATE_ATTACK.with_attack_windup(),
-    TIME_LAPSE_ALLY
-        .with_scepter(true)
-        .with_hidden(false)
-        .with_ultimate(true)
-        .with_targets(TargetFilter::of(&[UnitKind::Hero], true)),
+pub const HERO_DEF: HeroDef = HeroDef {
+    id: HeroId::WEAVER,
+    key: data::NPC_DOTA_HERO_WEAVER.key,
+    unit: &WEAVER,
+    abilities: &[
+        AbilityId::THE_SWARM,
+        AbilityId::SHUKUCHI,
+        AbilityId::GEMINATE_ATTACK,
+        AbilityId::TIME_LAPSE_ALLY,
+        AbilityId::TIME_LAPSE,
+        AbilityId::THREADS_OF_FATE,
+    ],
+    innate: Some(AbilityId::THREADS_OF_FATE),
+    talents: None,
+};
+pub const THE_SWARM: AbilityDef = ability_from_data(
+    AbilityId::THE_SWARM,
+    &data::WEAVER_THE_SWARM,
 );
-
+pub const SHUKUCHI: AbilityDef = ability_from_data(
+        AbilityId::SHUKUCHI,
+        &data::WEAVER_SHUKUCHI,
+    )
+    .with_behavior_flags(crate::Behavior::IMMEDIATE)
+    .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL);
+pub const GEMINATE_ATTACK: AbilityDef = ability_from_data(
+        AbilityId::GEMINATE_ATTACK,
+        &data::WEAVER_GEMINATE_ATTACK,
+    )
+    .with_attack_windup();
+pub const TIME_LAPSE_ALLY: AbilityDef = ability_from_data(
+        AbilityId::TIME_LAPSE_ALLY,
+        &data::WEAVER_TIME_LAPSE_ALLY,
+    )
+    .with_scepter(true)
+    .with_hidden(false)
+    .with_ultimate(true)
+    .with_targets(TargetFilter::of(&[UnitKind::Hero], true));
+pub const TIME_LAPSE: AbilityDef = ability_from_data(
+    AbilityId::TIME_LAPSE,
+    &data::WEAVER_TIME_LAPSE,
+);
+pub const THREADS_OF_FATE: AbilityDef = ability_from_data(
+    AbilityId::THREADS_OF_FATE,
+    &data::WEAVER_THREADS_OF_FATE,
+);
 pub const ABILITIES: &[AbilityDef] = &[
     THE_SWARM,
     SHUKUCHI,
@@ -31,22 +62,35 @@ pub const ABILITIES: &[AbilityDef] = &[
     TIME_LAPSE,
     THREADS_OF_FATE,
 ];
-
 pub const EFFECTS: &[EffectDef] = &[
-    effect!(debuff, WEAVER_SWARM_DEBUFF).with_stat(stats::swarm_debuff),
-    effect!(buff, WEAVER_SHUKUCHI).with_stat(stats::shukuchi),
+    debuff(EffectId::WEAVER_SWARM_DEBUFF.0, "modifier_weaver_swarm_debuff")
+        .with_stat(stats::swarm_debuff),
+    buff(EffectId::WEAVER_SHUKUCHI.0, "modifier_weaver_shukuchi")
+        .with_stat(stats::shukuchi),
     EffectDef {
         per_source: true,
-        ..effect!(dispellable_debuff, SHUKUCHI_GEMINATE_MARK)
+        ..dispellable_debuff(
+            EffectId::SHUKUCHI_GEMINATE_MARK.0,
+            "modifier_shukuchi_geminate_attack_mark",
+        )
     },
     EffectDef {
         per_source: true,
-        ..effect!(dispellable_debuff, THREADS_OF_FATE_ESTABLISHED)
+        ..dispellable_debuff(
+            EffectId::THREADS_OF_FATE_ESTABLISHED.0,
+            "modifier_weaver_threads_of_fate_established",
+        )
     },
     EffectDef {
         per_source: true,
-        ..effect!(dispellable_debuff, SHUKUCHI_SLOW).with_stat(stats::shukuchi_slow)
+        ..dispellable_debuff(EffectId::SHUKUCHI_SLOW.0, "modifier_shukuchi_slow")
+            .with_stat(stats::shukuchi_slow)
     },
 ];
-
-hero_entry!(HERO_DEF, ABILITIES, EFFECTS);
+pub const HERO: HeroEntry = HeroEntry {
+    def: HERO_DEF,
+    abilities: ABILITIES,
+    effects: EFFECTS,
+    data: &data::NPC_DOTA_HERO_WEAVER,
+    ability_data: data::ABILITY_ROWS,
+};

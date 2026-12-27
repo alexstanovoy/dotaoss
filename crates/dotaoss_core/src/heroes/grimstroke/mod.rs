@@ -1,8 +1,6 @@
 //! Grimstroke (`npc_dota_hero_grimstroke`) at Dota 7.42's numbers.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/grimstroke_data.rs"));
-}
+pub use dotaoss_data::heroes::grimstroke as data;
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId, UnitKind};
@@ -14,7 +12,7 @@ use crate::hero_data::{ability_from_data, unit_from_hero_data};
 use crate::heroes::HeroEntry;
 use crate::{AbilityDef, EffectDef, HeroDef, HitCount, UnitDef};
 
-include!(concat!(env!("OUT_DIR"), "/hero_grimstroke.rs"));
+include!("definition.rs");
 
 /// How far from Grimstroke, towards its target, a phantom sets out (measured on build 7029).
 pub const PHANTOM_START: i32 = 150;

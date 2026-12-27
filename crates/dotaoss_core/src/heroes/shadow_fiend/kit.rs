@@ -18,7 +18,7 @@ use crate::item_data::str_eq;
 use crate::unit::NO_GROWTH;
 use crate::{
     AbilityDef, Aura, AuraModifier, Growth, HERO, HeroDef, Pierces, Reach, Talent, TalentTree,
-    UnitDef, Whom, fixed, per_tick_of, rules, stated_breakable, turn_rate_brads,
+    UnitDef, Whom, fixed, rules, stated_breakable, turn_rate_brads,
 };
 
 /// Shadow Fiend: fragile and long-ranged, at his script's numbers. His backswing the script

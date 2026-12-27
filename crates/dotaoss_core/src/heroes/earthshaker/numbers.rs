@@ -39,14 +39,14 @@ pub const FISSURE_DAMAGE_VALUE: &AbilityValue = EARTHSHAKER_FISSURE.value("fissu
 pub const FISSURE_SHARD_LINGER_TICKS: u32 = EARTHSHAKER_FISSURE
     .value("free_pathing_linger_duration")
     .bonus("special_bonus_shard")
-    .applied(Dec(0), 0)
+    .applied(Dec::ZERO, 0)
     .secs()
     .ticks();
 /// Aghanim's Shard Aftershock stun duration percent along Fissure (`50%`).
 pub const FISSURE_SHARD_AFTERSHOCK_STUN_PCT: i32 = EARTHSHAKER_FISSURE
     .value("shard_aftershock_stun_duration_pct")
     .bonus("special_bonus_shard")
-    .applied(Dec(0), 0)
+    .applied(Dec::ZERO, 0)
     .int();
 
 /// Mana Enchant Totem costs, by level.

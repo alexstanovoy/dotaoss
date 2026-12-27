@@ -164,7 +164,7 @@ pub const PRESENCE_ARMOR: [Fixed; 4] = {
     let mut out = [Fixed::ZERO; 4];
     let mut level = 0;
     while level < 4 {
-        out[level] = fixed(Dec(-reduction.at(level).0));
+        out[level] = fixed(reduction.at(level).neg());
         level += 1;
     }
     out
@@ -311,11 +311,13 @@ pub const TALENT_FEAST_SOULS_PER_HERO: u32 = NEVERMORE_FRENZY
     .int() as u32;
 /// Armor the presence takes on top, with the level-15 talent: `special_bonus_unique_nevermore_3`
 /// on `presence_armor_reduction`.
-pub const TALENT_PRESENCE_ARMOR: Fixed = fixed(Dec(-NEVERMORE_DARK_LORD
-    .value("presence_armor_reduction")
-    .bonus("special_bonus_unique_nevermore_3")
-    .added()
-    .0));
+pub const TALENT_PRESENCE_ARMOR: Fixed = fixed(
+    NEVERMORE_DARK_LORD
+        .value("presence_armor_reduction")
+        .bonus("special_bonus_unique_nevermore_3")
+        .added()
+        .neg(),
+);
 /// Magic resistance, in percent, the presence takes on top, with the level-15 talent:
 /// `special_bonus_unique_nevermore_3` on `presence_magic_resistance_reduction`.
 pub const TALENT_PRESENCE_MAGIC_PCT: i32 = -NEVERMORE_DARK_LORD

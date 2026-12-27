@@ -1,17 +1,41 @@
-unit!(300);
-
-abilities!(
-    imported,
-    SHACKLESHOT.with_block(BlockTiming::Impact),
-    GALE_FORCE
-        .with_shard(true)
-        .with_hidden(false)
-        .with_aim(dotaoss_proto::Aim::Vector),
-    // Dota keeps this button hidden even while Focus Fire lasts.
-    FOCUSFIRE_CANCEL.with_bar(crate::BarRule::InParentButton),
-    FOCUSFIRE.with_block(BlockTiming::Cast),
+pub const WINDRUNNER: UnitDef = unit_from_hero_data(
+    &data::NPC_DOTA_HERO_WINDRUNNER,
+    300,
 );
-
+pub const SHACKLESHOT: AbilityDef = ability_from_data(
+        AbilityId::SHACKLESHOT,
+        &data::WINDRUNNER_SHACKLESHOT,
+    )
+    .with_block(BlockTiming::Impact);
+pub const POWERSHOT: AbilityDef = ability_from_data(
+    AbilityId::POWERSHOT,
+    &data::WINDRUNNER_POWERSHOT,
+);
+pub const WINDRUN: AbilityDef = ability_from_data(
+    AbilityId::WINDRUN,
+    &data::WINDRUNNER_WINDRUN,
+);
+pub const GALE_FORCE: AbilityDef = ability_from_data(
+        AbilityId::GALE_FORCE,
+        &data::WINDRUNNER_GALE_FORCE,
+    )
+    .with_shard(true)
+    .with_hidden(false)
+    .with_aim(dotaoss_proto::Aim::Vector);
+pub const FOCUSFIRE_CANCEL: AbilityDef = ability_from_data(
+        AbilityId::FOCUSFIRE_CANCEL,
+        &data::WINDRUNNER_FOCUSFIRE_CANCEL,
+    )
+    .with_bar(crate::BarRule::InParentButton);
+pub const FOCUSFIRE: AbilityDef = ability_from_data(
+        AbilityId::FOCUSFIRE,
+        &data::WINDRUNNER_FOCUSFIRE,
+    )
+    .with_block(BlockTiming::Cast);
+pub const TAILWIND: AbilityDef = ability_from_data(
+    AbilityId::TAILWIND,
+    &data::WINDRUNNER_TAILWIND,
+);
 pub const ABILITIES: &[AbilityDef] = &[
     SHACKLESHOT,
     POWERSHOT,
@@ -21,17 +45,37 @@ pub const ABILITIES: &[AbilityDef] = &[
     FOCUSFIRE,
     TAILWIND,
 ];
-
 pub const EFFECTS: &[EffectDef] = &[
-    effect!(strong_debuff, SHACKLESHOT),
-    effect!(dispellable_debuff, POWERSHOT_SLOW).with_stat(stats::powershot_slow),
-    effect!(fleeting, WINDRUN).with_stat(stats::windrun),
-    effect!(buff, FOCUSFIRE),
-    effect!(fleeting, TAILWIND)
+    strong_debuff(EffectId::SHACKLESHOT.0, "modifier_windrunner_shackle_shot"),
+    dispellable_debuff(EffectId::POWERSHOT_SLOW.0, "modifier_windrunner_powershot_slow")
+        .with_stat(stats::powershot_slow),
+    fleeting(EffectId::WINDRUN.0, "modifier_windrunner_windrun")
+        .with_stat(stats::windrun),
+    buff(EffectId::FOCUSFIRE.0, "modifier_windrunner_focusfire"),
+    fleeting(EffectId::TAILWIND.0, "modifier_windrunner_tailwind_counter")
         .with_stat(stats::tailwind)
         .with_stack_policy(crate::StackPolicy::Multiple),
 ];
-
-pub const HERO_DEF: HeroDef = hero_def!(registry, imported, TAILWIND, None,);
-
-hero_entry!(HERO_DEF, ABILITIES, EFFECTS);
+pub const HERO_DEF: HeroDef = HeroDef {
+    id: HeroId::WINDRUNNER,
+    key: "npc_dota_hero_windrunner",
+    unit: &WINDRUNNER,
+    abilities: &[
+        AbilityId::SHACKLESHOT,
+        AbilityId::POWERSHOT,
+        AbilityId::WINDRUN,
+        AbilityId::GALE_FORCE,
+        AbilityId::FOCUSFIRE_CANCEL,
+        AbilityId::FOCUSFIRE,
+        AbilityId::TAILWIND,
+    ],
+    innate: Some(AbilityId::TAILWIND),
+    talents: None,
+};
+pub const HERO: HeroEntry = HeroEntry {
+    def: HERO_DEF,
+    abilities: ABILITIES,
+    effects: EFFECTS,
+    data: &data::NPC_DOTA_HERO_WINDRUNNER,
+    ability_data: data::ABILITY_ROWS,
+};

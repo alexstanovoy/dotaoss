@@ -7,6 +7,7 @@ members = [
     "crates/dotaoss_dem_convert",
     "crates/dotaoss_client",
     "crates/dotaoss_core",
+    "crates/dotaoss_data",
     "crates/dotaoss_derive",
     "crates/dotaoss_dev_features",
     "crates/dotaoss_scenarios",
@@ -27,6 +28,7 @@ default-members = [
     "crates/dotaoss_bot_sdk",
     "crates/dotaoss_client",
     "crates/dotaoss_core",
+    "crates/dotaoss_data",
     "crates/dotaoss_derive",
     "crates/dotaoss_proto",
     "crates/dotaoss_replay",
@@ -62,6 +64,7 @@ dotaoss_bot = { path = "crates/dotaoss_bot", version = "=0.1.0", default-feature
 dotaoss_bot_sdk = { path = "crates/dotaoss_bot_sdk", version = "=0.1.0", default-features = false }
 dotaoss_client = { path = "crates/dotaoss_client", version = "=0.1.0", default-features = false }
 dotaoss_core = { path = "crates/dotaoss_core", version = "=0.1.0", default-features = false }
+dotaoss_data = { path = "crates/dotaoss_data", version = "=0.1.0", default-features = false }
 dotaoss_derive = { path = "crates/dotaoss_derive", version = "=0.1.0", default-features = false }
 dotaoss_lua = { path = "crates/dotaoss_lua", version = "=0.1.0", default-features = false }
 dotaoss_proto = { path = "crates/dotaoss_proto", version = "=0.1.0", default-features = false }

@@ -1,8 +1,6 @@
 //! Crystal Maiden (`npc_dota_hero_crystal_maiden`) at Dota 7.42's numbers.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/crystal_maiden_data.rs"));
-}
+pub use dotaoss_data::heroes::crystal_maiden as data;
 pub mod formulas;
 pub mod kit;
 pub mod numbers;
@@ -22,4 +20,4 @@ use crate::EffectDef;
 use crate::effect::{buff, debuff};
 use crate::heroes::HeroEntry;
 
-include!(concat!(env!("OUT_DIR"), "/hero_crystal_maiden.rs"));
+include!("definition.rs");

@@ -115,7 +115,7 @@ pub fn wrapper(names: &Names, source: &str, build: &str) -> String {
     );
     out.push_str(&format!(
         "\n/// Binary ground, forest and vision blocker data of the {map} (DMAP v1).\n\
-         pub(crate) const {bytes_const}: &[u8] = include_bytes!({bin_file:?});\n"
+         pub const {bytes_const}: &[u8] = include_bytes!({bin_file:?});\n"
     ));
     out
 }

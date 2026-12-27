@@ -1,8 +1,6 @@
 //! Viper (`npc_dota_hero_viper`) at Dota 7.42's numbers.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/viper_data.rs"));
-}
+pub use dotaoss_data::heroes::viper as data;
 pub mod formulas;
 pub mod kit;
 pub mod numbers;
@@ -18,4 +16,4 @@ use crate::EffectDef;
 use crate::effect::{buff, debuff};
 use crate::heroes::HeroEntry;
 
-include!(concat!(env!("OUT_DIR"), "/hero_viper.rs"));
+include!("definition.rs");

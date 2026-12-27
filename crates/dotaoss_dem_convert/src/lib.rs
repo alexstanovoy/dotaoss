@@ -33,7 +33,6 @@ mod modifiers;
 mod orders;
 mod projectiles;
 pub mod stats;
-mod tree_crosswalk;
 mod upgrade_choice;
 mod valve_heroes;
 mod valve_items;

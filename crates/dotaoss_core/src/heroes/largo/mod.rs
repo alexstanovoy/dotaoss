@@ -1,8 +1,6 @@
 //! Largo (`npc_dota_hero_largo`) — Dota 7.42 hero definition.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/largo_data.rs"));
-}
+pub use dotaoss_data::heroes::largo as data;
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId, UnitKind};
@@ -14,4 +12,4 @@ use crate::{
     ability_from_data, unit_from_hero_data,
 };
 
-include!(concat!(env!("OUT_DIR"), "/hero_largo.rs"));
+include!("definition.rs");

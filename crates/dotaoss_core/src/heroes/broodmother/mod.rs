@@ -1,8 +1,6 @@
 //! Broodmother (`npc_dota_hero_broodmother`), Dota 7.42.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/broodmother_data.rs"));
-}
+pub use dotaoss_data::heroes::broodmother as data;
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, Aim, EffectId, HeroId, UnitKind};
@@ -14,4 +12,4 @@ use crate::{
     unit_from_hero_data,
 };
 
-include!(concat!(env!("OUT_DIR"), "/hero_broodmother.rs"));
+include!("definition.rs");

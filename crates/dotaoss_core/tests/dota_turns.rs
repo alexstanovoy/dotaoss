@@ -23,9 +23,21 @@ fn brads_of(degrees: f64) -> i32 {
     (degrees / DEGREES_A_BRAD).round() as i32
 }
 
+fn parse_milli(text: &str) -> Dec {
+    let (whole, frac) = text.split_once('.').unwrap_or((text, ""));
+    let whole: i32 = whole.parse().expect("whole digits");
+    let mut frac_milli: i32 = 0;
+    let mut scale = 100;
+    for b in frac.bytes() {
+        frac_milli += i32::from(b - b'0') * scale;
+        scale /= 10;
+    }
+    Dec(whole * 1000 + frac_milli)
+}
+
 /// The steps a body takes from rest to a facing `total` degrees round.
 fn steps_of_the_curve(rate: &str, total: f64) -> Vec<f64> {
-    let rate = turn_rate_brads(Dec::of(rate));
+    let rate = turn_rate_brads(parse_milli(rate));
     let to = Angle {
         brads: brads_of(total).rem_euclid(65536) as u16,
     };
@@ -73,7 +85,7 @@ fn a_rate_turns_the_degrees_a_tick_dotas_server_measured() {
         ("1.4", 25.2),
         ("2.5", 25.2),
     ] {
-        let brads = f64::from(turn_rate_brads(Dec::of(rate)));
+        let brads = f64::from(turn_rate_brads(parse_milli(rate)));
         assert!(
             (brads * DEGREES_A_BRAD - degrees).abs() <= DEGREES_A_BRAD,
             "rate {rate} turns {} degrees a tick, Dota {degrees}",
@@ -86,7 +98,7 @@ fn a_rate_turns_the_degrees_a_tick_dotas_server_measured() {
 fn a_turn_the_other_way_starts_afresh_with_a_first_step() {
     // `wsb_turn3`, creep of 0.5 told to walk at +90 and, three ticks in, at -90: the yaw had
     // moved 14.81 and 19.2 twice by then, and took the first step again towards the new one.
-    let rate = turn_rate_brads(Dec::of("0.5"));
+    let rate = turn_rate_brads(parse_milli("0.5"));
     let mut vel = 0;
     let mut at = Angle { brads: 0 };
     let ahead = Angle { brads: 16384 };

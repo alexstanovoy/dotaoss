@@ -1,43 +1,92 @@
-unit!(500);
-
-abilities!(
-    imported,
-    // Both motions take heroes and creeps, excluding couriers.
-    MARCI_DISPOSE
-        .with_targets(MARCI_REBOUND.targets)
-        .with_at_an_enemy(false)
-        .with_block(BlockTiming::Cast),
-    MARCI_REBOUND
-        .with_aim(dotaoss_proto::Aim::Vector)
-        .with_at_an_enemy(false)
-        .with_behavior_flags(crate::Behavior::ALT_CASTABLE)
-        .with_cast_range(CastRange::Value(
-            &data::MARCI_COMPANION_RUN_V.ability_cast_range,
-        )),
-    // Dota 7.42a build 6997: the native filter refuses allied illusions.
-    MARCI_BODYGUARD
-        .with_at_an_enemy(false)
-        .with_target_flags(crate::TargetFlags::NOT_ILLUSIONS),
-    MARCI_SPECIAL_DELIVERY.with_max_level(1).with_granted_at(1),
+pub const MARCI: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_MARCI, 500);
+pub const MARCI_DISPOSE: AbilityDef = ability_from_data(
+        AbilityId::MARCI_DISPOSE,
+        &data::MARCI_GRAPPLE,
+    )
+    .with_targets(MARCI_REBOUND.targets)
+    .with_at_an_enemy(false)
+    .with_block(BlockTiming::Cast);
+pub const MARCI_REBOUND: AbilityDef = ability_from_data(
+        AbilityId::MARCI_REBOUND,
+        &data::MARCI_COMPANION_RUN,
+    )
+    .with_aim(dotaoss_proto::Aim::Vector)
+    .with_at_an_enemy(false)
+    .with_behavior_flags(crate::Behavior::ALT_CASTABLE)
+    .with_cast_range(CastRange::Value(&data::MARCI_COMPANION_RUN_V.ability_cast_range));
+pub const MARCI_BODYGUARD: AbilityDef = ability_from_data(
+        AbilityId::MARCI_BODYGUARD,
+        &data::MARCI_BODYGUARD,
+    )
+    .with_at_an_enemy(false)
+    .with_target_flags(crate::TargetFlags::NOT_ILLUSIONS);
+pub const MARCI_SPECIAL_DELIVERY: AbilityDef = ability_from_data(
+        AbilityId::MARCI_SPECIAL_DELIVERY,
+        &data::MARCI_SPECIAL_DELIVERY,
+    )
+    .with_max_level(1)
+    .with_granted_at(1);
+pub const MARCI_UNLEASH: AbilityDef = ability_from_data(
+    AbilityId::MARCI_UNLEASH,
+    &data::MARCI_UNLEASH,
 );
-
-pub const HERO_DEF: HeroDef = hero_def!(registry, imported, MARCI_SPECIAL_DELIVERY, None,);
-
+pub const HERO_DEF: HeroDef = HeroDef {
+    id: HeroId::MARCI,
+    key: "npc_dota_hero_marci",
+    unit: &MARCI,
+    abilities: &[
+        AbilityId::MARCI_DISPOSE,
+        AbilityId::MARCI_REBOUND,
+        AbilityId::MARCI_BODYGUARD,
+        AbilityId::MARCI_SPECIAL_DELIVERY,
+        AbilityId::MARCI_UNLEASH,
+    ],
+    innate: Some(AbilityId::MARCI_SPECIAL_DELIVERY),
+    talents: None,
+};
 const EFFECTS: &[EffectDef] = &[
-    effect!(debuff, MARCI_DISPOSE_MOTION),
-    effect!(dispellable_debuff, MARCI_DISPOSE_SLOW).with_stat(stats::dispose_slow),
-    effect!(fleeting, MARCI_REBOUND_SPEED).with_stat(stats::rebound_speed),
-    effect!(fleeting, MARCI_BODYGUARDED).with_stat(stats::bodyguarded),
+    debuff(EffectId::MARCI_DISPOSE_MOTION.0, "modifier_marci_grapple_victim_motion"),
+    dispellable_debuff(EffectId::MARCI_DISPOSE_SLOW.0, "modifier_marci_dispose_debuff")
+        .with_stat(stats::dispose_slow),
+    fleeting(
+            EffectId::MARCI_REBOUND_SPEED.0,
+            "modifier_marci_companion_run_ally_movespeed",
+        )
+        .with_stat(stats::rebound_speed),
+    fleeting(EffectId::MARCI_BODYGUARDED.0, "modifier_marci_bodyguarded")
+        .with_stat(stats::bodyguarded),
     EffectDef {
         per_source: true,
-        ..effect!(fleeting, MARCI_BODYGUARD_BARRIER)
+        ..fleeting(
+            EffectId::MARCI_BODYGUARD_BARRIER.0,
+            "modifier_marci_bodyguard_barrier",
+        )
     },
-    effect!(buff, MARCI_UNLEASH).with_stat(stats::unleash),
-    effect!(buff, MARCI_UNLEASH_FLURRY).with_stat(stats::unleash_flurry),
-    effect!(buff, MARCI_UNLEASH_FLURRY_CD),
-    effect!(dispellable_debuff, MARCI_UNLEASH_PULSE_DEBUFF).with_stat(stats::unleash_pulse_debuff),
-    effect!(dispellable_debuff, MARCI_UNLEASH_PULSE_SILENCE)
+    buff(EffectId::MARCI_UNLEASH.0, "modifier_marci_unleash").with_stat(stats::unleash),
+    buff(EffectId::MARCI_UNLEASH_FLURRY.0, "modifier_marci_unleash_flurry")
+        .with_stat(stats::unleash_flurry),
+    buff(EffectId::MARCI_UNLEASH_FLURRY_CD.0, "modifier_marci_unleash_flurry_cooldown"),
+    dispellable_debuff(
+            EffectId::MARCI_UNLEASH_PULSE_DEBUFF.0,
+            "modifier_marci_unleash_flurry_pulse_debuff",
+        )
+        .with_stat(stats::unleash_pulse_debuff),
+    dispellable_debuff(
+            EffectId::MARCI_UNLEASH_PULSE_SILENCE.0,
+            "modifier_marci_unleash_pulse_silence",
+        )
         .with_states(crate::StateRow::always(crate::State::SILENCED)),
 ];
-
-hero_entry!(HERO_DEF, declared, EFFECTS);
+pub const HERO: HeroEntry = HeroEntry {
+    def: HERO_DEF,
+    abilities: &[
+        MARCI_DISPOSE,
+        MARCI_REBOUND,
+        MARCI_BODYGUARD,
+        MARCI_SPECIAL_DELIVERY,
+        MARCI_UNLEASH,
+    ],
+    effects: EFFECTS,
+    data: &data::NPC_DOTA_HERO_MARCI,
+    ability_data: data::ABILITY_ROWS,
+};

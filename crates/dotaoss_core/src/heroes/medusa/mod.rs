@@ -1,8 +1,6 @@
 //! Medusa (`npc_dota_hero_medusa`) at Dota 7.42's numbers.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/medusa_data.rs"));
-}
+pub use dotaoss_data::heroes::medusa as data;
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId};
@@ -14,4 +12,4 @@ use crate::{
     unit_from_hero_data,
 };
 
-include!(concat!(env!("OUT_DIR"), "/hero_medusa.rs"));
+include!("definition.rs");

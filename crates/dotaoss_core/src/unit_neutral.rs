@@ -21,12 +21,138 @@ use dotaoss_proto::{NeutralId, UnitKind};
 
 use crate::neutral_data as script;
 use crate::unit::{BARE_UNIT, NO_GROWTH};
-use crate::{Dec, GoldRange, Growth, NeutralAbility, UnitDef, rules, turn_rate_brads};
+use crate::{GoldRange, Growth, NeutralAbility, UnitDef, rules, turn_rate_brads};
+pub use dotaoss_data::{NeutralUnitData, UnitAttack, UnitHull, UnitMovement};
 
 use NeutralAbility as A;
 use NeutralKind as K;
 
-include!(concat!(env!("OUT_DIR"), "/neutral_unit_kind.rs"));
+/// A neutral kind in wire ID order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum NeutralKind {
+    ///npc_dota_neutral_kobold
+    Kobold,
+    ///npc_dota_neutral_kobold_tunneler
+    KoboldTunneler,
+    ///npc_dota_neutral_kobold_taskmaster
+    KoboldTaskmaster,
+    ///npc_dota_neutral_forest_troll_berserker
+    ForestTrollBerserker,
+    ///npc_dota_neutral_forest_troll_high_priest
+    ForestTrollHighPriest,
+    ///npc_dota_neutral_gnoll_assassin
+    GnollAssassin,
+    ///npc_dota_neutral_fel_beast
+    FelBeast,
+    ///npc_dota_neutral_ghost
+    Ghost,
+    ///npc_dota_neutral_harpy_scout
+    HarpyScout,
+    ///npc_dota_neutral_harpy_storm
+    HarpyStorm,
+    ///npc_dota_neutral_centaur_outrunner
+    CentaurOutrunner,
+    ///npc_dota_neutral_centaur_khan
+    CentaurKhan,
+    ///npc_dota_neutral_giant_wolf
+    GiantWolf,
+    ///npc_dota_neutral_alpha_wolf
+    AlphaWolf,
+    ///npc_dota_neutral_satyr_trickster
+    SatyrTrickster,
+    ///npc_dota_neutral_satyr_soulstealer
+    SatyrSoulstealer,
+    ///npc_dota_neutral_satyr_hellcaller
+    SatyrHellcaller,
+    ///npc_dota_neutral_ogre_mauler
+    OgreMauler,
+    ///npc_dota_neutral_ogre_magi
+    OgreMagi,
+    ///npc_dota_neutral_mud_golem
+    MudGolem,
+    ///npc_dota_neutral_mud_golem_split
+    MudGolemSplit,
+    ///npc_dota_neutral_polar_furbolg_champion
+    PolarFurbolgChampion,
+    ///npc_dota_neutral_polar_furbolg_ursa_warrior
+    PolarFurbolgUrsaWarrior,
+    ///npc_dota_neutral_wildkin
+    Wildkin,
+    ///npc_dota_neutral_enraged_wildkin
+    EnragedWildkin,
+    ///npc_dota_neutral_dark_troll
+    DarkTroll,
+    ///npc_dota_neutral_dark_troll_warlord
+    DarkTrollWarlord,
+    ///npc_dota_neutral_warpine_raider
+    WarpineRaider,
+    ///npc_dota_neutral_black_drake
+    BlackDrake,
+    ///npc_dota_neutral_black_dragon
+    BlackDragon,
+    ///npc_dota_neutral_rock_golem
+    RockGolem,
+    ///npc_dota_neutral_granite_golem
+    GraniteGolem,
+    ///npc_dota_neutral_small_thunder_lizard
+    SmallThunderLizard,
+    ///npc_dota_neutral_big_thunder_lizard
+    BigThunderLizard,
+    ///npc_dota_neutral_frostbitten_golem
+    FrostbittenGolem,
+    ///npc_dota_neutral_ice_shaman
+    IceShaman,
+    ///npc_dota_neutral_prowler_acolyte
+    ProwlerAcolyte,
+    ///npc_dota_neutral_prowler_shaman
+    ProwlerShaman,
+    ///npc_dota_neutral_tadpole
+    Tadpole,
+    ///npc_dota_neutral_froglet
+    Froglet,
+    ///npc_dota_neutral_grown_frog
+    GrownFrog,
+    ///npc_dota_neutral_ancient_frog
+    AncientFrog,
+    ///npc_dota_neutral_froglet_mage
+    FrogletMage,
+    ///npc_dota_neutral_grown_frog_mage
+    GrownFrogMage,
+    ///npc_dota_neutral_ancient_frog_mage
+    AncientFrogMage,
+    ///npc_dota_dark_troll_warlord_skeleton_warrior
+    SkeletonWarrior,
+    ///npc_dota_enraged_wildkin_tornado
+    WildkinTornado,
+    ///npc_dota_roshan
+    Roshan,
+    ///npc_dota_neutral_radigull
+    Radigull,
+    ///npc_dota_neutral_odobenus_footman
+    OdobenusFootman,
+    ///npc_dota_neutral_odobenus_frostmage
+    OdobenusFrostmage,
+    ///npc_dota_neutral_eimermole
+    Eimermole,
+    ///npc_dota_neutral_eimermole_foreman
+    EimermoleForeman,
+    ///npc_dota_neutral_ogre_seal
+    OgreSeal,
+    ///npc_dota_neutral_ogre_seal_pup
+    OgreSealPup,
+    ///npc_dota_neutral_kobold_tunneler_gold
+    KoboldTunnelerGold,
+    ///npc_dota_neutral_gnoll_assassin_gold
+    GnollAssassinGold,
+    ///npc_dota_neutral_alpha_wolf_gold
+    AlphaWolfGold,
+    ///npc_dota_neutral_mud_golem_gold
+    MudGolemGold,
+    ///npc_dota_neutral_enraged_wildkin_gold
+    EnragedWildkinGold,
+    ///npc_dota_neutral_polar_furbolg_champion_gold
+    PolarFurbolgChampionGold,
+}
 
 impl NeutralKind {
     /// The kind of a wire id, if there is one.
@@ -211,109 +337,6 @@ const NEUTRAL_BASE: UnitDef = BARE_UNIT
     .with_kind(UnitKind::CreepNeutral)
     .with_per_upgrade(NEUTRAL_GROWTH);
 
-/// How a unit attacks: its `AttackCapabilities`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum UnitAttack {
-    /// `DOTA_UNIT_CAP_NO_ATTACK`.
-    None,
-    /// `DOTA_UNIT_CAP_MELEE_ATTACK`.
-    Melee,
-    /// `DOTA_UNIT_CAP_RANGED_ATTACK`.
-    Ranged,
-}
-
-/// How a unit moves: its `MovementCapabilities`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum UnitMovement {
-    /// `DOTA_UNIT_CAP_MOVE_GROUND`.
-    Ground,
-    /// `DOTA_UNIT_CAP_MOVE_FLY`.
-    Fly,
-}
-
-/// The hull a unit moves with: its `BoundsHullName`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum UnitHull {
-    /// `DOTA_HULL_SIZE_SMALL`.
-    Small,
-    /// `DOTA_HULL_SIZE_REGULAR`.
-    Regular,
-    /// `DOTA_HULL_SIZE_HERO`.
-    Hero,
-}
-
-/// One neutral unit as its script has it, in the script's own units.
-#[derive(Clone, Copy, Debug)]
-pub struct NeutralUnitData {
-    /// Its Dota key.
-    pub key: &'static str,
-    /// Whether the patch the table was read from gives the unit to camps: false for a unit the
-    /// registry retired, kept to be attached again.
-    pub offered: bool,
-    pub creep_level: u8,
-    pub attack: UnitAttack,
-    pub movement: UnitMovement,
-    /// `BoundsHullName`, if the unit names one.
-    pub hull: Option<UnitHull>,
-    /// The abilities of its slots, in slot order, empty slots left out.
-    pub abilities: &'static [&'static str],
-    pub armor: i32,
-    pub bounty_gold: (i32, i32),
-    pub bounty_xp: i32,
-    pub move_speed: i32,
-    pub health: i32,
-    pub health_regen: Dec,
-    pub mana: i32,
-    pub mana_regen: Dec,
-    pub day_vision: i32,
-    pub night_vision: i32,
-    pub acquisition: i32,
-    pub attack_point: Dec,
-    pub damage: (i32, i32),
-    pub attack_range: i32,
-    pub attack_rate: Dec,
-    pub projectile_speed: Option<i32>,
-    pub base_attack_speed: i32,
-    pub ancient: bool,
-    pub magic_resist: i32,
-    pub turn_rate: Dec,
-    pub attack_backswing: Dec,
-}
-
-impl NeutralUnitData {
-    /// Common neutral creep defaults for omitted fields in generated unit rows.
-    pub const DEFAULT: Self = Self {
-        key: "",
-        offered: true,
-        creep_level: 1,
-        attack: UnitAttack::Melee,
-        movement: UnitMovement::Ground,
-        hull: None,
-        abilities: &[],
-        armor: 0,
-        bounty_gold: (0, 0),
-        bounty_xp: 0,
-        move_speed: 0,
-        health: 0,
-        health_regen: Dec(500),
-        mana: 0,
-        mana_regen: Dec(1000),
-        day_vision: 800,
-        night_vision: 800,
-        acquisition: 500,
-        attack_point: Dec(300),
-        damage: (0, 0),
-        attack_range: 100,
-        attack_rate: Dec(2000),
-        projectile_speed: None,
-        base_attack_speed: 100,
-        ancient: false,
-        magic_resist: 0,
-        turn_rate: Dec(900),
-        attack_backswing: Dec(300),
-    };
-}
-
 /// The definition a unit's script gives: a unit that does not attack has no attack numbers.
 const fn unit_def(data: &NeutralUnitData) -> UnitDef {
     let attacks = !matches!(data.attack, UnitAttack::None);
@@ -337,9 +360,9 @@ const fn unit_def(data: &NeutralUnitData) -> UnitDef {
         template: crate::Template::Unit(data.key),
         base_level: data.creep_level,
         max_hp: data.health,
-        hp_regen: crate::per_tick_of(data.health_regen),
+        hp_regen: data.health_regen.per_tick().fixed(),
         max_mana: data.mana,
-        mana_regen: crate::per_tick_of(data.mana_regen),
+        mana_regen: data.mana_regen.per_tick().fixed(),
         damage,
         damage_spread,
         attack_range: if attacks { data.attack_range } else { 0 },
@@ -431,7 +454,100 @@ const ROSHAN_DEF: NeutralDef = NeutralDef {
     def: crate::ROSHAN,
 };
 
-include!(concat!(env!("OUT_DIR"), "/neutral_unit_slots.rs"));
+/// Every neutral kind and its imported ability slots, in registry order.
+const NEUTRAL_SPECS: &[(NeutralKind, &[NeutralAbility])] = &[
+    (K::Kobold, &[A::ProspectingAura]),
+    (K::KoboldTunneler, &[A::StealWeaponCast]),
+    (K::KoboldTaskmaster, &[A::SpeedAura]),
+    (K::ForestTrollBerserker, &[A::Piercing]),
+    (
+        K::ForestTrollHighPriest,
+        &[A::Heal, A::HealAmplificationAura, A::Piercing],
+    ),
+    (K::GnollAssassin, &[A::EnvenomedWeapon, A::Piercing]),
+    (K::FelBeast, &[A::Vex]),
+    (K::Ghost, &[A::FrostAttack, A::Piercing]),
+    (K::HarpyScout, &[A::TakeOff, A::Piercing]),
+    (K::HarpyStorm, &[A::ChainLightning, A::Piercing]),
+    (K::CentaurOutrunner, &[A::CloakAura]),
+    (K::CentaurKhan, &[A::WarStomp]),
+    (K::GiantWolf, &[A::Intimidate]),
+    (K::AlphaWolf, &[A::CriticalStrike, A::PackleadersAura]),
+    (K::SatyrTrickster, &[A::Purge]),
+    (K::SatyrSoulstealer, &[A::ManaBurn, A::ManaAura]),
+    (K::SatyrHellcaller, &[A::Shockwave, A::UnholyAura]),
+    (K::OgreMauler, &[A::OgreSmash]),
+    (K::OgreMagi, &[A::IceArmor]),
+    (K::MudGolem, &[A::HurlBigBoulder, A::ShardSplit]),
+    (K::MudGolemSplit, &[A::HurlBoulder]),
+    (
+        K::PolarFurbolgChampion,
+        &[A::SwiftnessAura, A::DeathThroeRush],
+    ),
+    (
+        K::PolarFurbolgUrsaWarrior,
+        &[A::ThunderClap, A::DeathThroePower],
+    ),
+    (K::Wildkin, &[A::Tornado]),
+    (K::EnragedWildkin, &[A::Hurricane, A::ToughnessAura]),
+    (K::DarkTroll, &[A::Ensnare, A::Piercing]),
+    (K::DarkTrollWarlord, &[A::RaiseDead]),
+    (K::WarpineRaider, &[A::SnowballShot]),
+    (K::BlackDrake, &[A::MagicAmplificationAura]),
+    (
+        K::BlackDragon,
+        &[A::SearingSwoop, A::SplashAttack, A::DragonhideAura],
+    ),
+    (K::RockGolem, &[A::WeakeningAura]),
+    (K::GraniteGolem, &[A::GraniteAura]),
+    (K::SmallThunderLizard, &[A::WarDrumsAura]),
+    (K::BigThunderLizard, &[A::Slam, A::Frenzy]),
+    (K::FrostbittenGolem, &[A::TimeWarpAura]),
+    (K::IceShaman, &[A::IcefireBomb]),
+    (K::ProwlerAcolyte, &[A::ProwlerAura]),
+    (K::ProwlerShaman, &[A::Desecrate, A::Petrify]),
+    (K::Tadpole, &[A::RiverbornAura]),
+    (K::Froglet, &[A::ArmOfTheDeep, A::RiverbornAura]),
+    (K::GrownFrog, &[A::TendrilsOfTheDeep, A::RiverbornAura]),
+    (
+        K::AncientFrog,
+        &[A::CongregationsOfTheDeep, A::RiverbornAura],
+    ),
+    (K::FrogletMage, &[A::WaterBubbleSmall, A::RiverbornAura]),
+    (K::GrownFrogMage, &[A::WaterBubbleMedium, A::RiverbornAura]),
+    (K::AncientFrogMage, &[A::WaterBubbleLarge, A::RiverbornAura]),
+    (K::SkeletonWarrior, &[A::Rally]),
+    (K::WildkinTornado, &[A::Tempest]),
+    (K::Roshan, ROSHAN_DEF.abilities),
+    (K::Radigull, &[A::Eggstremism]),
+    (K::OdobenusFootman, &[A::OdobenusBlight]),
+    (K::OdobenusFrostmage, &[A::SnowballShot]),
+    (K::Eimermole, &[A::MinersAura]),
+    (K::EimermoleForeman, &[A::MinersSlam]),
+    (K::OgreSeal, &[A::SealFlop]),
+    (K::OgreSealPup, &[A::SealDisapprovalAura]),
+    (K::KoboldTunnelerGold, &[A::StealWeaponCast, A::GoldUpgrade]),
+    (
+        K::GnollAssassinGold,
+        &[A::EnvenomedWeapon, A::Piercing, A::GoldUpgrade],
+    ),
+    (
+        K::AlphaWolfGold,
+        &[A::CriticalStrike, A::PackleadersAura, A::GoldUpgrade],
+    ),
+    (
+        K::MudGolemGold,
+        &[A::HurlBigBoulder, A::ShardSplit, A::GoldUpgrade],
+    ),
+    (
+        K::EnragedWildkinGold,
+        &[A::Hurricane, A::ToughnessAura, A::GoldUpgrade],
+    ),
+    (
+        K::PolarFurbolgChampionGold,
+        &[A::SwiftnessAura, A::DeathThroeRush, A::GoldUpgrade],
+    ),
+];
 
 /// How many neutral ids the protocol has ever handed out.
 pub const NEUTRAL_COUNT: usize = NEUTRAL_SPECS.len();

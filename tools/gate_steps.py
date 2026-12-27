@@ -117,6 +117,7 @@ def static_steps(plan: Plan) -> list[Step]:
         Step("debug-assert-audit", STATIC, python("debug_assert_audit.py")),
         Step("check-allow-reasons", STATIC, python("check_allow_reasons.py")),
         Step("no-hand-unitdefs", STATIC, python("no_hand_unitdefs.py")),
+        Step("check-measured", STATIC, python("check_measured.py")),
         Step("no-systems-gameplay-consts", STATIC, python("no_systems_gameplay_consts.py")),
         Step("no-amp-snapshot", STATIC, python("no_amp_snapshot.py")),
         Step("no-wall-clock-tests", STATIC, python("no_wall_clock_tests.py")),
@@ -206,7 +207,7 @@ def wasm_steps(plan: Plan, release: bool) -> list[Step]:
         return Step(f"{kind}{name}", "wasm", fixed(*command), not set(crates).isdisjoint(plan.crates), plan.unchanged(*crates))
 
     return [
-        checked("", ("dotaoss_client", "dotaoss_core", "dotaoss_proto"), "-p", "dotaoss_client", "-p", "dotaoss_proto"),
+        checked("", ("dotaoss_client", "dotaoss_core", "dotaoss_data", "dotaoss_proto"), "-p", "dotaoss_client", "-p", "dotaoss_proto"),
         checked("-world", ("dotaoss_world", "dotaoss_derive"), "-p", "dotaoss_world", "--no-default-features"),
         checked("-bot-sdk", ("dotaoss_bot_sdk",), "-p", "dotaoss_bot_sdk", "--no-default-features"),
         checked("-bot", ("dotaoss_bot",), "-p", "dotaoss_bot", "--no-default-features"),

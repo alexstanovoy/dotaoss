@@ -1,0 +1,142 @@
+//! Live-measured constants that do not live in any VPK KeyValues file.
+//!
+//! Every constant declared through [`measured!`] cites the live scenario or parity test path
+//! backing it (`live = "..."`). `tools/check_measured.py` enforces in the gate that every
+//! referenced path exists in the repository and that `measured!` is never invoked outside
+//! `crates/dotaoss_data/`.
+
+use dotaoss_proto::Fixed;
+
+use crate::{Dec, Ms, PerSecond, PerTick, fixed, turn_rate_brads};
+
+/// Declares a binary-only or live-measured constant with a mandatory scenario provenance path.
+///
+/// The `live` path is verified by `tools/check_measured.py` during `tools/gate`.
+#[macro_export]
+macro_rules! measured {
+    (
+        $(#[$meta:meta])*
+        $vis:vis $name:ident : $ty:ty = $val:expr, live = $scenario:literal $(,)?
+    ) => {
+        $(#[$meta])*
+        $vis const $name: $ty = $val;
+    };
+}
+
+measured! {
+    /// How long Natural Order stays on an enemy that has left its aura, twice as long as other
+    /// auras do. The script has no value for it (Dota 7.42a, build 7029).
+    pub NATURAL_ORDER_LINGER: Ms = Ms::secs("1"),
+    live = "crates/dotaoss_scenarios/tests/heroes/elder_titan/natural_order.rs",
+}
+
+measured! {
+    /// How long Keeper of the Light's Illuminate starts ahead of its cast point (0.3 s).
+    pub ILLUMINATE_HEAD_START: Ms = Ms::secs("0.3"),
+    live = "crates/dotaoss_scenarios/tests/heroes/keeper_of_the_light/illuminate_blinding.rs",
+}
+
+measured! {
+    /// How long Slardar's river puddle linger lasts after leaving water (0.5 s).
+    pub PUDDLE_LINGER: Ms = Ms::secs("0.5"),
+    live = "crates/dotaoss_scenarios/tests/heroes/slardar/dotaoss_only.rs",
+}
+
+measured! {
+    /// How long Sniper's Shrapnel slow lingers after leaving the area (0.05 s).
+    pub SHRAPNEL_SLOW_LINGER: Ms = Ms::secs("0.05"),
+    live = "crates/dotaoss_scenarios/tests/heroes/sniper/dotaoss_only.rs",
+}
+
+measured! {
+    /// Legacy per-tick HP regeneration preserved on Venomancer's Plague Ward so determinism
+    /// pins and pending parity contracts remain bit-identical until the dedicated Plague Ward
+    /// parity fix lands.
+    pub PLAGUE_WARD_LEGACY_HP_REGEN_PER_TICK: PerTick = PerTick::from_fixed(fixed(Dec::of("0.25"))),
+    live = "crates/dotaoss_scenarios/tests/heroes/venomancer/legacy_non_vscript.rs",
+}
+
+measured! {
+    /// Angles (in degrees) at which Dota's server cast-aim tolerance was measured.
+    pub CAST_TOLERANCE_ANGLES: [i32; 5] = [11, 45, 90, 135, 180],
+    live = "crates/dotaoss_core/tests/dota_turns.rs",
+}
+
+measured! {
+    /// Measured cast-aim tolerance (in tenths of a degree) for the slowest (`0.6`) and fastest
+    /// (`1.0`) hero turn rates across [`CAST_TOLERANCE_ANGLES`].
+    pub CAST_TOLERANCE_ROWS: [(i32, [i32; 5]); 2] = [
+        (turn_rate_brads(Dec::of("0.6")) as i32, [132, 324, 588, 840, 1104]),
+        (turn_rate_brads(Dec::of("1.0")) as i32, [132, 384, 732, 1080, 1416]),
+    ],
+    live = "crates/dotaoss_core/tests/dota_turns.rs",
+}
+
+measured! {
+    /// Turn rate in brads/tick for `MovementTurnRate = 0.5` (creeps and standard bodies).
+    pub TURN_RATE_05_BRADS: u16 = turn_rate_brads(Dec::of("0.5")),
+    live = "crates/dotaoss_core/tests/dota_turns.rs",
+}
+
+measured! {
+    /// Turn rate in brads/tick for `MovementTurnRate = 0.9` (fast-turning heroes).
+    pub TURN_RATE_09_BRADS: u16 = turn_rate_brads(Dec::of("0.9")),
+    live = "crates/dotaoss_core/tests/dota_turns.rs",
+}
+
+measured! {
+    /// Turn rate in brads/tick for `MovementTurnRate = 1.0` (towers, Roshan, fastest heroes).
+    pub TURN_RATE_10_BRADS: u16 = turn_rate_brads(Dec::of("1")),
+    live = "crates/dotaoss_core/tests/dota_turns.rs",
+}
+
+measured! {
+    /// Default base hero health regeneration per second (`npc_dota_hero_base`: `0.25/s`).
+    pub HERO_BASE_HP_REGEN: PerSecond = PerSecond::from_dec(Dec::of("0.25")),
+    live = "crates/dotaoss_scenarios/tests/combat/modifiers_and_stats.rs",
+}
+
+measured! {
+    /// Default base hero mana regeneration per second (`npc_dota_hero_base`: `0.25/s`).
+    pub HERO_BASE_MANA_REGEN: PerSecond = PerSecond::from_dec(Dec::of("0.25")),
+    live = "crates/dotaoss_scenarios/tests/combat/modifiers_and_stats.rs",
+}
+
+measured! {
+    /// Base melee lane creep health regeneration per second (`0.5/s`).
+    pub MELEE_CREEP_BASE_HP_REGEN: PerSecond = PerSecond::from_dec(Dec::of("0.5")),
+    live = "crates/dotaoss_scenarios/tests/lanes/creeps_and_waves.rs",
+}
+
+measured! {
+    /// Base ranged lane creep health regeneration per second (`2.0/s`).
+    pub RANGED_CREEP_BASE_HP_REGEN: PerSecond = PerSecond::from_dec(Dec::of("2")),
+    live = "crates/dotaoss_scenarios/tests/lanes/creeps_and_waves.rs",
+}
+
+measured! {
+    /// Melee barracks health regeneration per second (`5.0/s`).
+    pub RAX_MELEE_BASE_HP_REGEN: PerSecond = PerSecond::from_dec(Dec::of("5")),
+    live = "crates/dotaoss_scenarios/tests/lanes/structures_and_fountain.rs",
+}
+
+measured! {
+    /// Ancient health regeneration per second (`12.0/s`).
+    pub ANCIENT_BASE_HP_REGEN: PerSecond = PerSecond::from_dec(Dec::of("12")),
+    live = "crates/dotaoss_scenarios/tests/lanes/structures_and_fountain.rs",
+}
+
+measured! {
+    /// Default template hero attribute gains per level (`2.0 STR / 2.8 AGI / 1.8 INT`).
+    pub DEFAULT_HERO_ATTR_GAIN: (Dec, Dec, Dec) = (Dec::of("2.0"), Dec::of("2.8"), Dec::of("1.8")),
+    live = "crates/dotaoss_scenarios/tests/combat/modifiers_and_stats.rs",
+}
+
+/// Compile-time parity check matching `turn_rate_brads(2.5) == turn_rate_brads(1.0)` (capped at 1.0).
+const _: () = {
+    assert!(TURN_RATE_05_BRADS == 3495);
+    assert!(TURN_RATE_09_BRADS == 4424);
+    assert!(TURN_RATE_10_BRADS == 4588);
+    assert!(turn_rate_brads(Dec::of("2.5")) == TURN_RATE_10_BRADS);
+    assert!(PLAGUE_WARD_LEGACY_HP_REGEN_PER_TICK.fixed().raw == Fixed::from_ratio(1, 4).raw);
+};

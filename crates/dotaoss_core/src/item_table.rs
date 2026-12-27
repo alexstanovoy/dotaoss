@@ -296,19 +296,6 @@ const fn parts_cost(parts: &[ItemId]) -> i32 {
     sum
 }
 
-/// Script values cross the private data boundary through catalogue rows. A const
-/// constructor can read these without depending on the size of the placed table.
-pub(crate) const fn script_values(id: ItemId) -> &'static [(&'static str, &'static [crate::Dec])] {
-    let mut row = 0;
-    while row < ITEM_ROWS.len() {
-        if ITEM_ROWS[row].id.0 == id.0 {
-            return ITEM_ROWS[row].values;
-        }
-        row += 1;
-    }
-    panic!("unknown item script")
-}
-
 pub(crate) const fn ward_sources_precede_item(item: &ItemDef) -> bool {
     if let crate::UseSpec::Ward { units, .. } = item.effect {
         let mut row = 0;

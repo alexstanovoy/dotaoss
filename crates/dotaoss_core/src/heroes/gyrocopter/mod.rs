@@ -1,8 +1,6 @@
 //! Gyrocopter (`npc_dota_hero_gyrocopter`) at Dota 7.42's numbers.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/gyrocopter_data.rs"));
-}
+pub use dotaoss_data::heroes::gyrocopter as data;
 pub mod formulas;
 pub mod kit;
 pub mod numbers;
@@ -17,4 +15,4 @@ pub use kit::{
 use crate::effect::{buff, debuff, dispellable_debuff, fleeting};
 use crate::heroes::HeroEntry;
 
-include!(concat!(env!("OUT_DIR"), "/hero_gyrocopter.rs"));
+include!("definition.rs");

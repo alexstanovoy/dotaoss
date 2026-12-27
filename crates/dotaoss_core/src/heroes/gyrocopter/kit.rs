@@ -20,7 +20,7 @@ use crate::unit::NO_GROWTH;
 use crate::{
     AbilityData, AbilityDef, Behavior, BlockTiming, Growth, HERO, HeroDef, HitCount, Pierces,
     QUARTERS_A_PIP, Talent, TalentTree, TargetFilter, TargetTeam, UnitDef, UnitTargets, fixed,
-    per_tick_of, stated_breakable,
+    stated_breakable,
 };
 
 /// Gyrocopter: ranged agility hero at Dota 7.42's numbers.

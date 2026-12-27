@@ -1,9 +1,7 @@
 //! Storm Spirit (`npc_dota_hero_storm_spirit`): Static Remnant, Electric Vortex,
 //! Overload, Ball Lightning, and Galvanized (innate).
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/storm_spirit_data.rs"));
-}
+pub use dotaoss_data::heroes::storm_spirit as data;
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, Aim, EffectId, HeroId};
@@ -14,4 +12,4 @@ use crate::{
     unit_from_hero_data,
 };
 
-include!(concat!(env!("OUT_DIR"), "/hero_storm_spirit.rs"));
+include!("definition.rs");

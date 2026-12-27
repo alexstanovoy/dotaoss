@@ -15,7 +15,7 @@
 mod ability;
 pub mod ability_charges;
 mod ability_draft;
-pub mod ability_draft_data;
+pub use dotaoss_data::ability_draft_data;
 mod ability_neutral;
 mod ability_queries;
 pub use ability_draft::{
@@ -48,16 +48,21 @@ mod chance;
 mod clear_space;
 pub mod contextual_swap;
 pub mod control;
-pub mod creep_data;
+pub use dotaoss_data::creep_data;
 mod creep_stats;
 mod damage;
 mod data;
+mod data_watch;
 pub mod descriptors;
-pub mod engine_constants;
+pub use dotaoss_data::engine_constants;
 mod growth_clock;
-mod map_data;
-pub mod roshan_data;
+pub use dotaoss_data::map_data;
+pub use dotaoss_data::roshan_data;
 pub mod unit_data;
+pub use dotaoss_data::{
+    BuildingPose, DATA_FINGERPRINT, DATA_ID, DamageTypeTooltip, DisplayType, HeroRole,
+    ItemShareability, MapEdition, PerSecond, PerTick,
+};
 pub use growth_clock::*;
 pub use map_data::{DEMO_HOME_SHOPS, DOTA_HOME_SHOPS, DOTA_MAP_PACKAGE, DOTA_NO_WARDS};
 mod ward;
@@ -90,8 +95,8 @@ mod motion;
 pub mod move_speed;
 mod movement;
 mod neutral_crafting;
-mod neutral_data;
-mod neutral_item_data;
+pub use dotaoss_data::neutral_data;
+pub use dotaoss_data::neutral_item_data;
 mod neutral_stats;
 pub use neutral_crafting::*;
 pub use neutral_item_data::NEUTRAL_CRAFTING;
@@ -219,34 +224,7 @@ pub use unit_neutral::*;
 pub use unit_template::*;
 pub use wave::*;
 
-const fn step_distinct_bit(seen: u64, bit: u64) -> u64 {
-    assert!(
-        bit != 0 && bit.is_power_of_two(),
-        "flag must be a single bit"
-    );
-    assert!(seen & bit == 0, "duplicate or overlapping bitflag");
-    seen | bit
-}
-
-/// Compile-time assertion that every flag in `bits` is a non-zero single bit with zero overlap.
-pub const fn assert_distinct_bits(bits: &[u32]) {
-    let mut seen: u64 = 0;
-    let mut idx = 0;
-    while idx < bits.len() {
-        seen = step_distinct_bit(seen, bits[idx] as u64);
-        idx += 1;
-    }
-}
-
-/// Compile-time assertion that every 64-bit flag in `bits` is a non-zero single bit with zero overlap.
-pub const fn assert_distinct_bits_u64(bits: &[u64]) {
-    let mut seen: u64 = 0;
-    let mut idx = 0;
-    while idx < bits.len() {
-        seen = step_distinct_bit(seen, bits[idx]);
-        idx += 1;
-    }
-}
+pub use dotaoss_data::{assert_distinct_bits, assert_distinct_bits_u64};
 
 const _: () = assert_distinct_bits(&[
     dotaoss_proto::StatusFlags::STUNNED,

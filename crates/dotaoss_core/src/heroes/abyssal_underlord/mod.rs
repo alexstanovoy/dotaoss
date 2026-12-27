@@ -1,8 +1,6 @@
 //! Underlord (`npc_dota_hero_abyssal_underlord`) at Dota 7.42's numbers.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/abyssal_underlord_data.rs"));
-}
+pub use dotaoss_data::heroes::abyssal_underlord as data;
 pub mod numbers;
 pub mod stats;
 
@@ -14,4 +12,4 @@ use crate::hero_data::{ability_from_data, unit_from_hero_data};
 use crate::heroes::HeroEntry;
 use crate::{AbilityDef, EffectDef, HeroDef, UnitDef};
 
-include!(concat!(env!("OUT_DIR"), "/hero_abyssal_underlord.rs"));
+include!("definition.rs");

@@ -1,31 +1,29 @@
-data_refs!(
-    MIST_COIL_DATA = ABADDON_DEATH_COIL,
-    APHOTIC_SHIELD_DATA = ABADDON_APHOTIC_SHIELD,
-    CURSE_OF_AVERNUS_DATA = ABADDON_FROSTMOURNE,
-    WITHERING_MIST_DATA = ABADDON_WITHERING_MIST,
-    BORROWED_TIME_DATA = ABADDON_BORROWED_TIME,
-);
-
-unit!(410);
-
+pub const MIST_COIL_DATA: &AbilityData = &data::ABADDON_DEATH_COIL;
+pub const APHOTIC_SHIELD_DATA: &AbilityData = &data::ABADDON_APHOTIC_SHIELD;
+pub const CURSE_OF_AVERNUS_DATA: &AbilityData = &data::ABADDON_FROSTMOURNE;
+pub const WITHERING_MIST_DATA: &AbilityData = &data::ABADDON_WITHERING_MIST;
+pub const BORROWED_TIME_DATA: &AbilityData = &data::ABADDON_BORROWED_TIME;
+pub const ABADDON: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_ABADDON, 410);
 pub const MIST_COIL: AbilityDef = ability_from_data(AbilityId::MIST_COIL, MIST_COIL_DATA)
     .with_block(BlockTiming::Impact)
-    .with_cast_range(CastRange::Value(
-        &data::ABADDON_DEATH_COIL_V.ability_cast_range,
-    ));
-
-pub const APHOTIC_SHIELD: AbilityDef =
-    ability_from_data(AbilityId::APHOTIC_SHIELD, APHOTIC_SHIELD_DATA);
-
-pub const CURSE_OF_AVERNUS: AbilityDef =
-    ability_from_data(AbilityId::CURSE_OF_AVERNUS, CURSE_OF_AVERNUS_DATA);
-
-pub const WITHERING_MIST: AbilityDef =
-    ability_from_data(AbilityId::WITHERING_MIST, WITHERING_MIST_DATA);
-
-pub const BORROWED_TIME: AbilityDef =
-    ability_from_data(AbilityId::BORROWED_TIME, BORROWED_TIME_DATA).with_cast_while_stunned(true);
-
+    .with_cast_range(CastRange::Value(&data::ABADDON_DEATH_COIL_V.ability_cast_range));
+pub const APHOTIC_SHIELD: AbilityDef = ability_from_data(
+    AbilityId::APHOTIC_SHIELD,
+    APHOTIC_SHIELD_DATA,
+);
+pub const CURSE_OF_AVERNUS: AbilityDef = ability_from_data(
+    AbilityId::CURSE_OF_AVERNUS,
+    CURSE_OF_AVERNUS_DATA,
+);
+pub const WITHERING_MIST: AbilityDef = ability_from_data(
+    AbilityId::WITHERING_MIST,
+    WITHERING_MIST_DATA,
+);
+pub const BORROWED_TIME: AbilityDef = ability_from_data(
+        AbilityId::BORROWED_TIME,
+        BORROWED_TIME_DATA,
+    )
+    .with_cast_while_stunned(true);
 const ABILITY_IDS: &[AbilityId] = &[
     AbilityId::MIST_COIL,
     AbilityId::APHOTIC_SHIELD,
@@ -33,7 +31,6 @@ const ABILITY_IDS: &[AbilityId] = &[
     AbilityId::BORROWED_TIME,
     AbilityId::WITHERING_MIST,
 ];
-
 const ABILITIES: &[AbilityDef] = &[
     MIST_COIL,
     APHOTIC_SHIELD,
@@ -41,25 +38,43 @@ const ABILITIES: &[AbilityDef] = &[
     BORROWED_TIME,
     WITHERING_MIST,
 ];
-
 const EFFECTS: &[EffectDef] = &[
-    // A debuff on an enemy, a buff on an ally.
     EffectDef {
         dynamic_allegiance: true,
-        ..effect!(dispellable_debuff, MIST_COIL_EFFECT)
+        ..dispellable_debuff(
+            EffectId::MIST_COIL_EFFECT.0,
+            "modifier_abaddon_mist_coil_effect",
+        )
     }
-    .with_stat(stats::mist_coil_effect),
-    effect!(fleeting, MIST_COIL_ALLY_BUFF).with_stat(stats::mist_coil_ally_buff),
-    effect!(fleeting, APHOTIC_SHIELD),
-    effect!(dispellable_debuff, CURSE_OF_AVERNUS_DEBUFF)
+        .with_stat(stats::mist_coil_effect),
+    fleeting(EffectId::MIST_COIL_ALLY_BUFF.0, "modifier_abaddon_mist_coil_ally_buff")
+        .with_stat(stats::mist_coil_ally_buff),
+    fleeting(EffectId::APHOTIC_SHIELD.0, "modifier_abaddon_aphotic_shield"),
+    dispellable_debuff(
+            EffectId::CURSE_OF_AVERNUS_DEBUFF.0,
+            "modifier_abaddon_frostmourne_debuff_bonus",
+        )
         .with_stat(stats::curse_of_avernus_debuff),
-    effect!(fleeting, CURSE_OF_AVERNUS_BUFF).with_stat(stats::curse_of_avernus_buff),
-    effect!(dispellable_debuff, WITHERING_MIST).with_stat(stats::withering_mist),
-    effect!(buff, BORROWED_TIME),
+    fleeting(EffectId::CURSE_OF_AVERNUS_BUFF.0, "modifier_abaddon_frostmourne_buff")
+        .with_stat(stats::curse_of_avernus_buff),
+    dispellable_debuff(
+            EffectId::WITHERING_MIST.0,
+            "modifier_abaddon_withering_mist_debuff",
+        )
+        .with_stat(stats::withering_mist),
+    buff(EffectId::BORROWED_TIME.0, "modifier_abaddon_borrowed_time"),
 ];
-
-hero_entry!(
-    hero_def!(data, ABILITY_IDS, WITHERING_MIST, None),
-    ABILITIES,
-    EFFECTS
-);
+pub const HERO: HeroEntry = HeroEntry {
+    def: HeroDef {
+        id: HeroId::ABADDON,
+        key: data::NPC_DOTA_HERO_ABADDON.key,
+        unit: &ABADDON,
+        abilities: ABILITY_IDS,
+        innate: Some(AbilityId::WITHERING_MIST),
+        talents: None,
+    },
+    abilities: ABILITIES,
+    effects: EFFECTS,
+    data: &data::NPC_DOTA_HERO_ABADDON,
+    ability_data: data::ABILITY_ROWS,
+};

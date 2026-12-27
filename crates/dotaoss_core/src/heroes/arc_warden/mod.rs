@@ -1,8 +1,6 @@
 //! Arc Warden (`npc_dota_hero_arc_warden`), Dota 7.42a.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/arc_warden_data.rs"));
-}
+pub use dotaoss_data::heroes::arc_warden as data;
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId};
@@ -14,4 +12,4 @@ use crate::{
     unit_from_hero_data,
 };
 
-include!(concat!(env!("OUT_DIR"), "/hero_arc_warden.rs"));
+include!("definition.rs");

@@ -1,8 +1,6 @@
 //! Outworld Destroyer (`npc_dota_hero_obsidian_destroyer`) — Dota 7.42 hero definition.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/obsidian_destroyer_data.rs"));
-}
+pub use dotaoss_data::heroes::obsidian_destroyer as data;
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId};
@@ -14,4 +12,4 @@ use crate::{
     unit_from_hero_data,
 };
 
-include!(concat!(env!("OUT_DIR"), "/hero_obsidian_destroyer.rs"));
+include!("definition.rs");

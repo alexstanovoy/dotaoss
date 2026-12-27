@@ -35,16 +35,18 @@ impl BaseBlockerDef {
     }
 }
 
-pub use crate::map_data::DOTA_BASE_BLOCKERS;
-
-pub(crate) const fn blocker(x: i32, y: i32, brads: u16, team: Team, height: i32) -> BaseBlockerDef {
+const fn from_raw(raw: dotaoss_data::RawBaseBlocker) -> BaseBlockerDef {
     BaseBlockerDef {
-        at: Vec2 {
-            x: Fixed::from_ratio(x, 100),
-            y: Fixed::from_ratio(y, 100),
-        },
-        facing: Angle { brads },
-        team,
-        height: Fixed::from_ratio(height, 100),
+        at: raw.at,
+        facing: raw.facing,
+        team: raw.team,
+        height: raw.height,
     }
 }
+
+pub const DOTA_BASE_BLOCKERS: [BaseBlockerDef; 4] = [
+    from_raw(dotaoss_data::map_data::DOTA_BASE_BLOCKERS[0]),
+    from_raw(dotaoss_data::map_data::DOTA_BASE_BLOCKERS[1]),
+    from_raw(dotaoss_data::map_data::DOTA_BASE_BLOCKERS[2]),
+    from_raw(dotaoss_data::map_data::DOTA_BASE_BLOCKERS[3]),
+];

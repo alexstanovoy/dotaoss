@@ -1,17 +1,37 @@
-unit!(650);
-
-abilities!(
-    ACID_SPRAY.with_pierces(crate::Pierces::Yes),
-    UNSTABLE_CONCOCTION,
-    CORROSIVE_WEAPONRY,
-    BERSERK_POTION.with_shard(true).with_hidden(false),
-    CHEMICAL_RAGE,
-    UNSTABLE_CONCOCTION_THROW
-        .with_hidden(false)
-        .with_block(BlockTiming::Impact),
-    GOBLINS_GREED,
+pub const ALCHEMIST: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_ALCHEMIST, 650);
+pub const ACID_SPRAY: AbilityDef = ability_from_data(
+        AbilityId::ACID_SPRAY,
+        &data::ALCHEMIST_ACID_SPRAY,
+    )
+    .with_pierces(crate::Pierces::Yes);
+pub const UNSTABLE_CONCOCTION: AbilityDef = ability_from_data(
+    AbilityId::UNSTABLE_CONCOCTION,
+    &data::ALCHEMIST_UNSTABLE_CONCOCTION,
 );
-
+pub const CORROSIVE_WEAPONRY: AbilityDef = ability_from_data(
+    AbilityId::CORROSIVE_WEAPONRY,
+    &data::ALCHEMIST_CORROSIVE_WEAPONRY,
+);
+pub const BERSERK_POTION: AbilityDef = ability_from_data(
+        AbilityId::BERSERK_POTION,
+        &data::ALCHEMIST_BERSERK_POTION,
+    )
+    .with_shard(true)
+    .with_hidden(false);
+pub const CHEMICAL_RAGE: AbilityDef = ability_from_data(
+    AbilityId::CHEMICAL_RAGE,
+    &data::ALCHEMIST_CHEMICAL_RAGE,
+);
+pub const UNSTABLE_CONCOCTION_THROW: AbilityDef = ability_from_data(
+        AbilityId::UNSTABLE_CONCOCTION_THROW,
+        &data::ALCHEMIST_UNSTABLE_CONCOCTION_THROW,
+    )
+    .with_hidden(false)
+    .with_block(BlockTiming::Impact);
+pub const GOBLINS_GREED: AbilityDef = ability_from_data(
+    AbilityId::GOBLINS_GREED,
+    &data::ALCHEMIST_GOBLINS_GREED,
+);
 pub const ABILITIES: &[AbilityDef] = &[
     ACID_SPRAY,
     UNSTABLE_CONCOCTION,
@@ -21,33 +41,47 @@ pub const ABILITIES: &[AbilityDef] = &[
     UNSTABLE_CONCOCTION_THROW,
     GOBLINS_GREED,
 ];
-
 pub const EFFECTS: &[EffectDef] = &[
-    effect!(debuff, ACID_SPRAY).with_immunity(crate::ImmunityPolicy::HeldOff).with_stat(stats::acid_spray),
-    effect!(buff, UNSTABLE_CONCOCTION_BREW).with_stat(stats::unstable_concoction_brew),
-    effect!(dispellable_debuff, CORROSIVE_WEAPONRY),
-    effect!(buff, BERSERK_POTION).with_stat(stats::berserk_potion),
-    effect!(buff, GOBLINS_GREED).with_stat(stats::goblins_greed),
+    debuff(EffectId::ACID_SPRAY.0, "modifier_alchemist_acid_spray")
+        .with_immunity(crate::ImmunityPolicy::HeldOff)
+        .with_stat(stats::acid_spray),
+    buff(EffectId::UNSTABLE_CONCOCTION_BREW.0, "modifier_alchemist_unstable_concoction")
+        .with_stat(stats::unstable_concoction_brew),
+    dispellable_debuff(
+        EffectId::CORROSIVE_WEAPONRY.0,
+        "modifier_alchemist_corrosive_weaponry_debuff",
+    ),
+    buff(EffectId::BERSERK_POTION.0, "modifier_alchemist_berserk_potion")
+        .with_stat(stats::berserk_potion),
+    buff(EffectId::GOBLINS_GREED.0, "modifier_alchemist_goblins_greed")
+        .with_stat(stats::goblins_greed),
     EffectDef {
         inherited_by_illusions: true,
-        ..effect!(buff, CHEMICAL_RAGE).with_stat(stats::chemical_rage)
+        ..buff(EffectId::CHEMICAL_RAGE.0, "modifier_alchemist_chemical_rage")
+            .with_stat(stats::chemical_rage)
     },
-    effect!(gathered, ALCHEMIST_SCEPTER_SYNTH),
+    gathered(EffectId::ALCHEMIST_SCEPTER_SYNTH.0, "modifier_alchemist_scepter_synth"),
 ];
-
-pub const HERO_DEF: HeroDef = hero_def!(
-    registry,
-    [
-        ACID_SPRAY,
-        UNSTABLE_CONCOCTION,
-        CORROSIVE_WEAPONRY,
-        BERSERK_POTION,
-        CHEMICAL_RAGE,
-        UNSTABLE_CONCOCTION_THROW,
-        GOBLINS_GREED,
+pub const HERO_DEF: HeroDef = HeroDef {
+    id: HeroId::ALCHEMIST,
+    key: "npc_dota_hero_alchemist",
+    unit: &ALCHEMIST,
+    abilities: &[
+        AbilityId::ACID_SPRAY,
+        AbilityId::UNSTABLE_CONCOCTION,
+        AbilityId::CORROSIVE_WEAPONRY,
+        AbilityId::BERSERK_POTION,
+        AbilityId::CHEMICAL_RAGE,
+        AbilityId::UNSTABLE_CONCOCTION_THROW,
+        AbilityId::GOBLINS_GREED,
     ],
-    GOBLINS_GREED,
-    None
-);
-
-hero_entry!(HERO_DEF, ABILITIES, EFFECTS);
+    innate: Some(AbilityId::GOBLINS_GREED),
+    talents: None,
+};
+pub const HERO: HeroEntry = HeroEntry {
+    def: HERO_DEF,
+    abilities: ABILITIES,
+    effects: EFFECTS,
+    data: &data::NPC_DOTA_HERO_ALCHEMIST,
+    ability_data: data::ABILITY_ROWS,
+};

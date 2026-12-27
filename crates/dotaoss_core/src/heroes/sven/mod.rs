@@ -1,9 +1,7 @@
 //! Sven: his numbers, his body, his abilities, his talents, and the pure
 //! functions of them.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/sven_data.rs"));
-}
+pub use dotaoss_data::heroes::sven as data;
 pub mod formulas;
 pub mod kit;
 pub mod numbers;
@@ -20,4 +18,4 @@ use crate::EffectDef;
 use crate::effect::{buff, fleeting, hidden};
 use crate::heroes::HeroEntry;
 
-include!(concat!(env!("OUT_DIR"), "/hero_sven.rs"));
+include!("definition.rs");

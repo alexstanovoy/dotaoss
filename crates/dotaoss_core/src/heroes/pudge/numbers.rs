@@ -173,7 +173,7 @@ pub const TALENT_HOOK_COOLDOWN_TICKS: u32 = {
         .value("AbilityCooldown")
         .bonus("special_bonus_unique_pudge_5")
         .added();
-    crate::Dec(-added.0).secs().ticks()
+    added.neg().secs().ticks()
 };
 /// How much longer a dismember holds, and bites it takes more: `special_bonus_unique_pudge_6`.
 pub const TALENT_DISMEMBER_CHANNEL: crate::Ms = PUDGE_DISMEMBER

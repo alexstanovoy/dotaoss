@@ -1,8 +1,6 @@
 //! Bex & Bogg (`npc_dota_hero_bex`) — Dota 7.42a build 7029 hero definition.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/bex_data.rs"));
-}
+pub use dotaoss_data::heroes::bex as data;
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId, UnitKind};
@@ -13,4 +11,4 @@ use crate::{
     ability_from_data, rules, unit_from_hero_data,
 };
 
-include!(concat!(env!("OUT_DIR"), "/hero_bex.rs"));
+include!("definition.rs");

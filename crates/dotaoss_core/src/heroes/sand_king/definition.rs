@@ -1,28 +1,41 @@
-unit!(470);
-
-pub const HERO_DEF: HeroDef = hero_def!(
-    registry,
-    [
-        BURROWSTRIKE,
-        SAND_STORM,
-        SCORPION_STRIKE,
-        EPICENTER,
-        CAUSTIC_FINALE
+pub const SAND_KING: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_SAND_KING, 470);
+pub const HERO_DEF: HeroDef = HeroDef {
+    id: HeroId::SAND_KING,
+    key: "npc_dota_hero_sand_king",
+    unit: &SAND_KING,
+    abilities: &[
+        AbilityId::BURROWSTRIKE,
+        AbilityId::SAND_STORM,
+        AbilityId::SCORPION_STRIKE,
+        AbilityId::EPICENTER,
+        AbilityId::CAUSTIC_FINALE,
     ],
-    CAUSTIC_FINALE,
-    None,
+    innate: Some(AbilityId::CAUSTIC_FINALE),
+    talents: None,
+};
+pub const BURROWSTRIKE: AbilityDef = ability_from_data(
+        AbilityId::BURROWSTRIKE,
+        &data::SANDKING_BURROWSTRIKE,
+    )
+    .with_cast_range(
+        CastRange::Value(&data::SANDKING_BURROWSTRIKE_V.ability_cast_range),
+    );
+pub const SAND_STORM: AbilityDef = ability_from_data(
+    AbilityId::SAND_STORM,
+    &data::SANDKING_SAND_STORM,
 );
-
-abilities!(
-    BURROWSTRIKE.with_cast_range(CastRange::Value(
-        &data::SANDKING_BURROWSTRIKE_V.ability_cast_range,
-    )),
-    SAND_STORM,
-    SCORPION_STRIKE,
-    EPICENTER,
-    CAUSTIC_FINALE,
+pub const SCORPION_STRIKE: AbilityDef = ability_from_data(
+    AbilityId::SCORPION_STRIKE,
+    &data::SANDKING_SCORPION_STRIKE,
 );
-
+pub const EPICENTER: AbilityDef = ability_from_data(
+    AbilityId::EPICENTER,
+    &data::SANDKING_EPICENTER,
+);
+pub const CAUSTIC_FINALE: AbilityDef = ability_from_data(
+    AbilityId::CAUSTIC_FINALE,
+    &data::SANDKING_CAUSTIC_FINALE,
+);
 pub const ABILITIES: &[AbilityDef] = &[
     BURROWSTRIKE,
     SAND_STORM,
@@ -30,22 +43,34 @@ pub const ABILITIES: &[AbilityDef] = &[
     EPICENTER,
     CAUSTIC_FINALE,
 ];
-
 pub const EFFECTS: &[EffectDef] = &[
     EffectDef {
         strong_dispellable: true,
-        ..effect!(debuff, BURROWSTRIKE_STUN)
+        ..debuff(EffectId::BURROWSTRIKE_STUN.0, "modifier_sandking_impale")
             .with_states(crate::StateRow::always(crate::State::STUNNED))
     },
-    effect!(buff, SAND_STORM)
+    buff(EffectId::SAND_STORM.0, "modifier_sandking_sand_storm")
         .with_states(crate::StateRow::NONE.after_fade(crate::State::INVISIBLE)),
-    effect!(dispellable_debuff, SAND_STORM_SLOW).with_stat(stats::sand_storm_slow),
-    effect!(dispellable_debuff, SCORPION_STRIKE_SLOW)
+    dispellable_debuff(EffectId::SAND_STORM_SLOW.0, "modifier_sandking_sand_storm_slow")
+        .with_stat(stats::sand_storm_slow),
+    dispellable_debuff(
+            EffectId::SCORPION_STRIKE_SLOW.0,
+            "modifier_sand_king_scorpion_strike_slow",
+        )
         .with_fixed_duration()
         .with_stat(stats::scorpion_strike_slow),
-    effect!(dispellable_debuff, CAUSTIC_FINALE_ORB),
-    effect!(buff, EPICENTER),
-    effect!(dispellable_debuff, EPICENTER_SLOW).with_stat(stats::epicenter_slow),
+    dispellable_debuff(
+        EffectId::CAUSTIC_FINALE_ORB.0,
+        "modifier_sand_king_caustic_finale_orb",
+    ),
+    buff(EffectId::EPICENTER.0, "modifier_sand_king_epicenter"),
+    dispellable_debuff(EffectId::EPICENTER_SLOW.0, "modifier_sand_king_epicenter_slow")
+        .with_stat(stats::epicenter_slow),
 ];
-
-hero_entry!(HERO_DEF, ABILITIES, EFFECTS);
+pub const HERO: HeroEntry = HeroEntry {
+    def: HERO_DEF,
+    abilities: ABILITIES,
+    effects: EFFECTS,
+    data: &data::NPC_DOTA_HERO_SAND_KING,
+    ability_data: data::ABILITY_ROWS,
+};

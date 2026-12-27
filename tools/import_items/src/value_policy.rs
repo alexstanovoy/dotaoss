@@ -14,7 +14,6 @@ use std::collections::BTreeSet;
 use crate::ability::{Ability, Bonus, Value};
 use crate::coverage::{self, Fate, Policy, Reason};
 
-const UNMODELLED: Fate = Fate::LeftOut(Reason::Unmodelled);
 const ELSEWHERE: Fate = Fate::LeftOut(Reason::ModelledElsewhere);
 const TOOLTIP: Fate = Fate::LeftOut(Reason::Presentation);
 const RETIRED: Fate = Fate::LeftOut(Reason::Retired);
@@ -23,19 +22,16 @@ const RETIRED: Fate = Fate::LeftOut(Reason::Retired);
 pub const POLICY: Policy = Policy {
     table: "ability_value",
     keys: &[
-        // Invoker: Ice Wall's Scepter Ice Floe delay and growth are unmodelled; the game shows nothing
-        // where a Deafening Blast ends, whatever the scripts keep for it; Ice Wall's vector cast
-        // range is read in `upgrades.rs`, the orbs' level caps are their `MaxLevel`, Invoke's levels
-        // its grant, and Melting Strike reads its own row. Legacy zero/removed-talent keys are
-        // retired.
+        // Invoker: the game shows nothing where a Deafening Blast ends, whatever the scripts keep
+        // for it; Ice Wall's vector cast range is read in `upgrades.rs`, the orbs' level caps are
+        // their `MaxLevel`, Invoke's levels its grant, and Melting Strike reads its own row.
+        // Legacy zero/removed-talent keys are retired.
         ("invoker_chaos_meteor.stun_duration", RETIRED),
         ("invoker_cold_snap.freeze_heal", RETIRED),
         ("invoker_deafening_blast.end_vision_duration", RETIRED),
         ("invoker_emp.damage_barriers", RETIRED),
         ("invoker_exort.max_level", ELSEWHERE),
         ("invoker_forge_spirit.armor_per_attack", ELSEWHERE),
-        ("invoker_ice_wall.glacier_formation_delay", UNMODELLED),
-        ("invoker_ice_wall.glacier_formation_speed", UNMODELLED),
         ("invoker_ice_wall.vector_cast_range", ELSEWHERE),
         ("invoker_invoke.first_ability_level", ELSEWHERE),
         ("invoker_invoke.max_invoked_spells", ELSEWHERE),
@@ -58,10 +54,10 @@ pub const POLICY: Policy = Policy {
         ("kez_switch_weapons.katana_base_ms", RETIRED),
         ("kez_switch_weapons.sai_base_ms", RETIRED),
         ("kez_talon_toss.attack_factor", RETIRED),
-        // Morphling: Scepter echo count/delay/damage/retarget are read in `morphling.rs` (only
-        // the echo spawn offset and visible linger remain unmodelled); Ebb and Flow's commented-out
-        // swell keys and zero Adaptive Strike / Waveform placeholders are retired, and the model
-        // scales are presentation-only.
+        // Morphling: Scepter echo count/delay/damage/retarget are read in `morphling.rs` (spawn
+        // offset and visible linger are imported directly as typed `AbilityValue`s); Ebb and Flow's
+        // commented-out swell keys and zero Adaptive Strike / Waveform placeholders are retired,
+        // and the model scales are presentation-only.
         ("morphling_adaptive_strike_agi.extra_targets", RETIRED),
         ("morphling_ebb_and_flow.max_swell_duration", RETIRED),
         ("morphling_ebb_and_flow.model_scale", TOOLTIP),
@@ -71,10 +67,6 @@ pub const POLICY: Policy = Policy {
         ("morphling_ebb_and_flow.swell_down_duration", RETIRED),
         ("morphling_ebb_and_flow.swell_duration", RETIRED),
         ("morphling_ebb_and_flow.swell_up_duration", RETIRED),
-        (
-            "morphling_replicate.scepter_echo_appear_distance",
-            UNMODELLED,
-        ),
         ("morphling_replicate.scepter_echo_cast_delay", ELSEWHERE),
         ("morphling_replicate.scepter_echo_count", ELSEWHERE),
         (
@@ -94,19 +86,14 @@ pub const POLICY: Policy = Policy {
             "morphling_replicate.scepter_echo_retarget_radius",
             ELSEWHERE,
         ),
-        (
-            "morphling_replicate.scepter_echo_visible_duration",
-            UNMODELLED,
-        ),
         ("morphling_waveform.AbilityCharges", RETIRED),
         // Ringmaster's maximum damage tooltip is separate from the whip's multiplier curve.
         ("ringmaster_tame_the_beasts.damage_max", TOOLTIP),
-        // Rubick: Telekinesis's 0.3s fall duration is unmodelled; the landing radius is
-        // Telekinesis's own and the Shard's reach is its `max_land_distance`; the remaining
-        // zeroed keys are retired.
+        // Rubick: Telekinesis's landing radius is Telekinesis's own and the Shard's reach is its
+        // `max_land_distance` (`fall_duration` is imported directly as a typed `AbilityValue`);
+        // the remaining zeroed keys are retired.
         ("rubick_fade_bolt.steals_damage", RETIRED),
         ("rubick_spell_steal.stolen_debuff_amp", RETIRED),
-        ("rubick_telekinesis.fall_duration", UNMODELLED),
         ("rubick_telekinesis.shard_cooldown_reduction_pct", RETIRED),
         (
             "rubick_telekinesis.shard_max_land_distance_bonus_pct",
@@ -274,13 +261,11 @@ pub const POLICY: Policy = Policy {
         ("undying_tombstone.tombstone_stun_penalty", RETIRED),
         ("winter_wyvern_eldwurms_edda.tooltip_seconds", TOOLTIP),
         ("witch_doctor_death_ward.scepter_lifesteal", RETIRED),
-        // Bex & Bogg: presentation/tooltip fields, animation/visual spring parameters, unused
-        // zero-value placeholders, and unmodelled Howling Mass self-knockback.
+        // Bex & Bogg: presentation/tooltip fields, animation/visual spring parameters, and unused
+        // zero-value placeholders (Howling Mass self-knockback values are imported directly).
         ("bex_cosmic_horrors.horror_damage_tooltip", TOOLTIP),
         ("bex_cosmic_horrors.projectile_width", ELSEWHERE),
         ("bex_engorge.modelscale", TOOLTIP),
-        ("bex_howling_mass.knockback_self_distance", UNMODELLED),
-        ("bex_howling_mass.knockback_self_duration", UNMODELLED),
         ("bex_howling_mass.knockback_self_height", TOOLTIP),
         ("bex_howling_mass.model_scale_animate_time", TOOLTIP),
         ("bex_howling_mass.permanent_radial_shriek", RETIRED),
@@ -299,15 +284,8 @@ pub const POLICY: Policy = Policy {
             "largo_croak_of_genius.high_damage_speech_threshold",
             TOOLTIP,
         ),
-        (
-            "ogre_magi_multicast.ability_draft_multicast_delay",
-            UNMODELLED,
-        ),
-        ("ogre_magi_multicast.multicast_radius", UNMODELLED),
         // Unslotted summon/portal sub-abilities imported for Warlock and Underlord.
         ("abyssal_underlord_portal_warp.animation_rate", TOOLTIP),
-        // Portal arrival move-stop buffer (100u) is genuinely unmodelled; no constant shadows it.
-        ("abyssal_underlord_portal_warp.stop_distance", UNMODELLED),
         (
             "warlock_eldritch_summoning.tooltip_imp_explode_radius",
             TOOLTIP,
@@ -328,9 +306,6 @@ pub const POLICY: Policy = Policy {
             RETIRED,
         ),
         ("warlock_golem_permanent_immolation.share_damage", RETIRED),
-        // 0.2s post-trigger detonation fuse is genuinely unmodelled (imps explode immediately on
-        // death/expiry; no constant shadows `explosion_delay`).
-        ("warlock_imp_explode.explosion_delay", UNMODELLED),
     ],
 };
 
@@ -886,7 +861,11 @@ mod tests {
                                 || t.starts_with("dotaoss_core::Lv")
                                 || t.starts_with("AbilityData")
                                 || t.starts_with("AbilityDef")
+                                || t.starts_with("crate::AbilityDef")
                                 || t.starts_with("HeroDef")
+                                || t.starts_with("crate::HeroDef")
+                                || t.starts_with("UnitDef")
+                                || t.starts_with("crate::UnitDef")
                                 || t.starts_with("HeroEntry")
                                 || t.starts_with("[AbilityId")
                                 || t.starts_with("&[AbilityId")
@@ -1212,6 +1191,8 @@ mod tests {
                 .map(|(key, bonus)| ((*key).to_owned(), bonus.clone()))
                 .collect(),
             aoe: false,
+            display_type: None,
+            damage_type_tooltip: None,
             level_key: None,
             typed: true,
             raw_precise: None,

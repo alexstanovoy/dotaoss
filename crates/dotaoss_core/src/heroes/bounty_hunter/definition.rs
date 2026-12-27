@@ -1,26 +1,45 @@
-data_refs!(
-    SHURIKEN_TOSS_DATA = BOUNTY_HUNTER_SHURIKEN_TOSS,
-    JINADA_DATA = BOUNTY_HUNTER_JINADA,
-    WIND_WALK_DATA = BOUNTY_HUNTER_WIND_WALK,
-    WIND_WALK_ALLY_DATA = BOUNTY_HUNTER_WIND_WALK_ALLY,
-    BIG_GAME_HUNTER_DATA = BOUNTY_HUNTER_BIG_GAME_HUNTER,
-    TRACK_DATA = BOUNTY_HUNTER_TRACK,
+pub const SHURIKEN_TOSS_DATA: &AbilityData = &data::BOUNTY_HUNTER_SHURIKEN_TOSS;
+pub const JINADA_DATA: &AbilityData = &data::BOUNTY_HUNTER_JINADA;
+pub const WIND_WALK_DATA: &AbilityData = &data::BOUNTY_HUNTER_WIND_WALK;
+pub const WIND_WALK_ALLY_DATA: &AbilityData = &data::BOUNTY_HUNTER_WIND_WALK_ALLY;
+pub const BIG_GAME_HUNTER_DATA: &AbilityData = &data::BOUNTY_HUNTER_BIG_GAME_HUNTER;
+pub const TRACK_DATA: &AbilityData = &data::BOUNTY_HUNTER_TRACK;
+pub const BOUNTY_HUNTER: UnitDef = unit_from_hero_data(
+    &data::NPC_DOTA_HERO_BOUNTY_HUNTER,
+    590,
 );
-
-unit!(590);
-
-abilities!(
-    imported,
-    SHURIKEN_TOSS
-        .with_block(BlockTiming::Impact)
-        .with_cast_range(CastRange::Value(
-            &data::BOUNTY_HUNTER_SHURIKEN_TOSS_V.ability_cast_range,
-        )),
-    JINADA.with_attack_windup(),
-    FRIENDLY_SHADOW.with_shard(true).with_hidden(false),
-    TRACK.with_block(BlockTiming::Cast),
+pub const SHURIKEN_TOSS: AbilityDef = ability_from_data(
+        AbilityId::SHURIKEN_TOSS,
+        &data::BOUNTY_HUNTER_SHURIKEN_TOSS,
+    )
+    .with_block(BlockTiming::Impact)
+    .with_cast_range(
+        CastRange::Value(&data::BOUNTY_HUNTER_SHURIKEN_TOSS_V.ability_cast_range),
+    );
+pub const JINADA: AbilityDef = ability_from_data(
+        AbilityId::JINADA,
+        &data::BOUNTY_HUNTER_JINADA,
+    )
+    .with_attack_windup();
+pub const SHADOW_WALK: AbilityDef = ability_from_data(
+    AbilityId::SHADOW_WALK,
+    &data::BOUNTY_HUNTER_WIND_WALK,
 );
-
+pub const FRIENDLY_SHADOW: AbilityDef = ability_from_data(
+        AbilityId::FRIENDLY_SHADOW,
+        &data::BOUNTY_HUNTER_WIND_WALK_ALLY,
+    )
+    .with_shard(true)
+    .with_hidden(false);
+pub const BIG_GAME_HUNTER: AbilityDef = ability_from_data(
+    AbilityId::BIG_GAME_HUNTER,
+    &data::BOUNTY_HUNTER_BIG_GAME_HUNTER,
+);
+pub const TRACK: AbilityDef = ability_from_data(
+        AbilityId::TRACK,
+        &data::BOUNTY_HUNTER_TRACK,
+    )
+    .with_block(BlockTiming::Cast);
 const ABILITY_IDS: &[AbilityId] = &[
     AbilityId::SHURIKEN_TOSS,
     AbilityId::JINADA,
@@ -29,7 +48,6 @@ const ABILITY_IDS: &[AbilityId] = &[
     AbilityId::BIG_GAME_HUNTER,
     AbilityId::TRACK,
 ];
-
 const ABILITIES: &[AbilityDef] = &[
     SHURIKEN_TOSS,
     JINADA,
@@ -38,15 +56,28 @@ const ABILITIES: &[AbilityDef] = &[
     BIG_GAME_HUNTER,
     TRACK,
 ];
-
 const EFFECTS: &[EffectDef] = &[
-    effect!(buff, BOUNTY_HUNTER_WIND_WALK).with_stat(stats::wind_walk),
-    effect!(dispellable_debuff, BOUNTY_HUNTER_WIND_WALK_SLOW).with_stat(stats::wind_walk_slow),
-    effect!(dispellable_debuff, BOUNTY_HUNTER_TRACK).with_caster_sight(400, true),
+    buff(EffectId::BOUNTY_HUNTER_WIND_WALK.0, "modifier_bounty_hunter_wind_walk")
+        .with_stat(stats::wind_walk),
+    dispellable_debuff(
+            EffectId::BOUNTY_HUNTER_WIND_WALK_SLOW.0,
+            "modifier_bounty_hunter_wind_walk_slow",
+        )
+        .with_stat(stats::wind_walk_slow),
+    dispellable_debuff(EffectId::BOUNTY_HUNTER_TRACK.0, "modifier_bounty_hunter_track")
+        .with_caster_sight(400, true),
 ];
-
-hero_entry!(
-    hero_def!(data, ABILITY_IDS, BIG_GAME_HUNTER, None),
-    ABILITIES,
-    EFFECTS
-);
+pub const HERO: HeroEntry = HeroEntry {
+    def: HeroDef {
+        id: HeroId::BOUNTY_HUNTER,
+        key: data::NPC_DOTA_HERO_BOUNTY_HUNTER.key,
+        unit: &BOUNTY_HUNTER,
+        abilities: ABILITY_IDS,
+        innate: Some(AbilityId::BIG_GAME_HUNTER),
+        talents: None,
+    },
+    abilities: ABILITIES,
+    effects: EFFECTS,
+    data: &data::NPC_DOTA_HERO_BOUNTY_HUNTER,
+    ability_data: data::ABILITY_ROWS,
+};

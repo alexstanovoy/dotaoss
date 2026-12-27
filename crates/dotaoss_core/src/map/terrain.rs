@@ -10,8 +10,7 @@ use crate::{
     cell_tier, rules,
 };
 
-pub const DOTA_MAP_BYTES: &[u8] = super::dota_map::DOTA_MAP_BYTES;
-pub const DEMO_MAP_BYTES: &[u8] = super::demo_map::DEMO_MAP_BYTES;
+pub use dotaoss_data::map::{DEMO_MAP_BYTES, DOTA_MAP_BYTES};
 
 /// Cells per terrain axis: the layout of [`crate::rules::GRID_CELLS`].
 pub const TERRAIN_CELLS: usize = rules::GRID_CELLS;

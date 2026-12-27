@@ -1,23 +1,39 @@
 use crate::{State, StateRow};
-
-data_refs!(
-    BLADE_FURY_DATA = JUGGERNAUT_BLADE_FURY,
-    HEALING_WARD_DATA = JUGGERNAUT_HEALING_WARD,
-    BLADE_DANCE_DATA = JUGGERNAUT_BLADE_DANCE,
-    BLADEFORM_DATA = JUGGERNAUT_BLADEFORM,
-    OMNI_SLASH_DATA = JUGGERNAUT_OMNI_SLASH,
+pub const BLADE_FURY_DATA: &AbilityData = &data::JUGGERNAUT_BLADE_FURY;
+pub const HEALING_WARD_DATA: &AbilityData = &data::JUGGERNAUT_HEALING_WARD;
+pub const BLADE_DANCE_DATA: &AbilityData = &data::JUGGERNAUT_BLADE_DANCE;
+pub const BLADEFORM_DATA: &AbilityData = &data::JUGGERNAUT_BLADEFORM;
+pub const OMNI_SLASH_DATA: &AbilityData = &data::JUGGERNAUT_OMNI_SLASH;
+pub const JUGGERNAUT: UnitDef = unit_from_hero_data(
+    &data::NPC_DOTA_HERO_JUGGERNAUT,
+    840,
 );
-
-unit!(840);
-
 pub const HEALING_WARD_UNIT: UnitDef = crate::unit_data::JUGGERNAUT_HEALING_WARD_DEF
     .with_kind(UnitKind::Ward)
     .with_blocks_camp(true)
     .with_attack_speed(0)
     .with_hit_count(Some(HitCount::pips(false)));
-
-abilities!(imported, OMNISLASH.with_block(BlockTiming::Cast),);
-
+pub const BLADE_FURY: AbilityDef = ability_from_data(
+    AbilityId::BLADE_FURY,
+    &data::JUGGERNAUT_BLADE_FURY,
+);
+pub const HEALING_WARD: AbilityDef = ability_from_data(
+    AbilityId::HEALING_WARD,
+    &data::JUGGERNAUT_HEALING_WARD,
+);
+pub const BLADE_DANCE: AbilityDef = ability_from_data(
+    AbilityId::BLADE_DANCE,
+    &data::JUGGERNAUT_BLADE_DANCE,
+);
+pub const BLADEFORM: AbilityDef = ability_from_data(
+    AbilityId::BLADEFORM,
+    &data::JUGGERNAUT_BLADEFORM,
+);
+pub const OMNISLASH: AbilityDef = ability_from_data(
+        AbilityId::OMNISLASH,
+        &data::JUGGERNAUT_OMNI_SLASH,
+    )
+    .with_block(BlockTiming::Cast);
 const ABILITY_IDS: &[AbilityId] = &[
     AbilityId::BLADE_FURY,
     AbilityId::HEALING_WARD,
@@ -25,30 +41,46 @@ const ABILITY_IDS: &[AbilityId] = &[
     AbilityId::BLADEFORM,
     AbilityId::OMNISLASH,
 ];
-
-const ABILITIES: &[AbilityDef] = &[BLADE_FURY, HEALING_WARD, BLADE_DANCE, BLADEFORM, OMNISLASH];
-
-const EFFECTS: &[EffectDef] = &[
-    effect!(buff, BLADE_FURY)
-        .with_stat(stats::blade_fury)
-        
-        .with_states(StateRow::always(State::MAGIC_IMMUNE.union(State::DEBUFF_IMMUNE))),
-    effect!(buff, HEALING_WARD_HEAL).with_stat(stats::healing_ward_heal),
-    effect!(buff, BLADEFORM).with_stat(stats::bladeform),
-    effect!(buff, BLADEFORM_LINGER).with_stat(stats::bladeform),
-    effect!(buff, OMNISLASH)
-        .with_stat(stats::omnislash)
-        .with_states(StateRow::always(
-        State::ROOTED
-            .union(State::DISARMED)
-            .union(State::MAGIC_IMMUNE)
-            .union(State::INVULNERABLE)
-            .union(State::PHASED),
-    )),
+const ABILITIES: &[AbilityDef] = &[
+    BLADE_FURY,
+    HEALING_WARD,
+    BLADE_DANCE,
+    BLADEFORM,
+    OMNISLASH,
 ];
-
-hero_entry!(
-    hero_def!(data, ABILITY_IDS, BLADEFORM, None),
-    ABILITIES,
-    EFFECTS
-);
+const EFFECTS: &[EffectDef] = &[
+    buff(EffectId::BLADE_FURY.0, "modifier_juggernaut_blade_fury")
+        .with_stat(stats::blade_fury)
+        .with_states(StateRow::always(State::MAGIC_IMMUNE.union(State::DEBUFF_IMMUNE))),
+    buff(EffectId::HEALING_WARD_HEAL.0, "modifier_juggernaut_healing_ward_heal")
+        .with_stat(stats::healing_ward_heal),
+    buff(EffectId::BLADEFORM.0, "modifier_juggernaut_bladeform")
+        .with_stat(stats::bladeform),
+    buff(EffectId::BLADEFORM_LINGER.0, "modifier_juggernaut_bladeform_linger")
+        .with_stat(stats::bladeform),
+    buff(EffectId::OMNISLASH.0, "modifier_juggernaut_omnislash")
+        .with_stat(stats::omnislash)
+        .with_states(
+            StateRow::always(
+                State::ROOTED
+                    .union(State::DISARMED)
+                    .union(State::MAGIC_IMMUNE)
+                    .union(State::INVULNERABLE)
+                    .union(State::PHASED),
+            ),
+        ),
+];
+pub const HERO: HeroEntry = HeroEntry {
+    def: HeroDef {
+        id: HeroId::JUGGERNAUT,
+        key: data::NPC_DOTA_HERO_JUGGERNAUT.key,
+        unit: &JUGGERNAUT,
+        abilities: ABILITY_IDS,
+        innate: Some(AbilityId::BLADEFORM),
+        talents: None,
+    },
+    abilities: ABILITIES,
+    effects: EFFECTS,
+    data: &data::NPC_DOTA_HERO_JUGGERNAUT,
+    ability_data: data::ABILITY_ROWS,
+};

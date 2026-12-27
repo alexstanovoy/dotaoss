@@ -1,9 +1,7 @@
 //! Kunkka (`npc_dota_hero_kunkka`): Torrent, Tidebringer, X Marks the Spot / Return,
 //! Admiral's Rum (innate), Tidal Wave (Aghanim's Shard), and Ghostship.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/kunkka_data.rs"));
-}
+pub use dotaoss_data::heroes::kunkka as data;
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId, UnitKind};
@@ -15,7 +13,7 @@ use crate::{
     ability_from_data, unit_from_hero_data,
 };
 
-include!(concat!(env!("OUT_DIR"), "/hero_kunkka.rs"));
+include!("definition.rs");
 
 /// How far Tidal Wave catches the middle of a unit before, behind and to the sides of its front,
 /// which is as wide as its `radius` (measured on build 7029).

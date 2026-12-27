@@ -1,5 +1,4 @@
-unit!(510);
-
+pub const CHEN: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_CHEN, 510);
 /// Chen's starting melee lane creep Zealot (`npc_dota_chen_zealot` from `npc_units.txt`).
 /// Creep-hero status is granted dynamically while anointed (lost if Chen anoints another unit).
 pub const CHEN_ZEALOT_UNIT: UnitDef = crate::unit_data::CHEN_ZEALOT_DEF
@@ -8,51 +7,83 @@ pub const CHEN_ZEALOT_UNIT: UnitDef = crate::unit_data::CHEN_ZEALOT_DEF
         crate::unit_data::CHEN_ZEALOT_DEF.attack_time
             - crate::unit_data::CHEN_ZEALOT_DEF.attack_point,
     );
-
-abilities!(PENITENCE.with_block(BlockTiming::Impact),);
-
+pub const PENITENCE: AbilityDef = ability_from_data(
+        AbilityId::PENITENCE,
+        &data::CHEN_PENITENCE,
+    )
+    .with_block(BlockTiming::Impact);
 /// Chen can convert a creep, dismiss a convert or recall his army to himself.
-abilities!(
-    HOLY_PERSUASION.with_targets(TargetFilter::HEROES_AND_BASIC),
-    DIVINE_FAVOR,
-    ZEALOT.with_granted_at(1),
-    HAND_OF_GOD,
+pub const HOLY_PERSUASION: AbilityDef = ability_from_data(
+        AbilityId::HOLY_PERSUASION,
+        &data::CHEN_HOLY_PERSUASION,
+    )
+    .with_targets(TargetFilter::HEROES_AND_BASIC);
+pub const DIVINE_FAVOR: AbilityDef = ability_from_data(
+    AbilityId::DIVINE_FAVOR,
+    &data::CHEN_DIVINE_FAVOR,
 );
-
+pub const ZEALOT: AbilityDef = ability_from_data(AbilityId::ZEALOT, &data::CHEN_ZEALOT)
+    .with_granted_at(1);
+pub const HAND_OF_GOD: AbilityDef = ability_from_data(
+    AbilityId::HAND_OF_GOD,
+    &data::CHEN_HAND_OF_GOD,
+);
 /// The buttons carried by Chen's converts (Anoint) and Anointed Zealot (Martyrdom).
-abilities!(
-    ANOINT.with_procs_magic_stick(false).with_granted_at(1),
-    MARTYRDOM
-        .with_block(BlockTiming::Impact)
-        .with_granted_at(1),
-);
-
-pub const HERO_DEF: HeroDef = hero_def!(
-    data,
-    [
+pub const ANOINT: AbilityDef = ability_from_data(AbilityId::ANOINT, &data::CHEN_ANOINT)
+    .with_procs_magic_stick(false)
+    .with_granted_at(1);
+pub const MARTYRDOM: AbilityDef = ability_from_data(
+        AbilityId::MARTYRDOM,
+        &data::CHEN_MARTYRDOM,
+    )
+    .with_block(BlockTiming::Impact)
+    .with_granted_at(1);
+pub const HERO_DEF: HeroDef = HeroDef {
+    id: HeroId::CHEN,
+    key: data::NPC_DOTA_HERO_CHEN.key,
+    unit: &CHEN,
+    abilities: &[
+        AbilityId::PENITENCE,
+        AbilityId::HOLY_PERSUASION,
+        AbilityId::DIVINE_FAVOR,
+        AbilityId::ZEALOT,
+        AbilityId::HAND_OF_GOD,
+    ],
+    innate: Some(AbilityId::ZEALOT),
+    talents: None,
+};
+const EFFECTS: &[EffectDef] = &[
+    dispellable_debuff(EffectId::PENITENCE.0, "modifier_chen_penitence")
+        .with_stat(stats::penitence),
+    buff(EffectId::PENITENCE_ATTACK_SPEED.0, "modifier_chen_penitence_attack_speed_buff")
+        .with_stat(stats::penitence_attack_speed),
+    buff(EffectId::DIVINE_FAVOR_AURA.0, "modifier_chen_divine_favor_aura")
+        .with_stat(stats::divine_favor_aura),
+    buff(EffectId::DIVINE_FAVOR.0, "modifier_chen_divine_favor_armor")
+        .with_stat(stats::divine_favor),
+    EffectDef {
+        dispellable: true,
+        ..buff(EffectId::HAND_OF_GOD.0, "modifier_chen_hand_of_god")
+    },
+    buff(EffectId::HAND_OF_GOD_SCEPTER.0, "modifier_chen_hand_of_god_debuff_immune")
+        .with_stat(stats::hand_of_god_scepter),
+    buff(EffectId::HOLY_PERSUASION.0, "modifier_chen_holy_persuasion")
+        .with_stat(stats::holy_persuasion),
+    buff(EffectId::HOLY_PERSUASION_TELEPORT.0, "modifier_chen_holy_persuasion_teleport"),
+    buff(EffectId::ANOINT.0, "modifier_chen_anoint"),
+];
+pub const HERO: HeroEntry = HeroEntry {
+    def: HERO_DEF,
+    abilities: &[
         PENITENCE,
         HOLY_PERSUASION,
         DIVINE_FAVOR,
         ZEALOT,
-        HAND_OF_GOD
+        HAND_OF_GOD,
+        ANOINT,
+        MARTYRDOM,
     ],
-    ZEALOT,
-    None
-);
-
-const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, PENITENCE).with_stat(stats::penitence),
-    effect!(buff, PENITENCE_ATTACK_SPEED).with_stat(stats::penitence_attack_speed),
-    effect!(buff, DIVINE_FAVOR_AURA).with_stat(stats::divine_favor_aura),
-    effect!(buff, DIVINE_FAVOR).with_stat(stats::divine_favor),
-    EffectDef {
-        dispellable: true,
-        ..effect!(buff, HAND_OF_GOD)
-    },
-    effect!(buff, HAND_OF_GOD_SCEPTER).with_stat(stats::hand_of_god_scepter),
-    effect!(buff, HOLY_PERSUASION).with_stat(stats::holy_persuasion),
-    effect!(buff, HOLY_PERSUASION_TELEPORT),
-    effect!(buff, ANOINT),
-];
-
-hero_entry!(HERO_DEF, declared, EFFECTS);
+    effects: EFFECTS,
+    data: &data::NPC_DOTA_HERO_CHEN,
+    ability_data: data::ABILITY_ROWS,
+};

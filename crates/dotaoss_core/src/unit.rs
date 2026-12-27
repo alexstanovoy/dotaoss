@@ -21,9 +21,9 @@ pub struct AttributeGain {
 
 impl AttributeGain {
     pub const NONE: Self = Self {
-        strength: Dec(0),
-        agility: Dec(0),
-        intelligence: Dec(0),
+        strength: Dec::ZERO,
+        agility: Dec::ZERO,
+        intelligence: Dec::ZERO,
     };
 
     /// What `steps` steps give in all: the exact total, cut to a [`Fixed`] once.
@@ -293,9 +293,7 @@ impl UnitDef {
         with_base_level: base_level: u8,
         with_tier: tier: Option<CreepTier>,
         with_max_hp: max_hp: i32,
-        with_hp_regen: hp_regen: Fixed,
         with_max_mana: max_mana: i32,
-        with_mana_regen: mana_regen: Fixed,
         with_attack_range: attack_range: i32,
         with_acquisition: acquisition: i32,
         with_attack_time: attack_time: u32,
@@ -332,6 +330,24 @@ impl UnitDef {
         with_per_level: per_level: Growth,
         with_per_upgrade: per_upgrade: Growth,
         with_backdoor: backdoor: Option<BackdoorWatch>,
+    }
+
+    #[must_use]
+    pub const fn with_hp_regen(mut self, rate: crate::PerSecond) -> Self {
+        self.hp_regen = rate.per_tick().fixed();
+        self
+    }
+
+    #[must_use]
+    pub const fn with_hp_regen_per_tick(mut self, rate: crate::PerTick) -> Self {
+        self.hp_regen = rate.fixed();
+        self
+    }
+
+    #[must_use]
+    pub const fn with_mana_regen(mut self, rate: crate::PerSecond) -> Self {
+        self.mana_regen = rate.per_tick().fixed();
+        self
     }
 
     #[must_use]
@@ -568,9 +584,11 @@ pub const RANGED_CREEP: UnitDef = MELEE_CREEP
     .with_kind(UnitKind::CreepRanged)
     .with_base_level(crate::creep_data::GOODGUYS_RANGED.first("Level").int() as u8)
     .with_max_mana(crate::creep_data::GOODGUYS_RANGED.first("StatusMana").int())
-    .with_mana_regen(crate::per_tick_of(
-        crate::creep_data::GOODGUYS_RANGED.first("StatusManaRegen"),
-    ))
+    .with_mana_regen(
+        crate::creep_data::GOODGUYS_RANGED
+            .first("StatusManaRegen")
+            .per_second(),
+    )
     .with_max_hp(rules::RANGED_CREEP_HP)
     .with_damage(
         rules::RANGED_CREEP_ATTACK_DAMAGE,
@@ -703,7 +721,7 @@ pub const SIEGE_CREEP: UnitDef = MELEE_CREEP
     .with_hull(rules::SIEGE_CREEP_COLLISION, rules::SIEGE_CREEP_BOUND)
     .with_bounty_gold(rules::SIEGE_CREEP_BOUNTY)
     .with_bounty_xp(rules::SIEGE_CREEP_XP)
-    .with_hp_regen(Fixed::ZERO)
+    .with_hp_regen(crate::PerSecond::ZERO)
     .with_per_upgrade(NO_GROWTH);
 
 /// Standard hero hull `(collision, bound)` for `DOTA_HULL_SIZE_HERO` (`(27, 24)`).

@@ -610,24 +610,18 @@ impl AbilityBook {
     pub fn lv_talented(&self, value: &Lv, level: usize) -> Dec {
         let ranks = value.ranks();
         if self.talents == Talents::default() {
-            return Dec(
-                dotaoss_core::edda_value(ranks, level, |at| i64::from(value.at(at).0)) as i32,
-            );
+            return Dec::edda_at(ranks, level, |at| value.at(at));
         }
-        Dec(dotaoss_core::edda_value(ranks, level, |at| {
-            i64::from(
-                value
-                    .held(at, |bonus| match bonus {
-                        BonusRef::Talent { key, .. } => self.has_talent_key(key),
-                        BonusRef::Scepter
-                        | BonusRef::Shard
-                        | BonusRef::HeroLevel
-                        | BonusRef::ScepterChoice(_)
-                        | BonusRef::ShardChoice(_) => false,
-                    })
-                    .0,
-            )
-        }) as i32)
+        Dec::edda_at(ranks, level, |at| {
+            value.held(at, |bonus| match bonus {
+                BonusRef::Talent { key, .. } => self.has_talent_key(key),
+                BonusRef::Scepter
+                | BonusRef::Shard
+                | BonusRef::HeroLevel
+                | BonusRef::ScepterChoice(_)
+                | BonusRef::ShardChoice(_) => false,
+            })
+        })
     }
 
     /// Skill points spent: on abilities and the Attribute Bonus. Talents

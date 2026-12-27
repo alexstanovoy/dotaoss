@@ -1,52 +1,59 @@
-data_refs!(
-    ETHER_SHOCK_DATA = SHADOW_SHAMAN_ETHER_SHOCK,
-    VOODOO_DATA = SHADOW_SHAMAN_VOODOO,
-    SHACKLES_DATA = SHADOW_SHAMAN_SHACKLES,
-    FOWL_PLAY_DATA = SHADOW_SHAMAN_FOWL_PLAY,
-    URNACONDA_DATA = SHADOW_SHAMAN_URNACONDA,
-    MASS_SERPENT_WARD_DATA = SHADOW_SHAMAN_MASS_SERPENT_WARD,
+pub const ETHER_SHOCK_DATA: &AbilityData = &data::SHADOW_SHAMAN_ETHER_SHOCK;
+pub const VOODOO_DATA: &AbilityData = &data::SHADOW_SHAMAN_VOODOO;
+pub const SHACKLES_DATA: &AbilityData = &data::SHADOW_SHAMAN_SHACKLES;
+pub const FOWL_PLAY_DATA: &AbilityData = &data::SHADOW_SHAMAN_FOWL_PLAY;
+pub const URNACONDA_DATA: &AbilityData = &data::SHADOW_SHAMAN_URNACONDA;
+pub const MASS_SERPENT_WARD_DATA: &AbilityData = &data::SHADOW_SHAMAN_MASS_SERPENT_WARD;
+pub const SHADOW_SHAMAN: UnitDef = unit_from_hero_data(
+    &data::NPC_DOTA_HERO_SHADOW_SHAMAN,
+    500,
 );
-
-unit!(500);
-
 /// Immobile Serpent Ward summoned by Mass Serpent Ward (and scaled 4x by Urnaconda),
 /// imported from `npc_dota_shadow_shaman_ward_1` with hit-count pips from `shadow_shaman_mass_serpent_ward`.
 pub const SERPENT_WARD_UNIT: UnitDef = crate::unit_data::SHADOW_SHAMAN_WARD_1_DEF
     .with_facing_class(Some(crate::UnitFacingClass::SerpentWard))
     .with_kind(UnitKind::Ward)
     .with_max_hp(
-        data::SHADOW_SHAMAN_MASS_SERPENT_WARD_V
-            .ward_health
-            .first()
-            .int()
+        data::SHADOW_SHAMAN_MASS_SERPENT_WARD_V.ward_health.first().int()
             * crate::QUARTERS_A_PIP,
     )
     .with_damage(
-        data::SHADOW_SHAMAN_MASS_SERPENT_WARD_V
-            .ward_damage_tooltip
-            .first()
-            .int(),
+        data::SHADOW_SHAMAN_MASS_SERPENT_WARD_V.ward_damage_tooltip.first().int(),
         0,
     )
     .with_attack_backswing(500)
     .with_hit_count(Some(HitCount::pips(false)));
-
-abilities!(
-    ETHER_SHOCK.with_block(BlockTiming::Cast),
-    SHADOW_SHAMAN_VOODOO.with_block(BlockTiming::Cast),
-);
-
+pub const ETHER_SHOCK: AbilityDef = ability_from_data(
+        AbilityId::ETHER_SHOCK,
+        &data::SHADOW_SHAMAN_ETHER_SHOCK,
+    )
+    .with_block(BlockTiming::Cast);
+pub const SHADOW_SHAMAN_VOODOO: AbilityDef = ability_from_data(
+        AbilityId::SHADOW_SHAMAN_VOODOO,
+        &data::SHADOW_SHAMAN_VOODOO,
+    )
+    .with_block(BlockTiming::Cast);
 pub const SHACKLES: AbilityDef = AbilityDef {
     resisted_channel: true,
     ..ability_from_data(AbilityId::SHACKLES, &data::SHADOW_SHAMAN_SHACKLES)
         .with_block(BlockTiming::Cast)
 }
-.with_cast_range(CastRange::Value(
-    &data::SHADOW_SHAMAN_SHACKLES_V.ability_cast_range,
-));
-
-abilities!(FOWL_PLAY, URNACONDA.with_shard(true), MASS_SERPENT_WARD,);
-
+    .with_cast_range(
+        CastRange::Value(&data::SHADOW_SHAMAN_SHACKLES_V.ability_cast_range),
+    );
+pub const FOWL_PLAY: AbilityDef = ability_from_data(
+    AbilityId::FOWL_PLAY,
+    &data::SHADOW_SHAMAN_FOWL_PLAY,
+);
+pub const URNACONDA: AbilityDef = ability_from_data(
+        AbilityId::URNACONDA,
+        &data::SHADOW_SHAMAN_URNACONDA,
+    )
+    .with_shard(true);
+pub const MASS_SERPENT_WARD: AbilityDef = ability_from_data(
+    AbilityId::MASS_SERPENT_WARD,
+    &data::SHADOW_SHAMAN_MASS_SERPENT_WARD,
+);
 const ABILITY_IDS: &[AbilityId] = &[
     AbilityId::ETHER_SHOCK,
     AbilityId::SHADOW_SHAMAN_VOODOO,
@@ -55,7 +62,6 @@ const ABILITY_IDS: &[AbilityId] = &[
     AbilityId::URNACONDA,
     AbilityId::MASS_SERPENT_WARD,
 ];
-
 const ABILITIES: &[AbilityDef] = &[
     ETHER_SHOCK,
     SHADOW_SHAMAN_VOODOO,
@@ -64,26 +70,38 @@ const ABILITIES: &[AbilityDef] = &[
     URNACONDA,
     MASS_SERPENT_WARD,
 ];
-
 const EFFECTS: &[EffectDef] = &[
     EffectDef {
         strong_dispellable: true,
-        ..effect!(debuff, SHADOW_SHAMAN_VOODOO)
+        ..debuff(EffectId::SHADOW_SHAMAN_VOODOO.0, "modifier_shadow_shaman_voodoo")
     },
     EffectDef {
         strong_dispellable: true,
-        ..effect!(debuff, SHADOW_SHAMAN_SHACKLES)
+        ..debuff(EffectId::SHADOW_SHAMAN_SHACKLES.0, "modifier_shadow_shaman_shackles")
     },
-    effect!(buff, FOWL_PLAY_CHICKEN)
+    buff(EffectId::FOWL_PLAY_CHICKEN.0, "modifier_shadow_shaman_chicken_speed")
         .with_stat(stats::fowl_play_chicken)
         .with_states(crate::StateRow::always(crate::State::HEXED)),
-    effect!(buff, FOWL_PLAY_DAMAGE_REDUCTION).with_stat(stats::fowl_play_damage_reduction),
-    effect!(buff, FOWL_PLAY_INVULN),
-    effect!(buff, SERPENT_WARD).with_stat(stats::serpent_ward),
+    buff(
+            EffectId::FOWL_PLAY_DAMAGE_REDUCTION.0,
+            "modifier_shadow_shaman_fowl_play_damage_reduction",
+        )
+        .with_stat(stats::fowl_play_damage_reduction),
+    buff(EffectId::FOWL_PLAY_INVULN.0, "modifier_shadow_shaman_fowl_play_invuln"),
+    buff(EffectId::SERPENT_WARD.0, "modifier_shadow_shaman_serpent_ward")
+        .with_stat(stats::serpent_ward),
 ];
-
-hero_entry!(
-    hero_def!(data, ABILITY_IDS, FOWL_PLAY, None),
-    ABILITIES,
-    EFFECTS
-);
+pub const HERO: HeroEntry = HeroEntry {
+    def: HeroDef {
+        id: HeroId::SHADOW_SHAMAN,
+        key: data::NPC_DOTA_HERO_SHADOW_SHAMAN.key,
+        unit: &SHADOW_SHAMAN,
+        abilities: ABILITY_IDS,
+        innate: Some(AbilityId::FOWL_PLAY),
+        talents: None,
+    },
+    abilities: ABILITIES,
+    effects: EFFECTS,
+    data: &data::NPC_DOTA_HERO_SHADOW_SHAMAN,
+    ability_data: data::ABILITY_ROWS,
+};

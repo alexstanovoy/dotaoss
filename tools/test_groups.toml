@@ -19,6 +19,7 @@
 # a harness of its own and a bench no group's command runs.
 
 [crate.dotaoss_proto]
+[crate.dotaoss_data]
 [crate.dotaoss_core]
 [crate.dotaoss_derive]
 [crate.dotaoss_replay]
@@ -87,12 +88,12 @@ groups = ["import_items", "import_map"]
 [[route]]
 # Documents, the licence, and the fuzz targets (the gate's fuzz-smoke step builds and exercises them); deny.toml is the gate's
 # deny step, which always runs.
-paths = ["**.md", "LICENSE", ".gitignore", "deny.toml", "fuzz/**", "crates/*/fuzz/**"]
+paths = ["**.md", "LICENSE", ".gitattributes", ".gitignore", "deny.toml", "fuzz/**", "crates/*/fuzz/**"]
 groups = []
 
 [[route]]
 paths = ["tools/generate_unit_facing.py"]
-groups = ["core"]
+groups = ["data", "core"]
 
 [[route]]
 paths = ["tools/workshop_determinism_pin.json"]
@@ -116,6 +117,11 @@ tests = [
     { crate = "dotaoss_wire" },
     { crate = "dotaoss_wire", profile = "release", target = "lib", filters = ["server::ws::ws_hang_up_flushes_match_over_before_returning"] },
 ]
+
+[[group]]
+name = "data"
+about = "authoritative imported game data tables, closed value constructors, and DATA_ID"
+tests = [{ crate = "dotaoss_data" }]
 
 [[group]]
 name = "core"
@@ -169,14 +175,14 @@ name = "import_items"
 about = "the item and hero importer: its own checks, and that the committed item and hero tables are what a Dota 2 install gives"
 # the files it reads: the item table it writes and checks, and the ids it registers items under; the script that runs it;
 # the hand sources its coverage gate scans for the values a rule reads
-also_paths = ["crates/dotaoss_core/generated_include.rs", "crates/dotaoss_core/hero_codegen.rs", "crates/dotaoss_proto/id_codegen.rs", "crates/dotaoss_proto/registry/rust-names.txt", "crates/dotaoss_world/src/**", "crates/dotaoss_server/src/**", "crates/dotaoss_client/src/**", "crates/dotaoss_core/src/**", "crates/dotaoss_dem_convert/src/valve_heroes.rs", "crates/dotaoss_dem_convert/src/valve_items.rs", "tools/patch_move.sh", "crates/dotaoss_core/src/data/items.rs", "crates/dotaoss_core/src/roshan_data.rs", "crates/dotaoss_core/src/heroes/*/data.rs", "crates/dotaoss_core/src/heroes/shared_talents_data.rs", "crates/dotaoss_core/src/neutral_data.rs", "crates/dotaoss_core/src/neutral_item_data.rs", "crates/dotaoss_core/src/map_data.rs", "crates/dotaoss_core/src/map/dota_map.rs", "crates/dotaoss_core/src/map/dota_map.bin", "crates/dotaoss_core/src/map/demo_map.rs", "crates/dotaoss_core/src/map/demo_map.bin", "crates/dotaoss_proto/registry/ids.txt"]
+also_paths = ["crates/dotaoss_core/generated_include.rs", "crates/dotaoss_core/hero_codegen.rs", "crates/dotaoss_data/hero_codegen.rs", "crates/dotaoss_proto/id_codegen.rs", "crates/dotaoss_proto/registry/rust-names.txt", "crates/dotaoss_world/src/**", "crates/dotaoss_server/src/**", "crates/dotaoss_client/src/**", "crates/dotaoss_core/src/**", "crates/dotaoss_data/src/**", "crates/dotaoss_dem_convert/src/valve_heroes.rs", "crates/dotaoss_dem_convert/src/valve_items.rs", "tools/patch_move.sh", "crates/dotaoss_proto/registry/ids.txt"]
 tests = [{ crate = "import_items", args = ["--include-ignored"] }]
 
 [[group]]
 name = "import_map"
 about = "the map importer and its committed source tables"
 # the tables it writes and checks; the script that runs it
-also_paths = ["tools/patch_move.sh", "crates/dotaoss_core/src/map_data.rs", "crates/dotaoss_core/src/map/dota_map.rs", "crates/dotaoss_core/src/map/dota_map.bin", "crates/dotaoss_core/src/map/demo_map.rs", "crates/dotaoss_core/src/map/demo_map.bin"]
+also_paths = ["tools/patch_move.sh", "crates/dotaoss_data/src/map_data.rs", "crates/dotaoss_data/src/map/dota_map.rs", "crates/dotaoss_data/src/map/dota_map.bin", "crates/dotaoss_data/src/map/demo_map.rs", "crates/dotaoss_data/src/map/demo_map.bin"]
 tests = [{ crate = "import_map", args = ["--include-ignored"] }]
 
 [[group]]
@@ -184,12 +190,15 @@ name = "tooling"
 about = "the gate's own machinery: test groups, routing, stamps, pins and the gate's flow (Python unittest)"
 paths = [
     "tools/test_*.py",
+    "tools/baseline_guard.py",
     "tools/bisect_workshop_determinism.py",
     "tools/bisect_coverage_determinism.py",
     "tools/bot_api_census.py",
     "tools/bot_api_reference.tsv",
     "tools/check_allow_reasons.py",
+    "tools/check_measured.py",
     "tools/codemods/**",
+    "tools/measured_file_only.tsv",
     "tools/debug_assert_audit.py",
     "tools/no_hand_unitdefs.py",
     "tools/no_systems_gameplay_consts.py",
@@ -222,7 +231,7 @@ paths = [
     "tools/vscript_oracle.py",
     "tools/wall_clock_escapes.json",
 ]
-also_paths = ["tools/generate_unit_facing.py", "crates/dotaoss_core/data/unit_facing.tsv", "crates/dotaoss_core/src/facing_policy_data.rs", "crates/dotaoss_core/build.rs", "crates/dotaoss_core/canonical_source.rs", "crates/dotaoss_core/rules_source.rs", "crates/dotaoss_core/generated_include.rs", "crates/dotaoss_core/hero_codegen.rs", "crates/dotaoss_core/neutral_codegen.rs", "crates/dotaoss_world/build.rs", "crates/dotaoss_world/sim_source.rs", "crates/dotaoss_proto/id_codegen.rs", "crates/dotaoss_proto/registry/rust-names.txt", "crates/dotaoss_wire/src/unpack.rs", "crates/dotaoss_wire/src/unpack/inflate.rs", "crates/dotaoss_wire/src/frame.rs", "crates/dotaoss_wire/src/server/deflate.rs", "crates/dotaoss_wire/src/server/deflate/pack.rs", "crates/dotaoss_proto/registry/wire.txt", "crates/dotaoss_proto/src/proofs.rs", "crates/dotaoss_wire/src/proofs.rs", "crates/dotaoss_wire/src/server/transport_proofs.rs", "crates/dotaoss_core/src/proofs.rs", "crates/dotaoss_proto/clippy.toml", "crates/dotaoss_wire/clippy.toml", "crates/dotaoss_core/clippy.toml"]
+also_paths = ["tools/generate_unit_facing.py", "crates/dotaoss_data/data/unit_facing.tsv", "crates/dotaoss_data/src/facing_policy_data.rs", "crates/dotaoss_data/src/measured.rs", "crates/dotaoss_data/src/engine_constants.rs", "crates/dotaoss_data/build.rs", "crates/dotaoss_data/data_files.rs", "crates/dotaoss_data/data_source.rs", "crates/dotaoss_data/hero_codegen.rs", "crates/dotaoss_data/clippy.toml", "crates/dotaoss_core/build.rs", "crates/dotaoss_core/canonical_source.rs", "crates/dotaoss_core/rules_source.rs", "crates/dotaoss_core/generated_include.rs", "crates/dotaoss_core/hero_codegen.rs", "crates/dotaoss_core/neutral_codegen.rs", "crates/dotaoss_world/build.rs", "crates/dotaoss_world/sim_source.rs", "crates/dotaoss_proto/id_codegen.rs", "crates/dotaoss_proto/registry/rust-names.txt", "crates/dotaoss_wire/src/unpack.rs", "crates/dotaoss_wire/src/unpack/inflate.rs", "crates/dotaoss_wire/src/frame.rs", "crates/dotaoss_wire/src/server/deflate.rs", "crates/dotaoss_wire/src/server/deflate/pack.rs", "crates/dotaoss_proto/registry/wire.txt", "crates/dotaoss_proto/src/proofs.rs", "crates/dotaoss_wire/src/proofs.rs", "crates/dotaoss_wire/src/server/transport_proofs.rs", "crates/dotaoss_core/src/proofs.rs", "crates/dotaoss_proto/clippy.toml", "crates/dotaoss_wire/clippy.toml", "crates/dotaoss_core/clippy.toml"]
 tests = [{ unittest = "tools" }]
 
 # dotaoss_server: the simulation (game_*) and the server around it (server_*). A file of one game system runs its group and

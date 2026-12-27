@@ -1,8 +1,6 @@
 //! Razor (`npc_dota_hero_razor`), Dota 7.42.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/razor_data.rs"));
-}
+pub use dotaoss_data::heroes::razor as data;
 pub mod formulas;
 pub mod kit;
 pub mod numbers;
@@ -19,4 +17,4 @@ use crate::EffectDef;
 use crate::effect::{buff, debuff, dispellable_debuff};
 use crate::heroes::HeroEntry;
 
-include!(concat!(env!("OUT_DIR"), "/hero_razor.rs"));
+include!("definition.rs");

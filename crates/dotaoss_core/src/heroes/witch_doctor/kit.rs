@@ -20,7 +20,7 @@ use crate::item_data::str_eq;
 use crate::unit::NO_GROWTH;
 use crate::{
     AbilityData, AbilityDef, Behavior, BlockTiming, Growth, HERO, HeroDef, ModifierKind, Pierces,
-    Talent, TalentTree, TargetFilter, TargetTeam, UnitDef, UnitTargets, fixed, per_tick_of,
+    Talent, TalentTree, TargetFilter, TargetTeam, UnitDef, UnitTargets, fixed,
 };
 
 /// Witch Doctor: ranged intelligence hero at Dota 7.42's numbers.

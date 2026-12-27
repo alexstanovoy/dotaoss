@@ -27,9 +27,15 @@ pub struct Ability {
     /// Seconds in thousandths, or world units, a level.
     pub cast_point: Vec<Milli>,
     pub cast_range: Vec<Milli>,
+    /// `AbilityCastRangeBuffer`: extra cast-range motion buffer when explicitly set.
+    pub cast_range_buffer: i64,
     pub channel: Vec<Milli>,
     pub cooldown: Vec<Milli>,
     pub mana: Vec<Milli>,
+    /// `AbilityHealthCost`: HP spent per level, when set.
+    pub health_cost: Vec<Milli>,
+    /// `AbilitySharedCooldown`: cooldown group shared with sibling abilities, when set.
+    pub shared_cooldown: Option<String>,
     /// `AbilityUnitDamageType` without its `DAMAGE_TYPE_` prefix.
     pub damage: Option<&'static str>,
     /// `SpellImmunityType`: whether it reaches a debuff-immune enemy.
@@ -68,6 +74,10 @@ pub struct Value {
     pub bonuses: Vec<(String, Bonus)>,
     /// Whether `affected_by_aoe_increase` is `"1"` in the script.
     pub aoe: bool,
+    /// `display_type` tooltip formatting tag (`DisplayType` variant name), when set.
+    pub display_type: Option<&'static str>,
+    /// `DamageTypeTooltip` tooltip damage-type tag (`DamageTypeTooltip` variant name), when set.
+    pub damage_type_tooltip: Option<&'static str>,
     /// The Invoker orb whose level indexes [`Self::levels`] (`levelkey`), else the ability's rank.
     pub level_key: Option<&'static str>,
     /// Whether the row's typed values hold it: not when [`value_policy`] leaves it out, which
@@ -222,7 +232,7 @@ pub const POLICY: Policy = Policy {
             "AbilityCastGestureSlot",
             Fate::LeftOut(Reason::Presentation),
         ),
-        ("AbilityCastRangeBuffer", Fate::LeftOut(Reason::Unmodelled)),
+        ("AbilityCastRangeBuffer", Fate::Read),
         (
             "AbilityChannelAnimation",
             Fate::LeftOut(Reason::Presentation),
@@ -240,16 +250,10 @@ pub const POLICY: Policy = Policy {
             "AbilityDraftUltShardAbility",
             Fate::LeftOut(Reason::ModelledElsewhere),
         ),
-        ("AbilityHealthCost", Fate::LeftOut(Reason::Unmodelled)),
-        (
-            "AbilityModifierSupportBonus",
-            Fate::LeftOut(Reason::Unmodelled),
-        ),
-        (
-            "AbilityModifierSupportValue",
-            Fate::LeftOut(Reason::Unmodelled),
-        ),
-        ("AbilitySharedCooldown", Fate::LeftOut(Reason::Unmodelled)),
+        ("AbilityHealthCost", Fate::Read),
+        ("AbilityModifierSupportBonus", Fate::LeftOut(Reason::AiHint)),
+        ("AbilityModifierSupportValue", Fate::LeftOut(Reason::AiHint)),
+        ("AbilitySharedCooldown", Fate::Read),
         ("AbilitySound", Fate::LeftOut(Reason::Presentation)),
         ("AbilityTextureName", Fate::LeftOut(Reason::Presentation)),
         (
@@ -331,17 +335,40 @@ const LEVEL_KEYS: [&str; 4] = [
     "AbilityManaCost",
 ];
 
-/// Keys of a value's own block beside its `value`, `affected_by_aoe_increase` and its bonuses:
-/// how the client shows it.
-const VALUE_MODIFIERS: [&str; 8] = [
+/// Keys of a value's own block beside its `value`, `affected_by_aoe_increase`, `display_type`,
+/// `DamageTypeTooltip`, and its bonuses: how the client shows it.
+const VALUE_MODIFIERS: [&str; 6] = [
     "CalculateSpellDamageTooltip",
-    "DamageTypeTooltip",
     "RequiresScepter",
     "RequiresShard",
-    "display_type",
     "dynamic_value",
     "show_absolute_values",
     "var_type",
+];
+
+/// Known `display_type` KV values mapped to `dotaoss_data::DisplayType` variant names.
+const DISPLAY_TYPES: [(&str, &str); 10] = [
+    ("kBuffPercentage", "BuffPercentage"),
+    ("kDebuffDuration", "DebuffDuration"),
+    ("kDebuffPercentage", "DebuffPercentage"),
+    ("kDebuffValue", "DebuffValue"),
+    ("kDuration", "Duration"),
+    ("kHealthPercentage", "HealthPercentage"),
+    (
+        "kHealthPercentageAsPureDamage",
+        "HealthPercentageAsPureDamage",
+    ),
+    ("kMagicalDamage", "MagicalDamage"),
+    ("kMagicalDamagePercentage", "MagicalDamagePercentage"),
+    ("kManaPercentage", "ManaPercentage"),
+];
+
+/// Known `DamageTypeTooltip` KV values mapped to `dotaoss_data::DamageTypeTooltip` variant names.
+const TOOLTIP_DAMAGE_TYPES: [(&str, &str); 4] = [
+    ("DAMAGE_TYPE_MAGICAL", "Magical"),
+    ("DAMAGE_TYPE_PHYSICAL", "Physical"),
+    ("DAMAGE_TYPE_PURE", "Pure"),
+    ("DAMAGE_TYPE_NONE", "None"),
 ];
 
 /// The key of a value the client works out while the game runs, for its tooltip alone: such a
@@ -390,9 +417,22 @@ fn read_block(key: &str, block: &Kv, dropped_facets: &[String]) -> Result<Abilit
             .map_or(Ok(vec![0]), ability_levels)
             .map_err(|e| format!("AbilityCastPoint: {e}"))?,
         cast_range: levels("AbilityCastRange")?,
+        cast_range_buffer: match text_of(block, "AbilityCastRangeBuffer")? {
+            None | Some("") => 0,
+            Some(t) => dec::whole(t).map_err(|e| format!("AbilityCastRangeBuffer: {e}"))?,
+        },
         channel: levels("AbilityChannelTime")?,
         cooldown: levels("AbilityCooldown")?,
         mana: levels("AbilityManaCost")?,
+        health_cost: text_of(block, "AbilityHealthCost")?
+            .filter(|t| !t.is_empty())
+            .map_or(Ok(vec![0]), ability_levels)
+            .map_err(|e| format!("AbilityHealthCost: {e}"))?,
+        shared_cooldown: text_of(block, "AbilitySharedCooldown")?
+            .filter(|t| !t.is_empty())
+            .map(|cd| name::checked(cd).map(str::to_owned))
+            .transpose()
+            .map_err(|e| format!("AbilitySharedCooldown: {e}"))?,
         damage: match text_of(block, "AbilityUnitDamageType")? {
             None | Some("DAMAGE_TYPE_NONE") => None,
             Some(_) => one_of(
@@ -496,6 +536,8 @@ fn values_with_extras(block: &Kv, dropped_facets: &[String]) -> Result<Vec<Value
                 levels: ability_levels(raw).map_err(|e| format!("{extra}: {e}"))?,
                 bonuses: Vec::new(),
                 aoe: false,
+                display_type: None,
+                damage_type_tooltip: None,
                 level_key: None,
                 typed: true,
                 raw_precise: sub_milli_single(raw),
@@ -755,6 +797,8 @@ fn read_value(name: &str, value: &Kv, dropped_facets: &[String]) -> Result<Optio
     let mut raw_precise = None;
     let mut bonuses = Vec::new();
     let mut aoe = false;
+    let mut display_type = None;
+    let mut damage_type_tooltip = None;
     let mut level_key = None;
     let mut skipped_dropped_facet = false;
     for (key, entry) in inner {
@@ -777,6 +821,28 @@ fn read_value(name: &str, value: &Kv, dropped_facets: &[String]) -> Result<Optio
             }
         } else if key == "affected_by_aoe_increase" {
             aoe = text.trim() == "1";
+        } else if key == "display_type" {
+            let raw = text.trim();
+            if !raw.is_empty() {
+                display_type = Some(
+                    DISPLAY_TYPES
+                        .iter()
+                        .find(|(script, _)| *script == raw)
+                        .map(|(_, variant)| *variant)
+                        .ok_or_else(|| fail(format!("unknown display_type {raw:?}")))?,
+                );
+            }
+        } else if key == "DamageTypeTooltip" {
+            let raw = text.trim();
+            if !raw.is_empty() {
+                damage_type_tooltip = Some(
+                    TOOLTIP_DAMAGE_TYPES
+                        .iter()
+                        .find(|(script, _)| *script == raw)
+                        .map(|(_, variant)| *variant)
+                        .ok_or_else(|| fail(format!("unknown DamageTypeTooltip {raw:?}")))?,
+                );
+            }
         } else if key == "levelkey" {
             level_key = Some(orb_level_key(text).map_err(fail)?);
         } else if key == HERO_LEVELUP {
@@ -810,6 +876,8 @@ fn read_value(name: &str, value: &Kv, dropped_facets: &[String]) -> Result<Optio
         levels,
         bonuses,
         aoe,
+        display_type,
+        damage_type_tooltip,
         level_key,
         typed: true,
         raw_precise,
@@ -835,6 +903,8 @@ fn plain_value(name: &str, text: &str) -> Result<Value, String> {
         levels: ability_levels(text).map_err(|e| format!("{name}: {e}"))?,
         bonuses: Vec::new(),
         aoe: false,
+        display_type: None,
+        damage_type_tooltip: None,
         level_key: None,
         typed: true,
         raw_precise: sub_milli_single(text),

@@ -1,8 +1,6 @@
 //! Slardar (`npc_dota_hero_slardar`) at Dota 7.42's numbers.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/slardar_data.rs"));
-}
+pub use dotaoss_data::heroes::slardar as data;
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId};
@@ -16,6 +14,6 @@ use crate::{
 
 /// How long Seaborn Sentinel outlasts the puddle that gave it, which its script does not say
 /// (measured on build 7029).
-pub const PUDDLE_LINGER: Ms = Ms::secs("0.5");
+pub const PUDDLE_LINGER: Ms = dotaoss_data::measured::PUDDLE_LINGER;
 
-include!(concat!(env!("OUT_DIR"), "/hero_slardar.rs"));
+include!("definition.rs");

@@ -33,10 +33,7 @@ fn venomancer_projected_ult_slot_and_ward_def() {
 
     let w = dotaoss_core::heroes::venomancer::PLAGUE_WARD_UNIT;
     assert_eq!((w.attack_time, w.day_vision), (1400, 800));
-    assert_eq!(
-        w.hp_regen,
-        dotaoss_core::fixed(dotaoss_core::Dec::of("0.25"))
-    );
+    assert_eq!(w.hp_regen, dotaoss_core::fixed(dotaoss_core::Dec(250)));
     assert_eq!(
         (w.collision, w.bound),
         (rules::HERO_COLLISION, rules::HERO_BOUND)

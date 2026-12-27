@@ -1,9 +1,7 @@
 //! Hoodwink (`npc_dota_hero_hoodwink`): Acorn Shot, Bushwhack, Scurry, Decoy (Aghanim's Scepter),
 //! Hunter's Boomerang (Aghanim's Shard), Sharpshooter / Release, and Mistwoods Wayfarer (innate).
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/hoodwink_data.rs"));
-}
+pub use dotaoss_data::heroes::hoodwink as data;
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, Aim, EffectId, HeroId};
@@ -15,7 +13,7 @@ use crate::{
     unit_from_hero_data,
 };
 
-include!(concat!(env!("OUT_DIR"), "/hero_hoodwink.rs"));
+include!("definition.rs");
 
 /// How far from its tree a unit caught by Bushwhack comes to hang, in world units (measured on
 /// build 7029).

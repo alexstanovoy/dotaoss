@@ -2,9 +2,8 @@
 //! Constructors, Data-Driven Talents, `lv*` Value Readers, and Declarative Modifiers).
 
 use dotaoss_core::{
-    AbilityData, AbilityValue, BarrierKind, Bonus, BonusRef, Dec, Dispel as CoreDispel, Lv,
-    ModFlags, ModifierKind, StatDelta, ability_from_data, hero_talent_keys, percent_to_bp, rules,
-    tenths_to_hundredths, unit_from_hero_data,
+    BarrierKind, Dec, Dispel as CoreDispel, ModFlags, ModifierKind, StatDelta, ability_from_data,
+    hero_talent_keys, percent_to_bp, rules, tenths_to_hundredths, unit_from_hero_data,
 };
 use dotaoss_proto::{
     AbilityId, Aim, DamageKind, EffectId, Fixed, HeroId, Inflictor, Period, TalentSlot, Team,
@@ -110,69 +109,28 @@ fn data_driven_talents_and_lv_readers_work_without_enum_tree() {
     assert!(f.world.has_bonus_key(f.hero, "special_bonus_scepter"));
     assert!(f.world.has_bonus_key(f.hero, "special_bonus_shard"));
 
-    static SYNTHETIC_ABILITY: AbilityData = AbilityData {
-        key: "synthetic_test_ability",
-        values: &[
-            AbilityValue::with(
-                "damage",
-                &[
-                    Dec::of("100"),
-                    Dec::of("200"),
-                    Dec::of("300"),
-                    Dec::of("400"),
-                ],
-                &[
-                    (
-                        "special_bonus_unique_crystal_maiden_2",
-                        Bonus::Add(&[Dec::of("300")]),
-                    ),
-                    ("special_bonus_scepter", Bonus::Add(&[Dec::of("50")])),
-                ],
-            ),
-            AbilityValue::with(
-                "duration",
-                &[
-                    Dec::of("1.5"),
-                    Dec::of("2.0"),
-                    Dec::of("2.5"),
-                    Dec::of("3.0"),
-                ],
-                &[("special_bonus_shard", Bonus::Add(&[Dec::of("1.0")]))],
-            ),
-            AbilityValue::with_aoe(
-                "radius",
-                &[Dec::of("400")],
-                &[(
-                    "hero_levelup",
-                    Bonus::HeroLevels {
-                        add: Dec::of("5"),
-                        every: 10,
-                    },
-                )],
-            ),
-        ],
-        ..AbilityData::DEFAULT
-    };
+    // Real imported `Lv` values exercise talent, scepter, shard, hero-level, and AoE scaling.
+    let damage =
+        &dotaoss_core::heroes::crystal_maiden::data::CRYSTAL_MAIDEN_CRYSTAL_NOVA_V.nova_damage;
+    let delay = &dotaoss_core::heroes::crystal_maiden::data::CRYSTAL_MAIDEN_FREEZING_FIELD_V
+        .frostbite_delay;
+    let imp_hp = &dotaoss_core::heroes::warlock::data::WARLOCK_ELDRITCH_SUMMONING_V.imp_health;
+    let radius = &dotaoss_core::heroes::furion::data::FURION_SPIRIT_OF_THE_FOREST_V.radius_base;
 
-    static DAMAGE_GRANTORS: [BonusRef; 2] = [
-        BonusRef::talent(6, "special_bonus_unique_crystal_maiden_2"),
-        BonusRef::Scepter,
-    ];
-    let damage = Lv::new(&SYNTHETIC_ABILITY.values[0], &DAMAGE_GRANTORS);
-    let duration = Lv::new(&SYNTHETIC_ABILITY.values[1], &[BonusRef::Shard]);
-    let radius = Lv::new(&SYNTHETIC_ABILITY.values[2], &[BonusRef::HeroLevel]);
+    // Level index 3 (L4): Crystal Nova base 260 + 300 (L25L talent) = 560.
+    assert_eq!(f.world.lv(f.hero, damage, 3), Dec(560_000));
+    assert_eq!(f.world.lv_int(f.hero, damage, 3), 560);
+    assert_eq!(f.world.lv_fixed(f.hero, damage, 3), Fixed::from_int(560));
 
-    // Level index 3 (L4): base 400 + 300 (talent) + 50 (scepter) = 750.
-    assert_eq!(f.world.lv(f.hero, &damage, 3), Dec::of("750"));
-    assert_eq!(f.world.lv_int(f.hero, &damage, 3), 750);
-    assert_eq!(f.world.lv_fixed(f.hero, &damage, 3), Fixed::from_int(750));
+    // Freezing Field frostbite_delay: base -1s + 3s (scepter) = 2.0s = 60 ticks.
+    assert_eq!(f.world.lv_ticks(f.hero, delay, 0), 60);
 
-    // Duration at index 3 (L4): 3.0s + 1.0s (shard) = 4.0s = 120 ticks.
-    assert_eq!(f.world.lv_ticks(f.hero, &duration, 3), 120);
+    // Eldritch Summoning imp_health at hero level 30 with shard: base 5 + 30 * 15 + 80 = 535.
+    assert_eq!(f.world.lv_int(f.hero, imp_hp, 0), 535);
 
-    // AoE radius at hero level 30: base 400 + (30 / 10) * 5 = 415, plus unit's aoe_bonus.
+    // AoE radius at hero level 30: base 300 + 30 * 10 = 600, plus unit's aoe_bonus (50) = 650.
     f.world.stats.get_mut(f.hero).expect("stats").aoe_bonus = 50;
-    assert_eq!(f.world.lv_aoe(f.hero, &radius, 0), 465);
+    assert_eq!(f.world.lv_aoe(f.hero, radius, 0), 650);
 }
 
 #[test]
@@ -875,17 +833,12 @@ fn wide_u16_hash_tags_and_state_hash_distinguish_declarative_modifiers() {
 #[test]
 fn fresh_hero_book_and_grant_unlock_level_one_granted_abilities() {
     use crate::game::{AbilityBook, AbilityState};
-    use dotaoss_core::Behavior;
 
     // 1. `ability_from_data` sets `granted_at: Some(1)` for level-1 innates (`innate && max_level == 1`).
-    static INNATE_DATA: AbilityData = AbilityData {
-        key: "synthetic_level_one_innate",
-        behavior: Behavior::PASSIVE.and(Behavior::INNATE_UI),
-        innate: true,
-        max_level: 1,
-        ..AbilityData::DEFAULT
-    };
-    let innate_def = ability_from_data(AbilityId(999), &INNATE_DATA);
+    let innate_def = ability_from_data(
+        AbilityId::GLACIAL_GUARD,
+        &dotaoss_core::heroes::crystal_maiden::data::CRYSTAL_MAIDEN_GLACIAL_GUARD,
+    );
     assert_eq!(innate_def.granted_at, Some(1));
 
     // 2. `AbilityBook::grant(1)` raises `granted_at: Some(1)` slots from level 0 to level 1

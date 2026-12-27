@@ -89,19 +89,7 @@ pub fn fountain_landing_aim(map: &MapDef, team: Team) -> Vec2 {
     fountain_pos(map, team) + offset
 }
 
-/// Where a side's couriers stand up, as the game looks it up: by the player's
-/// slot in the side, else the side's own spawn.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CourierSpots {
-    /// The side's courier spawn, for a slot that has none of its own.
-    pub team: Vec2,
-    /// The side's authored courier spawn facing angle.
-    pub team_facing: Angle,
-    /// The spawns of the side's slots, the first slot's first.
-    pub slots: &'static [Vec2],
-    /// The authored facing angle of each slot's courier spawn, matching `slots`.
-    pub slot_facings: &'static [Angle],
-}
+pub use dotaoss_data::CourierSpots;
 
 /// Where the courier of the side's `slot`-th player (from zero) stands up,
 /// rises again and walks home to: the map's courier spawn for that slot, else

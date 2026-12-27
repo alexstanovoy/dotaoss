@@ -1,20 +1,37 @@
-data_refs!(
-    SPLIT_SHOT_DATA = MEDUSA_SPLIT_SHOT,
-    MYSTIC_SNAKE_DATA = MEDUSA_MYSTIC_SNAKE,
-    GORGON_GRASP_DATA = MEDUSA_GORGON_GRASP,
-    COLD_BLOODED_DATA = MEDUSA_COLD_BLOODED,
-    MANA_SHIELD_DATA = MEDUSA_MANA_SHIELD,
-    STONE_GAZE_DATA = MEDUSA_STONE_GAZE,
+pub const SPLIT_SHOT_DATA: &AbilityData = &data::MEDUSA_SPLIT_SHOT;
+pub const MYSTIC_SNAKE_DATA: &AbilityData = &data::MEDUSA_MYSTIC_SNAKE;
+pub const GORGON_GRASP_DATA: &AbilityData = &data::MEDUSA_GORGON_GRASP;
+pub const COLD_BLOODED_DATA: &AbilityData = &data::MEDUSA_COLD_BLOODED;
+pub const MANA_SHIELD_DATA: &AbilityData = &data::MEDUSA_MANA_SHIELD;
+pub const STONE_GAZE_DATA: &AbilityData = &data::MEDUSA_STONE_GAZE;
+pub const MEDUSA: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_MEDUSA, 500);
+pub const SPLIT_SHOT: AbilityDef = ability_from_data(
+    AbilityId::SPLIT_SHOT,
+    &data::MEDUSA_SPLIT_SHOT,
 );
-
-unit!(500);
-
-abilities!(
-    imported,
-    MYSTIC_SNAKE.with_block(BlockTiming::Impact),
-    COLD_BLOODED.with_shard(true).with_hidden(false),
+pub const MYSTIC_SNAKE: AbilityDef = ability_from_data(
+        AbilityId::MYSTIC_SNAKE,
+        &data::MEDUSA_MYSTIC_SNAKE,
+    )
+    .with_block(BlockTiming::Impact);
+pub const GORGON_GRASP: AbilityDef = ability_from_data(
+    AbilityId::GORGON_GRASP,
+    &data::MEDUSA_GORGON_GRASP,
 );
-
+pub const COLD_BLOODED: AbilityDef = ability_from_data(
+        AbilityId::COLD_BLOODED,
+        &data::MEDUSA_COLD_BLOODED,
+    )
+    .with_shard(true)
+    .with_hidden(false);
+pub const MANA_SHIELD: AbilityDef = ability_from_data(
+    AbilityId::MANA_SHIELD,
+    &data::MEDUSA_MANA_SHIELD,
+);
+pub const STONE_GAZE: AbilityDef = ability_from_data(
+    AbilityId::STONE_GAZE,
+    &data::MEDUSA_STONE_GAZE,
+);
 const ABILITY_IDS: &[AbilityId] = &[
     AbilityId::SPLIT_SHOT,
     AbilityId::MYSTIC_SNAKE,
@@ -23,7 +40,6 @@ const ABILITY_IDS: &[AbilityId] = &[
     AbilityId::STONE_GAZE,
     AbilityId::MANA_SHIELD,
 ];
-
 const ABILITIES: &[AbilityDef] = &[
     SPLIT_SHOT,
     MYSTIC_SNAKE,
@@ -32,21 +48,34 @@ const ABILITIES: &[AbilityDef] = &[
     STONE_GAZE,
     MANA_SHIELD,
 ];
-
 const EFFECTS: &[EffectDef] = &[
     EffectDef {
         inherited_by_illusions: true,
         break_policy: crate::BreakPolicy::SuppressEffect,
-        ..effect!(buff, MEDUSA_SPLIT_SHOT).with_stat(stats::split_shot)
+        ..buff(EffectId::MEDUSA_SPLIT_SHOT.0, "modifier_medusa_split_shot")
+            .with_stat(stats::split_shot)
     },
-    effect!(dispellable_debuff, GORGON_GRASP_ROOT),
-    effect!(buff, STONE_GAZE).with_stat(stats::stone_gaze),
-    effect!(debuff, STONE_GAZE_FACING).with_stat(stats::stone_gaze_facing),
-    effect!(debuff, STONE_GAZE_STONE),
+    dispellable_debuff(
+        EffectId::GORGON_GRASP_ROOT.0,
+        "modifier_medusa_gorgon_grasp_root",
+    ),
+    buff(EffectId::STONE_GAZE.0, "modifier_medusa_stone_gaze")
+        .with_stat(stats::stone_gaze),
+    debuff(EffectId::STONE_GAZE_FACING.0, "modifier_medusa_stone_gaze_facing")
+        .with_stat(stats::stone_gaze_facing),
+    debuff(EffectId::STONE_GAZE_STONE.0, "modifier_medusa_stone_gaze_stone"),
 ];
-
-hero_entry!(
-    hero_def!(data, ABILITY_IDS, MANA_SHIELD, None),
-    ABILITIES,
-    EFFECTS
-);
+pub const HERO: HeroEntry = HeroEntry {
+    def: HeroDef {
+        id: HeroId::MEDUSA,
+        key: data::NPC_DOTA_HERO_MEDUSA.key,
+        unit: &MEDUSA,
+        abilities: ABILITY_IDS,
+        innate: Some(AbilityId::MANA_SHIELD),
+        talents: None,
+    },
+    abilities: ABILITIES,
+    effects: EFFECTS,
+    data: &data::NPC_DOTA_HERO_MEDUSA,
+    ability_data: data::ABILITY_ROWS,
+};

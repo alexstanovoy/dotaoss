@@ -82,7 +82,7 @@ pub const ROSHAN_LAIR: LairDef = LairDef {
     moving: Some(crate::NeutralAbility::StrengthOfTheImmortal),
 };
 
-const _: () = assert!(ROSHAN.turn_rate == crate::turn_rate_brads(crate::Dec::of("1")));
+const _: () = assert!(ROSHAN.turn_rate == dotaoss_data::measured::TURN_RATE_10_BRADS);
 
 /// 7.37 made Banner permanent from the second death; 7.38 removed Blessing.
 /// Current 7.41f drop table is independent of day and night (Roshan, Kill Rewards).

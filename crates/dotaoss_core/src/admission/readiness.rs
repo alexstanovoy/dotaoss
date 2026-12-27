@@ -170,7 +170,7 @@ impl TargetingContext {
                             reason = "guarded by every > 0 on unsigned u8 operands"
                         )]
                         let steps = i32::from(self.hero_level / every);
-                        out = Dec(out.0.saturating_add(add.0.saturating_mul(steps)));
+                        out = out.saturating_add_scaled(add, steps);
                     }
                 }
                 _ => {

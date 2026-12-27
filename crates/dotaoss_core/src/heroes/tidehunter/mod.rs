@@ -1,8 +1,6 @@
 //! Tidehunter (`npc_dota_hero_tidehunter`), Dota 7.42.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/tidehunter_data.rs"));
-}
+pub use dotaoss_data::heroes::tidehunter as data;
 pub mod formulas;
 pub mod kit;
 pub mod numbers;
@@ -18,4 +16,4 @@ use crate::EffectDef;
 use crate::effect::{buff, debuff, dispellable_debuff, gathered};
 use crate::heroes::HeroEntry;
 
-include!(concat!(env!("OUT_DIR"), "/hero_tidehunter.rs"));
+include!("definition.rs");

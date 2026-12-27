@@ -128,9 +128,7 @@ pub mod sand_king;
 pub mod shadow_demon;
 pub mod shadow_fiend;
 pub mod shadow_shaman;
-pub mod shared_talents_data {
-    include!(concat!(env!("OUT_DIR"), "/shared_talents_data.rs"));
-}
+pub use dotaoss_data::heroes::shared_talents_data;
 pub mod shredder;
 pub mod silencer;
 pub mod skywrath_mage;

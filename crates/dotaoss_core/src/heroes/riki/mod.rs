@@ -1,8 +1,6 @@
 //! Riki: his numbers, his body, his abilities, his talents and his formulas.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/riki_data.rs"));
-}
+pub use dotaoss_data::heroes::riki as data;
 pub mod formulas;
 pub mod kit;
 pub mod numbers;
@@ -21,4 +19,4 @@ use crate::EffectDef;
 use crate::effect::{buff, debuff, dispellable_debuff, hidden};
 use crate::heroes::HeroEntry;
 
-include!(concat!(env!("OUT_DIR"), "/hero_riki.rs"));
+include!("definition.rs");

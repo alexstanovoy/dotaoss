@@ -1,8 +1,6 @@
 //! Wraith King (`npc_dota_hero_skeleton_king`) at Dota 7.42's numbers.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/wraith_king_data.rs"));
-}
+pub use dotaoss_data::heroes::wraith_king as data;
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId, UnitKind};
@@ -14,4 +12,4 @@ use crate::{
     ability_from_data, unit_from_hero_data,
 };
 
-include!(concat!(env!("OUT_DIR"), "/hero_wraith_king.rs"));
+include!("definition.rs");

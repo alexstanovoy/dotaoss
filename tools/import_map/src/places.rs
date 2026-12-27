@@ -34,10 +34,11 @@ pub fn table(map: &Map, demo: &Map) -> Result<String, String> {
         &map.build,
     );
     out.push_str(
-        "\nuse dotaoss_proto::{Angle, Team, Vec2};\n\nuse crate::rules::{LANE_BOT, LANE_MID, LANE_TOP};\nuse \
-         crate::{CampDef, CampKind, CourierSpots, HeroStart, OutpostDef, PitZone, RuneSpot, RuneSpotKind, ShopZone, \
-         StreamNode, TwinGateDef, BaseBlockerDef};\nuse crate::base_blocker::blocker;\nuse crate::camp::{camp, spawn_box};\nuse \
-         crate::objective::twin_gate;\nuse crate::shop::point;\n",
+        "\nuse dotaoss_proto::{Angle, Team, Vec2};\n\nuse crate::map_types::raw_blocker as blocker;\nuse \
+         crate::map_types::shop_point as point;\nuse crate::map_types::twin_gate;\nuse \
+         crate::map_types::{LANE_BOT, LANE_MID, LANE_TOP};\nuse crate::map_types::{camp, spawn_box};\nuse \
+         crate::{BuildingPose, CampDef, CampKind, CourierSpots, HeroStart, OutpostDef, PitZone, RawBaseBlocker, \
+         RuneSpot, RuneSpotKind, ShopZone, StreamNode, TwinGateDef};\n",
     );
     out.push_str(&format!(
         "\n/// The SHA-256 of the Dota map package every table of the Dota map was read from: the map a\n\
@@ -207,6 +208,12 @@ fn hero_demo(out: &mut String, map: &Map) -> Result<(), String> {
             cite(fountain),
             point_of(fountain)?
         );
+        let _ = write!(
+            out,
+            "/// The hero demo map's {} fountain facing and elevation.\npub const DEMO_{side}_FOUNTAIN_POSE: BuildingPose = {};\n",
+            title(side),
+            pose_of(fountain)?
+        );
         let tower = named(e, "npc_dota_tower", &format!("dota_{long}_tower1_mid"))?;
         let _ = write!(
             out,
@@ -215,6 +222,12 @@ fn hero_demo(out: &mut String, map: &Map) -> Result<(), String> {
             title(side),
             cite(tower),
             point_of(tower)?
+        );
+        let _ = write!(
+            out,
+            "/// The hero demo map's {} tower facing and elevation.\npub const DEMO_{side}_TOWER_POSES: [BuildingPose; 1] = [{}];\n",
+            title(side),
+            pose_of(tower)?
         );
         let class = format!("npc_dota_spawner_{short}_mid");
         let mut found = of_class(e, &class);
@@ -262,6 +275,17 @@ fn point_of(entity: Entity) -> Result<String, String> {
     let [x, y, _] = entity.at()?;
     let (x, y) = (whole(x), whole(y));
     Ok(format!("Vec2::from_ints({x}, {y})"))
+}
+
+/// `BuildingPose { facing, height }` of a map building entity (yaw in brads and whole world elevation `z`).
+fn pose_of(entity: Entity) -> Result<String, String> {
+    let [_, _, z] = entity.at()?;
+    let height = i16::try_from(whole(z))
+        .map_err(|_| format!("{} {}: elevation {z} out of i16 range", entity.class(), entity.id()))?;
+    let brads = (whole(entity.yaw()?.rem_euclid(360.0) / 360.0 * 65536.0) % 65536) as u16;
+    Ok(format!(
+        "BuildingPose {{ facing: Angle {{ brads: {brads} }}, height: {height} }}"
+    ))
 }
 
 fn cite(entity: Entity) -> String {
@@ -333,6 +357,12 @@ fn bases(out: &mut String, e: &[Value]) -> Result<(), String> {
             cite(fountain),
             point_of(fountain)?
         );
+        let _ = write!(
+            out,
+            "/// The {} fountain's authored facing and elevation.\npub const {side}_FOUNTAIN_POSE: BuildingPose = {};\n",
+            title(side),
+            pose_of(fountain)?
+        );
     }
     hero_starts(out, e, "")?;
     courier_spots(out, e, "")?;
@@ -345,6 +375,12 @@ fn bases(out: &mut String, e: &[Value]) -> Result<(), String> {
             cite(fort),
             point_of(fort)?
         );
+        let _ = write!(
+            out,
+            "/// The {} Ancient's authored facing and elevation.\npub const {side}_ANCIENT_POSE: BuildingPose = {};\n",
+            title(side),
+            pose_of(fort)?
+        );
     }
     for (long, short, side) in SIDES {
         let _ = write!(
@@ -353,6 +389,7 @@ fn bases(out: &mut String, e: &[Value]) -> Result<(), String> {
              the two tier fours.\npub const {side}_TOWERS: [(u8, u8, Vec2); 11] = [\n",
             title(side)
         );
+        let mut tower_entities = Vec::with_capacity(11);
         for (lane, constant) in LANES {
             for tier in 1..=3 {
                 let tower = named(
@@ -366,11 +403,22 @@ fn bases(out: &mut String, e: &[Value]) -> Result<(), String> {
                     cite(tower),
                     point_of(tower)?
                 );
+                tower_entities.push(tower);
             }
         }
         for end in ["top", "bot"] {
             let tower = named(e, "npc_dota_tower", &format!("dota_{long}_tower4_{end}"))?;
             let _ = writeln!(out, "{}(LANE_MID, 4, {}),", cite(tower), point_of(tower)?);
+            tower_entities.push(tower);
+        }
+        out.push_str("];\n");
+        let _ = write!(
+            out,
+            "\n/// {} tower facings and elevations, matching [`{side}_TOWERS`].\npub const {side}_TOWER_POSES: [BuildingPose; 11] = [\n",
+            title(side)
+        );
+        for tower in tower_entities {
+            let _ = writeln!(out, "{}{},", cite(tower), pose_of(tower)?);
         }
         out.push_str("];\n");
         let _ = write!(
@@ -379,6 +427,7 @@ fn bases(out: &mut String, e: &[Value]) -> Result<(), String> {
              {side}_BARRACKS: [(u8, bool, Vec2); 6] = [\n",
             title(side)
         );
+        let mut rax_entities = Vec::with_capacity(6);
         for (lane, constant) in LANES {
             for (kind, ranged) in [("melee", false), ("range", true)] {
                 let rax = named(
@@ -392,7 +441,17 @@ fn bases(out: &mut String, e: &[Value]) -> Result<(), String> {
                     cite(rax),
                     point_of(rax)?
                 );
+                rax_entities.push(rax);
             }
+        }
+        out.push_str("];\n");
+        let _ = write!(
+            out,
+            "\n/// {} barracks facings and elevations, matching [`{side}_BARRACKS`].\npub const {side}_BARRACKS_POSES: [BuildingPose; 6] = [\n",
+            title(side)
+        );
+        for rax in rax_entities {
+            let _ = writeln!(out, "{}{},", cite(rax), pose_of(rax)?);
         }
         out.push_str("];\n");
         let mut fillers: Vec<(u32, Entity)> = Vec::new();
@@ -414,8 +473,17 @@ fn bases(out: &mut String, e: &[Value]) -> Result<(), String> {
             "\n/// {} fillers, by the number in their names.\npub const {side}_FILLERS: [Vec2; 7] = [\n",
             title(side)
         );
-        for (_, filler) in fillers {
-            let _ = writeln!(out, "{}{},", cite(filler), point_of(filler)?);
+        for (_, filler) in &fillers {
+            let _ = writeln!(out, "{}{},", cite(*filler), point_of(*filler)?);
+        }
+        out.push_str("];\n");
+        let _ = write!(
+            out,
+            "\n/// {} filler facings and elevations, matching [`{side}_FILLERS`].\npub const {side}_FILLER_POSES: [BuildingPose; 7] = [\n",
+            title(side)
+        );
+        for (_, filler) in &fillers {
+            let _ = writeln!(out, "{}{},", cite(*filler), pose_of(*filler)?);
         }
         out.push_str("];\n");
     }
@@ -802,7 +870,7 @@ fn runes_and_bosses(out: &mut String, e: &[Value]) -> Result<(), String> {
 }
 
 fn base_blockers(out: &mut String, e: &[Value]) -> Result<(), String> {
-    out.push_str("\n/// The permanent base exits that let their own side through.\npub const DOTA_BASE_BLOCKERS: [BaseBlockerDef; 4] = [\n");
+    out.push_str("\n/// The permanent base exits that let their own side through.\npub const DOTA_BASE_BLOCKERS: [RawBaseBlocker; 4] = [\n");
     let blockers: Vec<Entity> = of_class(e, "npc_dota_base_blocker").collect();
     count(&blockers, 4, "base blockers")?;
     for field in blockers {

@@ -1,65 +1,105 @@
-unit!(500);
-
-abilities!(
-    MIRROR_IMAGE,
-    ENSNARE
-        .with_block(BlockTiming::Impact)
-        .with_cast_range(CastRange::Value(
-            &data::NAGA_SIREN_ENSNARE_V.ability_cast_range,
-        )),
-    RIP_TIDE,
-    REEL_IN.with_hidden(false),
+pub const NAGA_SIREN: UnitDef = unit_from_hero_data(
+    &data::NPC_DOTA_HERO_NAGA_SIREN,
+    500,
 );
-
+pub const MIRROR_IMAGE: AbilityDef = ability_from_data(
+    AbilityId::MIRROR_IMAGE,
+    &data::NAGA_SIREN_MIRROR_IMAGE,
+);
+pub const ENSNARE: AbilityDef = ability_from_data(
+        AbilityId::ENSNARE,
+        &data::NAGA_SIREN_ENSNARE,
+    )
+    .with_block(BlockTiming::Impact)
+    .with_cast_range(CastRange::Value(&data::NAGA_SIREN_ENSNARE_V.ability_cast_range));
+pub const RIP_TIDE: AbilityDef = ability_from_data(
+    AbilityId::RIP_TIDE,
+    &data::NAGA_SIREN_RIP_TIDE,
+);
+pub const REEL_IN: AbilityDef = ability_from_data(
+        AbilityId::REEL_IN,
+        &data::NAGA_SIREN_REEL_IN,
+    )
+    .with_hidden(false);
 const REEL_IN_AD: AbilityDef = AbilityDef {
     key: "naga_siren_reel_in_ad",
     ..ability_from_data(AbilityId::REEL_IN_AD, &data::NAGA_SIREN_REEL_IN)
         .with_hidden(true)
         .with_behavior_flags(crate::Behavior::ALT_CASTABLE)
 };
-
-abilities!(
-    EELSKIN.with_granted_at(1),
-    SONG_OF_THE_SIREN,
-    SONG_OF_THE_SIREN_CANCEL,
+pub const EELSKIN: AbilityDef = ability_from_data(
+        AbilityId::EELSKIN,
+        &data::NAGA_SIREN_EELSKIN,
+    )
+    .with_granted_at(1);
+pub const SONG_OF_THE_SIREN: AbilityDef = ability_from_data(
+    AbilityId::SONG_OF_THE_SIREN,
+    &data::NAGA_SIREN_SONG_OF_THE_SIREN,
 );
-
-pub const HERO_DEF: HeroDef = hero_def!(data, imported, EELSKIN, None);
-
+pub const SONG_OF_THE_SIREN_CANCEL: AbilityDef = ability_from_data(
+    AbilityId::SONG_OF_THE_SIREN_CANCEL,
+    &data::NAGA_SIREN_SONG_OF_THE_SIREN_CANCEL,
+);
+pub const HERO_DEF: HeroDef = HeroDef {
+    id: HeroId::NAGA_SIREN,
+    key: data::NPC_DOTA_HERO_NAGA_SIREN.key,
+    unit: &NAGA_SIREN,
+    abilities: &[
+        AbilityId::MIRROR_IMAGE,
+        AbilityId::ENSNARE,
+        AbilityId::RIP_TIDE,
+        AbilityId::REEL_IN,
+        AbilityId::EELSKIN,
+        AbilityId::SONG_OF_THE_SIREN,
+        AbilityId::SONG_OF_THE_SIREN_CANCEL,
+    ],
+    innate: Some(AbilityId::EELSKIN),
+    talents: None,
+};
 const EFFECTS: &[EffectDef] = &[
-    effect!(buff, NAGA_EELSKIN),
-    effect!(buff, MIRROR_IMAGE_INVULN).with_states(crate::StateRow::always(
-        crate::State::INVULNERABLE
-            .union(crate::State::STUNNED)
-            .union(crate::State::DISARMED),
-    )),
+    buff(EffectId::NAGA_EELSKIN.0, "modifier_naga_siren_eelskin"),
+    buff(EffectId::MIRROR_IMAGE_INVULN.0, "modifier_naga_siren_mirror_image_invuln")
+        .with_states(
+            crate::StateRow::always(
+                crate::State::INVULNERABLE
+                    .union(crate::State::STUNNED)
+                    .union(crate::State::DISARMED),
+            ),
+        ),
     EffectDef {
         per_source: true,
-        ..effect!(dispellable_debuff, ENSNARE)
+        ..dispellable_debuff(EffectId::ENSNARE.0, "modifier_naga_siren_ensnare")
             .with_states(crate::StateRow::always(crate::State::ROOTED))
     },
-    effect!(debuff, REEL_IN),
-    effect!(dispellable_debuff, RIP_TIDE).with_stat(stats::rip_tide),
-    effect!(buff, SONG_OF_THE_SIREN_AURA),
+    debuff(EffectId::REEL_IN.0, "modifier_naga_siren_reel_in"),
+    dispellable_debuff(EffectId::RIP_TIDE.0, "modifier_naga_siren_rip_tide")
+        .with_stat(stats::rip_tide),
+    buff(
+        EffectId::SONG_OF_THE_SIREN_AURA.0,
+        "modifier_naga_siren_song_of_the_siren_aura",
+    ),
     EffectDef {
         per_source: true,
-        // Invulnerability is applied via `song_sleep_only` in the stats fold so Ensnare
-        // and overlapping Songs remain distinguishable from generic invulnerability.
-        ..effect!(debuff, SONG_OF_THE_SIREN).with_states(crate::StateRow::always(
-            crate::State::STUNNED
-                .union(crate::State::ROOTED)
-                .union(crate::State::DISARMED),
-        ))
+        ..debuff(EffectId::SONG_OF_THE_SIREN.0, "modifier_naga_siren_song_of_the_siren")
+            .with_states(
+                crate::StateRow::always(
+                    crate::State::STUNNED
+                        .union(crate::State::ROOTED)
+                        .union(crate::State::DISARMED),
+                ),
+            )
     },
     EffectDef {
         per_source: true,
-        ..effect!(buff, SONG_OF_THE_SIREN_HEALING)
+        ..buff(
+            EffectId::SONG_OF_THE_SIREN_HEALING.0,
+            "modifier_naga_siren_song_of_the_siren_healing",
+        )
     },
 ];
-
-hero_entry!(
-    HERO_DEF,
-    &[
+pub const HERO: HeroEntry = HeroEntry {
+    def: HERO_DEF,
+    abilities: &[
         MIRROR_IMAGE,
         ENSNARE,
         RIP_TIDE,
@@ -69,5 +109,7 @@ hero_entry!(
         SONG_OF_THE_SIREN,
         SONG_OF_THE_SIREN_CANCEL,
     ],
-    EFFECTS,
-);
+    effects: EFFECTS,
+    data: &data::NPC_DOTA_HERO_NAGA_SIREN,
+    ability_data: data::ABILITY_ROWS,
+};

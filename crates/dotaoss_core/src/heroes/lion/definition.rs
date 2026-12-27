@@ -1,13 +1,7 @@
-hero_entry!(
-    HERO_DEF,
-    &[
-        EARTH_SPIKE,
-        HEX,
-        MANA_DRAIN,
-        FINGER_OF_DEATH,
-        TO_HELL_AND_BACK
-    ],
-    &[
+pub const HERO: HeroEntry = HeroEntry {
+    def: HERO_DEF,
+    abilities: &[EARTH_SPIKE, HEX, MANA_DRAIN, FINGER_OF_DEATH, TO_HELL_AND_BACK],
+    effects: &[
         EffectDef {
             strong_dispellable: true,
             ..debuff(143, "modifier_lion_impale")
@@ -23,9 +17,11 @@ hero_entry!(
         },
         buff(146, "modifier_lion_mana_drain_immunity")
             .with_stat(stats::mana_drain_immunity)
-            .with_states(crate::StateRow::always(
-            crate::State::MAGIC_IMMUNE.union(crate::State::DEBUFF_IMMUNE),
-        )),
+            .with_states(
+                crate::StateRow::always(
+                    crate::State::MAGIC_IMMUNE.union(crate::State::DEBUFF_IMMUNE),
+                ),
+            ),
         EffectDef {
             per_source: true,
             ..debuff(147, "modifier_lion_finger_of_death")
@@ -39,4 +35,6 @@ hero_entry!(
         fleeting(151, "modifier_lion_to_hell_and_back_buff"),
         fleeting(152, "modifier_lion_to_hell_and_back_respawn_buff"),
     ],
-);
+    data: &data::NPC_DOTA_HERO_LION,
+    ability_data: data::ABILITY_ROWS,
+};

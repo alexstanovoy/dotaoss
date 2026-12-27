@@ -78,7 +78,7 @@ PROFILE = "test-release"
 # A unittest suite is a build of its own: its directory stands where a crate's name does.
 UNITTEST = "unittest"
 # At most this many groups: few enough to know each by name, enough to follow the code's crates and subsystems.
-MAX_GROUPS = 36
+MAX_GROUPS = 37
 # These write reference data by hand; they are not regression contracts and never run in a gate.
 MANUAL_RECORDERS = {
     ("dotaoss_world", "lib"): frozenset({

@@ -1152,92 +1152,18 @@ const BUBBLE_WHEN: When = When::Think(CastRule {
     pick: Pick::LeastHealthPct,
 });
 
-/// What a script row of an ability gives, by level: a list shorter than the four levels holds
-/// its last number for the rest. Anything a row lacks that the code asks for fails the build:
-/// the importer writes what a script leaves out into its row, with the reason (an override or a
-/// default of its override file), so nothing is defaulted here.
-impl ScriptData {
-    /// The first level's number, whole.
-    const fn int(&self, key: &str) -> i32 {
-        self.first(key).int()
-    }
-
-    /// The first level's whole number when present in the VPK script, or `default` when omitted.
-    const fn int_or(&self, key: &str, default: i32) -> i32 {
-        match self.try_first(key) {
-            Some(v) => v.int(),
-            None => default,
-        }
-    }
-
-    /// The first level's number of seconds, in milliseconds.
-    const fn ms(&self, key: &str) -> i32 {
-        self.first(key).0
-    }
-
-    /// Whole numbers, a level.
-    const fn lv(&self, key: &str) -> FourLevels {
-        self.lv_per(key, 1)
-    }
-
-    /// Seconds as milliseconds, a level.
-    const fn lv_ms(&self, key: &str) -> FourLevels {
-        self.lv_per(key, 1000)
-    }
-
-    /// `per_unit` of the result for each unit of the script's number, a level: a tenth of a
-    /// point a second is `10`. Fails the build for a number that does not come out whole.
-    const fn lv_per(&self, key: &str, per_unit: i32) -> FourLevels {
-        let levels = self.value(key);
-        let mut out = [0; 4];
-        let mut level = 0;
-        while level < 4 {
-            let at = if level < levels.len() {
-                level
-            } else {
-                levels.len() - 1
-            };
-            let scaled = levels[at].0 as i64 * per_unit as i64;
-            assert!(
-                scaled % 1000 == 0,
-                "a number that is not whole in the unit asked"
-            );
-            out[level] = (scaled / 1000) as i32;
-            level += 1;
-        }
-        out
-    }
-
-    /// The numbers of `key` in the row, if it has them: the one key a row may lack by design.
-    const fn find(&self, key: &str) -> Option<&'static [Dec]> {
-        let mut at = 0;
-        while at < self.values.len() {
-            if crate::item_data::str_eq(self.values[at].0, key) {
-                return Some(self.values[at].1);
-            }
-            at += 1;
-        }
-        None
-    }
-
-    /// The hesitation the script gives a neutral before this cast, if it gives one.
-    const fn chance(&self) -> Option<CastChance> {
-        match (
-            self.find("neutral_chance_to_cast"),
-            self.find("neutral_cast_attempt_cooldown"),
-        ) {
-            (Some(pct), Some(wait)) => Some(CastChance {
-                pct: pct[0].int(),
-                wait_ms: wait[0].0,
-            }),
-            (None, None) => None,
-            _ => panic!("a script gives a cast chance without its wait, or the wait without it"),
-        }
-    }
-
-    /// Whether the script says `IsBreakable`: a Break silences the ability.
-    const fn breakable(&self) -> bool {
-        self.first("IsBreakable").0 == 1000
+/// The hesitation the script gives a neutral before this cast, if it gives one.
+const fn script_chance(script: &ScriptData) -> Option<CastChance> {
+    match (
+        script.find("neutral_chance_to_cast"),
+        script.find("neutral_cast_attempt_cooldown"),
+    ) {
+        (Some(pct), Some(wait)) => Some(CastChance {
+            pct: pct[0].int(),
+            wait_ms: wait[0].0,
+        }),
+        (None, None) => None,
+        _ => panic!("a script gives a cast chance without its wait, or the wait without it"),
     }
 }
 
@@ -1370,7 +1296,7 @@ macro_rules! cast_ab {
                 act: $act,
                 when: $when,
                 shared: None,
-                chance: D.chance(),
+                chance: script_chance(D),
             },
         )
     };
@@ -1384,7 +1310,7 @@ macro_rules! cast_ab {
                 act: $act,
                 when: $when,
                 shared: $shared,
-                chance: D.chance(),
+                chance: script_chance(D),
             },
         )
     };
@@ -1403,11 +1329,7 @@ macro_rules! allies_aura {
 
 use NeutralAbility as N;
 
-const RESERVED_89: ScriptData = ScriptData {
-    behavior: crate::Behavior::NONE,
-    key: "bota_kobold_disarm_passive",
-    values: &[],
-};
+use script::RESERVED_89;
 
 /// Every neutral ability, in the order of [`NeutralAbility`].
 pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
@@ -2184,7 +2106,7 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
                 pick: Pick::First,
             }),
             shared: hold(FROG_SPIKES),
-            chance: D.chance(),
+            chance: script_chance(D),
         }
     ),
     cast_ab!(
@@ -2518,7 +2440,7 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
                 pick: Pick::First,
             }),
             shared: None,
-            chance: D.chance(),
+            chance: script_chance(D),
         }
     ),
     // Odobenus Blight: attacks reduce the target's armor for a while.
@@ -2582,7 +2504,7 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
                 pick: Pick::Nearest,
             }),
             shared: None,
-            chance: D.chance(),
+            chance: script_chance(D),
         }
     ),
     // Seal Flop: the seal leaps forward, lands with a slam, and leaps again (`max_bounces` leaps
@@ -2606,7 +2528,7 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
             },
             when: When::Think(CastRule::on_itself(&[Need::Fighting])),
             shared: None,
-            chance: D.chance(),
+            chance: script_chance(D),
         }
     ),
     // Seal of Disapproval: enemies near the pup are slowed.

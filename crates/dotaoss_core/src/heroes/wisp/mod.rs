@@ -1,8 +1,6 @@
 //! Io (`npc_dota_hero_wisp`), Dota 7.42.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/wisp_data.rs"));
-}
+pub use dotaoss_data::heroes::wisp as data;
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, Angle, EffectId, HeroId};
@@ -13,7 +11,7 @@ use crate::{
     AbilityDef, EffectDef, HeroDef, TargetFilter, UnitDef, ability_from_data, unit_from_hero_data,
 };
 
-include!(concat!(env!("OUT_DIR"), "/hero_wisp.rs"));
+include!("definition.rs");
 
 #[cfg(test)]
 mod tests {

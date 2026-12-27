@@ -41,11 +41,12 @@ fn baseline_path() -> PathBuf {
 }
 
 /// The source trees whose rules wire a value.
-const SOURCES: [&str; 4] = [
+const SOURCES: [&str; 5] = [
     "crates/dotaoss_world/src",
     "crates/dotaoss_server/src",
     "crates/dotaoss_client/src",
     "crates/dotaoss_core/src",
+    "crates/dotaoss_data/src",
 ];
 
 /// The rows a dynamic reader is handed.
@@ -110,14 +111,14 @@ const IMPORTED_PINS: [Pin; 4] = [
 
 /// `AbilityData::find`, which reads a row's value by key.
 const FIND_PIN: Pin = Pin {
-    file: "crates/dotaoss_core/src/hero_data.rs",
+    file: "crates/dotaoss_data/src/values.rs",
     function: "find",
     body: 0x81d4326494455627,
 };
 
 /// `str_eq`, which matches a value's key.
 const STR_EQ_PIN: Pin = Pin {
-    file: "crates/dotaoss_core/src/item_data.rs",
+    file: "crates/dotaoss_data/src/values.rs",
     function: "str_eq",
     body: 0xabfdd7f73f0e89f,
 };
@@ -174,7 +175,7 @@ const DYNAMIC: [Dynamic; 5] = [
         shape: "data.find(\"value\")?",
         key: "value",
         reach: Reach::SharedTalents,
-        body: 0x28ee8944f68ae5a5,
+        body: 0xa2936972cbb5ced4,
         helpers: &[FIND_PIN],
     },
 ];
@@ -824,7 +825,27 @@ fn registered_abilities() -> BTreeSet<String> {
 /// The hand sources of [`SOURCES`] in path order, the generated tables and test trees left
 /// out, each read, or taken from `overrides` where it names the file.
 fn hand_sources(overrides: &BTreeMap<PathBuf, String>) -> Vec<(PathBuf, String)> {
-    let generated: BTreeSet<PathBuf> = generated_tables().into_iter().collect();
+    let mut generated: BTreeSet<PathBuf> = generated_tables().into_iter().collect();
+    for rel in [
+        "crates/dotaoss_data/src/items.rs",
+        "crates/dotaoss_data/src/neutral_data.rs",
+        "crates/dotaoss_data/src/unit_data.rs",
+        "crates/dotaoss_data/src/creep_data.rs",
+        "crates/dotaoss_data/src/roshan_data.rs",
+        "crates/dotaoss_data/src/map_data.rs",
+        "crates/dotaoss_data/src/ability_draft_data.rs",
+        "crates/dotaoss_data/src/neutral_item_data.rs",
+        "crates/dotaoss_data/src/hero_hulls.rs",
+        "crates/dotaoss_data/src/hero_activity.rs",
+        "crates/dotaoss_data/src/facing_policy_data.rs",
+        "crates/dotaoss_data/src/map/dota_map.rs",
+        "crates/dotaoss_data/src/map/demo_map.rs",
+        "crates/dotaoss_data/src/map/earlier_map.rs",
+        "crates/dotaoss_data/src/map/tree_crosswalk.rs",
+        "crates/dotaoss_core/src/data_watch.rs",
+    ] {
+        generated.insert(repo().join(rel));
+    }
     let mut paths = Vec::new();
     for root in SOURCES {
         collect(&repo().join(root), &mut paths);
@@ -890,27 +911,41 @@ fn expand_hero_source(
     }
     let mut file = syn::parse_file(&source).expect("valid hero module");
     let parent = path.parent().expect("hero parent");
-    let replacement = if parent == heroes {
-        "registered_heroes.rs".to_owned()
-    } else {
-        let module = parent
-            .file_name()
-            .and_then(|name| name.to_str())
-            .expect("hero module name");
-        format!("hero_{module}.rs")
-    };
+    if parent == heroes {
+        let Some(at) = generated_include::include_position(&file, "registered_heroes.rs") else {
+            return source;
+        };
+        let generated = vec![hero_codegen::registered_heroes(&ids[0])];
+        file.items.splice(at..=at, generated);
+        return prettyplease::unparse(&file);
+    }
+    let module = parent
+        .file_name()
+        .and_then(|name| name.to_str())
+        .expect("hero module name");
+    if let Some(at) = file.items.iter().position(|item| {
+        matches!(
+            item,
+            syn::Item::Macro(row)
+                if row.mac.path.is_ident("include")
+                    && syn::parse2::<syn::LitStr>(row.mac.tokens.clone())
+                        .is_ok_and(|lit| lit.value() == "definition.rs")
+        )
+    }) {
+        let def_src = hand_source(&parent.join("definition.rs"), overrides);
+        let def_file = syn::parse_file(&def_src).expect("valid hero definition.rs");
+        file.items.splice(at..=at, def_file.items);
+        return prettyplease::unparse(&file);
+    }
+    let replacement = format!("hero_{module}.rs");
     let Some(at) = generated_include::include_position(&file, &replacement) else {
         return source;
     };
-    let generated = if parent == heroes {
-        vec![hero_codegen::registered_heroes(&ids[0])]
-    } else {
-        let template = hand_source(&parent.join("definition.rs"), overrides);
-        let data = hand_source(&parent.join("data.rs"), overrides);
-        hero_codegen::expand(&template, &data, ids)
-            .unwrap_or_else(|error| panic!("{path:?}: {error}"))
-            .items
-    };
+    let template = hand_source(&parent.join("definition.rs"), overrides);
+    let data = hand_source(&crate::hero_data_path(module), overrides);
+    let generated = hero_codegen::expand(&template, &data, ids)
+        .unwrap_or_else(|error| panic!("{path:?}: {error}"))
+        .items;
     file.items.splice(at..=at, generated);
     prettyplease::unparse(&file)
 }
@@ -2173,11 +2208,57 @@ fn next_baseline(
     Ok(unwired.clone())
 }
 
+/// `ability_value` entries that were `left_out:unmodelled` in `origin/main`'s `coverage.tsv`
+/// (never read by `origin/main`, so promoting them from `unmodelled` into typed rows enters
+/// `unwired.txt` cleanly without tripping the `within_base` regression guard).
+fn promoted_from_base_unmodelled() -> BTreeSet<String> {
+    let Ok(shown) = std::process::Command::new("git")
+        .arg("-C")
+        .arg(repo())
+        .args(["show", "origin/main:tools/import_items/coverage.tsv"])
+        .output()
+    else {
+        return BTreeSet::new();
+    };
+    if !shown.status.success() {
+        return BTreeSet::new();
+    }
+    let Ok(text) = String::from_utf8(shown.stdout) else {
+        return BTreeSet::new();
+    };
+    parse_base_unmodelled(&text)
+}
+
+fn parse_base_unmodelled(coverage_tsv: &str) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for line in coverage_tsv.lines() {
+        if line.starts_with('#') || line.starts_with("//!") {
+            continue;
+        }
+        let parts: Vec<&str> = line.split('\t').collect();
+        if let ["ability_value", key, "left_out:unmodelled", _] = parts[..]
+            && let Some((ability, val)) = key.split_once('.')
+        {
+            out.insert(format!(
+                "{}.{}",
+                crate::emit_rows::const_name(ability),
+                crate::emit_rows::field_name(val)
+            ));
+        }
+    }
+    out
+}
+
 /// The baseline the reviewed base holds: the file `DOTAOSS_UNWIRED_BASE_FILE` names when it is
-/// given (`file`), else `origin/main`'s `unwired.txt`; `None` when the base has none.
+/// given (`file`), else `origin/main`'s `unwired.txt` union any `ability_value` keys that were
+/// `left_out:unmodelled` in `origin/main`'s `coverage.tsv` (and therefore never read by the base);
+/// `None` when the base has none.
 fn reviewed_base(file: Option<PathBuf>) -> Option<BTreeSet<String>> {
-    let text = match file {
-        Some(path) => std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path:?}: {e}")),
+    let (text, include_promoted) = match file {
+        Some(path) => (
+            std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path:?}: {e}")),
+            false,
+        ),
         None => {
             let shown = std::process::Command::new("git")
                 .arg("-C")
@@ -2188,10 +2269,14 @@ fn reviewed_base(file: Option<PathBuf>) -> Option<BTreeSet<String>> {
             if !shown.status.success() {
                 return None;
             }
-            String::from_utf8(shown.stdout).ok()?
+            (String::from_utf8(shown.stdout).ok()?, true)
         }
     };
-    Some(parse_baseline(&text))
+    let mut base = parse_baseline(&text);
+    if include_promoted {
+        base.extend(promoted_from_base_unmodelled());
+    }
+    Some(base)
 }
 
 /// Whether `unwired` stays within the reviewed base's baseline: no value the base reads may

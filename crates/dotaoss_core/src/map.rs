@@ -9,9 +9,9 @@
 //! match: where the buildings stand, where the lanes run and which camps the
 //! jungle holds. The forest and the ground are published with the match itself.
 
-mod demo_map;
-mod dota_map;
 mod terrain;
+pub use dotaoss_data::map::{TRM_TO_MAP_TREE, earlier_map};
+pub use dotaoss_data::{BuildingPose, HeroStart, MapEdition, PitZone};
 pub use terrain::*;
 
 use dotaoss_proto::{
@@ -37,37 +37,7 @@ pub const SOLO_MID_GAME_TICKS: u32 = 20 * 60 * rules::TICKS_PER_SECOND;
 /// Standard Solo Mid training limit, including pregame.
 pub const SOLO_MID_TICK_CAP: u32 = rules::SOLO_MID_PREGAME_TICKS + SOLO_MID_GAME_TICKS;
 
-/// A stretch of the ground as the map's volumes bound it: a convex polygon,
-/// its corners in turn round it, anticlockwise. Height is not read: what
-/// stands over it stands in it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PitZone {
-    pub corners: &'static [Vec2],
-}
-
-impl PitZone {
-    /// Whether a spot is in it, its edge included.
-    pub fn contains(&self, at: Vec2) -> bool {
-        let n = self.corners.len();
-        n >= 3
-            && (0..n).all(|i| {
-                let (a, b) = (self.corners[i], self.corners[(i + 1) % n]);
-                let cross = (i128::from(b.x.raw) - i128::from(a.x.raw))
-                    * (i128::from(at.y.raw) - i128::from(a.y.raw))
-                    - (i128::from(b.y.raw) - i128::from(a.y.raw))
-                        * (i128::from(at.x.raw) - i128::from(a.x.raw));
-                cross >= 0
-            })
-    }
-}
-
-/// Roshan's two pits as Dota's `trigger_boss_attackable` volumes bound them,
-/// bottom then top: the brush hulls of `maps/dota/entities/
-/// unnamed_2699_27805.vmdl` and `trigger_boss_attackable_2_2699_28489.vmdl`
-/// (the 7.41f map, 6966), turned and moved by their entities' angles and
-/// origins (`default_ents.vents`: yaw 181.62 at (2947.97, -3042.49) and yaw
-/// 341.82 at (-3075.14, 2678.24)), shifted as the map is and rounded to the
-/// unit.
+/// Roshan's two pits as Dota's `trigger_boss_attackable` volumes bound them.
 pub use crate::map_data::DOTA_BOSS_ZONES;
 
 /// Whether a unit standing at `from` may attack a unit of the kind `target` on `map`: any unit may,
@@ -85,14 +55,6 @@ pub const fn pit_attacked(kind: UnitKind) -> bool {
         UnitKind::Roshan => crate::ROSHAN.pit_attacked,
         _ => false,
     }
-}
-
-/// One player start from the map's entity list.
-#[derive(Clone, Copy, Debug)]
-pub struct HeroStart {
-    pub at: Vec2,
-    /// The map's one-based team slot, when the start names one.
-    pub team_slot: Option<u8>,
 }
 
 /// One playable map's geometry. Game-mode rules live in [`MatchRules`].

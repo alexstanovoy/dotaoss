@@ -1,28 +1,87 @@
-unit!(500);
-
+pub const DRAGON_KNIGHT: UnitDef = unit_from_hero_data(
+    &data::NPC_DOTA_HERO_DRAGON_KNIGHT,
+    500,
+);
 /// How many beats of Fireball's burn whoever steps into it takes at once, before the first interval
 /// has run. The script has no value for it (Dota 7.42a, build 7029).
 pub const FIREBALL_ENTRY_BEATS: i32 = 2;
-
-abilities!(
-    imported,
-    DRAGON_TAIL.with_block(BlockTiming::Impact),
-    FIREBALL.with_shard(true).with_hidden(false),
-    DRAGON_BLOOD.with_max_level(1).with_granted_at(1),
+pub const BREATHE_FIRE: AbilityDef = ability_from_data(
+    AbilityId::BREATHE_FIRE,
+    &data::DRAGON_KNIGHT_BREATHE_FIRE,
 );
-
-pub const HERO_DEF: HeroDef = hero_def!(registry, imported, DRAGON_BLOOD, None,);
-
+pub const DRAGON_TAIL: AbilityDef = ability_from_data(
+        AbilityId::DRAGON_TAIL,
+        &data::DRAGON_KNIGHT_DRAGON_TAIL,
+    )
+    .with_block(BlockTiming::Impact);
+pub const WYRMS_WRATH: AbilityDef = ability_from_data(
+    AbilityId::WYRMS_WRATH,
+    &data::DRAGON_KNIGHT_WYRMS_WRATH,
+);
+pub const FIREBALL: AbilityDef = ability_from_data(
+        AbilityId::FIREBALL,
+        &data::DRAGON_KNIGHT_FIREBALL,
+    )
+    .with_shard(true)
+    .with_hidden(false);
+pub const DRAGON_BLOOD: AbilityDef = ability_from_data(
+        AbilityId::DRAGON_BLOOD,
+        &data::DRAGON_KNIGHT_DRAGON_BLOOD,
+    )
+    .with_max_level(1)
+    .with_granted_at(1);
+pub const ELDER_DRAGON_FORM: AbilityDef = ability_from_data(
+    AbilityId::ELDER_DRAGON_FORM,
+    &data::DRAGON_KNIGHT_ELDER_DRAGON_FORM,
+);
+pub const HERO_DEF: HeroDef = HeroDef {
+    id: HeroId::DRAGON_KNIGHT,
+    key: "npc_dota_hero_dragon_knight",
+    unit: &DRAGON_KNIGHT,
+    abilities: &[
+        AbilityId::BREATHE_FIRE,
+        AbilityId::DRAGON_TAIL,
+        AbilityId::WYRMS_WRATH,
+        AbilityId::FIREBALL,
+        AbilityId::DRAGON_BLOOD,
+        AbilityId::ELDER_DRAGON_FORM,
+    ],
+    innate: Some(AbilityId::DRAGON_BLOOD),
+    talents: None,
+};
 const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, BREATHE_FIRE_REDUCTION).with_stat(stats::breathe_fire_reduction),
-    // Dota 7.42a (build 7029): neither a basic nor a strong dispel takes it off.
-    effect!(debuff, FIREBALL_BURN),
+    dispellable_debuff(
+            EffectId::BREATHE_FIRE_REDUCTION.0,
+            "modifier_dragonknight_breathefire_reduction",
+        )
+        .with_stat(stats::breathe_fire_reduction),
+    debuff(EffectId::FIREBALL_BURN.0, "modifier_dragon_knight_fireball_burn"),
     EffectDef {
         inherited_by_illusions: true,
-        ..effect!(buff, ELDER_DRAGON_FORM).with_stat(stats::elder_dragon_form)
+        ..buff(EffectId::ELDER_DRAGON_FORM.0, "modifier_dragon_knight_dragon_form")
+            .with_stat(stats::elder_dragon_form)
     },
-    effect!(dispellable_debuff, CORROSIVE_BREATH_DOT),
-    effect!(dispellable_debuff, FROST_BREATH_SLOW).with_stat(stats::frost_breath_slow),
+    dispellable_debuff(
+        EffectId::CORROSIVE_BREATH_DOT.0,
+        "modifier_dragon_knight_corrosive_breath_dot",
+    ),
+    dispellable_debuff(
+            EffectId::FROST_BREATH_SLOW.0,
+            "modifier_dragon_knight_frost_breath_slow",
+        )
+        .with_stat(stats::frost_breath_slow),
 ];
-
-hero_entry!(HERO_DEF, declared, EFFECTS);
+pub const HERO: HeroEntry = HeroEntry {
+    def: HERO_DEF,
+    abilities: &[
+        BREATHE_FIRE,
+        DRAGON_TAIL,
+        WYRMS_WRATH,
+        FIREBALL,
+        DRAGON_BLOOD,
+        ELDER_DRAGON_FORM,
+    ],
+    effects: EFFECTS,
+    data: &data::NPC_DOTA_HERO_DRAGON_KNIGHT,
+    ability_data: data::ABILITY_ROWS,
+};

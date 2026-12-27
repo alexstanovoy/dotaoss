@@ -1,27 +1,39 @@
-unit!(450);
-
+pub const LYCAN: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_LYCAN, 450);
 const fn wolf_unit(base: UnitDef, level: usize) -> UnitDef {
     base.with_kind(UnitKind::CreepNeutral)
         .with_attack_time(data::LYCAN_SUMMON_WOLVES_V.wolf_bat.at(level).secs().0)
         .with_attack_backswing(640)
 }
-
 pub const LYCAN_WOLF_UNITS: [UnitDef; 4] = [
     wolf_unit(crate::unit_data::LYCAN_WOLF_1_DEF, 0),
     wolf_unit(crate::unit_data::LYCAN_WOLF_2_DEF, 1),
     wolf_unit(crate::unit_data::LYCAN_WOLF_3_DEF, 2),
     wolf_unit(crate::unit_data::LYCAN_WOLF_4_DEF, 3),
 ];
-
-abilities!(
-    SUMMON_WOLVES,
-    HOWL,
-    FERAL_IMPULSE,
-    WOLF_BITE.with_scepter(true).with_hidden(false),
-    PACK_HUNTER.with_granted_at(1),
-    SHAPESHIFT,
+pub const SUMMON_WOLVES: AbilityDef = ability_from_data(
+    AbilityId::SUMMON_WOLVES,
+    &data::LYCAN_SUMMON_WOLVES,
 );
-
+pub const HOWL: AbilityDef = ability_from_data(AbilityId::HOWL, &data::LYCAN_HOWL);
+pub const FERAL_IMPULSE: AbilityDef = ability_from_data(
+    AbilityId::FERAL_IMPULSE,
+    &data::LYCAN_FERAL_IMPULSE,
+);
+pub const WOLF_BITE: AbilityDef = ability_from_data(
+        AbilityId::WOLF_BITE,
+        &data::LYCAN_WOLF_BITE,
+    )
+    .with_scepter(true)
+    .with_hidden(false);
+pub const PACK_HUNTER: AbilityDef = ability_from_data(
+        AbilityId::PACK_HUNTER,
+        &data::LYCAN_PACK_HUNTER,
+    )
+    .with_granted_at(1);
+pub const SHAPESHIFT: AbilityDef = ability_from_data(
+    AbilityId::SHAPESHIFT,
+    &data::LYCAN_SHAPESHIFT,
+);
 const HIGHTAIL: AbilityDef = ability_from_data(
     AbilityId::LYCAN_WOLF_HIGHTAIL,
     &data::LYCAN_SUMMON_WOLVES_HIGHTAIL,
@@ -34,49 +46,57 @@ const WOLF_INVISIBILITY: AbilityDef = ability_from_data(
     AbilityId::LYCAN_WOLF_INVISIBILITY,
     &data::LYCAN_SUMMON_WOLVES_INVISIBILITY,
 );
-
-pub const HERO_DEF: HeroDef = hero_def!(
-    data,
-    [
-        SUMMON_WOLVES,
-        HOWL,
-        FERAL_IMPULSE,
-        WOLF_BITE,
-        PACK_HUNTER,
-        SHAPESHIFT
+pub const HERO_DEF: HeroDef = HeroDef {
+    id: HeroId::LYCAN,
+    key: data::NPC_DOTA_HERO_LYCAN.key,
+    unit: &LYCAN,
+    abilities: &[
+        AbilityId::SUMMON_WOLVES,
+        AbilityId::HOWL,
+        AbilityId::FERAL_IMPULSE,
+        AbilityId::WOLF_BITE,
+        AbilityId::PACK_HUNTER,
+        AbilityId::SHAPESHIFT,
     ],
-    PACK_HUNTER,
-    None,
-);
-
+    innate: Some(AbilityId::PACK_HUNTER),
+    talents: None,
+};
 const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, PACK_HUNTER_MARKED).with_immunity(crate::ImmunityPolicy::Pierces),
-    effect!(buff, LYCAN_WOLF),
-    effect!(buff, LYCAN_WOLF_INVIS).with_states(crate::StateRow::always(crate::State::INVISIBLE)),
-    effect!(dispellable_debuff, HOWL).with_stat(stats::howl),
-    effect!(buff, FERAL_IMPULSE).with_stat(stats::feral_impulse),
+    dispellable_debuff(
+            EffectId::PACK_HUNTER_MARKED.0,
+            "modifier_lycan_pack_hunter_marked",
+        )
+        .with_immunity(crate::ImmunityPolicy::Pierces),
+    buff(EffectId::LYCAN_WOLF.0, "modifier_lycan_summon_wolves"),
+    buff(EffectId::LYCAN_WOLF_INVIS.0, "modifier_lycan_summon_wolves_invis")
+        .with_states(crate::StateRow::always(crate::State::INVISIBLE)),
+    dispellable_debuff(EffectId::HOWL.0, "modifier_lycan_howl").with_stat(stats::howl),
+    buff(EffectId::FERAL_IMPULSE.0, "modifier_lycan_feral_impulse")
+        .with_stat(stats::feral_impulse),
     EffectDef {
         inherited_by_illusions: true,
-        ..effect!(buff, SHAPESHIFT)
+        ..buff(EffectId::SHAPESHIFT.0, "modifier_lycan_shapeshift")
     },
-    effect!(buff, SHAPESHIFT_SPEED),
+    buff(EffectId::SHAPESHIFT_SPEED.0, "modifier_lycan_shapeshift_speed"),
     EffectDef {
         inherited_by_illusions: true,
-        ..effect!(buff, WOLF_BITE)
+        ..buff(EffectId::WOLF_BITE.0, "modifier_lycan_wolf_bite")
     },
-    effect!(buff, LYCAN_WOLF_HIGHTAIL)
+    buff(EffectId::LYCAN_WOLF_HIGHTAIL.0, "modifier_lycan_summon_wolves_hightail")
         .with_stat(stats::wolf_hightail)
         .with_states(crate::StateRow::always(crate::State::PHASED)),
-    effect!(dispellable_debuff, LYCAN_WOLF_CRIPPLE)
+    dispellable_debuff(
+            EffectId::LYCAN_WOLF_CRIPPLE.0,
+            "modifier_lycan_summon_wolves_critical_strike",
+        )
         .with_stack_policy(crate::StackPolicy::Multiple)
         .with_stat(stats::wolf_cripple),
-    effect!(hidden, SHAPESHIFT_TRANSFORM)
+    hidden(EffectId::SHAPESHIFT_TRANSFORM.0, "modifier_lycan_shapeshift_transform")
         .with_states(crate::StateRow::always(crate::State::STUNNED)),
 ];
-
-hero_entry!(
-    HERO_DEF,
-    &[
+pub const HERO: HeroEntry = HeroEntry {
+    def: HERO_DEF,
+    abilities: &[
         SUMMON_WOLVES,
         HOWL,
         FERAL_IMPULSE,
@@ -87,5 +107,7 @@ hero_entry!(
         CRIPPLE,
         WOLF_INVISIBILITY,
     ],
-    EFFECTS,
-);
+    effects: EFFECTS,
+    data: &data::NPC_DOTA_HERO_LYCAN,
+    ability_data: data::ABILITY_ROWS,
+};

@@ -1,36 +1,35 @@
-data_refs!(
-    D_DAGGER = PHANTOM_ASSASSIN_STIFLING_DAGGER,
-    D_STRIKE = PHANTOM_ASSASSIN_PHANTOM_STRIKE,
-    D_BLUR = PHANTOM_ASSASSIN_BLUR,
-    D_FAN = PHANTOM_ASSASSIN_FAN_OF_KNIVES,
-    D_IMMAT = PHANTOM_ASSASSIN_IMMATERIAL,
-    D_COUP = PHANTOM_ASSASSIN_COUP_DE_GRACE,
-);
-
+pub const D_DAGGER: &AbilityData = &data::PHANTOM_ASSASSIN_STIFLING_DAGGER;
+pub const D_STRIKE: &AbilityData = &data::PHANTOM_ASSASSIN_PHANTOM_STRIKE;
+pub const D_BLUR: &AbilityData = &data::PHANTOM_ASSASSIN_BLUR;
+pub const D_FAN: &AbilityData = &data::PHANTOM_ASSASSIN_FAN_OF_KNIVES;
+pub const D_IMMAT: &AbilityData = &data::PHANTOM_ASSASSIN_IMMATERIAL;
+pub const D_COUP: &AbilityData = &data::PHANTOM_ASSASSIN_COUP_DE_GRACE;
 pub const PHANTOM_ASSASSIN: UnitDef = unit_from_hero_data(&DATA, 700);
-
-pub const STIFLING_DAGGER: AbilityDef = ability_from_data(AbilityId::STIFLING_DAGGER, D_DAGGER)
+pub const STIFLING_DAGGER: AbilityDef = ability_from_data(
+        AbilityId::STIFLING_DAGGER,
+        D_DAGGER,
+    )
     .with_pierces(Pierces::Yes)
     .with_block(BlockTiming::Impact)
     .with_cast_range(CastRange::EddaLevels(D_DAGGER.cast_range));
-
-pub const PHANTOM_STRIKE: AbilityDef = ability_from_data(AbilityId::PHANTOM_STRIKE, D_STRIKE)
+pub const PHANTOM_STRIKE: AbilityDef = ability_from_data(
+        AbilityId::PHANTOM_STRIKE,
+        D_STRIKE,
+    )
     .with_targets(TargetFilter::HEROES_AND_BASIC)
     .with_block(BlockTiming::Cast)
-    .with_cast_range(CastRange::Value(
-        &data::PHANTOM_ASSASSIN_PHANTOM_STRIKE_V.ability_cast_range,
-    ));
-
+    .with_cast_range(
+        CastRange::Value(&data::PHANTOM_ASSASSIN_PHANTOM_STRIKE_V.ability_cast_range),
+    );
 pub const BLUR: AbilityDef = ability_from_data(AbilityId::BLUR, D_BLUR).with_range(0);
-
 pub const FAN_OF_KNIVES: AbilityDef = ability_from_data(AbilityId::FAN_OF_KNIVES, D_FAN)
     .with_hidden(false)
     .with_scepter(true);
-
 pub const IMMATERIAL: AbilityDef = ability_from_data(AbilityId::IMMATERIAL, D_IMMAT);
-
-pub const COUP_DE_GRACE: AbilityDef = ability_from_data(AbilityId::COUP_DE_GRACE, D_COUP);
-
+pub const COUP_DE_GRACE: AbilityDef = ability_from_data(
+    AbilityId::COUP_DE_GRACE,
+    D_COUP,
+);
 pub const HERO_DEF: HeroDef = HeroDef {
     id: HeroId::PHANTOM_ASSASSIN,
     key: DATA.key,
@@ -46,18 +45,21 @@ pub const HERO_DEF: HeroDef = HeroDef {
     innate: Some(AbilityId::BLUR),
     talents: None,
 };
-
 const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, STIFLING_DAGGER_SLOW)
+    dispellable_debuff(
+            EffectId::STIFLING_DAGGER_SLOW.0,
+            "modifier_phantom_assassin_stiflingdagger",
+        )
         .with_immunity(crate::ImmunityPolicy::HeldOff)
         .with_stat(stats::stifling_dagger_slow),
-    effect!(fleeting, PHANTOM_STRIKE).with_stat(stats::phantom_strike),
-    effect!(buff, BLUR_ACTIVE).with_stat(stats::blur_active),
-    effect!(buff, BLURRED),
-    effect!(debuff, FAN_OF_KNIVES),
-    effect!(buff, MARK_OF_DEATH),
+    fleeting(EffectId::PHANTOM_STRIKE.0, "modifier_phantom_assassin_phantom_strike")
+        .with_stat(stats::phantom_strike),
+    buff(EffectId::BLUR_ACTIVE.0, "modifier_phantom_assassin_blur_active")
+        .with_stat(stats::blur_active),
+    buff(EffectId::BLURRED.0, "modifier_phantom_assassin_blurred"),
+    debuff(EffectId::FAN_OF_KNIVES.0, "modifier_phantom_assassin_fan_of_knives"),
+    buff(EffectId::MARK_OF_DEATH.0, "modifier_phantom_assassin_mark_of_death"),
 ];
-
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,
     abilities: &[

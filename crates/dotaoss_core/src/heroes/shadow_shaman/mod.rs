@@ -1,8 +1,6 @@
 //! Shadow Shaman (`npc_dota_hero_shadow_shaman`) at Dota 7.42's numbers.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/shadow_shaman_data.rs"));
-}
+pub use dotaoss_data::heroes::shadow_shaman as data;
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId, UnitKind};
@@ -15,4 +13,4 @@ use crate::{
     unit_from_hero_data,
 };
 
-include!(concat!(env!("OUT_DIR"), "/hero_shadow_shaman.rs"));
+include!("definition.rs");

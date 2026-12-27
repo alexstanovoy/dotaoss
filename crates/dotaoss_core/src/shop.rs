@@ -1,26 +1,12 @@
 //! Shop access: the footprints of Dota's secret-shop trigger volumes.
 
-use dotaoss_proto::{Fixed, ShopZoneView, Vec2};
+use dotaoss_proto::{Fixed, Vec2};
 
 use dotaoss_proto::MatchRules;
 
 use crate::{MapDef, ShopAccess, rules, segment_distance_squared};
 
-/// A shopkeeper and the counter-clockwise footprint of its trigger volume.
-#[derive(Clone, Copy, Debug)]
-pub struct ShopZone {
-    pub pos: Vec2,
-    pub corners: &'static [Vec2],
-}
-
-impl ShopZone {
-    pub fn view(&self) -> ShopZoneView {
-        ShopZoneView {
-            pos: self.pos,
-            corners: self.corners.to_vec(),
-        }
-    }
-}
+pub use dotaoss_data::ShopZone;
 
 /// Shop geometry from a built-in map or validated match description.
 pub trait ShopGeometry {
@@ -168,13 +154,6 @@ pub fn reaches_stash(map: &impl ShopGeometry, pos: Vec2, bound: Fixed) -> bool {
     volumes.any(|corners| shop_zone_touches(corners, pos, bound))
 }
 
-pub(crate) const fn point(x: i32, y: i32) -> Vec2 {
-    Vec2 {
-        x: Fixed { raw: x },
-        y: Fixed { raw: y },
-    }
-}
-
 pub use crate::map_data::DOTA_SECRET_SHOPS;
 
 const _: () = {
@@ -212,6 +191,7 @@ pub fn distance_from_secret_shop(map: &MapDef, position: Vec2, bound: Fixed) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dotaoss_data::shop_point as point;
 
     #[test]
     fn shop_distance_handles_the_full_signed_wire_coordinate_range() {

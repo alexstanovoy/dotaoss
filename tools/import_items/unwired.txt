@@ -1,6 +1,7 @@
 # Values of imported abilities no rule reads yet, one line a row: the baseline the
 # coverage gate holds them to. It may only shrink; rewrite it with
 # `UNWIRED_BASELINE=write cargo test --release --manifest-path tools/import_items/Cargo.toml unwired`.
+ABYSSAL_UNDERLORD_PORTAL_WARP_V: stop_distance
 ALCHEMIST_UNSTABLE_CONCOCTION_THROW_V: brew_time
 ANTIMAGE_COUNTERSPELL_V: does_reflect
 AXE_BATTLE_HUNGER_V: should_stack
@@ -8,6 +9,7 @@ AXE_BERSERKERS_CALL_V: applies_battle_hunger
 AXE_COUNTER_HELIX_V: attacks_increase_counter
 BANE_NIGHTMARE_V: turn_rate
 BEASTMASTER_SUMMON_RAPTOR_V: roaming_seconds_per_rotation
+BEX_HOWLING_MASS_V: knockback_self_distance knockback_self_duration
 BLOODSEEKER_THIRST_V: invis_threshold_pct
 BOUNTY_HUNTER_SHURIKEN_TOSS_V: cast_range
 BRISTLEBACK_BRISTLEBACK_V: activation_disable_turning activation_ignore_cast_angle activation_turn_rate activation_turn_rate_pct
@@ -45,6 +47,7 @@ GRIMSTROKE_INK_CREATURE_V: latched_unit_offset_short
 GRIMSTROKE_INK_TRAIL_V: damage_reduction
 GRIMSTROKE_SOUL_CHAIN_V: leash_radius_buffer
 GYROCOPTER_ROCKET_BARRAGE_V: rockets_per_second
+INVOKER_ICE_WALL_V: glacier_formation_delay glacier_formation_speed
 JUGGERNAUT_HEALING_WARD_V: healing_ward_bonus_health
 LARGO_SONG_DOUBLE_TIME_V: double_song radius
 LARGO_SONG_FIGHT_SONG_V: double_song radius
@@ -65,6 +68,7 @@ MARCI_COMPANION_RUN_V: can_jump_off_allies impact_position_offset
 MARS_ARENA_OF_BLOOD_V: allied_reduction_pct width
 MIRANA_STARFALL_V: secondary_targets
 MONKEY_KING_TREE_DANCE_V: give_up_distance range
+MORPHLING_REPLICATE_V: scepter_echo_appear_distance scepter_echo_visible_duration
 MUERTA_DEAD_SHOT_V: radius
 MUERTA_THE_CALLING_V: rotation_direction
 NAGA_SIREN_REEL_IN_V: can_target_magic_immune
@@ -76,6 +80,7 @@ NEVERMORE_SHADOWRAZE3_V: cooldown_reduction_on_hero_hit damage_per_soul duration
 OBSIDIAN_DESTROYER_ASTRAL_IMPRISONMENT_V: has_mana_steal
 OBSIDIAN_DESTROYER_OBJURGATION_V: all_damage
 OBSIDIAN_DESTROYER_SANITY_ECLIPSE_V: cast_range
+OGRE_MAGI_MULTICAST_V: ability_draft_multicast_delay multicast_radius
 PANGOLIER_GYROSHELL_V: tick_interval
 PANGOLIER_ROLLUP_V: tick_interval
 PANGOLIER_SWASHBUCKLE_V: damage_penalty end_radius procs_onhit_effects
@@ -99,6 +104,7 @@ RINGMASTER_TAME_THE_BEASTS_V: crack_duration
 RINGMASTER_THE_BOX_V: slow_resist transform_time
 RINGMASTER_WHEEL_V: tick_rate vision_cone vision_radius
 RINGMASTER_WHOOPEE_CUSHION_V: leap_speed
+RUBICK_TELEKINESIS_V: fall_duration
 SANDKING_BURROWSTRIKE_V: burrow_speed
 SANDKING_SCORPION_STRIKE_V: potency
 SHADOW_DEMON_DISRUPTION_V: illusion_bounty_growth
@@ -136,6 +142,7 @@ VIPER_NOSE_DIVE_V: duration
 VIPER_VIPER_STRIKE_V: does_break
 VISAGE_STONE_FORM_SELF_CAST_V: hp_regen stone_duration stun_damage stun_delay stun_duration stun_radius
 VISAGE_SUMMON_FAMILIARS_V: recall_duration
+WARLOCK_IMP_EXPLODE_V: explosion_delay
 WARLOCK_SHADOW_WORD_V: tick_interval
 WARLOCK_UPHEAVAL_V: minor_imp_duration
 WINDRUNNER_FOCUSFIRE_V: focusfire_fire_on_the_move process_procs

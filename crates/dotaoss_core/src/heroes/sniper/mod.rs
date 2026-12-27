@@ -1,8 +1,6 @@
 //! Sniper (`npc_dota_hero_sniper`) at Dota 7.42's numbers.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/sniper_data.rs"));
-}
+pub use dotaoss_data::heroes::sniper as data;
 pub mod formulas;
 pub mod kit;
 pub mod numbers;
@@ -18,4 +16,4 @@ use crate::EffectDef;
 use crate::effect::{debuff, dispellable_debuff, fleeting};
 use crate::heroes::HeroEntry;
 
-include!(concat!(env!("OUT_DIR"), "/hero_sniper.rs"));
+include!("definition.rs");

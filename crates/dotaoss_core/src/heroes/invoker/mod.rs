@@ -4,9 +4,7 @@
 //! The spells read their numbers at the levels of the orbs their `levelkey`s name
 //! ([`LevelKey`]), never at a rank of their own.
 
-pub mod data {
-    include!(concat!(env!("OUT_DIR"), "/invoker_data.rs"));
-}
+pub use dotaoss_data::heroes::invoker as data;
 pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, Fixed, HeroId, UnitKind};
@@ -18,7 +16,7 @@ use crate::{
     unit_from_hero_data,
 };
 
-include!(concat!(env!("OUT_DIR"), "/hero_invoker.rs"));
+include!("definition.rs");
 
 /// World units a second a Deafening Blast first knocks a unit back at (measured on build 7029).
 pub const BLAST_PUSH_SPEED: i32 = 200;

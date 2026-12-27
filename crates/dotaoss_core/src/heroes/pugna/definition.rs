@@ -1,40 +1,38 @@
-unit!(500);
-
+pub const PUGNA: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_PUGNA, 500);
 /// Immobile Nether Ward (`npc_dota_pugna_nether_ward`) summoned by `pugna_nether_ward`.
 pub const NETHER_WARD_UNIT: UnitDef = crate::unit_data::PUGNA_NETHER_WARD_DEF
     .with_kind(UnitKind::Ward)
     .with_max_hp(data::PUGNA_NETHER_WARD_V.attacks_to_destroy.first().int())
     .with_turn_rate(crate::rules::TURN_RATE_BRADS)
     .with_hit_count(Some(HitCount::pips(false)));
-
-abilities!(NETHER_BLAST);
-
+pub const NETHER_BLAST: AbilityDef = ability_from_data(
+    AbilityId::NETHER_BLAST,
+    &data::PUGNA_NETHER_BLAST,
+);
 pub const DECREPIFY: AbilityDef = AbilityDef {
     targets: TargetFilter::HEROES_AND_BASIC,
     at_an_enemy: false,
-    ..ability_from_data(AbilityId::DECREPIFY, &data::PUGNA_DECREPIFY).with_block(BlockTiming::Cast)
+    ..ability_from_data(AbilityId::DECREPIFY, &data::PUGNA_DECREPIFY)
+        .with_block(BlockTiming::Cast)
 }
-.with_cast_range(CastRange::Levels(data::PUGNA_DECREPIFY.cast_range));
-
-abilities!(
-    NETHER_WARD.with_cast_range(CastRange::Value(
-        &data::PUGNA_NETHER_WARD_V.ability_cast_range
-    ),),
-    OBLIVION_SAVANT.with_bar(crate::BarRule::WithUpgrade(crate::HeroUpgrade::Scepter)),
-);
-
+    .with_cast_range(CastRange::Levels(data::PUGNA_DECREPIFY.cast_range));
+pub const NETHER_WARD: AbilityDef = ability_from_data(
+        AbilityId::NETHER_WARD,
+        &data::PUGNA_NETHER_WARD,
+    )
+    .with_cast_range(CastRange::Value(&data::PUGNA_NETHER_WARD_V.ability_cast_range));
+pub const OBLIVION_SAVANT: AbilityDef = ability_from_data(
+        AbilityId::OBLIVION_SAVANT,
+        &data::PUGNA_OBLIVION_SAVANT,
+    )
+    .with_bar(crate::BarRule::WithUpgrade(crate::HeroUpgrade::Scepter));
 pub const LIFE_DRAIN: AbilityDef = AbilityDef {
     targets: TargetFilter::HEROES_AND_BASIC,
     at_an_enemy: false,
-    duration: data::PUGNA_LIFE_DRAIN
-        .value("AbilityDuration")
-        .at(0)
-        .secs()
-        .ticks(),
+    duration: data::PUGNA_LIFE_DRAIN.value("AbilityDuration").at(0).secs().ticks(),
     ..ability_from_data(AbilityId::LIFE_DRAIN, &data::PUGNA_LIFE_DRAIN)
         .with_block(BlockTiming::Cast)
 };
-
 pub const ABILITIES: &[AbilityDef] = &[
     NETHER_BLAST,
     DECREPIFY,
@@ -42,33 +40,41 @@ pub const ABILITIES: &[AbilityDef] = &[
     LIFE_DRAIN,
     OBLIVION_SAVANT,
 ];
-
 pub const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, PUGNA_DECREPIFY).with_stat(stats::decrepify),
-    effect!(buff, PUGNA_NETHER_WARD),
-    effect!(debuff, PUGNA_NETHER_WARD_AURA),
-    effect!(buff, PUGNA_LIFE_DRAIN_CASTER),
+    dispellable_debuff(EffectId::PUGNA_DECREPIFY.0, "modifier_pugna_decrepify")
+        .with_stat(stats::decrepify),
+    buff(EffectId::PUGNA_NETHER_WARD.0, "modifier_pugna_nether_ward"),
+    debuff(EffectId::PUGNA_NETHER_WARD_AURA.0, "modifier_pugna_nether_ward_aura"),
+    buff(EffectId::PUGNA_LIFE_DRAIN_CASTER.0, "modifier_pugna_life_drain_caster"),
     EffectDef {
         per_source: true,
-        ..effect!(debuff, PUGNA_LIFE_DRAIN).with_caster_sight(1, false)
+        ..debuff(EffectId::PUGNA_LIFE_DRAIN.0, "modifier_pugna_life_drain")
+            .with_caster_sight(1, false)
     },
     EffectDef {
         dispellable: true,
-        ..effect!(buff, PUGNA_DECREPIFY_ALLY).with_stat(stats::decrepify_ally)
+        ..buff(EffectId::PUGNA_DECREPIFY_ALLY.0, "modifier_pugna_decrepify_ally")
+            .with_stat(stats::decrepify_ally)
     },
 ];
-
-pub const HERO_DEF: HeroDef = hero_def!(
-    data,
-    [
-        NETHER_BLAST,
-        DECREPIFY,
-        NETHER_WARD,
-        LIFE_DRAIN,
-        OBLIVION_SAVANT
+pub const HERO_DEF: HeroDef = HeroDef {
+    id: HeroId::PUGNA,
+    key: data::NPC_DOTA_HERO_PUGNA.key,
+    unit: &PUGNA,
+    abilities: &[
+        AbilityId::NETHER_BLAST,
+        AbilityId::DECREPIFY,
+        AbilityId::NETHER_WARD,
+        AbilityId::LIFE_DRAIN,
+        AbilityId::OBLIVION_SAVANT,
     ],
-    OBLIVION_SAVANT,
-    None,
-);
-
-hero_entry!(HERO_DEF, ABILITIES, EFFECTS);
+    innate: Some(AbilityId::OBLIVION_SAVANT),
+    talents: None,
+};
+pub const HERO: HeroEntry = HeroEntry {
+    def: HERO_DEF,
+    abilities: ABILITIES,
+    effects: EFFECTS,
+    data: &data::NPC_DOTA_HERO_PUGNA,
+    ability_data: data::ABILITY_ROWS,
+};

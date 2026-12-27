@@ -21,7 +21,7 @@ use crate::imported_facts;
 use crate::item_data::str_eq;
 use crate::{
     AbilityData, AbilityDef, Behavior, BlockTiming, Growth, HERO, HeroDef, NO_GROWTH, Pierces,
-    Talent, TalentTree, TargetFilter, TargetTeam, UnitDef, UnitTargets, fixed, per_tick_of,
+    Talent, TalentTree, TargetFilter, TargetTeam, UnitDef, UnitTargets, fixed,
 };
 
 /// Crystal Maiden: ranged intelligence hero at Dota 7.42's numbers.

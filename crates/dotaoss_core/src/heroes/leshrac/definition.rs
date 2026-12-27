@@ -1,22 +1,37 @@
-data_refs!(
-    SPLIT_EARTH_DATA = LESHRAC_SPLIT_EARTH,
-    DIABOLIC_EDICT_DATA = LESHRAC_DIABOLIC_EDICT,
-    LIGHTNING_STORM_DATA = LESHRAC_LIGHTNING_STORM,
-    GREATER_LIGHTNING_STORM_DATA = LESHRAC_GREATER_LIGHTNING_STORM,
-    DEFILEMENT_DATA = LESHRAC_DEFILEMENT,
-    PULSE_NOVA_DATA = LESHRAC_PULSE_NOVA,
+pub const SPLIT_EARTH_DATA: &AbilityData = &data::LESHRAC_SPLIT_EARTH;
+pub const DIABOLIC_EDICT_DATA: &AbilityData = &data::LESHRAC_DIABOLIC_EDICT;
+pub const LIGHTNING_STORM_DATA: &AbilityData = &data::LESHRAC_LIGHTNING_STORM;
+pub const GREATER_LIGHTNING_STORM_DATA: &AbilityData = &data::LESHRAC_GREATER_LIGHTNING_STORM;
+pub const DEFILEMENT_DATA: &AbilityData = &data::LESHRAC_DEFILEMENT;
+pub const PULSE_NOVA_DATA: &AbilityData = &data::LESHRAC_PULSE_NOVA;
+pub const LESHRAC: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_LESHRAC, 600);
+pub const SPLIT_EARTH: AbilityDef = ability_from_data(
+    AbilityId::SPLIT_EARTH,
+    &data::LESHRAC_SPLIT_EARTH,
 );
-
-unit!(600);
-
-abilities!(
-    imported,
-    LIGHTNING_STORM.with_block(BlockTiming::Cast),
-    GREATER_LIGHTNING_STORM
-        .with_scepter(true)
-        .with_hidden(false),
+pub const DIABOLIC_EDICT: AbilityDef = ability_from_data(
+    AbilityId::DIABOLIC_EDICT,
+    &data::LESHRAC_DIABOLIC_EDICT,
 );
-
+pub const LIGHTNING_STORM: AbilityDef = ability_from_data(
+        AbilityId::LIGHTNING_STORM,
+        &data::LESHRAC_LIGHTNING_STORM,
+    )
+    .with_block(BlockTiming::Cast);
+pub const GREATER_LIGHTNING_STORM: AbilityDef = ability_from_data(
+        AbilityId::GREATER_LIGHTNING_STORM,
+        &data::LESHRAC_GREATER_LIGHTNING_STORM,
+    )
+    .with_scepter(true)
+    .with_hidden(false);
+pub const DEFILEMENT: AbilityDef = ability_from_data(
+    AbilityId::DEFILEMENT,
+    &data::LESHRAC_DEFILEMENT,
+);
+pub const PULSE_NOVA: AbilityDef = ability_from_data(
+    AbilityId::PULSE_NOVA,
+    &data::LESHRAC_PULSE_NOVA,
+);
 const ABILITY_IDS: &[AbilityId] = &[
     AbilityId::SPLIT_EARTH,
     AbilityId::DIABOLIC_EDICT,
@@ -25,7 +40,6 @@ const ABILITY_IDS: &[AbilityId] = &[
     AbilityId::PULSE_NOVA,
     AbilityId::DEFILEMENT,
 ];
-
 const ABILITIES: &[AbilityDef] = &[
     SPLIT_EARTH,
     DIABOLIC_EDICT,
@@ -34,17 +48,33 @@ const ABILITIES: &[AbilityDef] = &[
     PULSE_NOVA,
     DEFILEMENT,
 ];
-
 const EFFECTS: &[EffectDef] = &[
-    effect!(buff, LESHRAC_DIABOLIC_EDICT),
-    effect!(dispellable_debuff, LESHRAC_LIGHTNING_STORM_SLOW).with_stat(stats::lightning_storm_slow),
-    effect!(buff, LESHRAC_NIHILISM).with_stat(stats::nihilism),
-    effect!(debuff, LESHRAC_NIHILISM_DEBUFF),
-    effect!(buff, LESHRAC_PULSE_NOVA).with_stat(stats::pulse_nova),
+    buff(EffectId::LESHRAC_DIABOLIC_EDICT.0, "modifier_leshrac_diabolic_edict"),
+    dispellable_debuff(
+            EffectId::LESHRAC_LIGHTNING_STORM_SLOW.0,
+            "modifier_leshrac_lightning_storm_slow",
+        )
+        .with_stat(stats::lightning_storm_slow),
+    buff(EffectId::LESHRAC_NIHILISM.0, "modifier_leshrac_greater_lightning_storm")
+        .with_stat(stats::nihilism),
+    debuff(
+        EffectId::LESHRAC_NIHILISM_DEBUFF.0,
+        "modifier_leshrac_greater_lightning_storm_debuff",
+    ),
+    buff(EffectId::LESHRAC_PULSE_NOVA.0, "modifier_leshrac_pulse_nova")
+        .with_stat(stats::pulse_nova),
 ];
-
-hero_entry!(
-    hero_def!(data, ABILITY_IDS, DEFILEMENT, None),
-    ABILITIES,
-    EFFECTS
-);
+pub const HERO: HeroEntry = HeroEntry {
+    def: HeroDef {
+        id: HeroId::LESHRAC,
+        key: data::NPC_DOTA_HERO_LESHRAC.key,
+        unit: &LESHRAC,
+        abilities: ABILITY_IDS,
+        innate: Some(AbilityId::DEFILEMENT),
+        talents: None,
+    },
+    abilities: ABILITIES,
+    effects: EFFECTS,
+    data: &data::NPC_DOTA_HERO_LESHRAC,
+    ability_data: data::ABILITY_ROWS,
+};

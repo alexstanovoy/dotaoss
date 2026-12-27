@@ -17,7 +17,6 @@ use crate::item_data::str_eq;
 use crate::unit::NO_GROWTH;
 use crate::{
     AbilityDef, Growth, HERO, HeroDef, Pierces, Talent, TalentTree, TargetFilter, UnitDef, fixed,
-    per_tick_of,
 };
 
 /// Slark: melee agility hero at Dota 7.42's numbers (1800/1800 vision, 120 base AS).

@@ -1,7 +1,5 @@
 use crate::{State, StateRow};
-
-unit!(540);
-
+pub const VISAGE: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_VISAGE, 540);
 const fn familiar_unit(base: UnitDef, level: usize) -> UnitDef {
     let v = &data::VISAGE_SUMMON_FAMILIARS_V;
     base.with_kind(UnitKind::CreepNeutral)
@@ -14,107 +12,114 @@ const fn familiar_unit(base: UnitDef, level: usize) -> UnitDef {
         .with_move_speed(v.familiar_base_movespeed.at(level).int())
         .with_bounty_gold(GoldRange::exactly(v.familiar_bounty.at(level).int()))
 }
-
 pub const VISAGE_FAMILIAR_UNITS: [UnitDef; 3] = [
     familiar_unit(crate::unit_data::VISAGE_FAMILIAR_1_DEF, 0),
     familiar_unit(crate::unit_data::VISAGE_FAMILIAR_2_DEF, 1),
     familiar_unit(crate::unit_data::VISAGE_FAMILIAR_3_DEF, 2),
 ];
-
-abilities!(
-    GRAVE_CHILL.with_block(BlockTiming::Cast),
-    SOUL_ASSUMPTION.with_block(BlockTiming::Cast),
-    GRAVEKEEPERS_CLOAK,
-    STONE_FORM_SELF_CAST
-        .with_hidden(false)
-        .with_procs_magic_stick(false),
+pub const GRAVE_CHILL: AbilityDef = ability_from_data(
+        AbilityId::GRAVE_CHILL,
+        &data::VISAGE_GRAVE_CHILL,
+    )
+    .with_block(BlockTiming::Cast);
+pub const SOUL_ASSUMPTION: AbilityDef = ability_from_data(
+        AbilityId::SOUL_ASSUMPTION,
+        &data::VISAGE_SOUL_ASSUMPTION,
+    )
+    .with_block(BlockTiming::Cast);
+pub const GRAVEKEEPERS_CLOAK: AbilityDef = ability_from_data(
+    AbilityId::GRAVEKEEPERS_CLOAK,
+    &data::VISAGE_GRAVEKEEPERS_CLOAK,
 );
-
-pub const VISAGE_CLOAK_STONE_FORM: AbilityData = AbilityData {
-    key: "visage_gravekeepers_cloak_stone_form",
-    behavior: B::NO_TARGET.and(B::IMMEDIATE),
-    max_level: 1,
-    ..data::VISAGE_STONE_FORM_SELF_CAST
+pub const STONE_FORM_SELF_CAST: AbilityDef = ability_from_data(
+        AbilityId::STONE_FORM_SELF_CAST,
+        &data::VISAGE_STONE_FORM_SELF_CAST,
+    )
+    .with_hidden(false)
+    .with_procs_magic_stick(false);
+pub use dotaoss_data::heroes::companion_abilities::{
+    VISAGE_CLOAK_STONE_FORM, VISAGE_CLOAK_STONE_FORM_V, VISAGE_SUMMON_FAMILIARS_RECALL,
+    VISAGE_SUMMON_FAMILIARS_RECALL_DURATION,
 };
-
-pub const VISAGE_SUMMON_FAMILIARS_RECALL: AbilityData = AbilityData {
-    key: "visage_summon_familiars_recall",
-    behavior: B::NOT_LEARNABLE
-        .and(B::NO_TARGET)
-        .and(B::IMMEDIATE)
-        .and(B::IGNORE_CHANNEL),
-    max_level: 1,
-    cooldown: &[Ms::secs("10")],
-    values: &[V::plain("recall_duration", &[D::of("4")])],
-    ..AbilityData::DEFAULT
-};
-
-/// The values of [`VISAGE_CLOAK_STONE_FORM`], which the generated tables do not carry.
-pub const VISAGE_CLOAK_STONE_FORM_V: data::VisageStoneFormSelfCastValues =
-    data::VisageStoneFormSelfCastValues {
-        stun_radius: Lv::plain(VISAGE_CLOAK_STONE_FORM.value("stun_radius")),
-        stun_delay: Lv::plain(VISAGE_CLOAK_STONE_FORM.value("stun_delay")),
-        stun_damage: Lv::plain(VISAGE_CLOAK_STONE_FORM.value("stun_damage")),
-        stun_duration: Lv::plain(VISAGE_CLOAK_STONE_FORM.value("stun_duration")),
-        stone_duration: Lv::plain(VISAGE_CLOAK_STONE_FORM.value("stone_duration")),
-        hp_regen: Lv::plain(VISAGE_CLOAK_STONE_FORM.value("hp_regen")),
-    };
-
-/// How long a familiar takes to recall: the value of [`VISAGE_SUMMON_FAMILIARS_RECALL`].
-pub const VISAGE_SUMMON_FAMILIARS_RECALL_DURATION: Lv =
-    Lv::plain(VISAGE_SUMMON_FAMILIARS_RECALL.value("recall_duration"));
-
-pub const CLOAK_STONE_FORM: AbilityDef =
-    ability_from_data(AbilityId::CLOAK_STONE_FORM, &VISAGE_CLOAK_STONE_FORM).with_shard(true);
-
+pub const CLOAK_STONE_FORM: AbilityDef = ability_from_data(
+        AbilityId::CLOAK_STONE_FORM,
+        &VISAGE_CLOAK_STONE_FORM,
+    )
+    .with_shard(true);
 pub const SUMMON_FAMILIARS_RECALL: AbilityDef = ability_from_data(
     AbilityId::SUMMON_FAMILIARS_RECALL,
     &VISAGE_SUMMON_FAMILIARS_RECALL,
 );
-
-abilities!(
-    SILENT_AS_THE_GRAVE.with_granted_at(1),
-    SUMMON_FAMILIARS.with_behavior_flags(crate::Behavior::ALT_CASTABLE),
-    SUMMON_FAMILIARS_STONE_FORM.with_hidden(false),
-);
-
-pub const HERO_DEF: HeroDef = hero_def!(
-    data,
-    [
-        GRAVE_CHILL,
-        SOUL_ASSUMPTION,
-        GRAVEKEEPERS_CLOAK,
-        STONE_FORM_SELF_CAST,
-        SILENT_AS_THE_GRAVE,
-        SUMMON_FAMILIARS,
+pub const SILENT_AS_THE_GRAVE: AbilityDef = ability_from_data(
+        AbilityId::SILENT_AS_THE_GRAVE,
+        &data::VISAGE_SILENT_AS_THE_GRAVE,
+    )
+    .with_granted_at(1);
+pub const SUMMON_FAMILIARS: AbilityDef = ability_from_data(
+        AbilityId::SUMMON_FAMILIARS,
+        &data::VISAGE_SUMMON_FAMILIARS,
+    )
+    .with_behavior_flags(crate::Behavior::ALT_CASTABLE);
+pub const SUMMON_FAMILIARS_STONE_FORM: AbilityDef = ability_from_data(
+        AbilityId::SUMMON_FAMILIARS_STONE_FORM,
+        &data::VISAGE_SUMMON_FAMILIARS_STONE_FORM,
+    )
+    .with_hidden(false);
+pub const HERO_DEF: HeroDef = HeroDef {
+    id: HeroId::VISAGE,
+    key: data::NPC_DOTA_HERO_VISAGE.key,
+    unit: &VISAGE,
+    abilities: &[
+        AbilityId::GRAVE_CHILL,
+        AbilityId::SOUL_ASSUMPTION,
+        AbilityId::GRAVEKEEPERS_CLOAK,
+        AbilityId::STONE_FORM_SELF_CAST,
+        AbilityId::SILENT_AS_THE_GRAVE,
+        AbilityId::SUMMON_FAMILIARS,
     ],
-    SILENT_AS_THE_GRAVE,
-    None
-);
-
+    innate: Some(AbilityId::SILENT_AS_THE_GRAVE),
+    talents: None,
+};
 const EFFECTS: &[EffectDef] = &[
     EffectDef {
         dispellable: true,
-        ..effect!(buff, GRAVE_CHILL_BUFF).with_stat(stats::grave_chill_buff)
+        ..buff(EffectId::GRAVE_CHILL_BUFF.0, "modifier_visage_grave_chill_buff")
+            .with_stat(stats::grave_chill_buff)
     },
-    effect!(dispellable_debuff, GRAVE_CHILL_DEBUFF).with_stat(stats::grave_chill_debuff),
-    effect!(buff, GRAVEKEEPERS_CLOAK).with_stat(stats::gravekeepers_cloak),
-    effect!(buff, GRAVEKEEPERS_CLOAK_AURA).with_stat(stats::gravekeepers_cloak),
-    effect!(buff, VISAGE_STONE_FORM)
+    dispellable_debuff(
+            EffectId::GRAVE_CHILL_DEBUFF.0,
+            "modifier_visage_grave_chill_debuff",
+        )
+        .with_stat(stats::grave_chill_debuff),
+    buff(EffectId::GRAVEKEEPERS_CLOAK.0, "modifier_visage_gravekeepers_cloak")
+        .with_stat(stats::gravekeepers_cloak),
+    buff(EffectId::GRAVEKEEPERS_CLOAK_AURA.0, "modifier_visage_gravekeepers_cloak_aura")
+        .with_stat(stats::gravekeepers_cloak),
+    buff(EffectId::VISAGE_STONE_FORM.0, "modifier_visage_stone_form_self_cast")
         .with_stat(stats::cloak_stone_form)
         .with_states(StateRow::always(State::INVULNERABLE.union(State::STUNNED))),
-    effect!(buff, SILENT_AS_THE_GRAVE)
+    buff(EffectId::SILENT_AS_THE_GRAVE.0, "modifier_visage_silent_as_the_grave")
         .with_stat(stats::silent_as_the_grave)
-        .with_states(StateRow::always(
-            State::FLYING_MOVEMENT.union(State::FLYING_VISION),
-        )),
-    effect!(buff, SILENT_AS_THE_GRAVE_BONUS).with_stat(stats::silent_as_the_grave_bonus),
-    effect!(buff, FAMILIAR_STONE_FORM)
+        .with_states(
+            StateRow::always(State::FLYING_MOVEMENT.union(State::FLYING_VISION)),
+        ),
+    buff(
+            EffectId::SILENT_AS_THE_GRAVE_BONUS.0,
+            "modifier_visage_silent_as_the_grave_bonus",
+        )
+        .with_stat(stats::silent_as_the_grave_bonus),
+    buff(
+            EffectId::FAMILIAR_STONE_FORM.0,
+            "modifier_visage_summon_familiars_stone_form_buff",
+        )
         .with_stat(stats::familiar_stone_form)
         .with_states(StateRow::always(State::INVULNERABLE.union(State::STUNNED))),
-    effect!(dispellable_debuff, VISAGE_ARMOR_REDUCTION).with_stat(stats::armor_reduction),
+    dispellable_debuff(
+            EffectId::VISAGE_ARMOR_REDUCTION.0,
+            "modifier_visage_armor_reduction",
+        )
+        .with_stat(stats::armor_reduction),
 ];
-
 const ABILITY_DATA: [&AbilityData; data::ABILITY_ROWS.len() + 2] = {
     let mut out = [&AbilityData::DEFAULT; data::ABILITY_ROWS.len() + 2];
     let mut i = 0;
@@ -126,7 +131,6 @@ const ABILITY_DATA: [&AbilityData; data::ABILITY_ROWS.len() + 2] = {
     out[data::ABILITY_ROWS.len() + 1] = &VISAGE_SUMMON_FAMILIARS_RECALL;
     out
 };
-
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,
     abilities: &[
