@@ -215,3 +215,5 @@ pub const KUNKKA: kit_calls::kunkka::Calls = kit_calls::kunkka::Calls {
     teardown_kunkka: <World as crate::kunkka::KunkkaKit>::teardown_kunkka,
     tick_kunkka: <World as crate::kunkka::KunkkaKit>::tick_kunkka,
 };
+
+pub const FALL_HOOKS: &[dotaoss_sim::game::FallHook] = &[];

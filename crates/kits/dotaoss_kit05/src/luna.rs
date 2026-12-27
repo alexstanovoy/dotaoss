@@ -334,7 +334,6 @@ impl World {
             self.perform_instant_attack(InstantAttackSpec {
                 fixed_damage_override: Some(Damage::fixed(chain.damage)),
                 item_potency: Some(chain.item_potency),
-                inflictor: Some(MOON_GLAIVE),
                 can_miss: false,
                 no_crit: true,
                 no_lifesteal: true,

@@ -1612,7 +1612,7 @@ fn flaming_lasso_primal_roar_and_nether_strike_emit_non_piercing_magical_hits() 
             .world
             .hits
             .iter()
-            .filter(|h| h.target == fx.foe && h.inflictor == Some(Inflictor::Ability(ability)))
+            .filter(|h| h.target == fx.foe && h.inflictor() == Some(Inflictor::Ability(ability)))
             .copied()
             .collect();
         assert!(!matching.is_empty(), "{ability:?} must queue a damage hit");

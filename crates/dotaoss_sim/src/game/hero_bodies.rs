@@ -94,6 +94,15 @@ impl World {
     }
 
     /// Evaluates [`dotaoss_core::is_hero`] (`Real`, `Considered`, or `Shaped`) for `entity`.
+    ///
+    /// Important distinction on illusions:
+    /// - `matches_hero(entity, HeroTest::Considered)` **excludes** illusions (non-illusion heroes
+    ///   and creep-heroes only).
+    /// - [`Self::is_considered_hero`] / [`Self::is_hero_or_creep_hero`] **includes** illusions
+    ///   (and `TargetDummy`, via [`Self::is_hero`]).
+    ///
+    /// Never swap `is_considered_hero` for `matches_hero(..., HeroTest::Considered)` without
+    /// verifying illusion behavior for that rule.
     #[inline]
     pub fn matches_hero(&self, entity: Entity, test: HeroTest) -> bool {
         self.body_of(entity)
@@ -106,13 +115,16 @@ impl World {
         self.matches_hero(entity, HeroTest::Real)
     }
 
-    /// Dota's `IsConsideredHero`: hero bodies (including illusions) and creep-heroes.
+    /// Hero bodies (**including** illusions and `TargetDummy`, via [`Self::is_hero`]) plus
+    /// creep-heroes. Unlike [`HeroTest::Considered`], this returns `true` for illusions.
     #[inline]
     pub fn is_hero_or_creep_hero(&self, entity: Entity) -> bool {
         self.is_hero(entity) || self.is_creep_hero(entity)
     }
 
-    /// Alias matching Dota's `IsConsideredHero`: hero bodies (including illusions) and creep-heroes.
+    /// Legacy alias for [`Self::is_hero_or_creep_hero`]: **includes** illusions (unlike
+    /// [`HeroTest::Considered`], which excludes illusions). Check illusion semantics before
+    /// migrating a caller to `matches_hero(entity, HeroTest::Considered)`.
     #[inline]
     pub fn is_considered_hero(&self, entity: Entity) -> bool {
         self.is_hero_or_creep_hero(entity)

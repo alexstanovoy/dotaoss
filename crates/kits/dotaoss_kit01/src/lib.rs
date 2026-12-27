@@ -222,3 +222,5 @@ pub const BOUNTY_HUNTER: kit_calls::bounty_hunter::Calls = kit_calls::bounty_hun
         <World as crate::bounty_hunter::BountyHunterKit>::teardown_bounty_hunter,
     tick_bounty_hunter: <World as crate::bounty_hunter::BountyHunterKit>::tick_bounty_hunter,
 };
+
+pub const FALL_HOOKS: &[dotaoss_sim::game::FallHook] = &[];

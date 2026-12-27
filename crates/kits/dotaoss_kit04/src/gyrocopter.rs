@@ -186,7 +186,6 @@ impl World {
                 projectile_speed: Some(spd),
                 no_lifesteal: true,
                 no_crit: true,
-                inflictor: Some(dotaoss_proto::Inflictor::Ability(Ab::FLAK_CANNON)),
                 item_potency: Some(ItemPotency::from_percent(
                     r::FLAK_CANNON_EFFECTIVENESS_PCT as u8,
                 )),
@@ -464,7 +463,7 @@ impl World {
                         ..dotaoss_sim::game::systems::strike::InstantAttackSpec::with_procs(
                             owner,
                             victim,
-                            dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::FLAK_CANNON),
+                            dotaoss_core::Credit::Attack,
                         )
                     },
                 );

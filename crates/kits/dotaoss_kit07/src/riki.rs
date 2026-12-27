@@ -248,7 +248,7 @@ impl World {
             ..dotaoss_sim::game::systems::strike::InstantAttackSpec::with_procs(
                 caster,
                 target,
-                dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::TRICKS_OF_THE_TRADE),
+                dotaoss_core::Credit::Attack,
             )
         });
     }

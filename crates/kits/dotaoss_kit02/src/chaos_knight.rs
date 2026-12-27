@@ -921,14 +921,14 @@ impl World {
                 self.perform_instant_attack(InstantAttackSpec::with_procs(
                     caster,
                     enemy,
-                    dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::ARMAGEDDON),
+                    dotaoss_core::Credit::Attack,
                 ));
                 for &ill in &charge.illusions {
                     if self.alive(ill) {
                         self.perform_instant_attack(InstantAttackSpec::with_procs(
                             ill,
                             enemy,
-                            dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::ARMAGEDDON),
+                            dotaoss_core::Credit::Attack,
                         ));
                     }
                 }

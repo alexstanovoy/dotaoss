@@ -422,10 +422,9 @@ impl World {
         if amount == dotaoss_core::Damage::ZERO || self.is_spell_blocked(target, true) {
             return;
         }
-        let with = Some(Inflictor::Ability(AbilityId::SONIC_WAVE));
         let hit = Hit::spell_damage(
             source,
-            dotaoss_core::Credit::from_option(with, dotaoss_core::Credit::World),
+            dotaoss_core::Credit::Ability(AbilityId::SONIC_WAVE),
             target,
             amount,
             DamageKind::Pure,

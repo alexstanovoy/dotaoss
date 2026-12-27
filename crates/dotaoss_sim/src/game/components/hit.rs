@@ -12,9 +12,9 @@ use crate::game::{CastOrigin, Entity};
 pub struct Hit {
     /// Who dealt it. The handle may outlive the body.
     pub source: Option<Entity>,
-    /// The ability or item that dealt it, which also puts on what its
-    /// effect leaves. Absent for an attack's own blow.
-    pub inflictor: Option<Inflictor>,
+    /// Explicit non-default attribution for this blow. Wire [`Inflictor`] is derived via
+    /// [`Hit::inflictor`].
+    pub credit: Credit,
     pub target: Entity,
     /// Before amplification, armor and resistance.
     pub amount: Damage,
@@ -92,17 +92,16 @@ impl AttackShare {
 }
 
 impl Hit {
-    /// Attribution of this blow derived from its inflictor and attack/source provenance.
+    /// Explicit attribution stored on this blow.
     #[must_use]
     pub const fn credit(&self) -> Credit {
-        let fallback = if self.attack {
-            Credit::Attack
-        } else if self.source.is_some() {
-            Credit::Body
-        } else {
-            Credit::World
-        };
-        Credit::from_option(self.inflictor, fallback)
+        self.credit
+    }
+
+    /// Wire [`Inflictor`] projected from [`Self::credit`].
+    #[must_use]
+    pub const fn inflictor(&self) -> Option<Inflictor> {
+        self.credit.inflictor()
     }
 
     /// A spell's blow with standard defaults, requiring explicit [`Credit`], amplified by what
@@ -116,7 +115,7 @@ impl Hit {
     ) -> Self {
         Self {
             source,
-            inflictor: credit.inflictor(),
+            credit,
             target,
             amount: amount.into(),
             kind,
@@ -180,9 +179,9 @@ impl Hit {
     /// Keeps the amplification its caster had at the cast, for a spell of [`SNAPSHOT_AMP`].
     pub fn with_cast_amp(mut self, bp: i32) -> Self {
         assert!(
-            matches!(self.inflictor, Some(Inflictor::Ability(id)) if SNAPSHOT_AMP.contains(&id)),
+            matches!(self.inflictor(), Some(Inflictor::Ability(id)) if SNAPSHOT_AMP.contains(&id)),
             "{:?} reads its amplification as it lands",
-            self.inflictor
+            self.inflictor()
         );
         self.amp = AmpRule::Fixed(bp);
         self
@@ -273,7 +272,7 @@ impl Hit {
 
     /// The item whose pierce this blow is ([`Hit::pierce`]).
     pub const fn pierced_by(&self) -> Option<ItemId> {
-        if self.attack || self.inflictor.is_some() {
+        if self.attack || self.inflictor().is_some() {
             None
         } else {
             self.proc_item
@@ -387,6 +386,40 @@ impl Hit {
     pub const fn with_pierces_immunity(mut self, pierces_immunity: bool) -> Self {
         self.pierces_immunity = pierces_immunity;
         self
+    }
+}
+
+/// Explicit blow attribution hashes distinctly across every [`Credit`] variant.
+impl StateHash for Credit {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        match *self {
+            Self::Attack => fnv.u8(0),
+            Self::Ability(id) => {
+                fnv.u8(1);
+                id.state_hash(fnv);
+            }
+            Self::Item(id) => {
+                fnv.u8(2);
+                id.state_hash(fnv);
+            }
+            Self::MapRule(rule) => {
+                fnv.u8(3);
+                (rule as u8).state_hash(fnv);
+            }
+            Self::Body => fnv.u8(4),
+            Self::World => fnv.u8(5),
+        }
+    }
+}
+
+#[cfg(any(test, feature = "testing"))]
+impl Specimen for Credit {
+    fn low() -> Self {
+        Self::Attack
+    }
+
+    fn high() -> Self {
+        Self::World
     }
 }
 

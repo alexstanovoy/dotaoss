@@ -141,9 +141,7 @@ impl World {
         {
             return WENT_OFF;
         }
-        if (self.kind.get(uc.target) != Some(&UnitKind::Hero) && !self.is_creep_hero(uc.target))
-            || self.wears_illusion(uc.target)
-        {
+        if !self.matches_hero(uc.target, dotaoss_core::HeroTest::Considered) {
             self.dominate_enchant_creep(c, uc.target, uc.side, lvl);
         } else {
             self.slow_enchanted_hero(c, uc.target, lvl);
@@ -161,7 +159,7 @@ impl World {
         if self.is_anointed_zealot(on) {
             return false;
         }
-        if (kind == UnitKind::Hero || self.is_creep_hero(on)) && !self.wears_illusion(on) {
+        if self.matches_hero(on, dotaoss_core::HeroTest::Considered) {
             return !self.stats.get(on).is_some_and(|s| s.invulnerable);
         }
         if matches!(

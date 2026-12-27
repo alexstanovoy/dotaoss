@@ -46,7 +46,7 @@ const CEILINGS: [(&str, usize, usize); 29] = [
 
 /// Exact shrink-only ceiling on generated `KitCalls` dispatch rows across
 /// `crates/dotaoss_sim/src/game/systems/kit_calls/*.rs` so cross-kit hooks cannot silently grow.
-const KIT_CALLS_ROW_CEILING: usize = 1525;
+const KIT_CALLS_ROW_CEILING: usize = 1519;
 
 fn crates_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))

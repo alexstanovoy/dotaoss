@@ -63,6 +63,22 @@ pub(crate) mod game {
     mod tests;
 }
 
+const KIT_FALL_HOOKS: &[&[dotaoss_sim::game::FallHook]] = &[
+    dotaoss_kit01::FALL_HOOKS,
+    dotaoss_kit02::FALL_HOOKS,
+    dotaoss_kit03::FALL_HOOKS,
+    dotaoss_kit04::FALL_HOOKS,
+    dotaoss_kit05::FALL_HOOKS,
+    dotaoss_kit06::FALL_HOOKS,
+    dotaoss_kit07::FALL_HOOKS,
+    dotaoss_kit08::FALL_HOOKS,
+    dotaoss_kit09::FALL_HOOKS,
+    dotaoss_kit10::FALL_HOOKS,
+];
+const FALL_HOOK_COUNT: usize = dotaoss_sim::game::count_fall_hooks(KIT_FALL_HOOKS);
+static FALL_HOOKS: [dotaoss_sim::game::FallHook; FALL_HOOK_COUNT] =
+    dotaoss_sim::game::merged_fall_hooks(KIT_FALL_HOOKS);
+
 /// Complete hero kit function table assembled from `crates/kits/dotaoss_kit01..10`.
 pub static KITS: dotaoss_sim::KitCalls = dotaoss_sim::KitCalls {
     abaddon: dotaoss_kit01::ABADDON,
@@ -202,6 +218,7 @@ pub static KITS: dotaoss_sim::KitCalls = dotaoss_sim::KitCalls {
     witch_doctor: dotaoss_kit10::WITCH_DOCTOR,
     wraith_king: dotaoss_kit10::WRAITH_KING,
     zeus: dotaoss_kit10::ZEUS,
+    fall_hooks: &FALL_HOOKS,
     #[cfg(feature = "testing")]
     run_test_invariants: cfg!(test),
 };

@@ -539,7 +539,7 @@ impl Landed {
         riders.landed_flags |= blow.flags().bits();
         Self {
             source: blow.source,
-            inflictor: blow.inflictor,
+            inflictor: blow.inflictor(),
             target: blow.target,
             target_hp_before: hp,
             health_lost: Fixed::ZERO,
@@ -822,7 +822,7 @@ impl World {
             return 0;
         }
         self.partisans_brand_amp_bp(blow.source, blow.target)
-            .saturating_add(self.inflictor_spell_amp_bp(blow.source, blow.inflictor))
+            .saturating_add(self.inflictor_spell_amp_bp(blow.source, blow.inflictor()))
     }
 
     /// What the cast being dispatched binds into the blows and effects `source` leaves.
@@ -1090,7 +1090,7 @@ impl HitCx<'_> {
                 riders: blow.riders,
             });
         }
-        let hits_astral = blow.inflictor == Some(Inflictor::Ability(AbilityId::SANITY_ECLIPSE))
+        let hits_astral = blow.inflictor() == Some(Inflictor::Ability(AbilityId::SANITY_ECLIPSE))
             && on_it.is_some_and(|mods| {
                 mods.active()
                     .any(|h| h.kind.effect_id() == EffectId::ASTRAL_IMPRISONMENT_PRISON)
@@ -2349,7 +2349,7 @@ impl HitCx<'_> {
             Interceptor::FowlPlay => {
                 if !due.spared
                     && due.hp <= payment.lost
-                    && super::shadow_shaman::fowl_play_can_save(blow.inflictor)
+                    && super::shadow_shaman::fowl_play_can_save(blow.inflictor())
                     && !due.passives_broken
                     && self.trigger_fowl_play(target, stat.cooldown_rate_bp)
                 {
@@ -2459,7 +2459,7 @@ impl HitCx<'_> {
                     partner,
                     shared,
                     blow.kind,
-                    dotaoss_core::Credit::from_option(blow.inflictor, dotaoss_core::Credit::Body),
+                    dotaoss_core::Credit::from_option(blow.inflictor(), dotaoss_core::Credit::Body),
                 )
                 .with_effect(HitEffect::FlingShare)
                 .with_spares(blow.spares),
@@ -2803,7 +2803,7 @@ impl HitCx<'_> {
                         ..
                     } = held.kind
                     && burns
-                    && (!blow.spell || blow.inflictor != Some(Inflictor::Item(item)))
+                    && (!blow.spell || blow.inflictor() != Some(Inflictor::Item(item)))
                 {
                     let total = Modifier::damage_amount(*amount, held.damage_fraction)
                         .saturating_add(Damage::fixed(applied));
@@ -3984,7 +3984,8 @@ fn blocked_attack(
         let extra = i64::from(curve.health_factor(Fixed::ZERO, hp).raw)
             * i64::from(block.caster_max_hp_bp)
             / (i64::from(Fixed::ONE.raw) * i64::from(rules::NOMINAL_BP));
-        let penalty = if kinds.get(blow.target) == Some(&UnitKind::Hero) && !target.counts_as_melee
+        let penalty = if kinds.get(blow.target) == Some(&UnitKind::Hero)
+            && target.is_ranged(dotaoss_core::AttackForm::Counted)
         {
             block.ranged_penalty
         } else {
@@ -4228,7 +4229,7 @@ fn delay_promise_damage(
         ledger.lethal_damage = ledger.lethal_damage.saturating_add(raw);
         if blow.source.is_some() {
             ledger.attacker = blow.source;
-            ledger.inflictor = blow.inflictor;
+            ledger.inflictor = blow.inflictor();
         }
     }
     true
@@ -4367,7 +4368,7 @@ fn apply_hit_effect(blow: Hit, stats: &Table<Stats>, modifiers: &mut crate::game
                     Modifier::new(
                         ModifierKind::Shadowraze { stacks, slow_pct },
                         Some(caster),
-                        blow.inflictor,
+                        blow.inflictor(),
                         Some(ticks),
                     ),
                 );
@@ -4413,7 +4414,7 @@ fn frighten(
             Modifier::from_delta(
                 kind,
                 blow.source,
-                blow.inflictor,
+                blow.inflictor(),
                 Some(held.saturating_add(ticks).min(fear.most)),
             ),
         );
@@ -4436,7 +4437,7 @@ fn hold(
     );
     modifiers.put_raw(
         blow.target,
-        Modifier::new(kind, blow.source, blow.inflictor, Some(ticks)),
+        Modifier::new(kind, blow.source, blow.inflictor(), Some(ticks)),
     );
 }
 

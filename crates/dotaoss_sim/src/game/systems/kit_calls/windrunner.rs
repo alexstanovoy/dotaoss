@@ -19,7 +19,6 @@ pub struct Calls {
     pub end_powershot_flight: fn(&mut World, &PowershotArrow),
     pub on_ability_cast_windrunner: fn(&mut World, Entity, Ab),
     pub on_attack_landed_windrunner: fn(&mut World, Entity),
-    pub on_unit_death_windrunner: fn(&mut World, Entity),
     pub powershot_begins: fn(&mut World, CastCx) -> CastResult,
     pub powershot_during: fn(&mut World, Entity, Target) -> bool,
     pub powershot_fires: fn(&mut World, Entity, Target),
@@ -60,10 +59,6 @@ impl World {
     #[inline]
     pub fn on_attack_landed_windrunner(&mut self, a0: Entity) {
         (self.kits.windrunner.on_attack_landed_windrunner)(self, a0)
-    }
-    #[inline]
-    pub fn on_unit_death_windrunner(&mut self, a0: Entity) {
-        (self.kits.windrunner.on_unit_death_windrunner)(self, a0)
     }
     #[inline]
     pub fn powershot_begins(&mut self, a0: CastCx) -> CastResult {
@@ -116,9 +111,6 @@ pub const STUB: Calls = Calls {
     },
     on_attack_landed_windrunner: |_: &mut World, _: Entity| {
         panic!("kit call `windrunner::on_attack_landed_windrunner` invoked with stub KitCalls")
-    },
-    on_unit_death_windrunner: |_: &mut World, _: Entity| {
-        panic!("kit call `windrunner::on_unit_death_windrunner` invoked with stub KitCalls")
     },
     powershot_begins: |_: &mut World, _: CastCx| -> CastResult {
         panic!("kit call `windrunner::powershot_begins` invoked with stub KitCalls")

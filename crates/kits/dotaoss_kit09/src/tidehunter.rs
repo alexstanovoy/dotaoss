@@ -190,11 +190,10 @@ impl World {
     }
 
     fn push_anchor_hit(&mut self, c: Entity, t: Entity, dmg: i32, reactive: bool) {
-        let inf = Some(Inflictor::Ability(Ab::ANCHOR_SMASH));
         let share_bp = self.outgoing_damage_amp_bp(Some(c), Dmg::Physical);
         let base = Hit::attack_bonus(
             Some(c),
-            dotaoss_core::Credit::from_option(inf, dotaoss_core::Credit::Attack),
+            dotaoss_core::Credit::Ability(Ab::ANCHOR_SMASH),
             t,
             dmg,
             Dmg::Physical,
@@ -221,7 +220,6 @@ impl World {
             can_miss: false,
             roll_damage: true,
             bonus_flat_damage: bonus,
-            inflictor: Some(dotaoss_proto::Inflictor::Ability(Ab::ANCHOR_SMASH)),
             ..InstantAttackSpec::with_procs(
                 c,
                 v,

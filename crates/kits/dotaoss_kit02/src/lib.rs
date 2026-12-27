@@ -225,3 +225,5 @@ pub const DAZZLE: kit_calls::dazzle::Calls = kit_calls::dazzle::Calls {
     teardown_dazzle: <World as crate::dazzle::DazzleKit>::teardown_dazzle,
     tick_dazzle: <World as crate::dazzle::DazzleKit>::tick_dazzle,
 };
+
+pub const FALL_HOOKS: &[dotaoss_sim::game::FallHook] = &[];

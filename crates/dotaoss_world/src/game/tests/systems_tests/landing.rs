@@ -420,7 +420,7 @@ fn an_illusions_predator_bites_at_the_share_of_its_attacks() {
 fn shadow_realms_bonus_takes_partisans_brand_and_what_a_thief_adds() {
     let bonus = |f: &mut HeroTestFixture| {
         let mut swing = spell(f.hero, f.foe, 50, DamageKind::Physical).at_share(rules::NOMINAL_BP);
-        swing.inflictor = None;
+        swing.credit = dotaoss_core::Credit::Attack;
         swing.spell = false;
         swing.attack = true;
         swing.pierces = true;

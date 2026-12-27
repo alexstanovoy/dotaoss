@@ -186,7 +186,6 @@ impl World {
             self.perform_instant_attack(InstantAttackSpec {
                 damage_override: Some(scaled),
                 item_potency: Some(potency),
-                inflictor: Some(Inflictor::Ability(Ab::MIST_COIL)),
                 reveal_attacker: false,
                 hit_effect: HitEffect::MistCoilAttack,
                 no_cleave: true,

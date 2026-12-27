@@ -619,7 +619,6 @@ impl World {
             .then(|| self.grow_land_slow(proj.caster))
             .flatten();
 
-        let inflictor = Some(Inflictor::Ability(proj.ability));
         for enemy in self.enemy_area_targets(
             proj.caster,
             proj.dest,
@@ -633,21 +632,20 @@ impl World {
                 && self.stats.get(proj.caster).is_some()
             {
                 self.perform_instant_attack(InstantAttackSpec {
-                    inflictor,
                     roll_damage: true,
                     bonus_flat_damage: bonus_damage,
                     can_miss: false,
                     ..InstantAttackSpec::with_procs(
                         proj.caster,
                         enemy,
-                        dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::TINY_TREE_GRAB),
+                        dotaoss_core::Credit::Ability(proj.ability),
                     )
                 });
             } else {
                 self.hits.push_back(
                     Hit::spell_damage(
                         Some(proj.caster),
-                        dotaoss_core::Credit::from_option(inflictor, dotaoss_core::Credit::World),
+                        dotaoss_core::Credit::Ability(proj.ability),
                         enemy,
                         total_dmg,
                         Dk::Physical,

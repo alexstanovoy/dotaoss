@@ -262,7 +262,7 @@ impl World {
     /// of his side deals a unit in Soulbind is raised, whether the cast was repeated or not
     /// (measured on build 7029).
     pub fn raised_by_soulbind(&self, blow: &crate::game::Hit, bp: i32) -> i32 {
-        if blow.attack || blow.inflictor.is_none() {
+        if blow.attack || blow.inflictor().is_none() {
             return bp;
         }
         let bonus_pct = self

@@ -354,6 +354,21 @@ impl Stats {
         self.with_spell_amp(self.damage_amp_bp(kind))
     }
 
+    /// Whether this unit counts as ranged under `form`:
+    /// - [`AttackForm::Missile`]: attacks launch a missile (`projectile_speed.is_some()`).
+    /// - [`AttackForm::Counted`]: treated as ranged for item/mechanic scaling (`!counts_as_melee`).
+    ///
+    /// Vengeful Spirit (with unbroken Retribution) answers `true` for `Missile` and `false` for
+    /// `Counted`.
+    #[inline]
+    #[must_use]
+    pub const fn is_ranged(&self, form: dotaoss_core::AttackForm) -> bool {
+        match form {
+            dotaoss_core::AttackForm::Missile => self.projectile_speed.is_some(),
+            dotaoss_core::AttackForm::Counted => !self.counts_as_melee,
+        }
+    }
+
     /// Outgoing damage amplification of one kind, in basis points.
     pub fn damage_amp_bp(&self, kind: DamageKind) -> i32 {
         match kind {

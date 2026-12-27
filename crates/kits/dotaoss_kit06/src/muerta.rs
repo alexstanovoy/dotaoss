@@ -335,11 +335,7 @@ impl World {
             bonus_flat_damage: bonus_damage,
             roll_damage: true,
             projectile_speed: stats.projectile_speed,
-            ..InstantAttackSpec::with_procs(
-                attacker,
-                secondary,
-                dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::GUNSLINGER),
-            )
+            ..InstantAttackSpec::with_procs(attacker, secondary, dotaoss_core::Credit::Attack)
         });
         self.muerta.in_gunslinger = false;
     }

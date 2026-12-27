@@ -7,7 +7,7 @@ use dotaoss_core::{
     per_tick, point_along, rules,
 };
 use dotaoss_proto::{
-    AbilityId, DamageKind, EffectId, Fixed, Inflictor, RelocationCause, Target, UnitKind, Vec2,
+    AbilityId, DamageKind, EffectId, Fixed, Inflictor, RelocationCause, Target, Vec2,
 };
 use dotaoss_sim::game::area_scratch::AreaTargets;
 use dotaoss_sim::game::systems::cadence::{beats, period_of};
@@ -181,16 +181,13 @@ impl World {
                 };
                 self.place_unit(caster, slash_from, RelocationCause::Blink);
             }
-            let bonus = if self.kind.get(victim) == Some(&UnitKind::Hero) {
+            let bonus = if self.matches_hero(victim, dotaoss_core::HeroTest::Shaped) {
                 bonus_hero
             } else {
                 0
             };
             self.perform_instant_attack(InstantAttackSpec {
                 roll_damage: true,
-                inflictor: Some(dotaoss_proto::Inflictor::Ability(
-                    AbilityId::SLEIGHT_OF_FIST,
-                )),
                 item_potency: Some(dotaoss_core::ItemPotency::from_percent(effectiveness as u8)),
                 bonus_flat_damage: bonus,
                 ..InstantAttackSpec::with_procs(

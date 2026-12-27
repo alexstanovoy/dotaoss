@@ -17,7 +17,6 @@ pub struct Calls {
     pub copy_dead_shot_level: fn(&mut World, Entity, Entity),
     pub dead_shot_impact: fn(&mut World, Entity, TrackingProjectile),
     pub maybe_trigger_gunslinger: fn(&mut World, Entity, Entity),
-    pub on_hero_death_muerta: fn(&mut World, &crate::game::FallenBody, Option<Entity>),
     pub spectral_slug_impact: fn(&mut World, TrackingProjectile),
     pub take_dead_shot_aim: fn(&mut World, Entity, Entity) -> (usize, Option<Vec2>),
     pub teardown_muerta: fn(&mut World, Entity, bool, bool),
@@ -53,10 +52,6 @@ impl World {
     #[inline]
     pub fn maybe_trigger_gunslinger(&mut self, a0: Entity, a1: Entity) {
         (self.kits.muerta.maybe_trigger_gunslinger)(self, a0, a1)
-    }
-    #[inline]
-    pub fn on_hero_death_muerta(&mut self, a0: &crate::game::FallenBody, a1: Option<Entity>) {
-        (self.kits.muerta.on_hero_death_muerta)(self, a0, a1)
     }
     #[inline]
     pub fn spectral_slug_impact(&mut self, a0: TrackingProjectile) {
@@ -102,9 +97,6 @@ pub const STUB: Calls = Calls {
     },
     maybe_trigger_gunslinger: |_: &mut World, _: Entity, _: Entity| {
         panic!("kit call `muerta::maybe_trigger_gunslinger` invoked with stub KitCalls")
-    },
-    on_hero_death_muerta: |_: &mut World, _: &crate::game::FallenBody, _: Option<Entity>| {
-        panic!("kit call `muerta::on_hero_death_muerta` invoked with stub KitCalls")
     },
     spectral_slug_impact: |_: &mut World, _: TrackingProjectile| {
         panic!("kit call `muerta::spectral_slug_impact` invoked with stub KitCalls")

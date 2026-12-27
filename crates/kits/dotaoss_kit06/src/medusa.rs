@@ -133,11 +133,7 @@ impl World {
                 proc_modifiers,
                 roll_damage: true,
                 projectile_speed: Some(speed),
-                ..InstantAttackSpec::with_procs(
-                    attacker,
-                    target,
-                    dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::SPLIT_SHOT),
-                )
+                ..InstantAttackSpec::with_procs(attacker, target, dotaoss_core::Credit::Attack)
             });
         }
     }

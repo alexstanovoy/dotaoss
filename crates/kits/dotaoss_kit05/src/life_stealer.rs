@@ -747,7 +747,7 @@ impl World {
             self.perform_instant_attack(InstantAttackSpec::with_procs(
                 link.caster,
                 link.host,
-                dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::INFEST),
+                dotaoss_core::Credit::Attack,
             ));
         }
         link.remaining_ticks = link.remaining_ticks.saturating_sub(1);

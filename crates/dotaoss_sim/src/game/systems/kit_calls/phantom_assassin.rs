@@ -14,7 +14,6 @@ pub struct Calls {
     pub cast_fan_of_knives: fn(&mut World, CastCx) -> CastResult,
     pub cast_phantom_strike: fn(&mut World, CastCx) -> CastResult,
     pub cast_stifling_dagger: fn(&mut World, CastCx) -> CastResult,
-    pub on_hero_death_phantom_assassin: fn(&mut World, &crate::game::FallenBody, Option<Entity>),
     pub settle_mark_of_death: fn(&mut World, Entity, Entity, bool, bool),
     pub stifling_dagger_impact: fn(&mut World, TrackingProjectile),
     pub teardown_phantom_assassin: fn(&mut World, Entity, bool),
@@ -41,14 +40,6 @@ impl World {
     #[inline]
     pub fn cast_stifling_dagger(&mut self, a0: CastCx) -> CastResult {
         (self.kits.phantom_assassin.cast_stifling_dagger)(self, a0)
-    }
-    #[inline]
-    pub fn on_hero_death_phantom_assassin(
-        &mut self,
-        a0: &crate::game::FallenBody,
-        a1: Option<Entity>,
-    ) {
-        (self.kits.phantom_assassin.on_hero_death_phantom_assassin)(self, a0, a1)
     }
     #[inline]
     pub fn settle_mark_of_death(&mut self, a0: Entity, a1: Entity, a2: bool, a3: bool) {
@@ -84,13 +75,6 @@ pub const STUB: Calls = Calls {
     },
     cast_stifling_dagger: |_: &mut World, _: CastCx| -> CastResult {
         panic!("kit call `phantom_assassin::cast_stifling_dagger` invoked with stub KitCalls")
-    },
-    on_hero_death_phantom_assassin: |_: &mut World,
-                                     _: &crate::game::FallenBody,
-                                     _: Option<Entity>| {
-        panic!(
-            "kit call `phantom_assassin::on_hero_death_phantom_assassin` invoked with stub KitCalls"
-        )
     },
     settle_mark_of_death: |_: &mut World, _: Entity, _: Entity, _: bool, _: bool| {
         panic!("kit call `phantom_assassin::settle_mark_of_death` invoked with stub KitCalls")

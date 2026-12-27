@@ -458,11 +458,7 @@ impl World {
             self.perform_instant_attack_with_effect(
                 InstantAttackSpec {
                     projectile_speed: Some(rules::units(speed)),
-                    ..InstantAttackSpec::with_procs(
-                        by,
-                        target,
-                        dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::FERVOR),
-                    )
+                    ..InstantAttackSpec::with_procs(by, target, dotaoss_core::Credit::Attack)
                 },
                 HitEffect::FervorShard,
             );

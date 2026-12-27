@@ -542,7 +542,7 @@ impl World {
             );
             let blow = Hit::spell_damage(
                 Some(caster),
-                dotaoss_core::Credit::from_option(inf, dotaoss_core::Credit::World),
+                dotaoss_core::Credit::Ability(ab),
                 target,
                 dmg,
                 DamageKind::Physical,

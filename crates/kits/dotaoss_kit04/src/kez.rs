@@ -753,9 +753,8 @@ impl World {
             let mut attack = dotaoss_sim::game::systems::strike::InstantAttackSpec::with_procs(
                 slash.owner,
                 victim,
-                dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::ECHO_SLASH),
+                dotaoss_core::Credit::Ability(Ab::ECHO_SLASH),
             );
-            attack.inflictor = Some(dotaoss_proto::Inflictor::Ability(Ab::ECHO_SLASH));
             attack.no_cleave = true;
             attack.damage_scale_bp = echo_scale_bp as u16;
             attack.post_scale_bonus_damage = base_damage;

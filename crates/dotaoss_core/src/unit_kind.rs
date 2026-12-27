@@ -19,7 +19,10 @@ use crate::{AttackClass, PriorityOrder, TargetClass, rules};
 pub enum HeroTest {
     /// Heroes, clones, and Lone Druid's Spirit Bear (bounty charges, Consecrated Wraps, cleave).
     Real,
-    /// Also Warlock's Golem, Brewlings, and Familiars (Linken's Sphere, Lotus Orb, lifesteal, BoT).
+    /// Non-illusion heroes and creep-heroes (Warlock's Golem, Brewlings, Familiars).
+    ///
+    /// Note: unlike `World::is_considered_hero` (which includes illusions for legacy callers),
+    /// `HeroTest::Considered` excludes illusions (`!body.illusion`).
     Considered,
     /// Any hero body, illusions included.
     Shaped,
@@ -64,9 +67,11 @@ pub enum Credit {
     Ability(AbilityId),
     /// Attributed to an item.
     Item(ItemId),
+    /// Attributed to a map rule (fountain aura, tower guard, glyph, backdoor, outpost guard).
+    MapRule(dotaoss_proto::MapRuleSource),
     /// Attributed directly to a unit body without a specific spell or item.
     Body,
-    /// Attributed to a map/world rule (or synthetic test blow).
+    /// Attributed to the environment/world without a unit body (or a synthetic test blow).
     World,
 }
 
@@ -77,17 +82,18 @@ impl Credit {
         match self {
             Self::Ability(id) => Some(Inflictor::Ability(id)),
             Self::Item(id) => Some(Inflictor::Item(id)),
+            Self::MapRule(rule) => Some(Inflictor::MapRule(rule)),
             Self::Attack | Self::Body | Self::World => None,
         }
     }
 
-    /// Converts a known [`Inflictor`] into its corresponding [`Credit`].
+    /// Converts a known [`Inflictor`] into its corresponding [`Credit`] losslessly.
     #[must_use]
     pub const fn from_inflictor(inflictor: Inflictor) -> Self {
         match inflictor {
             Inflictor::Ability(id) => Self::Ability(id),
             Inflictor::Item(id) => Self::Item(id),
-            Inflictor::MapRule(_) => Self::World,
+            Inflictor::MapRule(rule) => Self::MapRule(rule),
         }
     }
 
@@ -594,6 +600,16 @@ mod hit_seam_tests {
         assert_eq!(
             Credit::Item(ItemId::HEART).inflictor(),
             Some(Inflictor::Item(ItemId::HEART))
+        );
+        assert_eq!(
+            Credit::MapRule(dotaoss_proto::MapRuleSource::FountainAura).inflictor(),
+            Some(Inflictor::MapRule(
+                dotaoss_proto::MapRuleSource::FountainAura
+            ))
+        );
+        assert_eq!(
+            Credit::from_inflictor(Inflictor::MapRule(dotaoss_proto::MapRuleSource::Fortified)),
+            Credit::MapRule(dotaoss_proto::MapRuleSource::Fortified)
         );
         assert_eq!(Credit::Attack.inflictor(), None);
         assert_eq!(Credit::Body.inflictor(), None);

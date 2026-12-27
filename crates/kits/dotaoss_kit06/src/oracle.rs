@@ -462,10 +462,8 @@ impl World {
                 ..Hit::spell_damage(
                     ledger.attacker.or(caster),
                     dotaoss_core::Credit::from_option(
-                        ledger
-                            .inflictor
-                            .or(Some(Inflictor::Ability(AbilityId::FALSE_PROMISE))),
-                        dotaoss_core::Credit::World,
+                        ledger.inflictor,
+                        dotaoss_core::Credit::Ability(AbilityId::FALSE_PROMISE),
                     ),
                     target,
                     Fixed {

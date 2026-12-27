@@ -15,7 +15,6 @@ pub struct Calls {
     pub cast_nether_swap: fn(&mut World, CastCx) -> CastResult,
     pub cast_wave_of_terror: fn(&mut World, CastCx) -> CastResult,
     pub magic_missile_impact: fn(&mut World, TrackingProjectile),
-    pub mark_retribution_on_fall: fn(&mut World, &crate::game::FallenBody, Option<Entity>),
     pub on_hero_death_vengefulspirit:
         fn(&mut World, &crate::game::FallenBody, Option<crate::game::Transform>),
     pub on_wave_of_terror_hit_hero: fn(&mut World, Entity, Entity),
@@ -45,10 +44,6 @@ impl World {
     #[inline]
     pub fn magic_missile_impact(&mut self, a0: TrackingProjectile) {
         (self.kits.vengefulspirit.magic_missile_impact)(self, a0)
-    }
-    #[inline]
-    pub fn mark_retribution_on_fall(&mut self, a0: &crate::game::FallenBody, a1: Option<Entity>) {
-        (self.kits.vengefulspirit.mark_retribution_on_fall)(self, a0, a1)
     }
     #[inline]
     pub fn on_hero_death_vengefulspirit(
@@ -96,9 +91,6 @@ pub const STUB: Calls = Calls {
     },
     magic_missile_impact: |_: &mut World, _: TrackingProjectile| {
         panic!("kit call `vengefulspirit::magic_missile_impact` invoked with stub KitCalls")
-    },
-    mark_retribution_on_fall: |_: &mut World, _: &crate::game::FallenBody, _: Option<Entity>| {
-        panic!("kit call `vengefulspirit::mark_retribution_on_fall` invoked with stub KitCalls")
     },
     on_hero_death_vengefulspirit:
         |_: &mut World, _: &crate::game::FallenBody, _: Option<crate::game::Transform>| {

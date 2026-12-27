@@ -215,7 +215,6 @@ impl World {
             projectile_speed: Some(speed),
             projectile_origin: Some(origin),
             hit_effect: HitEffect::GlaivesOfWisdom { level, bounce_left },
-            inflictor: Some(Inflictor::Ability(AbilityId::GLAIVES_OF_WISDOM)),
             ..InstantAttackSpec::plain(
                 by,
                 target,

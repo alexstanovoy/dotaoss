@@ -42,8 +42,6 @@ pub const VENGEFULSPIRIT: kit_calls::vengefulspirit::Calls = kit_calls::vengeful
     cast_nether_swap: <World as crate::vengefulspirit::VengefulspiritKit>::cast_nether_swap,
     cast_wave_of_terror: <World as crate::vengefulspirit::VengefulspiritKit>::cast_wave_of_terror,
     magic_missile_impact: <World as crate::vengefulspirit::VengefulspiritKit>::magic_missile_impact,
-    mark_retribution_on_fall:
-        <World as crate::vengefulspirit::VengefulspiritKit>::mark_retribution_on_fall,
     on_hero_death_vengefulspirit:
         <World as crate::vengefulspirit::VengefulspiritKit>::on_hero_death_vengefulspirit,
     on_wave_of_terror_hit_hero:
@@ -153,7 +151,6 @@ pub const WINDRUNNER: kit_calls::windrunner::Calls = kit_calls::windrunner::Call
         <World as crate::windrunner::WindrunnerKit>::on_ability_cast_windrunner,
     on_attack_landed_windrunner:
         <World as crate::windrunner::WindrunnerKit>::on_attack_landed_windrunner,
-    on_unit_death_windrunner: <World as crate::windrunner::WindrunnerKit>::on_unit_death_windrunner,
     powershot_begins: <World as crate::windrunner::WindrunnerKit>::powershot_begins,
     powershot_during: <World as crate::windrunner::WindrunnerKit>::powershot_during,
     powershot_fires: <World as crate::windrunner::WindrunnerKit>::powershot_fires,
@@ -249,3 +246,27 @@ pub const ZEUS: kit_calls::zeus::Calls = kit_calls::zeus::Calls {
     pulse_zeus: <World as crate::zeus::ZeusKit>::pulse_zeus,
     toggle_lightning_hands: <World as crate::zeus::ZeusKit>::toggle_lightning_hands,
 };
+
+pub const FALL_HOOKS: &[dotaoss_sim::game::FallHook] = &[
+    dotaoss_sim::game::FallHook {
+        stage: dotaoss_sim::game::FallStage::KillCredit,
+        place: 100,
+        run: |world, died| {
+            <World as crate::windrunner::WindrunnerKit>::on_unit_death_windrunner(
+                world,
+                died.victim.body,
+            );
+        },
+    },
+    dotaoss_sim::game::FallHook {
+        stage: dotaoss_sim::game::FallStage::KillCredit,
+        place: 300,
+        run: |world, died| {
+            <World as crate::vengefulspirit::VengefulspiritKit>::mark_retribution_on_fall(
+                world,
+                died.victim,
+                died.killer,
+            );
+        },
+    },
+];

@@ -194,7 +194,6 @@ impl World {
             self.bleed_hit(owner, target, ruptured);
         }
         self.perform_instant_attack(dotaoss_sim::game::InstantAttackSpec {
-            inflictor: Some(dotaoss_proto::Inflictor::Ability(Ab::KAZURAI_KATANA)),
             ..dotaoss_sim::game::InstantAttackSpec::with_procs(
                 owner,
                 target,
@@ -274,10 +273,9 @@ impl World {
             let mut slash = dotaoss_sim::game::systems::strike::InstantAttackSpec::with_procs(
                 owner,
                 victim,
-                dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::RAPTOR_DANCE),
+                dotaoss_core::Credit::Ability(Ab::RAPTOR_DANCE),
             );
             slash.damage_override = Some(damage.saturating_add(i32::try_from(share).unwrap_or(0)));
-            slash.inflictor = Some(dotaoss_proto::Inflictor::Ability(Ab::RAPTOR_DANCE));
             slash.no_cleave = true;
             self.perform_instant_attack(slash);
         }
@@ -405,7 +403,6 @@ impl World {
             self.perform_instant_attack(dotaoss_sim::game::InstantAttackSpec {
                 fixed_damage_override: Some(blow.dealt_damage.percent(echo_pct)),
                 item_potency: Some(dotaoss_core::ItemPotency::from_bp(potency as u16)),
-                inflictor: falcon,
                 can_miss: false,
                 ..dotaoss_sim::game::InstantAttackSpec::with_procs(
                     kez,
@@ -506,10 +503,9 @@ impl World {
         if extra <= Fixed::ZERO {
             return;
         }
-        let inflictor = Some(dotaoss_proto::Inflictor::Ability(Ab::SHODO_SAI));
         let mut hit = dotaoss_sim::game::Hit::spell_damage(
             Some(kez),
-            dotaoss_core::Credit::from_option(inflictor, dotaoss_core::Credit::World),
+            dotaoss_core::Credit::Ability(Ab::SHODO_SAI),
             target,
             extra,
             DamageKind::Pure,

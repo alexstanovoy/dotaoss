@@ -615,7 +615,7 @@ impl World {
             ..InstantAttackSpec::with_procs(
                 strike.caster,
                 strike.target,
-                dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::GEMINATE_ATTACK),
+                dotaoss_core::Credit::Attack,
             )
         });
     }

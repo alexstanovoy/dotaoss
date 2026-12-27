@@ -10,8 +10,8 @@ use dotaoss_core::{
     move_towards,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, Inflictor, RelocationCause, Team, Ticks,
-    UnitKind, Vec2,
+    AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, RelocationCause, Team, Ticks, UnitKind,
+    Vec2,
 };
 use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::specialist::AttackPrd;
@@ -100,11 +100,7 @@ impl World {
             damage_override: Some(scaled),
             bonus_flat_damage: base_dmg,
             reveal_attacker: false,
-            ..InstantAttackSpec::with_procs(
-                owner,
-                on,
-                dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::STIFLING_DAGGER),
-            )
+            ..InstantAttackSpec::with_procs(owner, on, dotaoss_core::Credit::Attack)
         });
     }
 
@@ -258,10 +254,9 @@ impl World {
                     dmg = dmg.min(ring.max_damage);
                 }
                 if dmg > 0 {
-                    let inf = Some(Inflictor::Ability(Ab::FAN_OF_KNIVES));
                     let mut hit = Hit::spell_damage(
                         Some(ring.owner),
-                        dotaoss_core::Credit::from_option(inf, dotaoss_core::Credit::World),
+                        dotaoss_core::Credit::Ability(Ab::FAN_OF_KNIVES),
                         enemy,
                         dmg,
                         DamageKind::Physical,

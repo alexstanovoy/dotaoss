@@ -69,8 +69,6 @@ pub const PHANTOM_ASSASSIN: kit_calls::phantom_assassin::Calls =
             <World as crate::phantom_assassin::PhantomAssassinKit>::cast_phantom_strike,
         cast_stifling_dagger:
             <World as crate::phantom_assassin::PhantomAssassinKit>::cast_stifling_dagger,
-        on_hero_death_phantom_assassin:
-            <World as crate::phantom_assassin::PhantomAssassinKit>::on_hero_death_phantom_assassin,
         settle_mark_of_death:
             <World as crate::phantom_assassin::PhantomAssassinKit>::settle_mark_of_death,
         stifling_dagger_impact:
@@ -258,3 +256,15 @@ pub const RINGMASTER: kit_calls::ringmaster::Calls = kit_calls::ringmaster::Call
     tick_ringmaster: <World as crate::ringmaster::RingmasterKit>::tick_ringmaster,
     track_strongman_tonic: <World as crate::ringmaster::RingmasterKit>::track_strongman_tonic,
 };
+
+pub const FALL_HOOKS: &[dotaoss_sim::game::FallHook] = &[dotaoss_sim::game::FallHook {
+    stage: dotaoss_sim::game::FallStage::KillCredit,
+    place: 200,
+    run: |world, died| {
+        <World as crate::phantom_assassin::PhantomAssassinKit>::on_hero_death_phantom_assassin(
+            world,
+            died.victim,
+            died.killer,
+        );
+    },
+}];

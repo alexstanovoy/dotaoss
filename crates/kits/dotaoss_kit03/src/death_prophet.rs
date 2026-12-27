@@ -387,10 +387,9 @@ impl World {
                     let roll = |n| self.rng.global(Purpose::DamageRoll).below(n);
                     let dmg = sp.on_hit(st, tpos, roll);
                     if dmg > Damage::ZERO {
-                        let inf = Some(Inflictor::Ability(sp.ability()));
                         let hit = Hit::spell_damage(
                             Some(own),
-                            dotaoss_core::Credit::from_option(inf, dotaoss_core::Credit::World),
+                            dotaoss_core::Credit::Ability(sp.ability()),
                             t,
                             dmg,
                             Dk::Physical,

@@ -290,11 +290,7 @@ impl World {
         let pct = self.lv_int(caster, &HOODWINK_ACORN_SHOT_V.base_damage_pct, lvl);
         let scale_bp = ((i64::from(pct) * i64::from(rules::NOMINAL_BP)) / 100)
             .clamp(0, i64::from(u16::MAX)) as u16;
-        let mut spec = InstantAttackSpec::with_procs(
-            caster,
-            victim,
-            dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::HOODWINK_ACORN_SHOT),
-        );
+        let mut spec = InstantAttackSpec::with_procs(caster, victim, dotaoss_core::Credit::Attack);
         spec.roll_damage = true;
         spec.post_scale_bonus_damage = bonus;
         spec.damage_scale_bp = scale_bp;

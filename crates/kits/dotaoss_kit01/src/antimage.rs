@@ -127,7 +127,6 @@ impl World {
         let missing = (max_mp - cur_mp).max(Fixed::ZERO);
         let dmg = missing * self.lv_fixed(caster, &MV_V.mana_void_damage_per_mana, lvl);
         let source = Some(caster);
-        let inflictor = Some(Inflictor::Ability(Ab::MANA_VOID));
         let enemies =
             self.enemy_area_targets(caster, uc.to, dotaoss_sim::game::Radius::aoe(radius), true);
         for enemy in enemies {
@@ -141,7 +140,7 @@ impl World {
             if dmg > Fixed::ZERO {
                 self.hits.push_back(Hit::spell_damage(
                     source,
-                    dotaoss_core::Credit::from_option(inflictor, dotaoss_core::Credit::World),
+                    dotaoss_core::Credit::Ability(Ab::MANA_VOID),
                     enemy,
                     dmg,
                     DamageKind::Magical,

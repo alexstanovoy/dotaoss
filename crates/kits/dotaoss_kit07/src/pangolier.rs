@@ -128,11 +128,7 @@ impl World {
         let hero_atk = self.stats.get(caster).map_or(0, |s| s.damage);
         let slash_dmg = (base_dmg + (hero_atk * atk_pct) / 100).max(1);
         let potency = self.lv_int(caster, &d.potency, lvl).clamp(0, 100) as u8;
-        let mut spec = InstantAttackSpec::with_procs(
-            caster,
-            enemy,
-            dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::SWASHBUCKLE),
-        );
+        let mut spec = InstantAttackSpec::with_procs(caster, enemy, dotaoss_core::Credit::Attack);
         spec.damage_override = Some(slash_dmg);
         spec.damage_scale_bp = scale_bp;
         spec.item_potency = Some(ItemPotency::from_percent(potency));

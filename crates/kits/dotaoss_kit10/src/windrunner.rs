@@ -682,14 +682,13 @@ impl World {
             && self.is_non_illusion_hero(target)
             && !self.blocks_instant_effect(target, false)
         {
-            let inflictor = Some(Inflictor::Ability(ability));
             let effect = HitEffect::ExecuteBelowHealth {
                 percent: execute_pct,
             };
             self.hits.push_back(
                 Hit::spell_damage(
                     source,
-                    dotaoss_core::Credit::from_option(inflictor, dotaoss_core::Credit::World),
+                    dotaoss_core::Credit::Ability(ability),
                     target,
                     damage,
                     Dk::Magical,
@@ -801,7 +800,7 @@ impl World {
                 let mut spec = InstantAttackSpec::with_procs(
                     ff.caster,
                     ff.target,
-                    dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::FOCUSFIRE),
+                    dotaoss_core::Credit::Attack,
                 );
                 spec.damage_scale_bp = damage_scale_bp;
                 spec.item_potency = Some(dotaoss_core::ItemPotency::from_percent(self.lv_int(

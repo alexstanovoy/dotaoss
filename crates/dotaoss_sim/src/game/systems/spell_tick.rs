@@ -268,6 +268,9 @@ impl World {
             crate::game::PushPhase::ReboundDash { .. } => self.tick_rebound_dash(on, at, push),
             crate::game::PushPhase::Grip { .. } => self.tick_grip(on, push),
             crate::game::PushPhase::Arc { .. } => self.tick_arc(on, push),
+            crate::game::PushPhase::Chase { .. }
+            | crate::game::PushPhase::Steered { .. }
+            | crate::game::PushPhase::Orbit { .. } => self.tick_along_push(on, at, push),
             crate::game::PushPhase::Ground => {
                 if self.tick_grapple_push(on, at, push) {
                     return;
@@ -400,7 +403,7 @@ impl World {
             self.perform_instant_attack(super::strike::InstantAttackSpec::with_procs(
                 owner,
                 pull.target,
-                dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::GRAPPLING_CLAW),
+                dotaoss_core::Credit::Attack,
             ));
         }
     }

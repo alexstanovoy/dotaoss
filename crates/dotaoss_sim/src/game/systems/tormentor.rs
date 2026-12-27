@@ -380,12 +380,11 @@ impl World {
         if share_raw <= 0 {
             return;
         }
-        let inf = Some(Inflictor::Ability(AbilityId::MINIBOSS_RADIANCE));
         for target in targets {
             self.hits.push_back(
                 Hit::spell_damage(
                     Some(unit),
-                    dotaoss_core::Credit::from_option(inf, dotaoss_core::Credit::World),
+                    dotaoss_core::Credit::Ability(AbilityId::MINIBOSS_RADIANCE),
                     target,
                     Fixed { raw: share_raw },
                     DamageKind::Magical,
@@ -461,7 +460,7 @@ impl World {
             }
             let center = self.pos(tormentor).unwrap_or(blow.at);
             let (heroes, illusions) = self.tormentor_reflect_targets(center, radius, blow.source);
-            let inflictor = Some(Inflictor::Ability(AbilityId::MINIBOSS_REFLECT));
+            let credit = dotaoss_core::Credit::Ability(AbilityId::MINIBOSS_REFLECT);
             if heroes.is_empty()
                 && let Some(attacker) = blow.source
                 && self.alive(attacker)
@@ -476,7 +475,7 @@ impl World {
             {
                 let mut kill = Hit::spell_damage(
                     Some(tormentor),
-                    dotaoss_core::Credit::from_option(inflictor, dotaoss_core::Credit::World),
+                    credit,
                     attacker,
                     hp,
                     dotaoss_proto::DamageKind::Pure,
@@ -504,7 +503,7 @@ impl World {
                         hero,
                         share,
                         blow.kind,
-                        dotaoss_core::Credit::from_option(inflictor, dotaoss_core::Credit::Body),
+                        credit,
                     ));
                 }
             }
@@ -518,7 +517,7 @@ impl World {
                         ill,
                         illusion_share,
                         blow.kind,
-                        dotaoss_core::Credit::from_option(inflictor, dotaoss_core::Credit::Body),
+                        credit,
                     ));
                 }
             }

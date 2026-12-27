@@ -258,11 +258,7 @@ impl World {
             self.perform_instant_attack(InstantAttackSpec {
                 roll_damage: true,
                 reveal_attacker: true,
-                ..InstantAttackSpec::with_procs(
-                    jugg,
-                    target,
-                    dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::OMNISLASH),
-                )
+                ..InstantAttackSpec::with_procs(jugg, target, dotaoss_core::Credit::Attack)
             });
         }
         let next_tick = self.tick + self.jugg_attack_interval_ticks(jugg, rate_milli);
@@ -321,11 +317,7 @@ impl World {
         self.perform_instant_attack(InstantAttackSpec {
             roll_damage: true,
             reveal_attacker: true,
-            ..InstantAttackSpec::with_procs(
-                jugg,
-                victim,
-                dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::OMNISLASH),
-            )
+            ..InstantAttackSpec::with_procs(jugg, victim, dotaoss_core::Credit::Attack)
         });
     }
 

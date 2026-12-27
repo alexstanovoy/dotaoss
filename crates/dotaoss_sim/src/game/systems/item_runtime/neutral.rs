@@ -30,7 +30,6 @@ pub use dotaoss_core::STONEFEATHER_SATCHEL;
 #[cfg(any(test, feature = "testing"))]
 pub const PSYCHIC_HEADBAND: ItemId = ItemId(182);
 pub const SAFETY_BUBBLE: ItemId = ItemId(183);
-#[cfg(any(test, feature = "testing"))]
 pub const JIDI_POLLEN_BAG: ItemId = ItemId(185);
 pub const BRICK: ItemId = ItemId(186);
 pub const GUNPOWDER_GAUNTLETS: ItemId = ItemId(189);
@@ -1808,7 +1807,7 @@ impl World {
         let share_bp = self.outgoing_damage_amp_bp(by, kind);
         self.hits.push_back(Hit::attack_bonus(
             by,
-            dotaoss_core::Credit::from_option(with, dotaoss_core::Credit::Attack),
+            dotaoss_core::Credit::Item(GUNPOWDER_GAUNTLETS),
             victim,
             bonus,
             kind,
@@ -1836,7 +1835,7 @@ impl World {
                 }
                 self.hits.push_back(Hit::spell_damage(
                     by,
-                    dotaoss_core::Credit::from_option(with, dotaoss_core::Credit::World),
+                    dotaoss_core::Credit::Item(GUNPOWDER_GAUNTLETS),
                     foe,
                     magic_splash,
                     kind,
@@ -1896,7 +1895,6 @@ impl World {
         self.perform_instant_attack(crate::game::systems::strike::InstantAttackSpec {
             damage_scale_bp: scale_bp,
             projectile_speed,
-            inflictor: Some(Inflictor::Item(DEFIANT_SHELL)),
             ..crate::game::systems::strike::InstantAttackSpec::with_procs(
                 defender,
                 attacker,

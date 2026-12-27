@@ -74,8 +74,9 @@ impl World {
         self.strike(c, on, &st);
         let mut tagged = false;
         for hit in self.hits.iter_mut().skip(hits_before) {
-            if hit.attack && hit.source == Some(c) && hit.target == on && hit.inflictor.is_none() {
-                hit.inflictor = Some(Inflictor::Ability(AbilityId::SALTWATER_SHIV));
+            if hit.attack && hit.source == Some(c) && hit.target == on && hit.inflictor().is_none()
+            {
+                hit.credit = dotaoss_core::Credit::Ability(AbilityId::SALTWATER_SHIV);
                 tagged = true;
                 break;
             }

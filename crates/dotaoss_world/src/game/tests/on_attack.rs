@@ -16,7 +16,7 @@ fn swing_laying(by: Entity, on: Entity, item: ItemId) -> Hit {
         proc: None,
         blockable_source_team: None,
         source: Some(by),
-        inflictor: None,
+        credit: dotaoss_core::Credit::Attack,
         target: on,
         amount: 100.into(),
         kind: DamageKind::Physical,

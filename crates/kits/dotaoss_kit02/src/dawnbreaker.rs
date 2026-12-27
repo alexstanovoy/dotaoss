@@ -703,11 +703,7 @@ impl World {
                 roll_damage: true,
                 bonus_flat_damage: bonus,
                 reveal_attacker: true,
-                ..InstantAttackSpec::with_procs(
-                    caster,
-                    victim,
-                    dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::STARBREAKER),
-                )
+                ..InstantAttackSpec::with_procs(caster, victim, dotaoss_core::Credit::Attack)
             });
             if self.alive(victim) {
                 self.put_stat_modifier(
@@ -749,11 +745,7 @@ impl World {
                 roll_damage: true,
                 bonus_flat_damage: bonus,
                 reveal_attacker: true,
-                ..InstantAttackSpec::with_procs(
-                    caster,
-                    victim,
-                    dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::STARBREAKER),
-                )
+                ..InstantAttackSpec::with_procs(caster, victim, dotaoss_core::Credit::Attack)
             });
             if self.alive(victim) {
                 self.put_stat_modifier(

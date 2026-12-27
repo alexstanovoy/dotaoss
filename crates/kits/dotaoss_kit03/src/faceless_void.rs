@@ -624,7 +624,7 @@ impl World {
                     ..InstantAttackSpec::with_procs(
                         dl.attacker,
                         dl.target,
-                        dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::TIME_LOCK),
+                        dotaoss_core::Credit::Attack,
                     )
                 });
             }

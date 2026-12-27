@@ -383,7 +383,6 @@ impl World {
             self.lay_flesh_golem_plague(u, target);
         }
         self.perform_instant_attack(InstantAttackSpec {
-            inflictor: Some(Inflictor::Ability(Ab::UNDYING_BITE)),
             roll_damage: true,
             bonus_flat_damage: self.lv_int(u, &d.damage, lvl),
             can_miss: false,

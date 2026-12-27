@@ -365,7 +365,7 @@ impl World {
                 ..InstantAttackSpec::with_procs(
                     channel.caster,
                     target,
-                    dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::BURNING_BARRAGE),
+                    dotaoss_core::Credit::Attack,
                 )
             });
         }

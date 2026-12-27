@@ -227,3 +227,5 @@ pub const URSA: kit_calls::ursa::Calls = kit_calls::ursa::Calls {
     on_attack_missed_ursa: <World as crate::ursa::UrsaKit>::on_attack_missed_ursa,
     tick_ursa: <World as crate::ursa::UrsaKit>::tick_ursa,
 };
+
+pub const FALL_HOOKS: &[dotaoss_sim::game::FallHook] = &[];

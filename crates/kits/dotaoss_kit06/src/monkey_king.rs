@@ -274,7 +274,6 @@ impl World {
             roll_damage: true,
             after_crit_bonus_damage: flat_dmg,
             min_crit_pct: crit_mult,
-            inflictor: Some(Inflictor::Ability(AbilityId::BOUNDLESS_STRIKE)),
             reveal_attacker: true,
             ..InstantAttackSpec::with_procs(
                 caster,
@@ -810,11 +809,7 @@ impl World {
         self.perform_instant_attack_with_effect(
             InstantAttackSpec {
                 damage_override: Some(stats.damage - owner_jingu + attack.jingu_bonus),
-                ..InstantAttackSpec::with_procs(
-                    owner,
-                    target,
-                    dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::WUKONGS_COMMAND),
-                )
+                ..InstantAttackSpec::with_procs(owner, target, dotaoss_core::Credit::Attack)
             },
             HitEffect::WukongSoldier {
                 at: attack.pos,

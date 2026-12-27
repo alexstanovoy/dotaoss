@@ -327,11 +327,7 @@ impl World {
             damage_scale_bp: damage_scale as u16,
             item_potency: Some(STINGER_ITEM_POTENCY),
             reveal_attacker: true,
-            ..InstantAttackSpec::with_procs(
-                caster,
-                v,
-                dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::SCORPION_STRIKE),
-            )
+            ..InstantAttackSpec::with_procs(caster, v, dotaoss_core::Credit::Attack)
         });
         let slow = self
             .laid_stat(EffectId::SCORPION_STRIKE_SLOW, caster, idx)

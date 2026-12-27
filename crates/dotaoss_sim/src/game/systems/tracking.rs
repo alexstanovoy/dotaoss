@@ -852,7 +852,6 @@ impl World {
                         self.perform_instant_attack(super::strike::InstantAttackSpec {
                             true_strike: true,
                             damage_override: Some(damage),
-                            inflictor: Some(dotaoss_proto::Inflictor::Ability(ability)),
                             ..super::strike::InstantAttackSpec::with_procs(
                                 proj.owner,
                                 victim,

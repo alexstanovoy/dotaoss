@@ -376,11 +376,7 @@ impl World {
             bonus_flat_damage: bonus_dmg,
             min_crit_pct: crit_mult,
             reveal_attacker: true,
-            ..InstantAttackSpec::with_procs(
-                caster,
-                on,
-                dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::WALRUS_PUNCH),
-            )
+            ..InstantAttackSpec::with_procs(caster, on, dotaoss_core::Credit::Attack)
         });
         self.set_orb_attack_cooldown(caster);
         self.apply_walrus_punch_control(caster, on, air_ticks);

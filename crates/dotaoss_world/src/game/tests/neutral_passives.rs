@@ -227,3 +227,77 @@ fn every_creep_dota_7_42_added_fights_a_hero_it_stands_beside() {
         );
     }
 }
+
+#[test]
+fn doom_devouring_piercing_neutrals_keeps_hero_attack_class_damage() {
+    use dotaoss_proto::{AbilityId, HeroId, Target, Team};
+
+    let run_case = |kind: NeutralKind| {
+        let mut fx = HeroTestFixture::new(HeroId::DOOM_BRINGER, 600);
+        fx.world.immortal_heroes = true;
+        fx.world.creeps_halted = true;
+        let lion = fx.spawn_seated(2, Team::Dire, HeroId::LION, (120, 0));
+        fx.world.set_order(fx.foe, UnitOrder::Stand);
+        fx.world.set_order(lion, UnitOrder::Stand);
+        fx.set_level_and_skills(fx.hero, 12, [4]);
+        let creep = fx
+            .world
+            .spawn_neutral(kind, fx.mid + Vec2::from_ints(0, 120), 0, 0);
+        fx.world.settle();
+
+        fx.cast_hero_projected(AbilityId::DEVOUR, Target::Unit(wire_id(creep)));
+        fx.step(30);
+
+        let knows_piercing = fx.world.knows_neutral(fx.hero, NeutralAbility::Piercing);
+        let class_pct = fx.world.class_pct_of(fx.hero, lion);
+
+        fx.world.set_order(
+            fx.hero,
+            UnitOrder::Attack {
+                target: lion,
+                last_seen: fx.pos(lion),
+            },
+        );
+        let first_hit = blows(&mut fx.world, 120, fx.hero, lion)
+            .into_iter()
+            .find(|(_, _, kind)| *kind == DamageKind::Physical)
+            .expect("Doom lands a physical attack on Lion")
+            .1;
+        (knows_piercing, class_pct, first_hit)
+    };
+
+    let (kobold_piercing, kobold_pct, kobold_dmg) = run_case(NeutralKind::Kobold);
+    let (ghost_piercing, ghost_pct, ghost_dmg) = run_case(NeutralKind::Ghost);
+    let (troll_piercing, troll_pct, troll_dmg) = run_case(NeutralKind::ForestTrollBerserker);
+
+    assert!(!kobold_piercing, "Kobold does not carry Piercing");
+    assert!(
+        ghost_piercing,
+        "Devour copies Ghost's Piercing into Doom's book"
+    );
+    assert!(
+        troll_piercing,
+        "Devour copies Forest Troll Berserker's Piercing into Doom's book"
+    );
+    assert_eq!(kobold_pct, 100);
+    assert_eq!(
+        ghost_pct, 100,
+        "Hero attacking a hero must keep 100% Hero attack class after Devouring Ghost"
+    );
+    assert_eq!(
+        troll_pct, 100,
+        "Hero attacking a hero must keep 100% Hero attack class after Devouring Forest Troll Berserker"
+    );
+    assert!(
+        kobold_dmg >= 65,
+        "level 12 Doom control hit on Lion should be full Hero-class damage (~74), got {kobold_dmg}"
+    );
+    assert_eq!(
+        ghost_dmg, kobold_dmg,
+        "Devouring Ghost must not halve Doom's hero-vs-hero attack damage"
+    );
+    assert_eq!(
+        troll_dmg, kobold_dmg,
+        "Devouring Forest Troll Berserker must not halve Doom's hero-vs-hero attack damage"
+    );
+}

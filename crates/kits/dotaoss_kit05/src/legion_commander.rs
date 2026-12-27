@@ -429,11 +429,7 @@ impl World {
             self.perform_instant_attack(InstantAttackSpec {
                 roll_damage: true,
                 damage_scale_bp: (sec_pct * 100).clamp(1, i32::from(u16::MAX)) as u16,
-                ..InstantAttackSpec::with_procs(
-                    defender,
-                    quarry,
-                    dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::MOMENT_OF_COURAGE),
-                )
+                ..InstantAttackSpec::with_procs(defender, quarry, dotaoss_core::Credit::Attack)
             });
         }
     }

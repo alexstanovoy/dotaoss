@@ -65,7 +65,6 @@ pub const LEGION_COMMANDER: kit_calls::legion_commander::Calls = kit_calls::legi
     cast_press_the_attack: <World as crate::legion_commander::LegionCommanderKit>::cast_press_the_attack,
     on_ability_cast_legion_commander: <World as crate::legion_commander::LegionCommanderKit>::on_ability_cast_legion_commander,
     on_attack_landed_legion_commander: <World as crate::legion_commander::LegionCommanderKit>::on_attack_landed_legion_commander,
-    on_unit_death_legion_commander: <World as crate::legion_commander::LegionCommanderKit>::on_unit_death_legion_commander,
     silenced_outside_duel: <World as crate::legion_commander::LegionCommanderKit>::silenced_outside_duel,
     tick_legion_commander: <World as crate::legion_commander::LegionCommanderKit>::tick_legion_commander,
 };
@@ -231,3 +230,14 @@ pub const MARS: kit_calls::mars::Calls = kit_calls::mars::Calls {
     toggle_bulwark: <World as crate::mars::MarsKit>::toggle_bulwark,
     try_bulwark_redirect: <World as crate::mars::MarsKit>::try_bulwark_redirect,
 };
+
+pub const FALL_HOOKS: &[dotaoss_sim::game::FallHook] = &[dotaoss_sim::game::FallHook {
+    stage: dotaoss_sim::game::FallStage::AfterDeath,
+    place: 100,
+    run: |world, died| {
+        <World as crate::legion_commander::LegionCommanderKit>::on_unit_death_legion_commander(
+            world,
+            died.victim,
+        );
+    },
+}];

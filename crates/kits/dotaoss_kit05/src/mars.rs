@@ -168,11 +168,7 @@ impl World {
                 after_crit_bonus_damage: hero_bonus,
                 min_crit_pct: crit_mult as u16,
                 reveal_attacker: true,
-                ..InstantAttackSpec::with_procs(
-                    caster,
-                    victim,
-                    dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::GODS_REBUKE),
-                )
+                ..InstantAttackSpec::with_procs(caster, victim, dotaoss_core::Credit::Attack)
             });
             if self.alive(victim) {
                 self.lay_stat_mod(

@@ -381,7 +381,6 @@ impl World {
             true_strike: true,
             damage_override: Some(damage),
             item_potency: Some(ItemPotency::from_bonus_percent(potency)),
-            inflictor: Some(Inflictor::Ability(A::ASSASSINATE)),
             ..dotaoss_sim::game::systems::strike::InstantAttackSpec::with_procs(
                 sniper,
                 target,

@@ -248,7 +248,6 @@ impl World {
             dotaoss_core::ItemPotency::from_bp(potency.basis_points().saturating_add(bonus));
         self.perform_instant_attack(InstantAttackSpec {
             roll_damage: true,
-            inflictor: Some(Inflictor::Ability(AbilityId::ASTRAL_STEP)),
             true_strike: true,
             no_cleave: true,
             item_potency: Some(potency),

@@ -122,7 +122,6 @@ pub const MUERTA: kit_calls::muerta::Calls = kit_calls::muerta::Calls {
     copy_dead_shot_level: <World as crate::muerta::MuertaKit>::copy_dead_shot_level,
     dead_shot_impact: <World as crate::muerta::MuertaKit>::dead_shot_impact,
     maybe_trigger_gunslinger: <World as crate::muerta::MuertaKit>::maybe_trigger_gunslinger,
-    on_hero_death_muerta: <World as crate::muerta::MuertaKit>::on_hero_death_muerta,
     spectral_slug_impact: <World as crate::muerta::MuertaKit>::spectral_slug_impact,
     take_dead_shot_aim: <World as crate::muerta::MuertaKit>::take_dead_shot_aim,
     teardown_muerta: <World as crate::muerta::MuertaKit>::teardown_muerta,
@@ -248,3 +247,11 @@ pub const ORACLE: kit_calls::oracle::Calls = kit_calls::oracle::Calls {
     teardown_oracle: <World as crate::oracle::OracleKit>::teardown_oracle,
     tick_oracle: <World as crate::oracle::OracleKit>::tick_oracle,
 };
+
+pub const FALL_HOOKS: &[dotaoss_sim::game::FallHook] = &[dotaoss_sim::game::FallHook {
+    stage: dotaoss_sim::game::FallStage::AfterDeath,
+    place: 300,
+    run: |world, died| {
+        <World as crate::muerta::MuertaKit>::on_hero_death_muerta(world, died.victim, died.killer);
+    },
+}];

@@ -251,3 +251,5 @@ pub const SPIRIT_BREAKER: kit_calls::spirit_breaker::Calls = kit_calls::spirit_b
         <World as crate::spirit_breaker::SpiritBreakerKit>::teardown_spirit_breaker,
     tick_spirit_breaker: <World as crate::spirit_breaker::SpiritBreakerKit>::tick_spirit_breaker,
 };
+
+pub const FALL_HOOKS: &[dotaoss_sim::game::FallHook] = &[];

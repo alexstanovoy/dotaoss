@@ -70,7 +70,6 @@ pub struct InstantAttackSpec {
     /// immediately via `strike_home`.
     pub projectile_speed: Option<Fixed>,
     pub projectile_origin: Option<Vec2>,
-    pub inflictor: Option<Inflictor>,
     pub no_cleave: bool,
     pub no_crit: bool,
     /// Whether this instant attack breaks attack-breaking invisibility (`reveal_from_attack`).
@@ -111,7 +110,6 @@ impl InstantAttackSpec {
             item_potency: None,
             projectile_speed: None,
             projectile_origin: None,
-            inflictor: None,
             no_cleave: false,
             no_crit: false,
             reveal_attacker: false,
@@ -724,7 +722,8 @@ impl World {
         soldier: bool,
     ) -> Swing {
         let (attacker, target) = (spec.attacker, spec.target);
-        let ranged = spec.projectile_speed.is_some() || stats.projectile_speed.is_some();
+        let ranged =
+            spec.projectile_speed.is_some() || stats.is_ranged(dotaoss_core::AttackForm::Missile);
         let striker = self.striker_of(attacker, target, ranged);
         let effect = if spec.proc_modifiers && spec.hit_effect == HitEffect::None {
             self.autocast_quiver(attacker, target)
@@ -800,7 +799,7 @@ impl World {
                 ..proc
             }),
             striker,
-            inflictor: spec.inflictor,
+            inflictor: spec.credit.inflictor(),
             damage,
             category: if boost.critical {
                 Category::Critical
@@ -888,7 +887,9 @@ impl World {
         let (Some(&from), Some(&to)) = (self.kind.get(attacker), self.kind.get(on)) else {
             return 100;
         };
-        let piercing = self.knows_neutral(attacker, NeutralAbility::Piercing)
+        // Keep the neutral-body gate intact until the dedicated Doom Devour parity pass lifts it.
+        let piercing = (self.neutral.contains(attacker)
+            && self.knows_neutral(attacker, NeutralAbility::Piercing))
             || self.modifiers.get(attacker).is_some_and(|m| {
                 m.active()
                     .any(|h| h.kind.effect_id() == dotaoss_proto::EffectId::SERPENT_WARD)

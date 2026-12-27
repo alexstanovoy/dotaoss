@@ -1,7 +1,7 @@
 //! Generated `KitCalls` table and forwarders for `legion_commander`.
 
 use crate::engine::Entity;
-use crate::game::{CastCx, CastResult, FallenBody, Landed, World};
+use crate::game::{CastCx, CastResult, Landed, World};
 use dotaoss_proto::AbilityId as Ab;
 
 #[derive(Clone, Copy)]
@@ -15,7 +15,6 @@ pub struct Calls {
     pub cast_press_the_attack: fn(&mut World, CastCx) -> CastResult,
     pub on_ability_cast_legion_commander: fn(&mut World, Entity, Ab),
     pub on_attack_landed_legion_commander: fn(&mut World, Entity, Entity, &Landed),
-    pub on_unit_death_legion_commander: fn(&mut World, &FallenBody),
     pub silenced_outside_duel: fn(&World, Entity) -> bool,
     pub tick_legion_commander: fn(&mut World),
 }
@@ -40,10 +39,6 @@ impl World {
     #[inline]
     pub fn on_attack_landed_legion_commander(&mut self, a0: Entity, a1: Entity, a2: &Landed) {
         (self.kits.legion_commander.on_attack_landed_legion_commander)(self, a0, a1, a2)
-    }
-    #[inline]
-    pub fn on_unit_death_legion_commander(&mut self, a0: &FallenBody) {
-        (self.kits.legion_commander.on_unit_death_legion_commander)(self, a0)
     }
     #[inline]
     pub fn silenced_outside_duel(&self, a0: Entity) -> bool {
@@ -74,11 +69,6 @@ pub const STUB: Calls = Calls {
     on_attack_landed_legion_commander: |_: &mut World, _: Entity, _: Entity, _: &Landed| {
         panic!(
             "kit call `legion_commander::on_attack_landed_legion_commander` invoked with stub KitCalls"
-        )
-    },
-    on_unit_death_legion_commander: |_: &mut World, _: &FallenBody| {
-        panic!(
-            "kit call `legion_commander::on_unit_death_legion_commander` invoked with stub KitCalls"
         )
     },
     silenced_outside_duel: |_: &World, _: Entity| -> bool {

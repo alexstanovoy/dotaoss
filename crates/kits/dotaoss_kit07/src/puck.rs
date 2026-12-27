@@ -260,7 +260,7 @@ impl World {
             self.perform_instant_attack(InstantAttackSpec::with_procs(
                 caster,
                 victim,
-                dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::PHASE_SHIFT),
+                dotaoss_core::Credit::Attack,
             ));
         }
     }
@@ -433,7 +433,7 @@ impl World {
                 ..InstantAttackSpec::with_procs(
                     coil.owner,
                     coil.target,
-                    dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::DREAM_COIL),
+                    dotaoss_core::Credit::Attack,
                 )
             });
         }

@@ -107,8 +107,6 @@ pub const DROW_RANGER: kit_calls::drow_ranger::Calls = kit_calls::drow_ranger::C
     multishot_ends: <World as crate::drow_ranger::DrowRangerKit>::multishot_ends,
     on_attack_landed_drow_ranger:
         <World as crate::drow_ranger::DrowRangerKit>::on_attack_landed_drow_ranger,
-    on_unit_death_drow_ranger:
-        <World as crate::drow_ranger::DrowRangerKit>::on_unit_death_drow_ranger,
     teardown_drow_ranger: <World as crate::drow_ranger::DrowRangerKit>::teardown_drow_ranger,
     tick_drow_ranger: <World as crate::drow_ranger::DrowRangerKit>::tick_drow_ranger,
 };
@@ -231,3 +229,14 @@ pub const FURION: kit_calls::furion::Calls = kit_calls::furion::Calls {
     tick_furion: <World as crate::furion::FurionKit>::tick_furion,
     treant_bonus_hero_damage: <World as crate::furion::FurionKit>::treant_bonus_hero_damage,
 };
+
+pub const FALL_HOOKS: &[dotaoss_sim::game::FallHook] = &[dotaoss_sim::game::FallHook {
+    stage: dotaoss_sim::game::FallStage::AfterDeath,
+    place: 200,
+    run: |world, died| {
+        <World as crate::drow_ranger::DrowRangerKit>::on_unit_death_drow_ranger(
+            world,
+            died.victim.body,
+        );
+    },
+}];

@@ -23,7 +23,6 @@ pub struct Calls {
     pub multishot_during: fn(&mut World, Entity, Target) -> bool,
     pub multishot_ends: fn(&mut World, Entity, Target),
     pub on_attack_landed_drow_ranger: fn(&mut World, Entity, Entity, HitEffect),
-    pub on_unit_death_drow_ranger: fn(&mut World, Entity),
     pub teardown_drow_ranger: fn(&mut World, Entity, bool),
     pub tick_drow_ranger: fn(&mut World),
 }
@@ -78,10 +77,6 @@ impl World {
         (self.kits.drow_ranger.on_attack_landed_drow_ranger)(self, a0, a1, a2)
     }
     #[inline]
-    pub fn on_unit_death_drow_ranger(&mut self, a0: Entity) {
-        (self.kits.drow_ranger.on_unit_death_drow_ranger)(self, a0)
-    }
-    #[inline]
     pub fn teardown_drow_ranger(&mut self, a0: Entity, a1: bool) {
         (self.kits.drow_ranger.teardown_drow_ranger)(self, a0, a1)
     }
@@ -128,9 +123,6 @@ pub const STUB: Calls = Calls {
     },
     on_attack_landed_drow_ranger: |_: &mut World, _: Entity, _: Entity, _: HitEffect| {
         panic!("kit call `drow_ranger::on_attack_landed_drow_ranger` invoked with stub KitCalls")
-    },
-    on_unit_death_drow_ranger: |_: &mut World, _: Entity| {
-        panic!("kit call `drow_ranger::on_unit_death_drow_ranger` invoked with stub KitCalls")
     },
     teardown_drow_ranger: |_: &mut World, _: Entity, _: bool| {
         panic!("kit call `drow_ranger::teardown_drow_ranger` invoked with stub KitCalls")

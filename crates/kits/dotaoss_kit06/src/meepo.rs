@@ -191,10 +191,9 @@ impl World {
         if steal <= 0 {
             return;
         }
-        let inflictor = Some(Inflictor::Ability(AbilityId::RANSACK));
         let mut theft = Hit::spell_damage(
             Some(by),
-            dotaoss_core::Credit::from_option(inflictor, dotaoss_core::Credit::World),
+            dotaoss_core::Credit::Ability(AbilityId::RANSACK),
             on,
             steal,
             DamageKind::Pure,

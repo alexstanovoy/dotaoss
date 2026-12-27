@@ -373,13 +373,10 @@ impl World {
                         (Some(Inflictor::Item(item)), Some(caster)) => {
                             self.push_item_magic_hit(caster, item, unit, drop_damage);
                         }
-                        (Some(Inflictor::Ability(_)), _) => {
+                        (Some(Inflictor::Ability(ability)), _) => {
                             self.hits.push_back(crate::game::Hit::spell_damage(
                                 removed.source,
-                                dotaoss_core::Credit::from_option(
-                                    removed.inflictor,
-                                    dotaoss_core::Credit::World,
-                                ),
+                                dotaoss_core::Credit::Ability(ability),
                                 unit,
                                 drop_damage,
                                 DamageKind::Magical,
@@ -651,7 +648,9 @@ impl World {
                             modifier.source,
                             dotaoss_core::Credit::from_option(
                                 modifier.inflictor,
-                                dotaoss_core::Credit::World,
+                                dotaoss_core::Credit::Item(
+                                    super::item_runtime::neutral::JIDI_POLLEN_BAG,
+                                ),
                             ),
                             entity,
                             total,
@@ -823,9 +822,14 @@ impl World {
                 && !self.is_spell_blocked(entity, pierces)
                 && (lethal || self.above_last_point(entity))
             {
+                let fallback = if modifier.source.is_some() {
+                    dotaoss_core::Credit::Body
+                } else {
+                    dotaoss_core::Credit::World
+                };
                 let mut hit = crate::game::Hit::spell_damage(
                     modifier.source,
-                    dotaoss_core::Credit::from_option(inflictor, dotaoss_core::Credit::World),
+                    dotaoss_core::Credit::from_option(inflictor, fallback),
                     entity,
                     damage,
                     kind,
@@ -1311,8 +1315,12 @@ impl World {
         per_stack: dotaoss_core::StatDelta,
         duration_ticks: Option<u32>,
     ) -> u16 {
-        let cap = max_stacks.max(1);
-        let per_source = dotaoss_core::effect_def(effect).is_some_and(|e| e.is_per_source());
+        let row = dotaoss_core::effect_def(effect).map(dotaoss_core::EffectDef::row);
+        let cap = match row.map(|r| r.count) {
+            Some(dotaoss_core::Count::Stacks { most }) => max_stacks.min(most).max(1),
+            _ => max_stacks.max(1),
+        };
+        let per_source = row.is_some_and(|r| r.stack == dotaoss_core::StackPolicy::PerSource);
         let existing = self
             .modifiers
             .get(unit)
@@ -1439,11 +1447,10 @@ impl World {
         amount: impl Into<Damage>,
         kind: DamageKind,
     ) {
-        let inflictor = Some(Inflictor::Ability(ability));
         self.hits.push_back(
             crate::game::Hit::spell_damage(
                 source,
-                dotaoss_core::Credit::from_option(inflictor, dotaoss_core::Credit::World),
+                dotaoss_core::Credit::Ability(ability),
                 target,
                 amount,
                 kind,
@@ -1506,9 +1513,14 @@ impl World {
         if amount <= 0 || self.is_spell_blocked(target, pierces_immunity) {
             return;
         }
+        let fallback = if source.is_some() {
+            dotaoss_core::Credit::Body
+        } else {
+            dotaoss_core::Credit::World
+        };
         let hit = crate::game::Hit::spell_damage(
             source,
-            dotaoss_core::Credit::from_option(inflictor, dotaoss_core::Credit::World),
+            dotaoss_core::Credit::from_option(inflictor, fallback),
             target,
             amount,
             kind,
@@ -2367,12 +2379,19 @@ impl World {
                     self.break_attack_passives(source);
                 }
             }
-            if blow.reported_damage() > 0
-                && blow.source.is_some_and(|source| {
-                    source != blow.target
-                        && (self.owner.contains(source)
-                            || self.kind.get(source) == Some(&dotaoss_proto::UnitKind::Roshan))
-                })
+            let from_player_or_roshan = blow.source.is_some_and(|source| {
+                source != blow.target
+                    && (self.owner.contains(source)
+                        || self.kind.get(source) == Some(&dotaoss_proto::UnitKind::Roshan))
+            });
+            let recovery_periodic = dotaoss_core::PeriodicFormSpec {
+                scale: dotaoss_core::PeriodicScale::Flat,
+                damage_break: dotaoss_core::DamageBreak::HeroDamage { threshold: 0 },
+                ramp: dotaoss_core::PeriodicRamp::Flat,
+            };
+            if recovery_periodic
+                .damage_break
+                .breaks_on(blow.reported_damage(), from_player_or_roshan)
             {
                 self.remove_modifiers_where(blow.target, RemovalReason::Consumed, |held| {
                     matches!(

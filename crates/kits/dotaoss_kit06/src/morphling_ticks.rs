@@ -48,7 +48,7 @@ impl World {
                         ..dotaoss_sim::game::systems::strike::InstantAttackSpec::with_procs(
                             wave.owner,
                             victim,
-                            dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::WAVEFORM),
+                            dotaoss_core::Credit::Attack,
                         )
                     };
                     self.perform_instant_attack(attack);

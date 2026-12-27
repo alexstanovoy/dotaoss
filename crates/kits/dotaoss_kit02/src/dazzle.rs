@@ -205,7 +205,7 @@ impl World {
         if let Some(beat) = self.hits.iter().rposition(|hit| {
             hit.target == victim
                 && hit.source == Some(caster)
-                && hit.inflictor == Some(Inflictor::Ability(AbilityId::POISON_TOUCH))
+                && hit.inflictor() == Some(Inflictor::Ability(AbilityId::POISON_TOUCH))
         }) && let Some(hit) = self.hits.remove(beat)
         {
             self.resolve_single_hit_now(hit);
@@ -526,7 +526,6 @@ impl World {
                     self.perform_instant_attack(InstantAttackSpec {
                         requires_attack_permission: true,
                         roll_damage: true,
-                        inflictor: Some(Inflictor::Ability(AbilityId::SHADOW_WAVE)),
                         projectile_speed: self
                             .stats
                             .get(caster)
