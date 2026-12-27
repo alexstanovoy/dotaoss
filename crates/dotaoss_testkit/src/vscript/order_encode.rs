@@ -1,384 +1,22 @@
-//! Dota 7.42a order encoding helpers and numeric shop item ID registry.
+//! Dota 7.42a order encoding helpers and numeric shop item ID registry backed by `dotaoss_bridge`.
 //!
-//! Keeps order translation, toggle/alt-cast dispatch, tree targeting, and Valve item ID lookup
-//! (`sold_as`) isolated in a single module so future bridge backends can swap in directly.
+//! Routes all `DOTA_UNIT_ORDER_*` opcode names, toggle/alt-cast behavior classification, and
+//! numeric Valve item ID lookups (`sold_as` / `sold`) through `dotaoss_bridge` — zero duplicated
+//! item ID tables or hardcoded order opcode strings.
 
 use core::fmt::Write as _;
 
-use dotaoss_core::{Behavior, ability_def, item_by_key, item_def};
+use dotaoss_bridge::{
+    Code, Press, is_alt_cast_behavior, item_by_key, press_for_behavior, valve_id_from_item_key,
+    valve_items::item_key_from_valve_id,
+};
+use dotaoss_core::{Behavior, ability_def, item_def};
 
 use super::catalog::{dotaoss_to_dota_xy, resolve_ability_key};
 use super::ir::{OrderIr, Pos2};
 
-/// Dota 7.42a numeric item ID -> canonical item key (`item_*`), sorted by numeric ID.
-pub const VALVE_ITEM_KEYS: &[(u32, &str)] = &[
-    (1, "item_blink"),
-    (2, "item_blades_of_attack"),
-    (3, "item_broadsword"),
-    (4, "item_chainmail"),
-    (5, "item_claymore"),
-    (6, "item_helm_of_iron_will"),
-    (7, "item_javelin"),
-    (8, "item_mithril_hammer"),
-    (9, "item_platemail"),
-    (10, "item_quarterstaff"),
-    (11, "item_quelling_blade"),
-    (12, "item_ring_of_protection"),
-    (13, "item_gauntlets"),
-    (14, "item_slippers"),
-    (15, "item_mantle"),
-    (16, "item_branches"),
-    (17, "item_belt_of_strength"),
-    (18, "item_boots_of_elves"),
-    (19, "item_robe"),
-    (20, "item_circlet"),
-    (21, "item_ogre_axe"),
-    (22, "item_blade_of_alacrity"),
-    (23, "item_staff_of_wizardry"),
-    (24, "item_ultimate_orb"),
-    (25, "item_gloves"),
-    (26, "item_lifesteal"),
-    (27, "item_ring_of_regen"),
-    (28, "item_sobi_mask"),
-    (29, "item_boots"),
-    (30, "item_gem"),
-    (31, "item_cloak"),
-    (32, "item_talisman_of_evasion"),
-    (33, "item_cheese"),
-    (34, "item_magic_stick"),
-    (35, "item_recipe_magic_wand"),
-    (36, "item_magic_wand"),
-    (37, "item_ghost"),
-    (38, "item_clarity"),
-    (39, "item_flask"),
-    (40, "item_dust"),
-    (41, "item_bottle"),
-    (42, "item_ward_observer"),
-    (43, "item_ward_sentry"),
-    (44, "item_tango"),
-    (46, "item_tpscroll"),
-    (47, "item_recipe_travel_boots"),
-    (48, "item_travel_boots"),
-    (50, "item_phase_boots"),
-    (51, "item_demon_edge"),
-    (52, "item_eagle"),
-    (53, "item_reaver"),
-    (54, "item_relic"),
-    (55, "item_hyperstone"),
-    (56, "item_ring_of_health"),
-    (57, "item_void_stone"),
-    (58, "item_mystic_staff"),
-    (59, "item_energy_booster"),
-    (60, "item_point_booster"),
-    (61, "item_vitality_booster"),
-    (63, "item_power_treads"),
-    (64, "item_recipe_hand_of_midas"),
-    (65, "item_hand_of_midas"),
-    (67, "item_oblivion_staff"),
-    (69, "item_pers"),
-    (72, "item_recipe_bracer"),
-    (73, "item_bracer"),
-    (74, "item_recipe_wraith_band"),
-    (75, "item_wraith_band"),
-    (76, "item_recipe_null_talisman"),
-    (77, "item_null_talisman"),
-    (78, "item_recipe_mekansm"),
-    (79, "item_mekansm"),
-    (81, "item_vladmir"),
-    (85, "item_recipe_buckler"),
-    (86, "item_buckler"),
-    (87, "item_recipe_ring_of_basilius"),
-    (88, "item_ring_of_basilius"),
-    (89, "item_recipe_pipe"),
-    (90, "item_pipe"),
-    (91, "item_recipe_urn_of_shadows"),
-    (92, "item_urn_of_shadows"),
-    (93, "item_recipe_headdress"),
-    (94, "item_headdress"),
-    (95, "item_recipe_sheepstick"),
-    (96, "item_sheepstick"),
-    (97, "item_recipe_orchid"),
-    (98, "item_orchid"),
-    (99, "item_recipe_cyclone"),
-    (100, "item_cyclone"),
-    (101, "item_recipe_force_staff"),
-    (102, "item_force_staff"),
-    (103, "item_recipe_dagon"),
-    (104, "item_dagon"),
-    (107, "item_recipe_ultimate_scepter"),
-    (108, "item_ultimate_scepter"),
-    (109, "item_recipe_refresher"),
-    (110, "item_refresher"),
-    (111, "item_recipe_assault"),
-    (112, "item_assault"),
-    (113, "item_recipe_heart"),
-    (114, "item_heart"),
-    (115, "item_recipe_black_king_bar"),
-    (116, "item_black_king_bar"),
-    (117, "item_aegis"),
-    (118, "item_recipe_shivas_guard"),
-    (119, "item_shivas_guard"),
-    (121, "item_bloodstone"),
-    (122, "item_recipe_sphere"),
-    (123, "item_sphere"),
-    (125, "item_vanguard"),
-    (126, "item_recipe_blade_mail"),
-    (127, "item_blade_mail"),
-    (129, "item_soul_booster"),
-    (133, "item_rapier"),
-    (134, "item_recipe_monkey_king_bar"),
-    (135, "item_monkey_king_bar"),
-    (137, "item_radiance"),
-    (139, "item_butterfly"),
-    (140, "item_recipe_greater_crit"),
-    (141, "item_greater_crit"),
-    (142, "item_recipe_basher"),
-    (143, "item_basher"),
-    (144, "item_recipe_bfury"),
-    (145, "item_bfury"),
-    (146, "item_recipe_manta"),
-    (147, "item_manta"),
-    (148, "item_recipe_lesser_crit"),
-    (149, "item_lesser_crit"),
-    (150, "item_recipe_armlet"),
-    (151, "item_armlet"),
-    (152, "item_invis_sword"),
-    (154, "item_sange_and_yasha"),
-    (156, "item_satanic"),
-    (157, "item_recipe_mjollnir"),
-    (158, "item_mjollnir"),
-    (160, "item_skadi"),
-    (161, "item_recipe_sange"),
-    (162, "item_sange"),
-    (163, "item_recipe_helm_of_the_dominator"),
-    (164, "item_helm_of_the_dominator"),
-    (165, "item_recipe_maelstrom"),
-    (166, "item_maelstrom"),
-    (168, "item_desolator"),
-    (169, "item_recipe_yasha"),
-    (170, "item_yasha"),
-    (172, "item_mask_of_madness"),
-    (173, "item_recipe_diffusal_blade"),
-    (174, "item_diffusal_blade"),
-    (175, "item_recipe_ethereal_blade"),
-    (176, "item_ethereal_blade"),
-    (177, "item_recipe_soul_ring"),
-    (178, "item_soul_ring"),
-    (179, "item_recipe_arcane_boots"),
-    (180, "item_arcane_boots"),
-    (181, "item_orb_of_venom"),
-    (182, "item_stout_shield"),
-    (184, "item_recipe_ancient_janggo"),
-    (185, "item_ancient_janggo"),
-    (188, "item_smoke_of_deceit"),
-    (189, "item_recipe_veil_of_discord"),
-    (190, "item_veil_of_discord"),
-    (201, "item_dagon_2"),
-    (202, "item_dagon_3"),
-    (203, "item_dagon_4"),
-    (204, "item_dagon_5"),
-    (205, "item_recipe_rod_of_atos"),
-    (206, "item_rod_of_atos"),
-    (207, "item_recipe_abyssal_blade"),
-    (208, "item_abyssal_blade"),
-    (209, "item_recipe_heavens_halberd"),
-    (210, "item_heavens_halberd"),
-    (214, "item_tranquil_boots"),
-    (215, "item_shadow_amulet"),
-    (216, "item_enchanted_mango"),
-    (218, "item_ward_dispenser"),
-    (220, "item_travel_boots_2"),
-    (221, "item_recipe_lotus_orb"),
-    (222, "item_recipe_meteor_hammer"),
-    (223, "item_meteor_hammer"),
-    (225, "item_nullifier"),
-    (226, "item_lotus_orb"),
-    (227, "item_recipe_solar_crest"),
-    (228, "item_recipe_octarine_core"),
-    (229, "item_solar_crest"),
-    (230, "item_recipe_guardian_greaves"),
-    (231, "item_guardian_greaves"),
-    (232, "item_aether_lens"),
-    (233, "item_recipe_aether_lens"),
-    (234, "item_recipe_dragon_lance"),
-    (235, "item_octarine_core"),
-    (236, "item_dragon_lance"),
-    (237, "item_faerie_fire"),
-    (240, "item_blight_stone"),
-    (241, "item_tango_single"),
-    (242, "item_crimson_guard"),
-    (243, "item_recipe_crimson_guard"),
-    (244, "item_wind_lace"),
-    (245, "item_recipe_bloodthorn"),
-    (247, "item_moon_shard"),
-    (248, "item_recipe_silver_edge"),
-    (249, "item_silver_edge"),
-    (250, "item_bloodthorn"),
-    (252, "item_echo_sabre"),
-    (253, "item_recipe_glimmer_cape"),
-    (254, "item_glimmer_cape"),
-    (255, "item_recipe_aeon_disk"),
-    (256, "item_aeon_disk"),
-    (258, "item_recipe_kaya"),
-    (259, "item_kaya"),
-    (260, "item_refresher_shard"),
-    (261, "item_crown"),
-    (262, "item_recipe_hurricane_pike"),
-    (263, "item_hurricane_pike"),
-    (265, "item_infused_raindrop"),
-    (266, "item_recipe_spirit_vessel"),
-    (267, "item_spirit_vessel"),
-    (268, "item_recipe_holy_locket"),
-    (269, "item_holy_locket"),
-    (270, "item_recipe_ultimate_scepter_2"),
-    (271, "item_ultimate_scepter_2"),
-    (273, "item_kaya_and_sange"),
-    (277, "item_yasha_and_kaya"),
-    (279, "item_ring_of_tarrasque"),
-    (309, "item_mind_breaker"),
-    (334, "item_imp_claw"),
-    (335, "item_flicker"),
-    (370, "item_demonicon"),
-    (371, "item_fallen_sky"),
-    (377, "item_minotaur_horn"),
-    (473, "item_voodoo_mask"),
-    (485, "item_blitz_knuckles"),
-    (533, "item_recipe_witch_blade"),
-    (534, "item_witch_blade"),
-    (565, "item_chipped_vest"),
-    (569, "item_orb_of_corrosion"),
-    (577, "item_possessed_mask"),
-    (585, "item_stormcrafter"),
-    (593, "item_fluffy_hat"),
-    (596, "item_falcon_blade"),
-    (598, "item_mage_slayer"),
-    (599, "item_recipe_falcon_blade"),
-    (600, "item_overwhelming_blink"),
-    (603, "item_swift_blink"),
-    (604, "item_arcane_blink"),
-    (606, "item_recipe_arcane_blink"),
-    (607, "item_recipe_swift_blink"),
-    (608, "item_recipe_overwhelming_blink"),
-    (609, "item_aghanims_shard"),
-    (610, "item_wind_waker"),
-    (612, "item_recipe_wind_waker"),
-    (633, "item_recipe_helm_of_the_overlord"),
-    (635, "item_helm_of_the_overlord"),
-    (675, "item_psychic_headband"),
-    (676, "item_ceremonial_robe"),
-    (678, "item_giants_ring"),
-    (725, "item_aghanims_shard_roshan"),
-    (727, "item_ultimate_scepter_roshan"),
-    (837, "item_heavy_blade"),
-    (840, "item_pogo_stick"),
-    (911, "item_revenants_brooch"),
-    (931, "item_boots_of_bearing"),
-    (939, "item_harpoon"),
-    (945, "item_seeds_of_serenity"),
-    (950, "item_defiant_shell"),
-    (1076, "item_specialists_array"),
-    (1096, "item_recipe_disperser"),
-    (1097, "item_disperser"),
-    (1106, "item_recipe_phylactery"),
-    (1107, "item_phylactery"),
-    (1122, "item_diadem"),
-    (1123, "item_blood_grenade"),
-    (1127, "item_recipe_pavise"),
-    (1128, "item_pavise"),
-    (1154, "item_royale_with_cheese"),
-    (1157, "item_safety_bubble"),
-    (1168, "item_rattlecage"),
-    (1441, "item_grisgris"),
-    (1466, "item_gungir"),
-    (1565, "item_recipe_gungir"),
-    (1575, "item_orb_of_frost"),
-    (1577, "item_enhancement_quickened"),
-    (1581, "item_enhancement_audacious"),
-    (1583, "item_enhancement_mystical"),
-    (1584, "item_enhancement_alert"),
-    (1585, "item_enhancement_brawny"),
-    (1586, "item_enhancement_tough"),
-    (1587, "item_enhancement_feverish"),
-    (1588, "item_enhancement_fleetfooted"),
-    (1589, "item_enhancement_crude"),
-    (1592, "item_enhancement_timeless"),
-    (1593, "item_enhancement_greedy"),
-    (1594, "item_enhancement_vampiric"),
-    (1595, "item_enhancement_keen_eyed"),
-    (1596, "item_enhancement_evolved"),
-    (1597, "item_enhancement_titanic"),
-    (1599, "item_mana_draught"),
-    (1601, "item_crippling_crossbow"),
-    (1603, "item_gunpowder_gauntlets"),
-    (1605, "item_serrated_shiv"),
-    (1606, "item_polliwog_charm"),
-    (1609, "item_madstone_bundle"),
-    (1637, "item_kobold_cup"),
-    (1638, "item_dormant_curio"),
-    (1640, "item_jidi_pollen_bag"),
-    (1642, "item_dezun_bloodrite"),
-    (1644, "item_divine_regalia"),
-    (1645, "item_divine_regalia_broken"),
-    (1715, "item_recipe_specialists_array"),
-    (1716, "item_weighted_dice"),
-    (1717, "item_ash_legion_shield"),
-    (1718, "item_riftshadow_prism"),
-    (1719, "item_metamorphic_mandible"),
-    (1720, "item_idol_of_screeauk"),
-    (1802, "item_tiara_of_selemene"),
-    (1804, "item_roshans_banner"),
-    (1805, "item_recipe_devastator"),
-    (1806, "item_devastator"),
-    (1847, "item_splintmail"),
-    (1848, "item_shawl"),
-    (1849, "item_wizard_hat"),
-    (1850, "item_eldwurms_edda"),
-    (1851, "item_recipe_essence_distiller"),
-    (1852, "item_essence_distiller"),
-    (1853, "item_recipe_consecrated_wraps"),
-    (1854, "item_consecrated_wraps"),
-    (1855, "item_recipe_crellas_crozier"),
-    (1856, "item_crellas_crozier"),
-    (1857, "item_recipe_hydras_breath"),
-    (1858, "item_hydras_breath"),
-    (1859, "item_spellslinger"),
-    (1860, "item_prophets_pendulum"),
-    (1861, "item_stonefeather_satchel"),
-    (1862, "item_enchanters_bauble"),
-    (1863, "item_harmonizer"),
-    (1864, "item_conjurers_catalyst"),
-    (1865, "item_enhancement_vital"),
-    (1866, "item_enhancement_hulking"),
-    (1867, "item_enhancement_manic"),
-    (1868, "item_foragers_kit"),
-    (1869, "item_foragers_health"),
-    (1870, "item_foragers_stats"),
-    (1871, "item_foragers_mana"),
-    (1872, "item_chasm_stone"),
-    (1873, "item_partisans_brand"),
-    (1874, "item_enhancement_nimble"),
-    (1880, "item_red_ledger"),
-    (1882, "item_vile_phial"),
-    (1911, "item_helm_of_the_hivemind"),
-    (1916, "item_brick"),
-    (1917, "item_balmhook"),
-    (1941, "item_recipe_bloodslinger"),
-    (1942, "item_bloodslinger"),
-    (1944, "item_ristuls_devotion"),
-    (1945, "item_recipe_starforge"),
-    (1946, "item_starforge"),
-    (1947, "item_recipe_skypiercer"),
-    (1948, "item_skypiercer"),
-    (1951, "item_horn_of_battle_greater"),
-    (1952, "item_recipe_berserkers_sabatons"),
-    (1953, "item_berserkers_sabatons"),
-    (1954, "item_recipe_caduceus"),
-    (1955, "item_caduceus"),
-    (2190, "item_dandelion_amulet"),
-    (4204, "item_famango"),
-    (4205, "item_great_famango"),
-    (4206, "item_greater_famango"),
-];
+/// Dota 7.42a numeric item ID -> canonical item key (`item_*`), re-exported from `dotaoss_bridge`.
+pub use dotaoss_bridge::valve_items::VALVE_ITEM_KEYS;
 
 /// Shop metadata for an item key used when lowering purchase orders.
 ///
@@ -397,18 +35,13 @@ pub struct ItemShopInfo {
 /// Maps a canonical item key (`"item_..."`) to its Dota 7.42a numeric item ID.
 #[must_use]
 pub fn sold_as(item_key: &str) -> Option<u32> {
-    VALVE_ITEM_KEYS
-        .iter()
-        .find_map(|&(id, key)| (key == item_key).then_some(id))
+    valve_id_from_item_key(item_key)
 }
 
 /// Maps a Dota 7.42a numeric item ID back to its canonical item key (`"item_..."`).
 #[must_use]
 pub fn sold(valve_id: u32) -> Option<&'static str> {
-    VALVE_ITEM_KEYS
-        .binary_search_by_key(&valve_id, |&(id, _)| id)
-        .ok()
-        .map(|idx| VALVE_ITEM_KEYS[idx].1)
+    item_key_from_valve_id(valve_id)
 }
 
 /// Returns shop metadata for `item_key` when it is catalogued, purchasable, and has a Valve ID.
@@ -436,7 +69,7 @@ pub fn item_shop_info(item_key: &str) -> Option<ItemShopInfo> {
 pub fn is_toggle_item(item_key: &str) -> bool {
     item_by_key(item_key)
         .and_then(item_def)
-        .is_some_and(|def| def.behavior.has(Behavior::TOGGLE))
+        .is_some_and(|def| press_for_behavior(def.behavior) == Press::Toggle)
 }
 
 /// Returns `true` when `ability_key` is a classic autocast ability (`Behavior::AUTOCAST`),
@@ -454,24 +87,29 @@ pub fn is_autocast(ability_key: &str) -> bool {
 pub fn is_alt_castable(ability_key: &str) -> bool {
     resolve_ability_key(ability_key)
         .and_then(ability_def)
-        .is_some_and(|def| {
-            !def.behavior.has(Behavior::AUTOCAST) && def.behavior.has(Behavior::ALT_CASTABLE)
-        })
+        .is_some_and(|def| is_alt_cast_behavior(def.behavior))
 }
 
 /// Returns the Dota VScript order constant for toggling `ability_key`'s auto/alt-cast state.
 ///
-/// Checks `Behavior::AUTOCAST` first so autocast orbs that also carry `Behavior::ALT_CASTABLE`
-/// in `dotaoss_core` (e.g., `viper_poison_attack`, `slark_saltwater_shiv`) emit
-/// `DOTA_UNIT_ORDER_CAST_TOGGLE_AUTO` rather than `DOTA_UNIT_ORDER_CAST_TOGGLE_ALT`.
+/// Checks `Behavior::AUTOCAST` first (via [`dotaoss_bridge::is_alt_cast_behavior`]) so autocast
+/// orbs that also carry `Behavior::ALT_CASTABLE` in `dotaoss_core` (e.g., `viper_poison_attack`,
+/// `slark_saltwater_shiv`) emit `DOTA_UNIT_ORDER_CAST_TOGGLE_AUTO` rather than
+/// `DOTA_UNIT_ORDER_CAST_TOGGLE_ALT`.
 #[must_use]
 pub fn toggle_auto_order_const(ability_key: &str) -> &'static str {
-    if is_autocast(ability_key) {
-        "DOTA_UNIT_ORDER_CAST_TOGGLE_AUTO"
-    } else if is_alt_castable(ability_key) {
-        "DOTA_UNIT_ORDER_CAST_TOGGLE_ALT"
+    if is_alt_castable(ability_key) {
+        Code::CastToggleAlt.vscript_const()
     } else {
-        "DOTA_UNIT_ORDER_CAST_TOGGLE_AUTO"
+        Code::CastToggleAuto.vscript_const()
+    }
+}
+
+fn item_no_target_order_const(item_key: &str) -> &'static str {
+    if is_toggle_item(item_key) {
+        Code::CastToggle.vscript_const()
+    } else {
+        Code::CastNoTarget.vscript_const()
     }
 }
 
@@ -522,46 +160,52 @@ pub(crate) fn emit_order_lua(
     match order {
         OrderIr::MoveTo { pos } => {
             let p = lua_vec(*pos);
+            let ord = Code::MoveToPosition.vscript_const();
             writeln!(out, "        obs = order_state(u, \"move\", nil, nil)")
                 .expect("write to String");
             writeln!(
                 out,
-                "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_MOVE_TO_POSITION, Position = {p}, Queue = false}})"
+                "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = {ord}, Position = {p}, Queue = false}})"
             ).expect("write to String");
         }
         OrderIr::AttackUnit { target } => {
             let t = lua_str(target);
+            let ord = Code::AttackTarget.vscript_const();
             writeln!(out, "        local tgt = actors[{t}]").expect("write to String");
             writeln!(out, "        obs = order_state(u, \"attack\", nil, nil)")
                 .expect("write to String");
             writeln!(
                 out,
-                "        if not safe_valid(tgt) then error(\"missing order target\") end; ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_ATTACK_TARGET, TargetIndex = tgt:entindex(), Queue = false}})"
+                "        if not safe_valid(tgt) then error(\"missing order target\") end; ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = {ord}, TargetIndex = tgt:entindex(), Queue = false}})"
             ).expect("write to String");
         }
         OrderIr::AttackMove { pos } => {
             let p = lua_vec(*pos);
+            let ord = Code::AttackMove.vscript_const();
             writeln!(out, "        obs = order_state(u, \"attack\", nil, nil)")
                 .expect("write to String");
             writeln!(
                 out,
-                "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_ATTACK_MOVE, Position = {p}, Queue = false}})"
+                "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = {ord}, Position = {p}, Queue = false}})"
             ).expect("write to String");
         }
         OrderIr::Stop => {
+            let ord = Code::Stop.vscript_const();
             writeln!(
                 out,
-                "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_STOP, Queue = false}})"
+                "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = {ord}, Queue = false}})"
             ).expect("write to String");
         }
         OrderIr::Hold => {
+            let ord = Code::HoldPosition.vscript_const();
             writeln!(
                 out,
-                "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_HOLD_POSITION, Queue = false}})"
+                "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = {ord}, Queue = false}})"
             ).expect("write to String");
         }
         OrderIr::CastNoTarget { ability_key } => {
             let ak = lua_str(ability_key);
+            let ord = Code::CastNoTarget.vscript_const();
             writeln!(out, "        local ab = u:FindAbilityByName({ak})").expect("write to String");
             writeln!(
                 out,
@@ -571,7 +215,7 @@ pub(crate) fn emit_order_lua(
                 .expect("write to String");
             writeln!(
                 out,
-                "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_NO_TARGET, AbilityIndex = ab:entindex(), Queue = false}})"
+                "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = {ord}, AbilityIndex = ab:entindex(), Queue = false}})"
             ).expect("write to String");
         }
         OrderIr::CastTarget {
@@ -580,6 +224,8 @@ pub(crate) fn emit_order_lua(
         } => {
             let ak = lua_str(ability_key);
             let t = lua_str(target);
+            let pos_ord = Code::CastPosition.vscript_const();
+            let tgt_ord = Code::CastTarget.vscript_const();
             writeln!(out, "        local ab = u:FindAbilityByName({ak})").expect("write to String");
             writeln!(
                 out,
@@ -597,18 +243,20 @@ pub(crate) fn emit_order_lua(
             // behavior, clicking a unit in Dota 7.42a dispatches CAST_POSITION at that unit.
             writeln!(
                 out,
-                "        if ab and ab.GetAltCastState and ab:GetAltCastState() and ability_requires_point_only(ab) then ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_POSITION, Position = tgt:GetAbsOrigin(), AbilityIndex = ab:entindex(), Queue = false}})"
+                "        if ab and ab.GetAltCastState and ab:GetAltCastState() and ability_requires_point_only(ab) then ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = {pos_ord}, Position = tgt:GetAbsOrigin(), AbilityIndex = ab:entindex(), Queue = false}})"
             )
             .expect("write to String");
             writeln!(
                 out,
-                "        else ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_TARGET, TargetIndex = tgt:entindex(), AbilityIndex = ab:entindex(), Queue = false}}) end"
+                "        else ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = {tgt_ord}, TargetIndex = tgt:entindex(), AbilityIndex = ab:entindex(), Queue = false}}) end"
             )
             .expect("write to String");
         }
         OrderIr::CastPoint { ability_key, pos } => {
             let ak = lua_str(ability_key);
             let p = lua_vec(*pos);
+            let tree_ord = Code::CastTargetTree.vscript_const();
+            let pos_ord = Code::CastPosition.vscript_const();
             writeln!(out, "        local ab = u:FindAbilityByName({ak})").expect("write to String");
             writeln!(
                 out,
@@ -621,11 +269,11 @@ pub(crate) fn emit_order_lua(
                 .expect("write to String");
             writeln!(
                 out,
-                "        if tree then ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_TARGET_TREE, TargetIndex = tree_target_index(tree), AbilityIndex = ab:entindex(), Queue = false}})"
+                "        if tree then ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = {tree_ord}, TargetIndex = tree_target_index(tree), AbilityIndex = ab:entindex(), Queue = false}})"
             ).expect("write to String");
             writeln!(
                 out,
-                "        else ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_POSITION, Position = {p}, AbilityIndex = ab:entindex(), Queue = false}}) end"
+                "        else ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = {pos_ord}, Position = {p}, AbilityIndex = ab:entindex(), Queue = false}}) end"
             ).expect("write to String");
         }
         OrderIr::CastVector { .. } | OrderIr::CastVectorUnit { .. } => {
@@ -633,11 +281,7 @@ pub(crate) fn emit_order_lua(
         }
         OrderIr::UseItemNoTarget { item_key } => {
             let ik = lua_str(item_key);
-            let order_type = if is_toggle_item(item_key) {
-                "DOTA_UNIT_ORDER_CAST_TOGGLE"
-            } else {
-                "DOTA_UNIT_ORDER_CAST_NO_TARGET"
-            };
+            let order_type = item_no_target_order_const(item_key);
             writeln!(out, "        local it = find_item_by_name(u, {ik})")
                 .expect("write to String");
             writeln!(
@@ -654,6 +298,7 @@ pub(crate) fn emit_order_lua(
         OrderIr::UseItemTarget { item_key, target } => {
             let ik = lua_str(item_key);
             let t = lua_str(target);
+            let ord = Code::CastTarget.vscript_const();
             writeln!(out, "        local it = find_item_by_name(u, {ik})")
                 .expect("write to String");
             writeln!(
@@ -665,12 +310,14 @@ pub(crate) fn emit_order_lua(
                 .expect("write to String");
             writeln!(
                 out,
-                "        if not safe_valid(tgt) then error(\"missing order target\") end; ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_TARGET, TargetIndex = tgt:entindex(), AbilityIndex = it:entindex(), Queue = false}})"
+                "        if not safe_valid(tgt) then error(\"missing order target\") end; ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = {ord}, TargetIndex = tgt:entindex(), AbilityIndex = it:entindex(), Queue = false}})"
             ).expect("write to String");
         }
         OrderIr::UseItemPoint { item_key, pos } => {
             let ik = lua_str(item_key);
             let p = lua_vec(*pos);
+            let tree_ord = Code::CastTargetTree.vscript_const();
+            let pos_ord = Code::CastPosition.vscript_const();
             writeln!(out, "        local it = find_item_by_name(u, {ik})")
                 .expect("write to String");
             writeln!(
@@ -685,21 +332,22 @@ pub(crate) fn emit_order_lua(
                 .expect("write to String");
             writeln!(
                 out,
-                "        if tree then ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_TARGET_TREE, TargetIndex = tree_target_index(tree), AbilityIndex = it:entindex(), Queue = false}})"
+                "        if tree then ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = {tree_ord}, TargetIndex = tree_target_index(tree), AbilityIndex = it:entindex(), Queue = false}})"
             ).expect("write to String");
             writeln!(
                 out,
-                "        else ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_POSITION, Position = {p}, AbilityIndex = it:entindex(), Queue = false}}) end"
+                "        else ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = {pos_ord}, Position = {p}, AbilityIndex = it:entindex(), Queue = false}}) end"
             ).expect("write to String");
         }
         OrderIr::ToggleAbility { ability_key } => {
             let ak = lua_str(ability_key);
+            let ord = Code::CastToggle.vscript_const();
             writeln!(out, "        local ab = u:FindAbilityByName({ak})").expect("write to String");
             writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)")
                 .expect("write to String");
             writeln!(
                 out,
-                "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_TOGGLE, AbilityIndex = ab:entindex(), Queue = false}})"
+                "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = {ord}, AbilityIndex = ab:entindex(), Queue = false}})"
             ).expect("write to String");
         }
         OrderIr::ToggleAuto { ability_key } => {
@@ -715,11 +363,7 @@ pub(crate) fn emit_order_lua(
         }
         OrderIr::ToggleItem { item_key } => {
             let ik = lua_str(item_key);
-            let order_type = if is_toggle_item(item_key) {
-                "DOTA_UNIT_ORDER_CAST_TOGGLE"
-            } else {
-                "DOTA_UNIT_ORDER_CAST_NO_TARGET"
-            };
+            let order_type = item_no_target_order_const(item_key);
             writeln!(out, "        local it = find_item_by_name(u, {ik})")
                 .expect("write to String");
             writeln!(
@@ -735,22 +379,24 @@ pub(crate) fn emit_order_lua(
         }
         OrderIr::LearnAbility { ability_key } => {
             let ak = lua_str(ability_key);
+            let ord = Code::TrainAbility.vscript_const();
             writeln!(out, "        local ab = u:FindAbilityByName({ak})").expect("write to String");
             writeln!(out, "        obs = order_state(u, \"learn\", ab, nil)")
                 .expect("write to String");
             writeln!(
                 out,
-                "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_TRAIN_ABILITY, AbilityIndex = ab:entindex(), Queue = false}})"
+                "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = {ord}, AbilityIndex = ab:entindex(), Queue = false}})"
             ).expect("write to String");
         }
         OrderIr::LearnTalent { talent_key } => {
             let tk = lua_str(talent_key);
+            let ord = Code::TrainAbility.vscript_const();
             writeln!(out, "        local t = u:FindAbilityByName({tk})").expect("write to String");
             writeln!(out, "        obs = order_state(u, \"learn\", t, nil)")
                 .expect("write to String");
             writeln!(
                 out,
-                "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_TRAIN_ABILITY, AbilityIndex = t:entindex(), Queue = false}})"
+                "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = {ord}, AbilityIndex = t:entindex(), Queue = false}})"
             ).expect("write to String");
         }
         OrderIr::BuyItem { item_key } => {
@@ -781,17 +427,19 @@ pub(crate) fn emit_order_lua(
         OrderIr::DropItem { item_key, pos } => {
             let ik = lua_str(item_key);
             let p = lua_vec(*pos);
+            let ord = Code::DropItem.vscript_const();
             writeln!(out, "        local it = find_item_by_name(u, {ik})")
                 .expect("write to String");
             writeln!(out, "        obs = order_state(u, \"drop\", it, {ik})")
                 .expect("write to String");
             writeln!(
                 out,
-                "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_DROP_ITEM, AbilityIndex = it:entindex(), Position = {p}, Queue = false}})"
+                "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = {ord}, AbilityIndex = it:entindex(), Position = {p}, Queue = false}})"
             ).expect("write to String");
         }
         OrderIr::GiveItem { item_key, target } => {
             let (ik, t) = (lua_str(item_key), lua_str(target));
+            let ord = Code::GiveItem.vscript_const();
             writeln!(
                 out,
                 "        local it, tgt = find_item_by_name(u, {ik}), actors[{t}]"
@@ -801,21 +449,23 @@ pub(crate) fn emit_order_lua(
                 .expect("write to String");
             writeln!(
                 out,
-                "        if not safe_valid(tgt) then error(\"missing order target\") end; ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_GIVE_ITEM, TargetIndex = tgt:entindex(), AbilityIndex = it:entindex(), Queue = false}})"
+                "        if not safe_valid(tgt) then error(\"missing order target\") end; ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = {ord}, TargetIndex = tgt:entindex(), AbilityIndex = it:entindex(), Queue = false}})"
             ).expect("write to String");
         }
         OrderIr::SwapItems { from_slot, to_slot } => {
+            let ord = Code::MoveItem.vscript_const();
             writeln!(out, "        local it = u:GetItemInSlot({from_slot})")
                 .expect("write to String");
             writeln!(out, "        obs = order_state(u, \"swap\", it, nil)")
                 .expect("write to String");
             writeln!(
                 out,
-                "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_MOVE_ITEM, AbilityIndex = it:entindex(), TargetIndex = {to_slot}, Queue = false}})"
+                "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = {ord}, AbilityIndex = it:entindex(), TargetIndex = {to_slot}, Queue = false}})"
             ).expect("write to String");
         }
         OrderIr::PickupRune { rune } => {
             let r = lua_str(rune);
+            let ord = Code::PickupRune.vscript_const();
             writeln!(out, "        local rt = actors[{r}]").expect("write to String");
             writeln!(
                 out,
@@ -824,7 +474,7 @@ pub(crate) fn emit_order_lua(
             .expect("write to String");
             writeln!(
                 out,
-                "        if not safe_valid(rt) then error(\"missing rune target\") end; ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_PICKUP_RUNE, TargetIndex = rt:entindex(), Queue = false}})"
+                "        if not safe_valid(rt) then error(\"missing rune target\") end; ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = {ord}, TargetIndex = rt:entindex(), Queue = false}})"
             ).expect("write to String");
         }
     }

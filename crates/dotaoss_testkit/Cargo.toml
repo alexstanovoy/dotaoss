@@ -32,6 +32,7 @@ host = [
 ]
 
 [dependencies]
+dotaoss_bridge.workspace = true
 dotaoss_client = { workspace = true, optional = true }
 dotaoss_core.workspace = true
 dotaoss_proto.workspace = true

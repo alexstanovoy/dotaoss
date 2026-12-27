@@ -770,6 +770,7 @@ dependencies = [
 name = "dotaoss_testkit"
 version = "0.1.0"
 dependencies = [
+ "dotaoss_bridge",
  "dotaoss_client",
  "dotaoss_core",
  "dotaoss_dev_features",

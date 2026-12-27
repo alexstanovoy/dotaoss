@@ -1,18 +1,15 @@
 //! Exact bidirectional mapping between `dotaoss_core` / `dotaoss_proto` types and Dota 7.42a VScript
 //! names, coordinates, facings, status predicates, and modifiers.
 //!
-//! All 128 heroes, items, abilities, and neutral creeps are resolved directly from `dotaoss_core`
-//! data tables — zero duplicated hero/item/ability lookup tables.
+//! All 128 heroes, items, abilities, effects, lane creeps, and neutral creeps are resolved through
+//! `dotaoss_bridge` (grounded in `dotaoss_proto` + `dotaoss_data`) — zero duplicated lookup tables.
 
 use std::f64::consts::PI;
 
-use dotaoss_core::{
-    ABILITIES, EFFECTS, HEROES, ITEMS, NEUTRALS, NeutralKind, ability_def, effect_def, hero_by_key,
-    hero_def, hero_talent_keys, item_by_key, item_def, rules,
-};
+use dotaoss_core::{HEROES, ITEMS, NeutralKind, hero_def, hero_talent_keys, rules};
 use dotaoss_proto::{
     AbilityId, Angle, ControlKind, CreepTier, DamageKind, DemoUnit, EffectId, HeroId, ItemId,
-    StatusFlags, TalentSlot, Team, UnitKind,
+    LaneCreepKind, StatusFlags, TalentSlot, Team, UnitKind,
 };
 
 use super::ir::{
@@ -58,37 +55,37 @@ pub fn deg_to_forward_xy(deg: f64) -> (f64, f64) {
 /// Resolves a [`HeroId`] to its canonical Dota 7.42a unit key (`"npc_dota_hero_..."`).
 #[must_use]
 pub fn hero_key(id: HeroId) -> Option<&'static str> {
-    hero_def(id).map(|d| d.key)
+    dotaoss_bridge::hero_key(id)
 }
 
 /// Resolves a Dota 7.42a hero key (`"npc_dota_hero_..."`) to its [`HeroId`].
 #[must_use]
 pub fn resolve_hero_key(key: &str) -> Option<HeroId> {
-    hero_by_key(key)
+    dotaoss_bridge::hero_by_key(key)
 }
 
 /// Resolves an [`ItemId`] to its canonical Dota 7.42a item key (`"item_..."`).
 #[must_use]
 pub fn item_key(id: ItemId) -> Option<&'static str> {
-    item_def(id).map(|d| d.key)
+    dotaoss_bridge::item_key(id)
 }
 
 /// Resolves a Dota 7.42a item key (`"item_..."`) to its [`ItemId`].
 #[must_use]
 pub fn resolve_item_key(key: &str) -> Option<ItemId> {
-    item_by_key(key)
+    dotaoss_bridge::item_by_key(key)
 }
 
 /// Resolves an [`AbilityId`] to its canonical Dota 7.42a ability key.
 #[must_use]
 pub fn ability_key(id: AbilityId) -> Option<&'static str> {
-    ability_def(id).map(|d| d.key)
+    dotaoss_bridge::ability_key(id)
 }
 
 /// Resolves a Dota 7.42a ability key to its [`AbilityId`].
 #[must_use]
 pub fn resolve_ability_key(key: &str) -> Option<AbilityId> {
-    ABILITIES.iter().find(|d| d.key == key).map(|d| d.id)
+    dotaoss_bridge::ability_by_key(key)
 }
 
 /// Resolves a hero's [`TalentSlot`] to its Dota 7.42a `"special_bonus_..."` ability key.
@@ -108,7 +105,7 @@ pub fn talent_key(hero: HeroId, slot: TalentSlot) -> Option<&'static str> {
 /// Resolves a neutral unit key (`"npc_dota_neutral_..."`) to its [`NeutralKind`].
 #[must_use]
 pub fn resolve_neutral_key(key: &str) -> Option<NeutralKind> {
-    NEUTRALS.iter().find(|n| n.unit == key).map(|n| n.kind)
+    dotaoss_bridge::neutral_by_key(key).and_then(NeutralKind::of)
 }
 
 /// Returns all registered heroes directly from `dotaoss_core::HEROES`.
@@ -146,26 +143,19 @@ pub const fn ir_to_team(team: TeamIr) -> Team {
 /// Dota 7.42a VScript team constant name for [`TeamIr`].
 #[must_use]
 pub const fn dota_team_const(team: TeamIr) -> &'static str {
-    match team {
-        TeamIr::Radiant => "DOTA_TEAM_GOODGUYS",
-        TeamIr::Dire => "DOTA_TEAM_BADGUYS",
-        TeamIr::Neutral => "DOTA_TEAM_NEUTRALS",
-    }
+    dotaoss_bridge::dota_team_const(ir_to_team(team))
 }
 
 /// Returns the Dota 7.42a modifier key (`"modifier_..."`) for a wire [`EffectId`].
 #[must_use]
 pub fn effect_key(id: EffectId) -> Option<&'static str> {
-    effect_def(id).map(|def| def.key)
+    dotaoss_bridge::effect_key(id)
 }
 
 /// Resolves a Dota 7.42a modifier key (`"modifier_..."`) into its wire [`EffectId`].
 #[must_use]
 pub fn resolve_effect_key(key: &str) -> Option<EffectId> {
-    EFFECTS
-        .iter()
-        .find(|def| !def.retired && def.key == key)
-        .map(|def| def.id)
+    dotaoss_bridge::effect_by_key(key)
 }
 
 /// Converts [`DamageKind`] into [`DamageKindIr`].
@@ -191,11 +181,7 @@ pub const fn ir_to_damage_kind(kind: DamageKindIr) -> DamageKind {
 /// Dota 7.42a VScript damage type constant for [`DamageKindIr`].
 #[must_use]
 pub const fn dota_damage_type_const(kind: DamageKindIr) -> &'static str {
-    match kind {
-        DamageKindIr::Physical => "DAMAGE_TYPE_PHYSICAL",
-        DamageKindIr::Magical => "DAMAGE_TYPE_MAGICAL",
-        DamageKindIr::Pure => "DAMAGE_TYPE_PURE",
-    }
+    dotaoss_bridge::dota_damage_type_const(ir_to_damage_kind(kind))
 }
 
 /// Converts [`ControlKind`] into [`ControlKindIr`].
@@ -236,16 +222,7 @@ pub const fn ir_to_control_kind(kind: ControlKindIr) -> ControlKind {
 /// [`dota_control_backing_item`].
 #[must_use]
 pub const fn dota_control_modifier(kind: ControlKindIr) -> &'static str {
-    match kind {
-        ControlKindIr::Stun => "modifier_stunned",
-        ControlKindIr::Root => "modifier_rooted",
-        ControlKindIr::Disarm => "modifier_disarmed",
-        ControlKindIr::Silence => "modifier_silence",
-        ControlKindIr::Break | ControlKindIr::SilverEdgeBreak => "modifier_silver_edge_debuff",
-        ControlKindIr::Mute => "modifier_muted",
-        ControlKindIr::Hex => "modifier_sheepstick_debuff",
-        ControlKindIr::Ethereal => "modifier_ghost_state",
-    }
+    dotaoss_bridge::dota_control_modifier(ir_to_control_kind(kind))
 }
 
 /// Optional backing item key required for real item-parameterized modifiers in Dota 7.42a.
@@ -374,24 +351,21 @@ pub fn demo_unit_to_ir(unit: DemoUnit) -> Option<SpawnUnitKindIr> {
 pub fn dota_spawn_unit_name(unit: &SpawnUnitKindIr, team: TeamIr) -> String {
     match unit {
         SpawnUnitKindIr::LaneCreep { creep, tier } => {
-            let side = match team {
-                TeamIr::Dire => "badguys",
-                TeamIr::Radiant | TeamIr::Neutral => "goodguys",
+            let kind = match creep {
+                LaneCreepKindIr::Melee => LaneCreepKind::MELEE,
+                LaneCreepKindIr::Ranged => LaneCreepKind::RANGED,
+                LaneCreepKindIr::Siege => LaneCreepKind::SIEGE,
+                LaneCreepKindIr::Flagbearer => LaneCreepKind::FLAGBEARER,
             };
-            let prefix = match tier {
-                CreepTierIr::Normal => "",
-                CreepTierIr::Super => "_upgraded",
-                CreepTierIr::Mega => "_upgraded_mega",
+            let tier = match tier {
+                CreepTierIr::Normal => CreepTier::Normal,
+                CreepTierIr::Super => CreepTier::Super,
+                CreepTierIr::Mega => CreepTier::Mega,
             };
-            match creep {
-                LaneCreepKindIr::Melee => format!("npc_dota_creep_{side}_melee{prefix}"),
-                LaneCreepKindIr::Ranged => format!("npc_dota_creep_{side}_ranged{prefix}"),
-                LaneCreepKindIr::Flagbearer => format!("npc_dota_creep_{side}_flagbearer{prefix}"),
-                LaneCreepKindIr::Siege => format!("npc_dota_{side}_siege{prefix}"),
-            }
+            dotaoss_bridge::lane_creep_key(ir_to_team(team), kind, tier).to_string()
         }
         SpawnUnitKindIr::Neutral { unit_key } => unit_key.clone(),
-        SpawnUnitKindIr::TargetDummy => "npc_dota_hero_target_dummy".to_string(),
+        SpawnUnitKindIr::TargetDummy => dotaoss_bridge::TARGET_DUMMY_KEY.to_string(),
     }
 }
 
@@ -401,10 +375,10 @@ pub fn ir_to_demo_unit(unit: &SpawnUnitKindIr) -> Option<DemoUnit> {
     match unit {
         SpawnUnitKindIr::LaneCreep { creep, tier } => {
             let kind = match creep {
-                LaneCreepKindIr::Melee => dotaoss_proto::LaneCreepKind::MELEE,
-                LaneCreepKindIr::Ranged => dotaoss_proto::LaneCreepKind::RANGED,
-                LaneCreepKindIr::Siege => dotaoss_proto::LaneCreepKind::SIEGE,
-                LaneCreepKindIr::Flagbearer => dotaoss_proto::LaneCreepKind::FLAGBEARER,
+                LaneCreepKindIr::Melee => LaneCreepKind::MELEE,
+                LaneCreepKindIr::Ranged => LaneCreepKind::RANGED,
+                LaneCreepKindIr::Siege => LaneCreepKind::SIEGE,
+                LaneCreepKindIr::Flagbearer => LaneCreepKind::FLAGBEARER,
             };
             let tier = match tier {
                 CreepTierIr::Normal => CreepTier::Normal,
