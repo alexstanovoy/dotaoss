@@ -35,7 +35,8 @@ use syn::{
 
 use crate::repo;
 
-const ALL_SOURCES: [&str; 10] = [
+const ALL_SOURCES: [&str; 11] = [
+    "crates/dotaoss_sim/src",
     "crates/dotaoss_world/src",
     "crates/dotaoss_server/src",
     "crates/dotaoss_client/src",
@@ -406,6 +407,18 @@ fn production_sources(overrides: &BTreeMap<PathBuf, String>) -> Vec<(PathBuf, St
     let mut paths = Vec::new();
     for root in ALL_SOURCES {
         collect_rs_files(&repo().join(root), &mut paths);
+    }
+    let kits_dir = repo().join("crates/kits");
+    if let Ok(entries) = std::fs::read_dir(&kits_dir) {
+        let mut kit_dirs: Vec<PathBuf> = entries
+            .flatten()
+            .map(|e| e.path().join("src"))
+            .filter(|p| p.is_dir())
+            .collect();
+        kit_dirs.sort();
+        for dir in kit_dirs {
+            collect_rs_files(&dir, &mut paths);
+        }
     }
     paths.retain(|path| {
         !excluded.contains(path)
@@ -795,10 +808,10 @@ impl<'a> TableScanner<'a> {
         let is_item_runtime_file = is_item_mechanics
             || s.ends_with("crates/dotaoss_core/src/item.rs")
             || s.ends_with("crates/dotaoss_core/src/item_stats.rs")
-            || s.ends_with("crates/dotaoss_world/src/game/systems/gear.rs")
-            || s.ends_with("crates/dotaoss_world/src/game/systems/gear_clock.rs")
-            || s.ends_with("crates/dotaoss_world/src/game/systems/strike.rs")
-            || s.contains("crates/dotaoss_world/src/game/systems/item_runtime/");
+            || s.ends_with("crates/dotaoss_sim/src/game/systems/gear.rs")
+            || s.ends_with("crates/dotaoss_sim/src/game/systems/gear_clock.rs")
+            || s.ends_with("crates/dotaoss_sim/src/game/systems/strike.rs")
+            || s.contains("crates/dotaoss_sim/src/game/systems/item_runtime/");
         Self {
             inv,
             wired,

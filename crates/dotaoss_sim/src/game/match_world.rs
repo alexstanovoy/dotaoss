@@ -49,7 +49,7 @@ impl World {
         let mut world = World::on_map_with_rules(kits, map, cfg.rules);
         // Demo-map pinned replays compare the cached and fresh traces every tick.
         #[cfg(any(test, feature = "testing"))]
-        if cfg.map == dotaoss_core::DEMO_ID {
+        if world.run_test_invariants() && cfg.map == dotaoss_core::DEMO_ID {
             world.sight_scratch.verify_fresh_trace();
         }
         world.rng = rng;

@@ -61,35 +61,35 @@ macro_rules! control_sources {
 
 use ModFlags as F;
 const SOURCES: &[ControlSource] = control_sources! {
-    "components/slark.rs" => PounceLeash 1, POUNCE_LEASH: F::LEASHED;
-    "systems/ancient_apparition.rs" => ColdFeet 1, COLD_FEET: F::LEASHED;
-    "systems/axe.rs" => apply_taunt 1, BERSERKERS_CALL: F::TAUNTED;
-    "systems/brewlings.rs" => Cyclone 1, STORM_CYCLONE: F::STUNNED;
-    "systems/brewmaster.rs" => Feared 1, FEARED: F::FEARED;
-    "systems/dazzle.rs" => apply_hex 1, POISON_TOUCH_HEX: F::HEXED.and(F::MUTED);
-    "systems/disruptor.rs" => MUTED 1, STATIC_STORM: F::MUTED;
-    "systems/doom_bringer.rs" => MUTED 1, DOOM: F::MUTED;
-    "systems/fiend.rs" => Feared 1, FEARED: F::FEARED;
-    "systems/grimstroke.rs" => LEASHED 1, SOULBIND: F::LEASHED;
-    "systems/huskar.rs" => Taunted 1, HUSKAR_LIFE_BREAK_TAUNT: F::TAUNTED;
-    "systems/invoker_ticks.rs" => Cyclone 1, INVOKER_TORNADO: F::STUNNED;
-    "systems/item_runtime/movement.rs" => Cyclone 1, CYCLONE: F::STUNNED, WIND_WAKER: F::STUNNED;
-    "systems/legion_commander.rs" => MUTED 1, DUEL: F::MUTED;
-    "systems/legion_commander.rs" => TAUNTED 1, DUEL: F::TAUNTED;
-    "systems/lion.rs" => apply_hex 1, LION_VOODOO: F::HEXED.and(F::MUTED);
-    "systems/lone_druid.rs" => FEARED 1, LONE_DRUID_SAVAGE_ROAR_FEAR: F::FEARED;
+    "dotaoss_sim/src/game/components/slark.rs" => PounceLeash 1, POUNCE_LEASH: F::LEASHED;
+    "dotaoss_sim/src/game/systems/fiend.rs" => Feared 1, FEARED: F::FEARED;
+    "dotaoss_sim/src/game/systems/grimstroke.rs" => LEASHED 1, SOULBIND: F::LEASHED;
+    "dotaoss_sim/src/game/systems/item_runtime/movement.rs" => Cyclone 1, CYCLONE: F::STUNNED, WIND_WAKER: F::STUNNED;
     // Feared comparisons and generic hex/taunt factories. The callers supply the effect.
-    "systems/modifiers/mod.rs" => Hexed 1;
-    "systems/modifiers/mod.rs" => Taunted 1;
-    "systems/modifiers/mod.rs" => apply_hex_kind 1;
-    "systems/muerta.rs" => FEARED 1, DEAD_SHOT_FEAR: F::FEARED;
-    "systems/obsidian_destroyer.rs" => MUTED 1, ASTRAL_IMPRISONMENT_PRISON: F::MUTED;
-    "systems/shadow_shaman.rs" => Hexed 1, SHADOW_SHAMAN_VOODOO: F::HEXED.and(F::MUTED);
-    "systems/shadow_shaman.rs" => apply_hex_kind 1;
-    "systems/spectre.rs" => FEARED 1, HAUNT_FEAR: F::FEARED;
-    "systems/support.rs" => apply_hex 1;
-    "systems/terrorblade.rs" => FEARED 1, TERROR_WAVE_FEAR: F::FEARED;
-    "systems/winter_wyvern.rs" => TAUNTED 1, WINTERS_CURSE_TAUNT: F::TAUNTED;
+    "dotaoss_sim/src/game/systems/modifiers/mod.rs" => Hexed 1;
+    "dotaoss_sim/src/game/systems/modifiers/mod.rs" => Taunted 1;
+    "dotaoss_sim/src/game/systems/modifiers/mod.rs" => apply_hex_kind 1;
+    "dotaoss_sim/src/game/systems/support.rs" => apply_hex 1;
+    "kits/dotaoss_kit01/src/ancient_apparition.rs" => ColdFeet 1, COLD_FEET: F::LEASHED;
+    "kits/dotaoss_kit01/src/axe.rs" => apply_taunt 1, BERSERKERS_CALL: F::TAUNTED;
+    "kits/dotaoss_kit02/src/brewlings.rs" => Cyclone 1, STORM_CYCLONE: F::STUNNED;
+    "kits/dotaoss_kit02/src/brewmaster.rs" => Feared 1, FEARED: F::FEARED;
+    "kits/dotaoss_kit02/src/dazzle.rs" => apply_hex 1, POISON_TOUCH_HEX: F::HEXED.and(F::MUTED);
+    "kits/dotaoss_kit03/src/disruptor.rs" => MUTED 1, STATIC_STORM: F::MUTED;
+    "kits/dotaoss_kit03/src/doom_bringer.rs" => MUTED 1, DOOM: F::MUTED;
+    "kits/dotaoss_kit04/src/huskar.rs" => Taunted 1, HUSKAR_LIFE_BREAK_TAUNT: F::TAUNTED;
+    "kits/dotaoss_kit04/src/invoker_ticks.rs" => Cyclone 1, INVOKER_TORNADO: F::STUNNED;
+    "kits/dotaoss_kit05/src/legion_commander.rs" => MUTED 1, DUEL: F::MUTED;
+    "kits/dotaoss_kit05/src/legion_commander.rs" => TAUNTED 1, DUEL: F::TAUNTED;
+    "kits/dotaoss_kit05/src/lion.rs" => apply_hex 1, LION_VOODOO: F::HEXED.and(F::MUTED);
+    "kits/dotaoss_kit05/src/lone_druid.rs" => FEARED 1, LONE_DRUID_SAVAGE_ROAR_FEAR: F::FEARED;
+    "kits/dotaoss_kit06/src/muerta.rs" => FEARED 1, DEAD_SHOT_FEAR: F::FEARED;
+    "kits/dotaoss_kit06/src/obsidian_destroyer.rs" => MUTED 1, ASTRAL_IMPRISONMENT_PRISON: F::MUTED;
+    "kits/dotaoss_kit08/src/shadow_shaman.rs" => Hexed 1, SHADOW_SHAMAN_VOODOO: F::HEXED.and(F::MUTED);
+    "kits/dotaoss_kit08/src/shadow_shaman.rs" => apply_hex_kind 1;
+    "kits/dotaoss_kit08/src/spectre.rs" => FEARED 1, HAUNT_FEAR: F::FEARED;
+    "kits/dotaoss_kit09/src/terrorblade.rs" => FEARED 1, TERROR_WAVE_FEAR: F::FEARED;
+    "kits/dotaoss_kit10/src/winter_wyvern.rs" => TAUNTED 1, WINTERS_CURSE_TAUNT: F::TAUNTED;
 };
 
 #[test]
@@ -114,16 +114,38 @@ fn projected_controls_cover_server_producers() {
     assert_controls(stored, F::MUTED.and(F::DISARMED).and(F::ROOTED));
     assert!(!projected_order_controls(stored).has(F::STUNNED));
 
-    let game = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dotaoss_world/src/game");
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut roots = vec![crates.join("dotaoss_sim/src/game")];
+    let kits_dir = crates.join("kits");
+    for entry in std::fs::read_dir(&kits_dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            let src = path.join("src");
+            if src.is_dir() {
+                roots.push(src);
+            }
+        }
+    }
+    assert!(
+        roots.len() > 1,
+        "expected hero kit crates under crates/kits"
+    );
     let mut actual = BTreeMap::new();
-    for path in source_files(&game) {
-        let source = std::fs::read_to_string(&path).unwrap();
-        let mut file = syn::parse_file(&source).unwrap();
-        let mut markers = Markers::default();
-        markers.visit_file_mut(&mut file);
-        let relative = path.strip_prefix(&game).unwrap().to_str().unwrap();
-        for (marker, count) in markers.0 {
-            actual.insert((relative.to_owned(), marker), count);
+    for root in &roots {
+        for path in source_files(root) {
+            let source = std::fs::read_to_string(&path).unwrap();
+            let mut file = syn::parse_file(&source).unwrap();
+            let mut markers = Markers::default();
+            markers.visit_file_mut(&mut file);
+            let relative = path
+                .strip_prefix(&crates)
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .replace('\\', "/");
+            for (marker, count) in markers.0 {
+                actual.insert((relative.clone(), marker), count);
+            }
         }
     }
     let expected = SOURCES

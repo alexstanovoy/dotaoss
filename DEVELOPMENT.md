@@ -4,9 +4,12 @@
 
 ```
 dotaoss_proto        wire vocabulary and codec                    deps: serde, postcard
-dotaoss_core         rules a player may know                      deps: dotaoss_proto
-dotaoss_derive       world fingerprint derives (proc-macro)       deps: proc-macro2, quote, syn
-dotaoss_world        deterministic 30 Hz ECS simulation           deps: dotaoss_proto, dotaoss_core, dotaoss_derive
+dotaoss_data         imported Dota 7.42a typed data tables        deps: dotaoss_proto
+dotaoss_core         rules a player may know                      deps: dotaoss_data, dotaoss_proto
+dotaoss_derive       world derives & #[kit] wiring (proc-macro)   deps: proc-macro2, quote, syn
+dotaoss_sim          deterministic 30 Hz ECS core & Match         deps: dotaoss_proto, dotaoss_core, dotaoss_derive
+dotaoss_kit01..10    10 isolated hero kit crates (crates/kits/*)  deps: dotaoss_proto, dotaoss_data, dotaoss_core, dotaoss_derive, dotaoss_sim
+dotaoss_world        thin facade assembling sim + KITS + SIM_ID   deps: dotaoss_proto, dotaoss_core, dotaoss_sim, dotaoss_kit01..10
 dotaoss_wire         framing, sockets, WebSocket/TLS, redial      deps: dotaoss_proto
 dotaoss_server       server loop, network, lobby, CLI             deps: dotaoss_proto, dotaoss_core, dotaoss_world, dotaoss_wire, dotaoss_replay
 dotaoss_client       logic every client shares                    deps: dotaoss_proto, dotaoss_core (+ optional dotaoss_wire, dotaoss_replay)
@@ -17,8 +20,8 @@ dotaoss_radovid      optional matchmaking helper                  deps: optional
 dotaoss_gym          in-process training and evaluation           deps: dotaoss_proto (+ optional dotaoss_world, dotaoss_bot_sdk, dotaoss_client, dotaoss_core, dotaoss_replay)
 dotaoss_lua          bot-script host                              deps: dotaoss_bot, dotaoss_bot_sdk, dotaoss_client, dotaoss_core, dotaoss_proto, luagee
 dotaoss_dem_convert  Source 2 .dem to .drp replay converter       deps: dotaoss_core, dotaoss_proto, dotaoss_replay, dotadem
-dotaoss_testkit      black-box causal E2E test framework          deps: dotaoss_world, dotaoss_core, dotaoss_proto (+ optional client, replay, server, wire)
-dotaoss_scenarios    black-box E2E gameplay/view/replay suites    deps: dotaoss_testkit, dotaoss_core, dotaoss_proto (+ dev-deps: dotaoss_bot_sdk, dotaoss_client, dotaoss_replay)
+dotaoss_testkit      black-box causal E2E test framework          deps: dotaoss_sim, dotaoss_core, dotaoss_proto (+ optional client, replay, server, wire; dev: dotaoss_world)
+dotaoss_scenarios    black-box E2E gameplay/view/replay suites    deps: dotaoss_testkit, dotaoss_world, dotaoss_core, dotaoss_proto (+ dev-deps: dotaoss_bot_sdk, dotaoss_client, dotaoss_replay)
 dotaoss_dev_features dev-only unified third-party feature set     dev-dep of every workspace crate
 ```
 
@@ -31,9 +34,18 @@ also use the client library.
 - `dotaoss_core`: hero, ability, item and unit tables, maps, and pure integer functions over them (mitigation,
   regeneration, prices, camps, waves). Hidden quantities enter only as parameters. No world, no randomness, no clock,
   no I/O.
-- `dotaoss_derive`: proc-macro crate providing `#[derive(StateHash)]` and `#[derive(Specimen)]` for `dotaoss_world`'s
-  world fingerprint and coverage tests, and `#[derive(IdleState)]` for the states a tick may skip (`publish = false`).
-- `dotaoss_world`: the `World` and its systems, the random streams, draft/pause/lobby state, and `LocalMatch`.
+- `dotaoss_derive`: proc-macro crate providing `#[derive(StateHash)]` and `#[derive(Specimen)]` for `dotaoss_sim`'s
+  world fingerprint and coverage tests, `#[derive(IdleState)]` for states a tick may skip, and `#[kit]` dispatch-table
+  wiring for the hero kit crates (`publish = false`).
+- `dotaoss_sim`: the deterministic 30 Hz ECS `World`, shared combat/item/neutral/projection systems (`game/project/`),
+  random streams, draft/pause/lobby state, `Match`, and `LocalMatch`, taking `&'static KitCalls` explicitly (`publish = false`).
+- `dotaoss_kit01..10` (`crates/kits/dotaoss_kit01..10`): 10 isolated alphabetical hero kit crates covering all 128 heroes.
+  Each depends only on `dotaoss_sim` and lower crates (never on sibling kits or `dotaoss_world`), keeping warm single-hero
+  edits isolated from the rest of the workspace.
+- `dotaoss_world`: thin `#![forbid(unsafe_code)]` facade assembling `dotaoss_sim` and `dotaoss_kit01..10` into `KITS`,
+  computing `SIM_ID` / `SIM_FINGERPRINT`, re-exporting the sealed public `Match` / `LocalMatch` / `LocalLobby` API (keeping
+  internal `game`/`engine` modules and `Match.world` hidden unless `unstable` is enabled), and hosting whole-world internal
+  unit tests behind `--features testing`.
 - `dotaoss_server`: the network server loop, transport listeners, replay recording, spectators, and CLI binary
   `dotaoss_server` (re-exporting `dotaoss_world::local` and lobby/config types).
 - `dotaoss_client`: the core match reducer (`ClientSession`, `Seat`, order admission, shop, frame interpolation) and
@@ -60,12 +72,16 @@ also use the client library.
   [its README](crates/dotaoss_lua/README.md).
 - `dotaoss_dem_convert`: deterministic converter from Valve Source 2 `.dem` / `.dem.zst` replays to `DotaOSS` `.drp` replays
   with embedded `.meta` trailers. Isolates the `dotadem` dependency outside the default members.
-- `dotaoss_testkit`: shared black-box causal test framework (`publish = false`). Drives `dotaoss_world::local::LocalMatch`
-  strictly through the public wire/session interface (`dotaoss_proto::Order` and `dotaoss_proto::Cheat`), validates updates
-  through real `ClientSession` and `TeamProjector` instances, and synchronizes via causal events and `Duration` rather
-  than raw server ticks or internal `World` access.
+- `dotaoss_testkit`: shared black-box causal test framework (`publish = false`). Normal dependencies target `dotaoss_sim`
+  rather than `dotaoss_world` or `dotaoss_kit01..10`; constructors take `&'static dotaoss_sim::KitCalls` explicitly (for
+  example `.build_with(&dotaoss_world::KITS)`). Drives `dotaoss_sim::local::LocalMatch` strictly through the public
+  wire/session interface (`dotaoss_proto::Order` and `dotaoss_proto::Cheat`), validates updates through real `ClientSession`
+  and `TeamProjector` instances, and synchronizes via causal events and `Duration` rather than raw server ticks or internal
+  `World` access.
 - `dotaoss_scenarios`: black-box end-to-end gameplay, replay-parity, and view-contract test suites built on `dotaoss_testkit`
-  (`publish = false`). Kept separate from `dotaoss_server` so behavioral tests cannot reach into server internals.
+  and `dotaoss_world` (`publish = false`). Provides `dotaoss_scenarios::Build` / `ServerKits` bound to `dotaoss_world::KITS`,
+  shards hero suites into `heroes_k01..heroes_k10` matching `dotaoss_kit01..10`, hosts the `dotaoss_vscript_fuzz` binary, and
+  remains separate from `dotaoss_server` so behavioral tests cannot reach into server internals.
 - `dotaoss_dev_features`: development-only crate (`publish = false`) added as a `[dev-dependencies]` edge on every
   workspace crate. Cargo resolves dependency features per invocation, so without it `cargo test -p A` and
   `cargo test -p B` would compile shared third-party dependencies with different feature sets (twice). `dotaoss_dev_features`
@@ -188,7 +204,7 @@ simulation or hero mechanics leaves `dotaoss_core`, `dotaoss_client`, and `dotao
 
 Simulation identity is tracked separately by `dotaoss_world::SIM_ID` (`SHA-256("dotaoss-sim/v1" || dotaoss_core::BUILD_ID || SIM_SOURCES_ID)`)
 and its 64-bit little-endian prefix `dotaoss_world::SIM_FINGERPRINT`. `dotaoss_world/build.rs` and `crates/dotaoss_world/sim_source.rs`
-walk `dotaoss_world`'s Cargo dependency graph (both monolithic `dotaoss_world` and split `dotaoss_sim` + `crates/kits/dotaoss_kit*`),
+walk `dotaoss_world`'s Cargo dependency graph (`dotaoss_sim`, `crates/kits/dotaoss_kit01..10`, and `dotaoss_derive`),
 hash canonicalized production sources using the shared canonicalizer in `crates/dotaoss_core/canonical_source.rs`, and fail closed if
 any workspace dependency cannot be resolved or any `crates/kits/*` workspace member is unvisited. Server transport, lobby plumbing, chat,
 CLI, profiling, local harness, and spectator plumbing remain outside both identities. New simulation engine root modules must be
@@ -281,7 +297,9 @@ Chat never enters the simulation or a tick's hash. A client may ask for its conn
 Use the smallest loop that covers your edit, `tools/gate` when it is done, and `tools/gate extended` before a merge:
 
 1. **Focused test or module:** `cargo test --profile test-release -p dotaoss_server --lib -- <filter>`. Every test build uses
-   this profile, so the gate finds what you built.
+   this profile, so the gate finds what you built. For `dotaoss_world`'s internal simulation unit tests pass `--features testing`
+   (`cargo test --profile test-release -p dotaoss_world --features testing --lib -- <filter>`); without it only the facade's
+   `sim_identity_tests` run. Core engine-only unit tests live in `dotaoss_sim` (`cargo test --profile test-release -p dotaoss_sim --lib`).
 2. **Affected subsystem groups:**
    - `python3 tools/test_groups.py list` prints all test groups and marks heavy setup/bench/importer/tooling groups.
    - `python3 tools/test_groups.py plan` shows which groups and crates your diff since `origin/main` affects: with `--direct`
@@ -327,7 +345,7 @@ pinned version (`cargo install --locked kani-verifier --version 0.68.0 && cargo 
 - Lanes: `gate` (the fast subset), `ext` (gate and the extended set), `night` (heavy decoding, roundtrips and the
   admission of orders, `C11`), `all`; `--list` prints the harnesses offline, `--harness` proves one.
 - `--crate NAME` proves one crate. `--affected` proves the crates a change can reach: the crate or one it builds on changed.
-  `dotaoss_wire` and `dotaoss_core` build on `dotaoss_proto`, not on each other, and `dotaoss_world` builds on `dotaoss_core`.
+  `dotaoss_wire` and `dotaoss_core` build on `dotaoss_proto`, not on each other, and `dotaoss_sim` (which owns `C6`-`C9`) builds on `dotaoss_core`.
 - Proofs that passed are remembered by the hash of all they depend on, in `${XDG_CACHE_HOME:-~/.cache}/dotaoss/kani-stamps` for
   every worktree of the machine, and are neither compiled nor run again. `--again` proves them anew.
 - Every harness needs a `kani::cover!`, and every cover must be satisfied: assertions behind an assumption that nothing meets

@@ -490,9 +490,19 @@ mod tests {
     fn non_test_source_files(root: &Path) -> Vec<PathBuf> {
         let mut out = Vec::new();
         let mut stack = vec![
+            root.join("crates/dotaoss_sim/src"),
             root.join("crates/dotaoss_world/src"),
             root.join("crates/dotaoss_core/src"),
         ];
+        if let Ok(entries) = std::fs::read_dir(root.join("crates/kits")) {
+            let mut kit_srcs: Vec<PathBuf> = entries
+                .flatten()
+                .map(|e| e.path().join("src"))
+                .filter(|p| p.is_dir())
+                .collect();
+            kit_srcs.sort();
+            stack.extend(kit_srcs);
+        }
         while let Some(dir) = stack.pop() {
             let Ok(entries) = std::fs::read_dir(&dir) else {
                 continue;
@@ -673,8 +683,15 @@ mod tests {
                 i = end;
                 continue;
             }
-            if source[i..].starts_with("#[cfg(test)]") {
-                i += "#[cfg(test)]".len();
+            let cfg_test_len = if source[i..].starts_with("#[cfg(test)]") {
+                Some("#[cfg(test)]".len())
+            } else if source[i..].starts_with("#[cfg(any(test, feature = \"testing\"))]") {
+                Some("#[cfg(any(test, feature = \"testing\"))]".len())
+            } else {
+                None
+            };
+            if let Some(attr_len) = cfg_test_len {
+                i += attr_len;
                 while i < n && bytes[i] != b'{' && bytes[i] != b';' {
                     if let Some(end) = skip_rust_non_code_token(source, i) {
                         for &b in &bytes[i..end] {

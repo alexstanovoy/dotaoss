@@ -302,6 +302,136 @@ dependencies = [
 ]
 
 [[package]]
+name = "dotaoss_kit01"
+version = "0.1.0"
+dependencies = [
+ "dotaoss_core",
+ "dotaoss_data",
+ "dotaoss_derive",
+ "dotaoss_proto",
+ "dotaoss_sim",
+ "rand_chacha",
+ "tracing",
+]
+
+[[package]]
+name = "dotaoss_kit02"
+version = "0.1.0"
+dependencies = [
+ "dotaoss_core",
+ "dotaoss_data",
+ "dotaoss_derive",
+ "dotaoss_proto",
+ "dotaoss_sim",
+ "rand_chacha",
+ "tracing",
+]
+
+[[package]]
+name = "dotaoss_kit03"
+version = "0.1.0"
+dependencies = [
+ "dotaoss_core",
+ "dotaoss_data",
+ "dotaoss_derive",
+ "dotaoss_proto",
+ "dotaoss_sim",
+ "rand_chacha",
+ "tracing",
+]
+
+[[package]]
+name = "dotaoss_kit04"
+version = "0.1.0"
+dependencies = [
+ "dotaoss_core",
+ "dotaoss_data",
+ "dotaoss_derive",
+ "dotaoss_proto",
+ "dotaoss_sim",
+ "rand_chacha",
+ "tracing",
+]
+
+[[package]]
+name = "dotaoss_kit05"
+version = "0.1.0"
+dependencies = [
+ "dotaoss_core",
+ "dotaoss_data",
+ "dotaoss_derive",
+ "dotaoss_proto",
+ "dotaoss_sim",
+ "rand_chacha",
+ "tracing",
+]
+
+[[package]]
+name = "dotaoss_kit06"
+version = "0.1.0"
+dependencies = [
+ "dotaoss_core",
+ "dotaoss_data",
+ "dotaoss_derive",
+ "dotaoss_proto",
+ "dotaoss_sim",
+ "rand_chacha",
+ "tracing",
+]
+
+[[package]]
+name = "dotaoss_kit07"
+version = "0.1.0"
+dependencies = [
+ "dotaoss_core",
+ "dotaoss_data",
+ "dotaoss_derive",
+ "dotaoss_proto",
+ "dotaoss_sim",
+ "rand_chacha",
+ "tracing",
+]
+
+[[package]]
+name = "dotaoss_kit08"
+version = "0.1.0"
+dependencies = [
+ "dotaoss_core",
+ "dotaoss_data",
+ "dotaoss_derive",
+ "dotaoss_proto",
+ "dotaoss_sim",
+ "rand_chacha",
+ "tracing",
+]
+
+[[package]]
+name = "dotaoss_kit09"
+version = "0.1.0"
+dependencies = [
+ "dotaoss_core",
+ "dotaoss_data",
+ "dotaoss_derive",
+ "dotaoss_proto",
+ "dotaoss_sim",
+ "rand_chacha",
+ "tracing",
+]
+
+[[package]]
+name = "dotaoss_kit10"
+version = "0.1.0"
+dependencies = [
+ "dotaoss_core",
+ "dotaoss_data",
+ "dotaoss_derive",
+ "dotaoss_proto",
+ "dotaoss_sim",
+ "rand_chacha",
+ "tracing",
+]
+
+[[package]]
 name = "dotaoss_lua"
 version = "0.1.0"
 dependencies = [
@@ -369,6 +499,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "dotaoss_sim"
+version = "0.1.0"
+dependencies = [
+ "dotaoss_core",
+ "dotaoss_derive",
+ "dotaoss_proto",
+ "rand_chacha",
+ "tracing",
+]
+
+[[package]]
 name = "dotaoss_wire"
 version = "0.1.0"
 dependencies = [
@@ -389,16 +530,24 @@ name = "dotaoss_world"
 version = "0.1.0"
 dependencies = [
  "dotaoss_core",
- "dotaoss_derive",
+ "dotaoss_kit01",
+ "dotaoss_kit02",
+ "dotaoss_kit03",
+ "dotaoss_kit04",
+ "dotaoss_kit05",
+ "dotaoss_kit06",
+ "dotaoss_kit07",
+ "dotaoss_kit08",
+ "dotaoss_kit09",
+ "dotaoss_kit10",
  "dotaoss_proto",
+ "dotaoss_sim",
  "prettyplease",
  "proc-macro2",
  "quote",
- "rand_chacha",
  "sha2",
  "syn 2.0.119",
  "toml",
- "tracing",
 ]
 
 [[package]]

@@ -2005,9 +2005,6 @@ rust-version.workspace = true
 license.workspace = true
 publish = false
 
-[features]
-default = []
-
 [dependencies]
 dotaoss_core = {{ workspace = true }}
 dotaoss_data = {{ workspace = true }}

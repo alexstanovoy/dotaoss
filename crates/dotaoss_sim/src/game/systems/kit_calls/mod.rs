@@ -277,6 +277,8 @@ pub struct KitCalls {
     pub witch_doctor: witch_doctor::Calls,
     pub wraith_king: wraith_king::Calls,
     pub zeus: zeus::Calls,
+    #[cfg(feature = "testing")]
+    pub run_test_invariants: bool,
 }
 
 #[cfg(any(test, feature = "testing"))]
@@ -418,4 +420,6 @@ pub static STUB_KITS: KitCalls = KitCalls {
     witch_doctor: witch_doctor::STUB,
     wraith_king: wraith_king::STUB,
     zeus: zeus::STUB,
+    #[cfg(feature = "testing")]
+    run_test_invariants: true,
 };

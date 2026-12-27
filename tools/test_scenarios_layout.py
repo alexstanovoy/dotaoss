@@ -35,13 +35,20 @@ class ScenariosLayoutTests(unittest.TestCase):
         (tests / "heroes/batrider/firefly.rs").write_text("#[test]\nfn firefly_ok() {}\n")
         (tests / "heroes/zeus.rs").write_text("#[test]\nfn zeus_ok() {}\n")
 
+        # Kit crates owning the heroes
+        (root / "crates/kits/dotaoss_kit01/src").mkdir(parents=True)
+        (root / "crates/kits/dotaoss_kit01/src/abaddon.rs").write_text("")
+        (root / "crates/kits/dotaoss_kit01/src/batrider.rs").write_text("")
+        (root / "crates/kits/dotaoss_kit02/src").mkdir(parents=True)
+        (root / "crates/kits/dotaoss_kit02/src/zeus.rs").write_text("")
+
         targets = tests / "_targets"
         targets.mkdir()
-        (targets / "heroes_a_m.rs").write_text(
+        (targets / "heroes_k01.rs").write_text(
             '#[path = "../heroes/abaddon.rs"]\nmod abaddon;\n'
             '#[path = "../heroes/batrider/mod.rs"]\nmod batrider;\n'
         )
-        (targets / "heroes_n_z.rs").write_text(
+        (targets / "heroes_k02.rs").write_text(
             '#[path = "../heroes/zeus.rs"]\nmod zeus;\n'
         )
         return root
@@ -78,17 +85,17 @@ class ScenariosLayoutTests(unittest.TestCase):
     def test_shard_partition_and_orphan_files_enforced(self):
         root = self.make_valid_tree()
         tests = root / "crates/dotaoss_scenarios/tests"
-        # Put zeus in wrong letter shard + add orphan in batrider/ and items/
-        (tests / "_targets/heroes_a_m.rs").write_text(
+        # Put zeus in wrong kit shard + add orphan in batrider/ and items/
+        (tests / "_targets/heroes_k01.rs").write_text(
             '#[path = "../heroes/abaddon.rs"]\nmod abaddon;\n'
             '#[path = "../heroes/batrider/mod.rs"]\nmod batrider;\n'
             '#[path = "../heroes/zeus.rs"]\nmod zeus;\n'
         )
-        (tests / "_targets/heroes_n_z.rs").write_text("")
+        (tests / "_targets/heroes_k02.rs").write_text("")
         (tests / "heroes/batrider/orphan.rs").write_text("#[test]\nfn o() {}\n")
         (tests / "items/orphan.rs").write_text("#[test]\nfn o() {}\n")
         issues = scenarios_layout.check(root)
-        self.assertTrue(any("zeus" in p and "letter shard a..=m" in p for p in issues), issues)
+        self.assertTrue(any("zeus" in p and "kit01" in p for p in issues), issues)
         self.assertTrue(any("heroes/batrider/orphan.rs: orphan file" in p for p in issues), issues)
         self.assertTrue(any("items/orphan.rs: orphan file" in p for p in issues), issues)
 

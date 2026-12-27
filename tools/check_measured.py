@@ -274,7 +274,7 @@ def find_bare_numeric_consts_in_data_file(text: str) -> list[tuple[int, str, str
                 if buf[idx] != "\n":
                     buf[idx] = " "
         cleaned = "".join(buf)
-    cleaned = strip_cfg_test(cleaned)
+    cleaned = strip_cfg_test(cleaned, text)
     no_str = _strip_string_literals(cleaned)
 
     found: list[tuple[int, str, str]] = []

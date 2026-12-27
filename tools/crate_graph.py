@@ -14,8 +14,10 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = "dotaoss_"
 WEB = "wasm32-unknown-unknown"
-BROWSER = {"proto", "data", "bridge", "core", "world", "client", "wire", "replay", "bot_sdk", "bot", "lua", "radovid"}
-EMPTY_DEFAULT = {"proto", "data", "bridge", "core", "world", "wire", "replay", "client", "bot_sdk", "bot", "lua", "testkit"}
+KITS = tuple(f"kit{i:02d}" for i in range(1, 11))
+KIT_SET = frozenset(KITS)
+BROWSER = {"proto", "data", "bridge", "core", "sim", *KITS, "world", "client", "wire", "replay", "bot_sdk", "bot", "lua", "radovid"}
+EMPTY_DEFAULT = {"proto", "data", "bridge", "core", "sim", *KITS, "world", "wire", "replay", "client", "bot_sdk", "bot", "lua", "testkit"}
 NORMAL = {
     "proto": set(),
     "data": {"proto"},
@@ -23,7 +25,9 @@ NORMAL = {
     "wire": {"proto"},
     "core": {"data", "proto"},
     "derive": set(),
-    "world": {"core", "proto", "derive"},
+    "sim": {"core", "proto", "derive"},
+    **{kit: {"core", "data", "derive", "proto", "sim"} for kit in KITS},
+    "world": {"core", "proto", "sim", *KITS},
     "replay": {"proto", "core"},
     "server": {"proto", "core", "wire", "world", "replay"},
     "client": {"core", "proto", "wire", "replay"},
@@ -35,8 +39,8 @@ NORMAL = {
     "gym": {"bot_sdk", "client", "core", "world", "proto", "replay"},
     "dem_convert": {"bridge", "core", "proto", "replay"},
     "radovid": {"client", "core", "proto"},
-    "testkit": {"bridge", "world", "core", "proto", "client", "replay", "server", "wire"},
-    "scenarios": {"core", "proto", "testkit"},
+    "testkit": {"bridge", "sim", "core", "proto", "client", "replay", "server", "wire"},
+    "scenarios": {"core", "proto", "testkit", "world"},
     "dev_features": set(),
 }
 OPTIONAL_NORMAL = {
@@ -56,19 +60,22 @@ DEV = {
     "radovid": {"bot_sdk", "replay"},
     "scenarios": {"bot_sdk", "client", "replay"},
     "server": {"bot_sdk", "client", "replay", "wire"},
+    "testkit": {"world"},
     "world": {"bot_sdk", "client"},
 }
 CLIENT_DRIVERS = {"socket2", "mio", "getrandom", "rustls", "tungstenite", "webpki-roots", "js-sys", "wasm-bindgen", "web-sys"}
 FORBIDDEN = {
-    "data": {"bridge", "core", "world", "wire", "server", "client", "bot", "bot_sdk", "gym", "lua", "replay", "testkit", "dem_convert", "radovid"},
-    "bridge": {"core", "world", "wire", "server", "client", "bot", "bot_sdk", "gym", "lua", "replay", "testkit", "dem_convert", "radovid"},
-    "wire": {"data", "bridge", "core", "world", "client", "replay", "server"},
-    "replay": {"bridge", "world", "wire", "client", "server"},
-    "core": {"bridge", "world", "wire", "server", "client", "bot", "bot_sdk", "gym", "lua", "replay", "testkit"},
+    "data": {"bridge", "core", "sim", *KITS, "world", "wire", "server", "client", "bot", "bot_sdk", "gym", "lua", "replay", "testkit", "dem_convert", "radovid"},
+    "bridge": {"core", "sim", *KITS, "world", "wire", "server", "client", "bot", "bot_sdk", "gym", "lua", "replay", "testkit", "dem_convert", "radovid"},
+    "wire": {"data", "bridge", "core", "sim", *KITS, "world", "client", "replay", "server"},
+    "replay": {"bridge", "sim", *KITS, "world", "wire", "client", "server"},
+    "core": {"bridge", "sim", *KITS, "world", "wire", "server", "client", "bot", "bot_sdk", "gym", "lua", "replay", "testkit"},
+    "sim": {"bridge", "world", *KITS, "wire", "server", "client", "bot", "bot_sdk", "replay", "testkit"},
+    **{kit: {"bridge", "world", *(KIT_SET - {kit}), "wire", "server", "client", "bot", "bot_sdk", "replay", "testkit"} for kit in KITS},
     "world": {"bridge", "wire", "server", "client", "bot", "bot_sdk", "replay", "testkit"},
-    "client": {"world", "server"},
-    "bot_sdk": {"bot", "lua", "gym", "world", "server"},
-    "bot": {"lua", "gym", "world", "server"},
+    "client": {"sim", *KITS, "world", "server"},
+    "bot_sdk": {"bot", "lua", "gym", "sim", *KITS, "world", "server"},
+    "bot": {"lua", "gym", "sim", *KITS, "world", "server"},
     "gym": {"wire", "server", "lua", "bot"},
     "testkit": {"bot", "bot_sdk", "gym"},
 }
@@ -127,12 +134,17 @@ def declarations(package: dict) -> list[str]:
                 or any(forwarded_default.intersection(f) for f in package["features"].values())
             ):
                 problems.append(f"{name} -> {dep} enables default features")
-            if dep == PREFIX + "world":
+            if dep in {PREFIX + "world", PREFIX + "sim"}:
                 for forbidden in FORBIDDEN_WORLD_FEATURES:
                     forwarded = {f"{alias}/{forbidden}", f"{alias}?/{forbidden}"}
-                    if forbidden in edge["features"] or any(
-                        forwarded.intersection(f) for f in package["features"].values()
-                    ):
+                    # `dotaoss_world` is the thin facade whose matching raw-ECS feature forwards `dotaoss_sim/{forbidden}`
+                    # for external harnesses; no workspace crate may enable it directly or under any other feature.
+                    disallowed_forward = any(
+                        forwarded.intersection(items)
+                        for feat, items in package["features"].items()
+                        if not (root == "world" and dep == PREFIX + "sim" and feat == forbidden)
+                    )
+                    if forbidden in edge["features"] or disallowed_forward:
                         problems.append(f"{name} -> {dep} enables forbidden {forbidden} feature")
             if dep.removeprefix(PREFIX) not in allowed[kind]:
                 problems.append(f"{name} {kind} -> {dep}")
@@ -167,7 +179,7 @@ def violations(root: str, features: set[str], packages: set[str]) -> set[str]:
         banned.update({"tokio", "mio", "socket2", "getrandom"})
     if root == "replay":
         banned.update({"tokio", "socket2", "getrandom"})
-    if root == "world":
+    if root in {"sim", *KITS, "world"}:
         banned.update({"tokio", "socket2", "getrandom"})
     if root == "client":
         if "transport" not in features and "web" not in features:
@@ -184,19 +196,19 @@ def violations(root: str, features: set[str], packages: set[str]) -> set[str]:
             banned.update({PREFIX + "replay", "ruzstd"})
     if root == "bot_sdk":
         if not features.intersection({"play", "cli"}):
-            banned.update({PREFIX + "world", PREFIX + "server", PREFIX + "gym", PREFIX + "wire", PREFIX + "replay", "socket2", "getrandom", "tokio", "ruzstd", "zstd"})
+            banned.update({PREFIX + "sim", *(PREFIX + k for k in KITS), PREFIX + "world", PREFIX + "server", PREFIX + "gym", PREFIX + "wire", PREFIX + "replay", "socket2", "getrandom", "tokio", "ruzstd", "zstd"})
         if "cli" not in features:
             banned.add("tracing-subscriber")
     if root == "bot":
         if "cli" not in features:
-            banned.update({PREFIX + "world", PREFIX + "server", PREFIX + "gym", PREFIX + "wire", PREFIX + "replay", "socket2", "getrandom", "tokio", "ruzstd", "zstd", "serde_json", "tracing-subscriber"})
+            banned.update({PREFIX + "sim", *(PREFIX + k for k in KITS), PREFIX + "world", PREFIX + "server", PREFIX + "gym", PREFIX + "wire", PREFIX + "replay", "socket2", "getrandom", "tokio", "ruzstd", "zstd", "serde_json", "tracing-subscriber"})
     if root == "lua" and "native" not in features:
-        banned.update({PREFIX + "world", PREFIX + "server", PREFIX + "gym", PREFIX + "wire", "heatel", "heatel_dota", "socket2", "getrandom", "tokio", "zstd", "tracing-subscriber"})
+        banned.update({PREFIX + "sim", *(PREFIX + k for k in KITS), PREFIX + "world", PREFIX + "server", PREFIX + "gym", PREFIX + "wire", "heatel", "heatel_dota", "socket2", "getrandom", "tokio", "zstd", "tracing-subscriber"})
     if root == "gym":
         # `gym` uses `dotaoss_replay::meta` only; never pull replay stream codecs or networking.
         banned.update({"socket2", "getrandom", "tokio", "ruzstd", "zstd"})
         if "world" not in features:
-            banned.update({PREFIX + "world", PREFIX + "client", PREFIX + "bot_sdk", PREFIX + "core", PREFIX + "replay"})
+            banned.update({PREFIX + "sim", *(PREFIX + k for k in KITS), PREFIX + "world", PREFIX + "client", PREFIX + "bot_sdk", PREFIX + "core", PREFIX + "replay"})
     if root == "radovid":
         if "radovid" not in features:
             banned.update({PREFIX + "core", PREFIX + "proto", PREFIX + "client", PREFIX + "wire", "socket2", "tokio", "web-sys"})
@@ -208,7 +220,7 @@ def violations(root: str, features: set[str], packages: set[str]) -> set[str]:
             if "host" not in features:
                 banned.update({PREFIX + "replay", "ruzstd"})
         if "host" not in features:
-            banned.update({PREFIX + "server", PREFIX + "wire", "socket2", "tokio", "mio", "getrandom", "tracing-subscriber"})
+            banned.update({PREFIX + "world", *(PREFIX + k for k in KITS), PREFIX + "server", PREFIX + "wire", "socket2", "tokio", "mio", "getrandom", "tracing-subscriber"})
     if root == "dem_convert":
         if "cli" not in features:
             banned.update({"clap", "tracing-subscriber"})
@@ -239,8 +251,8 @@ def cargo(*args: str) -> str:
 
 
 def fuzz_unstable_violations(label: str, manifest: dict) -> list[str]:
-    """Ensure standalone fuzz manifests never enable forbidden `dotaoss_world` raw-ECS features."""
-    world_pkg = PREFIX + "world"
+    """Ensure standalone fuzz manifests never enable forbidden raw-ECS features on `dotaoss_world` or `dotaoss_sim`."""
+    forbidden_pkgs = {PREFIX + "world", PREFIX + "sim"}
     dep_tables = []
     for section in ("dependencies", "dev-dependencies", "build-dependencies"):
         if isinstance(manifest.get(section), dict):
@@ -253,26 +265,24 @@ def fuzz_unstable_violations(label: str, manifest: dict) -> list[str]:
                 dep_tables.append(target_cfg[section])
 
     problems = []
-    aliases = set()
+    aliases: dict[str, str] = {}
     for table in dep_tables:
         for alias, spec in sorted(table.items()):
             if not isinstance(spec, dict):
                 continue
             pkg = spec.get("package", alias)
-            if pkg != world_pkg:
+            if pkg not in forbidden_pkgs:
                 continue
-            aliases.add(alias)
+            aliases[alias] = pkg
             for forbidden in FORBIDDEN_WORLD_FEATURES:
                 if forbidden in spec.get("features", ()):
-                    problems.append(f"{label} -> {world_pkg} enables forbidden {forbidden} feature")
-    for forbidden in FORBIDDEN_WORLD_FEATURES:
-        forwarded = {f"{alias}/{forbidden}" for alias in aliases} | {
-            f"{alias}?/{forbidden}" for alias in aliases
-        }
-        if forwarded:
+                    problems.append(f"{label} -> {pkg} enables forbidden {forbidden} feature")
+    for alias, pkg in sorted(aliases.items()):
+        for forbidden in FORBIDDEN_WORLD_FEATURES:
+            forwarded = {f"{alias}/{forbidden}", f"{alias}?/{forbidden}"}
             for items in manifest.get("features", {}).values():
                 if isinstance(items, list) and forwarded.intersection(items):
-                    problems.append(f"{label} -> {world_pkg} enables forbidden {forbidden} feature")
+                    problems.append(f"{label} -> {pkg} enables forbidden {forbidden} feature")
                     break
     return problems
 

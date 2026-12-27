@@ -485,6 +485,20 @@ def remove_ignore_for_tests(rs_path: Path, target_fns: set[str], *, dry_run: boo
     return removed_fns
 
 
+_HERO_KIT_RANGES: tuple[tuple[str, str, str], ...] = (
+    ("heroes_k01", "abaddon", "bounty_hunter"),
+    ("heroes_k02", "brewmaster", "dazzle"),
+    ("heroes_k03", "death_prophet", "furion"),
+    ("heroes_k04", "grimstroke", "kunkka"),
+    ("heroes_k05", "largo", "mars"),
+    ("heroes_k06", "medusa", "oracle"),
+    ("heroes_k07", "pangolier", "ringmaster"),
+    ("heroes_k08", "rubick", "spirit_breaker"),
+    ("heroes_k09", "storm_spirit", "ursa"),
+    ("heroes_k10", "vengefulspirit", "zeus"),
+)
+
+
 def _scenario_target_for_file(rel_file: str) -> str | None:
     """Maps a `dotaoss_scenarios/tests/...` file path to its Cargo integration test binary name."""
     prefix = "crates/dotaoss_scenarios/tests/"
@@ -492,15 +506,11 @@ def _scenario_target_for_file(rel_file: str) -> str | None:
         return None
     sub = rel_file[len(prefix) :]
     if sub.startswith("heroes/"):
-        hero_name = sub.split("/", 2)[1].removesuffix(".rs")
-        first = hero_name[:1].lower()
-        if "a" <= first <= "d":
-            return "heroes_a_d"
-        if "e" <= first <= "l":
-            return "heroes_e_l"
-        if "m" <= first <= "r":
-            return "heroes_m_r"
-        return "heroes_s_z"
+        hero_name = sub.split("/", 2)[1].removesuffix(".rs").lower()
+        for target, first, last in _HERO_KIT_RANGES:
+            if first <= hero_name <= last:
+                return target
+        return "heroes_k10"
     top = sub.split("/", 1)[0]
     if top in {
         "items",

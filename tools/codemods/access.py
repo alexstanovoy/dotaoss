@@ -142,6 +142,7 @@ CHECK_FEATURES = (
     "dotaoss_wire/panic-audit",
     "dotaoss_world/bench",
     "dotaoss_world/phase-profile",
+    "dotaoss_world/testing",
     "dotaoss_world/unstable",
 )
 

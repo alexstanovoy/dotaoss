@@ -22,14 +22,14 @@ use canonical_source::{
 
 const LABEL: &str = "simulation";
 
-/// Lower rule/wire/macro crates excluded from `SIM_SOURCES_ID`: wire/core rules enter
-/// `SIM_ID` via `dotaoss_core::BUILD_ID`, and proc-macros live outside rule state.
+/// Lower rule/wire crates excluded from `SIM_SOURCES_ID`: wire/core rules enter
+/// `SIM_ID` via `dotaoss_core::BUILD_ID`. `dotaoss_derive` is intentionally included
+/// because its `#[kit]` proc-macro generates hero kit dispatch code.
 const EXCLUDED_LOWER_CRATES: &[&str] = &[
     "dotaoss_proto",
     "dotaoss_data",
     "dotaoss_core",
     "dotaoss_wire",
-    "dotaoss_derive",
 ];
 
 /// Root modules of the simulation engine crate that define deterministic match/simulation rules.
@@ -214,6 +214,9 @@ pub fn identity(workspace: &Path, manifest_dir: &Path) -> Result<SimIdentity, St
     }
 
     // Fail closed if any `crates/kits/*` workspace member was not visited from `manifest_dir`.
+    if input_path(&root, Path::new("crates/kits"), LABEL)?.is_some_and(|p| p.is_dir()) {
+        watched_files.insert("crates/kits".to_owned());
+    }
     for kit_member in workspace_kit_members(&root, &ws)? {
         if !visited_crates.contains_key(&kit_member) {
             return Err(format!(

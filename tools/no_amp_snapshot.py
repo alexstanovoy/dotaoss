@@ -52,9 +52,10 @@ class Allowed(NamedTuple):
     reason: str
 
 
-_WORLD = "crates/dotaoss_world/src/game"
-_STATS = f"{_WORLD}/components/stats.rs"
-_FOLD = f"{_WORLD}/systems/stats/mod.rs"
+_SIM = "crates/dotaoss_sim/src/game"
+_KIT01 = "crates/kits/dotaoss_kit01/src"
+_STATS = f"{_SIM}/components/stats.rs"
+_FOLD = f"{_SIM}/systems/stats/mod.rs"
 _LIVE_STAT = "a unit's own stat, folded anew from what it holds: what AmpRule::Live reads"
 _HEAL = "healing, not spell damage, and summed anew at every fold of the stats"
 _ITEM = "what an item's script gives its carrier: a constant of the item table"
@@ -63,7 +64,7 @@ _SETTLED = "worked out for one blow as it settles, and gone with the tick"
 ALLOWED: tuple[Allowed, ...] = (
     Allowed(
         "stored_amp_bp",
-        f"{_WORLD}/systems/sand_king.rs",
+        f"{_SIM}/systems/sand_king.rs",
         "pub damage_amp_bp: i32,",
         "Sand Storm keeps the amplification of its cast (SNAPSHOT_AMP), shown by "
         "sand_storm_kaya_drop_snapshots_spell_amp",
@@ -77,44 +78,49 @@ ALLOWED: tuple[Allowed, ...] = (
     Allowed("stored_amp_bp", _FOLD, "incoming_heal_amp_bp: i32,", _HEAL),
     Allowed("stored_amp_bp", "crates/dotaoss_core/src/item.rs", "pub restoration_amp_bp: i32,", _ITEM),
     Allowed("stored_amp_bp", "crates/dotaoss_core/src/item.rs", "pub outgoing_heal_amp_bp: i32,", _ITEM),
-    Allowed("stored_amp_bp", f"{_WORLD}/systems/hitting.rs", "amp_bp: i32,", _SETTLED),
-    Allowed("stored_amp_bp", f"{_WORLD}/systems/enchantress.rs", "amp_bp: i32,", _SETTLED),
+    Allowed("stored_amp_bp", f"{_SIM}/systems/hitting.rs", "amp_bp: i32,", _SETTLED),
+    Allowed("stored_amp_bp", f"{_SIM}/systems/enchantress.rs", "pub amp_bp: i32,", _SETTLED),
     Allowed(
         "raw_broken",
-        f"{_WORLD}/systems/beastmaster.rs",
+        f"{_KIT01}/beastmaster.rs",
         "if !self.broken(by) {",
         "the boar's poison has neither a script nor a row of its own here; Break stops it, shown by "
         "summon_razorback_ranks_1_to_4_stats_poison_slow_mana_cd_and_dispel",
     ),
     Allowed(
         "raw_broken",
-        f"{_WORLD}/systems/bounty_hunter.rs",
+        f"{_KIT01}/bounty_hunter.rs",
         "if self.carried_level(hero, Ab::BIG_GAME_HUNTER) == 0 || self.broken(hero) {",
         "its script says nothing of Break, and Dota 7.42a (build 7029) pays Big Game Hunter's gold to "
         "no scripted kill, broken or not, so that no row of PASSIVE_OVERRIDES can be shown",
     ),
     Allowed(
         "raw_broken",
-        f"{_WORLD}/systems/strike.rs",
+        f"{_SIM}/systems/strike.rs",
         "if !is_warrior || self.broken(by) || !self.alive(on) || self.is_debuff_immune(on) {",
         "the Demonic Warrior's mana burn has neither an id nor a script here; Break stops it, shown "
         "by demonicon_warriors_mana_break_stops_under_break",
     ),
     Allowed(
         "raw_broken",
-        f"{_WORLD}/world.rs",
+        f"{_SIM}/world.rs",
         "if self.broken(entity) {",
         "whether a body leaving the world is broken at all: every aura a Break silenced goes with it",
     ),
     Allowed(
         "raw_broken",
-        f"{_WORLD}/systems/fight.rs",
+        f"{_SIM}/systems/fight.rs",
         "let was_broken = self.broken(body);",
         "read before the death takes the Break off, for the last acts of every passive the body had",
     ),
 )
 
-_CFG_TEST_RE = re.compile(r"#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]")
+_CFG_TEST_RE = re.compile(
+    r"#\s*\[\s*cfg\s*\(\s*(?:test|any\s*\(\s*test\s*,\s*feature\s*=\s*(?:\"testing\"|\s+)\s*\))\s*\)\s*\]"
+)
+_CFG_TEST_EXACT_RE = re.compile(
+    r'#\s*\[\s*cfg\s*\(\s*(?:test|any\s*\(\s*test\s*,\s*feature\s*=\s*"testing"\s*\))\s*\)\s*\]'
+)
 _CEILING_BLOCK = re.compile(
     r"(# BEGIN CEILINGS \(managed by `tools/no_amp_snapshot\.py --shrink`\)\n)"
     r"CEILINGS: dict\[str, int\] = \{.*?\}\n"
@@ -234,6 +240,10 @@ def strip_cfg_test(text: str) -> str:
         if not m:
             out.append(cleaned[pos:])
             break
+        if "any" in m.group(0) and not _CFG_TEST_EXACT_RE.fullmatch(text[m.start() : m.end()]):
+            out.append(cleaned[pos : m.end()])
+            pos = m.end()
+            continue
         out.append(cleaned[pos : m.start()])
         i = m.end()
         # Skip whitespace and any sibling outer attributes #[...] stacked on the same item.
@@ -310,10 +320,16 @@ def measure_tree(
     totals: dict[str, int] = {k: 0 for k in CEILINGS}
     per_file: dict[str, dict[str, int]] = {k: {} for k in CEILINGS}
 
-    crates = [
+    crates: list[tuple[str, bool]] = [
+        ("crates/dotaoss_sim/src", True),
         ("crates/dotaoss_world/src", True),
         ("crates/dotaoss_core/src", False),
     ]
+    kits_dir = root / "crates/kits"
+    if kits_dir.is_dir():
+        for kit in sorted(kits_dir.iterdir()):
+            if kit.is_dir() and (kit / "src").is_dir():
+                crates.append((f"crates/kits/{kit.name}/src", True))
     for crate_rel, is_world in crates:
         crate_dir = root / crate_rel
         if not crate_dir.is_dir():

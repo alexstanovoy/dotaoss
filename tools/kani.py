@@ -45,7 +45,7 @@ CRATE_FLAGS = {
     "dotaoss_proto": ["-Z", "stubbing"],
     "dotaoss_wire": ["-Z", "stubbing", "--features", "server"],
     "dotaoss_core": ["-Z", "stubbing"],
-    "dotaoss_world": ["-Z", "stubbing"],
+    "dotaoss_sim": ["-Z", "stubbing"],
 }
 # What every proof depends on beside the sources of its crate and of the crates it builds on, and its crate's rows of BUDGETS.
 SHARED_INPUTS = (

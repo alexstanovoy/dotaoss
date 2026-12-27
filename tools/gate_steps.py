@@ -16,7 +16,8 @@ REACH = {"standard": "direct", "extended": "consumers"}
 STATIC = "static"
 # The lanes that build, the longest first: tools/gate_flow.py starts them in this order.
 LANES = ("test", "lint", "release", "proofs", "fuzz", "wasm", "panic")
-PROVED = ("dotaoss_proto", "dotaoss_wire", "dotaoss_core", "dotaoss_world")
+PROVED = ("dotaoss_proto", "dotaoss_wire", "dotaoss_core", "dotaoss_sim")
+KIT_CRATES = tuple(f"dotaoss_kit{i:02d}" for i in range(1, 11))
 AUDITED = ("dotaoss_proto", "dotaoss_wire")  # the crates with the entrypoints that tools/panic_audit follows
 SERVER_CLIENTS = ("dotaoss_radovid", "dotaoss_lua")  # linted with their own features below
 # The features clippy names for a crate, those its tests are built with (tools/test_groups.toml). Cargo turns some of them on
@@ -157,6 +158,7 @@ def lint_steps(plan: Plan) -> list[Step]:
         variant("clippy-bot-default", "dotaoss_bot", "--no-default-features"),
         variant("clippy-bot-cli", "dotaoss_bot", "--all-features"),
         variant("clippy-dem-convert-minimal", "dotaoss_dem_convert", "--no-default-features"),
+        variant("clippy-world-testing", "dotaoss_world", "--features", "bench,testing"),
         variant("clippy-radovid", "dotaoss_radovid", "--features", "e2e"),
         variant("clippy-lua", "dotaoss_lua", "--all-features"),
         # Apart from the other builds: rustdoc takes RUSTDOCFLAGS, and the audit of the builds expects the flags of the compiler.
@@ -209,7 +211,7 @@ def wasm_steps(plan: Plan, release: bool) -> list[Step]:
 
     return [
         checked("", ("dotaoss_bridge", "dotaoss_client", "dotaoss_core", "dotaoss_data", "dotaoss_proto"), "-p", "dotaoss_bridge", "-p", "dotaoss_client", "-p", "dotaoss_proto"),
-        checked("-world", ("dotaoss_world", "dotaoss_derive"), "-p", "dotaoss_world", "--no-default-features"),
+        checked("-world", ("dotaoss_world", "dotaoss_sim", *KIT_CRATES, "dotaoss_derive"), "-p", "dotaoss_world", "--no-default-features"),
         checked("-bot-sdk", ("dotaoss_bot_sdk",), "-p", "dotaoss_bot_sdk", "--no-default-features"),
         checked("-bot", ("dotaoss_bot",), "-p", "dotaoss_bot", "--no-default-features"),
         checked("-lua", ("dotaoss_lua", "dotaoss_replay"), "-p", "dotaoss_lua", "--no-default-features"),
@@ -234,7 +236,7 @@ def proof_step(plan: Plan, tier: str, again: bool) -> Step:
         selection = ("--affected", *plan.selection)
     stand_for_it = {f"kani-{lane}:full", "kani-ext:full", f"kani-ext:{plan.files}", "kani-all"} - {f"kani-{lane}:{plan.files}"}
     return Step(f"kani-{lane}", "proofs", fixed("tools/kani.sh", "--lane", lane, *selection, *(["--again"] if again else [])), bool(proved) or runner,
-                "dotaoss_proto, dotaoss_wire, dotaoss_core, dotaoss_world and the Kani runner are unchanged", units=(plan.files,),
+                "dotaoss_proto, dotaoss_wire, dotaoss_core, dotaoss_sim and the Kani runner are unchanged", units=(plan.files,),
                 also_checked_by=tuple(sorted(stand_for_it)))
 
 

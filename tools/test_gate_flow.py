@@ -82,7 +82,7 @@ STATIC = {
 }
 BUILT = "test_groups.py check --direct --base origin/main"
 WHOLE = {"FLOW_CRATES": "dotaoss_bot dotaoss_bot_sdk dotaoss_client dotaoss_core dotaoss_dem_convert dotaoss_lua dotaoss_proto dotaoss_radovid "
-         "dotaoss_wire dotaoss_world", "FLOW_GROUPS": "core game_world game_determinism radovid", "FLOW_FUZZ": "1"}
+         "dotaoss_sim dotaoss_wire dotaoss_world", "FLOW_GROUPS": "core game_world game_determinism radovid", "FLOW_FUZZ": "1"}
 
 
 class GateFlow(unittest.TestCase):
@@ -240,8 +240,8 @@ class GateFlow(unittest.TestCase):
         for crates in ("dotaoss_client dotaoss_server", "dotaoss_bot", "dotaoss_scenarios"):
             for tier in ("standard", "extended"):
                 self.assertEqual(proofs(self.passes(tier, FLOW_CRATES=crates)), [], (crates, tier))
-        self.assertEqual(proofs(self.passes(FLOW_CRATES="dotaoss_world dotaoss_server")), ["kani.sh --lane gate --crate dotaoss_world"])
-        for crate in ("dotaoss_proto", "dotaoss_wire", "dotaoss_core", "dotaoss_world"):
+        self.assertEqual(proofs(self.passes(FLOW_CRATES="dotaoss_sim dotaoss_server")), ["kani.sh --lane gate --crate dotaoss_sim"])
+        for crate in ("dotaoss_proto", "dotaoss_wire", "dotaoss_core", "dotaoss_sim"):
             self.assertEqual(proofs(self.passes("--again", FLOW_CRATES=crate)), [f"kani.sh --lane gate --crate {crate} --again"])
             self.assertEqual(proofs(self.passes("extended", "--again", FLOW_CRATES=crate)), ["kani.sh --lane ext --affected --base origin/main --again"])
         self.write("tools/kani_budgets.tsv", "changed\n")

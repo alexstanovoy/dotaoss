@@ -63,7 +63,6 @@ pub(crate) mod game {
     mod tests;
 }
 
-
 /// Complete hero kit function table assembled from `crates/kits/dotaoss_kit01..10`.
 pub static KITS: dotaoss_sim::KitCalls = dotaoss_sim::KitCalls {
     abaddon: dotaoss_kit01::ABADDON,
@@ -203,6 +202,8 @@ pub static KITS: dotaoss_sim::KitCalls = dotaoss_sim::KitCalls {
     witch_doctor: dotaoss_kit10::WITCH_DOCTOR,
     wraith_king: dotaoss_kit10::WRAITH_KING,
     zeus: dotaoss_kit10::ZEUS,
+    #[cfg(feature = "testing")]
+    run_test_invariants: cfg!(test),
 };
 
 /// Convenience [`Match`] constructors bound to [`KITS`].
@@ -396,41 +397,16 @@ pub const SIM_ID: [u8; 32] = sim_identity::SIM_ID;
 /// First 64 bits of [`SIM_ID`], little endian, for match reports and replay metadata.
 pub const SIM_FINGERPRINT: u64 = dotaoss_proto::build_fingerprint(SIM_ID);
 
-#[cfg(any(feature = "unstable", feature = "test-support"))]
-impl Match {
-    /// Borrow the underlying authoritative ECS [`crate::game::World`].
-    #[inline]
-    pub fn world(&self) -> &crate::game::World {
-        self.world
-            .as_deref()
-            .expect("Match world is not spawned until draft/strategy completes")
-    }
-
-    /// Mutably borrow the underlying authoritative ECS [`crate::game::World`].
-    #[inline]
-    pub fn world_mut(&mut self) -> &mut crate::game::World {
-        self.world
-            .as_deref_mut()
-            .expect("Match world is not spawned until draft/strategy completes")
-    }
-}
-
-/// Raw ECS access strictly for external test harnesses building worlds directly.
-///
-/// Forbidden for every `dotaoss_*` workspace crate (enforced by `tools/crate_graph.py`).
-#[cfg(feature = "test-support")]
-pub mod test_support {
-    pub use crate::game::*;
-    pub use dotaoss_core::ModifierKind;
-}
-
-/// Unstable raw ECS access strictly for external harnesses migrating off direct `World` reads.
-///
-/// Forbidden for every `dotaoss_*` workspace crate (enforced by `tools/crate_graph.py`).
-#[cfg(feature = "unstable")]
-pub mod unstable {
-    pub use crate::game::*;
-    pub use dotaoss_core::ModifierKind;
+/// Hero kit extension traits used by whole-world internal unit tests.
+#[cfg(test)]
+#[cfg(feature = "testing")]
+pub(crate) mod kits {
+    pub use dotaoss_kit01::axe::AxeKit;
+    pub use dotaoss_kit05::lone_druid::LoneDruidKit2;
+    pub use dotaoss_kit07::rattletrap::RattletrapKit;
+    pub use dotaoss_kit08::fiend::FiendKit;
+    pub use dotaoss_kit08::rubick_curiosity::RubickCuriosityKit;
+    pub use dotaoss_kit08::rubick_steal::RubickStealKit;
 }
 
 #[cfg(test)]
@@ -486,6 +462,17 @@ mod sim_identity_tests {
             computed.raw_sources
         );
         assert_eq!(computed.sim_sources_id, crate::sim_identity::SIM_SOURCES_ID);
+        assert!(
+            computed.crates.contains("crates/dotaoss_derive"),
+            "SIM_ID must include dotaoss_derive: {:?}",
+            computed.crates
+        );
+        assert!(
+            computed
+                .watched_files
+                .contains("crates/dotaoss_derive/src/lib.rs"),
+            "SIM_ID must watch dotaoss_derive sources"
+        );
 
         let mut expected = Sha256::new();
         expected.update(b"dotaoss-sim/v1");
@@ -515,9 +502,10 @@ mod sim_identity_tests {
         scratch.write(
             "Cargo.toml",
             r#"[workspace]
-members = ["crates/dotaoss_sim", "crates/kits/*", "crates/dotaoss_world"]
+members = ["crates/dotaoss_derive", "crates/dotaoss_sim", "crates/kits/*", "crates/dotaoss_world"]
 [workspace.dependencies]
 dotaoss_core = { path = "crates/dotaoss_core" }
+dotaoss_derive = { path = "crates/dotaoss_derive" }
 dotaoss_sim = { path = "crates/dotaoss_sim" }
 dotaoss_kit01 = { path = "crates/kits/dotaoss_kit01" }
 "#,
@@ -531,8 +519,16 @@ dotaoss_kit01 = { path = "crates/kits/dotaoss_kit01" }
             "pub const CORE: u8 = 1;\n",
         );
         scratch.write(
+            "crates/dotaoss_derive/Cargo.toml",
+            "[package]\nname = \"dotaoss_derive\"\n",
+        );
+        scratch.write(
+            "crates/dotaoss_derive/src/lib.rs",
+            "pub const MACRO_VER: u8 = 1;\n",
+        );
+        scratch.write(
             "crates/dotaoss_sim/Cargo.toml",
-            "[package]\nname = \"dotaoss_sim\"\n[dependencies]\ndotaoss_core = { workspace = true }\n",
+            "[package]\nname = \"dotaoss_sim\"\n[dependencies]\ndotaoss_core = { workspace = true }\ndotaoss_derive = { workspace = true }\n",
         );
         scratch.write(
             "crates/dotaoss_sim/src/lib.rs",
@@ -572,11 +568,16 @@ dotaoss_kit01 = { path = "crates/kits/dotaoss_kit01" }
         let base = sim_source::identity(&scratch.0, &manifest_dir).expect("base identity");
         assert!(base.crates.contains("crates/dotaoss_world"));
         assert!(base.crates.contains("crates/dotaoss_sim"));
+        assert!(base.crates.contains("crates/dotaoss_derive"));
         assert!(base.crates.contains("crates/kits/dotaoss_kit01"));
         assert!(!base.crates.contains("crates/dotaoss_core"));
         assert!(
             base.watched_files
                 .contains("crates/kits/dotaoss_kit01/src/axe.rs")
+        );
+        assert!(
+            base.watched_files
+                .contains("crates/dotaoss_derive/src/lib.rs")
         );
 
         // Editing plumbing in dotaoss_sim leaves SIM_SOURCES_ID unchanged.
@@ -604,6 +605,19 @@ dotaoss_kit01 = { path = "crates/kits/dotaoss_kit01" }
         );
         let after_kit = sim_source::identity(&scratch.0, &manifest_dir).expect("kit identity");
         assert_ne!(base.sim_sources_id, after_kit.sim_sources_id);
+
+        // Editing the proc-macro crate that wraps hero bodies MUST also change SIM_SOURCES_ID.
+        scratch.write(
+            "crates/kits/dotaoss_kit01/src/axe.rs",
+            "pub fn axe_damage() -> i32 { 100 }\n",
+        );
+        scratch.write(
+            "crates/dotaoss_derive/src/lib.rs",
+            "pub const MACRO_VER: u8 = 2;\n",
+        );
+        let after_derive =
+            sim_source::identity(&scratch.0, &manifest_dir).expect("derive identity");
+        assert_ne!(base.sim_sources_id, after_derive.sim_sources_id);
     }
 
     #[test]
@@ -795,155 +809,4 @@ workspace = true
             );
         }
     }
-}
-
-/// All hero kit extension traits, re-exported for whole-world tests.
-pub mod kits {
-    pub use dotaoss_kit01::abaddon::AbaddonKit;
-    pub use dotaoss_kit01::abyssal_underlord::AbyssalUnderlordKit;
-    pub use dotaoss_kit01::alchemist::AlchemistKit;
-    pub use dotaoss_kit01::ancient_apparition::AncientApparitionKit;
-    pub use dotaoss_kit01::antimage::AntimageKit;
-    pub use dotaoss_kit01::arc_warden::ArcWardenKit;
-    pub use dotaoss_kit01::axe::AxeKit;
-    pub use dotaoss_kit01::bane::BaneKit;
-    pub use dotaoss_kit01::batrider::BatriderKit;
-    pub use dotaoss_kit01::beastmaster::BeastmasterKit;
-    pub use dotaoss_kit01::bex::BexKit;
-    pub use dotaoss_kit01::bloodseeker::BloodseekerKit;
-    pub use dotaoss_kit01::bounty_hunter::BountyHunterKit;
-    pub use dotaoss_kit02::brewlings::BrewlingsKit;
-    pub use dotaoss_kit02::brewmaster::BrewmasterKit;
-    pub use dotaoss_kit02::bristleback::BristlebackKit;
-    pub use dotaoss_kit02::broodmother::BroodmotherKit;
-    pub use dotaoss_kit02::centaur::CentaurKit;
-    pub use dotaoss_kit02::chaos_knight::ChaosKnightKit;
-    pub use dotaoss_kit02::chen::ChenKit;
-    pub use dotaoss_kit02::clinkz::ClinkzKit;
-    pub use dotaoss_kit02::crystal_maiden::CrystalMaidenKit;
-    pub use dotaoss_kit02::dark_seer::DarkSeerKit;
-    pub use dotaoss_kit02::dark_willow::DarkWillowKit;
-    pub use dotaoss_kit02::dawnbreaker::DawnbreakerKit;
-    pub use dotaoss_kit02::dazzle::DazzleKit;
-    pub use dotaoss_kit03::death_prophet::DeathProphetKit;
-    pub use dotaoss_kit03::disruptor::DisruptorKit;
-    pub use dotaoss_kit03::doom_bringer::DoomBringerKit;
-    pub use dotaoss_kit03::dragon_knight::DragonKnightKit;
-    pub use dotaoss_kit03::drow_ranger::DrowRangerKit;
-    pub use dotaoss_kit03::earth_spirit::EarthSpiritKit;
-    pub use dotaoss_kit03::earthshaker::EarthshakerKit;
-    pub use dotaoss_kit03::elder_titan::ElderTitanKit;
-    pub use dotaoss_kit03::ember_spirit::EmberSpiritKit;
-    pub use dotaoss_kit03::enchantress::EnchantressKit;
-    pub use dotaoss_kit03::enigma::EnigmaKit;
-    pub use dotaoss_kit03::faceless_void::FacelessVoidKit;
-    pub use dotaoss_kit03::furion::FurionKit;
-    pub use dotaoss_kit04::grimstroke::GrimstrokeKit;
-    pub use dotaoss_kit04::gyrocopter::GyrocopterKit;
-    pub use dotaoss_kit04::hoodwink::HoodwinkKit;
-    pub use dotaoss_kit04::huskar::HuskarKit;
-    pub use dotaoss_kit04::invoker::InvokerKit;
-    pub use dotaoss_kit04::invoker_spells::InvokerSpellsKit;
-    pub use dotaoss_kit04::invoker_spells::InvokerSpellsKit2;
-    pub use dotaoss_kit04::invoker_ticks::InvokerTicksKit;
-    pub use dotaoss_kit04::invoker_ticks::InvokerTicksKit2;
-    pub use dotaoss_kit04::invoker_ticks::InvokerTicksKit3;
-    pub use dotaoss_kit04::jakiro::JakiroKit;
-    pub use dotaoss_kit04::juggernaut::JuggernautKit;
-    pub use dotaoss_kit04::keeper_of_the_light::KeeperOfTheLightKit;
-    pub use dotaoss_kit04::kez::KezKit;
-    pub use dotaoss_kit04::kez::KezKit2;
-    pub use dotaoss_kit04::kez::KezKit3;
-    pub use dotaoss_kit04::kez_ticks::KezTicksKit;
-    pub use dotaoss_kit04::kez_ticks::KezTicksKit2;
-    pub use dotaoss_kit04::kunkka::KunkkaKit;
-    pub use dotaoss_kit05::feast::FeastKit;
-    pub use dotaoss_kit05::largo::LargoKit;
-    pub use dotaoss_kit05::legion_commander::LegionCommanderKit;
-    pub use dotaoss_kit05::leshrac::LeshracKit;
-    pub use dotaoss_kit05::lich::LichKit;
-    pub use dotaoss_kit05::life_stealer::LifeStealerKit;
-    pub use dotaoss_kit05::lina::LinaKit;
-    pub use dotaoss_kit05::lion::LionKit;
-    pub use dotaoss_kit05::lone_druid::LoneDruidKit;
-    pub use dotaoss_kit05::lone_druid::LoneDruidKit2;
-    pub use dotaoss_kit05::luna::LunaKit;
-    pub use dotaoss_kit05::lycan::LycanKit;
-    pub use dotaoss_kit05::magnataur::MagnataurKit;
-    pub use dotaoss_kit05::marci::MarciKit;
-    pub use dotaoss_kit05::mars::MarsKit;
-    pub use dotaoss_kit06::medusa::MedusaKit;
-    pub use dotaoss_kit06::meepo::MeepoKit;
-    pub use dotaoss_kit06::mirana::MiranaKit;
-    pub use dotaoss_kit06::monkey_king::MonkeyKingKit;
-    pub use dotaoss_kit06::morphling::MorphlingKit;
-    pub use dotaoss_kit06::morphling::MorphlingKit2;
-    pub use dotaoss_kit06::morphling::MorphlingKit3;
-    pub use dotaoss_kit06::morphling_ticks::MorphlingTicksKit;
-    pub use dotaoss_kit06::muerta::MuertaKit;
-    pub use dotaoss_kit06::naga_siren::NagaSirenKit;
-    pub use dotaoss_kit06::necrophos::NecrophosKit;
-    pub use dotaoss_kit06::night_stalker::NightStalkerKit;
-    pub use dotaoss_kit06::nyx_assassin::NyxAssassinKit;
-    pub use dotaoss_kit06::obsidian_destroyer::ObsidianDestroyerKit;
-    pub use dotaoss_kit06::ogre_magi::OgreMagiKit;
-    pub use dotaoss_kit06::omniknight::OmniknightKit;
-    pub use dotaoss_kit06::oracle::OracleKit;
-    pub use dotaoss_kit07::hook::HookKit;
-    pub use dotaoss_kit07::pangolier::PangolierKit;
-    pub use dotaoss_kit07::phantom_assassin::PhantomAssassinKit;
-    pub use dotaoss_kit07::phantom_lancer::PhantomLancerKit;
-    pub use dotaoss_kit07::phoenix::PhoenixKit;
-    pub use dotaoss_kit07::primal_beast::PrimalBeastKit;
-    pub use dotaoss_kit07::puck::PuckKit;
-    pub use dotaoss_kit07::pudge::PudgeKit;
-    pub use dotaoss_kit07::pugna::PugnaKit;
-    pub use dotaoss_kit07::queen_of_pain::QueenOfPainKit;
-    pub use dotaoss_kit07::rattletrap::RattletrapKit;
-    pub use dotaoss_kit07::razor::RazorKit;
-    pub use dotaoss_kit07::riki::RikiKit;
-    pub use dotaoss_kit07::ringmaster::RingmasterKit;
-    pub use dotaoss_kit08::fiend::FiendKit;
-    pub use dotaoss_kit08::rubick::RubickKit;
-    pub use dotaoss_kit08::rubick_curiosity::RubickCuriosityKit;
-    pub use dotaoss_kit08::rubick_steal::RubickStealKit;
-    pub use dotaoss_kit08::sand_king::SandKingKit;
-    pub use dotaoss_kit08::shadow_demon::ShadowDemonKit;
-    pub use dotaoss_kit08::shadow_shaman::ShadowShamanKit;
-    pub use dotaoss_kit08::shredder::ShredderKit;
-    pub use dotaoss_kit08::silencer::SilencerKit;
-    pub use dotaoss_kit08::skywrath_mage::SkywrathMageKit;
-    pub use dotaoss_kit08::slardar::SlardarKit;
-    pub use dotaoss_kit08::slark::SlarkKit;
-    pub use dotaoss_kit08::snapfire::SnapfireKit;
-    pub use dotaoss_kit08::sniper::SniperKit;
-    pub use dotaoss_kit08::spectre::SpectreKit;
-    pub use dotaoss_kit08::spirit_breaker::SpiritBreakerKit;
-    pub use dotaoss_kit09::storm_spirit::StormSpiritKit;
-    pub use dotaoss_kit09::sven::SvenKit;
-    pub use dotaoss_kit09::techies::TechiesKit;
-    pub use dotaoss_kit09::templar_assassin::TemplarAssassinKit;
-    pub use dotaoss_kit09::terrorblade::TerrorbladeKit;
-    pub use dotaoss_kit09::tidehunter::TidehunterKit;
-    pub use dotaoss_kit09::tinker::TinkerKit;
-    pub use dotaoss_kit09::tiny::TinyKit;
-    pub use dotaoss_kit09::treant::TreantKit;
-    pub use dotaoss_kit09::troll_warlord::TrollWarlordKit;
-    pub use dotaoss_kit09::troll_warlord::TrollWarlordKit2;
-    pub use dotaoss_kit09::tusk::TuskKit;
-    pub use dotaoss_kit09::undying::UndyingKit;
-    pub use dotaoss_kit09::ursa::UrsaKit;
-    pub use dotaoss_kit10::vengefulspirit::VengefulspiritKit;
-    pub use dotaoss_kit10::venomancer::VenomancerKit;
-    pub use dotaoss_kit10::viper::ViperKit;
-    pub use dotaoss_kit10::visage::VisageKit;
-    pub use dotaoss_kit10::void_spirit::VoidSpiritKit;
-    pub use dotaoss_kit10::warlock::WarlockKit;
-    pub use dotaoss_kit10::weaver::WeaverKit;
-    pub use dotaoss_kit10::windrunner::WindrunnerKit;
-    pub use dotaoss_kit10::winter_wyvern::WinterWyvernKit;
-    pub use dotaoss_kit10::wisp::WispKit;
-    pub use dotaoss_kit10::witch_doctor::WitchDoctorKit;
-    pub use dotaoss_kit10::wraith_king::WraithKingKit;
-    pub use dotaoss_kit10::zeus::ZeusKit;
 }

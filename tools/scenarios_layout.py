@@ -6,8 +6,9 @@ Invariants checked:
 2. No grab-bag filenames anywhere under `tests/`.
 3. Exact 1-to-1 hero slug bijection between `tests/heroes/` (`<slug>.rs` or `<slug>/mod.rs`)
    and `crates/dotaoss_core/src/heroes/<slug>/`.
-4. Exact shard partition in `tests/_targets/heroes_<lo>_<hi>.rs` (every hero declared once in
-   its matching letter shard) and zero orphan `.rs` files across all domain folders and hero subdirs.
+4. Exact shard partition in `tests/_targets/heroes_kXX.rs` (each shard matching the exact
+   hero set of `crates/kits/dotaoss_kitXX`) and zero orphan `.rs` files across all domain
+   folders and hero subdirs.
 5. No empty test modules and no `expect_dota_bug`-only quarantine files.
 """
 
@@ -43,7 +44,9 @@ ALLOWED_TOP_LEVEL = APPROVED_DOMAINS | {"_targets"}
 BANNED_NAME = re.compile(
     r"(?i)(known_red|new_red|_bugs\b|^bugs_|lead_refut|ruleparity|parity_wave|wave_|_part\d+|\bmisc\b|\bscratch\b|\btemp\b|\btodo\b|\bdump\b)"
 )
-SHARD_FILE = re.compile(r"^heroes_([a-z])_([a-z])\.rs$")
+SHARD_FILE = re.compile(r"^heroes_k(\d{2})\.rs$")
+KIT_DIR_RE = re.compile(r"^dotaoss_kit(\d{2})$")
+KIT_STEM_TO_HERO = {"fiend": "shadow_fiend"}
 EXPECT_DOTA_BUG = re.compile(r"\bexpect_dota_bug\s*\(")
 
 
@@ -231,10 +234,28 @@ def check(root: Path = ROOT) -> list[str]:
         for extra in sorted(set(hero_entries) - core_hero_set):
             problems.append(f"tests/heroes/{extra}: stray hero suite does not match any crates/dotaoss_core/src/heroes/<slug>/")
 
-    # 4. Exact shard partition invariant in _targets/heroes_<lo>_<hi>.rs + zero orphan .rs files.
+    # 4. Exact kit-shard partition invariant in _targets/heroes_kXX.rs + zero orphan .rs files.
+    kits_root = (root / "crates/kits").resolve()
+    kit_heroes: dict[str, set[str]] = {}
+    if kits_root.is_dir():
+        for kit_dir in sorted(kits_root.iterdir(), key=lambda p: p.name):
+            if not kit_dir.is_dir():
+                continue
+            km = KIT_DIR_RE.match(kit_dir.name)
+            if not km:
+                continue
+            kit_num = km.group(1)
+            src_dir = kit_dir / "src"
+            heroes_in_kit = {
+                KIT_STEM_TO_HERO.get(p.stem, p.stem)
+                for p in src_dir.glob("*.rs")
+                if KIT_STEM_TO_HERO.get(p.stem, p.stem) in core_hero_set
+            } if src_dir.is_dir() else set()
+            kit_heroes[kit_num] = heroes_in_kit
+
     targets_dir = tests_dir / "_targets"
     declared_heroes: dict[str, list[str]] = {}
-    shard_ranges: list[tuple[str, str, str]] = []
+    seen_kit_shards: set[str] = set()
     if targets_dir.is_dir():
         for entry in sorted(targets_dir.iterdir(), key=lambda p: p.name):
             if not entry.is_file():
@@ -242,16 +263,19 @@ def check(root: Path = ROOT) -> list[str]:
                 continue
             m = SHARD_FILE.match(entry.name)
             if not m:
-                problems.append(f"tests/_targets/{entry.name}: shard filename must match heroes_<lo>_<hi>.rs")
+                problems.append(f"tests/_targets/{entry.name}: shard filename must match heroes_kXX.rs")
                 continue
-            lo, hi = m.group(1), m.group(2)
-            if lo > hi:
-                problems.append(f"tests/_targets/{entry.name}: invalid letter range {lo}..={hi}")
-                continue
-            shard_ranges.append((lo, hi, entry.name))
+            kit_num = m.group(1)
+            seen_kit_shards.add(kit_num)
+            expected_kit_heroes = kit_heroes.get(kit_num)
+            if expected_kit_heroes is None:
+                problems.append(
+                    f"tests/_targets/{entry.name}: no matching crates/kits/dotaoss_kit{kit_num}/ crate"
+                )
             items = parse_file(entry)
             if items.tests:
                 problems.append(f"tests/_targets/{entry.name}: shard entrypoint must not define #[test] functions directly")
+            shard_declared: set[str] = set()
             for inline, name, path_attr, _cfgs in items.modules:
                 if inline:
                     problems.append(f"tests/_targets/{entry.name}: inline module around `mod {name}` is forbidden")
@@ -265,22 +289,27 @@ def check(root: Path = ROOT) -> list[str]:
                     problems.append(
                         f"tests/_targets/{entry.name}: `mod {name}` must use #[path = {expected_rel!r}], got {path_attr!r}"
                     )
-                if not (lo <= name[0] <= hi):
+                if expected_kit_heroes is not None and name not in expected_kit_heroes:
                     problems.append(
-                        f"tests/_targets/{entry.name}: hero `{name}` does not belong in letter shard {lo}..={hi}"
+                        f"tests/_targets/{entry.name}: hero `{name}` does not belong in kit{kit_num} (crates/kits/dotaoss_kit{kit_num})"
                     )
+                shard_declared.add(name)
                 declared_heroes.setdefault(name, []).append(entry.name)
+            if expected_kit_heroes is not None:
+                for missing_in_shard in sorted(expected_kit_heroes - shard_declared):
+                    problems.append(
+                        f"tests/_targets/{entry.name}: missing hero `{missing_in_shard}` from crates/kits/dotaoss_kit{kit_num}"
+                    )
 
-        # Check shard letter range overlaps
-        for i, (lo1, hi1, n1) in enumerate(shard_ranges):
-            for lo2, hi2, n2 in shard_ranges[i + 1 :]:
-                if not (hi1 < lo2 or hi2 < lo1):
-                    problems.append(f"tests/_targets/{n1} and {n2}: overlapping letter ranges {lo1}..={hi1} and {lo2}..={hi2}")
+        for missing_kit in sorted(set(kit_heroes) - seen_kit_shards):
+            problems.append(
+                f"tests/_targets/heroes_k{missing_kit}.rs: missing scenario shard for crates/kits/dotaoss_kit{missing_kit}"
+            )
 
         for slug in sorted(hero_entries):
             owners = declared_heroes.get(slug, [])
             if len(owners) == 0:
-                problems.append(f"tests/heroes/{slug}: hero is not wired into any tests/_targets/heroes_*.rs shard")
+                problems.append(f"tests/heroes/{slug}: hero is not wired into any tests/_targets/heroes_k*.rs shard")
             elif len(owners) > 1:
                 problems.append(f"tests/heroes/{slug}: hero is wired into multiple shards: {owners}")
 

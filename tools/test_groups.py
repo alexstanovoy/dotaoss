@@ -2,7 +2,7 @@
 """The test groups of this repository (tools/test_groups.toml): which tests a change runs, and the proof that none is left out.
 
     tools/test_groups.py check [--direct | --consumers | --all] [--base REV] [--no-build]
-                                                      every test in exactly one group, every file routed, at most 36 groups
+                                                      every test in exactly one group, every file routed, at most 48 groups
     tools/test_groups.py list                         every group with its description and whether it is heavy
     tools/test_groups.py plan [--direct | --consumers | --all] [--base REV]
                                                       the groups and crates the change since the merge-base with REV selects:
@@ -78,7 +78,7 @@ PROFILE = "test-release"
 # A unittest suite is a build of its own: its directory stands where a crate's name does.
 UNITTEST = "unittest"
 # At most this many groups: few enough to know each by name, enough to follow the code's crates and subsystems.
-MAX_GROUPS = 38
+MAX_GROUPS = 48
 # These write reference data by hand; they are not regression contracts and never run in a gate.
 MANUAL_RECORDERS = {
     ("dotaoss_world", "lib"): frozenset({
@@ -1569,9 +1569,12 @@ def test_file(listed: Listed, target: str, name: str) -> Path:
     directory = file.parent
     for segment in segments:
         found = next((c for c in (directory / f"{segment}.rs", directory / segment / "mod.rs") if c.is_file()), None)
-        if found is None:
+        if found is not None:
+            file, directory = found, directory / segment
+        elif (directory / segment).is_dir():
+            directory = directory / segment
+        else:
             break
-        file, directory = found, directory / segment
     return file
 
 

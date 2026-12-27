@@ -22,7 +22,7 @@ import recut
 class RecutToolingTests(unittest.TestCase):
     def test_partition_covers_all_128_heroes_and_matches_coverage_kit_buckets(self) -> None:
         crates = ROOT / "crates"
-        systems = crates / "dotaoss_world/src/game/systems"
+        systems = crates / "dotaoss_sim/src/game/systems"
         cov_src = (crates / "dotaoss_world/tests/coverage_determinism.rs").read_text(encoding="utf-8")
         groups, hero_to_kit, kit_names = recut.partition_heroes(
             crates, systems, num_kits=10, cov_test_src=cov_src
@@ -37,10 +37,15 @@ class RecutToolingTests(unittest.TestCase):
             self.assertEqual(kit, name)
             self.assertEqual(grp[0], first)
             self.assertEqual(grp[-1], last)
+            kit_src = crates / f"kits/dotaoss_{kit}/src"
+            self.assertTrue(kit_src.is_dir(), f"missing nested kit crate {kit_src}")
+            for hero in grp:
+                expected_file = "fiend.rs" if hero == "shadow_fiend" else f"{hero}.rs"
+                self.assertTrue((kit_src / expected_file).is_file(), f"missing {kit_src / expected_file}")
 
     def test_partition_is_invariant_to_hero_file_line_count_changes(self) -> None:
         crates = ROOT / "crates"
-        systems = crates / "dotaoss_world/src/game/systems"
+        systems = crates / "dotaoss_sim/src/game/systems"
         cov_src = (crates / "dotaoss_world/tests/coverage_determinism.rs").read_text(encoding="utf-8")
         base_groups, base_map, base_kits = recut.partition_heroes(
             crates, systems, num_kits=10, cov_test_src=cov_src
@@ -69,7 +74,7 @@ class RecutToolingTests(unittest.TestCase):
             recut.replace_once("a b b", "b", "B", "duplicate")
 
     def test_collect_rust_test_names_finds_troll_warlord_inline_test_and_enforces_parity(self) -> None:
-        troll = ROOT / "crates/dotaoss_world/src/game/systems/troll_warlord.rs"
+        troll = ROOT / "crates/dotaoss_world/src/game/tests/moved_inline/troll_warlord.rs"
         found = recut.collect_rust_test_names([troll])
         self.assertIn("whirling_axes_hashes_debuff_delta_inline_like_base", found)
         with self.assertRaises(SystemExit):
@@ -83,8 +88,8 @@ class RecutToolingTests(unittest.TestCase):
             self.assertEqual(mods[single_file], f"{single_file}.rs")
 
         declared: set[str] = set()
-        for old in ("a_d", "e_l", "m_r", "s_z"):
-            text = (sc_dir / f"tests/_targets/heroes_{old}.rs").read_text(encoding="utf-8")
+        for i in range(1, 11):
+            text = (sc_dir / f"tests/_targets/heroes_k{i:02d}.rs").read_text(encoding="utf-8")
             declared.update(re.findall(r"^mod (\w+);", text, re.M))
         self.assertEqual(declared, set(mods))
 

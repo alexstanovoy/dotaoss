@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Kani formal verification of dotaoss_proto, dotaoss_wire, dotaoss_core and dotaoss_world: every crate is compiled once and its
+# Kani formal verification of dotaoss_proto, dotaoss_wire, dotaoss_core and dotaoss_sim: every crate is compiled once and its
 # harnesses are proved side by side under a memory cap. tools/kani.py does the work; the harnesses, their lanes and what CBMC
 # may have to work through for each stand in tools/kani_budgets.tsv.
 #
@@ -22,8 +22,8 @@
 # What runs:
 #   --crate     Only the proofs of the crate, whatever else changed.
 #   --affected  Only the crates whose proofs a change can reach: the crate itself or a workspace crate it builds on changed.
-#               dotaoss_wire and dotaoss_core build on dotaoss_proto and not on each other, dotaoss_world on dotaoss_core;
-#               nothing proved builds on dotaoss_world, the server or the bots.
+#               dotaoss_wire and dotaoss_core build on dotaoss_proto and not on each other, dotaoss_sim on dotaoss_core;
+#               nothing proved builds on dotaoss_sim, the kits, dotaoss_world, the server or the bots.
 #   Proofs that passed with the same content are not compiled or run again: the hash covers the sources of the crate and of
 #   the workspace crates it builds on, the manifests of those only its tests build on, the workspace manifest and lock, this
 #   runner, the budgets of the crate and the versions of Kani and CBMC. --again (or --no-cache) proves them anew. A run with

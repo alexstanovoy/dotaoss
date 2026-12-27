@@ -20,7 +20,8 @@ CRATES, GROUPS, ROUTES = test_groups.load()
 ROUTER = test_groups.Router(CRATES, GROUPS, ROUTES)
 CORE = "crates/dotaoss_core/src/lib.rs"
 LUA = "crates/dotaoss_lua/src/lib.rs"
-WORLD = "crates/dotaoss_world/src/game/world.rs"
+SIM = "crates/dotaoss_sim/src/game/world.rs"
+WORLD = "crates/dotaoss_world/src/lib.rs"
 BY_UNIT = ("test", "clippy", "pending-contracts")  # the steps that remember each crate or group on its own
 
 
@@ -115,7 +116,7 @@ class Standard(unittest.TestCase):
         """Every crate that some build for the browser compiles is checked by one that does."""
         builds = {name: compiled_for_the_browser(called(step)) for name, step in steps("full").items() if name.startswith("wasm")}
         browser = set().union(*builds.values())
-        self.assertLessEqual({"dotaoss_proto", "dotaoss_wire", "dotaoss_core", "dotaoss_replay", "dotaoss_derive", "dotaoss_client", "dotaoss_world",
+        self.assertLessEqual({"dotaoss_proto", "dotaoss_wire", "dotaoss_core", "dotaoss_replay", "dotaoss_derive", "dotaoss_client", "dotaoss_sim", "dotaoss_world",
                               "dotaoss_bot_sdk", "dotaoss_bot", "dotaoss_lua", "dotaoss_radovid"}, browser)
         for crate in sorted(browser):
             for options, kinds in (({"wasm": True}, {"wasm"}), ({"arch": "all"}, {"wasm", "wasm-release"})):
@@ -158,7 +159,8 @@ class Standard(unittest.TestCase):
         for runner in (["tools/kani.py"], ["tools/kani_budgets.tsv", CORE]):  # which every proof depends on
             self.assertEqual(proved(*runner), ["--affected", "--base", "origin/main"])
         self.assertEqual(proved("Cargo.toml"), ["--affected", "--base", "origin/main"])
-        self.assertEqual(proved(WORLD), ["--crate", "dotaoss_world"])
+        self.assertEqual(proved(SIM), ["--crate", "dotaoss_sim"])
+        self.assertIsNone(proved(WORLD))
         self.assertIsNone(proved(LUA))
 
     def test_the_panic_audit_runs_for_a_crate_with_entrypoints_and_for_itself(self):
@@ -184,7 +186,7 @@ class Extended(unittest.TestCase):
     """The changed crates and every crate that builds on them."""
 
     def test_a_change_of_one_crate_checks_every_crate_above_it(self):
-        for path, crate in ((CORE, "dotaoss_core"), (LUA, "dotaoss_lua"), (WORLD, "dotaoss_world")):
+        for path, crate in ((CORE, "dotaoss_core"), (LUA, "dotaoss_lua"), (SIM, "dotaoss_sim"), (WORLD, "dotaoss_world")):
             with self.subTest(crate=crate):
                 chosen = steps("extended", path)
                 above = ROUTER.above(crate, launched=False) & ROUTER.workspace()
@@ -241,7 +243,7 @@ class Remembered(unittest.TestCase):
                 return {name: set(runner.left(step)) for name, step in later.items() if step.needed and runner.left(step)}
 
     def test_a_pass_of_the_changed_crate_leaves_every_crate_above_it_to_check(self):
-        for path, crate in ((CORE, "dotaoss_core"), (LUA, "dotaoss_lua"), (WORLD, "dotaoss_world")):
+        for path, crate in ((CORE, "dotaoss_core"), (LUA, "dotaoss_lua"), (SIM, "dotaoss_sim"), (WORLD, "dotaoss_world")):
             with self.subTest(crate=crate):
                 standard, extended = steps("standard", path), steps("extended", path)
                 left = self.left(standard, extended)
@@ -251,7 +253,7 @@ class Remembered(unittest.TestCase):
                 self.assertTrue(left["test"], "the consumers' groups are still to run")
                 self.assertIn("test-groups-built", left, "the tests of the consumers were not listed")
                 self.assertIn("fuzz-smoke", left)
-                self.assertEqual("kani-ext" in left, crate in {"dotaoss_core", "dotaoss_world"})
+                self.assertEqual("kani-ext" in left, crate in {"dotaoss_core", "dotaoss_sim"})
                 self.assertNotIn("fmt", left)
 
     def test_a_pass_of_the_changed_crate_is_reused(self):

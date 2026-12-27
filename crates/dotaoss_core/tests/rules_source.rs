@@ -868,11 +868,12 @@ fn included_binary_map_blobs_are_hashed_into_rules_identity() {
         "changing a byte in an included binary map blob must change the rules identity"
     );
     assert!(
-        !identity
-            .files
-            .iter()
-            .any(|path| path.starts_with("crates/dotaoss_world/")),
-        "dotaoss_core::BUILD_ID must not watch or hash dotaoss_world files"
+        !identity.files.iter().any(|path| {
+            path.starts_with("crates/dotaoss_world/")
+                || path.starts_with("crates/dotaoss_sim/")
+                || path.starts_with("crates/kits/")
+        }),
+        "dotaoss_core::BUILD_ID must not watch or hash dotaoss_world, dotaoss_sim, or kit files"
     );
     assert_eq!(
         rules_source::hash_name("crates/dotaoss_core/src/rules.rs"),

@@ -109,12 +109,23 @@ fn definition_sources() -> Vec<std::path::PathBuf> {
     let mut pending: Vec<(std::path::PathBuf, usize)> = [
         "dotaoss_data",
         "dotaoss_core",
+        "dotaoss_sim",
         "dotaoss_world",
         "dotaoss_server",
     ]
     .iter()
     .map(|name| (crates.join(name).join("src"), 0))
     .collect();
+    let kits_dir = crates.join("kits");
+    for entry in std::fs::read_dir(&kits_dir).expect("kits directory") {
+        let path = entry.expect("kit directory entry").path();
+        if path.is_dir() {
+            let src = path.join("src");
+            if src.is_dir() {
+                pending.push((src, 0));
+            }
+        }
+    }
     while let Some((dir, depth)) = pending.pop() {
         for entry in std::fs::read_dir(&dir).expect("a source directory") {
             let path = entry.expect("a directory entry").path();

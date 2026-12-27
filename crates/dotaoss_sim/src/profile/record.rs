@@ -132,3 +132,14 @@ pub fn take_snapshot() -> [[u64; 3]; PHASE_COUNT] {
         std::mem::replace(&mut recorder.borrow_mut().samples, [[0; 3]; PHASE_COUNT])
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{SAMPLE_STRIDE, sampled};
+
+    #[test]
+    fn sampled_skips_tick_zero_and_hits_stride() {
+        assert!(!sampled(0));
+        assert!(sampled(SAMPLE_STRIDE));
+    }
+}

@@ -81,7 +81,7 @@ verify() {
     profile=$(ls -t "$work"/out/dotaoss-*.profdata | head -1)
     cd "$work/src/dotaoss"
     export CARGO_TARGET_DIR=$work/target-use RUSTFLAGS="$base_flags -Cprofile-use=$profile -Cllvm-args=-pgo-warn-missing-function=false"
-    "${heavy[@]}" cargo test --release -p dotaoss_world --lib game::tests::determinism
+    "${heavy[@]}" cargo test --release -p dotaoss_world --features testing --lib game::tests::determinism
     "${heavy[@]}" cargo test --release -p dotaoss_server --lib
     "${heavy[@]}" "$work/out/dummy-bench" --bench --profile-time 1 'tick_loop|map2_skirmish|plan'
     echo IDENTICAL

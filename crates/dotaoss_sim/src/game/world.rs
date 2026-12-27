@@ -2127,13 +2127,29 @@ impl World {
         self.timed(Phase::Stats, World::refresh_stats);
         self.note_ability_bars();
         #[cfg(any(test, feature = "testing"))]
-        self.assert_carrier_index();
-        #[cfg(any(test, feature = "testing"))]
-        self.modifiers.assert_payload_accounting();
+        if self.run_test_invariants() {
+            self.assert_carrier_index();
+            self.modifiers.assert_payload_accounting();
+            self.assert_view_stats_settled();
+        }
         self.debug_assert_inherited_upgrades();
-        #[cfg(any(test, feature = "testing"))]
-        self.assert_view_stats_settled();
         self.building_tick_view = false;
+    }
+
+    /// True only for internal simulation / facade unit tests (`dotaoss_sim --lib` and
+    /// `dotaoss_world --lib`), keeping integration and scenario binaries on pure production
+    /// `World::step()` even when `feature = "testing"` is unified across a workspace test build.
+    #[cfg(any(test, feature = "testing"))]
+    #[inline]
+    pub(crate) fn run_test_invariants(&self) -> bool {
+        #[cfg(test)]
+        {
+            true
+        }
+        #[cfg(not(test))]
+        {
+            self.kits.run_test_invariants
+        }
     }
 
     /// Runs one region of the tick, timed as `phase` for the phase profile.

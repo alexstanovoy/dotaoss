@@ -169,7 +169,15 @@ def unifier_manifest() -> str:
                 link = tree.parent / sibling
                 if not link.is_symlink():
                     link.symlink_to(ROOT.parent / sibling, target_is_directory=True)
+        expanded_members: list[str] = []
         for member in workspace["members"]:
+            if any(ch in member for ch in "*?["):
+                for match in sorted(ROOT.glob(member)):
+                    if match.is_dir() and (match / "Cargo.toml").is_file():
+                        expanded_members.append(match.relative_to(ROOT).as_posix())
+            else:
+                expanded_members.append(member)
+        for member in expanded_members:
             dest = tree / member
             dest.mkdir(parents=True)
             for item in (ROOT / member).iterdir():

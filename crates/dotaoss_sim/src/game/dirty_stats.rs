@@ -168,7 +168,9 @@ impl World {
         let _ = self.settle_lost_unholy_strength(entity);
         if !self.needs_stat_settlement(entity, night) {
             #[cfg(any(test, feature = "testing"))]
-            self.assert_ensured_stats(entity);
+            if self.run_test_invariants() {
+                self.assert_ensured_stats(entity);
+            }
             return;
         }
         self.settle_entity_stats(entity);
@@ -276,13 +278,17 @@ impl World {
                 .filter_map(|slot| self.entities.at_slot(slot))
                 .filter(|&entity| self.def.contains(entity)),
         );
-        self.derive_stat_batch(Some(&dirty_inner.batch), verify_dirty_stats());
+        #[cfg(any(test, feature = "testing"))]
+        let verify = self.run_test_invariants() || verify_dirty_stats();
+        #[cfg(not(any(test, feature = "testing")))]
+        let verify = verify_dirty_stats();
+        self.derive_stat_batch(Some(&dirty_inner.batch), verify);
         for i in 0..dirty_inner.batch.len() {
             let entity = dirty_inner.batch[i];
             dirty_inner.record_transform(entity.index(), self.transform_stat_inputs(entity));
         }
         #[cfg(any(test, feature = "testing"))]
-        {
+        if self.run_test_invariants() {
             dirty_inner.last_batch.clear();
             dirty_inner.last_population = self
                 .entities

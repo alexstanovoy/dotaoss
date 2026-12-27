@@ -78,7 +78,7 @@ ALLOWED_VPK_HULL_OVERRIDES: dict[tuple[str, str], str] = {
         "WEB_UNIT",
     ): "invulnerable non-targetable Spin Web zone marker",
     (
-        "crates/dotaoss_world/src/game/systems/abyssal_underlord.rs",
+        "crates/dotaoss_sim/src/game/systems/abyssal_underlord.rs",
         "FIENDS_GATE_ENDPOINT",
     ): "reads VPK `ABYSSAL_UNDERLORD_DARK_PORTAL_V.hull_radius` (128)",
 }
@@ -87,7 +87,12 @@ UNIT_DEF_OPEN_RE = re.compile(r"(?:[A-Za-z0-9_]+::)*UnitDef\s*\{")
 IMPL_UNIT_DEF_RE = re.compile(r"\bimpl\b[^{;]*\bUnitDef\b[^{;]*\{")
 SELF_OPEN_RE = re.compile(r"\bSelf\s*\{")
 BARE_UNIT_RE = re.compile(r"\bBARE_UNIT\b")
-CFG_TEST_RE = re.compile(r"#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]")
+CFG_TEST_RE = re.compile(
+    r"#\s*\[\s*cfg\s*\(\s*(?:test|any\s*\(\s*test\s*,\s*feature\s*=\s*(?:\"testing\"|\s+)\s*\))\s*\)\s*\]"
+)
+CFG_TEST_EXACT_RE = re.compile(
+    r'#\s*\[\s*cfg\s*\(\s*(?:test|any\s*\(\s*test\s*,\s*feature\s*=\s*"testing"\s*\))\s*\)\s*\]'
+)
 UNIT_DEF_DECL_RE = re.compile(
     r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:const|static)\s+([A-Z][A-Z0-9_]*)\s*:\s*[^=]*\bUnitDef\b[^=]*=\s*([^;]+);",
     re.M,
@@ -99,14 +104,19 @@ VPK_DEF_RE = re.compile(r"\b(?:[A-Za-z0-9_]+::)*[A-Z][A-Z0-9_]*_DEF\b")
 WITH_HULL_OR_BOUND_RE = re.compile(r"\.with_(?:hull|bound)\s*\(")
 
 
-def strip_cfg_test(cleaned: str) -> str:
-    """Drop `#[cfg(test)]` items from comment/string-stripped Rust source."""
+def strip_cfg_test(cleaned: str, original: str | None = None) -> str:
+    """Drop `#[cfg(test)]` and `#[cfg(any(test, feature = "testing"))]` items from comment/string-stripped Rust source."""
     out: list[str] = []
     pos = 0
     n = len(cleaned)
     for match in CFG_TEST_RE.finditer(cleaned):
         if match.start() < pos:
             continue
+        if "any" in match.group(0):
+            if original is None or not CFG_TEST_EXACT_RE.fullmatch(
+                original[match.start() : match.end()]
+            ):
+                continue
         out.append(cleaned[pos : match.start()])
         i = match.end()
         while i < n and cleaned[i] not in "{;":
@@ -137,7 +147,7 @@ def find_unitdef_literals(text: str, *, _cleaned: str | None = None) -> list[int
     struct literal in `text`."""
     if _cleaned is None and "UnitDef" not in text:
         return []
-    cleaned = strip_cfg_test(strip_non_code(text)) if _cleaned is None else _cleaned
+    cleaned = strip_cfg_test(strip_non_code(text), text) if _cleaned is None else _cleaned
     lines: list[int] = []
     for match in UNIT_DEF_OPEN_RE.finditer(cleaned):
         before = cleaned[: match.start()].rstrip()
@@ -173,7 +183,7 @@ def find_bare_unit_uses(text: str, *, _cleaned: str | None = None) -> list[tuple
     """Return `(line, decl_name_or_None)` for every non-test `BARE_UNIT` reference in `text`."""
     if _cleaned is None and "BARE_UNIT" not in text:
         return []
-    cleaned = strip_cfg_test(strip_non_code(text)) if _cleaned is None else _cleaned
+    cleaned = strip_cfg_test(strip_non_code(text), text) if _cleaned is None else _cleaned
     decl_spans: list[tuple[int, int, str]] = [
         (m.start(), m.end(), m.group(1)) for m in UNIT_DEF_DECL_RE.finditer(cleaned)
     ]
@@ -191,7 +201,7 @@ def find_vpk_hull_overrides(text: str, *, _cleaned: str | None = None) -> list[t
     calling `.with_hull(...)` or `.with_bound(...)`."""
     if _cleaned is None and ("_DEF" not in text or (".with_hull" not in text and ".with_bound" not in text)):
         return []
-    cleaned = strip_cfg_test(strip_non_code(text)) if _cleaned is None else _cleaned
+    cleaned = strip_cfg_test(strip_non_code(text), text) if _cleaned is None else _cleaned
     found: list[tuple[int, str]] = []
     for m in UNIT_DEF_DECL_RE.finditer(cleaned):
         name, rhs = m.group(1), m.group(2)
@@ -279,7 +289,7 @@ def check(
         has_vpk_hull = "_DEF" in text and (".with_hull" in text or ".with_bound" in text)
         if not (has_unitdef or has_bare or has_vpk_hull):
             continue
-        cleaned = strip_cfg_test(strip_non_code(text))
+        cleaned = strip_cfg_test(strip_non_code(text), text)
         hits = find_unitdef_literals(text, _cleaned=cleaned) if has_unitdef else []
         if hits:
             seen_counts[rel] = len(hits)
