@@ -22,7 +22,7 @@ TOOLS = Path(__file__).resolve().parent
 INSTALL = ".steam/steam/steamapps/common/dota 2 beta/game/dota/pak01_dir.vpk"
 OWN = ("gate", "gate_flow.py", "gate_steps.py")
 STAND_INS = (
-    "crate_graph.py", "debug_assert_audit.py", "feature_forks.py", "fuzz_asan.py", "fuzz_smoke.py", "ignored_audit.sh", "kani.sh",
+    "codemods/access.py", "crate_graph.py", "debug_assert_audit.py", "feature_forks.py", "fuzz_asan.py", "fuzz_smoke.py", "ignored_audit.sh", "kani.sh",
     "no_amp_snapshot.py", "no_hand_unitdefs.py", "no_systems_gameplay_consts.py", "no_wall_clock_tests.py", "panic_audit.py", "pins.py",
     "red_ledger.py", "scenarios_layout.py", "stress_tests.py", "tcb_audit.py", "test_groups.py", "test_intervals.py",
 )
@@ -310,10 +310,10 @@ class GateFlow(unittest.TestCase):
 
     def test_extended_and_full_run_only_what_no_earlier_tier_did(self):
         standard = self.passes(**WHOLE)
-        self.assertFalse([call for call in standard if call.startswith(("pins.py", "stress_tests.py", "fuzz_asan.py", "cargo bench")) or "wasm32" in call])
+        self.assertFalse([call for call in standard if call.startswith(("access.py", "pins.py", "stress_tests.py", "fuzz_asan.py", "cargo bench")) or "wasm32" in call])
         extended = self.passes("extended", **WHOLE)
         self.assertEqual(extended, sorted([
-            "cargo bench -q -p dotaoss_world --features bench --bench dummy -- --test", "fuzz_asan.py",
+            "access.py --check", "cargo bench -q -p dotaoss_world --features bench --bench dummy -- --test", "fuzz_asan.py",
             "fuzz_smoke.py --apart fuzz/Cargo.toml crates/dotaoss_lua/fuzz/Cargo.toml", "kani.sh --lane ext --affected --base origin/main",
             "pins.py verify workshop --ticks 9000", "stress_tests.py --base origin/main", "test_groups.py check --consumers --base origin/main",
         ]), "the allocation budgets, the coverage pins and the radovid matches passed with their test groups")

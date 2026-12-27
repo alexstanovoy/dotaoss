@@ -244,6 +244,7 @@ def extended_steps(plan: Plan) -> list[Step]:
         Step("radovid-e2e", "test", python("test_groups.py", "run", "radovid"), also_checked_by=("test:radovid",)),
         Step("network-stress", "test", python("stress_tests.py", *plan.selection), plan.selection == ("--all",) or any(name.endswith(".rs") for name in plan.changed),
              "no Rust changed", units=(plan.files,), also_checked_by=("network-stress:full",)),
+        Step("access-check", "lint", python("codemods/access.py", "--check")),
         Step("bench-digests", "release", fixed("cargo", "bench", "-q", "-p", "dotaoss_world", "--features", "bench", "--bench", "dummy", "--", "--test")),
         Step("fuzz-apart", "fuzz", python("fuzz_smoke.py", "--apart", *FUZZ_MANIFESTS)),
         Step("fuzz-asan", "fuzz", python("fuzz_asan.py")),
