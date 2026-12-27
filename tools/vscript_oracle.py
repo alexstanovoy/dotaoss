@@ -74,9 +74,22 @@ function oracle_damage_listener:IsPurgable()
   return false
 end
 
+function oracle_damage_listener:IsPurgeException()
+  return false
+end
+
+function oracle_damage_listener:RemoveOnDeath()
+  return false
+end
+
+function oracle_damage_listener:GetAttributes()
+  return MODIFIER_ATTRIBUTE_PERMANENT + MODIFIER_ATTRIBUTE_IGNORE_INVULNERABLE
+end
+
 function oracle_damage_listener:DeclareFunctions()
   return {
     MODIFIER_EVENT_ON_TAKEDAMAGE,
+    MODIFIER_EVENT_ON_ATTACK,
     MODIFIER_EVENT_ON_ABILITY_EXECUTED,
     MODIFIER_EVENT_ON_ABILITY_FULLY_CAST,
     MODIFIER_EVENT_ON_ABILITY_END_CHANNEL,
@@ -85,6 +98,10 @@ end
 
 function oracle_damage_listener:OnTakeDamage(params)
   if _G.__oracle_on_take_damage then _G.__oracle_on_take_damage(params) end
+end
+
+function oracle_damage_listener:OnAttack(params)
+  if _G.__oracle_on_attack then _G.__oracle_on_attack(params) end
 end
 
 function oracle_damage_listener:OnAbilityExecuted(params)
@@ -450,9 +467,34 @@ end
 
 local function emergency_cleanup()
   _G.__oracle_on_take_damage = nil
+  _G.__oracle_on_attack = nil
   _G.__oracle_on_ability_executed = nil
   _G.__oracle_on_ability_fully_cast = nil
   _G.__oracle_on_ability_end_channel = nil
+  if _G.__oracle_active_listeners then
+    for _, lid in ipairs(_G.__oracle_active_listeners) do
+      if lid ~= nil and StopListeningToGameEvent then
+        pcall(StopListeningToGameEvent, lid)
+      end
+    end
+    _G.__oracle_active_listeners = {{}}
+  end
+  if _G.__oracle_active_fow_viewers then
+    for _, fv in ipairs(_G.__oracle_active_fow_viewers) do
+      if fv ~= nil and fv[2] ~= nil and RemoveFOWViewer then
+        pcall(RemoveFOWViewer, fv[1], fv[2])
+      end
+    end
+    _G.__oracle_active_fow_viewers = {{}}
+  end
+  if _G.__oracle_active_stock and GameRules and GameRules.SetItemStockCount then
+    for _, st in pairs(_G.__oracle_active_stock) do
+      if st ~= nil then
+        pcall(function() GameRules:SetItemStockCount(st.initial, st.team, st.item, -1) end)
+      end
+    end
+    _G.__oracle_active_stock = {{}}
+  end
   if Entities and Entities.FindByClassname then
     local gr = Entities:FindByClassname(nil, "dota_gamerules")
     if gr and not gr:IsNull() then gr:SetContextThink("oracle_step", nil, 0) end
@@ -991,6 +1033,25 @@ def compare_captures(
                         "dotaoss_value": str(ba["damage_taken_total"]),
                         "dota_value": str(da["damage_taken_total"]),
                     })
+            if "hp_loss_taken" in ba and "hp_loss_taken" in da:
+                if abs(int(ba["hp_loss_taken"]) - int(da["hp_loss_taken"])) > DAMAGE_TOTAL_ROUNDING:
+                    diffs.append({
+                        "checkpoint": label, "actor": name, "property": "hp_loss_taken",
+                        "dotaoss_value": str(ba["hp_loss_taken"]),
+                        "dota_value": str(da["hp_loss_taken"]),
+                    })
+            if isinstance(ba.get("damage_taken_by_kind"), dict) and isinstance(da.get("damage_taken_by_kind"), dict):
+                for dk in ("physical", "magical", "pure"):
+                    if dk in ba["damage_taken_by_kind"] and dk in da["damage_taken_by_kind"]:
+                        bv = int(ba["damage_taken_by_kind"][dk])
+                        dv = int(da["damage_taken_by_kind"][dk])
+                        if abs(bv - dv) > DAMAGE_TOTAL_ROUNDING:
+                            diffs.append({
+                                "checkpoint": label, "actor": name,
+                                "property": f"damage_taken_by_kind.{dk}",
+                                "dotaoss_value": str(bv),
+                                "dota_value": str(dv),
+                            })
             b_st = sorted(ba.get("statuses", []))
             d_st = sorted(da.get("statuses", []))
             if b_st != d_st:
@@ -1126,6 +1187,113 @@ def classify_case_outcome(
     return status, unexpected_failed, xfail_asserts, xpass_asserts
 
 
+def _latest_compiler_source_mtime(repo_root: Path) -> float:
+    """Returns the newest mtime across VScript compiler sources in `dotaoss_testkit`."""
+    newest = 0.0
+    vscript_dir = repo_root / "crates" / "dotaoss_testkit" / "src" / "vscript"
+    candidates: list[Path] = []
+    if vscript_dir.is_dir():
+        candidates.extend(vscript_dir.glob("*.rs"))
+    actor_rs = repo_root / "crates" / "dotaoss_testkit" / "src" / "actor.rs"
+    if actor_rs.is_file():
+        candidates.append(actor_rs)
+    for src in candidates:
+        with contextlib.suppress(OSError):
+            newest = max(newest, src.stat().st_mtime)
+    return newest
+
+
+def resolve_compiler_bin(explicit: str = "", repo_root: Path | None = None) -> Path:
+    """Finds or builds `dotaoss_vscript_fuzz` so `.scenario.json` calibration runs real `compile_to_vscript` output."""
+    if explicit:
+        p = Path(explicit).resolve()
+        if not p.is_file():
+            raise ValueError(f"--compiler-bin not found: {p}")
+        return p
+    root = repo_root if repo_root is not None else Path(__file__).resolve().parent.parent
+    src_mtime = _latest_compiler_source_mtime(root)
+    for profile in ("test-release", "release", "debug"):
+        cand = root / "target" / profile / "dotaoss_vscript_fuzz"
+        if cand.is_file():
+            try:
+                if cand.stat().st_mtime >= src_mtime:
+                    return cand
+            except OSError:
+                pass
+    cargo_toml = root / "Cargo.toml"
+    if not cargo_toml.is_file():
+        raise ValueError(
+            f"cannot compile .scenario.json calibration suite: no Cargo workspace at {root} and no --compiler-bin"
+        )
+    proc = subprocess.run(
+        ["cargo", "build", "--locked", "--profile", "test-release", "--bin", "dotaoss_vscript_fuzz"],
+        cwd=str(root),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise ValueError(
+            f"failed to build dotaoss_vscript_fuzz compiler (exit {proc.returncode}):\n"
+            f"{proc.stderr.strip() or proc.stdout.strip()}"
+        )
+    built = root / "target" / "test-release" / "dotaoss_vscript_fuzz"
+    if not built.is_file():
+        raise ValueError(f"built compiler binary missing at {built}")
+    return built
+
+
+def prepare_calibration_cases(
+    calibration_dir: Path,
+    compiled_dir: Path,
+    *,
+    compiler_bin: str = "",
+    repo_root: Path | None = None,
+) -> tuple[list[tuple[str, Path]], list[tuple[str, Path, str]]]:
+    """Prepares calibration cases, compiling `.scenario.json` inputs through `compile_to_vscript`."""
+    scenario_jsons = sorted(calibration_dir.glob("*.scenario.json"))
+    if scenario_jsons:
+        if compiled_dir.exists():
+            shutil.rmtree(compiled_dir)
+        compiled_dir.mkdir(parents=True, exist_ok=True)
+        bin_path = resolve_compiler_bin(compiler_bin, repo_root=repo_root)
+        proc = subprocess.run(
+            [str(bin_path), "compile", str(calibration_dir), str(compiled_dir)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode != 0:
+            raise ValueError(
+                f"calibration compilation failed (exit {proc.returncode}): "
+                f"{proc.stderr.strip() or proc.stdout.strip()}"
+            )
+        positive: list[tuple[str, Path]] = []
+        negative: list[tuple[str, Path, str]] = []
+        for sc_path in scenario_jsons:
+            sc_obj = json.loads(read_limited(sc_path, MAX_SCENARIO_BYTES))
+            sc_name = str(sc_obj["name"])
+            lua_path = compiled_dir / f"{sc_name}.lua"
+            if not lua_path.is_file():
+                # Fall back to matching stem if filename differs from scenario name.
+                alt = compiled_dir / (sc_path.name[: -len(".scenario.json")] + ".lua")
+                if alt.is_file():
+                    lua_path = alt
+                else:
+                    raise ValueError(
+                        f"calibration scenario {sc_path.name} failed to compile to {lua_path.name}"
+                    )
+            source = str(sc_obj.get("source") or "")
+            if source.startswith("expect_error:"):
+                negative.append((sc_name, lua_path, source[len("expect_error:"):].strip()))
+            else:
+                positive.append((sc_name, lua_path))
+        return positive, negative
+
+    cal_cases, _ = discover_inputs([str(calibration_dir)])
+    return cal_cases, []
+
+
 def run_calibration_preflight(
     calibration_dir: Path,
     mirror_game: Path,
@@ -1138,17 +1306,73 @@ def run_calibration_preflight(
     boot_timeout: float,
     case_timeout: float,
     map_name: str,
+    compiler_bin: str = "",
+    check_isolation: bool = False,
+    iso_mirror_game: Path | None = None,
 ) -> tuple[bool, dict[str, Any], float]:
-    """Runs all oracle calibration cases at 1x timescale and verifies 100% pass."""
-    cal_cases, _ = discover_inputs([str(calibration_dir)])
-    if not cal_cases:
-        return False, {"passed": 0, "total": 0, "error": f"no calibration scripts in {calibration_dir}", "cases": []}, 0.0
-    res_map, asserts_map, caps_map, elapsed = run_dota_batch(
+    """Runs all oracle calibration cases at 1x timescale and verifies 100% pass.
+
+    When `calibration_dir` contains `.scenario.json` files, compiles every case directly through
+    `compile_to_vscript` (`dotaoss_vscript_fuzz compile`) before launching Dota. Negative-contract
+    cases (`"source": "expect_error:<substr>"`) must error with `<substr>`. When `check_isolation`
+    is True, also runs the final positive case standalone and verifies identical assertion values
+    against the batched run.
+    """
+    try:
+        pos_cases, neg_cases = prepare_calibration_cases(
+            calibration_dir,
+            run_dir / "calibration_compiled",
+            compiler_bin=compiler_bin,
+        )
+    except ValueError as err:
+        return False, {"passed": 0, "total": 0, "ok": False, "error": str(err), "cases": []}, 0.0
+
+    if not pos_cases:
+        return False, {
+            "passed": 0, "total": 0, "ok": False,
+            "error": f"no calibration scripts in {calibration_dir}", "cases": [],
+        }, 0.0
+
+    batch_cases: list[tuple[str, Path]] = list(pos_cases) + [(n, p) for n, p, _ in neg_cases]
+    run_iso_parallel = (
+        check_isolation
+        and len(pos_cases) >= 2
+        and iso_mirror_game is not None
+        and game_port == 0
+        and netcon_port == 0
+    )
+    iso_holder: dict[str, Any] = {}
+    iso_thread: threading.Thread | None = None
+    t_wall0 = time.monotonic()
+    if run_iso_parallel:
+        canary_name, canary_lua = pos_cases[-1]
+
+        def _run_iso() -> None:
+            iso_holder["res"] = run_dota_batch(
+                iso_mirror_game,
+                home_dir,
+                run_dir,
+                batch_idx + 1,
+                [(canary_name, canary_lua)],
+                game_port=0,
+                netcon_port=0,
+                timescale=1.0,
+                boot_timeout=boot_timeout,
+                case_timeout=case_timeout,
+                map_name=map_name,
+                shift=(0.0, 0.0),
+                stability_runs=1,
+            )
+
+        iso_thread = threading.Thread(target=_run_iso, daemon=True)
+        iso_thread.start()
+
+    res_map, asserts_map, _caps_map, elapsed = run_dota_batch(
         mirror_game,
         home_dir,
         run_dir,
         batch_idx,
-        cal_cases,
+        batch_cases,
         game_port=game_port,
         netcon_port=netcon_port,
         timescale=1.0,
@@ -1158,9 +1382,12 @@ def run_calibration_preflight(
         shift=(0.0, 0.0),
         stability_runs=1,
     )
+    if iso_thread is not None:
+        iso_thread.join()
+        elapsed = max(elapsed, time.monotonic() - t_wall0)
     entries: list[dict[str, Any]] = []
     passed_count = 0
-    for name, lua_path in cal_cases:
+    for name, lua_path in pos_cases:
         res = res_map.get(name)
         asserts = asserts_map.get(name, [])
         if res is None:
@@ -1185,8 +1412,83 @@ def run_calibration_preflight(
             "xfail_assertions": xf,
             "xpass_assertions": xp,
         })
-    ok = passed_count == len(cal_cases)
-    return ok, {"passed": passed_count, "total": len(cal_cases), "ok": ok, "cases": entries}, elapsed
+
+    neg_entries: list[dict[str, Any]] = []
+    neg_ok = True
+    for name, lua_path, want_err in neg_cases:
+        res = res_map.get(name)
+        asserts = asserts_map.get(name, [])
+        err_msg = case_error(res, asserts) if res is not None else "missing ORACLE_CASE_RESULT"
+        matched = (res is not None) and (err_msg is not None) and (want_err in err_msg)
+        if not matched:
+            neg_ok = False
+        neg_entries.append({
+            "scenario": name,
+            "lua_path": str(lua_path),
+            "status": "pass" if matched else "fail",
+            "expected_error": want_err,
+            "actual_error": err_msg,
+        })
+
+    isolation_report: dict[str, Any] | None = None
+    iso_ok = True
+    if check_isolation and len(pos_cases) >= 2 and passed_count == len(pos_cases):
+        canary_name, canary_lua = pos_cases[-1]
+        if "res" in iso_holder:
+            iso_res_map, iso_asserts_map, _iso_caps, _iso_elapsed = iso_holder["res"]
+        else:
+            iso_res_map, iso_asserts_map, _iso_caps, iso_elapsed = run_dota_batch(
+                mirror_game,
+                home_dir,
+                run_dir,
+                batch_idx + 1,
+                [(canary_name, canary_lua)],
+                game_port=game_port,
+                netcon_port=netcon_port,
+                timescale=1.0,
+                boot_timeout=boot_timeout,
+                case_timeout=case_timeout,
+                map_name=map_name,
+                shift=(0.0, 0.0),
+                stability_runs=1,
+            )
+            elapsed += iso_elapsed
+        iso_res = iso_res_map.get(canary_name)
+        iso_asserts = iso_asserts_map.get(canary_name, [])
+        batch_asserts = asserts_map.get(canary_name, [])
+        iso_status = (
+            classify_case_outcome(iso_res, iso_asserts, [], [])[0]
+            if iso_res is not None
+            else "error"
+        )
+        batch_sig = [
+            (a.get("checkpoint"), a.get("id"), a.get("actor"), a.get("property"), a.get("outcome"), a.get("actual"))
+            for a in batch_asserts
+        ]
+        alone_sig = [
+            (a.get("checkpoint"), a.get("id"), a.get("actor"), a.get("property"), a.get("outcome"), a.get("actual"))
+            for a in iso_asserts
+        ]
+        iso_ok = (iso_status == "pass") and (batch_sig == alone_sig)
+        isolation_report = {
+            "scenario": canary_name,
+            "alone_status": iso_status,
+            "matches_batch": batch_sig == alone_sig,
+            "ok": iso_ok,
+        }
+
+    ok = (passed_count == len(pos_cases)) and neg_ok and iso_ok
+    report: dict[str, Any] = {
+        "passed": passed_count,
+        "total": len(pos_cases),
+        "ok": ok,
+        "cases": entries,
+    }
+    if neg_entries:
+        report["negative_guards"] = neg_entries
+    if isolation_report is not None:
+        report["batch_vs_alone"] = isolation_report
+    return ok, report, elapsed
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1215,8 +1517,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Skip the automatic calibration preflight before running oracle batches.",
     )
     parser.add_argument(
-        "--calibration-dir", default=str(DEFAULT_CALIBRATION_DIR),
-        help="Directory containing oracle calibration .lua cases.",
+        "--calibration-dir", default=None,
+        help="Directory containing oracle calibration .scenario.json (or .lua) cases.",
+    )
+    parser.add_argument(
+        "--compiler-bin", default=os.environ.get("DOTAOSS_VSCRIPT_COMPILER", ""),
+        help="Optional path to dotaoss_vscript_fuzz compiler binary for .scenario.json calibration.",
     )
     parser.add_argument(
         "--stability", type=int, default=1,
@@ -1264,15 +1570,29 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     dota_build = detect_dota_build(Path(args.dota_game_dir).resolve() if args.dota_game_dir else mirror_game)
-    cal_dir = Path(args.calibration_dir).resolve()
+    explicit_cal_dir = args.calibration_dir is not None
+    cal_dir = Path(args.calibration_dir).resolve() if explicit_cal_dir else DEFAULT_CALIBRATION_DIR
+    cal_has_inputs = cal_dir.is_dir() and (
+        any(cal_dir.glob("*.scenario.json")) or any(cal_dir.glob("*.lua"))
+    )
+    if (args.calibrate or (explicit_cal_dir and not args.no_calibrate)) and not cal_has_inputs:
+        print(
+            f"error: calibration directory {cal_dir} is missing or contains no calibration cases",
+            file=sys.stderr,
+        )
+        return 2
+
     total_wall = 0.0
     next_batch_idx = 0
     calibration_report: dict[str, Any] | None = None
 
-    should_calibrate = args.calibrate or (
-        not args.no_calibrate and cal_dir.is_dir() and any(cal_dir.glob("*.lua"))
-    )
+    should_calibrate = args.calibrate or (not args.no_calibrate and cal_has_inputs)
     if should_calibrate:
+        iso_mirror_game: Path | None = None
+        if args.calibrate and args.dota_game_dir and args.port == 0 and args.netcon_port == 0:
+            iso_mirror_game = work_dir / "mirror_iso" / "game"
+            steam_so = Path(args.steamclient_so).resolve() if args.steamclient_so else None
+            prepare_mirror(Path(args.dota_game_dir).resolve(), iso_mirror_game, home_dir, steam_so)
         cal_ok, calibration_report, cal_elapsed = run_calibration_preflight(
             cal_dir,
             mirror_game,
@@ -1284,15 +1604,30 @@ def main(argv: list[str] | None = None) -> int:
             boot_timeout=args.boot_timeout,
             case_timeout=args.case_timeout,
             map_name=args.map,
+            compiler_bin=args.compiler_bin,
+            check_isolation=args.calibrate,
+            iso_mirror_game=iso_mirror_game,
         )
-        next_batch_idx += 1
+        next_batch_idx += 2 if args.calibrate else 1
         total_wall += cal_elapsed
+        extras: list[str] = []
+        if "negative_guards" in calibration_report:
+            ng = calibration_report["negative_guards"]
+            ng_pass = sum(1 for x in ng if x["status"] == "pass")
+            extras.append(f"guards={ng_pass}/{len(ng)}")
+        if "batch_vs_alone" in calibration_report:
+            extras.append(
+                f"batch_vs_alone={'pass' if calibration_report['batch_vs_alone']['ok'] else 'fail'}"
+            )
+        extra_str = f" ({', '.join(extras)})" if extras else ""
         print(
             f"vscript_oracle calibration [{dota_build}]: "
-            f"{calibration_report['passed']}/{calibration_report['total']} pass "
+            f"{calibration_report['passed']}/{calibration_report['total']} pass{extra_str} "
             f"wall={cal_elapsed:.2f}s"
         )
         if not cal_ok:
+            if calibration_report.get("error"):
+                print(f"  CALIBRATION ERROR: {calibration_report['error']}", file=sys.stderr)
             for c in calibration_report.get("cases", []):
                 if c["status"] != "pass":
                     print(
@@ -1300,6 +1635,18 @@ def main(argv: list[str] | None = None) -> int:
                         f"error={c.get('error')} failed={c.get('failed_assertions')}",
                         file=sys.stderr,
                     )
+            for ng in calibration_report.get("negative_guards", []):
+                if ng["status"] != "pass":
+                    print(
+                        f"  CALIBRATION GUARD FAIL: {ng['scenario']} "
+                        f"expected_error={ng['expected_error']!r} actual_error={ng['actual_error']!r}",
+                        file=sys.stderr,
+                    )
+            if isinstance(calibration_report.get("batch_vs_alone"), dict) and not calibration_report["batch_vs_alone"]["ok"]:
+                print(
+                    f"  CALIBRATION ISOLATION FAIL: {calibration_report['batch_vs_alone']}",
+                    file=sys.stderr,
+                )
             if args.out_json:
                 out_path = Path(args.out_json)
                 out_path.parent.mkdir(parents=True, exist_ok=True)

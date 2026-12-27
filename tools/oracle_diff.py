@@ -129,6 +129,54 @@ def classify_assertion_pair(
     return "agree_fail"
 
 
+def _compare_capture_damage_fields(
+    dotaoss_caps: list[dict[str, Any]],
+    dota_caps: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Compares `hp_loss_taken` and `damage_taken_by_kind` fields when present in both captures."""
+    diffs: list[dict[str, Any]] = []
+    if not dotaoss_caps or not dota_caps:
+        return diffs
+    dota_by_cp = {str(c.get("checkpoint", c.get("label", ""))): c for c in dota_caps}
+    for bcp in dotaoss_caps:
+        label = str(bcp.get("label", bcp.get("checkpoint", "")))
+        dcp = dota_by_cp.get(label)
+        if not dcp:
+            continue
+        dota_actors = {str(a.get("actor", "")): a for a in dcp.get("actors", [])}
+        for ba in bcp.get("actors", []):
+            name = str(ba.get("actor", ""))
+            da = dota_actors.get(name)
+            if not da:
+                continue
+            if "hp_loss_taken" in ba and "hp_loss_taken" in da:
+                bv, dv = int(ba["hp_loss_taken"]), int(da["hp_loss_taken"])
+                if abs(bv - dv) > 1:
+                    diffs.append({
+                        "checkpoint": label,
+                        "actor": name,
+                        "property": "hp_loss_taken",
+                        "dotaoss_actual": str(bv),
+                        "dota_actual": str(dv),
+                        "diff_kind": "capture_diff",
+                    })
+            if isinstance(ba.get("damage_taken_by_kind"), dict) and isinstance(da.get("damage_taken_by_kind"), dict):
+                for dk in ("physical", "magical", "pure"):
+                    if dk in ba["damage_taken_by_kind"] and dk in da["damage_taken_by_kind"]:
+                        bv = int(ba["damage_taken_by_kind"][dk])
+                        dv = int(da["damage_taken_by_kind"][dk])
+                        if abs(bv - dv) > 1:
+                            diffs.append({
+                                "checkpoint": label,
+                                "actor": name,
+                                "property": f"damage_taken_by_kind.{dk}",
+                                "dotaoss_actual": str(bv),
+                                "dota_actual": str(dv),
+                                "diff_kind": "capture_diff",
+                            })
+    return diffs
+
+
 def diff_scenario(
     scenario: str,
     dotaoss_case: dict[str, Any] | None,
@@ -204,10 +252,17 @@ def diff_scenario(
             "diff_kind": kind,
         })
 
+    capture_diffs = _compare_capture_damage_fields(
+        list((dotaoss_case or {}).get("captures", [])),
+        list((oracle_case or {}).get("captures", [])),
+    )
+
     counts: dict[str, int] = {}
     for row in rows:
         k = row["diff_kind"]
         counts[k] = counts.get(k, 0) + 1
+    if capture_diffs:
+        counts["capture_diff"] = len(capture_diffs)
 
     return {
         "scenario": scenario,
@@ -216,6 +271,7 @@ def diff_scenario(
         "dotaoss_passed": None if dotaoss_case is None else bool(dotaoss_case.get("passed", False)),
         "counts": counts,
         "assertions": rows,
+        "capture_diffs": capture_diffs,
     }
 
 
@@ -268,6 +324,11 @@ def format_text_report(report: dict[str, Any], *, only_diffs: bool = False) -> s
                 f"dotaoss={r['dotaoss_actual']} ({r['dotaoss_passed']}) | "
                 f"dota={r['dota_actual']} ({r['dota_outcome']}) | expected={r['expected']}"
             )
+        for cd in sc.get("capture_diffs", []):
+            lines.append(
+                f"  [{cd['diff_kind']:17s}] {cd['checkpoint']} {cd['actor']}.{cd['property']}: "
+                f"dotaoss={cd['dotaoss_actual']} | dota={cd['dota_actual']}"
+            )
     return "\n".join(lines)
 
 
@@ -304,6 +365,7 @@ def main(argv: list[str] | None = None) -> int:
             "value_drift",
             "missing_in_dota",
             "missing_in_dotaoss",
+            "capture_diff",
         )
         if any(result["totals"].get(k, 0) > 0 for k in bad):
             return 1

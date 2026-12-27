@@ -1,0 +1,198 @@
+{
+  "schema_version": 2,
+  "name": "cal_11_takeoff_interrupt_and_cleanup",
+  "setup": {
+    "anchor": {
+      "x": 13248.0,
+      "y": 5000.0
+    },
+    "seed": 7,
+    "all_vision": true,
+    "disable_creeps": true,
+    "wtf": false,
+    "heroes": [
+      {
+        "id": "rad_0",
+        "team": "radiant",
+        "hero_key": "npc_dota_hero_earthshaker",
+        "level": 20,
+        "pos": {
+          "x": 13248.0,
+          "y": 5000.0
+        },
+        "held": true,
+        "no_auto_attack": true,
+        "facing_deg": 0.0,
+        "scepter": true,
+        "abilities": [
+          {
+            "ability_key": "earthshaker_enchant_totem",
+            "level": 4
+          },
+          {
+            "ability_key": "earthshaker_aftershock",
+            "level": 4
+          }
+        ]
+      },
+      {
+        "id": "dire_1",
+        "team": "dire",
+        "hero_key": "npc_dota_hero_enigma",
+        "level": 20,
+        "pos": {
+          "x": 13548.0,
+          "y": 4660.0
+        },
+        "held": true,
+        "no_auto_attack": true,
+        "facing_deg": 90.0,
+        "abilities": [
+          {
+            "ability_key": "enigma_black_hole",
+            "level": 3
+          }
+        ]
+      },
+      {
+        "id": "dire_2",
+        "team": "dire",
+        "hero_key": "npc_dota_hero_centaur",
+        "level": 25,
+        "pos": {
+          "x": 13948.0,
+          "y": 5120.0
+        },
+        "held": true,
+        "no_auto_attack": true,
+        "items": [
+          "item_heart",
+          "item_heart"
+        ]
+      }
+    ],
+    "units": [
+      {
+        "id": "unit_far",
+        "team": "radiant",
+        "unit": {
+          "kind": "lane_creep",
+          "creep": "melee",
+          "tier": "normal"
+        },
+        "pos": {
+          "x": 7000.0,
+          "y": 5000.0
+        }
+      }
+    ],
+    "trees": [
+      {
+        "pos": {
+          "x": 13350.0,
+          "y": 5200.0
+        },
+        "duration_secs": 30.0
+      }
+    ]
+  },
+  "steps": [
+    {
+      "step": "order",
+      "actor": "rad_0",
+      "order": {
+        "kind": "cast_point",
+        "ability_key": "earthshaker_enchant_totem",
+        "pos": {
+          "x": 13948.0,
+          "y": 5000.0
+        }
+      }
+    },
+    {
+      "step": "wait_until",
+      "event": {
+        "event": "left_position",
+        "actor": "rad_0",
+        "pos": {
+          "x": 13248.0,
+          "y": 5000.0
+        },
+        "radius": 5.0
+      },
+      "max_ticks": 60
+    },
+    {
+      "step": "advance_ticks",
+      "ticks": 5
+    },
+    {
+      "step": "order",
+      "actor": "dire_1",
+      "order": {
+        "kind": "cast_point",
+        "ability_key": "enigma_black_hole",
+        "pos": {
+          "x": 13548.0,
+          "y": 4940.0
+        }
+      }
+    },
+    {
+      "step": "wait_until",
+      "event": {
+        "event": "cast_complete",
+        "actor": "dire_1",
+        "ability_key": "enigma_black_hole",
+        "wait_channel": false
+      },
+      "max_ticks": 90
+    },
+    {
+      "step": "advance_ticks",
+      "ticks": 50
+    },
+    {
+      "step": "checkpoint",
+      "label": "interrupted_leap",
+      "capture_actors": [],
+      "assertions": [
+        {
+          "id": "es_in_bh",
+          "actor": "rad_0",
+          "kind": {
+            "kind": "pos_within",
+            "center": {
+              "x": {
+                "raw": 887881728
+              },
+              "y": {
+                "raw": 323747840
+              }
+            },
+            "radius": {
+              "raw": 10485760
+            }
+          }
+        },
+        {
+          "id": "aftershock_cancelled",
+          "actor": "dire_2",
+          "kind": {
+            "kind": "damage_taken_eq",
+            "inflictor": "earthshaker_aftershock",
+            "expected": 0
+          }
+        },
+        {
+          "id": "far_unit_alive_before_cleanup",
+          "actor": "unit_far",
+          "kind": {
+            "kind": "alive",
+            "expected": true
+          }
+        }
+      ]
+    }
+  ]
+}

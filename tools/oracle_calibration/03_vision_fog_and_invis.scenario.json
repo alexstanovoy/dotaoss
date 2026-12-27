@@ -1,0 +1,153 @@
+{
+  "schema_version": 2,
+  "name": "cal_03_vision_fog_and_invis",
+  "setup": {
+    "anchor": {
+      "x": 13248.0,
+      "y": 5000.0
+    },
+    "seed": 7,
+    "all_vision": false,
+    "disable_creeps": true,
+    "wtf": false,
+    "heroes": [
+      {
+        "id": "rad_0",
+        "team": "radiant",
+        "hero_key": "npc_dota_hero_axe",
+        "level": 1,
+        "pos": {
+          "x": 13248.0,
+          "y": 5000.0
+        },
+        "held": true,
+        "no_auto_attack": true
+      },
+      {
+        "id": "dire_1",
+        "team": "dire",
+        "hero_key": "npc_dota_hero_bounty_hunter",
+        "level": 6,
+        "pos": {
+          "x": 15448.0,
+          "y": 5000.0
+        },
+        "held": true,
+        "no_auto_attack": true,
+        "abilities": [
+          {
+            "ability_key": "bounty_hunter_wind_walk",
+            "level": 4
+          }
+        ]
+      }
+    ],
+    "night": false
+  },
+  "steps": [
+    {
+      "step": "advance_ticks",
+      "ticks": 5
+    },
+    {
+      "step": "checkpoint",
+      "label": "fog",
+      "capture_actors": [],
+      "assertions": [
+        {
+          "id": "hidden_in_fog",
+          "actor": "dire_1",
+          "kind": {
+            "kind": "visible_to",
+            "viewer": "rad_0",
+            "expected": false
+          }
+        }
+      ]
+    },
+    {
+      "step": "cheat",
+      "op": {
+        "op": "teleport",
+        "actor": "dire_1",
+        "pos": {
+          "x": 13648.0,
+          "y": 5000.0
+        }
+      }
+    },
+    {
+      "step": "advance_ticks",
+      "ticks": 5
+    },
+    {
+      "step": "checkpoint",
+      "label": "near",
+      "capture_actors": [],
+      "assertions": [
+        {
+          "id": "visible_near",
+          "actor": "dire_1",
+          "kind": {
+            "kind": "visible_to",
+            "viewer": "rad_0",
+            "expected": true
+          }
+        }
+      ]
+    },
+    {
+      "step": "cheat",
+      "op": {
+        "op": "all_vision",
+        "on": true
+      }
+    },
+    {
+      "step": "order",
+      "actor": "dire_1",
+      "order": {
+        "kind": "cast_no_target",
+        "ability_key": "bounty_hunter_wind_walk"
+      }
+    },
+    {
+      "step": "wait_until",
+      "event": {
+        "event": "cast_complete",
+        "actor": "dire_1",
+        "ability_key": "bounty_hunter_wind_walk"
+      },
+      "max_ticks": 90
+    },
+    {
+      "step": "advance_ticks",
+      "ticks": 15
+    },
+    {
+      "step": "checkpoint",
+      "label": "invis",
+      "capture_actors": [],
+      "assertions": [
+        {
+          "id": "is_invis",
+          "actor": "dire_1",
+          "kind": {
+            "kind": "status_flag",
+            "flag": "invisible",
+            "expected": true
+          }
+        },
+        {
+          "id": "invis_hidden_from_fow_viewer",
+          "actor": "dire_1",
+          "kind": {
+            "kind": "visible_to",
+            "viewer": "rad_0",
+            "expected": false
+          }
+        }
+      ]
+    }
+  ]
+}

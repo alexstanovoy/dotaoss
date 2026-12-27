@@ -1,0 +1,104 @@
+{
+  "schema_version": 2,
+  "name": "cal_07_inventory_slots_and_stash",
+  "setup": {
+    "anchor": {
+      "x": 13248.0,
+      "y": 5000.0
+    },
+    "seed": 7,
+    "all_vision": true,
+    "disable_creeps": true,
+    "wtf": false,
+    "heroes": [
+      {
+        "id": "rad_0",
+        "team": "radiant",
+        "hero_key": "npc_dota_hero_axe",
+        "level": 10,
+        "pos": {
+          "x": 13248.0,
+          "y": 5000.0
+        },
+        "held": true,
+        "no_auto_attack": true,
+        "gold": 1000,
+        "items": [
+          "item_branches",
+          "item_branches",
+          "item_branches",
+          "item_branches",
+          "item_branches",
+          "item_branches"
+        ],
+        "neutral_item": {
+          "tier": 1,
+          "artifact_key": "item_kobold_cup",
+          "enchantment_key": "item_enhancement_brawny",
+          "curio_boost": false
+        }
+      },
+      {
+        "id": "dire_1",
+        "team": "dire",
+        "hero_key": "npc_dota_hero_lion",
+        "level": 1,
+        "pos": {
+          "x": 13848.0,
+          "y": 5000.0
+        },
+        "held": true,
+        "no_auto_attack": true
+      }
+    ]
+  },
+  "steps": [
+    {
+      "step": "order",
+      "actor": "rad_0",
+      "order": {
+        "kind": "buy_item",
+        "item_key": "item_cloak"
+      },
+      "expect_rejected": false
+    },
+    {
+      "step": "advance_ticks",
+      "ticks": 2
+    },
+    {
+      "step": "checkpoint",
+      "label": "slots",
+      "capture_actors": [],
+      "assertions": [
+        {
+          "id": "has_neutral_art",
+          "actor": "rad_0",
+          "kind": {
+            "kind": "has_item",
+            "item_key": "item_kobold_cup",
+            "expected": true
+          }
+        },
+        {
+          "id": "has_slot17_ench",
+          "actor": "rad_0",
+          "kind": {
+            "kind": "has_item",
+            "item_key": "item_enhancement_brawny",
+            "expected": true
+          }
+        },
+        {
+          "id": "stash_not_carried",
+          "actor": "rad_0",
+          "kind": {
+            "kind": "has_item",
+            "item_key": "item_cloak",
+            "expected": false
+          }
+        }
+      ]
+    }
+  ]
+}

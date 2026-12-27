@@ -1,0 +1,258 @@
+{
+  "schema_version": 2,
+  "name": "cal_09_event_cast_wtf_and_demo_invuln",
+  "setup": {
+    "anchor": {
+      "x": 13248.0,
+      "y": 5000.0
+    },
+    "seed": 7,
+    "all_vision": true,
+    "disable_creeps": true,
+    "wtf": true,
+    "heroes": [
+      {
+        "id": "rad_0",
+        "team": "radiant",
+        "hero_key": "npc_dota_hero_lina",
+        "level": 10,
+        "pos": {
+          "x": 13248.0,
+          "y": 5000.0
+        },
+        "held": true,
+        "no_auto_attack": true,
+        "facing_deg": 0.0,
+        "abilities": [
+          {
+            "ability_key": "lina_dragon_slave",
+            "level": 4
+          }
+        ]
+      },
+      {
+        "id": "dire_1",
+        "team": "dire",
+        "hero_key": "npc_dota_hero_centaur",
+        "level": 20,
+        "pos": {
+          "x": 13548.0,
+          "y": 5000.0
+        },
+        "held": true,
+        "no_auto_attack": true,
+        "items": [
+          "item_heart",
+          "item_soul_ring"
+        ],
+        "modifiers": [
+          {
+            "kind": "invulnerable"
+          }
+        ]
+      },
+      {
+        "id": "rad_2",
+        "team": "radiant",
+        "hero_key": "npc_dota_hero_lion",
+        "level": 6,
+        "pos": {
+          "x": 13248.0,
+          "y": 5200.0
+        },
+        "held": true,
+        "no_auto_attack": true,
+        "abilities": [
+          {
+            "ability_key": "lion_impale",
+            "level": 1
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "step": "order",
+      "actor": "rad_0",
+      "order": {
+        "kind": "cast_point",
+        "ability_key": "lina_dragon_slave",
+        "pos": {
+          "x": 13548.0,
+          "y": 5000.0
+        }
+      }
+    },
+    {
+      "step": "wait_until",
+      "event": {
+        "event": "cast_complete",
+        "actor": "rad_0",
+        "ability_key": "lina_dragon_slave"
+      },
+      "max_ticks": 90
+    },
+    {
+      "step": "order",
+      "actor": "rad_2",
+      "order": {
+        "kind": "cast_target",
+        "ability_key": "lion_impale",
+        "target": "dire_1"
+      }
+    },
+    {
+      "step": "advance_ticks",
+      "ticks": 20
+    },
+    {
+      "step": "checkpoint",
+      "label": "demo_invuln",
+      "capture_actors": [],
+      "assertions": [
+        {
+          "id": "no_dmg_under_invuln",
+          "actor": "dire_1",
+          "kind": {
+            "kind": "damage_taken_eq",
+            "expected": 0
+          }
+        },
+        {
+          "id": "stunnable_under_invuln",
+          "actor": "dire_1",
+          "kind": {
+            "kind": "status_flag",
+            "flag": "stunned",
+            "expected": true
+          }
+        }
+      ]
+    },
+    {
+      "step": "cheat",
+      "op": {
+        "op": "invulnerable",
+        "actor": "dire_1",
+        "on": false
+      }
+    },
+    {
+      "step": "cheat",
+      "op": {
+        "op": "dispel",
+        "actor": "dire_1",
+        "strong": true,
+        "buffs": false
+      }
+    },
+    {
+      "step": "advance_ticks",
+      "ticks": 3
+    },
+    {
+      "step": "cheat",
+      "op": {
+        "op": "mark_damage_window",
+        "label": "w_kinds"
+      }
+    },
+    {
+      "step": "cheat",
+      "op": {
+        "op": "hit",
+        "attacker": "rad_0",
+        "target": "dire_1",
+        "amount": 100,
+        "kind": "pure",
+        "attributed": false
+      }
+    },
+    {
+      "step": "cheat",
+      "op": {
+        "op": "hit",
+        "attacker": "rad_0",
+        "target": "dire_1",
+        "amount": 200,
+        "kind": "magical",
+        "attributed": false
+      }
+    },
+    {
+      "step": "cheat",
+      "op": {
+        "op": "hit",
+        "attacker": "rad_0",
+        "target": "dire_1",
+        "amount": 200,
+        "kind": "physical",
+        "attributed": false
+      }
+    },
+    {
+      "step": "order",
+      "actor": "dire_1",
+      "order": {
+        "kind": "use_item_no_target",
+        "item_key": "item_soul_ring"
+      }
+    },
+    {
+      "step": "advance_ticks",
+      "ticks": 4
+    },
+    {
+      "step": "checkpoint",
+      "label": "damage_kinds_and_hploss",
+      "capture_actors": [
+        "dire_1"
+      ],
+      "assertions": [
+        {
+          "id": "pure_kind",
+          "actor": "dire_1",
+          "kind": {
+            "kind": "damage_taken_eq",
+            "window": "w_kinds",
+            "damage_kind": "pure",
+            "expected": 100
+          }
+        },
+        {
+          "id": "mag_kind",
+          "actor": "dire_1",
+          "kind": {
+            "kind": "damage_taken_range",
+            "window": "w_kinds",
+            "damage_kind": "magical",
+            "min": 100,
+            "max": 180
+          }
+        },
+        {
+          "id": "phys_kind",
+          "actor": "dire_1",
+          "kind": {
+            "kind": "damage_taken_range",
+            "window": "w_kinds",
+            "damage_kind": "physical",
+            "min": 50,
+            "max": 180
+          }
+        },
+        {
+          "id": "hploss_excluded",
+          "actor": "dire_1",
+          "kind": {
+            "kind": "damage_taken_range",
+            "window": "w_kinds",
+            "min": 250,
+            "max": 450
+          }
+        }
+      ]
+    }
+  ]
+}

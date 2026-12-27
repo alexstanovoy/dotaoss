@@ -195,6 +195,43 @@ class OracleDiffTests(unittest.TestCase):
             },
         )
 
+    def test_capture_diffs_flag_hp_loss_and_damage_taken_by_kind(self) -> None:
+        oracle_report = {
+            "dota_build": "build 7029",
+            "cases": [{
+                "scenario": "dmg_kinds",
+                "status": "pass",
+                "assertions": [],
+                "captures": [{
+                    "checkpoint": "cp_0",
+                    "actors": [{
+                        "actor": "dire_1",
+                        "hp_loss_taken": 170,
+                        "damage_taken_by_kind": {"physical": 100, "magical": 150, "pure": 50},
+                    }],
+                }],
+            }],
+        }
+        dotaoss_traces = {
+            "dmg_kinds": {
+                "scenario": "dmg_kinds",
+                "passed": True,
+                "assertions": [],
+                "captures": [{
+                    "label": "cp_0",
+                    "actors": [{
+                        "actor": "dire_1",
+                        "hp_loss_taken": 0,
+                        "damage_taken_by_kind": {"physical": 100, "magical": 200, "pure": 50},
+                    }],
+                }],
+            }
+        }
+        diff = oracle_diff.diff_reports(oracle_report, dotaoss_traces)
+        self.assertEqual(diff["totals"].get("capture_diff"), 2)
+        props = {cd["property"] for cd in diff["scenarios"][0]["capture_diffs"]}
+        self.assertEqual(props, {"hp_loss_taken", "damage_taken_by_kind.magical"})
+
 
 if __name__ == "__main__":
     unittest.main()

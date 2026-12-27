@@ -1,0 +1,199 @@
+{
+  "schema_version": 2,
+  "name": "cal_12_real_shop_stock_and_sellback",
+  "setup": {
+    "anchor": {
+      "x": 13248.0,
+      "y": 5000.0
+    },
+    "seed": 7,
+    "all_vision": true,
+    "disable_creeps": true,
+    "wtf": false,
+    "heroes": [
+      {
+        "id": "rad_0",
+        "team": "radiant",
+        "hero_key": "npc_dota_hero_axe",
+        "level": 1,
+        "pos": {
+          "x": 13248.0,
+          "y": 5000.0
+        },
+        "held": true,
+        "no_auto_attack": true,
+        "gold": 3000
+      },
+      {
+        "id": "dire_1",
+        "team": "dire",
+        "hero_key": "npc_dota_hero_lion",
+        "level": 1,
+        "pos": {
+          "x": 13848.0,
+          "y": 5000.0
+        },
+        "held": true,
+        "no_auto_attack": true
+      }
+    ]
+  },
+  "steps": [
+    {
+      "step": "order",
+      "actor": "rad_0",
+      "order": {
+        "kind": "buy_item",
+        "item_key": "item_ceremonial_robe"
+      },
+      "expect_rejected": true
+    },
+    {
+      "step": "order",
+      "actor": "rad_0",
+      "order": {
+        "kind": "buy_item",
+        "item_key": "item_ring_of_health"
+      },
+      "expect_rejected": true
+    },
+    {
+      "step": "order",
+      "actor": "rad_0",
+      "order": {
+        "kind": "buy_item",
+        "item_key": "item_branches"
+      },
+      "expect_rejected": false
+    },
+    {
+      "step": "advance_ticks",
+      "ticks": 2
+    },
+    {
+      "step": "checkpoint",
+      "label": "stashed",
+      "capture_actors": [],
+      "assertions": [
+        {
+          "id": "not_in_bag",
+          "actor": "rad_0",
+          "kind": {
+            "kind": "has_item",
+            "item_key": "item_branches",
+            "expected": false
+          }
+        }
+      ]
+    },
+    {
+      "step": "order",
+      "actor": "rad_0",
+      "order": {
+        "kind": "sell_item",
+        "item_key": "item_branches"
+      },
+      "expect_rejected": false
+    },
+    {
+      "step": "cheat",
+      "op": {
+        "op": "teleport",
+        "actor": "rad_0",
+        "pos": {
+          "x": 2648.0,
+          "y": 2664.0
+        }
+      }
+    },
+    {
+      "step": "advance_ticks",
+      "ticks": 3
+    },
+    {
+      "step": "order",
+      "actor": "rad_0",
+      "order": {
+        "kind": "buy_item",
+        "item_key": "item_ward_observer"
+      },
+      "expect_rejected": false
+    },
+    {
+      "step": "order",
+      "actor": "rad_0",
+      "order": {
+        "kind": "buy_item",
+        "item_key": "item_ward_observer"
+      },
+      "expect_rejected": false
+    },
+    {
+      "step": "order",
+      "actor": "rad_0",
+      "order": {
+        "kind": "buy_item",
+        "item_key": "item_ward_observer"
+      },
+      "expect_rejected": true
+    },
+    {
+      "step": "order",
+      "actor": "rad_0",
+      "order": {
+        "kind": "buy_item",
+        "item_key": "item_branches"
+      },
+      "expect_rejected": false
+    },
+    {
+      "step": "advance_ticks",
+      "ticks": 2
+    },
+    {
+      "step": "checkpoint",
+      "label": "bought_at_home",
+      "capture_actors": [],
+      "assertions": [
+        {
+          "id": "in_bag",
+          "actor": "rad_0",
+          "kind": {
+            "kind": "has_item",
+            "item_key": "item_branches",
+            "expected": true
+          }
+        }
+      ]
+    },
+    {
+      "step": "order",
+      "actor": "rad_0",
+      "order": {
+        "kind": "sell_item",
+        "item_key": "item_branches"
+      },
+      "expect_rejected": false
+    },
+    {
+      "step": "advance_ticks",
+      "ticks": 2
+    },
+    {
+      "step": "checkpoint",
+      "label": "sold_at_home",
+      "capture_actors": [],
+      "assertions": [
+        {
+          "id": "gone_after_sell",
+          "actor": "rad_0",
+          "kind": {
+            "kind": "has_item",
+            "item_key": "item_branches",
+            "expected": false
+          }
+        }
+      ]
+    }
+  ]
+}

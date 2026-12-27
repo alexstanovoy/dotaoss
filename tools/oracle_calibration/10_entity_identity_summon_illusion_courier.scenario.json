@@ -1,0 +1,184 @@
+{
+  "schema_version": 2,
+  "name": "cal_10_entity_identity_summon_illusion_courier",
+  "setup": {
+    "anchor": {
+      "x": 13248.0,
+      "y": 5000.0
+    },
+    "seed": 7,
+    "all_vision": true,
+    "disable_creeps": true,
+    "wtf": false,
+    "heroes": [
+      {
+        "id": "rad_0",
+        "team": "radiant",
+        "hero_key": "npc_dota_hero_lycan",
+        "level": 10,
+        "pos": {
+          "x": 13248.0,
+          "y": 5150.0
+        },
+        "held": true,
+        "no_auto_attack": true,
+        "abilities": [
+          {
+            "ability_key": "lycan_summon_wolves",
+            "level": 1
+          }
+        ]
+      },
+      {
+        "id": "rad_1",
+        "team": "radiant",
+        "hero_key": "npc_dota_hero_meepo",
+        "level": 10,
+        "pos": {
+          "x": 13248.0,
+          "y": 5000.0
+        },
+        "held": true,
+        "no_auto_attack": true,
+        "items": [
+          "item_manta"
+        ]
+      },
+      {
+        "id": "dire_2",
+        "team": "dire",
+        "hero_key": "npc_dota_hero_lion",
+        "level": 1,
+        "pos": {
+          "x": 14048.0,
+          "y": 5000.0
+        },
+        "held": true,
+        "no_auto_attack": true
+      }
+    ]
+  },
+  "steps": [
+    {
+      "step": "order",
+      "actor": "rad_0",
+      "order": {
+        "kind": "cast_no_target",
+        "ability_key": "lycan_summon_wolves"
+      }
+    },
+    {
+      "step": "wait_until",
+      "event": {
+        "event": "cast_complete",
+        "actor": "rad_0",
+        "ability_key": "lycan_summon_wolves"
+      },
+      "max_ticks": 90
+    },
+    {
+      "step": "bind_summon",
+      "actor": "unit_0",
+      "owner": "rad_0",
+      "ability_key": "lycan_summon_wolves",
+      "unit_key": "npc_dota_lycan_wolf1",
+      "ordinal": 0
+    },
+    {
+      "step": "cheat",
+      "op": {
+        "op": "teleport",
+        "actor": "unit_0",
+        "pos": {
+          "x": 13248.0,
+          "y": 5120.0
+        }
+      }
+    },
+    {
+      "step": "order",
+      "actor": "rad_1",
+      "order": {
+        "kind": "use_item_no_target",
+        "item_key": "item_manta"
+      }
+    },
+    {
+      "step": "wait_until",
+      "event": {
+        "event": "item_used",
+        "actor": "rad_1",
+        "item_key": "item_manta"
+      },
+      "max_ticks": 90
+    },
+    {
+      "step": "advance_ticks",
+      "ticks": 10
+    },
+    {
+      "step": "bind_illusion",
+      "actor": "unit_1",
+      "owner": "rad_1",
+      "ordinal": 0
+    },
+    {
+      "step": "bind_courier",
+      "actor": "unit_2",
+      "owner": "rad_0"
+    },
+    {
+      "step": "advance_ticks",
+      "ticks": 2
+    },
+    {
+      "step": "checkpoint",
+      "label": "bindings",
+      "capture_actors": [],
+      "assertions": [
+        {
+          "id": "wolf_alive",
+          "actor": "unit_0",
+          "kind": {
+            "kind": "alive",
+            "expected": true
+          }
+        },
+        {
+          "id": "illusion_alive",
+          "actor": "unit_1",
+          "kind": {
+            "kind": "alive",
+            "expected": true
+          }
+        },
+        {
+          "id": "courier_alive",
+          "actor": "unit_2",
+          "kind": {
+            "kind": "alive",
+            "expected": true
+          }
+        },
+        {
+          "id": "courier_at_fountain",
+          "actor": "unit_2",
+          "kind": {
+            "kind": "pos_within",
+            "center": {
+              "x": {
+                "raw": 115343360
+              },
+              "y": {
+                "raw": 149291008
+              }
+            },
+            "radius": {
+              "raw": 78643200
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

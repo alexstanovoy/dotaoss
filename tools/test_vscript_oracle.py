@@ -512,6 +512,8 @@ class VscriptOracleTests(unittest.TestCase):
                 "mana": 200.0, "max_mana": 200.0, "armor": 3.0, "magic_resist": 0.25,
                 "move_speed": 300.0, "pos": {"x": 1000.0, "y": 2000.0},
                 "attack_damage_min": 50, "attack_damage_max": 56, "damage_taken_total": 100,
+                "hp_loss_taken": 150,
+                "damage_taken_by_kind": {"physical": 40, "magical": 30, "pure": 30},
                 "statuses": [],
             }],
         }]
@@ -522,15 +524,34 @@ class VscriptOracleTests(unittest.TestCase):
                 "mana": 200.0, "max_mana": 200.0, "armor": 3.0, "magic_resist": 0.25,
                 "move_speed": 300.0, "pos": {"x": 1025.0, "y": 2000.0},
                 "attack_damage_min": 60, "attack_damage_max": 66, "damage_taken_total": 120,
+                "hp_loss_taken": 0,
+                "damage_taken_by_kind": {"physical": 40, "magical": 50, "pure": 30},
                 "statuses": [],
             }],
         }]
         props = {d["property"] for d in oracle.compare_captures(base, diverged)}
-        self.assertEqual(props, {"pos", "attack_damage_min", "attack_damage_max", "damage_taken_total"})
+        self.assertEqual(
+            props,
+            {
+                "pos",
+                "attack_damage_min",
+                "attack_damage_max",
+                "damage_taken_total",
+                "hp_loss_taken",
+                "damage_taken_by_kind.magical",
+            },
+        )
 
     def test_batch_driver_isolates_case_errors_and_continues_batch(self) -> None:
         lua = oracle.build_batch_driver_lua("b02", [("s1", "b02/c1"), ("s2", "b02/c2")], 45.0)
         self.assertIn("emergency_cleanup", lua)
+        cleanup_block = lua.split("local function emergency_cleanup()", 1)[1].split("local function emit_err", 1)[0]
+        self.assertIn("__oracle_active_listeners", cleanup_block)
+        self.assertIn("StopListeningToGameEvent", cleanup_block)
+        self.assertIn("__oracle_active_fow_viewers", cleanup_block)
+        self.assertIn("RemoveFOWViewer", cleanup_block)
+        self.assertIn("__oracle_active_stock", cleanup_block)
+        self.assertIn("SetItemStockCount", cleanup_block)
         abort_block = lua.split("local function abort(msg)", 1)[1].split("local function cleaned()", 1)[0]
         self.assertIn("emergency_cleanup", abort_block)
         self.assertIn("next_case", abort_block)
@@ -667,20 +688,132 @@ class VscriptOracleTests(unittest.TestCase):
                 ])
             self.assertEqual(rc_ok, 0)
 
-    def test_committed_calibration_suite_has_12_well_formed_cases(self) -> None:
+    def test_missing_or_empty_explicit_calibration_dir_fails_loudly(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            mirror_bin = root / "work" / "mirror" / "game" / "bin" / "linuxsteamrt64"
+            mirror_bin.mkdir(parents=True)
+            (mirror_bin / "dota2").write_text("", encoding="utf-8")
+            (root / "work" / "mirror" / "game" / "dota").mkdir(parents=True)
+            (root / "work" / "mirror" / "game" / "dota" / "steam.inf").write_text(
+                "ClientVersion=7029\n", encoding="utf-8"
+            )
+            sc_dir = root / "sc"
+            sc_dir.mkdir()
+            (sc_dir / "user_case.lua").write_text(
+                "-- Auto-generated Dota 7.42a VScript oracle scenario\n-- Scenario: user_case\n"
+                "if _G.ORACLE_BATCH_MODE then\n  return {}\nend\n-- ORACLE_EOF\n",
+                encoding="utf-8",
+            )
+            empty_cal = root / "empty_cal"
+            empty_cal.mkdir()
+            missing_cal = root / "does_not_exist"
+
+            for bad_dir in (empty_cal, missing_cal):
+                stderr_buf = io.StringIO()
+                with contextlib.redirect_stderr(stderr_buf), patch.object(oracle, "run_dota_batch") as mock_run:
+                    rc = oracle.main([
+                        "--work-dir", str(root / "work"),
+                        "--scenarios", str(sc_dir),
+                        "--out-json", str(root / "out.json"),
+                        "--calibration-dir", str(bad_dir),
+                    ])
+                self.assertNotEqual(rc, 0)
+                self.assertIn("missing or contains no calibration cases", stderr_buf.getvalue())
+                mock_run.assert_not_called()
+
+    def test_calibration_requires_compiler_checks_negative_guard_and_batch_isolation(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            # Without a Cargo workspace or --compiler-bin, compiling .scenario.json MUST fail.
+            with self.assertRaisesRegex(ValueError, "no Cargo workspace"):
+                oracle.resolve_compiler_bin("", repo_root=root)
+
+            # Negative guard must fail calibration if the interrupted-cast case wrongly passes,
+            # and batch-vs-alone check must fail if standalone actuals diverge from batched actuals.
+            cal_dir = root / "cal"
+            cal_dir.mkdir()
+            p1 = root / "c1.lua"
+            p2 = root / "c2.lua"
+            pn = root / "neg.lua"
+            for p in (p1, p2, pn):
+                p.write_text("-- stub\n", encoding="utf-8")
+
+            fake_prep = ([("c1", p1), ("c2", p2)], [("neg", pn, "cast cancelled/interrupted")])
+
+            def bad_guard_run(_m, _h, _r, _idx, cases, **_kw):
+                names = [c[0] for c in cases]
+                res = {n: {"scenario": n, "passed": True, "assertions_total": 1, "assertions_passed": 1, "assertions_failed": 0} for n in names}
+                asserts = {n: [{"id": "a_0", "checkpoint": "cp", "actor": "rad_0", "property": "hp", "passed": True, "outcome": "pass", "actual": "100"}] for n in names}
+                return res, asserts, {}, 0.1
+
+            with patch.object(oracle, "prepare_calibration_cases", return_value=fake_prep), \
+                 patch.object(oracle, "run_dota_batch", side_effect=bad_guard_run):
+                ok_bad, rep_bad, _ = oracle.run_calibration_preflight(
+                    cal_dir, root, root, root, batch_idx=0, game_port=0, netcon_port=0,
+                    boot_timeout=600.0, case_timeout=600.0, map_name="dota", check_isolation=False,
+                )
+            self.assertFalse(ok_bad)
+            self.assertEqual(rep_bad["negative_guards"][0]["status"], "fail")
+
+            calls = []
+
+            def iso_drift_run(_m, _h, _r, _idx, cases, **_kw):
+                names = [c[0] for c in cases]
+                calls.append(names)
+                if len(names) > 1:
+                    res = {
+                        "c1": {"scenario": "c1", "passed": True, "assertions_total": 1, "assertions_passed": 1, "assertions_failed": 0},
+                        "c2": {"scenario": "c2", "passed": True, "assertions_total": 1, "assertions_passed": 1, "assertions_failed": 0},
+                        "neg": {"scenario": "neg", "passed": False, "error": "tick 7 wait check: cast cancelled/interrupted: lina_dragon_slave", "assertions_total": 0, "assertions_passed": 0, "assertions_failed": 0},
+                    }
+                    asserts = {
+                        "c1": [{"id": "a_0", "checkpoint": "cp", "actor": "rad_0", "property": "hp", "passed": True, "outcome": "pass", "actual": "100"}],
+                        "c2": [{"id": "a_0", "checkpoint": "cp", "actor": "rad_0", "property": "hp", "passed": True, "outcome": "pass", "actual": "200"}],
+                        "neg": [],
+                    }
+                    return res, asserts, {}, 0.1
+                # Standalone run returns a different value -> isolation failure!
+                return (
+                    {"c2": {"scenario": "c2", "passed": True, "assertions_total": 1, "assertions_passed": 1, "assertions_failed": 0}},
+                    {"c2": [{"id": "a_0", "checkpoint": "cp", "actor": "rad_0", "property": "hp", "passed": True, "outcome": "pass", "actual": "205"}]},
+                    {},
+                    0.1,
+                )
+
+            with patch.object(oracle, "prepare_calibration_cases", return_value=fake_prep), \
+                 patch.object(oracle, "run_dota_batch", side_effect=iso_drift_run):
+                ok_iso, rep_iso, _ = oracle.run_calibration_preflight(
+                    cal_dir, root, root, root, batch_idx=0, game_port=0, netcon_port=0,
+                    boot_timeout=600.0, case_timeout=600.0, map_name="dota", check_isolation=True,
+                )
+            self.assertFalse(ok_iso)
+            self.assertEqual(calls, [["c1", "c2", "neg"], ["c2"]])
+            self.assertFalse(rep_iso["batch_vs_alone"]["matches_batch"])
+
+    def test_committed_calibration_suite_has_12_scenario_ir_cases_and_zero_hand_lua(self) -> None:
         cal_dir = oracle.DEFAULT_CALIBRATION_DIR
         self.assertTrue(cal_dir.is_dir(), f"missing calibration dir: {cal_dir}")
-        cases, unsupported = oracle.discover_inputs([str(cal_dir)])
-        self.assertEqual(unsupported, [])
-        self.assertEqual(len(cases), 12)
-        names = [name for name, _ in cases]
-        self.assertEqual(len(set(names)), 12)
-        for name, lua_path in cases:
-            text = lua_path.read_text(encoding="utf-8")
-            self.assertIn(f"-- Scenario: {name}", text)
-            self.assertIn("ORACLE_BATCH_MODE", text)
-            self.assertIn("ORACLE_CASE_RESULT", text)
-            self.assertIn("-- ORACLE_EOF", text)
+        self.assertEqual(
+            list(cal_dir.glob("*.lua")),
+            [],
+            "calibration suite must be compiled from ScenarioIr JSON, not hand-written Lua",
+        )
+        sc_files = sorted(cal_dir.glob("*.scenario.json"))
+        pos_names: list[str] = []
+        neg_names: list[str] = []
+        for path in sc_files:
+            obj = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(obj.get("schema_version"), 2)
+            self.assertTrue(obj.get("setup", {}).get("heroes"))
+            self.assertTrue(obj.get("steps"))
+            if str(obj.get("source") or "").startswith("expect_error:"):
+                neg_names.append(str(obj["name"]))
+            else:
+                pos_names.append(str(obj["name"]))
+        self.assertEqual(len(pos_names), 12)
+        self.assertEqual(len(set(pos_names)), 12)
+        self.assertGreaterEqual(len(neg_names), 1)
 
 
 if __name__ == "__main__":

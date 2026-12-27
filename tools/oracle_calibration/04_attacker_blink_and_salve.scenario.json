@@ -1,0 +1,132 @@
+{
+  "schema_version": 2,
+  "name": "cal_04_attacker_blink_and_salve",
+  "setup": {
+    "anchor": {
+      "x": 13248.0,
+      "y": 5000.0
+    },
+    "seed": 7,
+    "all_vision": true,
+    "disable_creeps": true,
+    "wtf": false,
+    "heroes": [
+      {
+        "id": "rad_0",
+        "team": "radiant",
+        "hero_key": "npc_dota_hero_axe",
+        "level": 10,
+        "pos": {
+          "x": 13248.0,
+          "y": 5000.0
+        },
+        "held": true,
+        "no_auto_attack": true,
+        "hp": 400,
+        "items": [
+          "item_blink",
+          "item_flask"
+        ]
+      },
+      {
+        "id": "dire_1",
+        "team": "dire",
+        "hero_key": "npc_dota_hero_lion",
+        "level": 1,
+        "pos": {
+          "x": 13648.0,
+          "y": 5000.0
+        },
+        "held": true,
+        "no_auto_attack": true
+      }
+    ]
+  },
+  "steps": [
+    {
+      "step": "order",
+      "actor": "rad_0",
+      "order": {
+        "kind": "use_item_target",
+        "item_key": "item_flask",
+        "target": "rad_0"
+      }
+    },
+    {
+      "step": "wait_until",
+      "event": {
+        "event": "item_used",
+        "actor": "rad_0",
+        "item_key": "item_flask"
+      },
+      "max_ticks": 90
+    },
+    {
+      "step": "advance_ticks",
+      "ticks": 5
+    },
+    {
+      "step": "checkpoint",
+      "label": "salve_on",
+      "capture_actors": [],
+      "assertions": [
+        {
+          "id": "has_salve",
+          "actor": "rad_0",
+          "kind": {
+            "kind": "has_effect",
+            "effect_key": "modifier_flask_healing",
+            "expected": true
+          }
+        }
+      ]
+    },
+    {
+      "step": "cheat",
+      "op": {
+        "op": "hit",
+        "attacker": "dire_1",
+        "target": "rad_0",
+        "amount": 100,
+        "kind": "pure",
+        "attributed": false
+      }
+    },
+    {
+      "step": "advance_ticks",
+      "ticks": 3
+    },
+    {
+      "step": "checkpoint",
+      "label": "after_hit",
+      "capture_actors": [],
+      "assertions": [
+        {
+          "id": "blink_muted",
+          "actor": "rad_0",
+          "kind": {
+            "kind": "item_cooldown_range",
+            "item_key": "item_blink",
+            "min": {
+              "secs": 2,
+              "nanos": 400000000
+            },
+            "max": {
+              "secs": 3,
+              "nanos": 100000000
+            }
+          }
+        },
+        {
+          "id": "salve_broken",
+          "actor": "rad_0",
+          "kind": {
+            "kind": "has_effect",
+            "effect_key": "modifier_flask_healing",
+            "expected": false
+          }
+        }
+      ]
+    }
+  ]
+}

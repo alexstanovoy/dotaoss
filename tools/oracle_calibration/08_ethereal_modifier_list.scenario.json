@@ -1,0 +1,126 @@
+{
+  "schema_version": 2,
+  "name": "cal_08_ethereal_modifier_list",
+  "setup": {
+    "anchor": {
+      "x": 13248.0,
+      "y": 5000.0
+    },
+    "seed": 7,
+    "all_vision": true,
+    "disable_creeps": true,
+    "wtf": false,
+    "heroes": [
+      {
+        "id": "rad_0",
+        "team": "radiant",
+        "hero_key": "npc_dota_hero_puck",
+        "level": 6,
+        "pos": {
+          "x": 13248.0,
+          "y": 5000.0
+        },
+        "held": true,
+        "no_auto_attack": true,
+        "abilities": [
+          {
+            "ability_key": "puck_phase_shift",
+            "level": 4
+          }
+        ]
+      },
+      {
+        "id": "dire_1",
+        "team": "dire",
+        "hero_key": "npc_dota_hero_lion",
+        "level": 6,
+        "pos": {
+          "x": 13648.0,
+          "y": 5000.0
+        },
+        "held": true,
+        "no_auto_attack": true
+      }
+    ]
+  },
+  "steps": [
+    {
+      "step": "order",
+      "actor": "rad_0",
+      "order": {
+        "kind": "cast_no_target",
+        "ability_key": "puck_phase_shift"
+      }
+    },
+    {
+      "step": "advance_ticks",
+      "ticks": 5
+    },
+    {
+      "step": "checkpoint",
+      "label": "phase_shift",
+      "capture_actors": [],
+      "assertions": [
+        {
+          "id": "ps_invuln",
+          "actor": "rad_0",
+          "kind": {
+            "kind": "status_flag",
+            "flag": "invulnerable",
+            "expected": true
+          }
+        },
+        {
+          "id": "ps_not_ethereal",
+          "actor": "rad_0",
+          "kind": {
+            "kind": "status_flag",
+            "flag": "ethereal",
+            "expected": false
+          }
+        }
+      ]
+    },
+    {
+      "step": "order",
+      "actor": "rad_0",
+      "order": {
+        "kind": "stop"
+      }
+    },
+    {
+      "step": "advance_ticks",
+      "ticks": 3
+    },
+    {
+      "step": "cheat",
+      "op": {
+        "op": "apply_control",
+        "caster": "rad_0",
+        "target": "rad_0",
+        "control": "ethereal",
+        "duration_secs": 4.0
+      }
+    },
+    {
+      "step": "advance_ticks",
+      "ticks": 2
+    },
+    {
+      "step": "checkpoint",
+      "label": "ghost_eth",
+      "capture_actors": [],
+      "assertions": [
+        {
+          "id": "is_ethereal",
+          "actor": "rad_0",
+          "kind": {
+            "kind": "status_flag",
+            "flag": "ethereal",
+            "expected": true
+          }
+        }
+      ]
+    }
+  ]
+}

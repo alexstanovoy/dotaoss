@@ -1,0 +1,204 @@
+{
+  "schema_version": 2,
+  "name": "cal_06_tree_item_alt_and_toggle_orders",
+  "setup": {
+    "anchor": {
+      "x": 13248.0,
+      "y": 5000.0
+    },
+    "seed": 7,
+    "all_vision": true,
+    "disable_creeps": true,
+    "wtf": false,
+    "heroes": [
+      {
+        "id": "rad_0",
+        "team": "radiant",
+        "hero_key": "npc_dota_hero_hoodwink",
+        "level": 10,
+        "pos": {
+          "x": 13248.0,
+          "y": 5000.0
+        },
+        "held": true,
+        "no_auto_attack": true,
+        "facing_deg": 0.0,
+        "abilities": [
+          {
+            "ability_key": "hoodwink_acorn_shot",
+            "level": 4
+          }
+        ],
+        "items": [
+          "item_quelling_blade",
+          "item_armlet",
+          "item_power_treads"
+        ]
+      },
+      {
+        "id": "dire_1",
+        "team": "dire",
+        "hero_key": "npc_dota_hero_centaur",
+        "level": 15,
+        "pos": {
+          "x": 13648.0,
+          "y": 5000.0
+        },
+        "held": true,
+        "no_auto_attack": true,
+        "items": [
+          "item_heart"
+        ]
+      }
+    ],
+    "trees": [
+      {
+        "pos": {
+          "x": 13400.0,
+          "y": 5000.0
+        },
+        "duration_secs": 30.0
+      }
+    ]
+  },
+  "steps": [
+    {
+      "step": "order",
+      "actor": "rad_0",
+      "order": {
+        "kind": "use_item_point",
+        "item_key": "item_quelling_blade",
+        "pos": {
+          "x": 13400.0,
+          "y": 5000.0
+        }
+      },
+      "expect_rejected": false
+    },
+    {
+      "step": "advance_ticks",
+      "ticks": 5
+    },
+    {
+      "step": "order",
+      "actor": "rad_0",
+      "order": {
+        "kind": "toggle_auto",
+        "ability_key": "hoodwink_acorn_shot"
+      },
+      "expect_rejected": false
+    },
+    {
+      "step": "advance_ticks",
+      "ticks": 3
+    },
+    {
+      "step": "checkpoint",
+      "label": "alt_on",
+      "capture_actors": [],
+      "assertions": [
+        {
+          "id": "qb_cd",
+          "actor": "rad_0",
+          "kind": {
+            "kind": "item_cooldown_range",
+            "item_key": "item_quelling_blade",
+            "min": {
+              "secs": 2,
+              "nanos": 0
+            },
+            "max": {
+              "secs": 4,
+              "nanos": 500000000
+            }
+          }
+        },
+        {
+          "id": "acorn_alt_on",
+          "actor": "rad_0",
+          "kind": {
+            "kind": "ability_on",
+            "ability_key": "hoodwink_acorn_shot",
+            "expected": true
+          }
+        }
+      ]
+    },
+    {
+      "step": "order",
+      "actor": "rad_0",
+      "order": {
+        "kind": "cast_target",
+        "ability_key": "hoodwink_acorn_shot",
+        "target": "dire_1"
+      }
+    },
+    {
+      "step": "wait_until",
+      "event": {
+        "event": "cast_complete",
+        "actor": "rad_0",
+        "ability_key": "hoodwink_acorn_shot"
+      },
+      "max_ticks": 90
+    },
+    {
+      "step": "order",
+      "actor": "rad_0",
+      "order": {
+        "kind": "toggle_item",
+        "item_key": "item_armlet"
+      },
+      "expect_rejected": false
+    },
+    {
+      "step": "advance_ticks",
+      "ticks": 1
+    },
+    {
+      "step": "order",
+      "actor": "rad_0",
+      "order": {
+        "kind": "use_item_no_target",
+        "item_key": "item_power_treads"
+      },
+      "expect_rejected": false
+    },
+    {
+      "step": "advance_ticks",
+      "ticks": 4
+    },
+    {
+      "step": "checkpoint",
+      "label": "toggles",
+      "capture_actors": [],
+      "assertions": [
+        {
+          "id": "acorn_cd",
+          "actor": "rad_0",
+          "kind": {
+            "kind": "ability_cooldown_range",
+            "ability_key": "hoodwink_acorn_shot",
+            "min": {
+              "secs": 5,
+              "nanos": 0
+            },
+            "max": {
+              "secs": 14,
+              "nanos": 0
+            }
+          }
+        },
+        {
+          "id": "armlet_on",
+          "actor": "rad_0",
+          "kind": {
+            "kind": "has_effect",
+            "effect_key": "modifier_item_armlet_unholy_strength",
+            "expected": true
+          }
+        }
+      ]
+    }
+  ]
+}
