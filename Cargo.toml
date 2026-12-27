@@ -64,6 +64,7 @@ getrandom = { version = "=0.4.3", default-features = false }
 luagee = { version = "1.0.0", default-features = false }
 dotaoss_bot = { path = "crates/dotaoss_bot", version = "=0.1.0", default-features = false }
 dotaoss_bot_sdk = { path = "crates/dotaoss_bot_sdk", version = "=0.1.0", default-features = false }
+dotaoss_bridge = { path = "crates/dotaoss_bridge", version = "=0.1.0", default-features = false }
 dotaoss_client = { path = "crates/dotaoss_client", version = "=0.1.0", default-features = false }
 dotaoss_core = { path = "crates/dotaoss_core", version = "=0.1.0", default-features = false }
 dotaoss_data = { path = "crates/dotaoss_data", version = "=0.1.0", default-features = false }

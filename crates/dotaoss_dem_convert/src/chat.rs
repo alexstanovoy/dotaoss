@@ -1,8 +1,7 @@
 //! What players say in the replay, as lines of the recording.
 
-use crate::valve_heroes::hero_key_from_valve_id;
 use dotadem::message::dota::{ChatMessage, ChatWheel};
-use dotaoss_core::{MapDef, TextFault, chat_text_fault, hero_by_key};
+use dotaoss_core::{MapDef, TextFault, chat_text_fault};
 use dotaoss_proto::limits::MAX_CHAT_BYTES;
 use dotaoss_proto::{Audience, Body, CallObjective, HeroId, LaneId, Line, TeamCall, Vec2};
 
@@ -157,7 +156,7 @@ fn wheel_phrase(id: u32, hero: Option<i32>) -> Option<Says> {
         59 => objective(CallObjective::SmokeGank),
         71 | 72 => {
             return Some(Says::Missing {
-                hero: hero_by_key(hero_key_from_valve_id(hero?)?)?,
+                hero: dotaoss_bridge::hero_by_valve_id(hero?)?,
                 returned: id == 72,
             });
         }

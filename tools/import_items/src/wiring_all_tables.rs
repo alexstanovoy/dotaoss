@@ -399,8 +399,6 @@ fn production_sources(overrides: &BTreeMap<PathBuf, String>) -> Vec<(PathBuf, St
         "crates/dotaoss_core/src/data_watch.rs",
         "crates/dotaoss_bridge/src/valve_heroes.rs",
         "crates/dotaoss_bridge/src/valve_items.rs",
-        "crates/dotaoss_dem_convert/src/valve_heroes.rs",
-        "crates/dotaoss_dem_convert/src/valve_items.rs",
     ] {
         excluded.insert(repo().join(rel));
     }

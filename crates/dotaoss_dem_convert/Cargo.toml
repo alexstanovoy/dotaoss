@@ -25,6 +25,7 @@ name = "parity_item_procs"
 required-features = ["viewer"]
 
 [dependencies]
+dotaoss_bridge = { workspace = true }
 dotaoss_core = { workspace = true }
 dotaoss_proto = { workspace = true }
 dotaoss_replay = { workspace = true, features = ["writer"] }

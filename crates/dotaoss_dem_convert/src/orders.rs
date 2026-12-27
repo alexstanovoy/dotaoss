@@ -1,13 +1,16 @@
-//! Decoding `CDOTAUserMsg_SpectatorPlayerUnitOrders` into `dotaoss_proto::SlotOrder`.
+//! Decoding `CDOTAUserMsg_SpectatorPlayerUnitOrders` into `dotaoss_proto::SlotOrder` via
+//! `dotaoss_bridge`.
 
 use dotadem::Handle;
-use dotadem::kinds::unit_orders;
 use dotadem::message::dota::SpectatorUnitOrders;
+use dotaoss_bridge::{
+    Aimed, Button, Code, DotaOrder, Handle as BridgeHandle, Names, Press, decode as bridge_decode,
+    decode_seat as bridge_decode_seat,
+};
 use dotaoss_proto::limits::MAX_ORDERS_TOLD;
 use dotaoss_proto::{
-    AbilityId, AbilitySlot, Aim, AttackTarget, EntityId, HeroId, Inflictor, ItemId, ItemSlot,
-    MapPos, NavTarget, Order, PutTarget, QueueMode, RecordedOrder, SeatOrder, SlotId, SlotOrder,
-    TakeTarget, Target, Vec2,
+    AbilityId, AbilitySlot, Aim, EntityId, HeroId, Inflictor, ItemId, ItemSlot, Order, QueueMode,
+    RecordedOrder, SeatOrder, SlotId, SlotOrder, Target, Vec2,
 };
 use rustc_hash::FxHashMap;
 
@@ -113,6 +116,29 @@ fn unit_order(slot: SlotId, unit: Option<EntityId>, order: Order, queue: bool) -
             },
         },
     }
+}
+
+fn dota_order(code: Code, aim: Aimed, what: Option<u32>, queue: bool) -> DotaOrder {
+    DotaOrder {
+        code,
+        aim,
+        what: what.map(BridgeHandle),
+        item_id: None,
+        queue,
+    }
+}
+
+fn decode_unit(
+    code: Code,
+    aim: Aimed,
+    what: Option<u32>,
+    queue: bool,
+    end: Option<Vec2>,
+    names: &ReplayNames<'_, '_>,
+) -> Option<Order> {
+    bridge_decode(&dota_order(code, aim, what, queue), end, names)
+        .ok()
+        .map(|(order, _)| order)
 }
 
 /// Lookup context supplied by the converter on the current tick for resolving order entity/slot
@@ -392,6 +418,7 @@ impl OrderDecoder {
         let queue = msg.queue.unwrap_or(false);
         let hero_info = (ctx.hero_of_slot)(slot);
         let hero_src_idx = hero_info.map(|(idx, _)| idx);
+        let hero_id = hero_info.map(|(_, id)| id);
 
         let units: Vec<u32> = msg
             .units()
@@ -399,25 +426,35 @@ impl OrderDecoder {
             .filter_map(|u| u32::try_from(u).ok())
             .collect();
 
+        let Some(code) = Code::from_i32(opcode) else {
+            let first_actor = units.first().copied();
+            coverage.record_unmapped_detail(
+                opcode_name(None),
+                unmapped_detail(
+                    None,
+                    msg,
+                    first_actor.is_none_or(|actor| Some(actor) == hero_src_idx),
+                    ctx,
+                ),
+            );
+            return;
+        };
+
         let pos = msg
             .position()
             .ok()
             .flatten()
             .and_then(|v| pointed_spot(v.x?, v.y?));
-        let target_entity = msg
-            .target_index
-            .and_then(|t| u32::try_from(t).ok())
-            .and_then(|idx| (ctx.entity_id_of_index)(idx));
-        let target_entity_pos = msg
-            .target_index
-            .and_then(|t| u32::try_from(t).ok())
-            .and_then(|idx| (ctx.entity_pos_of_index)(idx));
+        let target_idx = msg.target_index.and_then(|t| u32::try_from(t).ok());
+        let target_entity = target_idx.and_then(ctx.entity_id_of_index);
+        let target_entity_pos = target_idx.and_then(ctx.entity_pos_of_index);
+        let ability_ent = msg.ability_id.and_then(|a| u32::try_from(a).ok());
 
         // Handle vector-targeting prefix & cancellation before emitting concrete orders.
         // In Source 2 Dota 2, `VECTOR_TARGET_POSITION` (opcode 30) carries the drag ENDPOINT
         // (`end`), while the following `CAST_POSITION` (opcode 5) carries the cast START (`start`)
         // and `CAST_TARGET` (opcode 6) carries the anchor unit (`unit`) with `position == None`.
-        if opcode == unit_orders::VECTOR_TARGET_POSITION {
+        if code == Code::VectorTargetPosition {
             if let Some(end) = pos {
                 let unit_key = units.first().copied();
                 let key = (slot, unit_key);
@@ -434,28 +471,48 @@ impl OrderDecoder {
                         },
                     );
                 }
-                coverage.record_mapped("VECTOR_TARGET_POSITION");
+                coverage.record_mapped(code.dota_name());
             } else {
                 coverage.record_unmapped("VECTOR_TARGET_POSITION:no_pos");
             }
             return;
         }
-        if opcode == unit_orders::VECTOR_TARGET_CANCELED {
+        if code == Code::VectorTargetCanceled {
             let unit_key = units.first().copied();
             self.pending_vector.remove(&(slot, unit_key));
-            coverage.record_mapped("VECTOR_TARGET_CANCELED");
+            coverage.record_mapped(code.dota_name());
             return;
         }
 
         // Seat-wide orders that require no per-unit fan-out.
-        match opcode {
-            unit_orders::PURCHASE_ITEM => {
-                let Some(valve_id) = msg.ability_id.and_then(|v| u32::try_from(v).ok()) else {
+        match code {
+            Code::PurchaseItem => {
+                if msg.ability_id.and_then(|v| u32::try_from(v).ok()).is_none() {
                     coverage.record_unmapped("PURCHASE_ITEM:bad_id");
                     return;
+                }
+                let prior = SwappedContext {
+                    context: ctx,
+                    swaps: &self.tick_swaps,
+                    hero: hero_src_idx,
                 };
-                if let Some(item) = catalogue().item_by_valve_id(valve_id) {
-                    self.push(slot, None, Order::Buy { item }, queue);
+                let names = ReplayNames {
+                    ctx: &prior,
+                    slot,
+                    actor_src: hero_src_idx,
+                    hero_src_idx,
+                    hero_id,
+                    code,
+                    item_hint: None,
+                };
+                let dota = DotaOrder {
+                    item_id: msg.ability_id,
+                    ..dota_order(code, Aimed::Nothing, None, queue)
+                };
+                if let Ok((order @ Order::Buy { item }, queue_mode)) =
+                    bridge_decode(&dota, None, &names)
+                {
+                    self.push(slot, None, order, queue_mode == QueueMode::Append);
                     if self.open_purchases.len() < MAX_ORDERS_TOLD {
                         self.open_purchases.push(OpenPurchase {
                             seat: slot,
@@ -463,71 +520,72 @@ impl OrderDecoder {
                             age: 0,
                         });
                     }
-                    coverage.record_mapped("PURCHASE_ITEM");
+                    coverage.record_mapped(code.dota_name());
                 } else {
                     coverage.record_unmapped("PURCHASE_ITEM:unmapped_item");
                 }
                 return;
             }
-            unit_orders::EJECT_ITEM_FROM_STASH => {
+            Code::Buyback | Code::Glyph | Code::Radar | Code::EjectItemFromStash => {
+                if code == Code::Radar && pos.is_none() {
+                    coverage.record_unmapped("RADAR:no_pos");
+                    return;
+                }
                 let prior = SwappedContext {
                     context: ctx,
                     swaps: &self.tick_swaps,
                     hero: hero_src_idx,
                 };
-                let item_slot = msg
-                    .ability_id
-                    .and_then(|id| u32::try_from(id).ok())
-                    .and_then(|item| prior.item_slot(slot, hero_src_idx, item))
-                    .map(|(slot, _)| slot);
-                let name = opcode_name(opcode);
-                match item_slot {
-                    Some(item_slot) => {
-                        if let Some(stash_slot) =
-                            dotaoss_proto::StashSlot::from_item_slot(item_slot)
-                        {
-                            self.push_seat(slot, SeatOrder::EjectFromStash { slot: stash_slot });
-                            coverage.record_mapped(name);
-                        } else {
-                            coverage.record_ignored(name);
-                        }
-                    }
-                    None => coverage
-                        .record_unmapped_detail(name, unmapped_detail(opcode, msg, true, ctx)),
-                }
-                return;
-            }
-            unit_orders::BUYBACK => {
-                self.push_seat(slot, SeatOrder::Buyback);
-                coverage.record_mapped("BUYBACK");
-                return;
-            }
-            unit_orders::GLYPH => {
-                self.push_seat(slot, SeatOrder::Glyph);
-                coverage.record_mapped("GLYPH");
-                return;
-            }
-            unit_orders::RADAR => {
-                if let Some(at) = pos {
-                    self.push_seat(
-                        slot,
-                        SeatOrder::Scan {
-                            at: MapPos::clamped(at),
-                        },
-                    );
-                    self.tick_scans.push((slot, at));
-                    coverage.record_mapped("RADAR");
+                let eject_item = if code == Code::EjectItemFromStash {
+                    ability_ent.and_then(|item| prior.item_slot(slot, hero_src_idx, item))
                 } else {
-                    coverage.record_unmapped("RADAR:no_pos");
+                    None
+                };
+                let names = ReplayNames {
+                    ctx: &prior,
+                    slot,
+                    actor_src: hero_src_idx,
+                    hero_src_idx,
+                    hero_id,
+                    code,
+                    item_hint: eject_item,
+                };
+                let dota = dota_order(
+                    code,
+                    if code == Code::Radar {
+                        pos.map_or(Aimed::Nothing, Aimed::At)
+                    } else {
+                        Aimed::Nothing
+                    },
+                    (code == Code::EjectItemFromStash)
+                        .then_some(ability_ent)
+                        .flatten(),
+                    queue,
+                );
+                match bridge_decode_seat(&dota, &names) {
+                    Ok(seat_order) => {
+                        self.push_seat(slot, seat_order);
+                        if let (Code::Radar, Some(at)) = (code, pos) {
+                            self.tick_scans.push((slot, at));
+                        }
+                        coverage.record_mapped(code.dota_name());
+                    }
+                    Err(_) if code == Code::EjectItemFromStash && eject_item.is_some() => {
+                        coverage.record_ignored(code.dota_name());
+                    }
+                    Err(_) => coverage.record_unmapped_detail(
+                        code.dota_name(),
+                        unmapped_detail(Some(code), msg, true, ctx),
+                    ),
                 }
                 return;
             }
-            unit_orders::CONTINUE
-            | unit_orders::PING_ABILITY
-            | unit_orders::TAUNT
-            | unit_orders::CAST_RIVER_PAINT
-            | unit_orders::PREGAME_ADJUST_ITEM_ASSIGNMENT => {
-                coverage.record_ignored(opcode_name(opcode));
+            Code::Continue
+            | Code::PingAbility
+            | Code::Taunt
+            | Code::CastRiverPaint
+            | Code::PregameAdjustItemAssignment => {
+                coverage.record_ignored(code.dota_name());
                 return;
             }
             _ => {}
@@ -542,10 +600,7 @@ impl OrderDecoder {
 
         // Resolve any staged `VECTOR_TARGET_POSITION` once for the entire unit group so multi-unit
         // vector orders preserve `end` for every selected unit.
-        let shared_pending_end = if matches!(
-            opcode,
-            unit_orders::CAST_POSITION | unit_orders::CAST_TARGET
-        ) {
+        let shared_pending_end = if matches!(code, Code::CastPosition | Code::CastTarget) {
             self.take_matching_vector_for_actors(slot, &actors, msg.ability_id, msg.sequence_number)
         } else {
             None
@@ -561,7 +616,7 @@ impl OrderDecoder {
         let mut emitted_any = false;
         let mut ignored_helper_ability = false;
         for actor_src in actors {
-            if opcode != unit_orders::TRAIN_ABILITY
+            if code != Code::TrainAbility
                 && actor_src.is_some_and(|idx| (ctx.is_dead_non_primary_actor)(slot, idx))
             {
                 ignored_helper_ability = true;
@@ -570,7 +625,7 @@ impl OrderDecoder {
             let actor_ent_idx = actor_src.or(hero_src_idx);
             let dotaoss_unit = match actor_src {
                 None => None,
-                Some(_) if opcode == unit_orders::TRAIN_ABILITY => None,
+                Some(_) if code == Code::TrainAbility => None,
                 Some(idx) if Some(idx) == hero_src_idx => None,
                 Some(idx) => match (ctx.entity_id_of_index)(idx) {
                     Some(eid) => Some(eid),
@@ -578,184 +633,170 @@ impl OrderDecoder {
                 },
             };
 
-            let maybe_order = match opcode {
-                unit_orders::MOVE_TO_POSITION => pos.map(|p| Order::Move {
-                    target: NavTarget::Pos(p),
-                }),
-                unit_orders::MOVE_TO_TARGET => target_entity
-                    .map(|id| Order::Move {
-                        target: NavTarget::Unit(id),
-                    })
-                    // Shops and the neutral stash are entities without a unit in the match, so
-                    // walking to one is walking to where it stands.
-                    .or_else(|| {
-                        pos.or(target_entity_pos).map(|p| Order::Move {
-                            target: NavTarget::Pos(p),
-                        })
-                    }),
-                unit_orders::ATTACK_MOVE => pos.map(|p| Order::Attack {
-                    target: AttackTarget::Pos(p),
-                }),
-                unit_orders::PATROL => pos.map(|to| Order::Patrol { to }),
-                unit_orders::ATTACK_TARGET => target_entity
-                    .map(|id| Order::Attack {
-                        target: AttackTarget::Unit(id),
-                    })
-                    .or_else(|| {
-                        pos.map(|p| Order::Attack {
-                            target: AttackTarget::Pos(p),
-                        })
-                    }),
-                unit_orders::HOLD_POSITION => Some(Order::Attack {
-                    target: AttackTarget::None,
-                }),
-                unit_orders::STOP => Some(Order::Move {
-                    target: NavTarget::None,
-                }),
-                unit_orders::MOVE_TO_DIRECTION | unit_orders::MOVE_RELATIVE => {
-                    pos.map(|toward| Order::MoveDirection { toward })
+            let item_hint = ability_ent.and_then(|idx| ctx.item_slot(slot, actor_src, idx));
+            let names = ReplayNames {
+                ctx,
+                slot,
+                actor_src,
+                hero_src_idx,
+                hero_id,
+                code,
+                item_hint,
+            };
+
+            let decode = |c, aim, what, end| decode_unit(c, aim, what, queue, end, &names);
+            let cast_unit = |c, aim, end, target_pos| {
+                decode(c, aim, ability_ent, end).map(|order| {
+                    project_cast_or_use(order, ability_ent, slot, actor_src, target_pos, ctx)
+                })
+            };
+
+            let maybe_order = match code {
+                Code::SetItemMarkForSell => {
+                    ignored_helper_ability = true;
+                    actor_ent_idx.and_then(|actor| self.sale_mark_order(msg, ctx, slot, actor))
                 }
-                unit_orders::CAST_POSITION => {
-                    let target = match (pos, shared_pending_end) {
-                        (Some(start), Some(end)) => Target::Vector { start, end },
-                        (Some(p), None) => Target::Pos(p),
-                        _ => Target::None,
-                    };
-                    resolve_cast_or_use(msg.ability_id, slot, actor_src, target, pos, false, ctx)
-                }
-                unit_orders::CAST_TARGET => {
-                    if msg
-                        .ability_id
-                        .and_then(|a| u32::try_from(a).ok())
+                Code::TrainAbility => {
+                    if ability_ent
                         .and_then(ctx.ability_key_of_entity)
-                        == Some(TRANSFER_TO_OTHER_PLAYER)
+                        .is_some_and(|key| key.starts_with("special_bonus_"))
                     {
-                        let button = msg
-                            .ability_id
-                            .and_then(|a| u32::try_from(a).ok())
-                            .and_then(|idx| (ctx.ability_slot_of_entity)(slot, actor_src, idx));
-                        ignored_helper_ability = button.is_none();
-                        button.map(|(slot, _)| Order::Cast {
-                            slot,
-                            target: target_entity.map_or(Target::None, Target::Unit),
-                        })
+                        // A raw click is only a request. The talent and attribute deltas
+                        // identify the requests that were accepted by the game.
+                        ignored_helper_ability = true;
+                        None
                     } else {
-                        let target_unit_pos = target_entity_pos.or(pos);
-                        let target = match (target_entity, shared_pending_end, pos) {
-                            (Some(unit), Some(end), _) => Target::VectorUnit { unit, end },
-                            (Some(unit), None, _) => Target::Unit(unit),
-                            (None, Some(end), Some(start)) => Target::Vector { start, end },
-                            (None, None, Some(p)) => Target::Pos(p),
-                            _ => Target::None,
-                        };
-                        resolve_cast_or_use(
-                            msg.ability_id,
-                            slot,
-                            actor_src,
-                            target,
-                            target_unit_pos,
-                            false,
-                            ctx,
-                        )
+                        let res = decode(code, Aimed::Nothing, ability_ent, None);
+                        if res.is_none() && actor_src.is_some() && actor_src != hero_src_idx {
+                            ignored_helper_ability = true;
+                        }
+                        res
                     }
                 }
-                unit_orders::CAST_TARGET_TREE => {
-                    let tree_pos = msg
-                        .target_index
-                        .and_then(|t| usize::try_from(t).ok())
-                        .and_then(|t| {
-                            ctx.map.tree_position(t).or_else(|| {
-                                let ent_idx = t.checked_sub(ctx.map.tree_count())?;
-                                u32::try_from(ent_idx)
-                                    .ok()
-                                    .and_then(|idx| (ctx.planted_tree_pos)(idx))
-                            })
-                        })
-                        .or(pos);
-                    let target = tree_pos.map_or(Target::None, Target::Pos);
-                    resolve_cast_or_use(
-                        msg.ability_id,
-                        slot,
-                        actor_src,
-                        target,
-                        tree_pos,
-                        false,
-                        ctx,
-                    )
+                Code::MoveToPosition
+                | Code::AttackMove
+                | Code::Patrol
+                | Code::MoveToDirection
+                | Code::MoveRelative => {
+                    decode(code, pos.map_or(Aimed::Nothing, Aimed::At), None, None)
                 }
-                unit_orders::CAST_NO_TARGET | unit_orders::CAST_RUNE => {
-                    if let Some(idx) = msg.ability_id.and_then(|a| u32::try_from(a).ok())
-                        && let Some(key) = (ctx.ability_key_of_entity)(idx)
+                Code::MoveToTarget | Code::Interact => {
+                    if let (Some(_), Some(idx)) = (target_entity, target_idx) {
+                        decode(code, Aimed::Unit(BridgeHandle(idx)), None, None)
+                    } else {
+                        // Shops and the neutral stash are entities without a unit in the match, so
+                        // walking to one is walking to where it stands.
+                        let fallback = if code == Code::MoveToTarget {
+                            pos.or(target_entity_pos)
+                        } else {
+                            pos
+                        };
+                        fallback
+                            .and_then(|p| decode(Code::MoveToPosition, Aimed::At(p), None, None))
+                    }
+                }
+                Code::AttackTarget => {
+                    if let (Some(_), Some(idx)) = (target_entity, target_idx) {
+                        decode(
+                            Code::AttackTarget,
+                            Aimed::Unit(BridgeHandle(idx)),
+                            None,
+                            None,
+                        )
+                    } else {
+                        pos.and_then(|p| decode(Code::AttackMove, Aimed::At(p), None, None))
+                    }
+                }
+                Code::HoldPosition | Code::Stop => decode(code, Aimed::Nothing, None, None),
+                Code::CastPosition => {
+                    let (c, aim) = match pos {
+                        Some(start) => (Code::CastPosition, Aimed::At(start)),
+                        None => (Code::CastNoTarget, Aimed::Nothing),
+                    };
+                    cast_unit(c, aim, shared_pending_end, pos)
+                }
+                Code::CastTarget => {
+                    if ability_ent.and_then(ctx.ability_key_of_entity)
+                        == Some(TRANSFER_TO_OTHER_PLAYER)
                     {
-                        match key {
-                            "courier_go_to_secretshop" | "courier_autodeliver"
-                                if (ctx.ability_slot_of_entity)(slot, actor_src, idx).is_some() =>
-                            {
-                                resolve_cast_or_use(
-                                    msg.ability_id,
-                                    slot,
-                                    actor_src,
-                                    Target::None,
-                                    None,
-                                    false,
-                                    ctx,
-                                )
+                        let button = ability_ent
+                            .and_then(|idx| (ctx.ability_slot_of_entity)(slot, actor_src, idx));
+                        ignored_helper_ability = button.is_none();
+                        let (c, aim) = match (target_entity, target_idx) {
+                            (Some(_), Some(idx)) => {
+                                (Code::CastTarget, Aimed::Unit(BridgeHandle(idx)))
                             }
-                            "courier_go_to_secretshop" => Some(Order::Move {
-                                target: NavTarget::Pos((ctx.secret_shop_pos)(slot, false)),
-                            }),
-                            "courier_go_to_enemy_secretshop" => Some(Order::Move {
-                                target: NavTarget::Pos((ctx.secret_shop_pos)(slot, true)),
-                            }),
+                            _ => (Code::CastNoTarget, Aimed::Nothing),
+                        };
+                        button.and_then(|_| decode(c, aim, ability_ent, None))
+                    } else {
+                        let (c, aim, end) = match (target_entity, target_idx, pos) {
+                            (Some(_), Some(idx), _) => (
+                                Code::CastTarget,
+                                Aimed::Unit(BridgeHandle(idx)),
+                                shared_pending_end,
+                            ),
+                            (_, _, Some(start)) => {
+                                (Code::CastPosition, Aimed::At(start), shared_pending_end)
+                            }
+                            _ => (Code::CastNoTarget, Aimed::Nothing, None),
+                        };
+                        cast_unit(c, aim, end, target_entity_pos.or(pos))
+                    }
+                }
+                Code::CastTargetTree => {
+                    let (c, aim, tree_pos) =
+                        match target_idx.and_then(|t| names.tree(t).map(|p| (t, p))) {
+                            Some((tree, p)) => (Code::CastTargetTree, Aimed::Tree(tree), Some(p)),
+                            None => match pos {
+                                Some(p) => (Code::CastPosition, Aimed::At(p), Some(p)),
+                                None => (Code::CastNoTarget, Aimed::Nothing, None),
+                            },
+                        };
+                    cast_unit(c, aim, None, tree_pos)
+                }
+                Code::CastNoTarget | Code::CastRune => {
+                    match ability_ent.and_then(ctx.ability_key_of_entity) {
+                        Some("courier_go_to_secretshop" | "courier_autodeliver")
+                            if ability_ent
+                                .and_then(|idx| (ctx.ability_slot_of_entity)(slot, actor_src, idx))
+                                .is_some() =>
+                        {
+                            cast_unit(code, Aimed::Nothing, None, None)
+                        }
+                        Some(
+                            key @ ("courier_go_to_secretshop" | "courier_go_to_enemy_secretshop"),
+                        ) => {
+                            let enemy = key == "courier_go_to_enemy_secretshop";
+                            decode(
+                                Code::MoveToPosition,
+                                Aimed::At((ctx.secret_shop_pos)(slot, enemy)),
+                                None,
+                                None,
+                            )
+                        }
+                        Some(
                             "plus_high_five"
                             | "plus_guild_banner"
                             | "courier_autodeliver"
                             | "courier_queue_pickup_from_stash"
-                            | "courier_dequeue_pickup_from_stash" => {
-                                ignored_helper_ability = true;
-                                None
-                            }
-                            _ => resolve_cast_or_use(
-                                msg.ability_id,
-                                slot,
-                                actor_src,
-                                Target::None,
-                                None,
-                                false,
-                                ctx,
-                            ),
+                            | "courier_dequeue_pickup_from_stash",
+                        ) => {
+                            ignored_helper_ability = true;
+                            None
                         }
-                    } else {
-                        resolve_cast_or_use(
-                            msg.ability_id,
-                            slot,
-                            actor_src,
-                            Target::None,
-                            None,
-                            false,
-                            ctx,
-                        )
+                        _ => cast_unit(code, Aimed::Nothing, None, None),
                     }
                 }
-                unit_orders::CAST_TOGGLE => resolve_cast_or_use(
-                    msg.ability_id,
-                    slot,
-                    actor_src,
-                    Target::None,
-                    None,
-                    true,
-                    ctx,
-                ),
-                unit_orders::CAST_TOGGLE_AUTO | unit_orders::CAST_TOGGLE_ALT => {
-                    let ab_ent = msg.ability_id.and_then(|a| u32::try_from(a).ok());
-                    ab_ent.and_then(|idx| {
-                        if let Some((ab_slot, _)) =
-                            (ctx.ability_slot_of_entity)(slot, actor_src, idx)
-                        {
+                Code::CastToggle => cast_unit(code, Aimed::Nothing, None, None),
+                Code::CastToggleAuto | Code::CastToggleAlt => {
+                    match decode(code, Aimed::Nothing, ability_ent, None) {
+                        Some(Order::ToggleAuto { slot: ab_slot }) => {
                             // Only emit `Order::ToggleAuto` when `dotaoss_core` defines the ability
                             // as autocastable / alt-castable; ignore non-autocast right-clicks
                             // and unmodeled 7.42a facet alt-casts cleanly.
-                            let supported = (ctx.ability_key_of_entity)(idx)
+                            let supported = ability_ent
+                                .and_then(ctx.ability_key_of_entity)
                                 .and_then(|k| catalogue().ability_by_key(k))
                                 .and_then(dotaoss_core::ability_def)
                                 .is_some_and(|def| {
@@ -771,145 +812,75 @@ impl OrderDecoder {
                                 ignored_helper_ability = true;
                                 None
                             }
-                        } else if let Some((item_slot, item_id)) =
-                            ctx.item_slot(slot, actor_src, idx)
-                        {
-                            if item_id == ItemId::WARD_DISPENSER {
-                                Some(Order::SwitchWard { slot: item_slot })
-                            } else {
-                                Some(Order::Use {
-                                    slot: item_slot,
-                                    target: Target::None,
-                                })
-                            }
-                        } else if (ctx.ability_key_of_entity)(idx).is_some_and(|k| {
-                            matches!(
-                                k,
-                                "courier_autodeliver"
-                                    | "courier_go_to_secretshop"
-                                    | "courier_go_to_enemy_secretshop"
-                                    | TRANSFER_TO_OTHER_PLAYER
-                                    | "plus_high_five"
-                                    | "plus_guild_banner"
-                            ) || crate::kit::is_internal_or_cosmetic_ability(k)
-                                || catalogue()
-                                    .ability_by_key(k)
-                                    .and_then(dotaoss_core::ability_def)
-                                    .is_some_and(|def| {
-                                        !def.alt_cast
-                                            && !matches!(
-                                                def.id,
-                                                AbilityId::ENSNARE | AbilityId::SHADOW_POISON
-                                            )
-                                    })
-                        }) {
-                            ignored_helper_ability = true;
-                            None
-                        } else {
-                            None
                         }
-                    })
-                }
-                unit_orders::TRAIN_ABILITY => {
-                    let ability = msg.ability_id.and_then(|id| u32::try_from(id).ok());
-                    if ability
-                        .and_then(ctx.ability_key_of_entity)
-                        .is_some_and(|key| key.starts_with("special_bonus_"))
-                    {
-                        // A raw click is only a request. The talent and attribute deltas
-                        // identify the requests that were accepted by the game.
-                        ignored_helper_ability = true;
-                        None
-                    } else {
-                        // `Order::Learn` always applies to this seat's own primary hero
-                        // (`unit: None`). When `actor_src` is a different entity (e.g. an allied
-                        // hero viewed/shared-controlled or a dead clone), look up `ability` only
-                        // against this seat's own primary hero entity map (`actor = None`), never
-                        // another unit's slots. A click on a clone names the clone's copy, which is
-                        // on no map of the hero's, but is an ability the hero has.
-                        let trained = ability
-                            .and_then(ctx.ability_key_of_entity)
-                            .and_then(|key| catalogue().ability_by_key(key));
-                        let is_the_heros = hero_info
-                            .and_then(|(_, hero)| dotaoss_core::hero_def(hero))
-                            .zip(trained)
-                            .is_some_and(|(def, id)| def.abilities.contains(&id));
-                        let own_actor =
-                            if actor_src.is_some() && actor_src != hero_src_idx && !is_the_heros {
-                                None
-                            } else {
-                                hero_src_idx
-                            };
-                        if let Some(slot) = ability
-                            .and_then(|id| (ctx.ability_slot_of_entity)(slot, own_actor, id))
-                            .map(|(slot, _)| slot)
-                        {
-                            Some(Order::Learn { slot })
-                        } else if actor_src.is_some() && actor_src != hero_src_idx {
-                            ignored_helper_ability = true;
-                            None
-                        } else {
+                        Some(order) => Some(order),
+                        None => {
+                            if ability_ent
+                                .and_then(ctx.ability_key_of_entity)
+                                .is_some_and(|k| {
+                                    matches!(
+                                        k,
+                                        "courier_autodeliver"
+                                            | "courier_go_to_secretshop"
+                                            | "courier_go_to_enemy_secretshop"
+                                            | TRANSFER_TO_OTHER_PLAYER
+                                            | "plus_high_five"
+                                            | "plus_guild_banner"
+                                    ) || crate::kit::is_internal_or_cosmetic_ability(k)
+                                        || catalogue()
+                                            .ability_by_key(k)
+                                            .and_then(dotaoss_core::ability_def)
+                                            .is_some_and(|def| {
+                                                !def.alt_cast
+                                                    && !matches!(
+                                                        def.id,
+                                                        AbilityId::ENSNARE
+                                                            | AbilityId::SHADOW_POISON
+                                                    )
+                                            })
+                                })
+                            {
+                                ignored_helper_ability = true;
+                            }
                             None
                         }
                     }
                 }
-                unit_orders::DROP_ITEM | unit_orders::DROP_ITEM_AT_FOUNTAIN => {
-                    let item_slot = msg
-                        .ability_id
-                        .and_then(|a| u32::try_from(a).ok())
-                        .and_then(|idx| ctx.item_slot(slot, actor_src, idx))
-                        .map(|(s, _)| s);
-                    item_slot.map(|s| Order::Put {
-                        slot: s,
-                        target: pos.map_or(PutTarget::None, PutTarget::Pos),
-                    })
+                Code::DropItem | Code::DropItemAtFountain => decode(
+                    code,
+                    pos.map_or(Aimed::Nothing, Aimed::At),
+                    ability_ent,
+                    None,
+                ),
+                Code::GiveItem => {
+                    let (c, aim) = if let (Some(_), Some(idx)) = (target_entity, target_idx) {
+                        (Code::GiveItem, Aimed::Unit(BridgeHandle(idx)))
+                    } else {
+                        (Code::DropItem, pos.map_or(Aimed::Nothing, Aimed::At))
+                    };
+                    decode(c, aim, ability_ent, None)
                 }
-                unit_orders::GIVE_ITEM => {
-                    let item_slot = msg
-                        .ability_id
-                        .and_then(|a| u32::try_from(a).ok())
-                        .and_then(|idx| ctx.item_slot(slot, actor_src, idx))
-                        .map(|(s, _)| s);
-                    item_slot.map(|s| Order::Put {
-                        slot: s,
-                        target: target_entity
-                            .map(PutTarget::Unit)
-                            .or_else(|| pos.map(PutTarget::Pos))
-                            .unwrap_or(PutTarget::None),
-                    })
+                Code::PickupItem | Code::PickupRune => decode(
+                    code,
+                    target_idx.map_or(Aimed::Nothing, |idx| Aimed::Unit(BridgeHandle(idx))),
+                    None,
+                    None,
+                ),
+                Code::SellItem | Code::DisassembleItem => {
+                    decode(code, Aimed::Nothing, ability_ent, None)
                 }
-                unit_orders::PICKUP_ITEM | unit_orders::PICKUP_RUNE => {
-                    target_entity.map(|id| Order::Take {
-                        target: TakeTarget(id),
-                    })
-                }
-                unit_orders::SELL_ITEM => msg
-                    .ability_id
-                    .and_then(|a| u32::try_from(a).ok())
-                    .and_then(|idx| ctx.item_slot(slot, actor_src, idx))
-                    .map(|(s, _)| Order::Sell { slot: s }),
-                unit_orders::SET_ITEM_MARK_FOR_SELL => {
-                    ignored_helper_ability = true;
-                    actor_ent_idx.and_then(|actor| self.sale_mark_order(msg, ctx, slot, actor))
-                }
-                unit_orders::DISASSEMBLE_ITEM => msg
-                    .ability_id
-                    .and_then(|a| u32::try_from(a).ok())
-                    .and_then(|idx| ctx.item_slot(slot, actor_src, idx))
-                    .map(|(s, _)| Order::Disassemble { slot: s }),
-                unit_orders::MOVE_ITEM => {
-                    let from = msg
-                        .ability_id
-                        .and_then(|a| u32::try_from(a).ok())
-                        .and_then(|idx| ctx.item_slot(slot, actor_src, idx))
-                        .map(|(s, _)| s);
+                Code::MoveItem => {
                     // In proto3, target_index == 0 (first inventory slot) is omitted as `None`.
                     let to = u8::try_from(msg.target_index.unwrap_or(0))
                         .ok()
-                        .filter(|&s| dotaoss_core::valid_item_slot(usize::from(s)))
-                        .and_then(ItemSlot::new);
-                    match from.zip(to) {
-                        Some((from, to))
+                        .filter(|&s| dotaoss_core::valid_item_slot(usize::from(s)));
+                    match decode(
+                        code,
+                        to.map_or(Aimed::Nothing, Aimed::Number),
+                        ability_ent,
+                        None,
+                    ) {
+                        Some(Order::Swap { from, to })
                             if from == to || from.index() >= 15 || to.index() >= 15 =>
                         {
                             // Ignore self-swaps and TP/neutral-slot swaps (`>= 15`), which
@@ -917,62 +888,59 @@ impl OrderDecoder {
                             ignored_helper_ability = true;
                             None
                         }
-                        Some((from, to)) => Some(Order::Swap { from, to }),
-                        None => None,
+                        other => other,
                     }
                 }
-                unit_orders::SET_ITEM_COMBINE_LOCK => msg
-                    .ability_id
-                    .and_then(|a| u32::try_from(a).ok())
-                    .and_then(|idx| ctx.item_slot(slot, actor_src, idx))
-                    .map(|(s, _)| Order::SetCombineLock {
-                        slot: s,
-                        // Proto3 omits `target_index == 0` (unlock) as `None`.
-                        locked: msg.target_index.unwrap_or(0) != 0,
-                    }),
-                unit_orders::CONSUME_ITEM => msg
-                    .ability_id
-                    .and_then(|a| u32::try_from(a).ok())
-                    .and_then(|idx| ctx.item_slot(slot, actor_src, idx))
-                    .map(|(s, item_id)| {
-                        if item_id == ItemId::ELDWURMS_EDDA {
-                            let target_slot = msg
-                                .target_index
-                                .and_then(|t| u32::try_from(t).ok())
-                                .and_then(|t| {
-                                    (ctx.ability_slot_of_entity)(slot, actor_src, t)
-                                        .map(|(ab_s, _)| ab_s)
-                                        .or_else(|| AbilitySlot::new(u8::try_from(t).ok()?))
-                                })
-                                .unwrap_or(AbilitySlot::of::<0>());
-                            Order::ConsumeEdda { slot: target_slot }
-                        } else {
-                            Order::Use {
-                                slot: s,
-                                target: Target::None,
+                Code::SetItemCombineLock => decode(
+                    code,
+                    // Proto3 omits `target_index == 0` (unlock) as `None`.
+                    Aimed::Number(u8::from(msg.target_index.unwrap_or(0) != 0)),
+                    ability_ent,
+                    None,
+                ),
+                Code::ConsumeItem => {
+                    let aim = if names.edda().is_some() {
+                        match target_idx {
+                            Some(t)
+                                if (ctx.ability_slot_of_entity)(slot, actor_src, t).is_some() =>
+                            {
+                                Aimed::Unit(BridgeHandle(t))
                             }
+                            Some(t) => Aimed::Number(
+                                u8::try_from(t)
+                                    .ok()
+                                    .filter(|&idx| AbilitySlot::new(idx).is_some())
+                                    .unwrap_or(0),
+                            ),
+                            None => Aimed::Number(0),
                         }
-                    }),
-                unit_orders::INTERACT => target_entity
-                    .map(|id| Order::Move {
-                        target: NavTarget::Unit(id),
-                    })
-                    .or_else(|| {
-                        pos.map(|p| Order::Move {
-                            target: NavTarget::Pos(p),
-                        })
-                    }),
-                _ => None,
+                    } else {
+                        Aimed::Nothing
+                    };
+                    decode(code, aim, ability_ent, None)
+                }
+                Code::None
+                | Code::Taunt
+                | Code::Buyback
+                | Code::Glyph
+                | Code::EjectItemFromStash
+                | Code::PurchaseItem
+                | Code::PingAbility
+                | Code::VectorTargetPosition
+                | Code::Radar
+                | Code::Continue
+                | Code::VectorTargetCanceled
+                | Code::CastRiverPaint
+                | Code::PregameAdjustItemAssignment
+                | Code::TakeItemFromNeutralItemStash => None,
             };
 
             if maybe_order.is_none()
                 && matches!(
-                    opcode,
-                    unit_orders::CAST_NO_TARGET
-                        | unit_orders::CAST_POSITION
-                        | unit_orders::CAST_TARGET
+                    code,
+                    Code::CastNoTarget | Code::CastPosition | Code::CastTarget
                 )
-                && let Some(ab_idx) = msg.ability_id.and_then(|a| u32::try_from(a).ok())
+                && let Some(ab_idx) = ability_ent
                 && (ctx.is_non_networked_cosmetic_ability)(slot, ab_idx)
             {
                 ignored_helper_ability = true;
@@ -992,14 +960,14 @@ impl OrderDecoder {
                 }
                 if !queue
                     && matches!(
-                        opcode,
-                        unit_orders::CAST_POSITION
-                            | unit_orders::CAST_TARGET
-                            | unit_orders::CAST_NO_TARGET
-                            | unit_orders::CAST_TARGET_TREE
+                        code,
+                        Code::CastPosition
+                            | Code::CastTarget
+                            | Code::CastNoTarget
+                            | Code::CastTargetTree
                     )
                     && let Some(actor) = actor_ent_idx.and_then(ctx.entity_id_of_index)
-                    && let Some(ent_idx) = msg.ability_id.and_then(|a| u32::try_from(a).ok())
+                    && let Some(ent_idx) = ability_ent
                 {
                     if let Order::Use {
                         target: Target::Unit(target),
@@ -1059,7 +1027,7 @@ impl OrderDecoder {
                     slot,
                     order_unit,
                     order,
-                    queue && opcode != unit_orders::SET_ITEM_MARK_FOR_SELL,
+                    queue && code != Code::SetItemMarkForSell,
                 );
                 emitted_any = true;
                 if let Some((from, to)) = swap_pair
@@ -1072,21 +1040,21 @@ impl OrderDecoder {
                         to,
                     });
                 }
-                if is_learn || opcode == unit_orders::SET_ITEM_COMBINE_LOCK {
+                if is_learn || code == Code::SetItemCombineLock {
                     break;
                 }
             }
         }
 
         if emitted_any {
-            coverage.record_mapped(opcode_name(opcode));
+            coverage.record_mapped(code.dota_name());
         } else if ignored_helper_ability {
-            coverage.record_ignored(opcode_name(opcode));
+            coverage.record_ignored(code.dota_name());
         } else {
             coverage.record_unmapped_detail(
-                opcode_name(opcode),
+                code.dota_name(),
                 unmapped_detail(
-                    opcode,
+                    Some(code),
                     msg,
                     first_actor.is_none_or(|actor| Some(actor) == hero_src_idx),
                     ctx,
@@ -1184,96 +1152,228 @@ fn tracking_projectile_ability(ability: AbilityId) -> bool {
     })
 }
 
-fn resolve_cast_or_use(
-    ability_ent: Option<i32>,
+struct ReplayNames<'c, 'a> {
+    ctx: &'c SwappedContext<'c, 'a>,
     slot: SlotId,
     actor_src: Option<u32>,
-    target: Target,
-    target_pos: Option<Vec2>,
-    is_toggle: bool,
-    ctx: &SwappedContext<'_, '_>,
-) -> Option<Order> {
-    let idx = u32::try_from(ability_ent?).ok()?;
-    if let Some((item_slot, item_id)) = ctx.item_slot(slot, actor_src, idx) {
-        if item_id == ItemId::WARD_DISPENSER && (is_toggle || matches!(target, Target::None)) {
-            return Some(Order::SwitchWard { slot: item_slot });
+    hero_src_idx: Option<u32>,
+    hero_id: Option<HeroId>,
+    code: Code,
+    item_hint: Option<(ItemSlot, ItemId)>,
+}
+
+impl Names for ReplayNames<'_, '_> {
+    fn handle(&self, _id: EntityId) -> Option<BridgeHandle> {
+        None
+    }
+
+    fn id(&self, unit: BridgeHandle) -> Option<EntityId> {
+        (self.ctx.entity_id_of_index)(unit.0)
+    }
+
+    fn button(&self, _button: Button) -> Option<BridgeHandle> {
+        None
+    }
+
+    fn pressed(&self, what: BridgeHandle) -> Option<Button> {
+        match self.code {
+            Code::TrainAbility => {
+                // `Order::Learn` always applies to this seat's own primary hero (`unit: None`).
+                // When `actor_src` is a different entity (e.g. an allied hero viewed/shared-
+                // controlled or a dead clone), look up `ability` only against this seat's own
+                // primary hero entity map (`actor = None`), never another unit's slots. A click
+                // on a clone names the clone's copy, which is on no map of the hero's, but is an
+                // ability the hero has.
+                let trained = (self.ctx.ability_key_of_entity)(what.0)
+                    .and_then(|key| catalogue().ability_by_key(key));
+                let is_the_heros = self
+                    .hero_id
+                    .and_then(dotaoss_core::hero_def)
+                    .zip(trained)
+                    .is_some_and(|(def, id)| def.abilities.contains(&id));
+                let own_actor = if self.actor_src.is_some()
+                    && self.actor_src != self.hero_src_idx
+                    && !is_the_heros
+                {
+                    None
+                } else {
+                    self.hero_src_idx
+                };
+                (self.ctx.ability_slot_of_entity)(self.slot, own_actor, what.0)
+                    .map(|(ab_slot, _)| Button::Ability(ab_slot))
+            }
+            Code::EjectItemFromStash => self
+                .item_hint
+                .or_else(|| self.ctx.item_slot(self.slot, self.hero_src_idx, what.0))
+                .map(|(item_slot, _)| Button::Item(item_slot)),
+            _ => {
+                if let Some((item_slot, _)) = self.ctx.item_slot(self.slot, self.actor_src, what.0)
+                {
+                    return Some(Button::Item(item_slot));
+                }
+                (self.ctx.ability_slot_of_entity)(self.slot, self.actor_src, what.0)
+                    .map(|(ab_slot, _)| Button::Ability(ab_slot))
+            }
         }
-        let projected = if let Target::Unit(tid) = target
-            && let Some(def) = dotaoss_core::item_def(item_id)
-            && def.aim == Some(Aim::Point)
-            && !def.ally_target
-            && !def.behavior.has(dotaoss_core::Behavior::UNIT_TARGET)
-        {
-            let actor_eid = actor_src
-                .or_else(|| (ctx.hero_of_slot)(slot).map(|(h, _)| h))
-                .and_then(ctx.entity_id_of_index);
-            // Point-aimed items (Observer/Sentry Wards clicked on self, Iron Branch clicked on
-            // a unit) resolve to the target unit's world position in Dota 2, whereas ally-sharing
-            // (`def.ally.is_some()` on another unit) keeps `Target::Unit`.
-            if def.ally.is_none() || actor_eid == Some(tid) {
-                target_pos.map_or(target, Target::Pos)
+    }
+
+    fn targets_trees(&self, _button: Button) -> bool {
+        false
+    }
+
+    fn tree_at(&self, _at: Vec2) -> Option<u32> {
+        None
+    }
+
+    fn tree(&self, tree: u32) -> Option<Vec2> {
+        let idx = usize::try_from(tree).ok()?;
+        self.ctx.map.tree_position(idx).or_else(|| {
+            let ent_idx = idx.checked_sub(self.ctx.map.tree_count())?;
+            u32::try_from(ent_idx)
+                .ok()
+                .and_then(|ent| (self.ctx.planted_tree_pos)(ent))
+        })
+    }
+
+    fn sold_as(&self, item: ItemId) -> Option<i32> {
+        dotaoss_bridge::valve_id_of_item(item)
+    }
+
+    fn sold(&self, valve: i32) -> Option<ItemId> {
+        u32::try_from(valve)
+            .ok()
+            .and_then(|id| catalogue().item_by_valve_id(id))
+    }
+
+    fn press(&self, _button: Button) -> Press {
+        Press::Cast
+    }
+
+    fn alternates(&self, _slot: AbilitySlot) -> bool {
+        false
+    }
+
+    fn dispenses(&self, slot: ItemSlot) -> bool {
+        self.item_hint.is_some_and(|(item_slot, item_id)| {
+            item_slot == slot && item_id == ItemId::WARD_DISPENSER
+        })
+    }
+
+    fn is_rune(&self, _id: EntityId) -> bool {
+        false
+    }
+
+    fn edda(&self) -> Option<ItemSlot> {
+        self.item_hint.and_then(|(item_slot, item_id)| {
+            (item_id == ItemId::ELDWURMS_EDDA).then_some(item_slot)
+        })
+    }
+}
+
+/// Projects replay-decoded cast/use targets through `dotaoss_core`'s targeting metadata (e.g.,
+/// clicking a unit with a point-only spell or Ward/Iron Branch, vector fallback to base aim,
+/// and Techies Reactive Tazer self-cast).
+fn project_cast_or_use(
+    order: Order,
+    ability_ent: Option<u32>,
+    slot: SlotId,
+    actor_src: Option<u32>,
+    target_pos: Option<Vec2>,
+    ctx: &SwappedContext<'_, '_>,
+) -> Order {
+    let Some(idx) = ability_ent else {
+        return order;
+    };
+    match order {
+        Order::Use {
+            slot: item_slot,
+            target,
+        } => {
+            let projected = if let Target::Unit(tid) = target
+                && let Some((_, item_id)) = ctx.item_slot(slot, actor_src, idx)
+                && let Some(def) = dotaoss_core::item_def(item_id)
+                && def.aim == Some(Aim::Point)
+                && !def.ally_target
+                && !def.behavior.has(dotaoss_core::Behavior::UNIT_TARGET)
+            {
+                let actor_eid = actor_src
+                    .or_else(|| (ctx.hero_of_slot)(slot).map(|(h, _)| h))
+                    .and_then(ctx.entity_id_of_index);
+                // Point-aimed items (Observer/Sentry Wards clicked on self, Iron Branch clicked on
+                // a unit) resolve to the target unit's world position in Dota 2, whereas
+                // ally-sharing (`def.ally.is_some()` on another unit) keeps `Target::Unit`.
+                if def.ally.is_none() || actor_eid == Some(tid) {
+                    target_pos.map_or(target, Target::Pos)
+                } else {
+                    target
+                }
             } else {
                 target
-            }
-        } else {
-            target
-        };
-        return Some(Order::Use {
-            slot: item_slot,
-            target: projected,
-        });
-    }
-    let (ab_slot, force_no_target) = (ctx.ability_slot_of_entity)(slot, actor_src, idx)?;
-    let projected = if force_no_target {
-        Target::None
-    } else if let Some(def) = (ctx.ability_key_of_entity)(idx)
-        .and_then(|k| catalogue().ability_by_key(k))
-        .and_then(dotaoss_core::ability_def)
-    {
-        if dotaoss_core::ability_aimed_right(def, &target) {
-            target
-        } else {
-            match target {
-                // In Dota 2 a player may click directly on a unit (`CAST_TARGET`) with a
-                // point-only spell; the engine resolves the target unit's world position.
-                Target::Unit(_) if def.aim == Aim::Point && !def.point_or_unit => {
-                    target_pos.map_or(target, Target::Pos)
-                }
-                // Vector variants of point-only base abilities project to the cast origin.
-                Target::Vector { start, .. }
-                    if dotaoss_core::ability_aimed_right(def, &Target::Pos(start)) =>
-                {
-                    Target::Pos(start)
-                }
-                // Vector variants of unit-only base abilities project to their anchor unit.
-                Target::VectorUnit { unit, .. }
-                    if dotaoss_core::ability_aimed_right(def, &Target::Unit(unit)) =>
-                {
-                    Target::Unit(unit)
-                }
-                // Techies Reactive Tazer is self-cast (`CAST_NO_TARGET`) without Aghanim's Shard
-                // in Dota 7.42a, while `dotaoss_core` models it uniformly as `Aim::Unit` (self-cast
-                // represented as `Target::Unit(caster)`).
-                Target::None if def.id == AbilityId::REACTIVE_TAZER => actor_src
-                    .or_else(|| (ctx.hero_of_slot)(slot).map(|(h, _)| h))
-                    .and_then(ctx.entity_id_of_index)
-                    .map_or(target, Target::Unit),
-                _ => target,
+            };
+            Order::Use {
+                slot: item_slot,
+                target: projected,
             }
         }
-    } else {
-        target
-    };
-    Some(Order::Cast {
-        slot: ab_slot,
-        target: projected,
-    })
+        Order::Cast {
+            slot: ab_slot,
+            target,
+        } => {
+            let force_no_target =
+                (ctx.ability_slot_of_entity)(slot, actor_src, idx).is_some_and(|(_, force)| force);
+            let projected = if force_no_target {
+                Target::None
+            } else if let Some(def) = (ctx.ability_key_of_entity)(idx)
+                .and_then(|k| catalogue().ability_by_key(k))
+                .and_then(dotaoss_core::ability_def)
+            {
+                if dotaoss_core::ability_aimed_right(def, &target) {
+                    target
+                } else {
+                    match target {
+                        // In Dota 2 a player may click directly on a unit (`CAST_TARGET`) with a
+                        // point-only spell; the engine resolves the target unit's world position.
+                        Target::Unit(_) if def.aim == Aim::Point && !def.point_or_unit => {
+                            target_pos.map_or(target, Target::Pos)
+                        }
+                        // Vector variants of point-only base abilities project to the cast origin.
+                        Target::Vector { start, .. }
+                            if dotaoss_core::ability_aimed_right(def, &Target::Pos(start)) =>
+                        {
+                            Target::Pos(start)
+                        }
+                        // Vector variants of unit-only base abilities project to their anchor unit.
+                        Target::VectorUnit { unit, .. }
+                            if dotaoss_core::ability_aimed_right(def, &Target::Unit(unit)) =>
+                        {
+                            Target::Unit(unit)
+                        }
+                        // Techies Reactive Tazer is self-cast (`CAST_NO_TARGET`) without Aghanim's
+                        // Shard in Dota 7.42a, while `dotaoss_core` models it uniformly as
+                        // `Aim::Unit` (self-cast represented as `Target::Unit(caster)`).
+                        Target::None if def.id == AbilityId::REACTIVE_TAZER => actor_src
+                            .or_else(|| (ctx.hero_of_slot)(slot).map(|(h, _)| h))
+                            .and_then(ctx.entity_id_of_index)
+                            .map_or(target, Target::Unit),
+                        _ => target,
+                    }
+                }
+            } else {
+                target
+            };
+            Order::Cast {
+                slot: ab_slot,
+                target: projected,
+            }
+        }
+        other => other,
+    }
 }
 
 /// Which entity and which kind of unit made an order the importer could not express, so that the
 /// next fix can address a whole class.
 fn unmapped_detail(
-    opcode: i32,
+    code: Option<Code>,
     msg: &SpectatorUnitOrders<'_>,
     from_hero: bool,
     ctx: &OrderContext<'_>,
@@ -1284,8 +1384,8 @@ fn unmapped_detail(
         .and_then(ctx.ability_key_of_entity)
         .unwrap_or("entity_unknown");
     let issuer = if from_hero { "hero" } else { "other_unit" };
-    let name = opcode_name(opcode);
-    if opcode == unit_orders::MOVE_ITEM {
+    let name = opcode_name(code);
+    if code == Some(Code::MoveItem) {
         let to = msg.target_index.unwrap_or(0);
         format!("{name}:{key}:{issuer}:to_{to}")
     } else {
@@ -1293,52 +1393,10 @@ fn unmapped_detail(
     }
 }
 
-fn opcode_name(opcode: i32) -> &'static str {
-    match opcode {
-        unit_orders::NONE => "NONE",
-        unit_orders::MOVE_TO_POSITION => "MOVE_TO_POSITION",
-        unit_orders::MOVE_TO_TARGET => "MOVE_TO_TARGET",
-        unit_orders::ATTACK_MOVE => "ATTACK_MOVE",
-        unit_orders::ATTACK_TARGET => "ATTACK_TARGET",
-        unit_orders::CAST_POSITION => "CAST_POSITION",
-        unit_orders::CAST_TARGET => "CAST_TARGET",
-        unit_orders::CAST_TARGET_TREE => "CAST_TARGET_TREE",
-        unit_orders::CAST_NO_TARGET => "CAST_NO_TARGET",
-        unit_orders::CAST_TOGGLE => "CAST_TOGGLE",
-        unit_orders::HOLD_POSITION => "HOLD_POSITION",
-        unit_orders::TRAIN_ABILITY => "TRAIN_ABILITY",
-        unit_orders::DROP_ITEM => "DROP_ITEM",
-        unit_orders::GIVE_ITEM => "GIVE_ITEM",
-        unit_orders::PICKUP_ITEM => "PICKUP_ITEM",
-        unit_orders::PICKUP_RUNE => "PICKUP_RUNE",
-        unit_orders::PURCHASE_ITEM => "PURCHASE_ITEM",
-        unit_orders::SELL_ITEM => "SELL_ITEM",
-        unit_orders::DISASSEMBLE_ITEM => "DISASSEMBLE_ITEM",
-        unit_orders::MOVE_ITEM => "MOVE_ITEM",
-        unit_orders::CAST_TOGGLE_AUTO => "CAST_TOGGLE_AUTO",
-        unit_orders::STOP => "STOP",
-        unit_orders::TAUNT => "TAUNT",
-        unit_orders::BUYBACK => "BUYBACK",
-        unit_orders::GLYPH => "GLYPH",
-        unit_orders::EJECT_ITEM_FROM_STASH => "EJECT_ITEM_FROM_STASH",
-        unit_orders::CAST_TOGGLE_ALT => "CAST_TOGGLE_ALT",
-        unit_orders::CAST_RUNE => "CAST_RUNE",
-        unit_orders::MOVE_TO_DIRECTION => "MOVE_TO_DIRECTION",
-        unit_orders::PATROL => "PATROL",
-        unit_orders::VECTOR_TARGET_POSITION => "VECTOR_TARGET_POSITION",
-        unit_orders::RADAR => "RADAR",
-        unit_orders::SET_ITEM_COMBINE_LOCK => "SET_ITEM_COMBINE_LOCK",
-        unit_orders::CONTINUE => "CONTINUE",
-        unit_orders::VECTOR_TARGET_CANCELED => "VECTOR_TARGET_CANCELED",
-        unit_orders::CAST_RIVER_PAINT => "CAST_RIVER_PAINT",
-        unit_orders::PREGAME_ADJUST_ITEM_ASSIGNMENT => "PREGAME_ADJUST_ITEM_ASSIGNMENT",
-        unit_orders::DROP_ITEM_AT_FOUNTAIN => "DROP_ITEM_AT_FOUNTAIN",
-        unit_orders::CONSUME_ITEM => "CONSUME_ITEM",
-        unit_orders::SET_ITEM_MARK_FOR_SELL => "SET_ITEM_MARK_FOR_SELL",
-        unit_orders::PING_ABILITY => "PING_ABILITY",
-        unit_orders::INTERACT => "INTERACT",
-        unit_orders::MOVE_RELATIVE => "MOVE_RELATIVE",
-        _ => "OTHER",
+const fn opcode_name(code: Option<Code>) -> &'static str {
+    match code {
+        Some(code) => code.dota_name(),
+        None => "OTHER",
     }
 }
 
@@ -1346,8 +1404,81 @@ fn opcode_name(opcode: i32) -> &'static str {
 mod tests {
     use super::*;
     use crate::fields::source2_to_vec2;
+    use dotadem::kinds::unit_orders;
     use dotadem::message::dota::SpectatorUnitOrders;
-    use dotaoss_proto::TalentSlot;
+    use dotaoss_proto::{NavTarget, TalentSlot};
+
+    #[test]
+    fn dotadem_unit_orders_constants_match_bridge_code_values() {
+        let pairs = [
+            (unit_orders::NONE, Code::None),
+            (unit_orders::MOVE_TO_POSITION, Code::MoveToPosition),
+            (unit_orders::MOVE_TO_TARGET, Code::MoveToTarget),
+            (unit_orders::ATTACK_MOVE, Code::AttackMove),
+            (unit_orders::ATTACK_TARGET, Code::AttackTarget),
+            (unit_orders::CAST_POSITION, Code::CastPosition),
+            (unit_orders::CAST_TARGET, Code::CastTarget),
+            (unit_orders::CAST_TARGET_TREE, Code::CastTargetTree),
+            (unit_orders::CAST_NO_TARGET, Code::CastNoTarget),
+            (unit_orders::CAST_TOGGLE, Code::CastToggle),
+            (unit_orders::HOLD_POSITION, Code::HoldPosition),
+            (unit_orders::TRAIN_ABILITY, Code::TrainAbility),
+            (unit_orders::DROP_ITEM, Code::DropItem),
+            (unit_orders::GIVE_ITEM, Code::GiveItem),
+            (unit_orders::PICKUP_ITEM, Code::PickupItem),
+            (unit_orders::PICKUP_RUNE, Code::PickupRune),
+            (unit_orders::PURCHASE_ITEM, Code::PurchaseItem),
+            (unit_orders::SELL_ITEM, Code::SellItem),
+            (unit_orders::DISASSEMBLE_ITEM, Code::DisassembleItem),
+            (unit_orders::MOVE_ITEM, Code::MoveItem),
+            (unit_orders::CAST_TOGGLE_AUTO, Code::CastToggleAuto),
+            (unit_orders::STOP, Code::Stop),
+            (unit_orders::TAUNT, Code::Taunt),
+            (unit_orders::BUYBACK, Code::Buyback),
+            (unit_orders::GLYPH, Code::Glyph),
+            (unit_orders::EJECT_ITEM_FROM_STASH, Code::EjectItemFromStash),
+            (unit_orders::CAST_RUNE, Code::CastRune),
+            (unit_orders::PING_ABILITY, Code::PingAbility),
+            (unit_orders::MOVE_TO_DIRECTION, Code::MoveToDirection),
+            (unit_orders::PATROL, Code::Patrol),
+            (
+                unit_orders::VECTOR_TARGET_POSITION,
+                Code::VectorTargetPosition,
+            ),
+            (unit_orders::RADAR, Code::Radar),
+            (unit_orders::SET_ITEM_COMBINE_LOCK, Code::SetItemCombineLock),
+            (unit_orders::CONTINUE, Code::Continue),
+            (
+                unit_orders::VECTOR_TARGET_CANCELED,
+                Code::VectorTargetCanceled,
+            ),
+            (unit_orders::CAST_RIVER_PAINT, Code::CastRiverPaint),
+            (
+                unit_orders::PREGAME_ADJUST_ITEM_ASSIGNMENT,
+                Code::PregameAdjustItemAssignment,
+            ),
+            (unit_orders::DROP_ITEM_AT_FOUNTAIN, Code::DropItemAtFountain),
+            (
+                unit_orders::TAKE_ITEM_FROM_NEUTRAL_ITEM_STASH,
+                Code::TakeItemFromNeutralItemStash,
+            ),
+            (unit_orders::MOVE_RELATIVE, Code::MoveRelative),
+            (unit_orders::CAST_TOGGLE_ALT, Code::CastToggleAlt),
+            (unit_orders::CONSUME_ITEM, Code::ConsumeItem),
+            (
+                unit_orders::SET_ITEM_MARK_FOR_SELL,
+                Code::SetItemMarkForSell,
+            ),
+            (unit_orders::INTERACT, Code::Interact),
+        ];
+        assert_eq!(pairs.len(), Code::ALL.len());
+        let mut seen = std::collections::BTreeSet::new();
+        for (raw, code) in pairs {
+            assert!(seen.insert(code), "duplicate code {code:?}");
+            assert_eq!(Code::from_i32(raw), Some(code), "{code:?}");
+            assert_eq!(code.as_i32(), raw, "{code:?}");
+        }
+    }
 
     fn unresolved_cast_context<'a>() -> OrderContext<'a> {
         OrderContext {

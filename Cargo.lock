@@ -570,6 +570,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "dotadem",
+ "dotaoss_bridge",
  "dotaoss_client",
  "dotaoss_core",
  "dotaoss_dev_features",

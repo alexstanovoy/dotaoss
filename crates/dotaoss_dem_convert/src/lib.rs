@@ -34,8 +34,6 @@ mod orders;
 mod projectiles;
 pub mod stats;
 mod upgrade_choice;
-mod valve_heroes;
-mod valve_items;
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
