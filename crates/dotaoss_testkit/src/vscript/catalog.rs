@@ -221,14 +221,19 @@ pub const fn ir_to_control_kind(kind: ControlKindIr) -> ControlKind {
         ControlKindIr::Root => ControlKind::Root,
         ControlKindIr::Disarm => ControlKind::Disarm,
         ControlKindIr::Silence => ControlKind::Silence,
-        ControlKindIr::Break => ControlKind::Break,
+        ControlKindIr::Break | ControlKindIr::SilverEdgeBreak => ControlKind::Break,
         ControlKindIr::Mute => ControlKind::Mute,
         ControlKindIr::Hex => ControlKind::Hex,
         ControlKindIr::Ethereal => ControlKind::Ethereal,
     }
 }
 
-/// Built-in Dota 7.42a modifier name verified safe with `AddNewModifier(caster, nil, name, {duration})`.
+/// Built-in Dota 7.42a modifier name for [`ControlKindIr`].
+///
+/// Generic [`ControlKindIr::Break`] applies `modifier_silver_edge_debuff` with `ability = nil`
+/// (disabling passives without Silver Edge's 200 move-speed cap), whereas
+/// [`ControlKindIr::SilverEdgeBreak`] backs it with `item_silver_edge` via
+/// [`dota_control_backing_item`].
 #[must_use]
 pub const fn dota_control_modifier(kind: ControlKindIr) -> &'static str {
     match kind {
@@ -236,10 +241,29 @@ pub const fn dota_control_modifier(kind: ControlKindIr) -> &'static str {
         ControlKindIr::Root => "modifier_rooted",
         ControlKindIr::Disarm => "modifier_disarmed",
         ControlKindIr::Silence => "modifier_silence",
-        ControlKindIr::Break => "modifier_silver_edge_debuff",
+        ControlKindIr::Break | ControlKindIr::SilverEdgeBreak => "modifier_silver_edge_debuff",
         ControlKindIr::Mute => "modifier_muted",
         ControlKindIr::Hex => "modifier_sheepstick_debuff",
         ControlKindIr::Ethereal => "modifier_ghost_state",
+    }
+}
+
+/// Optional backing item key required for real item-parameterized modifiers in Dota 7.42a.
+///
+/// Generic [`ControlKindIr::Break`] deliberately returns `None` so it never applies Silver Edge's
+/// `max_movement_speed = 200` cap.
+#[must_use]
+pub const fn dota_control_backing_item(kind: ControlKindIr) -> Option<&'static str> {
+    match kind {
+        ControlKindIr::Hex => Some("item_sheepstick"),
+        ControlKindIr::Ethereal => Some("item_ghost"),
+        ControlKindIr::SilverEdgeBreak => Some("item_silver_edge"),
+        ControlKindIr::Stun
+        | ControlKindIr::Root
+        | ControlKindIr::Disarm
+        | ControlKindIr::Silence
+        | ControlKindIr::Break
+        | ControlKindIr::Mute => None,
     }
 }
 

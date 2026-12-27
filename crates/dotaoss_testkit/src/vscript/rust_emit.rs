@@ -409,7 +409,8 @@ fn scan_usage(scenario: &ScenarioIr) -> EmitUsage {
                     WaitEventIr::ItemUsed { actor, .. } => {
                         u.used_actors.insert(actor.clone());
                     }
-                    WaitEventIr::Arrived { actor, .. } => {
+                    WaitEventIr::Arrived { actor, .. }
+                    | WaitEventIr::LeftPosition { actor, .. } => {
                         u.testkit_imports.insert("fixed");
                         u.used_actors.insert(actor.clone());
                     }
@@ -1325,7 +1326,9 @@ fn emit_rust_wait(out: &mut String, viewer: &str, event: &WaitEventIr, timeout_m
             writeln!(out, "    s.wait_for_death({a}, {});", rust_ms(timeout_ms))
                 .expect("write to String");
         }
-        WaitEventIr::CastComplete { actor, ability_key } => {
+        WaitEventIr::CastComplete {
+            actor, ability_key, ..
+        } => {
             let a = sanitize_ident(actor);
             writeln!(
                 out,
@@ -1370,6 +1373,17 @@ fn emit_rust_wait(out: &mut String, viewer: &str, event: &WaitEventIr, timeout_m
                 rust_ms(timeout_ms),
                 rust_vec2(*pos)
             ).expect("write to String");
+        }
+        WaitEventIr::LeftPosition { actor, pos, radius } => {
+            let a = sanitize_ident(actor);
+            let r = radius.ceil().max(1.0) as i32;
+            writeln!(
+                out,
+                "    s.hero({a}).wait_left_position({}, fixed!({r}), {});",
+                rust_vec2(*pos),
+                rust_ms(timeout_ms)
+            )
+            .expect("write to String");
         }
         WaitEventIr::AbilityCooldownReady { actor, ability_key } => {
             let a = sanitize_ident(actor);
@@ -1962,7 +1976,7 @@ const fn control_variant(c: ControlKindIr) -> &'static str {
         ControlKindIr::Root => "Root",
         ControlKindIr::Disarm => "Disarm",
         ControlKindIr::Silence => "Silence",
-        ControlKindIr::Break => "Break",
+        ControlKindIr::Break | ControlKindIr::SilverEdgeBreak => "Break",
         ControlKindIr::Mute => "Mute",
         ControlKindIr::Hex => "Hex",
         ControlKindIr::Ethereal => "Ethereal",

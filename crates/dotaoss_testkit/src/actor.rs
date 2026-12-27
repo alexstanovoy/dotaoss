@@ -212,6 +212,7 @@ pub struct OrderReceipt<'a> {
     cmd: ActorCmd<'a>,
     kind: PendingKind,
     actor_id: EntityId,
+    origin_pos: Vec2,
     issued: Checkpoint,
     existing_projectiles: Vec<EntityId>,
 }
@@ -351,9 +352,11 @@ impl<'a> ActorCmd<'a> {
     }
     #[track_caller]
     fn send_order(self, order: Order, kind: PendingKind) -> OrderReceipt<'a> {
-        let (seat_idx, actor_id, issued) = (
+        let snap = self.current_snap();
+        let (seat_idx, actor_id, origin_pos, issued) = (
             self.seat.index(),
-            self.current_snap().id,
+            snap.id,
+            snap.pos,
             self.server.checkpoint(),
         );
         let existing_projectiles = self
@@ -370,9 +373,66 @@ impl<'a> ActorCmd<'a> {
             cmd: self,
             kind,
             actor_id,
+            origin_pos,
             issued,
             existing_projectiles,
         }
+    }
+
+    /// Waits until this actor leaves `origin` by more than `radius` horizontally or lifts vertically
+    /// (recording a causal `WaitEventIr::LeftPosition` wait with zero raw reads).
+    #[track_caller]
+    pub fn wait_left_position(self, origin: Vec2, radius: Fixed, timeout: Duration) -> Self {
+        let tick_before = self.server.current_tick();
+        let max_ticks = self.server.duration_to_ticks_min1(timeout);
+        let (seat_idx, uid) = (self.seat.index(), self.unit_entity_id());
+        let actor_id = self.current_snap().id;
+        let issued = self.server.checkpoint();
+        let max_steps = self.server.duration_to_ticks_ceil(timeout);
+        self.server
+            .suppress_depth
+            .set(self.server.suppress_depth.get().saturating_add(1));
+        let mut left = false;
+        for elapsed in 0..=max_steps {
+            let departed = self.try_current_unit().is_some_and(|u| {
+                !u.pos.within(origin, radius) || u.forced.is_some_and(|f| f.height > radius)
+            });
+            if departed {
+                left = true;
+                break;
+            }
+            if elapsed < max_steps {
+                self.server.step_ticks(1);
+            }
+        }
+        self.server
+            .suppress_depth
+            .set(self.server.suppress_depth.get().saturating_sub(1));
+        if !left {
+            self.server.fail_diag(
+                &format!(
+                    "actor did not leave {origin:?} within {}",
+                    format_duration(timeout)
+                ),
+                Some(seat_idx),
+                uid,
+                issued.seq,
+                issued.time,
+            );
+        }
+        if let Some(actor) = self.server.resolve_entity_rec_name(seat_idx, actor_id) {
+            self.server.record_causal_wait(
+                tick_before,
+                self.server.current_tick(),
+                WaitEventIr::LeftPosition {
+                    actor,
+                    pos: Pos2::from_vec2(origin),
+                    radius: crate::observe::fixed_to_f64(radius),
+                },
+                max_ticks,
+            );
+        }
+        self
     }
     #[track_caller]
     fn resolve(&self, target: impl IntoTarget) -> Target {
@@ -1141,6 +1201,7 @@ impl<'a> OrderReceipt<'a> {
                         ability_key(ab).map(|k| WaitEventIr::CastComplete {
                             actor,
                             ability_key: k.to_string(),
+                            wait_channel: true,
                         })
                     }),
                 PendingKind::UseItem(it) => r
@@ -1184,6 +1245,7 @@ impl<'a> OrderReceipt<'a> {
 
     receipt_defaults!(
         until_arrived() -> ActorCmd<'a> => until_arrived_within,
+        until_departed() -> ActorCmd<'a> => until_departed_within,
         until_cast() -> ActorCmd<'a> => until_cast_within,
         until_launched() -> ActorCmd<'a> => until_launched_within,
         until_hit() -> ActorCmd<'a> => until_hit_within,
@@ -1198,6 +1260,14 @@ impl<'a> OrderReceipt<'a> {
             panic!("until_arrived requires a Move order");
         };
         self.wait_move_arrival(dest, timeout)
+    }
+
+    /// Waits until the ordered actor leaves its issue-time position (horizontally or vertically),
+    /// recording a causal `WaitEventIr::LeftPosition` wait for leap takeoff / motion onset.
+    #[track_caller]
+    pub fn until_departed_within(self, timeout: Duration) -> ActorCmd<'a> {
+        let origin = self.origin_pos;
+        self.cmd.wait_left_position(origin, Fixed::ONE, timeout)
     }
 
     #[track_caller]
@@ -1216,6 +1286,7 @@ impl<'a> OrderReceipt<'a> {
                 PendingKind::Cast(ab) => ability_key(ab).map(|k| WaitEventIr::CastComplete {
                     actor,
                     ability_key: k.to_string(),
+                    wait_channel: false,
                 }),
                 PendingKind::UseItem(it) => item_key(it).map(|k| WaitEventIr::ItemUsed {
                     actor,
@@ -1264,6 +1335,7 @@ impl<'a> OrderReceipt<'a> {
                 PendingKind::Cast(ab) => ability_key(ab).map(|k| WaitEventIr::CastComplete {
                     actor,
                     ability_key: k.to_string(),
+                    wait_channel: false,
                 }),
                 PendingKind::UseItem(it) => item_key(it).map(|k| WaitEventIr::ItemUsed {
                     actor,

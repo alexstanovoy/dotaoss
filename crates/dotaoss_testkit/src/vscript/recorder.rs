@@ -472,6 +472,9 @@ impl ScenarioRecorder {
                     self.last_tick = Tick::new(tick_after);
                     return;
                 }
+                if matches!(other, Order::Buy { .. }) {
+                    self.note_raw_read("VScript emulates purchases without a shop order".into());
+                }
                 if let Some(ir_order) = lower_order(actor_view, other, resolve_entity, seat_hero) {
                     // A tried order's outcome is an expectation only when the test asserts it
                     // (`TryOrder::expect_*`): DotaOSS's own answer is not Dota's rule.
@@ -967,6 +970,9 @@ impl ScenarioRecorder {
             return;
         }
         let Some(actor) = self.actor_name(actor_id) else {
+            self.mark_unsupported(UnsupportedReason::DynamicUnitLookup(format!(
+                "explicit assertion actor {actor_id:?} ({property})"
+            )));
             return;
         };
         let id = format!("a_{}", self.next_assert_idx);
@@ -1035,6 +1041,9 @@ impl ScenarioRecorder {
             return;
         }
         let Some(actor) = self.actor_name(actor_id) else {
+            self.mark_unsupported(UnsupportedReason::DynamicUnitLookup(format!(
+                "unit view actor {actor_id:?}"
+            )));
             return;
         };
         if !self.seen_views.insert((current_tick, actor.clone())) {
@@ -1090,14 +1099,19 @@ impl ScenarioRecorder {
         if self.is_suppressed() || self.scenario.unsupported.is_some() {
             return;
         }
-        if let Some(actor) = self.seat_name(seat.index()).map(str::to_string) {
-            self.push_assertion(
-                current_tick,
-                actor,
-                "alive".into(),
-                AssertionKind::Alive { expected: alive },
-            );
-        }
+        let Some(actor) = self.seat_name(seat.index()).map(str::to_string) else {
+            self.mark_unsupported(UnsupportedReason::DynamicUnitLookup(format!(
+                "alive check seat {}",
+                seat.index()
+            )));
+            return;
+        };
+        self.push_assertion(
+            current_tick,
+            actor,
+            "alive".into(),
+            AssertionKind::Alive { expected: alive },
+        );
     }
 
     pub(crate) fn record_status_read(
@@ -1111,9 +1125,15 @@ impl ScenarioRecorder {
             return;
         }
         let Some(flag) = status_flag_from_bit(flag_bit) else {
+            self.mark_unsupported(UnsupportedReason::Other(format!(
+                "unsupported status flag bit 0x{flag_bit:x}"
+            )));
             return;
         };
         let Some(actor) = self.actor_name(actor_id) else {
+            self.mark_unsupported(UnsupportedReason::DynamicUnitLookup(format!(
+                "status read actor {actor_id:?}"
+            )));
             return;
         };
         self.push_assertion(
@@ -1138,9 +1158,15 @@ impl ScenarioRecorder {
             return;
         }
         let Some(ak) = ability_key(ability) else {
+            self.mark_unsupported(UnsupportedReason::Other(format!(
+                "unknown ability in cooldown read: {ability:?}"
+            )));
             return;
         };
         let Some(actor) = self.actor_name(actor_id) else {
+            self.mark_unsupported(UnsupportedReason::DynamicUnitLookup(format!(
+                "ability cooldown actor {actor_id:?}"
+            )));
             return;
         };
         self.push_assertion(
@@ -1165,9 +1191,15 @@ impl ScenarioRecorder {
             return;
         }
         let Some(ak) = ability_key(ability) else {
+            self.mark_unsupported(UnsupportedReason::Other(format!(
+                "unknown ability in charges read: {ability:?}"
+            )));
             return;
         };
         let Some(actor) = self.actor_name(actor_id) else {
+            self.mark_unsupported(UnsupportedReason::DynamicUnitLookup(format!(
+                "ability charges actor {actor_id:?}"
+            )));
             return;
         };
         self.push_assertion(
@@ -1192,9 +1224,15 @@ impl ScenarioRecorder {
             return;
         }
         let Some(ak) = ability_key(ability) else {
+            self.mark_unsupported(UnsupportedReason::Other(format!(
+                "unknown ability in level read: {ability:?}"
+            )));
             return;
         };
         let Some(actor) = self.actor_name(actor_id) else {
+            self.mark_unsupported(UnsupportedReason::DynamicUnitLookup(format!(
+                "ability level actor {actor_id:?}"
+            )));
             return;
         };
         self.push_assertion(
@@ -1219,9 +1257,15 @@ impl ScenarioRecorder {
             return;
         }
         let Some(ik) = item_key(item) else {
+            self.mark_unsupported(UnsupportedReason::Other(format!(
+                "unknown item in cooldown read: {item:?}"
+            )));
             return;
         };
         let Some(actor) = self.actor_name(actor_id) else {
+            self.mark_unsupported(UnsupportedReason::DynamicUnitLookup(format!(
+                "item cooldown actor {actor_id:?}"
+            )));
             return;
         };
         self.push_assertion(
@@ -1246,9 +1290,15 @@ impl ScenarioRecorder {
             return;
         }
         let Some(ik) = item_key(item) else {
+            self.mark_unsupported(UnsupportedReason::Other(format!(
+                "unknown item in charges read: {item:?}"
+            )));
             return;
         };
         let Some(actor) = self.actor_name(actor_id) else {
+            self.mark_unsupported(UnsupportedReason::DynamicUnitLookup(format!(
+                "item charges actor {actor_id:?}"
+            )));
             return;
         };
         self.push_assertion(
@@ -1273,9 +1323,15 @@ impl ScenarioRecorder {
             return;
         }
         let Some(ik) = item_key(item) else {
+            self.mark_unsupported(UnsupportedReason::Other(format!(
+                "unknown item in has_item read: {item:?}"
+            )));
             return;
         };
         let Some(actor) = self.actor_name(actor_id) else {
+            self.mark_unsupported(UnsupportedReason::DynamicUnitLookup(format!(
+                "has_item actor {actor_id:?}"
+            )));
             return;
         };
         self.push_assertion(

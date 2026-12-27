@@ -275,6 +275,7 @@ fn first_checkpoint_assertions(sc: &mut ScenarioIr) -> &mut Vec<AssertionIr> {
 
 #[test]
 fn compiler_refuses_checks_dota_gives_no_way_to_observe() {
+    // Typed damage filters are now supported via oracle_damage_listener (MODIFIER_EVENT_ON_TAKEDAMAGE).
     let mut typed_damage = sven_vs_pudge_scenario();
     first_checkpoint_assertions(&mut typed_damage).push(AssertionIr::new(
         "magical_only",
@@ -286,9 +287,12 @@ fn compiler_refuses_checks_dota_gives_no_way_to_observe() {
             expected: 0,
         },
     ));
-    let err = compile_to_vscript(&typed_damage, &VscriptOptions::default())
-        .expect_err("a damage-type filter cannot be checked on Dota");
-    assert!(err.to_string().contains("damage of one type"), "{err}");
+    let lua = compile_to_vscript(&typed_damage, &VscriptOptions::default())
+        .expect("damage-type filter compiles with oracle_damage_listener");
+    assert!(
+        lua.contains("damage_taken_by_kind[\"dire_1\"][DAMAGE_TYPE_MAGICAL]"),
+        "expected typed damage lookup in generated Lua"
+    );
 
     let mut rejected_stop = sven_vs_pudge_scenario();
     rejected_stop.steps.push(StepIr::Order {

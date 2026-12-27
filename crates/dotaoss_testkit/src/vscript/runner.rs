@@ -13,8 +13,8 @@ use super::catalog::{
 };
 use super::ir::{
     ActorProps, AssertionIr, AssertionKind, AssertionOutcome, CheatOpIr, CheckpointCapture,
-    DotaOSSRunResult, ModifierSetupIr, OrderIr, Pos2, ScenarioIr, StatusFlagKind, StepIr,
-    UnitSetupIr, WaitEventIr,
+    DamageByKind, DotaOSSRunResult, ModifierSetupIr, OrderIr, Pos2, ScenarioIr, StatusFlagKind,
+    StepIr, UnitSetupIr, WaitEventIr,
 };
 
 /// Executes `scenario` natively through `dotaoss_testkit` and returns full checkpoint captures and
@@ -937,11 +937,13 @@ fn capture_dotaoss_actor(
     name: &str,
     aref: ActorRef,
 ) -> ActorProps {
-    let dmg = server
-        .events_for(viewer)
-        .since(start_mark)
-        .damaged(aref)
-        .total();
+    let base_q = || server.events_for(viewer).since(start_mark).damaged(aref);
+    let dmg = base_q().total();
+    let dmg_by_kind = DamageByKind {
+        physical: base_q().kind(dotaoss_proto::DamageKind::Physical).total(),
+        magical: base_q().kind(dotaoss_proto::DamageKind::Magical).total(),
+        pure: base_q().kind(dotaoss_proto::DamageKind::Pure).total(),
+    };
     match server.try_actor_view(aref) {
         Some(u) => ActorProps {
             actor: name.to_string(),
@@ -958,6 +960,8 @@ fn capture_dotaoss_actor(
             attack_damage_max: u.attack_damage_max,
             statuses: active_statuses(u),
             damage_taken_total: dmg,
+            hp_loss_taken: 0,
+            damage_taken_by_kind: Some(dmg_by_kind),
         },
         None => ActorProps {
             actor: name.to_string(),
@@ -974,6 +978,8 @@ fn capture_dotaoss_actor(
             attack_damage_max: 0,
             statuses: Vec::new(),
             damage_taken_total: dmg,
+            hp_loss_taken: 0,
+            damage_taken_by_kind: Some(dmg_by_kind),
         },
     }
 }
@@ -1607,7 +1613,9 @@ fn run_dotaoss_wait_until(
     let mut base_charges = 0u8;
     let mut item_existed = false;
     match event {
-        WaitEventIr::CastComplete { actor, ability_key } => {
+        WaitEventIr::CastComplete {
+            actor, ability_key, ..
+        } => {
             if let Some(cd) = pre_cast_snap.remove(&(actor.clone(), ability_key.clone())) {
                 base_cd = cd;
             } else {
@@ -1683,14 +1691,28 @@ fn run_dotaoss_wait_until(
                 let a = get(actor)?;
                 server.try_actor_view(a).is_none()
             }
-            WaitEventIr::CastComplete { actor, ability_key } => {
+            WaitEventIr::CastComplete {
+                actor,
+                ability_key,
+                wait_channel,
+            } => {
                 let a = get(actor)?;
                 let Some(u) = server.try_actor_view(a) else {
                     break;
                 };
+                let actor_ent = u.id;
                 match resolve_ability_key(ability_key) {
                     Some(ab) if u.try_ability(ab).is_some() => {
-                        u.ability_cooldown_remaining(ab).as_secs_f64() > base_cd + 0.05
+                        let cast_ev = server.events_for(viewer).since(mark).all().any(|ev| {
+                            matches!(
+                                ev.kind,
+                                dotaoss_proto::EventKind::AbilityCast { caster, ability, .. }
+                                if caster == actor_ent && ability == ab
+                            )
+                        });
+                        let committed = cast_ev
+                            || u.ability_cooldown_remaining(ab).as_secs_f64() > base_cd + 0.05;
+                        committed && (!*wait_channel || u.channel.is_none())
                     }
                     _ => true,
                 }
@@ -1734,6 +1756,15 @@ fn run_dotaoss_wait_until(
                 server.try_actor_view(a).is_none_or(|u| {
                     let p = Pos2::from_vec2(u.pos);
                     (p.x - pos.x).hypot(p.y - pos.y) <= *radius
+                })
+            }
+            WaitEventIr::LeftPosition { actor, pos, radius } => {
+                let a = get(actor)?;
+                server.try_actor_view(a).is_some_and(|u| {
+                    let p = Pos2::from_vec2(u.pos);
+                    (p.x - pos.x).hypot(p.y - pos.y) > *radius
+                        || u.forced
+                            .is_some_and(|f| crate::observe::fixed_to_f64(f.height) > *radius)
                 })
             }
             WaitEventIr::AbilityCooldownReady { actor, ability_key } => {

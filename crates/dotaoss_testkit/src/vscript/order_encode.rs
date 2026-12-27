@@ -385,6 +385,8 @@ pub const VALVE_ITEM_KEYS: &[(u32, &str)] = &[
 pub struct ItemShopInfo {
     /// Numeric Valve item definition ID (`AbilityIndex` for purchase orders).
     pub valve_id: u32,
+    /// True when the item can be bought from a shop (`ItemPurchasable`).
+    pub purchasable: bool,
     /// True when purchasing requires physical proximity to a Secret Shop.
     pub secret_shop: bool,
     /// Initial team stock count when the item is stock-limited.
@@ -408,16 +410,17 @@ pub fn sold(valve_id: u32) -> Option<&'static str> {
         .map(|idx| VALVE_ITEM_KEYS[idx].1)
 }
 
-/// Returns shop metadata for `item_key` when it is catalogued and has a Valve item ID.
+/// Returns shop metadata for `item_key` when it is catalogued, purchasable, and has a Valve ID.
 #[must_use]
 pub fn item_shop_info(item_key: &str) -> Option<ItemShopInfo> {
     let valve_id = sold_as(item_key)?;
     let def = item_by_key(item_key).and_then(item_def)?;
-    if def.retired {
+    if def.retired || def.unbuyable {
         return None;
     }
     Some(ItemShopInfo {
         valve_id,
+        purchasable: !def.unbuyable,
         secret_shop: def.secret_shop,
         initial_stock: def.stock.map(|s| s.initial),
     })
@@ -455,7 +458,7 @@ pub fn toggle_auto_order_const(ability_key: &str) -> &'static str {
     }
 }
 
-fn lua_str(s: &str) -> String {
+pub(super) fn lua_str(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
     for ch in s.chars() {
@@ -472,7 +475,7 @@ fn lua_str(s: &str) -> String {
     out
 }
 
-fn lua_vec(pos: Pos2) -> String {
+pub(super) fn lua_vec(pos: Pos2) -> String {
     let (dx, dy) = dotaoss_to_dota_xy(pos);
     format!("ground_vec({dx}, {dy})")
 }
@@ -545,7 +548,7 @@ pub(crate) fn emit_order_lua(
             writeln!(out, "        local ab = u:FindAbilityByName({ak})").expect("write to String");
             writeln!(
                 out,
-                "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ ent = ab and ab:entindex() or nil, cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0, ev_seq = get_ability_ev_seq(u, {ak}), fin_seq = get_channel_fin_seq(u, {ak}) }}"
+                "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ ent = ab and ab:entindex() or nil, cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0, ev_seq = get_ability_ev_seq(u, {ak}), fin_seq = get_channel_fin_seq(u, {ak}), atk_seq = get_attack_ev_seq(u) }}"
             ).expect("write to String");
             writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)")
                 .expect("write to String");
@@ -563,15 +566,28 @@ pub(crate) fn emit_order_lua(
             writeln!(out, "        local ab = u:FindAbilityByName({ak})").expect("write to String");
             writeln!(
                 out,
-                "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ ent = ab and ab:entindex() or nil, cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0, ev_seq = get_ability_ev_seq(u, {ak}), fin_seq = get_channel_fin_seq(u, {ak}) }}"
+                "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ ent = ab and ab:entindex() or nil, cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0, ev_seq = get_ability_ev_seq(u, {ak}), fin_seq = get_channel_fin_seq(u, {ak}), atk_seq = get_attack_ev_seq(u) }}"
             ).expect("write to String");
             writeln!(out, "        local tgt = actors[{t}]").expect("write to String");
             writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)")
                 .expect("write to String");
             writeln!(
                 out,
-                "        if not safe_valid(tgt) then error(\"missing order target\") end; ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_TARGET, TargetIndex = tgt:entindex(), AbilityIndex = ab:entindex(), Queue = false}})"
-            ).expect("write to String");
+                "        if not safe_valid(tgt) then error(\"missing order target\") end"
+            )
+            .expect("write to String");
+            // When alt-cast switches a dual-target ability (e.g. Acorn Shot) to point-only
+            // behavior, clicking a unit in Dota 7.42a dispatches CAST_POSITION at that unit.
+            writeln!(
+                out,
+                "        if ab and ab.GetAltCastState and ab:GetAltCastState() and ability_requires_point_only(ab) then ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_POSITION, Position = tgt:GetAbsOrigin(), AbilityIndex = ab:entindex(), Queue = false}})"
+            )
+            .expect("write to String");
+            writeln!(
+                out,
+                "        else ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_TARGET, TargetIndex = tgt:entindex(), AbilityIndex = ab:entindex(), Queue = false}}) end"
+            )
+            .expect("write to String");
         }
         OrderIr::CastPoint { ability_key, pos } => {
             let ak = lua_str(ability_key);
@@ -579,7 +595,7 @@ pub(crate) fn emit_order_lua(
             writeln!(out, "        local ab = u:FindAbilityByName({ak})").expect("write to String");
             writeln!(
                 out,
-                "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ ent = ab and ab:entindex() or nil, cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0, ev_seq = get_ability_ev_seq(u, {ak}), fin_seq = get_channel_fin_seq(u, {ak}) }}"
+                "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ ent = ab and ab:entindex() or nil, cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0, ev_seq = get_ability_ev_seq(u, {ak}), fin_seq = get_channel_fin_seq(u, {ak}), atk_seq = get_attack_ev_seq(u) }}"
             ).expect("write to String");
             writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)")
                 .expect("write to String");
@@ -724,6 +740,7 @@ pub(crate) fn emit_order_lua(
             let ik = lua_str(item_key);
             let info = item_shop_info(item_key);
             let valve_id = info.map_or_else(|| "nil".to_string(), |i| i.valve_id.to_string());
+            let purchasable = info.is_some_and(|i| i.purchasable);
             let secret_shop = info.is_some_and(|i| i.secret_shop);
             let init_stock = info
                 .and_then(|i| i.initial_stock)
@@ -732,7 +749,7 @@ pub(crate) fn emit_order_lua(
                 .expect("write to String");
             writeln!(
                 out,
-                "        obs.buy_ok = order_buy_item(u, {ik}, {valve_id}, {secret_shop}, {init_stock})"
+                "        obs.buy_ok = order_buy_item(u, {ik}, {valve_id}, {secret_shop}, {init_stock}, {purchasable})"
             )
             .expect("write to String");
         }
@@ -821,11 +838,45 @@ mod tests {
                 pair[1]
             );
         }
+        assert_eq!(VALVE_ITEM_KEYS.len(), 366);
         assert_eq!(sold_as("item_branches"), Some(16));
         assert_eq!(sold(16), Some("item_branches"));
         assert_eq!(sold_as("item_quelling_blade"), Some(11));
         assert_eq!(sold_as("item_hyperstone"), Some(55));
         assert_eq!(sold_as("item_not_a_real_item"), None);
+    }
+
+    #[test]
+    fn item_shop_info_rejects_unpurchasable_neutral_items_and_reports_flags() {
+        // Neutral / unpurchasable items must never be treated as purchasable.
+        for key in [
+            "item_ceremonial_robe",
+            "item_pogo_stick",
+            "item_mind_breaker",
+            "item_aegis",
+        ] {
+            assert!(
+                sold_as(key).is_some(),
+                "{key} should exist in VALVE_ITEM_KEYS"
+            );
+            assert!(
+                item_shop_info(key).is_none(),
+                "{key} has purchasable == false and must not return ItemShopInfo"
+            );
+        }
+
+        let branches = item_shop_info("item_branches").expect("branches purchasable");
+        assert!(branches.purchasable);
+        assert!(!branches.secret_shop);
+        assert_eq!(branches.valve_id, 16);
+
+        let roh = item_shop_info("item_ring_of_health").expect("ring of health purchasable");
+        assert!(roh.purchasable);
+        assert!(roh.secret_shop);
+
+        let ward = item_shop_info("item_ward_observer").expect("observer ward purchasable");
+        assert!(ward.purchasable);
+        assert!(ward.initial_stock.is_some());
     }
 
     #[test]

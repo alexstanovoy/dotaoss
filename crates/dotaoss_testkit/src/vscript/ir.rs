@@ -212,6 +212,8 @@ pub enum ControlKindIr {
     Disarm,
     Silence,
     Break,
+    /// Silver Edge Break specifically (carries Silver Edge's 200 move-speed cap in Dota 7.42a).
+    SilverEdgeBreak,
     Mute,
     Hex,
     Ethereal,
@@ -472,12 +474,25 @@ pub enum WaitEventIr {
     },
     /// Wait until `actor` dies (`!IsAlive()`).
     Death { actor: String },
-    /// Wait until `actor`'s `ability_key` enters cooldown or finishes its cast.
-    CastComplete { actor: String, ability_key: String },
+    /// Wait until `actor`'s `ability_key` fires an ability event (and optionally finishes
+    /// channeling when `wait_channel` is true).
+    CastComplete {
+        actor: String,
+        ability_key: String,
+        #[serde(default, skip_serializing_if = "is_false")]
+        wait_channel: bool,
+    },
     /// Wait until `actor`'s `item_key` enters cooldown or is consumed.
     ItemUsed { actor: String, item_key: String },
     /// Wait until `actor` arrives within `radius` units of `pos`.
     Arrived {
+        actor: String,
+        pos: Pos2,
+        radius: f64,
+    },
+    /// Wait until `actor` leaves `pos` by more than `radius` units horizontally or vertically
+    /// (e.g. leap takeoff / forced movement onset).
+    LeftPosition {
         actor: String,
         pos: Pos2,
         radius: f64,
@@ -1070,6 +1085,14 @@ pub struct CheckpointIr {
     pub assertions: Vec<AssertionIr>,
 }
 
+/// Per-damage-type breakdown captured for an actor at a checkpoint.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DamageByKind {
+    pub physical: i32,
+    pub magical: i32,
+    pub pure: i32,
+}
+
 /// Structured observable property vector captured for one actor at a checkpoint.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ActorProps {
@@ -1087,6 +1110,10 @@ pub struct ActorProps {
     pub attack_damage_max: i32,
     pub statuses: Vec<StatusFlagKind>,
     pub damage_taken_total: i32,
+    #[serde(default)]
+    pub hp_loss_taken: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub damage_taken_by_kind: Option<DamageByKind>,
 }
 
 /// All actor probes captured at one named checkpoint.
