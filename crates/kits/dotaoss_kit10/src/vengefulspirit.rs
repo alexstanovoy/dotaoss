@@ -73,7 +73,7 @@ impl World {
             if damage > 0 {
                 self.hits.push_back(Hit::spell_damage(
                     Some(proj.owner),
-                    Some(Inflictor::Ability(Ab::MAGIC_MISSILE)),
+                    dotaoss_core::Credit::Ability(Ab::MAGIC_MISSILE),
                     target,
                     damage,
                     damage_kind,
@@ -253,7 +253,7 @@ impl World {
                 self.hits.push_back(
                     Hit::spell_damage(
                         Some(caster),
-                        Some(Inflictor::Ability(Ab::NETHER_SWAP)),
+                        dotaoss_core::Credit::Ability(Ab::NETHER_SWAP),
                         uc.target,
                         amount,
                         Dk::Magical,

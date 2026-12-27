@@ -709,7 +709,7 @@ impl World {
         }
         self.hits.push_back(dotaoss_sim::game::Hit::spell_damage(
             Some(owner),
-            Some(dotaoss_proto::Inflictor::Ability(Ab::KAZURAI_KATANA)),
+            dotaoss_core::Credit::Ability(Ab::KAZURAI_KATANA),
             target,
             damage,
             DamageKind::Physical,
@@ -753,6 +753,7 @@ impl World {
             let mut attack = dotaoss_sim::game::systems::strike::InstantAttackSpec::with_procs(
                 slash.owner,
                 victim,
+                dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::ECHO_SLASH),
             );
             attack.inflictor = Some(dotaoss_proto::Inflictor::Ability(Ab::ECHO_SLASH));
             attack.no_cleave = true;

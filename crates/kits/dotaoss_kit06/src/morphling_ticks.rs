@@ -46,7 +46,9 @@ impl World {
                     let attack = dotaoss_sim::game::systems::strike::InstantAttackSpec {
                         proc_modifiers: false,
                         ..dotaoss_sim::game::systems::strike::InstantAttackSpec::with_procs(
-                            wave.owner, victim,
+                            wave.owner,
+                            victim,
+                            dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::WAVEFORM),
                         )
                     };
                     self.perform_instant_attack(attack);

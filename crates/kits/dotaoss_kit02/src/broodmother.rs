@@ -245,7 +245,7 @@ impl World {
         );
         let mut hit = Hit::spell_damage(
             Some(owner),
-            Some(Inflictor::Ability(AbilityId::SPAWN_SPIDERLINGS)),
+            dotaoss_core::Credit::Ability(AbilityId::SPAWN_SPIDERLINGS),
             victim,
             payload.damage,
             DamageKind::Magical,

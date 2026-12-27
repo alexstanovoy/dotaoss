@@ -147,7 +147,7 @@ impl World {
         if reflected_amount > Fixed::ZERO {
             let mut hit = Hit::spell_damage(
                 Some(trig.wearer),
-                Some(Inflictor::Ability(Ab::SPIKED_CARAPACE)),
+                dotaoss_core::Credit::Ability(Ab::SPIKED_CARAPACE),
                 trig.attacker,
                 reflected_amount,
                 trig.kind,

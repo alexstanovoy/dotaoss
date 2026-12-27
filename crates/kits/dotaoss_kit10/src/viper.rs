@@ -408,7 +408,7 @@ impl World {
                 self.hits.push_back(
                     dotaoss_sim::game::Hit::spell_damage(
                         m.source,
-                        Some(Inflictor::Ability(ab)),
+                        dotaoss_core::Credit::Ability(ab),
                         entity,
                         dmg,
                         DamageKind::Magical,

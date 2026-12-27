@@ -286,7 +286,7 @@ impl World {
                 // Magical damage hits BKB'd enemies (mitigated by MR).
                 let hit = Hit::spell_damage(
                     Some(w.owner),
-                    Some(Inflictor::Ability(AbilityId::NETHER_WARD)),
+                    dotaoss_core::Credit::Ability(AbilityId::NETHER_WARD),
                     caster,
                     total,
                     DamageKind::Magical,
@@ -469,7 +469,7 @@ impl World {
             self.push_sparing_hit(
                 Hit::spell_damage(
                     Some(caster),
-                    Some(Inflictor::Ability(AbilityId::LIFE_DRAIN)),
+                    dotaoss_core::Credit::Ability(AbilityId::LIFE_DRAIN),
                     caster,
                     cost,
                     DamageKind::Magical,

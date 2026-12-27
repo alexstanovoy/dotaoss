@@ -459,7 +459,7 @@ impl World {
                 if dmg > 0 {
                     self.resolve_single_hit_now(Hit::spell_damage(
                         modifier.source,
-                        Some(Inflictor::Ability(ab)),
+                        dotaoss_core::Credit::Ability(ab),
                         entity,
                         dmg,
                         DamageKind::Magical,
@@ -707,7 +707,7 @@ impl World {
             no_lifesteal: true,
             ..Hit::spell_damage(
                 Some(proj.owner),
-                Some(Inflictor::Ability(ab)),
+                dotaoss_core::Credit::Ability(ab),
                 proj.target,
                 damage,
                 DamageKind::Pure,

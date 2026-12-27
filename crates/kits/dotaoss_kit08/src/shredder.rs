@@ -646,7 +646,7 @@ impl World {
             if self.is_hero(enemy) {
                 self.hits.push_back(dotaoss_sim::game::Hit::spell_damage(
                     Some(bomb.caster),
-                    Some(Inflictor::Ability(AbilityId::REACTIVE_ARMOR)),
+                    dotaoss_core::Credit::Ability(AbilityId::REACTIVE_ARMOR),
                     enemy,
                     damage,
                     DamageKind::Magical,

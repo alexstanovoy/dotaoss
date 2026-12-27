@@ -798,7 +798,14 @@ fn movers_pulse_once_per_contact_before_zones_and_timers_in_fifo_order() {
     let foe = fixture.foe;
     let center = fixture.mid;
     let hit = |amount| {
-        Hit::spell_damage(Some(owner), None, foe, amount, DamageKind::Pure).at_share(10_000)
+        Hit::spell_damage(
+            Some(owner),
+            dotaoss_core::Credit::World,
+            foe,
+            amount,
+            DamageKind::Pure,
+        )
+        .at_share(10_000)
     };
     let entity = world.spawn();
     let mut traveling = mover(entity, center, OwnedMoverKind::Linear);
@@ -868,8 +875,14 @@ fn mover_stops_recording_contacts_at_the_cap() {
     let mut traveling = mover(entity, fixture.mid, OwnedMoverKind::Linear);
     traveling.hit = (1..MAX_CONTACTS).map(|_| world.spawn()).collect();
     traveling.on_hit = Some(
-        Hit::spell_damage(Some(fixture.hero), None, fixture.foe, 1, DamageKind::Pure)
-            .at_share(10_000),
+        Hit::spell_damage(
+            Some(fixture.hero),
+            dotaoss_core::Credit::World,
+            fixture.foe,
+            1,
+            DamageKind::Pure,
+        )
+        .at_share(10_000),
     );
     let mut control = world.clone();
     let mut without_prior_contacts = traveling.clone();

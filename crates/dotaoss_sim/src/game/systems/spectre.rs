@@ -253,7 +253,7 @@ pub fn desolate_hit(
         / 1000;
     let mut hit = Hit::spell_damage(
         Some(attacker),
-        Some(Inflictor::Ability(Ab::DESOLATE)),
+        dotaoss_core::Credit::Ability(Ab::DESOLATE),
         blow.target,
         damage,
         Dk::Pure,

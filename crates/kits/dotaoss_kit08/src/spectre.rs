@@ -836,7 +836,7 @@ impl World {
             if amount > dotaoss_core::Damage::ZERO {
                 let mut hit = Hit::spell_damage(
                     Some(victim),
-                    Some(Inflictor::Ability(Ab::DISPERSION)),
+                    dotaoss_core::Credit::Ability(Ab::DISPERSION),
                     enemy,
                     amount.health(),
                     blow.kind,

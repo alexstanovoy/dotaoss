@@ -180,9 +180,15 @@ impl World {
             // Dota 7.42a (build 7029): rank 4 takes 50 off each, through magic resistance, and no
             // more with spell amplification or under a Veil of Discord.
             self.push_sparing_hit(
-                Hit::spell_damage(Some(u), Some(inf), e, dmg_per_unit, Dk::Pure)
-                    .with_removal(true)
-                    .unamplified(),
+                Hit::spell_damage(
+                    Some(u),
+                    dotaoss_core::Credit::from_inflictor(inf),
+                    e,
+                    dmg_per_unit,
+                    Dk::Pure,
+                )
+                .with_removal(true)
+                .unamplified(),
             );
         }
         total
@@ -381,7 +387,11 @@ impl World {
             roll_damage: true,
             bonus_flat_damage: self.lv_int(u, &d.damage, lvl),
             can_miss: false,
-            ..InstantAttackSpec::with_procs(u, target)
+            ..InstantAttackSpec::with_procs(
+                u,
+                target,
+                dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::UNDYING_BITE),
+            )
         });
     }
 

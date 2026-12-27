@@ -589,6 +589,7 @@ impl World {
                             ..dotaoss_sim::game::systems::strike::InstantAttackSpec::with_procs(
                                 shot.attacker,
                                 shot.target,
+                                dotaoss_core::Credit::Attack,
                             )
                         },
                     );

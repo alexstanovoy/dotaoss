@@ -30,8 +30,19 @@ impl World {
     pub fn wraith_delay_refuses(&self, unit: Entity, ability: Ab) -> bool {
         ability == Ab::CULLING_BLADE && self.has_wraith_delay(unit)
     }
+    /// Which reincarnation source (`Rebirth::Spell` or `Rebirth::Aegis`) is ready for `unit`.
+    pub fn rebirth_of(&self, unit: Entity) -> Option<dotaoss_core::Rebirth> {
+        if self.wk_reincarnation_ready(unit).is_some() {
+            Some(dotaoss_core::Rebirth::Spell)
+        } else if self.reincarnation_item(unit).is_some() {
+            Some(dotaoss_core::Rebirth::Aegis)
+        } else {
+            None
+        }
+    }
+
     /// Whether a lethal blow on `unit` would be undone: Reincarnation or a reincarnating item.
     pub fn reincarnation_ready(&self, unit: Entity) -> bool {
-        self.wk_reincarnation_ready(unit).is_some() || self.reincarnation_item(unit).is_some()
+        self.rebirth_of(unit).is_some()
     }
 }

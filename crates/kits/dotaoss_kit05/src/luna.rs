@@ -192,7 +192,7 @@ impl World {
             pierces_immunity: true,
             ..Hit::spell_damage(
                 Some(luna),
-                Some(Inflictor::Ability(AbilityId::LUNAR_ORBIT)),
+                dotaoss_core::Credit::Ability(AbilityId::LUNAR_ORBIT),
                 foe,
                 Damage::whole(attack).percent(percent),
                 DamageKind::Physical,
@@ -339,7 +339,11 @@ impl World {
                 no_crit: true,
                 no_lifesteal: true,
                 no_cleave: true,
-                ..InstantAttackSpec::with_procs(chain.attacker, next)
+                ..InstantAttackSpec::with_procs(
+                    chain.attacker,
+                    next,
+                    dotaoss_core::Credit::from_inflictor(MOON_GLAIVE),
+                )
             });
         } else {
             // A glaive in flight can outlive the attacker's entity and equipment.

@@ -116,7 +116,7 @@ impl World {
         self.bane.brain_sap_primaries.push((caster, primary));
         let mut hit = Hit::spell_damage(
             Some(caster),
-            Some(Inflictor::Ability(Ab::BRAIN_SAP)),
+            dotaoss_core::Credit::Ability(Ab::BRAIN_SAP),
             primary,
             dmg,
             Dk::Pure,
@@ -140,7 +140,7 @@ impl World {
 
                 let mut sec = Hit::spell_damage(
                     Some(caster),
-                    Some(Inflictor::Ability(Ab::BRAIN_SAP)),
+                    dotaoss_core::Credit::Ability(Ab::BRAIN_SAP),
                     enemy,
                     dmg,
                     Dk::Pure,
@@ -542,7 +542,7 @@ impl World {
             .unwrap_or(g.caster);
         let mut hit = Hit::spell_damage(
             Some(gripper),
-            Some(Inflictor::Ability(Ab::FIENDS_GRIP)),
+            dotaoss_core::Credit::Ability(Ab::FIENDS_GRIP),
             g.victim,
             g.tick_damage,
             Dk::Pure,

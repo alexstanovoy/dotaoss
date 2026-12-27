@@ -179,7 +179,7 @@ impl World {
         if damage > 0 {
             self.hits.push_back(Hit::spell_damage(
                 Some(owner),
-                Some(Inflictor::Ability(Ab::CHAOS_BOLT)),
+                dotaoss_core::Credit::Ability(Ab::CHAOS_BOLT),
                 target,
                 damage,
                 damage_kind,
@@ -915,10 +915,18 @@ impl World {
                 && charge.hit_targets.len() < MAX_ARMAGEDDON_HITS
             {
                 charge.hit_targets.push(enemy);
-                self.perform_instant_attack(InstantAttackSpec::with_procs(caster, enemy));
+                self.perform_instant_attack(InstantAttackSpec::with_procs(
+                    caster,
+                    enemy,
+                    dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::ARMAGEDDON),
+                ));
                 for &ill in &charge.illusions {
                     if self.alive(ill) {
-                        self.perform_instant_attack(InstantAttackSpec::with_procs(ill, enemy));
+                        self.perform_instant_attack(InstantAttackSpec::with_procs(
+                            ill,
+                            enemy,
+                            dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::ARMAGEDDON),
+                        ));
                     }
                 }
             }

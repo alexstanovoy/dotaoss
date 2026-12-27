@@ -190,7 +190,11 @@ impl World {
                 item_potency: Some(ItemPotency::from_percent(
                     r::FLAK_CANNON_EFFECTIVENESS_PCT as u8,
                 )),
-                ..dotaoss_sim::game::systems::strike::InstantAttackSpec::with_procs(atk, extra)
+                ..dotaoss_sim::game::systems::strike::InstantAttackSpec::with_procs(
+                    atk,
+                    extra,
+                    dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::FLAK_CANNON),
+                )
             });
         }
     }
@@ -458,7 +462,9 @@ impl World {
                         item_potency: Some(pot),
                         projectile_speed: Some(spd),
                         ..dotaoss_sim::game::systems::strike::InstantAttackSpec::with_procs(
-                            owner, victim,
+                            owner,
+                            victim,
+                            dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::FLAK_CANNON),
                         )
                     },
                 );

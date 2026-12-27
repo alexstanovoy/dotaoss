@@ -156,7 +156,7 @@ impl World {
                     if linked {
                         let mut hit = Hit::spell_damage(
                             Some(caster),
-                            Some(Inflictor::Ability(AbilityId::FATAL_BONDS)),
+                            dotaoss_core::Credit::Ability(AbilityId::FATAL_BONDS),
                             other,
                             shared,
                             blow.kind,
@@ -471,7 +471,7 @@ impl World {
         for enemy in self.enemy_area_targets(by, at, dotaoss_sim::game::Radius::aoe(radius), true) {
             let mut hit = Hit::spell_damage(
                 Some(by),
-                Some(Inflictor::Ability(AbilityId::CHAOTIC_OFFERING)),
+                dotaoss_core::Credit::Ability(AbilityId::CHAOTIC_OFFERING),
                 enemy,
                 dmg,
                 DamageKind::Pure,

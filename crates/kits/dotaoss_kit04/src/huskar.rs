@@ -6,9 +6,7 @@ use dotaoss_core::{
     Dispel as CoreDispel, Lv, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, isqrt64,
     move_towards, per_tick, rules,
 };
-use dotaoss_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
-};
+use dotaoss_proto::{AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Target, UnitKind};
 use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::systems::huskar::{
     LIFE_BREAK_BREAK_DISTANCE, LIFE_BREAK_IMPACT_DISTANCE, LIFE_BREAK_MAX_TICKS,
@@ -27,7 +25,7 @@ impl World {
         if cost > 0 && !self.wtf && self.alive(caster) {
             self.resolve_single_hit_now(Hit::health_cost(
                 Some(caster),
-                Some(Inflictor::Ability(ability)),
+                dotaoss_core::Credit::Ability(ability),
                 caster,
                 cost,
                 Dk::Magical,
@@ -383,7 +381,7 @@ impl World {
                 if !self.is_spell_blocked(st.target, false) {
                     self.hits.push_back(Hit::spell_damage(
                         Some(st.source),
-                        Some(Inflictor::Ability(Ab::BURNING_SPEAR)),
+                        dotaoss_core::Credit::Ability(Ab::BURNING_SPEAR),
                         st.target,
                         st.tick_damage,
                         Dk::Magical,
@@ -591,7 +589,7 @@ impl World {
             if target_dmg > 0 {
                 let mut hit = Hit::spell_damage(
                     Some(leap.caster),
-                    Some(Inflictor::Ability(Ab::LIFE_BREAK)),
+                    dotaoss_core::Credit::Ability(Ab::LIFE_BREAK),
                     leap.target,
                     target_dmg,
                     Dk::Magical,

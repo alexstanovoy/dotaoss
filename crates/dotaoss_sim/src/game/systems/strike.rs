@@ -33,6 +33,8 @@ use dotaoss_core::heroes::wraith_king::data::SKELETON_KING_MORTAL_STRIKE_V as MO
 pub struct InstantAttackSpec {
     pub attacker: Entity,
     pub target: Entity,
+    /// Explicit non-default attribution for this instant attack.
+    pub credit: dotaoss_core::Credit,
     /// When `true`, rolls attack modifiers (`boost_of`: crit/bash/chain/accuracy, `laid_by`:
     /// Desolator/Diffusal/Skadi/etc., and `roll_pierces`: MKB/Javelin). When `false`, deals plain
     /// attack damage without rolling on-hit item modifiers (e.g. Flak Cannon secondary shots).
@@ -84,11 +86,16 @@ pub struct InstantAttackSpec {
 
 impl InstantAttackSpec {
     /// Full instant attack with attack modifiers enabled (crit, bash, lifesteal, MKB, Diffusal,
-    /// Desolator, Skadi, Maelstrom).
-    pub const fn with_procs(attacker: Entity, target: Entity) -> Self {
+    /// Desolator, Skadi, Maelstrom) and explicit [`dotaoss_core::Credit`].
+    pub const fn with_procs(
+        attacker: Entity,
+        target: Entity,
+        credit: dotaoss_core::Credit,
+    ) -> Self {
         Self {
             attacker,
             target,
+            credit,
             proc_modifiers: true,
             true_strike: false,
             can_miss: true,
@@ -115,12 +122,12 @@ impl InstantAttackSpec {
     }
 
     /// Plain instant attack without attack modifiers (no crit, bash, chain, pierces, or on-hit
-    /// item debuffs).
-    pub const fn plain(attacker: Entity, target: Entity) -> Self {
+    /// item debuffs) and explicit [`dotaoss_core::Credit`].
+    pub const fn plain(attacker: Entity, target: Entity, credit: dotaoss_core::Credit) -> Self {
         Self {
             proc_modifiers: false,
             no_lifesteal: true,
-            ..Self::with_procs(attacker, target)
+            ..Self::with_procs(attacker, target, credit)
         }
     }
 }
@@ -2433,7 +2440,14 @@ impl World {
         let share_bp = self.outgoing_damage_amp_bp(source, kind);
         self.hits.push_back(Hit {
             category,
-            ..Hit::attack_bonus(source, inflictor, target, amount, kind, share_bp)
+            ..Hit::attack_bonus(
+                source,
+                dotaoss_core::Credit::from_option(inflictor, dotaoss_core::Credit::Attack),
+                target,
+                amount,
+                kind,
+                share_bp,
+            )
         });
     }
 
@@ -2569,7 +2583,7 @@ impl World {
                     attacker,
                     amount,
                     blow.kind,
-                    Some(Inflictor::Item(item)),
+                    dotaoss_core::Credit::Item(item),
                 ));
             }
         }
@@ -2646,7 +2660,11 @@ impl World {
                 })
             });
             self.hits.push_back(Hit::returned(
-                victim, attacker, amount, blow.kind, inflictor,
+                victim,
+                attacker,
+                amount,
+                blow.kind,
+                dotaoss_core::Credit::from_option(inflictor, dotaoss_core::Credit::Body),
             ));
         }
     }
@@ -2862,7 +2880,14 @@ impl World {
         if bonus > Fixed::ZERO {
             self.hits.push_back(Hit {
                 spell: false,
-                ..Hit::spell_damage(Some(by), None, on, bonus, DamageKind::Physical).unamplified()
+                ..Hit::spell_damage(
+                    Some(by),
+                    dotaoss_core::Credit::World,
+                    on,
+                    bonus,
+                    DamageKind::Physical,
+                )
+                .unamplified()
             });
         }
     }

@@ -1212,7 +1212,7 @@ impl World {
                 spell: false,
                 ..Hit::spell_damage(
                     Some(c),
-                    Some(Inflictor::Ability(Ab::BEX_MADNESS)),
+                    dotaoss_core::Credit::Ability(Ab::BEX_MADNESS),
                     target,
                     phys,
                     Dk::Physical,

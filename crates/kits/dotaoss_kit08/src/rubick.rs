@@ -2,9 +2,7 @@ use crate::kits::{RubickCuriosityKit, RubickStealKit};
 use dotaoss_core::heroes::rubick::TELEKINESIS_FRIENDLY_THROW_PCT;
 use dotaoss_core::heroes::rubick::data::{RUBICK_FADE_BOLT_V, RUBICK_TELEKINESIS_V};
 use dotaoss_core::{ModFlags, ModifierKind, StatDelta, UnitTargets, move_towards, rules};
-use dotaoss_proto::{
-    AbilityId as Ab, DamageKind, EffectId as Ef, Inflictor, RelocationCause, Target,
-};
+use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, RelocationCause, Target};
 use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::area::{AreaQuery, Pierce, Prefer};
 use dotaoss_sim::game::carriers::Carrier;
@@ -168,7 +166,7 @@ impl World {
             self.hits.push_back(
                 dotaoss_sim::game::Hit::spell_damage(
                     Some(lift.caster),
-                    Some(Inflictor::Ability(Ab::TELEKINESIS)),
+                    dotaoss_core::Credit::Ability(Ab::TELEKINESIS),
                     unit,
                     lift.landing_damage,
                     DamageKind::Magical,
@@ -243,7 +241,7 @@ impl World {
         self.hits.push_back(
             dotaoss_sim::game::Hit::spell_damage(
                 Some(caster),
-                Some(Inflictor::Ability(Ab::FADE_BOLT)),
+                dotaoss_core::Credit::Ability(Ab::FADE_BOLT),
                 victim,
                 chain.damage,
                 DamageKind::Magical,

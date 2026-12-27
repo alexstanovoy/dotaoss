@@ -390,7 +390,7 @@ impl World {
                     let victim = pool.swap_remove(pick);
                     let mut hit = dotaoss_sim::game::Hit::spell_damage(
                         Some(edict.owner),
-                        Some(dotaoss_proto::Inflictor::Ability(Ab::DIABOLIC_EDICT)),
+                        dotaoss_core::Credit::Ability(Ab::DIABOLIC_EDICT),
                         victim,
                         edict.damage,
                         Dk::Pure,

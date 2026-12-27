@@ -531,7 +531,11 @@ impl World {
                             .stats
                             .get(caster)
                             .and_then(|stats| stats.projectile_speed),
-                        ..InstantAttackSpec::with_procs(caster, unit)
+                        ..InstantAttackSpec::with_procs(
+                            caster,
+                            unit,
+                            dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::SHADOW_WAVE),
+                        )
                     });
                 }
             }
@@ -550,7 +554,7 @@ impl World {
         self.resolve_single_hit_now(
             Hit::spell_damage(
                 Some(caster),
-                Some(Inflictor::Ability(AbilityId::SHADOW_WAVE)),
+                dotaoss_core::Credit::Ability(AbilityId::SHADOW_WAVE),
                 enemy,
                 amount,
                 DamageKind::Physical,

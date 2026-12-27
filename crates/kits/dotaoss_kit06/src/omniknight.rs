@@ -84,7 +84,7 @@ impl World {
             self.hits.push_back(
                 Hit::spell_damage(
                     Some(caster),
-                    Some(Inflictor::Ability(AbilityId::PURIFICATION)),
+                    dotaoss_core::Credit::Ability(AbilityId::PURIFICATION),
                     enemy,
                     amount,
                     DamageKind::Pure,
@@ -251,7 +251,7 @@ impl World {
         self.hits.push_back(
             Hit::spell_damage(
                 Some(caster),
-                Some(Inflictor::Ability(AbilityId::HAMMER_OF_PURITY)),
+                dotaoss_core::Credit::Ability(AbilityId::HAMMER_OF_PURITY),
                 target,
                 pure_dmg,
                 DamageKind::Pure,

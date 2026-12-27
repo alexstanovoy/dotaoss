@@ -859,7 +859,7 @@ impl World {
         if self.structure(enemy) {
             let mut hit = Hit::spell_damage(
                 Some(owner),
-                Some(Inflictor::Ability(Ab::PROXIMITY_MINES)),
+                dotaoss_core::Credit::Ability(Ab::PROXIMITY_MINES),
                 enemy,
                 damage * building_pct / 100,
                 Dk::Magical,

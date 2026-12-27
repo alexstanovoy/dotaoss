@@ -216,7 +216,11 @@ impl World {
             projectile_origin: Some(origin),
             hit_effect: HitEffect::GlaivesOfWisdom { level, bounce_left },
             inflictor: Some(Inflictor::Ability(AbilityId::GLAIVES_OF_WISDOM)),
-            ..InstantAttackSpec::plain(by, target)
+            ..InstantAttackSpec::plain(
+                by,
+                target,
+                dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::GLAIVES_OF_WISDOM),
+            )
         });
     }
 
@@ -370,7 +374,7 @@ impl World {
 
         self.hits.push_back(dotaoss_sim::game::Hit::spell_damage(
             Some(caster),
-            Some(Inflictor::Ability(AbilityId::LAST_WORD)),
+            dotaoss_core::Credit::Ability(AbilityId::LAST_WORD),
             target,
             total_damage,
             DamageKind::Magical,

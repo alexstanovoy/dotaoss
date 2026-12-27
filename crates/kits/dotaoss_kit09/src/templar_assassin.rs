@@ -502,7 +502,7 @@ impl World {
             self.hits.push_back(
                 dotaoss_sim::game::Hit::spell_damage(
                     Some(by),
-                    Some(dotaoss_proto::Inflictor::Ability(Ab::PSI_BLADES)),
+                    dotaoss_core::Credit::Ability(Ab::PSI_BLADES),
                     victim,
                     damage,
                     Dk::Pure,

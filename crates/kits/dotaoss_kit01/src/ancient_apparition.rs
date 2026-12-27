@@ -100,7 +100,7 @@ impl World {
             if dps > 0 && self.has_cold_feet(victim) {
                 self.hits.push_back(Hit::spell_damage(
                     Some(caster),
-                    Some(Inflictor::Ability(Ab::COLD_FEET)),
+                    dotaoss_core::Credit::Ability(Ab::COLD_FEET),
                     victim,
                     cold_feet_beat_damage(dps),
                     Dk::Magical,
@@ -480,7 +480,7 @@ impl World {
                 self.hits.push_back(
                     Hit::spell_damage(
                         Some(hail.owner),
-                        Some(Inflictor::Ability(Ab::ICE_BLAST)),
+                        dotaoss_core::Credit::Ability(Ab::ICE_BLAST),
                         victim,
                         hail.impact_dmg,
                         Dk::Magical,
@@ -616,7 +616,7 @@ impl World {
                     ticks.dot_hits.push(
                         Hit::spell_damage(
                             held.source,
-                            Some(Inflictor::Ability(Ab::COLD_FEET)),
+                            dotaoss_core::Credit::Ability(Ab::COLD_FEET),
                             target,
                             cold_feet_beat_damage(dps),
                             Dk::Magical,
@@ -649,7 +649,7 @@ impl World {
                 if elapsed > 0 && beats(elapsed, period_of(rules::TICKS_PER_SECOND)) && dps > 0 {
                     let hit = Hit::spell_damage(
                         held.source,
-                        Some(Inflictor::Ability(Ab::ICE_BLAST)),
+                        dotaoss_core::Credit::Ability(Ab::ICE_BLAST),
                         target,
                         i32::from(dps),
                         Dk::Magical,

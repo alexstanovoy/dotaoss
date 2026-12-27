@@ -196,13 +196,25 @@ fn blade_mail_active_and_passive_blocked_by_bkb() {
 
     // Deal Physical, Magical, and piercing Pure hits from BKB attacker to Blade Mail defender.
     world.hits.push_back(
-        Hit::spell_damage(Some(attacker), None, defender, 200, DamageKind::Magical)
-            .at_share(rules::NOMINAL_BP),
+        Hit::spell_damage(
+            Some(attacker),
+            dotaoss_core::Credit::World,
+            defender,
+            200,
+            DamageKind::Magical,
+        )
+        .at_share(rules::NOMINAL_BP),
     );
     world.hits.push_back(
-        Hit::spell_damage(Some(attacker), None, defender, 200, DamageKind::Pure)
-            .at_share(rules::NOMINAL_BP)
-            .with_pierces_immunity(true),
+        Hit::spell_damage(
+            Some(attacker),
+            dotaoss_core::Credit::World,
+            defender,
+            200,
+            DamageKind::Pure,
+        )
+        .at_share(rules::NOMINAL_BP)
+        .with_pierces_immunity(true),
     );
     let mut reflected = world.step();
     reflected.extend(world.step());

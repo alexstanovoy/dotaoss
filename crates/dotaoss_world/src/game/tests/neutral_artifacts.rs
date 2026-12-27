@@ -277,7 +277,8 @@ fn mind_breaker_silence_ticks(
         world.neutral_items_rt.curio_boost.push((RADIANT, 30));
     }
     world.ensure_stats(attacker);
-    let mut attack = crate::game::InstantAttackSpec::with_procs(attacker, victim);
+    let mut attack =
+        crate::game::InstantAttackSpec::with_procs(attacker, victim, dotaoss_core::Credit::Attack);
     attack.can_miss = false;
     attack.item_potency = potency;
     world.perform_instant_attack(attack);

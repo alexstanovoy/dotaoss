@@ -192,7 +192,14 @@ impl World {
     fn push_anchor_hit(&mut self, c: Entity, t: Entity, dmg: i32, reactive: bool) {
         let inf = Some(Inflictor::Ability(Ab::ANCHOR_SMASH));
         let share_bp = self.outgoing_damage_amp_bp(Some(c), Dmg::Physical);
-        let base = Hit::attack_bonus(Some(c), inf, t, dmg, Dmg::Physical, share_bp);
+        let base = Hit::attack_bonus(
+            Some(c),
+            dotaoss_core::Credit::from_option(inf, dotaoss_core::Credit::Attack),
+            t,
+            dmg,
+            Dmg::Physical,
+            share_bp,
+        );
         let base = if reactive {
             base.with_reactive().with_pierces_immunity(true)
         } else {
@@ -215,7 +222,11 @@ impl World {
             roll_damage: true,
             bonus_flat_damage: bonus,
             inflictor: Some(dotaoss_proto::Inflictor::Ability(Ab::ANCHOR_SMASH)),
-            ..InstantAttackSpec::with_procs(c, v)
+            ..InstantAttackSpec::with_procs(
+                c,
+                v,
+                dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::ANCHOR_SMASH),
+            )
         });
     }
 

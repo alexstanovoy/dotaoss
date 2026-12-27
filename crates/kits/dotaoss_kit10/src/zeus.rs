@@ -191,7 +191,7 @@ impl World {
         );
         Hit::spell_damage(
             Some(caster),
-            Some(Inflictor::Ability(AbilityId::LIGHTNING_BOLT)),
+            dotaoss_core::Credit::Ability(AbilityId::LIGHTNING_BOLT),
             victim,
             self.lv_int(caster, &bolt.damage, lvl),
             DamageKind::Magical,

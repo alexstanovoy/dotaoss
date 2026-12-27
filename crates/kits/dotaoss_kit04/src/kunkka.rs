@@ -666,7 +666,7 @@ impl World {
                         {
                             self.hits.push_back(Hit::spell_damage(
                                 Some(tor.owner),
-                                Some(Inflictor::Ability(AbilityId::TORRENT)),
+                                dotaoss_core::Credit::Ability(AbilityId::TORRENT),
                                 v,
                                 beat_dmg,
                                 DamageKind::Magical,
@@ -775,7 +775,7 @@ impl World {
         if w.damage > 0 {
             self.hits.push_back(Hit::spell_damage(
                 Some(w.owner),
-                Some(Inflictor::Ability(AbilityId::TIDAL_WAVE)),
+                dotaoss_core::Credit::Ability(AbilityId::TIDAL_WAVE),
                 e,
                 w.damage,
                 DamageKind::Magical,
@@ -964,7 +964,7 @@ impl World {
             if ship.damage > 0 {
                 self.hits.push_back(Hit::spell_damage(
                     Some(ship.owner),
-                    Some(Inflictor::Ability(AbilityId::GHOSTSHIP)),
+                    dotaoss_core::Credit::Ability(AbilityId::GHOSTSHIP),
                     e,
                     ship.damage,
                     DamageKind::Magical,
@@ -1022,7 +1022,7 @@ impl World {
                     if b.damage > 0 {
                         self.hits.push_back(Hit::spell_damage(
                             Some(b.owner),
-                            Some(Inflictor::Ability(AbilityId::GHOSTSHIP)),
+                            dotaoss_core::Credit::Ability(AbilityId::GHOSTSHIP),
                             e,
                             b.damage,
                             DamageKind::Magical,
@@ -1062,7 +1062,7 @@ impl World {
                 if dmg > Fixed::ZERO {
                     let mut hit = Hit::spell_damage(
                         Some(pool.source),
-                        Some(Inflictor::Ability(AbilityId::ADMIRALS_RUM)),
+                        dotaoss_core::Credit::Ability(AbilityId::ADMIRALS_RUM),
                         pool.target,
                         dmg,
                         DamageKind::Pure,

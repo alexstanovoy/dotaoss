@@ -253,7 +253,11 @@ impl World {
             no_cleave: true,
             item_potency: Some(potency),
             min_crit_pct: crit_pct,
-            ..InstantAttackSpec::with_procs(caster, victim)
+            ..InstantAttackSpec::with_procs(
+                caster,
+                victim,
+                dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::ASTRAL_STEP),
+            )
         });
         self.put_stat_modifier(
             victim,
@@ -434,7 +438,7 @@ impl World {
         let data = &VOID_SPIRIT_AETHER_REMNANT_V;
         self.hits.push_back(Hit::spell_damage(
             Some(r.owner),
-            Some(Inflictor::Ability(AbilityId::AETHER_REMNANT)),
+            dotaoss_core::Credit::Ability(AbilityId::AETHER_REMNANT),
             victim,
             impact_dmg,
             DamageKind::Magical,
@@ -530,7 +534,7 @@ impl World {
             if self.kind.get(e) != Some(&UnitKind::Hero) {
                 self.hits.push_back(Hit::spell_damage(
                     Some(r.owner),
-                    Some(Inflictor::Ability(AbilityId::AETHER_REMNANT)),
+                    dotaoss_core::Credit::Ability(AbilityId::AETHER_REMNANT),
                     e,
                     creep_dmg,
                     DamageKind::Magical,
@@ -670,7 +674,7 @@ impl World {
             for victim in enemies {
                 self.hits.push_back(Hit::spell_damage(
                     Some(d.caster),
-                    Some(Inflictor::Ability(AbilityId::DISSIMILATE)),
+                    dotaoss_core::Credit::Ability(AbilityId::DISSIMILATE),
                     victim,
                     dmg,
                     DamageKind::Magical,
@@ -699,7 +703,7 @@ impl World {
     ) {
         self.hits.push_back(Hit::spell_damage(
             Some(caster),
-            Some(Inflictor::Ability(AbilityId::RESONANT_PULSE)),
+            dotaoss_core::Credit::Ability(AbilityId::RESONANT_PULSE),
             victim,
             dmg,
             DamageKind::Magical,

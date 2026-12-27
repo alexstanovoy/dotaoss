@@ -478,7 +478,7 @@ impl World {
             self.hits.push_back(
                 dotaoss_sim::game::Hit::spell_damage(
                     Some(zone.caster),
-                    Some(Inflictor::Ability(AbilityId::SPOTLIGHT)),
+                    dotaoss_core::Credit::Ability(AbilityId::SPOTLIGHT),
                     unit,
                     amount as i32,
                     DamageKind::Pure,

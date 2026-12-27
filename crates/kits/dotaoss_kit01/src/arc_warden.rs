@@ -149,7 +149,7 @@ impl World {
             let amount = (upto(burn.beats) - upto(burn.beats - 1)) as i32;
             self.hits.push_back(Hit::spell_damage(
                 Some(burn.caster),
-                Some(Inflictor::Ability(AbilityId::FLUX)),
+                dotaoss_core::Credit::Ability(AbilityId::FLUX),
                 burn.target,
                 amount,
                 DamageKind::Magical,

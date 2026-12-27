@@ -193,7 +193,11 @@ impl World {
         }
         self.perform_instant_attack(dotaoss_sim::game::InstantAttackSpec {
             inflictor: Some(dotaoss_proto::Inflictor::Ability(Ab::KAZURAI_KATANA)),
-            ..dotaoss_sim::game::InstantAttackSpec::with_procs(owner, target)
+            ..dotaoss_sim::game::InstantAttackSpec::with_procs(
+                owner,
+                target,
+                dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::KAZURAI_KATANA),
+            )
         });
     }
 
@@ -265,8 +269,11 @@ impl World {
         for &victim in victims.iter() {
             let max_hp = self.stats.get(victim).map_or(0, |s| s.max_hp.to_int());
             let share = i64::from(max_hp) * i64::from(milli_pct) / 100_000;
-            let mut slash =
-                dotaoss_sim::game::systems::strike::InstantAttackSpec::with_procs(owner, victim);
+            let mut slash = dotaoss_sim::game::systems::strike::InstantAttackSpec::with_procs(
+                owner,
+                victim,
+                dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::RAPTOR_DANCE),
+            );
             slash.damage_override = Some(damage.saturating_add(i32::try_from(share).unwrap_or(0)));
             slash.inflictor = Some(dotaoss_proto::Inflictor::Ability(Ab::RAPTOR_DANCE));
             slash.no_cleave = true;
@@ -396,7 +403,11 @@ impl World {
                 item_potency: Some(dotaoss_core::ItemPotency::from_bp(potency as u16)),
                 inflictor: falcon,
                 can_miss: false,
-                ..dotaoss_sim::game::InstantAttackSpec::with_procs(kez, target)
+                ..dotaoss_sim::game::InstantAttackSpec::with_procs(
+                    kez,
+                    target,
+                    dotaoss_core::Credit::from_option(falcon, dotaoss_core::Credit::Attack),
+                )
             });
         }
         // In build 6997 the illusion's own attack also applies Katana's bleed.
@@ -492,7 +503,7 @@ impl World {
         let inflictor = Some(dotaoss_proto::Inflictor::Ability(Ab::SHODO_SAI));
         let mut hit = dotaoss_sim::game::Hit::spell_damage(
             Some(kez),
-            inflictor,
+            dotaoss_core::Credit::from_option(inflictor, dotaoss_core::Credit::World),
             target,
             extra,
             DamageKind::Pure,

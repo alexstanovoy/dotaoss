@@ -612,7 +612,11 @@ impl World {
                 .get(strike.caster)
                 .and_then(|stats| stats.projectile_speed),
             roll_damage: true,
-            ..InstantAttackSpec::with_procs(strike.caster, strike.target)
+            ..InstantAttackSpec::with_procs(
+                strike.caster,
+                strike.target,
+                dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::GEMINATE_ATTACK),
+            )
         });
     }
 

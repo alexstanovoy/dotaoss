@@ -442,7 +442,11 @@ impl World {
                 self.perform_instant_attack(InstantAttackSpec {
                     damage_scale_bp: (pct as u16).saturating_mul(100),
                     inflictor: Some(dotaoss_proto::Inflictor::Ability(AbilityId::WISP_TETHER)),
-                    ..InstantAttackSpec::with_procs(caster, target)
+                    ..InstantAttackSpec::with_procs(
+                        caster,
+                        target,
+                        dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::WISP_TETHER),
+                    )
                 });
             }
         }

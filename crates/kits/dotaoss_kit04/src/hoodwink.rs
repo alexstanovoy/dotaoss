@@ -290,7 +290,11 @@ impl World {
         let pct = self.lv_int(caster, &HOODWINK_ACORN_SHOT_V.base_damage_pct, lvl);
         let scale_bp = ((i64::from(pct) * i64::from(rules::NOMINAL_BP)) / 100)
             .clamp(0, i64::from(u16::MAX)) as u16;
-        let mut spec = InstantAttackSpec::with_procs(caster, victim);
+        let mut spec = InstantAttackSpec::with_procs(
+            caster,
+            victim,
+            dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::HOODWINK_ACORN_SHOT),
+        );
         spec.roll_damage = true;
         spec.post_scale_bonus_damage = bonus;
         spec.damage_scale_bp = scale_bp;
@@ -811,7 +815,7 @@ impl World {
             self.hoodwink.boomerangs[idx].hit.push(enemy);
             self.hits.push_back(Hit::spell_damage(
                 Some(caster),
-                Some(Inflictor::Ability(Ab::HOODWINK_HUNTERS_BOOMERANG)),
+                dotaoss_core::Credit::Ability(Ab::HOODWINK_HUNTERS_BOOMERANG),
                 enemy,
                 damage,
                 Dk::Magical,
@@ -1163,7 +1167,7 @@ impl World {
         };
         self.hits.push_back(Hit::spell_damage(
             Some(credit),
-            Some(Inflictor::Ability(Ab::HOODWINK_SHARPSHOOTER)),
+            dotaoss_core::Credit::Ability(Ab::HOODWINK_SHARPSHOOTER),
             victim,
             damage,
             Dk::Magical,

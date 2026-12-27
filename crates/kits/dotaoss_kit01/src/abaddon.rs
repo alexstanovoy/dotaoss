@@ -44,7 +44,7 @@ impl World {
             // 128 -> 136) and by incoming damage amplification (Flesh Golem's 30%: 128 -> 167).
             let mut self_hit = Hit::spell_damage(
                 Some(caster),
-                Some(Inflictor::Ability(Ab::MIST_COIL)),
+                dotaoss_core::Credit::Ability(Ab::MIST_COIL),
                 caster,
                 self_damage,
                 Dk::Pure,
@@ -189,7 +189,11 @@ impl World {
                 reveal_attacker: false,
                 hit_effect: HitEffect::MistCoilAttack,
                 no_cleave: true,
-                ..InstantAttackSpec::with_procs(caster, target)
+                ..InstantAttackSpec::with_procs(
+                    caster,
+                    target,
+                    dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::MIST_COIL),
+                )
             });
         }
     }
@@ -387,7 +391,7 @@ impl World {
         for enemy in self.enemy_area_targets_for_team(track.caster, track.team, center, radius) {
             let mut hit = Hit::spell_damage(
                 Some(track.caster),
-                Some(Inflictor::Ability(Ab::APHOTIC_SHIELD)),
+                dotaoss_core::Credit::Ability(Ab::APHOTIC_SHIELD),
                 enemy,
                 dmg,
                 Dk::Magical,

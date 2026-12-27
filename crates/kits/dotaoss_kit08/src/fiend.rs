@@ -3,7 +3,7 @@ use dotaoss_core::{
     point_ahead, raze_damage, raze_landing, raze_stack_damage, requiem_fear_ticks,
     requiem_line_damage, requiem_lines, requiem_width, rules, soul_cap,
 };
-use dotaoss_proto::{AbilityId, Angle, DamageKind, Fixed, Inflictor};
+use dotaoss_proto::{AbilityId, Angle, DamageKind, Fixed};
 use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::{
     CastCx, CastResult, Fear, Hit, HitEffect, Laid, RequiemLine, RequiemPhase, World, plain,
@@ -69,7 +69,7 @@ impl World {
             self.hits.push_back(
                 Hit::spell_damage(
                     Some(caster),
-                    Some(Inflictor::Ability(which)),
+                    dotaoss_core::Credit::Ability(which),
                     mark,
                     amount,
                     DamageKind::Magical,
@@ -118,7 +118,7 @@ impl World {
         );
         let mut hit = Hit::spell_damage(
             Some(caster),
-            Some(Inflictor::Ability(raze)),
+            dotaoss_core::Credit::Ability(raze),
             mark,
             amount,
             DamageKind::Physical,
@@ -405,7 +405,7 @@ impl World {
         self.hits.push_back(
             Hit::spell_damage(
                 Some(line.owner),
-                Some(Inflictor::Ability(AbilityId::REQUIEM)),
+                dotaoss_core::Credit::Ability(AbilityId::REQUIEM),
                 other,
                 line.damage,
                 DamageKind::Magical,

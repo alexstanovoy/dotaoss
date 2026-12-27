@@ -477,7 +477,7 @@ impl World {
             if total > 0 {
                 self.hits.push_back(crate::game::Hit::spell_damage(
                     Some(user),
-                    Some(Inflictor::Item(item)),
+                    dotaoss_core::Credit::Item(item),
                     target,
                     total,
                     dmg.kind,

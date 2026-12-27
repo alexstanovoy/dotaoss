@@ -369,8 +369,14 @@ impl World {
         }
         let inflictor = Some(Inflictor::Ability(Ab::NOXIOUS_PLAGUE));
         self.resolve_single_hit_now(
-            Hit::spell_damage(Some(caster), inflictor, victim, damage, Dk::Magical)
-                .with_spares(true),
+            Hit::spell_damage(
+                Some(caster),
+                dotaoss_core::Credit::from_option(inflictor, dotaoss_core::Credit::World),
+                victim,
+                damage,
+                Dk::Magical,
+            )
+            .with_spares(true),
         );
     }
 

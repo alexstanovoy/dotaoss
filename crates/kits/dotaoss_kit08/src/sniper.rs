@@ -381,7 +381,11 @@ impl World {
             damage_override: Some(damage),
             item_potency: Some(ItemPotency::from_bonus_percent(potency)),
             inflictor: Some(Inflictor::Ability(A::ASSASSINATE)),
-            ..dotaoss_sim::game::systems::strike::InstantAttackSpec::with_procs(sniper, target)
+            ..dotaoss_sim::game::systems::strike::InstantAttackSpec::with_procs(
+                sniper,
+                target,
+                dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::ASSASSINATE),
+            )
         });
     }
 

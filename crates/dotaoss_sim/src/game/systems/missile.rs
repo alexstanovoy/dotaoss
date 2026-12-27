@@ -181,7 +181,7 @@ fn land(shot: &Projectile, uphill: bool, side: Option<Team>, hits: &mut VecDeque
         proc_item: shot.crit_item,
         ..Hit::spell_damage(
             shot.source,
-            shot.inflictor,
+            dotaoss_core::Credit::from_option(shot.inflictor, dotaoss_core::Credit::World),
             shot.target,
             shot.damage,
             shot.kind,

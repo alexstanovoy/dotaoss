@@ -150,7 +150,7 @@ impl World {
         }
         let mut hit = dotaoss_sim::game::Hit::spell_damage(
             caster,
-            Some(Inflictor::Ability(AbilityId::ARCTIC_BURN)),
+            dotaoss_core::Credit::Ability(AbilityId::ARCTIC_BURN),
             victim,
             dmg,
             DamageKind::Magical,

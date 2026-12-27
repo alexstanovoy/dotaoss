@@ -192,7 +192,13 @@ impl World {
             return;
         }
         let inflictor = Some(Inflictor::Ability(AbilityId::RANSACK));
-        let mut theft = Hit::spell_damage(Some(by), inflictor, on, steal, DamageKind::Pure);
+        let mut theft = Hit::spell_damage(
+            Some(by),
+            dotaoss_core::Credit::from_option(inflictor, dotaoss_core::Credit::World),
+            on,
+            steal,
+            DamageKind::Pure,
+        );
         theft.pierces_immunity = true;
         self.hits.push_back(theft);
         for body in self.meepo_bodies(by) {

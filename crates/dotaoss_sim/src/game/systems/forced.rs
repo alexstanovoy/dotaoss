@@ -1294,7 +1294,7 @@ impl World {
             },
             ..Hit::spell_damage(
                 Some(push.source),
-                Some(push.inflictor),
+                dotaoss_core::Credit::from_inflictor(push.inflictor),
                 on,
                 damage,
                 landing.kind,

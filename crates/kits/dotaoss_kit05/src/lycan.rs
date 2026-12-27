@@ -528,7 +528,7 @@ impl World {
                 spell: false,
                 ..Hit::spell_damage(
                     Some(by),
-                    Some(Inflictor::Ability(AbilityId::PACK_HUNTER)),
+                    dotaoss_core::Credit::Ability(AbilityId::PACK_HUNTER),
                     on,
                     damage,
                     DamageKind::Physical,

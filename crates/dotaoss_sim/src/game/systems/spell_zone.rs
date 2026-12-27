@@ -261,7 +261,7 @@ impl World {
         }
         let mut hit = Hit::spell_damage(
             Some(zone.owner),
-            Some(with),
+            dotaoss_core::Credit::from_inflictor(with),
             unit,
             zone.damage,
             zone.damage_kind,

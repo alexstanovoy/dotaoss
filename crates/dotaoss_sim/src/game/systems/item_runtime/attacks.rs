@@ -128,7 +128,7 @@ impl World {
         }
         self.hits.push_back(Hit::spell_damage(
             Some(user),
-            Some(inflictor),
+            dotaoss_core::Credit::from_inflictor(inflictor),
             on,
             damage,
             kind,
@@ -353,7 +353,10 @@ impl World {
             self.hits.push_back(
                 crate::game::Hit::spell_damage(
                     modifier.source,
-                    modifier.inflictor,
+                    dotaoss_core::Credit::from_option(
+                        modifier.inflictor,
+                        dotaoss_core::Credit::World,
+                    ),
                     on,
                     amount,
                     DamageKind::Magical,

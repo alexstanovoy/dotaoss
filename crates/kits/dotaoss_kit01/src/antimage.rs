@@ -141,7 +141,7 @@ impl World {
             if dmg > Fixed::ZERO {
                 self.hits.push_back(Hit::spell_damage(
                     source,
-                    inflictor,
+                    dotaoss_core::Credit::from_option(inflictor, dotaoss_core::Credit::World),
                     enemy,
                     dmg,
                     DamageKind::Magical,

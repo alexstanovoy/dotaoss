@@ -687,8 +687,14 @@ impl World {
                 percent: execute_pct,
             };
             self.hits.push_back(
-                Hit::spell_damage(source, inflictor, target, damage, Dk::Magical)
-                    .with_effect(effect),
+                Hit::spell_damage(
+                    source,
+                    dotaoss_core::Credit::from_option(inflictor, dotaoss_core::Credit::World),
+                    target,
+                    damage,
+                    Dk::Magical,
+                )
+                .with_effect(effect),
             );
         } else {
             self.push_spell_hit(source, ability, target, damage, Dk::Magical);
@@ -792,7 +798,11 @@ impl World {
                     .get(ff.caster)
                     .and_then(|d| d.0.projectile_speed)
                     .map(dotaoss_proto::Fixed::from_int);
-                let mut spec = InstantAttackSpec::with_procs(ff.caster, ff.target);
+                let mut spec = InstantAttackSpec::with_procs(
+                    ff.caster,
+                    ff.target,
+                    dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::FOCUSFIRE),
+                );
                 spec.damage_scale_bp = damage_scale_bp;
                 spec.item_potency = Some(dotaoss_core::ItemPotency::from_percent(self.lv_int(
                     ff.caster,

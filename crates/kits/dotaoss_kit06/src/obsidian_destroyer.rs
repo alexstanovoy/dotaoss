@@ -127,7 +127,7 @@ impl World {
         }
         self.hits.push_back(Hit::spell_damage(
             Some(by),
-            Some(Inflictor::Ability(AbilityId::ARCANE_ORB)),
+            dotaoss_core::Credit::Ability(AbilityId::ARCANE_ORB),
             on,
             bonus_damage,
             DamageKind::Pure,
@@ -433,7 +433,7 @@ impl World {
             }
             self.hits.push_back(Hit::spell_damage(
                 Some(caster),
-                Some(Inflictor::Ability(AbilityId::SANITY_ECLIPSE)),
+                dotaoss_core::Credit::Ability(AbilityId::SANITY_ECLIPSE),
                 enemy,
                 dmg,
                 DamageKind::Magical,

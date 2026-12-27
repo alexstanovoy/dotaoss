@@ -62,7 +62,7 @@ impl World {
             for &victim in victims.iter() {
                 let hit = dotaoss_sim::game::Hit::spell_damage(
                     Some(blast.owner),
-                    Some(dotaoss_proto::Inflictor::Ability(Ab::SUN_STRIKE)),
+                    dotaoss_core::Credit::Ability(Ab::SUN_STRIKE),
                     victim,
                     share,
                     DamageKind::Pure,

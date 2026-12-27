@@ -354,7 +354,7 @@ impl World {
         self.hits.push_back(
             dotaoss_sim::game::Hit::spell_damage(
                 Some(attacker),
-                Some(Inflictor::Ability(AbilityId::OVERLOAD)),
+                dotaoss_core::Credit::Ability(AbilityId::OVERLOAD),
                 target,
                 bounce.damage,
                 DamageKind::Physical,

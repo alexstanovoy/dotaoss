@@ -269,7 +269,7 @@ impl World {
             self.hits.push_back(
                 dotaoss_sim::game::Hit::spell_damage(
                     Some(caster),
-                    Some(Inflictor::Ability(AbilityId::CATCHY_LICK)),
+                    dotaoss_core::Credit::Ability(AbilityId::CATCHY_LICK),
                     on,
                     dmg,
                     DamageKind::Magical,
@@ -886,7 +886,7 @@ impl World {
         if extra > Fixed::ZERO {
             self.hits.push_back(dotaoss_sim::game::Hit::spell_damage(
                 Some(by),
-                Some(Inflictor::Ability(AbilityId::LARGO_SONG_FIGHT_SONG)),
+                dotaoss_core::Credit::Ability(AbilityId::LARGO_SONG_FIGHT_SONG),
                 on,
                 extra,
                 DamageKind::Magical,

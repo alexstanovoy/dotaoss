@@ -595,8 +595,14 @@ impl World {
     ) {
         if amount > Fixed::ZERO {
             self.resolve_single_hit_now(
-                Hit::health_cost(Some(unit), Some(inflictor), unit, amount, DamageKind::Pure)
-                    .with_removal(hp_removal),
+                Hit::health_cost(
+                    Some(unit),
+                    dotaoss_core::Credit::from_inflictor(inflictor),
+                    unit,
+                    amount,
+                    DamageKind::Pure,
+                )
+                .with_removal(hp_removal),
             );
         }
     }
@@ -1147,7 +1153,11 @@ impl HitCx<'_> {
             })
         });
         self.hits.push_back(Hit::returned(
-            victim, attacker, amount, blow.kind, inflictor,
+            victim,
+            attacker,
+            amount,
+            blow.kind,
+            dotaoss_core::Credit::from_option(inflictor, dotaoss_core::Credit::Body),
         ));
     }
 
@@ -1591,7 +1601,7 @@ impl HitCx<'_> {
             if bonus_damage > 0 {
                 let bonus = Hit::attack_bonus(
                     blow.source,
-                    Some(Inflictor::Ability(AbilityId::MELD)),
+                    dotaoss_core::Credit::Ability(AbilityId::MELD),
                     blow.target,
                     bonus_damage,
                     DamageKind::Physical,
@@ -1725,7 +1735,7 @@ impl HitCx<'_> {
         if foe && let Some(damage) = blow.riders.shadow_realm {
             hits.push_back(Hit::spell_damage(
                 blow.source,
-                Some(Inflictor::Ability(dotaoss_proto::AbilityId::SHADOW_REALM)),
+                dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::SHADOW_REALM),
                 blow.target,
                 damage,
                 DamageKind::Magical,
@@ -2444,9 +2454,15 @@ impl HitCx<'_> {
         };
         if shared > Fixed::ZERO {
             self.hits.push_back(
-                Hit::reflection(blow.source, partner, shared, blow.kind, blow.inflictor)
-                    .with_effect(HitEffect::FlingShare)
-                    .with_spares(blow.spares),
+                Hit::reflection(
+                    blow.source,
+                    partner,
+                    shared,
+                    blow.kind,
+                    dotaoss_core::Credit::from_option(blow.inflictor, dotaoss_core::Credit::Body),
+                )
+                .with_effect(HitEffect::FlingShare)
+                .with_spares(blow.spares),
             );
         }
         if both_heroes { shared } else { Fixed::ZERO }
@@ -3907,7 +3923,7 @@ fn riding_magic(attack: &Hit, damage: i32, inflictor: Inflictor) -> Hit {
         },
         ..Hit::spell_damage(
             attack.source,
-            Some(inflictor),
+            dotaoss_core::Credit::from_inflictor(inflictor),
             attack.target,
             damage,
             DamageKind::Magical,
@@ -4429,7 +4445,13 @@ mod tests {
     #[test]
     fn fractional_damage_reports_round_up_without_rounding_health_loss() {
         let target = World::new(&crate::game::systems::kit_calls::STUB_KITS).spawn();
-        let hit = Hit::spell_damage(None, None, target, 25, DamageKind::Magical);
+        let hit = Hit::spell_damage(
+            None,
+            dotaoss_core::Credit::World,
+            target,
+            25,
+            DamageKind::Magical,
+        );
         // Frostbite deals 25 per beat. With 27% resistance, each beat takes 18.25 HP.
         let taken = stacked_damage(hit, None).mitigate(DamageKind::Magical, Fixed::ZERO, 2700);
         let start = Fixed::from_int(300);
@@ -4449,9 +4471,15 @@ mod tests {
     #[test]
     fn structure_attack_rounds_once_after_class_and_armor() {
         let target = World::new(&crate::game::systems::kit_calls::STUB_KITS).spawn();
-        let mut blow = Hit::spell_damage(None, None, target, 7, DamageKind::Physical)
-            .unamplified()
-            .with_effect(HitEffect::CreepBuildingAttack { class_pct: 70 });
+        let mut blow = Hit::spell_damage(
+            None,
+            dotaoss_core::Credit::World,
+            target,
+            7,
+            DamageKind::Physical,
+        )
+        .unamplified()
+        .with_effect(HitEffect::CreepBuildingAttack { class_pct: 70 });
         blow.attack = true;
         let taken =
             stacked_damage(blow, None).mitigate(DamageKind::Physical, Fixed::from_int(10), 0);
@@ -4463,9 +4491,15 @@ mod tests {
     #[test]
     fn structure_rounding_keeps_other_attack_effects() {
         let target = World::new(&crate::game::systems::kit_calls::STUB_KITS).spawn();
-        let mut hit = Hit::spell_damage(None, None, target, 7, DamageKind::Physical)
-            .unamplified()
-            .with_effect(HitEffect::Marksmanship);
+        let mut hit = Hit::spell_damage(
+            None,
+            dotaoss_core::Credit::World,
+            target,
+            7,
+            DamageKind::Physical,
+        )
+        .unamplified()
+        .with_effect(HitEffect::Marksmanship);
         hit.laid.structure_class_pct = Some(70);
         let taken =
             stacked_damage(hit, None).mitigate(DamageKind::Physical, Fixed::from_int(10), 0);
@@ -4519,7 +4553,8 @@ mod tests {
                         ),
                     );
                 }
-                let blow = Hit::spell_damage(None, None, target, 125, kind).unamplified();
+                let blow = Hit::spell_damage(None, dotaoss_core::Credit::World, target, 125, kind)
+                    .unamplified();
                 let mut triggers = Vec::new();
                 assert_eq!(
                     absorb_barriers(
@@ -4577,7 +4612,14 @@ mod tests {
             .put_raw(target, make_barrier(EffectId(2), BarrierKind::All, 100));
 
         // Physical spell bypasses PhysicalAttack and spends the universal barrier instead.
-        let spell = Hit::spell_damage(None, None, target, 60, DamageKind::Physical).unamplified();
+        let spell = Hit::spell_damage(
+            None,
+            dotaoss_core::Credit::World,
+            target,
+            60,
+            DamageKind::Physical,
+        )
+        .unamplified();
         let mut triggers = Vec::new();
         assert_eq!(
             absorb_barriers(

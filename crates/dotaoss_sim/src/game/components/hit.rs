@@ -1,6 +1,6 @@
 //! A blow on its way to being felt.
 
-use dotaoss_core::{AmpRule, Damage, DamageFlags, ItemPotency, SNAPSHOT_AMP, rules};
+use dotaoss_core::{AmpRule, Credit, Damage, DamageFlags, ItemPotency, SNAPSHOT_AMP, rules};
 use dotaoss_proto::{DamageKind, Inflictor, ItemId};
 
 use crate::engine::{Fnv, Specimen, StateHash};
@@ -92,17 +92,31 @@ impl AttackShare {
 }
 
 impl Hit {
-    /// A spell's blow with standard defaults, amplified by what its dealer has when it lands.
+    /// Attribution of this blow derived from its inflictor and attack/source provenance.
+    #[must_use]
+    pub const fn credit(&self) -> Credit {
+        let fallback = if self.attack {
+            Credit::Attack
+        } else if self.source.is_some() {
+            Credit::Body
+        } else {
+            Credit::World
+        };
+        Credit::from_option(self.inflictor, fallback)
+    }
+
+    /// A spell's blow with standard defaults, requiring explicit [`Credit`], amplified by what
+    /// its dealer has when it lands.
     pub fn spell_damage(
         source: Option<Entity>,
-        inflictor: Option<Inflictor>,
+        credit: Credit,
         target: Entity,
         amount: impl Into<Damage>,
         kind: DamageKind,
     ) -> Self {
         Self {
             source,
-            inflictor,
+            inflictor: credit.inflictor(),
             target,
             amount: amount.into(),
             kind,
@@ -131,11 +145,11 @@ impl Hit {
         }
     }
 
-    /// Damage that rides or splashes off an attack: no spell's, dealt at the attacker's outgoing
-    /// share as the attack itself is.
+    /// Damage that rides or splashes off an attack: no spell's, requiring explicit [`Credit`],
+    /// dealt at the attacker's outgoing share as the attack itself is.
     pub fn attack_bonus(
         source: Option<Entity>,
-        inflictor: Option<Inflictor>,
+        credit: Credit,
         target: Entity,
         amount: impl Into<Damage>,
         kind: DamageKind,
@@ -143,7 +157,7 @@ impl Hit {
     ) -> Self {
         Self {
             spell: false,
-            ..Self::spell_damage(source, inflictor, target, amount, kind).at_share(share_bp)
+            ..Self::spell_damage(source, credit, target, amount, kind).at_share(share_bp)
         }
     }
 
@@ -211,11 +225,11 @@ impl Hit {
         target: Entity,
         amount: impl Into<Damage>,
         kind: DamageKind,
-        inflictor: Option<Inflictor>,
+        credit: Credit,
     ) -> Self {
         Self {
             category: Category::Returned,
-            ..Self::reflection(Some(source), target, amount, kind, inflictor)
+            ..Self::reflection(Some(source), target, amount, kind, credit)
         }
     }
 
@@ -225,9 +239,9 @@ impl Hit {
         target: Entity,
         amount: impl Into<Damage>,
         kind: DamageKind,
-        inflictor: Option<Inflictor>,
+        credit: Credit,
     ) -> Self {
-        let mut hit = Self::spell_damage(source, inflictor, target, amount, kind)
+        let mut hit = Self::spell_damage(source, credit, target, amount, kind)
             .with_reactive()
             .unamplified();
         hit.spell = false;
@@ -245,7 +259,14 @@ impl Hit {
     ) -> Self {
         Self {
             proc_item: Some(item),
-            ..Self::attack_bonus(source, None, target, amount, DamageKind::Magical, share_bp)
+            ..Self::attack_bonus(
+                source,
+                Credit::Attack,
+                target,
+                amount,
+                DamageKind::Magical,
+                share_bp,
+            )
         }
         .unamplified()
     }
@@ -278,12 +299,12 @@ impl Hit {
     /// NO_SPELL_LIFESTEAL | IGNORES_BARRIERS`), mitigated by `kind` (e.g. MR for Magical).
     pub fn health_cost(
         source: Option<Entity>,
-        inflictor: Option<Inflictor>,
+        credit: Credit,
         target: Entity,
         amount: impl Into<Damage>,
         kind: DamageKind,
     ) -> Self {
-        let mut hit = Self::spell_damage(source, inflictor, target, amount, kind).with_flags(
+        let mut hit = Self::spell_damage(source, credit, target, amount, kind).with_flags(
             DamageFlags::HEALTH_COST
                 .union(DamageFlags::NON_LETHAL)
                 .union(DamageFlags::NO_SPELL_AMPLIFICATION)

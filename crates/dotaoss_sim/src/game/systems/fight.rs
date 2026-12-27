@@ -634,7 +634,7 @@ impl World {
         self.unit_died(UnitDied {
             victim: fallen,
             killer: credit.slayer(),
-            reincarnating: false,
+            fall: dotaoss_core::Fall::Death,
         });
         if let Some(k) = credited_hero.or(killer) {
             self.on_kill_goblins_greed(k, body);

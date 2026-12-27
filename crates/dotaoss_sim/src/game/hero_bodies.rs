@@ -9,7 +9,7 @@
 //!   (Decay, Duel, Track, Magic Stick, ...) treat as a hero;
 //! - [`World::upgrade_holder`]: the seat whose consumed Aghanim's and Moon Shard a body carries.
 
-use dotaoss_core::kind_def;
+use dotaoss_core::{Body, HeroTest, kind_def};
 use dotaoss_proto::{SlotId, UnitKind};
 
 use crate::game::{Def, Entity, HeroBodyRole, Seat, World};
@@ -77,10 +77,33 @@ impl World {
         )
     }
 
+    /// Projects `entity` into the pure [`Body`] facts consumed by [`dotaoss_core::is_hero`].
+    #[inline]
+    pub fn body_of(&self, entity: Entity) -> Option<Body> {
+        let raw_kind = *self.kind.get(entity)?;
+        let kind = if raw_kind != UnitKind::Hero && self.is_creep_hero(entity) {
+            UnitKind::CreepHero
+        } else {
+            raw_kind
+        };
+        Some(Body {
+            kind,
+            illusion: self.wears_illusion(entity),
+            real_hero_creep: self.is_spirit_bear(entity),
+        })
+    }
+
+    /// Evaluates [`dotaoss_core::is_hero`] (`Real`, `Considered`, or `Shaped`) for `entity`.
+    #[inline]
+    pub fn matches_hero(&self, entity: Entity, test: HeroTest) -> bool {
+        self.body_of(entity)
+            .is_some_and(|body| dotaoss_core::is_hero(body, test))
+    }
+
     /// Dota's `IsRealHero`: non-illusion hero bodies plus Lone Druid's Spirit Bear.
     #[inline]
     pub fn is_real_hero(&self, entity: Entity) -> bool {
-        self.is_non_illusion_hero(entity) || self.is_spirit_bear(entity)
+        self.matches_hero(entity, HeroTest::Real)
     }
 
     /// Dota's `IsConsideredHero`: hero bodies (including illusions) and creep-heroes.

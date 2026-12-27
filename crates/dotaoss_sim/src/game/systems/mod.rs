@@ -82,6 +82,8 @@ pub mod handling;
 pub mod hitting;
 pub mod hoodwink;
 pub mod hook;
+pub mod hooks;
+pub use hooks::{FallHook, HookStage, LandedHook, WorldHook, merged, merged_fall_hooks};
 pub mod huskar;
 pub mod illusion;
 pub mod jakiro;

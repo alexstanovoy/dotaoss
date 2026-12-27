@@ -376,7 +376,10 @@ impl World {
                         (Some(Inflictor::Ability(_)), _) => {
                             self.hits.push_back(crate::game::Hit::spell_damage(
                                 removed.source,
-                                removed.inflictor,
+                                dotaoss_core::Credit::from_option(
+                                    removed.inflictor,
+                                    dotaoss_core::Credit::World,
+                                ),
                                 unit,
                                 drop_damage,
                                 DamageKind::Magical,
@@ -646,7 +649,10 @@ impl World {
                     self.hits.push_back(
                         crate::game::Hit::spell_damage(
                             modifier.source,
-                            modifier.inflictor,
+                            dotaoss_core::Credit::from_option(
+                                modifier.inflictor,
+                                dotaoss_core::Credit::World,
+                            ),
                             entity,
                             total,
                             DamageKind::Magical,
@@ -819,7 +825,7 @@ impl World {
             {
                 let mut hit = crate::game::Hit::spell_damage(
                     modifier.source,
-                    inflictor,
+                    dotaoss_core::Credit::from_option(inflictor, dotaoss_core::Credit::World),
                     entity,
                     damage,
                     kind,
@@ -1435,8 +1441,14 @@ impl World {
     ) {
         let inflictor = Some(Inflictor::Ability(ability));
         self.hits.push_back(
-            crate::game::Hit::spell_damage(source, inflictor, target, amount, kind)
-                .with_origin(origin),
+            crate::game::Hit::spell_damage(
+                source,
+                dotaoss_core::Credit::from_option(inflictor, dotaoss_core::Credit::World),
+                target,
+                amount,
+                kind,
+            )
+            .with_origin(origin),
         );
     }
 
@@ -1494,7 +1506,13 @@ impl World {
         if amount <= 0 || self.is_spell_blocked(target, pierces_immunity) {
             return;
         }
-        let hit = crate::game::Hit::spell_damage(source, inflictor, target, amount, kind);
+        let hit = crate::game::Hit::spell_damage(
+            source,
+            dotaoss_core::Credit::from_option(inflictor, dotaoss_core::Credit::World),
+            target,
+            amount,
+            kind,
+        );
         self.hits.push_back(if pierces_immunity {
             hit.with_pierces_immunity(true)
         } else {
@@ -1515,7 +1533,7 @@ impl World {
         self.hits.push_back(
             crate::game::Hit::spell_damage(
                 source,
-                Some(Inflictor::Ability(ability)),
+                dotaoss_core::Credit::Ability(ability),
                 target,
                 amount,
                 kind,
@@ -1607,7 +1625,7 @@ impl World {
             .map_or(10_000, |h| h.hp.to_int().max(1).saturating_add(1000));
         let hit = crate::game::Hit::spell_damage(
             Some(caster),
-            Some(inflictor),
+            dotaoss_core::Credit::from_inflictor(inflictor),
             illusion,
             amt,
             DamageKind::Pure,
@@ -1802,7 +1820,7 @@ impl World {
             if burst > Fixed::ZERO {
                 self.hits.push_back(crate::game::Hit::spell_damage(
                     modifier.source,
-                    Some(Inflictor::Item(item)),
+                    dotaoss_core::Credit::Item(item),
                     entity,
                     burst,
                     DamageKind::Magical,

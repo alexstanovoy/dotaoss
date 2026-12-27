@@ -450,7 +450,7 @@ impl World {
         if spell.damage > 0 {
             let mut hit = Hit::spell_damage(
                 Some(wave.owner),
-                Some(Inflictor::Ability(spell.ability)),
+                dotaoss_core::Credit::Ability(spell.ability),
                 unit,
                 spell.damage,
                 spell.damage_kind,

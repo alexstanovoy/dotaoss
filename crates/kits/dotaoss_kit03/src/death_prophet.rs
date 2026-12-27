@@ -388,7 +388,13 @@ impl World {
                     let dmg = sp.on_hit(st, tpos, roll);
                     if dmg > Damage::ZERO {
                         let inf = Some(Inflictor::Ability(sp.ability()));
-                        let hit = Hit::spell_damage(Some(own), inf, t, dmg, Dk::Physical);
+                        let hit = Hit::spell_damage(
+                            Some(own),
+                            dotaoss_core::Credit::from_option(inf, dotaoss_core::Credit::World),
+                            t,
+                            dmg,
+                            Dk::Physical,
+                        );
                         self.hits.push_back(hit);
                     }
                 }

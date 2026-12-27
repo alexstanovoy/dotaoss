@@ -368,8 +368,14 @@ impl World {
         let dmg = dotaoss_core::heartstopper_tick_damage(max_hp, decay, bonus);
         if dmg > 0 {
             let inf = Some(Inflictor::Ability(Ab::HEARTSTOPPER_AURA));
-            let hit =
-                Hit::spell_damage(m.source, inf, entity, dmg, DamageKind::Magical).unamplified();
+            let hit = Hit::spell_damage(
+                m.source,
+                dotaoss_core::Credit::from_option(inf, dotaoss_core::Credit::World),
+                entity,
+                dmg,
+                DamageKind::Magical,
+            )
+            .unamplified();
             self.hits
                 .push_back(hit.with_removal(true).with_pierces_immunity(true));
         }

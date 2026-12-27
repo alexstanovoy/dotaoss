@@ -30,7 +30,7 @@ impl World {
             for unit in victims {
                 self.hits.push_back(Hit::spell_damage(
                     Some(zone.owner),
-                    Some(with),
+                    dotaoss_core::Credit::from_inflictor(with),
                     unit,
                     each,
                     zone.damage_kind,

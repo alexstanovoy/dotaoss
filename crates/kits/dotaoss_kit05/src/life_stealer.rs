@@ -748,7 +748,11 @@ impl World {
         link.attack_timer = link.attack_timer.saturating_sub(1);
         if link.attack_timer == 0 {
             link.attack_timer = self.infest_attack_interval(link.caster, usize::from(link.level));
-            self.perform_instant_attack(InstantAttackSpec::with_procs(link.caster, link.host));
+            self.perform_instant_attack(InstantAttackSpec::with_procs(
+                link.caster,
+                link.host,
+                dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::INFEST),
+            ));
         }
         link.remaining_ticks = link.remaining_ticks.saturating_sub(1);
         link.remaining_ticks == 0

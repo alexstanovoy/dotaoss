@@ -87,7 +87,7 @@ impl World {
             ) {
                 self.hits.push_back(Hit::spell_damage(
                     Some(wave.caster),
-                    Some(Inflictor::Ability(Ab::TINY_AVALANCHE)),
+                    dotaoss_core::Credit::Ability(Ab::TINY_AVALANCHE),
                     enemy,
                     wave.wave_damage,
                     Dk::Magical,
@@ -325,7 +325,7 @@ impl World {
             let enemy_dmg = if enemy == grabbed { base_dmg } else { land_dmg };
             self.hits.push_back(Hit::spell_damage(
                 Some(caster),
-                Some(Inflictor::Ability(Ab::TINY_TOSS)),
+                dotaoss_core::Credit::Ability(Ab::TINY_TOSS),
                 enemy,
                 enemy_dmg,
                 Dk::Magical,
@@ -367,7 +367,7 @@ impl World {
             for bldg in buildings {
                 self.hits.push_back(Hit::spell_damage(
                     Some(caster),
-                    Some(Inflictor::Ability(Ab::TINY_TOSS)),
+                    dotaoss_core::Credit::Ability(Ab::TINY_TOSS),
                     bldg,
                     bldg_dmg,
                     Dk::Magical,
@@ -637,12 +637,22 @@ impl World {
                     roll_damage: true,
                     bonus_flat_damage: bonus_damage,
                     can_miss: false,
-                    ..InstantAttackSpec::with_procs(proj.caster, enemy)
+                    ..InstantAttackSpec::with_procs(
+                        proj.caster,
+                        enemy,
+                        dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::TINY_TREE_GRAB),
+                    )
                 });
             } else {
                 self.hits.push_back(
-                    Hit::spell_damage(Some(proj.caster), inflictor, enemy, total_dmg, Dk::Physical)
-                        .unamplified(),
+                    Hit::spell_damage(
+                        Some(proj.caster),
+                        dotaoss_core::Credit::from_option(inflictor, dotaoss_core::Credit::World),
+                        enemy,
+                        total_dmg,
+                        Dk::Physical,
+                    )
+                    .unamplified(),
                 );
             }
             if let Some((slow_mod, slow_ticks)) = slow {
@@ -678,7 +688,7 @@ impl World {
                 self.hits.push_back(
                     Hit::spell_damage(
                         Some(attacker),
-                        Some(Inflictor::Ability(Ab::TINY_TREE_GRAB)),
+                        dotaoss_core::Credit::Ability(Ab::TINY_TREE_GRAB),
                         victim,
                         bonus_dmg,
                         Dk::Physical,
@@ -711,7 +721,7 @@ impl World {
                     self.hits.push_back(
                         Hit::spell_damage(
                             Some(attacker),
-                            Some(Inflictor::Ability(Ab::TINY_TREE_GRAB)),
+                            dotaoss_core::Credit::Ability(Ab::TINY_TREE_GRAB),
                             other,
                             splash_dmg,
                             Dk::Physical,

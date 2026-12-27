@@ -275,7 +275,7 @@ impl World {
         }
         let hit = Hit::spell_damage(
             Some(cast.owner),
-            Some(Inflictor::Ability(cast.ability)),
+            dotaoss_core::Credit::Ability(cast.ability),
             enemy,
             cast.damage,
             DamageKind::Magical,
@@ -458,7 +458,11 @@ impl World {
             self.perform_instant_attack_with_effect(
                 InstantAttackSpec {
                     projectile_speed: Some(rules::units(speed)),
-                    ..InstantAttackSpec::with_procs(by, target)
+                    ..InstantAttackSpec::with_procs(
+                        by,
+                        target,
+                        dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::FERVOR),
+                    )
                 },
                 HitEffect::FervorShard,
             );

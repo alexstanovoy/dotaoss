@@ -361,7 +361,7 @@ impl World {
         if damage > dotaoss_core::Damage::ZERO {
             let hit = Hit::spell_damage(
                 Some(caster),
-                Some(Inflictor::Ability(AbilityId::GREATER_BASH)),
+                dotaoss_core::Credit::Ability(AbilityId::GREATER_BASH),
                 target,
                 damage,
                 DamageKind::Magical,
@@ -653,7 +653,7 @@ impl World {
         if bonus_dmg > 0 {
             let hit = Hit::spell_damage(
                 Some(caster),
-                Some(Inflictor::Ability(ab)),
+                dotaoss_core::Credit::Ability(ab),
                 on,
                 bonus_dmg,
                 DamageKind::Magical,
@@ -1067,7 +1067,7 @@ impl World {
                 self.hits.push_back(
                     Hit::spell_damage(
                         Some(caster),
-                        Some(Inflictor::Ability(AbilityId::GREATER_BASH)),
+                        dotaoss_core::Credit::Ability(AbilityId::GREATER_BASH),
                         on,
                         dealt,
                         DamageKind::Magical,

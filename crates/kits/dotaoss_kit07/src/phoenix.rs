@@ -521,7 +521,7 @@ impl World {
     ) {
         let hit = dotaoss_sim::game::Hit::spell_damage(
             Some(caster),
-            Some(dotaoss_proto::Inflictor::Ability(ability)),
+            dotaoss_core::Credit::Ability(ability),
             target,
             amount,
             Dk::Magical,

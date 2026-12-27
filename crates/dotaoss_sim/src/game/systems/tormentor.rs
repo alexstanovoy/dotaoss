@@ -385,7 +385,7 @@ impl World {
             self.hits.push_back(
                 Hit::spell_damage(
                     Some(unit),
-                    inf,
+                    dotaoss_core::Credit::from_option(inf, dotaoss_core::Credit::World),
                     target,
                     Fixed { raw: share_raw },
                     DamageKind::Magical,
@@ -476,7 +476,7 @@ impl World {
             {
                 let mut kill = Hit::spell_damage(
                     Some(tormentor),
-                    inflictor,
+                    dotaoss_core::Credit::from_option(inflictor, dotaoss_core::Credit::World),
                     attacker,
                     hp,
                     dotaoss_proto::DamageKind::Pure,
@@ -504,7 +504,7 @@ impl World {
                         hero,
                         share,
                         blow.kind,
-                        inflictor,
+                        dotaoss_core::Credit::from_option(inflictor, dotaoss_core::Credit::Body),
                     ));
                 }
             }
@@ -518,7 +518,7 @@ impl World {
                         ill,
                         illusion_share,
                         blow.kind,
-                        inflictor,
+                        dotaoss_core::Credit::from_option(inflictor, dotaoss_core::Credit::Body),
                     ));
                 }
             }

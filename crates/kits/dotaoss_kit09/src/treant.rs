@@ -659,7 +659,7 @@ impl World {
             );
             self.hits.push_back(dotaoss_sim::game::Hit::spell_damage(
                 Some(cast.owner),
-                Some(Inflictor::Ability(Ab::NATURES_GRASP)),
+                dotaoss_core::Credit::Ability(Ab::NATURES_GRASP),
                 victim,
                 cast.damage,
                 Dk::Magical,

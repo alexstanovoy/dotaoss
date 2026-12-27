@@ -150,7 +150,7 @@ impl World {
                         reflected: impact.reflected,
                         ..Hit::spell_damage(
                             Some(proj.owner),
-                            Some(Inflictor::Ability(ability)),
+                            dotaoss_core::Credit::Ability(ability),
                             target,
                             impact.damage,
                             DamageKind::Magical,
@@ -247,7 +247,7 @@ impl World {
             reflected: self.running_reflected_cast(),
             ..Hit::spell_damage(
                 Some(caster),
-                Some(Inflictor::Ability(AbilityId::PURIFYING_FLAMES)),
+                dotaoss_core::Credit::Ability(AbilityId::PURIFYING_FLAMES),
                 on,
                 dmg,
                 DamageKind::Magical,
@@ -461,9 +461,12 @@ impl World {
                 spares: !has_lethal_damage,
                 ..Hit::spell_damage(
                     ledger.attacker.or(caster),
-                    ledger
-                        .inflictor
-                        .or(Some(Inflictor::Ability(AbilityId::FALSE_PROMISE))),
+                    dotaoss_core::Credit::from_option(
+                        ledger
+                            .inflictor
+                            .or(Some(Inflictor::Ability(AbilityId::FALSE_PROMISE))),
+                        dotaoss_core::Credit::World,
+                    ),
                     target,
                     Fixed {
                         raw: net.saturating_neg().min(i64::from(i32::MAX)) as i32,

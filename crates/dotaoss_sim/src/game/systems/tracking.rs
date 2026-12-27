@@ -853,12 +853,16 @@ impl World {
                             true_strike: true,
                             damage_override: Some(damage),
                             inflictor: Some(dotaoss_proto::Inflictor::Ability(ability)),
-                            ..super::strike::InstantAttackSpec::with_procs(proj.owner, victim)
+                            ..super::strike::InstantAttackSpec::with_procs(
+                                proj.owner,
+                                victim,
+                                dotaoss_core::Credit::Ability(ability),
+                            )
                         });
                     } else if damage > 0 || damage_fraction != 0 {
                         let mut hit = crate::game::Hit::spell_damage(
                             Some(proj.owner),
-                            Some(with),
+                            dotaoss_core::Credit::from_inflictor(with),
                             victim,
                             dotaoss_core::Damage::from_parts(damage, damage_fraction),
                             damage_kind,

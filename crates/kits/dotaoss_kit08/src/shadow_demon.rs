@@ -190,7 +190,7 @@ impl World {
                 self.hits.push_back(
                     Hit::spell_damage(
                         Some(link.caster),
-                        Some(Inflictor::Ability(Ab::DISSEMINATE)),
+                        dotaoss_core::Credit::Ability(Ab::DISSEMINATE),
                         enemy,
                         amount,
                         blow.kind,
@@ -329,7 +329,7 @@ impl World {
         self.hits.push_back(
             Hit::spell_damage(
                 source,
-                Some(Inflictor::Ability(Ab::SHADOW_POISON)),
+                dotaoss_core::Credit::Ability(Ab::SHADOW_POISON),
                 track.victim,
                 burst,
                 Dk::Magical,
@@ -550,7 +550,7 @@ impl World {
         self.hits.push_back(
             Hit::spell_damage(
                 Some(caster),
-                Some(Inflictor::Ability(Ab::SHADOW_POISON)),
+                dotaoss_core::Credit::Ability(Ab::SHADOW_POISON),
                 victim,
                 damage,
                 Dk::Magical,
@@ -602,7 +602,7 @@ impl World {
             self.hits.push_back(
                 Hit::spell_damage(
                     Some(entry.caster),
-                    Some(Inflictor::Ability(Ab::DEMONIC_PURGE)),
+                    dotaoss_core::Credit::Ability(Ab::DEMONIC_PURGE),
                     entry.target,
                     entry.end_amount,
                     Dk::Magical,

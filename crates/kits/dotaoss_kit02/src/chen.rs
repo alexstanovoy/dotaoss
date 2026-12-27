@@ -837,7 +837,7 @@ impl World {
         }
         let hit = dotaoss_sim::game::Hit::spell_damage(
             Some(proj.owner),
-            Some(Inflictor::Ability(AbilityId::MARTYRDOM)),
+            dotaoss_core::Credit::Ability(AbilityId::MARTYRDOM),
             on,
             Damage::from_parts(damage, frac),
             damage_kind,

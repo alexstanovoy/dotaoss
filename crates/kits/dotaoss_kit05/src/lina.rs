@@ -270,7 +270,7 @@ impl World {
                 for enemy in enemies {
                     self.hits.push_back(Hit::spell_damage(
                         Some(entry.caster),
-                        Some(Inflictor::Ability(AbilityId::LIGHT_STRIKE_ARRAY)),
+                        dotaoss_core::Credit::Ability(AbilityId::LIGHT_STRIKE_ARRAY),
                         enemy,
                         entry.damage,
                         DamageKind::Magical,

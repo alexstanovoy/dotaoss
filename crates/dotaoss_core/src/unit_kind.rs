@@ -9,11 +9,117 @@ pub mod disclosure {
     include!("disclosure.rs");
 }
 
-use dotaoss_proto::{AbilityId, HeroId, NeutralId, ProjectileModel, UnitKind};
+use dotaoss_proto::{AbilityId, HeroId, Inflictor, ItemId, NeutralId, ProjectileModel, UnitKind};
 
 use crate::{AttackClass, PriorityOrder, TargetClass, rules};
 
-/// The row of one kind of unit.
+/// Who counts as a hero. A rule names one of the three tests instead of comparing directly
+/// against `UnitKind::Hero`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HeroTest {
+    /// Heroes, clones, and Lone Druid's Spirit Bear (bounty charges, Consecrated Wraps, cleave).
+    Real,
+    /// Also Warlock's Golem, Brewlings, and Familiars (Linken's Sphere, Lotus Orb, lifesteal, BoT).
+    Considered,
+    /// Any hero body, illusions included.
+    Shaped,
+}
+
+/// Minimal body traits needed to answer [`is_hero`] without holding a world handle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Body {
+    pub kind: UnitKind,
+    pub illusion: bool,
+    pub real_hero_creep: bool,
+}
+
+/// Pure answer to Dota's `IsRealHero`, `IsConsideredHero`, and hero-shaped checks.
+#[must_use]
+pub const fn is_hero(body: Body, test: HeroTest) -> bool {
+    let hero = matches!(body.kind, UnitKind::Hero);
+    let creep_hero = matches!(body.kind, UnitKind::CreepHero);
+    match test {
+        HeroTest::Real => !body.illusion && (hero || (creep_hero && body.real_hero_creep)),
+        HeroTest::Considered => !body.illusion && (hero || creep_hero),
+        HeroTest::Shaped => hero,
+    }
+}
+
+/// Which form of an attack a rule inspects: Vengeful Spirit answers the two differently.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AttackForm {
+    /// Whether the attack launches a missile.
+    Missile,
+    /// Whether the attacker counts as ranged for item/mechanic scaling.
+    Counted,
+}
+
+/// Who or what a blow or instant attack is credited to. Non-default by design so no constructor
+/// silently drops attribution.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Credit {
+    /// An attack's own blow or attack-originated proc.
+    Attack,
+    /// Attributed to an ability.
+    Ability(AbilityId),
+    /// Attributed to an item.
+    Item(ItemId),
+    /// Attributed directly to a unit body without a specific spell or item.
+    Body,
+    /// Attributed to a map/world rule (or synthetic test blow).
+    World,
+}
+
+impl Credit {
+    /// Projects this credit onto the optional wire [`Inflictor`].
+    #[must_use]
+    pub const fn inflictor(self) -> Option<Inflictor> {
+        match self {
+            Self::Ability(id) => Some(Inflictor::Ability(id)),
+            Self::Item(id) => Some(Inflictor::Item(id)),
+            Self::Attack | Self::Body | Self::World => None,
+        }
+    }
+
+    /// Converts a known [`Inflictor`] into its corresponding [`Credit`].
+    #[must_use]
+    pub const fn from_inflictor(inflictor: Inflictor) -> Self {
+        match inflictor {
+            Inflictor::Ability(id) => Self::Ability(id),
+            Inflictor::Item(id) => Self::Item(id),
+            Inflictor::MapRule(_) => Self::World,
+        }
+    }
+
+    /// Converts an optional [`Inflictor`] into [`Credit`], requiring an explicit `fallback`.
+    #[must_use]
+    pub const fn from_option(inflictor: Option<Inflictor>, fallback: Self) -> Self {
+        match inflictor {
+            Some(inflictor) => Self::from_inflictor(inflictor),
+            None => fallback,
+        }
+    }
+}
+
+/// What kind of fall a unit underwent when reduced to zero health.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fall {
+    /// A true death (bounty, respawn timer, post-death hooks).
+    Death,
+    /// The unit is reincarnating where it fell rather than dying.
+    Reincarnating(Rebirth),
+}
+
+/// What triggers a unit's reincarnation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rebirth {
+    /// Aegis of the Immortal (or equivalent reincarnation item).
+    Aegis,
+    /// A spell such as Wraith King's Reincarnation.
+    Spell,
+}
+
+/// What a kind of unit is, by its kind alone: one row per [`UnitKind`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KindDef {
     /// The kind the row is for: its place in [`UNIT_KINDS`].
@@ -415,4 +521,96 @@ pub fn projectile_model(
         UnitKind::CreepNeutral => ProjectileModel::Neutral(neutral?),
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod hit_seam_tests {
+    use super::*;
+
+    fn body(kind: UnitKind, illusion: bool, real_hero_creep: bool) -> Body {
+        Body {
+            kind,
+            illusion,
+            real_hero_creep,
+        }
+    }
+
+    #[test]
+    fn bear_is_real_hero_golem_is_considered_and_illusion_is_shaped_only() {
+        let hero = body(UnitKind::Hero, false, false);
+        let illusion = body(UnitKind::Hero, true, false);
+        let bear = body(UnitKind::CreepHero, false, true);
+        let golem = body(UnitKind::CreepHero, false, false);
+        let creep = body(UnitKind::CreepMelee, false, false);
+
+        assert_eq!(
+            [
+                is_hero(hero, HeroTest::Real),
+                is_hero(hero, HeroTest::Considered),
+                is_hero(hero, HeroTest::Shaped),
+            ],
+            [true, true, true]
+        );
+        assert_eq!(
+            [
+                is_hero(illusion, HeroTest::Real),
+                is_hero(illusion, HeroTest::Considered),
+                is_hero(illusion, HeroTest::Shaped),
+            ],
+            [false, false, true]
+        );
+        assert_eq!(
+            [
+                is_hero(bear, HeroTest::Real),
+                is_hero(bear, HeroTest::Considered),
+                is_hero(bear, HeroTest::Shaped),
+            ],
+            [true, true, false]
+        );
+        assert_eq!(
+            [
+                is_hero(golem, HeroTest::Real),
+                is_hero(golem, HeroTest::Considered),
+                is_hero(golem, HeroTest::Shaped),
+            ],
+            [false, true, false]
+        );
+        assert_eq!(
+            [
+                is_hero(creep, HeroTest::Real),
+                is_hero(creep, HeroTest::Considered),
+                is_hero(creep, HeroTest::Shaped),
+            ],
+            [false, false, false]
+        );
+    }
+
+    #[test]
+    fn credit_and_fall_preserve_explicit_attribution_and_rebirth_kind() {
+        assert_eq!(
+            Credit::Ability(AbilityId::MIST_COIL).inflictor(),
+            Some(Inflictor::Ability(AbilityId::MIST_COIL))
+        );
+        assert_eq!(
+            Credit::Item(ItemId::HEART).inflictor(),
+            Some(Inflictor::Item(ItemId::HEART))
+        );
+        assert_eq!(Credit::Attack.inflictor(), None);
+        assert_eq!(Credit::Body.inflictor(), None);
+        assert_eq!(Credit::World.inflictor(), None);
+        assert_eq!(Credit::from_option(None, Credit::Attack), Credit::Attack);
+        assert_eq!(
+            Credit::from_option(
+                Some(Inflictor::Ability(AbilityId::MIST_COIL)),
+                Credit::World
+            ),
+            Credit::Ability(AbilityId::MIST_COIL)
+        );
+        assert_ne!(AttackForm::Missile, AttackForm::Counted);
+        assert_ne!(
+            Fall::Reincarnating(Rebirth::Aegis),
+            Fall::Reincarnating(Rebirth::Spell)
+        );
+        assert_ne!(Fall::Death, Fall::Reincarnating(Rebirth::Aegis));
+    }
 }

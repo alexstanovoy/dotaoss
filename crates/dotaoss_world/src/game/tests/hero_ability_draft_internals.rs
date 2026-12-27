@@ -124,7 +124,8 @@ mod faceless_void {
             SlotId::of::<0>(),
             dotaoss_proto::ItemId::SKULL_BASHER,
         );
-        let attack = crate::game::InstantAttackSpec::with_procs(f.hero, f.foe);
+        let attack =
+            crate::game::InstantAttackSpec::with_procs(f.hero, f.foe, dotaoss_core::Credit::Attack);
         let bash_procs = |world: &mut World| {
             (0..20)
                 .filter(|_| {

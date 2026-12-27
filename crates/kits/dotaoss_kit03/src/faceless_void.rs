@@ -621,7 +621,11 @@ impl World {
                 );
                 self.perform_instant_attack(InstantAttackSpec {
                     hit_effect: dotaoss_sim::game::HitEffect::TimeLockFollowUp { depth: dl.depth },
-                    ..InstantAttackSpec::with_procs(dl.attacker, dl.target)
+                    ..InstantAttackSpec::with_procs(
+                        dl.attacker,
+                        dl.target,
+                        dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::TIME_LOCK),
+                    )
                 });
             }
         }

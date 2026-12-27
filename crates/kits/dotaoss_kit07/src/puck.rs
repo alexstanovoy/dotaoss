@@ -257,7 +257,11 @@ impl World {
             })
             .collect();
         for victim in victims {
-            self.perform_instant_attack(InstantAttackSpec::with_procs(caster, victim));
+            self.perform_instant_attack(InstantAttackSpec::with_procs(
+                caster,
+                victim,
+                dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::PHASE_SHIFT),
+            ));
         }
     }
 
@@ -426,7 +430,11 @@ impl World {
             self.perform_instant_attack(InstantAttackSpec {
                 projectile_origin: Some(coil.center),
                 projectile_speed,
-                ..InstantAttackSpec::with_procs(coil.owner, coil.target)
+                ..InstantAttackSpec::with_procs(
+                    coil.owner,
+                    coil.target,
+                    dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::DREAM_COIL),
+                )
             });
         }
     }

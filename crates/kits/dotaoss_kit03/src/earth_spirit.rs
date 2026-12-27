@@ -1240,7 +1240,7 @@ impl World {
         self.hits.push_back(
             Hit::spell_damage(
                 Some(clock.source),
-                Some(Inflictor::Ability(AbilityId::MAGNETIZE)),
+                dotaoss_core::Credit::Ability(AbilityId::MAGNETIZE),
                 clock.unit,
                 share,
                 DamageKind::Magical,

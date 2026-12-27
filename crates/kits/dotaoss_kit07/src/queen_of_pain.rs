@@ -421,7 +421,13 @@ impl World {
             return;
         }
         let with = Some(Inflictor::Ability(AbilityId::SONIC_WAVE));
-        let hit = Hit::spell_damage(source, with, target, amount, DamageKind::Pure);
+        let hit = Hit::spell_damage(
+            source,
+            dotaoss_core::Credit::from_option(with, dotaoss_core::Credit::World),
+            target,
+            amount,
+            DamageKind::Pure,
+        );
         self.hits
             .push_back(hit.with_pierces(true).with_pierces_immunity(true));
     }

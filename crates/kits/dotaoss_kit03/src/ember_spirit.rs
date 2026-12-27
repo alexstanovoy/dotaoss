@@ -193,7 +193,11 @@ impl World {
                 )),
                 item_potency: Some(dotaoss_core::ItemPotency::from_percent(effectiveness as u8)),
                 bonus_flat_damage: bonus,
-                ..InstantAttackSpec::with_procs(caster, victim)
+                ..InstantAttackSpec::with_procs(
+                    caster,
+                    victim,
+                    dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::SLEIGHT_OF_FIST),
+                )
             });
             self.ember_spirit.sleights[pos_idx].next_slash_tick = self.tick + interval;
         } else {

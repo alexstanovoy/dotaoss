@@ -727,7 +727,7 @@ impl World {
         };
         let mut hit = dotaoss_sim::game::Hit::spell_damage(
             Some(sw.caster),
-            Some(Inflictor::Ability(Ab::INK_SWELL)),
+            dotaoss_core::Credit::Ability(Ab::INK_SWELL),
             victim,
             damage * (100 + bonus) / 100,
             Dk::Magical,

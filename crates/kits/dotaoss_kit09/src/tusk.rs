@@ -292,8 +292,14 @@ impl World {
         let push_len = self.lv_int(caster, &WALRUS_KICK_V.push_length, 0);
 
         let inflictor = Inflictor::Ability(Ab::WALRUS_KICK);
-        let hit = Hit::spell_damage(Some(caster), Some(inflictor), on, damage, Dk::Magical)
-            .with_pierces_immunity(true);
+        let hit = Hit::spell_damage(
+            Some(caster),
+            dotaoss_core::Credit::from_inflictor(inflictor),
+            on,
+            damage,
+            Dk::Magical,
+        )
+        .with_pierces_immunity(true);
         self.hits.push_back(hit);
 
         let from = dotaoss_core::resolve_vector_cast(target, |_| Some(uc.to))
@@ -369,7 +375,11 @@ impl World {
             bonus_flat_damage: bonus_dmg,
             min_crit_pct: crit_mult,
             reveal_attacker: true,
-            ..InstantAttackSpec::with_procs(caster, on)
+            ..InstantAttackSpec::with_procs(
+                caster,
+                on,
+                dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::WALRUS_PUNCH),
+            )
         });
         self.set_orb_attack_cooldown(caster);
         self.apply_walrus_punch_control(caster, on, air_ticks);
@@ -755,7 +765,7 @@ impl World {
                     // `other` invulnerable inside their own Snowball (Dota 7.42a build 6997).
                     let hit = Hit::spell_damage(
                         Some(ball.owner),
-                        Some(Inflictor::Ability(Ab::SNOWBALL)),
+                        dotaoss_core::Credit::Ability(Ab::SNOWBALL),
                         other,
                         dmg,
                         Dk::Magical,

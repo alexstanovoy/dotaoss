@@ -92,11 +92,17 @@ fn damage_source_classification_and_positive_hostile_harm_seam() {
         assert_eq!(f.world.classify_damage_source(source, f.hero), class);
     }
 
-    let hit = Hit::spell_damage(Some(f.foe), None, f.hero, 50, DamageKind::Magical)
-        .at_share(10_000)
-        .with_reflected(true)
-        .with_spares(true)
-        .with_no_lifesteal(true);
+    let hit = Hit::spell_damage(
+        Some(f.foe),
+        dotaoss_core::Credit::World,
+        f.hero,
+        50,
+        DamageKind::Magical,
+    )
+    .at_share(10_000)
+    .with_reflected(true)
+    .with_spares(true)
+    .with_no_lifesteal(true);
     assert!(hit.reflected && hit.spares && hit.no_lifesteal);
 
     let landed = sample_landed(Some(f.foe), f.hero, f.pos(f.hero));

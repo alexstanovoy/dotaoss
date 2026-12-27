@@ -99,7 +99,11 @@ impl World {
             damage_override: Some(scaled),
             bonus_flat_damage: base_dmg,
             reveal_attacker: false,
-            ..InstantAttackSpec::with_procs(owner, on)
+            ..InstantAttackSpec::with_procs(
+                owner,
+                on,
+                dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::STIFLING_DAGGER),
+            )
         });
     }
 
@@ -254,8 +258,13 @@ impl World {
                 }
                 if dmg > 0 {
                     let inf = Some(Inflictor::Ability(Ab::FAN_OF_KNIVES));
-                    let mut hit =
-                        Hit::spell_damage(Some(ring.owner), inf, enemy, dmg, DamageKind::Physical);
+                    let mut hit = Hit::spell_damage(
+                        Some(ring.owner),
+                        dotaoss_core::Credit::from_option(inf, dotaoss_core::Credit::World),
+                        enemy,
+                        dmg,
+                        DamageKind::Physical,
+                    );
                     hit.pierces_immunity = true;
                     self.hits.push_back(hit);
                 }

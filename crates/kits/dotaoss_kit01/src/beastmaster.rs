@@ -263,7 +263,7 @@ impl World {
         );
         let primary_hit = Hit::spell_damage(
             Some(caster),
-            Some(Inflictor::Ability(AbilityId::PRIMAL_ROAR)),
+            dotaoss_core::Credit::Ability(AbilityId::PRIMAL_ROAR),
             uc.target,
             damage,
             DamageKind::Magical,
@@ -620,7 +620,7 @@ impl World {
             self.hits.push_back(
                 Hit::spell_damage(
                     Some(axe.owner),
-                    Some(Inflictor::Ability(AbilityId::WILD_AXES)),
+                    dotaoss_core::Credit::Ability(AbilityId::WILD_AXES),
                     enemy,
                     axe.damage,
                     DamageKind::Magical,

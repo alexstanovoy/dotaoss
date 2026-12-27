@@ -1,7 +1,8 @@
 //! Passive reincarnation and item-expiry recovery, selected by catalogue rules.
 use super::fight::FallenBody;
+use super::hooks::{FallHook, HookPlace, HookStage, merged_fall_hooks};
 use crate::game::{Entity, Modifier, World};
-use dotaoss_core::{ModifierKind, item_def, rules};
+use dotaoss_core::{Fall, ModifierKind, item_def, rules};
 use dotaoss_proto::{ItemId, Vec2};
 
 /// A unit brought down, told while it still stands with its place, modifiers and bag.
@@ -10,32 +11,95 @@ pub struct UnitDied<'a> {
     pub victim: &'a FallenBody,
     /// The hero its fall is credited to, or else whoever struck it down.
     pub killer: Option<Entity>,
-    /// Whether an Aegis or Reincarnation raises it where it fell. That is a kill to whoever feeds
-    /// on kills and no death to the victim's side: it pays no bounty and waits for no respawn.
-    pub reincarnating: bool,
+    /// Whether this fall is a permanent death or a reincarnation (by Aegis or spell).
+    pub fall: Fall,
 }
 
+impl UnitDied<'_> {
+    /// Whether an Aegis or spell reincarnation raises the fallen unit where it fell.
+    #[must_use]
+    pub const fn is_reincarnating(&self) -> bool {
+        matches!(self.fall, Fall::Reincarnating(_))
+    }
+}
+
+fn hook_windrunner_kill_credit(world: &mut World, died: UnitDied<'_>) {
+    world.on_unit_death_windrunner(died.victim.body);
+}
+
+fn hook_phantom_assassin_kill_credit(world: &mut World, died: UnitDied<'_>) {
+    world.on_hero_death_phantom_assassin(died.victim, died.killer);
+}
+
+fn hook_vengefulspirit_kill_credit(world: &mut World, died: UnitDied<'_>) {
+    world.mark_retribution_on_fall(died.victim, died.killer);
+}
+
+fn hook_legion_commander_after_death(world: &mut World, died: UnitDied<'_>) {
+    world.on_unit_death_legion_commander(died.victim);
+}
+
+fn hook_drow_ranger_after_death(world: &mut World, died: UnitDied<'_>) {
+    world.on_unit_death_drow_ranger(died.victim.body);
+}
+
+fn hook_muerta_after_death(world: &mut World, died: UnitDied<'_>) {
+    world.on_hero_death_muerta(died.victim, died.killer);
+}
+
+const KILL_CREDIT_HOOKS: &[FallHook] = &[
+    FallHook {
+        stage: HookStage::KillCredit,
+        place: HookPlace::First,
+        run: hook_windrunner_kill_credit,
+    },
+    FallHook {
+        stage: HookStage::KillCredit,
+        place: HookPlace::Second,
+        run: hook_phantom_assassin_kill_credit,
+    },
+    FallHook {
+        stage: HookStage::KillCredit,
+        place: HookPlace::Third,
+        run: hook_vengefulspirit_kill_credit,
+    },
+];
+
+const AFTER_DEATH_HOOKS: &[FallHook] = &[
+    FallHook {
+        stage: HookStage::AfterDeath,
+        place: HookPlace::First,
+        run: hook_legion_commander_after_death,
+    },
+    FallHook {
+        stage: HookStage::AfterDeath,
+        place: HookPlace::Second,
+        run: hook_drow_ranger_after_death,
+    },
+    FallHook {
+        stage: HookStage::AfterDeath,
+        place: HookPlace::Third,
+        run: hook_muerta_after_death,
+    },
+];
+
+static FALL_HOOKS: [FallHook; 6] = merged_fall_hooks(&[KILL_CREDIT_HOOKS, AFTER_DEATH_HOOKS]);
+
 impl World {
-    /// Tells the kits of a fall: all of those that answer to any, and unless the fallen rises
-    /// again those that answer to a death for good.
+    /// Tells the kits of a fall in compile-time ordered stages: [`HookStage::KillCredit`] hooks
+    /// answer every fall (death or reincarnation), while [`HookStage::AfterDeath`] hooks answer
+    /// permanent deaths only.
     pub fn unit_died(&mut self, died: UnitDied<'_>) {
-        let UnitDied {
-            victim,
-            killer,
-            reincarnating,
-        } = died;
-        for body in victim.bodies() {
+        for body in died.victim.bodies() {
             self.end_effects_anchored_on(body);
         }
-        self.on_unit_death_windrunner(victim.body);
-        self.on_hero_death_phantom_assassin(victim, killer);
-        self.mark_retribution_on_fall(victim, killer);
-        if reincarnating {
-            return;
+        for hook in FALL_HOOKS {
+            match hook.stage {
+                HookStage::KillCredit => (hook.run)(self, died),
+                HookStage::AfterDeath if !died.is_reincarnating() => (hook.run)(self, died),
+                _ => {}
+            }
         }
-        self.on_unit_death_legion_commander(victim);
-        self.on_unit_death_drow_ranger(victim.body);
-        self.on_hero_death_muerta(victim, killer);
     }
 
     /// The reincarnating item (Aegis) that would bring `unit` back now: its seat, place, slot
@@ -61,13 +125,13 @@ impl World {
 
     pub fn begin_reincarnation(&mut self, fallen: &FallenBody, killer: Option<Entity>) -> bool {
         let unit = fallen.root;
-        if !self.reincarnation_ready(unit) {
+        let Some(rebirth) = self.rebirth_of(unit) else {
             return false;
-        }
+        };
         self.unit_died(UnitDied {
             victim: fallen,
             killer,
-            reincarnating: true,
+            fall: Fall::Reincarnating(rebirth),
         });
         if self.try_wk_reincarnation(unit) {
             return true;

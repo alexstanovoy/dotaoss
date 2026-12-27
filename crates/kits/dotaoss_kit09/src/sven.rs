@@ -271,7 +271,7 @@ impl World {
             self.hits.push_back(
                 Hit::spell_damage(
                     Some(proj.owner),
-                    Some(with),
+                    dotaoss_core::Credit::from_inflictor(with),
                     other,
                     damage,
                     DamageKind::Magical,

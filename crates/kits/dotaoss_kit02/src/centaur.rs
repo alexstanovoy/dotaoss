@@ -106,7 +106,7 @@ impl World {
         // Non-lethal Magical self-damage (cannot kill Centaur).
         let mut self_hit = Hit::spell_damage(
             Some(caster),
-            Some(Inflictor::Ability(Ab::DOUBLE_EDGE)),
+            dotaoss_core::Credit::Ability(Ab::DOUBLE_EDGE),
             caster,
             raw_dmg,
             Dk::Magical,

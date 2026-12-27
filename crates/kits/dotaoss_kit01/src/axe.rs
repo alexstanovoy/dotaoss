@@ -262,7 +262,7 @@ impl World {
             self.hits.push_back(
                 dotaoss_sim::game::Hit::spell_damage(
                     Some(axe),
-                    Some(Inflictor::Ability(AbilityId::COUNTER_HELIX)),
+                    dotaoss_core::Credit::Ability(AbilityId::COUNTER_HELIX),
                     enemy,
                     damage,
                     DamageKind::Pure,

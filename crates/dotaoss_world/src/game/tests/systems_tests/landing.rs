@@ -80,7 +80,13 @@ fn shield_left(world: &World, on: Entity) -> Option<i32> {
 
 fn spell(source: Entity, target: Entity, amount: i32, kind: DamageKind) -> Hit {
     let inflictor = Some(Inflictor::Ability(AbilityId::DRAGON_SLAVE));
-    Hit::spell_damage(Some(source), inflictor, target, amount, kind)
+    Hit::spell_damage(
+        Some(source),
+        dotaoss_core::Credit::from_option(inflictor, dotaoss_core::Credit::World),
+        target,
+        amount,
+        kind,
+    )
 }
 
 /// Lands one blow at once.

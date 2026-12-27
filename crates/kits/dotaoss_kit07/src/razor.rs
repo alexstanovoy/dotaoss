@@ -225,7 +225,7 @@ impl World {
         for v in foes {
             let mut hit = Hit::spell_damage(
                 Some(rz),
-                Some(Inflictor::Ability(ab)),
+                dotaoss_core::Credit::Ability(ab),
                 v,
                 dmg,
                 DamageKind::Magical,
@@ -540,7 +540,13 @@ impl World {
                 target,
                 Modifier::new(kind, Some(caster), inf, Some(dt.max(1))).with_pierces_immunity(true),
             );
-            let blow = Hit::spell_damage(Some(caster), inf, target, dmg, DamageKind::Physical);
+            let blow = Hit::spell_damage(
+                Some(caster),
+                dotaoss_core::Credit::from_option(inf, dotaoss_core::Credit::World),
+                target,
+                dmg,
+                DamageKind::Physical,
+            );
             self.hits.push_back(blow.with_pierces(true));
         }
     }

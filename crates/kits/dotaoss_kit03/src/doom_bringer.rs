@@ -471,7 +471,7 @@ impl World {
         {
             self.hits.push_back(dotaoss_sim::game::Hit::spell_damage(
                 Some(caster),
-                Some(Inflictor::Ability(AbilityId::LVL_PAIN)),
+                dotaoss_core::Credit::Ability(AbilityId::LVL_PAIN),
                 enemy,
                 damage,
                 DamageKind::Magical,

@@ -82,7 +82,7 @@ impl World {
         if init_dmg > 0 {
             let hit = Hit::spell_damage(
                 Some(caster),
-                Some(Inflictor::Ability(Ab::RUPTURE)),
+                dotaoss_core::Credit::Ability(Ab::RUPTURE),
                 on,
                 init_dmg,
                 Dk::Pure,
@@ -327,7 +327,7 @@ impl World {
                     tr.accum_milli %= 1000;
                     let hit = Hit::spell_damage(
                         Some(tr.caster),
-                        Some(Inflictor::Ability(Ab::RUPTURE)),
+                        dotaoss_core::Credit::Ability(Ab::RUPTURE),
                         tr.target,
                         dmg,
                         Dk::Pure,

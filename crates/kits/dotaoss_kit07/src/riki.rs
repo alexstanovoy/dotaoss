@@ -245,7 +245,11 @@ impl World {
             damage_override: dmg,
             bonus_flat_damage: bonus,
             reveal_attacker: true,
-            ..dotaoss_sim::game::systems::strike::InstantAttackSpec::with_procs(caster, target)
+            ..dotaoss_sim::game::systems::strike::InstantAttackSpec::with_procs(
+                caster,
+                target,
+                dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::TRICKS_OF_THE_TRADE),
+            )
         });
     }
 

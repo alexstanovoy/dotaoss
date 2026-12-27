@@ -2,7 +2,7 @@
 //! Cold Feet, Ice Vortex, Chilling Touch, Bone Chill (innate), Ice Blast, and Ice Blast Release.
 
 use dotaoss_core::{ModifierKind as Mk, rules};
-use dotaoss_proto::{AbilityId as Ab, DamageKind as Dk, Fixed, Inflictor, Team, Vec2};
+use dotaoss_proto::{AbilityId as Ab, DamageKind as Dk, Fixed, Team, Vec2};
 
 use super::cadence::{beats, period_of};
 use crate::engine::{Entity, Specimen, StateHash};
@@ -147,7 +147,7 @@ pub fn ice_blast_shatter(
     Some(
         Hit::spell_damage(
             credit.or(held.source),
-            Some(Inflictor::Ability(Ab::ICE_BLAST)),
+            dotaoss_core::Credit::Ability(Ab::ICE_BLAST),
             target,
             hp.to_int() + 1,
             Dk::Pure,

@@ -51,7 +51,7 @@ impl World {
             let pulse_dmg = Damage::whole(base_dps).saturating_add(share).ratio(1, 2);
             let hit = Hit::spell_damage(
                 Some(zone.owner),
-                Some(with),
+                dotaoss_core::Credit::from_inflictor(with),
                 unit,
                 pulse_dmg,
                 zone.damage_kind,
@@ -560,7 +560,7 @@ impl World {
             self.hits.push_back(
                 Hit::spell_damage(
                     Some(bh.caster),
-                    Some(Inflictor::Ability(Ab::BLACK_HOLE)),
+                    dotaoss_core::Credit::Ability(Ab::BLACK_HOLE),
                     victim,
                     damage as i32,
                     Dk::Pure,

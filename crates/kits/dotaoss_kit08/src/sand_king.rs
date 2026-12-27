@@ -7,7 +7,7 @@ use dotaoss_core::{
     rules,
 };
 use dotaoss_proto::RelocationCause;
-use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Team, Vec2};
+use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Team, Vec2};
 use dotaoss_sim::engine::TeardownPolicy;
 use dotaoss_sim::game::systems::sand_king::{
     ActiveEpicenter, ActiveSandStorm, BurrowstrikeTrail, EpicenterShardTimer,
@@ -92,7 +92,7 @@ impl World {
                 fires_at: self.tick.saturating_add(air_ticks),
                 on_fire: Some(Hit::spell_damage(
                     Some(caster),
-                    Some(Inflictor::Ability(ab)),
+                    dotaoss_core::Credit::Ability(ab),
                     e,
                     damage,
                     DamageKind::Magical,
@@ -327,7 +327,11 @@ impl World {
             damage_scale_bp: damage_scale as u16,
             item_potency: Some(STINGER_ITEM_POTENCY),
             reveal_attacker: true,
-            ..InstantAttackSpec::with_procs(caster, v)
+            ..InstantAttackSpec::with_procs(
+                caster,
+                v,
+                dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::SCORPION_STRIKE),
+            )
         });
         let slow = self
             .laid_stat(EffectId::SCORPION_STRIKE_SLOW, caster, idx)
@@ -403,7 +407,7 @@ impl World {
             if e != fallen {
                 self.hits.push_back(Hit::spell_damage(
                     Some(caster),
-                    Some(Inflictor::Ability(AbilityId::CAUSTIC_FINALE)),
+                    dotaoss_core::Credit::Ability(AbilityId::CAUSTIC_FINALE),
                     e,
                     dmg,
                     DamageKind::Magical,
@@ -486,7 +490,7 @@ impl World {
             if damage > 0 {
                 self.hits.push_back(Hit::spell_damage(
                     Some(caster),
-                    Some(Inflictor::Ability(AbilityId::EPICENTER)),
+                    dotaoss_core::Credit::Ability(AbilityId::EPICENTER),
                     e,
                     damage,
                     DamageKind::Magical,
@@ -570,7 +574,7 @@ impl World {
                 self.hits.push_back(
                     Hit::spell_damage(
                         Some(st.owner),
-                        Some(Inflictor::Ability(AbilityId::SAND_STORM)),
+                        dotaoss_core::Credit::Ability(AbilityId::SAND_STORM),
                         e,
                         beat_dmg,
                         DamageKind::Magical,

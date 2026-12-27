@@ -1008,8 +1008,13 @@ impl World {
         kind: dotaoss_proto::DamageKind,
         inflictor: Option<Inflictor>,
     ) {
-        self.hits
-            .push_back(Hit::spell_damage(source, inflictor, target, amount, kind));
+        self.hits.push_back(Hit::spell_damage(
+            source,
+            dotaoss_core::Credit::from_option(inflictor, dotaoss_core::Credit::World),
+            target,
+            amount,
+            kind,
+        ));
     }
 
     /// As [`World::push_hit`], leaving out a blow that deals nothing.
@@ -1053,8 +1058,13 @@ impl World {
         kind: dotaoss_proto::DamageKind,
         inflictor: Option<Inflictor>,
     ) {
-        self.hits
-            .push_back(Hit::reflection(source, target, amount, kind, inflictor));
+        self.hits.push_back(Hit::reflection(
+            source,
+            target,
+            amount,
+            kind,
+            dotaoss_core::Credit::from_option(inflictor, dotaoss_core::Credit::Body),
+        ));
     }
 
     /// Non-lethal reflection, used by Queen of Pain's Scream of Pain self-reflection.
@@ -1066,7 +1076,13 @@ impl World {
         kind: dotaoss_proto::DamageKind,
         inflictor: Option<Inflictor>,
     ) {
-        self.push_sparing_hit(Hit::reflection(source, target, amount, kind, inflictor));
+        self.push_sparing_hit(Hit::reflection(
+            source,
+            target,
+            amount,
+            kind,
+            dotaoss_core::Credit::from_option(inflictor, dotaoss_core::Credit::Body),
+        ));
     }
 
     /// Lays on the queue a spell's blow of `kind` that never takes the last point
@@ -1079,7 +1095,13 @@ impl World {
         kind: dotaoss_proto::DamageKind,
         inflictor: Option<Inflictor>,
     ) {
-        self.push_sparing_hit(Hit::spell_damage(source, inflictor, target, amount, kind));
+        self.push_sparing_hit(Hit::spell_damage(
+            source,
+            dotaoss_core::Credit::from_option(inflictor, dotaoss_core::Credit::World),
+            target,
+            amount,
+            kind,
+        ));
     }
 
     /// Queues non-lethal damage.
@@ -1101,7 +1123,14 @@ impl World {
         let share_bp = self.outgoing_damage_amp_bp(source, kind);
         self.hits.push_back(Hit {
             category,
-            ..Hit::attack_bonus(source, inflictor, target, amount, kind, share_bp)
+            ..Hit::attack_bonus(
+                source,
+                dotaoss_core::Credit::from_option(inflictor, dotaoss_core::Credit::Attack),
+                target,
+                amount,
+                kind,
+                share_bp,
+            )
         });
     }
 
@@ -1117,7 +1146,14 @@ impl World {
     ) -> Hit {
         let share_bp = self.outgoing_damage_amp_bp(Some(by), kind);
         let inflictor = Some(Inflictor::Ability(ability));
-        Hit::attack_bonus(Some(by), inflictor, on, amount, kind, share_bp)
+        Hit::attack_bonus(
+            Some(by),
+            dotaoss_core::Credit::from_option(inflictor, dotaoss_core::Credit::Attack),
+            on,
+            amount,
+            kind,
+            share_bp,
+        )
     }
 
     /// Lays a blow on the queue with an effect on top of its damage, which
@@ -1132,7 +1168,14 @@ impl World {
         inflictor: Option<Inflictor>,
     ) {
         self.hits.push_back(
-            Hit::spell_damage(source, inflictor, target, amount, kind).with_effect(effect),
+            Hit::spell_damage(
+                source,
+                dotaoss_core::Credit::from_option(inflictor, dotaoss_core::Credit::World),
+                target,
+                amount,
+                kind,
+            )
+            .with_effect(effect),
         );
     }
 

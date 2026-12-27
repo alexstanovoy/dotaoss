@@ -2,7 +2,7 @@
 //! Retaliate, Work Horse & Hitch a Ride (Scepter), Stampede, and Horsepower (innate).
 
 use dotaoss_core::ModFlags;
-use dotaoss_proto::{AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor};
+use dotaoss_proto::{AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed};
 
 use crate::engine::Entity;
 use crate::game::{Hit, World};
@@ -21,7 +21,7 @@ impl crate::game::Retaliation {
     pub fn blow(self, attacker: Entity) -> Hit {
         let mut back = Hit::spell_damage(
             Some(self.holder),
-            Some(Inflictor::Ability(Ab::RETALIATE)),
+            dotaoss_core::Credit::Ability(Ab::RETALIATE),
             attacker,
             self.damage,
             Dk::Physical,

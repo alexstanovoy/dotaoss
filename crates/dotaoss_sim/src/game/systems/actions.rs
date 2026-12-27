@@ -3164,7 +3164,7 @@ impl World {
             proc_item: swing.crit_item,
             ..Hit::attack_bonus(
                 Some(attacker),
-                swing.inflictor,
+                dotaoss_core::Credit::from_option(swing.inflictor, dotaoss_core::Credit::Attack),
                 on,
                 swing.damage,
                 if magical {

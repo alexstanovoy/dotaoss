@@ -360,7 +360,11 @@ impl World {
                 damage_scale_bp: channel.damage_pct.saturating_mul(100),
                 bonus_flat_damage: channel.searing_bonus,
                 roll_damage: true,
-                ..InstantAttackSpec::with_procs(channel.caster, target)
+                ..InstantAttackSpec::with_procs(
+                    channel.caster,
+                    target,
+                    dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::BURNING_BARRAGE),
+                )
             });
         }
         wave.position = next;
@@ -502,7 +506,7 @@ impl World {
             bonus_flat_damage: bonus_damage,
             roll_damage: true,
             projectile_speed: speed,
-            ..InstantAttackSpec::with_procs(by, targets[index])
+            ..InstantAttackSpec::with_procs(by, targets[index], dotaoss_core::Credit::Attack)
         });
     }
 

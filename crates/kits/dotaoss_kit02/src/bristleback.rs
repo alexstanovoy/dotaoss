@@ -185,7 +185,7 @@ impl World {
             .min(max_dmg);
         let mut hit = dotaoss_sim::game::Hit::spell_damage(
             Some(caster),
-            Some(Inflictor::Ability(Ab::QUILL_SPRAY)),
+            dotaoss_core::Credit::Ability(Ab::QUILL_SPRAY),
             victim,
             dmg,
             Dk::Physical,

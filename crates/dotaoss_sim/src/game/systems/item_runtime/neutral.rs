@@ -1513,7 +1513,7 @@ impl World {
                 {
                     let mut hit = Hit::spell_damage(
                         p.source,
-                        Some(Inflictor::Item(PROPHETS_PENDULUM)),
+                        dotaoss_core::Credit::Item(PROPHETS_PENDULUM),
                         p.entity,
                         Fixed { raw: dmg },
                         DamageKind::Pure,
@@ -1657,7 +1657,7 @@ impl World {
             for foe in self.enemy_area_targets(carrier, at, Radius::aoe(radius), false) {
                 self.hits.push_back(Hit::spell_damage(
                     Some(carrier),
-                    Some(Inflictor::Item(GIANTS_RING)),
+                    dotaoss_core::Credit::Item(GIANTS_RING),
                     foe,
                     trample,
                     DamageKind::Magical,
@@ -1806,8 +1806,14 @@ impl World {
         // The struck takes the bonus as part of the attack, whatever the attacker's spell
         // amplification; the splash is a spell's (Dota 7.42a, build 7029: at 31 % its 18 are 23).
         let share_bp = self.outgoing_damage_amp_bp(by, kind);
-        self.hits
-            .push_back(Hit::attack_bonus(by, with, victim, bonus, kind, share_bp));
+        self.hits.push_back(Hit::attack_bonus(
+            by,
+            dotaoss_core::Credit::from_option(with, dotaoss_core::Credit::Attack),
+            victim,
+            bonus,
+            kind,
+            share_bp,
+        ));
         let share = |amount: i32| (i64::from(amount.max(0)) * splash_pct / 100) as i32;
         let attack_splash = dealt.ratio(splash_pct, 100).health();
         let magic_splash = share(bonus);
@@ -1828,8 +1834,13 @@ impl World {
                         crate::game::Category::Plain,
                     );
                 }
-                self.hits
-                    .push_back(Hit::spell_damage(by, with, foe, magic_splash, kind));
+                self.hits.push_back(Hit::spell_damage(
+                    by,
+                    dotaoss_core::Credit::from_option(with, dotaoss_core::Credit::World),
+                    foe,
+                    magic_splash,
+                    kind,
+                ));
             }
         }
     }
@@ -1853,7 +1864,7 @@ impl World {
         let share_bp = self.outgoing_damage_amp_bp(Some(attacker), DamageKind::Magical);
         self.hits.push_back(Hit::attack_bonus(
             Some(attacker),
-            Some(Inflictor::Item(HEAVY_BLADE)),
+            dotaoss_core::Credit::Item(HEAVY_BLADE),
             victim,
             rider,
             DamageKind::Magical,
@@ -1886,7 +1897,11 @@ impl World {
             damage_scale_bp: scale_bp,
             projectile_speed,
             inflictor: Some(Inflictor::Item(DEFIANT_SHELL)),
-            ..crate::game::systems::strike::InstantAttackSpec::with_procs(defender, attacker)
+            ..crate::game::systems::strike::InstantAttackSpec::with_procs(
+                defender,
+                attacker,
+                dotaoss_core::Credit::Item(DEFIANT_SHELL),
+            )
         });
     }
 
@@ -2141,7 +2156,7 @@ impl World {
                 self.hits.push_back(
                     Hit::spell_damage(
                         Some(caster),
-                        Some(Inflictor::Item(CONJURERS_CATALYST)),
+                        dotaoss_core::Credit::Item(CONJURERS_CATALYST),
                         foe,
                         damage,
                         DamageKind::Magical,

@@ -110,7 +110,7 @@ impl World {
             self.hits.push_back(
                 crate::game::Hit::spell_damage(
                     Some(chain.source),
-                    Some(chain.inflictor),
+                    dotaoss_core::Credit::from_inflictor(chain.inflictor),
                     next,
                     chain.damage,
                     chain.damage_kind,
@@ -400,6 +400,7 @@ impl World {
             self.perform_instant_attack(super::strike::InstantAttackSpec::with_procs(
                 owner,
                 pull.target,
+                dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::GRAPPLING_CLAW),
             ));
         }
     }
