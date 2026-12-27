@@ -517,7 +517,7 @@ fn give_bear_item(
     s.unit(bear).at(saved).hold();
 }
 
-/// Live 7029: Battle Fury cleave off Spirit Bear deals 60% hero-tier cleave (same as off a hero),
+/// Parity contract (code audit): Battle Fury cleave off Spirit Bear deals 60% hero-tier cleave (same as off a hero),
 /// not 40% creep-tier cleave (`strike.rs:2408` checks `UnitKind::Hero` instead of `is_real_hero`).
 #[test]
 #[ignore = "pv3 RED: R4-006 Battle Fury cleave off Spirit Bear uses 40% creep tier instead of 60% hero tier (strike.rs:2408)"]
@@ -571,14 +571,14 @@ fn battle_fury_cleave_off_spirit_bear_uses_hero_tier_60_percent() {
         .total();
     assert!(cleave_creep > 0, "control: cleave off creep must land");
 
-    // Live 7029: 60% hero cleave / 40% creep cleave = ~1.45x (dotaoss uses 40% for both -> ~0.96x).
+    // Expected parity: 60% hero cleave / 40% creep cleave = ~1.45x (dotaoss uses 40% for both -> ~0.96x).
     assert!(
         cleave_bear * 100 >= cleave_creep * 135,
         "Battle Fury cleave off Spirit Bear must use 60% hero tier (~1.45x creep), got bear={cleave_bear} vs creep={cleave_creep}"
     );
 }
 
-/// Live 7029: attack lifesteal off Spirit Bear and Warlock Golem heals at 100% hero rate (25% with
+/// Parity contract (code audit): attack lifesteal off Spirit Bear and Warlock Golem heals at 100% hero rate (25% with
 /// Satanic), not 60% creep penalty (15%) (`strike.rs:2479` checks `UnitKind::Hero`).
 #[test]
 #[ignore = "pv3 RED: R4-007 attack lifesteal off Spirit Bear and Warlock Golem uses 60% creep rate instead of 100% hero rate (strike.rs:2479)"]
@@ -651,7 +651,7 @@ fn attack_lifesteal_off_spirit_bear_and_warlock_golem_uses_hero_rate() {
     );
 }
 
-/// Live 7029: Gnoll Assassin Envenomed Weapon lasts 2.0s (hero duration) on Spirit Bear, not 20.0s
+/// Parity contract (code audit): Gnoll Assassin Envenomed Weapon lasts 2.0s (hero duration) on Spirit Bear, not 20.0s
 /// creep duration (`strike.rs:2755` checks `UnitKind::Hero`).
 #[test]
 #[ignore = "pv3 RED: R4-008 Gnoll Assassin Envenomed Weapon lasts 20s creep duration instead of 2s hero duration on Spirit Bear (strike.rs:2755)"]
@@ -690,7 +690,7 @@ fn gnoll_envenomed_weapon_lasts_hero_duration_2s_on_spirit_bear() {
     );
 }
 
-/// Live 7029: Lotus Orb Echo Shell and Linken's Sphere transfer target both allied Spirit Bear and
+/// Parity contract (code audit): Lotus Orb Echo Shell and Linken's Sphere transfer target both allied Spirit Bear and
 /// allied Warlock Golem (`item_runtime/spell_shields.rs:31` checks `!self.is_hero(on)`).
 #[test]
 #[ignore = "pv3 RED: R4-009 Lotus Orb and Linken's Sphere transfer reject allied Spirit Bear and Warlock Golem (spell_shields.rs:31)"]
@@ -752,7 +752,7 @@ fn lotus_orb_and_linkens_sphere_transfer_to_allied_bear_and_golem() {
     );
 }
 
-/// Live 7029: Spirit Vessel / Urn carried by Spirit Bear gains 2 death charges when a nearby enemy
+/// Parity contract (code audit): Spirit Vessel / Urn carried by Spirit Bear gains 2 death charges when a nearby enemy
 /// hero dies (`item_runtime/charges.rs:198` checks `!self.is_non_illusion_hero(holder)`).
 #[test]
 #[ignore = "pv3 RED: R4-010 Spirit Vessel carried by Spirit Bear gains 0 death charges on enemy hero death (charges.rs:198)"]
@@ -785,7 +785,7 @@ fn spirit_vessel_carried_by_spirit_bear_gains_death_charges() {
     );
 }
 
-/// Live 7029: Consecrated Wraps carried by Spirit Bear triggers its auto-barrier on enemy hero
+/// Parity contract (code audit): Consecrated Wraps carried by Spirit Bear triggers its auto-barrier on enemy hero
 /// damage (`item_runtime/charges.rs:277` checks `!self.is_non_illusion_hero(blow.target)`).
 #[test]
 #[ignore = "pv3 RED: R4-011 Consecrated Wraps carried by Spirit Bear never triggers auto-barrier on enemy hero damage (charges.rs:277)"]
@@ -819,7 +819,7 @@ fn consecrated_wraps_carried_by_spirit_bear_triggers_barrier_on_hero_damage() {
     );
 }
 
-/// Live 7029: a ground Essence Distiller bottle latches onto an enemy Spirit Bear within 450u
+/// Parity contract (code audit): a ground Essence Distiller bottle latches onto an enemy Spirit Bear within 450u
 /// (`item_runtime/charges.rs:372` checks `!self.is_non_illusion_hero(other)`).
 #[test]
 #[ignore = "pv3 RED: R4-012 ground Essence Distiller bottle never latches onto enemy Spirit Bear (charges.rs:372)"]
@@ -856,7 +856,7 @@ fn ground_essence_distiller_latches_onto_enemy_spirit_bear() {
     );
 }
 
-/// Live 7029: Moon Shard can be consumed onto an allied Spirit Bear independently of Lone Druid
+/// Parity contract (code audit): Moon Shard can be consumed onto an allied Spirit Bear independently of Lone Druid
 /// (`item_runtime/active.rs:115` checks `!self.is_non_illusion_hero(on)`).
 #[test]
 #[ignore = "pv3 RED: R4-013 Moon Shard cannot be consumed onto allied Spirit Bear (active.rs:115)"]
@@ -924,7 +924,7 @@ fn conjurers_catalyst_deals_hero_tier_80_damage_to_spirit_bear() {
         ));
 }
 
-/// Live 7029: Phylactery carried by Spirit Bear procs when Spirit Bear casts Shard Fetch onto an
+/// Parity contract (code audit): Phylactery carried by Spirit Bear procs when Spirit Bear casts Shard Fetch onto an
 /// enemy hero (`item_runtime/attacks.rs:565` checks `!self.is_non_illusion_hero(caster)`).
 #[test]
 #[ignore = "pv3 RED: R4-015 Phylactery carried by Spirit Bear fails to proc on Shard Fetch (item_runtime/attacks.rs:565)"]
@@ -961,7 +961,7 @@ fn phylactery_carried_by_spirit_bear_procs_on_shard_fetch() {
         ));
 }
 
-/// Live 7029: Spirit Vessel and Urn of Shadows can target both enemy/allied Spirit Bear and
+/// Parity contract (code audit): Spirit Vessel and Urn of Shadows can target both enemy/allied Spirit Bear and
 /// Warlock Golem (`item_runtime.rs:102` checks `UnitTargets::HERO && !self.is_hero(on)`).
 #[test]
 #[ignore = "pv3 RED: R4-016 Spirit Vessel and Urn reject Spirit Bear and Warlock Golem targets (item_runtime.rs:102)"]
@@ -1067,7 +1067,7 @@ fn skypiercer_riposte_accelerates_cd_near_enemy_spirit_bear_and_golem() {
         ));
 }
 
-/// Live 7029: Courier `transfer_items_to_other_player` delivers shareable items to an allied
+/// Parity contract (code audit): Courier `transfer_items_to_other_player` delivers shareable items to an allied
 /// Spirit Bear (`courier.rs:286` checks `UnitKind::Hero`).
 #[test]
 #[ignore = "pv3 RED: R4-018 courier transfer-to-ally rejects allied Spirit Bear (courier.rs:286)"]
@@ -1117,7 +1117,7 @@ fn courier_transfer_items_to_other_player_accepts_allied_spirit_bear() {
     );
 }
 
-/// Live 7029: Shadow Amulet, Psychic Headband, and Mana Draught reach Creep-Heroes (Spirit Bear &
+/// Unit contract: Shadow Amulet, Psychic Headband, and Mana Draught reach Creep-Heroes (Spirit Bear &
 /// Warlock Golem) on both server and client admission (`order_rules.rs:584` `item_reaches_kind`).
 #[test]
 #[ignore = "pv3 RED: R4-019 order_rules::item_reaches_kind rejects UnitKind::CreepHero for Shadow Amulet, Psychic Headband, and Mana Draught (order_rules.rs:584)"]
@@ -1139,7 +1139,7 @@ fn order_rules_item_reaches_kind_accepts_creep_hero_for_amulet_draught_and_headb
     );
 }
 
-/// Live 7029: ally-cast Healing Salve, Clarity, and Enchanted Mango target allied Spirit Bear
+/// Parity contract (code audit): ally-cast Healing Salve, Clarity, and Enchanted Mango target allied Spirit Bear
 /// (and Salve targets allied Warlock Golem; `order_rules.rs:605` `takes_ally_use` matches only `UnitKind::Hero`).
 #[test]
 #[ignore = "pv3 RED: R4-020 ally consumables (Salve/Clarity/Mango) reject allied Spirit Bear and Warlock Golem (order_rules.rs:605)"]
@@ -1215,7 +1215,7 @@ fn ally_consumables_salve_clarity_mango_can_target_spirit_bear_and_golem() {
     );
 }
 
-/// Live 7029: Boots of Travel 2 targets wire-projected `UnitKind::CreepHero` (Spirit Bear &
+/// Unit contract: Boots of Travel 2 targets wire-projected `UnitKind::CreepHero` (Spirit Bear &
 /// Warlock Golem) while Travel 1 refuses them (`order_rules.rs:626` `travel_boots_target_kind`).
 #[test]
 #[ignore = "pv3 RED: R4-021 order_rules::travel_boots_target_kind(2, CreepHero) returns false, causing client admission drift on Bear and Golem (order_rules.rs:626)"]
@@ -1226,11 +1226,11 @@ fn travel_boots_target_kind_matches_creep_hero_tier_2_requirement() {
     );
     assert!(
         dotaoss_core::travel_boots_target_kind(2, UnitKind::CreepHero),
-        "Boots of Travel 2 must accept CreepHero (matches server & live 7029)"
+        "Boots of Travel 2 must accept CreepHero (matches server rule)"
     );
 }
 
-/// Live 7029: Polliwog Charm mends allied Spirit Bear and Warlock Golem (`order_rules.rs:636`
+/// Unit contract: Polliwog Charm mends allied Spirit Bear and Warlock Golem (`order_rules.rs:636`
 /// `is_mendable_unit` returns `false` for wire-projected `UnitKind::CreepHero`).
 #[test]
 #[ignore = "pv3 RED: R4-022 order_rules::is_mendable_unit(CreepHero) returns false, causing client admission to reject Polliwog Charm on Bear and Golem (order_rules.rs:636)"]
@@ -1241,7 +1241,7 @@ fn is_mendable_unit_accepts_wire_creep_hero_for_polliwog_charm() {
     );
 }
 
-/// Live 7029: `Reach::Heroes` auras (Crimson Guard active, Crella's Crozier aura) reach Spirit
+/// Parity contract (code audit): `Reach::Heroes` auras (Crimson Guard active, Crella's Crozier aura) reach Spirit
 /// Bear (`aura.rs:521` checks `UnitKind::Hero`).
 #[test]
 #[ignore = "pv3 RED: R4-023 Reach::Heroes auras (Crimson Guard active and Crella's Crozier aura) skip Spirit Bear (aura.rs:521)"]
@@ -1340,7 +1340,7 @@ fn attacking_enemy_spirit_bear_breaks_tranquil_boots() {
         .assert_eq(std::time::Duration::ZERO);
 }
 
-/// Live 7029: Crella's Crozier active movement speed steal affects enemy Spirit Bear and Warlock
+/// Parity contract (code audit): Crella's Crozier active movement speed steal affects enemy Spirit Bear and Warlock
 /// Golem (`support.rs:513` checks `UnitKind::Hero`).
 #[test]
 #[ignore = "pv3 RED: R4-025 Crella's Crozier active MS steal skips enemy Spirit Bear and Warlock Golem (support.rs:513)"]
@@ -1393,7 +1393,7 @@ fn crellas_crozier_active_ms_steal_affects_enemy_spirit_bear_and_golem() {
     );
 }
 
-/// Live 7029: Boots of Travel 1 cannot teleport to an allied Warlock Golem (all Creep-Heroes
+/// Parity contract (code audit): Boots of Travel 1 cannot teleport to an allied Warlock Golem (all Creep-Heroes
 /// require Boots of Travel 2; `teleport.rs:110` only guards Spirit Bear).
 #[test]
 #[ignore = "pv3 RED: R4-026 Boots of Travel 1 illegally teleports to allied Warlock Golem (teleport.rs:110)"]
@@ -1427,7 +1427,7 @@ fn travel_boots_tier_1_cannot_teleport_to_allied_warlock_golem() {
     );
 }
 
-/// Live 7029: Spirit Bear clearing a neutral camp within 1200u (with Lone Druid far away) counts
+/// Parity contract (code audit): Spirit Bear clearing a neutral camp within 1200u (with Lone Druid far away) counts
 /// as an allied RealHero and auto-awards Madstone instead of dropping a ground bundle
 /// (`neutral_crafting.rs:180` checks `self.is_hero(unit)`).
 #[test]

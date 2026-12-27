@@ -563,7 +563,7 @@ fn buyer_quote_matches_availability_with_zero_allocs() {
     assert_eq!(blink_free.availability, PurchaseAvailability::Available);
 }
 
-/// Live 7029: Invoker receives +1 bonus ability point at levels 6, 12, and 18 (7 at L6, 14 at L12,
+/// Unit contract: Invoker receives +1 bonus ability point at levels 6, 12, and 18 (7 at L6, 14 at L12,
 /// 21 at L18, 33 at L30); `dotaoss_client::unspent_points` (`unit_queries.rs:23`) omits these bonus
 /// points and undercounts Invoker's unspent points by up to 3.
 #[test]

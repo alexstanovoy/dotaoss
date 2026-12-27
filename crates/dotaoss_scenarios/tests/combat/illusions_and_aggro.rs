@@ -888,7 +888,7 @@ fn helm_of_the_dominator_creep_auto_attacks_nearby_enemy_without_orders() {
     );
 }
 
-/// Live 7029: illusions ignore ALL flat `PHYSICAL_ARMOR_BONUS`
+/// Parity contract (code audit): illusions ignore ALL flat `PHYSICAL_ARMOR_BONUS`
 /// modifiers — both positive AND negative (e.g. Desolator `-6`, Corrosive Haze `-20`), while still
 /// taking base-armor percentage modifiers (`stats/mod.rs:3520` `kept()` uses `bonus.min(0)`).
 #[test]

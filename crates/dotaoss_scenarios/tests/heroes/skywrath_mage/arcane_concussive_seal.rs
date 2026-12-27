@@ -163,10 +163,13 @@ fn arcane_bolt_lotus_reflection_uses_reflector_int() {
     s.observe_damage_since(m, foe)
         .by(Ab::ARCANE_BOLT)
         .assert_eq(299);
-    // Reflected bolt uses Axe's 18 INT (177 raw, 94 past magic resistance, 43 past the Scion barrier of 51).
+    // Reflected bolt uses Axe's 18 INT (177 raw, 94 past magic resistance, 43-44 past the Scion barrier of 51).
     s.observe_damage_since(m, sky)
         .by(Ab::ARCANE_BOLT)
-        .assert_eq(43);
+        .assert_in(Interval::data(
+            "reflected Arcane Bolt past magic resistance and Scion barrier (43 live rounding, 44 exact fraction)",
+            43..=44,
+        ));
 }
 
 #[test]

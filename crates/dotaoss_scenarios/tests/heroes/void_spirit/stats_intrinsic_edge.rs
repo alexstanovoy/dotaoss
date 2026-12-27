@@ -97,7 +97,7 @@ fn void_spirit_exact_fractional_growth_at_l6_l11_and_l21() {
     ));
 }
 
-/// Live 7029: Void Spirit's Manta illusions inherit Intrinsic Edge secondary
+/// Parity contract (code audit): Void Spirit's Manta illusions inherit Intrinsic Edge secondary
 /// attribute scaling (`stats/mod.rs:3730` gates it on `!illusion`).
 #[test]
 #[ignore = "pv3 RED: R4-051 Void Spirit Manta illusion loses Intrinsic Edge attribute scaling (stats/mod.rs:3730)"]

@@ -1144,3 +1144,46 @@ fn structure_destroyed_event_reports_kind_lane_tier_and_ranged() {
         Some((Uk::Tower, Some(rules::LANE_MID), Some(1), None))
     );
 }
+
+/// Parity contract (code audit): Tier 4 towers receive `+4` Barracks Reinforcement armor per
+/// standing allied barracks (`systems/stats/mod.rs:1766`, 21 base + 24 = 45 with all 6 standing).
+/// When an allied barracks falls, `finish_falls` (`systems/fight.rs:406`) calls `ensure_stats`
+/// on each allied Tier 4 tower, but `dirty_stats.rs::needs_stat_settlement` and
+/// `collect_global_stat_changes` never track standing barracks count, leaving Tier 4 cached armor
+/// stale at `45` instead of `41` (and tripping `assert_ensured_stats` under invariant checks).
+#[test]
+#[ignore = "pv3 RED: R4-095 Tier 4 tower Barracks Reinforcement armor stays stale at 45 after allied barracks dies (dirty_stats.rs:182)"]
+fn tier4_tower_drops_barracks_reinforcement_armor_when_allied_barracks_falls() {
+    let (mut s, [striker, _ally, enemy]) = bounty_trio();
+    for tier in 1..=3 {
+        let t = s.tower(striker, Team::Dire, rules::LANE_MID, tier);
+        s.hero(striker).destroy(t);
+    }
+    let t4s = s.tier4_towers(enemy, Team::Dire);
+    assert_eq!(t4s.len(), 2, "control: both Dire Tier 4 towers exist");
+    let t4 = t4s[0];
+    assert_eq!(
+        s.try_unit_view_for(enemy, t4)
+            .expect("Dire T4 visible to Dire")
+            .armor,
+        Fixed::from_int(45),
+        "control: Tier 4 tower starts at 21 base + 6*4 Barracks Reinforcement = 45 armor"
+    );
+
+    let rax = s.barracks(striker, Team::Dire, rules::LANE_MID, false);
+    let rpos = s.unit_view(rax).pos;
+    s.create_creeps(striker, false, offset(rpos, -250, -250));
+    s.hero(striker).at(offset(rpos, -300, -300));
+    s.wait_until(1.s(), "backdoor drops", |s| !has_backdoor(s, striker, rax));
+    s.hero(striker).attack(rax);
+    s.wait_gone_within(rax, 15.s());
+    s.advance(100.ms());
+
+    assert_eq!(
+        s.try_unit_view_for(enemy, t4)
+            .expect("Dire T4 visible to Dire")
+            .armor,
+        Fixed::from_int(41),
+        "Tier 4 tower must settle to 21 base + 5*4 = 41 armor once a Dire barracks falls"
+    );
+}

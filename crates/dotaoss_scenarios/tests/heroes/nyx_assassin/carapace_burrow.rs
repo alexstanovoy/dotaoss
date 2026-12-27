@@ -368,7 +368,7 @@ fn burrow_allows_casting_while_rooted_extends_dagon_range_and_keeps_scarab_on_da
         .assert_true();
 }
 
-/// Live 7029: Nyx Assassin's Manta illusions inherit Scarab Metabolism bonus move speed
+/// Parity contract (code audit): Nyx Assassin's Manta illusions inherit Scarab Metabolism bonus move speed
 /// (`stats/mod.rs:1975` gates it on `!self.illusion`).
 #[test]
 #[ignore = "pv3 RED: R4-048 Nyx Assassin Manta illusion loses Scarab Metabolism move speed bonus (stats/mod.rs:1975)"]

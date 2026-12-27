@@ -553,3 +553,102 @@ fn dotaoss_bug_wandering_waters_bonus_is_added_after_percentage_slows() {
             fixed!(146.5585)..=fixed!(146.5587),
         ));
 }
+
+/// Live 7029: a player-controlled hero ordered `MoveToPosition` onto a stationary lane creep
+/// walks straight up to the `bound + bound + 1` Hero-Creep separation boundary:
+/// - Standard hero (bound 24, Axe) into Melee Creep (bound 16): live 7029 stops at `41u`
+///   (`dotaoss` stops at `85u`, `+44u` short).
+/// - Standard hero (bound 24, Sven) into Ranged Creep (bound 8): live 7029 stops at `33u`
+///   (`dotaoss` stops at `51u`, `+18u` short).
+/// - Small hero (bound 8, Monkey King) into Melee Creep (bound 16): live 7029 stops at `25u`
+///   (`dotaoss` stops at `50u`, `+25u` short).
+///
+/// `Body::separation_distance` (`game/bodies.rs:40`) already models the `bound + bound` formula
+/// (`40/32/24u`), but `walk.rs::round_plan` / `walk_nowhere` (`game/systems/walk.rs:1254`)
+/// rasterizes stationary creeps onto the 64u GridNav grid as structures and terminates the route
+/// short of the actual body separation boundary.
+#[test]
+#[ignore = "pv3 RED: R4-096 Hero walking into stationary lane creep stops at 85/51/50u in walk.rs instead of live 41/33/25u bound+bound+1 (walk.rs:1254)"]
+fn hero_creep_move_to_stops_at_live_bound_separation() {
+    use dotaoss_proto::{CreepTier, UnitKind};
+    use dotaoss_testkit::Interval;
+
+    let axe_creep_pos = arena_offset(200, 0);
+    let sven_creep_pos = arena_offset(200, 200);
+    let mk_creep_pos = arena_offset(200, -200);
+
+    let (mut s, [axe, sven, mk]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .at(arena_offset(0, 0))
+            .facing(axe_creep_pos)
+            .passive(),
+        Seat::rad(HeroId::SVEN)
+            .at(arena_offset(0, 200))
+            .facing(sven_creep_pos)
+            .passive(),
+        Seat::rad(HeroId::MONKEY_KING)
+            .at(arena_offset(0, -200))
+            .facing(mk_creep_pos)
+            .passive(),
+    ])
+    .build();
+
+    let _melee_axe = s.spawn_demo_lane_creep(
+        axe,
+        Team::Radiant,
+        UnitKind::CreepMelee,
+        CreepTier::Normal,
+        axe_creep_pos,
+    );
+    let _ranged_sven = s.spawn_demo_lane_creep(
+        sven,
+        Team::Radiant,
+        UnitKind::CreepRanged,
+        CreepTier::Normal,
+        sven_creep_pos,
+    );
+    let _melee_mk = s.spawn_demo_lane_creep(
+        mk,
+        Team::Radiant,
+        UnitKind::CreepMelee,
+        CreepTier::Normal,
+        mk_creep_pos,
+    );
+    s.advance(100.ms());
+
+    s.hero(axe).move_to(axe_creep_pos);
+    s.hero(sven).move_to(sven_creep_pos);
+    s.hero(mk).move_to(mk_creep_pos);
+    s.advance(1.5.s());
+
+    // Live 7029 stops at 41u (24 + 16 + 1), 33u (24 + 8 + 1), and 25u (8 + 16 + 1).
+    let axe_pos = s.observe(axe).pos;
+    axe_pos.assert_outside(axe_creep_pos, fixed!(39));
+    axe_pos.assert_within(
+        axe_creep_pos,
+        Interval::data(
+            "Axe (bound 24) vs Melee Creep (bound 16) stops at 41u",
+            fixed!(0)..=fixed!(43),
+        ),
+    );
+
+    let sven_pos = s.observe(sven).pos;
+    sven_pos.assert_outside(sven_creep_pos, fixed!(31));
+    sven_pos.assert_within(
+        sven_creep_pos,
+        Interval::data(
+            "Sven (bound 24) vs Ranged Creep (bound 8) stops at 33u",
+            fixed!(0)..=fixed!(35),
+        ),
+    );
+
+    let mk_pos = s.observe(mk).pos;
+    mk_pos.assert_outside(mk_creep_pos, fixed!(23));
+    mk_pos.assert_within(
+        mk_creep_pos,
+        Interval::data(
+            "Monkey King (bound 8) vs Melee Creep (bound 16) stops at 25u",
+            fixed!(0)..=fixed!(27),
+        ),
+    );
+}

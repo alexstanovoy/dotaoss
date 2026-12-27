@@ -251,7 +251,7 @@ fn savants_last_recast_starts_the_whole_cooldown() {
         .assert_in(Interval::data("5s, just begun", 4.8.s()..=5.s()));
 }
 
-/// Live 7029: Pugna's Manta illusions inherit Oblivion Savant's destroyed-tower spell
+/// Parity contract (code audit): Pugna's Manta illusions inherit Oblivion Savant's destroyed-tower spell
 /// amplification (`stats/mod.rs:577` gates it on `!wearer.illusion`).
 #[test]
 #[ignore = "pv3 RED: R4-045 Pugna Manta illusion loses Oblivion Savant tower spell amp (stats/mod.rs:577)"]
@@ -307,7 +307,7 @@ fn pugna_manta_illusion_inherits_oblivion_savant_tower_spell_amp() {
     );
 }
 
-/// Live 7029: Oblivion Savant does NOT declare `IsBreakable=1` and keeps its destroyed-
+/// Parity contract (code audit): Oblivion Savant does NOT declare `IsBreakable=1` and keeps its destroyed-
 /// tower spell amplification under Break (`stats/mod.rs:576` gates it on `!wearer.broken`).
 #[test]
 #[ignore = "pv3 RED: R4-059 Break strips Pugna Oblivion Savant tower spell amp despite not being breakable (stats/mod.rs:576)"]

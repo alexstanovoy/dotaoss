@@ -22,6 +22,7 @@ TOOLS = Path(__file__).resolve().parent
 if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 
+import red_ledger  # noqa: E402
 import test_groups  # noqa: E402
 
 ROOT = TOOLS.parent
@@ -46,8 +47,30 @@ BANNED_NAME = re.compile(
 )
 SHARD_FILE = re.compile(r"^heroes_k(\d{2})\.rs$")
 KIT_DIR_RE = re.compile(r"^dotaoss_kit(\d{2})$")
-KIT_STEM_TO_HERO = {"fiend": "shadow_fiend"}
+KIT_STEM_TO_HERO = red_ledger.HERO_COMPANION_FILES
 EXPECT_DOTA_BUG = re.compile(r"\bexpect_dota_bug\s*\(")
+
+
+def scan_kit_heroes(root: Path, core_hero_set: set[str]) -> dict[str, set[str]]:
+    """Scans `crates/kits/dotaoss_kitXX/src/*.rs` and returns `{kit_num: {hero_slugs}}`."""
+    kits_root = (root / "crates/kits").resolve()
+    kit_heroes: dict[str, set[str]] = {}
+    if kits_root.is_dir():
+        for kit_dir in sorted(kits_root.iterdir(), key=lambda p: p.name):
+            if not kit_dir.is_dir():
+                continue
+            km = KIT_DIR_RE.match(kit_dir.name)
+            if not km:
+                continue
+            kit_num = km.group(1)
+            src_dir = kit_dir / "src"
+            heroes_in_kit = {
+                KIT_STEM_TO_HERO.get(p.stem, p.stem)
+                for p in src_dir.glob("*.rs")
+                if KIT_STEM_TO_HERO.get(p.stem, p.stem) in core_hero_set
+            } if src_dir.is_dir() else set()
+            kit_heroes[kit_num] = heroes_in_kit
+    return kit_heroes
 
 
 def parse_file(path: Path, cache: dict[Path, tuple[str, list[str], test_groups.SourceItems]] | None = None) -> test_groups.SourceItems:
@@ -235,23 +258,7 @@ def check(root: Path = ROOT) -> list[str]:
             problems.append(f"tests/heroes/{extra}: stray hero suite does not match any crates/dotaoss_core/src/heroes/<slug>/")
 
     # 4. Exact kit-shard partition invariant in _targets/heroes_kXX.rs + zero orphan .rs files.
-    kits_root = (root / "crates/kits").resolve()
-    kit_heroes: dict[str, set[str]] = {}
-    if kits_root.is_dir():
-        for kit_dir in sorted(kits_root.iterdir(), key=lambda p: p.name):
-            if not kit_dir.is_dir():
-                continue
-            km = KIT_DIR_RE.match(kit_dir.name)
-            if not km:
-                continue
-            kit_num = km.group(1)
-            src_dir = kit_dir / "src"
-            heroes_in_kit = {
-                KIT_STEM_TO_HERO.get(p.stem, p.stem)
-                for p in src_dir.glob("*.rs")
-                if KIT_STEM_TO_HERO.get(p.stem, p.stem) in core_hero_set
-            } if src_dir.is_dir() else set()
-            kit_heroes[kit_num] = heroes_in_kit
+    kit_heroes = scan_kit_heroes(root, core_hero_set)
 
     targets_dir = tests_dir / "_targets"
     declared_heroes: dict[str, list[str]] = {}

@@ -253,7 +253,7 @@ fn blade_mail_returns_the_pure_damage_that_a_black_king_bar_keeps_out() {
     s.observe_damage(lion).assert_eq(164 + 255);
 }
 
-/// Live 7029: Sand Storm reads spell amplification dynamically tick by tick; dropping Kaya
+/// Parity contract (code audit): Sand Storm reads spell amplification dynamically tick by tick; dropping Kaya
 /// mid-Sand-Storm immediately lowers damage (`core/src/damage.rs:74`
 /// `SNAPSHOT_AMP = &[AbilityId::SAND_STORM]` is a false snapshot rule).
 #[test]

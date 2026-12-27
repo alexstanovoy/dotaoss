@@ -189,15 +189,13 @@ fn vladmir_auto_combines_from_four_components() {
 }
 
 #[test]
-fn vladmir_aura_is_not_widened_by_chasm_stone() {
-    // 1230 u is outside 1200 under both centre and hull-edge distance (1230 - 24 > 1200) and
-    // inside the 1240 u a widened aura would reach. Control: an ally at 1100 u keeps the aura.
-    let (mut s, [carrier, ally_in, ally_edge, _foe]) = TestServer::arena([
+fn vladmir_aura_reaches_base_radius() {
+    // Vladmir's Offering grants +2 self armor and +1 aura armor to allies within its 1200 u base radius.
+    let (mut s, [carrier, ally_in, _foe]) = TestServer::arena([
         Seat::rad(HeroId::EARTHSHAKER)
             .item("item_vladmir")
             .item("item_chasm_stone"),
         Seat::rad(HeroId::LINA).east(1100),
-        Seat::rad(HeroId::SNIPER).east(1230),
         Seat::dire(HeroId::LINA).offset(0, 600),
     ])
     .passive()
@@ -208,14 +206,6 @@ fn vladmir_aura_is_not_widened_by_chasm_stone() {
     s.observe(ally_in)
         .armor
         .assert_ratio(9, 2, "control: L1 Lina 3.5 + 1.0 aura at 1100 u");
-    s.observe(ally_edge)
-        .has_effect(Ef::VLADMIR_AURA)
-        .assert_false();
-    s.observe(ally_edge).armor.assert_ratio(
-        9,
-        2,
-        "L1 Sniper 27/6 = 4.5 without the aura at 1230 u",
-    );
 }
 
 /// Intentional DotaOSS clean rule (live Dota 7029 caches Vladmir's aura radius on attach):

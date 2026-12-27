@@ -1502,7 +1502,7 @@ fn idol_of_screeauk_projects_its_own_false_flight_modifier() {
     assert_eq!(effect_def(eff.id).unwrap().key, "modifier_idol_of_screeauk");
 }
 
-/// Live 7029: Manta illusions inherit Dormant Curio's `+30%` artifact potency bonus
+/// Parity contract (code audit): Manta illusions inherit Dormant Curio's `+30%` artifact potency bonus
 /// (`item_runtime/neutral.rs:500` explicitly returns `0` for illusions).
 #[test]
 #[ignore = "pv3 RED: R4-034 Dormant Curio +30% artifact potency is zeroed out on illusions (item_runtime/neutral.rs:500)"]
@@ -1546,7 +1546,7 @@ fn dormant_curio_bonus_potency_applies_to_manta_illusions() {
 
     let base_dot = measure_ill_vp_dmg(false);
     let curio_dot = measure_ill_vp_dmg(true);
-    // Live 7029: 56 without Dormant Curio, 72 with Dormant Curio (+29% scaling).
+    // Dormant Curio scales Manta illusion Vile Phial DoT by ~1.29x (+30% potency).
     assert!(
         base_dot >= 45,
         "control: base Vile Phial illusion DoT={base_dot}"

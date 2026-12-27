@@ -219,7 +219,7 @@ fn flesh_golem_does_not_spawn_zombies_when_tombstone_is_unlearned() {
     s.observe_damage_since(m_after, foe).total().assert_eq(0);
 }
 
-/// Live 7029: Manta illusions spawned while Undying is in Flesh Golem inherit Flesh
+/// Parity contract (code audit): Manta illusions spawned while Undying is in Flesh Golem inherit Flesh
 /// Golem form and its HP/MS bonus (`undying/definition.rs:43` omits `inherited_by_illusions`).
 #[test]
 #[ignore = "pv3 RED: R4-054 Undying Manta illusion does not inherit active Flesh Golem form (undying/definition.rs:43)"]

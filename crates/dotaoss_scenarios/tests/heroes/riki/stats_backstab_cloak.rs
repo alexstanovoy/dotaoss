@@ -396,7 +396,7 @@ fn cloak_and_dagger_fade_ranks_l10l_invis_ms_smoke_break_and_tp() {
     s.advance(2.5.s());
 }
 
-/// Live 7029: Riki's Manta illusions inherit Cloak and Dagger permanent invisibility
+/// Parity contract (code audit): Riki's Manta illusions inherit Cloak and Dagger permanent invisibility
 /// (`riki.rs:386` iterates `kit_carrying_heroes()`, skipping illusions).
 #[test]
 #[ignore = "pv3 RED: R4-056 Riki Manta illusion never fades into Cloak and Dagger invisibility (riki.rs:386)"]

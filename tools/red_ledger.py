@@ -56,6 +56,15 @@ VALID_VERDICTS = {
     "DOTA_BUG_OR_QUIRK",
     "TEST_ARTIFACT_OR_FP",
 }
+VALID_R4_EVIDENCE_KINDS = frozenset({
+    "live_7029",
+    "clean_rule",
+    "code_audit",
+    "unit_contract",
+    "dotaoss_view",
+})
+_R4_OR_LATER_RE = re.compile(r"^R([4-9]|[1-9]\d+)-")
+_LIVE_SERVER_IDENT_RE = re.compile(r"\b(?:TestServer|ScenarioBuilder)\b")
 
 SHARED_LANES = frozenset({"EFFECT", "MOTION", "HIT", "ORDER", "VIEW", "ITEMS", "MAP", "FOLD"})
 CONV_LANES = frozenset({"CONV1", "CONV2", "CONV3", "CONV4"})
@@ -597,7 +606,8 @@ _ENGINE_SITE_PATH_RE = re.compile(r"(?:crates|tools)/[A-Za-z0-9_./-]+\.[A-Za-z0-
 _HERO_PATH_RE = re.compile(
     r"(?:^|/)heroes/([a-z_]+)/|(?:^|/)(?:systems|components|kit_calls)/([a-z_]+)\.rs$"
 )
-_KIT_CRATE_RE = re.compile(r"^crates/dotaoss_kits_(k\d{2})/")
+_KIT_CRATE_RE = re.compile(r"^crates/kits/dotaoss_kit(\d{2})/")
+_KIT_CRATE_SRC_RE = re.compile(r"^crates/kits/dotaoss_kit(\d{2})/src/(.+)$")
 
 APPEND_ONLY_REGISTRIES = (
     "crates/dotaoss_proto/registry/ids.txt",
@@ -877,6 +887,9 @@ def hero_kit_lane(hero_or_stem: str) -> str | None:
 
 
 def _normalize_site_path(raw: str) -> str:
+    mk = _KIT_CRATE_SRC_RE.match(raw)
+    if mk:
+        return "crates/dotaoss_world/src/game/systems/" + mk.group(2)
     if raw.startswith("crates/dotaoss_sim/src/"):
         return "crates/dotaoss_world/src/" + raw[len("crates/dotaoss_sim/src/") :]
     if raw.startswith("crates/dotaoss_data/src/"):
@@ -920,9 +933,18 @@ def check_row_lane_ownership(row: dict[str, str]) -> str | None:
             return f"ledger {rid}: {wave} test file outside allowed test trees: {file_part}"
         mk = _KIT_CRATE_RE.match(raw_site)
         if mk:
-            actual_kit = mk.group(1).upper()
+            actual_kit = f"K{mk.group(1)}"
             if actual_kit != wave:
                 return f"ledger {rid}: engine_site {raw_site} belongs to {actual_kit}, not {wave}"
+            ms = _KIT_CRATE_SRC_RE.match(raw_site)
+            if ms:
+                stem = Path(ms.group(2)).stem
+                stem_kit = hero_kit_lane(stem)
+                if stem_kit != wave:
+                    return (
+                        f"ledger {rid}: engine_site {raw_site} belongs to "
+                        f"{stem_kit or 'non-hero'}, not {wave}"
+                    )
             return None
         mh = _HERO_PATH_RE.search(norm_site)
         if not mh:
@@ -996,7 +1018,7 @@ def _fn_line_spans(text: str) -> list[tuple[int, int, str]]:
     raw_lines = text.splitlines(keepends=True)
     offset = 0
     fn_sig_re = re.compile(
-        r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:<[^>]*>)?\s*\("
+        r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:const\s+)?(?:unsafe\s+)?(?:async\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:<[^>]*>)?\s*\("
     )
     for lineno, line in enumerate(raw_lines):
         m = fn_sig_re.match(line)
@@ -1012,12 +1034,22 @@ def _fn_line_spans(text: str) -> list[tuple[int, int, str]]:
                     paren_depth -= 1
                 k += 1
             brace_idx = -1
+            sig_paren = 0
+            sig_bracket = 0
             while k < n:
                 ch = text[k]
-                if ch == "{":
+                if ch == "(":
+                    sig_paren += 1
+                elif ch == ")" and sig_paren > 0:
+                    sig_paren -= 1
+                elif ch == "[":
+                    sig_bracket += 1
+                elif ch == "]" and sig_bracket > 0:
+                    sig_bracket -= 1
+                elif ch == "{" and sig_paren == 0 and sig_bracket == 0:
                     brace_idx = k
                     break
-                if ch == ";":
+                elif ch == ";" and sig_paren == 0 and sig_bracket == 0:
                     break
                 k += 1
             if brace_idx != -1:
@@ -1242,6 +1274,93 @@ def check_quirks_registry(
     return problems
 
 
+def _collect_server_builder_helpers(
+    root: Path, rel_file: str, cache: dict[str, set[str]]
+) -> set[str]:
+    """Finds helper function names in scope of `rel_file` that construct or wrap a `TestServer`."""
+    if rel_file in cache:
+        return cache[rel_file]
+
+    src_key = "__scenarios_src__"
+    if src_key not in cache:
+        src_files: list[Path] = []
+        src_dir = root / "crates" / "dotaoss_scenarios" / "src"
+        if src_dir.is_dir():
+            src_files = sorted(src_dir.rglob("*.rs"))
+        cache[src_key] = _extract_server_helpers_from_files(src_files)
+
+    local_files: list[Path] = []
+    cur = (root / rel_file).resolve()
+    if cur.is_file():
+        local_files.append(cur)
+    tests_root = (root / "crates" / "dotaoss_scenarios" / "tests").resolve()
+    parent = cur.parent
+    while parent != parent.parent:
+        for mod_name in ("mod.rs", "main.rs"):
+            cand = parent / mod_name
+            if cand.is_file() and cand not in local_files:
+                local_files.append(cand)
+        if parent == tests_root:
+            break
+        parent = parent.parent
+
+    helpers = _extract_server_helpers_from_files(local_files, seed=cache[src_key])
+    cache[rel_file] = helpers
+    return helpers
+
+
+def _extract_server_helpers_from_files(
+    files: list[Path], *, seed: set[str] | None = None
+) -> set[str]:
+    fn_bodies: list[tuple[str, str, str]] = []
+    for path in files:
+        text = path.read_text(encoding="utf-8")
+        lines = text.splitlines(keepends=True)
+        spans = _fn_line_spans(text)
+        for start, end, name in spans:
+            snippet = "".join(lines[start - 1 : end])
+            brace_idx = snippet.find("{")
+            sig = snippet[:brace_idx] if brace_idx != -1 else snippet
+            body = snippet[brace_idx:] if brace_idx != -1 else ""
+            fn_bodies.append((name, sig, _strip_rust_comments_keep_strings(body)))
+
+    helpers: set[str] = set(seed or ())
+    changed = True
+    while changed:
+        changed = False
+        pat = (
+            re.compile(r"\b(?:" + "|".join(re.escape(h) for h in sorted(helpers)) + r")\s*\(")
+            if helpers
+            else None
+        )
+        for name, sig, code in fn_bodies:
+            if name in helpers:
+                continue
+            if _LIVE_SERVER_IDENT_RE.search(sig) or _LIVE_SERVER_IDENT_RE.search(code):
+                helpers.add(name)
+                changed = True
+            elif pat is not None and pat.search(code):
+                helpers.add(name)
+                changed = True
+    return helpers
+
+
+def _test_starts_live_server(
+    root: Path, rel_file: str, body: str, server_helper_cache: dict[str, set[str]]
+) -> bool:
+    """Returns True iff the test lives under `dotaoss_scenarios/tests/` and starts a `TestServer`."""
+    if not rel_file.startswith("crates/dotaoss_scenarios/tests/"):
+        return False
+    code = _strip_rust_comments_keep_strings(body)
+    if _LIVE_SERVER_IDENT_RE.search(code):
+        return True
+    helpers = _collect_server_builder_helpers(root, rel_file, server_helper_cache)
+    if not helpers:
+        return False
+    pat = re.compile(r"\b(?:" + "|".join(re.escape(h) for h in sorted(helpers)) + r")\s*\(")
+    return bool(pat.search(code))
+
+
 def cmd_check(
     root: Path,
     ledger_path: Path,
@@ -1254,6 +1373,7 @@ def cmd_check(
     seen_ids: set[str] = set()
     open_keys: dict[tuple[str, str], dict[str, str]] = {}
     file_cache: dict[str, str] = {}
+    server_helper_cache: dict[str, set[str]] = {}
     closed_count = 0
 
     for idx, row in enumerate(rows, start=2):
@@ -1279,10 +1399,16 @@ def cmd_check(
             problems.append(f"ledger {rid}: scenario file does not exist: {file_part}")
             continue
 
+        info: TestFnInfo | None = None
         if status == "OPEN":
             owner_err = check_row_lane_ownership(row)
             if owner_err is not None:
                 problems.append(owner_err)
+            for site_path in _ENGINE_SITE_PATH_RE.findall(row["engine_site"]):
+                if not (root / site_path).is_file():
+                    problems.append(
+                        f"ledger {rid}: OPEN engine_site file does not exist: {site_path}"
+                    )
             key = (file_part, fn_name)
             if key in open_keys:
                 problems.append(f"ledger {rid}: duplicate OPEN entry for {file_part}::{fn_name}")
@@ -1304,6 +1430,30 @@ def cmd_check(
                 if info.has_should_panic:
                     problems.append(
                         f"ledger {rid}: CLOSED test fn {fn_name!r} in {file_part} must not use #[should_panic]"
+                    )
+
+        if _R4_OR_LATER_RE.match(rid):
+            ev_kind = row["evidence_kind"].strip()
+            if ev_kind not in VALID_R4_EVIDENCE_KINDS:
+                problems.append(
+                    f"ledger {rid}: invalid evidence_kind {ev_kind!r} "
+                    f"(expected one of {sorted(VALID_R4_EVIDENCE_KINDS)})"
+                )
+            elif ev_kind == "live_7029":
+                if info is None:
+                    text = file_cache.get(file_part)
+                    if text is None:
+                        text = target_path.read_text(encoding="utf-8")
+                        file_cache[file_part] = text
+                    info = extract_test_fn_info(text, fn_name)
+                if info is None:
+                    problems.append(
+                        f"ledger {rid}: live_7029 test fn {fn_name!r} not found in {file_part}"
+                    )
+                elif not _test_starts_live_server(root, file_part, info.body, server_helper_cache):
+                    problems.append(
+                        f"ledger {rid}: evidence_kind='live_7029' requires a TestServer scenario "
+                        f"test, but {file_part}::{fn_name} starts no TestServer"
                     )
 
     tree_ignored = scan_ignored_pv3_tests(root)
@@ -1367,20 +1517,6 @@ def remove_ignore_for_tests(rs_path: Path, target_fns: set[str], *, dry_run: boo
     return removed_fns
 
 
-_HERO_KIT_RANGES: tuple[tuple[str, str, str], ...] = (
-    ("heroes_k01", "abaddon", "bounty_hunter"),
-    ("heroes_k02", "brewmaster", "dazzle"),
-    ("heroes_k03", "death_prophet", "furion"),
-    ("heroes_k04", "grimstroke", "kunkka"),
-    ("heroes_k05", "largo", "mars"),
-    ("heroes_k06", "medusa", "oracle"),
-    ("heroes_k07", "pangolier", "ringmaster"),
-    ("heroes_k08", "rubick", "spirit_breaker"),
-    ("heroes_k09", "storm_spirit", "ursa"),
-    ("heroes_k10", "vengefulspirit", "zeus"),
-)
-
-
 def _scenario_target_for_file(rel_file: str) -> str | None:
     """Maps a `dotaoss_scenarios/tests/...` file path to its Cargo integration test binary name."""
     prefix = "crates/dotaoss_scenarios/tests/"
@@ -1389,10 +1525,8 @@ def _scenario_target_for_file(rel_file: str) -> str | None:
     sub = rel_file[len(prefix) :]
     if sub.startswith("heroes/"):
         hero_name = sub.split("/", 2)[1].removesuffix(".rs").lower()
-        for target, first, last in _HERO_KIT_RANGES:
-            if first <= hero_name <= last:
-                return target
-        return "heroes_k10"
+        kit = hero_kit_lane(hero_name)
+        return f"heroes_{kit.lower()}" if kit is not None else None
     top = sub.split("/", 1)[0]
     if top in {
         "items",

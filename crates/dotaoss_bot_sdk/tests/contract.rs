@@ -408,7 +408,7 @@ fn hook_estimates_exclude_couriers() {
     );
 }
 
-/// Live 7029: `AbilityEvalContext::from_unit` (`dotaoss_bot_sdk/src/ability_read.rs:46`) hardcodes
+/// Unit contract: `AbilityEvalContext::from_unit` (`dotaoss_bot_sdk/src/ability_read.rs:46`) hardcodes
 /// stale innate AoE rules: it omits Dragon Knight's Wyrm's Wrath (+100 AoE at L4), ignores Broken
 /// status on Leshrac Defilement, and ignores `EffectId::CURIOSITY` stacks on Rubick.
 #[test]

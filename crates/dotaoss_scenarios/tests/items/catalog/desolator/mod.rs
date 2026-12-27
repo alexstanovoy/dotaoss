@@ -369,7 +369,7 @@ fn desolator_two_copies_gain_single_stack_and_status_resist_shortens_corruption(
         .assert_false();
 }
 
-/// Live 7029: Desolator Corruption does NOT apply to allied
+/// Parity contract (code audit): Desolator Corruption does NOT apply to allied
 /// creeps on deny attacks or to enemy Observer Wards (`item_mechanics.rs:2834` uses `Affects::Everything`).
 #[test]
 #[ignore = "pv3 RED: R4-035 Desolator applies Corruption to allied creeps and enemy Observer Wards (item_mechanics.rs:2834)"]

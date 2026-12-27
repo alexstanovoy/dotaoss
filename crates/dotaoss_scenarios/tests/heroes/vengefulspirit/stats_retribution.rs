@@ -545,7 +545,7 @@ fn vengeful_spirit_vanguard_and_innate_block_use_ranged_defense_rules() {
     );
 }
 
-/// Live 7029: Crimson Guard active damage block applies its ranged `-30` penalty to Vengeful
+/// Parity contract (code audit): Crimson Guard active damage block applies its ranged `-30` penalty to Vengeful
 /// Spirit (matching Lina, NOT melee Sven; `hitting.rs:3977` checks `!target.counts_as_melee`).
 #[test]
 #[ignore = "pv3 RED: R4-028 Vengeful Spirit Crimson Guard active omits ranged penalty because hitting.rs:3977 checks counts_as_melee"]
@@ -654,7 +654,7 @@ fn vengeful_spirit_orb_of_frost_and_corrosion_slow_at_melee_rate() {
     ));
 }
 
-/// Live 7029: Berserker's Sabatons active grants Vengeful Spirit the melee `+20%` move speed boost
+/// Parity contract (code audit): Berserker's Sabatons active grants Vengeful Spirit the melee `+20%` move speed boost
 /// (`345 -> 414`), NOT the ranged `+10%` (`stats/fold.rs:669` checks `wearer.ranged`).
 #[test]
 #[ignore = "pv3 RED: R4-031 Vengeful Spirit Berserker's Sabatons active grants ranged +10% MS instead of melee +20% MS (stats/fold.rs:669)"]
@@ -671,14 +671,14 @@ fn vengeful_spirit_berserkers_sabatons_active_grants_melee_20_pct_ms() {
     s.hero(vs).use_item("item_berserkers_sabatons").until_cast();
     s.advance(100.ms());
     let active = s.view(vs).move_speed;
-    // Live 7029: +20% melee (ratio 1.200) vs +10% ranged (ratio 1.100).
+    // Expected parity: +20% melee (ratio 1.200) vs +10% ranged (ratio 1.100).
     assert!(
         i64::from(active.raw) * 100 >= i64::from(base.raw) * 116,
         "VS Berserker's Sabatons active must grant melee +20% MS (base={base}, active={active})"
     );
 }
 
-/// Live 7029: Phase Boots active raises Vengeful Spirit's turn rate to the melee Phase turn rate
+/// Parity contract (code audit): Phase Boots active raises Vengeful Spirit's turn rate to the melee Phase turn rate
 /// (`stats/fold.rs:860` gates the turn-rate boost on `!wearer.ranged`).
 #[test]
 #[ignore = "pv3 RED: R4-032 Vengeful Spirit Phase Boots active omits melee turn-rate boost (stats/fold.rs:860)"]
@@ -712,7 +712,7 @@ fn vengeful_spirit_phase_boots_active_grants_melee_turn_rate() {
     );
 }
 
-/// Live 7029: `ItemDef::carried_for_forms(melee=true, ranged=true)` must pick ranged damage block
+/// Unit contract: `ItemDef::carried_for_forms(melee=true, ranged=true)` must pick ranged damage block
 /// (`32`) for Vanguard / Crimson Guard on Vengeful Spirit (`core/src/item.rs:1599`).
 #[test]
 #[ignore = "pv3 RED: R4-033 ItemDef::carried_for_forms picks melee 64 block instead of ranged 32 block on Vanguard for Vengeful Spirit (core/src/item.rs:1599)"]

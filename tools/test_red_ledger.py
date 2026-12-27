@@ -11,6 +11,13 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import red_ledger as ledger
+import scenarios_layout
+
+
+def _touch_engine_file(root: Path, rel: str) -> None:
+    path = root / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("// stub\n", encoding="utf-8")
 
 
 class RedLedgerTests(unittest.TestCase):
@@ -32,6 +39,7 @@ class RedLedgerTests(unittest.TestCase):
             '}\n',
             encoding="utf-8",
         )
+        _touch_engine_file(root, "crates/dotaoss_sim/src/game/systems/cast.rs")
         ledger_path = root / "tools" / "red_ledger.tsv"
         ledger_path.parent.mkdir(parents=True)
         rows = [
@@ -45,7 +53,7 @@ class RedLedgerTests(unittest.TestCase):
                 "final_verdict": "REAL_LOCAL",
                 "arch_or_dec_id": "LOCAL",
                 "wave_id": "ORDER",
-                "engine_site": "crates/dotaoss_world/src/game/systems/cast.rs:1",
+                "engine_site": "crates/dotaoss_sim/src/game/systems/cast.rs:1",
                 "evidence_kind": "pv3",
                 "status": "OPEN",
                 "closed_by": "-",
@@ -110,6 +118,7 @@ class RedLedgerTests(unittest.TestCase):
                 + '\n#[test]\n#[ignore = "pv3 RED: still failing"]\nfn still_failing_red() {}\n',
                 encoding="utf-8",
             )
+            _touch_engine_file(root, "crates/dotaoss_sim/src/game/systems/item_runtime.rs")
             rows = ledger.load_ledger(ledger_path)
             for rid, fn_name in (("S3-001", "bonus_red"), ("S3-002", "still_failing_red")):
                 rows.append({
@@ -122,7 +131,7 @@ class RedLedgerTests(unittest.TestCase):
                     "final_verdict": "REAL_LOCAL",
                     "arch_or_dec_id": "LOCAL",
                     "wave_id": "ITEMS",
-                    "engine_site": "crates/dotaoss_world/src/game/systems/item_runtime.rs:2",
+                    "engine_site": "crates/dotaoss_sim/src/game/systems/item_runtime.rs:2",
                     "evidence_kind": "pv3",
                     "status": "OPEN",
                     "closed_by": "-",
@@ -528,10 +537,39 @@ class RedLedgerTests(unittest.TestCase):
         }
         # Valid companion file in K04 (invoker_spells -> invoker -> K04)
         self.assertIsNone(ledger.check_row_lane_ownership(base_row))
-        # Post-cut crate path in K04
+        # Post-cut kit crate path in K04 (and wrong-kit / non-hero rejection)
         self.assertIsNone(
             ledger.check_row_lane_ownership(
-                {**base_row, "engine_site": "crates/dotaoss_kits_k04/src/invoker.rs:10"}
+                {**base_row, "engine_site": "crates/kits/dotaoss_kit04/src/invoker.rs:10"}
+            )
+        )
+        self.assertIsNotNone(
+            ledger.check_row_lane_ownership(
+                {**base_row, "engine_site": "crates/kits/dotaoss_kit05/src/invoker.rs:10"}
+            )
+        )
+        self.assertIsNotNone(
+            ledger.check_row_lane_ownership(
+                {**base_row, "engine_site": "crates/kits/dotaoss_kit04/src/axe.rs:10"}
+            )
+        )
+        # WIRE and POINTS rows may point at kit files via _normalize_site_path
+        self.assertIsNone(
+            ledger.check_row_lane_ownership(
+                {
+                    **base_row,
+                    "wave_id": "WIRE",
+                    "engine_site": "crates/kits/dotaoss_kit04/src/invoker.rs:10",
+                }
+            )
+        )
+        self.assertIsNone(
+            ledger.check_row_lane_ownership(
+                {
+                    **base_row,
+                    "wave_id": "POINTS",
+                    "engine_site": "crates/kits/dotaoss_kit04/src/invoker.rs:10",
+                }
             )
         )
         # Wrong kit for hero
@@ -622,9 +660,10 @@ class RedLedgerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             _tf, lp, qp = self._write_fixture(root)
+            _touch_engine_file(root, "crates/dotaoss_sim/src/game/systems/strike.rs")
             rows = ledger.load_ledger(lp)
             rows[0]["wave_id"] = "K09"
-            rows[0]["engine_site"] = "crates/dotaoss_world/src/game/systems/strike.rs:42"
+            rows[0]["engine_site"] = "crates/dotaoss_sim/src/game/systems/strike.rs:42"
             ledger.save_ledger(lp, rows)
             self.assertEqual(ledger.cmd_check(root, lp, qp), 1)
 
@@ -693,6 +732,9 @@ class RedLedgerTests(unittest.TestCase):
             lp.parent.mkdir(parents=True)
             qp = root / "tools" / "valve_quirks.tsv"
             qp.write_text("bug_id\tred_id\tdota_build\tscenario_file\ttest_fn\tdotaoss_rule\tlive_dota_bug\n", encoding="utf-8")
+            _touch_engine_file(root, "crates/dotaoss_sim/src/game/systems/aura.rs")
+            _touch_engine_file(root, "crates/kits/dotaoss_kit04/src/invoker.rs")
+            _touch_engine_file(root, "crates/dotaoss_sim/src/game/systems/forced.rs")
             rows = [
                 {
                     "id": "R-001",
@@ -704,7 +746,7 @@ class RedLedgerTests(unittest.TestCase):
                     "final_verdict": "REAL_ARCH",
                     "arch_or_dec_id": "ARCH2-03",
                     "wave_id": "EFFECT",
-                    "engine_site": "crates/dotaoss_world/src/game/systems/aura.rs:10",
+                    "engine_site": "crates/dotaoss_sim/src/game/systems/aura.rs:10",
                     "evidence_kind": "pv3",
                     "status": "OPEN",
                     "closed_by": "-",
@@ -720,7 +762,7 @@ class RedLedgerTests(unittest.TestCase):
                     "final_verdict": "REAL_LOCAL",
                     "arch_or_dec_id": "LOCAL",
                     "wave_id": "K04",
-                    "engine_site": "crates/dotaoss_world/src/game/systems/invoker.rs:10",
+                    "engine_site": "crates/kits/dotaoss_kit04/src/invoker.rs:10",
                     "evidence_kind": "pv3",
                     "status": "OPEN",
                     "closed_by": "-",
@@ -736,7 +778,7 @@ class RedLedgerTests(unittest.TestCase):
                     "final_verdict": "REAL_ARCH",
                     "arch_or_dec_id": "ARCH2-07",
                     "wave_id": "MOTION",
-                    "engine_site": "crates/dotaoss_world/src/game/systems/forced.rs:10",
+                    "engine_site": "crates/dotaoss_sim/src/game/systems/forced.rs:10",
                     "evidence_kind": "pv3",
                     "status": "OPEN",
                     "closed_by": "-",
@@ -754,6 +796,120 @@ class RedLedgerTests(unittest.TestCase):
             self.assertNotIn("k04 bug", content)
             self.assertIn("motion bug", content)
             self.assertEqual(ledger.cmd_check(root, lp, qp, enforce_unregistered_quirks=True), 0)
+
+    def test_check_rejects_missing_engine_site_file_on_open_row(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _tf, lp, qp = self._write_fixture(root)
+            self.assertEqual(ledger.cmd_check(root, lp, qp), 0)
+            # Point OPEN row at a valid-lane but non-existent (stale pre-cut) engine_site path.
+            rows = ledger.load_ledger(lp)
+            rows[0]["engine_site"] = "crates/dotaoss_world/src/game/systems/cast.rs:1"
+            ledger.save_ledger(lp, rows)
+            self.assertEqual(ledger.cmd_check(root, lp, qp), 1)
+
+    def test_check_enforces_r4_evidence_kind_and_live_server_requirement(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            tf, lp, qp = self._write_fixture(root)
+            tf.write_text(
+                'fn local_arena_helper() -> (TestServer, [SeatHandle; 2]) {\n'
+                '    TestServer::arena([]).build()\n'
+                '}\n'
+                '\n'
+                '#[test]\n'
+                '#[ignore = "pv3 RED: pure unit check"]\n'
+                'fn pure_unit_red() {\n'
+                '    assert!(dotaoss_core::is_mendable_unit(UnitKind::CreepHero));\n'
+                '}\n'
+                '\n'
+                '#[test]\n'
+                '#[ignore = "pv3 RED: server check"]\n'
+                'fn direct_server_red() {\n'
+                '    let (mut s, [_a]) = TestServer::arena([]).build();\n'
+                '    s.advance(100.ms());\n'
+                '}\n'
+                '\n'
+                '#[test]\n'
+                '#[ignore = "pv3 RED: helper server check"]\n'
+                'fn helper_server_red() {\n'
+                '    let (mut s, [_a, _b]) = local_arena_helper();\n'
+                '    s.advance(100.ms());\n'
+                '}\n',
+                encoding="utf-8",
+            )
+            qp.write_text(
+                "bug_id\tred_id\tdota_build\tscenario_file\ttest_fn\tdotaoss_rule\tlive_dota_bug\n",
+                encoding="utf-8",
+            )
+
+            def mk_row(rid: str, fn_name: str, ev_kind: str) -> dict[str, str]:
+                return {
+                    "id": rid,
+                    "unit": "hero:demo",
+                    "file:line": "crates/dotaoss_scenarios/tests/heroes/demo.rs:6",
+                    "test_fn": fn_name,
+                    "initial_verdict": "REAL_LOCAL",
+                    "synthesis_verdict": "REAL_LOCAL",
+                    "final_verdict": "REAL_LOCAL",
+                    "arch_or_dec_id": "LOCAL",
+                    "wave_id": "ORDER",
+                    "engine_site": "crates/dotaoss_sim/src/game/systems/cast.rs:1",
+                    "evidence_kind": ev_kind,
+                    "status": "OPEN",
+                    "closed_by": "-",
+                    "diagnosis": "demo r4 check",
+                }
+
+            # 1. Valid evidence kinds on R4-* and R5-* pass (direct TestServer & helper builder).
+            base_rows = [
+                mk_row("R4-001", "pure_unit_red", "unit_contract"),
+                mk_row("R4-002", "direct_server_red", "live_7029"),
+                mk_row("R5-001", "helper_server_red", "live_7029"),
+            ]
+            ledger.save_ledger(lp, base_rows)
+            self.assertEqual(ledger.cmd_check(root, lp, qp), 0)
+
+            # All 5 allowlisted kinds are accepted on a TestServer test.
+            for kind in sorted(ledger.VALID_R4_EVIDENCE_KINDS):
+                trial = [dict(r) for r in base_rows]
+                trial[1]["evidence_kind"] = kind
+                ledger.save_ledger(lp, trial)
+                self.assertEqual(ledger.cmd_check(root, lp, qp), 0, f"valid kind {kind!r} rejected")
+
+            # 2. Invalid or empty evidence_kind on R4-* / R5-* MUST fail.
+            for bad_kind in ("banana", "", "pv3", "regression"):
+                trial = [dict(r) for r in base_rows]
+                trial[0]["evidence_kind"] = bad_kind
+                ledger.save_ledger(lp, trial)
+                self.assertEqual(ledger.cmd_check(root, lp, qp), 1, f"bad kind {bad_kind!r} passed")
+
+            # 3. `live_7029` on a pure unit test that starts no TestServer MUST fail.
+            trial = [dict(r) for r in base_rows]
+            trial[0]["evidence_kind"] = "live_7029"
+            ledger.save_ledger(lp, trial)
+            self.assertEqual(ledger.cmd_check(root, lp, qp), 1)
+
+    def test_kit_heroes_matches_disk_and_scenario_targets(self) -> None:
+        core_heroes = {
+            p.name
+            for p in (ledger.ROOT / "crates/dotaoss_core/src/heroes").iterdir()
+            if p.is_dir()
+        }
+        disk_kits = {
+            f"K{num}": frozenset(heroes)
+            for num, heroes in scenarios_layout.scan_kit_heroes(ledger.ROOT, core_heroes).items()
+        }
+        self.assertEqual(disk_kits, ledger.KIT_HEROES)
+        for kit, heroes in ledger.KIT_HEROES.items():
+            expected_target = f"heroes_{kit.lower()}"
+            for hero in heroes:
+                self.assertEqual(
+                    ledger._scenario_target_for_file(
+                        f"crates/dotaoss_scenarios/tests/heroes/{hero}/mod.rs"
+                    ),
+                    expected_target,
+                )
 
 
 if __name__ == "__main__":
