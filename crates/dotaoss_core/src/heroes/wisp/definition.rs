@@ -77,18 +77,76 @@ pub const HERO_DEF: HeroDef = HeroDef {
     talents: None,
 };
 const EFFECTS: &[EffectDef] = &[
-    buff(EffectId::WISP_TETHER.0, "modifier_wisp_tether"),
-    buff(EffectId::WISP_TETHER_HASTE.0, "modifier_wisp_tether_haste")
-        .with_stat(stats::tether_haste),
-    dispellable_debuff(EffectId::WISP_TETHER_SLOW.0, "modifier_wisp_tether_slow")
-        .with_immunity(crate::ImmunityPolicy::HeldOff)
-        .with_stat(stats::tether_slow),
-    buff(EffectId::WISP_SPIRITS.0, "modifier_wisp_spirits"),
-    dispellable_debuff(EffectId::WISP_SPIRITS_SLOW.0, "modifier_wisp_spirits_slow")
-        .with_stat(stats::spirits_slow),
-    buff(EffectId::WISP_OVERCHARGE.0, "modifier_wisp_overcharge")
-        .with_stat(stats::overcharge),
-    buff(EffectId::WISP_RELOCATE_RETURN.0, "modifier_wisp_relocate_return"),
+    buff(EffectId::WISP_TETHER.0, "modifier_wisp_tether", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::WISP_TETHER_HASTE.0, "modifier_wisp_tether_haste", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::tether_haste),
+    dispellable_debuff(EffectId::WISP_TETHER_SLOW.0, "modifier_wisp_tether_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::HeldOff,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::tether_slow),
+    buff(EffectId::WISP_SPIRITS.0, "modifier_wisp_spirits", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::WISP_SPIRITS_SLOW.0, "modifier_wisp_spirits_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::spirits_slow),
+    buff(EffectId::WISP_OVERCHARGE.0, "modifier_wisp_overcharge", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::overcharge),
+    buff(EffectId::WISP_RELOCATE_RETURN.0, "modifier_wisp_relocate_return", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

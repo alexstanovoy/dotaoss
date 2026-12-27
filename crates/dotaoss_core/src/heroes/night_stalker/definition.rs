@@ -54,12 +54,46 @@ pub const HERO_DEF: HeroDef = HeroDef {
     talents: None,
 };
 const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(EffectId::NIGHT_STALKER_VOID.0, "modifier_night_stalker_void")
-        .with_stat(stats::void),
-    buff(EffectId::CRIPPLING_FEAR_AURA.0, "modifier_night_stalker_crippling_fear_aura"),
-    debuff(EffectId::CRIPPLING_FEAR.0, "modifier_night_stalker_crippling_fear"),
-    buff(EffectId::DARK_ASCENSION.0, "modifier_night_stalker_darkness")
-        .with_stat(stats::dark_ascension),
+    dispellable_debuff(EffectId::NIGHT_STALKER_VOID.0, "modifier_night_stalker_void", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::void),
+    buff(EffectId::CRIPPLING_FEAR_AURA.0, "modifier_night_stalker_crippling_fear_aura", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    debuff(EffectId::CRIPPLING_FEAR.0, "modifier_night_stalker_crippling_fear", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::DARK_ASCENSION.0, "modifier_night_stalker_darkness", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::dark_ascension),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

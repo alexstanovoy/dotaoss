@@ -75,38 +75,62 @@ pub const HERO_DEF: HeroDef = HeroDef {
     talents: None,
 };
 const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(
-            EffectId::BLINDING_LIGHT.0,
-            "modifier_keeper_of_the_light_blinding_light",
-        )
-        .with_stat(stats::blinding_light),
-    dispellable_debuff(
-            EffectId::SOLAR_BIND.0,
-            "modifier_keeper_of_the_light_radiant_bind",
-        )
-        .with_stat(stats::solar_bind),
-    buff(EffectId::SPIRIT_FORM.0, "modifier_keeper_of_the_light_spirit_form")
-        .with_stat(stats::spirit_form),
-    EffectDef {
-        per_source: true,
-        ..dispellable_debuff(
-                EffectId::WILL_O_WISP.0,
-                "modifier_keeper_of_the_light_will_o_wisp",
-            )
-            .with_states(
-                crate::StateRow::always(
+    dispellable_debuff(EffectId::BLINDING_LIGHT.0, "modifier_keeper_of_the_light_blinding_light", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::blinding_light),
+    dispellable_debuff(EffectId::SOLAR_BIND.0, "modifier_keeper_of_the_light_radiant_bind", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::solar_bind),
+    buff(EffectId::SPIRIT_FORM.0, "modifier_keeper_of_the_light_spirit_form", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::spirit_form),
+    dispellable_debuff(EffectId::WILL_O_WISP.0, "modifier_keeper_of_the_light_will_o_wisp", crate::EffectPolicy {
+    stack: crate::StackPolicy::PerSource,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(
                     crate::State::ROOTED
                         .union(crate::State::DISARMED)
                         .union(crate::State::SILENCED)
                         .union(crate::State::MUTED)
                         .union(crate::State::PHASED),
-                ),
-            )
-    },
-    buff(
-        EffectId::WILL_O_WISP_BEACON.0,
-        "modifier_keeper_of_the_light_will_o_wisp_beacon",
-    ),
+                ),),
+    buff(EffectId::WILL_O_WISP_BEACON.0, "modifier_keeper_of_the_light_will_o_wisp_beacon", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

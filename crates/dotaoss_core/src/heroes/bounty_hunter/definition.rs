@@ -57,15 +57,36 @@ const ABILITIES: &[AbilityDef] = &[
     TRACK,
 ];
 const EFFECTS: &[EffectDef] = &[
-    buff(EffectId::BOUNTY_HUNTER_WIND_WALK.0, "modifier_bounty_hunter_wind_walk")
-        .with_stat(stats::wind_walk),
-    dispellable_debuff(
-            EffectId::BOUNTY_HUNTER_WIND_WALK_SLOW.0,
-            "modifier_bounty_hunter_wind_walk_slow",
-        )
-        .with_stat(stats::wind_walk_slow),
-    dispellable_debuff(EffectId::BOUNTY_HUNTER_TRACK.0, "modifier_bounty_hunter_track")
-        .with_caster_sight(400, true),
+    buff(EffectId::BOUNTY_HUNTER_WIND_WALK.0, "modifier_bounty_hunter_wind_walk", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::wind_walk),
+    dispellable_debuff(EffectId::BOUNTY_HUNTER_WIND_WALK_SLOW.0, "modifier_bounty_hunter_wind_walk_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::wind_walk_slow),
+    dispellable_debuff(EffectId::BOUNTY_HUNTER_TRACK.0, "modifier_bounty_hunter_track", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_caster_sight(400, true),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HeroDef {

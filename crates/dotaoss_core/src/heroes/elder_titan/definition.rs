@@ -83,44 +83,73 @@ pub const HERO_DEF: HeroDef = HeroDef {
 };
 const EFFECTS: &[EffectDef] = &[
     EffectDef {
-        strong_dispellable: true,
-        ..debuff(EffectId::ECHO_STOMP_SLEEP.0, "modifier_elder_titan_echo_stomp")
-            .with_states(
-                crate::StateRow::always(
+    strong_dispellable: true,
+    ..debuff(EffectId::ECHO_STOMP_SLEEP.0, "modifier_elder_titan_echo_stomp", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_states(crate::StateRow::always(
                     crate::State::STUNNED.union(crate::State::DISARMED),
-                ),
-            )
-    },
+                ),),
     EffectDef {
-        dispellable: true,
-        ..buff(
-                EffectId::ANCESTRAL_SPIRIT_BUFF.0,
-                "modifier_elder_titan_ancestral_spirit_buff",
-            )
-            .with_stat(stats::ancestral_spirit_buff)
-    },
-    buff(
-            EffectId::ANCESTRAL_SPIRIT_IMMUNITY.0,
-            "modifier_elder_titan_ancestral_spirit_immunity",
-        )
-        .with_stat(stats::ancestral_spirit_immunity)
-        .with_states(crate::StateRow::always(crate::State::DEBUFF_IMMUNE)),
-    EffectDef {
-        per_source: true,
-        ..debuff(
-            EffectId::NATURAL_ORDER_ARMOR.0,
-            "modifier_elder_titan_natural_order_armor",
-        )
-    },
-    EffectDef {
-        per_source: true,
-        ..debuff(
-            EffectId::NATURAL_ORDER_MAGIC_RESIST.0,
-            "modifier_elder_titan_natural_order_magic_resistance",
-        )
-    },
-    dispellable_debuff(EffectId::EARTH_SPLITTER.0, "modifier_elder_titan_earth_splitter")
-        .with_stat(stats::earth_splitter),
+    dispellable: true,
+    ..buff(EffectId::ANCESTRAL_SPIRIT_BUFF.0, "modifier_elder_titan_ancestral_spirit_buff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_stat(stats::ancestral_spirit_buff),
+    buff(EffectId::ANCESTRAL_SPIRIT_IMMUNITY.0, "modifier_elder_titan_ancestral_spirit_immunity", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::ancestral_spirit_immunity).with_states(crate::StateRow::always(crate::State::DEBUFF_IMMUNE)),
+    debuff(EffectId::NATURAL_ORDER_ARMOR.0, "modifier_elder_titan_natural_order_armor", crate::EffectPolicy {
+    stack: crate::StackPolicy::PerSource,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    debuff(EffectId::NATURAL_ORDER_MAGIC_RESIST.0, "modifier_elder_titan_natural_order_magic_resistance", crate::EffectPolicy {
+    stack: crate::StackPolicy::PerSource,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::EARTH_SPLITTER.0, "modifier_elder_titan_earth_splitter", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::earth_splitter),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

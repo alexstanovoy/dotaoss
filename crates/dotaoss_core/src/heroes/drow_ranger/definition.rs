@@ -51,31 +51,96 @@ const ABILITIES: &[AbilityDef] = &[
     PRECISION_AURA,
 ];
 const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(
-            EffectId::FROST_ARROWS_SLOW.0,
-            "modifier_drow_ranger_frost_arrows_slow",
-        )
-        .with_stat(stats::frost_arrows_slow),
-    dispellable_debuff(
-            EffectId::FROST_ARROWS_HYPOTHERMIA.0,
-            "modifier_drow_ranger_frost_arrows_hypothermia",
-        )
-        .with_stat(stats::frost_arrows_hypothermia),
-    dispellable_debuff(
-            EffectId::FROST_ARROWS_HYPOTHERMIA_SLOW.0,
-            "modifier_drow_ranger_frost_arrows_shard_slow",
-        )
-        .with_stat(stats::frost_arrows_hypothermia_slow),
-    dispellable_debuff(EffectId::GUST_SILENCE.0, "modifier_drowranger_wave_of_silence"),
-    fleeting(EffectId::GUST_SELF_BUFF.0, "modifier_drow_ranger_wave_of_silence_buff")
-        .with_stat(stats::gust_self_buff),
-    buff(EffectId::MULTISHOT_CHANNEL.0, "modifier_drow_ranger_multishot"),
-    buff(EffectId::GLACIER_HILLTOP.0, "modifier_drow_ranger_glacier_hilltop_buff")
-        .with_stat(stats::glacier_hilltop)
-        .with_states(crate::StateRow::always(crate::State::PHASED)),
-    buff(EffectId::PRECISION_AURA_BUFF.0, "modifier_drow_ranger_trueshot_aura")
-        .with_stat(stats::precision_aura_buff),
-    buff(EffectId::MARKSMANSHIP_ACTIVE.0, "modifier_drow_ranger_marksmanship_aura_bonus"),
+    dispellable_debuff(EffectId::FROST_ARROWS_SLOW.0, "modifier_drow_ranger_frost_arrows_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::frost_arrows_slow),
+    dispellable_debuff(EffectId::FROST_ARROWS_HYPOTHERMIA.0, "modifier_drow_ranger_frost_arrows_hypothermia", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::frost_arrows_hypothermia),
+    dispellable_debuff(EffectId::FROST_ARROWS_HYPOTHERMIA_SLOW.0, "modifier_drow_ranger_frost_arrows_shard_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::frost_arrows_hypothermia_slow),
+    dispellable_debuff(EffectId::GUST_SILENCE.0, "modifier_drowranger_wave_of_silence", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    fleeting(EffectId::GUST_SELF_BUFF.0, "modifier_drow_ranger_wave_of_silence_buff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::gust_self_buff),
+    buff(EffectId::MULTISHOT_CHANNEL.0, "modifier_drow_ranger_multishot", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::GLACIER_HILLTOP.0, "modifier_drow_ranger_glacier_hilltop_buff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::glacier_hilltop).with_states(crate::StateRow::always(crate::State::PHASED)),
+    buff(EffectId::PRECISION_AURA_BUFF.0, "modifier_drow_ranger_trueshot_aura", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::precision_aura_buff),
+    buff(EffectId::MARKSMANSHIP_ACTIVE.0, "modifier_drow_ranger_marksmanship_aura_bonus", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Aura { linger: dotaoss_proto::Ticks::new(15) },
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HeroDef {

@@ -66,32 +66,76 @@ pub const HERO_DEF: HeroDef = HeroDef {
     talents: None,
 };
 const EFFECTS: &[EffectDef] = &[
-    EffectDef {
-        stack: crate::StackPolicy::Multiple,
-        ..buff(
-            EffectId::REFRACTION_ABSORB.0,
-            "modifier_templar_assassin_refraction_absorb",
-        )
-    },
-    buff(EffectId::REFRACTION_DAMAGE.0, "modifier_templar_assassin_refraction_damage"),
-    buff(EffectId::MELD.0, "modifier_templar_assassin_meld")
-        .with_stat(stats::meld)
-        .with_states(
-            crate::StateRow::always(crate::State::INVISIBLE.union(crate::State::PHASED)),
-        ),
-    EffectDef {
-        stack: crate::StackPolicy::Multiple,
-        ..debuff(EffectId::MELD_ARMOR.0, "modifier_templar_assassin_meld_armor")
-            .with_stat(stats::meld_armor)
-    },
-    buff(EffectId::PSIONIC_TRAP_UNIT.0, "modifier_templar_assassin_trap"),
-    dispellable_debuff(
-            EffectId::PSIONIC_TRAP_SLOW.0,
-            "modifier_templar_assassin_trap_slow",
-        )
-        .with_stat(stats::psionic_trap_slow),
-    buff(EffectId::INNER_PEACE.0, "modifier_templar_assassin_inner_peace")
-        .with_stat(stats::inner_peace),
+    buff(EffectId::REFRACTION_ABSORB.0, "modifier_templar_assassin_refraction_absorb", crate::EffectPolicy {
+    stack: crate::StackPolicy::Multiple,
+    count: crate::Count::Rows,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::REFRACTION_DAMAGE.0, "modifier_templar_assassin_refraction_damage", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::MELD.0, "modifier_templar_assassin_meld", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::meld).with_states(crate::StateRow::always(crate::State::INVISIBLE.union(crate::State::PHASED)),),
+    debuff(EffectId::MELD_ARMOR.0, "modifier_templar_assassin_meld_armor", crate::EffectPolicy {
+    stack: crate::StackPolicy::Multiple,
+    count: crate::Count::Rows,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::meld_armor),
+    buff(EffectId::PSIONIC_TRAP_UNIT.0, "modifier_templar_assassin_trap", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::PSIONIC_TRAP_SLOW.0, "modifier_templar_assassin_trap_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::psionic_trap_slow),
+    buff(EffectId::INNER_PEACE.0, "modifier_templar_assassin_inner_peace", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::inner_peace),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

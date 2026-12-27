@@ -391,7 +391,7 @@ fn describe_effect(def: &EffectDef) -> EffectDescriptor {
         strong_dispellable: def.strong_dispellable,
         kept_through_death: def.kept_through_death,
         hidden: def.hidden,
-        per_source: def.per_source,
+        per_source: def.is_per_source(),
         own_side_only: def.audience == crate::EffectAudience::WearerSide,
         sighted_only: def.sighted_only,
     }

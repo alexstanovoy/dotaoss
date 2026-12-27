@@ -36,26 +36,46 @@ pub const ABILITIES: &[AbilityDef] = &[
     MYSTIC_FLARE,
 ];
 pub const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(
-            EffectId::CONCUSSIVE_SHOT_SLOW.0,
-            "modifier_skywrath_mage_concussive_shot_slow",
-        )
-        .with_stat(stats::concussive_shot_slow),
-    dispellable_debuff(EffectId::ANCIENT_SEAL.0, "modifier_skywrath_mage_ancient_seal")
-        .with_stat(stats::ancient_seal),
-    EffectDef {
-        stack: crate::StackPolicy::Multiple,
-        ..fleeting(
-            EffectId::SHIELD_OF_THE_SCION_BARRIER.0,
-            "modifier_skywrath_mage_shield_barrier",
-        )
-    },
-    buff(
-            EffectId::SHIELD_OF_THE_SCION_STACK.0,
-            "modifier_skywrath_mage_shard_bonus_counter",
-        )
-        .with_stat(stats::shield_of_the_scion_stack)
-        .with_stack_policy(crate::StackPolicy::Multiple),
+    dispellable_debuff(EffectId::CONCUSSIVE_SHOT_SLOW.0, "modifier_skywrath_mage_concussive_shot_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::concussive_shot_slow),
+    dispellable_debuff(EffectId::ANCIENT_SEAL.0, "modifier_skywrath_mage_ancient_seal", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::ancient_seal),
+    fleeting(EffectId::SHIELD_OF_THE_SCION_BARRIER.0, "modifier_skywrath_mage_shield_barrier", crate::EffectPolicy {
+    stack: crate::StackPolicy::Multiple,
+    count: crate::Count::Rows,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::SHIELD_OF_THE_SCION_STACK.0, "modifier_skywrath_mage_shard_bonus_counter", crate::EffectPolicy {
+    stack: crate::StackPolicy::Multiple,
+    count: crate::Count::Rows,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::shield_of_the_scion_stack),
 ];
 pub const HERO_DEF: HeroDef = HeroDef {
     id: HeroId::SKYWRATH_MAGE,

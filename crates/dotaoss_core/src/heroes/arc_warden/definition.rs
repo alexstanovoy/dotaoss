@@ -39,19 +39,56 @@ pub const HERO_DEF: HeroDef = HeroDef {
     talents: None,
 };
 const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(EffectId::FLUX_DEBUFF.0, "modifier_arc_warden_flux")
-        .with_stat(stats::flux_debuff),
-    buff(EffectId::MAGNETIC_FIELD_BUFF.0, "modifier_arc_warden_magnetic_field")
-        .with_stat(stats::magnetic_field_buff),
-    dispellable_debuff(
-            EffectId::SPARK_WRAITH_SLOW.0,
-            "modifier_arc_warden_spark_wraith_purge",
-        )
-        .with_stat(stats::spark_wraith_slow),
-    debuff(EffectId::TEMPEST_DOUBLE_PENALTY.0, "modifier_arc_warden_tempest_double")
-        .with_stat(stats::tempest_double_penalty),
-    gathered(EffectId::RUNIC_INFUSION_STACKS.0, "modifier_arc_warden_runic_infusion")
-        .with_stat(stats::runic_infusion_stacks),
+    dispellable_debuff(EffectId::FLUX_DEBUFF.0, "modifier_arc_warden_flux", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::flux_debuff),
+    buff(EffectId::MAGNETIC_FIELD_BUFF.0, "modifier_arc_warden_magnetic_field", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::magnetic_field_buff),
+    dispellable_debuff(EffectId::SPARK_WRAITH_SLOW.0, "modifier_arc_warden_spark_wraith_purge", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::spark_wraith_slow),
+    debuff(EffectId::TEMPEST_DOUBLE_PENALTY.0, "modifier_arc_warden_tempest_double", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::tempest_double_penalty),
+    gathered(EffectId::RUNIC_INFUSION_STACKS.0, "modifier_arc_warden_runic_infusion", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Endless,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::runic_infusion_stacks),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

@@ -43,40 +43,102 @@ pub const HERO_DEF: HeroDef = HeroDef {
     talents: None,
 };
 const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(
-        EffectId::SPECTRAL_DAGGER_TRACK.0,
-        "modifier_spectre_spectral_dagger",
-    ),
-    dispellable_debuff(
-            EffectId::SPECTRAL_DAGGER_PATH.0,
-            "modifier_spectre_spectral_dagger_in_path",
-        )
-        .with_stat(stats::spectral_dagger_path),
+    dispellable_debuff(EffectId::SPECTRAL_DAGGER_TRACK.0, "modifier_spectre_spectral_dagger", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::SPECTRAL_DAGGER_PATH.0, "modifier_spectre_spectral_dagger_in_path", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::spectral_dagger_path),
     EffectDef {
-        dispellable: true,
-        ..buff(
-                EffectId::SPECTRAL_DAGGER_HASTE.0,
-                "modifier_spectre_spectral_dagger_haste",
-            )
-            .with_stat(stats::spectral_dagger_haste)
-    },
-    crate::effect::hidden(
-        EffectId::SPECTRAL_DAGGER_PATH_PHASED.0,
-        "modifier_spectre_spectral_dagger_path_phased",
-    ),
-    crate::effect::hidden(
-            EffectId::SHADOW_STEP_ILLUSION.0,
-            "modifier_spectre_shadow_step_illusion",
-        )
-        .with_stat(stats::shadow_step_illusion),
-    crate::effect::hidden(EffectId::HAUNT.0, "modifier_spectre_haunt"),
-    crate::effect::hidden(EffectId::REALITY.0, "modifier_spectre_reality"),
+    dispellable: true,
+    ..buff(EffectId::SPECTRAL_DAGGER_HASTE.0, "modifier_spectre_spectral_dagger_haste", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_stat(stats::spectral_dagger_haste),
+    crate::effect::hidden(EffectId::SPECTRAL_DAGGER_PATH_PHASED.0, "modifier_spectre_spectral_dagger_path_phased", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Endless,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    crate::effect::hidden(EffectId::SHADOW_STEP_ILLUSION.0, "modifier_spectre_shadow_step_illusion", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Endless,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::shadow_step_illusion),
+    crate::effect::hidden(EffectId::HAUNT.0, "modifier_spectre_haunt", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Endless,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    crate::effect::hidden(EffectId::REALITY.0, "modifier_spectre_reality", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Endless,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
     EffectDef {
-        dispellable: true,
-        ..buff(EffectId::DISPERSION_BOOST.0, "modifier_spectre_dispersion_boost")
-    },
-    dispellable_debuff(EffectId::HAUNT_FEAR.0, "modifier_spectre_haunt_fear")
-        .with_stat(stats::haunt_fear),
+    dispellable: true,
+    ..buff(EffectId::DISPERSION_BOOST.0, "modifier_spectre_dispersion_boost", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+},
+    dispellable_debuff(EffectId::HAUNT_FEAR.0, "modifier_spectre_haunt_fear", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::haunt_fear),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

@@ -49,28 +49,66 @@ const ABILITIES: &[AbilityDef] = &[
     NETHER_SWAP,
 ];
 const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(
-            EffectId::WAVE_OF_TERROR.0,
-            "modifier_vengefulspirit_wave_of_terror",
-        )
-        .with_stat(stats::wave_of_terror),
-    fleeting(
-            EffectId::WAVE_OF_TERROR_BUFF.0,
-            "modifier_vengefulspirit_wave_of_terror_buff",
-        )
-        .with_stat(stats::wave_of_terror_buff)
-        .with_stack_policy(crate::StackPolicy::Multiple),
-    buff(EffectId::VENGEANCE_AURA.0, "modifier_vengefulspirit_command_aura_effect")
-        .with_stat(stats::vengeance_aura),
-    debuff(
-        EffectId::RETRIBUTION_TRACKER.0,
-        "modifier_vengefulspirit_retribution_tracker",
-    ),
-    fleeting(
-        EffectId::NETHER_SWAP_SHIELD.0,
-        "modifier_vengefulspirit_nether_swap_damage_reduction",
-    ),
-    buff(EffectId::VENGEANCE_HYBRID.0, "modifier_vengefulspirit_hybrid_xp_earn"),
+    dispellable_debuff(EffectId::WAVE_OF_TERROR.0, "modifier_vengefulspirit_wave_of_terror", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::wave_of_terror),
+    fleeting(EffectId::WAVE_OF_TERROR_BUFF.0, "modifier_vengefulspirit_wave_of_terror_buff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Multiple,
+    count: crate::Count::Rows,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::wave_of_terror_buff),
+    buff(EffectId::VENGEANCE_AURA.0, "modifier_vengefulspirit_command_aura_effect", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Aura { linger: dotaoss_proto::Ticks::new(15) },
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::vengeance_aura),
+    debuff(EffectId::RETRIBUTION_TRACKER.0, "modifier_vengefulspirit_retribution_tracker", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    fleeting(EffectId::NETHER_SWAP_SHIELD.0, "modifier_vengefulspirit_nether_swap_damage_reduction", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::VENGEANCE_HYBRID.0, "modifier_vengefulspirit_hybrid_xp_earn", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HeroDef {

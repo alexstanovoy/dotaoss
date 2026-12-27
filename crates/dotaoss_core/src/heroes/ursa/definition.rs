@@ -31,13 +31,56 @@ pub const ABILITIES: &[AbilityDef] = &[
     MAUL,
 ];
 pub const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(EffectId::EARTHSHOCK_SLOW.0, "modifier_ursa_earthshock")
-        .with_stat(stats::earthshock_slow),
-    buff(EffectId::EARTHSHOCK_MOVE.0, "modifier_ursa_earthshock_move"),
-    fleeting(EffectId::OVERPOWER.0, "modifier_ursa_overpower")
-        .with_stat(stats::overpower),
-    debuff(EffectId::FURY_SWIPES.0, "modifier_ursa_fury_swipes_damage_increase"),
-    buff(EffectId::URSA_ENRAGE.0, "modifier_ursa_enrage").with_stat(stats::enrage),
+    dispellable_debuff(EffectId::EARTHSHOCK_SLOW.0, "modifier_ursa_earthshock", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::earthshock_slow),
+    buff(EffectId::EARTHSHOCK_MOVE.0, "modifier_ursa_earthshock_move", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    fleeting(EffectId::OVERPOWER.0, "modifier_ursa_overpower", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::overpower),
+    debuff(EffectId::FURY_SWIPES.0, "modifier_ursa_fury_swipes_damage_increase", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::URSA_ENRAGE.0, "modifier_ursa_enrage", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::enrage),
 ];
 pub const HERO_DEF: HeroDef = HeroDef {
     id: HeroId::URSA,

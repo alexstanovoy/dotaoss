@@ -70,14 +70,56 @@ const ABILITIES: &[AbilityDef] = &[
     EVENT_HORIZON,
 ];
 const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(EffectId::ENIGMA_MALEFICE.0, "modifier_enigma_malefice")
-        .with_fixed_duration(),
-    buff(EffectId::ENIGMA_EIDOLON.0, "modifier_demonic_conversion")
-        .with_stat(stats::eidolon),
-    debuff(EffectId::ENIGMA_MIDNIGHT_PULSE.0, "modifier_enigma_midnight_pulse_damage"),
-    debuff(EffectId::ENIGMA_EVENT_HORIZON.0, "modifier_enigma_event_horizon_aura_effect")
-        .with_stat(stats::event_horizon),
-    debuff(EffectId::ENIGMA_BLACK_HOLE.0, "modifier_enigma_black_hole_pull"),
+    dispellable_debuff(EffectId::ENIGMA_MALEFICE.0, "modifier_enigma_malefice", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Fixed,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::ENIGMA_EIDOLON.0, "modifier_demonic_conversion", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::eidolon),
+    debuff(EffectId::ENIGMA_MIDNIGHT_PULSE.0, "modifier_enigma_midnight_pulse_damage", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    debuff(EffectId::ENIGMA_EVENT_HORIZON.0, "modifier_enigma_event_horizon_aura_effect", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Aura { linger: dotaoss_proto::Ticks::new(15) },
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::event_horizon),
+    debuff(EffectId::ENIGMA_BLACK_HOLE.0, "modifier_enigma_black_hole_pull", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HeroDef {

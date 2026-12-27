@@ -59,29 +59,81 @@ const ABILITIES: &[AbilityDef] = &[
     HORSEPOWER,
 ];
 const EFFECTS: &[EffectDef] = &[
-    buff(EffectId::HOOF_STOMP_WINDUP.0, "modifier_centaur_hoof_stomp_windup"),
-    fleeting(EffectId::DOUBLE_EDGE_BUFF.0, "modifier_centaur_doubleedge_buff")
-        .with_stat(stats::double_edge_buff),
-    dispellable_debuff(EffectId::DOUBLE_EDGE_SLOW.0, "modifier_centaur_doubleedge_slow")
-        .with_stat(stats::double_edge_slow),
-    buff(EffectId::CENTAUR_STAMPEDE.0, "modifier_centaur_stampede")
-        .with_states(crate::StateRow::always(crate::State::PHASED)),
-    dispellable_debuff(
-            EffectId::CENTAUR_STAMPEDE_SLOW.0,
-            "modifier_centaur_stampede_slow",
-        )
-        .with_stat(stats::stampede_slow),
-    buff(EffectId::CENTAUR_WORK_HORSE.0, "modifier_centaur_work_horse"),
-    buff(EffectId::CENTAUR_CART.0, "modifier_centaur_cart")
-        .with_stat(stats::cart)
-        .with_states(
-            crate::StateRow::always(
+    buff(EffectId::HOOF_STOMP_WINDUP.0, "modifier_centaur_hoof_stomp_windup", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    fleeting(EffectId::DOUBLE_EDGE_BUFF.0, "modifier_centaur_doubleedge_buff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::double_edge_buff),
+    dispellable_debuff(EffectId::DOUBLE_EDGE_SLOW.0, "modifier_centaur_doubleedge_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::double_edge_slow),
+    buff(EffectId::CENTAUR_STAMPEDE.0, "modifier_centaur_stampede", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(crate::State::PHASED)),
+    dispellable_debuff(EffectId::CENTAUR_STAMPEDE_SLOW.0, "modifier_centaur_stampede_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::stampede_slow),
+    buff(EffectId::CENTAUR_WORK_HORSE.0, "modifier_centaur_work_horse", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::CENTAUR_CART.0, "modifier_centaur_cart", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::cart).with_states(crate::StateRow::always(
                 crate::State::INVULNERABLE
                     .union(crate::State::ROOTED)
                     .union(crate::State::ETHEREAL)
                     .union(crate::State::PHASED),
-            ),
-        ),
+            ),),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HeroDef {

@@ -42,34 +42,71 @@ const ABILITIES: &[AbilityDef] = &[
     BLOOD_MAGIC,
 ];
 const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(
-            EffectId::HUSKAR_INNER_FIRE_DISARM.0,
-            "modifier_huskar_inner_fire_disarm",
-        )
-        .with_states(crate::StateRow::always(crate::State::SILENCED)),
-    debuff(EffectId::HUSKAR_BURNING_SPEAR.0, "modifier_huskar_burning_spear_debuff"),
-    buff(
-        EffectId::HUSKAR_BERSERKERS_BLOOD_SHARD.0,
-        "modifier_huskar_berserkers_blood_shard",
-    ),
-    buff(EffectId::HUSKAR_LIFE_BREAK_CHARGE.0, "modifier_huskar_life_break_charge")
-        .with_stat(stats::life_break_charge)
-        .with_states(
-            crate::StateRow::always(
+    dispellable_debuff(EffectId::HUSKAR_INNER_FIRE_DISARM.0, "modifier_huskar_inner_fire_disarm", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(crate::State::SILENCED)),
+    debuff(EffectId::HUSKAR_BURNING_SPEAR.0, "modifier_huskar_burning_spear_debuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::HUSKAR_BERSERKERS_BLOOD_SHARD.0, "modifier_huskar_berserkers_blood_shard", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::HUSKAR_LIFE_BREAK_CHARGE.0, "modifier_huskar_life_break_charge", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::life_break_charge).with_states(crate::StateRow::always(
                 crate::State::DEBUFF_IMMUNE
                     .union(crate::State::MAGIC_IMMUNE)
                     .union(crate::State::DISARMED)
                     .union(crate::State::PHASED),
-            ),
-        ),
-    dispellable_debuff(
-            EffectId::HUSKAR_LIFE_BREAK_SLOW.0,
-            "modifier_huskar_life_break_slow",
-        )
-        .with_stat(stats::life_break_slow),
-    debuff(EffectId::HUSKAR_LIFE_BREAK_TAUNT.0, "modifier_huskar_life_break_taunt")
-        .with_immunity(crate::ImmunityPolicy::Pierces)
-        .with_states(crate::StateRow::always(crate::State::TAUNTED)),
+            ),),
+    dispellable_debuff(EffectId::HUSKAR_LIFE_BREAK_SLOW.0, "modifier_huskar_life_break_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::life_break_slow),
+    debuff(EffectId::HUSKAR_LIFE_BREAK_TAUNT.0, "modifier_huskar_life_break_taunt", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::Pierces,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(crate::State::TAUNTED)),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HeroDef {

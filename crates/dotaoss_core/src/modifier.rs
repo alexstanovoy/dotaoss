@@ -43,11 +43,10 @@ impl TickPhase {
 }
 
 /// Periodic tick cadence for DoT/HoT modifiers.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum TickSchedule {
     /// Fires at `I, 2I, ..., N*I` (`N` beats), including the boundary beat on `RemovalReason::Expired`.
-    #[default]
     AfterInterval = 0,
     /// Fires at `0, I, ..., (N-1)*I` (`N` beats); omits the boundary beat on `RemovalReason::Expired`.
     ImmediateNoFinal = 1,
@@ -2684,6 +2683,348 @@ mod delta_unit_tests {
     }
 }
 
+/// The 11 declarative modifier forms targeted across the effect catalog.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModifierForm {
+    /// Flat, percent, best-of, or decaying stat modifier (`StatMod`).
+    Stat,
+    /// Repeating damage/heal/mana over time (`Periodic`).
+    Periodic,
+    /// Stack-counting buff/debuff (`Stacks`).
+    Stacks,
+    /// Crowd control (`Control`).
+    Control,
+    /// State/identity marker (`Marker`).
+    Marker,
+    /// Damage absorption shield (`Barrier`).
+    Barrier,
+    /// Countdown triggering a delayed effect/nuke (`DelayedSpell`).
+    Delayed,
+    /// Invisibility / fade (`ItemInvis`).
+    Invisible,
+    /// Catalogue-row-driven modifier (`Laid` / `ItemBuff` / `Spell`).
+    Row,
+    /// Aura emitter (`AuraEmitter`).
+    Aura,
+    /// Vision/reveal grant (`VisionGrant`).
+    Vision,
+}
+
+/// How multiple instances of a stat property combine during stat folding.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StatCombine {
+    /// Additive sum across all active instances.
+    Sum,
+    /// Only the single strongest magnitude takes effect (e.g. Ethereal, Dust, Ghost Shroud).
+    BestOf,
+}
+
+impl StatCombine {
+    /// Combines `value` into `acc` using additive sum or strongest-magnitude-wins semantics.
+    #[must_use]
+    pub const fn fold(self, acc: i32, value: i32) -> i32 {
+        match self {
+            Self::Sum => acc.saturating_add(value),
+            Self::BestOf => {
+                if value.unsigned_abs() > acc.unsigned_abs() {
+                    value
+                } else {
+                    acc
+                }
+            }
+        }
+    }
+}
+
+/// How a declarative stat modifier decays or ramps over its lifetime.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StatDecay {
+    /// Constant over the entire lifetime.
+    None,
+    /// Linearly decays to zero over `total_ticks` (e.g. Purge slow, Disperser).
+    Linear { total_ticks: u32 },
+    /// Holds full value for the first half of `total_ticks`, then decays linearly.
+    AfterHalf { total_ticks: u32 },
+}
+
+/// Declarative stat-form modifiers: best-of vs sum and lifetime decay.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StatFormSpec {
+    pub combine: StatCombine,
+    pub decay: StatDecay,
+}
+
+impl StatFormSpec {
+    pub const FLAT_SUM: Self = Self {
+        combine: StatCombine::Sum,
+        decay: StatDecay::None,
+    };
+
+    /// Scales `base` according to the configured decay curve at `elapsed` ticks.
+    #[must_use]
+    pub fn scale_at(self, base: i32, elapsed: u32) -> i32 {
+        match self.decay {
+            StatDecay::None => base,
+            StatDecay::Linear { total_ticks } => {
+                if total_ticks == 0 || elapsed >= total_ticks {
+                    return 0;
+                }
+                let rem = (total_ticks - elapsed) as i64;
+                ((base as i64) * rem / (total_ticks as i64)) as i32
+            }
+            StatDecay::AfterHalf { total_ticks } => {
+                if total_ticks == 0 || elapsed >= total_ticks {
+                    return 0;
+                }
+                let half = total_ticks / 2;
+                if elapsed <= half {
+                    base
+                } else {
+                    let span = (total_ticks - half) as i64;
+                    let rem = (total_ticks - elapsed) as i64;
+                    ((base as i64) * rem / span) as i32
+                }
+            }
+        }
+    }
+}
+
+/// Resource scaling basis for a declarative periodic tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PeriodicScale {
+    /// Flat health damage/heal per beat.
+    Flat,
+    /// Percentage of wearer's max HP per beat, in basis points (`100` = `1%`).
+    MaxHealthBp(i32),
+    /// Percentage of wearer's current HP per beat, in basis points.
+    CurrentHealthBp(i32),
+    /// Percentage of wearer's max mana per beat, in basis points.
+    MaxManaBp(i32),
+    /// Flat mana restored/drained per beat.
+    ManaFlat(i32),
+}
+
+/// When incoming damage cancels a breakable periodic modifier (e.g. Clarity, Healing Salve).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DamageBreak {
+    /// Never cancelled by damage.
+    None,
+    /// Cancelled by any non-zero damage.
+    AnyDamage,
+    /// Cancelled by hero/Roshan damage strictly above `threshold`.
+    HeroDamage { threshold: i32 },
+}
+
+impl DamageBreak {
+    /// Whether an incoming blow of `damage` cancels this periodic modifier.
+    #[must_use]
+    pub fn breaks_on(self, damage: i32, from_hero_or_roshan: bool) -> bool {
+        match self {
+            Self::None => false,
+            Self::AnyDamage => damage > 0,
+            Self::HeroDamage { threshold } => from_hero_or_roshan && damage > threshold,
+        }
+    }
+}
+
+/// Intensity progression of a periodic modifier over its duration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PeriodicRamp {
+    /// Constant beat magnitude.
+    Flat,
+    /// Linearly interpolates from `start_bp` to `end_bp` (basis points of base magnitude).
+    Linear { start_bp: i32, end_bp: i32 },
+}
+
+/// Declarative periodic-form specification: `% HP` / `% mana`, damage-break, and decay/ramp.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PeriodicFormSpec {
+    pub scale: PeriodicScale,
+    pub damage_break: DamageBreak,
+    pub ramp: PeriodicRamp,
+}
+
+impl PeriodicFormSpec {
+    pub const FLAT: Self = Self {
+        scale: PeriodicScale::Flat,
+        damage_break: DamageBreak::None,
+        ramp: PeriodicRamp::Flat,
+    };
+
+    /// Evaluates the per-beat magnitude in `Fixed` units given flat base and wearer pools.
+    #[must_use]
+    pub fn beat_amount(
+        self,
+        flat: i32,
+        max_hp: Fixed,
+        current_hp: Fixed,
+        max_mana: Fixed,
+        elapsed: u32,
+        total: u32,
+    ) -> Fixed {
+        let base = match self.scale {
+            PeriodicScale::Flat => Fixed::from_int(flat),
+            PeriodicScale::MaxHealthBp(bp) => max_hp.mul_ratio(bp, rules::NOMINAL_BP),
+            PeriodicScale::CurrentHealthBp(bp) => current_hp.mul_ratio(bp, rules::NOMINAL_BP),
+            PeriodicScale::MaxManaBp(bp) => max_mana.mul_ratio(bp, rules::NOMINAL_BP),
+            PeriodicScale::ManaFlat(amount) => Fixed::from_int(amount),
+        };
+        match self.ramp {
+            PeriodicRamp::Flat => base,
+            PeriodicRamp::Linear { start_bp, end_bp } => {
+                let bp = if total == 0 {
+                    start_bp
+                } else {
+                    let clamped = elapsed.min(total) as i64;
+                    let span = total as i64;
+                    let delta = i64::from(end_bp) - i64::from(start_bp);
+                    (i64::from(start_bp) + delta * clamped / span) as i32
+                };
+                base.mul_ratio(bp, rules::NOMINAL_BP)
+            }
+        }
+    }
+}
+
+impl ModifierKind {
+    /// Maps each [`ModifierKind`] to its canonical declarative [`ModifierForm`], or `None` for
+    /// variants belonging to forced motion or hero/item runtime state.
+    #[must_use]
+    pub const fn form(self) -> Option<ModifierForm> {
+        Some(match self {
+            Self::StatMod { .. }
+            | Self::StatBuff { .. }
+            | Self::ArmorBroken { .. }
+            | Self::Guarded { .. }
+            | Self::Inspired { .. }
+            | Self::Haste { .. }
+            | Self::BonusArmor { .. }
+            | Self::Ethereal { .. }
+            | Self::LaidMagicResist { .. }
+            | Self::PurgeSlow { .. }
+            | Self::SuppressBuff { .. }
+            | Self::SwiftBlink { .. }
+            | Self::DustRevealed { .. }
+            | Self::CaduceusSlow { .. }
+            | Self::CaduceusHaste { .. }
+            | Self::EchoSabreSlow { .. }
+            | Self::HealAmpBuff { .. }
+            | Self::ConsecratedSpeed { .. }
+            | Self::EnchantTotem { .. }
+            | Self::GhostShroud { .. }
+            | Self::SmokeScreen { .. }
+            | Self::SpiritSiphon { .. }
+            | Self::Exorcism { .. }
+            | Self::EssenceShiftBuff { .. }
+            | Self::ShadowDance { .. }
+            | Self::Afterburner { .. }
+            | Self::ManaDrainImmunity { .. }
+            | Self::DeadInTheWater { .. }
+            | Self::InfestHost { .. }
+            | Self::AstralStepMark { .. }
+            | Self::Track { .. }
+            | Self::ManaDrain { .. } => ModifierForm::Stat,
+            Self::Periodic { .. }
+            | Self::Mending { .. }
+            | Self::Clarity { .. }
+            | Self::Fountain { .. }
+            | Self::Burning { .. }
+            | Self::Rot { .. }
+            | Self::Rotting { .. }
+            | Self::BloodGrenade { .. }
+            | Self::RuneRegeneration { .. }
+            | Self::BottleRegeneration { .. }
+            | Self::Recovery { .. }
+            | Self::ShadowStrike { .. }
+            | Self::SonicWaveDamage { .. }
+            | Self::BattleHunger { .. }
+            | Self::VoodooRestorationHeal { .. }
+            | Self::Maledict { .. }
+            | Self::OverwhelmingBlink { .. }
+            | Self::SoulHeal { .. }
+            | Self::SoulDamage { .. }
+            | Self::BloodslingerDebuff { .. }
+            | Self::MeteorBurn { .. }
+            | Self::StarforgeFrostfireBurn { .. }
+            | Self::HeartstopperAura { .. }
+            | Self::ViperPoisonAttack { .. }
+            | Self::ViperNethertoxin { .. }
+            | Self::CorrosiveSkinSlow { .. }
+            | Self::ViperStrike { .. }
+            | Self::Frostbite { .. }
+            | Self::ColdFeet { .. }
+            | Self::IceBlast { .. }
+            | Self::ThunderStrike { .. }
+            | Self::Malefice { .. } => ModifierForm::Periodic,
+            Self::Stacks { .. }
+            | Self::Counter { .. }
+            | Self::Shadowraze { .. }
+            | Self::FleshHeap { .. }
+            | Self::Souls { .. }
+            | Self::Feasting { .. }
+            | Self::FeastLinger { .. }
+            | Self::NeutralUpgrade { .. }
+            | Self::FountainDamage { .. }
+            | Self::CounterHelix { .. }
+            | Self::CounterHelixDamageReduction { .. }
+            | Self::GrisGrisCounter { .. }
+            | Self::SadistStack { .. }
+            | Self::KrakenShell { .. }
+            | Self::VilePhialCounter { .. }
+            | Self::FlakCannon { .. }
+            | Self::FingerPunch { .. }
+            | Self::HurricanePikeRange { .. }
+            | Self::BoneChill { .. } => ModifierForm::Stacks,
+            Self::Control { .. }
+            | Self::Broken { .. }
+            | Self::SilverEdgeBreak { .. }
+            | Self::Dismembered { .. }
+            | Self::Swallowed { .. }
+            | Self::Hexed { .. }
+            | Self::Taunted { .. }
+            | Self::Cyclone { .. }
+            | Self::EarthSpikeStun { .. }
+            | Self::RavageStun { .. }
+            | Self::PounceLeash { .. }
+            | Self::LastWord { .. } => ModifierForm::Control,
+            Self::Marker { .. }
+            | Self::Dominated { .. }
+            | Self::BoneGuardSummon { .. }
+            | Self::OneManArmy { .. }
+            | Self::PackHunterMark { .. }
+            | Self::CrystalCloneStatue { .. }
+            | Self::FatalBonds { .. } => ModifierForm::Marker,
+            Self::Barrier { .. }
+            | Self::MeatShield { .. }
+            | Self::RuneShield { .. }
+            | Self::ConsecratedBarrier { .. } => ModifierForm::Barrier,
+            Self::DelayedSpell { .. }
+            | Self::FingerOfDeathDelay { .. }
+            | Self::ReapersScythe { .. }
+            | Self::WraithDelay { .. } => ModifierForm::Delayed,
+            Self::ItemInvis { .. } | Self::SmokeOfDeceit { .. } | Self::CloakAndDagger { .. } => {
+                ModifierForm::Invisible
+            }
+            Self::Laid { .. } | Self::ItemBuff { .. } | Self::Spell { .. } => ModifierForm::Row,
+            Self::AuraEmitter { .. } | Self::VoodooRestorationAura { .. } => ModifierForm::Aura,
+            Self::VisionGrant { .. } => ModifierForm::Vision,
+            Self::Journey { .. }
+            | Self::SonicWaveKnockback { .. }
+            | Self::Pounce { .. }
+            | Self::EarthshockHop { .. }
+            | Self::UnholyStrength { .. }
+            | Self::StaticCharge { .. }
+            | Self::DarkPact { .. }
+            | Self::RocketBarrage { .. }
+            | Self::EyeOfTheStorm { .. }
+            | Self::FreezingField { .. }
+            | Self::BladeFury { .. }
+            | Self::Omnislash { .. }
+            | Self::GlaivesTransfer { .. } => return None,
+        })
+    }
+}
+
 #[cfg(test)]
 mod delta_guard_tests {
     use super::*;
@@ -2748,5 +3089,99 @@ mod delta_guard_tests {
         let non_delta = DeltaModifier::from(ModifierKind::Stunned);
         assert!(!non_delta.kind.carries_delta());
         assert_eq!(non_delta.delta, StatDelta::ZERO);
+    }
+
+    #[test]
+    fn declarative_stat_and_periodic_form_specs_evaluate_best_of_decay_percent_and_break() {
+        assert_eq!(StatCombine::Sum.fold(-20, -30), -50);
+        assert_eq!(StatCombine::BestOf.fold(-20, -30), -30);
+        assert_eq!(StatCombine::BestOf.fold(-40, -30), -40);
+
+        let linear = StatFormSpec {
+            combine: StatCombine::Sum,
+            decay: StatDecay::Linear { total_ticks: 100 },
+        };
+        assert_eq!(linear.scale_at(-80, 0), -80);
+        assert_eq!(linear.scale_at(-80, 50), -40);
+        assert_eq!(linear.scale_at(-80, 100), 0);
+
+        let after_half = StatFormSpec {
+            combine: StatCombine::BestOf,
+            decay: StatDecay::AfterHalf { total_ticks: 100 },
+        };
+        assert_eq!(after_half.scale_at(40, 50), 40);
+        assert_eq!(after_half.scale_at(40, 75), 20);
+        assert_eq!(after_half.scale_at(40, 100), 0);
+
+        let pct_hp = PeriodicFormSpec {
+            scale: PeriodicScale::MaxHealthBp(500),
+            damage_break: DamageBreak::HeroDamage { threshold: 20 },
+            ramp: PeriodicRamp::Linear {
+                start_bp: 10_000,
+                end_bp: 5_000,
+            },
+        };
+        assert_eq!(
+            pct_hp.beat_amount(
+                0,
+                Fixed::from_int(1_000),
+                Fixed::from_int(500),
+                Fixed::from_int(400),
+                0,
+                100
+            ),
+            Fixed::from_int(50)
+        );
+        assert_eq!(
+            pct_hp.beat_amount(
+                0,
+                Fixed::from_int(1_000),
+                Fixed::from_int(500),
+                Fixed::from_int(400),
+                100,
+                100
+            ),
+            Fixed::from_int(25)
+        );
+        assert!(!pct_hp.damage_break.breaks_on(20, true));
+        assert!(!pct_hp.damage_break.breaks_on(50, false));
+        assert!(pct_hp.damage_break.breaks_on(21, true));
+
+        let pct_mana = PeriodicFormSpec {
+            scale: PeriodicScale::MaxManaBp(200),
+            damage_break: DamageBreak::AnyDamage,
+            ramp: PeriodicRamp::Flat,
+        };
+        assert_eq!(
+            pct_mana.beat_amount(
+                0,
+                Fixed::from_int(1_000),
+                Fixed::from_int(500),
+                Fixed::from_int(500),
+                0,
+                30
+            ),
+            Fixed::from_int(10)
+        );
+        assert!(pct_mana.damage_break.breaks_on(1, false));
+        assert!(!pct_mana.damage_break.breaks_on(0, true));
+
+        assert_eq!(ModifierKind::Stunned.form(), Some(ModifierForm::Marker));
+        assert_eq!(
+            ModifierKind::state(EffectId::SILENCED, ModFlags::SILENCED)
+                .kind
+                .form(),
+            Some(ModifierForm::Stat)
+        );
+        assert_eq!(
+            ModifierKind::Barrier {
+                effect: EffectId::APHOTIC_SHIELD,
+                kind: BarrierKind::All,
+                remaining: 100,
+                dispel: crate::Dispel::Basic,
+            }
+            .form(),
+            Some(ModifierForm::Barrier)
+        );
     }
 }

@@ -38,32 +38,48 @@ pub const ABILITIES: &[AbilityDef] = &[
     EQUILIBRIUM,
 ];
 pub const EFFECTS: &[EffectDef] = &[
-    EffectDef {
-        resist: crate::Resist::Fixed,
-        ..debuff(
-                EffectId::ASTRAL_IMPRISONMENT_PRISON.0,
-                "modifier_obsidian_destroyer_astral_imprisonment_prison",
-            )
-            .with_stat(stats::astral_imprisonment_prison)
-            .with_states(
-                crate::StateRow::always(
+    debuff(EffectId::ASTRAL_IMPRISONMENT_PRISON.0, "modifier_obsidian_destroyer_astral_imprisonment_prison", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Fixed,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::astral_imprisonment_prison).with_states(crate::StateRow::always(
                     crate::State::OUT_OF_GAME.union(crate::State::INVULNERABLE),
-                ),
-            )
-    },
-    debuff(
-        EffectId::ASTRAL_MANA_STEAL_DEBUFF.0,
-        "modifier_obsidian_destroyer_equilibrium_debuff_counter",
-    ),
-    buff(
-        EffectId::ASTRAL_MANA_STEAL_BUFF.0,
-        "modifier_obsidian_destroyer_equilibrium_buff_counter",
-    ),
-    fleeting(
-            EffectId::OBJURGATION_BARRIER.0,
-            "modifier_obsidian_destroyer_equilibrium_barrier",
-        )
-        .with_stack_policy(crate::StackPolicy::Multiple),
+                ),),
+    debuff(EffectId::ASTRAL_MANA_STEAL_DEBUFF.0, "modifier_obsidian_destroyer_equilibrium_debuff_counter", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::ASTRAL_MANA_STEAL_BUFF.0, "modifier_obsidian_destroyer_equilibrium_buff_counter", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    fleeting(EffectId::OBJURGATION_BARRIER.0, "modifier_obsidian_destroyer_equilibrium_barrier", crate::EffectPolicy {
+    stack: crate::StackPolicy::Multiple,
+    count: crate::Count::Rows,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO_DEF: HeroDef = HeroDef {
     id: HeroId::OBSIDIAN_DESTROYER,

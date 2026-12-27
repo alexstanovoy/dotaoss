@@ -50,26 +50,56 @@ pub const HERO_DEF: HeroDef = HeroDef {
     talents: None,
 };
 const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(
-            EffectId::BREATHE_FIRE_REDUCTION.0,
-            "modifier_dragonknight_breathefire_reduction",
-        )
-        .with_stat(stats::breathe_fire_reduction),
-    debuff(EffectId::FIREBALL_BURN.0, "modifier_dragon_knight_fireball_burn"),
-    EffectDef {
-        inherited_by_illusions: true,
-        ..buff(EffectId::ELDER_DRAGON_FORM.0, "modifier_dragon_knight_dragon_form")
-            .with_stat(stats::elder_dragon_form)
-    },
-    dispellable_debuff(
-        EffectId::CORROSIVE_BREATH_DOT.0,
-        "modifier_dragon_knight_corrosive_breath_dot",
-    ),
-    dispellable_debuff(
-            EffectId::FROST_BREATH_SLOW.0,
-            "modifier_dragon_knight_frost_breath_slow",
-        )
-        .with_stat(stats::frost_breath_slow),
+    dispellable_debuff(EffectId::BREATHE_FIRE_REDUCTION.0, "modifier_dragonknight_breathefire_reduction", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::breathe_fire_reduction),
+    debuff(EffectId::FIREBALL_BURN.0, "modifier_dragon_knight_fireball_burn", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::ELDER_DRAGON_FORM.0, "modifier_dragon_knight_dragon_form", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::Yes,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::elder_dragon_form),
+    dispellable_debuff(EffectId::CORROSIVE_BREATH_DOT.0, "modifier_dragon_knight_corrosive_breath_dot", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::FROST_BREATH_SLOW.0, "modifier_dragon_knight_frost_breath_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::frost_breath_slow),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

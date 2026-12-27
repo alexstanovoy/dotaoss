@@ -41,11 +41,36 @@ pub const HERO_DEF: HeroDef = HeroDef {
     talents: None,
 };
 const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(EffectId::OGRE_IGNITE.0, "modifier_ogre_magi_ignite")
-        .with_stat(stats::ignite),
-    fleeting(EffectId::BLOODLUST.0, "modifier_ogre_magi_bloodlust")
-        .with_stat(stats::bloodlust),
-    fleeting(EffectId::FIRE_SHIELD.0, "modifier_ogre_magi_smash_buff"),
+    dispellable_debuff(EffectId::OGRE_IGNITE.0, "modifier_ogre_magi_ignite", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::ignite),
+    fleeting(EffectId::BLOODLUST.0, "modifier_ogre_magi_bloodlust", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::bloodlust),
+    fleeting(EffectId::FIRE_SHIELD.0, "modifier_ogre_magi_smash_buff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

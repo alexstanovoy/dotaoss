@@ -46,19 +46,66 @@ pub const HERO_DEF: HeroDef = HeroDef {
     talents: None,
 };
 const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(
-            EffectId::STIFLING_DAGGER_SLOW.0,
-            "modifier_phantom_assassin_stiflingdagger",
-        )
-        .with_immunity(crate::ImmunityPolicy::HeldOff)
-        .with_stat(stats::stifling_dagger_slow),
-    fleeting(EffectId::PHANTOM_STRIKE.0, "modifier_phantom_assassin_phantom_strike")
-        .with_stat(stats::phantom_strike),
-    buff(EffectId::BLUR_ACTIVE.0, "modifier_phantom_assassin_blur_active")
-        .with_stat(stats::blur_active),
-    buff(EffectId::BLURRED.0, "modifier_phantom_assassin_blurred"),
-    debuff(EffectId::FAN_OF_KNIVES.0, "modifier_phantom_assassin_fan_of_knives"),
-    buff(EffectId::MARK_OF_DEATH.0, "modifier_phantom_assassin_mark_of_death"),
+    dispellable_debuff(EffectId::STIFLING_DAGGER_SLOW.0, "modifier_phantom_assassin_stiflingdagger", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::HeldOff,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::stifling_dagger_slow),
+    fleeting(EffectId::PHANTOM_STRIKE.0, "modifier_phantom_assassin_phantom_strike", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::phantom_strike),
+    buff(EffectId::BLUR_ACTIVE.0, "modifier_phantom_assassin_blur_active", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::blur_active),
+    buff(EffectId::BLURRED.0, "modifier_phantom_assassin_blurred", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    debuff(EffectId::FAN_OF_KNIVES.0, "modifier_phantom_assassin_fan_of_knives", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::MARK_OF_DEATH.0, "modifier_phantom_assassin_mark_of_death", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

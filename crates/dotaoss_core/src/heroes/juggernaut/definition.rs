@@ -49,26 +49,62 @@ const ABILITIES: &[AbilityDef] = &[
     OMNISLASH,
 ];
 const EFFECTS: &[EffectDef] = &[
-    buff(EffectId::BLADE_FURY.0, "modifier_juggernaut_blade_fury")
-        .with_stat(stats::blade_fury)
-        .with_states(StateRow::always(State::MAGIC_IMMUNE.union(State::DEBUFF_IMMUNE))),
-    buff(EffectId::HEALING_WARD_HEAL.0, "modifier_juggernaut_healing_ward_heal")
-        .with_stat(stats::healing_ward_heal),
-    buff(EffectId::BLADEFORM.0, "modifier_juggernaut_bladeform")
-        .with_stat(stats::bladeform),
-    buff(EffectId::BLADEFORM_LINGER.0, "modifier_juggernaut_bladeform_linger")
-        .with_stat(stats::bladeform),
-    buff(EffectId::OMNISLASH.0, "modifier_juggernaut_omnislash")
-        .with_stat(stats::omnislash)
-        .with_states(
-            StateRow::always(
+    buff(EffectId::BLADE_FURY.0, "modifier_juggernaut_blade_fury", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::blade_fury).with_states(StateRow::always(State::MAGIC_IMMUNE.union(State::DEBUFF_IMMUNE))),
+    buff(EffectId::HEALING_WARD_HEAL.0, "modifier_juggernaut_healing_ward_heal", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::healing_ward_heal),
+    buff(EffectId::BLADEFORM.0, "modifier_juggernaut_bladeform", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::bladeform),
+    buff(EffectId::BLADEFORM_LINGER.0, "modifier_juggernaut_bladeform_linger", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::bladeform),
+    buff(EffectId::OMNISLASH.0, "modifier_juggernaut_omnislash", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::omnislash).with_states(StateRow::always(
                 State::ROOTED
                     .union(State::DISARMED)
                     .union(State::MAGIC_IMMUNE)
                     .union(State::INVULNERABLE)
                     .union(State::PHASED),
-            ),
-        ),
+            ),),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HeroDef {

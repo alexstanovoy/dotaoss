@@ -63,28 +63,91 @@ pub const ABILITIES: &[AbilityDef] = &[
 ];
 pub const EFFECTS: &[EffectDef] = &[
     EffectDef {
-        strong_dispellable: true,
-        ..debuff(EffectId::TORRENT_STUN.0, "modifier_kunkka_torrent")
-    },
-    dispellable_debuff(EffectId::TORRENT_SLOW.0, "modifier_kunkka_torrent_slow")
-        .with_stat(stats::torrent_slow),
-    dispellable_debuff(EffectId::TIDEBRINGER_SLOW.0, "modifier_kunkka_tidebringer_slow")
-        .with_stat(stats::tidebringer_slow),
-    debuff(
-        EffectId::TIDEBRINGER_ARMOR_PIERCE.0,
-        "modifier_kunkka_tidebringer_armor_pierce",
-    ),
-    debuff(EffectId::X_MARKS_THE_SPOT.0, "modifier_kunkka_x_marks_the_spot"),
-    buff(EffectId::GHOSTSHIP_RUM_ABSORB.0, "modifier_kunkka_ghost_ship_damage_absorb")
-        .with_stat(stats::ghostship_rum_absorb),
-    debuff(EffectId::GHOSTSHIP_RUM_DELAY.0, "modifier_kunkka_ghost_ship_damage_delay"),
+    strong_dispellable: true,
+    ..debuff(EffectId::TORRENT_STUN.0, "modifier_kunkka_torrent", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+},
+    dispellable_debuff(EffectId::TORRENT_SLOW.0, "modifier_kunkka_torrent_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::torrent_slow),
+    dispellable_debuff(EffectId::TIDEBRINGER_SLOW.0, "modifier_kunkka_tidebringer_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::tidebringer_slow),
+    debuff(EffectId::TIDEBRINGER_ARMOR_PIERCE.0, "modifier_kunkka_tidebringer_armor_pierce", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    debuff(EffectId::X_MARKS_THE_SPOT.0, "modifier_kunkka_x_marks_the_spot", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::GHOSTSHIP_RUM_ABSORB.0, "modifier_kunkka_ghost_ship_damage_absorb", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::ghostship_rum_absorb),
+    debuff(EffectId::GHOSTSHIP_RUM_DELAY.0, "modifier_kunkka_ghost_ship_damage_delay", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
     EffectDef {
-        strong_dispellable: true,
-        ..debuff(
-            EffectId::TIDAL_WAVE_KNOCKBACK.0,
-            "modifier_kunkka_tidal_wave_knockback",
-        )
-    },
+    strong_dispellable: true,
+    ..debuff(EffectId::TIDAL_WAVE_KNOCKBACK.0, "modifier_kunkka_tidal_wave_knockback", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+},
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

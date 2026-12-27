@@ -82,43 +82,98 @@ pub const HERO_DEF: HeroDef = HeroDef {
 };
 const EFFECTS: &[EffectDef] = &[
     EffectDef {
-        dispellable: true,
-        ..buff(EffectId::GRAVE_CHILL_BUFF.0, "modifier_visage_grave_chill_buff")
-            .with_stat(stats::grave_chill_buff)
-    },
-    dispellable_debuff(
-            EffectId::GRAVE_CHILL_DEBUFF.0,
-            "modifier_visage_grave_chill_debuff",
-        )
-        .with_stat(stats::grave_chill_debuff),
-    buff(EffectId::GRAVEKEEPERS_CLOAK.0, "modifier_visage_gravekeepers_cloak")
-        .with_stat(stats::gravekeepers_cloak),
-    buff(EffectId::GRAVEKEEPERS_CLOAK_AURA.0, "modifier_visage_gravekeepers_cloak_aura")
-        .with_stat(stats::gravekeepers_cloak),
-    buff(EffectId::VISAGE_STONE_FORM.0, "modifier_visage_stone_form_self_cast")
-        .with_stat(stats::cloak_stone_form)
-        .with_states(StateRow::always(State::INVULNERABLE.union(State::STUNNED))),
-    buff(EffectId::SILENT_AS_THE_GRAVE.0, "modifier_visage_silent_as_the_grave")
-        .with_stat(stats::silent_as_the_grave)
-        .with_states(
-            StateRow::always(State::FLYING_MOVEMENT.union(State::FLYING_VISION)),
-        ),
-    buff(
-            EffectId::SILENT_AS_THE_GRAVE_BONUS.0,
-            "modifier_visage_silent_as_the_grave_bonus",
-        )
-        .with_stat(stats::silent_as_the_grave_bonus),
-    buff(
-            EffectId::FAMILIAR_STONE_FORM.0,
-            "modifier_visage_summon_familiars_stone_form_buff",
-        )
-        .with_stat(stats::familiar_stone_form)
-        .with_states(StateRow::always(State::INVULNERABLE.union(State::STUNNED))),
-    dispellable_debuff(
-            EffectId::VISAGE_ARMOR_REDUCTION.0,
-            "modifier_visage_armor_reduction",
-        )
-        .with_stat(stats::armor_reduction),
+    dispellable: true,
+    ..buff(EffectId::GRAVE_CHILL_BUFF.0, "modifier_visage_grave_chill_buff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_stat(stats::grave_chill_buff),
+    dispellable_debuff(EffectId::GRAVE_CHILL_DEBUFF.0, "modifier_visage_grave_chill_debuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::grave_chill_debuff),
+    buff(EffectId::GRAVEKEEPERS_CLOAK.0, "modifier_visage_gravekeepers_cloak", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::gravekeepers_cloak),
+    buff(EffectId::GRAVEKEEPERS_CLOAK_AURA.0, "modifier_visage_gravekeepers_cloak_aura", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::gravekeepers_cloak),
+    buff(EffectId::VISAGE_STONE_FORM.0, "modifier_visage_stone_form_self_cast", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::cloak_stone_form).with_states(StateRow::always(State::INVULNERABLE.union(State::STUNNED))),
+    buff(EffectId::SILENT_AS_THE_GRAVE.0, "modifier_visage_silent_as_the_grave", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::silent_as_the_grave).with_states(StateRow::always(State::FLYING_MOVEMENT.union(State::FLYING_VISION)),),
+    buff(EffectId::SILENT_AS_THE_GRAVE_BONUS.0, "modifier_visage_silent_as_the_grave_bonus", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::silent_as_the_grave_bonus),
+    buff(EffectId::FAMILIAR_STONE_FORM.0, "modifier_visage_summon_familiars_stone_form_buff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::familiar_stone_form).with_states(StateRow::always(State::INVULNERABLE.union(State::STUNNED))),
+    dispellable_debuff(EffectId::VISAGE_ARMOR_REDUCTION.0, "modifier_visage_armor_reduction", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::armor_reduction),
 ];
 const ABILITY_DATA: [&AbilityData; data::ABILITY_ROWS.len() + 2] = {
     let mut out = [&AbilityData::DEFAULT; data::ABILITY_ROWS.len() + 2];

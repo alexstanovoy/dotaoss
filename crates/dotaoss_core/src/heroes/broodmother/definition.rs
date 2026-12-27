@@ -85,49 +85,98 @@ pub const HERO_DEF: HeroDef = HeroDef {
 };
 const EFFECTS: &[EffectDef] = &[
     EffectDef {
-        kept_through_death: true,
-        ..buff(EffectId::INSATIABLE_HUNGER.0, "modifier_broodmother_insatiable_hunger")
-            .with_stat(stats::insatiable_hunger)
-    },
-    buff(EffectId::SPIN_WEB.0, "modifier_broodmother_spin_web")
-        .with_stat(stats::spin_web)
-        .with_states(crate::StateRow::always(crate::State::PHASED)),
-    dispellable_debuff(
-            EffectId::INCAPACITATING_BITE.0,
-            "modifier_broodmother_incapacitating_bite_orb",
-        )
-        .with_stat(stats::incapacitating_bite),
-    dispellable_debuff(
-            EffectId::STICKY_SNARE_ROOT.0,
-            "modifier_broodmother_sticky_snare_root",
-        )
-        .with_tick_schedule(TickSchedule::ImmediateNoFinal)
-        .with_states(crate::StateRow::always(crate::State::ROOTED)),
-    buff(EffectId::SPIDERS_MILK_HEAL.0, "modifier_broodmother_spiders_milk_heal"),
-    EffectDef {
-        per_source: true,
-        ..dispellable_debuff(
-            EffectId::SPAWN_SPIDERLINGS.0,
-            "modifier_broodmother_spawn_spiderlings",
-        )
-    },
-    dispellable_debuff(
-            EffectId::SPAWN_SPIDERLINGS_SLOW.0,
-            "modifier_broodmother_spawn_spiderlings_slow",
-        )
-        .with_stat(stats::spawn_spiderlings_slow),
-    dispellable_debuff(
-            EffectId::SPIDERLING_POISON_STING.0,
-            "modifier_broodmother_poison_sting_debuff",
-        )
-        .with_stat(stats::spiderling_poison_sting),
-    EffectDef {
-        per_source: true,
-        ..dispellable_debuff(
-            EffectId::SPAWN_SPIDERITE_DEBUFF.0,
-            "modifier_broodmother_spawn_spiderite_debuff",
-        )
-    },
+    kept_through_death: true,
+    ..buff(EffectId::INSATIABLE_HUNGER.0, "modifier_broodmother_insatiable_hunger", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Endless,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_stat(stats::insatiable_hunger),
+    buff(EffectId::SPIN_WEB.0, "modifier_broodmother_spin_web", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::spin_web).with_states(crate::StateRow::always(crate::State::PHASED)),
+    dispellable_debuff(EffectId::INCAPACITATING_BITE.0, "modifier_broodmother_incapacitating_bite_orb", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::incapacitating_bite),
+    dispellable_debuff(EffectId::STICKY_SNARE_ROOT.0, "modifier_broodmother_sticky_snare_root", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::ImmediateNoFinal,
+}).with_states(crate::StateRow::always(crate::State::ROOTED)),
+    buff(EffectId::SPIDERS_MILK_HEAL.0, "modifier_broodmother_spiders_milk_heal", crate::EffectPolicy {
+    stack: crate::StackPolicy::Multiple,
+    count: crate::Count::Rows,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::SPAWN_SPIDERLINGS.0, "modifier_broodmother_spawn_spiderlings", crate::EffectPolicy {
+    stack: crate::StackPolicy::PerSource,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::SPAWN_SPIDERLINGS_SLOW.0, "modifier_broodmother_spawn_spiderlings_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::spawn_spiderlings_slow),
+    dispellable_debuff(EffectId::SPIDERLING_POISON_STING.0, "modifier_broodmother_poison_sting_debuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::spiderling_poison_sting),
+    dispellable_debuff(EffectId::SPAWN_SPIDERITE_DEBUFF.0, "modifier_broodmother_spawn_spiderite_debuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::PerSource,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

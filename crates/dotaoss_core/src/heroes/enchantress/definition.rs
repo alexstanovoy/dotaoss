@@ -57,23 +57,86 @@ pub const HERO_DEF: HeroDef = HeroDef {
     talents: None,
 };
 const EFFECTS: &[EffectDef] = &[
-    buff(EffectId::ENCHANT_DOMINATE.0, "modifier_enchantress_enchant")
-        .with_stat(stats::enchant_dominate),
-    dispellable_debuff(EffectId::ENCHANT_SLOW.0, "modifier_enchantress_enchant_slow")
-        .with_stat(stats::enchant_slow),
-    buff(EffectId::NATURES_ATTENDANTS.0, "modifier_enchantress_natures_attendants")
-        .with_stat(stats::natures_attendants),
-    buff(EffectId::BUNNY_HOP.0, "modifier_enchantress_bunny_hop"),
-    buff(EffectId::LITTLE_FRIENDS.0, "modifier_enchantress_little_friends")
-        .with_stat(stats::little_friends),
-    debuff(EffectId::LITTLE_FRIENDS_ROOT.0, "modifier_enchantress_little_friends_aura")
-        .with_states(crate::StateRow::always(crate::State::ROOTED)),
-    dispellable_debuff(
-            EffectId::UNTOUCHABLE_SLOW.0,
-            "modifier_enchantress_untouchable_slow",
-        )
-        .with_stat(stats::untouchable_slow),
-    buff(EffectId::RABBLEROUSER.0, "modifier_enchantress_rabblerouser"),
+    buff(EffectId::ENCHANT_DOMINATE.0, "modifier_enchantress_enchant", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::enchant_dominate),
+    dispellable_debuff(EffectId::ENCHANT_SLOW.0, "modifier_enchantress_enchant_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::enchant_slow),
+    buff(EffectId::NATURES_ATTENDANTS.0, "modifier_enchantress_natures_attendants", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::natures_attendants),
+    buff(EffectId::BUNNY_HOP.0, "modifier_enchantress_bunny_hop", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::LITTLE_FRIENDS.0, "modifier_enchantress_little_friends", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::little_friends),
+    debuff(EffectId::LITTLE_FRIENDS_ROOT.0, "modifier_enchantress_little_friends_aura", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(crate::State::ROOTED)),
+    dispellable_debuff(EffectId::UNTOUCHABLE_SLOW.0, "modifier_enchantress_untouchable_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::untouchable_slow),
+    buff(EffectId::RABBLEROUSER.0, "modifier_enchantress_rabblerouser", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

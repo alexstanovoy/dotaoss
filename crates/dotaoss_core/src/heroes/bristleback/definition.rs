@@ -58,17 +58,46 @@ const ABILITIES: &[AbilityDef] = &[
     PRICKLY,
 ];
 const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(
-            EffectId::BRISTLEBACK_VISCOUS_NASAL_GOO.0,
-            "modifier_bristleback_viscous_nasal_goo",
-        )
-        .with_stat(stats::viscous_nasal_goo),
-    debuff(EffectId::BRISTLEBACK_QUILL_SPRAY.0, "modifier_bristleback_quill_spray")
-        .with_stack_policy(crate::StackPolicy::Multiple),
-    buff(EffectId::BRISTLEBACK_ACTIVE.0, "modifier_bristleback_bristleback_active")
-        .with_stat(stats::bristleback_active),
-    buff(EffectId::BRISTLEBACK_WARPATH.0, "modifier_bristleback_warpath")
-        .with_stat(stats::warpath),
+    dispellable_debuff(EffectId::BRISTLEBACK_VISCOUS_NASAL_GOO.0, "modifier_bristleback_viscous_nasal_goo", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::viscous_nasal_goo),
+    debuff(EffectId::BRISTLEBACK_QUILL_SPRAY.0, "modifier_bristleback_quill_spray", crate::EffectPolicy {
+    stack: crate::StackPolicy::Multiple,
+    count: crate::Count::Rows,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::BRISTLEBACK_ACTIVE.0, "modifier_bristleback_bristleback_active", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::bristleback_active),
+    buff(EffectId::BRISTLEBACK_WARPATH.0, "modifier_bristleback_warpath", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::warpath),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HeroDef {

@@ -50,32 +50,74 @@ const ABILITIES: &[AbilityDef] = &[
 ];
 const EFFECTS: &[EffectDef] = &[
     EffectDef {
-        strong_dispellable: true,
-        ..debuff(EffectId::DARK_SEER_VACUUM.0, "modifier_dark_seer_vacuum")
-    },
+    strong_dispellable: true,
+    ..debuff(EffectId::DARK_SEER_VACUUM.0, "modifier_dark_seer_vacuum", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+},
     EffectDef {
-        dynamic_allegiance: true,
-        ..dispellable_debuff(
-            EffectId::DARK_SEER_ION_SHELL.0,
-            "modifier_dark_seer_ion_shell",
-        )
-    },
-    fleeting(EffectId::DARK_SEER_SURGE.0, "modifier_dark_seer_surge"),
-    dispellable_debuff(
-            EffectId::DARK_SEER_SURGE_TRAIL.0,
-            "modifier_dark_seer_surge_trail",
-        )
-        .with_stat(stats::surge_trail)
-        .with_tick_schedule(crate::TickSchedule::ImmediateNoFinal),
+    dynamic_allegiance: true,
+    ..dispellable_debuff(EffectId::DARK_SEER_ION_SHELL.0, "modifier_dark_seer_ion_shell", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+},
+    fleeting(EffectId::DARK_SEER_SURGE.0, "modifier_dark_seer_surge", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::DARK_SEER_SURGE_TRAIL.0, "modifier_dark_seer_surge_trail", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::ImmediateNoFinal,
+}).with_stat(stats::surge_trail),
     EffectDef {
-        strong_dispellable: true,
-        ..debuff(
-            EffectId::DARK_SEER_NORMAL_PUNCH_STUN.0,
-            "modifier_dark_seer_normal_punch_stun",
-        )
-    },
-    dispellable_debuff(EffectId::DARK_SEER_WALL_SLOW.0, "modifier_dark_seer_wall_slow")
-        .with_stat(stats::wall_slow),
+    strong_dispellable: true,
+    ..debuff(EffectId::DARK_SEER_NORMAL_PUNCH_STUN.0, "modifier_dark_seer_normal_punch_stun", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+},
+    dispellable_debuff(EffectId::DARK_SEER_WALL_SLOW.0, "modifier_dark_seer_wall_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::wall_slow),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HeroDef {

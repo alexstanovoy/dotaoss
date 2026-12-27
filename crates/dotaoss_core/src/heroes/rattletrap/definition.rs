@@ -68,30 +68,100 @@ pub const HERO_DEF: HeroDef = HeroDef {
     talents: None,
 };
 const EFFECTS: &[EffectDef] = &[
-    buff(EffectId::BATTERY_ASSAULT.0, "modifier_rattletrap_battery_assault"),
-    buff(EffectId::POWER_COG.0, "modifier_rattletrap_cog"),
+    buff(EffectId::BATTERY_ASSAULT.0, "modifier_rattletrap_battery_assault", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::POWER_COG.0, "modifier_rattletrap_cog", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
     EffectDef {
-        strong_dispellable: true,
-        states: crate::StateRow::always(crate::State::STUNNED),
-        ..debuff(EffectId::POWER_COG_PUSH.0, "modifier_rattletrap_cog_push")
-    },
-    dispellable_debuff(
-            EffectId::ROCKET_FLARE_SLOW.0,
-            "modifier_rattletrap_rocket_flare_slow",
-        )
-        .with_stat(stats::rocket_flare_slow),
-    buff(EffectId::OVERCLOCKING.0, "modifier_rattletrap_overclocking"),
-    debuff(EffectId::OVERCLOCKING_DEBUFF.0, "modifier_rattletrap_overclocking_debuff")
-        .with_stat(stats::overclocking_debuff),
-    fleeting(EffectId::JETPACK.0, "modifier_rattletrap_jetpack")
-        .with_stat(stats::jetpack),
-    buff(EffectId::HOOKSHOT.0, "modifier_rattletrap_hookshot")
-        .with_states(crate::StateRow::always(crate::State::PHASED)),
-    gathered(
-            EffectId::ARMOR_POWER_CHAINMAIL.0,
-            "modifier_rattletrap_armor_power_chainmail",
-        )
-        .with_stat(stats::armor_power_chainmail),
+    strong_dispellable: true,
+    states: crate::StateRow::always(crate::State::STUNNED),
+    ..debuff(EffectId::POWER_COG_PUSH.0, "modifier_rattletrap_cog_push", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+},
+    dispellable_debuff(EffectId::ROCKET_FLARE_SLOW.0, "modifier_rattletrap_rocket_flare_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::rocket_flare_slow),
+    buff(EffectId::OVERCLOCKING.0, "modifier_rattletrap_overclocking", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    debuff(EffectId::OVERCLOCKING_DEBUFF.0, "modifier_rattletrap_overclocking_debuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::overclocking_debuff),
+    fleeting(EffectId::JETPACK.0, "modifier_rattletrap_jetpack", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::jetpack),
+    buff(EffectId::HOOKSHOT.0, "modifier_rattletrap_hookshot", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(crate::State::PHASED)),
+    gathered(EffectId::ARMOR_POWER_CHAINMAIL.0, "modifier_rattletrap_armor_power_chainmail", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Endless,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::armor_power_chainmail),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

@@ -47,33 +47,65 @@ const ABILITIES: &[AbilityDef] = &[
     FIRE_REMNANT,
 ];
 const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(
-            EffectId::SEARING_CHAINS.0,
-            "modifier_ember_spirit_searing_chains",
-        )
-        .with_states(crate::StateRow::always(crate::State::ROOTED)),
-    buff(
-            EffectId::SLEIGHT_OF_FIST_CASTER.0,
-            "modifier_ember_spirit_sleight_of_fist_caster",
-        )
-        .with_states(
-            crate::StateRow::always(
+    dispellable_debuff(EffectId::SEARING_CHAINS.0, "modifier_ember_spirit_searing_chains", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(crate::State::ROOTED)),
+    buff(EffectId::SLEIGHT_OF_FIST_CASTER.0, "modifier_ember_spirit_sleight_of_fist_caster", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(
                 crate::State::INVULNERABLE
                     .union(crate::State::PHASED)
                     .union(crate::State::DISARMED),
-            ),
-        ),
+            ),),
     EffectDef {
-        dispellable: true,
-        ..buff(EffectId::FLAME_GUARD.0, "modifier_ember_spirit_flame_guard")
-    },
-    buff(EffectId::FIRE_REMNANT_DASH.0, "modifier_ember_spirit_fire_remnant")
-        .with_states(
-            crate::StateRow::always(
+    dispellable: true,
+    ..buff(EffectId::FLAME_GUARD.0, "modifier_ember_spirit_flame_guard", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+},
+    buff(EffectId::FIRE_REMNANT_DASH.0, "modifier_ember_spirit_fire_remnant", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(
                 crate::State::INVULNERABLE.union(crate::State::PHASED),
-            ),
-        ),
-    debuff(EffectId::IMMOLATION_DEBUFF.0, "modifier_ember_spirit_immolation_debuff"),
+            ),),
+    debuff(EffectId::IMMOLATION_DEBUFF.0, "modifier_ember_spirit_immolation_debuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HeroDef {

@@ -42,21 +42,66 @@ pub const ABILITIES: &[AbilityDef] = &[
     LVL_PAIN,
 ];
 pub const EFFECTS: &[EffectDef] = &[
-    buff(EffectId::DEVOUR.0, "modifier_doom_bringer_devour"),
-    buff(EffectId::SCORCHED_EARTH.0, "modifier_doom_bringer_scorched_earth_effect")
-        .with_stat(stats::scorched_earth),
-    dispellable_debuff(
-        EffectId::INFERNAL_BLADE_BURN.0,
-        "modifier_doom_bringer_infernal_blade_burn",
-    ),
-    debuff(EffectId::DOOM.0, "modifier_doom_bringer_doom")
-        .with_tick_schedule(crate::TickSchedule::ImmediateNoFinal)
-        .with_fixed_duration(),
-    buff(EffectId::DOOM_AURA_SELF.0, "modifier_doom_bringer_doom_aura_self"),
-    EffectDef {
-        per_source: true,
-        ..debuff(EffectId::LVL_PAIN_DEBUFF.0, "modifier_doom_bringer_lvl_pain_debuff")
-    },
+    buff(EffectId::DEVOUR.0, "modifier_doom_bringer_devour", crate::EffectPolicy {
+    stack: crate::StackPolicy::Multiple,
+    count: crate::Count::Rows,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::SCORCHED_EARTH.0, "modifier_doom_bringer_scorched_earth_effect", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::scorched_earth),
+    dispellable_debuff(EffectId::INFERNAL_BLADE_BURN.0, "modifier_doom_bringer_infernal_blade_burn", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    debuff(EffectId::DOOM.0, "modifier_doom_bringer_doom", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Fixed,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::ImmediateNoFinal,
+}),
+    buff(EffectId::DOOM_AURA_SELF.0, "modifier_doom_bringer_doom_aura_self", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    debuff(EffectId::LVL_PAIN_DEBUFF.0, "modifier_doom_bringer_lvl_pain_debuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::PerSource,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO_DEF: HeroDef = HeroDef {
     id: HeroId::DOOM_BRINGER,

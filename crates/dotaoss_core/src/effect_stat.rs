@@ -11,8 +11,8 @@
 use dotaoss_proto::{Attribute, Attributes, EffectId, Fixed, ItemId};
 
 use crate::{
-    Buff, Dec, ItemDef, Lv, NeutralAbility, Stat, StatDelta, effect_def, fixed, item_def,
-    percent_to_bp, stat_points,
+    Buff, Dec, ItemDef, Lv, NeutralAbility, Stat, StatCombine, StatDelta, UnitDef, effect_def,
+    fixed, item_def, percent_to_bp, rules, stat_points,
 };
 
 /// How one effect changes the stats of one wearer.
@@ -87,6 +87,172 @@ impl EffectStat {
             ..Self::ZERO
         }
     }
+}
+
+/// What has gathered on a body: flat bonuses, percents, "the strongest of", and prohibitions.
+/// Shared seam type between `dotaoss_sim` and `dotaoss_dem_convert` so both fold the same rows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Sums {
+    pub armor: Fixed,
+    pub damage: i32,
+    pub move_speed: i32,
+    pub move_speed_bp: i32,
+    pub attack_speed: Fixed,
+    pub agility: Fixed,
+    pub strength: Fixed,
+    pub intelligence: Fixed,
+    pub hp_regen: Fixed,
+    pub mana_regen_hundredths: i32,
+    pub attack_range: i32,
+    pub cast_range: i32,
+    pub spell_amp_pct: i32,
+    pub incoming_damage_bp: i32,
+    pub outgoing_damage_pct: i32,
+    pub heal_amp_pct: i32,
+    pub outgoing_heal_amp_pct: i32,
+    pub hp_regen_amp_pct: i32,
+    pub total_armor_pct: i32,
+    pub status_resist_pct: i32,
+    pub evasion_pct: i32,
+    pub magic_resist_bp: i32,
+    pub slow_resist_kept_bp: Option<i64>,
+    pub restoration_cut_bp: i32,
+    pub best_ethereal_pct: Option<i32>,
+}
+
+impl Sums {
+    /// Accumulates one [`EffectStat`] row scaled by `stacks` using additive semantics.
+    /// Call order does not affect the resulting [`Sums`].
+    pub fn add(&mut self, row: &EffectStat, stacks: u16) {
+        self.add_with(row, stacks, StatCombine::Sum);
+    }
+
+    /// Accumulates one [`EffectStat`] row scaled by `stacks`, respecting `combine` for
+    /// strongest-wins vs additive stat fields.
+    pub fn add_with(&mut self, row: &EffectStat, stacks: u16, combine: StatCombine) {
+        let count = i32::from(stacks);
+        self.armor += row.armor * Fixed::from_int(count)
+            + Fixed::from_ratio(i32::from(row.delta.armor_tenths) * count, 10);
+        self.damage = self
+            .damage
+            .saturating_add(i32::from(row.delta.damage).saturating_mul(count));
+        self.move_speed = combine.fold(
+            self.move_speed,
+            i32::from(row.delta.move_speed).saturating_mul(count),
+        );
+        self.move_speed_bp = combine.fold(
+            self.move_speed_bp,
+            row.delta.move_speed_bp.saturating_mul(count),
+        );
+        self.attack_speed += (row.attack_speed
+            + Fixed::from_int(i32::from(row.delta.attack_speed)))
+            * Fixed::from_int(count);
+        self.agility += (row.agility + Fixed::from_ratio(i32::from(row.delta.agi_tenths), 10))
+            * Fixed::from_int(count);
+        self.strength += (row.strength + Fixed::from_ratio(i32::from(row.delta.str_tenths), 10))
+            * Fixed::from_int(count);
+        self.intelligence +=
+            Fixed::from_ratio(i32::from(row.delta.int_tenths), 10) * Fixed::from_int(count);
+        self.hp_regen += (row.hp_regen + Fixed::from_ratio(row.delta.hp_regen_hundredths, 100))
+            * Fixed::from_int(count);
+        self.mana_regen_hundredths = self
+            .mana_regen_hundredths
+            .saturating_add(i32::from(row.delta.mana_regen_hundredths).saturating_mul(count));
+        self.attack_range = self
+            .attack_range
+            .saturating_add(i32::from(row.delta.attack_range).saturating_mul(count));
+        self.cast_range = self
+            .cast_range
+            .saturating_add(i32::from(row.delta.cast_range).saturating_mul(count));
+        self.spell_amp_pct = self
+            .spell_amp_pct
+            .saturating_add(i32::from(row.delta.spell_amp_pct).saturating_mul(count));
+        self.incoming_damage_bp = self
+            .incoming_damage_bp
+            .saturating_add(row.delta.incoming_damage_bp.saturating_mul(count));
+        self.outgoing_damage_pct = self
+            .outgoing_damage_pct
+            .saturating_add(i32::from(row.delta.outgoing_damage_pct).saturating_mul(count));
+        self.heal_amp_pct = self
+            .heal_amp_pct
+            .saturating_add(i32::from(row.delta.heal_amp_pct).saturating_mul(count));
+        self.outgoing_heal_amp_pct = self
+            .outgoing_heal_amp_pct
+            .saturating_add(i32::from(row.delta.outgoing_heal_amp_pct).saturating_mul(count));
+        self.hp_regen_amp_pct = self
+            .hp_regen_amp_pct
+            .saturating_add(i32::from(row.delta.hp_regen_amp_pct).saturating_mul(count));
+        self.total_armor_pct = self
+            .total_armor_pct
+            .saturating_add(i32::from(row.delta.total_armor_pct).saturating_mul(count));
+        self.status_resist_pct = self
+            .status_resist_pct
+            .saturating_add(i32::from(row.delta.status_resist_pct).saturating_mul(count));
+        self.evasion_pct = self
+            .evasion_pct
+            .saturating_add(i32::from(row.delta.evasion_pct).saturating_mul(count));
+        self.magic_resist_bp = combine.fold(
+            self.magic_resist_bp,
+            row.magic_resist_bp
+                .saturating_add(percent_to_bp(row.delta.magic_resist_pct))
+                .saturating_mul(count),
+        );
+        if row.slow_resist_bp != 0 && stacks > 0 {
+            let kept = self
+                .slow_resist_kept_bp
+                .unwrap_or(i64::from(rules::NOMINAL_BP));
+            let single = i64::from((rules::NOMINAL_BP - row.slow_resist_bp).max(0));
+            let mut acc = kept;
+            for _ in 0..stacks {
+                acc = acc * single / i64::from(rules::NOMINAL_BP);
+            }
+            self.slow_resist_kept_bp = Some(acc);
+        }
+        if row.restoration_cut_bp != 0 {
+            self.restoration_cut_bp = combine.fold(
+                self.restoration_cut_bp,
+                row.restoration_cut_bp.saturating_mul(count),
+            );
+        }
+    }
+}
+
+/// Surrounding environmental facts read once per stat fold (no world handle or entity ids).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Around {
+    pub night: bool,
+    pub in_water: bool,
+    pub towers_down: u16,
+    pub mana_stolen: Fixed,
+}
+
+/// Pure settled stat output of [`settle`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Settled {
+    pub armor: Fixed,
+    pub damage: i32,
+}
+
+/// Settles gathered [`Sums`] and environmental [`Around`] facts on top of `def` at `level`.
+#[must_use]
+pub fn settle(def: &UnitDef, level: u8, sums: &Sums, around: &Around) -> Settled {
+    let _ = (level, around);
+    let armor = Fixed::from_int(def.armor) + sums.armor;
+    Settled {
+        armor: def
+            .min_armor
+            .map_or(armor, |least| armor.max(Fixed::from_int(least))),
+        damage: def.damage.saturating_add(sums.damage),
+    }
+}
+
+/// Post-settle stat overlays applied in canonical rule order (`Summoned < Swapped < Morphed < Tethered`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Overlay {
+    Summoned,
+    Swapped,
+    Morphed,
+    Tethered,
 }
 
 /// One laying of an effect: everything its stat change reads.
@@ -775,5 +941,51 @@ mod tests {
             full.mul_ratio(50, 100)
         );
         assert_eq!(laid_at(100, 100).fade_after_half(full), Fixed::ZERO);
+    }
+
+    #[test]
+    fn sums_rows_add_up_in_any_order_and_settle_applies_limits_last() {
+        use super::{Around, Overlay, Sums, settle};
+        let row = |armor_tenths, damage| {
+            let mut row = EffectStat::ZERO;
+            row.delta.armor_tenths = armor_tenths;
+            row.delta.damage = damage;
+            row
+        };
+        let rows = [
+            (row(-60, 5), 1),
+            (row(35, 0), 4),
+            (row(-15, 12), 2),
+            (row(100, -3), 1),
+        ];
+        let gathered = |order: [usize; 4]| {
+            let mut sums = Sums::default();
+            for at in order {
+                sums.add(&rows[at].0, rows[at].1);
+            }
+            sums
+        };
+        let first = gathered([0, 1, 2, 3]);
+        assert!(
+            [[3, 2, 1, 0], [1, 3, 0, 2], [2, 0, 3, 1]]
+                .into_iter()
+                .all(|order| gathered(order) == first)
+        );
+        let axe = crate::hero_def(dotaoss_proto::HeroId::AXE).expect("axe hero def");
+        let settled = settle(axe.unit, 1, &first, &Around::default());
+        assert_eq!(
+            (settled.armor - Fixed::from_int(axe.unit.armor)).to_int(),
+            15
+        );
+        assert_eq!(settled.damage - axe.unit.damage, 5 + 24 - 3);
+        assert!(
+            [
+                Overlay::Summoned,
+                Overlay::Swapped,
+                Overlay::Morphed,
+                Overlay::Tethered,
+            ]
+            .is_sorted()
+        );
     }
 }

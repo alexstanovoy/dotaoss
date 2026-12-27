@@ -63,21 +63,66 @@ pub const HERO_DEF: HeroDef = HeroDef {
     talents: None,
 };
 const EFFECTS: &[EffectDef] = &[
-    fleeting(EffectId::CLINKZ_STRAFE.0, "modifier_clinkz_strafe")
-        .with_stat(stats::strafe),
-    buff(EffectId::CLINKZ_DEATH_PACT.0, "modifier_clinkz_death_pact"),
-    buff(EffectId::CLINKZ_WIND_WALK.0, "modifier_clinkz_wind_walk")
-        .with_stat(stats::wind_walk),
-    EffectDef {
-        per_source: true,
-        ..debuff(
-            EffectId::CLINKZ_INFERNAL_SHRED.0,
-            "modifier_clinkz_infernal_shred_armor_piercing",
-        )
-    },
-    buff(EffectId::CLINKZ_BURNING_BARRAGE.0, "modifier_clinkz_burning_barrage")
-        .with_states(crate::StateRow::always(crate::State::DISARMED)),
-    buff(EffectId::CLINKZ_BURNING_ARMY.0, "modifier_clinkz_burning_army"),
+    fleeting(EffectId::CLINKZ_STRAFE.0, "modifier_clinkz_strafe", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::strafe),
+    buff(EffectId::CLINKZ_DEATH_PACT.0, "modifier_clinkz_death_pact", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::CLINKZ_WIND_WALK.0, "modifier_clinkz_wind_walk", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::wind_walk),
+    debuff(EffectId::CLINKZ_INFERNAL_SHRED.0, "modifier_clinkz_infernal_shred_armor_piercing", crate::EffectPolicy {
+    stack: crate::StackPolicy::PerSource,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::CLINKZ_BURNING_BARRAGE.0, "modifier_clinkz_burning_barrage", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(crate::State::DISARMED)),
+    buff(EffectId::CLINKZ_BURNING_ARMY.0, "modifier_clinkz_burning_army", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

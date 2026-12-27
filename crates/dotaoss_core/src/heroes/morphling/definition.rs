@@ -68,19 +68,61 @@ pub const HERO_DEF: HeroDef = HeroDef {
     talents: None,
 };
 const EFFECTS: &[EffectDef] = &[
-    buff(EffectId::WAVEFORM.0, "modifier_morphling_waveform")
-        .with_states(
-            crate::StateRow::always(
+    buff(EffectId::WAVEFORM.0, "modifier_morphling_waveform", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(
                 crate::State::INVULNERABLE.union(crate::State::PHASED),
-            ),
-        ),
+            ),),
     EffectDef {
-        kept_through_death: true,
-        ..buff(EffectId::ATTRIBUTE_SHIFT.0, "modifier_morphling_morph")
-    },
-    buff(EffectId::ATTRIBUTE_SHIFT_AGI.0, "modifier_morphling_morph_agi"),
-    buff(EffectId::ATTRIBUTE_SHIFT_STR.0, "modifier_morphling_morph_str"),
-    buff(EffectId::MORPH.0, "modifier_morphling_replicate_manager"),
+    kept_through_death: true,
+    ..buff(EffectId::ATTRIBUTE_SHIFT.0, "modifier_morphling_morph", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Endless,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+},
+    buff(EffectId::ATTRIBUTE_SHIFT_AGI.0, "modifier_morphling_morph_agi", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::ATTRIBUTE_SHIFT_STR.0, "modifier_morphling_morph_str", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::MORPH.0, "modifier_morphling_replicate_manager", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

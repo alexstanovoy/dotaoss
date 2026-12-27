@@ -80,22 +80,52 @@ pub const ABILITIES: &[AbilityDef] = &[
 ];
 pub const EFFECTS: &[EffectDef] = &[
     EffectDef {
-        strong_dispellable: true,
-        resist: crate::Resist::Fixed,
-        ..debuff(EffectId::TINY_AVALANCHE_STUN.0, "modifier_tiny_avalanche_stun")
-            .with_states(crate::StateRow::always(crate::State::STUNNED))
-    },
-    debuff(EffectId::TINY_TOSS.0, "modifier_tiny_toss")
-        .with_states(
-            crate::StateRow::always(
+    strong_dispellable: true,
+    ..debuff(EffectId::TINY_AVALANCHE_STUN.0, "modifier_tiny_avalanche_stun", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Fixed,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_states(crate::StateRow::always(crate::State::STUNNED)),
+    debuff(EffectId::TINY_TOSS.0, "modifier_tiny_toss", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(
                 crate::State::STUNNED
                     .union(crate::State::PHASED)
                     .union(crate::State::FLYING_MOVEMENT),
-            ),
-        ),
-    buff(EffectId::TINY_TREE_GRAB.0, "modifier_tiny_tree_grab"),
-    dispellable_debuff(EffectId::TINY_GROW_LAND_SLOW.0, "modifier_tiny_grow_land_slow")
-        .with_stat(stats::grow_land_slow),
+            ),),
+    buff(EffectId::TINY_TREE_GRAB.0, "modifier_tiny_tree_grab", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::TINY_GROW_LAND_SLOW.0, "modifier_tiny_grow_land_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::grow_land_slow),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

@@ -4,10 +4,11 @@
 use std::num::NonZeroU32;
 
 use dotaoss_core::{
-    BarrierKind, Buff, DeltaModifier, DispelClass, ImmunityPolicy, ItemModifier, ModifierKind,
-    NeutralAbility, Rhythm, StackPolicy, StatDelta, TickSchedule, item_def, rules, spell_effect,
+    BarrierKind, Buff, ClockStep, DeltaModifier, DispelClass, ImmunityPolicy, ItemModifier,
+    ModifierKind, NeutralAbility, Rhythm, StackPolicy, StatDelta, TickSchedule, item_def, rules,
+    spell_effect,
 };
-use dotaoss_proto::{AbilityId, Fixed, Inflictor, Team};
+use dotaoss_proto::{AbilityId, Fixed, Inflictor, Team, Ticks};
 
 use crate::engine::{Entity, Table};
 use crate::engine::{Specimen, StateHash};
@@ -924,19 +925,22 @@ impl Modifier {
             })
     }
 
+    /// Applies an explicit [`ClockStep`] (`Set`, `Refresh`, `Extend`, `Hold`) to this modifier's
+    /// remaining and total tick counters.
+    pub fn step_clock(&mut self, step: ClockStep) {
+        let (left, total) = step.advance(
+            self.ticks_left.get().map(Ticks::new),
+            self.ticks_total.get().map(Ticks::new),
+        );
+        self.ticks_left = OptTicks::from_option(left.map(Ticks::count));
+        self.ticks_total = OptTicks::from_option(total.map(Ticks::count));
+    }
+
     /// Gives a timed modifier `ticks` more time, and its full length as many:
     /// the time it has already run stays what it was, and its time left never
     /// outgrows the length a view reports. A pause is one more tick each tick.
     pub fn prolong(&mut self, ticks: u32) {
-        let Some(left) = self.ticks_left.get() else {
-            return;
-        };
-        let left = left.saturating_add(ticks);
-        let total = self
-            .ticks_total
-            .map_or(left, |total| total.saturating_add(ticks));
-        self.ticks_left = OptTicks::some(left);
-        self.ticks_total = OptTicks::some(total.max(left));
+        self.step_clock(ClockStep::Extend(Ticks::new(ticks)));
     }
 
     /// Raises a timed modifier's time left to at least `ticks`, as [`prolong`](Self::prolong) does.
@@ -1226,32 +1230,20 @@ pub fn disabled_in(modifiers: &Table<Modifiers>, held: &Modifier) -> bool {
 }
 
 pub fn stack_policy(kind: ModifierKind, effect: dotaoss_proto::EffectId) -> StackPolicy {
+    if let ModifierKind::BattleHunger {
+        stacks_independently: true,
+        ..
+    } = kind
+    {
+        return StackPolicy::Multiple;
+    }
     let row = dotaoss_core::effect_def(effect);
     if let (ModifierKind::StatMod { stackable, .. }, Some(row)) = (kind, row) {
-        if row.stack != StackPolicy::Legacy {
-            debug_assert_eq!(stackable, row.stack_policy() == StackPolicy::Multiple);
-            return row.stack_policy();
-        }
-        if stackable {
-            return StackPolicy::Multiple;
-        }
-    }
-    match kind {
-        ModifierKind::VilePhialCounter { .. } => return StackPolicy::Replace,
-        ModifierKind::BattleHunger {
-            stacks_independently: true,
-            ..
-        }
-        | ModifierKind::FatalBonds { .. } => return StackPolicy::Multiple,
-        ModifierKind::BattleHunger { .. }
-        | ModifierKind::CounterHelixDamageReduction { .. }
-        | ModifierKind::PackHunterMark { .. } => {
-            return StackPolicy::PerSource;
-        }
-        ModifierKind::Spell { ability, .. } if ability.per_source() => {
-            return StackPolicy::PerSource;
-        }
-        _ => {}
+        debug_assert!(
+            !stackable || row.stack_policy() == StackPolicy::Multiple,
+            "stackable StatMod laid on non-Multiple effect {effect:?}"
+        );
+        return row.stack_policy();
     }
     row.map_or(StackPolicy::Replace, dotaoss_core::EffectDef::stack_policy)
 }
@@ -1363,7 +1355,6 @@ pub fn replaces_instance(
         StackPolicy::PerSource => held.source == fresh.source,
         StackPolicy::PerInflictor => held.identity() == fresh.identity() && !held.outlasts(fresh),
         StackPolicy::Replace | StackPolicy::LockoutFamily(_) => true,
-        StackPolicy::Legacy => unreachable!("stacking policy is resolved"),
     }
 }
 
@@ -1815,9 +1806,14 @@ impl Modifiers {
         }
         let (ticks_left, ticks_total) = match (prev_tango_timer, modifier.ticks_left.get()) {
             (Some((prev_left, prev_total)), Some(add)) => {
-                let left = prev_left.saturating_add(add);
-                let total = prev_total.map_or(left, |t| t.saturating_add(add)).max(left);
-                (OptTicks::some(left), OptTicks::some(total))
+                let (left, total) = ClockStep::Extend(Ticks::new(add)).advance(
+                    Some(Ticks::new(prev_left)),
+                    prev_total.get().map(Ticks::new),
+                );
+                (
+                    OptTicks::from_option(left.map(Ticks::count)),
+                    OptTicks::from_option(total.map(Ticks::count)),
+                )
             }
             (_, ticks) => {
                 let packed = OptTicks::from_option(ticks);
@@ -2799,5 +2795,93 @@ impl Modifier {
             fnv.u8(0xD9);
             extra.origin.state_hash(fnv);
         }
+    }
+}
+
+#[cfg(test)]
+mod effect_seam_tests {
+    use super::*;
+    use dotaoss_proto::EffectId;
+
+    #[test]
+    fn modifier_step_clock_handles_set_refresh_extend_and_hold() {
+        let mut held = Modifier::new(ModifierKind::Stunned, None, None, Some(60));
+        held.ticks_left = OptTicks::some(20);
+
+        held.step_clock(ClockStep::Hold);
+        assert_eq!(
+            (held.ticks_left.get(), held.ticks_total.get()),
+            (Some(20), Some(60))
+        );
+
+        held.step_clock(ClockStep::Refresh);
+        assert_eq!(
+            (held.ticks_left.get(), held.ticks_total.get()),
+            (Some(60), Some(60))
+        );
+
+        held.ticks_left = OptTicks::some(25);
+        held.step_clock(ClockStep::Extend(Ticks::new(15)));
+        assert_eq!(
+            (held.ticks_left.get(), held.ticks_total.get()),
+            (Some(40), Some(75))
+        );
+
+        held.step_clock(ClockStep::Set(Ticks::new(90)));
+        assert_eq!(
+            (held.ticks_left.get(), held.ticks_total.get()),
+            (Some(90), Some(90))
+        );
+    }
+
+    #[test]
+    fn battle_hunger_preserves_per_source_base_and_shard_multiple_override() {
+        let base = ModifierKind::BattleHunger {
+            tick_damage: 10,
+            slow_pct: 12,
+            since: 0,
+            facing_away: false,
+            stacks_independently: false,
+        };
+        let shard = ModifierKind::BattleHunger {
+            tick_damage: 10,
+            slow_pct: 12,
+            since: 0,
+            facing_away: false,
+            stacks_independently: true,
+        };
+        assert_eq!(
+            stack_policy(base, EffectId::BATTLE_HUNGER),
+            StackPolicy::PerSource
+        );
+        assert_eq!(
+            stack_policy(shard, EffectId::BATTLE_HUNGER),
+            StackPolicy::Multiple
+        );
+    }
+
+    #[test]
+    fn neutral_per_source_and_vile_phial_policies_match_runtime() {
+        assert_eq!(
+            stack_policy(
+                ModifierKind::Spell {
+                    ability: NeutralAbility::DragonhideAura,
+                    level: 1,
+                    amount: 0,
+                },
+                EffectId(41),
+            ),
+            StackPolicy::PerSource
+        );
+        assert_eq!(
+            stack_policy(
+                ModifierKind::VilePhialCounter {
+                    stacks: 1,
+                    max_potency_bp: 10_000,
+                },
+                EffectId::VILE_PHIAL_COUNTER,
+            ),
+            StackPolicy::Replace
+        );
     }
 }

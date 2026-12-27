@@ -41,21 +41,69 @@ pub const ABILITIES: &[AbilityDef] = &[
     OBLIVION_SAVANT,
 ];
 pub const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(EffectId::PUGNA_DECREPIFY.0, "modifier_pugna_decrepify")
-        .with_stat(stats::decrepify),
-    buff(EffectId::PUGNA_NETHER_WARD.0, "modifier_pugna_nether_ward"),
-    debuff(EffectId::PUGNA_NETHER_WARD_AURA.0, "modifier_pugna_nether_ward_aura"),
-    buff(EffectId::PUGNA_LIFE_DRAIN_CASTER.0, "modifier_pugna_life_drain_caster"),
+    dispellable_debuff(EffectId::PUGNA_DECREPIFY.0, "modifier_pugna_decrepify", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::decrepify),
+    buff(EffectId::PUGNA_NETHER_WARD.0, "modifier_pugna_nether_ward", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    debuff(EffectId::PUGNA_NETHER_WARD_AURA.0, "modifier_pugna_nether_ward_aura", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::PUGNA_LIFE_DRAIN_CASTER.0, "modifier_pugna_life_drain_caster", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    debuff(EffectId::PUGNA_LIFE_DRAIN.0, "modifier_pugna_life_drain", crate::EffectPolicy {
+    stack: crate::StackPolicy::PerSource,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_caster_sight(1, false),
     EffectDef {
-        per_source: true,
-        ..debuff(EffectId::PUGNA_LIFE_DRAIN.0, "modifier_pugna_life_drain")
-            .with_caster_sight(1, false)
-    },
-    EffectDef {
-        dispellable: true,
-        ..buff(EffectId::PUGNA_DECREPIFY_ALLY.0, "modifier_pugna_decrepify_ally")
-            .with_stat(stats::decrepify_ally)
-    },
+    dispellable: true,
+    ..buff(EffectId::PUGNA_DECREPIFY_ALLY.0, "modifier_pugna_decrepify_ally", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_stat(stats::decrepify_ally),
 ];
 pub const HERO_DEF: HeroDef = HeroDef {
     id: HeroId::PUGNA,

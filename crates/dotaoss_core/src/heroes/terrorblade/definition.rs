@@ -68,28 +68,66 @@ pub const HERO_DEF: HeroDef = HeroDef {
     talents: None,
 };
 const EFFECTS: &[EffectDef] = &[
-    EffectDef {
-        per_source: true,
-        ..dispellable_debuff(
-                EffectId::REFLECTION_SLOW.0,
-                "modifier_terrorblade_reflection_slow",
-            )
-            .with_stat(stats::reflection_slow)
-    },
-    buff(
-        EffectId::REFLECTION_ILLUSION.0,
-        "modifier_terrorblade_reflection_invulnerability",
-    ),
-    EffectDef {
-        inherited_by_illusions: true,
-        ..buff(EffectId::METAMORPHOSIS.0, "modifier_terrorblade_metamorphosis")
-            .with_stat(stats::metamorphosis)
-    },
-    buff(EffectId::DEMON_ZEAL.0, "modifier_terrorblade_demon_zeal")
-        .with_stat(stats::demon_zeal),
-    dispellable_debuff(EffectId::TERROR_WAVE_FEAR.0, "modifier_terrorblade_fear"),
-    buff(EffectId::DARK_UNITY.0, "modifier_terrorblade_dark_unity")
-        .with_stat(stats::dark_unity),
+    dispellable_debuff(EffectId::REFLECTION_SLOW.0, "modifier_terrorblade_reflection_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::PerSource,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::reflection_slow),
+    buff(EffectId::REFLECTION_ILLUSION.0, "modifier_terrorblade_reflection_invulnerability", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::METAMORPHOSIS.0, "modifier_terrorblade_metamorphosis", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::Yes,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::metamorphosis),
+    buff(EffectId::DEMON_ZEAL.0, "modifier_terrorblade_demon_zeal", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::demon_zeal),
+    dispellable_debuff(EffectId::TERROR_WAVE_FEAR.0, "modifier_terrorblade_fear", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::DARK_UNITY.0, "modifier_terrorblade_dark_unity", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::dark_unity),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

@@ -46,15 +46,56 @@ pub const ABILITIES: &[AbilityDef] = &[
     TAILWIND,
 ];
 pub const EFFECTS: &[EffectDef] = &[
-    strong_debuff(EffectId::SHACKLESHOT.0, "modifier_windrunner_shackle_shot"),
-    dispellable_debuff(EffectId::POWERSHOT_SLOW.0, "modifier_windrunner_powershot_slow")
-        .with_stat(stats::powershot_slow),
-    fleeting(EffectId::WINDRUN.0, "modifier_windrunner_windrun")
-        .with_stat(stats::windrun),
-    buff(EffectId::FOCUSFIRE.0, "modifier_windrunner_focusfire"),
-    fleeting(EffectId::TAILWIND.0, "modifier_windrunner_tailwind_counter")
-        .with_stat(stats::tailwind)
-        .with_stack_policy(crate::StackPolicy::Multiple),
+    strong_debuff(EffectId::SHACKLESHOT.0, "modifier_windrunner_shackle_shot", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::POWERSHOT_SLOW.0, "modifier_windrunner_powershot_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::powershot_slow),
+    fleeting(EffectId::WINDRUN.0, "modifier_windrunner_windrun", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::windrun),
+    buff(EffectId::FOCUSFIRE.0, "modifier_windrunner_focusfire", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    fleeting(EffectId::TAILWIND.0, "modifier_windrunner_tailwind_counter", crate::EffectPolicy {
+    stack: crate::StackPolicy::Multiple,
+    count: crate::Count::Rows,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::tailwind),
 ];
 pub const HERO_DEF: HeroDef = HeroDef {
     id: HeroId::WINDRUNNER,

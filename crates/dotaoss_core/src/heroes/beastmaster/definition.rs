@@ -96,44 +96,89 @@ pub const HERO_DEF: HeroDef = HeroDef {
     talents: None,
 };
 const EFFECTS: &[EffectDef] = &[
+    dispellable_debuff(EffectId::WILD_AXES_AMP.0, "modifier_beastmaster_axe_stack_counter", crate::EffectPolicy {
+    stack: crate::StackPolicy::PerSource,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::BOAR_POISON.0, "modifier_beastmaster_boar_poison_effect", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::boar_poison),
+    dispellable_debuff(EffectId::RAPTOR_ROOT.0, "modifier_beastmaster_hawk_dive_root", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::INNER_BEAST.0, "modifier_beastmaster_inner_beast", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::inner_beast),
+    gathered(EffectId::THUNDERHIDE_DRUM.0, "modifier_beastmaster_thunderhide_drum_aura", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Endless,
+    illusions: crate::Inherit::Yes,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::thunderhide_drum),
+    dispellable_debuff(EffectId::THUNDERHIDE_SLAM.0, "modifier_beastmaster_thunderhide_slam", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::thunderhide_slam),
+    dispellable_debuff(EffectId::PRIMAL_ROAR_SLOW.0, "modifier_beastmaster_primal_roar_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::primal_roar_slow),
     EffectDef {
-        per_source: true,
-        ..dispellable_debuff(
-            EffectId::WILD_AXES_AMP.0,
-            "modifier_beastmaster_axe_stack_counter",
-        )
-    },
-    dispellable_debuff(
-            EffectId::BOAR_POISON.0,
-            "modifier_beastmaster_boar_poison_effect",
-        )
-        .with_stat(stats::boar_poison),
-    dispellable_debuff(EffectId::RAPTOR_ROOT.0, "modifier_beastmaster_hawk_dive_root"),
-    buff(EffectId::INNER_BEAST.0, "modifier_beastmaster_inner_beast")
-        .with_stat(stats::inner_beast),
-    EffectDef {
-        inherited_by_illusions: true,
-        ..gathered(
-                EffectId::THUNDERHIDE_DRUM.0,
-                "modifier_beastmaster_thunderhide_drum_aura",
-            )
-            .with_stat(stats::thunderhide_drum)
-    },
-    dispellable_debuff(
-            EffectId::THUNDERHIDE_SLAM.0,
-            "modifier_beastmaster_thunderhide_slam",
-        )
-        .with_stat(stats::thunderhide_slam),
-    dispellable_debuff(
-            EffectId::PRIMAL_ROAR_SLOW.0,
-            "modifier_beastmaster_primal_roar_slow",
-        )
-        .with_stat(stats::primal_roar_slow),
-    EffectDef {
-        dispellable: true,
-        ..buff(EffectId::PRIMAL_ROAR_SPEED.0, "modifier_beastmaster_primal_roar_speed")
-    }
-        .with_stat(stats::primal_roar_speed),
+    dispellable: true,
+    ..buff(EffectId::PRIMAL_ROAR_SPEED.0, "modifier_beastmaster_primal_roar_speed", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_stat(stats::primal_roar_speed),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

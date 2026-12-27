@@ -59,43 +59,86 @@ const ABILITIES: &[AbilityDef] = &[
     NOXIOUS_PLAGUE,
 ];
 const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(
-            EffectId::VENOMANCER_VENOMOUS_GALE.0,
-            "modifier_venomancer_venomous_gale",
-        )
-        .with_stat(stats::venomous_gale)
-        .with_fixed_duration(),
-    dispellable_debuff(
-        EffectId::VENOMANCER_SNAKEBITE.0,
-        "modifier_venomancer_snakebite",
-    ),
-    dispellable_debuff(
-            EffectId::VENOMANCER_POISON_STING.0,
-            "modifier_venomancer_poison_sting",
-        )
-        .with_stat(stats::poison_sting)
-        .with_no_cancel(),
-    dispellable_debuff(
-            EffectId::VENOMANCER_POISON_STING_WARD.0,
-            "modifier_venomancer_poison_sting_ward",
-        )
-        .with_stat(stats::poison_sting_ward)
-        .with_no_cancel(),
-    buff(EffectId::VENOMANCER_PLAGUE_WARD.0, "modifier_venomancer_plague_ward"),
-    debuff(
-            EffectId::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY.0,
-            "modifier_venomancer_noxious_plague_primary",
-        )
-        .with_stat(stats::noxious_plague_primary)
-        .with_tick_schedule(crate::TickSchedule::ImmediateNoFinal),
-    dispellable_debuff(
-        EffectId::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS.0,
-        "modifier_venomancer_noxious_plague_contagious",
-    ),
-    debuff(
-        EffectId::VENOMANCER_NOXIOUS_PLAGUE_SECONDARY.0,
-        "modifier_venomancer_noxious_plague_secondary",
-    ),
+    dispellable_debuff(EffectId::VENOMANCER_VENOMOUS_GALE.0, "modifier_venomancer_venomous_gale", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Fixed,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::venomous_gale),
+    dispellable_debuff(EffectId::VENOMANCER_SNAKEBITE.0, "modifier_venomancer_snakebite", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::VENOMANCER_POISON_STING.0, "modifier_venomancer_poison_sting", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::poison_sting).with_no_cancel(),
+    dispellable_debuff(EffectId::VENOMANCER_POISON_STING_WARD.0, "modifier_venomancer_poison_sting_ward", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::poison_sting_ward).with_no_cancel(),
+    buff(EffectId::VENOMANCER_PLAGUE_WARD.0, "modifier_venomancer_plague_ward", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    debuff(EffectId::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY.0, "modifier_venomancer_noxious_plague_primary", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::ImmediateNoFinal,
+}).with_stat(stats::noxious_plague_primary),
+    dispellable_debuff(EffectId::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS.0, "modifier_venomancer_noxious_plague_contagious", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    debuff(EffectId::VENOMANCER_NOXIOUS_PLAGUE_SECONDARY.0, "modifier_venomancer_noxious_plague_secondary", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HeroDef {

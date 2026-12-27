@@ -30,29 +30,89 @@ pub const ABILITIES: &[AbilityDef] = &[
     GLOBAL_SILENCE,
 ];
 pub const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(EffectId::ARCANE_CURSE.0, "modifier_silencer_curse_of_the_silent")
-        .with_immunity(crate::ImmunityPolicy::HeldOff)
-        .with_stat(stats::arcane_curse),
-    buff(
-        EffectId::GLAIVES_INT_BUFF.0,
-        "modifier_silencer_glaives_of_wisdom_buff_counter",
-    ),
-    debuff(
-        EffectId::GLAIVES_INT_DEBUFF.0,
-        "modifier_silencer_glaives_of_wisdom_debuff_counter",
-    ),
-    dispellable_debuff(EffectId::LAST_WORD.0, "modifier_silencer_last_word")
-        .with_fixed_duration(),
-    dispellable_debuff(
-        EffectId::LAST_WORD_SILENCE.0,
-        "modifier_silencer_last_word_disarm",
-    ),
-    gathered(EffectId::BRAIN_DRAIN_GAIN.0, "modifier_silencer_brain_drain"),
+    dispellable_debuff(EffectId::ARCANE_CURSE.0, "modifier_silencer_curse_of_the_silent", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::HeldOff,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::arcane_curse),
+    buff(EffectId::GLAIVES_INT_BUFF.0, "modifier_silencer_glaives_of_wisdom_buff_counter", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    debuff(EffectId::GLAIVES_INT_DEBUFF.0, "modifier_silencer_glaives_of_wisdom_debuff_counter", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::LAST_WORD.0, "modifier_silencer_last_word", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Fixed,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::LAST_WORD_SILENCE.0, "modifier_silencer_last_word_disarm", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    gathered(EffectId::BRAIN_DRAIN_GAIN.0, "modifier_silencer_brain_drain", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Endless,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
     EffectDef {
-        kept_through_death: true,
-        ..debuff(EffectId::BRAIN_DRAIN_LOSS.0, "modifier_silencer_brain_drain_loss")
-    },
-    dispellable_debuff(EffectId::GLOBAL_SILENCE.0, "modifier_silencer_global_silence"),
+    kept_through_death: true,
+    ..debuff(EffectId::BRAIN_DRAIN_LOSS.0, "modifier_silencer_brain_drain_loss", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Endless,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+},
+    dispellable_debuff(EffectId::GLOBAL_SILENCE.0, "modifier_silencer_global_silence", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO_DEF: HeroDef = HeroDef {
     id: HeroId::SILENCER,

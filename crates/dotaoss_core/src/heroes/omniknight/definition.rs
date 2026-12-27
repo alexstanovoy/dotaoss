@@ -45,23 +45,76 @@ const ABILITIES: &[AbilityDef] = &[
     DEGEN_AURA,
 ];
 const EFFECTS: &[EffectDef] = &[
-    fleeting(EffectId::OMNIKNIGHT_MARTYR.0, "modifier_omniknight_martyr")
-        .with_stat(stats::repel),
-    dispellable_debuff(
-            EffectId::HAMMER_OF_PURITY_SLOW.0,
-            "modifier_omniknight_hammer_of_purity_bomb",
-        )
-        .with_stat(stats::hammer_of_purity_slow),
-    fleeting(
-        EffectId::HAMMER_OF_PURITY_HEAL.0,
-        "modifier_omniknight_hammer_of_purity_heal",
-    ),
-    debuff(EffectId::DEGEN_AURA_EFFECT.0, "modifier_omniknight_degen_aura_effect")
-        .with_stat(stats::degen_aura_effect),
-    buff(EffectId::GUARDIAN_ANGEL_SELF.0, "modifier_omninight_guardian_angel_self_buff"),
-    buff(EffectId::GUARDIAN_ANGEL.0, "modifier_omninight_guardian_angel")
-        .with_stat(stats::guardian_angel),
-    buff(EffectId::PURIFICATION_RECAST.0, "modifier_omniknight_purification_recast"),
+    fleeting(EffectId::OMNIKNIGHT_MARTYR.0, "modifier_omniknight_martyr", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::repel),
+    dispellable_debuff(EffectId::HAMMER_OF_PURITY_SLOW.0, "modifier_omniknight_hammer_of_purity_bomb", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::hammer_of_purity_slow),
+    fleeting(EffectId::HAMMER_OF_PURITY_HEAL.0, "modifier_omniknight_hammer_of_purity_heal", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    debuff(EffectId::DEGEN_AURA_EFFECT.0, "modifier_omniknight_degen_aura_effect", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Aura { linger: dotaoss_proto::Ticks::new(15) },
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::degen_aura_effect),
+    buff(EffectId::GUARDIAN_ANGEL_SELF.0, "modifier_omninight_guardian_angel_self_buff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::GUARDIAN_ANGEL.0, "modifier_omninight_guardian_angel", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::guardian_angel),
+    buff(EffectId::PURIFICATION_RECAST.0, "modifier_omniknight_purification_recast", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HeroDef {

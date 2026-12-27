@@ -59,37 +59,67 @@ pub const HERO_DEF: HeroDef = HeroDef {
     talents: None,
 };
 const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(EffectId::BANE_ENFEEBLE.0, "modifier_bane_enfeeble_effect")
-        .with_stat(stats::enfeeble)
-        .with_tick_schedule(crate::TickSchedule::ImmediateAndFinal),
-    dispellable_debuff(
-            EffectId::BANE_NIGHTMARE_INVULN.0,
-            "modifier_bane_nightmare_invulnerable",
-        )
-        .with_states(crate::StateRow::always(crate::State::INVULNERABLE)),
-    dispellable_debuff(EffectId::BANE_NIGHTMARE.0, "modifier_bane_nightmare")
-        .with_states(
-            crate::StateRow::always(
+    dispellable_debuff(EffectId::BANE_ENFEEBLE.0, "modifier_bane_enfeeble_effect", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::ImmediateAndFinal,
+}).with_stat(stats::enfeeble),
+    dispellable_debuff(EffectId::BANE_NIGHTMARE_INVULN.0, "modifier_bane_nightmare_invulnerable", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(crate::State::INVULNERABLE)),
+    dispellable_debuff(EffectId::BANE_NIGHTMARE.0, "modifier_bane_nightmare", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(
                 crate::State::STUNNED
                     .union(crate::State::ROOTED)
                     .union(crate::State::DISARMED)
                     .union(crate::State::PHASED),
-            ),
-        ),
+            ),),
     EffectDef {
-        strong_dispellable: true,
-        per_source: true,
-        ..debuff(EffectId::BANE_FIENDS_GRIP.0, "modifier_bane_fiends_grip")
-            .with_states(crate::StateRow::always(crate::State::STUNNED))
-    },
+    strong_dispellable: true,
+    ..debuff(EffectId::BANE_FIENDS_GRIP.0, "modifier_bane_fiends_grip", crate::EffectPolicy {
+    stack: crate::StackPolicy::PerSource,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_states(crate::StateRow::always(crate::State::STUNNED)),
     EffectDef {
-        harmful: true,
-        per_source: true,
-        ..gathered(
-            EffectId::BANE_ICHOR_DEBUFF.0,
-            "modifier_bane_ichor_of_nyctasha_debuff",
-        )
-    },
+    harmful: true,
+    ..gathered(EffectId::BANE_ICHOR_DEBUFF.0, "modifier_bane_ichor_of_nyctasha_debuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::PerSource,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Endless,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+},
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

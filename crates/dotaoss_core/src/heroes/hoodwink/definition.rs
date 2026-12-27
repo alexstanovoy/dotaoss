@@ -74,51 +74,101 @@ pub const ABILITIES: &[AbilityDef] = &[
     HOODWINK_MISTWOODS_WAYFARER,
 ];
 pub const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(
-            EffectId::HOODWINK_ACORN_SHOT_SLOW.0,
-            "modifier_hoodwink_acorn_shot_slow",
-        )
-        .with_stat(stats::acorn_shot_slow),
+    dispellable_debuff(EffectId::HOODWINK_ACORN_SHOT_SLOW.0, "modifier_hoodwink_acorn_shot_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::acorn_shot_slow),
     EffectDef {
-        strong_dispellable: true,
-        ..debuff(EffectId::HOODWINK_BUSHWHACK_TRAP.0, "modifier_hoodwink_bushwhack_trap")
-            .with_states(
-                crate::StateRow::always(
+    strong_dispellable: true,
+    ..debuff(EffectId::HOODWINK_BUSHWHACK_TRAP.0, "modifier_hoodwink_bushwhack_trap", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_states(crate::StateRow::always(
                     crate::State::STUNNED.union(crate::State::PHASED),
-                ),
-            )
-    },
-    fleeting(EffectId::HOODWINK_SCURRY_ACTIVE.0, "modifier_hoodwink_scurry_active")
-        .with_stat(stats::scurry_active)
-        .with_states(crate::StateRow::always(crate::State::PHASED)),
-    buff(EffectId::HOODWINK_DECOY_INVIS.0, "modifier_hoodwink_decoy_invisibility")
-        .with_stat(stats::decoy_invis)
-        .with_states(
-            crate::StateRow::always(crate::State::INVISIBLE.union(crate::State::PHASED)),
-        ),
-    buff(EffectId::HOODWINK_DECOY_ILLUSION.0, "modifier_hoodwink_decoy_illusion"),
-    dispellable_debuff(
-        EffectId::HOODWINK_BOOMERANG_MARK.0,
-        "modifier_hoodwink_boomerang_mark",
-    ),
-    buff(
-            EffectId::HOODWINK_SHARPSHOOTER_WINDUP.0,
-            "modifier_hoodwink_sharpshooter_windup",
-        )
-        .with_states(
-            crate::StateRow::always(crate::State::DISARMED.union(crate::State::PHASED)),
-        ),
-    dispellable_debuff(
-            EffectId::HOODWINK_SHARPSHOOTER_DEBUFF.0,
-            "modifier_hoodwink_sharpshooter_debuff",
-        )
-        .with_stat(stats::sharpshooter_debuff)
-        .with_states(crate::StateRow::always(crate::State::BROKEN)),
-    buff(
-            EffectId::HOODWINK_SHARPSHOOTER_RECOIL.0,
-            "modifier_hoodwink_sharpshooter_recoil",
-        )
-        .with_states(crate::StateRow::always(crate::State::PHASED)),
+                ),),
+    fleeting(EffectId::HOODWINK_SCURRY_ACTIVE.0, "modifier_hoodwink_scurry_active", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::scurry_active).with_states(crate::StateRow::always(crate::State::PHASED)),
+    buff(EffectId::HOODWINK_DECOY_INVIS.0, "modifier_hoodwink_decoy_invisibility", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::decoy_invis).with_states(crate::StateRow::always(crate::State::INVISIBLE.union(crate::State::PHASED)),),
+    buff(EffectId::HOODWINK_DECOY_ILLUSION.0, "modifier_hoodwink_decoy_illusion", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::HOODWINK_BOOMERANG_MARK.0, "modifier_hoodwink_boomerang_mark", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::HOODWINK_SHARPSHOOTER_WINDUP.0, "modifier_hoodwink_sharpshooter_windup", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(crate::State::DISARMED.union(crate::State::PHASED)),),
+    dispellable_debuff(EffectId::HOODWINK_SHARPSHOOTER_DEBUFF.0, "modifier_hoodwink_sharpshooter_debuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::sharpshooter_debuff).with_states(crate::StateRow::always(crate::State::BROKEN)),
+    buff(EffectId::HOODWINK_SHARPSHOOTER_RECOIL.0, "modifier_hoodwink_sharpshooter_recoil", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(crate::State::PHASED)),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

@@ -40,22 +40,56 @@ const ABILITIES: &[AbilityDef] = &[
     CORROSIVE_HAZE,
 ];
 const EFFECTS: &[EffectDef] = &[
-    fleeting(EffectId::SLARDAR_SPRINT.0, "modifier_slardar_sprint")
-        .with_stat(stats::guardian_sprint),
-    dispellable_debuff(EffectId::SLITHEREEN_CRUSH_SLOW.0, "modifier_slithereen_crush")
-        .with_stat(stats::slithereen_crush_slow),
-    buff(EffectId::SLARDAR_BASH_COUNTER.0, "modifier_slardar_bash_active"),
-    buff(
-            EffectId::SLARDAR_SEABORN_SENTINEL_RIVER.0,
-            "modifier_slardar_seaborn_sentinel_river",
-        )
-        .with_stat(stats::seaborn_sentinel_river),
-    dispellable_debuff(
-            EffectId::SLARDAR_AMPLIFY_DAMAGE.0,
-            "modifier_slardar_amplify_damage",
-        )
-        .with_caster_sight(200, true)
-        .with_stat(stats::corrosive_haze),
+    fleeting(EffectId::SLARDAR_SPRINT.0, "modifier_slardar_sprint", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::guardian_sprint),
+    dispellable_debuff(EffectId::SLITHEREEN_CRUSH_SLOW.0, "modifier_slithereen_crush", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::slithereen_crush_slow),
+    buff(EffectId::SLARDAR_BASH_COUNTER.0, "modifier_slardar_bash_active", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::SLARDAR_SEABORN_SENTINEL_RIVER.0, "modifier_slardar_seaborn_sentinel_river", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::seaborn_sentinel_river),
+    dispellable_debuff(EffectId::SLARDAR_AMPLIFY_DAMAGE.0, "modifier_slardar_amplify_damage", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_caster_sight(200, true).with_stat(stats::corrosive_haze),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HeroDef {

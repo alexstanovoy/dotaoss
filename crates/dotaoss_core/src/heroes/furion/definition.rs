@@ -63,21 +63,56 @@ const ABILITIES: &[AbilityDef] = &[
     SPIRIT_OF_THE_FOREST,
 ];
 const EFFECTS: &[EffectDef] = &[
-    fleeting(EffectId::TELEPORTATION_SHIELD.0, "modifier_furion_teleport_shield"),
-    EffectDef {
-        per_source: true,
-        ..dispellable_debuff(
-                EffectId::CURSE_OF_THE_FOREST.0,
-                "modifier_furion_curse_of_the_forest",
-            )
-            .with_stat(stats::curse_of_the_forest)
-    },
-    dispellable_debuff(
-        EffectId::WRATH_OF_NATURE_ENTANGLE.0,
-        "modifier_furion_sprout_entangle",
-    ),
-    buff(EffectId::WRATH_OF_NATURE_BUFF.0, "modifier_furion_wrathofnature_buff_counter"),
-    buff(EffectId::SPIRIT_OF_THE_FOREST.0, "modifier_furion_spirit_of_the_forest"),
+    fleeting(EffectId::TELEPORTATION_SHIELD.0, "modifier_furion_teleport_shield", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::CURSE_OF_THE_FOREST.0, "modifier_furion_curse_of_the_forest", crate::EffectPolicy {
+    stack: crate::StackPolicy::PerSource,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::curse_of_the_forest),
+    dispellable_debuff(EffectId::WRATH_OF_NATURE_ENTANGLE.0, "modifier_furion_sprout_entangle", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::WRATH_OF_NATURE_BUFF.0, "modifier_furion_wrathofnature_buff_counter", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::SPIRIT_OF_THE_FOREST.0, "modifier_furion_spirit_of_the_forest", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

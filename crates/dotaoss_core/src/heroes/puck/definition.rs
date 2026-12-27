@@ -45,24 +45,42 @@ pub const HERO_DEF: HeroDef = HeroDef {
     talents: None,
 };
 const EFFECTS: &[EffectDef] = &[
-    buff(EffectId::PHASE_SHIFT.0, "modifier_puck_phase_shift")
-        .with_states(
-            StateRow::always(
+    buff(EffectId::PHASE_SHIFT.0, "modifier_puck_phase_shift", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(StateRow::always(
                 State::INVULNERABLE
                     .union(State::OUT_OF_GAME)
                     .union(State::HIDDEN_BODY)
                     .union(State::CONCEALED)
                     .union(State::TRUESIGHT_IMMUNE),
-            ),
-        ),
-    EffectDef {
-        stack: crate::StackPolicy::Multiple,
-        resist: crate::Resist::Fixed,
-        ..debuff(EffectId::DREAM_COIL.0, "modifier_puck_coiled")
-            .with_states(StateRow::always(State::LEASHED))
-    },
-    debuff(EffectId::DREAM_COIL_BREAK_STUN.0, "modifier_puck_coil_break_stun")
-        .with_states(StateRow::always(State::STUNNED)),
+            ),),
+    debuff(EffectId::DREAM_COIL.0, "modifier_puck_coiled", crate::EffectPolicy {
+    stack: crate::StackPolicy::Multiple,
+    count: crate::Count::Rows,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Fixed,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(StateRow::always(State::LEASHED)),
+    debuff(EffectId::DREAM_COIL_BREAK_STUN.0, "modifier_puck_coil_break_stun", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(StateRow::always(State::STUNNED)),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

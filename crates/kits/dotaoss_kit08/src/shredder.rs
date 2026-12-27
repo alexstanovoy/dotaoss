@@ -4,10 +4,13 @@ use dotaoss_core::heroes::shredder::data::{
     SHREDDER_REACTIVE_ARMOR_V, SHREDDER_TIMBER_CHAIN_V, SHREDDER_WHIRLING_DEATH_V,
 };
 use dotaoss_core::{
-    BarrierKind, Dispel, Laying, ModFlags, ModifierKind, StatDelta, clamp_to_map, facing_towards,
-    kind_def, move_towards, percent_to_bp, point_along, rules, segment_distance_squared,
+    BarrierKind, ClockStep, Dispel, Laying, ModFlags, ModifierKind, StatDelta, clamp_to_map,
+    facing_towards, kind_def, move_towards, percent_to_bp, point_along, rules,
+    segment_distance_squared,
 };
-use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Period, Target, Vec2};
+use dotaoss_proto::{
+    AbilityId, DamageKind, EffectId, Fixed, Inflictor, Period, Target, Ticks, Vec2,
+};
 use dotaoss_sim::game::systems::cadence::period_of;
 use dotaoss_sim::game::systems::cast_helpers::dist_units;
 use dotaoss_sim::game::systems::shredder::{
@@ -751,8 +754,12 @@ impl World {
             burn.ticks_left = dotaoss_sim::game::OptTicks::some(cone.linger_ticks);
             self.adjust_modifier_duration(enemy, &mut burn);
             let held = &mut self.modifiers.get_mut(enemy).expect("a burning unit")[at];
-            held.ticks_left = burn.ticks_left;
-            held.ticks_total = burn.ticks_left;
+            if let Some(ticks) = burn.ticks_left.get() {
+                held.step_clock(ClockStep::Set(Ticks::new(ticks)));
+            } else {
+                held.ticks_left = burn.ticks_left;
+                held.ticks_total = burn.ticks_left;
+            }
             return;
         }
         self.lay_stat_mod(

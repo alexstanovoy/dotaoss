@@ -102,48 +102,154 @@ pub const HERO_DEF: HeroDef = HeroDef {
 };
 const EFFECTS: &[EffectDef] = &[
     EffectDef {
-        kept_through_death: true,
-        ..buff(EffectId::KEZ_SAI_STANCE.0, "modifier_kez_sai_stance")
-    },
-    buff(EffectId::KEZ_KATANA_SWAP.0, "modifier_kez_switch_weapons_katana_bonus")
-        .with_stat(stats::katana_swap),
-    buff(EffectId::KEZ_SAI_SWAP.0, "modifier_kez_switch_weapons_sai_bonus")
-        .with_stat(stats::sai_swap),
-    buff(EffectId::KEZ_SWITCH_AGHS.0, "modifier_kez_switch_weapons_aghs"),
-    dispellable_debuff(EffectId::ECHO_SLASH_SLOW.0, "modifier_kez_echo_slash_tag_slow")
-        .with_stat(stats::echo_slash_slow),
-    dispellable_debuff(
-            EffectId::GRAPPLING_CLAW_SLOW.0,
-            "modifier_kez_grappling_claw_debuff",
-        )
-        .with_stat(stats::grappling_claw_slow),
-    dispellable_debuff(EffectId::KAZURAI_BLEED.0, "modifier_kez_kazurai_katana_bleed"),
-    buff(EffectId::RAPTOR_DANCE.0, "modifier_kez_raptor_dance")
-        .with_states(
-            StateRow::always(State::SILENCED.union(State::MUTED).union(State::DISARMED)),
-        ),
+    kept_through_death: true,
+    ..buff(EffectId::KEZ_SAI_STANCE.0, "modifier_kez_sai_stance", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Endless,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+},
+    buff(EffectId::KEZ_KATANA_SWAP.0, "modifier_kez_switch_weapons_katana_bonus", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::katana_swap),
+    buff(EffectId::KEZ_SAI_SWAP.0, "modifier_kez_switch_weapons_sai_bonus", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::sai_swap),
+    buff(EffectId::KEZ_SWITCH_AGHS.0, "modifier_kez_switch_weapons_aghs", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::ECHO_SLASH_SLOW.0, "modifier_kez_echo_slash_tag_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::echo_slash_slow),
+    dispellable_debuff(EffectId::GRAPPLING_CLAW_SLOW.0, "modifier_kez_grappling_claw_debuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::grappling_claw_slow),
+    dispellable_debuff(EffectId::KAZURAI_BLEED.0, "modifier_kez_kazurai_katana_bleed", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::RAPTOR_DANCE.0, "modifier_kez_raptor_dance", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(StateRow::always(State::SILENCED.union(State::MUTED).union(State::DISARMED)),),
     EffectDef {
-        dispellable: true,
-        ..buff(EffectId::FALCON_RUSH.0, "modifier_kez_falcon_rush")
-            .with_stat(stats::falcon_rush)
-            .with_states(StateRow::always(State::PHASED))
-    },
-    dispellable_debuff(EffectId::TALON_TOSS_SILENCE.0, "modifier_kez_talon_toss_silence")
-        .with_states(StateRow::always(State::SILENCED)),
+    dispellable: true,
+    ..buff(EffectId::FALCON_RUSH.0, "modifier_kez_falcon_rush", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_stat(stats::falcon_rush).with_states(StateRow::always(State::PHASED)),
+    dispellable_debuff(EffectId::TALON_TOSS_SILENCE.0, "modifier_kez_talon_toss_silence", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(StateRow::always(State::SILENCED)),
     EffectDef {
-        strong_dispellable: true,
-        ..crate::effect::debuff(
-            EffectId::SHODO_SAI_MARK.0,
-            "modifier_kez_shodo_sai_mark",
-        )
-    },
-    buff(EffectId::SHODO_SAI_PARRY.0, "modifier_kez_shodo_sai_parry")
-        .with_stat(stats::shodo_sai_parry)
-        .with_states(StateRow::always(State::DISARMED)),
-    buff(EffectId::RAVENS_VEIL.0, "modifier_kez_ravens_veil_buff")
-        .with_stat(stats::ravens_veil)
-        .with_states(StateRow::always(State::INVISIBLE)),
-    dispellable_debuff(EffectId::RAVENS_VEIL_BLIND.0, "modifier_kez_ravens_veil_blind"),
+    strong_dispellable: true,
+    ..crate::effect::debuff(EffectId::SHODO_SAI_MARK.0, "modifier_kez_shodo_sai_mark", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+},
+    buff(EffectId::SHODO_SAI_PARRY.0, "modifier_kez_shodo_sai_parry", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::shodo_sai_parry).with_states(StateRow::always(State::DISARMED)),
+    buff(EffectId::RAVENS_VEIL.0, "modifier_kez_ravens_veil_buff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::ravens_veil).with_states(StateRow::always(State::INVISIBLE)),
+    dispellable_debuff(EffectId::RAVENS_VEIL_BLIND.0, "modifier_kez_ravens_veil_blind", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

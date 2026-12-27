@@ -76,13 +76,36 @@ const ABILITIES: &[AbilityDef] = &[
     BITTER_CHILL,
 ];
 const EFFECTS: &[EffectDef] = &[
-    debuff(EffectId::TUSK_BITTER_CHILL_SLOW.0, "modifier_tusk_tag_team_attack_slow")
-        .with_stat(stats::bitter_chill_slow),
-    dispellable_debuff(EffectId::TUSK_ICE_SHARDS_SLOW.0, "modifier_tusk_ice_shards_slow")
-        .with_stat(stats::ice_shards_slow),
-    buff(EffectId::TUSK_SNOWBALL_MOVEMENT.0, "modifier_tusk_snowball_movement")
-        .with_states(
-            crate::StateRow::always(
+    debuff(EffectId::TUSK_BITTER_CHILL_SLOW.0, "modifier_tusk_tag_team_attack_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::bitter_chill_slow),
+    dispellable_debuff(EffectId::TUSK_ICE_SHARDS_SLOW.0, "modifier_tusk_ice_shards_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::ice_shards_slow),
+    buff(EffectId::TUSK_SNOWBALL_MOVEMENT.0, "modifier_tusk_snowball_movement", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(
                 crate::State::OUT_OF_GAME
                     .union(crate::State::HIDDEN_BODY)
                     .union(crate::State::CONCEALED)
@@ -94,49 +117,90 @@ const EFFECTS: &[EffectDef] = &[
                     .union(crate::State::DISARMED)
                     .union(crate::State::MUTED)
                     .union(crate::State::PHASED),
-            ),
-        ),
-    debuff(EffectId::TUSK_TAG_TEAM.0, "modifier_tusk_tag_team"),
-    dispellable_debuff(EffectId::TUSK_TAG_TEAM_SLOW.0, "modifier_tusk_tag_team_slow")
-        .with_stat(stats::tag_team_slow),
+            ),),
+    debuff(EffectId::TUSK_TAG_TEAM.0, "modifier_tusk_tag_team", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::TUSK_TAG_TEAM_SLOW.0, "modifier_tusk_tag_team_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::tag_team_slow),
     EffectDef {
-        dispellable: true,
-        ..buff(
-                EffectId::TUSK_DRINKING_BUDDIES_BUFF.0,
-                "modifier_tusk_drinking_buddies_buff",
-            )
-            .with_stat(stats::drinking_buddies)
-    },
+    dispellable: true,
+    ..buff(EffectId::TUSK_DRINKING_BUDDIES_BUFF.0, "modifier_tusk_drinking_buddies_buff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_stat(stats::drinking_buddies),
     EffectDef {
-        strong_dispellable: true,
-        ..debuff(EffectId::TUSK_WALRUS_KICK_AIR.0, "modifier_tusk_walrus_kick_air_time")
-            .with_states(
-                crate::StateRow::always(
+    strong_dispellable: true,
+    ..debuff(EffectId::TUSK_WALRUS_KICK_AIR.0, "modifier_tusk_walrus_kick_air_time", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_states(crate::StateRow::always(
                     crate::State::STUNNED.union(crate::State::PHASED),
-                ),
-            )
-    },
-    dispellable_debuff(
-            EffectId::TUSK_WALRUS_KICK_SLOW.0,
-            "modifier_tusk_walrus_kick_slow",
-        )
-        .with_stat(stats::walrus_kick_slow),
+                ),),
+    dispellable_debuff(EffectId::TUSK_WALRUS_KICK_SLOW.0, "modifier_tusk_walrus_kick_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::walrus_kick_slow),
     EffectDef {
-        strong_dispellable: true,
-        ..debuff(
-                EffectId::TUSK_WALRUS_PUNCH_AIR.0,
-                "modifier_tusk_walrus_punch_air_time",
-            )
-            .with_states(
-                crate::StateRow::always(
+    strong_dispellable: true,
+    ..debuff(EffectId::TUSK_WALRUS_PUNCH_AIR.0, "modifier_tusk_walrus_punch_air_time", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_states(crate::StateRow::always(
                     crate::State::STUNNED.union(crate::State::PHASED),
-                ),
-            )
-    },
-    dispellable_debuff(
-        EffectId::TUSK_WALRUS_PUNCH_SLOW.0,
-        "modifier_tusk_walrus_punch_slow",
-    ),
+                ),),
+    dispellable_debuff(EffectId::TUSK_WALRUS_PUNCH_SLOW.0, "modifier_tusk_walrus_punch_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HeroDef {

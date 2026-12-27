@@ -54,42 +54,83 @@ const ABILITIES: &[AbilityDef] = &[
     CHRONOSPHERE,
 ];
 const EFFECTS: &[EffectDef] = &[
-    buff(EffectId::TIME_WALK.0, "modifier_faceless_void_time_walk")
-        .with_states(
-            crate::StateRow::always(
+    buff(EffectId::TIME_WALK.0, "modifier_faceless_void_time_walk", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(
                 crate::State::INVULNERABLE
                     .union(crate::State::MAGIC_IMMUNE)
                     .union(crate::State::PHASED),
-            ),
-        ),
-    buff(
-        EffectId::TIME_WALK_REVERSE_READY.0,
-        "modifier_faceless_void_time_walk_shardbuff",
-    ),
-    dispellable_debuff(
-            EffectId::TIME_DILATION_SLOW.0,
-            "modifier_faceless_void_time_dilation_slow",
-        )
-        .with_stat(stats::time_dilation_slow)
-        .with_stack_policy(crate::StackPolicy::Multiple),
-    fleeting(
-            EffectId::TIME_DILATION_SELFBUFF.0,
-            "modifier_faceless_void_time_dilation_selfbuff",
-        )
-        .with_stat(stats::time_dilation_selfbuff),
+            ),),
+    buff(EffectId::TIME_WALK_REVERSE_READY.0, "modifier_faceless_void_time_walk_shardbuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::TIME_DILATION_SLOW.0, "modifier_faceless_void_time_dilation_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Multiple,
+    count: crate::Count::Rows,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::time_dilation_slow),
+    fleeting(EffectId::TIME_DILATION_SELFBUFF.0, "modifier_faceless_void_time_dilation_selfbuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::time_dilation_selfbuff),
     EffectDef {
-        strong_dispellable: true,
-        ..debuff(EffectId::TIME_LOCK_FREEZE.0, "modifier_faceless_void_timelock_freeze")
-            .with_states(crate::StateRow::always(crate::State::STUNNED))
-    },
-    debuff(EffectId::CHRONOSPHERE_FREEZE.0, "modifier_faceless_void_chronosphere_freeze")
-        .with_states(crate::StateRow::always(crate::State::STUNNED)),
-    buff(
-            EffectId::CHRONOSPHERE_SELFBUFF.0,
-            "modifier_faceless_void_chronosphere_selfbuff",
-        )
-        .with_stat(stats::chronosphere_selfbuff)
-        .with_states(crate::StateRow::always(crate::State::PHASED)),
+    strong_dispellable: true,
+    ..debuff(EffectId::TIME_LOCK_FREEZE.0, "modifier_faceless_void_timelock_freeze", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_states(crate::StateRow::always(crate::State::STUNNED)),
+    debuff(EffectId::CHRONOSPHERE_FREEZE.0, "modifier_faceless_void_chronosphere_freeze", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(crate::State::STUNNED)),
+    buff(EffectId::CHRONOSPHERE_SELFBUFF.0, "modifier_faceless_void_chronosphere_selfbuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::chronosphere_selfbuff).with_states(crate::StateRow::always(crate::State::PHASED)),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

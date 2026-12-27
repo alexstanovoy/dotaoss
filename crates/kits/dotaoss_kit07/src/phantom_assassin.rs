@@ -6,11 +6,12 @@ use dotaoss_core::heroes::phantom_assassin::data::{
 };
 use dotaoss_core::rules::units;
 use dotaoss_core::{
-    ModFlags as Fl, ModifierKind as Mk, Odds, StatDelta as Sd, facing_towards, move_towards,
+    ClockStep, ModFlags as Fl, ModifierKind as Mk, Odds, StatDelta as Sd, facing_towards,
+    move_towards,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, Inflictor, RelocationCause, Team, UnitKind,
-    Vec2,
+    AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, Inflictor, RelocationCause, Team, Ticks,
+    UnitKind, Vec2,
 };
 use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::specialist::AttackPrd;
@@ -406,8 +407,7 @@ impl World {
                 && let Some(b) = mods.iter_mut().find(|h| h.kind.effect_id() == Ef::BLURRED)
             {
                 if near && b.ticks_left.is_none() {
-                    b.ticks_left = dotaoss_sim::game::OptTicks::some(fade);
-                    b.ticks_total = dotaoss_sim::game::OptTicks::some(fade);
+                    b.step_clock(ClockStep::Set(Ticks::new(fade)));
                     b.set_kind(Mk::state(Ef::BLURRED, Fl::UNTARGETABLE).kind);
                     changed = true;
                 } else if !near && b.ticks_left.is_some() {

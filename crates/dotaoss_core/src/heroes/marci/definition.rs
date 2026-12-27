@@ -45,37 +45,106 @@ pub const HERO_DEF: HeroDef = HeroDef {
     talents: None,
 };
 const EFFECTS: &[EffectDef] = &[
-    debuff(EffectId::MARCI_DISPOSE_MOTION.0, "modifier_marci_grapple_victim_motion"),
-    dispellable_debuff(EffectId::MARCI_DISPOSE_SLOW.0, "modifier_marci_dispose_debuff")
-        .with_stat(stats::dispose_slow),
-    fleeting(
-            EffectId::MARCI_REBOUND_SPEED.0,
-            "modifier_marci_companion_run_ally_movespeed",
-        )
-        .with_stat(stats::rebound_speed),
-    fleeting(EffectId::MARCI_BODYGUARDED.0, "modifier_marci_bodyguarded")
-        .with_stat(stats::bodyguarded),
-    EffectDef {
-        per_source: true,
-        ..fleeting(
-            EffectId::MARCI_BODYGUARD_BARRIER.0,
-            "modifier_marci_bodyguard_barrier",
-        )
-    },
-    buff(EffectId::MARCI_UNLEASH.0, "modifier_marci_unleash").with_stat(stats::unleash),
-    buff(EffectId::MARCI_UNLEASH_FLURRY.0, "modifier_marci_unleash_flurry")
-        .with_stat(stats::unleash_flurry),
-    buff(EffectId::MARCI_UNLEASH_FLURRY_CD.0, "modifier_marci_unleash_flurry_cooldown"),
-    dispellable_debuff(
-            EffectId::MARCI_UNLEASH_PULSE_DEBUFF.0,
-            "modifier_marci_unleash_flurry_pulse_debuff",
-        )
-        .with_stat(stats::unleash_pulse_debuff),
-    dispellable_debuff(
-            EffectId::MARCI_UNLEASH_PULSE_SILENCE.0,
-            "modifier_marci_unleash_pulse_silence",
-        )
-        .with_states(crate::StateRow::always(crate::State::SILENCED)),
+    debuff(EffectId::MARCI_DISPOSE_MOTION.0, "modifier_marci_grapple_victim_motion", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::MARCI_DISPOSE_SLOW.0, "modifier_marci_dispose_debuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::dispose_slow),
+    fleeting(EffectId::MARCI_REBOUND_SPEED.0, "modifier_marci_companion_run_ally_movespeed", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::rebound_speed),
+    fleeting(EffectId::MARCI_BODYGUARDED.0, "modifier_marci_bodyguarded", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::bodyguarded),
+    fleeting(EffectId::MARCI_BODYGUARD_BARRIER.0, "modifier_marci_bodyguard_barrier", crate::EffectPolicy {
+    stack: crate::StackPolicy::PerSource,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::MARCI_UNLEASH.0, "modifier_marci_unleash", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::unleash),
+    buff(EffectId::MARCI_UNLEASH_FLURRY.0, "modifier_marci_unleash_flurry", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::unleash_flurry),
+    buff(EffectId::MARCI_UNLEASH_FLURRY_CD.0, "modifier_marci_unleash_flurry_cooldown", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::MARCI_UNLEASH_PULSE_DEBUFF.0, "modifier_marci_unleash_flurry_pulse_debuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::unleash_pulse_debuff),
+    dispellable_debuff(EffectId::MARCI_UNLEASH_PULSE_SILENCE.0, "modifier_marci_unleash_pulse_silence", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(crate::State::SILENCED)),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

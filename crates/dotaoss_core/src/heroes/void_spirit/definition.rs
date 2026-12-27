@@ -40,14 +40,26 @@ const ABILITIES: &[AbilityDef] = &[
     INTRINSIC_EDGE,
 ];
 const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(
-            EffectId::AETHER_REMNANT_PULL.0,
-            "modifier_void_spirit_aether_remnant_pull",
-        )
-        .with_states(StateRow::always(State::SILENCED)),
-    buff(EffectId::DISSIMILATE_PHASE.0, "modifier_void_spirit_dissimilate_phase")
-        .with_states(
-            StateRow::always(
+    dispellable_debuff(EffectId::AETHER_REMNANT_PULL.0, "modifier_void_spirit_aether_remnant_pull", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(StateRow::always(State::SILENCED)),
+    buff(EffectId::DISSIMILATE_PHASE.0, "modifier_void_spirit_dissimilate_phase", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(StateRow::always(
                 State::SILENCED
                     .union(State::MUTED)
                     .union(State::ROOTED)
@@ -57,33 +69,50 @@ const EFFECTS: &[EffectDef] = &[
                     .union(State::HIDDEN_BODY)
                     .union(State::CONCEALED)
                     .union(State::TRUESIGHT_IMMUNE),
-            ),
-        ),
-    dispellable_debuff(
-            EffectId::DISSIMILATE_ROOT.0,
-            "modifier_void_spirit_dissimilate_root",
-        )
-        .with_states(StateRow::always(State::ROOTED)),
+            ),),
+    dispellable_debuff(EffectId::DISSIMILATE_ROOT.0, "modifier_void_spirit_dissimilate_root", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(StateRow::always(State::ROOTED)),
     EffectDef {
-        dispellable: true,
-        ..buff(
-            EffectId::RESONANT_PULSE_BARRIER.0,
-            "modifier_void_spirit_resonant_pulse_physical_buff",
-        )
-    },
-    dispellable_debuff(
-            EffectId::RESONANT_PULSE_SILENCE.0,
-            "modifier_void_spirit_resonant_pulse_silence",
-        )
-        .with_states(StateRow::always(State::SILENCED)),
-    EffectDef {
-        stack: crate::StackPolicy::Multiple,
-        ..dispellable_debuff(
-                EffectId::ASTRAL_STEP_DEBUFF.0,
-                "modifier_void_spirit_astral_step_debuff",
-            )
-            .with_stat(stats::astral_step_debuff)
-    },
+    dispellable: true,
+    ..buff(EffectId::RESONANT_PULSE_BARRIER.0, "modifier_void_spirit_resonant_pulse_physical_buff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+},
+    dispellable_debuff(EffectId::RESONANT_PULSE_SILENCE.0, "modifier_void_spirit_resonant_pulse_silence", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(StateRow::always(State::SILENCED)),
+    dispellable_debuff(EffectId::ASTRAL_STEP_DEBUFF.0, "modifier_void_spirit_astral_step_debuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Multiple,
+    count: crate::Count::Rows,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::astral_step_debuff),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HeroDef {

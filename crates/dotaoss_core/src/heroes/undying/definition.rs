@@ -59,27 +59,76 @@ pub const HERO_DEF: HeroDef = HeroDef {
     talents: None,
 };
 const EFFECTS: &[EffectDef] = &[
-    debuff(EffectId::DECAY_DEBUFF.0, "modifier_undying_decay_debuff_counter")
-        .with_stat(stats::decay_debuff),
-    buff(EffectId::DECAY_BUFF.0, "modifier_undying_decay_buff_counter")
-        .with_stat(stats::decay_buff),
-    dispellable_debuff(
-            EffectId::TOMBSTONE_ZOMBIE_DEATHLUST.0,
-            "modifier_undying_tombstone_zombie_modifier",
-        )
-        .with_immunity(crate::ImmunityPolicy::Pierces)
-        .with_stat(stats::tombstone_zombie_deathlust),
-    strong_debuff(EffectId::UNDYING_BITE.0, "modifier_undying_bite")
-        .with_stat(stats::undying_bite)
-        .with_states(crate::StateRow::always(crate::State::SILENCED)),
-    buff(EffectId::FLESH_GOLEM.0, "modifier_undying_flesh_golem")
-        .with_stat(stats::flesh_golem),
-    dispellable_debuff(
-            EffectId::FLESH_GOLEM_PLAGUE.0,
-            "modifier_undying_flesh_golem_slow",
-        )
-        .with_stat(stats::flesh_golem_plague),
-    buff(EffectId::CEASELESS_DIRGE_BUFF.0, "modifier_undying_ceaseless_dirge_buff"),
+    debuff(EffectId::DECAY_DEBUFF.0, "modifier_undying_decay_debuff_counter", crate::EffectPolicy {
+    stack: crate::StackPolicy::Multiple,
+    count: crate::Count::Rows,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::decay_debuff),
+    buff(EffectId::DECAY_BUFF.0, "modifier_undying_decay_buff_counter", crate::EffectPolicy {
+    stack: crate::StackPolicy::Multiple,
+    count: crate::Count::Rows,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::decay_buff),
+    dispellable_debuff(EffectId::TOMBSTONE_ZOMBIE_DEATHLUST.0, "modifier_undying_tombstone_zombie_modifier", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::Pierces,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::tombstone_zombie_deathlust),
+    strong_debuff(EffectId::UNDYING_BITE.0, "modifier_undying_bite", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::undying_bite).with_states(crate::StateRow::always(crate::State::SILENCED)),
+    buff(EffectId::FLESH_GOLEM.0, "modifier_undying_flesh_golem", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::flesh_golem),
+    dispellable_debuff(EffectId::FLESH_GOLEM_PLAGUE.0, "modifier_undying_flesh_golem_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::flesh_golem_plague),
+    buff(EffectId::CEASELESS_DIRGE_BUFF.0, "modifier_undying_ceaseless_dirge_buff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

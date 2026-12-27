@@ -78,35 +78,84 @@ pub const HERO_DEF: HeroDef = HeroDef {
     talents: None,
 };
 const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(EffectId::LICH_FROSTNOVA_SLOW.0, "modifier_lich_frostnova_slow")
-        .with_stat(stats::frost_nova_slow),
+    dispellable_debuff(EffectId::LICH_FROSTNOVA_SLOW.0, "modifier_lich_frostnova_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::frost_nova_slow),
     EffectDef {
-        dispellable: true,
-        ..buff(EffectId::LICH_FROST_SHIELD.0, "modifier_lich_frost_shield")
-    }
-        .with_stat(stats::frost_shield),
-    dispellable_debuff(
-            EffectId::LICH_FROST_SHIELD_SLOW.0,
-            "modifier_lich_frost_shield_slow",
-        )
-        .with_stat(stats::frost_shield_slow),
-    dispellable_debuff(EffectId::LICH_SINISTER_GAZE.0, "modifier_lich_sinister_gaze")
-        .with_states(
-            crate::StateRow::always(
+    dispellable: true,
+    ..buff(EffectId::LICH_FROST_SHIELD.0, "modifier_lich_frost_shield", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_stat(stats::frost_shield),
+    dispellable_debuff(EffectId::LICH_FROST_SHIELD_SLOW.0, "modifier_lich_frost_shield_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::frost_shield_slow),
+    dispellable_debuff(EffectId::LICH_SINISTER_GAZE.0, "modifier_lich_sinister_gaze", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(
                 crate::State::SILENCED
                     .union(crate::State::MUTED)
                     .union(crate::State::DISARMED)
                     .union(crate::State::PHASED),
-            ),
-        ),
-    dispellable_debuff(EffectId::LICH_CHAINFROST_SLOW.0, "modifier_lich_chainfrost_slow")
-        .with_stat(stats::chain_frost_slow),
-    buff(EffectId::LICH_ICE_SPIRE.0, "modifier_lich_ice_spire"),
-    dispellable_debuff(
-            EffectId::LICH_ICE_SPIRE_DEBUFF.0,
-            "modifier_lich_ice_spire_debuff",
-        )
-        .with_stat(stats::ice_spire_debuff),
+            ),),
+    dispellable_debuff(EffectId::LICH_CHAINFROST_SLOW.0, "modifier_lich_chainfrost_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::chain_frost_slow),
+    buff(EffectId::LICH_ICE_SPIRE.0, "modifier_lich_ice_spire", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::LICH_ICE_SPIRE_DEBUFF.0, "modifier_lich_ice_spire_debuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::ice_spire_debuff),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

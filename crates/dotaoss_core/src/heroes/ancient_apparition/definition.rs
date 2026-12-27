@@ -41,33 +41,69 @@ pub const ABILITIES: &[AbilityDef] = &[
     BONE_CHILL,
 ];
 pub const EFFECTS: &[EffectDef] = &[
+    dispellable_debuff(EffectId::BONE_CHILL_DEBUFF.0, "modifier_ancient_apparition_bone_chill_debuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Multiple,
+    count: crate::Count::Rows,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::bone_chill),
+    dispellable_debuff(EffectId::COLD_FEET.0, "modifier_cold_feet", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Fixed,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::cold_feet),
     EffectDef {
-        stack: crate::StackPolicy::Multiple,
-        ..dispellable_debuff(
-                EffectId::BONE_CHILL_DEBUFF.0,
-                "modifier_ancient_apparition_bone_chill_debuff",
-            )
-            .with_stat(stats::bone_chill)
-    },
-    dispellable_debuff(EffectId::COLD_FEET.0, "modifier_cold_feet")
-        .with_fixed_duration()
-        .with_stat(stats::cold_feet),
-    EffectDef {
-        strong_dispellable: true,
-        ..debuff(
-                EffectId::COLD_FEET_FREEZE.0,
-                "modifier_ancientapparition_coldfeet_freeze",
-            )
-            .with_states(crate::StateRow::always(crate::State::STUNNED))
-    },
-    debuff(EffectId::ICE_VORTEX.0, "modifier_ice_vortex").with_stat(stats::ice_vortex),
-    dispellable_debuff(
-            EffectId::CHILLING_TOUCH_SLOW.0,
-            "modifier_chilling_touch_super_slow",
-        )
-        .with_stat(stats::chilling_touch_slow),
-    debuff(EffectId::ICE_BLAST.0, "modifier_ice_blast")
-        .with_immunity(crate::ImmunityPolicy::Pierces),
+    strong_dispellable: true,
+    ..debuff(EffectId::COLD_FEET_FREEZE.0, "modifier_ancientapparition_coldfeet_freeze", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_states(crate::StateRow::always(crate::State::STUNNED)),
+    debuff(EffectId::ICE_VORTEX.0, "modifier_ice_vortex", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::ice_vortex),
+    dispellable_debuff(EffectId::CHILLING_TOUCH_SLOW.0, "modifier_chilling_touch_super_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::chilling_touch_slow),
+    debuff(EffectId::ICE_BLAST.0, "modifier_ice_blast", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::Pierces,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO_DEF: HeroDef = HeroDef {
     id: HeroId::ANCIENT_APPARITION,

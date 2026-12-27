@@ -49,20 +49,56 @@ const ABILITIES: &[AbilityDef] = &[
     DEFILEMENT,
 ];
 const EFFECTS: &[EffectDef] = &[
-    buff(EffectId::LESHRAC_DIABOLIC_EDICT.0, "modifier_leshrac_diabolic_edict"),
-    dispellable_debuff(
-            EffectId::LESHRAC_LIGHTNING_STORM_SLOW.0,
-            "modifier_leshrac_lightning_storm_slow",
-        )
-        .with_stat(stats::lightning_storm_slow),
-    buff(EffectId::LESHRAC_NIHILISM.0, "modifier_leshrac_greater_lightning_storm")
-        .with_stat(stats::nihilism),
-    debuff(
-        EffectId::LESHRAC_NIHILISM_DEBUFF.0,
-        "modifier_leshrac_greater_lightning_storm_debuff",
-    ),
-    buff(EffectId::LESHRAC_PULSE_NOVA.0, "modifier_leshrac_pulse_nova")
-        .with_stat(stats::pulse_nova),
+    buff(EffectId::LESHRAC_DIABOLIC_EDICT.0, "modifier_leshrac_diabolic_edict", crate::EffectPolicy {
+    stack: crate::StackPolicy::Multiple,
+    count: crate::Count::Rows,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::LESHRAC_LIGHTNING_STORM_SLOW.0, "modifier_leshrac_lightning_storm_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::lightning_storm_slow),
+    buff(EffectId::LESHRAC_NIHILISM.0, "modifier_leshrac_greater_lightning_storm", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::nihilism),
+    debuff(EffectId::LESHRAC_NIHILISM_DEBUFF.0, "modifier_leshrac_greater_lightning_storm_debuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::LESHRAC_PULSE_NOVA.0, "modifier_leshrac_pulse_nova", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::pulse_nova),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HeroDef {

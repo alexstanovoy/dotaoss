@@ -185,54 +185,136 @@ pub const HERO_DEF: HeroDef = HeroDef {
 };
 /// An orb's modifier: its passive attribute and its active instances, which death does not
 /// take, as the orbs it stands for stay with the hero.
-const fn orb_effect(id: u16, key: &'static str) -> EffectDef {
+const fn orb_effect(id: u16, key: &'static str, policy: crate::EffectPolicy) -> EffectDef {
     EffectDef {
         kept_through_death: true,
-        ..buff(id, key)
+        ..buff(id, key, policy)
     }
 }
 const EFFECTS: &[EffectDef] = &[
-    orb_effect(EffectId::INVOKER_QUAS_INSTANCE.0, "modifier_invoker_quas_instance")
-        .with_stat(stats::quas_instance),
-    orb_effect(EffectId::INVOKER_WEX_INSTANCE.0, "modifier_invoker_wex_instance")
-        .with_stat(stats::wex_instance),
-    orb_effect(EffectId::INVOKER_EXORT_INSTANCE.0, "modifier_invoker_exort_instance")
-        .with_stat(stats::exort_instance),
-    dispellable_debuff(EffectId::COLD_SNAP.0, "modifier_invoker_cold_snap")
-        .with_fixed_duration(),
-    buff(EffectId::GHOST_WALK.0, "modifier_invoker_ghost_walk_self")
-        .with_stat(stats::ghost_walk)
-        .with_states(crate::StateRow::always(crate::State::INVISIBLE)),
-    crate::effect::debuff(
-            EffectId::GHOST_WALK_SLOW.0,
-            "modifier_invoker_ghost_walk_enemy",
-        )
-        .with_stat(stats::ghost_walk_slow),
-    dispellable_debuff(EffectId::INVOKER_TORNADO.0, "modifier_invoker_tornado"),
+    orb_effect(EffectId::INVOKER_QUAS_INSTANCE.0, "modifier_invoker_quas_instance", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Endless,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::quas_instance),
+    orb_effect(EffectId::INVOKER_WEX_INSTANCE.0, "modifier_invoker_wex_instance", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Endless,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::wex_instance),
+    orb_effect(EffectId::INVOKER_EXORT_INSTANCE.0, "modifier_invoker_exort_instance", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Endless,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::exort_instance),
+    dispellable_debuff(EffectId::COLD_SNAP.0, "modifier_invoker_cold_snap", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Fixed,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::GHOST_WALK.0, "modifier_invoker_ghost_walk_self", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::ghost_walk).with_states(crate::StateRow::always(crate::State::INVISIBLE)),
+    crate::effect::debuff(EffectId::GHOST_WALK_SLOW.0, "modifier_invoker_ghost_walk_enemy", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::ghost_walk_slow),
+    dispellable_debuff(EffectId::INVOKER_TORNADO.0, "modifier_invoker_tornado", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
     EffectDef {
-        dispellable: true,
-        ..buff(EffectId::ALACRITY.0, "modifier_invoker_alacrity")
-            .with_stat(stats::alacrity)
-    },
-    dispellable_debuff(
-        EffectId::CHAOS_METEOR_BURN.0,
-        "modifier_invoker_chaos_meteor_burn",
-    ),
-    dispellable_debuff(
-            EffectId::ICE_WALL_SLOW.0,
-            "modifier_invoker_ice_wall_slow_debuff",
-        )
-        .with_stat(stats::ice_wall_slow),
-    crate::effect::debuff(
-            EffectId::MELTING_STRIKE.0,
-            "modifier_forged_spirit_melting_strike_debuff",
-        )
-        .with_stat(stats::melting_strike),
-    dispellable_debuff(
-            EffectId::DEAFENING_BLAST_DISARM.0,
-            "modifier_invoker_deafening_blast_disarm",
-        )
-        .with_states(crate::StateRow::always(crate::State::DISARMED)),
+    dispellable: true,
+    ..buff(EffectId::ALACRITY.0, "modifier_invoker_alacrity", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_stat(stats::alacrity),
+    dispellable_debuff(EffectId::CHAOS_METEOR_BURN.0, "modifier_invoker_chaos_meteor_burn", crate::EffectPolicy {
+    stack: crate::StackPolicy::Multiple,
+    count: crate::Count::Rows,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::ICE_WALL_SLOW.0, "modifier_invoker_ice_wall_slow_debuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::ice_wall_slow),
+    crate::effect::debuff(EffectId::MELTING_STRIKE.0, "modifier_forged_spirit_melting_strike_debuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::melting_strike),
+    dispellable_debuff(EffectId::DEAFENING_BLAST_DISARM.0, "modifier_invoker_deafening_blast_disarm", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(crate::State::DISARMED)),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

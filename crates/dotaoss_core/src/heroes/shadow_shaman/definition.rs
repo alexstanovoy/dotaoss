@@ -72,24 +72,71 @@ const ABILITIES: &[AbilityDef] = &[
 ];
 const EFFECTS: &[EffectDef] = &[
     EffectDef {
-        strong_dispellable: true,
-        ..debuff(EffectId::SHADOW_SHAMAN_VOODOO.0, "modifier_shadow_shaman_voodoo")
-    },
+    strong_dispellable: true,
+    ..debuff(EffectId::SHADOW_SHAMAN_VOODOO.0, "modifier_shadow_shaman_voodoo", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+},
     EffectDef {
-        strong_dispellable: true,
-        ..debuff(EffectId::SHADOW_SHAMAN_SHACKLES.0, "modifier_shadow_shaman_shackles")
-    },
-    buff(EffectId::FOWL_PLAY_CHICKEN.0, "modifier_shadow_shaman_chicken_speed")
-        .with_stat(stats::fowl_play_chicken)
-        .with_states(crate::StateRow::always(crate::State::HEXED)),
-    buff(
-            EffectId::FOWL_PLAY_DAMAGE_REDUCTION.0,
-            "modifier_shadow_shaman_fowl_play_damage_reduction",
-        )
-        .with_stat(stats::fowl_play_damage_reduction),
-    buff(EffectId::FOWL_PLAY_INVULN.0, "modifier_shadow_shaman_fowl_play_invuln"),
-    buff(EffectId::SERPENT_WARD.0, "modifier_shadow_shaman_serpent_ward")
-        .with_stat(stats::serpent_ward),
+    strong_dispellable: true,
+    ..debuff(EffectId::SHADOW_SHAMAN_SHACKLES.0, "modifier_shadow_shaman_shackles", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+},
+    buff(EffectId::FOWL_PLAY_CHICKEN.0, "modifier_shadow_shaman_chicken_speed", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::fowl_play_chicken).with_states(crate::StateRow::always(crate::State::HEXED)),
+    buff(EffectId::FOWL_PLAY_DAMAGE_REDUCTION.0, "modifier_shadow_shaman_fowl_play_damage_reduction", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::fowl_play_damage_reduction),
+    buff(EffectId::FOWL_PLAY_INVULN.0, "modifier_shadow_shaman_fowl_play_invuln", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::SERPENT_WARD.0, "modifier_shadow_shaman_serpent_ward", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::serpent_ward),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HeroDef {

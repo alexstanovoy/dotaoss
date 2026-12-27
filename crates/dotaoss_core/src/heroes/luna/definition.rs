@@ -42,11 +42,36 @@ pub const ABILITIES: &[AbilityDef] = &[
     ECLIPSE,
 ];
 pub const EFFECTS: &[EffectDef] = &[
-    buff(EffectId::LUNAR_ORBIT.0, "modifier_luna_moon_glaive_shield")
-        .with_stat(stats::lunar_orbit),
-    buff(EffectId::LUNAR_BLESSING.0, "modifier_luna_lunar_blessing_aura")
-        .with_stat(stats::lunar_blessing),
-    buff(EffectId::ECLIPSE.0, "modifier_luna_eclipse"),
+    buff(EffectId::LUNAR_ORBIT.0, "modifier_luna_moon_glaive_shield", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::lunar_orbit),
+    buff(EffectId::LUNAR_BLESSING.0, "modifier_luna_lunar_blessing_aura", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::lunar_blessing),
+    buff(EffectId::ECLIPSE.0, "modifier_luna_eclipse", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO_DEF: HeroDef = HeroDef {
     id: HeroId::LUNA,

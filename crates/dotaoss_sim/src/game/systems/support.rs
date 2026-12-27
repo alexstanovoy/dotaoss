@@ -168,7 +168,7 @@ impl World {
             self.apply_hex(user, target, with, template.effect, movespeed, ticks);
             return;
         }
-        let per_source = effect_def(template.effect).is_some_and(|effect| effect.per_source);
+        let per_source = effect_def(template.effect).is_some_and(|effect| effect.is_per_source());
         let matches_grant = |held: &Modifier| {
             matches!(
                 held.kind,
@@ -533,7 +533,7 @@ impl World {
         def: &ItemDef,
     ) {
         let template = def.modifiers[usize::from(index)];
-        let per_source = effect_def(template.effect).is_some_and(|effect| effect.per_source);
+        let per_source = effect_def(template.effect).is_some_and(|effect| effect.is_per_source());
         let previous = self
             .modifiers
             .get(target)

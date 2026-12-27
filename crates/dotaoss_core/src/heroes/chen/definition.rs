@@ -53,24 +53,99 @@ pub const HERO_DEF: HeroDef = HeroDef {
     talents: None,
 };
 const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(EffectId::PENITENCE.0, "modifier_chen_penitence")
-        .with_stat(stats::penitence),
-    buff(EffectId::PENITENCE_ATTACK_SPEED.0, "modifier_chen_penitence_attack_speed_buff")
-        .with_stat(stats::penitence_attack_speed),
-    buff(EffectId::DIVINE_FAVOR_AURA.0, "modifier_chen_divine_favor_aura")
-        .with_stat(stats::divine_favor_aura),
-    buff(EffectId::DIVINE_FAVOR.0, "modifier_chen_divine_favor_armor")
-        .with_stat(stats::divine_favor),
+    dispellable_debuff(EffectId::PENITENCE.0, "modifier_chen_penitence", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::penitence),
+    buff(EffectId::PENITENCE_ATTACK_SPEED.0, "modifier_chen_penitence_attack_speed_buff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::penitence_attack_speed),
+    buff(EffectId::DIVINE_FAVOR_AURA.0, "modifier_chen_divine_favor_aura", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::divine_favor_aura),
+    buff(EffectId::DIVINE_FAVOR.0, "modifier_chen_divine_favor_armor", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::divine_favor),
     EffectDef {
-        dispellable: true,
-        ..buff(EffectId::HAND_OF_GOD.0, "modifier_chen_hand_of_god")
-    },
-    buff(EffectId::HAND_OF_GOD_SCEPTER.0, "modifier_chen_hand_of_god_debuff_immune")
-        .with_stat(stats::hand_of_god_scepter),
-    buff(EffectId::HOLY_PERSUASION.0, "modifier_chen_holy_persuasion")
-        .with_stat(stats::holy_persuasion),
-    buff(EffectId::HOLY_PERSUASION_TELEPORT.0, "modifier_chen_holy_persuasion_teleport"),
-    buff(EffectId::ANOINT.0, "modifier_chen_anoint"),
+    dispellable: true,
+    ..buff(EffectId::HAND_OF_GOD.0, "modifier_chen_hand_of_god", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+},
+    buff(EffectId::HAND_OF_GOD_SCEPTER.0, "modifier_chen_hand_of_god_debuff_immune", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::hand_of_god_scepter),
+    buff(EffectId::HOLY_PERSUASION.0, "modifier_chen_holy_persuasion", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::holy_persuasion),
+    buff(EffectId::HOLY_PERSUASION_TELEPORT.0, "modifier_chen_holy_persuasion_teleport", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::ANOINT.0, "modifier_chen_anoint", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

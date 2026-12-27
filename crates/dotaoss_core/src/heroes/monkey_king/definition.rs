@@ -63,74 +63,128 @@ pub const ABILITIES: &[AbilityDef] = &[
 ];
 pub const EFFECTS: &[EffectDef] = &[
     EffectDef {
-        strong_dispellable: true,
-        ..debuff(
-                EffectId::BOUNDLESS_STRIKE_STUN.0,
-                "modifier_monkey_king_boundless_strike_stun",
-            )
-            .with_states(StateRow::always(State::STUNNED))
-    },
-    buff(EffectId::TREE_DANCE_PERCH.0, "modifier_monkey_king_bounce_perch")
-        .with_states(
-            StateRow::always(
+    strong_dispellable: true,
+    ..debuff(EffectId::BOUNDLESS_STRIKE_STUN.0, "modifier_monkey_king_boundless_strike_stun", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_states(StateRow::always(State::STUNNED)),
+    buff(EffectId::TREE_DANCE_PERCH.0, "modifier_monkey_king_bounce_perch", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(StateRow::always(
                 State::FLYING_MOVEMENT
                     .union(State::FLYING_VISION)
                     .union(State::PHASED)
                     .union(State::DISARMED),
-            ),
-        ),
+            ),),
     EffectDef {
-        strong_dispellable: true,
-        ..debuff(
-                EffectId::TREE_DANCE_UNPERCHED_STUN.0,
-                "modifier_monkey_king_unperched_stunned",
-            )
-            .with_states(StateRow::always(State::STUNNED))
-    },
-    dispellable_debuff(
-            EffectId::PRIMAL_SPRING_SLOW.0,
-            "modifier_monkey_king_spring_slow",
-        )
-        .with_stat(stats::primal_spring_slow),
-    EffectDef {
-        per_source: true,
-        ..debuff(
-            EffectId::JINGU_MASTERY_COUNTER.0,
-            "modifier_monkey_king_quadruple_tap_counter",
-        )
-    },
-    fleeting(
-            EffectId::JINGU_MASTERY_BUFF.0,
-            "modifier_monkey_king_quadruple_tap_bonuses",
-        )
-        .with_stat(stats::jingu_mastery_buff),
-    buff(EffectId::MISCHIEF_TRANSFORM.0, "modifier_monkey_king_transform")
-        .with_stat(stats::mischief_transform),
-    buff(EffectId::WUKONGS_COMMAND_BUFF.0, "modifier_monkey_king_fur_army_bonus_damage")
-        .with_stat(stats::wukongs_command_buff),
-    buff(EffectId::WUKONGS_COMMAND_SOLDIER.0, "modifier_monkey_king_fur_army_soldier")
-        .with_states(
-            StateRow::always(
+    strong_dispellable: true,
+    ..debuff(EffectId::TREE_DANCE_UNPERCHED_STUN.0, "modifier_monkey_king_unperched_stunned", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_states(StateRow::always(State::STUNNED)),
+    dispellable_debuff(EffectId::PRIMAL_SPRING_SLOW.0, "modifier_monkey_king_spring_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::primal_spring_slow),
+    debuff(EffectId::JINGU_MASTERY_COUNTER.0, "modifier_monkey_king_quadruple_tap_counter", crate::EffectPolicy {
+    stack: crate::StackPolicy::PerSource,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    fleeting(EffectId::JINGU_MASTERY_BUFF.0, "modifier_monkey_king_quadruple_tap_bonuses", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::jingu_mastery_buff),
+    buff(EffectId::MISCHIEF_TRANSFORM.0, "modifier_monkey_king_transform", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::mischief_transform),
+    buff(EffectId::WUKONGS_COMMAND_BUFF.0, "modifier_monkey_king_fur_army_bonus_damage", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::wukongs_command_buff),
+    buff(EffectId::WUKONGS_COMMAND_SOLDIER.0, "modifier_monkey_king_fur_army_soldier", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(StateRow::always(
                 State::INVULNERABLE
                     .union(State::DISARMED)
                     .union(State::SILENCED)
                     .union(State::MUTED)
                     .union(State::ROOTED),
-            ),
-        ),
-    buff(
-            EffectId::TRANSFIGURATION_HIDDEN.0,
-            "modifier_monkey_king_transfiguration_hidden",
-        )
-        .with_states(
-            StateRow::always(
+            ),),
+    buff(EffectId::TRANSFIGURATION_HIDDEN.0, "modifier_monkey_king_transfiguration_hidden", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(StateRow::always(
                 State::INVULNERABLE
                     .union(State::DISARMED)
                     .union(State::SILENCED)
                     .union(State::MUTED)
                     .union(State::ROOTED),
-            ),
-        ),
+            ),),
 ];
 /// Dota 7.42a: a soldier of Wukong's Command that has taken its place starts its first swing about
 /// 11 ticks later.

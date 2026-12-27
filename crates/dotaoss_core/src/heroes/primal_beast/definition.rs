@@ -55,36 +55,109 @@ const ABILITIES: &[AbilityDef] = &[
     COLOSSAL,
 ];
 const EFFECTS: &[EffectDef] = &[
-    buff(EffectId::ONSLAUGHT_WINDUP.0, "modifier_primal_beast_onslaught_windup")
-        .with_states(
-            crate::StateRow::always(crate::State::DISARMED.union(crate::State::PHASED)),
-        ),
-    buff(
-            EffectId::ONSLAUGHT_RUSH.0,
-            "modifier_primal_beast_onslaught_movement_adjustable",
-        )
-        .with_states(
-            crate::StateRow::always(crate::State::DISARMED.union(crate::State::PHASED)),
-        ),
-    buff(EffectId::TRAMPLE.0, "modifier_primal_beast_trample")
-        .with_stat(stats::trample)
-        .with_states(
-            crate::StateRow::always(crate::State::DISARMED.union(crate::State::PHASED)),
-        ),
-    buff(EffectId::UPROAR_STACKS.0, "modifier_primal_beast_uproar"),
-    buff(EffectId::UPROAR_ROAR.0, "modifier_primal_beast_roared_self")
-        .with_stat(stats::uproar_roar),
-    dispellable_debuff(EffectId::UPROAR_SLOW.0, "modifier_primal_beast_uproar_slow")
-        .with_stat(stats::uproar_slow),
-    dispellable_debuff(EffectId::UPROAR_BREAK.0, "modifier_primal_beast_uproar_break")
-        .with_states(crate::StateRow::always(crate::State::BROKEN)),
-    buff(EffectId::PULVERIZE_SELF.0, "modifier_primal_beast_pulverize_self"),
+    buff(EffectId::ONSLAUGHT_WINDUP.0, "modifier_primal_beast_onslaught_windup", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(crate::State::DISARMED.union(crate::State::PHASED)),),
+    buff(EffectId::ONSLAUGHT_RUSH.0, "modifier_primal_beast_onslaught_movement_adjustable", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(crate::State::DISARMED.union(crate::State::PHASED)),),
+    buff(EffectId::TRAMPLE.0, "modifier_primal_beast_trample", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::trample).with_states(crate::StateRow::always(crate::State::DISARMED.union(crate::State::PHASED)),),
+    buff(EffectId::UPROAR_STACKS.0, "modifier_primal_beast_uproar", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::UPROAR_ROAR.0, "modifier_primal_beast_roared_self", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::uproar_roar),
+    dispellable_debuff(EffectId::UPROAR_SLOW.0, "modifier_primal_beast_uproar_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::uproar_slow),
+    dispellable_debuff(EffectId::UPROAR_BREAK.0, "modifier_primal_beast_uproar_break", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(crate::State::BROKEN)),
+    buff(EffectId::PULVERIZE_SELF.0, "modifier_primal_beast_pulverize_self", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
     EffectDef {
-        strong_dispellable: true,
-        ..debuff(EffectId::PULVERIZE_TARGET.0, "modifier_primal_beast_pulverize")
-    }
-        .with_states(crate::StateRow::always(crate::State::STUNNED)),
-    buff(EffectId::COLOSSAL.0, "modifier_primal_beast_colossal"),
+    strong_dispellable: true,
+    ..debuff(EffectId::PULVERIZE_TARGET.0, "modifier_primal_beast_pulverize", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_states(crate::StateRow::always(crate::State::STUNNED)),
+    buff(EffectId::COLOSSAL.0, "modifier_primal_beast_colossal", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HeroDef {

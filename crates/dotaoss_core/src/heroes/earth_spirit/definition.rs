@@ -65,61 +65,104 @@ pub const HERO_DEF: HeroDef = HeroDef {
     talents: None,
 };
 const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(
-            EffectId::BOULDER_SMASH_SLOW.0,
-            "modifier_earth_spirit_boulder_smash_debuff",
-        )
-        .with_stat(stats::boulder_smash_slow),
-    buff(
-            EffectId::ROLLING_BOULDER_CASTER.0,
-            "modifier_earth_spirit_rolling_boulder_caster",
-        )
-        .with_states(
-            crate::StateRow::always(crate::State::ROOTED.union(crate::State::PHASED)),
-        ),
-    dispellable_debuff(
-            EffectId::GEOMAGNETIC_GRIP_SILENCE.0,
-            "modifier_earth_spirit_geomagnetic_grip_debuff",
-        )
-        .with_states(crate::StateRow::always(crate::State::SILENCED)),
-    buff(EffectId::STONE_CALLER_BUFF.0, "modifier_earth_spirit_stone_caller_buff"),
+    dispellable_debuff(EffectId::BOULDER_SMASH_SLOW.0, "modifier_earth_spirit_boulder_smash_debuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::boulder_smash_slow),
+    buff(EffectId::ROLLING_BOULDER_CASTER.0, "modifier_earth_spirit_rolling_boulder_caster", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(crate::State::ROOTED.union(crate::State::PHASED)),),
+    dispellable_debuff(EffectId::GEOMAGNETIC_GRIP_SILENCE.0, "modifier_earth_spirit_geomagnetic_grip_debuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(crate::State::SILENCED)),
+    buff(EffectId::STONE_CALLER_BUFF.0, "modifier_earth_spirit_stone_caller_buff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
     EffectDef {
-        dispellable: false,
-        ..buff(EffectId::EARTH_SPIRIT_PETRIFIED.0, "modifier_earth_spirit_petrify")
-            .with_states(
-                crate::StateRow::always(
+    dispellable: false,
+    ..buff(EffectId::EARTH_SPIRIT_PETRIFIED.0, "modifier_earth_spirit_petrify", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_states(crate::StateRow::always(
                     crate::State::STUNNED
                         .union(crate::State::DISARMED)
                         .union(crate::State::ETHEREAL)
                         .union(crate::State::INVULNERABLE)
                         .union(crate::State::PHASED),
-                ),
-            )
-    },
+                ),),
     EffectDef {
-        dispellable: false,
-        ..dispellable_debuff(
-                EffectId::EARTH_SPIRIT_PETRIFIED_ENEMY.0,
-                "modifier_earth_spirit_petrify_enemy",
-            )
-            .with_states(
-                crate::StateRow::always(
+    dispellable: false,
+    ..dispellable_debuff(EffectId::EARTH_SPIRIT_PETRIFIED_ENEMY.0, "modifier_earth_spirit_petrify_enemy", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_states(crate::StateRow::always(
                     crate::State::STUNNED
                         .union(crate::State::DISARMED)
                         .union(crate::State::ETHEREAL)
                         .union(crate::State::INVULNERABLE)
                         .union(crate::State::PHASED),
-                ),
-            )
-    },
-    EffectDef {
-        per_source: true,
-        ..dispellable_debuff(
-            EffectId::EARTH_SPIRIT_MAGNETIZE.0,
-            "modifier_earth_spirit_magnetize",
-        )
-    },
-    buff(EffectId::EARTH_SPIRIT_MAGNETIZE_SELF.0, "modifier_earth_spirit_magnetize_self"),
+                ),),
+    dispellable_debuff(EffectId::EARTH_SPIRIT_MAGNETIZE.0, "modifier_earth_spirit_magnetize", crate::EffectPolicy {
+    stack: crate::StackPolicy::PerSource,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::EARTH_SPIRIT_MAGNETIZE_SELF.0, "modifier_earth_spirit_magnetize_self", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

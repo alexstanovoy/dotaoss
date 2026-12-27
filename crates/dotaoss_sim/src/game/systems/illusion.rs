@@ -55,7 +55,7 @@ pub struct IllusionSpec {
 fn shows_on_illusions(held: &Modifier) -> bool {
     !matches!(held.kind, ModifierKind::UnholyStrength { .. })
         && effect_def(held.kind.effect_id()).is_some_and(|def| {
-            def.inherited_by_illusions || (def.kept_through_death && held.ticks_left.is_none())
+            def.inherited_by_illusions() || (def.kept_through_death && held.ticks_left.is_none())
         })
 }
 

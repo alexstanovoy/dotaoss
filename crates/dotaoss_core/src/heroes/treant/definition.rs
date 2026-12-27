@@ -47,29 +47,79 @@ pub const HERO_DEF: HeroDef = HeroDef {
     talents: None,
 };
 const EFFECTS: &[EffectDef] = &[
-    buff(EffectId::NATURES_GUISE.0, "modifier_treant_natures_guise_invis")
-        .with_stat(stats::natures_guise),
-    debuff(
-        EffectId::NATURES_GUISE_CD.0,
-        "modifier_treant_natures_guise_damage_cooldown",
-    ),
-    dispellable_debuff(EffectId::NATURES_GRASP.0, "modifier_treant_natures_grasp_damage")
-        .with_stat(stats::natures_grasp),
-    dispellable_debuff(EffectId::LEECH_SEED.0, "modifier_treant_leech_seed_slow")
-        .with_states(
-            crate::StateRow::always(crate::State::ROOTED.union(crate::State::DISARMED)),
-        ),
+    buff(EffectId::NATURES_GUISE.0, "modifier_treant_natures_guise_invis", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::natures_guise),
+    debuff(EffectId::NATURES_GUISE_CD.0, "modifier_treant_natures_guise_damage_cooldown", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::NATURES_GRASP.0, "modifier_treant_natures_grasp_damage", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::natures_grasp),
+    dispellable_debuff(EffectId::LEECH_SEED.0, "modifier_treant_leech_seed_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(crate::State::ROOTED.union(crate::State::DISARMED)),),
     EffectDef {
-        dispellable: true,
-        ..buff(EffectId::LIVING_ARMOR.0, "modifier_treant_living_armor")
-            .with_stat(stats::living_armor)
-    },
-    dispellable_debuff(EffectId::OVERGROWTH.0, "modifier_treant_overgrowth")
-        .with_states(
-            crate::StateRow::always(crate::State::ROOTED.union(crate::State::DISARMED)),
-        ),
-    buff(EffectId::SUPER_BLOOM.0, "modifier_treant_super_bloom")
-        .with_states(crate::StateRow::always(crate::State::PHASED)),
+    dispellable: true,
+    ..buff(EffectId::LIVING_ARMOR.0, "modifier_treant_living_armor", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_stat(stats::living_armor),
+    dispellable_debuff(EffectId::OVERGROWTH.0, "modifier_treant_overgrowth", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(crate::State::ROOTED.union(crate::State::DISARMED)),),
+    buff(EffectId::SUPER_BLOOM.0, "modifier_treant_super_bloom", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(crate::State::PHASED)),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

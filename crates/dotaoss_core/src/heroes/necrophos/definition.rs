@@ -11,30 +11,82 @@ pub const HERO: HeroEntry = HeroEntry {
     ],
     effects: &[
         EffectDef {
-            dispellable: true,
-            states: StateRow::always(State::ETHEREAL),
-            ..buff(242, "modifier_necrolyte_ghost_shroud_active")
-        },
-        debuff(243, "modifier_necrolyte_ghost_shroud_aura_effect")
-            .with_stat(stats::ghost_shroud_aura),
+    dispellable: true,
+    states: StateRow::always(State::ETHEREAL),
+    ..buff(242, "modifier_necrolyte_ghost_shroud_active", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+},
+        debuff(243, "modifier_necrolyte_ghost_shroud_aura_effect", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Aura { linger: dotaoss_proto::Ticks::new(15) },
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::ghost_shroud_aura),
+        debuff(244, "modifier_necrolyte_heartstopper_aura_effect", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Aura { linger: dotaoss_proto::Ticks::new(15) },
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Fixed,
+    immunity: crate::ImmunityPolicy::Pierces,
+    beat: crate::TickSchedule::AfterInterval,
+}),
         EffectDef {
-            resist: crate::Resist::Fixed,
-            ..debuff(244, "modifier_necrolyte_heartstopper_aura_effect")
-                .with_immunity(crate::ImmunityPolicy::Pierces)
-        },
-        EffectDef {
-            resist: crate::Resist::Fixed,
-            states: StateRow::always(State::STUNNED),
-            ..debuff(245, "modifier_necrolyte_reapers_scythe")
-        },
-        gathered(246, "modifier_necrolyte_reapers_scythe_kill_counter"),
-        EffectDef {
-            stack: crate::StackPolicy::Multiple,
-            ..buff(247, "modifier_necrolyte_sadist_counter")
-        },
-        buff(248, "modifier_necrolyte_death_seeker")
-            .with_states(
-                StateRow::always(
+    states: StateRow::always(State::STUNNED),
+    ..debuff(245, "modifier_necrolyte_reapers_scythe", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Fixed,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+},
+        gathered(246, "modifier_necrolyte_reapers_scythe_kill_counter", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Endless,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+        buff(247, "modifier_necrolyte_sadist_counter", crate::EffectPolicy {
+    stack: crate::StackPolicy::Multiple,
+    count: crate::Count::Rows,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+        buff(248, "modifier_necrolyte_death_seeker", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(StateRow::always(
                     State::STUNNED
                         .union(State::OUT_OF_GAME)
                         .union(State::INVULNERABLE)
@@ -42,9 +94,8 @@ pub const HERO: HeroEntry = HeroEntry {
                         .union(State::HIDDEN_BODY)
                         .union(State::CONCEALED)
                         .union(State::TRUESIGHT_IMMUNE),
-                ),
-            ),
-    ],
+                ),),
+],
     data: &data::NPC_DOTA_HERO_NECROLYTE,
     ability_data: data::ABILITY_ROWS,
 };

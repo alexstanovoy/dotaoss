@@ -68,18 +68,61 @@ pub const HERO_DEF: HeroDef = HeroDef {
 };
 const EFFECTS: &[EffectDef] = &[
     EffectDef {
-        strong_dispellable: true,
-        ..debuff(EffectId::TELEKINESIS.0, "modifier_rubick_telekinesis")
-    },
+    strong_dispellable: true,
+    ..debuff(EffectId::TELEKINESIS.0, "modifier_rubick_telekinesis", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+},
     EffectDef {
-        strong_dispellable: true,
-        ..debuff(EffectId::TELEKINESIS_STUN.0, "modifier_rubick_telekinesis_stun")
-    },
-    dispellable_debuff(EffectId::FADE_BOLT_DEBUFF.0, "modifier_rubick_fade_bolt_debuff")
-        .with_stat(stats::fade_bolt_debuff),
-    hidden(EffectId::ARCANE_SUPREMACY.0, "modifier_rubick_arcane_supremacy")
-        .with_stat(stats::arcane_supremacy),
-    buff(EffectId::CURIOSITY.0, "modifier_rubick_curiosity"),
+    strong_dispellable: true,
+    ..debuff(EffectId::TELEKINESIS_STUN.0, "modifier_rubick_telekinesis_stun", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+},
+    dispellable_debuff(EffectId::FADE_BOLT_DEBUFF.0, "modifier_rubick_fade_bolt_debuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::fade_bolt_debuff),
+    hidden(EffectId::ARCANE_SUPREMACY.0, "modifier_rubick_arcane_supremacy", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Endless,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::arcane_supremacy),
+    buff(EffectId::CURIOSITY.0, "modifier_rubick_curiosity", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

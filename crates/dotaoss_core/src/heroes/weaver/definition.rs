@@ -63,29 +63,56 @@ pub const ABILITIES: &[AbilityDef] = &[
     THREADS_OF_FATE,
 ];
 pub const EFFECTS: &[EffectDef] = &[
-    debuff(EffectId::WEAVER_SWARM_DEBUFF.0, "modifier_weaver_swarm_debuff")
-        .with_stat(stats::swarm_debuff),
-    buff(EffectId::WEAVER_SHUKUCHI.0, "modifier_weaver_shukuchi")
-        .with_stat(stats::shukuchi),
-    EffectDef {
-        per_source: true,
-        ..dispellable_debuff(
-            EffectId::SHUKUCHI_GEMINATE_MARK.0,
-            "modifier_shukuchi_geminate_attack_mark",
-        )
-    },
-    EffectDef {
-        per_source: true,
-        ..dispellable_debuff(
-            EffectId::THREADS_OF_FATE_ESTABLISHED.0,
-            "modifier_weaver_threads_of_fate_established",
-        )
-    },
-    EffectDef {
-        per_source: true,
-        ..dispellable_debuff(EffectId::SHUKUCHI_SLOW.0, "modifier_shukuchi_slow")
-            .with_stat(stats::shukuchi_slow)
-    },
+    debuff(EffectId::WEAVER_SWARM_DEBUFF.0, "modifier_weaver_swarm_debuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::swarm_debuff),
+    buff(EffectId::WEAVER_SHUKUCHI.0, "modifier_weaver_shukuchi", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::shukuchi),
+    dispellable_debuff(EffectId::SHUKUCHI_GEMINATE_MARK.0, "modifier_shukuchi_geminate_attack_mark", crate::EffectPolicy {
+    stack: crate::StackPolicy::PerSource,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::THREADS_OF_FATE_ESTABLISHED.0, "modifier_weaver_threads_of_fate_established", crate::EffectPolicy {
+    stack: crate::StackPolicy::PerSource,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::SHUKUCHI_SLOW.0, "modifier_shukuchi_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::PerSource,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::shukuchi_slow),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

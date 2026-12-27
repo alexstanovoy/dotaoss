@@ -38,25 +38,69 @@ pub const ABILITIES: &[AbilityDef] = &[
     GALVANIZED,
 ];
 pub const EFFECTS: &[EffectDef] = &[
-    gathered(EffectId::GALVANIZED.0, "modifier_storm_spirit_galvanized")
-        .with_stat(stats::galvanized),
+    gathered(EffectId::GALVANIZED.0, "modifier_storm_spirit_galvanized", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Endless,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::galvanized),
     EffectDef {
-        strong_dispellable: true,
-        ..debuff(
-                EffectId::ELECTRIC_VORTEX_PULL.0,
-                "modifier_storm_spirit_electric_vortex_pull",
-            )
-            .with_states(StateRow::always(State::STUNNED.union(State::PHASED)))
-    },
-    fleeting(EffectId::OVERLOAD.0, "modifier_storm_spirit_overload"),
-    dispellable_debuff(
-            EffectId::OVERLOAD_DEBUFF.0,
-            "modifier_storm_spirit_overload_debuff",
-        )
-        .with_stat(stats::overload_debuff),
-    fleeting(EffectId::ELECTRIC_RAVE.0, "modifier_storm_spirit_electric_rave"),
-    buff(EffectId::BALL_LIGHTNING.0, "modifier_storm_spirit_ball_lightning")
-        .with_states(StateRow::always(State::INVULNERABLE)),
+    strong_dispellable: true,
+    ..debuff(EffectId::ELECTRIC_VORTEX_PULL.0, "modifier_storm_spirit_electric_vortex_pull", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_states(StateRow::always(State::STUNNED.union(State::PHASED))),
+    fleeting(EffectId::OVERLOAD.0, "modifier_storm_spirit_overload", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::OVERLOAD_DEBUFF.0, "modifier_storm_spirit_overload_debuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::overload_debuff),
+    fleeting(EffectId::ELECTRIC_RAVE.0, "modifier_storm_spirit_electric_rave", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::BALL_LIGHTNING.0, "modifier_storm_spirit_ball_lightning", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(StateRow::always(State::INVULNERABLE)),
 ];
 pub const HERO_DEF: HeroDef = HeroDef {
     id: HeroId::STORM_SPIRIT,

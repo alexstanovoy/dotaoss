@@ -49,26 +49,79 @@ const ABILITIES: &[AbilityDef] = &[
     MACROPYRE,
 ];
 const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(EffectId::DUAL_BREATH_SLOW.0, "modifier_jakiro_dual_breath_slow")
-        .with_stat(stats::dual_breath_slow),
-    dispellable_debuff(EffectId::DUAL_BREATH_BURN.0, "modifier_jakiro_dual_breath_burn")
-        .with_tick_schedule(TickSchedule::ImmediateNoFinal),
+    dispellable_debuff(EffectId::DUAL_BREATH_SLOW.0, "modifier_jakiro_dual_breath_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::dual_breath_slow),
+    dispellable_debuff(EffectId::DUAL_BREATH_BURN.0, "modifier_jakiro_dual_breath_burn", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::ImmediateNoFinal,
+}),
     EffectDef {
-        strong_dispellable: true,
-        ..debuff(EffectId::ICE_PATH_STUN.0, "modifier_jakiro_ice_path_stun")
-            .with_states(crate::StateRow::always(crate::State::STUNNED))
-    },
-    dispellable_debuff(EffectId::LIQUID_FIRE_BURN.0, "modifier_jakiro_liquid_fire_burn")
-        .with_stat(stats::liquid_fire_burn),
-    dispellable_debuff(
-            EffectId::LIQUID_ICE_DEBUFF.0,
-            "modifier_jakiro_liquid_ice_debuff",
-        )
-        .with_stat(stats::liquid_ice_debuff),
-    debuff(EffectId::MACROPYRE_BURN.0, "modifier_jakiro_macropyre_burn"),
-    debuff(EffectId::MACROPYRE_ICE_SLOW.0, "modifier_jakiro_macropyre_ice_edge_slow")
-        .with_immunity(crate::ImmunityPolicy::Pierces)
-        .with_stat(stats::macropyre_ice_slow),
+    strong_dispellable: true,
+    ..debuff(EffectId::ICE_PATH_STUN.0, "modifier_jakiro_ice_path_stun", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_states(crate::StateRow::always(crate::State::STUNNED)),
+    dispellable_debuff(EffectId::LIQUID_FIRE_BURN.0, "modifier_jakiro_liquid_fire_burn", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::liquid_fire_burn),
+    dispellable_debuff(EffectId::LIQUID_ICE_DEBUFF.0, "modifier_jakiro_liquid_ice_debuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::liquid_ice_debuff),
+    debuff(EffectId::MACROPYRE_BURN.0, "modifier_jakiro_macropyre_burn", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    debuff(EffectId::MACROPYRE_ICE_SLOW.0, "modifier_jakiro_macropyre_ice_edge_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::Pierces,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::macropyre_ice_slow),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HeroDef {

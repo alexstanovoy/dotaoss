@@ -39,13 +39,46 @@ const ABILITY_IDS: &[AbilityId] = &[
 ];
 const ABILITIES: &[AbilityDef] = &[BLOODRAGE, BLOOD_RITE, THIRST, RUPTURE, SANGUIVORE];
 const EFFECTS: &[EffectDef] = &[
-    fleeting(EffectId::BLOODRAGE.0, "modifier_bloodseeker_bloodrage")
-        .with_stat(stats::bloodrage),
-    buff(EffectId::BLOODSEEKER_THIRST_SPEED.0, "modifier_bloodseeker_thirst_speed")
-        .with_stat(stats::thirst_speed),
-    debuff(EffectId::BLOODSEEKER_THIRST_VISION.0, "modifier_bloodseeker_thirst_vision")
-        .with_caster_sight(200, true),
-    debuff(EffectId::BLOODSEEKER_RUPTURE.0, "modifier_bloodseeker_rupture"),
+    fleeting(EffectId::BLOODRAGE.0, "modifier_bloodseeker_bloodrage", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::bloodrage),
+    buff(EffectId::BLOODSEEKER_THIRST_SPEED.0, "modifier_bloodseeker_thirst_speed", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::thirst_speed),
+    debuff(EffectId::BLOODSEEKER_THIRST_VISION.0, "modifier_bloodseeker_thirst_vision", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_caster_sight(200, true),
+    debuff(EffectId::BLOODSEEKER_RUPTURE.0, "modifier_bloodseeker_rupture", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HeroDef {

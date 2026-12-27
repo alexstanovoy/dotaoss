@@ -40,29 +40,78 @@ const ABILITIES: &[AbilityDef] = &[
 ];
 const EFFECTS: &[EffectDef] = &[
     EffectDef {
-        dynamic_allegiance: true,
-        ..dispellable_debuff(
-            EffectId::MIST_COIL_EFFECT.0,
-            "modifier_abaddon_mist_coil_effect",
-        )
-    }
-        .with_stat(stats::mist_coil_effect),
-    fleeting(EffectId::MIST_COIL_ALLY_BUFF.0, "modifier_abaddon_mist_coil_ally_buff")
-        .with_stat(stats::mist_coil_ally_buff),
-    fleeting(EffectId::APHOTIC_SHIELD.0, "modifier_abaddon_aphotic_shield"),
-    dispellable_debuff(
-            EffectId::CURSE_OF_AVERNUS_DEBUFF.0,
-            "modifier_abaddon_frostmourne_debuff_bonus",
-        )
-        .with_stat(stats::curse_of_avernus_debuff),
-    fleeting(EffectId::CURSE_OF_AVERNUS_BUFF.0, "modifier_abaddon_frostmourne_buff")
-        .with_stat(stats::curse_of_avernus_buff),
-    dispellable_debuff(
-            EffectId::WITHERING_MIST.0,
-            "modifier_abaddon_withering_mist_debuff",
-        )
-        .with_stat(stats::withering_mist),
-    buff(EffectId::BORROWED_TIME.0, "modifier_abaddon_borrowed_time"),
+    dynamic_allegiance: true,
+    ..dispellable_debuff(EffectId::MIST_COIL_EFFECT.0, "modifier_abaddon_mist_coil_effect", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_stat(stats::mist_coil_effect),
+    fleeting(EffectId::MIST_COIL_ALLY_BUFF.0, "modifier_abaddon_mist_coil_ally_buff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::mist_coil_ally_buff),
+    fleeting(EffectId::APHOTIC_SHIELD.0, "modifier_abaddon_aphotic_shield", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::CURSE_OF_AVERNUS_DEBUFF.0, "modifier_abaddon_frostmourne_debuff_bonus", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::curse_of_avernus_debuff),
+    fleeting(EffectId::CURSE_OF_AVERNUS_BUFF.0, "modifier_abaddon_frostmourne_buff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::curse_of_avernus_buff),
+    dispellable_debuff(EffectId::WITHERING_MIST.0, "modifier_abaddon_withering_mist_debuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::withering_mist),
+    buff(EffectId::BORROWED_TIME.0, "modifier_abaddon_borrowed_time", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HeroDef {

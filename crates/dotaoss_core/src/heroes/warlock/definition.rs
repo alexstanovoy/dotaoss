@@ -83,23 +83,69 @@ pub const HERO_DEF: HeroDef = HeroDef {
     talents: None,
 };
 const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(EffectId::FATAL_BONDS.0, "modifier_warlock_fatal_bonds"),
-    dispellable_debuff(EffectId::SHADOW_WORD.0, "modifier_warlock_shadow_word")
-        .with_stat(stats::shadow_word),
-    dispellable_debuff(EffectId::UPHEAVAL.0, "modifier_warlock_upheaval")
-        .with_stat(stats::upheaval),
+    dispellable_debuff(EffectId::FATAL_BONDS.0, "modifier_warlock_fatal_bonds", crate::EffectPolicy {
+    stack: crate::StackPolicy::Multiple,
+    count: crate::Count::Rows,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::SHADOW_WORD.0, "modifier_warlock_shadow_word", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::shadow_word),
+    dispellable_debuff(EffectId::UPHEAVAL.0, "modifier_warlock_upheaval", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::upheaval),
     EffectDef {
-        dispellable: true,
-        ..buff(EffectId::UPHEAVAL_ALLY.0, "modifier_warlock_upheaval_ally")
-            .with_stat(stats::upheaval_ally)
-    },
-    buff(
-            EffectId::WARLOCK_GOLEM_IMMOLATION.0,
-            "modifier_warlock_golem_permanent_immolation",
-        )
-        .with_stat(stats::golem_immolation),
-    buff(EffectId::WARLOCK_IMP_SPEED.0, "modifier_warlock_imp_speed")
-        .with_stat(stats::imp_speed),
+    dispellable: true,
+    ..buff(EffectId::UPHEAVAL_ALLY.0, "modifier_warlock_upheaval_ally", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_stat(stats::upheaval_ally),
+    buff(EffectId::WARLOCK_GOLEM_IMMOLATION.0, "modifier_warlock_golem_permanent_immolation", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::golem_immolation),
+    buff(EffectId::WARLOCK_IMP_SPEED.0, "modifier_warlock_imp_speed", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::imp_speed),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

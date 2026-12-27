@@ -100,69 +100,193 @@ pub const ABILITIES: &[AbilityDef] = &[
     BEX_TENDRIL_STRIKE,
 ];
 pub const EFFECTS: &[EffectDef] = &[
-    hidden(EffectId::BEX_MADNESS_INTRINSIC.0, "modifier_bex_madness_intrinsic"),
-    strong_debuff(EffectId::BEX_MADNESS_TRACKER.0, "modifier_bex_madness_tracker")
-        .with_fixed_duration()
-        .with_stat(stats::madness_tracker),
-    strong_debuff(EffectId::BEX_MADNESS_DEBUFF.0, "modifier_bex_madness_debuff")
-        .with_stat(stats::madness_debuff)
-        .with_states(StateRow::always(State::SILENCED.union(State::MUTED))),
-    dispellable_debuff(
-            EffectId::BEX_COSMIC_HORRORS_ROOTED.0,
-            "modifier_bex_cosmic_horrors_rooted",
-        )
-        .with_states(StateRow::always(State::ROOTED)),
-    hidden(EffectId::BEX_COSMIC_HORROR_BEHAVIOR.0, "modifier_bex_cosmic_horror_behavior")
-        .with_stat(stats::cosmic_horror_behavior),
-    buff(EffectId::BEX_ELDRITCH_GRASP.0, "modifier_bex_eldritch_grasp")
-        .with_fixed_duration(),
-    debuff(EffectId::BEX_ELDRITCH_GRASP_LATCH.0, "modifier_bex_eldritch_grasp_latch")
-        .with_fixed_duration()
-        .with_stat(stats::eldritch_grasp_latch)
-        .with_caster_sight(200, true),
-    debuff(EffectId::BEX_ELDRITCH_GRASP_PULL.0, "modifier_bex_eldritch_grasp_pull")
-        .with_fixed_duration()
-        .with_states(StateRow::always(State::PHASED)),
-    buff(EffectId::BEX_SHRIEK.0, "modifier_bex_shriek")
-        .with_fixed_duration()
-        .with_states(StateRow::always(State::DISARMED)),
-    buff(EffectId::BEX_SHRIEK_RADIAL.0, "modifier_bex_shriek_radial")
-        .with_fixed_duration(),
-    buff(EffectId::BEX_HOWLING_MASS_TRANSFORM.0, "modifier_bex_howling_mass_transform")
-        .with_fixed_duration()
-        .with_states(StateRow::always(State::DISARMED)),
-    buff(EffectId::BEX_HOWLING_MASS.0, "modifier_bex_howling_mass")
-        .with_fixed_duration()
-        .with_stat(stats::howling_mass)
-        .with_states(
-            StateRow::always(
+    hidden(EffectId::BEX_MADNESS_INTRINSIC.0, "modifier_bex_madness_intrinsic", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Endless,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    strong_debuff(EffectId::BEX_MADNESS_TRACKER.0, "modifier_bex_madness_tracker", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Fixed,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::madness_tracker),
+    strong_debuff(EffectId::BEX_MADNESS_DEBUFF.0, "modifier_bex_madness_debuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::madness_debuff).with_states(StateRow::always(State::SILENCED.union(State::MUTED))),
+    dispellable_debuff(EffectId::BEX_COSMIC_HORRORS_ROOTED.0, "modifier_bex_cosmic_horrors_rooted", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(StateRow::always(State::ROOTED)),
+    hidden(EffectId::BEX_COSMIC_HORROR_BEHAVIOR.0, "modifier_bex_cosmic_horror_behavior", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Endless,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::cosmic_horror_behavior),
+    buff(EffectId::BEX_ELDRITCH_GRASP.0, "modifier_bex_eldritch_grasp", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Fixed,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    debuff(EffectId::BEX_ELDRITCH_GRASP_LATCH.0, "modifier_bex_eldritch_grasp_latch", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Fixed,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::eldritch_grasp_latch).with_caster_sight(200, true),
+    debuff(EffectId::BEX_ELDRITCH_GRASP_PULL.0, "modifier_bex_eldritch_grasp_pull", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Fixed,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(StateRow::always(State::PHASED)),
+    buff(EffectId::BEX_SHRIEK.0, "modifier_bex_shriek", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Fixed,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(StateRow::always(State::DISARMED)),
+    buff(EffectId::BEX_SHRIEK_RADIAL.0, "modifier_bex_shriek_radial", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Fixed,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::BEX_HOWLING_MASS_TRANSFORM.0, "modifier_bex_howling_mass_transform", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Fixed,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(StateRow::always(State::DISARMED)),
+    buff(EffectId::BEX_HOWLING_MASS.0, "modifier_bex_howling_mass", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Fixed,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::howling_mass).with_states(StateRow::always(
                 State::DISARMED.union(State::PHASED).union(State::FLYING_MOVEMENT),
-            ),
-        ),
-    hidden(
-            EffectId::BEX_HOWLING_MASS_HORROR_RETALIATE_TRACKER.0,
-            "modifier_bex_howling_mass_horror_retaliate_tracker",
-        )
-        .with_fixed_duration(),
-    buff(EffectId::BEX_ENGORGE.0, "modifier_bex_engorge").with_fixed_duration(),
-    debuff(EffectId::BEX_ENGORGE_VICTIM.0, "modifier_bex_engorge_victim")
-        .with_fixed_duration()
-        .with_states(
-            StateRow::always(
+            ),),
+    hidden(EffectId::BEX_HOWLING_MASS_HORROR_RETALIATE_TRACKER.0, "modifier_bex_howling_mass_horror_retaliate_tracker", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Endless,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Fixed,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::BEX_ENGORGE.0, "modifier_bex_engorge", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Fixed,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    debuff(EffectId::BEX_ENGORGE_VICTIM.0, "modifier_bex_engorge_victim", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Fixed,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(StateRow::always(
                 State::OUT_OF_GAME
                     .union(State::INVULNERABLE)
                     .union(State::STUNNED)
                     .union(State::HIDDEN_BODY),
-            ),
-        ),
-    debuff(
-            EffectId::BEX_HOWLING_MASS_EJECTION_KNOCKBACK.0,
-            "modifier_bex_howling_mass_ejection_knockback",
-        )
-        .with_states(StateRow::always(State::STUNNED.union(State::PHASED))),
-    hidden(EffectId::BEX_TENDRIL_BEHAVIOR.0, "modifier_bex_tendril_behavior"),
-    dispellable_debuff(EffectId::BEX_TENDRIL_SLOW.0, "modifier_bex_tendril_slow")
-        .with_stat(stats::tendril_slow),
+            ),),
+    debuff(EffectId::BEX_HOWLING_MASS_EJECTION_KNOCKBACK.0, "modifier_bex_howling_mass_ejection_knockback", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(StateRow::always(State::STUNNED.union(State::PHASED))),
+    hidden(EffectId::BEX_TENDRIL_BEHAVIOR.0, "modifier_bex_tendril_behavior", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Endless,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::BEX_TENDRIL_SLOW.0, "modifier_bex_tendril_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::tendril_slow),
 ];
 pub const HERO_DEF: HeroDef = HeroDef {
     id: HeroId::BEX,

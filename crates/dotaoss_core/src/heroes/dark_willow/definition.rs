@@ -37,27 +37,56 @@ pub const ABILITIES: &[AbilityDef] = &[
     TERRORIZE,
 ];
 pub const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(
-            EffectId::BRAMBLE_MAZE_ROOT.0,
-            "modifier_dark_willow_bramble_maze",
-        )
-        .with_caster_sight(0, true)
-        .with_states(crate::StateRow::always(crate::State::ROOTED)),
-    buff(EffectId::SHADOW_REALM_BUFF.0, "modifier_dark_willow_shadow_realm_buff")
-        .with_stat(stats::shadow_realm_buff)
-        .with_states(crate::StateRow::always(crate::State::UNTARGETABLE)),
-    EffectDef {
-        per_source: true,
-        resist: crate::Resist::Fixed,
-        ..dispellable_debuff(
-            EffectId::CURSED_CROWN.0,
-            "modifier_dark_willow_cursed_crown",
-        )
-    },
-    buff(EffectId::DARK_WILLOW_BEDLAM.0, "modifier_dark_willow_bedlam"),
-    dispellable_debuff(EffectId::DARK_WILLOW_FEAR.0, "modifier_dark_willow_debuff_fear")
-        .with_caster_sight(1, false)
-        .with_states(crate::StateRow::always(crate::State::FEARED)),
+    dispellable_debuff(EffectId::BRAMBLE_MAZE_ROOT.0, "modifier_dark_willow_bramble_maze", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_caster_sight(0, true).with_states(crate::StateRow::always(crate::State::ROOTED)),
+    buff(EffectId::SHADOW_REALM_BUFF.0, "modifier_dark_willow_shadow_realm_buff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::shadow_realm_buff).with_states(crate::StateRow::always(crate::State::UNTARGETABLE)),
+    dispellable_debuff(EffectId::CURSED_CROWN.0, "modifier_dark_willow_cursed_crown", crate::EffectPolicy {
+    stack: crate::StackPolicy::PerSource,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Fixed,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::DARK_WILLOW_BEDLAM.0, "modifier_dark_willow_bedlam", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::DARK_WILLOW_FEAR.0, "modifier_dark_willow_debuff_fear", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_caster_sight(1, false).with_states(crate::StateRow::always(crate::State::FEARED)),
 ];
 pub const HERO_DEF: HeroDef = HeroDef {
     id: HeroId::DARK_WILLOW,

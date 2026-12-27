@@ -69,37 +69,107 @@ pub const HERO_DEF: HeroDef = HeroDef {
     talents: None,
 };
 const EFFECTS: &[EffectDef] = &[
-    buff(EffectId::ICARUS_DIVE.0, "modifier_phoenix_icarus_dive")
-        .with_states(
-            crate::StateRow::always(
+    buff(EffectId::ICARUS_DIVE.0, "modifier_phoenix_icarus_dive", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(
                 crate::State::FLYING_MOVEMENT.union(crate::State::PHASED),
-            ),
-        ),
-    dispellable_debuff(EffectId::ICARUS_DIVE_BURN.0, "modifier_phoenix_icarus_dive_burn")
-        .with_stat(stats::icarus_dive_burn),
-    buff(EffectId::FIRE_SPIRIT_COUNT.0, "modifier_phoenix_fire_spirit_count"),
-    dispellable_debuff(EffectId::FIRE_SPIRIT_BURN.0, "modifier_phoenix_fire_spirit_burn")
-        .with_stat(stats::fire_spirit_burn),
-    buff(EffectId::SUN_RAY.0, "modifier_phoenix_sun_ray")
-        .with_states(
-            crate::StateRow::always(
+            ),),
+    dispellable_debuff(EffectId::ICARUS_DIVE_BURN.0, "modifier_phoenix_icarus_dive_burn", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::icarus_dive_burn),
+    buff(EffectId::FIRE_SPIRIT_COUNT.0, "modifier_phoenix_fire_spirit_count", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::FIRE_SPIRIT_BURN.0, "modifier_phoenix_fire_spirit_burn", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::fire_spirit_burn),
+    buff(EffectId::SUN_RAY.0, "modifier_phoenix_sun_ray", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(
                 crate::State::DISARMED
                     .union(crate::State::FLYING_MOVEMENT)
                     .union(crate::State::PHASED),
-            ),
-        ),
-    debuff(EffectId::DYING_LIGHT_DEBUFF.0, "modifier_phoenix_dying_light_debuff"),
-    buff(EffectId::SUPERNOVA_HIDING.0, "modifier_phoenix_supernova_hiding")
-        .with_states(
-            crate::StateRow::always(
+            ),),
+    debuff(EffectId::DYING_LIGHT_DEBUFF.0, "modifier_phoenix_dying_light_debuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::SUPERNOVA_HIDING.0, "modifier_phoenix_supernova_hiding", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(
                 crate::State::PHASED
                     .union(crate::State::MUTED)
                     .union(crate::State::ROOTED)
                     .union(crate::State::DISARMED),
-            ),
-        ),
-    buff(EffectId::PHOENIX_SUN.0, "modifier_phoenix_sun"),
-    debuff(EffectId::PHOENIX_SUN_DEBUFF.0, "modifier_phoenix_sun_debuff"),
+            ),),
+    buff(EffectId::PHOENIX_SUN.0, "modifier_phoenix_sun", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    debuff(EffectId::PHOENIX_SUN_DEBUFF.0, "modifier_phoenix_sun_debuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

@@ -41,24 +41,60 @@ pub const HERO_DEF: HeroDef = HeroDef {
     talents: None,
 };
 const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(
-            EffectId::REALITY_RIFT_DEBUFF.0,
-            "modifier_chaos_knight_reality_rift_debuff",
-        )
-        .with_stat(stats::reality_rift_debuff),
-    buff(EffectId::PHANTASM_INVULN.0, "modifier_chaos_knight_phantasm")
-        .with_states(
-            crate::StateRow::always(
+    dispellable_debuff(EffectId::REALITY_RIFT_DEBUFF.0, "modifier_chaos_knight_reality_rift_debuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::reality_rift_debuff),
+    buff(EffectId::PHANTASM_INVULN.0, "modifier_chaos_knight_phantasm", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(
                 crate::State::INVULNERABLE
                     .union(crate::State::STUNNED)
                     .union(crate::State::DISARMED),
-            ),
-        ),
-    buff(EffectId::ARMAGEDDON_WINDUP.0, "modifier_chaos_knight_armageddon_windup")
-        .with_states(crate::StateRow::always(crate::State::PHASED)),
-    buff(EffectId::ARMAGEDDON_CHARGE.0, "modifier_chaos_knight_armageddon_charge")
-        .with_states(crate::StateRow::always(crate::State::PHASED)),
-    buff(EffectId::ARMAGEDDON_SPEED.0, "modifier_chaos_knight_armageddon_speed"),
+            ),),
+    buff(EffectId::ARMAGEDDON_WINDUP.0, "modifier_chaos_knight_armageddon_windup", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(crate::State::PHASED)),
+    buff(EffectId::ARMAGEDDON_CHARGE.0, "modifier_chaos_knight_armageddon_charge", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(crate::State::PHASED)),
+    buff(EffectId::ARMAGEDDON_SPEED.0, "modifier_chaos_knight_armageddon_speed", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

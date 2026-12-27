@@ -83,73 +83,138 @@ pub const ABILITIES: &[AbilityDef] = &[
     SUMMON_UNICYCLE,
 ];
 pub const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(
-            EffectId::RINGMASTER_WHIP_FEAR.0,
-            "modifier_ringmaster_tame_the_beasts_fear",
-        )
-        .with_states(
-            crate::StateRow::always(crate::State::FEARED.union(crate::State::PHASED)),
-        ),
-    buff(EffectId::RINGMASTER_WHIP_CHANNEL.0, "modifier_ringmaster_tame_the_beasts")
-        .with_stat(stats::whip_channel)
-        .with_states(
-            crate::StateRow::always(
+    dispellable_debuff(EffectId::RINGMASTER_WHIP_FEAR.0, "modifier_ringmaster_tame_the_beasts_fear", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(crate::State::FEARED.union(crate::State::PHASED)),),
+    buff(EffectId::RINGMASTER_WHIP_CHANNEL.0, "modifier_ringmaster_tame_the_beasts", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::whip_channel).with_states(crate::StateRow::always(
                 crate::State::DEBUFF_IMMUNE.union(crate::State::MAGIC_IMMUNE),
-            ),
-        ),
-    fleeting(EffectId::RINGMASTER_ESCAPE_ACT.0, "modifier_ringmaster_the_box_buff")
-        .with_stat(stats::escape_act)
-        .with_states(
-            crate::StateRow::always(
+            ),),
+    fleeting(EffectId::RINGMASTER_ESCAPE_ACT.0, "modifier_ringmaster_the_box_buff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::escape_act).with_states(crate::StateRow::always(
                 crate::State::PHASED
                     .union(crate::State::SILENCED)
                     .union(crate::State::MUTED)
                     .union(crate::State::DISARMED),
-            ),
-        ),
-    dispellable_debuff(
-        EffectId::RINGMASTER_IMPALEMENT_BLEED.0,
-        "modifier_ringmaster_impalement_bleed",
-    ),
-    dispellable_debuff(
-            EffectId::RINGMASTER_IMPALEMENT_SLOW.0,
-            "modifier_ringmaster_impalement_slow",
-        )
-        .with_stat(stats::impalement_slow),
-    debuff(
-            EffectId::RINGMASTER_SPOTLIGHT_DEBUFF.0,
-            "modifier_ringmaster_spotlight_debuff",
-        )
-        .with_stat(stats::spotlight_debuff),
-    debuff(
-            EffectId::RINGMASTER_WHEEL_MESMERIZE.0,
-            "modifier_ringmaster_wheel_mesmerize_facing",
-        )
-        .with_states(
-            crate::StateRow::always(
+            ),),
+    dispellable_debuff(EffectId::RINGMASTER_IMPALEMENT_BLEED.0, "modifier_ringmaster_impalement_bleed", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::RINGMASTER_IMPALEMENT_SLOW.0, "modifier_ringmaster_impalement_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::impalement_slow),
+    debuff(EffectId::RINGMASTER_SPOTLIGHT_DEBUFF.0, "modifier_ringmaster_spotlight_debuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::spotlight_debuff),
+    debuff(EffectId::RINGMASTER_WHEEL_MESMERIZE.0, "modifier_ringmaster_wheel_mesmerize_facing", crate::EffectPolicy {
+    stack: crate::StackPolicy::Multiple,
+    count: crate::Count::Rows,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(
                 crate::State::SILENCED
                     .union(crate::State::MUTED)
                     .union(crate::State::DISARMED)
                     .union(crate::State::PHASED),
-            ),
-        ),
-    debuff(EffectId::RINGMASTER_WHEEL_SLOW.0, "modifier_ringmaster_wheel_debuff")
-        .with_stat(stats::wheel_slow),
-    fleeting(
-            EffectId::RINGMASTER_STRONGMAN_TONIC.0,
-            "modifier_ringmaster_strongman_tonic_buff",
-        )
-        .with_stat(stats::strongman_tonic),
-    debuff(
-            EffectId::RINGMASTER_WHOOPEE_CUSHION_SLOW.0,
-            "modifier_ringmaster_whoopee_cushion_debuff",
-        )
-        .with_stat(stats::whoopee_cushion_slow),
-    buff(EffectId::RINGMASTER_UNICYCLE.0, "modifier_ringmaster_unicycle_movement"),
-    gathered(
-        EffectId::RINGMASTER_SOUVENIR_CHARGES.0,
-        "modifier_ringmaster_souvenir_charges",
-    ),
+            ),),
+    debuff(EffectId::RINGMASTER_WHEEL_SLOW.0, "modifier_ringmaster_wheel_debuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::wheel_slow),
+    fleeting(EffectId::RINGMASTER_STRONGMAN_TONIC.0, "modifier_ringmaster_strongman_tonic_buff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::strongman_tonic),
+    debuff(EffectId::RINGMASTER_WHOOPEE_CUSHION_SLOW.0, "modifier_ringmaster_whoopee_cushion_debuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::whoopee_cushion_slow),
+    buff(EffectId::RINGMASTER_UNICYCLE.0, "modifier_ringmaster_unicycle_movement", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    gathered(EffectId::RINGMASTER_SOUVENIR_CHARGES.0, "modifier_ringmaster_souvenir_charges", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Endless,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO_DEF: HeroDef = HeroDef {
     id: HeroId::RINGMASTER,

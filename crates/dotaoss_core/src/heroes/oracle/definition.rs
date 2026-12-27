@@ -59,47 +59,135 @@ pub const HERO_DEF: HeroDef = HeroDef {
     talents: None,
 };
 const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(
-            EffectId::ORACLE_FORTUNES_END.0,
-            "modifier_oracle_fortunes_end_purge",
-        )
-        .with_states(crate::StateRow::always(crate::State::ROOTED)),
+    dispellable_debuff(EffectId::ORACLE_FORTUNES_END.0, "modifier_oracle_fortunes_end_purge", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(crate::State::ROOTED)),
     EffectDef {
-        dynamic_allegiance: true,
-        ..dispellable_debuff(
-            EffectId::ORACLE_FATES_EDICT.0,
-            "modifier_oracle_fates_edict",
-        )
-    }
-        .with_immunity(crate::ImmunityPolicy::HeldOff)
-        .with_stat(stats::fates_edict)
-        .with_states(crate::StateRow::always(crate::State::DISARMED)),
+    dynamic_allegiance: true,
+    ..dispellable_debuff(EffectId::ORACLE_FATES_EDICT.0, "modifier_oracle_fates_edict", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::HeldOff,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_stat(stats::fates_edict).with_states(crate::StateRow::always(crate::State::DISARMED)),
     EffectDef {
-        dispellable: true,
-        ..buff(
-                EffectId::ORACLE_FATES_EDICT_RESISTANCE.0,
-                "modifier_oracle_fates_edict_resistance",
-            )
-            .with_stat(stats::fates_edict)
-            .with_states(crate::StateRow::always(crate::State::DISARMED))
-    },
+    dispellable: true,
+    ..buff(EffectId::ORACLE_FATES_EDICT_RESISTANCE.0, "modifier_oracle_fates_edict_resistance", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_stat(stats::fates_edict).with_states(crate::StateRow::always(crate::State::DISARMED)),
     EffectDef {
-        dispellable: true,
-        stack: crate::StackPolicy::Multiple,
-        ..buff(EffectId::ORACLE_PURIFYING_FLAMES.0, "modifier_oracle_purifying_flames")
-    },
-    debuff(EffectId::ORACLE_RAIN_OF_DESTINY.0, "modifier_oracle_rain_of_destiny")
-        .with_stat(stats::rain_of_destiny),
-    buff(EffectId::ORACLE_FALSE_PROMISE.0, "modifier_oracle_false_promise_timer")
-        .with_stat(stats::false_promise),
-    buff(EffectId::ORACLE_PROGNOSTICATE.0, "modifier_oracle_prognosticate"),
-    buff(EffectId::ORACLE_DECK_DEATH.0, "modifier_oracle_diviners_deck_death")
-        .with_stat(stats::deck_death),
-    buff(EffectId::ORACLE_DECK_THE_FOOL.0, "modifier_oracle_diviners_deck_the_fool"),
-    buff(EffectId::ORACLE_DECK_THE_WORLD.0, "modifier_oracle_diviners_deck_the_world"),
-    buff(EffectId::ORACLE_DECK_THE_LOVERS.0, "modifier_oracle_diviners_deck_the_lovers")
-        .with_stat(stats::deck_the_lovers),
-    buff(EffectId::ORACLE_DECK_THE_TOWER.0, "modifier_oracle_diviners_deck_the_tower"),
+    dispellable: true,
+    ..buff(EffectId::ORACLE_PURIFYING_FLAMES.0, "modifier_oracle_purifying_flames", crate::EffectPolicy {
+    stack: crate::StackPolicy::Multiple,
+    count: crate::Count::Rows,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+},
+    debuff(EffectId::ORACLE_RAIN_OF_DESTINY.0, "modifier_oracle_rain_of_destiny", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::rain_of_destiny),
+    buff(EffectId::ORACLE_FALSE_PROMISE.0, "modifier_oracle_false_promise_timer", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::false_promise),
+    buff(EffectId::ORACLE_PROGNOSTICATE.0, "modifier_oracle_prognosticate", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::ORACLE_DECK_DEATH.0, "modifier_oracle_diviners_deck_death", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::deck_death),
+    buff(EffectId::ORACLE_DECK_THE_FOOL.0, "modifier_oracle_diviners_deck_the_fool", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::ORACLE_DECK_THE_WORLD.0, "modifier_oracle_diviners_deck_the_world", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::ORACLE_DECK_THE_LOVERS.0, "modifier_oracle_diviners_deck_the_lovers", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::deck_the_lovers),
+    buff(EffectId::ORACLE_DECK_THE_TOWER.0, "modifier_oracle_diviners_deck_the_tower", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

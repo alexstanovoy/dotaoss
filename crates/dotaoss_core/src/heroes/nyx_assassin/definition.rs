@@ -48,26 +48,80 @@ pub const ABILITIES: &[AbilityDef] = &[
 ];
 pub const EFFECTS: &[EffectDef] = &[
     EffectDef {
-        strong_dispellable: true,
-        ..debuff(EffectId::NYX_IMPALE.0, "modifier_nyx_assassin_impale")
-            .with_states(StateRow::always(State::STUNNED))
-    },
-    buff(EffectId::NYX_SPIKED_CARAPACE.0, "modifier_nyx_assassin_spiked_carapace"),
-    buff(EffectId::NYX_BURROW.0, "modifier_nyx_assassin_burrow")
-        .with_stat(stats::burrow)
-        .with_states(
-            StateRow::always(
+    strong_dispellable: true,
+    ..debuff(EffectId::NYX_IMPALE.0, "modifier_nyx_assassin_impale", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_states(StateRow::always(State::STUNNED)),
+    buff(EffectId::NYX_SPIKED_CARAPACE.0, "modifier_nyx_assassin_spiked_carapace", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::NYX_BURROW.0, "modifier_nyx_assassin_burrow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::burrow).with_states(StateRow::always(
                 State::ROOTED.union(State::DISARMED).union(State::INVISIBLE),
-            ),
-        ),
-    buff(EffectId::NYX_VENDETTA.0, "modifier_nyx_assassin_vendetta")
-        .with_stat(stats::vendetta)
-        .with_states(StateRow::always(State::INVISIBLE.union(State::PHASED))),
-    buff(EffectId::NYX_VENDETTA_FAST.0, "modifier_nyx_assassin_vendetta_fast")
-        .with_stat(stats::vendetta_fast),
-    debuff(EffectId::NYX_VENDETTA_BREAK.0, "modifier_nyx_assassin_vendetta_break")
-        .with_states(StateRow::always(State::BROKEN)),
-    buff(EffectId::NYX_SCARAB_METABOLISM.0, "modifier_nyx_assassin_scarab_metabolism"),
+            ),),
+    buff(EffectId::NYX_VENDETTA.0, "modifier_nyx_assassin_vendetta", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::vendetta).with_states(StateRow::always(State::INVISIBLE.union(State::PHASED))),
+    buff(EffectId::NYX_VENDETTA_FAST.0, "modifier_nyx_assassin_vendetta_fast", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::vendetta_fast),
+    debuff(EffectId::NYX_VENDETTA_BREAK.0, "modifier_nyx_assassin_vendetta_break", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(StateRow::always(State::BROKEN)),
+    buff(EffectId::NYX_SCARAB_METABOLISM.0, "modifier_nyx_assassin_scarab_metabolism", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO_DEF: HeroDef = HeroDef {
     id: HeroId::NYX_ASSASSIN,

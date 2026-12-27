@@ -49,21 +49,56 @@ const ABILITIES: &[AbilityDef] = &[
     MANA_SHIELD,
 ];
 const EFFECTS: &[EffectDef] = &[
-    EffectDef {
-        inherited_by_illusions: true,
-        break_policy: crate::BreakPolicy::SuppressEffect,
-        ..buff(EffectId::MEDUSA_SPLIT_SHOT.0, "modifier_medusa_split_shot")
-            .with_stat(stats::split_shot)
-    },
-    dispellable_debuff(
-        EffectId::GORGON_GRASP_ROOT.0,
-        "modifier_medusa_gorgon_grasp_root",
-    ),
-    buff(EffectId::STONE_GAZE.0, "modifier_medusa_stone_gaze")
-        .with_stat(stats::stone_gaze),
-    debuff(EffectId::STONE_GAZE_FACING.0, "modifier_medusa_stone_gaze_facing")
-        .with_stat(stats::stone_gaze_facing),
-    debuff(EffectId::STONE_GAZE_STONE.0, "modifier_medusa_stone_gaze_stone"),
+    buff(EffectId::MEDUSA_SPLIT_SHOT.0, "modifier_medusa_split_shot", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::Yes,
+    breaks: crate::BreakPolicy::SuppressEffect,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::split_shot),
+    dispellable_debuff(EffectId::GORGON_GRASP_ROOT.0, "modifier_medusa_gorgon_grasp_root", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::STONE_GAZE.0, "modifier_medusa_stone_gaze", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::stone_gaze),
+    debuff(EffectId::STONE_GAZE_FACING.0, "modifier_medusa_stone_gaze_facing", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::stone_gaze_facing),
+    debuff(EffectId::STONE_GAZE_STONE.0, "modifier_medusa_stone_gaze_stone", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HeroDef {

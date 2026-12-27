@@ -43,24 +43,50 @@ pub const ABILITIES: &[AbilityDef] = &[
     ELECTROMAGNETIC_REPULSION,
 ];
 pub const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(EffectId::THUNDER_STRIKE.0, "modifier_disruptor_thunder_strike")
-        .with_caster_sight(260, false)
-        .with_fixed_duration(),
-    dispellable_debuff(
-            EffectId::THUNDER_STRIKE_SLOW.0,
-            "modifier_disruptor_thunder_strike_slow",
-        )
-        .with_stat(stats::thunder_strike_slow),
-    debuff(EffectId::STATIC_STORM.0, "modifier_disruptor_static_storm"),
+    dispellable_debuff(EffectId::THUNDER_STRIKE.0, "modifier_disruptor_thunder_strike", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Fixed,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_caster_sight(260, false),
+    dispellable_debuff(EffectId::THUNDER_STRIKE_SLOW.0, "modifier_disruptor_thunder_strike_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::thunder_strike_slow),
+    debuff(EffectId::STATIC_STORM.0, "modifier_disruptor_static_storm", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
     EffectDef {
-        hidden: true,
-        harmful: false,
-        stack: crate::StackPolicy::LockoutFamily(1),
-        ..debuff(
-            EffectId::DISRUPTOR_REPULSION_TOUCH_LOCKOUT.0,
-            "modifier_disruptor_electromagnetic_repulsion_touch_lockout",
-        )
-    },
+    hidden: true,
+    harmful: false,
+    ..debuff(EffectId::DISRUPTOR_REPULSION_TOUCH_LOCKOUT.0, "modifier_disruptor_electromagnetic_repulsion_touch_lockout", crate::EffectPolicy {
+    stack: crate::StackPolicy::LockoutFamily(1),
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+},
 ];
 pub const HERO_DEF: HeroDef = HeroDef {
     id: HeroId::DISRUPTOR,

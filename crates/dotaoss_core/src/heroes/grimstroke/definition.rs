@@ -66,28 +66,66 @@ pub const HERO_DEF: HeroDef = HeroDef {
     talents: None,
 };
 const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(
-            EffectId::STROKE_OF_FATE_SLOW.0,
-            "modifier_grimstroke_dark_artistry_slow",
-        )
-        .with_stat(stats::stroke_of_fate_slow),
-    debuff(
-        EffectId::PHANTOMS_EMBRACE_DEBUFF.0,
-        "modifier_grimstroke_ink_creature_debuff",
-    ),
-    fleeting(EffectId::INK_SWELL_BUFF.0, "modifier_grimstroke_spirit_walk_buff")
-        .with_stat(stats::ink_swell_buff),
-    buff(EffectId::DARK_PORTRAIT_BUFF.0, "modifier_grimstroke_dark_portrait_buff")
-        .with_stat(stats::dark_portrait_buff),
-    debuff(EffectId::SOULBIND.0, "modifier_grimstroke_soul_chain")
-        .with_caster_sight(1, false),
-    EffectDef {
-        per_source: true,
-        ..dispellable_debuff(
-            EffectId::INK_TRAIL_DEBUFF.0,
-            "modifier_grimstroke_ink_trail_debuff",
-        )
-    },
+    dispellable_debuff(EffectId::STROKE_OF_FATE_SLOW.0, "modifier_grimstroke_dark_artistry_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::stroke_of_fate_slow),
+    debuff(EffectId::PHANTOMS_EMBRACE_DEBUFF.0, "modifier_grimstroke_ink_creature_debuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    fleeting(EffectId::INK_SWELL_BUFF.0, "modifier_grimstroke_spirit_walk_buff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::ink_swell_buff),
+    buff(EffectId::DARK_PORTRAIT_BUFF.0, "modifier_grimstroke_dark_portrait_buff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::dark_portrait_buff),
+    debuff(EffectId::SOULBIND.0, "modifier_grimstroke_soul_chain", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_caster_sight(1, false),
+    dispellable_debuff(EffectId::INK_TRAIL_DEBUFF.0, "modifier_grimstroke_ink_trail_debuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::PerSource,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

@@ -43,39 +43,76 @@ pub const HERO_DEF: HeroDef = HeroDef {
     talents: None,
 };
 const EFFECTS: &[EffectDef] = &[
-    EffectDef {
-        per_source: true,
-        ..dispellable_debuff(
-                EffectId::FIRESTORM_BURN.0,
-                "modifier_abyssal_underlord_firestorm_burn",
-            )
-            .with_tick_schedule(crate::TickSchedule::ImmediateAndFinal)
-    },
-    dispellable_debuff(
-        EffectId::PIT_OF_MALICE_ROOT.0,
-        "modifier_abyssal_underlord_pit_of_malice_ensare",
-    ),
-    dispellable_debuff(
-            EffectId::PIT_OF_MALICE_SLOW.0,
-            "modifier_abyssal_underlord_pit_of_malice_slow",
-        )
-        .with_stat(stats::pit_of_malice_slow),
-    EffectDef {
-        per_source: true,
-        ..debuff(
-            EffectId::ATROPHY_AURA_DEBUFF.0,
-            "modifier_abyssal_underlord_atrophy_aura_effect",
-        )
-    }
-        .with_stat(stats::atrophy_aura_debuff),
-    gathered(
-            EffectId::ATROPHY_AURA_DAMAGE.0,
-            "modifier_abyssal_underlord_atrophy_aura_dmg_buff_counter",
-        )
-        .with_stat(stats::atrophy_aura_damage),
-    fleeting(EffectId::RAID_BOSS_BUFF.0, "modifier_underlord_portal_buff")
-        .with_stat(stats::raid_boss_buff),
-    fleeting(EffectId::RAID_BOSS_BARRIER.0, "modifier_underlord_portal_barrier"),
+    dispellable_debuff(EffectId::FIRESTORM_BURN.0, "modifier_abyssal_underlord_firestorm_burn", crate::EffectPolicy {
+    stack: crate::StackPolicy::PerSource,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::ImmediateAndFinal,
+}),
+    dispellable_debuff(EffectId::PIT_OF_MALICE_ROOT.0, "modifier_abyssal_underlord_pit_of_malice_ensare", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::PIT_OF_MALICE_SLOW.0, "modifier_abyssal_underlord_pit_of_malice_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::pit_of_malice_slow),
+    debuff(EffectId::ATROPHY_AURA_DEBUFF.0, "modifier_abyssal_underlord_atrophy_aura_effect", crate::EffectPolicy {
+    stack: crate::StackPolicy::PerSource,
+    count: crate::Count::None,
+    clock: crate::Clock::Aura { linger: dotaoss_proto::Ticks::new(15) },
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::atrophy_aura_debuff),
+    gathered(EffectId::ATROPHY_AURA_DAMAGE.0, "modifier_abyssal_underlord_atrophy_aura_dmg_buff_counter", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Endless,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::atrophy_aura_damage),
+    fleeting(EffectId::RAID_BOSS_BUFF.0, "modifier_underlord_portal_buff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::raid_boss_buff),
+    fleeting(EffectId::RAID_BOSS_BARRIER.0, "modifier_underlord_portal_barrier", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

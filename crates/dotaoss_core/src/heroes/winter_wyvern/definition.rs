@@ -42,34 +42,87 @@ pub fn edda_can_upgrade(id: AbilityId) -> bool {
         })
 }
 pub const EFFECTS: &[EffectDef] = &[
-    buff(EffectId::ARCTIC_BURN_FLIGHT.0, "modifier_winter_wyvern_arctic_burn_flight")
-        .with_stat(stats::arctic_burn_flight),
-    dispellable_debuff(
-            EffectId::ARCTIC_BURN_SLOW.0,
-            "modifier_winter_wyvern_arctic_burn_slow",
-        )
-        .with_stat(stats::arctic_burn_slow),
-    dispellable_debuff(
-            EffectId::SPLINTER_BLAST_SLOW.0,
-            "modifier_winter_wyvern_splinter_blast_slow",
-        )
-        .with_stat(stats::splinter_blast_slow),
-    buff(EffectId::COLD_EMBRACE.0, "modifier_winter_wyvern_cold_embrace"),
-    fleeting(
-            EffectId::COLD_EMBRACE_DAMAGE_BUFF.0,
-            "modifier_winter_wyvern_cold_embrace_damage_buff",
-        )
-        .with_stat(stats::cold_embrace_damage_buff),
-    debuff(EffectId::WINTERS_CURSE_AURA.0, "modifier_winter_wyvern_winters_curse_aura")
-        .with_caster_sight(
-            data::WINTER_WYVERN_WINTERS_CURSE_V.radius.first().int() as u16,
-            true,
-        ),
-    debuff(EffectId::WINTERS_CURSE_TAUNT.0, "modifier_winter_wyvern_winters_curse")
-        .with_immunity(crate::ImmunityPolicy::HeldOff)
-        .with_stat(stats::winters_curse_taunt),
-    gathered(EffectId::ELDWURMS_EDDA.0, "modifier_winter_wyvern_eldwurms_edda")
-        .with_stat(stats::eldwurms_edda),
+    buff(EffectId::ARCTIC_BURN_FLIGHT.0, "modifier_winter_wyvern_arctic_burn_flight", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::arctic_burn_flight),
+    dispellable_debuff(EffectId::ARCTIC_BURN_SLOW.0, "modifier_winter_wyvern_arctic_burn_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::arctic_burn_slow),
+    dispellable_debuff(EffectId::SPLINTER_BLAST_SLOW.0, "modifier_winter_wyvern_splinter_blast_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::splinter_blast_slow),
+    buff(EffectId::COLD_EMBRACE.0, "modifier_winter_wyvern_cold_embrace", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    fleeting(EffectId::COLD_EMBRACE_DAMAGE_BUFF.0, "modifier_winter_wyvern_cold_embrace_damage_buff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::cold_embrace_damage_buff),
+    debuff(EffectId::WINTERS_CURSE_AURA.0, "modifier_winter_wyvern_winters_curse_aura", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_caster_sight(data::WINTER_WYVERN_WINTERS_CURSE_V.radius.first().int() as u16,
+            true,),
+    debuff(EffectId::WINTERS_CURSE_TAUNT.0, "modifier_winter_wyvern_winters_curse", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::HeldOff,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::winters_curse_taunt),
+    gathered(EffectId::ELDWURMS_EDDA.0, "modifier_winter_wyvern_eldwurms_edda", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Endless,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::eldwurms_edda),
 ];
 pub const HERO_DEF: HeroDef = HeroDef {
     id: HeroId::WINTER_WYVERN,

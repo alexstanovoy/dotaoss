@@ -63,27 +63,49 @@ const ABILITIES: &[AbilityDef] = &[
     BOOMSTICK,
 ];
 const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(
-            EffectId::SNAPFIRE_SCATTERBLAST_SLOW.0,
-            "modifier_snapfire_scatterblast_slow",
-        )
-        .with_stat(stats::scatterblast_slow),
+    dispellable_debuff(EffectId::SNAPFIRE_SCATTERBLAST_SLOW.0, "modifier_snapfire_scatterblast_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::scatterblast_slow),
     EffectDef {
-        dispellable: true,
-        ..buff(
-                EffectId::SNAPFIRE_LIL_SHREDDER_BUFF.0,
-                "modifier_snapfire_lil_shredder_buff",
-            )
-            .with_stat(stats::lil_shredder_buff)
-    },
-    dispellable_debuff(
-            EffectId::SNAPFIRE_LIL_SHREDDER_DEBUFF.0,
-            "modifier_snapfire_lil_shredder_debuff",
-        )
-        .with_stat(stats::lil_shredder_debuff),
-    debuff(EffectId::SNAPFIRE_GOBBLE_UP_UNIT.0, "modifier_snapfire_gobble_up_creep")
-        .with_states(
-            crate::StateRow::always(
+    dispellable: true,
+    ..buff(EffectId::SNAPFIRE_LIL_SHREDDER_BUFF.0, "modifier_snapfire_lil_shredder_buff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_stat(stats::lil_shredder_buff),
+    dispellable_debuff(EffectId::SNAPFIRE_LIL_SHREDDER_DEBUFF.0, "modifier_snapfire_lil_shredder_debuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::lil_shredder_debuff),
+    debuff(EffectId::SNAPFIRE_GOBBLE_UP_UNIT.0, "modifier_snapfire_gobble_up_creep", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(
                 crate::State::OUT_OF_GAME
                     .union(crate::State::HIDDEN_BODY)
                     .union(crate::State::INVULNERABLE)
@@ -94,20 +116,37 @@ const EFFECTS: &[EffectDef] = &[
                     .union(crate::State::MUTED)
                     .union(crate::State::DISARMED)
                     .union(crate::State::ETHEREAL),
-            ),
-        ),
-    buff(
-        EffectId::SNAPFIRE_GOBBLE_UP_BELLY.0,
-        "modifier_snapfire_gobble_up_belly_has_unit",
-    ),
-    buff(EffectId::SNAPFIRE_MORTIMER_KISSES.0, "modifier_snapfire_mortimer_kisses")
-        .with_states(crate::StateRow::always(crate::State::PHASED)),
-    dispellable_debuff(
-            EffectId::SNAPFIRE_MAGMA_BURN_SLOW.0,
-            "modifier_snapfire_magma_burn_slow",
-        )
-        .with_stat(stats::magma_burn_slow)
-        .with_tick_schedule(crate::TickSchedule::ImmediateNoFinal),
+            ),),
+    buff(EffectId::SNAPFIRE_GOBBLE_UP_BELLY.0, "modifier_snapfire_gobble_up_belly_has_unit", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::SNAPFIRE_MORTIMER_KISSES.0, "modifier_snapfire_mortimer_kisses", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(crate::State::PHASED)),
+    dispellable_debuff(EffectId::SNAPFIRE_MAGMA_BURN_SLOW.0, "modifier_snapfire_magma_burn_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::ImmediateNoFinal,
+}).with_stat(stats::magma_burn_slow),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HeroDef {

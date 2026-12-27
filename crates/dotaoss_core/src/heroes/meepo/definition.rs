@@ -69,25 +69,71 @@ pub const HERO_DEF: HeroDef = HeroDef {
     talents: None,
 };
 const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(EffectId::EARTHBIND.0, "modifier_meepo_earthbind"),
-    buff(EffectId::MEEPO_PETRIFY.0, "modifier_meepo_petrify")
-        .with_stat(stats::petrify)
-        .with_states(
-            crate::StateRow::always(
+    dispellable_debuff(EffectId::EARTHBIND.0, "modifier_meepo_earthbind", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::MEEPO_PETRIFY.0, "modifier_meepo_petrify", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::petrify).with_states(crate::StateRow::always(
                 crate::State::INVULNERABLE
                     .union(crate::State::STUNNED)
                     .union(crate::State::ROOTED)
                     .union(crate::State::ETHEREAL),
-            ),
-        ),
-    dispellable_debuff(EffectId::FLING_SLOW.0, "modifier_meepo_fling_release_slow")
-        .with_stat(stats::fling_slow),
-    buff(EffectId::FLING_CARRIER.0, "modifier_meepo_divided_we_stand_carrier")
-        .with_states(crate::StateRow::always(crate::State::DISARMED)),
-    buff(EffectId::FLING_CARRIED.0, "modifier_meepo_divided_we_stand_carried")
-        .with_states(crate::StateRow::always(crate::State::STUNNED)),
-    dispellable_debuff(EffectId::GEOSTRIKE_DEBUFF.0, "modifier_meepo_geostrike_debuff")
-        .with_stat(stats::geostrike_debuff),
+            ),),
+    dispellable_debuff(EffectId::FLING_SLOW.0, "modifier_meepo_fling_release_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::fling_slow),
+    buff(EffectId::FLING_CARRIER.0, "modifier_meepo_divided_we_stand_carrier", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(crate::State::DISARMED)),
+    buff(EffectId::FLING_CARRIED.0, "modifier_meepo_divided_we_stand_carried", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(crate::State::STUNNED)),
+    dispellable_debuff(EffectId::GEOSTRIKE_DEBUFF.0, "modifier_meepo_geostrike_debuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::geostrike_debuff),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

@@ -40,23 +40,69 @@ pub const HERO_DEF: HeroDef = HeroDef {
     talents: None,
 };
 const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(EffectId::STICKY_NAPALM.0, "modifier_batrider_sticky_napalm")
-        .with_stat(stats::sticky_napalm)
-        .with_fixed_duration(),
-    crate::effect::debuff(
-            EffectId::SMOLDERING_RESIN.0,
-            "modifier_batrider_smoldering_resin_debuff",
-        )
-        .with_stack_policy(crate::StackPolicy::Multiple),
-    dispellable_debuff(EffectId::FLAMEBREAK_BURN.0, "modifier_flamebreak_damage")
-        .with_stat(stats::flamebreak_burn),
-    buff(EffectId::FIREFLY.0, "modifier_batrider_firefly").with_stat(stats::firefly),
+    dispellable_debuff(EffectId::STICKY_NAPALM.0, "modifier_batrider_sticky_napalm", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Fixed,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::sticky_napalm),
+    crate::effect::debuff(EffectId::SMOLDERING_RESIN.0, "modifier_batrider_smoldering_resin_debuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Multiple,
+    count: crate::Count::Rows,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::FLAMEBREAK_BURN.0, "modifier_flamebreak_damage", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::flamebreak_burn),
+    buff(EffectId::FIREFLY.0, "modifier_batrider_firefly", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::firefly),
     EffectDef {
-        per_source: true,
-        strong_dispellable: true,
-        ..strong_debuff(EffectId::FLAMING_LASSO.0, "modifier_batrider_flaming_lasso")
-    },
-    buff(EffectId::FLAMING_LASSO_SELF.0, "modifier_batrider_flaming_lasso_self"),
+    strong_dispellable: true,
+    ..strong_debuff(EffectId::FLAMING_LASSO.0, "modifier_batrider_flaming_lasso", crate::EffectPolicy {
+    stack: crate::StackPolicy::PerSource,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+},
+    buff(EffectId::FLAMING_LASSO_SELF.0, "modifier_batrider_flaming_lasso_self", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

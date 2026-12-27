@@ -62,37 +62,116 @@ pub const HERO_DEF: HeroDef = HeroDef {
     talents: None,
 };
 const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(
-            EffectId::PACK_HUNTER_MARKED.0,
-            "modifier_lycan_pack_hunter_marked",
-        )
-        .with_immunity(crate::ImmunityPolicy::Pierces),
-    buff(EffectId::LYCAN_WOLF.0, "modifier_lycan_summon_wolves"),
-    buff(EffectId::LYCAN_WOLF_INVIS.0, "modifier_lycan_summon_wolves_invis")
-        .with_states(crate::StateRow::always(crate::State::INVISIBLE)),
-    dispellable_debuff(EffectId::HOWL.0, "modifier_lycan_howl").with_stat(stats::howl),
-    buff(EffectId::FERAL_IMPULSE.0, "modifier_lycan_feral_impulse")
-        .with_stat(stats::feral_impulse),
-    EffectDef {
-        inherited_by_illusions: true,
-        ..buff(EffectId::SHAPESHIFT.0, "modifier_lycan_shapeshift")
-    },
-    buff(EffectId::SHAPESHIFT_SPEED.0, "modifier_lycan_shapeshift_speed"),
-    EffectDef {
-        inherited_by_illusions: true,
-        ..buff(EffectId::WOLF_BITE.0, "modifier_lycan_wolf_bite")
-    },
-    buff(EffectId::LYCAN_WOLF_HIGHTAIL.0, "modifier_lycan_summon_wolves_hightail")
-        .with_stat(stats::wolf_hightail)
-        .with_states(crate::StateRow::always(crate::State::PHASED)),
-    dispellable_debuff(
-            EffectId::LYCAN_WOLF_CRIPPLE.0,
-            "modifier_lycan_summon_wolves_critical_strike",
-        )
-        .with_stack_policy(crate::StackPolicy::Multiple)
-        .with_stat(stats::wolf_cripple),
-    hidden(EffectId::SHAPESHIFT_TRANSFORM.0, "modifier_lycan_shapeshift_transform")
-        .with_states(crate::StateRow::always(crate::State::STUNNED)),
+    dispellable_debuff(EffectId::PACK_HUNTER_MARKED.0, "modifier_lycan_pack_hunter_marked", crate::EffectPolicy {
+    stack: crate::StackPolicy::PerSource,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::Pierces,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::LYCAN_WOLF.0, "modifier_lycan_summon_wolves", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::LYCAN_WOLF_INVIS.0, "modifier_lycan_summon_wolves_invis", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(crate::State::INVISIBLE)),
+    dispellable_debuff(EffectId::HOWL.0, "modifier_lycan_howl", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::howl),
+    buff(EffectId::FERAL_IMPULSE.0, "modifier_lycan_feral_impulse", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::feral_impulse),
+    buff(EffectId::SHAPESHIFT.0, "modifier_lycan_shapeshift", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::Yes,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::SHAPESHIFT_SPEED.0, "modifier_lycan_shapeshift_speed", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::WOLF_BITE.0, "modifier_lycan_wolf_bite", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::Yes,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::LYCAN_WOLF_HIGHTAIL.0, "modifier_lycan_summon_wolves_hightail", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::wolf_hightail).with_states(crate::StateRow::always(crate::State::PHASED)),
+    dispellable_debuff(EffectId::LYCAN_WOLF_CRIPPLE.0, "modifier_lycan_summon_wolves_critical_strike", crate::EffectPolicy {
+    stack: crate::StackPolicy::Multiple,
+    count: crate::Count::Rows,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::wolf_cripple),
+    hidden(EffectId::SHAPESHIFT_TRANSFORM.0, "modifier_lycan_shapeshift_transform", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Endless,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(crate::State::STUNNED)),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

@@ -34,39 +34,99 @@ pub const ABILITIES: &[AbilityDef] = &[
     SOLID_CORE,
 ];
 pub const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(EffectId::MAGNATAUR_SHOCKWAVE.0, "modifier_magnataur_shockwave")
-        .with_stat(stats::shockwave_slow),
-    dispellable_debuff(
-        EffectId::MAGNATAUR_SHOCKWAVE_PULL.0,
-        "modifier_magnataur_shockwave_pull",
-    ),
-    fleeting(EffectId::MAGNATAUR_EMPOWER.0, "modifier_magnataur_empower")
-        .with_stat(stats::empower),
-    debuff(EffectId::MAGNATAUR_SKEWER_IMPACT.0, "modifier_magnataur_skewer_impact")
-        .with_states(crate::StateRow::always(crate::State::STUNNED)),
-    dispellable_debuff(
-            EffectId::MAGNATAUR_SKEWER_SLOW.0,
-            "modifier_magnataur_skewer_slow",
-        )
-        .with_stat(stats::skewer_slow),
-    strong_debuff(EffectId::MAGNATAUR_HORN_TOSS.0, "modifier_magnataur_horn_toss")
-        .with_states(crate::StateRow::always(crate::State::STUNNED)),
-    dispellable_debuff(
-            EffectId::MAGNATAUR_HORN_TOSS_SLOW.0,
-            "modifier_magnataur_horn_toss_slow",
-        )
-        .with_stat(stats::horn_toss_slow),
+    dispellable_debuff(EffectId::MAGNATAUR_SHOCKWAVE.0, "modifier_magnataur_shockwave", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::shockwave_slow),
+    dispellable_debuff(EffectId::MAGNATAUR_SHOCKWAVE_PULL.0, "modifier_magnataur_shockwave_pull", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    fleeting(EffectId::MAGNATAUR_EMPOWER.0, "modifier_magnataur_empower", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::empower),
+    debuff(EffectId::MAGNATAUR_SKEWER_IMPACT.0, "modifier_magnataur_skewer_impact", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(crate::State::STUNNED)),
+    dispellable_debuff(EffectId::MAGNATAUR_SKEWER_SLOW.0, "modifier_magnataur_skewer_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::skewer_slow),
+    strong_debuff(EffectId::MAGNATAUR_HORN_TOSS.0, "modifier_magnataur_horn_toss", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(crate::State::STUNNED)),
+    dispellable_debuff(EffectId::MAGNATAUR_HORN_TOSS_SLOW.0, "modifier_magnataur_horn_toss_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::horn_toss_slow),
     EffectDef {
-        strong_dispellable: true,
-        ..debuff(
-                EffectId::MAGNATAUR_RP_STUN.0,
-                "modifier_magnataur_reverse_polarity_stun",
-            )
-            .with_states(crate::StateRow::always(crate::State::STUNNED))
-    },
-    fleeting(EffectId::MAGNATAUR_RP_STATS.0, "modifier_magnataur_reverse_polarity_stats")
-        .with_stack_policy(crate::StackPolicy::Multiple)
-        .with_stat(stats::reverse_polarity_stats),
+    strong_dispellable: true,
+    ..debuff(EffectId::MAGNATAUR_RP_STUN.0, "modifier_magnataur_reverse_polarity_stun", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_states(crate::StateRow::always(crate::State::STUNNED)),
+    fleeting(EffectId::MAGNATAUR_RP_STATS.0, "modifier_magnataur_reverse_polarity_stats", crate::EffectPolicy {
+    stack: crate::StackPolicy::Multiple,
+    count: crate::Count::Rows,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::reverse_polarity_stats),
 ];
 pub const HERO_DEF: HeroDef = HeroDef {
     id: HeroId::MAGNATAUR,

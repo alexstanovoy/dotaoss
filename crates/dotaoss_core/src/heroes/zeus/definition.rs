@@ -68,16 +68,46 @@ pub const HERO_DEF: HeroDef = HeroDef {
     talents: None,
 };
 const EFFECTS: &[EffectDef] = &[
-    buff(EffectId::ZEUS_HEAVENLY_JUMP.0, "modifier_zuus_heavenly_jump")
-        .with_states(crate::StateRow::always(crate::State::PHASED)),
-    dispellable_debuff(
-            EffectId::ZEUS_STATIC_FIELD_SLOW.0,
-            "modifier_zuus_static_field_slow",
-        )
-        .with_stat(stats::static_field_slow),
-    gathered(EffectId::ZEUS_LIGHTNING_HANDS.0, "modifier_zuus_lightning_hands")
-        .with_stat(stats::lightning_hands),
-    buff(EffectId::ZEUS_CLOUD.0, "modifier_zuus_cloud"),
+    buff(EffectId::ZEUS_HEAVENLY_JUMP.0, "modifier_zuus_heavenly_jump", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(crate::State::PHASED)),
+    dispellable_debuff(EffectId::ZEUS_STATIC_FIELD_SLOW.0, "modifier_zuus_static_field_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::static_field_slow),
+    gathered(EffectId::ZEUS_LIGHTNING_HANDS.0, "modifier_zuus_lightning_hands", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Endless,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::lightning_hands),
+    buff(EffectId::ZEUS_CLOUD.0, "modifier_zuus_cloud", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

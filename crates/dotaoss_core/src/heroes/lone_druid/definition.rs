@@ -102,36 +102,79 @@ pub const HERO_DEF: HeroDef = HeroDef {
     talents: None,
 };
 const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(
-            EffectId::LONE_DRUID_ENTANGLED.0,
-            "modifier_lone_druid_spirit_bear_entangle_effect",
-        )
-        .with_states(crate::StateRow::always(crate::State::ROOTED))
-        .with_tick_schedule(crate::TickSchedule::ImmediateAndFinal),
-    buff(EffectId::LONE_DRUID_ENTANGLE_BUFF.0, "modifier_lone_druid_entangle_buff"),
+    dispellable_debuff(EffectId::LONE_DRUID_ENTANGLED.0, "modifier_lone_druid_spirit_bear_entangle_effect", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::ImmediateAndFinal,
+}).with_states(crate::StateRow::always(crate::State::ROOTED)),
+    buff(EffectId::LONE_DRUID_ENTANGLE_BUFF.0, "modifier_lone_druid_entangle_buff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
     EffectDef {
-        dynamic_allegiance: true,
-        ..dispellable_debuff(
-                EffectId::LONE_DRUID_SAVAGE_ROAR_FEAR.0,
-                "modifier_lone_druid_savage_roar",
-            )
-            .with_immunity(crate::ImmunityPolicy::StatesHeldOff)
-            .with_stat(stats::savage_roar)
-    },
-    buff(EffectId::LONE_DRUID_SPIRIT_LINK_SPEED.0, "modifier_lone_druid_spirit_link")
-        .with_stat(stats::spirit_link_speed),
-    EffectDef {
-        inherited_by_illusions: true,
-        ..buff(EffectId::LONE_DRUID_TRUE_FORM.0, "modifier_lone_druid_true_form")
-            .with_stat(stats::true_form)
-    },
-    buff(EffectId::SPIRIT_BEAR_RETURN.0, "modifier_lone_druid_spirit_bear_return"),
-    buff(
-            EffectId::LONE_DRUID_STORED_SPIRIT.0,
-            "modifier_lone_druid_summon_druid_death_deferral",
-        )
-        .with_states(
-            crate::StateRow::always(
+    dynamic_allegiance: true,
+    ..dispellable_debuff(EffectId::LONE_DRUID_SAVAGE_ROAR_FEAR.0, "modifier_lone_druid_savage_roar", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::StatesHeldOff,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_stat(stats::savage_roar),
+    buff(EffectId::LONE_DRUID_SPIRIT_LINK_SPEED.0, "modifier_lone_druid_spirit_link", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::spirit_link_speed),
+    buff(EffectId::LONE_DRUID_TRUE_FORM.0, "modifier_lone_druid_true_form", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::Yes,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::true_form),
+    buff(EffectId::SPIRIT_BEAR_RETURN.0, "modifier_lone_druid_spirit_bear_return", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::LONE_DRUID_STORED_SPIRIT.0, "modifier_lone_druid_summon_druid_death_deferral", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(
                 crate::State::OUT_OF_GAME
                     .union(crate::State::HIDDEN_BODY)
                     .union(crate::State::TRUESIGHT_IMMUNE)
@@ -142,26 +185,30 @@ const EFFECTS: &[EffectDef] = &[
                     .union(crate::State::DISARMED)
                     .union(crate::State::MUTED)
                     .union(crate::State::ROOTED),
-            ),
-        ),
+            ),),
     EffectDef {
-        dynamic_allegiance: true,
-        ..dispellable_debuff(
-                EffectId::SPIRIT_BEAR_FETCH.0,
-                "modifier_lone_druid_spirit_bear_fetch",
-            )
-            .with_states(
-                crate::StateRow::always(crate::State::ROOTED.union(crate::State::PHASED)),
-            )
-    },
-    buff(
-            EffectId::SPIRIT_BEAR_FETCH_SELF.0,
-            "modifier_lone_druid_spirit_bear_fetch_self",
-        )
-        .with_states(
-            crate::StateRow::always(crate::State::SILENCED.union(crate::State::DISARMED)),
-        )
-        .with_stat(stats::spirit_bear_fetch_self),
+    dynamic_allegiance: true,
+    ..dispellable_debuff(EffectId::SPIRIT_BEAR_FETCH.0, "modifier_lone_druid_spirit_bear_fetch", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_states(crate::StateRow::always(crate::State::ROOTED.union(crate::State::PHASED)),),
+    buff(EffectId::SPIRIT_BEAR_FETCH_SELF.0, "modifier_lone_druid_spirit_bear_fetch_self", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(crate::State::SILENCED.union(crate::State::DISARMED)),).with_stat(stats::spirit_bear_fetch_self),
 ];
 const EXTRA_ROWS: [&AbilityData; 7] = [
     &LONE_DRUID_SPIRIT_BEAR_RETURN,

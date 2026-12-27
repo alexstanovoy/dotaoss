@@ -52,20 +52,48 @@ pub const ABILITIES: &[AbilityDef] = &[
     GHOUL_FRENZY,
 ];
 pub const EFFECTS: &[EffectDef] = &[
-    buff(EffectId::RAGE.0, "modifier_life_stealer_rage")
-        .with_stat(stats::rage)
-        .with_states(
-            crate::StateRow::always(
+    buff(EffectId::RAGE.0, "modifier_life_stealer_rage", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::rage).with_states(crate::StateRow::always(
                 crate::State::DEBUFF_IMMUNE.union(crate::State::MAGIC_IMMUNE),
-            ),
-        ),
-    dispellable_debuff(EffectId::OPEN_WOUNDS.0, "modifier_life_stealer_open_wounds")
-        .with_stat(stats::open_wounds),
-    gathered(EffectId::FEAST.0, "modifier_life_stealer_feast"),
-    buff(EffectId::INFEST.0, "modifier_life_stealer_infest")
-        .with_stat(stats::infest)
-        .with_states(
-            crate::StateRow::always(
+            ),),
+    dispellable_debuff(EffectId::OPEN_WOUNDS.0, "modifier_life_stealer_open_wounds", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::open_wounds),
+    gathered(EffectId::FEAST.0, "modifier_life_stealer_feast", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Endless,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::INFEST.0, "modifier_life_stealer_infest", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::infest).with_states(crate::StateRow::always(
                 crate::State::INVULNERABLE
                     .union(crate::State::ROOTED)
                     .union(crate::State::ETHEREAL)
@@ -74,15 +102,30 @@ pub const EFFECTS: &[EffectDef] = &[
                     .union(crate::State::CONCEALED)
                     .union(crate::State::TRUESIGHT_IMMUNE)
                     .union(crate::State::PHASED),
-            ),
-        ),
+            ),),
     EffectDef {
-        audience: crate::EffectAudience::WearerOrCasterSide,
-        ..buff(EffectId::INFEST_EFFECT.0, "modifier_life_stealer_infest_effect")
-            .with_stat(stats::infest_effect)
-    },
-    crate::effect::debuff(EffectId::INFEST_DOT.0, "modifier_life_stealer_infest_dot")
-        .with_immunity(crate::ImmunityPolicy::HeldOff),
+    audience: crate::EffectAudience::WearerOrCasterSide,
+    ..buff(EffectId::INFEST_EFFECT.0, "modifier_life_stealer_infest_effect", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_stat(stats::infest_effect),
+    crate::effect::debuff(EffectId::INFEST_DOT.0, "modifier_life_stealer_infest_dot", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::HeldOff,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO_DEF: HeroDef = HeroDef {
     id: HeroId::LIFE_STEALER,

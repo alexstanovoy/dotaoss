@@ -49,14 +49,26 @@ pub const HERO_DEF: HeroDef = HeroDef {
     talents: None,
 };
 const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(
-            EffectId::SPIRIT_LANCE_SLOW.0,
-            "modifier_phantom_lancer_spirit_lance",
-        )
-        .with_stat(stats::spirit_lance_slow),
-    buff(EffectId::DOPPELGANGER_PHASE.0, "modifier_phantom_lancer_doppelwalk_phase")
-        .with_states(
-            StateRow::always(
+    dispellable_debuff(EffectId::SPIRIT_LANCE_SLOW.0, "modifier_phantom_lancer_spirit_lance", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::spirit_lance_slow),
+    buff(EffectId::DOPPELGANGER_PHASE.0, "modifier_phantom_lancer_doppelwalk_phase", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(StateRow::always(
                 State::STUNNED
                     .union(State::ETHEREAL)
                     .union(State::INVULNERABLE)
@@ -65,24 +77,37 @@ const EFFECTS: &[EffectDef] = &[
                     .union(State::HIDDEN_BODY)
                     .union(State::CONCEALED)
                     .union(State::TRUESIGHT_IMMUNE),
-            ),
-        ),
-    fleeting(
-            EffectId::PHANTOM_RUSH_BOOST.0,
-            "modifier_phantom_lancer_phantom_edge_boost",
-        )
-        .with_stat(stats::phantom_rush_boost)
-        .with_states(StateRow::always(State::PHASED)),
-    fleeting(
-            EffectId::JUXTAPOSE_INVIS.0,
-            "modifier_phantom_lancer_juxtapose_invisibility",
-        )
-        .with_stat(stats::juxtapose_invis)
-        .with_states(StateRow::always(State::INVISIBLE.union(State::PHASED))),
-    buff(
-        EffectId::ILLUSORY_ARMAMENTS_BUFF.0,
-        "modifier_phantom_lancer_illusory_armaments",
-    ),
+            ),),
+    fleeting(EffectId::PHANTOM_RUSH_BOOST.0, "modifier_phantom_lancer_phantom_edge_boost", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::phantom_rush_boost).with_states(StateRow::always(State::PHASED)),
+    fleeting(EffectId::JUXTAPOSE_INVIS.0, "modifier_phantom_lancer_juxtapose_invisibility", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::juxtapose_invis).with_states(StateRow::always(State::INVISIBLE.union(State::PHASED))),
+    buff(EffectId::ILLUSORY_ARMAMENTS_BUFF.0, "modifier_phantom_lancer_illusory_armaments", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

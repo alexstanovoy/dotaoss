@@ -58,45 +58,108 @@ pub const ABILITIES: &[AbilityDef] = &[
     NETHER_STRIKE,
 ];
 pub const EFFECTS: &[EffectDef] = &[
-    buff(EffectId::CHARGE_OF_DARKNESS.0, "modifier_spirit_breaker_charge_of_darkness")
-        .with_stat(stats::charge_of_darkness)
-        .with_states(crate::StateRow::always(crate::State::PHASED)),
+    buff(EffectId::CHARGE_OF_DARKNESS.0, "modifier_spirit_breaker_charge_of_darkness", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::charge_of_darkness).with_states(crate::StateRow::always(crate::State::PHASED)),
     EffectDef {
-        audience: crate::EffectAudience::CasterSide,
-        ..buff(
-            EffectId::CHARGE_OF_DARKNESS_TARGET.0,
-            "modifier_spirit_breaker_charge_of_darkness_target",
-        )
-    },
-    fleeting(EffectId::BULLDOZE.0, "modifier_spirit_breaker_bulldoze")
-        .with_stat(stats::bulldoze),
-    fleeting(EffectId::BULLDOZE_BARRIER.0, "modifier_spirit_breaker_bulldoze_barrier"),
+    audience: crate::EffectAudience::CasterSide,
+    ..buff(EffectId::CHARGE_OF_DARKNESS_TARGET.0, "modifier_spirit_breaker_charge_of_darkness_target", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+},
+    fleeting(EffectId::BULLDOZE.0, "modifier_spirit_breaker_bulldoze", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::bulldoze),
+    fleeting(EffectId::BULLDOZE_BARRIER.0, "modifier_spirit_breaker_bulldoze_barrier", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
     EffectDef {
-        strong_dispellable: true,
-        ..debuff(
-            EffectId::GREATER_BASH_KNOCKBACK.0,
-            "modifier_spiritbreaker_greater_bash_knockback",
-        )
-    }
-        .with_states(crate::StateRow::always(crate::State::STUNNED)),
-    fleeting(
-        EffectId::GREATER_BASH_SPEED.0,
-        "modifier_spirit_breaker_greater_bash_speed",
-    ),
+    strong_dispellable: true,
+    ..debuff(EffectId::GREATER_BASH_KNOCKBACK.0, "modifier_spiritbreaker_greater_bash_knockback", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_states(crate::StateRow::always(crate::State::STUNNED)),
+    fleeting(EffectId::GREATER_BASH_SPEED.0, "modifier_spirit_breaker_greater_bash_speed", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
     EffectDef {
-        strong_dispellable: true,
-        ..buff(EffectId::PLANAR_POCKET.0, "modifier_spirit_breaker_planar_pocket")
-            .with_stat(stats::planar_pocket)
-    },
+    strong_dispellable: true,
+    ..buff(EffectId::PLANAR_POCKET.0, "modifier_spirit_breaker_planar_pocket", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_stat(stats::planar_pocket),
     EffectDef {
-        strong_dispellable: true,
-        ..buff(
-            EffectId::PLANAR_POCKET_AURA.0,
-            "modifier_spirit_breaker_planar_pocket_aura",
-        )
-    },
-    fleeting(EffectId::BULL_RUSH.0, "modifier_spirit_breaker_bull_rush")
-        .with_stat(stats::bull_rush),
+    strong_dispellable: true,
+    ..buff(EffectId::PLANAR_POCKET_AURA.0, "modifier_spirit_breaker_planar_pocket_aura", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+},
+    fleeting(EffectId::BULL_RUSH.0, "modifier_spirit_breaker_bull_rush", crate::EffectPolicy {
+    stack: crate::StackPolicy::Multiple,
+    count: crate::Count::Rows,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::bull_rush),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

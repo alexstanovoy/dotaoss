@@ -60,56 +60,107 @@ pub const HERO_DEF: HeroDef = HeroDef {
     talents: None,
 };
 const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(
-            EffectId::SWASHBUCKLE_SLOW.0,
-            "modifier_pangolier_swashbuckle_slow",
-        )
-        .with_stat(stats::swashbuckle_slow),
-    buff(EffectId::SHIELD_CRASH_JUMP.0, "modifier_pangolier_shield_crash_jump")
-        .with_states(
-            crate::StateRow::always(
+    dispellable_debuff(EffectId::SWASHBUCKLE_SLOW.0, "modifier_pangolier_swashbuckle_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::swashbuckle_slow),
+    buff(EffectId::SHIELD_CRASH_JUMP.0, "modifier_pangolier_shield_crash_jump", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(
                 crate::State::FLYING_MOVEMENT
                     .union(crate::State::PHASED)
                     .union(crate::State::STUNNED),
-            ),
-        ),
+            ),),
     EffectDef {
-        dispellable: true,
-        strong_dispellable: true,
-        ..buff(EffectId::SHIELD_CRASH_BUFF.0, "modifier_pangolier_shield_crash_buff")
-    },
-    dispellable_debuff(EffectId::LUCKY_SHOT.0, "modifier_pangolier_luckyshot_disarm")
-        .with_stat(stats::lucky_shot),
-    buff(EffectId::GYROSHELL.0, "modifier_pangolier_gyroshell")
-        .with_stat(stats::gyroshell)
-        .with_states(
-            crate::StateRow::always(
+    dispellable: true,
+    strong_dispellable: true,
+    ..buff(EffectId::SHIELD_CRASH_BUFF.0, "modifier_pangolier_shield_crash_buff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+},
+    dispellable_debuff(EffectId::LUCKY_SHOT.0, "modifier_pangolier_luckyshot_disarm", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::lucky_shot),
+    buff(EffectId::GYROSHELL.0, "modifier_pangolier_gyroshell", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::gyroshell).with_states(crate::StateRow::always(
                 crate::State::DEBUFF_IMMUNE
                     .union(crate::State::MAGIC_IMMUNE)
                     .union(crate::State::PHASED)
                     .union(crate::State::DISARMED),
-            ),
-        ),
+            ),),
     EffectDef {
-        strong_dispellable: true,
-        per_source: true,
-        ..debuff(EffectId::GYROSHELL_STUNNED.0, "modifier_pangolier_gyroshell_stunned")
-            .with_states(crate::StateRow::always(crate::State::STUNNED))
-    },
-    buff(EffectId::ROLLUP.0, "modifier_pangolier_rollup")
-        .with_stat(stats::rollup)
-        .with_states(
-            crate::StateRow::always(
+    strong_dispellable: true,
+    ..debuff(EffectId::GYROSHELL_STUNNED.0, "modifier_pangolier_gyroshell_stunned", crate::EffectPolicy {
+    stack: crate::StackPolicy::PerSource,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_states(crate::StateRow::always(crate::State::STUNNED)),
+    buff(EffectId::ROLLUP.0, "modifier_pangolier_rollup", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::rollup).with_states(crate::StateRow::always(
                 crate::State::DEBUFF_IMMUNE
                     .union(crate::State::MAGIC_IMMUNE)
                     .union(crate::State::DISARMED)
                     .union(crate::State::PHASED),
-            ),
-        ),
-    debuff(
-        EffectId::FORTUNE_FAVORS_THE_BOLD.0,
-        "modifier_pangolier_fortune_favors_the_bold_effect",
-    ),
+            ),),
+    debuff(EffectId::FORTUNE_FAVORS_THE_BOLD.0, "modifier_pangolier_fortune_favors_the_bold_effect", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

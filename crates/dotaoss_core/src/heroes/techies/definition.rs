@@ -81,29 +81,76 @@ const ABILITIES: &[AbilityDef] = &[
     MUTUALLY_ASSURED_DESTRUCTION,
 ];
 const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(EffectId::STICKY_BOMB_SLOW.0, "modifier_techies_sticky_bomb_slow")
-        .with_stat(stats::sticky_bomb_slow),
-    dispellable_debuff(
-            EffectId::STICKY_BOMB_SLOW_SECONDARY.0,
-            "modifier_techies_sticky_bomb_slow_secondary",
-        )
-        .with_stat(stats::sticky_bomb_slow_secondary),
-    EffectDef {
-        per_source: true,
-        ..fleeting(EffectId::REACTIVE_TAZER.0, "modifier_techies_reactive_tazer")
-            .with_stat(stats::reactive_tazer)
-    },
-    dispellable_debuff(
-        EffectId::REACTIVE_TAZER_DISARMED.0,
-        "modifier_techies_reactive_tazer_disarmed",
-    ),
-    buff(EffectId::BLAST_OFF_LEAP.0, "modifier_techies_suicide_leap"),
-    buff(EffectId::PROXIMITY_MINE.0, "modifier_techies_land_mine"),
-    dispellable_debuff(
-            EffectId::PROXIMITY_MINE_BURN.0,
-            "modifier_techies_land_mine_burn",
-        )
-        .with_stat(stats::proximity_mine_burn),
+    dispellable_debuff(EffectId::STICKY_BOMB_SLOW.0, "modifier_techies_sticky_bomb_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::sticky_bomb_slow),
+    dispellable_debuff(EffectId::STICKY_BOMB_SLOW_SECONDARY.0, "modifier_techies_sticky_bomb_slow_secondary", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::sticky_bomb_slow_secondary),
+    fleeting(EffectId::REACTIVE_TAZER.0, "modifier_techies_reactive_tazer", crate::EffectPolicy {
+    stack: crate::StackPolicy::PerSource,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::reactive_tazer),
+    dispellable_debuff(EffectId::REACTIVE_TAZER_DISARMED.0, "modifier_techies_reactive_tazer_disarmed", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::BLAST_OFF_LEAP.0, "modifier_techies_suicide_leap", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::PROXIMITY_MINE.0, "modifier_techies_land_mine", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::PROXIMITY_MINE_BURN.0, "modifier_techies_land_mine_burn", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::proximity_mine_burn),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HeroDef {

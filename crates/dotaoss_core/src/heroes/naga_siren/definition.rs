@@ -57,45 +57,94 @@ pub const HERO_DEF: HeroDef = HeroDef {
     talents: None,
 };
 const EFFECTS: &[EffectDef] = &[
-    buff(EffectId::NAGA_EELSKIN.0, "modifier_naga_siren_eelskin"),
-    buff(EffectId::MIRROR_IMAGE_INVULN.0, "modifier_naga_siren_mirror_image_invuln")
-        .with_states(
-            crate::StateRow::always(
+    buff(EffectId::NAGA_EELSKIN.0, "modifier_naga_siren_eelskin", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::MIRROR_IMAGE_INVULN.0, "modifier_naga_siren_mirror_image_invuln", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(
                 crate::State::INVULNERABLE
                     .union(crate::State::STUNNED)
                     .union(crate::State::DISARMED),
-            ),
-        ),
-    EffectDef {
-        per_source: true,
-        ..dispellable_debuff(EffectId::ENSNARE.0, "modifier_naga_siren_ensnare")
-            .with_states(crate::StateRow::always(crate::State::ROOTED))
-    },
-    debuff(EffectId::REEL_IN.0, "modifier_naga_siren_reel_in"),
-    dispellable_debuff(EffectId::RIP_TIDE.0, "modifier_naga_siren_rip_tide")
-        .with_stat(stats::rip_tide),
-    buff(
-        EffectId::SONG_OF_THE_SIREN_AURA.0,
-        "modifier_naga_siren_song_of_the_siren_aura",
-    ),
-    EffectDef {
-        per_source: true,
-        ..debuff(EffectId::SONG_OF_THE_SIREN.0, "modifier_naga_siren_song_of_the_siren")
-            .with_states(
-                crate::StateRow::always(
+            ),),
+    dispellable_debuff(EffectId::ENSNARE.0, "modifier_naga_siren_ensnare", crate::EffectPolicy {
+    stack: crate::StackPolicy::PerSource,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(crate::State::ROOTED)),
+    debuff(EffectId::REEL_IN.0, "modifier_naga_siren_reel_in", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::RIP_TIDE.0, "modifier_naga_siren_rip_tide", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::rip_tide),
+    buff(EffectId::SONG_OF_THE_SIREN_AURA.0, "modifier_naga_siren_song_of_the_siren_aura", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    debuff(EffectId::SONG_OF_THE_SIREN.0, "modifier_naga_siren_song_of_the_siren", crate::EffectPolicy {
+    stack: crate::StackPolicy::PerSource,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(
                     crate::State::STUNNED
                         .union(crate::State::ROOTED)
                         .union(crate::State::DISARMED),
-                ),
-            )
-    },
-    EffectDef {
-        per_source: true,
-        ..buff(
-            EffectId::SONG_OF_THE_SIREN_HEALING.0,
-            "modifier_naga_siren_song_of_the_siren_healing",
-        )
-    },
+                ),),
+    buff(EffectId::SONG_OF_THE_SIREN_HEALING.0, "modifier_naga_siren_song_of_the_siren_healing", crate::EffectPolicy {
+    stack: crate::StackPolicy::PerSource,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

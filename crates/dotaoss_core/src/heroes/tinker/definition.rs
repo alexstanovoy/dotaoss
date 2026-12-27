@@ -86,13 +86,56 @@ const ABILITIES: &[AbilityDef] = &[
     EUREKA,
 ];
 const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(EffectId::TINKER_LASER_BLIND.0, "modifier_tinker_laser_blind")
-        .with_stat(stats::laser_blind),
-    dispellable_debuff(EffectId::TINKER_SHRINK_RAY.0, "modifier_tinker_shrink_ray"),
-    fleeting(EffectId::TINKER_REPAIR_BOTS.0, "modifier_tinker_repair_bots"),
-    dispellable_debuff(EffectId::TINKER_WARP_GRENADE.0, "modifier_tinker_warp_grenade")
-        .with_stat(stats::warp_grenade),
-    buff(EffectId::TINKER_REARM.0, "modifier_tinker_rearm"),
+    dispellable_debuff(EffectId::TINKER_LASER_BLIND.0, "modifier_tinker_laser_blind", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::laser_blind),
+    dispellable_debuff(EffectId::TINKER_SHRINK_RAY.0, "modifier_tinker_shrink_ray", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    fleeting(EffectId::TINKER_REPAIR_BOTS.0, "modifier_tinker_repair_bots", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::TINKER_WARP_GRENADE.0, "modifier_tinker_warp_grenade", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::warp_grenade),
+    buff(EffectId::TINKER_REARM.0, "modifier_tinker_rearm", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HeroDef {

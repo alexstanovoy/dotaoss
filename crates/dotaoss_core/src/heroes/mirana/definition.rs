@@ -32,13 +32,46 @@ const ABILITIES: &[AbilityDef] = &[
     MOONLIGHT_SHADOW,
 ];
 const EFFECTS: &[EffectDef] = &[
-    buff(EffectId::MIRANA_LEAP.0, "modifier_mirana_leap")
-        .with_states(crate::StateRow::always(crate::State::PHASED)),
-    fleeting(EffectId::MIRANA_LEAP_BUFF.0, "modifier_mirana_leap_buff")
-        .with_stat(stats::leap_buff),
-    buff(EffectId::MOONLIGHT_SHADOW.0, "modifier_mirana_moonlight_shadow")
-        .with_stat(stats::moonlight_shadow),
-    buff(EffectId::CELESTIAL_QUIVER.0, "modifier_mirana_celestial_quiver"),
+    buff(EffectId::MIRANA_LEAP.0, "modifier_mirana_leap", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(crate::State::PHASED)),
+    fleeting(EffectId::MIRANA_LEAP_BUFF.0, "modifier_mirana_leap_buff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::leap_buff),
+    buff(EffectId::MOONLIGHT_SHADOW.0, "modifier_mirana_moonlight_shadow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::moonlight_shadow),
+    buff(EffectId::CELESTIAL_QUIVER.0, "modifier_mirana_celestial_quiver", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HeroDef {

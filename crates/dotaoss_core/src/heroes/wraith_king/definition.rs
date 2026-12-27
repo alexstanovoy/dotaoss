@@ -60,35 +60,79 @@ const ABILITIES: &[AbilityDef] = &[
     REINCARNATION,
 ];
 const EFFECTS: &[EffectDef] = &[
-    dispellable_debuff(
-            EffectId::WRAITHFIRE_BLAST_DOT.0,
-            "modifier_skeleton_king_hellfire_blast",
-        )
-        .with_stat(stats::wraithfire_blast_dot),
-    gathered(EffectId::BONE_GUARD.0, "modifier_skeleton_king_bone_guard"),
-    buff(EffectId::BONE_GUARD_SUMMON.0, "modifier_skeleton_king_bone_guard_summon"),
+    dispellable_debuff(EffectId::WRAITHFIRE_BLAST_DOT.0, "modifier_skeleton_king_hellfire_blast", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::wraithfire_blast_dot),
+    gathered(EffectId::BONE_GUARD.0, "modifier_skeleton_king_bone_guard", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Endless,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::BONE_GUARD_SUMMON.0, "modifier_skeleton_king_bone_guard_summon", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
     EffectDef {
-        dispellable: true,
-        ..buff(
-                EffectId::WRAITHFIRE_BLAST_SKELETON_BUFF.0,
-                "modifier_skeleton_king_hellfire_blast_skeleton_buff",
-            )
-            .with_stat(stats::wraithfire_blast_skeleton_buff)
-    },
-    EffectDef {
-        resist: crate::Resist::Fixed,
-        ..dispellable_debuff(
-            EffectId::MORTAL_STRIKE_CURSE.0,
-            "modifier_skeleton_king_curse",
-        )
-    },
-    dispellable_debuff(
-            EffectId::REINCARNATE_SLOW.0,
-            "modifier_skeleton_king_reincarnate_slow",
-        )
-        .with_stat(stats::reincarnate_slow),
-    buff(EffectId::WRAITH_DELAY.0, "modifier_skeleton_king_reincarnation_scepter_active")
-        .with_stat(stats::wraith_delay),
+    dispellable: true,
+    ..buff(EffectId::WRAITHFIRE_BLAST_SKELETON_BUFF.0, "modifier_skeleton_king_hellfire_blast_skeleton_buff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_stat(stats::wraithfire_blast_skeleton_buff),
+    dispellable_debuff(EffectId::MORTAL_STRIKE_CURSE.0, "modifier_skeleton_king_curse", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Fixed,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::REINCARNATE_SLOW.0, "modifier_skeleton_king_reincarnate_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::reincarnate_slow),
+    buff(EffectId::WRAITH_DELAY.0, "modifier_skeleton_king_reincarnation_scepter_active", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::wraith_delay),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HeroDef {

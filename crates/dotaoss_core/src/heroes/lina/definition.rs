@@ -52,16 +52,56 @@ const ABILITIES: &[AbilityDef] = &[
     SLOW_BURN,
 ];
 const EFFECTS: &[EffectDef] = &[
-    buff(EffectId::LINA_FIERY_SOUL.0, "modifier_lina_fiery_soul")
-        .with_break_policy(crate::BreakPolicy::SuppressEffect),
-    buff(EffectId::LINA_FLAME_CLOAK.0, "modifier_lina_flame_cloak")
-        .with_stat(stats::flame_cloak),
-    EffectDef {
-        stack: crate::StackPolicy::Multiple,
-        ..debuff(EffectId::LINA_SLOW_BURN.0, "modifier_lina_slow_burn")
-    },
-    debuff(EffectId::LINA_LAGUNA_BLADE.0, "modifier_lina_laguna_blade"),
-    buff(EffectId::LINA_SUPER_CHARGED.0, "modifier_lina_super_charged"),
+    buff(EffectId::LINA_FIERY_SOUL.0, "modifier_lina_fiery_soul", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::SuppressEffect,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::LINA_FLAME_CLOAK.0, "modifier_lina_flame_cloak", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::flame_cloak),
+    debuff(EffectId::LINA_SLOW_BURN.0, "modifier_lina_slow_burn", crate::EffectPolicy {
+    stack: crate::StackPolicy::Multiple,
+    count: crate::Count::Rows,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    debuff(EffectId::LINA_LAGUNA_BLADE.0, "modifier_lina_laguna_blade", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::LINA_SUPER_CHARGED.0, "modifier_lina_super_charged", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HeroDef {

@@ -1306,7 +1306,7 @@ impl World {
         duration_ticks: Option<u32>,
     ) -> u16 {
         let cap = max_stacks.max(1);
-        let per_source = dotaoss_core::effect_def(effect).is_some_and(|e| e.per_source);
+        let per_source = dotaoss_core::effect_def(effect).is_some_and(|e| e.is_per_source());
         let existing = self
             .modifiers
             .get(unit)

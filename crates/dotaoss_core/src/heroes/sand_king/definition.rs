@@ -45,27 +45,78 @@ pub const ABILITIES: &[AbilityDef] = &[
 ];
 pub const EFFECTS: &[EffectDef] = &[
     EffectDef {
-        strong_dispellable: true,
-        ..debuff(EffectId::BURROWSTRIKE_STUN.0, "modifier_sandking_impale")
-            .with_states(crate::StateRow::always(crate::State::STUNNED))
-    },
-    buff(EffectId::SAND_STORM.0, "modifier_sandking_sand_storm")
-        .with_states(crate::StateRow::NONE.after_fade(crate::State::INVISIBLE)),
-    dispellable_debuff(EffectId::SAND_STORM_SLOW.0, "modifier_sandking_sand_storm_slow")
-        .with_stat(stats::sand_storm_slow),
-    dispellable_debuff(
-            EffectId::SCORPION_STRIKE_SLOW.0,
-            "modifier_sand_king_scorpion_strike_slow",
-        )
-        .with_fixed_duration()
-        .with_stat(stats::scorpion_strike_slow),
-    dispellable_debuff(
-        EffectId::CAUSTIC_FINALE_ORB.0,
-        "modifier_sand_king_caustic_finale_orb",
-    ),
-    buff(EffectId::EPICENTER.0, "modifier_sand_king_epicenter"),
-    dispellable_debuff(EffectId::EPICENTER_SLOW.0, "modifier_sand_king_epicenter_slow")
-        .with_stat(stats::epicenter_slow),
+    strong_dispellable: true,
+    ..debuff(EffectId::BURROWSTRIKE_STUN.0, "modifier_sandking_impale", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_states(crate::StateRow::always(crate::State::STUNNED)),
+    buff(EffectId::SAND_STORM.0, "modifier_sandking_sand_storm", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::NONE.after_fade(crate::State::INVISIBLE)),
+    dispellable_debuff(EffectId::SAND_STORM_SLOW.0, "modifier_sandking_sand_storm_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::sand_storm_slow),
+    dispellable_debuff(EffectId::SCORPION_STRIKE_SLOW.0, "modifier_sand_king_scorpion_strike_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Fixed,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::scorpion_strike_slow),
+    dispellable_debuff(EffectId::CAUSTIC_FINALE_ORB.0, "modifier_sand_king_caustic_finale_orb", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::EPICENTER.0, "modifier_sand_king_epicenter", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::EPICENTER_SLOW.0, "modifier_sand_king_epicenter_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::epicenter_slow),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

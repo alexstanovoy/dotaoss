@@ -42,25 +42,76 @@ pub const ABILITIES: &[AbilityDef] = &[
     GOBLINS_GREED,
 ];
 pub const EFFECTS: &[EffectDef] = &[
-    debuff(EffectId::ACID_SPRAY.0, "modifier_alchemist_acid_spray")
-        .with_immunity(crate::ImmunityPolicy::HeldOff)
-        .with_stat(stats::acid_spray),
-    buff(EffectId::UNSTABLE_CONCOCTION_BREW.0, "modifier_alchemist_unstable_concoction")
-        .with_stat(stats::unstable_concoction_brew),
-    dispellable_debuff(
-        EffectId::CORROSIVE_WEAPONRY.0,
-        "modifier_alchemist_corrosive_weaponry_debuff",
-    ),
-    buff(EffectId::BERSERK_POTION.0, "modifier_alchemist_berserk_potion")
-        .with_stat(stats::berserk_potion),
-    buff(EffectId::GOBLINS_GREED.0, "modifier_alchemist_goblins_greed")
-        .with_stat(stats::goblins_greed),
-    EffectDef {
-        inherited_by_illusions: true,
-        ..buff(EffectId::CHEMICAL_RAGE.0, "modifier_alchemist_chemical_rage")
-            .with_stat(stats::chemical_rage)
-    },
-    gathered(EffectId::ALCHEMIST_SCEPTER_SYNTH.0, "modifier_alchemist_scepter_synth"),
+    debuff(EffectId::ACID_SPRAY.0, "modifier_alchemist_acid_spray", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::HeldOff,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::acid_spray),
+    buff(EffectId::UNSTABLE_CONCOCTION_BREW.0, "modifier_alchemist_unstable_concoction", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::unstable_concoction_brew),
+    dispellable_debuff(EffectId::CORROSIVE_WEAPONRY.0, "modifier_alchemist_corrosive_weaponry_debuff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::BERSERK_POTION.0, "modifier_alchemist_berserk_potion", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::berserk_potion),
+    buff(EffectId::GOBLINS_GREED.0, "modifier_alchemist_goblins_greed", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::goblins_greed),
+    buff(EffectId::CHEMICAL_RAGE.0, "modifier_alchemist_chemical_rage", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::Yes,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::chemical_rage),
+    gathered(EffectId::ALCHEMIST_SCEPTER_SYNTH.0, "modifier_alchemist_scepter_synth", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Endless,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO_DEF: HeroDef = HeroDef {
     id: HeroId::ALCHEMIST,

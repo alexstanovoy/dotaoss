@@ -68,32 +68,66 @@ pub const ABILITIES: &[AbilityDef] = &[
     SHADOW_DEMON_MENACE,
 ];
 pub const EFFECTS: &[EffectDef] = &[
-    EffectDef {
-        resist: crate::Resist::Fixed,
-        ..debuff(EffectId::SHADOW_DEMON_DISRUPTION.0, "modifier_shadow_demon_disruption")
-    },
-    dispellable_debuff(
-        EffectId::SHADOW_DEMON_DISSEMINATE.0,
-        "modifier_shadow_demon_disseminate",
-    ),
-    EffectDef {
-        per_source: true,
-        ..debuff(
-            EffectId::SHADOW_DEMON_SHADOW_POISON.0,
-            "modifier_shadow_demon_shadow_poison",
-        )
-    },
-    buff(
-        EffectId::SHADOW_DEMON_DEMONIC_CLEANSE.0,
-        "modifier_shadow_demon_demonic_cleanse",
-    ),
-    debuff(EffectId::SHADOW_DEMON_PURGE_SLOW.0, "modifier_shadow_demon_purge_slow")
-        .with_stat(stats::purge_slow),
-    dispellable_debuff(
-            EffectId::SHADOW_DEMON_MENACE.0,
-            "modifier_shadow_demon_menace_crushed",
-        )
-        .with_stat(stats::menace),
+    debuff(EffectId::SHADOW_DEMON_DISRUPTION.0, "modifier_shadow_demon_disruption", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Fixed,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    dispellable_debuff(EffectId::SHADOW_DEMON_DISSEMINATE.0, "modifier_shadow_demon_disseminate", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    debuff(EffectId::SHADOW_DEMON_SHADOW_POISON.0, "modifier_shadow_demon_shadow_poison", crate::EffectPolicy {
+    stack: crate::StackPolicy::PerSource,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::SHADOW_DEMON_DEMONIC_CLEANSE.0, "modifier_shadow_demon_demonic_cleanse", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    debuff(EffectId::SHADOW_DEMON_PURGE_SLOW.0, "modifier_shadow_demon_purge_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::purge_slow),
+    dispellable_debuff(EffectId::SHADOW_DEMON_MENACE.0, "modifier_shadow_demon_menace_crushed", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::menace),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

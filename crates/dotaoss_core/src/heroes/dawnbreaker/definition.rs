@@ -63,37 +63,82 @@ const ABILITIES: &[AbilityDef] = &[
     BREAK_OF_DAWN,
 ];
 const EFFECTS: &[EffectDef] = &[
-    buff(EffectId::STARBREAKER_CASTER.0, "modifier_dawnbreaker_fire_wreath_caster")
-        .with_stat(stats::starbreaker_caster)
-        .with_states(StateRow::always(State::DISARMED.union(State::PHASED))),
-    dispellable_debuff(
-            EffectId::STARBREAKER_SLOW.0,
-            "modifier_dawnbreaker_fire_wreath_slow",
-        )
-        .with_stat(stats::starbreaker_slow),
+    buff(EffectId::STARBREAKER_CASTER.0, "modifier_dawnbreaker_fire_wreath_caster", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::starbreaker_caster).with_states(StateRow::always(State::DISARMED.union(State::PHASED))),
+    dispellable_debuff(EffectId::STARBREAKER_SLOW.0, "modifier_dawnbreaker_fire_wreath_slow", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::starbreaker_slow),
     EffectDef {
-        strong_dispellable: true,
-        ..debuff(
-                EffectId::STARBREAKER_SMASH_STUN.0,
-                "modifier_dawnbreaker_fire_wreath_smash_stun",
-            )
-            .with_states(StateRow::always(State::STUNNED))
-    },
+    strong_dispellable: true,
+    ..debuff(EffectId::STARBREAKER_SMASH_STUN.0, "modifier_dawnbreaker_fire_wreath_smash_stun", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_states(StateRow::always(State::STUNNED)),
     EffectDef {
-        dynamic_allegiance: true,
-        ..dispellable_debuff(
-            EffectId::CELESTIAL_HAMMER_BURN.0,
-            "modifier_dawnbreaker_converge",
-        )
-    }
-        .with_stat(stats::celestial_hammer_burn)
-        .with_tick_schedule(crate::TickSchedule::ImmediateNoFinal),
-    buff(EffectId::LUMINOSITY_BUFF.0, "modifier_dawnbreaker_luminosity_attack_buff"),
-    buff(EffectId::BREAK_OF_DAWN.0, "modifier_dawnbreaker_break_of_dawn")
-        .with_stat(stats::break_of_dawn),
-    buff(EffectId::SOLAR_GUARDIAN_AIR.0, "modifier_dawnbreaker_solar_guardian_air_time")
-        .with_states(
-            StateRow::always(
+    dynamic_allegiance: true,
+    ..dispellable_debuff(EffectId::CELESTIAL_HAMMER_BURN.0, "modifier_dawnbreaker_converge", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::ImmediateNoFinal,
+})
+}.with_stat(stats::celestial_hammer_burn),
+    buff(EffectId::LUMINOSITY_BUFF.0, "modifier_dawnbreaker_luminosity_attack_buff", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
+    buff(EffectId::BREAK_OF_DAWN.0, "modifier_dawnbreaker_break_of_dawn", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::break_of_dawn),
+    buff(EffectId::SOLAR_GUARDIAN_AIR.0, "modifier_dawnbreaker_solar_guardian_air_time", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(StateRow::always(
                 State::DEBUFF_IMMUNE
                     .union(State::MUTED)
                     .union(State::SILENCED)
@@ -104,16 +149,20 @@ const EFFECTS: &[EffectDef] = &[
                     .union(State::HIDDEN_BODY)
                     .union(State::CONCEALED)
                     .union(State::TRUESIGHT_IMMUNE),
-            ),
-        ),
+            ),),
     EffectDef {
-        strong_dispellable: true,
-        ..debuff(
-                EffectId::SOLAR_GUARDIAN_STUN.0,
-                "modifier_dawnbreaker_solar_guardian_disable",
-            )
-            .with_states(StateRow::always(State::STUNNED))
-    },
+    strong_dispellable: true,
+    ..debuff(EffectId::SOLAR_GUARDIAN_STUN.0, "modifier_dawnbreaker_solar_guardian_disable", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+}.with_states(StateRow::always(State::STUNNED)),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HeroDef {
