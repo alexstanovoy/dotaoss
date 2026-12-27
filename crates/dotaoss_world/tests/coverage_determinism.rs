@@ -33,9 +33,9 @@ use dotaoss_core::{
 };
 use dotaoss_proto::{
     AbilityId, AbilitySlot, Aim, Attribute, Cheat, EffectId, EntityId, EventKind, Fixed, HeroId,
-    ItemId, ItemSlot, Order, OutgoingOrder, Pick, PlayerView, RulePreset, RuneKind, SlotId,
-    TalentSlot, Target, Team, TickMode, UnitActionPhase, UnitKind, UnitView, Vec2, WorldView,
-    encode_frame_to_vec,
+    ItemId, ItemSlot, Order, OutgoingOrder, Pick, PlayerView, RulePreset, RuneKind, SideFacts,
+    SlotId, TalentSlot, Target, Team, TickMode, UnitActionPhase, UnitKind, UnitView, Vec2,
+    WorldView, encode_frame_to_vec,
 };
 use dotaoss_world::chat::SeatChat;
 use dotaoss_world::{
@@ -49,7 +49,41 @@ const HERO_HASH_BUCKETS: usize = 16;
 const HERO_SLICE_MAX_TICKS: u32 = 3000;
 const OBJECTIVES_MAX_TICKS: u32 = 5500;
 const BASE_HERO_SLICE_SEED: u64 = 0x0000_C0DE_0001_0000;
+const BASE_KIT_SLICE_SEED: u64 = 0x0000_C0DE_0002_0000;
 const OBJECTIVES_SEED: u64 = 0x0000_C0DE_0001_9999;
+
+/// Alphabetical hero kit buckets (`kit01`..`kit10`) matching `tools/recut/` (`crates/kits/dotaoss_kit01..10`).
+const KIT_BUCKETS: [(&str, &str, &str); 10] = [
+    ("kit01", "abaddon", "bounty_hunter"),
+    ("kit02", "brewmaster", "dazzle"),
+    ("kit03", "death_prophet", "furion"),
+    ("kit04", "grimstroke", "kunkka"),
+    ("kit05", "largo", "mars"),
+    ("kit06", "medusa", "oracle"),
+    ("kit07", "pangolier", "ringmaster"),
+    ("kit08", "rubick", "spirit_breaker"),
+    ("kit09", "storm_spirit", "ursa"),
+    ("kit10", "vengefulspirit", "zeus"),
+];
+
+fn hero_module_name(hero_key: &str) -> &str {
+    match hero_key {
+        "npc_dota_hero_necrolyte" => "necrophos",
+        "npc_dota_hero_queenofpain" => "queen_of_pain",
+        "npc_dota_hero_nevermore" => "shadow_fiend",
+        "npc_dota_hero_skeleton_king" => "wraith_king",
+        "npc_dota_hero_zuus" => "zeus",
+        other => other.strip_prefix("npc_dota_hero_").unwrap_or(other),
+    }
+}
+
+fn kit_name_for_hero_key(hero_key: &str) -> Option<&'static str> {
+    let module = hero_module_name(hero_key);
+    KIT_BUCKETS
+        .iter()
+        .find(|&&(_, first, last)| module >= first && module <= last)
+        .map(|&(name, _, _)| name)
+}
 
 const TAPE_MAGIC: &[u8; 8] = b"DWTAPE01";
 const TAPE_VERSION: u32 = 1;
@@ -94,6 +128,16 @@ fn fnv_key(key: &str) -> u64 {
 
 fn fmt_hex_u64(v: u64) -> String {
     format!("0x{v:016x}")
+}
+
+fn fmt_rust_hex_u64(v: u64) -> String {
+    format!(
+        "0x{:04x}_{:04x}_{:04x}_{:04x}",
+        (v >> 48) & 0xffff,
+        (v >> 32) & 0xffff,
+        (v >> 16) & 0xffff,
+        v & 0xffff
+    )
 }
 
 fn parse_hex_u64(raw: &str) -> Result<u64, String> {
@@ -158,6 +202,66 @@ fn fold_order(hash: &mut u64, tick: u32, seat: SlotId, order: &OutgoingOrder) {
     let encoded = encode_frame_to_vec(&order.clone().message()).expect("encode OutgoingOrder");
     fnv_update(hash, &(encoded.len() as u32).to_le_bytes());
     fnv_update(hash, &encoded);
+}
+
+/// Folds the observable spectator `WorldView` and `SideFacts` (illusion owners & enemy ability
+/// bars) at `tick` into the behavioral view fingerprint. Completely independent of internal
+/// `World::hash()` / ECS storage layout.
+fn fold_view_hash(hash: &mut u64, tick: u32, view: &WorldView, side_facts: &SideFacts) {
+    fnv_update(hash, &tick.to_le_bytes());
+    let encoded = encode_frame_to_vec(view).expect("encode WorldView");
+    fnv_update(hash, &(encoded.len() as u32).to_le_bytes());
+    fnv_update(hash, &encoded);
+    let encoded_facts = encode_frame_to_vec(side_facts).expect("encode SideFacts");
+    fnv_update(hash, &(encoded_facts.len() as u32).to_le_bytes());
+    fnv_update(hash, &encoded_facts);
+}
+
+/// Folds the observable tick events at `tick` into the behavioral events fingerprint.
+/// Completely independent of internal `World::hash()` / ECS storage layout.
+fn fold_events_hash(hash: &mut u64, tick: u32, events: &[EventKind]) {
+    fnv_update(hash, &tick.to_le_bytes());
+    let encoded = encode_frame_to_vec(events).expect("encode EventKind slice");
+    fnv_update(hash, &(encoded.len() as u32).to_le_bytes());
+    fnv_update(hash, &encoded);
+}
+
+fn aggregate_behavioral_hash(outcomes: &[PinRunOutcome]) -> u64 {
+    let mut h = FNV_OFFSET;
+    fnv_update(&mut h, b"coverage-behavioral-agg-v1");
+    for o in outcomes {
+        fnv_update(&mut h, o.name.as_bytes());
+        fnv_update(&mut h, &[0]);
+        fnv_update(&mut h, &o.final_view_hash.to_le_bytes());
+        fnv_update(&mut h, &o.final_events_hash.to_le_bytes());
+    }
+    h
+}
+
+fn aggregate_kit_pins_hash(outcomes: &[PinRunOutcome]) -> u64 {
+    let mut h = FNV_OFFSET;
+    fnv_update(&mut h, b"coverage-kit-pins-agg-v1");
+    for o in outcomes {
+        fnv_update(&mut h, o.name.as_bytes());
+        fnv_update(&mut h, &[0]);
+        fnv_update(&mut h, &o.final_tick.to_le_bytes());
+        fnv_update(&mut h, &o.final_world_hash.to_le_bytes());
+        fnv_update(&mut h, &o.final_orders_hash.to_le_bytes());
+        fnv_update(&mut h, &o.final_view_hash.to_le_bytes());
+        fnv_update(&mut h, &o.final_events_hash.to_le_bytes());
+    }
+    h
+}
+
+fn format_behavioral_pin_entry(name: &str, view_hash: u64, events_hash: u64) -> String {
+    let vh = fmt_rust_hex_u64(view_hash);
+    let eh = fmt_rust_hex_u64(events_hash);
+    let single = format!("    ({name:?}, {vh}, {eh}),");
+    if single.len() <= 64 {
+        single
+    } else {
+        format!("    (\n        {name:?},\n        {vh},\n        {eh},\n    ),")
+    }
 }
 
 fn aggregate_pins_hash(pins: &[PinManifestEntry]) -> u64 {
@@ -492,6 +596,8 @@ struct PinRunOutcome {
     final_tick: u32,
     final_world_hash: u64,
     final_orders_hash: u64,
+    final_view_hash: u64,
+    final_events_hash: u64,
     total_orders: u64,
     checkpoints: Vec<PinCheckpoint>,
     tape: Vec<(u64, u64)>,
@@ -608,6 +714,8 @@ struct MatchDriver<'a> {
     seqs: [u32; 10],
     pending_orders: Vec<(SlotId, OutgoingOrder)>,
     orders_hash: u64,
+    view_hash: u64,
+    events_hash: u64,
     total_orders: u64,
     opts: RunOptions<'a>,
     tape: Vec<(u64, u64)>,
@@ -661,8 +769,12 @@ impl<'a> MatchDriver<'a> {
 
         let mut home_spots = [Vec2::from_ints(2440, 2944); 10];
         let mut cov = CoverageSets::default();
+        let mut view_hash = FNV_OFFSET;
+        let mut events_hash = FNV_OFFSET;
         let open_summary = {
             let rec = game.record();
+            fold_view_hash(&mut view_hash, 1, &rec.view, &rec.side_facts);
+            fold_events_hash(&mut events_hash, 1, &rec.events);
             for p in &rec.view.players {
                 if let Some(uid) = p.unit {
                     cov.heroes_spawned.insert(p.hero);
@@ -684,6 +796,8 @@ impl<'a> MatchDriver<'a> {
             seqs: [0; 10],
             pending_orders: Vec::new(),
             orders_hash: FNV_OFFSET,
+            view_hash,
+            events_hash,
             total_orders: 0,
             opts,
             tape: Vec::with_capacity(512),
@@ -1071,6 +1185,8 @@ impl<'a> MatchDriver<'a> {
         let (events, world_summary) = {
             let rec = self.game.record();
             let view = &rec.view;
+            fold_view_hash(&mut self.view_hash, tick, view, &rec.side_facts);
+            fold_events_hash(&mut self.events_hash, tick, &rec.events);
             let events: Vec<EventKind> = rec.events.clone();
 
             // Attribute genuine orders, item uses, casts, attacks, neutrals, and gameplay items.
@@ -1197,6 +1313,8 @@ impl<'a> MatchDriver<'a> {
             final_tick: self.game.tick().index(),
             final_world_hash,
             final_orders_hash,
+            final_view_hash: self.view_hash,
+            final_events_hash: self.events_hash,
             total_orders: self.total_orders,
             checkpoints: self.checkpoints,
             tape: self.tape,
@@ -4914,16 +5032,383 @@ fn assert_runs_bit_exact(a: &PinRunOutcome, b: &PinRunOutcome) -> Result<(), Str
     if a.final_tick != b.final_tick
         || a.final_world_hash != b.final_world_hash
         || a.final_orders_hash != b.final_orders_hash
+        || a.final_view_hash != b.final_view_hash
+        || a.final_events_hash != b.final_events_hash
         || a.tape != b.tape
     {
         let (tw, to) = first_divergent_ticks(&a.tape, &b.tape);
         return Err(format!(
-            "self-determinism failure on pin {}: world={tw:?} orders={to:?}",
-            a.name
+            "self-determinism failure on pin {}: world={tw:?} orders={to:?} view=({} vs {}) events=({} vs {})",
+            a.name,
+            fmt_hex_u64(a.final_view_hash),
+            fmt_hex_u64(b.final_view_hash),
+            fmt_hex_u64(a.final_events_hash),
+            fmt_hex_u64(b.final_events_hash),
         ));
     }
     Ok(())
 }
+
+// ---------------------------------------------------------------------------
+// Second behavioral fingerprint (view + events) & per-kit pin grouping (`kit01`..`kit10`)
+// ---------------------------------------------------------------------------
+
+struct KitSliceSpec {
+    kit: &'static str,
+    name: String,
+    seed: u64,
+    heroes: [HeroId; 10],
+}
+
+#[derive(Clone, Copy)]
+struct KitPin {
+    kit: &'static str,
+    name: &'static str,
+    final_tick: u32,
+    world_hash: u64,
+    orders_hash: u64,
+    view_hash: u64,
+    events_hash: u64,
+}
+
+fn build_kit_slice_specs() -> Vec<KitSliceSpec> {
+    let mut by_kit: BTreeMap<&'static str, Vec<(HeroId, &'static str)>> = BTreeMap::new();
+    for (i, h) in HEROES.iter().enumerate() {
+        let kit = kit_name_for_hero_key(h.key)
+            .unwrap_or_else(|| panic!("hero {} does not map to any kit01..kit10 bucket", h.key));
+        by_kit
+            .entry(kit)
+            .or_default()
+            .push((HeroId(i as u16), h.key));
+    }
+    let mut specs = Vec::with_capacity(KIT_BUCKETS.len() * 2);
+    for (kit_idx, &(kit, _, _)) in KIT_BUCKETS.iter().enumerate() {
+        let list = by_kit
+            .get_mut(kit)
+            .unwrap_or_else(|| panic!("missing heroes for {kit}"));
+        list.sort_by_key(|&(_, key)| hero_module_name(key));
+        let ids: Vec<HeroId> = list.iter().map(|&(id, _)| id).collect();
+        assert!(
+            ids.len() >= 10,
+            "{kit} must contain at least 10 distinct heroes, found {}",
+            ids.len()
+        );
+        let first_ten: [HeroId; 10] = ids[..10].try_into().expect("10 heroes");
+        let second_ten: [HeroId; 10] = if ids.len() > 10 {
+            pad_to_ten(ids[10..].to_vec(), &ids)
+        } else {
+            let mut rotated = Vec::with_capacity(10);
+            rotated.extend_from_slice(&ids[5..10]);
+            rotated.extend_from_slice(&ids[0..5]);
+            rotated.try_into().expect("10 rotated heroes")
+        };
+        specs.push(KitSliceSpec {
+            kit,
+            name: format!("{kit}_a"),
+            seed: BASE_KIT_SLICE_SEED + (kit_idx as u64) * 2,
+            heroes: first_ten,
+        });
+        specs.push(KitSliceSpec {
+            kit,
+            name: format!("{kit}_b"),
+            seed: BASE_KIT_SLICE_SEED + (kit_idx as u64) * 2 + 1,
+            heroes: second_ten,
+        });
+    }
+    specs
+}
+
+fn run_kit_slice(spec: &KitSliceSpec) -> PinRunOutcome {
+    let opts = RunOptions {
+        checkpoint_interval: 0,
+        expected_tape: None,
+        dump_tick: None,
+        stop_after_dump: false,
+    };
+    let mut d = MatchDriver::new(
+        &spec.name,
+        spec.seed,
+        HERO_SLICE_MAX_TICKS,
+        spec.heroes,
+        opts,
+    );
+    level_and_learn_slice(&mut d, spec.heroes);
+    run_cast_drill(&mut d, spec.heroes);
+    run_movement_and_skirmish(&mut d, spec.heroes);
+    d.finish()
+}
+
+fn run_kit_slices_parallel(specs: &[KitSliceSpec]) -> Vec<PinRunOutcome> {
+    let worker_cap = std::env::var("RUST_TEST_THREADS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|&n| n > 0)
+        .unwrap_or_else(|| {
+            std::thread::available_parallelism()
+                .map(usize::from)
+                .unwrap_or(1)
+        });
+    let workers = specs.len().min(worker_cap);
+    if workers <= 1 {
+        return specs.iter().map(run_kit_slice).collect();
+    }
+    let next = AtomicUsize::new(0);
+    let results: Vec<std::sync::Mutex<Option<std::thread::Result<PinRunOutcome>>>> = (0..specs
+        .len())
+        .map(|_| std::sync::Mutex::new(None))
+        .collect();
+    let drain = || loop {
+        let idx = next.fetch_add(1, Ordering::Relaxed);
+        if idx >= specs.len() {
+            break;
+        }
+        let out =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_kit_slice(&specs[idx])));
+        *results[idx].lock().expect("kit result lock") = Some(out);
+    };
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = (1..workers).map(|_| scope.spawn(drain)).collect();
+        drain();
+        for h in handles {
+            if let Err(payload) = h.join() {
+                std::panic::resume_unwind(payload);
+            }
+        }
+    });
+    results
+        .into_iter()
+        .map(|slot| {
+            match slot
+                .into_inner()
+                .expect("kit result lock")
+                .expect("every kit slice ran")
+            {
+                Ok(o) => o,
+                Err(payload) => std::panic::resume_unwind(payload),
+            }
+        })
+        .collect()
+}
+
+/// Second behavioral fingerprint `(name, final_view_hash, final_events_hash)` for the 18
+/// full-coverage matches. Independent of internal `StateHash` / ECS layout.
+const COVERAGE_BEHAVIORAL_PINS: &[(&str, u64, u64)] = &[
+    // BEGIN_COVERAGE_BEHAVIORAL_PINS
+    ("heroes_00", 0x319c_9575_4b7a_3ad2, 0x71c8_2db8_52da_bf34),
+    ("heroes_01", 0x1667_effc_6cac_5302, 0x5a4a_b6d0_f7ed_d87f),
+    ("heroes_02", 0xd3dd_9960_c908_c4c2, 0x6271_fc1c_2474_14e1),
+    ("heroes_03", 0xcc73_735f_1563_2dd3, 0xb4bb_a2c1_62bd_8c85),
+    ("heroes_04", 0x266b_ac41_b2e8_0470, 0x5366_08e7_923b_b675),
+    ("heroes_05", 0x7df9_6269_1c8d_9702, 0x5005_0185_3874_df1c),
+    ("heroes_06", 0x3f01_7563_6b60_e339, 0x2c1f_9967_511b_5260),
+    ("heroes_07", 0x637b_95aa_bfd1_cc3f, 0x1603_e855_1547_ec5d),
+    ("heroes_08", 0x7da2_51d2_b533_03b7, 0x6c92_7b29_f456_c5f8),
+    ("heroes_09", 0xcf57_58ba_2cc7_ec6e, 0x3937_3b5c_9053_152a),
+    ("heroes_10", 0xe1a6_cc61_817a_0848, 0x3984_baba_6edc_f957),
+    ("heroes_11", 0x9498_d33e_c39f_163e, 0x83cb_d21b_8ff0_e278),
+    ("heroes_12", 0x60f1_bece_462f_7019, 0x2ae8_dd36_859b_ee64),
+    ("heroes_13", 0x79f5_2a88_c68d_4e5c, 0xac8f_d5a2_bd36_a187),
+    ("heroes_14", 0x7df4_c54f_e6bc_ce9e, 0xe862_36ec_2d6e_8ad4),
+    ("heroes_15", 0x963f_6008_1df8_6140, 0x5b87_5f92_833d_a4b4),
+    (
+        "heroes_overflow_00",
+        0xadd0_4c5f_6108_9494,
+        0xf51c_c38b_9376_d29e,
+    ),
+    (
+        "objectives_all",
+        0x8280_c64d_780f_925b,
+        0xad83_672d_16ea_9de9,
+    ),
+    // END_COVERAGE_BEHAVIORAL_PINS
+];
+
+/// Per-kit coverage pins (`kit01_a`..`kit10_b`): 20 isolated hero matches covering 128/128 heroes
+/// with zero cross-kit hero mixing, recording both `StateHash` and behavioral `(view, events)` hashes.
+const KIT_COVERAGE_PINS: &[KitPin] = &[
+    // BEGIN_KIT_COVERAGE_PINS
+    KitPin {
+        kit: "kit01",
+        name: "kit01_a",
+        final_tick: 139,
+        world_hash: 0x7274_3c0a_35ce_da81,
+        orders_hash: 0x6dcd_47ee_307d_2104,
+        view_hash: 0x7558_0323_08b2_0bda,
+        events_hash: 0x747b_5988_88a4_24e7,
+    },
+    KitPin {
+        kit: "kit01",
+        name: "kit01_b",
+        final_tick: 151,
+        world_hash: 0x2208_f879_daba_02b6,
+        orders_hash: 0xdbbe_5573_11cf_5d36,
+        view_hash: 0xe516_8435_b936_5744,
+        events_hash: 0xfa49_f2e9_a559_4064,
+    },
+    KitPin {
+        kit: "kit02",
+        name: "kit02_a",
+        final_tick: 158,
+        world_hash: 0x1442_ee16_2821_783a,
+        orders_hash: 0x32b6_2fa7_2747_96db,
+        view_hash: 0x1888_f071_2760_1853,
+        events_hash: 0xf54e_de82_f9a7_4bf9,
+    },
+    KitPin {
+        kit: "kit02",
+        name: "kit02_b",
+        final_tick: 153,
+        world_hash: 0x5b1f_0a6a_87f2_9c37,
+        orders_hash: 0x4585_5280_45c5_8a34,
+        view_hash: 0xf174_c59d_33e6_111f,
+        events_hash: 0x1820_e284_1e45_6e63,
+    },
+    KitPin {
+        kit: "kit03",
+        name: "kit03_a",
+        final_tick: 257,
+        world_hash: 0xe167_b759_fd3f_0d26,
+        orders_hash: 0x0b07_f6bf_1e6a_42ea,
+        view_hash: 0x796c_37d2_2dcf_9407,
+        events_hash: 0xe891_77d9_bf1b_e880,
+    },
+    KitPin {
+        kit: "kit03",
+        name: "kit03_b",
+        final_tick: 155,
+        world_hash: 0xa1f6_7ef6_e24c_071e,
+        orders_hash: 0x401e_3c6f_9bbb_d6a6,
+        view_hash: 0x44c2_a647_0b21_e73c,
+        events_hash: 0x80b9_8c8b_a2ef_29ae,
+    },
+    KitPin {
+        kit: "kit04",
+        name: "kit04_a",
+        final_tick: 145,
+        world_hash: 0xe443_9248_2f77_c5fd,
+        orders_hash: 0x11ba_05da_d92b_ea30,
+        view_hash: 0x84b0_13e8_e8a0_90cb,
+        events_hash: 0x22aa_9e93_d40a_9a98,
+    },
+    KitPin {
+        kit: "kit04",
+        name: "kit04_b",
+        final_tick: 146,
+        world_hash: 0x4f77_4427_11dc_aad3,
+        orders_hash: 0x9568_5e4d_04d6_2c87,
+        view_hash: 0x9e95_23f7_7ba3_7308,
+        events_hash: 0xf5db_b7ae_b063_8820,
+    },
+    KitPin {
+        kit: "kit05",
+        name: "kit05_a",
+        final_tick: 235,
+        world_hash: 0xc7ef_d541_2775_dc7a,
+        orders_hash: 0x8518_e8bb_da79_b129,
+        view_hash: 0x2bb5_2b74_d976_3d83,
+        events_hash: 0x1637_5fd1_7175_76b4,
+    },
+    KitPin {
+        kit: "kit05",
+        name: "kit05_b",
+        final_tick: 159,
+        world_hash: 0x7bae_f202_1e01_df07,
+        orders_hash: 0x0bb7_d091_b73e_7e08,
+        view_hash: 0x6c91_13cf_3623_31b4,
+        events_hash: 0xd7d2_bf81_217c_054b,
+    },
+    KitPin {
+        kit: "kit06",
+        name: "kit06_a",
+        final_tick: 138,
+        world_hash: 0xf32c_04d3_cdc2_9cb1,
+        orders_hash: 0xba93_511e_ddd6_49bb,
+        view_hash: 0xcf1e_14fc_8344_74ee,
+        events_hash: 0xeaf9_ffbc_10ab_a5b0,
+    },
+    KitPin {
+        kit: "kit06",
+        name: "kit06_b",
+        final_tick: 161,
+        world_hash: 0x8980_a7b9_1722_d346,
+        orders_hash: 0x03ef_083e_0db7_b77a,
+        view_hash: 0x448b_07ed_7bf3_1446,
+        events_hash: 0x1f2c_51bb_24fa_7ebb,
+    },
+    KitPin {
+        kit: "kit07",
+        name: "kit07_a",
+        final_tick: 135,
+        world_hash: 0x4c4b_5309_361c_c177,
+        orders_hash: 0xb0cd_5c67_3780_f2f2,
+        view_hash: 0xfb09_9364_be4e_72d5,
+        events_hash: 0x318f_01a7_954b_b26b,
+    },
+    KitPin {
+        kit: "kit07",
+        name: "kit07_b",
+        final_tick: 244,
+        world_hash: 0x23c1_d947_7469_d116,
+        orders_hash: 0x2d0e_6b17_8c65_d11d,
+        view_hash: 0x5d66_ef23_1502_0a4b,
+        events_hash: 0x206e_69ff_6b39_704b,
+    },
+    KitPin {
+        kit: "kit08",
+        name: "kit08_a",
+        final_tick: 142,
+        world_hash: 0xb09e_44e9_7cae_fb32,
+        orders_hash: 0x868b_4cd8_1d84_4734,
+        view_hash: 0x3dff_7bcd_da34_2090,
+        events_hash: 0x9bf0_59f2_05cd_1823,
+    },
+    KitPin {
+        kit: "kit08",
+        name: "kit08_b",
+        final_tick: 142,
+        world_hash: 0xd3fd_8554_318a_5a4a,
+        orders_hash: 0xb1e5_56a0_ea00_0629,
+        view_hash: 0x6e90_c88a_3a82_7c27,
+        events_hash: 0xc1d7_c71d_238b_acb9,
+    },
+    KitPin {
+        kit: "kit09",
+        name: "kit09_a",
+        final_tick: 138,
+        world_hash: 0x1b55_06ba_0bb0_1db3,
+        orders_hash: 0xb499_a20f_86fd_82ef,
+        view_hash: 0x52a0_e6a9_912a_737e,
+        events_hash: 0xbf58_3772_eb2d_8fad,
+    },
+    KitPin {
+        kit: "kit09",
+        name: "kit09_b",
+        final_tick: 234,
+        world_hash: 0xc144_2afd_cfff_1fd5,
+        orders_hash: 0x19a2_ae56_00f8_ec6c,
+        view_hash: 0x6156_45e1_8439_ee08,
+        events_hash: 0x9aa4_6042_ae9d_3d05,
+    },
+    KitPin {
+        kit: "kit10",
+        name: "kit10_a",
+        final_tick: 135,
+        world_hash: 0x2fd7_6f7a_afd2_8d4b,
+        orders_hash: 0xa357_632f_d9bd_1942,
+        view_hash: 0xeaab_76b0_87da_3f99,
+        events_hash: 0xcfcd_9029_92c2_c433,
+    },
+    KitPin {
+        kit: "kit10",
+        name: "kit10_b",
+        final_tick: 136,
+        world_hash: 0x72db_060f_7ab7_1f86,
+        orders_hash: 0x3879_d767_5b9a_5f0e,
+        view_hash: 0x01f6_c950_fb05_36c0,
+        events_hash: 0x7c10_cec3_a5f4_a42a,
+    },
+    // END_KIT_COVERAGE_PINS
+];
 
 // ---------------------------------------------------------------------------
 // Standard-gate entrypoint (`tools/gate`: group game_determinism, or `tools/pins.py`)
@@ -4950,6 +5435,8 @@ fn full_coverage_determinism_pins() {
         .filter(|v| !v.is_empty())
         .map(|v| v.parse::<u32>().expect("DOTAOSS_COVERAGE_DUMP_TICK u32"));
     let stop_after_dump = std::env::var("DOTAOSS_COVERAGE_STOP_AFTER_DUMP").as_deref() == Ok("1");
+    let behavioral_only = std::env::var("DOTAOSS_COVERAGE_BEHAVIORAL_ONLY").as_deref() == Ok("1");
+    let print_behavioral = std::env::var("DOTAOSS_PRINT_BEHAVIORAL_PINS").as_deref() == Ok("1");
 
     // P2-6 & P2-D: In strict verify mode (standard gate & extended gate), refuse every filter,
     // record, or early-stop override so verification is unconditionally fail-closed.
@@ -4965,6 +5452,14 @@ fn full_coverage_determinism_pins() {
         assert!(
             !stop_after_dump,
             "DOTAOSS_COVERAGE_STOP_AFTER_DUMP=1 is forbidden when DOTAOSS_COVERAGE_VERIFY=1"
+        );
+        assert!(
+            !behavioral_only,
+            "DOTAOSS_COVERAGE_BEHAVIORAL_ONLY=1 is forbidden when DOTAOSS_COVERAGE_VERIFY=1"
+        );
+        assert!(
+            !print_behavioral,
+            "DOTAOSS_PRINT_BEHAVIORAL_PINS=1 is forbidden when DOTAOSS_COVERAGE_VERIFY=1"
         );
     }
     if stop_after_dump {
@@ -5037,6 +5532,14 @@ fn full_coverage_determinism_pins() {
             doc.coverage.retired_items_count,
             doc.coverage.objectives_count,
         );
+        println!("BEGIN_BEHAVIORAL_PINS");
+        for o in &run1 {
+            println!(
+                "{}",
+                format_behavioral_pin_entry(&o.name, o.final_view_hash, o.final_events_hash)
+            );
+        }
+        println!("END_BEHAVIORAL_PINS");
         println!("COVERAGE-PINS-RECORDED {agg_hash}");
         return;
     }
@@ -5066,34 +5569,81 @@ fn full_coverage_determinism_pins() {
     let mut failures = Vec::new();
     for o in &outcomes {
         println!(
-            "coverage_pin [verify] {:<18} ticks={:<4} orders={:<4} world={} orders_hash={}",
+            "coverage_pin [verify] {:<18} ticks={:<4} orders={:<4} world={} orders_hash={} view={} events={}",
             o.name,
             o.final_tick,
             o.total_orders,
             fmt_hex_u64(o.final_world_hash),
-            fmt_hex_u64(o.final_orders_hash)
+            fmt_hex_u64(o.final_orders_hash),
+            fmt_hex_u64(o.final_view_hash),
+            fmt_hex_u64(o.final_events_hash),
         );
-        let Some(exp_pin) = doc.pins.iter().find(|p| p.name == o.name) else {
-            failures.push(format!("pin {} missing from committed manifest", o.name));
-            continue;
-        };
-        let (exp_tape, tape_warn) = tape_info.get(&o.name).map_or((None, None), |info| {
-            (info.entries.as_deref(), info.warning.as_deref())
-        });
-        if let Err(report) = verify_pin_outcome(exp_pin, o, exp_tape, tape_warn) {
-            failures.push(report);
+        if !behavioral_only {
+            let Some(exp_pin) = doc.pins.iter().find(|p| p.name == o.name) else {
+                failures.push(format!("pin {} missing from committed manifest", o.name));
+                continue;
+            };
+            let (exp_tape, tape_warn) = tape_info.get(&o.name).map_or((None, None), |info| {
+                (info.entries.as_deref(), info.warning.as_deref())
+            });
+            if let Err(report) = verify_pin_outcome(exp_pin, o, exp_tape, tape_warn) {
+                failures.push(report);
+            }
         }
+        if !print_behavioral {
+            match COVERAGE_BEHAVIORAL_PINS
+                .iter()
+                .find(|&&(name, _, _)| name == o.name)
+            {
+                None => failures.push(format!(
+                    "behavioral pin missing for {} (view={}, events={})",
+                    o.name,
+                    fmt_hex_u64(o.final_view_hash),
+                    fmt_hex_u64(o.final_events_hash)
+                )),
+                Some(&(_, exp_view, exp_events)) => {
+                    if o.final_view_hash != exp_view || o.final_events_hash != exp_events {
+                        failures.push(format!(
+                            "BEHAVIORAL FINGERPRINT CHANGED for {}: view {} -> {}, events {} -> {}",
+                            o.name,
+                            fmt_hex_u64(exp_view),
+                            fmt_hex_u64(o.final_view_hash),
+                            fmt_hex_u64(exp_events),
+                            fmt_hex_u64(o.final_events_hash),
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    if print_behavioral {
+        println!("BEGIN_BEHAVIORAL_PINS");
+        for o in &outcomes {
+            println!(
+                "{}",
+                format_behavioral_pin_entry(&o.name, o.final_view_hash, o.final_events_hash)
+            );
+        }
+        println!("END_BEHAVIORAL_PINS");
     }
     if !failures.is_empty() {
         panic!("{}", failures.join("\n"));
     }
 
     if let Some(single) = pin_filter {
-        println!(
-            "COVERAGE-PIN-VERIFIED {} {}",
-            single,
-            fmt_hex_u64(outcomes[0].final_world_hash)
-        );
+        if behavioral_only {
+            println!(
+                "COVERAGE-BEHAVIORAL-PIN-VERIFIED {} {}",
+                single,
+                fmt_hex_u64(outcomes[0].final_view_hash)
+            );
+        } else {
+            println!(
+                "COVERAGE-PIN-VERIFIED {} {}",
+                single,
+                fmt_hex_u64(outcomes[0].final_world_hash)
+            );
+        }
         return;
     }
 
@@ -5128,7 +5678,6 @@ fn full_coverage_determinism_pins() {
     assert_runs_bit_exact(obj_outcome, &rerun_obj)
         .expect("objectives_all bit-exact self-determinism");
 
-    let agg_hash = fmt_hex_u64(aggregate_pins_hash(&doc.pins));
     println!(
         "coverage_summary heroes={}/{} cast={}/{} bought={}/{} used={} neutral_artifacts={} neutral_enchantments={} gameplay_items={} legacy_items={} retired={} objectives={}",
         cov.heroes_count,
@@ -5145,7 +5694,173 @@ fn full_coverage_determinism_pins() {
         cov.retired_items_count,
         cov.objectives_count,
     );
-    println!("COVERAGE-PINS-VERIFIED {agg_hash}");
+    if behavioral_only {
+        let beh_hash = fmt_hex_u64(aggregate_behavioral_hash(&outcomes));
+        println!("COVERAGE-BEHAVIORAL-VERIFIED {beh_hash}");
+    } else {
+        let agg_hash = fmt_hex_u64(aggregate_pins_hash(&doc.pins));
+        println!("COVERAGE-PINS-VERIFIED {agg_hash}");
+    }
+}
+
+#[test]
+fn per_kit_coverage_determinism_pins() {
+    let strict_verify = std::env::var("DOTAOSS_COVERAGE_VERIFY").as_deref() == Ok("1");
+    let record = std::env::var("DOTAOSS_COVERAGE_RECORD_PIN").as_deref() == Ok("1");
+    let kit_record_token = std::env::var_os("DOTAOSS_KIT_RECORD_TOKEN")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
+    let kit_filter = std::env::var("DOTAOSS_KIT_PIN")
+        .ok()
+        .filter(|v| !v.is_empty());
+    let behavioral_only = std::env::var("DOTAOSS_COVERAGE_BEHAVIORAL_ONLY").as_deref() == Ok("1");
+    let print_kit_pins = std::env::var("DOTAOSS_PRINT_KIT_PINS").as_deref() == Ok("1");
+
+    if strict_verify {
+        assert!(
+            !record,
+            "DOTAOSS_COVERAGE_RECORD_PIN=1 is forbidden when DOTAOSS_COVERAGE_VERIFY=1"
+        );
+        assert!(
+            kit_filter.is_none(),
+            "DOTAOSS_KIT_PIN is forbidden when DOTAOSS_COVERAGE_VERIFY=1"
+        );
+        assert!(
+            !behavioral_only,
+            "DOTAOSS_COVERAGE_BEHAVIORAL_ONLY=1 is forbidden when DOTAOSS_COVERAGE_VERIFY=1"
+        );
+        assert!(
+            !print_kit_pins,
+            "DOTAOSS_PRINT_KIT_PINS=1 is forbidden when DOTAOSS_COVERAGE_VERIFY=1"
+        );
+    }
+
+    let all_specs = build_kit_slice_specs();
+    let specs: Vec<KitSliceSpec> = match kit_filter.as_deref() {
+        Some(f) => {
+            assert!(
+                !record,
+                "DOTAOSS_KIT_PIN cannot be set in record mode (must record all 10 kits)"
+            );
+            let matched: Vec<_> = all_specs
+                .into_iter()
+                .filter(|s| s.kit == f || s.name == f)
+                .collect();
+            assert!(
+                !matched.is_empty(),
+                "unknown DOTAOSS_KIT_PIN {f:?}; expected kit01..kit10 or kitXX_a/b"
+            );
+            matched
+        }
+        None => all_specs,
+    };
+
+    if record {
+        consume_record_token(kit_record_token.as_deref())
+            .expect("valid one-shot DOTAOSS_KIT_RECORD_TOKEN");
+    }
+
+    let outcomes = run_kit_slices_parallel(&specs);
+    if record || print_kit_pins {
+        // Verify bit-exact self-determinism before emitting committed constants.
+        let rerun = run_kit_slices_parallel(&specs);
+        for (a, b) in outcomes.iter().zip(&rerun) {
+            assert_runs_bit_exact(a, b).expect("per-kit slices must be bit-exact across runs");
+        }
+        println!("BEGIN_KIT_PINS");
+        for (spec, o) in specs.iter().zip(&outcomes) {
+            println!(
+                "    KitPin {{\n        kit: {:?},\n        name: {:?},\n        final_tick: {},\n        world_hash: {},\n        orders_hash: {},\n        view_hash: {},\n        events_hash: {},\n    }},",
+                spec.kit,
+                o.name,
+                o.final_tick,
+                fmt_rust_hex_u64(o.final_world_hash),
+                fmt_rust_hex_u64(o.final_orders_hash),
+                fmt_rust_hex_u64(o.final_view_hash),
+                fmt_rust_hex_u64(o.final_events_hash),
+            );
+        }
+        println!("END_KIT_PINS");
+        if record {
+            let kit_agg = fmt_hex_u64(aggregate_kit_pins_hash(&outcomes));
+            println!("KIT-PINS-RECORDED {kit_agg}");
+        }
+        return;
+    }
+
+    let mut failures = Vec::new();
+    let mut all_spawned = BTreeSet::new();
+    let mut all_moved = BTreeSet::new();
+    let mut all_cast = BTreeSet::new();
+    let mut all_acted = BTreeSet::new();
+
+    for (spec, o) in specs.iter().zip(&outcomes) {
+        all_spawned.extend(&o.cov.heroes_spawned);
+        all_moved.extend(&o.cov.heroes_moved);
+        all_cast.extend(&o.cov.heroes_cast);
+        all_acted.extend(&o.cov.heroes_acted);
+
+        let Some(exp) = KIT_COVERAGE_PINS.iter().find(|p| p.name == o.name) else {
+            failures.push(format!(
+                "missing committed KitPin for {} ({})",
+                o.name, spec.kit
+            ));
+            continue;
+        };
+        assert_eq!(
+            exp.kit, spec.kit,
+            "committed KitPin kit bucket mismatch for {}",
+            o.name
+        );
+        let world_diff = !behavioral_only
+            && (o.final_tick != exp.final_tick
+                || o.final_world_hash != exp.world_hash
+                || o.final_orders_hash != exp.orders_hash);
+        let behavior_diff =
+            o.final_view_hash != exp.view_hash || o.final_events_hash != exp.events_hash;
+        if world_diff || behavior_diff {
+            failures.push(format!(
+                "kit pin {} ({}) shifted: tick {}->{}, world {}->{}, orders {}->{}, view {}->{}, events {}->{}",
+                o.name,
+                spec.kit,
+                exp.final_tick,
+                o.final_tick,
+                fmt_hex_u64(exp.world_hash),
+                fmt_hex_u64(o.final_world_hash),
+                fmt_hex_u64(exp.orders_hash),
+                fmt_hex_u64(o.final_orders_hash),
+                fmt_hex_u64(exp.view_hash),
+                fmt_hex_u64(o.final_view_hash),
+                fmt_hex_u64(exp.events_hash),
+                fmt_hex_u64(o.final_events_hash),
+            ));
+        }
+    }
+    if !failures.is_empty() {
+        panic!("{}", failures.join("\n"));
+    }
+
+    if kit_filter.is_none() {
+        let all_heroes: BTreeSet<HeroId> = (0..HERO_COUNT).map(|i| HeroId(i as u16)).collect();
+        for (label, seen) in [
+            ("spawned", &all_spawned),
+            ("moved", &all_moved),
+            ("cast", &all_cast),
+            ("acted", &all_acted),
+        ] {
+            assert_eq!(
+                seen, &all_heroes,
+                "per-kit slices must cover all {HERO_COUNT} heroes ({label})"
+            );
+        }
+        if behavioral_only {
+            let beh_hash = fmt_hex_u64(aggregate_behavioral_hash(&outcomes));
+            println!("KIT-BEHAVIORAL-VERIFIED {beh_hash}");
+        } else {
+            let kit_agg = fmt_hex_u64(aggregate_kit_pins_hash(&outcomes));
+            println!("KIT-PINS-VERIFIED {kit_agg}");
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -5303,5 +6018,144 @@ mod offline_tests {
         let b = run();
         assert_runs_bit_exact(&a, &b).expect("short coverage slice must be bit-exact");
         assert!(a.cov.items_bought.contains(&ItemId::BOOTS));
+    }
+
+    #[test]
+    fn behavioral_fingerprint_is_deterministic_and_sensitive_to_observable_shifts() {
+        let specs = build_hero_slice_specs();
+        let opts = RunOptions {
+            checkpoint_interval: 10,
+            expected_tape: None,
+            dump_tick: None,
+            stop_after_dump: false,
+        };
+        let run = |extra_gold: bool, move_x: i32| {
+            let mut d = MatchDriver::new("beh_probe", 0x5555_0001, 200, specs[0].heroes, opts);
+            d.submit_cheat(SlotId::of::<0>(), None, Cheat::StartGame);
+            for s in 0..10u8 {
+                d.submit_cheat(
+                    SlotId::new(s).expect("slot fits"),
+                    None,
+                    Cheat::Gold {
+                        amount: dotaoss_proto::CheatGold::of::<5000>(),
+                    },
+                );
+            }
+            if extra_gold {
+                d.submit_cheat(
+                    SlotId::of::<0>(),
+                    None,
+                    Cheat::Gold {
+                        amount: dotaoss_proto::CheatGold::of::<1>(),
+                    },
+                );
+            }
+            d.step_n(2);
+            d.submit_order(
+                SlotId::of::<0>(),
+                None,
+                Order::Buy {
+                    item: ItemId::BOOTS,
+                },
+            );
+            d.submit_order(
+                SlotId::of::<0>(),
+                None,
+                Order::Move {
+                    target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(move_x, 5000)),
+                },
+            );
+            d.step_n(15);
+            d.finish()
+        };
+
+        let base_a = run(false, 5000);
+        let base_b = run(false, 5000);
+        assert_runs_bit_exact(&base_a, &base_b)
+            .expect("behavioral fingerprint must be deterministic");
+        assert_ne!(base_a.final_view_hash, FNV_OFFSET);
+        assert_ne!(base_a.final_events_hash, FNV_OFFSET);
+
+        let shifted_gold = run(true, 5000);
+        assert_ne!(
+            base_a.final_view_hash, shifted_gold.final_view_hash,
+            "observable +1 gold shift must move view_hash"
+        );
+
+        let shifted_pos = run(false, 5200);
+        assert_ne!(
+            base_a.final_view_hash, shifted_pos.final_view_hash,
+            "observable position shift must move view_hash"
+        );
+
+        // Mutating SideFacts (illusion owners or enemy ability bars) must also move view_hash.
+        let view = WorldView::default();
+        let clean_facts = SideFacts::default();
+        let mut h_clean = FNV_OFFSET;
+        fold_view_hash(&mut h_clean, 10, &view, &clean_facts);
+
+        let mut mutated_images = SideFacts::default();
+        mutated_images
+            .images
+            .push((EntityId::new(1, 1), EntityId::new(2, 1)));
+        let mut h_images = FNV_OFFSET;
+        fold_view_hash(&mut h_images, 10, &view, &mutated_images);
+        assert_ne!(
+            h_clean, h_images,
+            "SideFacts illusion-owner mutation must move view_hash"
+        );
+
+        let mut mutated_bars = SideFacts::default();
+        mutated_bars
+            .enemy_bars
+            .push((EntityId::new(1, 1), vec![AbilityId::BERSERKERS_CALL]));
+        let mut h_bars = FNV_OFFSET;
+        fold_view_hash(&mut h_bars, 10, &view, &mutated_bars);
+        assert_ne!(
+            h_clean, h_bars,
+            "SideFacts enemy-bar mutation must move view_hash"
+        );
+    }
+
+    #[test]
+    fn per_kit_buckets_partition_all_heroes_without_cross_kit_leakage() {
+        let specs = build_kit_slice_specs();
+        assert_eq!(specs.len(), KIT_BUCKETS.len() * 2);
+
+        let mut covered_heroes = BTreeSet::new();
+        let mut by_kit: BTreeMap<&str, BTreeSet<HeroId>> = BTreeMap::new();
+        for spec in &specs {
+            let distinct: BTreeSet<HeroId> = spec.heroes.into_iter().collect();
+            assert_eq!(
+                distinct.len(),
+                10,
+                "kit slice {} must contain 10 distinct heroes",
+                spec.name
+            );
+            for hero in spec.heroes {
+                let key = hero_def(hero).expect("hero def").key;
+                assert_eq!(
+                    kit_name_for_hero_key(key),
+                    Some(spec.kit),
+                    "hero {key} leaked into kit slice {}",
+                    spec.name
+                );
+                covered_heroes.insert(hero);
+                by_kit.entry(spec.kit).or_default().insert(hero);
+            }
+        }
+        assert_eq!(covered_heroes.len(), HERO_COUNT);
+        // Verify kit buckets are pairwise disjoint.
+        let kits: Vec<&str> = by_kit.keys().copied().collect();
+        for i in 0..kits.len() {
+            for j in (i + 1)..kits.len() {
+                assert!(
+                    by_kit[kits[i]].is_disjoint(&by_kit[kits[j]]),
+                    "kits {} and {} overlap",
+                    kits[i],
+                    kits[j]
+                );
+            }
+        }
     }
 }
