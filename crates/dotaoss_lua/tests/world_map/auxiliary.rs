@@ -327,7 +327,9 @@ fn native_casting_requires_zero_cooldown_and_enough_observed_mana() {
             .expect("hero");
         hero.pos = Vec2::from_ints(9216, 9216);
         hero.facing = dotaoss_proto::Angle { brads: 0 };
-        hero.queue_mut().clear();
+        if let Some(queue) = hero.queue_mut() {
+            queue.clear();
+        }
         hero.statuses.bits = 0;
         for ability in &mut hero.abilities {
             ability.level = Some(0);
@@ -349,7 +351,6 @@ fn native_casting_requires_zero_cooldown_and_enough_observed_mana() {
             .find(|player| player.slot == SlotId::of::<0>())
             .expect("player")
             .kit_mut()
-            .as_mut()
         {
             kit.abilities = book;
         }

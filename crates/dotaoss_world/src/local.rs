@@ -877,7 +877,7 @@ mod tests {
         let cfg = crate::game::tests::support::config();
         let (mut game, _) = LocalMatch::new_shared(&cfg, &[], false).unwrap();
         let mut unit = game.world().view_full().units.remove(0);
-        unit.queue_mut().push(Order::Move {
+        unit.open_queue_mut().push(Order::Move {
             target: dotaoss_proto::NavTarget::None,
         });
 

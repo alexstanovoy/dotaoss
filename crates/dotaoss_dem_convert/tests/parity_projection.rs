@@ -1353,7 +1353,7 @@ fn minimal_and_viewer_builds_emit_identical_gameplay_stream() {
                     }
                 }
                 for player in &mut full.view.players {
-                    if let Some(kit) = player.kit_mut().as_mut()
+                    if let Some(kit) = player.kit_mut()
                         && kit.recap.take().is_some()
                     {
                         viewer_recaps += 1;

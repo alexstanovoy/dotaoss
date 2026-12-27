@@ -194,7 +194,9 @@ fn remembered_enemy_heroes_and_neutrals_never_receive_native_attack_orders() {
         enemy.abilities.clear();
         enemy.items.clear();
         enemy.town_portal = None;
-        enemy.queue_mut().clear();
+        if let Some(queue) = enemy.queue_mut() {
+            queue.clear();
+        }
         if kind != UnitKind::Hero {
             enemy.hero = None;
         }

@@ -142,10 +142,10 @@ fn without_handles_normalizes_entity_ids_but_catches_all_world_and_player_field_
 
     let mut q1 = base.clone();
     let mut q2 = base.clone();
-    q1.units[0].queue_mut().push(Order::Attack {
+    q1.units[0].open_queue_mut().push(Order::Attack {
         target: dotaoss_proto::AttackTarget::Unit(EntityId::new(1, 1)),
     });
-    q2.units[0].queue_mut().push(Order::Attack {
+    q2.units[0].open_queue_mut().push(Order::Attack {
         target: dotaoss_proto::AttackTarget::Unit(EntityId::new(42, 9)),
     });
     assert_eq!(without_handles(&q1), without_handles(&q2));

@@ -297,8 +297,8 @@ impl World {
             .flatten();
         for (index, seat) in self.seats.iter().enumerate() {
             if let Some(previous) = players.get_mut(index) {
-                let prev_stash = previous.stash_mut().take();
-                let prev_offer = previous.neutral_offer_mut().take();
+                let prev_stash = previous.take_stash();
+                let prev_offer = previous.take_neutral_offer();
                 *previous = self.project_player(
                     viewer,
                     index,
@@ -1590,12 +1590,15 @@ impl World {
                 ticks: Ticks::new(zone.ticks),
             })
         });
-        view.queue_mut().clear();
+        if let Some(queue) = view.queue_mut() {
+            queue.clear();
+        }
         if own_side && let Some(queue) = self.queue.get(entity) {
-            view.queue_mut().extend(queue.iter().filter_map(|queued| {
-                self.map_resolved_ability_order(entity, queued.order, false)
-                    .and_then(crate::game::ResolvedOrder::try_into_hud)
-            }));
+            view.open_queue_mut()
+                .extend(queue.iter().filter_map(|queued| {
+                    self.map_resolved_ability_order(entity, queued.order, false)
+                        .and_then(crate::game::ResolvedOrder::try_into_hud)
+                }));
         }
     }
 
@@ -2012,12 +2015,14 @@ struct UnitBuffers {
 
 impl UnitBuffers {
     fn take(unit: &mut UnitView) -> Self {
-        let mut deny_issuers = match unit.deny_mut().take() {
+        let mut deny_issuers = match unit.take_deny() {
             Some(dotaoss_proto::DenyEligibility::Only(issuers)) => issuers,
             _ => Vec::new(),
         };
         deny_issuers.clear();
-        let mut hidden_abilities = core::mem::take(unit.hidden_abilities_mut());
+        let mut hidden_abilities = unit
+            .hidden_abilities_mut()
+            .map_or_else(Vec::new, core::mem::take);
         hidden_abilities.clear();
         Self {
             abilities: core::mem::take(&mut unit.abilities),
@@ -2025,7 +2030,7 @@ impl UnitBuffers {
             items: core::mem::take(&mut unit.items),
             effects: core::mem::take(&mut unit.effects),
             barriers: core::mem::take(&mut unit.barriers),
-            queue: core::mem::take(unit.queue_mut()),
+            queue: unit.queue_mut().map_or_else(Vec::new, core::mem::take),
             deny_issuers,
         }
     }
@@ -2078,13 +2083,10 @@ fn bound_entities(
         projectiles
             .retain(|shot| shot.source.is_none_or(carried) && shot.target.is_none_or(target_kept));
         for unit in units.iter_mut() {
-            unit.set_control_host(unit.control_host().filter(|&host| carried(host)));
-            if let Some(dotaoss_proto::DenyEligibility::Only(issuers)) = unit.deny_mut() {
-                issuers.retain(|&id| carried(id));
-                if issuers.is_empty() {
-                    unit.set_deny(None);
-                }
+            if unit.control_host().is_some_and(|host| !carried(host)) {
+                unit.set_control_host(None);
             }
+            unit.retain_deny_issuers(carried);
             for effect in &mut unit.effects {
                 effect.caster = effect.caster.filter(|caster| carried(*caster));
             }
@@ -2236,13 +2238,10 @@ fn within_limits(view: &WorldView) -> bool {
 /// them must then be left out too. A world grows that crowded only past what a match holds, but
 /// a view past the bounds would be refused by every client, or not encode at all.
 fn keep_within_bounds(viewer: Option<Team>, units: &mut Vec<UnitView>) -> bool {
-    use dotaoss_proto::game_limits::{
-        MAX_EFFECTS_PER_UNIT, MAX_HIDDEN_ABILITIES, MAX_QUEUED_ORDERS, MAX_VIEW_UNITS,
-    };
+    use dotaoss_proto::game_limits::{MAX_EFFECTS_PER_UNIT, MAX_VIEW_UNITS};
     for unit in units.iter_mut() {
-        unit.hidden_abilities_mut().truncate(MAX_HIDDEN_ABILITIES);
+        unit.truncate_own_buffers();
         unit.effects.truncate(MAX_EFFECTS_PER_UNIT);
-        unit.queue_mut().truncate(MAX_QUEUED_ORDERS);
     }
     if units.len() <= MAX_VIEW_UNITS {
         return false;

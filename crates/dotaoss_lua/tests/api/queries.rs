@@ -231,7 +231,9 @@ fn creep_crowd_session(count: usize) -> dotaoss_bot_sdk::BotSession {
             creep.items.clear();
             creep.town_portal = None;
             creep.effects.clear();
-            creep.queue_mut().clear();
+            if let Some(queue) = creep.queue_mut() {
+                queue.clear();
+            }
             creep.pos.x.raw += i32::try_from(index % 7).expect("column") * 40 * 65536;
             creep.pos.y.raw += i32::try_from(index / 7).expect("row") * 40 * 65536;
             view.units.push(creep);

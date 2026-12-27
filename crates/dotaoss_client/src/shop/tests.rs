@@ -76,7 +76,7 @@ fn normal_respawn_keeps_stash_access_and_reincarnation_does_not() {
         recap: None,
     }));
     assert!(stash_accessible(&view, &view.players[0], &statics));
-    view.players[0].kit_mut().as_mut().unwrap().reincarnating = true;
+    view.players[0].kit_mut().unwrap().reincarnating = true;
     assert!(!stash_accessible(&view, &view.players[0], &statics));
 }
 

@@ -133,9 +133,13 @@ impl WorldView {
     pub fn visit_ids(&mut self, visit: &mut dyn FnMut(&mut EntityId)) {
         for unit in &mut self.units {
             visit(&mut unit.id);
-            unit.control_host_mut().iter_mut().for_each(&mut *visit);
-            for order in unit.queue_mut() {
-                order.visit_ids(visit);
+            if let Some(host) = unit.control_host_mut() {
+                visit(host);
+            }
+            if let Some(queue) = unit.queue_mut() {
+                for order in queue {
+                    order.visit_ids(visit);
+                }
             }
             for effect in &mut unit.effects {
                 effect.caster.iter_mut().for_each(&mut *visit);

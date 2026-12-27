@@ -184,11 +184,15 @@ impl ManaCosts {
         }
         for player in &mut view.players {
             let payer = self.payers.get(&player.slot).unwrap_or(&nobody);
-            for item in player.stash_mut().iter_mut().flatten().flatten() {
-                settle_item(item, payer.rate);
+            if let Some(stash) = player.stash_mut() {
+                for item in stash.iter_mut().flatten() {
+                    settle_item(item, payer.rate);
+                }
             }
-            for item in player.courier_bag_mut().iter_mut().flatten().flatten() {
-                settle_item(item, payer.rate);
+            if let Some(bag) = player.courier_bag_mut() {
+                for item in bag.iter_mut().flatten() {
+                    settle_item(item, payer.rate);
+                }
             }
             if let Some(kit) = player.kit_mut() {
                 let mana = (0, kit.max_mana);
@@ -237,8 +241,10 @@ fn settle_unit(unit: &mut UnitView, payer: &Payer) {
     for ability in &mut unit.abilities {
         settle_ability(ability, payer, rate, songs, mana);
     }
-    for ability in unit.hidden_abilities_mut() {
-        settle_ability(ability, payer, rate, songs, mana);
+    if let Some(hidden) = unit.hidden_abilities_mut() {
+        for ability in hidden {
+            settle_ability(ability, payer, rate, songs, mana);
+        }
     }
     let items = unit.items.iter_mut().flatten();
     items

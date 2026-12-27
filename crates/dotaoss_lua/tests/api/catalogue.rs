@@ -54,7 +54,9 @@ fn ability_session(id: AbilityId, level: u8) -> BotSession {
         target.items.clear();
         target.town_portal = None;
         target.effects.clear();
-        target.queue_mut().clear();
+        if let Some(queue) = target.queue_mut() {
+            queue.clear();
+        }
         view.units.push(target);
         view.units.sort_by_key(|unit| unit.id);
     });

@@ -846,8 +846,12 @@ pub(super) fn project_view_inner_into(
         }
         if u.team != team {
             u.set_deny(None);
-            u.queue_mut().clear();
-            u.hidden_abilities_mut().clear();
+            if let Some(queue) = u.queue_mut() {
+                queue.clear();
+            }
+            if let Some(hidden) = u.hidden_abilities_mut() {
+                hidden.clear();
+            }
             u.set_vision_radius(None);
             u.set_true_sight_radius(None);
             u.set_controllable_by(None);
@@ -867,26 +871,15 @@ pub(super) fn project_view_inner_into(
                 }));
             }
             for it in u.items.iter_mut().flatten().chain(&mut u.town_portal) {
-                it.set_cooldown_left(Ticks::ZERO);
-                it.set_mute_left(Ticks::ZERO);
-                it.set_selling(None);
-                it.set_locked(None);
-                it.set_disassembly(None);
-                it.set_sell_price(None);
+                it.clear_own();
                 it.aim = crate::item_def(it.id).and_then(|def| def.aim);
-                if let Some(rune) = &mut it.rune {
-                    rune.ticks_left = None;
-                }
                 it.set_mana_cost(crate::item_def(it.id).map_or(0, |def| def.mana_cost));
             }
             if has_sighted_state(u) && !oracle.sees_point(u.pos) {
                 redact_fogged_objective(u, team);
             }
-        } else if let Some(dotaoss_proto::DenyEligibility::Only(issuers)) = u.deny_mut() {
-            issuers.retain(|id| visible_units.contains(id));
-            if issuers.is_empty() {
-                u.set_deny(None);
-            }
+        } else {
+            u.retain_deny_issuers(|id| visible_units.contains(&id));
         }
         // A barrier is told with the effect that shows it, and one no effect shows to its own
         // side alone.

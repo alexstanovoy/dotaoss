@@ -210,7 +210,7 @@ pub(super) fn settle(unit: &mut UnitView, body: Body) {
         && body.walks_through_gates()
         && held.all(|ability| ability.id != AbilityId::TWIN_GATE_WARP)
     {
-        unit.hidden_abilities_mut()
+        unit.open_hidden_abilities_mut()
             .push(held_for_good(AbilityId::TWIN_GATE_WARP, false));
     }
     if unit.summoned_by == by(AbilityId::SUMMON_FAMILIARS) {

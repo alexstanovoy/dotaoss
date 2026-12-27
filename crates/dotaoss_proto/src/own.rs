@@ -4,6 +4,20 @@
 //! Keeping these methods in their own module leaves [`view`](crate::view) free
 //! of extra `impl` blocks while callers migrate away from direct field reads
 //! and writes ahead of any wire-layout change.
+//!
+//! # Scrubbing vs. setters and mutators
+//!
+//! - `set_<field>` methods populate own-side fields during view construction or
+//!   test setup. Opposing-side redaction must go through
+//!   [`UnitView::scrub_enemy_fields`], [`AbilityView::clear_own`],
+//!   [`ItemView::clear_own`], or [`NeutralEquipmentView::clear_own`] rather
+//!   than writing `None` or default values field-by-field.
+//! - `<field>_mut` methods return `Option<&mut _>` and do nothing when own-side
+//!   state is absent, so post-redaction passes cannot reopen a closed unit or
+//!   player view.
+//! - `open_<field>_mut` methods (and [`UnitView::split_abilities_mut`]) return
+//!   a direct `&mut` handle for view builders and test fixtures that populate
+//!   own-side state.
 
 use crate::{
     AbilityView, ActionPhaseView, BackpackView, BuybackView, CastView, ChannelView, CreepScore,
@@ -11,8 +25,9 @@ use crate::{
     NeutralEquipmentView, NeutralOfferView, Order, PlayerView, Team, Ticks, UnitView,
 };
 
-/// Returns whether `buffer` fits its wire limit and retains only ordinary
-/// geometric `Vec` growth capacity.
+/// Only retain bounded allocations, with room for ordinary geometric `Vec` growth:
+/// a list that fits `limit` doubles to less than twice of it, from whatever capacity
+/// it began with (`alloc::raw_vec::MIN_NON_ZERO_CAP` = 4 for small limits like `scans`).
 #[must_use]
 #[inline]
 pub fn recyclable_buffer<T>(buffer: &Vec<T>, limit: usize) -> bool {
@@ -41,6 +56,9 @@ impl AbilityView {
     }
 
     /// Sets [`Self::mana_cost`].
+    ///
+    /// For opposing-side redaction, use [`Self::clear_own`] or
+    /// [`UnitView::scrub_enemy_fields`] rather than passing `None`.
     #[inline]
     pub fn set_mana_cost(&mut self, value: Option<i32>) {
         self.mana_cost = value;
@@ -54,6 +72,9 @@ impl AbilityView {
     }
 
     /// Sets [`Self::range`].
+    ///
+    /// For opposing-side redaction, use [`Self::clear_own`] or
+    /// [`UnitView::scrub_enemy_fields`] rather than passing `None`.
     #[inline]
     pub fn set_range(&mut self, value: Option<i32>) {
         self.range = value;
@@ -67,6 +88,9 @@ impl AbilityView {
     }
 
     /// Sets [`Self::learnable`].
+    ///
+    /// For opposing-side redaction, use [`Self::clear_own`] or
+    /// [`UnitView::scrub_enemy_fields`] rather than passing `None`.
     #[inline]
     pub fn set_learnable(&mut self, value: Option<bool>) {
         self.learnable = value;
@@ -119,6 +143,9 @@ impl AbilityView {
     }
 
     /// Sets [`Self::enabled`].
+    ///
+    /// For opposing-side redaction, use [`Self::clear_own`] or
+    /// [`UnitView::scrub_enemy_fields`] rather than passing `None`.
     #[inline]
     pub fn set_enabled(&mut self, value: Option<bool>) {
         self.enabled = value;
@@ -198,6 +225,9 @@ impl ItemView {
     }
 
     /// Sets [`Self::selling`].
+    ///
+    /// For opposing-side redaction, use [`Self::clear_own`] or
+    /// [`UnitView::scrub_enemy_fields`] rather than passing `None`.
     #[inline]
     pub fn set_selling(&mut self, value: Option<bool>) {
         self.selling = value;
@@ -211,6 +241,9 @@ impl ItemView {
     }
 
     /// Sets [`Self::locked`].
+    ///
+    /// For opposing-side redaction, use [`Self::clear_own`] or
+    /// [`UnitView::scrub_enemy_fields`] rather than passing `None`.
     #[inline]
     pub fn set_locked(&mut self, value: Option<bool>) {
         self.locked = value;
@@ -224,6 +257,9 @@ impl ItemView {
     }
 
     /// Sets [`Self::disassembly`].
+    ///
+    /// For opposing-side redaction, use [`Self::clear_own`] or
+    /// [`UnitView::scrub_enemy_fields`] rather than passing `None`.
     #[inline]
     pub fn set_disassembly(&mut self, value: Option<Disassembly>) {
         self.disassembly = value;
@@ -237,12 +273,20 @@ impl ItemView {
     }
 
     /// Sets [`Self::sell_price`].
+    ///
+    /// For opposing-side redaction, use [`Self::clear_own`] or
+    /// [`UnitView::scrub_enemy_fields`] rather than passing `None`.
     #[inline]
     pub fn set_sell_price(&mut self, value: Option<i32>) {
         self.sell_price = value;
     }
 
     /// Clears the own-side runtime fields of this item for opposing-side disclosure.
+    ///
+    /// Intentionally preserves [`Self::mana_cost`] and [`Self::range`] to match
+    /// pre-existing opposing-side item redaction parity (unlike
+    /// [`AbilityView::clear_own`] and [`NeutralEquipmentView::clear_own`], which
+    /// clear `mana_cost`).
     #[inline]
     pub fn clear_own(&mut self) {
         self.cooldown_left = Ticks::ZERO;
@@ -279,6 +323,9 @@ impl NeutralEquipmentView {
     }
 
     /// Sets [`Self::mana_cost`].
+    ///
+    /// For opposing-side redaction, use [`Self::clear_own`] or
+    /// [`UnitView::scrub_enemy_fields`] rather than passing `None`.
     #[inline]
     pub fn set_mana_cost(&mut self, value: Option<i32>) {
         self.mana_cost = value;
@@ -315,6 +362,9 @@ impl UnitView {
     }
 
     /// Sets [`Self::vision_radius`].
+    ///
+    /// For opposing-side redaction, use [`Self::scrub_enemy_fields`] rather than
+    /// passing `None`.
     #[inline]
     pub fn set_vision_radius(&mut self, value: Option<Fixed>) {
         self.vision_radius = value;
@@ -328,6 +378,9 @@ impl UnitView {
     }
 
     /// Sets [`Self::true_sight_radius`].
+    ///
+    /// For opposing-side redaction, use [`Self::scrub_enemy_fields`] rather than
+    /// passing `None`.
     #[inline]
     pub fn set_true_sight_radius(&mut self, value: Option<Fixed>) {
         self.true_sight_radius = value;
@@ -359,9 +412,20 @@ impl UnitView {
         self.queue = value;
     }
 
-    /// Mutable access to [`Self::queue`].
+    /// Non-opening mutable access to [`Self::queue`], returning `None` when
+    /// own-side state is absent.
     #[inline]
-    pub fn queue_mut(&mut self) -> &mut Vec<Order> {
+    pub fn queue_mut(&mut self) -> Option<&mut Vec<Order>> {
+        Some(&mut self.queue)
+    }
+
+    /// Builder/fixture mutable access to [`Self::queue`], initializing own-side
+    /// state if absent.
+    ///
+    /// Post-redaction passes must use [`Self::queue_mut`] or
+    /// [`Self::truncate_own_buffers`] instead.
+    #[inline]
+    pub fn open_queue_mut(&mut self) -> &mut Vec<Order> {
         &mut self.queue
     }
 
@@ -438,6 +502,9 @@ impl UnitView {
     }
 
     /// Sets [`Self::controllable_by`].
+    ///
+    /// For opposing-side redaction, use [`Self::scrub_enemy_fields`] rather than
+    /// passing `None`.
     #[inline]
     pub fn set_controllable_by(&mut self, value: Option<u16>) {
         self.controllable_by = value;
@@ -451,15 +518,19 @@ impl UnitView {
     }
 
     /// Sets [`Self::control_host`].
+    ///
+    /// For opposing-side redaction, use [`Self::scrub_enemy_fields`] rather than
+    /// passing `None`.
     #[inline]
     pub fn set_control_host(&mut self, value: Option<EntityId>) {
         self.control_host = value;
     }
 
-    /// Mutable access to [`Self::control_host`].
+    /// Non-opening mutable access to the active [`Self::control_host`], returning
+    /// `None` when unset or when own-side state is absent.
     #[inline]
-    pub fn control_host_mut(&mut self) -> &mut Option<EntityId> {
-        &mut self.control_host
+    pub fn control_host_mut(&mut self) -> Option<&mut EntityId> {
+        self.control_host.as_mut()
     }
 
     /// Who on this unit's own side may currently deny it.
@@ -470,15 +541,40 @@ impl UnitView {
     }
 
     /// Sets [`Self::deny`].
+    ///
+    /// For opposing-side redaction, use [`Self::scrub_enemy_fields`] rather than
+    /// passing `None`.
     #[inline]
     pub fn set_deny(&mut self, value: Option<DenyEligibility>) {
         self.deny = value;
     }
 
-    /// Mutable access to [`Self::deny`].
+    /// Non-opening mutable access to [`Self::deny`], returning `None` when unset
+    /// or when own-side state is absent.
     #[inline]
-    pub fn deny_mut(&mut self) -> &mut Option<DenyEligibility> {
-        &mut self.deny
+    pub fn deny_mut(&mut self) -> Option<&mut DenyEligibility> {
+        self.deny.as_mut()
+    }
+
+    /// Removes and returns [`Self::deny`] without initializing own-side state if
+    /// absent.
+    #[inline]
+    pub fn take_deny(&mut self) -> Option<DenyEligibility> {
+        self.deny.take()
+    }
+
+    /// Keeps only deny issuers matching `keep`, clearing [`Self::deny`] if an
+    /// [`DenyEligibility::Only`] list becomes empty.
+    ///
+    /// Does nothing when own-side state is absent.
+    #[inline]
+    pub fn retain_deny_issuers(&mut self, mut keep: impl FnMut(EntityId) -> bool) {
+        if let Some(DenyEligibility::Only(issuers)) = &mut self.deny {
+            issuers.retain(|&id| keep(id));
+            if issuers.is_empty() {
+                self.deny = None;
+            }
+        }
     }
 
     /// Hidden abilities in the unit's book, disclosed to its own side and full views.
@@ -494,16 +590,38 @@ impl UnitView {
         self.hidden_abilities = value;
     }
 
-    /// Mutable access to [`Self::hidden_abilities`].
+    /// Non-opening mutable access to [`Self::hidden_abilities`], returning `None`
+    /// when own-side state is absent.
     #[inline]
-    pub fn hidden_abilities_mut(&mut self) -> &mut Vec<AbilityView> {
+    pub fn hidden_abilities_mut(&mut self) -> Option<&mut Vec<AbilityView>> {
+        Some(&mut self.hidden_abilities)
+    }
+
+    /// Builder/fixture mutable access to [`Self::hidden_abilities`], initializing
+    /// own-side state if absent.
+    ///
+    /// Post-redaction passes must use [`Self::hidden_abilities_mut`] or
+    /// [`Self::truncate_own_buffers`] instead.
+    #[inline]
+    pub fn open_hidden_abilities_mut(&mut self) -> &mut Vec<AbilityView> {
         &mut self.hidden_abilities
     }
 
-    /// Borrows the visible abilities slice alongside a mutable handle to hidden abilities.
+    /// Builder-only opening borrow of the visible abilities slice alongside a
+    /// mutable handle to [`Self::hidden_abilities`].
     #[inline]
     pub fn split_abilities_mut(&mut self) -> (&[AbilityView], &mut Vec<AbilityView>) {
         (&self.abilities, &mut self.hidden_abilities)
+    }
+
+    /// Truncates own-side variable-length buffers ([`Self::hidden_abilities`] and
+    /// [`Self::queue`]) to their protocol wire limits without initializing
+    /// own-side state if absent.
+    #[inline]
+    pub fn truncate_own_buffers(&mut self) {
+        use crate::game_limits::{MAX_HIDDEN_ABILITIES, MAX_QUEUED_ORDERS};
+        self.hidden_abilities.truncate(MAX_HIDDEN_ABILITIES);
+        self.queue.truncate(MAX_QUEUED_ORDERS);
     }
 
     /// Returns whether every owned buffer on this unit fits its wire limit and
@@ -525,7 +643,10 @@ impl UnitView {
             }
     }
 
-    /// Overwrites `self` with `source`, reusing every nested heap allocation.
+    /// Overwrites `self` with `source`, reusing every top-level `Vec` allocation
+    /// on `self` (`abilities`, `hidden_abilities`, `items`, `effects`, `barriers`,
+    /// `queue`). [`DenyEligibility::Only`] derives [`Clone`] and therefore clones
+    /// its inner issuer `Vec`.
     ///
     /// Struct update syntax copies every `Copy` field so adding a new field
     /// that owns memory produces a compile error here.
@@ -691,10 +812,18 @@ impl PlayerView {
         self.stash = value;
     }
 
-    /// Mutable access to [`Self::stash`].
+    /// Non-opening mutable access to [`Self::stash`], returning `None` when unset
+    /// or when own-side state is absent.
     #[inline]
-    pub fn stash_mut(&mut self) -> &mut Option<Vec<Option<ItemView>>> {
-        &mut self.stash
+    pub fn stash_mut(&mut self) -> Option<&mut Vec<Option<ItemView>>> {
+        self.stash.as_mut()
+    }
+
+    /// Removes and returns [`Self::stash`] without initializing own-side state if
+    /// absent.
+    #[inline]
+    pub fn take_stash(&mut self) -> Option<Vec<Option<ItemView>>> {
+        self.stash.take()
     }
 
     /// Fallen hero kit and kill cam, absent while alive or for the opposing team.
@@ -710,10 +839,11 @@ impl PlayerView {
         self.kit = value;
     }
 
-    /// Mutable access to [`Self::kit`].
+    /// Non-opening mutable access to [`Self::kit`], returning `None` when unset
+    /// or when own-side state is absent.
     #[inline]
-    pub fn kit_mut(&mut self) -> &mut Option<Kit> {
-        &mut self.kit
+    pub fn kit_mut(&mut self) -> Option<&mut Kit> {
+        self.kit.as_mut()
     }
 
     /// Last hits and denies, absent for the opposing team.
@@ -807,10 +937,11 @@ impl PlayerView {
         self.courier_bag = value;
     }
 
-    /// Mutable access to [`Self::courier_bag`].
+    /// Non-opening mutable access to [`Self::courier_bag`], returning `None` when
+    /// unset or when own-side state is absent.
     #[inline]
-    pub fn courier_bag_mut(&mut self) -> &mut Option<Vec<Option<ItemView>>> {
-        &mut self.courier_bag
+    pub fn courier_bag_mut(&mut self) -> Option<&mut Vec<Option<ItemView>>> {
+        self.courier_bag.as_mut()
     }
 
     /// Ticks remaining before the seat's dead courier respawns.
@@ -865,10 +996,18 @@ impl PlayerView {
         self.neutral_offer = value;
     }
 
-    /// Mutable access to [`Self::neutral_offer`].
+    /// Non-opening mutable access to [`Self::neutral_offer`], returning `None`
+    /// when unset or when own-side state is absent.
     #[inline]
-    pub fn neutral_offer_mut(&mut self) -> &mut Option<NeutralOfferView> {
-        &mut self.neutral_offer
+    pub fn neutral_offer_mut(&mut self) -> Option<&mut NeutralOfferView> {
+        self.neutral_offer.as_mut()
+    }
+
+    /// Removes and returns [`Self::neutral_offer`] without initializing own-side
+    /// state if absent.
+    #[inline]
+    pub fn take_neutral_offer(&mut self) -> Option<NeutralOfferView> {
+        self.neutral_offer.take()
     }
 
     /// Returns whether every owned buffer on this player fits its wire limit and

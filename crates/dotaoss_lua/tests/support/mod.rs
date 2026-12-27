@@ -868,9 +868,13 @@ pub fn ingest_tick(
 /// `BotSession::ingest`'s FoW validator accepts it as an enemy observation.
 #[allow(dead_code, reason = "shared synthetic enemy unit redaction helper")]
 pub fn redact_enemy_unit(unit: &mut dotaoss_proto::UnitView) {
-    unit.queue_mut().clear();
+    if let Some(queue) = unit.queue_mut() {
+        queue.clear();
+    }
     unit.set_ability_layout_epoch(0);
-    unit.hidden_abilities_mut().clear();
+    if let Some(hidden) = unit.hidden_abilities_mut() {
+        hidden.clear();
+    }
     unit.set_active_item(None);
     unit.set_cast_rates(None);
     unit.vision_grant = None;

@@ -679,7 +679,7 @@ fn minute_sampling_pre_match_start_and_full_inventory_slots() {
     u_cour.items = vec![None; dotaoss_proto::limits::COURIER_ITEM_SLOTS];
     u_cour.items[0] = Some(test_item(dotaoss_proto::ItemId::CLARITY, SlotId::of::<0>()));
     let mut p0 = test_player(0, Team::Radiant, dotaoss_proto::HeroId::PHANTOM_LANCER, pl);
-    p0.stash_mut().as_mut().unwrap()[0] = Some(test_item(
+    p0.stash_mut().unwrap()[0] = Some(test_item(
         dotaoss_proto::ItemId::IRON_BRANCH,
         SlotId::of::<0>(),
     ));

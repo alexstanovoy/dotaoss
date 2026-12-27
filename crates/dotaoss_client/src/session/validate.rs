@@ -2030,7 +2030,7 @@ mod leak_tests {
                 })
             }),
             ("enemy.unit.queue", |v| {
-                v.units[1].queue_mut().push(Order::Move {
+                v.units[1].open_queue_mut().push(Order::Move {
                     target: dotaoss_proto::NavTarget::None,
                 })
             }),
