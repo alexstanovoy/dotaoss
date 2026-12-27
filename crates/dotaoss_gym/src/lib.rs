@@ -75,7 +75,12 @@ mod tournament;
 pub mod workers;
 
 #[cfg(feature = "world")]
-pub use dotaoss_world::local::{LocalLobby, LocalMessage};
+pub use dotaoss_world::local::{
+    LocalLobby, LocalMessage, PrivilegedAbility, PrivilegedBossClock, PrivilegedGlyph,
+    PrivilegedItem, PrivilegedObjective, PrivilegedSeat, PrivilegedSnapshot, WalkState,
+};
+#[cfg(feature = "world")]
+pub use dotaoss_world::{HeroVisionAudit, VisionCreditSource, VisionSourceKind};
 #[cfg(feature = "world")]
 pub use episode::{
     EpisodeConfig, Finished, SeatActions, SeatBatches, SeatEpisode, SeatOrders, SpecFn,

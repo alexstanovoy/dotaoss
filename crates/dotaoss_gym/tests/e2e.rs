@@ -1175,3 +1175,350 @@ fn seat_episode_folds_only_each_seats_delivered_tactical_lines() {
     assert_eq!(heard, [&line]);
     assert_eq!(env.seat(1).recent_team_lines().count(), 0);
 }
+
+#[test]
+fn begin_with_applies_setup_cheats_and_leaves_match_cheat_free() {
+    use std::sync::Arc;
+
+    use dotaoss_client::{ClientSession, MatchStatic, SessionOptions};
+    use dotaoss_proto::{CheatGameTime, CheatGold, OutgoingOrder, RecordedOrder, SlotId};
+
+    let spec = duel(5, 10);
+    assert!(!spec.cheats);
+    let setup = [
+        Cheat::Gold {
+            amount: CheatGold::of::<1500>(),
+        },
+        Cheat::Levels { count: 4 },
+        Cheat::Item {
+            item: ItemId::CIRCLET,
+        },
+        Cheat::SetGameTime {
+            seconds: CheatGameTime::of::<600>(),
+        },
+    ];
+    let (mut game, opening) = Game::<Privileged>::begin_with(&spec, &setup).expect("begin_with");
+    let info = match opening[0].first() {
+        Some(ServerMsg::MatchStart { info }) => info.clone(),
+        other => panic!("expected MatchStart, got {other:?}"),
+    };
+    assert!(!info.cheats, "MatchStart remains cheat-free");
+
+    let truth = game.truth();
+    assert!(
+        truth.full_view().cheats.is_none(),
+        "full view exposes no cheat switches on a cheat-free match"
+    );
+    let player0 = truth
+        .full_view()
+        .player(SlotId::of::<0>())
+        .cloned()
+        .expect("seat 0");
+    assert_eq!(player0.level, 5, "level 1 + 4 setup levels");
+    assert!(
+        player0.gold().unwrap_or(0) >= 2000,
+        "starting gold plus 1500 setup gold"
+    );
+    assert!(
+        truth.clock() >= truth.horn_tick() + 600 * dotaoss_core::rules::TICKS_PER_SECOND,
+        "game clock shifted to 10:00"
+    );
+
+    // Every seat's opening stream folds cleanly into a real ClientSession.
+    let statics = MatchStatic::new(&info).expect("match static");
+    for (seat, stream) in opening.into_iter().enumerate() {
+        let slot = info.picks[seat].slot;
+        let mut session =
+            ClientSession::seat(Arc::clone(&statics), slot, None, SessionOptions::default())
+                .expect("seat session");
+        for message in stream.into_iter().skip(1) {
+            session
+                .ingest(message, &mut ())
+                .expect("valid opening message");
+        }
+        assert!(session.current().is_some());
+    }
+
+    // Subsequent cheats are rejected because the match itself is cheat-free.
+    let later_cheat = OutgoingOrder {
+        seq: 1,
+        order: RecordedOrder::Cheat {
+            unit: None,
+            cheat: Box::new(Cheat::Gold {
+                amount: CheatGold::of::<100>(),
+            }),
+        },
+        seen: Tick::new(game.tick()),
+    };
+    let told = game.step(&[Some(later_cheat), None]).expect("step");
+    let refused = told[0].iter().find_map(|message| match message {
+        ServerMsg::OrderRejected { reason, .. } => Some(*reason),
+        _ => None,
+    });
+    assert_eq!(refused, Some(RejectReason::NoCheats));
+
+    // Empty setup matches plain Game::new.
+    let (plain, plain_open) = Game::<Privileged>::new(&spec).expect("plain");
+    let (empty, empty_open) = Game::<Privileged>::begin_with(&spec, &[]).expect("empty");
+    assert_eq!(plain.truth().hash(), empty.truth().hash());
+    assert_eq!(plain_open, empty_open);
+
+    // Over-limit setup is refused cleanly.
+    let too_many = vec![
+        Cheat::Gold {
+            amount: CheatGold::of::<1>(),
+        };
+        dotaoss_gym::MAX_SETUP_CHEATS + 1
+    ];
+    assert!(matches!(
+        Game::<Privileged>::begin_with(&spec, &too_many),
+        Err(GymError::Config(_))
+    ));
+
+    // Invalid setup cheat is rejected with SetupRejected and leaves no cheat flag behind.
+    let bad = [Cheat::Destroy {
+        target: dotaoss_proto::Target::Unit(dotaoss_proto::EntityId::new(u32::MAX, 1)),
+    }];
+    assert!(matches!(
+        Game::<Privileged>::begin_with(&spec, &bad),
+        Err(GymError::SetupRejected {
+            seat: 0,
+            index: 0,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn truth_queries_cover_net_worth_borrowed_health_companion_vision_reach_and_snapshot() {
+    use dotaoss_gym::{HeroVisionAudit, PrivilegedSnapshot};
+    use dotaoss_proto::{
+        AbilitySlot, CheatGold, Fixed, HeroId, ItemSlot, NavTarget, Order, OutgoingOrder, Pick,
+        PutTarget, QueueMode, RecordedOrder, SlotId, Target, Vec2,
+    };
+
+    // 1. Owned net worth (owner, not carrier), reach, walk_state, shows, unit_pos, unit_alive,
+    //    privileged_cheat, grant_earned_gold, and snapshot buffer reuse.
+    let picks = vec![
+        Pick {
+            slot: SlotId::of::<0>(),
+            team: Team::Radiant,
+            hero: HeroId::LONE_DRUID,
+        },
+        Pick {
+            slot: SlotId::of::<1>(),
+            team: Team::Radiant,
+            hero: HeroId::SVEN,
+        },
+        Pick {
+            slot: SlotId::of::<5>(),
+            team: Team::Dire,
+            hero: HeroId::PUDGE,
+        },
+    ];
+    let spec = MatchSpec::new(dotaoss_core::DOTA_ID, picks, 41, 2000);
+    let (mut game, _) = Game::<Privileged>::begin_with(
+        &spec,
+        &[
+            Cheat::Gold {
+                amount: CheatGold::of::<2000>(),
+            },
+            Cheat::Item {
+                item: ItemId::ARMLET,
+            },
+            Cheat::Item {
+                item: ItemId::CIRCLET,
+            },
+        ],
+    )
+    .expect("begin_with");
+
+    let truth = game.truth();
+    let druid = truth.hero_of(0).expect("druid hero");
+    let ally = truth.hero_of(1).expect("ally hero");
+    let foe = truth.hero_of(2).expect("enemy hero");
+    assert_eq!(truth.seat_slot(0), Some(SlotId::of::<0>()));
+    assert_eq!(truth.seat_slot(99), None);
+    assert!(truth.unit_alive(druid));
+    assert!(truth.hero_at_shop(0));
+    assert!(truth.shows(Team::Radiant, druid));
+    assert!(!truth.shows(Team::Dire, druid));
+    assert_eq!(truth.owned_net_worth(99), 0);
+    assert_eq!(truth.borrowed_health(druid), 0);
+    assert_eq!(
+        truth.borrowed_health(dotaoss_proto::EntityId::new(u32::MAX, 1)),
+        0
+    );
+    assert_eq!(truth.companion(0), None);
+    assert_eq!(truth.companion(1), None);
+
+    // Reach: 0 to self, symmetric, non-zero between heroes at different positions, None for unknown.
+    assert_eq!(truth.reach(druid, druid), Some(Fixed::ZERO));
+    let r_df = truth.reach(druid, foe).expect("reach druid->foe");
+    let r_fd = truth.reach(foe, druid).expect("reach foe->druid");
+    assert_eq!(r_df, r_fd);
+    assert!(r_df > Fixed::from_int(1000));
+    assert_eq!(
+        truth.reach(druid, dotaoss_proto::EntityId::new(u32::MAX, 1)),
+        None
+    );
+
+    // Hand seat 0's Circlet (slot 1) to ally seat 1: owned_net_worth stays on seat 0!
+    let nw0_before = truth.owned_net_worth(0);
+    let nw1_before = truth.owned_net_worth(1);
+    let ally_handle = truth.handle_of(0, ally).expect("ally handle");
+    let give_circlet = OutgoingOrder {
+        seq: 1,
+        order: RecordedOrder::Unit {
+            unit: None,
+            order: Order::Put {
+                slot: ItemSlot::new(1).expect("slot 1"),
+                target: PutTarget::Unit(ally_handle),
+            },
+            queue: QueueMode::Now,
+        },
+        seen: Tick::new(game.tick()),
+    };
+    game.advance::<GymError>(&[Some(give_circlet), None, None], 20, |_| Ok(()))
+        .expect("walk and give");
+    assert_eq!(game.truth().owned_net_worth(0), nw0_before);
+    assert_eq!(game.truth().owned_net_worth(1), nw1_before);
+
+    // Toggle Armlet (slot 0) on and advance through its ramp: borrowed_health rises and drops on off.
+    let toggle_on = OutgoingOrder {
+        seq: 2,
+        order: RecordedOrder::Unit {
+            unit: None,
+            order: Order::Use {
+                slot: ItemSlot::new(0).expect("slot 0"),
+                target: Target::None,
+            },
+            queue: QueueMode::Now,
+        },
+        seen: Tick::new(game.tick()),
+    };
+    game.advance::<GymError>(&[Some(toggle_on), None, None], 20, |_| Ok(()))
+        .expect("armlet ramp");
+    let borrowed_on = game.truth().borrowed_health(druid);
+    assert!(
+        borrowed_on > 400,
+        "Armlet ramp borrows >400 HP, got {borrowed_on}"
+    );
+    assert!(game.truth().borrowed_max_health(druid) >= borrowed_on);
+    let toggle_off = OutgoingOrder {
+        seq: 3,
+        order: RecordedOrder::Unit {
+            unit: None,
+            order: Order::Use {
+                slot: ItemSlot::new(0).expect("slot 0"),
+                target: Target::None,
+            },
+            queue: QueueMode::Now,
+        },
+        seen: Tick::new(game.tick()),
+    };
+    game.step(&[Some(toggle_off), None, None])
+        .expect("armlet off");
+    assert_eq!(game.truth().borrowed_health(druid), 0);
+
+    // Lone Druid casts Summon Spirit Bear: Truth::companion finds the summoned bear.
+    let bear_slot = game
+        .truth()
+        .full_view()
+        .unit(druid)
+        .expect("druid unit")
+        .abilities
+        .iter()
+        .position(|ab| ab.id == dotaoss_proto::AbilityId::SPIRIT_BEAR)
+        .expect("Lone Druid has Summon Spirit Bear on bar") as u8;
+    let cast_bear = OutgoingOrder {
+        seq: 5,
+        order: RecordedOrder::Unit {
+            unit: None,
+            order: Order::Cast {
+                slot: AbilitySlot::new(bear_slot).expect("bear slot"),
+                target: Target::None,
+            },
+            queue: QueueMode::Now,
+        },
+        seen: Tick::new(game.tick()),
+    };
+    game.advance::<GymError>(&[Some(cast_bear), None, None], 60, |_| Ok(()))
+        .expect("summon bear");
+    let bear = game
+        .truth()
+        .companion(0)
+        .expect("Lone Druid has a living Spirit Bear companion");
+    assert!(game.truth().unit_alive(bear));
+    assert!(game.truth().full_view().unit(bear).is_some());
+    assert_eq!(game.truth().companion(1), None);
+
+    // Vision audit (per-slot and all-seats) reuses buffer and reports exact hero_id().
+    let mut audit_one: Vec<HeroVisionAudit> = Vec::new();
+    game.truth().vision_audit(SlotId::of::<0>(), &mut audit_one);
+    assert_eq!(audit_one.len(), 1);
+    assert_eq!(audit_one[0].seat, SlotId::of::<0>());
+    assert_eq!(audit_one[0].hero_id(), druid);
+    assert!(!audit_one[0].seen_by_enemy);
+    game.truth().vision_audit(SlotId::of::<9>(), &mut audit_one);
+    assert!(audit_one.is_empty());
+
+    let mut audits_all: Vec<HeroVisionAudit> = Vec::new();
+    game.truth().vision_audits(&mut audits_all);
+    assert_eq!(audits_all.len(), 3);
+
+    // Walk state detects an ongoing walk order.
+    let move_far = OutgoingOrder {
+        seq: 6,
+        order: RecordedOrder::Unit {
+            unit: None,
+            order: Order::Move {
+                target: NavTarget::Pos(Vec2::from_ints(9_216, 9_216)),
+            },
+            queue: QueueMode::Now,
+        },
+        seen: Tick::new(game.tick()),
+    };
+    game.step(&[Some(move_far), None, None]).expect("move");
+    assert!(game.truth().walk_state(0).unfinished);
+
+    // Mid-match privileged cheat + earned gold grant leave match cheat-free.
+    let mut snap = PrivilegedSnapshot::default();
+    game.truth().privileged_snapshot_into(&mut snap);
+    let earned_before = snap.seats[0].earned_gold;
+    let gold_before = snap.seats[0].gold;
+    assert!(game.apply_privileged_cheat(
+        0,
+        Cheat::Gold {
+            amount: CheatGold::of::<100>(),
+        }
+    ));
+    game.truth().privileged_snapshot_into(&mut snap);
+    assert_eq!(snap.seats[0].gold, gold_before + 100);
+    assert_eq!(
+        snap.seats[0].earned_gold, earned_before,
+        "unearned shock gold does not inflate earned_gold"
+    );
+    assert!(game.grant_earned_gold(0, CheatGold::of::<250>()));
+    game.truth().privileged_snapshot_into(&mut snap);
+    assert_eq!(snap.seats[0].gold, gold_before + 350);
+    assert_eq!(snap.seats[0].earned_gold, earned_before + 250);
+    assert_eq!(
+        snap.seats[0].owned_net_worth,
+        game.truth().owned_net_worth(0)
+    );
+    assert!(game.truth().full_view().cheats.is_none());
+
+    // Normal public export of check_spawn_modifier without unstable.
+    let spawn_mod = dotaoss_world::SpawnModifier {
+        select: dotaoss_world::SpawnSelector {
+            team: None,
+            targets: vec![dotaoss_world::SpawnTarget::Category(
+                dotaoss_world::SpawnCategory::Hero,
+            )],
+        },
+        spec: dotaoss_proto::ModifierSpec::NOMINAL,
+        duration: dotaoss_world::ModifierDuration::MatchLong,
+    };
+    assert!(dotaoss_world::check_spawn_modifier(&spawn_mod).is_ok());
+}

@@ -30,6 +30,18 @@
 //! # }
 //! ```
 //!
+//! ```compile_fail
+//! # fn setup(spec: &dotaoss_gym::MatchSpec) {
+//! let _ = dotaoss_gym::Game::<dotaoss_gym::Player>::begin_with(spec, &[]); // privileged only
+//! # }
+//! ```
+//!
+//! ```compile_fail
+//! # fn leak(truth: dotaoss_gym::Truth<'_>) {
+//! let _ = truth.local().world(); // raw ECS World is never exposed through Truth
+//! # }
+//! ```
+//!
 //! What a `Game<Player>` hands out is what the seats are told: their streams, and
 //! [`Game::result`], the `MatchOver` statistics every seat receives when the match ends. The
 //! live scoreboard ([`Truth::stats`]) and the recorded metadata ([`Game::finish`]) read hidden
@@ -47,12 +59,15 @@
 use core::marker::PhantomData;
 
 use dotaoss_proto::{
-    EntityId, Line, MatchStats, OutgoingOrder, RecordedOrder, ReplayRecord, ServerMsg, SlotOrder,
-    Team, Tick, TickMode, WorldView,
+    Cheat, CheatGold, EntityId, Fixed, Line, MatchRules, MatchStats, OutgoingOrder, RecordedOrder,
+    ReplayRecord, ServerMsg, SlotId, SlotOrder, Team, Tick, TickMode, Vec2, WorldView,
 };
 use dotaoss_replay::meta::{Meta, Recorder};
-use dotaoss_world::local::{LocalError, LocalMatch, LocalMessage, LocalSharedStep, wire_streams};
-use dotaoss_world::{Event, MatchConfig};
+use dotaoss_world::local::{
+    LocalError, LocalMatch, LocalMessage, LocalSharedStep, PrivilegedSnapshot, WalkState,
+    wire_streams,
+};
+use dotaoss_world::{Event, HeroVisionAudit, MatchConfig};
 
 use crate::GymError;
 use crate::spec::{MAX_DEATH_LIMIT_OVERRIDE, MAX_SETUP_CHEATS, MAX_TICK_LIMIT, MatchSpec};
@@ -558,6 +573,92 @@ impl<A: Access> Game<A> {
 }
 
 impl Game<Privileged> {
+    /// Builds the match from `spec` and applies `setup` cheats on tick 0 without enabling
+    /// match-level cheats afterwards (when `spec.cheats` is `false` and `spec.setup` is empty,
+    /// the match remains cheat-free after setup completes). Returns each seat's opening stream
+    /// (`MatchStart` followed by the restated opening `Tick`).
+    pub fn begin_with(
+        spec: &MatchSpec,
+        setup: &[Cheat],
+    ) -> Result<(Self, Vec<Vec<ServerMsg>>), GymError> {
+        if setup.len() > MAX_SETUP_CHEATS {
+            return Err(GymError::Config("at most MAX_SETUP_CHEATS setup cheats"));
+        }
+        let (mut game, opening) = Self::new_shared(spec)?;
+        if setup.is_empty() {
+            return Ok((game, wire_streams(opening)));
+        }
+        if spec
+            .tick_limit
+            .is_some_and(|limit| game.local.tick().saturating_add(1) >= limit)
+        {
+            return Err(GymError::Config(
+                "tick_limit leaves no tick after the opening and setup",
+            ));
+        }
+        let slot = spec.picks[0].slot;
+        let pairs: Vec<(SlotId, Cheat)> =
+            setup.iter().copied().map(|cheat| (slot, cheat)).collect();
+        if let Err((index, reason)) = game.local.apply_setup_cheats(&pairs) {
+            return Err(GymError::SetupRejected {
+                seat: 0,
+                index,
+                reason,
+            });
+        }
+        game.record();
+        if game.local.victor().is_some() {
+            return Err(GymError::SetupEnded);
+        }
+        let restated = game.local.restate();
+        let mut streams = Vec::with_capacity(game.seats);
+        for (seat_opening, seat_restated) in opening.into_iter().zip(restated) {
+            let mut stream = Vec::with_capacity(1 + seat_restated.len());
+            if let Some(start) = seat_opening.into_iter().next() {
+                stream.push(start.into_wire());
+            }
+            stream.extend(seat_restated);
+            streams.push(stream);
+        }
+        Ok((game, streams))
+    }
+
+    /// Applies a validated batch of privileged per-seat setup cheats without turning on
+    /// match-level cheats, advancing one trusted tick so items combine and state settles.
+    pub fn apply_setup_cheats(&mut self, cheats: &[(SlotId, Cheat)]) -> Result<(), GymError> {
+        if cheats.len() > MAX_SETUP_CHEATS {
+            return Err(GymError::Config("at most MAX_SETUP_CHEATS setup cheats"));
+        }
+        if let Err((index, reason)) = self.local.apply_setup_cheats(cheats) {
+            let slot = cheats[index].0;
+            let seat = (0..self.seats)
+                .find(|&s| self.local.seat_slot(s) == Some(slot))
+                .unwrap_or(0);
+            return Err(GymError::SetupRejected {
+                seat,
+                index,
+                reason,
+            });
+        }
+        self.record();
+        if self.local.victor().is_some() {
+            return Err(GymError::SetupEnded);
+        }
+        Ok(())
+    }
+
+    /// Applies a single privileged cheat to `seat` without advancing the tick or enabling
+    /// match-level cheats. Returns whether the cheat was accepted and applied.
+    pub fn apply_privileged_cheat(&mut self, seat: usize, cheat: Cheat) -> bool {
+        self.local.apply_privileged_cheat(seat, cheat)
+    }
+
+    /// Grants `amount` of earned gold to `seat` without advancing the tick or enabling
+    /// match-level cheats.
+    pub fn grant_earned_gold(&mut self, seat: usize, amount: CheatGold) -> bool {
+        self.local.grant_earned_gold(seat, amount)
+    }
+
     /// The whole truth of the match.
     pub fn truth(&self) -> Truth<'_> {
         Truth { local: &self.local }
@@ -643,9 +744,34 @@ pub struct Truth<'a> {
 }
 
 impl<'a> Truth<'a> {
+    /// Borrows a lockstep [`LocalMatch`] as a read-only privileged [`Truth`] view.
+    pub const fn of(local: &'a LocalMatch) -> Self {
+        Self { local }
+    }
+
     /// The underlying lockstep [`LocalMatch`].
     pub const fn local(self) -> &'a LocalMatch {
         self.local
+    }
+
+    /// Current simulation tick.
+    pub fn tick(self) -> u32 {
+        self.local.tick()
+    }
+
+    /// Current match clock in ticks (simulation tick plus any game-clock shift).
+    pub fn clock(self) -> u32 {
+        self.local.clock()
+    }
+
+    /// Active match rules.
+    pub fn rules(self) -> MatchRules {
+        self.local.rules()
+    }
+
+    /// The [`SlotId`] of `seat` by index, if in range.
+    pub fn seat_slot(self, seat: usize) -> Option<SlotId> {
+        self.local.seat_slot(seat)
     }
 
     /// Deterministic hash of the authoritative world state.
@@ -678,6 +804,74 @@ impl<'a> Truth<'a> {
     /// order named.
     pub fn entity_named(self, seat: usize, handle: EntityId) -> Option<EntityId> {
         self.local.wire_named(seat, handle)
+    }
+
+    /// Authoritative carrier-independent owned net worth of `seat` (credited to the item's owner
+    /// rather than its carrier, including stash, courier, and companion bags).
+    pub fn owned_net_worth(self, seat: usize) -> i64 {
+        self.local.owned_net_worth(seat)
+    }
+
+    /// Health currently borrowed by `unit` from an active Unholy Strength toggle (whole points).
+    pub fn borrowed_health(self, unit: EntityId) -> i32 {
+        self.local.borrowed_health(unit)
+    }
+
+    /// Maximum-health increase currently borrowed by `unit` from an active Unholy Strength toggle
+    /// (whole points).
+    pub fn borrowed_max_health(self, unit: EntityId) -> i32 {
+        self.local.borrowed_max_health(unit)
+    }
+
+    /// Authoritative wire [`EntityId`] of `seat`'s active companion (such as Spirit Bear), if any.
+    pub fn companion(self, seat: usize) -> Option<EntityId> {
+        self.local.companion(seat)
+    }
+
+    /// Populates `out` with the hero vision audit for `slot`, reusing `out`'s storage.
+    pub fn vision_audit(self, slot: SlotId, out: &mut Vec<HeroVisionAudit>) {
+        self.local.vision_audit(slot, out);
+    }
+
+    /// Populates `out` with hero vision audits for every playable seat, reusing `out`'s storage.
+    pub fn vision_audits(self, out: &mut Vec<HeroVisionAudit>) {
+        self.local.vision_audits(out);
+    }
+
+    /// Edge-to-edge distance in world units between two standing entities, or `None` if either is
+    /// absent or has no world position.
+    pub fn reach(self, from: EntityId, to: EntityId) -> Option<Fixed> {
+        self.local.reach(from, to)
+    }
+
+    /// Whether `team` currently sees authoritative entity `unit`.
+    pub fn shows(self, team: Team, unit: EntityId) -> bool {
+        self.local.shows(team, unit)
+    }
+
+    /// Authoritative world position of `unit`, if present.
+    pub fn unit_pos(self, unit: EntityId) -> Option<Vec2> {
+        self.local.unit_pos(unit)
+    }
+
+    /// Whether authoritative entity `unit` currently stands alive.
+    pub fn unit_alive(self, unit: EntityId) -> bool {
+        self.local.unit_alive(unit)
+    }
+
+    /// Whether `seat`'s hero is alive and within shop range.
+    pub fn hero_at_shop(self, seat: usize) -> bool {
+        self.local.hero_at_shop(seat)
+    }
+
+    /// Walk progress state of `seat`'s hero.
+    pub fn walk_state(self, seat: usize) -> WalkState {
+        self.local.walk_state(seat)
+    }
+
+    /// Captures a read-only omniscient [`PrivilegedSnapshot`] into `out`, reusing its buffers.
+    pub fn privileged_snapshot_into(self, out: &mut PrivilegedSnapshot) {
+        self.local.privileged_snapshot_into(out);
     }
 
     /// The live scoreboard of every seat, the other side's gold and damage included: hidden
