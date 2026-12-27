@@ -1140,8 +1140,14 @@ fn item_effects_tell_the_speed_they_change() {
         (EffectId::KOBOLD_CUP, "item_kobold_cup"),
         (EffectId::WITCH_BLADE_SLOW, "item_witch_blade"),
         (EffectId::SKADI_SLOW, "item_skadi"),
-        (EffectId::CRELLAS_CROZIER_MOVESPEED_BUFF, "item_crellas_crozier"),
-        (EffectId::CRELLAS_CROZIER_MOVESPEED_DEBUFF, "item_crellas_crozier"),
+        (
+            EffectId::CRELLAS_CROZIER_MOVESPEED_BUFF,
+            "item_crellas_crozier",
+        ),
+        (
+            EffectId::CRELLAS_CROZIER_MOVESPEED_DEBUFF,
+            "item_crellas_crozier",
+        ),
     ]
     .map(|(effect, item_key)| {
         let laying = Laying::unbonused(0).with_item(item(item_key), 1, 0);

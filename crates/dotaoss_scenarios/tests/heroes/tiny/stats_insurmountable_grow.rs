@@ -329,3 +329,37 @@ fn grow_armor_is_bonus_armor_not_inherited_by_manta_illusion() {
         Fixed::from_ratio(40, 10)..=Fixed::from_ratio(47, 10),
     ));
 }
+
+/// Live 7029 (`w18b_02`): Tiny's Manta illusions inherit Insurmountable slow resistance
+/// (`stats/mod.rs:1189` gates it on `!self.illusion`).
+#[test]
+#[ignore = "pv3 RED: R4-046 Tiny Manta illusion loses Insurmountable slow resistance (stats/mod.rs:1189)"]
+fn tiny_manta_illusion_inherits_insurmountable_slow_resistance() {
+    use dotaoss_proto::ItemId;
+
+    let (mut s, [tiny, cm]) = TestServer::arena([
+        Seat::rad(HeroId::TINY).level(20).item(ItemId::MANTA),
+        Seat::dire(HeroId::CRYSTAL_MAIDEN)
+            .east(400)
+            .level(10)
+            .learn(Ab::CRYSTAL_NOVA, 4),
+    ])
+    .passive()
+    .build();
+    s.hero(tiny).use_item(ItemId::MANTA).until_cast();
+    s.advance(200.ms());
+    let ill = s.illusion(tiny, 0);
+    s.unit(ill).at(arena_east(40)).hold();
+    s.advance(100.ms());
+
+    s.hero(cm)
+        .cast_on(Ab::CRYSTAL_NOVA, arena_east(20))
+        .until_cast();
+    s.advance(200.ms());
+    let real_ms = s.view(tiny).move_speed;
+    let ill_ms = s.unit_view(ill).move_speed;
+    assert!(
+        (ill_ms - real_ms).abs() <= Fixed::from_int(3),
+        "Tiny Manta illusion must inherit Insurmountable slow resist (real_ms={real_ms}, ill_ms={ill_ms})"
+    );
+}

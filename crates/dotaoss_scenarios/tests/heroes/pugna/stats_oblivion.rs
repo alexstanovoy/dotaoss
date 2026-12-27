@@ -250,3 +250,118 @@ fn savants_last_recast_starts_the_whole_cooldown() {
         .cooldown
         .assert_in(Interval::data("5s, just begun", 4.8.s()..=5.s()));
 }
+
+/// Live 7029 (`w18c_03`): Pugna's Manta illusions inherit Oblivion Savant's destroyed-tower spell
+/// amplification (`stats/mod.rs:577` gates it on `!wearer.illusion`).
+#[test]
+#[ignore = "pv3 RED: R4-045 Pugna Manta illusion loses Oblivion Savant tower spell amp (stats/mod.rs:577)"]
+fn pugna_manta_illusion_inherits_oblivion_savant_tower_spell_amp() {
+    use dotaoss_proto::Team;
+
+    let measure_ill_radiance = |destroy_towers: bool| -> i32 {
+        let (mut s, [pugna, foe]) = TestServer::arena([
+            Seat::rad(HeroId::PUGNA)
+                .level(18)
+                .item(ItemId::MANTA)
+                .item("item_radiance"),
+            Seat::dire(HeroId::PUDGE)
+                .east(1200)
+                .level(18)
+                .item(ItemId::HEART),
+        ])
+        .passive()
+        .build();
+        if destroy_towers {
+            for lane in [0u8, 1, 2] {
+                for tier in [1u8, 2] {
+                    let tower = s.tower(pugna, Team::Dire, lane, tier);
+                    s.hero(pugna).destroy(tower);
+                }
+            }
+            s.advance(100.ms());
+        }
+        s.hero(pugna).use_item(ItemId::MANTA).until_cast();
+        s.advance(200.ms());
+        let ill = s.illusion(pugna, 0);
+        // Move illusion next to foe (far from real Pugna so only illusion Radiance burns foe).
+        s.unit(ill).at(arena_east(1050)).hold();
+        let m = s.checkpoint();
+        s.advance(6.2.s());
+        s.events_for(pugna)
+            .since(m)
+            .damaged(foe)
+            .by_item("item_radiance")
+            .total()
+    };
+
+    let base_burn = measure_ill_radiance(false);
+    let tower_burn = measure_ill_radiance(true);
+    assert!(
+        base_burn >= 100,
+        "control: illusion Radiance burn={base_burn}"
+    );
+    // 6 destroyed towers = +9% Oblivion Savant spell amp on illusion Radiance burn.
+    assert!(
+        tower_burn >= base_burn + 10,
+        "Pugna Manta illusion must inherit Oblivion Savant +9% tower spell amp (base={base_burn}, 6-towers={tower_burn})"
+    );
+}
+
+/// Live 7029 (`w15_01`): Oblivion Savant does NOT declare `IsBreakable=1` and keeps its destroyed-
+/// tower spell amplification under Break (`stats/mod.rs:576` gates it on `!wearer.broken`).
+#[test]
+#[ignore = "pv3 RED: R4-059 Break strips Pugna Oblivion Savant tower spell amp despite not being breakable (stats/mod.rs:576)"]
+fn pugna_oblivion_savant_tower_spell_amp_persists_through_break() {
+    use dotaoss_proto::Team;
+
+    let (mut s, [pugna, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PUGNA)
+            .level(18)
+            .learn(Ab::NETHER_BLAST, 4),
+        Seat::dire(HeroId::PUDGE)
+            .east(300)
+            .level(18)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    for lane in [0u8, 1, 2] {
+        for tier in [1u8, 2] {
+            let tower = s.tower(pugna, Team::Dire, lane, tier);
+            s.hero(pugna).destroy(tower);
+        }
+    }
+    s.advance(100.ms());
+
+    let m0 = s.checkpoint();
+    s.hero(pugna)
+        .cast_on(Ab::NETHER_BLAST, arena_east(300))
+        .until_cast();
+    s.advance(1.2.s());
+    let dmg_unbroken = s
+        .events_for(pugna)
+        .since(m0)
+        .damaged(foe)
+        .by_ability(Ab::NETHER_BLAST)
+        .total();
+
+    s.hero(pugna).refresh_hero(true, true);
+    s.hero(pugna).break_passives(4.s());
+    s.advance(100.ms());
+    let m1 = s.checkpoint();
+    s.hero(pugna)
+        .cast_on(Ab::NETHER_BLAST, arena_east(300))
+        .until_cast();
+    s.advance(1.2.s());
+    let dmg_broken = s
+        .events_for(pugna)
+        .since(m1)
+        .damaged(foe)
+        .by_ability(Ab::NETHER_BLAST)
+        .total();
+
+    assert_eq!(
+        dmg_broken, dmg_unbroken,
+        "Oblivion Savant is not breakable and must keep its +9% tower spell amp under Break (unbroken={dmg_unbroken}, broken={dmg_broken})"
+    );
+}

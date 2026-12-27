@@ -120,7 +120,7 @@ fn ensnare_and_song_told_reaches_include_rank_scepter_and_aether_lens() {
 #[ignore = "pv3 RED: Eelskin has no effect_stat table for the evasion its tooltip prints (stock: +5% evasion per stack; dotaoss: None)"]
 fn eelskin_effect_has_the_evasion_row_its_tooltip_prints() {
     let laying = dotaoss_core::Laying::unbonused(0).with_stacks(1);
-    let evasion = dotaoss_core::effect_stat(Ef::NAGA_EELSKIN, &laying)
-        .map(|st| st.delta.evasion_pct);
+    let evasion =
+        dotaoss_core::effect_stat(Ef::NAGA_EELSKIN, &laying).map(|st| st.delta.evasion_pct);
     assert_eq!(evasion, Some(5));
 }

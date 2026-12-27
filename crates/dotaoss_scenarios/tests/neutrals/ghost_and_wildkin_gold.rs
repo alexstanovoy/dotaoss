@@ -199,7 +199,8 @@ fn enraged_wildkin_gold_definition_and_toughness_aura_break_parity() {
 #[test]
 #[ignore = "pv3 RED: modifier_ghost_frost_attack_slow and modifier_enraged_wildkin_toughness_aura_bonus have no effect_stat rows for their tooltip stats: stock -25% MS/-25 AS and +3 armor, dotaoss None"]
 fn ghost_frost_attack_and_wildkin_toughness_tell_their_numbers() {
-    let frost_laying = Laying::unbonused(0).with_neutral(dotaoss_core::NeutralAbility::FrostAttack, 1);
+    let frost_laying =
+        Laying::unbonused(0).with_neutral(dotaoss_core::NeutralAbility::FrostAttack, 1);
     let frost = effect_stat(effect("modifier_ghost_frost_attack_slow"), &frost_laying)
         .map(|stat| stat.delta);
     assert_eq!(

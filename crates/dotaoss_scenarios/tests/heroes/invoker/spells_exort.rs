@@ -990,3 +990,23 @@ fn deafening_blast_pushes_along_wave_direction_after_invoker_blinks_behind() {
         ),
     );
 }
+
+/// Live 7029 (`P28`–`P39`): Invoker Chaos Meteor `3.0s` burn ignores Status Resistance (stays
+/// active past `2.52s` against Sange & Yasha; `invoker/definition.rs` omits `.with_fixed_duration()`).
+#[test]
+#[ignore = "pv3 RED: R4-070 Invoker Chaos Meteor burn duration is shortened by Status Resistance (invoker/definition.rs)"]
+fn chaos_meteor_burn_ignores_status_resistance() {
+    let (mut s, [inv, foe]) = invoker_passive_vs(HeroId::SVEN, 300, 25, &[(Q, 8), (W, 8), (E, 8)]);
+    s.hero(foe).item("item_sange_and_yasha").item(ItemId::HEART);
+    invoke_orbs(&mut s, inv, [E, E, W]);
+    s.hero(inv)
+        .cast_on(Ab::CHAOS_METEOR, arena_east(300))
+        .until_effect(foe, Ef::CHAOS_METEOR_BURN);
+    // Move Sven out of the rolling meteor immediately so burn isn't refreshed.
+    s.hero(foe).at(arena_east(1400)).hold();
+    // 3.0s fixed burn: at +2.75s (> 2.52s SR-cut), Chaos Meteor burn must still be active!
+    s.advance(2.75.s());
+    s.observe(foe)
+        .has_effect(Ef::CHAOS_METEOR_BURN)
+        .assert_true();
+}

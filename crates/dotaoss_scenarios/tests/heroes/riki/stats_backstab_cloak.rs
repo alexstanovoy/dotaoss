@@ -395,3 +395,31 @@ fn cloak_and_dagger_fade_ranks_l10l_invis_ms_smoke_break_and_tp() {
     s.hero(riki).hold();
     s.advance(2.5.s());
 }
+
+/// Live 7029 (`w23_03`): Riki's Manta illusions inherit Cloak and Dagger permanent invisibility
+/// (`riki.rs:386` iterates `kit_carrying_heroes()`, skipping illusions).
+#[test]
+#[ignore = "pv3 RED: R4-056 Riki Manta illusion never fades into Cloak and Dagger invisibility (riki.rs:386)"]
+fn riki_manta_illusion_fades_into_cloak_and_dagger_invisibility() {
+    let (mut s, [riki, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::RIKI)
+            .level(18)
+            .learn(Ab::CLOAK_AND_DAGGER, 3)
+            .item(ItemId::MANTA),
+        Seat::dire(HeroId::AXE).east(1200),
+    ])
+    .passive()
+    .build();
+    s.hero(riki).use_item(ItemId::MANTA).until_cast();
+    s.advance(200.ms());
+    let ill = s.illusion(riki, 0);
+    s.unit(ill).hold();
+    // Wait past R3 Cloak and Dagger fade time (2.0s).
+    s.advance(3.5.s());
+    s.observe(riki).invisible.assert_true();
+    assert!(
+        s.unit_view(ill)
+            .has_status(dotaoss_proto::StatusFlags::INVISIBLE),
+        "Riki Manta illusion must fade into Cloak and Dagger invisibility"
+    );
+}

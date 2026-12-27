@@ -562,3 +562,57 @@ fn buyer_quote_matches_availability_with_zero_allocs() {
     );
     assert_eq!(blink_free.availability, PurchaseAvailability::Available);
 }
+
+/// Live 7029: Invoker receives +1 bonus ability point at levels 6, 12, and 18 (7 at L6, 14 at L12,
+/// 21 at L18, 33 at L30); `dotaoss_client::unspent_points` (`unit_queries.rs:23`) omits these bonus
+/// points and undercounts Invoker's unspent points by up to 3.
+#[test]
+#[ignore = "pv3 RED: R4-043 dotaoss_client::unspent_points omits Invoker +1 bonus ability points at levels 6/12/18 (dotaoss_client/src/unit_queries.rs:23)"]
+fn invoker_unspent_points_account_for_free_invoke_at_levels_6_12_18() {
+    use dotaoss_proto::{
+        AbilityId, AbilityView, Aim, HeroId, TalentView, Talents, Team, Ticks, UnitKind,
+    };
+
+    let mk_ab = |id: AbilityId, lvl: u8| AbilityView {
+        id,
+        level: Some(lvl),
+        max_level: 7,
+        cooldown_left: Ticks::ZERO,
+        mana_cost: Some(0),
+        range: Some(0),
+        aim: Aim::Own,
+        passive: false,
+        on: false,
+        learnable: Some(true),
+        charges: 0,
+        charge_restore_left: Ticks::ZERO,
+        visible: true,
+        enabled: Some(true),
+    };
+    let mut base = sample_view(1, None).units[0].clone();
+    base.team = Team::Radiant;
+    base.kind = UnitKind::Hero;
+    base.hero = Some(HeroId::INVOKER);
+    base.abilities = vec![
+        mk_ab(AbilityId::QUAS, 0),
+        mk_ab(AbilityId::WEX, 0),
+        mk_ab(AbilityId::EXORT, 0),
+        mk_ab(AbilityId::INVOKE, 1),
+    ];
+    let talent = TalentView {
+        slot: SlotId::of::<0>(),
+        learned: Talents { bits: 0 },
+        attribute_bonus: 0,
+        may_learn: None,
+        may_learn_attribute_bonus: None,
+    };
+    for (lvl, want) in [(6u8, 7u8), (12, 14), (18, 21), (30, 33)] {
+        base.level = lvl;
+        let got = dotaoss_client::ability_points(&base, Some(&talent), Team::Radiant)
+            .expect("friendly hero ability points");
+        assert_eq!(
+            got, want,
+            "Invoker at level {lvl} with 0 spent points must have {want} unspent points (got {got})"
+        );
+    }
+}

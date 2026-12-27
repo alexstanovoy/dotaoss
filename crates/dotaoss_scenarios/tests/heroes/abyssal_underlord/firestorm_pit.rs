@@ -736,3 +736,30 @@ fn pit_of_malice_root_reveals_invisible_enemies() {
     s.observe(bh).rooted.assert_true();
     s.observe(bh).invisible.assert_false();
 }
+
+/// Live 7029 (`P28`–`P39`): Firestorm burn (`2.0s`) ignores Status Resistance (stays active past
+/// `1.68s` against Sange & Yasha; `abyssal_underlord/definition.rs` omits `.with_fixed_duration()`).
+#[test]
+#[ignore = "pv3 RED: R4-064 Underlord Firestorm burn duration is shortened by Status Resistance (abyssal_underlord/definition.rs)"]
+fn firestorm_burn_ignores_status_resistance() {
+    let (mut s, [ul, foe]) = TestServer::arena([
+        Seat::rad(HeroId::ABYSSAL_UNDERLORD)
+            .level(7)
+            .learn(Ab::FIRESTORM, 4),
+        Seat::dire(HeroId::AXE)
+            .east(300)
+            .level(10)
+            .item("item_sange_and_yasha")
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    // Cast Firestorm so wave 1 hits Axe, then move Axe out of the waves immediately.
+    s.hero(ul)
+        .cast_on(Ab::FIRESTORM, arena_east(300))
+        .until_effect(foe, Ef::FIRESTORM_BURN);
+    s.hero(foe).at(arena_east(1200)).hold();
+    // 2.0s fixed duration: at +1.82s (> 1.68s SR-cut), burn must still be active!
+    s.advance(1.82.s());
+    s.observe(foe).has_effect(Ef::FIRESTORM_BURN).assert_true();
+}

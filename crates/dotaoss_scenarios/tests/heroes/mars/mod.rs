@@ -1591,3 +1591,41 @@ fn mars_bulwark_redirect_disables_and_scepter_arena_inside_attacks() {
             50..=75,
         ));
 }
+
+/// Live 7029: Gleipnir (+60 AoE) widens Bulwark `redirect_close_range` from 200u to 260u,
+/// redirecting ranged attacks aimed at an ally 230u in front of Mars (`mars.rs:289` reads unwidened
+/// `lv_int`).
+#[test]
+#[ignore = "pv3 RED: R4-083 Mars Bulwark redirect_close_range does not widen with AoE bonus items (mars.rs:289)"]
+fn mars_bulwark_redirect_close_range_widens_with_aoe_bonus() {
+    let (mut s, [mars, ally, sniper]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .level(10)
+            .learn(Ab::BULWARK, 4)
+            .item(ItemId::HEART)
+            .item("item_gungir"),
+        // 230u IN FRONT of east-facing Mars: outside bare 200u close_range, inside Gleipnir 260u.
+        Seat::rad(HeroId::LINA).east(230).item(ItemId::HEART),
+        Seat::dire(HeroId::SNIPER)
+            .east(650)
+            .level(15)
+            .item("item_moon_shard")
+            .item("item_moon_shard"),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(mars).cast_on(Ab::BULWARK, arena_east(350));
+    s.advance(200.ms());
+    s.observe(mars)
+        .has_effect(Ef::MARS_BULWARK_ACTIVE)
+        .assert_true();
+
+    let m = s.checkpoint();
+    s.hero(sniper).attack(ally);
+    s.advance(4.s());
+    s.hero(sniper).stop();
+    // With 70% redirect chance over >10 Sniper shots, Mars must absorb redirected hits.
+    s.observe_damage_since(m, mars).by_attack().assert_gt(0);
+}

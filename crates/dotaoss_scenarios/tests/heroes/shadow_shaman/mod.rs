@@ -1081,3 +1081,39 @@ fn shadow_shaman_fowl_play_triggers_before_aegis_and_scales_with_octarine() {
             94.0.s()..=96.5.s(),
         ));
 }
+
+/// Live 7029 (`w10_07`): casting Shard Urnaconda while Mass Serpent Ward is unlearned (level 0)
+/// deals impact damage but spawns ZERO Serpent Wards (`shadow_shaman.rs:496` clamps `.max(1) - 1`).
+#[test]
+#[ignore = "pv3 RED: R4-063 Shard Urnaconda with unlearned Mass Serpent Ward spawns Rank-1 Mega Serpent Ward (shadow_shaman.rs:496)"]
+fn shard_urnaconda_with_unlearned_mass_serpent_ward_spawns_no_wards() {
+    let (mut s, [ss, foe]) = duel(
+        me().level(10).shard(),
+        lina_at(500).items(["item_heart", "item_heart"]),
+    );
+    s.observe(ss)
+        .ability(Ab::MASS_SERPENT_WARD)
+        .level
+        .assert_eq(0);
+    s.hero(ss)
+        .cast_on(Ab::URNACONDA, arena_east(500))
+        .until_damage_on(foe);
+    let m_after = s.checkpoint();
+    s.advance(1.6.s());
+    let extra_units = s
+        .view_of(ss)
+        .units()
+        .filter(|u| {
+            u.team == dotaoss_proto::Team::Radiant
+                && u.id != s.view(ss).id
+                && u.hp > 0
+                && !dotaoss_core::kind_def(u.kind).structure
+                && u.kind != dotaoss_proto::UnitKind::Courier
+        })
+        .count();
+    assert_eq!(
+        extra_units, 0,
+        "Shard Urnaconda with unlearned Mass Serpent Ward must spawn 0 Serpent Wards (got {extra_units})"
+    );
+    s.observe_damage_since(m_after, foe).total().assert_eq(0);
+}

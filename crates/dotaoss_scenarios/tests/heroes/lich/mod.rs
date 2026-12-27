@@ -1936,3 +1936,32 @@ fn lich_frost_shield_allied_summons_and_ice_spire_with_unlearned_frost_blast() {
         .by_ability(Ab::FROST_BLAST)
         .assert_eq(0);
 }
+
+/// Live 7029: `modifier_lich_ice_spire_debuff` is undispellable (aura linger survives Basic Dispel),
+/// whereas `lich/definition.rs:106` declares it `dispellable_debuff`.
+#[test]
+#[ignore = "pv3 RED: R4-087 Lich Ice Spire slow debuff is removed by Basic Dispel instead of being undispellable (lich/definition.rs:106)"]
+fn lich_ice_spire_debuff_survives_basic_dispel() {
+    let (mut s, [lich, foe]) = TestServer::arena([
+        me().level(7).shard(),
+        Seat::dire(Hero::SVEN)
+            .east(200)
+            .item(Item::MANTA)
+            .item(Item::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(lich)
+        .cast_on(Ab::ICE_SPIRE, arena_east(60))
+        .until_cast();
+    s.wait_for_effect(foe, Ef::LICH_ICE_SPIRE_DEBUFF, 1.s());
+    // Move outside 550u aura so only the 0.5s linger runs, then apply Basic Dispel via Manta.
+    s.hero(foe).at(arena_east(800)).hold();
+    s.hero(foe).use_item(Item::MANTA).until_cast();
+    s.advance(100.ms());
+    s.observe(foe)
+        .has_effect(Ef::LICH_ICE_SPIRE_DEBUFF)
+        .assert_true();
+}

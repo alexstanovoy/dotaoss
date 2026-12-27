@@ -679,3 +679,69 @@ fn a_volley_has_no_windup_and_takes_imp_claw_as_it_goes_off() {
         .cooldown
         .assert_gt(5.5.s());
 }
+
+/// Client projection contract: ranged attack projectiles launch ahead of the caster's center
+/// (weapon/hand attachment) and strike at the target's collision hull rather than center-to-center
+/// (`actions.rs:3245` spawns at hero `pos`; `missile.rs:140` flies to target center `to`).
+#[test]
+#[ignore = "pv3 RED: R4-093 Ranged attack projectiles launch from attacker center and fly to target center instead of hand-to-hull (missile.rs:138)"]
+fn ranged_attack_projectile_launches_from_hand_and_strikes_target_hull() {
+    use dotaoss_proto::{EventKind, FlightEnd};
+
+    let (mut s, [lion, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION).level(1).at(ARENA_WEST),
+        Seat::dire(HeroId::LION).level(1).east(590),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+    s.advance(100.ms());
+
+    let m = s.checkpoint();
+    s.hero(lion).attack(foe).until_hit_on(foe);
+    s.hero(lion).stop();
+
+    let lion_id = s.view(lion).id;
+    let foe_id = s.view(foe).id;
+    let launched_from = s
+        .events_for(lion)
+        .since(m)
+        .all()
+        .find_map(|ev| match &ev.kind {
+            EventKind::ProjectileLaunched {
+                source: Some(src),
+                inflictor: None,
+                from,
+                ..
+            } if **src == lion_id => Some(*from),
+            _ => None,
+        })
+        .expect("control: ranged attack emitted ProjectileLaunched");
+    let impact_at = s
+        .events_for(lion)
+        .since(m)
+        .all()
+        .find_map(|ev| match &ev.kind {
+            EventKind::ProjectileEnded {
+                target: Some(tgt),
+                at,
+                reason: FlightEnd::Impact,
+                ..
+            } if *tgt == foe_id => Some(*at),
+            _ => None,
+        })
+        .expect("control: ranged attack emitted ProjectileEnded::Impact");
+
+    assert!(
+        launched_from.x > ARENA_WEST.x + Fixed::from_int(5),
+        "attack projectile must launch ahead of attacker center ({:?}), got {:?}",
+        ARENA_WEST,
+        launched_from
+    );
+    assert!(
+        impact_at.x < arena_east(590).x - Fixed::from_int(5),
+        "attack projectile must impact target hull ahead of target center ({:?}), got {:?}",
+        arena_east(590),
+        impact_at
+    );
+}

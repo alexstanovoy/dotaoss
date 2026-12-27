@@ -113,14 +113,20 @@ fn enraged_wildkin_hurricane_is_blocked_by_linkens_sphere() {
             "dota-742a-7029-wildkin-hurricane-skips-linkens",
             "Wildkin Hurricane is blocked by Linken's Sphere (live 7029 omits TriggerSpellAbsorb)",
         )
-        .assert_in(Interval::data("Linken's 14s CD popped", 12.0.s()..=13.5.s()));
+        .assert_in(Interval::data(
+            "Linken's 14s CD popped",
+            12.0.s()..=13.5.s(),
+        ));
     s.observe(foe_link)
         .pos
         .expect_dota_bug(
             "dota-742a-7029-wildkin-hurricane-skips-linkens",
             "Wildkin Hurricane is blocked by Linken's Sphere (live 7029 omits TriggerSpellAbsorb)",
         )
-        .assert_within(link_start, Interval::data("blocked target unmoved", fx(0)..=fx(5)));
+        .assert_within(
+            link_start,
+            Interval::data("blocked target unmoved", fx(0)..=fx(5)),
+        );
 
     // 2. Control: wait out 30s Hurricane CD, then Hurricane on BKB'd ally pushes ally cleanly.
     s.advance(30.s());

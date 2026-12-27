@@ -455,3 +455,34 @@ fn nose_dive_landing_leaves_its_victim_where_he_stands() {
     s.observe(viper).pos.assert_outside(ARENA_WEST, fx(400));
     s.observe(lion).pos.assert_eq(arena_east(500));
 }
+
+/// Live 7029 (`w18b_01`): Viper's Manta illusions inherit Corrosive Skin's `+25%` passive Magic
+/// Resistance (`stats/mod.rs:1272` gates it on `!wearer.illusion`).
+#[test]
+#[ignore = "pv3 RED: R4-047 Viper Manta illusion loses Corrosive Skin passive Magic Resistance (stats/mod.rs:1272)"]
+fn viper_manta_illusion_inherits_corrosive_skin_magic_resistance() {
+    use dotaoss_proto::Fixed;
+
+    let (mut s, [viper, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::VIPER)
+            .level(18)
+            .learn(Ab::CORROSIVE_SKIN, 4)
+            .item(ItemId::MANTA),
+        Seat::dire(HeroId::AXE).east(800),
+    ])
+    .passive()
+    .build();
+    let real_mr = s.view(viper).magic_resist;
+    assert!(
+        real_mr >= Fixed::from_ratio(44, 100),
+        "control: real Viper with R4 Corrosive Skin has >= 44% MR (got {real_mr})"
+    );
+    s.hero(viper).use_item(ItemId::MANTA).until_cast();
+    s.advance(200.ms());
+    let ill = s.illusion(viper, 0);
+    let ill_mr = s.unit_view(ill).magic_resist;
+    assert!(
+        (ill_mr - real_mr).abs() <= Fixed::from_ratio(1, 100),
+        "Viper Manta illusion must inherit Corrosive Skin passive MR (real={real_mr}, ill={ill_mr})"
+    );
+}

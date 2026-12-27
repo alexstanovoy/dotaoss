@@ -247,11 +247,10 @@ fn dazzle_poison_touch_cone_targets_cap_and_boundary() {
 }
 
 #[test]
-fn dazzle_poison_touch_cone_not_widened_by_gleipnir() {
-    // Although KV marks start_radius (200) and end_radius (300) affected_by_aoe_increase=1,
-    // verified on live Dota 7029: Gleipnir (+60 AoE) does NOT widen Poison Touch's cone.
-    // At R2 (targets=4, end_distance=700), at dy=400 bare half-width = 257.1u (+24u creep hull = 281.1u):
-    // c_in at dx=200 hits, while c_edge at dx=290 misses both bare and with Gleipnir.
+fn dazzle_poison_touch_bare_cone_edge_misses_at_290u() {
+    // At R2 (targets=4, end_distance=700, start_radius=200, end_radius=300), at dy=400 bare
+    // half-width = 257.1u (+24u creep hull = 281.1u): held c_in at dx=200 hits, held c_edge at
+    // dx=290 misses bare (Gleipnir widening is tracked by `dazzle_poison_touch_cone_end_radius_widens_with_aoe_bonus`).
     let origin = offset(ARENA_WEST, 0, -250);
     let (mut s, [dazzle, foe]) = TestServer::arena([
         Seat::rad(HeroId::DAZZLE)
@@ -264,6 +263,8 @@ fn dazzle_poison_touch_cone_not_widened_by_gleipnir() {
     .build();
     let c_in = s.spawn_demo_melee_creep(dazzle, Team::Dire, offset(origin, 200, 400));
     let c_edge = s.spawn_demo_melee_creep(dazzle, Team::Dire, offset(origin, 290, 400));
+    s.unit(c_in).hold();
+    s.unit(c_edge).hold();
     s.advance(100.ms());
 
     s.hero(dazzle)
@@ -271,16 +272,6 @@ fn dazzle_poison_touch_cone_not_widened_by_gleipnir() {
         .until_effect(c_in, Ef::POISON_TOUCH);
     s.advance(350.ms());
     s.observe(c_in).has_effect(Ef::POISON_TOUCH).assert_true();
-    s.observe(c_edge)
-        .has_effect(Ef::POISON_TOUCH)
-        .assert_false();
-
-    s.hero(dazzle).item("item_gungir").refresh_hero(true, true);
-    s.advance(100.ms());
-    s.hero(dazzle)
-        .cast_on(Ab::POISON_TOUCH, foe)
-        .until_effect(foe, Ef::POISON_TOUCH);
-    s.advance(450.ms());
     s.observe(c_edge)
         .has_effect(Ef::POISON_TOUCH)
         .assert_false();
@@ -637,4 +628,68 @@ fn dazzle_poison_touch_kaya_amp_and_mid_flight_drop() {
             "R4 Poison Touch t=1s tick after dropping Kaya mid-flight",
             48..=51,
         ));
+}
+
+/// Live 7029: Poison Touch triggers Linken's Sphere and Lotus Orb on projectile IMPACT, not on cast
+/// (`dazzle.rs:234` resolves spell block synchronously on cast instead of on projectile impact).
+#[test]
+#[ignore = "pv3 RED: R4-077 Dazzle Poison Touch pops Linken's Sphere on cast instead of on projectile impact (dazzle.rs:234)"]
+fn dazzle_poison_touch_triggers_linkens_and_lotus_on_impact_not_cast() {
+    let (mut s, [dazzle, foe]) = dazzle_passive_vs_axe(7, &[(Ab::POISON_TOUCH, 4)], 700);
+    s.hero(foe).item(ItemId::LINKENS_SPHERE);
+    s.advance(100.ms());
+
+    s.hero(dazzle).cast_on(Ab::POISON_TOUCH, foe).until_cast();
+    // 700u at 1300 u/s is ~538ms flight: 1 tick after cast, Linken's must NOT have popped yet!
+    s.advance(34.ms());
+    s.observe(foe)
+        .item(ItemId::LINKENS_SPHERE)
+        .cooldown
+        .assert_eq(std::time::Duration::ZERO);
+    // After projectile arrives, Linken's pops and blocks Poison Touch.
+    s.advance(700.ms());
+    s.observe(foe)
+        .item(ItemId::LINKENS_SPHERE)
+        .cooldown
+        .assert_gt(10.s());
+    s.observe(foe).has_effect(Ef::POISON_TOUCH).assert_false();
+}
+
+/// Live 7029: Poison Touch cone `start_radius` / `end_radius` widen with AoE bonus (Gleipnir +60),
+/// hitting a held creep at `(290, 400)` that bare Poison Touch misses (`dazzle.rs:190` reads
+/// unwidened `lv_int`).
+#[test]
+#[ignore = "pv3 RED: R4-081 Dazzle Poison Touch cone end_radius does not widen with AoE bonus items (dazzle.rs:190)"]
+fn dazzle_poison_touch_cone_end_radius_widens_with_aoe_bonus() {
+    let origin = offset(ARENA_WEST, 0, -250);
+    let (mut s, [dazzle, foe]) = TestServer::arena([
+        Seat::rad(HeroId::DAZZLE)
+            .at(origin)
+            .level(7)
+            .skills(&[(Ab::POISON_TOUCH, 2)]),
+        Seat::dire(HeroId::AXE).at(offset(origin, 0, 300)).level(1),
+    ])
+    .passive()
+    .build();
+    let c_edge = s.spawn_demo_melee_creep(dazzle, Team::Dire, offset(origin, 290, 400));
+    s.unit(c_edge).hold();
+    s.advance(100.ms());
+
+    // Control: bare Poison Touch misses held c_edge at dx=290, dy=400.
+    s.hero(dazzle)
+        .cast_on(Ab::POISON_TOUCH, foe)
+        .until_effect(foe, Ef::POISON_TOUCH);
+    s.advance(400.ms());
+    s.observe(c_edge)
+        .has_effect(Ef::POISON_TOUCH)
+        .assert_false();
+
+    // With Gleipnir (+60 AoE): widened cone must hit held c_edge at dx=290, dy=400!
+    s.hero(dazzle).item("item_gungir").refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(dazzle)
+        .cast_on(Ab::POISON_TOUCH, foe)
+        .until_effect(foe, Ef::POISON_TOUCH);
+    s.advance(500.ms());
+    s.observe(c_edge).has_effect(Ef::POISON_TOUCH).assert_true();
 }

@@ -419,3 +419,20 @@ fn terror_wave_spell_amp_is_evaluated_dynamically_when_kaya_dropped_mid_delay() 
             180..=186,
         ));
 }
+
+/// Live 7029 (`w10_03`): casting Scepter Terror Wave while Metamorphosis is unlearned (level 0)
+/// does NOT grant Rank-1 Metamorphosis (`terrorblade.rs:449` clamps `.max(1) - 1`).
+#[test]
+#[ignore = "pv3 RED: R4-062 Scepter Terror Wave with unlearned Metamorphosis grants Rank-1 Metamorphosis (terrorblade.rs:449)"]
+fn terror_wave_with_unlearned_metamorphosis_does_not_grant_r1_metamorphosis() {
+    let (mut s, [tb, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::TERRORBLADE).level(10).scepter(),
+        Seat::dire(HeroId::AXE).east(600),
+    ])
+    .passive()
+    .build();
+    s.observe(tb).ability(Ab::METAMORPHOSIS).level.assert_eq(0);
+    s.hero(tb).cast(Ab::TERROR_WAVE).until_cast();
+    s.advance(200.ms());
+    s.observe(tb).has_effect(Ef::METAMORPHOSIS).assert_false();
+}

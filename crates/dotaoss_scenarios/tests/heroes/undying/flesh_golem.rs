@@ -218,3 +218,35 @@ fn flesh_golem_does_not_spawn_zombies_when_tombstone_is_unlearned() {
     s.advance(3.0.s());
     s.observe_damage_since(m_after, foe).total().assert_eq(0);
 }
+
+/// Live 7029 (`w22_02`): Manta illusions spawned while Undying is in Flesh Golem inherit Flesh
+/// Golem form and its HP/MS bonus (`undying/definition.rs:43` omits `inherited_by_illusions`).
+#[test]
+#[ignore = "pv3 RED: R4-054 Undying Manta illusion does not inherit active Flesh Golem form (undying/definition.rs:43)"]
+fn undying_manta_illusion_inherits_flesh_golem_form() {
+    let (mut s, [und, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::UNDYING)
+            .level(18)
+            .learn(Ab::FLESH_GOLEM, 3)
+            .item(ItemId::MANTA),
+        Seat::dire(HeroId::AXE).east(800),
+    ])
+    .passive()
+    .build();
+    s.hero(und).cast(Ab::FLESH_GOLEM).until_cast();
+    s.advance(100.ms());
+    s.observe(und).has_effect(Ef::FLESH_GOLEM).assert_true();
+    let real_hp = s.view(und).max_hp;
+    s.hero(und).use_item(ItemId::MANTA).until_cast();
+    s.advance(200.ms());
+    let ill = s.illusion(und, 0);
+    assert!(
+        s.unit_view(ill).has_effect(Ef::FLESH_GOLEM),
+        "Undying Manta illusion spawned during Flesh Golem must inherit Flesh Golem"
+    );
+    assert!(
+        s.unit_view(ill).max_hp >= real_hp - 20,
+        "Undying Flesh Golem illusion must inherit Flesh Golem max HP (real={real_hp}, ill={})",
+        s.unit_view(ill).max_hp
+    );
+}

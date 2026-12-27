@@ -327,3 +327,30 @@ fn spirit_siphon_death_breaks_link_and_charges_tick_while_dead() {
     s.advance(1.2.s());
     s.observe(d).ability(Ab::SPIRIT_SIPHON).charges.assert_eq(1);
 }
+
+/// Live 7029 (`P28`–`P39`): Death Prophet Spirit Siphon tether (`6.0s`) ignores Status Resistance
+/// (`death_prophet/definition.rs` omits `.with_fixed_duration()`).
+#[test]
+#[ignore = "pv3 RED: R4-068 Death Prophet Spirit Siphon tether duration is shortened by Status Resistance (death_prophet/definition.rs)"]
+fn spirit_siphon_tether_ignores_status_resistance() {
+    let (mut s, [dp, foe]) = TestServer::arena([
+        Seat::rad(HeroId::DEATH_PROPHET)
+            .level(7)
+            .learn(Ab::SPIRIT_SIPHON, 4),
+        Seat::dire(HeroId::AXE)
+            .east(300)
+            .level(10)
+            .item("item_sange_and_yasha")
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(dp)
+        .cast_on(Ab::SPIRIT_SIPHON, foe)
+        .until_effect(foe, Ef::SPIRIT_SIPHON_SLOW);
+    // 6.0s fixed duration: at +5.4s (> 5.04s SR-cut), Spirit Siphon must still be active!
+    s.advance(5.4.s());
+    s.observe(foe)
+        .has_effect(Ef::SPIRIT_SIPHON_SLOW)
+        .assert_true();
+}

@@ -96,5 +96,8 @@ fn riki_innate_backstab_modifier_is_registered_and_hidden() {
     s.observe(riki).alive.assert_true();
     let def = dotaoss_core::effect_def(dotaoss_proto::EffectId::RIKI_INNATE_BACKSTAB)
         .expect("Riki innate backstab effect registered");
-    assert!(def.hidden, "innate Backstab modifier must stay hidden from HUD");
+    assert!(
+        def.hidden,
+        "innate Backstab modifier must stay hidden from HUD"
+    );
 }

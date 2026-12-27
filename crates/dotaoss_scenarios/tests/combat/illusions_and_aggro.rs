@@ -887,3 +887,40 @@ fn helm_of_the_dominator_creep_auto_attacks_nearby_enemy_without_orders() {
         "Dominated Centaur Khan must auto-attack nearby visible enemy hero (got {dmg} attack dmg)"
     );
 }
+
+/// Live 7029 (`P6`, `P12`, `P13_ILL_ARMOR`): illusions ignore ALL flat `PHYSICAL_ARMOR_BONUS`
+/// modifiers — both positive AND negative (e.g. Desolator `-6`, Corrosive Haze `-20`), while still
+/// taking base-armor percentage modifiers (`stats/mod.rs:3520` `kept()` uses `bonus.min(0)`).
+#[test]
+#[ignore = "pv3 RED: R4-058 illusions take negative flat armor reductions because stats/mod.rs:3520 kept() uses bonus.min(0)"]
+fn illusions_ignore_negative_flat_armor_modifiers_as_well_as_positive() {
+    use dotaoss_proto::AbilityId as Ab;
+
+    let (mut s, [sven, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).level(18).item(ItemId::MANTA),
+        Seat::dire(HeroId::SLARDAR)
+            .east(250)
+            .level(18)
+            .learn(Ab::CORROSIVE_HAZE, 3)
+            .item("item_desolator"),
+    ])
+    .passive()
+    .build();
+    s.hero(sven).use_item(ItemId::MANTA).until_cast();
+    s.advance(200.ms());
+    let ill = s.illusion(sven, 0);
+    s.unit(ill).at(arena_east(120)).hold();
+    s.advance(100.ms());
+    let armor_before = s.unit_view(ill).armor;
+
+    // Apply Slardar Corrosive Haze (-20 flat armor) and Desolator (-6 flat armor) to illusion.
+    s.hero(foe).cast_on(Ab::CORROSIVE_HAZE, ill).until_cast();
+    s.hero(foe).attack(ill).until_hit_on(ill);
+    s.hero(foe).stop();
+    s.advance(100.ms());
+    let armor_after = s.unit_view(ill).armor;
+    assert_eq!(
+        armor_after, armor_before,
+        "illusion must ignore negative flat armor modifiers (before={armor_before}, after={armor_after})"
+    );
+}

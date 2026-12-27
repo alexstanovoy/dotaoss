@@ -374,3 +374,29 @@ fn od_scepter_objurgation_is_blocked_by_break() {
         .has_effect(Ef::OBJURGATION_BARRIER)
         .assert_false();
 }
+
+/// Live 7029 (`w18_04`): Outworld Destroyer's Manta illusions inherit Objurgation's passive `+320`
+/// max mana (`stats/mod.rs:2155` gates it on `!wearer.illusion`).
+#[test]
+#[ignore = "pv3 RED: R4-049 Outworld Destroyer Manta illusion loses Objurgation passive max mana (stats/mod.rs:2155)"]
+fn od_manta_illusion_inherits_objurgation_passive_max_mana() {
+    let (mut s, [od, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::OBSIDIAN_DESTROYER)
+            .level(18)
+            .learn(Ab::OBJURGATION, 4)
+            .item(ItemId::MANTA),
+        Seat::dire(HeroId::AXE).east(800),
+    ])
+    .passive()
+    .build();
+    let real_max_mana = s.view(od).max_mana;
+    s.hero(od).use_item(ItemId::MANTA).until_cast();
+    s.advance(200.ms());
+    let ill = s.illusion(od, 0);
+    assert_eq!(
+        s.unit_view(ill).max_mana,
+        real_max_mana,
+        "OD Manta illusion must inherit Objurgation passive max mana (real={real_max_mana}, ill={})",
+        s.unit_view(ill).max_mana
+    );
+}

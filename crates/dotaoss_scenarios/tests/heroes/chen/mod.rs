@@ -2206,5 +2206,42 @@ fn chen_hand_of_god_heals_banished_ally_with_burst_and_hot() {
     (s.observe(ally).hp - hp_ban0).assert_in(Interval::data("banished +2.5s", 498..=522));
 }
 
+/// Live 7029: `modifier_chen_penitence_attack_speed_buff` is Basic-dispellable (`chen/definition.rs`
+/// declares it with `buff(...)` which defaults `dispellable: false`).
+#[test]
+#[ignore = "pv3 RED: R4-086 Chen Penitence attack-speed buff ignores Basic Dispel instead of being basic-dispellable (chen/definition.rs:58)"]
+fn chen_penitence_attack_speed_buff_is_basic_dispellable() {
+    let (mut s, [c, foe, ally]) = TestServer::arena([
+        me().level(7).learn(Ab::PENITENCE, 4).passive(),
+        Seat::dire(Hero::PUDGE)
+            .east(400)
+            .item(Item::HEART)
+            .passive(),
+        Seat::rad(Hero::AXE)
+            .at(arena_offset(300, 100))
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    s.hero(c)
+        .cast_on(Ab::PENITENCE, foe)
+        .until_effect(foe, Ef::PENITENCE);
+    s.hero(ally)
+        .attack(foe)
+        .until_effect(ally, Ef::PENITENCE_ATTACK_SPEED);
+    s.hero(ally).stop();
+    s.observe(ally)
+        .has_effect(Ef::PENITENCE_ATTACK_SPEED)
+        .assert_true();
+
+    // Basic Dispel on buffs removes Penitence attack speed buff in live Dota 7029 (check right
+    // after dispel before the 2-tick renewal window lapses on its own).
+    s.hero(ally).dispel(false, true);
+    s.observe(ally)
+        .has_effect(Ef::PENITENCE_ATTACK_SPEED)
+        .assert_false();
+}
+
 mod dotaoss_only;
 mod legacy_non_vscript;

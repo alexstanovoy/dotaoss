@@ -48,6 +48,9 @@ fn fallen_sky_descent_banishes_caster_invulnerable_and_stunned() {
     s.hero(sven).use_neutral_on(arena_east(400)).until_cast();
     s.advance(300.ms());
     let v = s.view(sven);
-    assert!(v.is_invulnerable(), "caster must be invulnerable during descent");
+    assert!(
+        v.is_invulnerable(),
+        "caster must be invulnerable during descent"
+    );
     assert!(v.is_stunned(), "caster must be stunned during descent");
 }

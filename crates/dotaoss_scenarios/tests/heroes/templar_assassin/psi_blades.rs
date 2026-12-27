@@ -242,7 +242,10 @@ fn psi_blades_spill_leaves_out_the_bonus_damage_of_meld() {
     // Pure Psi Blades spill carries only the base attack (66..=72)...
     s.observe_damage_since(blow, behind)
         .by_ability(Ab::PSI_BLADES)
-        .assert_in(Interval::data("pure Psi Blades spill of base blow only", 66..=72));
+        .assert_in(Interval::data(
+            "pure Psi Blades spill of base blow only",
+            66..=72,
+        ));
     // ...while total damage on `behind` still includes the separate ~48 Physical Meld spill (112..=120).
     s.observe_damage_since(blow, behind)
         .total()

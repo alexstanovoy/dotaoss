@@ -247,7 +247,10 @@ fn flask_self_cast_upgrades_active_ally_salve_rate() {
     s.hero(ally_then_self)
         .use_item_on("item_flask", ally_then_self)
         .until_cast();
-    s.observe(ally_then_self).item("item_flask").has.assert_false();
+    s.observe(ally_then_self)
+        .item("item_flask")
+        .has
+        .assert_false();
 
     s.hero(ally_only).set_vitals(Some(100), None);
     s.hero(ally_then_self).set_vitals(Some(100), None);

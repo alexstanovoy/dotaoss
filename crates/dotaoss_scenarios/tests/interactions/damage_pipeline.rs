@@ -252,3 +252,94 @@ fn blade_mail_returns_the_pure_damage_that_a_black_king_bar_keeps_out() {
     s.observe_damage(lina).assert_eq(75);
     s.observe_damage(lion).assert_eq(164 + 255);
 }
+
+/// Live 7029 (`PROBE_Z`, `PROBE_AA`): Sand Storm reads spell amplification dynamically tick by
+/// tick; dropping Kaya mid-Sand-Storm immediately lowers damage (`core/src/damage.rs:74`
+/// `SNAPSHOT_AMP = &[AbilityId::SAND_STORM]` is a false snapshot rule).
+#[test]
+#[ignore = "pv3 RED: R4-039 Sand Storm snapshots spell amp via SNAPSHOT_AMP instead of reading Kaya dynamically (core/src/damage.rs:74)"]
+fn sand_storm_reads_spell_amp_dynamically_when_kaya_is_dropped() {
+    use dotaoss_proto::{AbilityId as Ab, ItemId};
+
+    let (mut s, [sk, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SAND_KING)
+            .level(18)
+            .learn(Ab::SAND_STORM, 4)
+            .item("item_kaya_and_sange")
+            .item("item_kaya")
+            .item("item_bloodstone"),
+        Seat::dire(HeroId::PUDGE)
+            .east(200)
+            .level(18)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    // Control: full 4s with Kaya & Sange (+12% spell amp) carried.
+    let m_kept = s.checkpoint();
+    s.hero(sk).cast(Ab::SAND_STORM).until_cast();
+    s.advance(4.0.s());
+    let dmg_kept = s
+        .events_for(sk)
+        .since(m_kept)
+        .damaged(foe)
+        .by_ability(Ab::SAND_STORM)
+        .total();
+
+    // Subject: cast Sand Storm with Kaya & Sange carried, then immediately drop both Kaya items.
+    s.hero(sk).refresh_hero(true, true);
+    s.advance(20.s());
+    let m_drop = s.checkpoint();
+    s.hero(sk).cast(Ab::SAND_STORM).until_cast();
+    s.advance(100.ms());
+    s.hero(sk).drop_item("item_kaya_and_sange", arena_east(-80));
+    s.hero(sk).drop_item("item_kaya", arena_east(-80));
+    s.advance(3.9.s());
+    let dmg_dropped = s
+        .events_for(sk)
+        .since(m_drop)
+        .damaged(foe)
+        .by_ability(Ab::SAND_STORM)
+        .total();
+
+    // Dropping +12% spell amp mid-Sand-Storm must visibly reduce total 4s damage (by ~10%).
+    assert!(
+        dmg_dropped * 100 <= dmg_kept * 94,
+        "Sand Storm must read spell amp dynamically when Kaya is dropped (kept={dmg_kept}, dropped={dmg_dropped})"
+    );
+}
+
+/// A spell barrier absorbs exact fractional post-mitigation damage without silently discarding
+/// fractional points via `taken.floor()` (`hitting.rs:3806`).
+#[test]
+#[ignore = "pv3 RED: R4-040 spell barrier truncates absorbed hits via taken.floor(), discarding fractional damage (hitting.rs:3806)"]
+fn spell_barrier_absorbs_exact_fractional_damage_without_floor_truncation() {
+    use dotaoss_proto::{AbilityId as Ab, EffectId as Ef};
+
+    // L1 Axe (27% MR -> 0.73x): 10 magical hits of 15 raw = 10 * 10.95 = 109.5 post-MR against
+    // R1 Aphotic Shield (110 barrier) leave 0.5 barrier, so an 11th hit of 2 raw (1.46 post-MR)
+    // must break the shield. `taken.floor()` deducts 10 * 10 = 100 instead, leaving 10 barrier!
+    let (mut s, [abaddon, foe]) = TestServer::arena([
+        Seat::rad(HeroId::ABADDON)
+            .level(1)
+            .learn(Ab::APHOTIC_SHIELD, 1),
+        Seat::dire(HeroId::LION).east(300).level(1),
+    ])
+    .passive()
+    .build();
+    s.hero(abaddon)
+        .cast_on(Ab::APHOTIC_SHIELD, abaddon)
+        .until_cast();
+    s.observe(abaddon)
+        .has_effect(Ef::APHOTIC_SHIELD)
+        .assert_true();
+    for _ in 0..10 {
+        s.hero(foe).hit(abaddon, 15, DamageKind::Magical);
+    }
+    s.hero(foe).hit(abaddon, 2, DamageKind::Magical);
+    s.advance(100.ms());
+    s.observe(abaddon)
+        .has_effect(Ef::APHOTIC_SHIELD)
+        .assert_false();
+}

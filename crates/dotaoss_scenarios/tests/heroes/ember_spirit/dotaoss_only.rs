@@ -193,3 +193,74 @@ fn activate_fire_remnant_shares_rank_and_has_global_reach() {
         Some(0)
     );
 }
+
+/// Client projection contract: Sleight of Fist hides Ember Spirit's body while slashing
+/// (`StatusFlags::HIDDEN_BODY`; already wired via `stats/fold.rs:921`).
+#[test]
+fn sleight_of_fist_projects_hidden_body_during_slashes() {
+    use dotaoss_proto::StatusFlags;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [ember, _f1, _f2, _f3]) = TestServer::arena([
+        Seat::rad(HeroId::EMBER_SPIRIT)
+            .level(10)
+            .learn(Ab::SLEIGHT_OF_FIST, 4),
+        Seat::dire(HeroId::PUDGE).east(300),
+        Seat::dire(HeroId::SVEN).offset(300, 120),
+        Seat::dire(HeroId::AXE).offset(300, -120),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(ember)
+        .cast_on(Ab::SLEIGHT_OF_FIST, arena_east(300))
+        .until_cast();
+    s.advance(150.ms());
+    let view = s.view(ember);
+    assert!(
+        view.has_effect(Ef::SLEIGHT_OF_FIST_CASTER) && view.has_status(StatusFlags::INVULNERABLE),
+        "control: Ember Spirit is mid-Sleight of Fist and invulnerable"
+    );
+    assert!(
+        view.has_status(StatusFlags::HIDDEN_BODY),
+        "Sleight of Fist must project StatusFlags::HIDDEN_BODY while slashing"
+    );
+}
+
+/// Client projection contract: Activate Fire Remnant dash hides Ember Spirit's body during zip
+/// (`StatusFlags::HIDDEN_BODY`), whereas `ember_spirit/definition.rs:72` omits it.
+#[test]
+#[ignore = "pv3 RED: R4-092 Ember Spirit Activate Fire Remnant dash does not project StatusFlags::HIDDEN_BODY during zip (ember_spirit/definition.rs:72)"]
+fn fire_remnant_dash_projects_hidden_body_during_zip() {
+    use dotaoss_proto::StatusFlags;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [ember, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::EMBER_SPIRIT)
+            .level(18)
+            .learn(Ab::FIRE_REMNANT, 3),
+        Seat::dire(HeroId::PUDGE).east(1200),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(ember)
+        .cast_on(Ab::FIRE_REMNANT, arena_east(1200))
+        .until_cast();
+    s.advance(1.2.s());
+    s.hero(ember)
+        .cast_on(Ab::ACTIVATE_FIRE_REMNANT, arena_east(1200))
+        .until_cast();
+    s.advance(200.ms());
+    let view = s.view(ember);
+    assert!(
+        view.has_effect(Ef::FIRE_REMNANT_DASH) && view.has_status(StatusFlags::INVULNERABLE),
+        "control: Ember Spirit is mid-Fire Remnant dash and invulnerable"
+    );
+    assert!(
+        view.has_status(StatusFlags::HIDDEN_BODY),
+        "Activate Fire Remnant dash must project StatusFlags::HIDDEN_BODY while zipping"
+    );
+}

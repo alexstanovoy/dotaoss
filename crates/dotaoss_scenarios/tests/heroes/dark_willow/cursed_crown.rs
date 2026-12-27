@@ -283,3 +283,29 @@ fn cursed_crown_target_death_does_not_trigger_aoe_stun_or_shard_brambles() {
     s.observe(bystander).stunned.assert_false();
     s.observe(bystander).rooted.assert_false();
 }
+
+/// Live 7029 (`P28`–`P39`): Dark Willow Cursed Crown `4.0s` countdown delay ignores Status
+/// Resistance (does NOT detonate early at `3.36s` against Sange & Yasha; already guarded by
+/// `Resist::Fixed` on `dark_willow/definition.rs`).
+#[test]
+fn cursed_crown_delay_ignores_status_resistance() {
+    let (mut s, [dw, foe]) = TestServer::arena([
+        Seat::rad(HeroId::DARK_WILLOW)
+            .level(7)
+            .learn(Ab::CURSED_CROWN, 4),
+        Seat::dire(HeroId::AXE)
+            .east(350)
+            .level(10)
+            .item("item_sange_and_yasha")
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(dw)
+        .cast_on(Ab::CURSED_CROWN, foe)
+        .until_effect(foe, Ef::CURSED_CROWN);
+    // 4.0s fixed countdown: at +3.6s (> 3.36s SR-cut), countdown must still be ticking (NOT stunned yet!).
+    s.advance(3.6.s());
+    s.observe(foe).has_effect(Ef::CURSED_CROWN).assert_true();
+    s.observe(foe).stunned.assert_false();
+}

@@ -407,3 +407,46 @@ fn hook_estimates_exclude_couriers() {
         0.0
     );
 }
+
+/// Live 7029: `AbilityEvalContext::from_unit` (`dotaoss_bot_sdk/src/ability_read.rs:46`) hardcodes
+/// stale innate AoE rules: it omits Dragon Knight's Wyrm's Wrath (+100 AoE at L4), ignores Broken
+/// status on Leshrac Defilement, and ignores `EffectId::CURIOSITY` stacks on Rubick.
+#[test]
+#[ignore = "pv3 RED: R4-044 AbilityEvalContext::from_unit hardcodes stale innate AoE table omitting Dragon Knight Wyrm's Wrath and Break on Leshrac (dotaoss_bot_sdk/src/ability_read.rs:46)"]
+fn ability_eval_context_reads_innate_aoe_bonuses_accurately() {
+    use dotaoss_bot_sdk::{AbilityEvalContext, ability_value_with};
+
+    let (_, sessions, _) = open_match(&solo_mid_roster(), DOTA_ID, RulePreset::SoloMid);
+    let mut lesh = sessions[0].own_hero().unwrap().clone();
+    lesh.hero = Some(dotaoss_proto::HeroId::LESHRAC);
+    lesh.attributes.intelligence = Fixed::from_int(50);
+    // Control: unbroken Leshrac Defilement adds +30 AoE (+0.6 * 50 INT).
+    lesh.statuses.bits = 0;
+    let unbroken_ctx = AbilityEvalContext::from_unit(&lesh);
+    assert_eq!(unbroken_ctx.aoe_bonus_milli, 30_000);
+
+    // Subject 1: when Leshrac is Broken, Defilement AoE bonus must drop to 0!
+    lesh.statuses.bits = StatusFlags::BROKEN;
+    let broken_ctx = AbilityEvalContext::from_unit(&lesh);
+    assert_eq!(
+        broken_ctx.aoe_bonus_milli, 0,
+        "Broken Leshrac Defilement must grant 0 AoE bonus, got {}",
+        broken_ctx.aoe_bonus_milli
+    );
+
+    // Subject 2: Dragon Knight with Wyrm's Wrath L4 must grant +100 AoE bonus to Breathe Fire.
+    let mut dk = sessions[0].own_hero().unwrap().clone();
+    dk.hero = Some(dotaoss_proto::HeroId::DRAGON_KNIGHT);
+    dk.level = 18;
+    let mut ww = dk.abilities[0].clone();
+    ww.id = AbilityId::WYRMS_WRATH;
+    ww.level = Some(4);
+    dk.abilities.push(ww);
+    let dk_ctx = AbilityEvalContext::from_unit(&dk);
+    let bf_start = ability_value_with(AbilityId::BREATHE_FIRE, 4, "start_radius", &dk_ctx)
+        .expect("Breathe Fire start_radius");
+    assert!(
+        bf_start.0 >= 240_000,
+        "Dragon Knight L4 Wyrm's Wrath must widen Breathe Fire start_radius from 150 to 250 (got {bf_start:?})"
+    );
+}

@@ -862,5 +862,33 @@ fn slardar_status_resist_cast_range_and_silence_no_mana_guards() {
         .assert_eq(0.s());
 }
 
+/// Live 7029 (`w23_02`): Slardar's Manta illusions inherit Seaborn Sentinel river/puddle speed
+/// (`slardar.rs:334` skips `self.wears_illusion(u)`).
+#[test]
+#[ignore = "pv3 RED: R4-055 Slardar Manta illusion loses Seaborn Sentinel puddle/river bonus (slardar.rs:334)"]
+fn slardar_manta_illusion_inherits_seaborn_sentinel_river_speed() {
+    let (mut s, [sl, _foe]) = duel(
+        me().level(20)
+            .learn(Ab::SLITHEREEN_CRUSH, 4)
+            .item(Item::MANTA),
+        Seat::dire(Hero::AXE).east(800),
+    );
+    s.hero(sl).cast(Ab::SLITHEREEN_CRUSH).until_cast();
+    s.advance(100.ms());
+    s.observe(sl)
+        .has_effect(Ef::SLARDAR_SEABORN_SENTINEL_RIVER)
+        .assert_true();
+    s.hero(sl).use_item(Item::MANTA).until_cast();
+    s.advance(200.ms());
+    let ill = s.illusion(sl, 0);
+    s.unit(ill).at(ARENA_WEST).hold();
+    s.advance(200.ms());
+    assert!(
+        s.unit_view(ill)
+            .has_effect(Ef::SLARDAR_SEABORN_SENTINEL_RIVER),
+        "Slardar Manta illusion standing in puddle must inherit Seaborn Sentinel"
+    );
+}
+
 mod dotaoss_only;
 mod legacy_non_vscript;

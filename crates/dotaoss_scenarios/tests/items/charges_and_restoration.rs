@@ -669,3 +669,52 @@ fn dotaoss_bug_holy_locket_can_spend_a_charge_on_an_allied_illusion() {
         .charges
         .assert_eq(0);
 }
+
+/// Live 7029 (`P4_3`, `P5_7`): Urn of Shadows and Essence Distiller damage debuffs ignore Status
+/// Resistance (full 8.0s duration against Sange & Yasha, not shortened to 6.72s; `effect.rs:649,658`).
+#[test]
+#[ignore = "pv3 RED: R4-037 Urn of Shadows and Essence Distiller damage debuffs are shortened by Status Resistance (core/src/effect.rs:649,658)"]
+fn urn_of_shadows_and_essence_distiller_ignore_status_resistance() {
+    let (mut s, [caster, foe, sac]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .level(10)
+            .item("item_urn_of_shadows")
+            .item("item_essence_distiller"),
+        Seat::dire(HeroId::SVEN)
+            .east(300)
+            .level(10)
+            .item("item_sange_and_yasha")
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::LINA).east(300),
+    ])
+    .passive()
+    .build();
+
+    // Charge both items via enemy hero deaths.
+    s.hero(sac).suicide();
+    s.advance(200.ms());
+    s.hero(sac).respawn();
+    s.advance(100.ms());
+    s.hero(sac).at(arena_east(300)).suicide();
+    s.advance(200.ms());
+
+    // 1. Urn of Shadows (8.0s base; with 16% SR shortened would end at 6.72s).
+    s.hero(caster)
+        .use_item_on("item_urn_of_shadows", foe)
+        .until_cast();
+    s.advance(7.2.s());
+    s.observe(foe)
+        .has_effect(EffectId::URN_DAMAGE)
+        .assert_true();
+
+    // 2. Essence Distiller (8.0s base; with 16% SR shortened would end at 6.72s).
+    s.hero(caster).refresh_hero(true, true);
+    s.advance(1.2.s());
+    s.hero(caster)
+        .use_item_on("item_essence_distiller", foe)
+        .until_cast();
+    s.advance(7.2.s());
+    s.observe(foe)
+        .has_effect(EffectId::ESSENCE_DISTILLER_DAMAGE)
+        .assert_true();
+}

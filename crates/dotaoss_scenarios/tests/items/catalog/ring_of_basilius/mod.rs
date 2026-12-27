@@ -160,3 +160,33 @@ fn ring_of_basilius_dedup_backpack_linger_illusion_break_mute_and_passive() {
         .try_use_item("item_ring_of_basilius")
         .expect_any_rejected();
 }
+
+/// Live 7029 (`P5_1_AOE_basilius`): Ring of Basilius aura radius updates live when Gleipnir or
+/// Chasm Stone is equipped AFTER Ring of Basilius (`core/src/aoe.rs:29` omits `RING_OF_BASILIUS`).
+#[test]
+#[ignore = "pv3 RED: R4-038 Ring of Basilius aura radius does not update live when AoE bonus is equipped after Basilius (core/src/aoe.rs:29)"]
+fn ring_of_basilius_aura_updates_radius_live_when_aoe_bonus_equipped() {
+    let (mut s, [carrier, ally_far, _foe]) = arena_passive([
+        Seat::rad(Hero::ANTIMAGE).item("item_ring_of_basilius"),
+        Seat::rad(Hero::ANTIMAGE).east(1240),
+        Seat::dire(Hero::LINA).east(1800),
+    ]);
+    s.advance(100.ms());
+    // Control: outside bare 1200u radius.
+    s.hero(ally_far).set_vitals(None, Some(0));
+    s.advance(5.s());
+    s.observe(ally_far).mana.assert_in(Interval::data(
+        "Control: outside bare 1200u aura (5 * 0.6 = 3.0)",
+        2..=4,
+    ));
+
+    // Equip Gleipnir (+75 AoE -> 1275u) WITHOUT dropping Ring of Basilius.
+    s.hero(carrier).item("item_gungir");
+    s.advance(200.ms());
+    s.hero(ally_far).set_vitals(None, Some(0));
+    s.advance(5.s());
+    s.observe(ally_far).mana.assert_in(Interval::data(
+        "Basilius updates live to 1275u without re-equip (5 * 1.6 = 8.0)",
+        7..=9,
+    ));
+}

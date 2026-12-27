@@ -1262,3 +1262,28 @@ fn arc_warden_overlapping_magnetic_fields_do_not_double_stack_attack_speed() {
             1200..=1360,
         ));
 }
+
+/// Live 7029 (`P28`–`P39`): Arc Warden Flux (`6.0s`) ignores Status Resistance (does NOT abort at
+/// `5.04s` against Sange & Yasha; `arc_warden/definition.rs` omits `.with_fixed_duration()`).
+#[test]
+#[ignore = "pv3 RED: R4-065 Arc Warden Flux duration is shortened by Status Resistance (arc_warden/definition.rs)"]
+fn flux_debuff_ignores_status_resistance() {
+    use dotaoss_proto::{HeroId, ItemId};
+
+    let (mut s, [aw, foe]) = TestServer::arena([
+        Seat::rad(HeroId::ARC_WARDEN).level(7).learn(Ab::FLUX, 4),
+        Seat::dire(HeroId::AXE)
+            .east(350)
+            .level(10)
+            .item("item_sange_and_yasha")
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(aw)
+        .cast_on(Ab::FLUX, foe)
+        .until_effect(foe, Ef::FLUX_DEBUFF);
+    // 6.0s fixed duration: at +5.4s (> 5.04s SR-cut), Flux must still be active!
+    s.advance(5.4.s());
+    s.observe(foe).has_effect(Ef::FLUX_DEBUFF).assert_true();
+}

@@ -220,10 +220,7 @@ fn slark_stat_effects_have_stat_rows_for_their_tooltips() {
         shiv.is_some_and(|s| s.delta.move_speed_bp < 0),
         "expected negative move_speed_bp slow for Saltwater Shiv debuff, got {shiv:?}"
     );
-    let essence = effect_stat(
-        Ef::ESSENCE_SHIFT_BUFF,
-        &Laying::unbonused(0).with_stacks(1),
-    );
+    let essence = effect_stat(Ef::ESSENCE_SHIFT_BUFF, &Laying::unbonused(0).with_stacks(1));
     assert_eq!(
         essence.map(|s| s.delta.agi_tenths),
         Some(30),

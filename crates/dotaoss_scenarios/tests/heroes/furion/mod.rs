@@ -195,3 +195,32 @@ fn spirit_of_the_forest_counts_trees_around_target_and_respects_break() {
     s.advance(2.6.s());
     s.observe(np).alive.assert_true();
 }
+
+/// Live 7029 (`P28`–`P39`): Nature's Prophet Curse of the Oldgrowth (`5.0s` DoT) ignores Status
+/// Resistance (`furion/definition.rs` omits `.with_fixed_duration()`).
+#[test]
+#[ignore = "pv3 RED: R4-069 Nature's Prophet Curse of the Oldgrowth duration is shortened by Status Resistance (furion/definition.rs)"]
+fn curse_of_the_forest_ignores_status_resistance() {
+    use dotaoss_proto::{EffectId as Ef, ItemId};
+
+    let (mut s, [np, foe]) = TestServer::arena([
+        Seat::rad(HeroId::FURION).level(10).shard(),
+        Seat::dire(HeroId::AXE)
+            .east(300)
+            .level(10)
+            .item("item_sange_and_yasha")
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(np).attack(foe).until_hit_on(foe);
+    s.hero(np).stop();
+    s.observe(foe)
+        .has_effect(Ef::CURSE_OF_THE_FOREST)
+        .assert_true();
+    // 5.0s fixed duration: at +4.55s (> 4.20s SR-cut), Curse must still be active!
+    s.advance(4.55.s());
+    s.observe(foe)
+        .has_effect(Ef::CURSE_OF_THE_FOREST)
+        .assert_true();
+}

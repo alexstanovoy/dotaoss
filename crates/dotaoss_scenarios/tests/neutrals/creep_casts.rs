@@ -4989,7 +4989,10 @@ fn fel_beast_vex_is_blocked_by_linkens_sphere() {
             "dota-742a-7029-fel-beast-vex-skips-linkens",
             "Fell Spirit Vex is blocked by Linken's Sphere (live 7029 omits TriggerSpellAbsorb)",
         )
-        .assert_in(Interval::data("Linken's 14s CD popped", 12.5.s()..=14.0.s()));
+        .assert_in(Interval::data(
+            "Linken's 14s CD popped",
+            12.5.s()..=14.0.s(),
+        ));
     s.observe(foe)
         .has_effect(EffectId::FEL_BEAST_HAUNT)
         .expect_dota_bug(

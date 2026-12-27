@@ -233,3 +233,35 @@ fn ball_lightning_lands_at_aimed_point() {
             Interval::data("exact aimed landing point", Fixed::ZERO..=Fixed::ONE),
         );
 }
+
+/// Client projection contract: Ball Lightning hides Storm Spirit's hero model during zip
+/// (`StatusFlags::HIDDEN_BODY`), whereas `storm_spirit/definition.rs:60` only sets `INVULNERABLE`.
+#[test]
+#[ignore = "pv3 RED: R4-091 Storm Spirit Ball Lightning does not project StatusFlags::HIDDEN_BODY during zip (storm_spirit/definition.rs:60)"]
+fn ball_lightning_projects_hidden_body_during_zip() {
+    use dotaoss_proto::StatusFlags;
+
+    let (mut s, [storm, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::STORM_SPIRIT)
+            .level(18)
+            .learn(Ab::BALL_LIGHTNING, 3)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(1200).passive(),
+    ])
+    .build();
+    s.advance(100.ms());
+
+    s.hero(storm)
+        .cast_on(Ab::BALL_LIGHTNING, arena_east(1200))
+        .until_cast();
+    s.advance(200.ms());
+    let view = s.view(storm);
+    assert!(
+        view.has_effect(Ef::BALL_LIGHTNING) && view.has_status(StatusFlags::INVULNERABLE),
+        "control: Storm Spirit is mid-zip and invulnerable"
+    );
+    assert!(
+        view.has_status(StatusFlags::HIDDEN_BODY),
+        "Ball Lightning must project StatusFlags::HIDDEN_BODY while zipping"
+    );
+}

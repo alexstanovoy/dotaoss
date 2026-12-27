@@ -1631,8 +1631,8 @@ fn hellbear_smasher_death_throe_power_has_a_stat_row_for_its_tooltip() {
     // Live Dota 7029 `furbolg_enrage_damage`: +60% base attack damage.
     let laying =
         dotaoss_core::Laying::unbonused(0).with_neutral(NeutralAbility::DeathThroePower, 1);
-    let dmg_bp =
-        dotaoss_core::effect_stat(dotaoss_proto::EffectId(38), &laying).map(|st| st.delta.damage_bp);
+    let dmg_bp = dotaoss_core::effect_stat(dotaoss_proto::EffectId(38), &laying)
+        .map(|st| st.delta.damage_bp);
     assert_eq!(dmg_bp, Some(6000));
 }
 

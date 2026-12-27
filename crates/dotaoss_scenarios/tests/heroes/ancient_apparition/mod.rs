@@ -306,3 +306,33 @@ fn bone_chill_basic_dispel_and_bkb_dormant_resumption() {
         1380..=1440,
     ));
 }
+
+/// Live 7029: 1 stack of Bone Chill at L15 + Scepter (-1.5 STR on L15 Sven's 64 STR -> 62.5)
+/// floors Strength to 62 (`max_hp = 1440`), whereas dotaoss computes `1450` without flooring.
+#[test]
+#[ignore = "pv3 RED: R4-088 Ancient Apparition Bone Chill fractional STR loss fails to floor max_hp (1450 vs live 1440; ancient_apparition.rs:864)"]
+fn aa_bone_chill_floors_fractional_str_loss_for_max_hp() {
+    let (mut s, [aa, sven]) = TestServer::arena([
+        Seat::rad(HeroId::ANCIENT_APPARITION)
+            .level(15)
+            .skills(&[(Ab::CHILLING_TOUCH, 4)])
+            .scepter(),
+        Seat::dire(HeroId::SVEN).east(350).level(15),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    // Control: L15 Sven has 64 STR -> 1480 max HP.
+    s.observe(sven).max_hp.assert_eq(1480);
+
+    s.hero(aa)
+        .cast_on(Ab::CHILLING_TOUCH, sven)
+        .until_hit_on(sven);
+    s.hero(aa).hold();
+    s.advance(100.ms());
+    s.observe(sven)
+        .has_effect(Ef::BONE_CHILL_DEBUFF)
+        .assert_true();
+    // 64.0 - 1.5 = 62.5 -> floor(62.5) = 62 -> 120 + 62 * 22 = 1484? No: 200 + 62 * 20 = 1440!
+    s.observe(sven).max_hp.assert_eq(1440);
+}

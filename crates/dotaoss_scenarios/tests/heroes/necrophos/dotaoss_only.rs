@@ -40,7 +40,9 @@ fn necrophos_effects_have_the_numbers_their_tooltips_print() {
         &Laying::unbonused(0).with_stacks(1).with_caster_level(1),
     );
     assert!(
-        sadist.is_some_and(|s| s.delta.hp_regen_hundredths >= 300 || s.hp_regen > dotaoss_proto::Fixed::ZERO),
+        sadist.is_some_and(
+            |s| s.delta.hp_regen_hundredths >= 300 || s.hp_regen > dotaoss_proto::Fixed::ZERO
+        ),
         "expected positive Sadist regen stat row, got {sadist:?}"
     );
     let scythe = effect_stat(

@@ -1600,3 +1600,108 @@ mod dotaoss_only {
         assert_eq!(s.view(jak).ability(Ab::LIQUID_ICE).range(), Some(905));
     }
 }
+
+/// Live 7029 (`P28`–`P39`): Jakiro Dual Breath burn (`5.0s`) ignores Status Resistance
+/// (`jakiro/definition.rs` omits `.with_fixed_duration()`).
+#[test]
+#[ignore = "pv3 RED: R4-071 Jakiro Dual Breath burn duration is shortened by Status Resistance (jakiro/definition.rs)"]
+fn dual_breath_burn_ignores_status_resistance() {
+    let (mut s, [jak, foe]) = TestServer::arena([
+        Seat::rad(HeroId::JAKIRO).level(7).learn(Ab::DUAL_BREATH, 4),
+        Seat::dire(HeroId::AXE)
+            .east(350)
+            .level(10)
+            .item("item_sange_and_yasha")
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(jak)
+        .cast_on(Ab::DUAL_BREATH, arena_east(350))
+        .until_effect(foe, Ef::DUAL_BREATH_BURN);
+    // 5.0s fixed duration: at +4.55s (> 4.20s SR-cut), Dual Breath burn must still be active!
+    s.advance(4.55.s());
+    s.observe(foe)
+        .has_effect(Ef::DUAL_BREATH_BURN)
+        .assert_true();
+}
+
+/// Live 7029 (`P28`–`P39`): Jakiro Liquid Fire burn (`5.0s`) ignores Status Resistance
+/// (`jakiro/definition.rs` omits `.with_fixed_duration()`).
+#[test]
+#[ignore = "pv3 RED: R4-072 Jakiro Liquid Fire burn duration is shortened by Status Resistance (jakiro/definition.rs)"]
+fn liquid_fire_burn_ignores_status_resistance() {
+    let (mut s, [jak, foe]) = TestServer::arena([
+        Seat::rad(HeroId::JAKIRO).level(7).learn(Ab::LIQUID_FIRE, 4),
+        Seat::dire(HeroId::AXE)
+            .east(350)
+            .level(10)
+            .item("item_sange_and_yasha")
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(jak)
+        .cast_on(Ab::LIQUID_FIRE, foe)
+        .until_effect(foe, Ef::LIQUID_FIRE_BURN);
+    s.hero(jak).hold();
+    // 5.0s fixed duration: at +4.55s (> 4.20s SR-cut), Liquid Fire burn must still be active!
+    s.advance(4.55.s());
+    s.observe(foe)
+        .has_effect(Ef::LIQUID_FIRE_BURN)
+        .assert_true();
+}
+
+/// Live 7029 (`P28`–`P39`): Jakiro Liquid Ice debuff (`5.0s`) ignores Status Resistance
+/// (`jakiro/definition.rs` omits `.with_fixed_duration()`).
+#[test]
+#[ignore = "pv3 RED: R4-073 Jakiro Liquid Ice debuff duration is shortened by Status Resistance (jakiro/definition.rs)"]
+fn liquid_ice_debuff_ignores_status_resistance() {
+    let (mut s, [jak, foe]) = TestServer::arena([
+        Seat::rad(HeroId::JAKIRO)
+            .level(7)
+            .learn(Ab::LIQUID_FIRE, 4)
+            .shard(),
+        Seat::dire(HeroId::AXE)
+            .east(350)
+            .level(10)
+            .item("item_sange_and_yasha")
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(jak)
+        .cast_on(Ab::LIQUID_ICE, foe)
+        .until_effect(foe, Ef::LIQUID_ICE_DEBUFF);
+    s.hero(jak).hold();
+    // 5.0s fixed duration: at +4.55s (> 4.20s SR-cut), Liquid Ice debuff must still be active!
+    s.advance(4.55.s());
+    s.observe(foe)
+        .has_effect(Ef::LIQUID_ICE_DEBUFF)
+        .assert_true();
+}
+
+/// Live 7029 (`P28`–`P39`): Jakiro Macropyre linger burn (`1.0s`) ignores Status Resistance
+/// (`jakiro/definition.rs` omits `.with_fixed_duration()`).
+#[test]
+#[ignore = "pv3 RED: R4-074 Jakiro Macropyre linger burn duration is shortened by Status Resistance (jakiro/definition.rs)"]
+fn macropyre_burn_ignores_status_resistance() {
+    let (mut s, [jak, foe]) = TestServer::arena([
+        Seat::rad(HeroId::JAKIRO).level(18).learn(Ab::MACROPYRE, 3),
+        Seat::dire(HeroId::AXE)
+            .east(350)
+            .level(10)
+            .item("item_sange_and_yasha")
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(jak)
+        .cast_on(Ab::MACROPYRE, arena_east(350))
+        .until_effect(foe, Ef::MACROPYRE_BURN);
+    // Immediately move Axe north out of Macropyre so only the 2.0s linger burn runs.
+    s.hero(foe).at(arena_offset(350, 900)).hold();
+    // 2.0s fixed linger: at +1.82s (> 1.68s SR-cut), Macropyre burn must still be active!
+    s.advance(1.82.s());
+    s.observe(foe).has_effect(Ef::MACROPYRE_BURN).assert_true();
+}

@@ -217,3 +217,33 @@ fn vladmir_aura_is_not_widened_by_chasm_stone() {
         "L1 Sniper 27/6 = 4.5 without the aura at 1230 u",
     );
 }
+
+/// Vladmir's Offering aura radius should follow live AoE bonuses rather than caching `AoeRead::OnAttach`
+/// forever after Chasm Stone is dropped (`core/src/aoe.rs:14`).
+#[test]
+#[ignore = "pv3 RED: R4-042 Vladmir aura caches AoeRead::OnAttach radius forever after dropping AoE bonus (core/src/aoe.rs:14)"]
+fn vladmir_aura_updates_radius_live_when_aoe_bonus_dropped() {
+    let (mut s, [carrier, ally_edge, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .level(1)
+            .item("item_gungir")
+            .item("item_vladmir"),
+        Seat::rad(HeroId::SNIPER).level(1).east(1240),
+        Seat::dire(HeroId::AXE).level(1).east(1800),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+    // Control: with Gleipnir (+75 AoE -> 1275u), ally at 1240u receives Vladmir aura.
+    s.observe(ally_edge)
+        .has_effect(Ef::VLADMIR_AURA)
+        .assert_true();
+
+    // Drop Gleipnir: aura radius must shrink back to 1200u so ally at 1240u loses Vladmir aura
+    // after the 0.5s aura linger (dotaoss keeps permanent ghost +75u via AoeRead::OnAttach).
+    s.hero(carrier).drop_item("item_gungir", arena_east(-60));
+    s.advance(1.0.s());
+    s.observe(ally_edge)
+        .has_effect(Ef::VLADMIR_AURA)
+        .assert_false();
+}

@@ -1893,3 +1893,34 @@ fn clinkz_skeleton_archers_emit_separate_50pct_searing_arrows_instance() {
         "Skeleton Archers must emit separate 50% Ab::SEARING_ARROWS damage instances even with autocast OFF (got {searing_dmg})"
     );
 }
+
+/// Live 7029: Shard Burning Barrage arrows hit straight through 100% Windrun evasion (6/6 hits),
+/// whereas `clinkz.rs:520` inherits `can_miss: true` from `InstantAttackSpec::with_procs`.
+#[test]
+#[ignore = "pv3 RED: R4-079 Clinkz Burning Barrage misses against Windrun 100% evasion instead of hitting through evasion (clinkz.rs:520)"]
+fn clinkz_burning_barrage_hits_through_windrun_100_pct_evasion() {
+    let (mut s, [c, wr]) = TestServer::arena([
+        me().level(10).shard(),
+        Seat::dire(Hero::WINDRUNNER)
+            .east(350)
+            .level(10)
+            .learn(Ab::WINDRUN, 4)
+            .item(Item::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(wr).cast(Ab::WINDRUN).until_effect(wr, Ef::WINDRUN);
+    let m = s.checkpoint();
+    s.hero(c)
+        .cast_on(Ab::BURNING_BARRAGE, arena_east(350))
+        .until_cast();
+    s.advance(2.2.s());
+    s.observe_damage_since(m, wr)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Burning Barrage hits through 100% Windrun evasion",
+            120..=550,
+        ));
+}

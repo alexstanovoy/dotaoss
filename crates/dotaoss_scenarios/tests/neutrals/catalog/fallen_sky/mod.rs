@@ -431,3 +431,22 @@ fn fallen_sky_landing_destroys_trees_in_impact_radius() {
     s.advance(1.s());
     s.observe(timber).pos.assert_outside(tree_pos, fx(250));
 }
+
+/// Live 7029 (`P4_FS`): Fallen Sky's descent banishes the caster invulnerable/out-of-game, NOT
+/// ethereal (`item_runtime/neutral.rs:1246` attaches spurious `ModFlags::ETHEREAL`).
+#[test]
+#[ignore = "pv3 RED: R4-036 Fallen Sky descent sets spurious ModFlags::ETHEREAL (item_runtime/neutral.rs:1246)"]
+fn fallen_sky_descent_is_not_ethereal() {
+    let (mut s, [sven, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .level(10)
+            .neutral(5, "item_fallen_sky", None),
+        Seat::dire(HeroId::AXE).east(800),
+    ])
+    .passive()
+    .build();
+    s.hero(sven).use_neutral_on(arena_east(400)).until_cast();
+    s.advance(200.ms());
+    s.observe(sven).invulnerable.assert_true();
+    s.observe(sven).ethereal.assert_false();
+}

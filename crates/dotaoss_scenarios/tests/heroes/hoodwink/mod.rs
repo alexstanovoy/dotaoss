@@ -2078,3 +2078,36 @@ fn hoodwink_sharpshooter_recoil_blocked_by_leash() {
         Interval::data("Leashed Sharpshooter does not recoil", fx(0)..=fx(80)),
     );
 }
+
+/// Live 7029: unit-targeted Acorn Shot pops Linken's Sphere on projectile IMPACT, not on cast
+/// (`hoodwink.rs:312` calls `resolve_unit_spell_target` synchronously on cast).
+#[test]
+#[ignore = "pv3 RED: R4-078 Hoodwink Acorn Shot pops Linken's Sphere on cast instead of on projectile impact (hoodwink.rs:312)"]
+fn hoodwink_acorn_shot_triggers_linkens_on_impact_not_cast() {
+    let (mut s, [hood, foe]) = TestServer::arena([
+        me().level(7).learn(Ab::HOODWINK_ACORN_SHOT, 4),
+        Seat::dire(Hero::AXE)
+            .east(600)
+            .item(Item::LINKENS_SPHERE)
+            .item(Item::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(hood)
+        .cast_on(Ab::HOODWINK_ACORN_SHOT, foe)
+        .until_cast();
+    // 600u flight (~270ms+): 1 tick after cast, Linken's must NOT have popped yet!
+    s.advance(34.ms());
+    s.observe(foe)
+        .item(Item::LINKENS_SPHERE)
+        .cooldown
+        .assert_eq(std::time::Duration::ZERO);
+    // After projectile arrives, Linken's pops.
+    s.advance(550.ms());
+    s.observe(foe)
+        .item(Item::LINKENS_SPHERE)
+        .cooldown
+        .assert_gt(10.s());
+}

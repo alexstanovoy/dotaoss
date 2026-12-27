@@ -745,10 +745,9 @@ fn meepo_dig_restores_half_max_health_over_its_four_second_duration() {
     s.advance(4.1.s());
     s.observe(meepo).invulnerable.assert_false();
     // 500 + 50% of ~1380 max HP (~690) (+ optional regen during/after Dig) = ~1190..=1230.
-    s.observe(meepo).hp.assert_in(Interval::data(
-        "500 + 50% max HP (~690)",
-        1180..=1245,
-    ));
+    s.observe(meepo)
+        .hp
+        .assert_in(Interval::data("500 + 50% max HP (~690)", 1180..=1245));
 }
 
 /// Divided We Stand does not halve item potency (`apply_effectiveness` effects such as Eye of

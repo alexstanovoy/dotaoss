@@ -153,3 +153,32 @@ fn enhancement_hulking_cuts_attack_speed_cadence_and_sy_amplifies_regen() {
             295..=370,
         ));
 }
+
+/// Hulking (`+5%` Max Health tooltip) should add linear `+5%` (`1690 * 1.05 = 1774`), not replicate
+/// Source 2's circular `floor(hp / 0.95) = 1778` feedback loop (`stats/mod.rs:3257`).
+#[test]
+#[ignore = "pv3 RED: R4-041 Hulking max HP uses Source 2 circular floor(hp / 0.95) = 1778 instead of linear +5% = 1774 (stats/mod.rs:3257)"]
+fn hulking_max_hp_adds_linear_5_percent_not_div_095() {
+    let (s, [ctrl, hulk, _dummy]) = TestServer::arena([
+        Seat::rad(HeroId::EARTHSHAKER)
+            .level(1)
+            .items(["item_soul_booster"; 2])
+            .item(ItemId::MANTA),
+        Seat::rad(HeroId::EARTHSHAKER)
+            .level(1)
+            .east(200)
+            .items(["item_soul_booster"; 2])
+            .item(ItemId::MANTA)
+            .neutral(4, "item_flicker", Some(item("item_enhancement_hulking"))),
+        Seat::dire(HeroId::EARTHSHAKER).level(1).east(1400),
+    ])
+    .passive()
+    .build();
+
+    // Control: 1690 HP; +5% linear = 1690 * 1.05 = 1774.5 -> 1774 or 1775 (not circular 1778).
+    s.observe(ctrl).max_hp.assert_eq(1690);
+    s.observe(hulk).max_hp.assert_in(Interval::data(
+        "Linear +5% max HP on 1690 (1774..=1775, not 1778)",
+        1774..=1775,
+    ));
+}

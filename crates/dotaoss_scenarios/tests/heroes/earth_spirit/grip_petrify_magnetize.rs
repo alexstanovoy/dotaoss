@@ -670,3 +670,35 @@ fn shard_grip_stops_a_pulled_ally_120_units_from_earth_spirit() {
         Interval::data("pull ends 120u from ES (live)", fx(0)..=fx(140)),
     );
 }
+
+/// Live 7029: with Gleipnir (+60 AoE), Shard Geomagnetic Grip ally pull stops at ~180..205u
+/// (measured 194.25u), whereas `earth_spirit.rs:1224` uses unwidened `GEOMAGNETIC_GRIP_HERO_STOP`
+/// (120u).
+#[test]
+#[ignore = "pv3 RED: R4-090 Earth Spirit Shard Geomagnetic Grip with Gleipnir stops pulled ally at 120u instead of live 180..205u (earth_spirit.rs:1224)"]
+fn earth_spirit_shard_grip_with_gleipnir_stops_pulled_ally_at_widened_radius() {
+    let (mut s, [es, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::EARTH_SPIRIT)
+            .level(20)
+            .skills(&[(Ab::GEOMAGNETIC_GRIP, 4)])
+            .shard()
+            .item("item_gungir"),
+        Seat::rad(HeroId::LION).east(900).item(ItemId::HEART),
+        Seat::dire(HeroId::SVEN).offset(400, 350),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(es).cast_on(Ab::GEOMAGNETIC_GRIP, ally).until_cast();
+    s.advance(1.8.s());
+    // Live 7029 stops pulled ally at ~180..205u with Gleipnir; dotaoss stops at 120u.
+    s.observe(ally).pos.assert_outside(ARENA_WEST, fx(175));
+    s.observe(ally).pos.assert_within(
+        ARENA_WEST,
+        Interval::data(
+            "Gleipnir Shard Grip ally pull ends 180..205u from ES",
+            fx(0)..=fx(210),
+        ),
+    );
+}

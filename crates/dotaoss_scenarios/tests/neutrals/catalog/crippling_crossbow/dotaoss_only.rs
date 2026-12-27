@@ -9,7 +9,6 @@ use dotaoss_proto::EffectId as Ef;
 fn crippling_crossbow_has_a_stat_row_for_its_slow() {
     let laying =
         Laying::unbonused(0).with_item(dotaoss_testkit::item("item_crippling_crossbow"), 1, 0);
-    let slow = effect_stat(Ef::CRIPPLING_CROSSBOW, &laying)
-        .map(|stat| stat.delta.move_speed_bp);
+    let slow = effect_stat(Ef::CRIPPLING_CROSSBOW, &laying).map(|stat| stat.delta.move_speed_bp);
     assert_eq!(slow, Some(-6500));
 }

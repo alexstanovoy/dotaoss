@@ -88,8 +88,7 @@ fn consecrated_wraps_speed_buff_tells_its_15_percent_move_speed() {
     let laying =
         Laying::unbonused(0).with_item(dotaoss_testkit::item("item_consecrated_wraps"), 1, 0);
     assert_eq!(
-        effect_stat(Ef::CONSECRATED_WRAPS_SPEED_BUFF, &laying)
-            .map(|st| st.delta.move_speed_pct()),
+        effect_stat(Ef::CONSECRATED_WRAPS_SPEED_BUFF, &laying).map(|st| st.delta.move_speed_pct()),
         Some(15)
     );
 }

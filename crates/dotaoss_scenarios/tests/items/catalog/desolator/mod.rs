@@ -368,3 +368,50 @@ fn desolator_two_copies_gain_single_stack_and_status_resist_shortens_corruption(
         .has_effect(Ef::DESOLATOR_CORRUPTION)
         .assert_false();
 }
+
+/// Live 7029 (`Q5_CREEP_DENY`, `P8_6_WARD_DESO`): Desolator Corruption does NOT apply to allied
+/// creeps on deny attacks or to enemy Observer Wards (`item_mechanics.rs:2834` uses `Affects::Everything`).
+#[test]
+#[ignore = "pv3 RED: R4-035 Desolator applies Corruption to allied creeps and enemy Observer Wards (item_mechanics.rs:2834)"]
+fn desolator_does_not_corrupt_allied_creeps_or_enemy_observer_wards() {
+    use dotaoss_proto::Team;
+
+    let (mut s, [sven, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .level(10)
+            .item("item_desolator")
+            .item("item_gem"),
+        Seat::dire(HeroId::LION)
+            .east(300)
+            .item(ItemId::OBSERVER_WARD),
+    ])
+    .passive()
+    .build();
+    // 1. Enemy Observer Ward placed at east(120): hitting it must NOT apply DESOLATOR_CORRUPTION.
+    s.hero(foe)
+        .use_item_on(ItemId::OBSERVER_WARD, arena_east(120))
+        .until_cast();
+    let ward = s.wait_spawn(sven, "Dire Observer Ward", |u| {
+        u.team == Team::Dire && u.kind == dotaoss_proto::UnitKind::Ward
+    });
+    s.hero(sven).attack(ward).until_launched();
+    s.hero(sven).stop();
+    s.advance(100.ms());
+    assert!(
+        !s.unit_view(ward).has_effect(Ef::DESOLATOR_CORRUPTION),
+        "Desolator must NOT apply Corruption to an enemy Observer Ward"
+    );
+
+    // 2. Low-HP allied creep at east(120): deny attack must NOT apply DESOLATOR_CORRUPTION.
+    let ally_creep = s.spawn_demo_melee_creep(sven, Team::Radiant, arena_east(150));
+    s.unit(ally_creep).hold();
+    s.set_unit_hp(ally_creep, 200);
+    s.advance(100.ms());
+    s.hero(sven).attack(ally_creep).until_hit_on(ally_creep);
+    s.hero(sven).stop();
+    s.advance(100.ms());
+    assert!(
+        !s.unit_view(ally_creep).has_effect(Ef::DESOLATOR_CORRUPTION),
+        "Desolator must NOT apply Corruption to a denied allied creep"
+    );
+}

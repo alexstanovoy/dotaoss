@@ -158,7 +158,10 @@ fn dandelion_amulet_does_not_waste_cd_when_raindrop_absorbs_entire_hit() {
     s.observe(defender_100)
         .item("item_infused_raindrop")
         .cooldown
-        .assert_in(Interval::data("Raindrops 7s CD on 100 hit", 6.5.s()..=7.0.s()));
+        .assert_in(Interval::data(
+            "Raindrops 7s CD on 100 hit",
+            6.5.s()..=7.0.s(),
+        ));
     s.observe(defender_100)
         .item("item_dandelion_amulet")
         .cooldown

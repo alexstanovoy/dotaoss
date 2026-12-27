@@ -824,3 +824,38 @@ fn mist_coil_scepter_potency_disarm_and_ally_blink_disjoint() {
         298..=315,
     ));
 }
+
+/// Live 7029: Scepter Mist Coil's instant attack hits straight through 100% Windrun evasion,
+/// whereas `abaddon.rs:184` inherits `can_miss: true` from `InstantAttackSpec::with_procs`.
+#[test]
+#[ignore = "pv3 RED: R4-080 Abaddon Scepter Mist Coil instant attack misses against Windrun 100% evasion (abaddon.rs:184)"]
+fn abaddon_scepter_mist_coil_instant_attack_hits_through_windrun() {
+    let (mut s, [a, wr]) = TestServer::arena([
+        Seat::rad(HeroId::ABADDON)
+            .level(10)
+            .learn(Ab::MIST_COIL, 4)
+            .scepter()
+            .item(ItemId::RAPIER),
+        Seat::dire(HeroId::WINDRUNNER)
+            .east(350)
+            .level(10)
+            .learn(Ab::WINDRUN, 4)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(wr).cast(Ab::WINDRUN).until_effect(wr, Ef::WINDRUN);
+    let m = s.checkpoint();
+    s.hero(a).cast_on(Ab::MIST_COIL, wr).until_cast();
+    s.advance(600.ms());
+    // Mist Coil R4 magical damage alone is ~230; with Rapier instant attack landing through Windrun
+    // total Mist Coil damage exceeds 450!
+    s.observe_damage_since(m, wr)
+        .by_ability(Ab::MIST_COIL)
+        .assert_in(Interval::data(
+            "Scepter Mist Coil magical + Rapier instant attack lands through 100% Windrun evasion",
+            450..=700,
+        ));
+}

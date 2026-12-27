@@ -499,3 +499,30 @@ fn lycan_pack_hunter_heals_off_its_own_bonus_damage() {
         292..=316,
     ));
 }
+
+/// Live 7029 (`P28`–`P39`): Lycan Pack Hunter mark (`6.0s`) ignores Status Resistance
+/// (`lycan/definition.rs` omits `.with_fixed_duration()`).
+#[test]
+#[ignore = "pv3 RED: R4-076 Lycan Pack Hunter mark duration is shortened by Status Resistance (lycan/definition.rs)"]
+fn pack_hunter_marked_ignores_status_resistance() {
+    let (mut s, [lycan, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LYCAN).level(10),
+        Seat::dire(HeroId::AXE)
+            .east(120)
+            .level(10)
+            .item("item_sange_and_yasha")
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(lycan).attack(foe).until_hit_on(foe);
+    s.hero(lycan).stop();
+    s.observe(foe)
+        .has_effect(Ef::PACK_HUNTER_MARKED)
+        .assert_true();
+    // 6.0s fixed duration: at +5.4s (> 5.04s SR-cut), Pack Hunter mark must still be active!
+    s.advance(5.4.s());
+    s.observe(foe)
+        .has_effect(Ef::PACK_HUNTER_MARKED)
+        .assert_true();
+}

@@ -741,3 +741,20 @@ fn phantoms_embrace_phantom_takes_three_hero_hits_to_destroy() {
     s.advance(100.ms());
     s.observe(phantom).alive.assert_false();
 }
+
+#[test]
+fn phantoms_embrace_latches_at_750u_in_live_flight_time() {
+    // At 750u (PHANTOM_START=150, latched_unit_offset=130, speed=1150 u/s):
+    // 470u flight = ~0.40..0.43s (18s CD -> ~17.56..17.65s left at latch, NOT 0.53s / 17.47s).
+    let (mut s, [grim, foe]) = grim_passive_vs(HeroId::LION, 750, 10, &[(Ab::PHANTOMS_EMBRACE, 4)]);
+    s.hero(foe).item(ItemId::HEART);
+    s.hero(grim).cast_on(Ab::PHANTOMS_EMBRACE, foe).until_cast();
+    s.wait_effect(foe, Ef::PHANTOMS_EMBRACE_DEBUFF);
+    s.observe(grim)
+        .ability(Ab::PHANTOMS_EMBRACE)
+        .cooldown
+        .assert_in(Interval::data(
+            "Phantom latches at 750u in ~0.40s (18s - 0.43s = 17.57s; NOT 0.53s / 17.47s)",
+            17.55.s()..=17.75.s(),
+        ));
+}

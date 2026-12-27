@@ -367,3 +367,30 @@ fn burrow_allows_casting_while_rooted_extends_dagon_range_and_keeps_scarab_on_da
         .has_effect(Ef::NYX_SCARAB_METABOLISM)
         .assert_true();
 }
+
+/// Live 7029 (`w18_03`): Nyx Assassin's Manta illusions inherit Scarab Metabolism bonus move speed
+/// (`stats/mod.rs:1975` gates it on `!self.illusion`).
+#[test]
+#[ignore = "pv3 RED: R4-048 Nyx Assassin Manta illusion loses Scarab Metabolism move speed bonus (stats/mod.rs:1975)"]
+fn nyx_manta_illusion_inherits_scarab_metabolism_move_speed() {
+    use dotaoss_proto::Fixed;
+
+    let (mut s, [nyx, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::NYX_ASSASSIN)
+            .level(18)
+            .item(ItemId::MANTA),
+        Seat::dire(HeroId::AXE).east(800),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+    let real_ms = s.view(nyx).move_speed;
+    s.hero(nyx).use_item(ItemId::MANTA).until_cast();
+    s.advance(200.ms());
+    let ill = s.illusion(nyx, 0);
+    let ill_ms = s.unit_view(ill).move_speed;
+    assert!(
+        (ill_ms - real_ms).abs() <= Fixed::from_int(2),
+        "Nyx Manta illusion must inherit Scarab Metabolism MS bonus (real_ms={real_ms}, ill_ms={ill_ms})"
+    );
+}

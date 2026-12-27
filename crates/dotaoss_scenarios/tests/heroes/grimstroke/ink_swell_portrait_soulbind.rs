@@ -1020,3 +1020,36 @@ fn ink_swell_explosion_stuns_the_enemy_whose_aeon_disk_it_sets_off() {
     // Stun applied after Aeon Disk strong dispel.
     s.observe(foe).stunned.assert_true();
 }
+
+/// Live 7029: Gleipnir (+60 AoE) widens Soulbind's leash clamp from 595u to 655u, whereas
+/// `grimstroke.rs:548` and `:1083` read unwidened `lv_int` (`chain_latch_radius = 600`).
+#[test]
+#[ignore = "pv3 RED: R4-084 Grimstroke Soulbind leash clamp and break radius do not widen with AoE bonus items (grimstroke.rs:548)"]
+fn grimstroke_soulbind_leash_radius_widens_with_aoe_bonus() {
+    let (mut s, [grim, primary, secondary]) = TestServer::arena([
+        Seat::rad(HeroId::GRIMSTROKE)
+            .level(18)
+            .learn(Ab::SOULBIND, 3)
+            .item("item_gungir"),
+        Seat::dire(HeroId::SVEN).east(350).item(ItemId::HEART),
+        Seat::dire(HeroId::AXE)
+            .east(550)
+            .item("item_boots")
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(grim)
+        .cast_on(Ab::SOULBIND, primary)
+        .until_effect(secondary, Ef::SOULBIND);
+    s.hero(secondary).move_to(arena_east(1500));
+    s.advance(3.s());
+    s.observe(secondary).has_effect(Ef::SOULBIND).assert_true();
+    // Primary stays at east(350); with Gleipnir (+60 AoE), secondary reaches ~655u away (east(1005))
+    // instead of clamping at bare 595u (east(945)).
+    s.observe(secondary)
+        .pos
+        .assert_outside(arena_east(350), fx(625));
+}

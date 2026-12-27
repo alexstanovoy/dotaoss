@@ -311,3 +311,38 @@ fn fireball_burn_outlasts_every_dispel_and_keeps_its_beat() {
     s.advance(2.s());
     s.observe(foe).has_effect(Ef::FIREBALL_BURN).assert_false();
 }
+
+/// Live 7029: Shard Fireball (85 DPS at 0.5s ticks = 42.5/tick) preserves fractional 0.5 damage on
+/// a 0% MR melee creep (7 ticks over 2.6s deal 300 HP = 85 + 5*43), whereas `dragon_knight.rs:149`
+/// integer-truncates `42.5 -> 42` (`7 * 42 = 294`).
+#[test]
+#[ignore = "pv3 RED: R4-089 Dragon Knight Shard Fireball truncates 42.5 half-second tick damage to 42 on 0% MR targets (dragon_knight.rs:149)"]
+fn dk_fireball_burn_preserves_fractional_42_5_tick_damage_on_zero_mr_creep() {
+    use dotaoss_proto::Team;
+
+    let (mut s, [dk, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::DRAGON_KNIGHT)
+            .level(10)
+            .shard()
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION).east(1200).held().no_auto_attack(),
+    ])
+    .build();
+    let creep = s.spawn_demo_melee_creep(dk, Team::Dire, arena_east(350));
+    s.unit(creep).hold();
+    s.advance(100.ms());
+
+    let m = s.checkpoint();
+    s.hero(dk)
+        .cast_on(Ab::FIREBALL, arena_east(350))
+        .until_effect(creep, Ef::FIREBALL_BURN);
+    s.advance(2.6.s());
+    // 2 entry ticks + 5 periodic ticks = 7 ticks * 42.5 = 297.5 (live 300; buggy truncated 294).
+    s.observe_damage_since(m, creep)
+        .by(Ab::FIREBALL)
+        .assert_in(Interval::data(
+            "7 Fireball ticks at 42.5/tick on 0% MR creep (live 300, dotaoss 294)",
+            297..=303,
+        ));
+}

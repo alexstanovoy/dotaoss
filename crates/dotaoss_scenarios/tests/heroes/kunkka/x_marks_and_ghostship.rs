@@ -445,3 +445,40 @@ fn x_marks_the_spot_enemy_duration_scales_with_status_resistance_and_lotus_refle
         .has_effect(Ef::X_MARKS_THE_SPOT)
         .assert_false();
 }
+
+/// Live 7029: Gleipnir (+60 AoE on radius=750) widens Tidal Wave half-width by +30u (reaching
+/// ~505u with depth), NOT +60u (~535u in `kunkka.rs:910` which widens `w.radius / 2`).
+#[test]
+#[ignore = "pv3 RED: R4-085 Kunkka Tidal Wave adds full AoE bonus to half-width instead of half (kunkka.rs:910)"]
+fn kunkka_tidal_wave_half_width_does_not_double_add_aoe_bonus() {
+    let (mut s, [kunkka, ctrl, off_foe]) = TestServer::arena([
+        Seat::rad(HeroId::KUNKKA)
+            .offset(-300, -150)
+            .level(10)
+            .shard()
+            .item("item_gungir"),
+        Seat::dire(HeroId::LION)
+            .offset(100, -150)
+            .item(ItemId::HEART),
+        // Off-axis dy=+520u from wave centerline y=-150: outside live Gleipnir reach (~505u),
+        // inside buggy double-added reach (~535u).
+        Seat::dire(HeroId::LION)
+            .offset(100, 370)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    let m = s.checkpoint();
+    s.hero(kunkka)
+        .cast_on(Ab::TIDAL_WAVE, dotaoss_testkit::arena_offset(0, -150))
+        .until_damage_on(ctrl);
+    s.advance(1.5.s());
+    s.observe_damage_since(m, ctrl)
+        .by_ability(Ab::TIDAL_WAVE)
+        .assert_gt(0);
+    s.observe_damage_since(m, off_foe)
+        .by_ability(Ab::TIDAL_WAVE)
+        .assert_eq(0);
+}

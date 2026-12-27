@@ -1501,3 +1501,53 @@ fn idol_of_screeauk_projects_its_own_false_flight_modifier() {
     let eff = s.view(axe).effect_from(Inflictor::Item(idol)).unwrap();
     assert_eq!(effect_def(eff.id).unwrap().key, "modifier_idol_of_screeauk");
 }
+
+/// Live 7029 (`P17_5_CURIO_LVL`, `P19_3_VP_FULL_DOT`): Manta illusions inherit Dormant Curio's
+/// `+30%` artifact potency bonus (`item_runtime/neutral.rs:500` explicitly returns `0` for illusions).
+#[test]
+#[ignore = "pv3 RED: R4-034 Dormant Curio +30% artifact potency is zeroed out on illusions (item_runtime/neutral.rs:500)"]
+fn dormant_curio_bonus_potency_applies_to_manta_illusions() {
+    let measure_ill_vp_dmg = |curio: bool| -> i32 {
+        let mut seat = Seat::rad(HeroId::ANTIMAGE).level(18).item(ItemId::MANTA);
+        seat = if curio {
+            seat.neutral_curio(3, "item_vile_phial", None)
+        } else {
+            seat.neutral(3, "item_vile_phial", None)
+        };
+        let (mut s, [am, foe]) = TestServer::arena([
+            seat,
+            Seat::dire(HeroId::PUDGE)
+                .east(200)
+                .level(18)
+                .item(ItemId::HEART),
+        ])
+        .passive()
+        .build();
+        s.hero(am).use_item(ItemId::MANTA).until_cast();
+        s.advance(200.ms());
+        let ill = s.illusion(am, 0);
+        s.unit(ill).at(arena_east(120)).hold();
+        s.advance(100.ms());
+        let m = s.checkpoint();
+        s.unit(ill).attack(foe).until_hit_on(foe);
+        s.unit(ill).hold();
+        s.advance(4.5.s());
+        s.events_for(am)
+            .since(m)
+            .damaged(foe)
+            .by_item("item_vile_phial")
+            .total()
+    };
+
+    let base_dot = measure_ill_vp_dmg(false);
+    let curio_dot = measure_ill_vp_dmg(true);
+    assert!(
+        base_dot >= 80,
+        "control: base Vile Phial illusion DoT={base_dot}"
+    );
+    // Live 7029 P19_3_VP_FULL_DOT: +30% Curio scaling (~149 vs ~109).
+    assert!(
+        curio_dot * 100 >= base_dot * 120,
+        "Dormant Curio +30% must apply to Manta illusion Vile Phial DoT (base={base_dot}, curio={curio_dot})"
+    );
+}

@@ -420,3 +420,43 @@ fn fire_remnant_shard_does_not_burn_in_flight_and_keeps_burning_after_ember_dies
             30..=60,
         ));
 }
+
+/// Live 7029: Gleipnir (+60 AoE on 450 radius) widens Activate Fire Remnant dash-path half-width
+/// by +30u (`(450+60)/2 + 24 = 279u`), NOT +60u (`225 + 60 + 24 = 309u` in `ember_spirit.rs:662`).
+#[test]
+#[ignore = "pv3 RED: R4-082 Ember Spirit Activate Fire Remnant dash path adds full AoE bonus to half-width instead of half (ember_spirit.rs:662)"]
+fn ember_fire_remnant_dash_path_radius_does_not_double_add_aoe_bonus() {
+    let (mut s, [ember, ctrl, off_foe]) = TestServer::arena([
+        Seat::rad(HeroId::EMBER_SPIRIT)
+            .level(18)
+            .learn(Ab::FIRE_REMNANT, 3)
+            .item("item_gungir"),
+        Seat::dire(HeroId::SVEN).offset(600, 0).item(ItemId::HEART),
+        // Off-axis y=295u: > 279u live Gleipnir dash-path reach, < 309u buggy double-added reach,
+        // and ~669u from the endpoint remnant at (1200, 0) (> 534u endpoint explosion).
+        Seat::dire(HeroId::SVEN)
+            .offset(600, 295)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(ember)
+        .cast_on(Ab::FIRE_REMNANT, arena_east(1200))
+        .until_cast();
+    s.advance(1.5.s());
+    let m = s.checkpoint();
+    s.hero(ember)
+        .cast_on(Ab::ACTIVATE_FIRE_REMNANT, arena_east(1200))
+        .until_cast();
+    s.advance(1.5.s());
+    // Control: dash hit ctrl on the path.
+    s.observe_damage_since(m, ctrl)
+        .by_ability(Ab::ACTIVATE_FIRE_REMNANT)
+        .assert_gt(0);
+    // Off-axis foe at y=295u must NOT be hit!
+    s.observe_damage_since(m, off_foe)
+        .by_ability(Ab::ACTIVATE_FIRE_REMNANT)
+        .assert_eq(0);
+}

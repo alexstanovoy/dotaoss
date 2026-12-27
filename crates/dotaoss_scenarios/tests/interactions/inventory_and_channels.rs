@@ -295,8 +295,10 @@ fn an_immediate_item_used_on_oneself_leaves_a_channel_running() {
     s.observe(maiden).item("item_flask").has.assert_false();
     // Controls: no-target Faerie Fire AND non-IMMEDIATE unit-target Lotus Orb / Force Staff break the channel!
     s.hero(maiden).use_item("item_faerie_fire");
-    s.hero(maiden_lotus).use_item_on("item_lotus_orb", maiden_lotus);
-    s.hero(maiden_force).use_item_on("item_force_staff", maiden_force);
+    s.hero(maiden_lotus)
+        .use_item_on("item_lotus_orb", maiden_lotus);
+    s.hero(maiden_force)
+        .use_item_on("item_force_staff", maiden_force);
     s.advance(300.ms());
     s.observe(maiden)
         .has_effect(effect(FIELD_EFFECT))

@@ -96,3 +96,27 @@ fn void_spirit_exact_fractional_growth_at_l6_l11_and_l21() {
         Fixed::from_raw(655_360)..=Fixed::from_raw(655_361),
     ));
 }
+
+/// Live 7029 (`w18_05`, `w18b_03`): Void Spirit's Manta illusions inherit Intrinsic Edge secondary
+/// attribute scaling (`stats/mod.rs:3730` gates it on `!illusion`).
+#[test]
+#[ignore = "pv3 RED: R4-051 Void Spirit Manta illusion loses Intrinsic Edge attribute scaling (stats/mod.rs:3730)"]
+fn void_spirit_manta_illusion_inherits_intrinsic_edge_bonuses() {
+    use dotaoss_proto::ItemId;
+
+    let (mut s, [vs, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::VOID_SPIRIT).level(18).item(ItemId::MANTA),
+        Seat::dire(HeroId::AXE).east(800),
+    ])
+    .passive()
+    .build();
+    let real_dmg = s.view(vs).attack_damage;
+    s.hero(vs).use_item(ItemId::MANTA).until_cast();
+    s.advance(200.ms());
+    let ill = s.illusion(vs, 0);
+    let ill_dmg = s.unit_view(ill).attack_damage;
+    assert_eq!(
+        ill_dmg, real_dmg,
+        "Void Spirit Manta illusion must inherit Intrinsic Edge +15% damage scaling (real={real_dmg}, ill={ill_dmg})"
+    );
+}

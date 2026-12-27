@@ -132,3 +132,32 @@ fn od_equilibrium_innate_level_is_1_at_spawn() {
     s.observe(od).max_hp.assert_eq(620);
     s.observe(od).ability(Ab::EQUILIBRIUM).level.assert_eq(1);
 }
+
+/// Live 7029 (`w19_02`): Outworld Destroyer's Manta illusions inherit the L15L Equilibrium `+0.8%`
+/// current-mana-as-MS talent (`stats/mod.rs:2182` gates it on `!wearer.illusion`).
+#[test]
+#[ignore = "pv3 RED: R4-050 Outworld Destroyer Manta illusion loses Equilibrium L15L mana-as-MS bonus (stats/mod.rs:2182)"]
+fn od_manta_illusion_inherits_equilibrium_l15l_mana_as_ms() {
+    use dotaoss_proto::ItemId;
+
+    let (mut s, [od, _foe]) = od_passive_vs_axe(18, &[], 800);
+    s.hero(od)
+        .item(ItemId::MANTA)
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
+        .set_pools(100, 100);
+    s.advance(100.ms());
+    let real_ms = s.view(od).move_speed;
+    assert!(
+        real_ms >= fx(340),
+        "control: L18 OD + Manta + L15L has >= 340 MS (got {real_ms})"
+    );
+    s.hero(od).use_item(ItemId::MANTA).until_cast();
+    s.advance(200.ms());
+    let ill = s.illusion(od, 0);
+    let ill_ms = s.unit_view(ill).move_speed;
+    assert!(
+        (ill_ms - real_ms).abs() <= Fixed::from_int(3),
+        "OD Manta illusion must inherit L15L Equilibrium mana-as-MS (real_ms={real_ms}, ill_ms={ill_ms})"
+    );
+}

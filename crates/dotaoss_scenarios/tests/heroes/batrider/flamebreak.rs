@@ -389,3 +389,55 @@ fn flamebreak_does_not_push_a_target_on_the_very_spot_it_lands() {
     );
     s.observe(middle).pos.assert_eq(arena_east(700));
 }
+
+/// Live 7029 (`P28`–`P39`): Batrider Smoldering Resin innate burn (`2.0s`, 2 ticks) ignores Status
+/// Resistance (`batrider/definition.rs` omits `.with_fixed_duration()`).
+#[test]
+#[ignore = "pv3 RED: R4-066 Batrider Smoldering Resin burn is shortened by Status Resistance (batrider/definition.rs)"]
+fn smoldering_resin_burn_ignores_status_resistance() {
+    let (mut s, [bat, foe]) = TestServer::arena([
+        Seat::rad(HeroId::BATRIDER).level(10),
+        Seat::dire(HeroId::AXE)
+            .east(250)
+            .level(10)
+            .item("item_sange_and_yasha")
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(bat).attack(foe).until_hit_on(foe);
+    s.hero(bat).stop();
+    s.observe(foe)
+        .has_effect(Ef::SMOLDERING_RESIN)
+        .assert_true();
+    // 2.0s fixed duration: at +1.82s (> 1.68s SR-cut), Smoldering Resin must still be active!
+    s.advance(1.82.s());
+    s.observe(foe)
+        .has_effect(Ef::SMOLDERING_RESIN)
+        .assert_true();
+}
+
+/// Live 7029 (`P28`–`P39`): Batrider Flamebreak burn (`5.0s`, 6 ticks) ignores Status Resistance
+/// (`batrider/definition.rs` omits `.with_fixed_duration()`).
+#[test]
+#[ignore = "pv3 RED: R4-067 Batrider Flamebreak burn is shortened by Status Resistance (batrider/definition.rs)"]
+fn flamebreak_burn_ignores_status_resistance() {
+    let (mut s, [bat, foe]) = TestServer::arena([
+        Seat::rad(HeroId::BATRIDER)
+            .level(7)
+            .learn(Ab::FLAMEBREAK, 4),
+        Seat::dire(HeroId::AXE)
+            .east(350)
+            .level(10)
+            .item("item_sange_and_yasha")
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(bat)
+        .cast_on(Ab::FLAMEBREAK, arena_east(350))
+        .until_effect(foe, Ef::FLAMEBREAK_BURN);
+    // 5.0s fixed duration: at +4.55s (> 4.20s SR-cut), Flamebreak burn must still be active!
+    s.advance(4.55.s());
+    s.observe(foe).has_effect(Ef::FLAMEBREAK_BURN).assert_true();
+}

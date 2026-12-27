@@ -1226,3 +1226,23 @@ fn flagbearer_break_disables_inspiration_aura_regen() {
         "Broken Flagbearer must suppress Inspiration Aura regen (~0.5 HP/s), got {reg_after:?}"
     );
 }
+
+/// Bot parity finding: when `pregame_ticks == 0`, the horn falls at tick 0, which `World::step`
+/// skips because `self.tick += 1` runs before `spawn_waves()` (`core/src/wave.rs:36`), causing the
+/// first creep wave to be missed completely until 0:30.
+#[test]
+#[ignore = "pv3 RED: R4-094 First creep wave is missed at the horn when pregame_ticks == 0 (core/src/wave.rs:36)"]
+fn first_creep_wave_spawns_at_horn_when_pregame_ticks_is_zero() {
+    let (mut s, [rad, _]) = TestServer::builder()
+        .map(DOTA_ID)
+        .all_vision(true)
+        .rule(|r| r.pregame_ticks = dotaoss_proto::Ticks::ZERO)
+        .seats(sf_pair())
+        .build();
+    s.advance(2.s());
+    let total = s.lane_creeps(rad, Team::Radiant).len() + s.lane_creeps(rad, Team::Dire).len();
+    assert_eq!(
+        total, 24,
+        "first creep wave (24 lane creeps across 3 lanes) must spawn at the horn when pregame_ticks == 0, got {total}"
+    );
+}

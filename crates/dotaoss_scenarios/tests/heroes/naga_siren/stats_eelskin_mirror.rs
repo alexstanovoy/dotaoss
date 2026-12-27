@@ -429,3 +429,40 @@ fn mirror_image_projects_out_of_game_and_hidden_body_like_manta() {
         );
     }
 }
+
+/// Live 7029 (`w15_03`): breaking real Naga Siren drops Eelskin evasion ONLY on real Naga; her
+/// unbroken Mirror Image illusions keep Eelskin (`naga_siren.rs:635` applies `owner_broken` to all).
+#[test]
+#[ignore = "pv3 RED: R4-061 breaking real Naga Siren strips Eelskin evasion from her unbroken illusions (naga_siren.rs:635)"]
+fn breaking_real_naga_does_not_suppress_unbroken_illusions_eelskin() {
+    let (mut s, [naga, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::NAGA_SIREN)
+            .level(18)
+            .learn(Ab::MIRROR_IMAGE, 4),
+        Seat::dire(HeroId::AXE).east(800),
+    ])
+    .passive()
+    .build();
+    s.hero(naga).cast(Ab::MIRROR_IMAGE).until_cast();
+    s.advance(700.ms());
+    let ill = s.illusion(naga, 0);
+    s.advance(200.ms());
+    let ev_before = s.unit_view(ill).evasion;
+    assert!(
+        ev_before >= Fixed::from_ratio(15, 100),
+        "control: Naga Mirror Image illusion has Eelskin evasion before Break (got {ev_before})"
+    );
+    // Break ONLY real Naga Siren (NOT the illusion).
+    s.hero(naga).break_passives(5.s());
+    s.advance(200.ms());
+    assert_eq!(
+        s.view(naga).evasion,
+        Fixed::ZERO,
+        "control: Broken real Naga loses Eelskin evasion"
+    );
+    let ev_after = s.unit_view(ill).evasion;
+    assert!(
+        ev_after >= Fixed::from_ratio(15, 100),
+        "unbroken Naga illusion must keep Eelskin evasion when only real Naga is Broken (got {ev_after})"
+    );
+}

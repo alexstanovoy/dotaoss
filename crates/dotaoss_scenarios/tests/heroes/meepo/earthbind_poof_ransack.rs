@@ -618,3 +618,34 @@ fn meepo_earthbind_non_tp_channel_poof_dug_clone_and_ransack_creep() {
         .by_ability(Ab::RANSACK)
         .assert_eq(35);
 }
+
+/// Live 7029 (`w17_02`): Meepo's Manta illusions do NOT proc Ransack (`meepo.rs:211` omits
+/// `!self.wears_illusion(by)`).
+#[test]
+#[ignore = "pv3 RED: R4-057 Meepo Manta illusion procs Ransack damage and heal (meepo.rs:211)"]
+fn meepo_manta_illusion_does_not_proc_ransack() {
+    let (mut s, [meepo, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MEEPO)
+            .level(18)
+            .learn(Ab::RANSACK, 4)
+            .item(ItemId::MANTA),
+        Seat::dire(HeroId::PUDGE)
+            .east(250)
+            .level(18)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(meepo).use_item(ItemId::MANTA).until_cast();
+    s.advance(200.ms());
+    let ill = s.illusion(meepo, 0);
+    s.unit(ill).at(arena_east(120)).hold();
+    s.advance(100.ms());
+    let m = s.checkpoint();
+    s.unit(ill).attack(foe).until_hit_on(foe);
+    s.unit(ill).hold();
+    s.advance(100.ms());
+    s.observe_damage_since(m, foe)
+        .by_ability(Ab::RANSACK)
+        .assert_eq(0);
+}

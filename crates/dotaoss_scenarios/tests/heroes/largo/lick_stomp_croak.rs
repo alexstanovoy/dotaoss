@@ -726,3 +726,37 @@ fn largo_croak_of_genius_ally_reverb_ignores_largos_spell_amp() {
             77..=83,
         ));
 }
+
+/// Live 7029 (`P28`–`P39`): Largo Croak of Genius reverb debuff (`5.0s`) ignores Status Resistance
+/// (`largo/definition.rs` omits `.with_fixed_duration()`).
+#[test]
+#[ignore = "pv3 RED: R4-075 Largo Croak of Genius reverb debuff is shortened by Status Resistance (largo/definition.rs)"]
+fn croak_of_genius_debuff_ignores_status_resistance() {
+    let (mut s, [largo, ally_lina, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LARGO)
+            .level(10)
+            .learn(Ab::CROAK_OF_GENIUS, 4),
+        Seat::rad(HeroId::LINA)
+            .east(150)
+            .level(10)
+            .item(ItemId::DAGON),
+        Seat::dire(HeroId::AXE)
+            .east(450)
+            .level(10)
+            .item("item_sange_and_yasha")
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(largo)
+        .cast_on(Ab::CROAK_OF_GENIUS, ally_lina)
+        .until_effect(ally_lina, Ef::LARGO_CROAK_OF_GENIUS_BUFF);
+    s.hero(ally_lina)
+        .use_item_on(ItemId::DAGON, foe)
+        .until_effect(foe, Ef::LARGO_CROAK_OF_GENIUS_DEBUFF);
+    // 5.0s fixed duration: at +4.55s (> 4.20s SR-cut), Croak reverb debuff must still be active!
+    s.advance(4.55.s());
+    s.observe(foe)
+        .has_effect(Ef::LARGO_CROAK_OF_GENIUS_DEBUFF)
+        .assert_true();
+}

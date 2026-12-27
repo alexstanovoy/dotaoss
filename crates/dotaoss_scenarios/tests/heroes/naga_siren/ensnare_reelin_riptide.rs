@@ -464,3 +464,44 @@ fn reel_in_pulls_song_sleeping_ensnared_enemy_without_breaking_channel() {
     s.advance(800.ms());
     s.observe(cm).pos.assert_outside(arena_east(450), fx(120));
 }
+
+/// Live 7029 (`w17_01`): breaking real Naga Siren does NOT suppress Rip Tide procs on her unbroken
+/// Mirror Image illusions (`naga_siren.rs:374` checks owner's Break state).
+#[test]
+#[ignore = "pv3 RED: R4-060 breaking real Naga Siren suppresses Rip Tide on her unbroken illusions (naga_siren.rs:374)"]
+fn breaking_real_naga_does_not_suppress_unbroken_illusions_rip_tide() {
+    let (mut s, [naga, foe]) = TestServer::arena([
+        Seat::rad(HeroId::NAGA_SIREN)
+            .level(18)
+            .skills(&[(Ab::MIRROR_IMAGE, 4), (Ab::RIP_TIDE, 4)])
+            .item("item_moon_shard"),
+        Seat::dire(HeroId::PUDGE)
+            .east(250)
+            .level(18)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(naga).cast(Ab::MIRROR_IMAGE).until_cast();
+    s.advance(700.ms());
+    let ill = s.illusion(naga, 0);
+    s.unit(ill).at(arena_east(140)).hold();
+    // Break ONLY real Naga Siren (NOT the illusion).
+    s.hero(naga).break_passives(8.s());
+    s.advance(100.ms());
+    let m = s.checkpoint();
+    s.unit(ill).attack(foe);
+    s.advance(4.5.s());
+    s.unit(ill).hold();
+    let rt_dmg = s
+        .events_for(naga)
+        .since(m)
+        .damaged(foe)
+        .by_ability(Ab::RIP_TIDE)
+        .total();
+    assert!(
+        rt_dmg > 0,
+        "unbroken Naga illusion must still proc Rip Tide while real Naga is Broken (got {rt_dmg})"
+    );
+}

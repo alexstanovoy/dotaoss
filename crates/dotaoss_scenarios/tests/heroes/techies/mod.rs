@@ -1259,5 +1259,38 @@ fn techies_reactive_tazer_detonates_when_bearer_dies() {
         ));
 }
 
+/// Live 7029 (`w18c_01`, `w18d_01`): Techies' Manta illusions inherit Mutually Assured Destruction
+/// bonus mana regen (`stats/mod.rs:4174` skips `wearer.illusion`).
+#[test]
+#[ignore = "pv3 RED: R4-052 Techies Manta illusion loses Mutually Assured Destruction mana regen (stats/mod.rs:4174)"]
+fn techies_manta_illusion_inherits_mad_mana_regen() {
+    use dotaoss_proto::{HeroId, ItemId};
+
+    let (mut s, [tech, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::TECHIES)
+            .level(18)
+            .item(ItemId::MANTA)
+            .item("item_mystic_staff"),
+        Seat::dire(HeroId::AXE).east(800),
+    ])
+    .passive()
+    .build();
+    s.hero(tech).use_item(ItemId::MANTA).until_cast();
+    s.advance(200.ms());
+    let ill = s.illusion(tech, 0);
+    s.hero(tech).set_vitals(None, Some(100));
+    s.unit(ill).set_pools(100, 10);
+    s.advance(100.ms());
+    let real_m0 = s.view(tech).mana;
+    let ill_m0 = s.unit_view(ill).mana;
+    s.advance(6.0.s());
+    let real_gain = s.view(tech).mana - real_m0;
+    let ill_gain = s.unit_view(ill).mana - ill_m0;
+    assert!(
+        (real_gain - ill_gain).abs() <= 4,
+        "Techies Manta illusion must inherit MAD mana regen (real_gain={real_gain}, ill_gain={ill_gain})"
+    );
+}
+
 mod dotaoss_only;
 mod legacy_non_vscript;
