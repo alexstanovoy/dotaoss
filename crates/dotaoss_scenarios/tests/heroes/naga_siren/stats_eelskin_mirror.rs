@@ -430,7 +430,7 @@ fn mirror_image_projects_out_of_game_and_hidden_body_like_manta() {
     }
 }
 
-/// Live 7029 (`w15_03`): breaking real Naga Siren drops Eelskin evasion ONLY on real Naga; her
+/// Live 7029: breaking real Naga Siren drops Eelskin evasion ONLY on real Naga; her
 /// unbroken Mirror Image illusions keep Eelskin (`naga_siren.rs:635` applies `owner_broken` to all).
 #[test]
 #[ignore = "pv3 RED: R4-061 breaking real Naga Siren strips Eelskin evasion from her unbroken illusions (naga_siren.rs:635)"]

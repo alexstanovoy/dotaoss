@@ -280,5 +280,16 @@ fn melded_attack_reports_base_blow_as_attack_and_bonus_as_meld() {
         .assert_in(Interval::data("base blow through Meld -8 armor", 80..=105));
     s.observe_damage_since(blow, foe)
         .by_ability(Ab::MELD)
+        .expect_dota_bug(
+            "dota-742a-7029-meld-attack-inflictor-folded",
+            "R4 Meld bonus damage alone is 150..=300 (live 7029 folds base attack into templar_assassin_meld, reading 336..=341)",
+        )
         .assert_in(Interval::data("R4 Meld bonus damage", 150..=300));
+    // Control: total damage (base blow + R4 Meld bonus) agrees on both engines.
+    s.observe_damage_since(blow, foe)
+        .total()
+        .assert_in(Interval::data(
+            "total Melded blow (base + R4 Meld bonus)",
+            320..=365,
+        ));
 }

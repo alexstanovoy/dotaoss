@@ -727,7 +727,7 @@ fn largo_croak_of_genius_ally_reverb_ignores_largos_spell_amp() {
         ));
 }
 
-/// Live 7029 (`P28`–`P39`): Largo Croak of Genius reverb debuff (`5.0s`) ignores Status Resistance
+/// Live 7029: Largo Croak of Genius reverb debuff (`5.0s`) ignores Status Resistance
 /// (`largo/definition.rs` omits `.with_fixed_duration()`).
 #[test]
 #[ignore = "pv3 RED: R4-075 Largo Croak of Genius reverb debuff is shortened by Status Resistance (largo/definition.rs)"]

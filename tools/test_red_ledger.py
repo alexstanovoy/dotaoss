@@ -536,6 +536,35 @@ class RedLedgerTests(unittest.TestCase):
         )
         # Wrong kit for hero
         self.assertIsNotNone(ledger.check_row_lane_ownership({**base_row, "wave_id": "K05"}))
+        # Shared non-hero file whose name falls alphabetically inside a kit range MUST fail kit ownership!
+        # ("strike" is alphabetically between "storm_spirit" and "ursa" in K09, "aura" in K01, "mod" in K06.)
+        self.assertIsNotNone(
+            ledger.check_row_lane_ownership(
+                {
+                    **base_row,
+                    "wave_id": "K09",
+                    "engine_site": "crates/dotaoss_world/src/game/systems/strike.rs:10",
+                }
+            )
+        )
+        self.assertIsNotNone(
+            ledger.check_row_lane_ownership(
+                {
+                    **base_row,
+                    "wave_id": "K01",
+                    "engine_site": "crates/dotaoss_world/src/game/systems/aura.rs:10",
+                }
+            )
+        )
+        self.assertIsNotNone(
+            ledger.check_row_lane_ownership(
+                {
+                    **base_row,
+                    "wave_id": "K06",
+                    "engine_site": "crates/dotaoss_world/src/game/systems/mod.rs:10",
+                }
+            )
+        )
         # Empty / invalid wave_id
         self.assertIsNotNone(ledger.check_row_lane_ownership({**base_row, "wave_id": ""}))
         self.assertIsNotNone(ledger.check_row_lane_ownership({**base_row, "wave_id": "T2-VIEW"}))
@@ -588,6 +617,58 @@ class RedLedgerTests(unittest.TestCase):
                 encoding="utf-8",
             )
             self.assertEqual(ledger.cmd_check(root, lp, qp, enforce_unregistered_quirks=True), 1)
+
+    def test_check_rejects_k09_row_pointing_at_shared_strike_rs(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _tf, lp, qp = self._write_fixture(root)
+            rows = ledger.load_ledger(lp)
+            rows[0]["wave_id"] = "K09"
+            rows[0]["engine_site"] = "crates/dotaoss_world/src/game/systems/strike.rs:42"
+            ledger.save_ledger(lp, rows)
+            self.assertEqual(ledger.cmd_check(root, lp, qp), 1)
+
+    def test_check_rejects_non_literal_and_unregistered_duplicate_expect_dota_bug(self) -> None:
+        # 1. Non-string-literal argument (constant / variable) MUST fail.
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            tf, lp, qp = self._write_fixture(root)
+            tf.write_text(
+                tf.read_text(encoding="utf-8")
+                + '\nconst SOME_BUG: &str = "dota-742a-demo-bug";\n'
+                + '#[test]\nfn const_quirk() {\n'
+                + '    s.observe(x).hp.expect_dota_bug(SOME_BUG, "reason").assert_eq(1);\n'
+                + '}\n',
+                encoding="utf-8",
+            )
+            self.assertEqual(ledger.cmd_check(root, lp, qp), 1)
+
+        # 2. A second test reusing a registered bug_id without explicit registration MUST fail.
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            tf, lp, qp = self._write_fixture(root)
+            tf.write_text(
+                tf.read_text(encoding="utf-8")
+                + '\n#[test]\nfn second_quirk_reusing_id() {\n'
+                + '    s.observe(x).hp.expect_dota_bug("dota-742a-demo-bug", "reason").assert_eq(1);\n'
+                + '}\n',
+                encoding="utf-8",
+            )
+            self.assertEqual(ledger.cmd_check(root, lp, qp), 1)
+            # Explicitly registering the second test allows the shared bug_id...
+            qp.write_text(
+                qp.read_text(encoding="utf-8")
+                + "dota-742a-demo-bug\tS2-001\tbuild 7029\tcrates/dotaoss_scenarios/tests/heroes/demo.rs\tsecond_quirk_reusing_id\tclean\tbug\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(ledger.cmd_check(root, lp, qp), 0)
+            # ...while duplicating the exact same (bug_id, scenario_file, test_fn) row MUST fail.
+            qp.write_text(
+                qp.read_text(encoding="utf-8")
+                + "dota-742a-demo-bug\tS2-001\tbuild 7029\tcrates/dotaoss_scenarios/tests/heroes/demo.rs\tsecond_quirk_reusing_id\tclean\tbug\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(ledger.cmd_check(root, lp, qp), 1)
 
     def test_unignore_wave_handles_shared_multi_lane_file_and_rejects_unknown_wave(self) -> None:
         with tempfile.TemporaryDirectory() as td:

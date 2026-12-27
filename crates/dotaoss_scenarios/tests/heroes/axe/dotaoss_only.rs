@@ -68,3 +68,46 @@ fn battle_hunger_haste_counts_the_hungry_enemies() {
         Some(2)
     );
 }
+
+/// A real player walk ordered during a cast point cancels the backswing immediately once the spell
+/// goes off (confirmed across 72 real matches: 96% begin moving within 3 ticks of cast completion).
+///
+/// Not VScript-oracle-verifiable: live Dota 7029's VScript `ExecuteOrderFromTable` harness
+/// artificially waits out the 16-tick backswing for scripted `MOVE_TO_POSITION` orders, unlike
+/// real player input — a VScript harness artefact, not a gameplay Valve bug.
+#[test]
+fn a_walk_ordered_in_a_cast_point_cancels_the_backswing() {
+    use dotaoss_proto::Fixed;
+    use dotaoss_testkit::{ARENA_WEST, arena_east};
+
+    let (mut s, [axe, sven]) = axe_passive_vs_sven(7, &[(Ab::BATTLE_HUNGER, 4)], 850);
+    s.advance(300.ms());
+    s.hero(axe).cast_on(Ab::BATTLE_HUNGER, sven).until_cast();
+    s.hero(axe).move_to(arena_east(1500));
+    s.advance(330.ms());
+    // Control: ordered after the cast it starts at once (~105u east in 10 ticks).
+    let ctrl_x = s.view(axe).pos.x;
+    assert!(
+        (arena_east(80).x..=arena_east(130).x).contains(&ctrl_x),
+        "control walk expected near arena_east(105), got {:?}",
+        s.view(axe).pos
+    );
+
+    s.hero(axe).at(ARENA_WEST).hold().refresh_hero(true, true);
+    s.hero(sven).dispel(true, false);
+    s.advance(300.ms());
+    s.hero(axe).cast_on(Ab::BATTLE_HUNGER, sven);
+    s.advance(132.ms());
+    s.hero(axe).move_to(arena_east(1500));
+    s.advance(462.ms());
+    // The cast still went off, and the queued move cancelled the backswing promptly (>80u east).
+    assert!(
+        s.view(sven).has_effect(Ef::BATTLE_HUNGER),
+        "Battle Hunger must still fire when move is issued during cast point"
+    );
+    let moved = s.view(axe).pos.x - ARENA_WEST.x;
+    assert!(
+        moved > Fixed::from_int(80),
+        "queued move during cast point must cancel backswing promptly (moved {moved}u east)"
+    );
+}

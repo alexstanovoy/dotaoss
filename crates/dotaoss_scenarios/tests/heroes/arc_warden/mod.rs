@@ -1263,7 +1263,7 @@ fn arc_warden_overlapping_magnetic_fields_do_not_double_stack_attack_speed() {
         ));
 }
 
-/// Live 7029 (`P28`–`P39`): Arc Warden Flux (`6.0s`) ignores Status Resistance (does NOT abort at
+/// Live 7029: Arc Warden Flux (`6.0s`) ignores Status Resistance (does NOT abort at
 /// `5.04s` against Sange & Yasha; `arc_warden/definition.rs` omits `.with_fixed_duration()`).
 #[test]
 #[ignore = "pv3 RED: R4-065 Arc Warden Flux duration is shortened by Status Resistance (arc_warden/definition.rs)"]

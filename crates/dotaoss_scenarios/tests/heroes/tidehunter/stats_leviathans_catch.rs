@@ -105,8 +105,8 @@ fn tidehunter_exact_fractional_growth_at_l11_and_l21() {
     s.observe(tide).attack_damage.assert_eq(127);
 }
 
-/// Live 7029 (`w21_01`): Tidehunter's Manta illusions inherit Leviathan's Catch bonus max HP and
-/// attack range (`stats/fold.rs:573` gates `TIDEHUNTER_LEVIATHANS_CATCH` on `!wearer.illusion`).
+/// Live 7029: Tidehunter's Manta illusions inherit Leviathan's Catch bonus max HP and attack range
+/// (`stats/fold.rs:573` gates `TIDEHUNTER_LEVIATHANS_CATCH` on `!wearer.illusion`).
 #[test]
 #[ignore = "pv3 RED: R4-053 Tidehunter Manta illusion loses Leviathan's Catch bonus HP and range (stats/fold.rs:573)"]
 fn tidehunter_manta_illusion_inherits_leviathans_catch_hp_and_range() {
@@ -119,6 +119,7 @@ fn tidehunter_manta_illusion_inherits_leviathans_catch_hp_and_range() {
     .passive()
     .build();
     let real_hp = s.view(tide).max_hp;
+    let real_range = s.view(tide).as_view().attack_range;
     s.hero(tide).use_item(ItemId::MANTA).until_cast();
     s.advance(200.ms());
     let ill = s.illusion(tide, 0);
@@ -127,5 +128,11 @@ fn tidehunter_manta_illusion_inherits_leviathans_catch_hp_and_range() {
         real_hp,
         "L30 Tidehunter Manta illusion must inherit Leviathan's Catch +75 max HP (real={real_hp}, ill={})",
         s.unit_view(ill).max_hp
+    );
+    assert_eq!(
+        s.unit_view(ill).as_view().attack_range,
+        real_range,
+        "L30 Tidehunter Manta illusion must inherit Leviathan's Catch bonus attack range (real={real_range}, ill={})",
+        s.unit_view(ill).as_view().attack_range
     );
 }

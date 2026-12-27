@@ -1021,10 +1021,10 @@ fn ink_swell_explosion_stuns_the_enemy_whose_aeon_disk_it_sets_off() {
     s.observe(foe).stunned.assert_true();
 }
 
-/// Live 7029: Gleipnir (+60 AoE) widens Soulbind's leash clamp from 595u to 655u, whereas
-/// `grimstroke.rs:548` and `:1083` read unwidened `lv_int` (`chain_latch_radius = 600`).
+/// Live 7029: Gleipnir (+60 AoE) widens Soulbind's leash clamp (595u -> 655u, `grimstroke.rs:548`)
+/// AND its break/re-latch distance (`600 * 1.3 = 780u` -> `660 * 1.3 = 858u`, `grimstroke.rs:1083`).
 #[test]
-#[ignore = "pv3 RED: R4-084 Grimstroke Soulbind leash clamp and break radius do not widen with AoE bonus items (grimstroke.rs:548)"]
+#[ignore = "pv3 RED: R4-084 Grimstroke Soulbind leash clamp and break radius do not widen with AoE bonus items (grimstroke.rs:548,1083)"]
 fn grimstroke_soulbind_leash_radius_widens_with_aoe_bonus() {
     let (mut s, [grim, primary, secondary]) = TestServer::arena([
         Seat::rad(HeroId::GRIMSTROKE)
@@ -1041,15 +1041,21 @@ fn grimstroke_soulbind_leash_radius_widens_with_aoe_bonus() {
     .build();
     s.advance(100.ms());
 
+    // 1. Walk clamp (`grimstroke.rs:548`): with Gleipnir (+60 AoE), secondary walks past bare 595u
+    //    clamp to ~655u away from primary (`east(350)` -> `east(1005)`).
     s.hero(grim)
         .cast_on(Ab::SOULBIND, primary)
         .until_effect(secondary, Ef::SOULBIND);
     s.hero(secondary).move_to(arena_east(1500));
     s.advance(3.s());
     s.observe(secondary).has_effect(Ef::SOULBIND).assert_true();
-    // Primary stays at east(350); with Gleipnir (+60 AoE), secondary reaches ~655u away (east(1005))
-    // instead of clamping at bare 595u (east(945)).
     s.observe(secondary)
         .pos
         .assert_outside(arena_east(350), fx(625));
+
+    // 2. Break distance (`grimstroke.rs:1083`): bare `max_gap = 600 * 1.3 = 780u` snaps at 820u,
+    //    whereas Gleipnir-widened `max_gap = 660 * 1.3 = 858u` keeps Soulbind intact at 820u!
+    s.hero(secondary).at(arena_east(350 + 820)).hold();
+    s.advance(200.ms());
+    s.observe(secondary).has_effect(Ef::SOULBIND).assert_true();
 }

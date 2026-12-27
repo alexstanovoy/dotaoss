@@ -177,7 +177,6 @@ fn quelling_blade_manta_illusion_gets_no_creep_bonus() {
         ));
 }
 
-/// Live Dota 7.42a build 7029 stacks Quelling Blade (`+8` melee) with Battle Fury (`+10` melee)
 /// Quelling Blade and Battle Fury belong to the same Quell lineage and do not stack their bonus
 /// creep damage (AM deals 101..106 with BF alone and 101..106 with BF + QB; live Dota 7029 stacks
 /// both for +18 = 110 despite the Quell non-stacking tooltip).

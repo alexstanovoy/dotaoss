@@ -449,4 +449,25 @@ fn ability_eval_context_reads_innate_aoe_bonuses_accurately() {
         bf_start.0 >= 240_000,
         "Dragon Knight L4 Wyrm's Wrath must widen Breathe Fire start_radius from 150 to 250 (got {bf_start:?})"
     );
+
+    // Subject 3: Rubick Curiosity AoE bonus reads `EffectId::CURIOSITY` stacks (+2 AoE per stack),
+    // not `hero.level * 2` (15 stacks at level 10 = 30_000 milli-units, not 20_000).
+    let mut rubick = sessions[0].own_hero().unwrap().clone();
+    rubick.hero = Some(dotaoss_proto::HeroId::RUBICK);
+    rubick.level = 10;
+    rubick.effects.push(dotaoss_proto::EffectView {
+        id: dotaoss_proto::EffectId::CURIOSITY,
+        ticks_left: None,
+        stacks: Some(15),
+        caster: Some(rubick.id),
+        inflictor: Some(dotaoss_proto::Inflictor::Ability(AbilityId::CURIOSITY)),
+        ticks_total: None,
+        effective_controls: 0,
+    });
+    let rubick_ctx = AbilityEvalContext::from_unit(&rubick);
+    assert_eq!(
+        rubick_ctx.aoe_bonus_milli, 30_000,
+        "Rubick Curiosity with 15 stacks at L10 must grant +30 AoE (30_000 milli-units), got {}",
+        rubick_ctx.aoe_bonus_milli
+    );
 }

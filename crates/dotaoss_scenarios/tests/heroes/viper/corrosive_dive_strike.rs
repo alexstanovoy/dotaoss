@@ -456,7 +456,7 @@ fn nose_dive_landing_leaves_its_victim_where_he_stands() {
     s.observe(lion).pos.assert_eq(arena_east(500));
 }
 
-/// Live 7029 (`w18b_01`): Viper's Manta illusions inherit Corrosive Skin's `+25%` passive Magic
+/// Live 7029: Viper's Manta illusions inherit Corrosive Skin's `+25%` passive Magic
 /// Resistance (`stats/mod.rs:1272` gates it on `!wearer.illusion`).
 #[test]
 #[ignore = "pv3 RED: R4-047 Viper Manta illusion loses Corrosive Skin passive Magic Resistance (stats/mod.rs:1272)"]

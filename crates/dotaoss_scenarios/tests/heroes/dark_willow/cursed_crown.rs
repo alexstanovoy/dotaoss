@@ -284,7 +284,7 @@ fn cursed_crown_target_death_does_not_trigger_aoe_stun_or_shard_brambles() {
     s.observe(bystander).rooted.assert_false();
 }
 
-/// Live 7029 (`P28`–`P39`): Dark Willow Cursed Crown `4.0s` countdown delay ignores Status
+/// Live 7029: Dark Willow Cursed Crown `4.0s` countdown delay ignores Status
 /// Resistance (does NOT detonate early at `3.36s` against Sange & Yasha; already guarded by
 /// `Resist::Fixed` on `dark_willow/definition.rs`).
 #[test]

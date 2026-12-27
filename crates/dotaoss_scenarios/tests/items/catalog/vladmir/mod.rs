@@ -218,8 +218,9 @@ fn vladmir_aura_is_not_widened_by_chasm_stone() {
     );
 }
 
-/// Vladmir's Offering aura radius should follow live AoE bonuses rather than caching `AoeRead::OnAttach`
-/// forever after Chasm Stone is dropped (`core/src/aoe.rs:14`).
+/// Intentional DotaOSS clean rule (live Dota 7029 caches Vladmir's aura radius on attach):
+/// Vladmir's Offering aura radius should follow live AoE bonuses rather than caching
+/// `AoeRead::OnAttach` forever after Gleipnir / Chasm Stone is dropped (`core/src/aoe.rs:14`).
 #[test]
 #[ignore = "pv3 RED: R4-042 Vladmir aura caches AoeRead::OnAttach radius forever after dropping AoE bonus (core/src/aoe.rs:14)"]
 fn vladmir_aura_updates_radius_live_when_aoe_bonus_dropped() {
@@ -229,7 +230,7 @@ fn vladmir_aura_updates_radius_live_when_aoe_bonus_dropped() {
             .item("item_gungir")
             .item("item_vladmir"),
         Seat::rad(HeroId::SNIPER).level(1).east(1240),
-        Seat::dire(HeroId::AXE).level(1).east(1800),
+        Seat::dire(HeroId::AXE).level(1).east(1100),
     ])
     .passive()
     .build();

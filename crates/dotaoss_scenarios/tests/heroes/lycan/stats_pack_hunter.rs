@@ -500,7 +500,7 @@ fn lycan_pack_hunter_heals_off_its_own_bonus_damage() {
     ));
 }
 
-/// Live 7029 (`P28`–`P39`): Lycan Pack Hunter mark (`6.0s`) ignores Status Resistance
+/// Live 7029: Lycan Pack Hunter mark (`6.0s`) ignores Status Resistance
 /// (`lycan/definition.rs` omits `.with_fixed_duration()`).
 #[test]
 #[ignore = "pv3 RED: R4-076 Lycan Pack Hunter mark duration is shortened by Status Resistance (lycan/definition.rs)"]

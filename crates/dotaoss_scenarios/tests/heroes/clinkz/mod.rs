@@ -1917,8 +1917,9 @@ fn clinkz_burning_barrage_hits_through_windrun_100_pct_evasion() {
         .cast_on(Ab::BURNING_BARRAGE, arena_east(350))
         .until_cast();
     s.advance(2.2.s());
+    // Live 7029 deals ~242 total damage through Windrun (`.by_attack()` reports 0 on live).
     s.observe_damage_since(m, wr)
-        .by_attack()
+        .total()
         .assert_in(Interval::data(
             "Burning Barrage hits through 100% Windrun evasion",
             120..=550,

@@ -619,7 +619,7 @@ fn meepo_earthbind_non_tp_channel_poof_dug_clone_and_ransack_creep() {
         .assert_eq(35);
 }
 
-/// Live 7029 (`w17_02`): Meepo's Manta illusions do NOT proc Ransack (`meepo.rs:211` omits
+/// Live 7029: Meepo's Manta illusions do NOT proc Ransack (`meepo.rs:211` omits
 /// `!self.wears_illusion(by)`).
 #[test]
 #[ignore = "pv3 RED: R4-057 Meepo Manta illusion procs Ransack damage and heal (meepo.rs:211)"]

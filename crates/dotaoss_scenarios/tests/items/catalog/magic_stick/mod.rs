@@ -508,4 +508,19 @@ fn magic_stick_and_wand_do_not_double_charge_across_slot_swaps() {
         .item("item_magic_wand")
         .charges
         .assert_in(Interval::data("Wand holds 0 or 1 charge", 0..=1));
+    let stick_charges = s
+        .view(holder)
+        .item(dotaoss_testkit::item("item_magic_stick"))
+        .charges
+        .unwrap_or(0);
+    let wand_charges = s
+        .view(holder)
+        .item(dotaoss_testkit::item("item_magic_wand"))
+        .charges
+        .unwrap_or(0);
+    assert_eq!(
+        stick_charges + wand_charges,
+        2,
+        "Stick + Wand must total exactly 2 charges (no double-charging; stick={stick_charges}, wand={wand_charges})"
+    );
 }

@@ -631,35 +631,55 @@ fn dazzle_poison_touch_kaya_amp_and_mid_flight_drop() {
 }
 
 /// Live 7029: Poison Touch triggers Linken's Sphere and Lotus Orb on projectile IMPACT, not on cast
-/// (`dazzle.rs:234` resolves spell block synchronously on cast instead of on projectile impact).
+/// (`dazzle.rs:234` resolves spell block/reflection synchronously on cast instead of on impact).
 #[test]
-#[ignore = "pv3 RED: R4-077 Dazzle Poison Touch pops Linken's Sphere on cast instead of on projectile impact (dazzle.rs:234)"]
+#[ignore = "pv3 RED: R4-077 Dazzle Poison Touch pops Linken's Sphere and Lotus Orb on cast instead of on projectile impact (dazzle.rs:234)"]
 fn dazzle_poison_touch_triggers_linkens_and_lotus_on_impact_not_cast() {
     let (mut s, [dazzle, foe]) = dazzle_passive_vs_axe(7, &[(Ab::POISON_TOUCH, 4)], 700);
     s.hero(foe).item(ItemId::LINKENS_SPHERE);
     s.advance(100.ms());
 
+    // 1. Linken's Sphere pops on projectile impact (~538ms flight), not on cast.
     s.hero(dazzle).cast_on(Ab::POISON_TOUCH, foe).until_cast();
-    // 700u at 1300 u/s is ~538ms flight: 1 tick after cast, Linken's must NOT have popped yet!
     s.advance(34.ms());
     s.observe(foe)
         .item(ItemId::LINKENS_SPHERE)
         .cooldown
         .assert_eq(std::time::Duration::ZERO);
-    // After projectile arrives, Linken's pops and blocks Poison Touch.
     s.advance(700.ms());
     s.observe(foe)
         .item(ItemId::LINKENS_SPHERE)
         .cooldown
         .assert_gt(10.s());
     s.observe(foe).has_effect(Ef::POISON_TOUCH).assert_false();
+
+    // 2. Lotus Orb reflects on projectile impact (~538ms outbound + ~538ms return = ~1076ms),
+    //    not synchronously on cast (~538ms return).
+    let (mut s2, [dazzle2, foe2]) = dazzle_passive_vs_axe(7, &[(Ab::POISON_TOUCH, 4)], 700);
+    s2.hero(foe2).item("item_lotus_orb");
+    s2.advance(100.ms());
+    s2.hero(foe2)
+        .use_item_on("item_lotus_orb", foe2)
+        .until_cast();
+    s2.hero(dazzle2)
+        .cast_on(Ab::POISON_TOUCH, foe2)
+        .until_cast();
+    // At +700ms after cast, outbound hit just happened (~538ms), so the reflected projectile
+    // has NOT arrived back at Dazzle yet (~1076ms total). Cast-time reflection hits at ~538ms!
+    s2.advance(700.ms());
+    s2.observe(dazzle2)
+        .has_effect(Ef::POISON_TOUCH)
+        .assert_false();
+    s2.advance(700.ms());
+    s2.observe(dazzle2)
+        .has_effect(Ef::POISON_TOUCH)
+        .assert_true();
 }
 
-/// Live 7029: Poison Touch cone `start_radius` / `end_radius` widen with AoE bonus (Gleipnir +60),
-/// hitting a held creep at `(290, 400)` that bare Poison Touch misses (`dazzle.rs:190` reads
-/// unwidened `lv_int`).
+/// Live 7029 regression guard (`R4-081` already handled by `enemies_in_cone`'s `Radius::aoe`):
+/// Poison Touch cone `start_radius` / `end_radius` widen with AoE bonus (Gleipnir +60), hitting
+/// a held creep at `(290, 400)` that bare Poison Touch misses.
 #[test]
-#[ignore = "pv3 RED: R4-081 Dazzle Poison Touch cone end_radius does not widen with AoE bonus items (dazzle.rs:190)"]
 fn dazzle_poison_touch_cone_end_radius_widens_with_aoe_bonus() {
     let origin = offset(ARENA_WEST, 0, -250);
     let (mut s, [dazzle, foe]) = TestServer::arena([
@@ -679,17 +699,21 @@ fn dazzle_poison_touch_cone_end_radius_widens_with_aoe_bonus() {
     s.hero(dazzle)
         .cast_on(Ab::POISON_TOUCH, foe)
         .until_effect(foe, Ef::POISON_TOUCH);
-    s.advance(400.ms());
+    s.advance(500.ms());
     s.observe(c_edge)
         .has_effect(Ef::POISON_TOUCH)
         .assert_false();
 
-    // With Gleipnir (+60 AoE): widened cone must hit held c_edge at dx=290, dy=400!
+    // Clear the first cast's Poison Touch from `foe` so `until_effect` waits for the Gleipnir cast!
+    s.dispel(foe, true, false);
     s.hero(dazzle).item("item_gungir").refresh_hero(true, true);
     s.advance(100.ms());
+    s.observe(foe).has_effect(Ef::POISON_TOUCH).assert_false();
+
+    // With Gleipnir (+60 AoE): widened cone must hit held c_edge at dx=290, dy=400!
     s.hero(dazzle)
         .cast_on(Ab::POISON_TOUCH, foe)
         .until_effect(foe, Ef::POISON_TOUCH);
-    s.advance(500.ms());
+    s.advance(700.ms());
     s.observe(c_edge).has_effect(Ef::POISON_TOUCH).assert_true();
 }

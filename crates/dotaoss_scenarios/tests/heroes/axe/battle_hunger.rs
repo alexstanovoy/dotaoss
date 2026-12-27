@@ -406,36 +406,3 @@ fn battle_hunger_duration_ignores_status_resistance() {
     s.advance(1.9.s());
     s.observe(sven).has_effect(Ef::BATTLE_HUNGER).assert_false();
 }
-
-/// A real player walk ordered during a cast point cancels the backswing immediately once the spell
-/// goes off (confirmed across 72 real matches: 96% begin moving within 3 ticks of cast completion,
-/// unlike VScript `ExecuteOrderFromTable` which artificially waits out the 16-tick backswing).
-#[test]
-fn a_walk_ordered_in_a_cast_point_cancels_the_backswing() {
-    let (mut s, [axe, sven]) = axe_passive_vs_sven(7, &[(Ab::BATTLE_HUNGER, 4)], 850);
-    s.advance(300.ms());
-    s.hero(axe).cast_on(Ab::BATTLE_HUNGER, sven).until_cast();
-    s.hero(axe).move_to(arena_east(1500));
-    s.advance(330.ms());
-    // Control: ordered after the cast it starts at once: 10 ticks of 10.5 units.
-    s.observe(axe).pos.assert_within(
-        arena_east(105),
-        Interval::data("a tick or two either way", fx(0)..=fx(25)),
-    );
-    s.hero(axe).at(ARENA_WEST).hold().refresh_hero(true, true);
-    s.hero(sven).dispel(true, false);
-    s.advance(300.ms());
-    s.hero(axe).cast_on(Ab::BATTLE_HUNGER, sven);
-    s.advance(132.ms());
-    s.hero(axe).move_to(arena_east(1500));
-    s.advance(462.ms());
-    // The cast still went off, and the queued move cancelled the backswing promptly.
-    s.observe(sven).has_effect(Ef::BATTLE_HUNGER).assert_true();
-    s.observe(axe)
-        .pos
-        .expect_dota_bug(
-            "dota-742a-7029-vscript-move-in-cast-point-waits-backswing",
-            "live Dota 7029 VScript ExecuteOrderFromTable MOVE_TO_POSITION during cast point waits out backswing unlike real player input",
-        )
-        .assert_outside(ARENA_WEST, fx(80));
-}

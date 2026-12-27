@@ -882,10 +882,10 @@ fn unholy_strength_ramp_stacks_and_borrowed_max_hp_match_through_armlet_and_saba
 }
 
 #[test]
-#[ignore = "pv3 RED: seven effects go by names that no Dota modifier has; retire old EffectIds and append live keys (live: modifier_item_ring_of_basilius_effect, modifier_item_assault_positive, modifier_elder_titan_echo_stomp_magic_immune, modifier_brewmaster_liquid_courage_passive, modifier_shredder_reactive_armor, modifier_silence)"]
+#[ignore = "pv3 RED: seven effects go by names that no Dota modifier has; retire old EffectIds and append live keys (live: modifier_item_ring_of_basilius_effect, modifier_item_assault_positive, modifier_pugna_decrepify, modifier_elder_titan_echo_stomp_magic_immune, modifier_brewmaster_liquid_courage_passive, modifier_shredder_reactive_armor, modifier_silence)"]
 fn effects_go_by_the_names_dota_gives_them() {
     // Read off `FindAllModifiers` on Dota 7.42a build 7029. Do NOT rename existing EffectId numbers
-    // in place: retire the old IDs and append new live entries with these keys, then emit them.
+    // in place: retire the seven invented IDs and append/emit the live modifier keys.
     let live_key_registered = |key: &str| {
         dotaoss_core::EFFECTS
             .iter()
@@ -894,9 +894,11 @@ fn effects_go_by_the_names_dota_gives_them() {
     // Control: `modifier_pugna_decrepify` is already registered live.
     assert!(live_key_registered("modifier_pugna_decrepify"));
 
+    // All 7 live Dota modifier keys must be registered (non-retired) in `EFFECTS`.
     let missing: Vec<&str> = [
         "modifier_item_ring_of_basilius_effect",
         "modifier_item_assault_positive",
+        "modifier_pugna_decrepify",
         "modifier_elder_titan_echo_stomp_magic_immune",
         "modifier_brewmaster_liquid_courage_passive",
         "modifier_shredder_reactive_armor",
@@ -911,16 +913,58 @@ fn effects_go_by_the_names_dota_gives_them() {
         "live Dota modifier keys must be registered (retire old EffectIds and append)"
     );
 
-    // Also verify gameplay emits the live keys (not the retired invented names) on Ring of Basilius
-    // and Assault Cuirass.
-    let (mut s, [sven, _axe]) = TestServer::arena([
+    // None of the 7 invented non-Dota EffectIds (including `modifier_pugna_decrepify_ally`)
+    // may remain unretired under their invented names.
+    let still_unretired_invented: Vec<(Ef, &str)> = [
+        (
+            Ef::RING_OF_BASILIUS_AURA,
+            "modifier_item_ring_of_basilius_aura",
+        ),
+        (
+            Ef::ASSAULT_POSITIVE_ARMOR,
+            "modifier_item_assault_positive_armor",
+        ),
+        (Ef::PUGNA_DECREPIFY_ALLY, "modifier_pugna_decrepify_ally"),
+        (
+            Ef::ANCESTRAL_SPIRIT_IMMUNITY,
+            "modifier_elder_titan_ancestral_spirit_immunity",
+        ),
+        (Ef::LIQUID_COURAGE, "modifier_brewmaster_liquid_courage"),
+        (
+            Ef::REACTIVE_ARMOR_STACK,
+            "modifier_shredder_reactive_armor_stack",
+        ),
+        (
+            Ef::RESONANT_PULSE_SILENCE,
+            "modifier_void_spirit_resonant_pulse_silence",
+        ),
+    ]
+    .into_iter()
+    .filter(|&(id, invented)| {
+        dotaoss_core::effect_def(id).is_some_and(|def| !def.retired && def.key == invented)
+    })
+    .collect();
+    assert_eq!(
+        still_unretired_invented,
+        Vec::<(Ef, &str)>::new(),
+        "all 7 invented EffectIds must be retired and replaced by live Dota modifier keys"
+    );
+
+    // Verify gameplay emits the live keys (not the retired invented names) on Ring of Basilius,
+    // Assault Cuirass, and ally-cast Pugna Decrepify.
+    let (mut s, [sven, pugna, _axe]) = TestServer::arena([
         Seat::rad(HeroId::SVEN)
             .item("item_ring_of_basilius")
             .item("item_assault"),
+        Seat::rad(HeroId::PUGNA)
+            .east(200)
+            .level(7)
+            .learn(Ab::DECREPIFY, 4),
         Seat::dire(HeroId::AXE).east(800),
     ])
     .passive()
     .build();
+    s.hero(pugna).cast_on(Ab::DECREPIFY, sven).until_cast();
     s.advance(600.ms());
     let active_keys: Vec<&str> = s
         .view(sven)
@@ -935,5 +979,10 @@ fn effects_go_by_the_names_dota_gives_them() {
     assert!(
         active_keys.contains(&"modifier_item_assault_positive"),
         "expected Assault Cuirass aura to emit modifier_item_assault_positive, got {active_keys:?}"
+    );
+    assert!(
+        active_keys.contains(&"modifier_pugna_decrepify")
+            && !active_keys.contains(&"modifier_pugna_decrepify_ally"),
+        "expected ally Decrepify to emit modifier_pugna_decrepify (not modifier_pugna_decrepify_ally), got {active_keys:?}"
     );
 }

@@ -2243,8 +2243,6 @@ fn grown_frog_mage_base_stats_riverborn_carrier_water_rule_break_and_devour() {
         .assert_eq(1);
 }
 
-/// Black Dragon Splash Attack (`black_dragon_splash_attack`): on live Dota 7.42a, splash damage
-/// scales from the armor-mitigated damage dealt to the primary target, not the raw pre-armor
 /// Black Dragon Splash Attack splashes raw attack damage (mitigated only by each secondary
 /// target's own armor: ~111 on 3.5-armor Lina) rather than double-mitigating through the primary
 /// target's armor (live Dota 7029 splashes post-armor primary damage = 37..38 on 3.5-armor Lina).

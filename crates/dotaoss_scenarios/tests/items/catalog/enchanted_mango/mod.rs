@@ -232,7 +232,6 @@ fn enchanted_mango_eaten_mid_tp_scroll_waits_for_the_teleport_to_land() {
     s.observe(lion).mana.assert_eq(128);
 }
 
-/// Live Dota 7029: Aether Lens (`+200` cast range) does NOT extend Enchanted Mango's `400`
 /// Aether Lens (+200 cast range) extends Enchanted Mango's 400u ally-feed range uniformly to 600u
 /// (feeding an ally at 550u succeeds from ARENA_WEST); live Dota 7029 omits cast-range bonuses.
 #[test]

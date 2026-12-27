@@ -547,7 +547,7 @@ fn dota_bug_doom_devoured_neutral_abilities_auto_level() {
 #[test]
 fn scorched_earth_ranks_ms_l15r_duration_and_undispellable() {
     // Note: in Dota 7.42a (`build 7029`), Valve's Scorched Earth damage pulse is bugged to 0 on
-    // enemies (tracked by `dota_bug_scorched_earth_damages_enemy_heroes_in_its_radius`).
+    // enemies (tracked by `scorched_earth_damages_enemy_heroes_in_its_radius`).
     let (mut s, [doom, _foe]) = TestServer::arena([
         Seat::rad(HeroId::DOOM_BRINGER).level(25),
         Seat::dire(HeroId::SVEN).east(1400),
@@ -636,7 +636,7 @@ fn scorched_earth_l25l_talent_activates_permanently_on_learn() {
 /// Live Dota 7.42a (`build 7029`, player-controlled hero): Scorched Earth deals 20/30/40/50 DPS
 /// to enemy heroes standing inside its radius (2 pulses on Sven = 2 * 50 * 0.73 = 73).
 #[test]
-fn dota_bug_scorched_earth_damages_enemy_heroes_in_its_radius() {
+fn scorched_earth_damages_enemy_heroes_in_its_radius() {
     let (mut s, [doom, sven]) = TestServer::arena([
         Seat::rad(HeroId::DOOM_BRINGER)
             .level(7)

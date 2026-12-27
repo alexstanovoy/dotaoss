@@ -161,15 +161,16 @@ fn ring_of_basilius_dedup_backpack_linger_illusion_break_mute_and_passive() {
         .expect_any_rejected();
 }
 
-/// Live 7029 (`P5_1_AOE_basilius`): Ring of Basilius aura radius updates live when Gleipnir or
-/// Chasm Stone is equipped AFTER Ring of Basilius (`core/src/aoe.rs:29` omits `RING_OF_BASILIUS`).
+/// Intentional DotaOSS clean rule (live Dota 7029 caches Basilius's aura radius on attach):
+/// Ring of Basilius aura radius should update live when Gleipnir or Chasm Stone is equipped AFTER
+/// Ring of Basilius (`core/src/aoe.rs:29` omits `RING_OF_BASILIUS`).
 #[test]
 #[ignore = "pv3 RED: R4-038 Ring of Basilius aura radius does not update live when AoE bonus is equipped after Basilius (core/src/aoe.rs:29)"]
 fn ring_of_basilius_aura_updates_radius_live_when_aoe_bonus_equipped() {
     let (mut s, [carrier, ally_far, _foe]) = arena_passive([
         Seat::rad(Hero::ANTIMAGE).item("item_ring_of_basilius"),
         Seat::rad(Hero::ANTIMAGE).east(1240),
-        Seat::dire(Hero::LINA).east(1800),
+        Seat::dire(Hero::LINA).east(1100),
     ]);
     s.advance(100.ms());
     // Control: outside bare 1200u radius.

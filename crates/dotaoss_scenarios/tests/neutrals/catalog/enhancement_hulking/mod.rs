@@ -30,18 +30,17 @@ fn enhancement_hulking_1_5pct_max_hp_regen_mute_break_and_manta_illusion() {
     .build();
 
     // Control ES L1 (640) + 2x Soul Booster (850) + Manta (200) = 1690 HP.
+    // Exact linear +5% (1774..=1775) vs Source 2 circular floor(hp/0.95) (1778) is pinned by R4-041;
+    // this test verifies +1.5% max HP regen, Mute/Break persistence, and Manta illusion inheritance.
     s.observe(ctrl).max_hp.assert_eq(1690);
     s.observe(hulk).max_hp.assert_in(Interval::data(
-        "Hulking max_hp: floor(1690 / 0.95)",
-        1778..=1778,
+        "Hulking +5% max_hp (1774 linear .. 1778 live circular)",
+        1774..=1778,
     ));
 
     // +1.5% max HP regen over 10s (100% linear — no Heart!):
     // ctrl: ES base 3.2 + Manta 1.0 (10 STR) = 4.2/s -> over 10s from 200 HP: 242!
-    // hulk: 4.2 + 1778 * 0.015 (26.67/s) = 30.87/s -> over 10s from 200 HP: 508..=510!
-    // Live Dota 7029 runs both `set_hp` cheats in one frame (f32 4.2/s -> 241.99 -> 241, 508.7 -> 508);
-    // dotaoss spends one unrecorded tick per cheat, so ctrl/hulk regenerate 2/1 extra ticks
-    // (dotaoss_testkit timeline drift, META-REVIEW): 242.28 -> 242 and 509.7 -> 509.
+    // hulk: 4.2 + 1774..1778 * 0.015 (26.61..26.67/s) = 30.81..30.87/s -> over 10s from 200 HP: 508..=509!
     s.set_hp(ctrl, 200);
     s.set_hp(hulk, 200);
     s.advance(10.s());
@@ -50,7 +49,7 @@ fn enhancement_hulking_1_5pct_max_hp_regen_mute_break_and_manta_illusion() {
         241..=242,
     ));
     s.observe(hulk).hp.assert_in(Interval::data(
-        "Hulking +1.5% max HP regen (200 + 42 + 266.7): live 508 .. dotaoss +1 cheat tick 509",
+        "Hulking +1.5% max HP regen over 10s: 508..=509",
         508..=509,
     ));
 
@@ -59,7 +58,7 @@ fn enhancement_hulking_1_5pct_max_hp_regen_mute_break_and_manta_illusion() {
     s.advance(100.ms());
     s.observe(hulk).max_hp.assert_in(Interval::data(
         "Mute+Break preserve Hulking max_hp",
-        1778..=1778,
+        1774..=1778,
     ));
     s.advance(2.s());
 
@@ -72,14 +71,15 @@ fn enhancement_hulking_1_5pct_max_hp_regen_mute_break_and_manta_illusion() {
     s.observe(ill_ctrl).max_hp.assert_eq(1690);
     s.observe(ill_hulk).max_hp.assert_in(Interval::data(
         "Manta illusion inherits Hulking max_hp",
-        1778..=1778,
+        1774..=1778,
     ));
 }
 
 #[test]
 fn enhancement_hulking_max_hp_matches_live_7029_formula() {
-    // Positive control: ctrl without Hulking has exact 1690 HP in both dotaoss and live Dota 7029.
-    // With Hulking: live Dota 7029 gives floor(640 / 0.95) = 673 and floor(1690 / 0.95) = 1778!
+    // Positive control: ctrl without Hulking has exact 1690 HP.
+    // Hulking adds +5% max HP to both base (640 -> 672 linear / 673 live circular) and itemized
+    // (1690 -> 1774 linear / 1778 live circular) heroes; R4-041 pins the exact linear +5% rule.
     let (s, [ctrl, bare_hulk, hulk, _dummy]) = TestServer::arena([
         Seat::rad(HeroId::EARTHSHAKER)
             .level(1)
@@ -102,8 +102,14 @@ fn enhancement_hulking_max_hp_matches_live_7029_formula() {
     .build();
 
     s.observe(ctrl).max_hp.assert_eq(1690);
-    s.observe(bare_hulk).max_hp.assert_eq(673);
-    s.observe(hulk).max_hp.assert_eq(1778);
+    s.observe(bare_hulk).max_hp.assert_in(Interval::data(
+        "Bare ES Hulking +5% max_hp (672 linear .. 673 live circular)",
+        672..=673,
+    ));
+    s.observe(hulk).max_hp.assert_in(Interval::data(
+        "Itemized ES Hulking +5% max_hp (1774 linear .. 1778 live circular)",
+        1774..=1778,
+    ));
 }
 
 #[test]

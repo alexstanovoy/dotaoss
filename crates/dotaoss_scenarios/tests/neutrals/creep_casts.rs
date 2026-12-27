@@ -3679,6 +3679,15 @@ fn ogre_seal_flop_wears_its_modifier_and_is_airborne_in_flight() {
     let u = s.unit_view(seal);
     // Control: the seal is moving east along its flop.
     assert!(u.pos.x > DRY.x);
+    let keys: Vec<&str> = u
+        .effects
+        .iter()
+        .filter_map(|e| effect_def(e.id).map(|d| d.key))
+        .collect();
+    assert!(
+        keys.contains(&"modifier_ogre_seal_flop"),
+        "expected modifier_ogre_seal_flop in flight, got {keys:?}"
+    );
     assert!(
         u.forced.is_some_and(|f| f.height > Fixed::ZERO),
         "expected airborne forced height > 0 during Seal Flop, got {:?}",

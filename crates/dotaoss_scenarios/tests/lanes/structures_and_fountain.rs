@@ -874,7 +874,7 @@ fn t4_tower_armor_scales_with_standing_allied_barracks() {
 /// Siege creep vs Dire mid Tier 1 Tower applies 250% Reinforced scaling against 12 armor
 /// (35..46 * 2.5 / 1.72 = 50.87..66.86 -> 50..=67; verified identical on live Dota 7029).
 #[test]
-fn dota_bug_siege_creep_vs_tower_damage() {
+fn siege_creep_vs_tower_damage() {
     use dotaoss_proto::CreepTier;
     use dotaoss_proto::HeroId;
     use dotaoss_proto::Team;

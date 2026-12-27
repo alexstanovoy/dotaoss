@@ -2035,7 +2035,7 @@ fn hoodwink_mistwoods_wayfarer_vs_bloodthorn_true_strike() {
 #[test]
 #[ignore = "pv3 RED: Sharpshooter recoil moves Hoodwink while leashed by Slark Pounce (live act pos_dist=0; dotaoss SOFT pos_dist=311)"]
 fn hoodwink_sharpshooter_recoil_blocked_by_leash() {
-    let (mut s, [hood, slark]) = duel(
+    let (mut s, [hood, _slark]) = duel(
         me().level(18).learn(Ab::HOODWINK_SHARPSHOOTER, 3),
         Seat::dire(Hero::SLARK)
             .offset(120, 400)
@@ -2060,20 +2060,32 @@ fn hoodwink_sharpshooter_recoil_blocked_by_leash() {
         ),
     );
 
-    // Test: under Slark Pounce Leash, firing Sharpshooter does not recoil out of ARENA_WEST.
-    s.hero(hood).at(ARENA_WEST).stop().refresh_hero(true, true);
-    s.hero(slark).at(arena_east(250)).face_toward(ARENA_WEST);
-    s.advance(300.ms());
-    s.hero(slark)
+    // Test: under Slark Pounce Leash (fresh arena with Slark spawned facing Hoodwink),
+    // firing Sharpshooter does not recoil out of ARENA_WEST.
+    let (mut s2, [hood2, slark2]) = TestServer::arena([
+        me().level(18)
+            .learn(Ab::HOODWINK_SHARPSHOOTER, 3)
+            .facing(arena_east(600)),
+        Seat::dire(Hero::SLARK)
+            .east(250)
+            .facing(ARENA_WEST)
+            .level(7)
+            .learn(Ab::POUNCE, 4)
+            .item(Item::HEART),
+    ])
+    .passive()
+    .build();
+    s2.advance(100.ms());
+    s2.hero(slark2)
         .cast(Ab::POUNCE)
-        .until_effect(hood, Ef::POUNCE_LEASH);
-    s.hero(hood)
+        .until_effect(hood2, Ef::POUNCE_LEASH);
+    s2.hero(hood2)
         .cast_on(Ab::HOODWINK_SHARPSHOOTER, arena_east(600))
         .until_cast();
-    s.advance(200.ms());
-    s.hero(hood).cast(Ab::HOODWINK_SHARPSHOOTER_RELEASE);
-    s.advance(600.ms());
-    s.observe(hood).pos.assert_within(
+    s2.advance(200.ms());
+    s2.hero(hood2).cast(Ab::HOODWINK_SHARPSHOOTER_RELEASE);
+    s2.advance(600.ms());
+    s2.observe(hood2).pos.assert_within(
         ARENA_WEST,
         Interval::data("Leashed Sharpshooter does not recoil", fx(0)..=fx(80)),
     );

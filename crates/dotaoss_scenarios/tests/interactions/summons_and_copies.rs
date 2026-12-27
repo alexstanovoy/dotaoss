@@ -583,22 +583,32 @@ fn battle_fury_cleave_off_spirit_bear_uses_hero_tier_60_percent() {
 #[test]
 #[ignore = "pv3 RED: R4-007 attack lifesteal off Spirit Bear and Warlock Golem uses 60% creep rate instead of 100% hero rate (strike.rs:2479)"]
 fn attack_lifesteal_off_spirit_bear_and_warlock_golem_uses_hero_rate() {
+    use dotaoss_proto::ControlKind;
+    use dotaoss_testkit::arena_offset;
+
     let (mut s, [sven, ld, wl]) = TestServer::arena([
         Seat::rad(HeroId::SVEN)
             .level(15)
             .item("item_satanic")
             .item("item_relic")
             .item("item_relic"),
-        Seat::dire(HeroId::LONE_DRUID).level(7).east(1200),
+        Seat::dire(HeroId::LONE_DRUID)
+            .level(7)
+            .at(arena_offset(1100, -150)),
         Seat::dire(HeroId::WARLOCK)
             .level(6)
             .learn(Ab::CHAOTIC_OFFERING, 1)
-            .east(1200),
+            .at(arena_offset(1100, 150)),
     ])
     .passive()
     .build();
     let bear = summon_spirit_bear(&mut s, ld);
-    let golem = summon_warlock_golem(&mut s, wl, arena_east(900));
+    let golem = summon_warlock_golem(&mut s, wl, arena_offset(900, 150));
+    // Disarm both summons (and Break Golem's Permanent Immolation) so neither damages Sven while
+    // lifesteal heal is measured.
+    s.hero(sven).control(bear, ControlKind::Disarm, 20.s());
+    s.hero(sven).control(golem, ControlKind::Disarm, 20.s());
+    s.hero(sven).control(golem, ControlKind::Break, 20.s());
     s.unit(bear).at(arena_east(120)).hold();
     s.advance(100.ms());
 
@@ -621,7 +631,7 @@ fn attack_lifesteal_off_spirit_bear_and_warlock_golem_uses_hero_rate() {
     );
 
     // 2. Warlock Golem: 25% lifesteal (considered-hero rate).
-    s.unit(bear).at(arena_east(1200)).hold();
+    s.unit(bear).at(arena_offset(1100, -150)).hold();
     s.unit(golem).at(arena_east(120)).hold();
     s.set_hp(sven, 500);
     s.advance(66.ms());
@@ -661,9 +671,11 @@ fn gnoll_envenomed_weapon_lasts_hero_duration_2s_on_spirit_bear() {
     s.unit(gnoll).hold();
     s.advance(100.ms());
 
-    // Control: Gnoll poisons Spirit Bear on hit.
+    // Control: Gnoll poisons Spirit Bear on hit, then is disarmed so it cannot refresh the debuff.
     s.unit(gnoll).attack(bear).until_hit_on(bear);
-    s.unit(gnoll).hold();
+    s.unit(gnoll)
+        .control(gnoll, dotaoss_proto::ControlKind::Disarm, 5.s())
+        .hold();
     let poison = Ef(27); // modifier_gnoll_assassin_envenomed_weapon_poison
     assert!(
         s.unit_view(bear).has_effect(poison),
@@ -707,6 +719,7 @@ fn lotus_orb_and_linkens_sphere_transfer_to_allied_bear_and_golem() {
     s.hero(axe)
         .try_use_item_on("item_lotus_orb", bear)
         .allow_rejected();
+    s.advance(150.ms());
     s.hero(axe)
         .try_use_item_on("item_sphere", bear)
         .allow_rejected();
@@ -724,6 +737,7 @@ fn lotus_orb_and_linkens_sphere_transfer_to_allied_bear_and_golem() {
     s.hero(axe)
         .try_use_item_on("item_lotus_orb", golem)
         .allow_rejected();
+    s.advance(150.ms());
     s.hero(axe)
         .try_use_item_on("item_sphere", golem)
         .allow_rejected();
@@ -901,7 +915,7 @@ fn conjurers_catalyst_deals_hero_tier_80_damage_to_spirit_bear() {
     let m = s.checkpoint();
     s.hero(zeus).use_item_on("item_dagon", bear).until_cast();
     s.advance(300.ms());
-    // Live 7029 P19_2_CAT_BEAR: hero-tier 80 * 0.73 = ~58 (creep-tier 20 * 0.73 = ~15 in dotaoss).
+    // Live 7029: hero-tier 80 * 0.73 = ~58 (creep-tier 20 * 0.73 = ~15 in dotaoss).
     s.observe_damage_since(m, bys)
         .by_item("item_conjurers_catalyst")
         .assert_in(Interval::data(
@@ -956,11 +970,13 @@ fn spirit_vessel_and_urn_can_target_spirit_bear_and_warlock_golem() {
 
     let (mut s, [axe, ld, wl, sac]) = TestServer::arena([
         Seat::rad(HeroId::AXE).level(10).item("item_spirit_vessel"),
-        Seat::dire(HeroId::LONE_DRUID).level(7).east(1400),
+        Seat::dire(HeroId::LONE_DRUID)
+            .level(7)
+            .at(dotaoss_testkit::arena_offset(1100, -150)),
         Seat::dire(HeroId::WARLOCK)
             .level(6)
             .learn(Ab::CHAOTIC_OFFERING, 1)
-            .east(1400),
+            .at(dotaoss_testkit::arena_offset(1100, 150)),
         Seat::dire(HeroId::LINA).level(1).east(300),
     ])
     .passive()
@@ -974,7 +990,7 @@ fn spirit_vessel_and_urn_can_target_spirit_bear_and_warlock_golem() {
     s.hero(axe)
         .try_use_item_on("item_spirit_vessel", bear)
         .allow_rejected();
-    s.advance(150.ms());
+    s.advance(500.ms());
     assert!(
         s.unit_view(bear).has_effect(Ef::SPIRIT_VESSEL_DAMAGE),
         "Spirit Vessel must target and debuff enemy Spirit Bear"
@@ -984,7 +1000,7 @@ fn spirit_vessel_and_urn_can_target_spirit_bear_and_warlock_golem() {
     s.hero(axe)
         .try_use_item_on("item_spirit_vessel", golem)
         .allow_rejected();
-    s.advance(150.ms());
+    s.advance(500.ms());
     assert!(
         s.unit_view(golem).has_effect(Ef::SPIRIT_VESSEL_DAMAGE),
         "Spirit Vessel must target and debuff enemy Warlock Golem"
@@ -996,24 +1012,31 @@ fn spirit_vessel_and_urn_can_target_spirit_bear_and_warlock_golem() {
 #[test]
 #[ignore = "pv3 RED: R4-017 Skypiercer Riposte ignores nearby enemy Spirit Bear and Warlock Golem for 2.25x CD acceleration (gear_clock.rs:496)"]
 fn skypiercer_riposte_accelerates_cd_near_enemy_spirit_bear_and_golem() {
-    use dotaoss_testkit::Interval;
+    use dotaoss_testkit::{Interval, arena_offset};
 
-    let (mut s, [axe, ld, dummy]) = TestServer::arena([
+    let (mut s, [axe, ld, wl, dummy]) = TestServer::arena([
         Seat::rad(HeroId::AXE).level(10).item("item_skypiercer"),
-        Seat::dire(HeroId::LONE_DRUID).level(7).east(1800),
+        Seat::dire(HeroId::LONE_DRUID)
+            .level(7)
+            .at(arena_offset(1000, -200)),
+        Seat::dire(HeroId::WARLOCK)
+            .level(6)
+            .learn(Ab::CHAOTIC_OFFERING, 1)
+            .at(arena_offset(1000, 200)),
         Seat::dire(HeroId::LINA).level(1).east(300),
     ])
     .passive()
     .build();
     let bear = summon_spirit_bear(&mut s, ld);
+    let golem = summon_warlock_golem(&mut s, wl, arena_offset(950, 200));
     s.unit(bear).at(arena_east(250)).hold();
     s.advance(100.ms());
 
-    // Trigger 15s Skypiercer CD on dummy, then move dummy >1800u away leaving only enemy Bear within 500u.
+    // 1. Spirit Bear: trigger 15s Skypiercer CD on dummy, then move dummy >1000u away leaving only Bear within 500u.
     s.hero(axe)
         .use_item_on("item_skypiercer", dummy)
         .until_cast();
-    s.hero(dummy).at(arena_east(1800)).hold();
+    s.hero(dummy).at(arena_offset(1050, 0)).hold();
     s.advance(4.0.s());
     // At 2.25x over 4.0s -> 9.0s elapsed -> ~6.0s left (at 1.0x -> ~11.0s left in dotaoss).
     s.observe(axe)
@@ -1021,6 +1044,25 @@ fn skypiercer_riposte_accelerates_cd_near_enemy_spirit_bear_and_golem() {
         .cooldown
         .assert_in(Interval::data(
             "Skypiercer 2.25x Riposte near enemy Spirit Bear (~6s left after 4s)",
+            5.0.s()..=7.5.s(),
+        ));
+
+    // 2. Warlock Golem: move Bear out, place Golem at 250u, refresh Skypiercer, repeat check.
+    s.unit(bear).at(arena_offset(1000, -200)).hold();
+    s.unit(golem).at(arena_east(250)).hold();
+    s.hero(dummy).at(arena_east(300)).hold();
+    s.hero(axe).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(axe)
+        .use_item_on("item_skypiercer", dummy)
+        .until_cast();
+    s.hero(dummy).at(arena_offset(1050, 0)).hold();
+    s.advance(4.0.s());
+    s.observe(axe)
+        .item("item_skypiercer")
+        .cooldown
+        .assert_in(Interval::data(
+            "Skypiercer 2.25x Riposte near enemy Warlock Golem (~6s left after 4s)",
             5.0.s()..=7.5.s(),
         ));
 }
@@ -1097,8 +1139,8 @@ fn order_rules_item_reaches_kind_accepts_creep_hero_for_amulet_draught_and_headb
     );
 }
 
-/// Live 7029: ally-cast Healing Salve, Clarity, Bottle, and Enchanted Mango target allied Spirit
-/// Bear and Warlock Golem (`order_rules.rs:605` `takes_ally_use` matches only `UnitKind::Hero`).
+/// Live 7029: ally-cast Healing Salve, Clarity, and Enchanted Mango target allied Spirit Bear
+/// (and Salve targets allied Warlock Golem; `order_rules.rs:605` `takes_ally_use` matches only `UnitKind::Hero`).
 #[test]
 #[ignore = "pv3 RED: R4-020 ally consumables (Salve/Clarity/Mango) reject allied Spirit Bear and Warlock Golem (order_rules.rs:605)"]
 fn ally_consumables_salve_clarity_mango_can_target_spirit_bear_and_golem() {
@@ -1108,13 +1150,14 @@ fn ally_consumables_salve_clarity_mango_can_target_spirit_bear_and_golem() {
         Seat::rad(HeroId::AXE)
             .level(10)
             .item("item_flask")
+            .item("item_clarity")
             .item("item_enchanted_mango"),
         Seat::rad(HeroId::LONE_DRUID).level(7).east(150),
         Seat::rad(HeroId::WARLOCK)
             .level(6)
             .learn(Ab::CHAOTIC_OFFERING, 1)
             .east(260),
-        Seat::dire(HeroId::PUDGE).east(1200),
+        Seat::dire(HeroId::PUDGE).east(1100),
     ])
     .passive()
     .build();
@@ -1123,8 +1166,10 @@ fn ally_consumables_salve_clarity_mango_can_target_spirit_bear_and_golem() {
     s.unit(bear).at(arena_east(120)).hold();
     s.set_unit_hp(bear, 500);
     s.set_unit_hp(golem, 500);
+    s.unit(bear).set_vitals(Some(500), Some(50));
     s.advance(100.ms());
 
+    // 1. Healing Salve onto allied Spirit Bear.
     s.hero(axe)
         .try_use_item_on("item_flask", bear)
         .allow_rejected();
@@ -1134,6 +1179,31 @@ fn ally_consumables_salve_clarity_mango_can_target_spirit_bear_and_golem() {
         "ally Healing Salve must apply to allied Spirit Bear"
     );
 
+    // 2. Clarity onto allied Spirit Bear (raises mana regen from 0.5/s to 6.5/s -> +13 over 2s).
+    let bear_mana_before_clarity = s.unit_view(bear).mana;
+    s.hero(axe)
+        .try_use_item_on("item_clarity", bear)
+        .allow_rejected();
+    s.advance(2.s());
+    assert!(
+        s.unit_view(bear).mana >= bear_mana_before_clarity + 8,
+        "ally Clarity must regenerate Spirit Bear's mana (before={bear_mana_before_clarity}, after={})",
+        s.unit_view(bear).mana
+    );
+
+    // 3. Enchanted Mango onto allied Spirit Bear (+100 instant mana).
+    let bear_mana_before_mango = s.unit_view(bear).mana;
+    s.hero(axe)
+        .try_use_item_on("item_enchanted_mango", bear)
+        .allow_rejected();
+    s.advance(150.ms());
+    assert!(
+        s.unit_view(bear).mana >= bear_mana_before_mango + 90,
+        "ally Enchanted Mango must restore +100 mana to Spirit Bear (before={bear_mana_before_mango}, after={})",
+        s.unit_view(bear).mana
+    );
+
+    // 4. Healing Salve onto allied Warlock Golem.
     s.hero(axe).item("item_flask");
     s.hero(axe)
         .try_use_item_on("item_flask", golem)
@@ -1171,24 +1241,28 @@ fn is_mendable_unit_accepts_wire_creep_hero_for_polliwog_charm() {
     );
 }
 
-/// Live 7029: `Reach::Heroes` auras (Crimson Guard active, Crella's Crozier aura, Tower Protection)
-/// reach Spirit Bear (`aura.rs:521` checks `UnitKind::Hero`).
+/// Live 7029: `Reach::Heroes` auras (Crimson Guard active, Crella's Crozier aura) reach Spirit
+/// Bear (`aura.rs:521` checks `UnitKind::Hero`).
 #[test]
-#[ignore = "pv3 RED: R4-023 Reach::Heroes auras (Crimson Guard active) skip allied Spirit Bear (aura.rs:521)"]
+#[ignore = "pv3 RED: R4-023 Reach::Heroes auras (Crimson Guard active and Crella's Crozier aura) skip Spirit Bear (aura.rs:521)"]
 fn crimson_guard_active_and_crozier_aura_reach_spirit_bear() {
     use dotaoss_proto::EffectId as Ef;
 
-    let (mut s, [axe, ld, _foe]) = TestServer::arena([
+    let (mut s, [axe, ld, foe]) = TestServer::arena([
         Seat::rad(HeroId::AXE).level(10).item("item_crimson_guard"),
         Seat::rad(HeroId::LONE_DRUID).level(7).east(150),
-        Seat::dire(HeroId::PUDGE).east(1200),
+        Seat::dire(HeroId::PUDGE)
+            .level(10)
+            .east(320)
+            .item("item_crellas_crozier"),
     ])
     .passive()
     .build();
     let bear = summon_spirit_bear(&mut s, ld);
     s.unit(bear).at(arena_east(120)).hold();
-    s.advance(100.ms());
+    s.advance(200.ms());
 
+    // 1. Allied Crimson Guard active reaches allied hero (control) and allied Spirit Bear.
     s.hero(axe).use_item("item_crimson_guard").until_cast();
     s.advance(200.ms());
     assert!(
@@ -1199,31 +1273,48 @@ fn crimson_guard_active_and_crozier_aura_reach_spirit_bear() {
         s.unit_view(bear).has_effect(Ef::CRIMSON_GUARD_EXTRA),
         "Crimson Guard active must reach allied Spirit Bear"
     );
+
+    // 2. Enemy Crella's Crozier aura reaches enemy hero (control) and enemy Spirit Bear.
+    let _ = foe;
+    assert!(
+        s.view(ld).has_effect(Ef::CRELLAS_CROZIER_DEBUFF),
+        "control: enemy Crella's Crozier aura reaches enemy hero"
+    );
+    assert!(
+        s.unit_view(bear).has_effect(Ef::CRELLAS_CROZIER_DEBUFF),
+        "enemy Crella's Crozier aura must reach enemy Spirit Bear"
+    );
 }
 
-/// Live 7029: attacking an enemy Spirit Bear or Warlock Golem breaks the attacker's Tranquil Boots
-/// (`modifiers/mod.rs:2365` checks `UnitKind::Hero`).
+/// Live 7029: attacking an enemy Spirit Bear breaks the attacker's Tranquil Boots (~13s CD),
+/// whereas attacking an enemy Warlock Golem does NOT break Tranquil Boots (0s CD)
+/// (`modifiers/mod.rs:2365` checks `UnitKind::Hero` instead of `is_real_hero`).
 #[test]
-#[ignore = "pv3 RED: R4-024 attacking enemy Spirit Bear or Warlock Golem fails to break attacker's Tranquil Boots (modifiers/mod.rs:2365)"]
-fn attacking_enemy_spirit_bear_or_warlock_golem_breaks_tranquil_boots() {
+#[ignore = "pv3 RED: R4-024 attacking enemy Spirit Bear fails to break attacker's Tranquil Boots (modifiers/mod.rs:2365)"]
+fn attacking_enemy_spirit_bear_breaks_tranquil_boots() {
+    use dotaoss_testkit::arena_offset;
+
     let (mut s, [lina, ld, wl]) = TestServer::arena([
         Seat::rad(HeroId::LINA)
             .level(10)
             .item("item_tranquil_boots"),
-        Seat::dire(HeroId::LONE_DRUID).level(7).east(1400),
+        Seat::dire(HeroId::LONE_DRUID)
+            .level(7)
+            .at(arena_offset(1100, -150)),
         Seat::dire(HeroId::WARLOCK)
             .level(6)
             .learn(Ab::CHAOTIC_OFFERING, 1)
-            .east(1400),
+            .at(arena_offset(1100, 150)),
     ])
     .passive()
     .build();
     let bear = summon_spirit_bear(&mut s, ld);
-    let golem = summon_warlock_golem(&mut s, wl, arena_east(900));
+    let golem = summon_warlock_golem(&mut s, wl, arena_offset(900, 150));
     // Place Bear/Golem at 450u (inside Lina's 670u attack range, outside melee & Immolation range).
     s.unit(bear).at(arena_east(450)).hold();
     s.advance(100.ms());
 
+    // Subject: attacking enemy Spirit Bear breaks Tranquil Boots (~13s CD).
     s.hero(lina).attack(bear).until_hit_on(bear);
     s.hero(lina).stop();
     s.advance(100.ms());
@@ -1235,8 +1326,9 @@ fn attacking_enemy_spirit_bear_or_warlock_golem_breaks_tranquil_boots() {
             10.s()..=13.5.s(),
         ));
 
+    // Negative control (verified on live 7029): attacking enemy Warlock Golem does NOT break Tranquil Boots.
     s.hero(lina).refresh_hero(true, true);
-    s.unit(bear).at(arena_east(1400)).hold();
+    s.unit(bear).at(arena_offset(1100, -150)).hold();
     s.unit(golem).at(arena_east(450)).hold();
     s.advance(100.ms());
     s.hero(lina).attack(golem).until_hit_on(golem);
@@ -1245,10 +1337,7 @@ fn attacking_enemy_spirit_bear_or_warlock_golem_breaks_tranquil_boots() {
     s.observe(lina)
         .item("item_tranquil_boots")
         .cooldown
-        .assert_in(dotaoss_testkit::Interval::data(
-            "attacking enemy Warlock Golem breaks Tranquil Boots (~13s CD)",
-            10.s()..=13.5.s(),
-        ));
+        .assert_eq(std::time::Duration::ZERO);
 }
 
 /// Live 7029: Crella's Crozier active movement speed steal affects enemy Spirit Bear and Warlock
@@ -1257,21 +1346,24 @@ fn attacking_enemy_spirit_bear_or_warlock_golem_breaks_tranquil_boots() {
 #[ignore = "pv3 RED: R4-025 Crella's Crozier active MS steal skips enemy Spirit Bear and Warlock Golem (support.rs:513)"]
 fn crellas_crozier_active_ms_steal_affects_enemy_spirit_bear_and_golem() {
     use dotaoss_proto::EffectId as Ef;
+    use dotaoss_testkit::arena_offset;
 
     let (mut s, [axe, ld, wl]) = TestServer::arena([
         Seat::rad(HeroId::AXE)
             .level(10)
             .item("item_crellas_crozier"),
-        Seat::dire(HeroId::LONE_DRUID).level(7).east(1400),
+        Seat::dire(HeroId::LONE_DRUID)
+            .level(7)
+            .at(arena_offset(1100, -150)),
         Seat::dire(HeroId::WARLOCK)
             .level(6)
             .learn(Ab::CHAOTIC_OFFERING, 1)
-            .east(1400),
+            .at(arena_offset(1100, 150)),
     ])
     .passive()
     .build();
     let bear = summon_spirit_bear(&mut s, ld);
-    let golem = summon_warlock_golem(&mut s, wl, arena_east(900));
+    let golem = summon_warlock_golem(&mut s, wl, arena_offset(900, 150));
     s.unit(bear).at(arena_east(200)).hold();
     s.advance(100.ms());
 
@@ -1287,7 +1379,7 @@ fn crellas_crozier_active_ms_steal_affects_enemy_spirit_bear_and_golem() {
         "enemy Spirit Bear must receive Crella's Crozier MS debuff"
     );
 
-    s.unit(bear).at(arena_east(1400)).hold();
+    s.unit(bear).at(arena_offset(1100, -150)).hold();
     s.unit(golem).at(arena_east(200)).hold();
     s.hero(axe).refresh_hero(true, true);
     s.dispel(axe, true, false);

@@ -737,7 +737,7 @@ fn pit_of_malice_root_reveals_invisible_enemies() {
     s.observe(bh).invisible.assert_false();
 }
 
-/// Live 7029 (`P28`–`P39`): Firestorm burn (`2.0s`) ignores Status Resistance (stays active past
+/// Live 7029: Firestorm burn (`2.0s`) ignores Status Resistance (stays active past
 /// `1.68s` against Sange & Yasha; `abyssal_underlord/definition.rs` omits `.with_fixed_duration()`).
 #[test]
 #[ignore = "pv3 RED: R4-064 Underlord Firestorm burn duration is shortened by Status Resistance (abyssal_underlord/definition.rs)"]

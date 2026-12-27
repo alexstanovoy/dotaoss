@@ -148,12 +148,13 @@ fn black_hole_cancels_pangolier_shield_crash_and_suppresses_impact() {
     .passive()
     .build();
 
-    s.hero(pango)
-        .cast(ab("pangolier_shield_crash"))
-        .until_departed();
+    // Enigma Black Hole has a 0.30s cast point while Shield Crash has a 0.0s cast point and 0.40s hop.
+    // Start Black Hole 150ms before Shield Crash so Black Hole activates at +0.15s into Pango's
+    // 0.40s leap (with 250ms margin before landing — 100% deterministic across tick phases).
     s.hero(enigma)
-        .cast_on(ab("enigma_black_hole"), arena_offset(110, -60))
-        .until_cast();
+        .cast_on(ab("enigma_black_hole"), arena_offset(110, -60));
+    s.advance(150.ms());
+    s.hero(pango).cast(ab("pangolier_shield_crash"));
     s.advance(1.5.s());
 
     s.observe_damage(dummy)

@@ -465,7 +465,7 @@ fn reel_in_pulls_song_sleeping_ensnared_enemy_without_breaking_channel() {
     s.observe(cm).pos.assert_outside(arena_east(450), fx(120));
 }
 
-/// Live 7029 (`w17_01`): breaking real Naga Siren does NOT suppress Rip Tide procs on her unbroken
+/// Live 7029: breaking real Naga Siren does NOT suppress Rip Tide procs on her unbroken
 /// Mirror Image illusions (`naga_siren.rs:374` checks owner's Break state).
 #[test]
 #[ignore = "pv3 RED: R4-060 breaking real Naga Siren suppresses Rip Tide on her unbroken illusions (naga_siren.rs:374)"]

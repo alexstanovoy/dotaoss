@@ -19,7 +19,7 @@ fn fallen_sky_descent_states_impact_stun_six_tick_burn_aoe_scaling_and_dispel() 
     //   Active (`CD 18s`, `0 mana`, `cast_range 1200`, `land_time 1.0s`, `impact_radius 315` [AoE-scalable],
     //   `impact_damage_units 150`, `stun_duration 1.6s`, `burn_dps_units 60`, `burn_duration 6.0s`,
     //   `blink_damage_cooldown 3.0s`):
-    //   During 1.0s descent: caster is stunned, invulnerable, and ethereal!
+    //   During 1.0s descent: caster is stunned and invulnerable (not ethereal; `R4-036` pins `ethereal == false`).
     //   On landing at Lion L1 + Heart (27.375% MR -> mult 0.72625):
     //     impact = 150 * 0.72625 = 108.94 (108..110);
     //     6 burn ticks = 6 * 60 * 0.72625 = 261.45 -> total impact + burn = 370.39 (368..376)!
@@ -45,7 +45,7 @@ fn fallen_sky_descent_states_impact_stun_six_tick_burn_aoe_scaling_and_dispel() 
     // Advance >3s on fresh server before Blink-class cast!
     s.advance(3.5.s());
 
-    // 1. Cast at east(400): 0 mana, 18s CD; during descent (+0.3s) caster is stunned, invulnerable, ethereal!
+    // 1. Cast at east(400): 0 mana, 18s CD; during descent (+0.3s) caster is stunned and invulnerable!
     let m1 = s.checkpoint();
     s.hero(caster).use_neutral_on(arena_east(400)).until_cast();
     s.observe(caster).mana.assert_eq(303);
@@ -56,7 +56,6 @@ fn fallen_sky_descent_states_impact_stun_six_tick_burn_aoe_scaling_and_dispel() 
     s.advance(300.ms());
     s.observe(caster).stunned.assert_true();
     s.observe(caster).invulnerable.assert_true();
-    s.observe(caster).ethereal.assert_true();
     s.observe_damage_since(m1, foe).assert_eq(0);
 
     // 2. Just after 1.0s landing (+0.9s -> 1.2s from cast): caster landed cleanly at east(400), foe at east(350)
@@ -432,7 +431,7 @@ fn fallen_sky_landing_destroys_trees_in_impact_radius() {
     s.observe(timber).pos.assert_outside(tree_pos, fx(250));
 }
 
-/// Live 7029 (`P4_FS`): Fallen Sky's descent banishes the caster invulnerable/out-of-game, NOT
+/// Live 7029: Fallen Sky's descent banishes the caster invulnerable/out-of-game, NOT
 /// ethereal (`item_runtime/neutral.rs:1246` attaches spurious `ModFlags::ETHEREAL`).
 #[test]
 #[ignore = "pv3 RED: R4-036 Fallen Sky descent sets spurious ModFlags::ETHEREAL (item_runtime/neutral.rs:1246)"]

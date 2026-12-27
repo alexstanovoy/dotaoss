@@ -1082,7 +1082,7 @@ fn shadow_shaman_fowl_play_triggers_before_aegis_and_scales_with_octarine() {
         ));
 }
 
-/// Live 7029 (`w10_07`): casting Shard Urnaconda while Mass Serpent Ward is unlearned (level 0)
+/// Live 7029: casting Shard Urnaconda while Mass Serpent Ward is unlearned (level 0)
 /// deals impact damage but spawns ZERO Serpent Wards (`shadow_shaman.rs:496` clamps `.max(1) - 1`).
 #[test]
 #[ignore = "pv3 RED: R4-063 Shard Urnaconda with unlearned Mass Serpent Ward spawns Rank-1 Mega Serpent Ward (shadow_shaman.rs:496)"]

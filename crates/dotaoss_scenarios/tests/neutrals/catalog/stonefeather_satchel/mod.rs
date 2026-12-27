@@ -97,7 +97,6 @@ fn stonefeather_satchel_feathers_mode_lengthens_the_push_of_power_cogs() {
     );
 }
 
-/// The knockback of Onslaught is no push of that kind: 200 units with the Satchel as without it.
 /// Stonefeather Satchel Feathers mode (`-30%` knockback resistance) increases Onslaught's 200u
 /// knockback by 30% to 260u (600 -> 860 east); live Dota 7029 omits the knockback-resistance hook
 /// on Primal Beast Onslaught and knocks only ~204u.

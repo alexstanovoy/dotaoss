@@ -420,7 +420,7 @@ fn terror_wave_spell_amp_is_evaluated_dynamically_when_kaya_dropped_mid_delay() 
         ));
 }
 
-/// Live 7029 (`w10_03`): casting Scepter Terror Wave while Metamorphosis is unlearned (level 0)
+/// Live 7029: casting Scepter Terror Wave while Metamorphosis is unlearned (level 0)
 /// does NOT grant Rank-1 Metamorphosis (`terrorblade.rs:449` clamps `.max(1) - 1`).
 #[test]
 #[ignore = "pv3 RED: R4-062 Scepter Terror Wave with unlearned Metamorphosis grants Rank-1 Metamorphosis (terrorblade.rs:449)"]

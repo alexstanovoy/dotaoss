@@ -63,18 +63,156 @@ KIT_LANES = frozenset({f"K{i:02d}" for i in range(1, 11)})
 OTHER_LANES = frozenset({"WIRE", "POINTS", "DRAFT", "BOT"})
 VALID_OPEN_LANES = SHARED_LANES | CONV_LANES | KIT_LANES | OTHER_LANES
 
-KIT_HERO_RANGES: tuple[tuple[str, str, str], ...] = (
-    ("K01", "abaddon", "bounty_hunter"),
-    ("K02", "brewmaster", "dazzle"),
-    ("K03", "death_prophet", "furion"),
-    ("K04", "grimstroke", "kunkka"),
-    ("K05", "largo", "mars"),
-    ("K06", "medusa", "oracle"),
-    ("K07", "pangolier", "ringmaster"),
-    ("K08", "rubick", "spirit_breaker"),
-    ("K09", "storm_spirit", "ursa"),
-    ("K10", "vengefulspirit", "zeus"),
-)
+KIT_HEROES: dict[str, frozenset[str]] = {
+    "K01": frozenset({
+        "abaddon",
+        "abyssal_underlord",
+        "alchemist",
+        "ancient_apparition",
+        "antimage",
+        "arc_warden",
+        "axe",
+        "bane",
+        "batrider",
+        "beastmaster",
+        "bex",
+        "bloodseeker",
+        "bounty_hunter",
+    }),
+    "K02": frozenset({
+        "brewmaster",
+        "bristleback",
+        "broodmother",
+        "centaur",
+        "chaos_knight",
+        "chen",
+        "clinkz",
+        "crystal_maiden",
+        "dark_seer",
+        "dark_willow",
+        "dawnbreaker",
+        "dazzle",
+    }),
+    "K03": frozenset({
+        "death_prophet",
+        "disruptor",
+        "doom_bringer",
+        "dragon_knight",
+        "drow_ranger",
+        "earth_spirit",
+        "earthshaker",
+        "elder_titan",
+        "ember_spirit",
+        "enchantress",
+        "enigma",
+        "faceless_void",
+        "furion",
+    }),
+    "K04": frozenset({
+        "grimstroke",
+        "gyrocopter",
+        "hoodwink",
+        "huskar",
+        "invoker",
+        "jakiro",
+        "juggernaut",
+        "keeper_of_the_light",
+        "kez",
+        "kunkka",
+    }),
+    "K05": frozenset({
+        "largo",
+        "legion_commander",
+        "leshrac",
+        "lich",
+        "life_stealer",
+        "lina",
+        "lion",
+        "lone_druid",
+        "luna",
+        "lycan",
+        "magnataur",
+        "marci",
+        "mars",
+    }),
+    "K06": frozenset({
+        "medusa",
+        "meepo",
+        "mirana",
+        "monkey_king",
+        "morphling",
+        "muerta",
+        "naga_siren",
+        "necrophos",
+        "night_stalker",
+        "nyx_assassin",
+        "obsidian_destroyer",
+        "ogre_magi",
+        "omniknight",
+        "oracle",
+    }),
+    "K07": frozenset({
+        "pangolier",
+        "phantom_assassin",
+        "phantom_lancer",
+        "phoenix",
+        "primal_beast",
+        "puck",
+        "pudge",
+        "pugna",
+        "queen_of_pain",
+        "rattletrap",
+        "razor",
+        "riki",
+        "ringmaster",
+    }),
+    "K08": frozenset({
+        "rubick",
+        "sand_king",
+        "shadow_demon",
+        "shadow_fiend",
+        "shadow_shaman",
+        "shredder",
+        "silencer",
+        "skywrath_mage",
+        "slardar",
+        "slark",
+        "snapfire",
+        "sniper",
+        "spectre",
+        "spirit_breaker",
+    }),
+    "K09": frozenset({
+        "storm_spirit",
+        "sven",
+        "techies",
+        "templar_assassin",
+        "terrorblade",
+        "tidehunter",
+        "tinker",
+        "tiny",
+        "treant",
+        "troll_warlord",
+        "tusk",
+        "undying",
+        "ursa",
+    }),
+    "K10": frozenset({
+        "vengefulspirit",
+        "venomancer",
+        "viper",
+        "visage",
+        "void_spirit",
+        "warlock",
+        "weaver",
+        "windrunner",
+        "winter_wyvern",
+        "wisp",
+        "witch_doctor",
+        "wraith_king",
+        "zeus",
+    }),
+}
 
 HERO_COMPANION_FILES: dict[str, str] = {
     "brewlings": "brewmaster",
@@ -88,6 +226,12 @@ HERO_COMPANION_FILES: dict[str, str] = {
     "rubick_curiosity": "rubick",
     "rubick_steal": "rubick",
 }
+
+_HERO_TO_KIT: dict[str, str] = {
+    hero: kit for kit, heroes in KIT_HEROES.items() for hero in heroes
+}
+for _companion, _hero in HERO_COMPANION_FILES.items():
+    _HERO_TO_KIT[_companion] = _HERO_TO_KIT[_hero]
 
 CONV_LANE_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("CONV1", re.compile(r"(?:derived_stats|mana_costs|attack_damage)")),
@@ -728,12 +872,8 @@ def scan_ignored_pv3_tests(root: Path) -> dict[tuple[str, str], int]:
 
 
 def hero_kit_lane(hero_or_stem: str) -> str | None:
-    """Maps a hero name or hero companion file stem to its owning kit lane `K01`..`K10`."""
-    hero = HERO_COMPANION_FILES.get(hero_or_stem, hero_or_stem)
-    for kit, lo, hi in KIT_HERO_RANGES:
-        if lo <= hero <= hi:
-            return kit
-    return None
+    """Maps an exact hero slug or hero companion file stem to its owning kit lane `K01`..`K10`."""
+    return _HERO_TO_KIT.get(hero_or_stem)
 
 
 def _normalize_site_path(raw: str) -> str:
@@ -850,13 +990,62 @@ def check_row_lane_ownership(row: dict[str, str]) -> str | None:
     return None
 
 
-def _scan_expect_dota_bug_in_text(text: str) -> list[tuple[str, int]]:
-    """Extracts `(bug_id, line_no)` for every real `expect_dota_bug("<id>", ...)` call in Rust source.
+def _fn_line_spans(text: str) -> list[tuple[int, int, str]]:
+    """Returns `[(start_line, end_line, fn_name)]` for every function body in Rust source."""
+    spans: list[tuple[int, int, str]] = []
+    raw_lines = text.splitlines(keepends=True)
+    offset = 0
+    fn_sig_re = re.compile(
+        r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:<[^>]*>)?\s*\("
+    )
+    for lineno, line in enumerate(raw_lines):
+        m = fn_sig_re.match(line)
+        if m:
+            # Find the opening `{` of this function body (abort if a `;` terminates a decl first).
+            k = offset + m.end()
+            n = len(text)
+            paren_depth = 1
+            while k < n and paren_depth > 0:
+                if text[k] == "(":
+                    paren_depth += 1
+                elif text[k] == ")":
+                    paren_depth -= 1
+                k += 1
+            brace_idx = -1
+            while k < n:
+                ch = text[k]
+                if ch == "{":
+                    brace_idx = k
+                    break
+                if ch == ";":
+                    break
+                k += 1
+            if brace_idx != -1:
+                body = _extract_brace_body(text, brace_idx)
+                start_line = lineno + 1
+                end_line = start_line + text[offset : brace_idx + len(body)].count("\n")
+                spans.append((start_line, end_line, m.group(1)))
+        offset += len(line)
+    return spans
+
+
+def _enclosing_fn_for_line(spans: list[tuple[int, int, str]], line_no: int) -> str | None:
+    """Returns the outermost function name containing `line_no`, or `None` if at module scope."""
+    for start_line, end_line, name in spans:
+        if start_line <= line_no <= end_line:
+            return name
+    return None
+
+
+def _scan_expect_dota_bug_in_text(text: str) -> list[tuple[str | None, int, str | None]]:
+    """Extracts `(bug_id_or_none, line_no, enclosing_fn)` for every real `expect_dota_bug(...)` call.
 
     Skips `//` and nested `/* ... */` comments, raw strings, normal string literals, and `fn expect_dota_bug`
-    method definitions so comments and format-string emitters never trigger false positives.
+    method definitions. Records `bug_id = None` whenever the first argument is NOT a double-quoted string
+    literal (e.g., `expect_dota_bug(SOME_CONST, ...)`) so the quirk gate rejects non-literal calls.
     """
-    calls: list[tuple[str, int]] = []
+    calls: list[tuple[str | None, int, str | None]] = []
+    spans = _fn_line_spans(text)
     i = 0
     n = len(text)
     line_no = 1
@@ -930,15 +1119,21 @@ def _scan_expect_dota_bug_in_text(text: str) -> list[tuple[str, int]]:
             ident = text[start:i]
             if ident == "expect_dota_bug" and prev_ident != "fn":
                 call_line = line_no
+                enclosing = _enclosing_fn_for_line(spans, call_line)
                 k = i
                 while k < n and text[k].isspace():
                     k += 1
                 if k < n and text[k] == "(":
                     k += 1
-                    while k < n and text[k].isspace():
-                        k += 1
+                    while k < n:
+                        if text[k].isspace():
+                            k += 1
+                        elif text[k] == "/" and k + 1 < n and text[k + 1] == "/":
+                            nl = text.find("\n", k)
+                            k = n if nl < 0 else nl + 1
+                        else:
+                            break
                     if k < n and text[k] == '"':
-                        s_start = k + 1
                         k += 1
                         buf: list[str] = []
                         while k < n and text[k] != '"':
@@ -949,7 +1144,11 @@ def _scan_expect_dota_bug_in_text(text: str) -> list[tuple[str, int]]:
                                 buf.append(text[k])
                                 k += 1
                         if k < n and text[k] == '"':
-                            calls.append(("".join(buf), call_line))
+                            calls.append(("".join(buf), call_line, enclosing))
+                        else:
+                            calls.append((None, call_line, enclosing))
+                    else:
+                        calls.append((None, call_line, enclosing))
             prev_ident = ident
             continue
         if not ch.isspace():
@@ -958,12 +1157,12 @@ def _scan_expect_dota_bug_in_text(text: str) -> list[tuple[str, int]]:
     return calls
 
 
-def scan_expect_dota_bug_calls(root: Path) -> list[tuple[str, str, int]]:
+def scan_expect_dota_bug_calls(root: Path) -> list[tuple[str | None, str, int, str | None]]:
     """Scans all of `crates/**/*.rs` (excluding testkit's own implementation) for `expect_dota_bug(...)` calls."""
     crates_dir = root / "crates"
     if not crates_dir.is_dir():
         return []
-    found: list[tuple[str, str, int]] = []
+    found: list[tuple[str | None, str, int, str | None]] = []
     for rs_path in sorted(crates_dir.rglob("*.rs")):
         rel = rs_path.relative_to(root).as_posix()
         if rel.startswith("crates/dotaoss_testkit/src/"):
@@ -971,8 +1170,8 @@ def scan_expect_dota_bug_calls(root: Path) -> list[tuple[str, str, int]]:
         text = rs_path.read_text(encoding="utf-8")
         if "expect_dota_bug" not in text:
             continue
-        for bug_id, call_line in _scan_expect_dota_bug_in_text(text):
-            found.append((bug_id, rel, call_line))
+        for bug_id, call_line, enclosing in _scan_expect_dota_bug_in_text(text):
+            found.append((bug_id, rel, call_line, enclosing))
     return found
 
 
@@ -980,7 +1179,8 @@ def check_quirks_registry(
     root: Path, quirks_path: Path, *, enforce_unregistered: bool = True
 ) -> list[str]:
     problems: list[str] = []
-    seen_ids: set[str] = set()
+    seen_entries: set[tuple[str, str, str]] = set()
+    registered_by_id: dict[str, set[tuple[str, str]]] = {}
     if quirks_path.exists():
         with quirks_path.open("r", encoding="utf-8", newline="") as fh:
             reader = csv.DictReader(fh, delimiter="\t")
@@ -991,9 +1191,14 @@ def check_quirks_registry(
                 if not bug_id or not rel or not fn_name:
                     problems.append(f"{quirks_path.name}:{idx}: missing bug_id/scenario_file/test_fn")
                     continue
-                if bug_id in seen_ids:
-                    problems.append(f"{quirks_path.name}:{idx}: duplicate bug_id {bug_id!r}")
-                seen_ids.add(bug_id)
+                entry_key = (bug_id, rel, fn_name)
+                if entry_key in seen_entries:
+                    problems.append(
+                        f"{quirks_path.name}:{idx}: duplicate quirk registration "
+                        f"({bug_id!r}, {rel}, {fn_name})"
+                    )
+                seen_entries.add(entry_key)
+                registered_by_id.setdefault(bug_id, set()).add((rel, fn_name))
                 target = root / rel
                 if not target.is_file():
                     problems.append(f"{quirks_path.name}:{idx}: missing scenario file {rel}")
@@ -1018,11 +1223,21 @@ def check_quirks_registry(
                     )
 
     if enforce_unregistered:
-        for bug_id, rel, call_line in scan_expect_dota_bug_calls(root):
-            if bug_id not in seen_ids:
+        for bug_id, rel, call_line, enclosing in scan_expect_dota_bug_calls(root):
+            if bug_id is None:
+                problems.append(
+                    f"non-string-literal expect_dota_bug(...) argument at {rel}:{call_line} "
+                    f"(first argument must be a registered string literal)"
+                )
+            elif bug_id not in registered_by_id:
                 problems.append(
                     f"unregistered expect_dota_bug({bug_id!r}) at {rel}:{call_line} "
                     f"not present in {quirks_path.name}"
+                )
+            elif enclosing is None or (rel, enclosing) not in registered_by_id[bug_id]:
+                problems.append(
+                    f"expect_dota_bug({bug_id!r}) at {rel}:{call_line} "
+                    f"(fn {enclosing or '<module>'}) is not registered for that test in {quirks_path.name}"
                 )
     return problems
 

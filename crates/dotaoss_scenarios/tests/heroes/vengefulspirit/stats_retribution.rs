@@ -601,7 +601,7 @@ fn vengeful_spirit_mask_of_madness_active_grants_melee_12_pct_ms() {
     s.observe(vs).move_speed.assert_eq(fx(300));
     s.hero(vs).use_item("item_mask_of_madness").until_cast();
     s.advance(100.ms());
-    // Live 7029 P26_3B_MOM: 300 * 1.12 = 336.0 (dotaoss gives 318.0 = +6% ranged).
+    // Live 7029: 300 * 1.12 = 336.0 (dotaoss gives 318.0 = +6% ranged).
     s.observe(vs).move_speed.assert_in(Interval::data(
         "VS MoM active melee +12% MS (336 vs ranged 318)",
         fx(334)..=fx(338),
@@ -613,6 +613,7 @@ fn vengeful_spirit_mask_of_madness_active_grants_melee_12_pct_ms() {
 #[test]
 #[ignore = "pv3 RED: R4-030 Vengeful Spirit takes ranged Orb of Frost/Corrosion slow instead of melee slow (stats/fold.rs:437)"]
 fn vengeful_spirit_orb_of_frost_and_corrosion_slow_at_melee_rate() {
+    // 1. Orb of Corrosion: 300 * 0.92 = 276.0 melee (dotaoss gives 300 * 0.84 = 252.0 ranged).
     let (mut s, [vs, foe]) = TestServer::arena([
         Seat::rad(HeroId::VENGEFUL_SPIRIT).level(10),
         Seat::dire(HeroId::SVEN)
@@ -627,10 +628,29 @@ fn vengeful_spirit_orb_of_frost_and_corrosion_slow_at_melee_rate() {
     s.hero(foe).attack(vs).until_hit_on(vs);
     s.hero(foe).stop();
     s.advance(100.ms());
-    // Live 7029 P26_3C_OOC: 300 * 0.92 = 276.0 (dotaoss gives 300 * 0.84 = 252.0 ranged).
     s.observe(vs).move_speed.assert_in(Interval::data(
         "VS Orb of Corrosion melee -8% slow (276 vs ranged 252)",
         fx(274)..=fx(278),
+    ));
+
+    // 2. Orb of Frost: 300 * 0.94 = 282.0 melee (dotaoss gives 300 * 0.87 = 261.0 ranged).
+    let (mut s2, [vs2, foe2]) = TestServer::arena([
+        Seat::rad(HeroId::VENGEFUL_SPIRIT).level(10),
+        Seat::dire(HeroId::SVEN)
+            .east(120)
+            .level(10)
+            .item("item_orb_of_frost"),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s2.observe(vs2).move_speed.assert_eq(fx(300));
+    s2.hero(foe2).attack(vs2).until_hit_on(vs2);
+    s2.hero(foe2).stop();
+    s2.advance(100.ms());
+    s2.observe(vs2).move_speed.assert_in(Interval::data(
+        "VS Orb of Frost melee -6% slow (282 vs ranged 261)",
+        fx(280)..=fx(284),
     ));
 }
 
@@ -651,9 +671,9 @@ fn vengeful_spirit_berserkers_sabatons_active_grants_melee_20_pct_ms() {
     s.hero(vs).use_item("item_berserkers_sabatons").until_cast();
     s.advance(100.ms());
     let active = s.view(vs).move_speed;
-    // Live 7029 P6_6_VS: +20% melee (ratio 1.200) vs +10% ranged (ratio 1.100).
+    // Live 7029: +20% melee (ratio 1.200) vs +10% ranged (ratio 1.100).
     assert!(
-        active.raw >= base.raw * 116 / 100,
+        i64::from(active.raw) * 100 >= i64::from(base.raw) * 116,
         "VS Berserker's Sabatons active must grant melee +20% MS (base={base}, active={active})"
     );
 }

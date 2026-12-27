@@ -127,7 +127,7 @@ fn bone_chill_str_loss_scepter_l15r_slow_neutrals_and_independent_stacks() {
     // Bone Chill (`ancient_apparition_bone_chill`):
     // str_reduction = 0.2 + 0.1 * floor(level/3) (+0.8 Scepter), duration = 4.0s.
     // L15 + Scepter: 1.5 STR/stack; L1 Sven + Heart = 64 STR (1480 HP):
-    //   1 stack -> 62.5 STR -> floor 62 -> 1440 HP (live) / 1450 (dotaoss);
+    //   1 stack -> 62.5 STR -> floor 62 -> 1440 HP;
     //   2 stacks -> 61.0 STR -> 1420 HP!
     // L15R (`TalentSlot::of::<3>()`): +2% MS slow per stack (-2% = 318.5, -4% = 312.0), and applies to neutrals!
     let (mut s, [aa, sven]) = TestServer::arena([
@@ -176,10 +176,7 @@ fn bone_chill_str_loss_scepter_l15r_slow_neutrals_and_independent_stacks() {
     s.observe(sven)
         .has_effect(Ef::BONE_CHILL_DEBUFF)
         .assert_true();
-    s.observe(sven).max_hp.assert_in(Interval::data(
-        "1 Bone Chill stack at L15+Scepter (-1.5 STR on 64 STR -> floor 62 = 1440 HP live, 1450 dotaoss)",
-        1435..=1455,
-    ));
+    s.observe(sven).max_hp.assert_eq(1440);
 
     // Advance 1.1s (Chilling Touch 1.0s slow ended; stack #1 has ~2.8s remaining) -> -2% slow (318.5)!
     s.advance(1.1.s());
@@ -307,10 +304,10 @@ fn bone_chill_basic_dispel_and_bkb_dormant_resumption() {
     ));
 }
 
-/// Live 7029: 1 stack of Bone Chill at L15 + Scepter (-1.5 STR on L15 Sven's 64 STR -> 62.5)
-/// floors Strength to 62 (`max_hp = 1440`), whereas dotaoss computes `1450` without flooring.
+/// Live 7029 regression guard (`R4-088` already fixed by `strength_health` `whole_points`):
+/// 1 stack of Bone Chill at L15 + Scepter (-1.5 STR on L15 Sven's 73 STR -> 71.5) floors Strength
+/// to 71 (`max_hp = 1620`), matching live Dota 7029 (`1660 -> 1620`).
 #[test]
-#[ignore = "pv3 RED: R4-088 Ancient Apparition Bone Chill fractional STR loss fails to floor max_hp (1450 vs live 1440; ancient_apparition.rs:864)"]
 fn aa_bone_chill_floors_fractional_str_loss_for_max_hp() {
     let (mut s, [aa, sven]) = TestServer::arena([
         Seat::rad(HeroId::ANCIENT_APPARITION)
@@ -322,8 +319,8 @@ fn aa_bone_chill_floors_fractional_str_loss_for_max_hp() {
     .passive()
     .build();
     s.advance(100.ms());
-    // Control: L15 Sven has 64 STR -> 1480 max HP.
-    s.observe(sven).max_hp.assert_eq(1480);
+    // Control: L15 Sven has 24 + 14 * 3.5 = 73 STR -> 200 + 73 * 20 = 1660 max HP.
+    s.observe(sven).max_hp.assert_eq(1660);
 
     s.hero(aa)
         .cast_on(Ab::CHILLING_TOUCH, sven)
@@ -333,6 +330,6 @@ fn aa_bone_chill_floors_fractional_str_loss_for_max_hp() {
     s.observe(sven)
         .has_effect(Ef::BONE_CHILL_DEBUFF)
         .assert_true();
-    // 64.0 - 1.5 = 62.5 -> floor(62.5) = 62 -> 120 + 62 * 22 = 1484? No: 200 + 62 * 20 = 1440!
-    s.observe(sven).max_hp.assert_eq(1440);
+    // 73.0 - 1.5 = 71.5 -> floor(71.5) = 71 -> 200 + 71 * 20 = 1620 max HP.
+    s.observe(sven).max_hp.assert_eq(1620);
 }

@@ -1601,7 +1601,7 @@ mod dotaoss_only {
     }
 }
 
-/// Live 7029 (`P28`–`P39`): Jakiro Dual Breath burn (`5.0s`) ignores Status Resistance
+/// Live 7029: Jakiro Dual Breath burn (`5.0s`) ignores Status Resistance
 /// (`jakiro/definition.rs` omits `.with_fixed_duration()`).
 #[test]
 #[ignore = "pv3 RED: R4-071 Jakiro Dual Breath burn duration is shortened by Status Resistance (jakiro/definition.rs)"]
@@ -1626,7 +1626,7 @@ fn dual_breath_burn_ignores_status_resistance() {
         .assert_true();
 }
 
-/// Live 7029 (`P28`–`P39`): Jakiro Liquid Fire burn (`5.0s`) ignores Status Resistance
+/// Live 7029: Jakiro Liquid Fire burn (`5.0s`) ignores Status Resistance
 /// (`jakiro/definition.rs` omits `.with_fixed_duration()`).
 #[test]
 #[ignore = "pv3 RED: R4-072 Jakiro Liquid Fire burn duration is shortened by Status Resistance (jakiro/definition.rs)"]
@@ -1652,7 +1652,7 @@ fn liquid_fire_burn_ignores_status_resistance() {
         .assert_true();
 }
 
-/// Live 7029 (`P28`–`P39`): Jakiro Liquid Ice debuff (`5.0s`) ignores Status Resistance
+/// Live 7029: Jakiro Liquid Ice debuff (`5.0s`) ignores Status Resistance
 /// (`jakiro/definition.rs` omits `.with_fixed_duration()`).
 #[test]
 #[ignore = "pv3 RED: R4-073 Jakiro Liquid Ice debuff duration is shortened by Status Resistance (jakiro/definition.rs)"]
@@ -1681,27 +1681,30 @@ fn liquid_ice_debuff_ignores_status_resistance() {
         .assert_true();
 }
 
-/// Live 7029 (`P28`–`P39`): Jakiro Macropyre linger burn (`1.0s`) ignores Status Resistance
+/// Live 7029: Jakiro Macropyre linger burn (`1.0s`) ignores Status Resistance
 /// (`jakiro/definition.rs` omits `.with_fixed_duration()`).
 #[test]
 #[ignore = "pv3 RED: R4-074 Jakiro Macropyre linger burn duration is shortened by Status Resistance (jakiro/definition.rs)"]
 fn macropyre_burn_ignores_status_resistance() {
     let (mut s, [jak, foe]) = TestServer::arena([
         Seat::rad(HeroId::JAKIRO).level(18).learn(Ab::MACROPYRE, 3),
-        Seat::dire(HeroId::AXE)
+        Seat::dire(HeroId::SPIRIT_BREAKER)
             .east(350)
             .level(10)
-            .item("item_sange_and_yasha")
+            .learn(Ab::BULLDOZE, 4)
             .item(ItemId::HEART),
     ])
     .passive()
     .build();
+    // Bulldoze R4 grants 70% Status Resistance: SR-shortened 1.0s linger ends at 0.30s,
+    // whereas live 7029 ignores SR and keeps Macropyre burn active for the full 1.00s!
+    s.hero(foe).cast(Ab::BULLDOZE).until_cast();
     s.hero(jak)
         .cast_on(Ab::MACROPYRE, arena_east(350))
         .until_effect(foe, Ef::MACROPYRE_BURN);
-    // Immediately move Axe north out of Macropyre so only the 2.0s linger burn runs.
+    // Immediately move Spirit Breaker north out of Macropyre so only the 1.0s linger burn runs.
     s.hero(foe).at(arena_offset(350, 900)).hold();
-    // 2.0s fixed linger: at +1.82s (> 1.68s SR-cut), Macropyre burn must still be active!
-    s.advance(1.82.s());
+    // 1.0s fixed linger: at +0.70s (>> 0.30s SR-cut, with 0.30s margin before 1.0s expiry), active!
+    s.advance(700.ms());
     s.observe(foe).has_effect(Ef::MACROPYRE_BURN).assert_true();
 }

@@ -181,7 +181,6 @@ fn rain_of_destiny_raises_the_healing_of_a_debuff_immune_ally() {
     beat(&mut s);
 }
 
-/// The first beat falls as the rain does, before its healing bonus holds: live 7029 heals 30 with it
 /// Rain of Destiny applies its +15% healing amplification to its own first beat as well as later
 /// beats (200 + 30 * 1.15 = 234.5 -> 235; live Dota 7029 heals before the aura buff lands so tick 0
 /// only heals 30 -> 230).

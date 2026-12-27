@@ -991,7 +991,7 @@ fn deafening_blast_pushes_along_wave_direction_after_invoker_blinks_behind() {
     );
 }
 
-/// Live 7029 (`P28`–`P39`): Invoker Chaos Meteor `3.0s` burn ignores Status Resistance (stays
+/// Live 7029: Invoker Chaos Meteor `3.0s` burn ignores Status Resistance (stays
 /// active past `2.52s` against Sange & Yasha; `invoker/definition.rs` omits `.with_fixed_duration()`).
 #[test]
 #[ignore = "pv3 RED: R4-070 Invoker Chaos Meteor burn duration is shortened by Status Resistance (invoker/definition.rs)"]

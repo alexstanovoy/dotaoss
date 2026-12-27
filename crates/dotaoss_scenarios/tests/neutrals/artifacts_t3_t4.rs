@@ -1376,7 +1376,7 @@ fn harmonizer_ignores_active_items_on_cooldown_without_cooling_abilities() {
 /// Vile Phial Toxic Tincture scales heal reduction by illusion `ItemPotency` (20% of -35% = -7%),
 /// matching live Dota 7029 (verified: Mekansm 250 heal -> 232..234 on illusion vs 163 on hero).
 #[test]
-fn dota_bug_vile_phial_scales_heal_reduction_by_illusion_potency() {
+fn vile_phial_scales_heal_reduction_by_illusion_potency() {
     let phial = item("item_vile_phial");
     let (mut s, [tb, axe]) = TestServer::arena([
         Seat::rad(HeroId::TERRORBLADE)
@@ -1410,9 +1410,10 @@ fn dota_bug_vile_phial_scales_heal_reduction_by_illusion_potency() {
     );
 }
 
-/// Fallen Sky's descent stuns the caster and makes them invulnerable and ethereal.
+/// Fallen Sky's descent stuns the caster and makes them invulnerable (not ethereal; `R4-036`
+/// pins `ethereal == false` separately).
 #[test]
-fn dotaoss_bug_fallen_sky_makes_the_caster_ethereal_during_descent() {
+fn fallen_sky_stuns_and_makes_caster_invulnerable_during_descent() {
     let (mut s, [axe, _]) = TestServer::arena([
         Seat::rad(HeroId::AXE).item("item_fallen_sky").passive(),
         Seat::dire(HeroId::SVEN).east(160).passive(),
@@ -1424,7 +1425,6 @@ fn dotaoss_bug_fallen_sky_makes_the_caster_ethereal_during_descent() {
     s.advance(166.ms());
     s.observe(axe).stunned.assert_true();
     s.observe(axe).invulnerable.assert_true();
-    s.observe(axe).ethereal.assert_true();
 }
 
 /// Book of the Dead (rank three) summons two rank-three archers (1300 HP) and two rank-three
@@ -1502,13 +1502,16 @@ fn idol_of_screeauk_projects_its_own_false_flight_modifier() {
     assert_eq!(effect_def(eff.id).unwrap().key, "modifier_idol_of_screeauk");
 }
 
-/// Live 7029 (`P17_5_CURIO_LVL`, `P19_3_VP_FULL_DOT`): Manta illusions inherit Dormant Curio's
-/// `+30%` artifact potency bonus (`item_runtime/neutral.rs:500` explicitly returns `0` for illusions).
+/// Live 7029: Manta illusions inherit Dormant Curio's `+30%` artifact potency bonus
+/// (`item_runtime/neutral.rs:500` explicitly returns `0` for illusions).
 #[test]
 #[ignore = "pv3 RED: R4-034 Dormant Curio +30% artifact potency is zeroed out on illusions (item_runtime/neutral.rs:500)"]
 fn dormant_curio_bonus_potency_applies_to_manta_illusions() {
     let measure_ill_vp_dmg = |curio: bool| -> i32 {
-        let mut seat = Seat::rad(HeroId::ANTIMAGE).level(18).item(ItemId::MANTA);
+        let mut seat = Seat::rad(HeroId::ANTIMAGE)
+            .level(18)
+            .item(ItemId::MANTA)
+            .item("item_moon_shard");
         seat = if curio {
             seat.neutral_curio(3, "item_vile_phial", None)
         } else {
@@ -1529,8 +1532,10 @@ fn dormant_curio_bonus_potency_applies_to_manta_illusions() {
         s.unit(ill).at(arena_east(120)).hold();
         s.advance(100.ms());
         let m = s.checkpoint();
-        s.unit(ill).attack(foe).until_hit_on(foe);
-        s.unit(ill).hold();
+        // Vile Phial triggers its poison DoT after `required_hits` attacks, not on a single swing.
+        s.unit(ill).attack(foe);
+        s.wait_effect(foe, Ef::VILE_PHIAL_POISON);
+        s.unit(ill).move_to(arena_east(-600));
         s.advance(4.5.s());
         s.events_for(am)
             .since(m)
@@ -1541,11 +1546,11 @@ fn dormant_curio_bonus_potency_applies_to_manta_illusions() {
 
     let base_dot = measure_ill_vp_dmg(false);
     let curio_dot = measure_ill_vp_dmg(true);
+    // Live 7029: 56 without Dormant Curio, 72 with Dormant Curio (+29% scaling).
     assert!(
-        base_dot >= 80,
+        base_dot >= 45,
         "control: base Vile Phial illusion DoT={base_dot}"
     );
-    // Live 7029 P19_3_VP_FULL_DOT: +30% Curio scaling (~149 vs ~109).
     assert!(
         curio_dot * 100 >= base_dot * 120,
         "Dormant Curio +30% must apply to Manta illusion Vile Phial DoT (base={base_dot}, curio={curio_dot})"

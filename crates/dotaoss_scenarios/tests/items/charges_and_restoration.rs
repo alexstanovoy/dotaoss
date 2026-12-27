@@ -670,11 +670,13 @@ fn dotaoss_bug_holy_locket_can_spend_a_charge_on_an_allied_illusion() {
         .assert_eq(0);
 }
 
-/// Live 7029 (`P4_3`, `P5_7`): Urn of Shadows and Essence Distiller damage debuffs ignore Status
-/// Resistance (full 8.0s duration against Sange & Yasha, not shortened to 6.72s; `effect.rs:649,658`).
+/// Live 7029: Urn of Shadows and Essence Distiller damage debuffs ignore Status Resistance
+/// (full 8.0s duration against Sange & Yasha, not shortened to 6.72s; `effect.rs:649,658`).
 #[test]
 #[ignore = "pv3 RED: R4-037 Urn of Shadows and Essence Distiller damage debuffs are shortened by Status Resistance (core/src/effect.rs:649,658)"]
 fn urn_of_shadows_and_essence_distiller_ignore_status_resistance() {
+    use dotaoss_testkit::arena_offset;
+
     let (mut s, [caster, foe, sac]) = TestServer::arena([
         Seat::rad(HeroId::MARS)
             .level(10)
@@ -685,7 +687,7 @@ fn urn_of_shadows_and_essence_distiller_ignore_status_resistance() {
             .level(10)
             .item("item_sange_and_yasha")
             .item(ItemId::HEART),
-        Seat::dire(HeroId::LINA).east(300),
+        Seat::dire(HeroId::LINA).at(arena_offset(300, 180)),
     ])
     .passive()
     .build();
@@ -695,7 +697,7 @@ fn urn_of_shadows_and_essence_distiller_ignore_status_resistance() {
     s.advance(200.ms());
     s.hero(sac).respawn();
     s.advance(100.ms());
-    s.hero(sac).at(arena_east(300)).suicide();
+    s.hero(sac).at(arena_offset(300, 180)).suicide();
     s.advance(200.ms());
 
     // 1. Urn of Shadows (8.0s base; with 16% SR shortened would end at 6.72s).

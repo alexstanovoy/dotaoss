@@ -862,7 +862,7 @@ fn slardar_status_resist_cast_range_and_silence_no_mana_guards() {
         .assert_eq(0.s());
 }
 
-/// Live 7029 (`w23_02`): Slardar's Manta illusions inherit Seaborn Sentinel river/puddle speed
+/// Live 7029: Slardar's Manta illusions inherit Seaborn Sentinel river/puddle speed
 /// (`slardar.rs:334` skips `self.wears_illusion(u)`).
 #[test]
 #[ignore = "pv3 RED: R4-055 Slardar Manta illusion loses Seaborn Sentinel puddle/river bonus (slardar.rs:334)"]

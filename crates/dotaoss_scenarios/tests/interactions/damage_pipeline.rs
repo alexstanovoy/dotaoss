@@ -253,8 +253,8 @@ fn blade_mail_returns_the_pure_damage_that_a_black_king_bar_keeps_out() {
     s.observe_damage(lion).assert_eq(164 + 255);
 }
 
-/// Live 7029 (`PROBE_Z`, `PROBE_AA`): Sand Storm reads spell amplification dynamically tick by
-/// tick; dropping Kaya mid-Sand-Storm immediately lowers damage (`core/src/damage.rs:74`
+/// Live 7029: Sand Storm reads spell amplification dynamically tick by tick; dropping Kaya
+/// mid-Sand-Storm immediately lowers damage (`core/src/damage.rs:74`
 /// `SNAPSHOT_AMP = &[AbilityId::SAND_STORM]` is a false snapshot rule).
 #[test]
 #[ignore = "pv3 RED: R4-039 Sand Storm snapshots spell amp via SNAPSHOT_AMP instead of reading Kaya dynamically (core/src/damage.rs:74)"]
@@ -317,9 +317,11 @@ fn sand_storm_reads_spell_amp_dynamically_when_kaya_is_dropped() {
 fn spell_barrier_absorbs_exact_fractional_damage_without_floor_truncation() {
     use dotaoss_proto::{AbilityId as Ab, EffectId as Ef};
 
-    // L1 Axe (27% MR -> 0.73x): 10 magical hits of 15 raw = 10 * 10.95 = 109.5 post-MR against
-    // R1 Aphotic Shield (110 barrier) leave 0.5 barrier, so an 11th hit of 2 raw (1.46 post-MR)
-    // must break the shield. `taken.floor()` deducts 10 * 10 = 100 instead, leaving 10 barrier!
+    // L1 Abaddon (19 INT -> 27.37% MR -> 0.7263x) with R1 Aphotic Shield (120 barrier):
+    // Each magical hit of 11 raw deals 11 * 0.7263 = 7.9893 post-MR (floor = 7).
+    // 14 hits = 14 * 7.9893 = 111.85 < 120 (positive control: shield stays up).
+    // 2 more hits (16 total) reach 16 * 7.9893 = 127.83 >= 120 and must break the shield.
+    // Buggy `taken.floor()` deducts only 16 * 7 = 112 < 120, leaving 8 barrier and keeping it up!
     let (mut s, [abaddon, foe]) = TestServer::arena([
         Seat::rad(HeroId::ABADDON)
             .level(1)
@@ -334,10 +336,19 @@ fn spell_barrier_absorbs_exact_fractional_damage_without_floor_truncation() {
     s.observe(abaddon)
         .has_effect(Ef::APHOTIC_SHIELD)
         .assert_true();
-    for _ in 0..10 {
-        s.hero(foe).hit(abaddon, 15, DamageKind::Magical);
+    for _ in 0..14 {
+        s.hero(foe).hit(abaddon, 11, DamageKind::Magical);
     }
-    s.hero(foe).hit(abaddon, 2, DamageKind::Magical);
+    s.advance(100.ms());
+    // Positive control: 14 hits (111.85 post-MR) do not exhaust the 120-point barrier.
+    s.observe(abaddon)
+        .has_effect(Ef::APHOTIC_SHIELD)
+        .assert_true();
+
+    // 2 more hits (16 total = 127.83 >= 120; floored = 112 < 120) must break the shield.
+    for _ in 0..2 {
+        s.hero(foe).hit(abaddon, 11, DamageKind::Magical);
+    }
     s.advance(100.ms());
     s.observe(abaddon)
         .has_effect(Ef::APHOTIC_SHIELD)

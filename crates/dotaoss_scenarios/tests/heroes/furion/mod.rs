@@ -196,7 +196,7 @@ fn spirit_of_the_forest_counts_trees_around_target_and_respects_break() {
     s.observe(np).alive.assert_true();
 }
 
-/// Live 7029 (`P28`–`P39`): Nature's Prophet Curse of the Oldgrowth (`5.0s` DoT) ignores Status
+/// Live 7029: Nature's Prophet Curse of the Oldgrowth (`5.0s` DoT) ignores Status
 /// Resistance (`furion/definition.rs` omits `.with_fixed_duration()`).
 #[test]
 #[ignore = "pv3 RED: R4-069 Nature's Prophet Curse of the Oldgrowth duration is shortened by Status Resistance (furion/definition.rs)"]

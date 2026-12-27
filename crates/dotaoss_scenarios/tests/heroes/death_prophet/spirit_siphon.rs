@@ -328,7 +328,7 @@ fn spirit_siphon_death_breaks_link_and_charges_tick_while_dead() {
     s.observe(d).ability(Ab::SPIRIT_SIPHON).charges.assert_eq(1);
 }
 
-/// Live 7029 (`P28`–`P39`): Death Prophet Spirit Siphon tether (`6.0s`) ignores Status Resistance
+/// Live 7029: Death Prophet Spirit Siphon tether (`6.0s`) ignores Status Resistance
 /// (`death_prophet/definition.rs` omits `.with_fixed_duration()`).
 #[test]
 #[ignore = "pv3 RED: R4-068 Death Prophet Spirit Siphon tether duration is shortened by Status Resistance (death_prophet/definition.rs)"]

@@ -245,7 +245,6 @@ fn bottle_small_damage_barrier_and_doom_anti_heal_keeps_mana() {
         .assert_true();
 }
 
-/// Aether Lens does NOT extend Bottle's `350u` ally cast range in live Dota 7.42a (`build 7029`):
 /// Aether Lens (+200 cast range) extends Bottle's 350u ally cast range uniformly to 550u (casting
 /// on an ally at 480u succeeds without walking); live Dota 7029 omits cast-range bonuses on Bottle.
 #[test]

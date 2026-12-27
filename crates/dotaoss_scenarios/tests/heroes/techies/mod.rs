@@ -1259,7 +1259,7 @@ fn techies_reactive_tazer_detonates_when_bearer_dies() {
         ));
 }
 
-/// Live 7029 (`w18c_01`, `w18d_01`): Techies' Manta illusions inherit Mutually Assured Destruction
+/// Live 7029: Techies' Manta illusions inherit Mutually Assured Destruction
 /// bonus mana regen (`stats/mod.rs:4174` skips `wearer.illusion`).
 #[test]
 #[ignore = "pv3 RED: R4-052 Techies Manta illusion loses Mutually Assured Destruction mana regen (stats/mod.rs:4174)"]
