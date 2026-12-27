@@ -256,7 +256,7 @@ impl World {
         if self.consume_temp_mana(unit, 0) {
             return;
         }
-        let fractions = &mut self.item_wave_c.temp_mana_fractions;
+        let fractions = &mut self.temp_mana.temp_mana_fractions;
         if let Ok(index) = fractions.binary_search_by_key(&unit, |&(held, _)| held) {
             fractions.remove(index);
         }
@@ -1656,13 +1656,13 @@ impl World {
         if spent <= Fixed::ZERO {
             return;
         }
-        let fractions = &mut self.item_wave_c.temp_mana_fractions;
+        let fractions = &mut self.temp_mana.temp_mana_fractions;
         let at = fractions.binary_search_by_key(&entity, |&(unit, _)| unit);
         let total = spent + at.map_or(Fixed::ZERO, |index| fractions[index].1);
         let whole = total.to_int();
         let rest = total - Fixed::from_int(whole);
         let granted = self.consume_temp_mana(entity, whole);
-        let fractions = &mut self.item_wave_c.temp_mana_fractions;
+        let fractions = &mut self.temp_mana.temp_mana_fractions;
         match at {
             Ok(index) if granted && rest > Fixed::ZERO => fractions[index].1 = rest,
             Ok(index) => {

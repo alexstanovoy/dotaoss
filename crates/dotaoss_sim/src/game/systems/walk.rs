@@ -111,19 +111,19 @@ impl World {
             last_valid,
         };
         match self
-            .item_wave_c
+            .motion_assist
             .pathing_caps
             .binary_search_by_key(&unit, |s| s.entity)
         {
             Ok(idx) => {
-                let slot = &mut self.item_wave_c.pathing_caps[idx];
+                let slot = &mut self.motion_assist.pathing_caps[idx];
                 slot.caps = now_caps | PENDING;
                 slot.tree_radius = slot.tree_radius.max(tree_radius);
                 if last_valid.is_some() {
                     slot.last_valid = last_valid;
                 }
             }
-            Err(idx) => self.item_wave_c.pathing_caps.insert(idx, state),
+            Err(idx) => self.motion_assist.pathing_caps.insert(idx, state),
         }
     }
 
@@ -132,7 +132,7 @@ impl World {
     pub fn resolve_free_pathing_transitions(&mut self) {
         const FLIGHT: u8 = 1 << 0;
         const PENDING: u8 = 1 << 2;
-        let mut prev = std::mem::take(&mut self.item_wave_c.pathing_caps);
+        let mut prev = std::mem::take(&mut self.motion_assist.pathing_caps);
         let mut next = std::mem::take(&mut self.pathing_caps_scratch);
         next.clear();
         let mut to_settle = Vec::new();
@@ -172,7 +172,7 @@ impl World {
                 to_settle.push((entity, prev_radius, last_valid));
             }
         }
-        self.item_wave_c.pathing_caps = next;
+        self.motion_assist.pathing_caps = next;
         prev.clear();
         self.pathing_caps_scratch = prev;
         for (entity, radius, last_valid) in to_settle {
@@ -193,11 +193,11 @@ impl World {
     /// or tree-walking, deferring cleanly while banished, carried, or hooked.
     pub fn settle_free_pathing_end(&mut self, unit: Entity, tree_radius_override: Option<i32>) {
         let last_valid = self
-            .item_wave_c
+            .motion_assist
             .pathing_caps
             .binary_search_by_key(&unit, |s| s.entity)
             .ok()
-            .and_then(|idx| self.item_wave_c.pathing_caps[idx].last_valid);
+            .and_then(|idx| self.motion_assist.pathing_caps[idx].last_valid);
         self.settle_free_pathing_with_fallback(unit, tree_radius_override, last_valid);
     }
 

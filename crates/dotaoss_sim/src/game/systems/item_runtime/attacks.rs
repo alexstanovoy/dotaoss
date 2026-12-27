@@ -489,7 +489,7 @@ impl World {
             return None;
         }
         if self
-            .item_wave_c
+            .item_zones
             .echo_cooldowns
             .iter()
             .any(|&(e, cd)| e == attacker && cd > 0)
@@ -501,14 +501,14 @@ impl World {
             .find_map(|def| def.echo_strike.map(|spec| (def.id, spec)))?;
         let cd = self.cooldown_after_rate(attacker, spec.cooldown_ticks);
         if let Some(entry) = self
-            .item_wave_c
+            .item_zones
             .echo_cooldowns
             .iter_mut()
             .find(|(e, _)| *e == attacker)
         {
             entry.1 = cd;
         } else if cd > 0 {
-            self.item_wave_c.echo_cooldowns.push((attacker, cd));
+            self.item_zones.echo_cooldowns.push((attacker, cd));
         }
         self.mirror_passive_item_cooldown(attacker, cd, |def| def.echo_strike.is_some());
         let haste = ModifierKind::stat_mod(
@@ -578,7 +578,7 @@ impl World {
             .max_by_key(|(_, spec)| spec.enemy_damage + spec.ally_heal);
         let Some((item, spec)) = best else { return };
         let (enemy_cd, ally_cd) = self
-            .item_wave_c
+            .item_zones
             .spell_proc_cooldowns
             .iter()
             .find(|&&(entity, _, _)| entity == caster)
@@ -679,7 +679,7 @@ impl World {
 
     fn set_spell_proc_cd(&mut self, caster: Entity, enemy_cd: u32, ally_cd: u32) {
         if let Some(entry) = self
-            .item_wave_c
+            .item_zones
             .spell_proc_cooldowns
             .iter_mut()
             .find(|(e, _, _)| *e == caster)
@@ -687,7 +687,7 @@ impl World {
             entry.1 = enemy_cd;
             entry.2 = ally_cd;
         } else if enemy_cd > 0 || ally_cd > 0 {
-            self.item_wave_c
+            self.item_zones
                 .spell_proc_cooldowns
                 .push((caster, enemy_cd, ally_cd));
         }
@@ -695,7 +695,7 @@ impl World {
 
     /// Whether the carrier's proc family is still waiting, even if it moved to another slot.
     pub fn item_attack_proc_waiting(&self, carrier: Entity, group: ItemId) -> bool {
-        self.item_wave_c
+        self.item_proc_waits
             .attack_proc_waits
             .iter()
             .any(|&(unit, key, until)| unit == carrier && key == group && until > self.tick)
@@ -709,7 +709,7 @@ impl World {
             return;
         }
         let until = self.tick.saturating_add(ticks);
-        let waits = &mut self.item_wave_c.attack_proc_waits;
+        let waits = &mut self.item_proc_waits.attack_proc_waits;
         if let Some((_, _, old)) = waits
             .iter_mut()
             .find(|(unit, key, _)| *unit == carrier && *key == group)
@@ -725,15 +725,15 @@ impl World {
             !self.is_reflecting_cast(),
             "reflecting re-entrancy guard must be false at tick boundary"
         );
-        self.item_wave_c
+        self.item_proc_waits
             .attack_proc_waits
             .retain(|&(carrier, _, until)| until > self.tick && self.entities.contains(carrier));
         // 1. Tick passive cooldowns.
-        self.item_wave_c.echo_cooldowns.retain_mut(|(_, cd)| {
+        self.item_zones.echo_cooldowns.retain_mut(|(_, cd)| {
             *cd = cd.saturating_sub(1);
             *cd > 0
         });
-        self.item_wave_c
+        self.item_zones
             .spell_proc_cooldowns
             .retain_mut(|(_, enemy, ally)| {
                 *enemy = enemy.saturating_sub(1);
@@ -741,7 +741,7 @@ impl World {
                 *enemy > 0 || *ally > 0
             });
 
-        if !self.item_wave_c.gem_scans.is_empty() {
+        if !self.item_detection.gem_scans.is_empty() {
             self.prune_gem_scans();
         }
         self.tick_dust_zones();

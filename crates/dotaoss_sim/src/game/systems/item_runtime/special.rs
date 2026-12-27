@@ -58,7 +58,7 @@ impl World {
         self.set_order(hero, UnitOrder::Stand);
         // Despawn previous Manta illusions owned by this hero.
         let mut old = Vec::new();
-        self.item_wave_e.manta_illusions.retain(|entry| {
+        self.manta.illusions.retain(|entry| {
             if entry.owner == hero {
                 old.push(entry.illusion);
                 false
@@ -76,10 +76,8 @@ impl World {
             ModifierKind::MantaPhase,
             invuln_ticks,
         );
-        self.item_wave_e
-            .manta_splits
-            .retain(|split| split.hero != hero);
-        self.item_wave_e.manta_splits.push(MantaSplit {
+        self.manta.splits.retain(|split| split.hero != hero);
+        self.manta.splits.push(MantaSplit {
             hero,
             land_tick: self.tick + invuln_ticks,
         });
@@ -208,7 +206,7 @@ impl World {
                 bounty_override: None,
                 copy_hp_mana: true,
             }) {
-                self.item_wave_e.manta_illusions.push(MantaIllusion {
+                self.manta.illusions.push(MantaIllusion {
                     owner: hero,
                     illusion,
                 });
@@ -384,7 +382,7 @@ impl World {
         let proc_idx = if let Some(seat) = self.seat_of(hero) {
             let slot = self.seats[seat].slot;
             if let Some(entry) = self
-                .item_wave_e
+                .item_proc_counters
                 .aeon_procs
                 .iter_mut()
                 .find(|e| e.slot == slot)
@@ -393,7 +391,7 @@ impl World {
                 entry.procs = entry.procs.saturating_add(1).min(3);
                 usize::from(current)
             } else {
-                self.item_wave_e
+                self.item_proc_counters
                     .aeon_procs
                     .push(AeonProcCount { slot, procs: 1 });
                 0
@@ -585,7 +583,7 @@ impl World {
         }
         self.break_meteor(user);
         let radius = self.item_reach_units(user, radius);
-        self.item_wave_e.channeling_meteors.push(ChannelingMeteor {
+        self.meteor_channels.channeling.push(ChannelingMeteor {
             caster: user,
             item,
             at,
@@ -596,21 +594,19 @@ impl World {
     }
 
     pub fn break_meteor(&mut self, user: Entity) {
-        self.item_wave_e
-            .channeling_meteors
-            .retain(|c| c.caster != user);
+        self.meteor_channels.channeling.retain(|c| c.caster != user);
     }
 
     pub fn complete_meteor(&mut self, user: Entity) {
         let Some(pos) = self
-            .item_wave_e
-            .channeling_meteors
+            .meteor_channels
+            .channeling
             .iter()
             .position(|c| c.caster == user)
         else {
             return;
         };
-        let chan = self.item_wave_e.channeling_meteors.remove(pos);
+        let chan = self.meteor_channels.channeling.remove(pos);
         let Some(team) = self.team.get(user).copied() else {
             return;
         };
@@ -838,7 +834,7 @@ impl World {
     pub fn tick_special_items(&mut self) {
         let mut ready_splits = Vec::new();
         let now = self.tick;
-        self.item_wave_e.manta_splits.retain(|split| {
+        self.manta.splits.retain(|split| {
             if now >= split.land_tick {
                 ready_splits.push(split.hero);
                 false
@@ -899,7 +895,7 @@ impl World {
     /// same tick nor a blow in another tick repeats a draw.
     pub fn roll_static_charge(&mut self, holder: Entity) -> u32 {
         let now = self.tick;
-        let draws = &mut self.item_wave_e.static_charge_draws;
+        let draws = &mut self.item_proc_counters.static_charge_draws;
         draws.retain(|entry| entry.tick == now);
         let drawn = draws
             .iter()

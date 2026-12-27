@@ -85,7 +85,7 @@ pub fn plain(went: bool) -> CastResult {
 pub fn level_of(world: &World, caster: Entity, id: AbilityId) -> usize {
     let level = world.carried_level(caster, id);
     if level == 5
-        && world.item_wave_c.reflecting
+        && world.cast_tracking.reflecting
         && dotaoss_core::heroes::winter_wyvern::edda_can_upgrade(id)
     {
         return 4;

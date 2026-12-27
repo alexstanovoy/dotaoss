@@ -246,7 +246,7 @@ impl World {
         tick!(self, tick_witch_doctor, !self.witch_doctor.is_idle(), !self.death_ward_attack.is_empty(); Effect(Ef::GRISGRIS_COUNTER));
         #[cfg(any(test, feature = "testing"))]
         self.flush_kit_gate_batch();
-        if !self.item_wave_d.ground_distillers.is_empty() {
+        if !self.soul_bottles.ground_distillers.is_empty() {
             self.tick_ground_distillers();
             self.sync_carriers();
         }

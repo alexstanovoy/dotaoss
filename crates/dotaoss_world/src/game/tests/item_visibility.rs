@@ -76,15 +76,15 @@ fn hidden_and_pathing_transition_history_moves_the_world_fingerprint() {
 
     let mut cloned = world.clone();
     assert_eq!(world.hash(), cloned.hash());
-    cloned.item_wave_c.hidden_entities.push(puck);
+    cloned.item_detection.hidden_entities.push(puck);
     assert_ne!(
         world.hash(),
         cloned.hash(),
         "hidden transition history must be part of the world fingerprint"
     );
-    cloned.item_wave_c.hidden_entities.clear();
+    cloned.item_detection.hidden_entities.clear();
     cloned
-        .item_wave_c
+        .motion_assist
         .pathing_caps
         .push(crate::game::PathingCapState {
             entity: puck,

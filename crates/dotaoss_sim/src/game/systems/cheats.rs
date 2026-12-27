@@ -822,8 +822,8 @@ impl World {
     /// / `RefreshHero`.
     fn refresh_unit_internal_cooldowns(&mut self, unit: Entity) {
         self.refresh_ability_charges(unit);
-        self.item_wave_c.echo_cooldowns.retain(|&(e, _)| e != unit);
-        self.item_wave_c
+        self.item_zones.echo_cooldowns.retain(|&(e, _)| e != unit);
+        self.item_zones
             .spell_proc_cooldowns
             .retain(|&(e, _, _)| e != unit);
         self.razor.storm_surge_cds.retain(|c| c.owner != unit);
@@ -1209,7 +1209,9 @@ impl World {
             self.despawn(unit);
         }
         self.seats.remove(index);
-        self.item_wave_e.aeon_procs.retain(|proc| proc.slot != slot);
+        self.item_proc_counters
+            .aeon_procs
+            .retain(|proc| proc.slot != slot);
         self.clear_neutral_items_rt_slot(slot);
         if index < self.neutral_crafting.seats.len() {
             self.neutral_crafting.seats.remove(index);

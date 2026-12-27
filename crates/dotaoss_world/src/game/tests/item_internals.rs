@@ -144,7 +144,7 @@ mod item_wave_c {
         hand_item(&mut world, user, ItemId::SMOKE_OF_DECEIT, 1);
         world.settle();
         assert!(world.use_item(user, 0, Target::None, &mut Vec::new()));
-        assert_eq!(world.item_wave_c.smoke_spreads[0].affected, [user, ally]);
+        assert_eq!(world.item_zones.smoke_spreads[0].affected, [user, ally]);
         world.transform.get_mut(first).unwrap().pos = Vec2::from_ints(5250, 5000);
         world.transform.get_mut(second).unwrap().pos = Vec2::from_ints(5000, 5250);
 
@@ -153,7 +153,7 @@ mod item_wave_c {
             spread.backwards = backwards;
             spread.tick_smoke_disguise();
             assert_eq!(
-                spread.item_wave_c.smoke_spreads[0].affected,
+                spread.item_zones.smoke_spreads[0].affected,
                 [user, ally, newcomers[0], newcomers[1]],
                 "backwards = {backwards}",
             );
@@ -222,7 +222,7 @@ mod item_wave_e {
         fx.world.tick = base + 1001;
         fx.world.roll_static_charge(hero);
         assert_eq!(
-            fx.world.item_wave_e.static_charge_draws.len(),
+            fx.world.item_proc_counters.static_charge_draws.len(),
             1,
             "only the latest tick's draw counts are kept"
         );
@@ -629,7 +629,7 @@ mod channelled_items {
             assert!(world.is_channelling(hero), "{label}: {order:?}");
         }
         assert!(meteor_falls(&mut world), "{label}");
-        assert!(world.item_wave_e.channeling_meteors.is_empty(), "{label}");
+        assert!(world.meteor_channels.channeling.is_empty(), "{label}");
     }
 
     fn assert_ends(label: &str, second: Option<&str>, orders: &[Order]) {
@@ -638,7 +638,7 @@ mod channelled_items {
             seat_order(&mut world, order);
         }
         assert!(!world.is_channelling(hero), "{label}");
-        assert!(world.item_wave_e.channeling_meteors.is_empty(), "{label}");
+        assert!(world.meteor_channels.channeling.is_empty(), "{label}");
         assert!(!meteor_falls(&mut world), "{label}");
     }
 

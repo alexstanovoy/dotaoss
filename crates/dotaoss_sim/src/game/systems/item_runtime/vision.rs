@@ -232,7 +232,7 @@ impl World {
         for foe in self.foes_within(user, at, rules::units(zone.radius)) {
             self.dust_reveal(zone, foe);
         }
-        push_bounded(&mut self.item_wave_c.dust_zones, MAX_DUST_ZONES, zone);
+        push_bounded(&mut self.item_zones.dust_zones, MAX_DUST_ZONES, zone);
         true
     }
 
@@ -282,7 +282,7 @@ impl World {
         if let Some((&owner, &viewer)) = self.owner.get(user).zip(self.fow_viewers.last()) {
             self.prune_gem_scans();
             push_bounded(
-                &mut self.item_wave_c.gem_scans,
+                &mut self.item_detection.gem_scans,
                 crate::game::MAX_FOW_VIEWERS,
                 (viewer, owner),
             );
@@ -292,12 +292,12 @@ impl World {
 
     pub fn evict_gem_scan_for_viewer(&mut self, evicted: crate::game::FowViewer) {
         if let Some(pos) = self
-            .item_wave_c
+            .item_detection
             .gem_scans
             .iter()
             .position(|(viewer, _)| *viewer == evicted)
         {
-            let (_, owner) = self.item_wave_c.gem_scans.remove(pos);
+            let (_, owner) = self.item_detection.gem_scans.remove(pos);
             self.true_sight_lingers
                 .0
                 .retain(|e| !(e.side == evicted.side && e.provider == Some(owner)));
@@ -305,7 +305,7 @@ impl World {
     }
 
     pub fn prune_gem_scans(&mut self) {
-        self.item_wave_c
+        self.item_detection
             .gem_scans
             .retain(|(viewer, _)| viewer.until > self.tick && self.fow_viewers.contains(viewer));
     }
@@ -318,7 +318,7 @@ impl World {
         at: Vec2,
         bound: dotaoss_proto::Fixed,
     ) -> impl Iterator<Item = SlotId> + '_ {
-        self.item_wave_c
+        self.item_detection
             .gem_scans
             .iter()
             .filter_map(move |(viewer, owner)| {
@@ -393,7 +393,7 @@ impl World {
                 .filter(|&r| r > 0)
                 .unwrap_or(300);
             push_bounded(
-                &mut self.item_wave_c.smoke_spreads,
+                &mut self.item_zones.smoke_spreads,
                 MAX_SMOKE_SPREADS,
                 SmokeSpread {
                     team,
@@ -453,7 +453,7 @@ impl World {
 
     pub fn tick_dust_zones(&mut self) {
         self.retain_item_records(
-            |world| &mut world.item_wave_c.dust_zones,
+            |world| &mut world.item_zones.dust_zones,
             |world, z| {
                 z.ticks_left = z.ticks_left.saturating_sub(1);
                 if z.ticks_left == 0 {
@@ -493,7 +493,7 @@ impl World {
         if self.backwards {
             scratch.disguised.reverse();
         }
-        if !scratch.disguised.is_empty() || !self.item_wave_c.smoke_spreads.is_empty() {
+        if !scratch.disguised.is_empty() || !self.item_zones.smoke_spreads.is_empty() {
             scratch.breakers.clear();
             scratch
                 .breakers
@@ -505,7 +505,7 @@ impl World {
                         )
                 }));
             self.break_smoke(&scratch);
-            if !self.item_wave_c.smoke_spreads.is_empty() {
+            if !self.item_zones.smoke_spreads.is_empty() {
                 self.tick_smoke_spreads(&mut scratch);
             }
         }
@@ -543,7 +543,7 @@ impl World {
             scratch.recipients.reverse();
         }
         self.retain_item_records(
-            |world| &mut world.item_wave_c.smoke_spreads,
+            |world| &mut world.item_zones.smoke_spreads,
             |world, spread| world.advance_smoke_spread(spread, scratch),
         );
     }

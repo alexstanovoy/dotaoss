@@ -116,7 +116,7 @@ fn validate_unit_cast_checks_fog_range_team_invulnerable_and_reflect_bypass() {
     );
 
     // 6. Fog-of-war rejection when `all_vision == false` and target is unseen, and reflection
-    //    bypass (`item_wave_c.reflecting == true`) ignoring both fog and cast range.
+    //    bypass (`cast_tracking.reflecting == true`) ignoring both fog and cast range.
     f.world.all_vision = false;
     f.world.refresh_sight();
     assert!(!f.world.can_see_of(f.hero, f.foe));
@@ -125,14 +125,14 @@ fn validate_unit_cast_checks_fog_range_team_invulnerable_and_reflect_bypass() {
             .validate_unit_cast(f.hero, ab, Target::Unit(wire_id(f.foe)), Some(2500), false)
             .is_none()
     );
-    f.world.item_wave_c.reflecting = true;
+    f.world.cast_tracking.reflecting = true;
     assert!(
         f.world
             .validate_unit_cast(f.hero, ab, Target::Unit(wire_id(f.foe)), None, false)
             .is_some(),
         "Lotus reflection must bypass both fog-of-war and range checks"
     );
-    f.world.item_wave_c.reflecting = false;
+    f.world.cast_tracking.reflecting = false;
 }
 
 #[test]

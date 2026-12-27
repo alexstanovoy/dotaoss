@@ -137,7 +137,7 @@ impl World {
                 reflecting_shield: self.has_echo_shell(target),
                 caster_alive: self.alive(caster),
                 target_alive: self.alive(target),
-                depth: u8::from(reflected || self.item_wave_c.reflecting),
+                depth: u8::from(reflected || self.cast_tracking.reflecting),
             },
         )
     }
@@ -204,9 +204,9 @@ impl World {
         if let Some(reflection) = shield.reflection
             && let Some(def) = item_def(item)
         {
-            self.item_wave_c.reflecting = true;
+            self.cast_tracking.reflecting = true;
             let _ = self.use_effect(target, 0, (item, def), Target::Unit(wire_id(caster)));
-            self.item_wave_c.reflecting = false;
+            self.cast_tracking.reflecting = false;
             self.finish_spell_reflection(caster, reflection);
         }
         shield.blocked
@@ -437,7 +437,7 @@ impl World {
         upgrades: CasterUpgrades,
         debuff_amp_pct: i16,
     ) -> u32 {
-        let instances = &self.item_wave_c.cast_instances;
+        let instances = &self.cast_tracking.cast_instances;
         debug_assert!(
             instances.len() < MAX_CAST_INSTANCES,
             "{} cast instances held at once",
@@ -448,7 +448,7 @@ impl World {
             .map(|instance| instance.id)
             .max()
             .map_or(1, |top| top + 1);
-        self.item_wave_c.cast_instances.push(CastInstance {
+        self.cast_tracking.cast_instances.push(CastInstance {
             id,
             caster,
             executor,
@@ -495,7 +495,7 @@ impl World {
         partner: Target,
     ) {
         let parent = self
-            .item_wave_c
+            .cast_tracking
             .executing
             .last()
             .and_then(|&id| self.cast_instance(id))
@@ -538,49 +538,49 @@ impl World {
 
     /// The running [`CastInstance`] id (`0` for a primary cast).
     pub fn current_cast_instance(&self) -> u32 {
-        self.item_wave_c.executing.last().copied().unwrap_or(0)
+        self.cast_tracking.executing.last().copied().unwrap_or(0)
     }
 
     /// The currently executing secondary [`CastInstance`], if a reflected or Soulbound cast is on
     /// the execution stack.
     pub fn active_cast(&self) -> Option<&CastInstance> {
-        let id = *self.item_wave_c.executing.last()?;
+        let id = *self.cast_tracking.executing.last()?;
         self.cast_instance(id)
     }
 
     /// Whether the active cast is executing as a reflected copy (`CastInstance` reflection seam).
     #[inline]
     pub fn is_reflecting_cast(&self) -> bool {
-        self.item_wave_c.reflecting
+        self.cast_tracking.reflecting
     }
 
     /// Runs `run` with the active reflected-cast flag enabled, restoring the prior state on exit.
     pub fn with_reflected_cast<R>(&mut self, run: impl FnOnce(&mut Self) -> R) -> R {
-        let prev = self.item_wave_c.reflecting;
-        self.item_wave_c.reflecting = true;
+        let prev = self.cast_tracking.reflecting;
+        self.cast_tracking.reflecting = true;
         let out = run(self);
-        self.item_wave_c.reflecting = prev;
+        self.cast_tracking.reflecting = prev;
         out
     }
 
     /// Whether the active cast is an Echo Shell / Counterspell return cast.
     #[inline]
     pub fn is_echo_cast(&self) -> bool {
-        self.item_wave_c.echo_cast
+        self.cast_tracking.echo_cast
     }
 
     /// Debuff duration amplification (%) carried by the active reflected cast shield.
     #[inline]
     pub fn reflect_debuff_amp_pct(&self) -> i16 {
-        self.item_wave_c.reflect_debuff_amp_pct
+        self.cast_tracking.reflect_debuff_amp_pct
     }
 
     /// Whether the currently executing cast is a reflected copy (either at cast time or later
     /// during its channel / projectile impact).
     pub fn running_reflected_cast(&self) -> bool {
-        self.item_wave_c.reflecting
+        self.cast_tracking.reflecting
             || self
-                .item_wave_c
+                .cast_tracking
                 .executing
                 .last()
                 .and_then(|&id| self.cast_instance(id))
@@ -592,7 +592,7 @@ impl World {
     /// Whether `entity` is actively channelling any secondary (reflected or Soulbound) cast
     /// instance.
     pub fn holds_instance_channel(&self, entity: Entity) -> bool {
-        self.item_wave_c
+        self.cast_tracking
             .cast_instances
             .iter()
             .any(|instance| instance.executor == entity && instance.channel.is_some())
@@ -600,7 +600,7 @@ impl World {
 
     /// Whether `entity` is actively channelling a reflected cast instance.
     pub fn holds_reflected_channel(&self, entity: Entity) -> bool {
-        self.item_wave_c.cast_instances.iter().any(|instance| {
+        self.cast_tracking.cast_instances.iter().any(|instance| {
             instance.executor == entity
                 && instance.role == CastRole::Reflected
                 && instance.channel.is_some()
@@ -610,7 +610,7 @@ impl World {
     /// Cancels all active [`CastInstance`] channels executed by `entity` except `keep_id`.
     pub fn cancel_instance_channels_except(&mut self, entity: Entity, keep_id: u32) {
         let ids: Vec<(u32, dotaoss_proto::AbilityId, Target)> = self
-            .item_wave_c
+            .cast_tracking
             .cast_instances
             .iter()
             .filter_map(|instance| {
@@ -655,14 +655,14 @@ impl World {
     }
 
     fn cast_instance(&self, id: u32) -> Option<&CastInstance> {
-        self.item_wave_c
+        self.cast_tracking
             .cast_instances
             .iter()
             .find(|instance| instance.id == id)
     }
 
     fn cast_instance_mut(&mut self, id: u32) -> Option<&mut CastInstance> {
-        self.item_wave_c
+        self.cast_tracking
             .cast_instances
             .iter_mut()
             .find(|instance| instance.id == id)
@@ -671,7 +671,7 @@ impl World {
     /// The upgrades `hero`'s body casts with while it runs another caster's cast: a reflected
     /// copy reads its caster's Scepter and Shard (Dota 7.38).
     fn borrowed_upgrades(&self, hero: Entity) -> Option<CasterUpgrades> {
-        let &id = self.item_wave_c.executing.last()?;
+        let &id = self.cast_tracking.executing.last()?;
         self.cast_instance(id)
             .filter(|instance| {
                 instance.executor == hero
@@ -694,7 +694,7 @@ impl World {
 
     /// Whether `missile` lands as a reflected copy, which no shield sends back again.
     fn lands_as_copy(&self, missile: Entity) -> bool {
-        self.item_wave_c.cast_instances.iter().any(|instance| {
+        self.cast_tracking.cast_instances.iter().any(|instance| {
             instance.role.depth() >= dotaoss_core::MAX_REFLECTION_DEPTH
                 && instance.carriers.contains(&missile)
         })
@@ -703,7 +703,7 @@ impl World {
     /// Lands `missile` by `land`, as the cast instance it carries if it carries one.
     pub fn land_as_carried_cast(&mut self, missile: Entity, land: impl FnOnce(&mut World)) {
         let carried = self
-            .item_wave_c
+            .cast_tracking
             .cast_instances
             .iter()
             .find(|instance| instance.carriers.contains(&missile))
@@ -718,7 +718,7 @@ impl World {
 
     /// Lets `missile` land as the cast running now, if one runs.
     pub fn carry_running_cast(&mut self, missile: Entity) {
-        if let Some(&id) = self.item_wave_c.executing.last()
+        if let Some(&id) = self.cast_tracking.executing.last()
             && let Some(instance) = self.cast_instance_mut(id)
             && !instance.carriers.contains(&missile)
         {
@@ -761,11 +761,11 @@ impl World {
         let reflected = instance.role == CastRole::Reflected;
         let borrow_book = reflected || instance.caster != instance.executor;
         let debuff_amp_pct = instance.debuff_amp_pct;
-        if self.item_wave_c.executing.len() >= MAX_RUNNING_CASTS {
+        if self.cast_tracking.executing.len() >= MAX_RUNNING_CASTS {
             self.note_drift(Drift::new("casts set one another off too deep"));
             return None;
         }
-        let state = &mut self.item_wave_c;
+        let state = &mut self.cast_tracking;
         let flags = (
             state.reflecting,
             state.echo_cast,
@@ -786,7 +786,7 @@ impl World {
         if let Some(lent) = lent {
             self.return_book(executor, ability, lent);
         }
-        let state = &mut self.item_wave_c;
+        let state = &mut self.cast_tracking;
         let popped = state.executing.pop();
         debug_assert_eq!(popped, Some(id), "cast instances run out of order");
         (
@@ -884,7 +884,7 @@ impl World {
     /// nothing holds any longer.
     pub fn tick_cast_instances(&mut self) {
         let channels: Vec<u32> = self
-            .item_wave_c
+            .cast_tracking
             .cast_instances
             .iter()
             .filter(|instance| instance.channel.is_some())
@@ -982,11 +982,11 @@ impl World {
 
     /// Forgets the cast instances no missile in flight and no channel holds any longer.
     pub fn prune_cast_instances(&mut self) {
-        if !self.item_wave_c.executing.is_empty() {
+        if !self.cast_tracking.executing.is_empty() {
             return;
         }
         let tracking = &self.tracking;
-        self.item_wave_c.cast_instances.retain_mut(|instance| {
+        self.cast_tracking.cast_instances.retain_mut(|instance| {
             instance
                 .carriers
                 .retain(|&missile| tracking.get(missile).is_some());

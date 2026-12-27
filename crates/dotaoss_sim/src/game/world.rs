@@ -232,15 +232,36 @@ world_tables! {
         /// Active Witch Doctor Death Wards and delayed Paralyzing Cask bounces.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub witch_doctor: @lazy crate::game::WitchDoctorState;
-        /// Item zones, scans, passive cooldowns, and reflection guard.
+        /// Passive attack-proc internal cooldown waits (e.g. Maelstrom / Mjollnir).
         /// Empty by default, contributing zero bytes to the world fingerprint when unused.
-        pub item_wave_c: @lazy crate::game::ItemWaveCState;
-        /// Essence Distiller bottles and Bloodslinger shots.
+        pub item_proc_waits: @lazy crate::game::ItemProcWaitState;
+        /// Gem scan viewers and stealth/disjoint hidden entity tracking.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unused.
+        pub item_detection: @lazy crate::game::ItemDetectionState;
+        /// Flight/tree-walk landing caps and unit-targeted grapple pulls.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unused.
+        pub motion_assist: @lazy crate::game::MotionAssistState;
+        /// Last seen cast targets, active cast instances, and reflected-copy execution stack.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unused.
+        pub cast_tracking: @lazy crate::game::CastTrackingState;
+        /// Fractional temporary-mana spend ledger.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unused.
+        pub temp_mana: @lazy crate::game::TempManaState;
+        /// Dust/Smoke clouds and Echo Strike / Phylactery / Caduceus cooldowns.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unused.
+        pub item_zones: @lazy crate::game::ItemZonesState;
+        /// Essence Distiller ground soul bottles.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub item_wave_d: @lazy crate::game::ItemWaveDState;
-        /// Manta splits, Meteor channels, Aeon procs, and Static Charge draws.
+        pub soul_bottles: @lazy crate::game::SoulBottleState;
+        /// Manta Style pending splits and illusions.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub item_wave_e: @lazy crate::game::ItemWaveEState;
+        pub manta: @lazy crate::game::MantaState;
+        /// Active Meteor Hammer / Starforge channels.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub meteor_channels: @lazy crate::game::MeteorChannelState;
+        /// Aeon Disk escalating proc counts and Mjollnir Static Charge draws.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub item_proc_counters: @lazy crate::game::ItemProcCounterState;
         /// Active Sniper Shrapnel zones, charges, and Assassinate kill tracking.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub sniper: @lazy crate::game::SniperState;
@@ -1282,8 +1303,10 @@ impl World {
         if !self.kez.grapples.is_empty() {
             self.kez.grapples.retain(|g| g.owner != entity);
         }
-        if !self.item_wave_c.grapple_pulls.is_empty() {
-            self.item_wave_c.grapple_pulls.retain(|p| p.owner != entity);
+        if !self.motion_assist.grapple_pulls.is_empty() {
+            self.motion_assist
+                .grapple_pulls
+                .retain(|p| p.owner != entity);
         }
         for_heroes! { self;
             ember_spirit => teardown_ember_spirit(entity, full);
@@ -1409,9 +1432,11 @@ impl World {
             riki => teardown_tricks(entity);
         }
         if is_hero_like {
-            if !self.item_wave_e.is_idle() {
+            if !self.meteor_channels.is_idle() {
                 self.break_meteor(entity);
-                self.item_wave_e.manta_splits.retain(|s| s.hero != entity);
+            }
+            if !self.manta.splits.is_empty() {
+                self.manta.splits.retain(|s| s.hero != entity);
             }
             self.remove_modifiers_where(entity, crate::game::RemovalReason::Teardown, |h| {
                 matches!(
@@ -1649,33 +1674,31 @@ impl World {
         if !self.sniper.shrapnel_charges.is_empty() {
             self.sniper.shrapnel_charges.retain(|c| c.owner != entity);
         }
-        if !self.item_wave_c.is_idle() {
-            self.item_wave_c
-                .echo_cooldowns
-                .retain(|&(e, _)| e != entity);
-            self.item_wave_c
+        if !self.item_zones.is_idle() {
+            self.item_zones.echo_cooldowns.retain(|&(e, _)| e != entity);
+            self.item_zones
                 .spell_proc_cooldowns
                 .retain(|&(e, _, _)| e != entity);
-            self.item_wave_c.dust_zones.retain(|z| z.source != entity);
-            self.item_wave_c
-                .smoke_spreads
-                .retain(|s| s.source != entity);
+            self.item_zones.dust_zones.retain(|z| z.source != entity);
+            self.item_zones.smoke_spreads.retain(|s| s.source != entity);
         }
-        if !self.item_wave_d.ground_distillers.is_empty() {
-            self.item_wave_d
+        if !self.soul_bottles.ground_distillers.is_empty() {
+            self.soul_bottles
                 .ground_distillers
                 .retain(|d| d.owner != entity);
         }
         if !self.grenade.is_empty() {
             self.teardown_grenades(entity);
         }
-        if !self.item_wave_e.is_idle() {
-            self.item_wave_e
-                .manta_illusions
+        if !self.manta.illusions.is_empty() {
+            self.manta
+                .illusions
                 .retain(|m| m.owner != entity && m.illusion != entity);
-            if let Some(s) = slot {
-                self.item_wave_e.aeon_procs.retain(|p| p.slot != s);
-            }
+        }
+        if let Some(s) = slot
+            && !self.item_proc_counters.aeon_procs.is_empty()
+        {
+            self.item_proc_counters.aeon_procs.retain(|p| p.slot != s);
         }
         if reset && !self.illusion.is_empty() {
             let owned_illusions: Vec<Entity> = self

@@ -1042,7 +1042,7 @@ impl World {
     }
 
     fn fow_true_sight_provider(&self, viewer: &SightViewer) -> Option<SlotId> {
-        self.item_wave_c
+        self.item_detection
             .gem_scans
             .iter()
             .find(|(scan, _)| {

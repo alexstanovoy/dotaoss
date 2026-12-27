@@ -776,12 +776,12 @@ fn a_reflected_cast_nested_too_deep_is_given_up() {
         fx.step(1);
         assert!(fx.world.has_echo_shell(fx.foe));
         // Casts under way inside one another, as only a chain of copies that never ends would have them.
-        fx.world.item_wave_c.executing = vec![u32::MAX; nested];
+        fx.world.cast_tracking.executing = vec![u32::MAX; nested];
         let before = fx.hp(fx.hero);
         let slot = fx.projected_slot(AbilityId::LIGHTNING_BOLT);
         fx.order(0, Order::Cast { slot, target: foe });
         fx.step(45);
-        fx.world.item_wave_c.executing.clear();
+        fx.world.cast_tracking.executing.clear();
         (fx.hp(fx.hero) < before, fx.world.drifts.count())
     };
     assert_eq!(struck(0), (true, 0), "the shell sends a copy back");

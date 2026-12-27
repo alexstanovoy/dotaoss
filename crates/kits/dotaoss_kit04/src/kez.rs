@@ -371,7 +371,7 @@ impl World {
             ),
             slow_ticks: self.lv_ticks(caster, &data.debuff_duration, level),
         };
-        push_bounded(&mut self.item_wave_c.grapple_pulls, MAX_GRAPPLES, pull);
+        push_bounded(&mut self.motion_assist.grapple_pulls, MAX_GRAPPLES, pull);
         push_bounded(
             &mut self.kez.grapples,
             MAX_GRAPPLES,

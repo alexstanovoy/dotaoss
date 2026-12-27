@@ -202,11 +202,11 @@ impl World {
     }
 
     fn sweep_orphaned_grapple_pulls(&mut self) {
-        if self.item_wave_c.grapple_pulls.is_empty() {
+        if self.motion_assist.grapple_pulls.is_empty() {
             return;
         }
         let orphaned: Vec<Entity> = self
-            .item_wave_c
+            .motion_assist
             .grapple_pulls
             .iter()
             .filter(|pull| !self.push.contains(pull.owner))
@@ -284,14 +284,14 @@ impl World {
         mut push: crate::game::Push,
     ) -> bool {
         let Some(idx) = self
-            .item_wave_c
+            .motion_assist
             .grapple_pulls
             .iter()
             .position(|pull| pull.owner == on)
         else {
             return false;
         };
-        let pull = self.item_wave_c.grapple_pulls[idx];
+        let pull = self.motion_assist.grapple_pulls[idx];
         let Some(to) = self.pos(pull.target) else {
             self.finish_grapple_pull(on, at, push);
             return true;
@@ -370,7 +370,7 @@ impl World {
     fn clear_grapple_pull(&mut self, on: Entity) {
         self.push.remove(on);
         self.kez.grapples.retain(|g| g.owner != on);
-        self.item_wave_c.grapple_pulls.retain(|p| p.owner != on);
+        self.motion_assist.grapple_pulls.retain(|p| p.owner != on);
     }
 
     fn apply_grapple_arrival(

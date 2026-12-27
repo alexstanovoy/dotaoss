@@ -796,7 +796,7 @@ impl World {
         let had_motion = self.push.contains(on)
             || self.horizontal_push.contains(on)
             || self
-                .item_wave_c
+                .motion_assist
                 .grapple_pulls
                 .iter()
                 .any(|pull| pull.owner == on)
@@ -812,7 +812,7 @@ impl World {
 
     fn cancel_displaced_motion_inner(&mut self, on: Entity, settle: bool) -> Option<Vec2> {
         let had_grapple = self
-            .item_wave_c
+            .motion_assist
             .grapple_pulls
             .iter()
             .any(|pull| pull.owner == on)
@@ -833,7 +833,7 @@ impl World {
             self.monkey_king.leaps.retain(|leap| leap.unit != on);
         }
         self.kez.grapples.retain(|grapple| grapple.owner != on);
-        self.item_wave_c
+        self.motion_assist
             .grapple_pulls
             .retain(|pull| pull.owner != on);
         if self.modifiers.get(on).is_some_and(|mods| {

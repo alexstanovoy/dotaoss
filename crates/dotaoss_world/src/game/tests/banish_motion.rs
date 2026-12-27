@@ -72,7 +72,7 @@ fn grappling_claw_direct_cancel_and_replacement_over_blocked_terrain_land_safely
     let mut fx = setup_blocked_kez_grapple();
     fx.world.cancel_displaced_motion(fx.hero);
     fx.step(1);
-    assert!(fx.world.item_wave_c.grapple_pulls.is_empty());
+    assert!(fx.world.motion_assist.grapple_pulls.is_empty());
     assert!(!fx.world.push.contains(fx.hero));
     assert!(
         fx.world.landing_clear(fx.hero, fx.pos(fx.hero)),

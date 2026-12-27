@@ -57,7 +57,7 @@ impl World {
         let (caster, level) = (cast.caster, cast.level);
         let on = self.unit_aimed(cast)?.target;
         let idx = level.min(3);
-        let adjust = if self.item_wave_c.echo_cast {
+        let adjust = if self.is_echo_cast() {
             if !self.resolve_unit_spell_target(caster, on, Ab::DISRUPTION, true) {
                 return WENT_OFF;
             }
@@ -120,8 +120,7 @@ impl World {
         let (caster, level) = (cast.caster, cast.level);
         let aimed = self.unit_aimed(cast)?;
         let on = aimed.target;
-        if self.item_wave_c.echo_cast
-            && !self.resolve_unit_spell_target(caster, on, Ab::DISSEMINATE, true)
+        if self.is_echo_cast() && !self.resolve_unit_spell_target(caster, on, Ab::DISSEMINATE, true)
         {
             return WENT_OFF;
         }
@@ -362,7 +361,7 @@ impl World {
     pub fn cast_demonic_purge(&mut self, cast: CastCx) -> CastResult {
         let (caster, level) = (cast.caster, cast.level);
         let on = self.unit_aimed(cast)?.target;
-        let adjust = if self.item_wave_c.echo_cast {
+        let adjust = if self.is_echo_cast() {
             if !self.resolve_unit_spell_target(caster, on, Ab::DEMONIC_PURGE, true) {
                 return WENT_OFF;
             }
@@ -386,7 +385,7 @@ impl World {
         };
         let duration = self.lv_ticks(caster, &data.ability_duration, idx);
         let amp = self.stats.get(caster).map_or(0, |s| s.debuff_amp_pct)
-            + i32::from(self.item_wave_c.reflect_debuff_amp_pct);
+            + i32::from(self.reflect_debuff_amp_pct());
         let resisted = dotaoss_sim::game::systems::modifiers::resisted_with_amp(
             self.stats.get(on),
             purge.modifier(self.purge_delta(purge, (0, 0))).kind,

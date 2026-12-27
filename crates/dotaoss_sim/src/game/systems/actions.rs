@@ -200,25 +200,25 @@ impl World {
 
     fn record_cast_last_seen(&mut self, caster: Entity, at: Vec2) {
         if let Some(entry) = self
-            .item_wave_c
+            .cast_tracking
             .cast_last_seen
             .iter_mut()
             .find(|(unit, _)| *unit == caster)
         {
             entry.1 = at;
         } else {
-            self.item_wave_c.cast_last_seen.push((caster, at));
+            self.cast_tracking.cast_last_seen.push((caster, at));
         }
     }
 
     fn clear_cast_last_seen(&mut self, caster: Entity) {
-        self.item_wave_c
+        self.cast_tracking
             .cast_last_seen
             .retain(|(unit, _)| *unit != caster);
     }
 
     fn cast_last_seen(&self, caster: Entity) -> Option<Vec2> {
-        self.item_wave_c
+        self.cast_tracking
             .cast_last_seen
             .iter()
             .find_map(|&(unit, at)| (unit == caster).then_some(at))
@@ -847,7 +847,7 @@ impl World {
     /// Triggers side-aware disjoint for any living entity that just entered invisibility or
     /// True Sight immunity since the previous check.
     pub fn disjoint_newly_hidden(&mut self) {
-        let prev = std::mem::take(&mut self.item_wave_c.hidden_entities);
+        let prev = std::mem::take(&mut self.item_detection.hidden_entities);
         let mut now = Vec::with_capacity(prev.len());
         let mut entered = Vec::new();
         for entity in self.entities.iter() {
@@ -863,7 +863,7 @@ impl World {
                 }
             }
         }
-        self.item_wave_c.hidden_entities = now;
+        self.item_detection.hidden_entities = now;
         for entity in entered {
             self.disjoint_undetected(entity);
         }
@@ -876,7 +876,7 @@ impl World {
             .get(entity)
             .is_none_or(|s| !s.hides && !s.true_sight_immune)
         {
-            self.item_wave_c.hidden_entities.retain(|&e| e != entity);
+            self.item_detection.hidden_entities.retain(|&e| e != entity);
         }
     }
 

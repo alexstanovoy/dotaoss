@@ -25,9 +25,10 @@ pub struct GroundDistiller {
     pub damage_effect: EffectId,
 }
 
+/// Ground soul bottles dropped by Essence Distiller.
 #[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen, IdleState)]
 #[state_hash(ext = 0xa0)]
-pub struct ItemWaveDState {
+pub struct SoulBottleState {
     pub ground_distillers: Vec<GroundDistiller>,
 }
 
@@ -55,7 +56,7 @@ impl World {
                     return false;
                 }
                 push_bounded(
-                    &mut self.item_wave_d.ground_distillers,
+                    &mut self.soul_bottles.ground_distillers,
                     MAX_GROUND_DISTILLERS,
                     GroundDistiller {
                         owner: user,
@@ -331,7 +332,7 @@ impl World {
 
     pub fn tick_ground_distillers(&mut self) {
         self.retain_item_records(
-            |world| &mut world.item_wave_d.ground_distillers,
+            |world| &mut world.soul_bottles.ground_distillers,
             |world, bottle| {
                 if bottle.ticks_left == 0 {
                     return false;
@@ -388,7 +389,7 @@ impl World {
 
     /// Temporary sight circles contributed by Essence Distiller ground bottles.
     pub fn ground_distiller_sights(&self) -> impl Iterator<Item = (Team, Vec2, i32, bool)> + '_ {
-        self.item_wave_d
+        self.soul_bottles
             .ground_distillers
             .iter()
             .filter_map(|bottle| {

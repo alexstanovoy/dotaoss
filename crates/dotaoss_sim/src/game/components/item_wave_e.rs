@@ -75,16 +75,26 @@ pub struct StaticChargeDraws {
     pub drawn: u8,
 }
 
-/// Match-scoped Item Wave E runtime state. Emits zero bytes to `StateHash` when empty so
-/// matches without Wave E items preserve identical digests.
+/// Manta Style pending splits and active illusions. Emits zero bytes to `StateHash` when empty.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
-pub struct ItemWaveEState {
+pub struct MantaState {
     #[state_hash(ext = 0xbe)]
-    pub manta_splits: Vec<MantaSplit>,
+    pub splits: Vec<MantaSplit>,
     #[state_hash(ext = 0xbf)]
-    pub manta_illusions: Vec<MantaIllusion>,
+    pub illusions: Vec<MantaIllusion>,
+}
+
+/// Active Meteor Hammer / Starforge ground channels. Emits zero bytes to `StateHash` when empty.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
+pub struct MeteorChannelState {
     #[state_hash(ext = 0xc0)]
-    pub channeling_meteors: Vec<ChannelingMeteor>,
+    pub channeling: Vec<ChannelingMeteor>,
+}
+
+/// Item reactive proc counters (Aeon Disk escalating cooldown procs, Mjollnir Static Charge draws).
+/// Emits zero bytes to `StateHash` when empty.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
+pub struct ItemProcCounterState {
     #[state_hash(ext = 0xc3)]
     pub aeon_procs: Vec<AeonProcCount>,
     /// Holders rolled in the latest tick with a Static Charge roll; older ticks are dropped.

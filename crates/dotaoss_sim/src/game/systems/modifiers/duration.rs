@@ -102,7 +102,7 @@ impl World {
             .and_then(|s| self.stats.get(s))
             .map_or(0, |st| st.debuff_amp_pct);
         if self.is_reflecting_cast() && source != Some(on) {
-            amp += i32::from(self.item_wave_c.reflect_debuff_amp_pct);
+            amp += i32::from(self.cast_tracking.reflect_debuff_amp_pct);
         }
         let terror = source
             .filter(|&source| source != on)

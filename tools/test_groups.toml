@@ -382,6 +382,7 @@ also_paths = [
     "crates/dotaoss_sim/src/game/systems/hitting.rs",
     "crates/dotaoss_sim/src/game/systems/hooks.rs",
     "crates/dotaoss_sim/src/game/systems/item_runtime/spell_shields.rs",
+    "crates/dotaoss_sim/src/game/systems/item_runtime/state.rs",
     "crates/dotaoss_sim/src/game/systems/spell.rs",
     "crates/dotaoss_sim/src/game/systems/stats/tests.rs",
     "crates/dotaoss_sim/src/game/systems/target.rs",

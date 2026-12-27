@@ -125,12 +125,12 @@ fn reset_hero_cleans_up_death_ward_exorcism_static_link_manta_and_armlet() {
         "Armlet Unholy Strength must be active before ResetHero"
     );
     assert!(
-        !fx.world.item_wave_e.manta_splits.is_empty(),
+        !fx.world.manta.splits.is_empty(),
         "Manta 3-tick split must be pending before ResetHero"
     );
     issue_cheat(&mut fx, 0, Cheat::ResetHero);
     assert!(
-        fx.world.item_wave_e.manta_splits.is_empty(),
+        fx.world.manta.splits.is_empty(),
         "ResetHero must cancel pending Manta splits"
     );
     assert!(
@@ -142,7 +142,7 @@ fn reset_hero_cleans_up_death_ward_exorcism_static_link_manta_and_armlet() {
     );
     fx.step(5);
     assert!(
-        fx.world.item_wave_e.manta_illusions.is_empty(),
+        fx.world.manta.illusions.is_empty(),
         "Cancelled Manta split must not spawn illusions after ResetHero"
     );
 }
@@ -250,7 +250,7 @@ fn aegis_reincarnation_terminates_death_ward_resets_armlet_and_cancels_manta_spl
     );
     fx2.step(1);
     assert!(
-        !fx2.world.item_wave_e.manta_splits.is_empty(),
+        !fx2.world.manta.splits.is_empty(),
         "Manta split must be pending before reincarnation"
     );
     assert!(
@@ -258,7 +258,7 @@ fn aegis_reincarnation_terminates_death_ward_resets_armlet_and_cancels_manta_spl
         "Aegis must trigger reincarnation during Manta split"
     );
     assert!(
-        fx2.world.item_wave_e.manta_splits.is_empty(),
+        fx2.world.manta.splits.is_empty(),
         "Aegis reincarnation must cancel pending Manta split"
     );
     assert!(
@@ -267,7 +267,7 @@ fn aegis_reincarnation_terminates_death_ward_resets_armlet_and_cancels_manta_spl
     );
     fx2.step(10);
     assert!(
-        fx2.world.item_wave_e.manta_illusions.is_empty(),
+        fx2.world.manta.illusions.is_empty(),
         "No Manta illusions may spawn during Aegis reincarnation"
     );
     let _ = manta_slot;
@@ -288,9 +288,9 @@ fn refresh_resets_internal_cooldowns_and_charges() {
     }
 
     // Seed internal cooldowns & charges across all tracked hero/item systems.
-    fx.world.item_wave_c.echo_cooldowns.push((fx.hero, 150));
+    fx.world.item_zones.echo_cooldowns.push((fx.hero, 150));
     fx.world
-        .item_wave_c
+        .item_zones
         .spell_proc_cooldowns
         .push((fx.hero, 180, 90));
     fx.world.razor.storm_surge_cds.push(StormSurgeCooldown {
@@ -337,8 +337,8 @@ fn refresh_resets_internal_cooldowns_and_charges() {
         },
     );
 
-    assert!(fx.world.item_wave_c.echo_cooldowns.is_empty());
-    assert!(fx.world.item_wave_c.spell_proc_cooldowns.is_empty());
+    assert!(fx.world.item_zones.echo_cooldowns.is_empty());
+    assert!(fx.world.item_zones.spell_proc_cooldowns.is_empty());
     let midas_after = fx.world.inventory.get(fx.hero).unwrap().slots[midas_slot]
         .as_ref()
         .unwrap();
@@ -583,7 +583,7 @@ fn assert_dust_and_fow_viewer_caps() {
         fx.step(1);
     }
     assert!(
-        fx.world.item_wave_c.dust_zones.len() <= MAX_DUST_ZONES,
+        fx.world.item_zones.dust_zones.len() <= MAX_DUST_ZONES,
         "dust_zones must be capped at {MAX_DUST_ZONES}"
     );
     assert!(
