@@ -799,7 +799,7 @@ pub(crate) fn imported_table(text: &str) -> Table {
 }
 
 /// Every generated hero table and the shared talents table.
-fn generated_tables() -> Vec<PathBuf> {
+pub(crate) fn generated_tables() -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = crate::HEROES
         .iter()
         .map(|&(_, dir)| crate::hero_data_path(dir))
@@ -889,8 +889,17 @@ fn hand_source(path: &Path, overrides: &BTreeMap<PathBuf, String>) -> String {
     })
 }
 
+pub(crate) fn load_ids() -> id_codegen::Ids {
+    let registry = repo().join("crates/dotaoss_proto");
+    let ledger =
+        std::fs::read_to_string(registry.join(id_codegen::REGISTRY)).expect("wire ID registry");
+    let names =
+        std::fs::read_to_string(registry.join(id_codegen::RUST_NAMES)).expect("Rust ID names");
+    id_codegen::parse(&ledger, &names).expect("valid ID registry")
+}
+
 // Attribute generated declarations to the same Rust module as their include.
-fn expand_hero_source(
+pub(crate) fn expand_hero_source(
     path: &Path,
     source: String,
     heroes: &Path,

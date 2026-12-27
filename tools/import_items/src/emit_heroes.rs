@@ -275,7 +275,11 @@ fn write_hero(out: &mut String, hero: &Hero) -> Result<(), String> {
         let _ = writeln!(out, "        {field}: {number},");
     }
     if hero.attack_range_buffer != 0 {
-        let _ = writeln!(out, "        attack_range_buffer: {},", hero.attack_range_buffer);
+        let _ = writeln!(
+            out,
+            "        attack_range_buffer: {},",
+            hero.attack_range_buffer
+        );
     }
     out.push_str("    }\n");
     if !hero.roles.is_empty() {

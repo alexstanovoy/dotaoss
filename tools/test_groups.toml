@@ -175,7 +175,7 @@ name = "import_items"
 about = "the item and hero importer: its own checks, and that the committed item and hero tables are what a Dota 2 install gives"
 # the files it reads: the item table it writes and checks, and the ids it registers items under; the script that runs it;
 # the hand sources its coverage gate scans for the values a rule reads
-also_paths = ["crates/dotaoss_core/generated_include.rs", "crates/dotaoss_core/hero_codegen.rs", "crates/dotaoss_data/hero_codegen.rs", "crates/dotaoss_proto/id_codegen.rs", "crates/dotaoss_proto/registry/rust-names.txt", "crates/dotaoss_world/src/**", "crates/dotaoss_server/src/**", "crates/dotaoss_client/src/**", "crates/dotaoss_core/src/**", "crates/dotaoss_data/src/**", "crates/dotaoss_dem_convert/src/valve_heroes.rs", "crates/dotaoss_dem_convert/src/valve_items.rs", "tools/patch_move.sh", "crates/dotaoss_proto/registry/ids.txt"]
+also_paths = ["crates/dotaoss_core/generated_include.rs", "crates/dotaoss_core/hero_codegen.rs", "crates/dotaoss_data/hero_codegen.rs", "crates/dotaoss_proto/id_codegen.rs", "crates/dotaoss_proto/registry/rust-names.txt", "crates/dotaoss_world/src/**", "crates/dotaoss_server/src/**", "crates/dotaoss_client/src/**", "crates/dotaoss_core/src/**", "crates/dotaoss_data/src/**", "crates/dotaoss_bot/src/**", "crates/dotaoss_bot_sdk/src/**", "crates/dotaoss_lua/src/**", "crates/dotaoss_dem_convert/src/**", "tools/patch_move.sh", "crates/dotaoss_proto/registry/ids.txt"]
 tests = [{ crate = "import_items", args = ["--include-ignored"] }]
 
 [[group]]

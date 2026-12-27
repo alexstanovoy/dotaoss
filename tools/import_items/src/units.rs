@@ -371,7 +371,10 @@ fn write_unit_def(
         let _ = writeln!(out, "    max_mana: {max_mana},");
     }
     if hp_regen_milli != 0 {
-        let _ = writeln!(out, "    hp_regen: PerSecond::from_milli({hp_regen_milli}),");
+        let _ = writeln!(
+            out,
+            "    hp_regen: PerSecond::from_milli({hp_regen_milli}),"
+        );
     }
     if mana_regen_milli != 0 {
         let _ = writeln!(

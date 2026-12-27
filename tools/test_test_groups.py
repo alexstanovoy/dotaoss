@@ -301,7 +301,7 @@ class PlanCommand(unittest.TestCase):
     def test_consumers_is_the_default_and_adds_all_that_builds_on_the_change(self):
         lines = self.lines("--consumers")
         self.assertEqual(lines, self.lines())
-        self.assertEqual(lines[:-1], ["reach consumers", "groups lua gym game_determinism", "crates dotaoss_gym dotaoss_lua", "fuzz 1"])
+        self.assertEqual(lines[:-1], ["reach consumers", "groups lua gym import_items game_determinism", "crates dotaoss_gym dotaoss_lua", "fuzz 1"])
         self.assertRegex(lines[-1], r"^scope consumers-[0-9a-f]{16}$")
 
     def test_a_file_that_forces_everything_is_named(self):

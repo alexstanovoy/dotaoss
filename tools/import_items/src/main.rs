@@ -1,8 +1,8 @@
 //! `import_items`: writes `crates/dotaoss_data/src/items.rs` from the `scripts/npc/items.txt`
 //! of a local Dota 2 install, for every item the id registry names,
-//! `crates/dotaoss_data/src/heroes/*/data.rs` from the hero scripts, for every hero of [`HEROES`], and
-//! `crates/dotaoss_data/src/neutral_data.rs` from the unit and ability scripts, for every neutral kind
-//! of the id registry but Roshan (whose rows `boss.rs` writes). A
+//! `crates/dotaoss_data/src/heroes/<hero>/data.rs` from the hero scripts, for every hero of
+//! `HEROES`, and `crates/dotaoss_data/src/neutral_data.rs` from the unit and ability scripts,
+//! for every neutral kind of the id registry but Roshan (whose rows `boss.rs` writes). A
 //! development tool, never a build step: the tables it writes are committed, hold numbers and
 //! Dota's internal names only, and name the client build they were read from.
 //!
@@ -43,6 +43,8 @@ mod units;
 mod value_policy;
 #[cfg(test)]
 mod wiring;
+#[cfg(test)]
+mod wiring_all_tables;
 #[cfg(test)]
 mod wiring_tables;
 
