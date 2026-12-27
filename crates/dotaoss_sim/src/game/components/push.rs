@@ -342,6 +342,72 @@ impl Push {
             raw: raw.clamp(0, i32::MAX.into()) as i32,
         }
     }
+
+    /// Projects this push controller onto the shared two-axis [`dotaoss_core::ForcedMotion`]
+    /// seam without altering storage layout or state-hash bytes.
+    pub fn to_forced_motion(self, now: dotaoss_proto::Tick) -> dotaoss_core::ForcedMotion {
+        use dotaoss_core::{Along, ForcedMotion, Path};
+        use dotaoss_proto::{Tick, Ticks};
+        match self.phase {
+            PushPhase::Ground => ForcedMotion::empty().with_plane(Along::new(
+                Path::Line { aim: self.aim },
+                now,
+                Ticks::ZERO,
+                self.speed,
+            )),
+            PushPhase::Follow { anchor, gap, .. } => ForcedMotion::empty().with_plane(Along::new(
+                Path::Follow {
+                    anchor: crate::game::wire_id(anchor),
+                    gap,
+                },
+                now,
+                Ticks::ZERO,
+                self.speed,
+            )),
+            PushPhase::Arc {
+                from,
+                started,
+                duration,
+                height,
+                ..
+            } => {
+                let along = Along::new(
+                    Path::Arc { from },
+                    Tick::new(started),
+                    Ticks::new(duration),
+                    self.speed,
+                );
+                if height > 0 {
+                    ForcedMotion {
+                        plane: Some(along),
+                        height: Some(along),
+                    }
+                } else {
+                    ForcedMotion::empty().with_plane(along)
+                }
+            }
+            PushPhase::Grip { started, .. } => ForcedMotion::empty().with_plane(Along::new(
+                Path::Carried {
+                    by: crate::game::wire_id(self.source),
+                    offset: Vec2::ZERO,
+                },
+                Tick::new(started),
+                Ticks::ZERO,
+                Fixed::ZERO,
+            )),
+            PushPhase::ReboundDash { anchor, offset, .. } => {
+                ForcedMotion::empty().with_plane(Along::new(
+                    Path::Carried {
+                        by: crate::game::wire_id(anchor),
+                        offset,
+                    },
+                    now,
+                    Ticks::ZERO,
+                    self.speed,
+                ))
+            }
+        }
+    }
 }
 // A landing that is not a leap's hashes as one before the field was.
 impl StateHash for dotaoss_core::DamageGrowth {

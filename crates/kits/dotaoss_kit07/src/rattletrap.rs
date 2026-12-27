@@ -473,12 +473,19 @@ impl World {
             ) else {
                 return true;
             };
-            let step = per_tick(stats.move_speed);
-            if step > Fixed::ZERO {
-                let next = clamp_to_map(point_ahead(tf.pos, tf.facing, step));
-                if let Some(transform) = self.transform.get_mut(unit) {
-                    transform.step_to(next);
-                }
+            let along = dotaoss_core::Along::new(
+                dotaoss_core::Path::Steered {
+                    turn_rate: Angle { brads: 0 },
+                },
+                dotaoss_proto::Tick::new(self.tick),
+                dotaoss_proto::Ticks::new(jetpack.until.saturating_sub(self.tick)),
+                stats.move_speed,
+            );
+            let next = self.step_along(unit, tf.pos, along);
+            if next != tf.pos
+                && let Some(transform) = self.transform.get_mut(unit)
+            {
+                transform.step_to(next);
             }
             true
         });

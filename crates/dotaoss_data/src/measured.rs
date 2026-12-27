@@ -131,6 +131,59 @@ measured! {
     pub DEFAULT_HERO_ATTR_GAIN: (Dec, Dec, Dec) = (Dec::of("2.0"), Dec::of("2.8"), Dec::of("1.8")),
     live = "crates/dotaoss_scenarios/tests/combat/modifiers_and_stats.rs",
 }
+measured! {
+    /// Measured peak height of Scepter Enchant Totem leap (`607.5` units, build 7029).
+    pub ENCHANT_TOTEM_FLIGHT_PEAK: Fixed = fixed(Dec::of("607.5")),
+    live = "crates/dotaoss_scenarios/tests/heroes/earthshaker.rs::earthshaker_enchant_totem_scepter_self_cast_leap_and_cleave",
+}
+
+measured! {
+    /// Measured peak height of Slark Pounce (`164` units, build 7029).
+    pub POUNCE_FLIGHT_PEAK: Fixed = fixed(Dec::of("164")),
+    live = "crates/dotaoss_scenarios/tests/heroes/slark/pounce.rs::pounce_rank_sweep_mana_cd_leash_duration_and_essence_shift_stacks",
+}
+
+measured! {
+    /// Measured peak height of Mirana Leap (`186.7` units, build 7029).
+    pub LEAP_FLIGHT_PEAK: Fixed = fixed(Dec::of("186.7")),
+    live = "crates/dotaoss_scenarios/tests/heroes/mirana/leap_and_moonlight.rs::mirana_leap_all_ranks_distance_ms_and_charges",
+}
+
+measured! {
+    /// Measured peak height of Techies Blast Off! (`281` units, build 7029).
+    pub BLAST_OFF_FLIGHT_PEAK: Fixed = fixed(Dec::of("281")),
+    live = "crates/dotaoss_scenarios/tests/heroes/techies/mod.rs::techies_blast_off_ranks_leap_root_bkb_tp_and_talents",
+}
+
+measured! {
+    /// Measured peak height of Tiny Toss (`604` units, build 7029).
+    pub TINY_TOSS_FLIGHT_PEAK: Fixed = fixed(Dec::of("604")),
+    live = "crates/dotaoss_scenarios/tests/heroes/tiny/avalanche_toss.rs::toss_rank_sweep_grow_scaling_airtime_and_kaya",
+}
+
+measured! {
+    /// Measured peak height of Snapfire Firesnap Cookie (`257` units, build 7029).
+    pub FIRESNAP_COOKIE_FLIGHT_PEAK: Fixed = fixed(Dec::of("257")),
+    live = "crates/dotaoss_scenarios/tests/heroes/snapfire/mod.rs::snapfire_firesnap_cookie_hop_lands_at_kv_425u_distance",
+}
+
+measured! {
+    /// Measured distance divisor for Monkey King Tree Dance jump height (`distance / 3`, build 7029).
+    pub TREE_DANCE_FLIGHT_DIVISOR: u8 = 3,
+    live = "crates/dotaoss_scenarios/tests/heroes/monkey_king/tree_dance_primal_spring.rs::monkey_king_tree_dance_leap_interrupted_by_root_hex_and_banish",
+}
+
+measured! {
+    /// Measured maximum peak height for Monkey King Tree Dance (`200` units, build 7029).
+    pub TREE_DANCE_FLIGHT_MAX_HEIGHT: i32 = 200,
+    live = "crates/dotaoss_scenarios/tests/heroes/monkey_king/tree_dance_primal_spring.rs::monkey_king_tree_dance_leap_interrupted_by_root_hex_and_banish",
+}
+
+measured! {
+    /// Measured peak height of Pangolier Shield Crash (`250` units, build 7029).
+    pub SHIELD_CRASH_FLIGHT_PEAK: Fixed = fixed(Dec::of("250")),
+    live = "crates/dotaoss_scenarios/tests/heroes/pangolier/mod.rs::pangolier_shield_crash_rank_sweep_barrier_dispel_talents_gleipnir_and_scepter",
+}
 
 /// Compile-time parity check matching `turn_rate_brads(2.5) == turn_rate_brads(1.0)` (capped at 1.0).
 const _: () = {

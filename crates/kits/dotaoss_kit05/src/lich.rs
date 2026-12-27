@@ -3,9 +3,7 @@ use dotaoss_core::heroes::lich::data::{
     LICH_CHAIN_FROST_V, LICH_DEATH_CHARGE_V, LICH_FROST_NOVA_V, LICH_FROST_SHIELD_V,
     LICH_ICE_SPIRE_V, LICH_SINISTER_GAZE_V,
 };
-use dotaoss_core::{
-    ModFlags, ModifierKind, facing_towards, isqrt64, move_towards, per_tick, rules,
-};
+use dotaoss_core::{ModFlags, ModifierKind, facing_towards, isqrt64, rules};
 use dotaoss_proto::{
     AbilityId, DamageKind, EffectId, Fixed, Inflictor, Period, Target, UnitKind, Vec2,
 };
@@ -252,11 +250,15 @@ impl World {
                 continue;
             }
             if let Some(vpos) = self.pos(v) {
-                let next = if pull_speed > 0 {
-                    move_towards(vpos, cpos, per_tick(Fixed::from_int(pull_speed)))
-                } else {
-                    vpos
-                };
+                let along = dotaoss_core::Along::new(
+                    dotaoss_core::Path::Chase {
+                        target: wire_id(caster),
+                    },
+                    dotaoss_proto::Tick::new(self.tick),
+                    dotaoss_proto::Ticks::new(left),
+                    Fixed::from_int(pull_speed.max(0)),
+                );
+                let next = self.step_along(v, vpos, along);
                 if let Some(tr) = self.transform.get_mut(v) {
                     if vpos != cpos {
                         tr.facing = facing_towards(vpos, cpos);

@@ -5,8 +5,8 @@ use dotaoss_core::heroes::dark_seer::data::{
 };
 use dotaoss_core::heroes::dark_seer::{SURGE_TRAIL_LINGER, SURGE_TRAIL_STEP};
 use dotaoss_core::{
-    ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, isqrt64, move_towards,
-    percent_to_bp, rules, segment_distance_squared,
+    ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, isqrt64, percent_to_bp, rules,
+    segment_distance_squared,
 };
 use dotaoss_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Vec2,
@@ -455,13 +455,17 @@ impl World {
                 continue;
             }
             if let Some(pos) = self.pos(pull.victim) {
-                let delta = pull.center - pos;
-                let dist = isqrt64(delta.length_squared());
-                let step_raw = (dist / i64::from(pull.remaining_ticks)).max(0) as i32;
-                let next = if pull.remaining_ticks == 1 || step_raw <= 0 {
+                let along = dotaoss_core::Along::new(
+                    dotaoss_core::Path::Line { aim: pull.center },
+                    dotaoss_proto::Tick::new(self.tick),
+                    dotaoss_proto::Ticks::new(u32::from(pull.remaining_ticks)),
+                    Fixed::ZERO,
+                );
+                let step = self.step_along(pull.victim, pos, along);
+                let next = if pull.remaining_ticks == 1 || step == pull.center {
                     self.resolve_landing_for(pull.victim, pull.center).at
                 } else {
-                    clamp_to_map(move_towards(pos, pull.center, Fixed { raw: step_raw }))
+                    step
                 };
                 if let Some(t) = self.transform.get_mut(pull.victim) {
                     t.step_to(next);

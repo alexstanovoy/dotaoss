@@ -610,17 +610,22 @@ impl World {
                 finished.push(caster);
                 continue;
             }
-            let brads = ((u32::from(elapsed) * 65536) / u32::from(total.max(1))) as u16;
-            let trig = point_ahead(Vec2::ZERO, Angle { brads }, Fixed::from_int(1000));
-            let f_num = 1000 - trig.x.to_int();
-            let s_num = trig.y.to_int();
-            let nx = origin.x.to_int()
-                + (axis.x.to_int() * f_num) / 2000
-                + (perp.x.to_int() * s_num) / 1000;
-            let ny = origin.y.to_int()
-                + (axis.y.to_int() * f_num) / 2000
-                + (perp.y.to_int() * s_num) / 1000;
-            let next_pos = Vec2::from_ints(nx, ny);
+            let centre = Vec2::from_ints(
+                origin.x.to_int() + axis.x.to_int() / 2,
+                origin.y.to_int() + axis.y.to_int() / 2,
+            );
+            let along = dotaoss_core::Along::new(
+                dotaoss_core::Path::Orbit {
+                    centre,
+                    turn_rate: Angle {
+                        brads: (65536 / u32::from(total.max(1))) as u16,
+                    },
+                },
+                dotaoss_proto::Tick::new(self.tick.saturating_sub(u32::from(elapsed))),
+                dotaoss_proto::Ticks::new(u32::from(total.max(1))),
+                Fixed::ZERO,
+            );
+            let next_pos = self.step_orbit_ellipse(along, origin, axis, perp, elapsed);
             let prev_pos = self.pos(caster).unwrap_or(origin);
             if let Some(tr) = self.transform.get_mut(caster) {
                 tr.step_to(next_pos);

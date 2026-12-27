@@ -5,8 +5,8 @@ use dotaoss_core::heroes::centaur::data::{
 };
 use dotaoss_core::heroes::centaur::stats::CartForm;
 use dotaoss_core::{
-    Damage, Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map,
-    percent_to_bp, point_ahead, rules,
+    Damage, Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, StatDelta, percent_to_bp,
+    point_ahead, rules,
 };
 use dotaoss_proto::RelocationCause;
 use dotaoss_proto::{
@@ -493,7 +493,21 @@ impl World {
         let back = Angle {
             brads: dt.facing.brads.wrapping_add(32_768),
         };
-        let pos = clamp_to_map(point_ahead(dt.pos, back, rules::units(CART_TRAIL_OFFSET)));
+        let offset = point_ahead(
+            dotaoss_proto::Vec2::ZERO,
+            back,
+            rules::units(CART_TRAIL_OFFSET),
+        );
+        let along = dotaoss_core::Along::new(
+            dotaoss_core::Path::Carried {
+                by: dotaoss_sim::game::wire_id(driver),
+                offset,
+            },
+            dotaoss_proto::Tick::new(self.tick),
+            dotaoss_proto::Ticks::ZERO,
+            Fixed::ZERO,
+        );
+        let pos = self.step_along(passenger, dt.pos, along);
         if joining {
             self.place_unit(passenger, pos, RelocationCause::Forced);
         } else if let Some(pt) = self.transform.get_mut(passenger) {
