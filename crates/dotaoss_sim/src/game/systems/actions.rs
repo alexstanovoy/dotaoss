@@ -557,7 +557,8 @@ impl World {
                     takes_bonus: false,
                     buffer: rules::CAST_RANGE_MOTION_BUFFER,
                 };
-                dotaoss_core::cast_reach(row, 0, self.cast_hulls(entity, pending, on))
+                // Fleeing-target chase lead stays 0 here until chase-reach behaviour flips on.
+                dotaoss_core::cast_reach_with_lead(row, 0, self.cast_hulls(entity, pending, on), 0)
                     .map_or(range, |reach| reach.begins.to_int())
             }
             _ => range,

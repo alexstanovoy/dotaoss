@@ -50,6 +50,8 @@ fn tree_outlasts_push(walled: bool) -> bool {
         effect: None,
         kind: PushKind::Displace,
         phase: PushPhase::Ground,
+        began: 0,
+        lasts: 0,
     };
     f.world.push.insert(hero, push);
     let landed = f.world.finish_push_position(hero, aim);

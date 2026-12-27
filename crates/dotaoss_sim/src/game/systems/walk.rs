@@ -843,10 +843,9 @@ impl World {
                 .is_some_and(|goal| goal.within(at, rules::units(rules::REPATH_DRIFT)))
         };
         let walks_off = || {
-            self.motion.get(target).is_some_and(|motion| {
-                let along = |step: Fixed, way: Fixed| i64::from(step.raw) * i64::from(way.raw);
-                along(motion.delta.x, at.x - from.x) + along(motion.delta.y, at.y - from.y) > 0
-            })
+            self.motion
+                .get(target)
+                .is_some_and(|motion| dotaoss_core::away(motion.delta, at - from))
         };
         stepping && bound_for_it() && !walks_off()
     }

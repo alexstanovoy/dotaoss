@@ -57,6 +57,24 @@ pub fn cast_reach(row: Reach, bonus: i32, target_hull: Fixed) -> Option<CastReac
     })
 }
 
+/// Shared cast-reach formula for world admission, view projection, converter, and bots,
+/// adding [`runner_lead`] when a target is running away at `fleeing_speed` units/s.
+///
+/// Returns `None` for [`Reach::Global`].
+#[must_use]
+pub fn cast_reach_with_lead(
+    row: Reach,
+    bonus: i32,
+    target_hull: Fixed,
+    fleeing_speed: i32,
+) -> Option<CastReach> {
+    let lead = Fixed::from_int(runner_lead(fleeing_speed));
+    cast_reach(row, bonus, target_hull).map(|reach| CastReach {
+        begins: reach.begins + lead,
+        finishes: reach.finishes + lead,
+    })
+}
+
 /// Extra reach granted against a target running away, in whole world units.
 /// Zero at or below 133 units/s; otherwise `(3/4 * speed - 100)` clamped to `24..=150`.
 #[must_use]
@@ -78,10 +96,13 @@ pub const fn runner_lead(speed: i32) -> i32 {
     }
 }
 
-/// Whether `step` moves away from the caster along the `from_caster` displacement vector.
+/// Whether `step` moves away from the caster along the `from_caster` displacement vector,
+/// evaluated in exact widened `i64` fixed-point raw coordinates.
 #[must_use]
 pub fn away(step: Vec2, from_caster: Vec2) -> bool {
-    (step.x * from_caster.x + step.y * from_caster.y) > Fixed::ZERO
+    i64::from(step.x.raw) * i64::from(from_caster.x.raw)
+        + i64::from(step.y.raw) * i64::from(from_caster.y.raw)
+        > 0
 }
 
 /// What a cast is to the rules that watch casts.

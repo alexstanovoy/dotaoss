@@ -136,103 +136,98 @@ measured! {
     /// Moving-target cast-reach lead law measured on build 7029: zero lead at or below
     /// `min_speed`, otherwise `(speed * num / den - offset)` clamped to `floor..=cap`.
     pub RUNNER_LEAD_ZERO: i32 = 0,
-    live = "crates/dotaoss_scenarios/tests/heroes/dazzle/poison_touch.rs::dazzle_poison_touch_cast_range_boundaries_and_aether_lens",
+    live = "crates/dotaoss_scenarios/tests/heroes/axe/culling_blade.rs::culling_blade_begins_from_further_off_a_target_who_runs_away",
 }
 
 measured! {
     /// Speed threshold (units/s) at or below which a running target receives no cast-reach lead.
     pub RUNNER_LEAD_MIN_SPEED: i32 = 133,
-    live = "crates/dotaoss_scenarios/tests/heroes/dazzle/poison_touch.rs::dazzle_poison_touch_cast_range_boundaries_and_aether_lens",
+    live = "crates/dotaoss_scenarios/tests/heroes/axe/culling_blade.rs::culling_blade_begins_from_further_off_a_target_who_runs_away",
 }
 
 measured! {
     /// Numerator of the `3/4` runner-lead slope measured on build 7029.
     pub RUNNER_LEAD_NUM: i32 = 3,
-    live = "crates/dotaoss_scenarios/tests/heroes/dazzle/poison_touch.rs::dazzle_poison_touch_cast_range_boundaries_and_aether_lens",
+    live = "crates/dotaoss_scenarios/tests/heroes/axe/culling_blade.rs::culling_blade_begins_from_further_off_a_target_who_runs_away",
 }
 
 measured! {
     /// Denominator of the `3/4` runner-lead slope measured on build 7029.
     pub RUNNER_LEAD_DEN: i32 = 4,
-    live = "crates/dotaoss_scenarios/tests/heroes/dazzle/poison_touch.rs::dazzle_poison_touch_cast_range_boundaries_and_aether_lens",
+    live = "crates/dotaoss_scenarios/tests/heroes/axe/culling_blade.rs::culling_blade_begins_from_further_off_a_target_who_runs_away",
 }
 
 measured! {
     /// Constant intercept subtracted in `(speed * 3 / 4 - 100)` for runner lead on build 7029.
     pub RUNNER_LEAD_OFFSET: i32 = 100,
-    live = "crates/dotaoss_scenarios/tests/heroes/dazzle/poison_touch.rs::dazzle_poison_touch_cast_range_boundaries_and_aether_lens",
+    live = "crates/dotaoss_scenarios/tests/heroes/axe/culling_blade.rs::culling_blade_begins_from_further_off_a_target_who_runs_away",
 }
 
 measured! {
     /// Minimum non-zero runner lead (units) above the speed threshold on build 7029.
     pub RUNNER_LEAD_FLOOR: i32 = 24,
-    live = "crates/dotaoss_scenarios/tests/heroes/dazzle/poison_touch.rs::dazzle_poison_touch_cast_range_boundaries_and_aether_lens",
+    live = "crates/dotaoss_scenarios/tests/heroes/axe/culling_blade.rs::culling_blade_begins_from_further_off_a_target_who_runs_away",
 }
 
 measured! {
     /// Maximum runner lead (units) on build 7029.
     pub RUNNER_LEAD_CAP: i32 = 150,
-    live = "crates/dotaoss_scenarios/tests/heroes/dazzle/poison_touch.rs::dazzle_poison_touch_cast_range_boundaries_and_aether_lens",
+    live = "crates/dotaoss_scenarios/tests/heroes/axe/culling_blade.rs::culling_blade_begins_from_further_off_a_target_who_runs_away",
 }
 
 measured! {
-    /// Primary ability-bar button slots (`Q/W/E/D/F/R`) on the hero HUD panel.
+    /// Primary ability-bar button slots (`Q/W/E/D/F/R`) on the hero HUD panel (6 visible buttons).
     pub ABILITY_BAR_PRIMARY_SLOTS: usize = 6,
-    live = "crates/dotaoss_scenarios/tests/heroes/techies/dotaoss_only.rs::techies_shard_ability_bar_order_and_focused_detonate_swap",
+    live = "crates/dotaoss_scenarios/tests/heroes/dragon_knight/dotaoss_only.rs::fireball_is_hidden_on_the_bar_before_shard",
 }
 
 measured! {
     /// Measured peak height of Scepter Enchant Totem leap (`607.5` units, build 7029).
     pub ENCHANT_TOTEM_FLIGHT_PEAK: Fixed = fixed(Dec::of("607.5")),
-    live = "crates/dotaoss_scenarios/tests/heroes/earthshaker.rs::earthshaker_enchant_totem_scepter_self_cast_leap_and_cleave",
+    live = "crates/dotaoss_scenarios/tests/interactions/leaps_and_interrupts.rs::earthshaker_scepter_totem_peak_height_is_about_608_not_950",
 }
 
 measured! {
     /// Measured peak height of Slark Pounce (`164` units, build 7029).
     pub POUNCE_FLIGHT_PEAK: Fixed = fixed(Dec::of("164")),
-    live = "crates/dotaoss_scenarios/tests/heroes/slark/pounce.rs::pounce_rank_sweep_mana_cd_leash_duration_and_essence_shift_stacks",
+    live = "crates/dotaoss_scenarios/tests/interactions/leaps_and_interrupts.rs::slark_pounce_peak_height_is_about_164_not_125",
 }
 
 measured! {
     /// Measured peak height of Mirana Leap (`186.7` units, build 7029).
     pub LEAP_FLIGHT_PEAK: Fixed = fixed(Dec::of("186.7")),
-    live = "crates/dotaoss_scenarios/tests/heroes/mirana/leap_and_moonlight.rs::mirana_leap_all_ranks_distance_ms_and_charges",
+    live = "crates/dotaoss_scenarios/tests/interactions/leaps_and_interrupts.rs::mirana_leap_techies_blast_off_and_shield_crash_report_airborne_heights",
 }
 
 measured! {
     /// Measured peak height of Techies Blast Off! (`281` units, build 7029).
     pub BLAST_OFF_FLIGHT_PEAK: Fixed = fixed(Dec::of("281")),
-    live = "crates/dotaoss_scenarios/tests/heroes/techies/mod.rs::techies_blast_off_ranks_leap_root_bkb_tp_and_talents",
+    live = "crates/dotaoss_scenarios/tests/interactions/leaps_and_interrupts.rs::mirana_leap_techies_blast_off_and_shield_crash_report_airborne_heights",
 }
 
 measured! {
     /// Measured peak height of Tiny Toss (`604` units, build 7029).
     pub TINY_TOSS_FLIGHT_PEAK: Fixed = fixed(Dec::of("604")),
-    live = "crates/dotaoss_scenarios/tests/heroes/tiny/avalanche_toss.rs::toss_rank_sweep_grow_scaling_airtime_and_kaya",
-}
-
-measured! {
-    /// Measured peak height of Snapfire Firesnap Cookie (`257` units, build 7029).
-    pub FIRESNAP_COOKIE_FLIGHT_PEAK: Fixed = fixed(Dec::of("257")),
-    live = "crates/dotaoss_scenarios/tests/heroes/snapfire/mod.rs::snapfire_firesnap_cookie_hop_lands_at_kv_425u_distance",
+    live = "crates/dotaoss_scenarios/tests/interactions/dotaoss_only.rs::a_tossed_hero_is_told_as_airborne",
 }
 
 measured! {
     /// Measured distance divisor for Monkey King Tree Dance jump height (`distance / 3`, build 7029).
     pub TREE_DANCE_FLIGHT_DIVISOR: u8 = 3,
-    live = "crates/dotaoss_scenarios/tests/heroes/monkey_king/tree_dance_primal_spring.rs::monkey_king_tree_dance_leap_interrupted_by_root_hex_and_banish",
+    live = "crates/dotaoss_scenarios/tests/interactions/leaps_and_interrupts.rs::monkey_king_tree_dance_leap_height_scales_with_distance_up_to_200",
 }
 
 measured! {
     /// Measured maximum peak height for Monkey King Tree Dance (`200` units, build 7029).
     pub TREE_DANCE_FLIGHT_MAX_HEIGHT: i32 = 200,
-    live = "crates/dotaoss_scenarios/tests/heroes/monkey_king/tree_dance_primal_spring.rs::monkey_king_tree_dance_leap_interrupted_by_root_hex_and_banish",
+    live = "crates/dotaoss_scenarios/tests/interactions/leaps_and_interrupts.rs::monkey_king_tree_dance_leap_height_scales_with_distance_up_to_200",
 }
 
 measured! {
-    /// Measured peak height of Pangolier Shield Crash (`250` units, build 7029).
+    /// Measured peak height of Pangolier Shield Crash (`250` units, build 7029; ball-form `350`
+    /// comes from VPK `PANGOLIER_SHIELD_CRASH_V.jump_height_gyroshell`).
     pub SHIELD_CRASH_FLIGHT_PEAK: Fixed = fixed(Dec::of("250")),
-    live = "crates/dotaoss_scenarios/tests/heroes/pangolier/mod.rs::pangolier_shield_crash_rank_sweep_barrier_dispel_talents_gleipnir_and_scepter",
+    live = "crates/dotaoss_scenarios/tests/interactions/leaps_and_interrupts.rs::mirana_leap_techies_blast_off_and_shield_crash_report_airborne_heights",
 }
 
 /// Compile-time parity check matching `turn_rate_brads(2.5) == turn_rate_brads(1.0)` (capped at 1.0).

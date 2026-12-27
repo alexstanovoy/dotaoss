@@ -281,6 +281,8 @@ fn modifier_state_cache_matches_full_recomputation_across_transitions() {
             landing: None,
         },
         kind: crate::game::PushKind::Carry,
+        began: 0,
+        lasts: 10,
     };
     let push_states = push.states();
     assert!(!push_states.is_empty());

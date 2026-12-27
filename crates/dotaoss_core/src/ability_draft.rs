@@ -306,6 +306,11 @@ pub const fn replacement_action(ability: AbilityId) -> Option<AbilityId> {
 /// ultimate, and a companion that is one (its ultimate's stop, release or cancel) costs no mana.
 #[must_use]
 pub const fn companion_actions(ability: AbilityId) -> &'static [AbilityId] {
+    if let Some(def) = crate::ability_def(ability)
+        && let crate::Recast::SubAbility(sub) = &def.recast
+    {
+        return core::slice::from_ref(sub);
+    }
     match ability {
         AbilityId::FREEZING_FIELD => &[AbilityId::FREEZING_FIELD_STOP],
         AbilityId::NOTHL_PROJECTION => &[AbilityId::NOTHL_PROJECTION_END],
@@ -323,13 +328,11 @@ pub const fn companion_actions(ability: AbilityId) -> &'static [AbilityId] {
         AbilityId::ICE_BLAST => &[AbilityId::ICE_BLAST_RELEASE],
         AbilityId::TINY_TREE_GRAB => &[AbilityId::TINY_TOSS_TREE],
         AbilityId::HOODWINK_SHARPSHOOTER => &[AbilityId::HOODWINK_SHARPSHOOTER_RELEASE],
-        AbilityId::X_MARKS_THE_SPOT => &[AbilityId::KUNKKA_RETURN],
         AbilityId::CHAKRAM => &[AbilityId::RETURN_CHAKRAM],
         AbilityId::JETPACK => &[AbilityId::JETPACK_TOGGLE],
         AbilityId::NIGHTMARE => &[AbilityId::NIGHTMARE_END],
         AbilityId::SHADOW_STEP | AbilityId::HAUNT => &[AbilityId::REALITY],
         AbilityId::PSIONIC_TRAP => &[AbilityId::PSIONIC_TRAP_SPRING],
-        AbilityId::ILLUSORY_ORB => &[AbilityId::ETHEREAL_JAUNT],
         AbilityId::FIRE_REMNANT => &[AbilityId::ACTIVATE_FIRE_REMNANT],
         AbilityId::SUN_RAY => &[AbilityId::SUN_RAY_TOGGLE_MOVE],
         AbilityId::TREE_DANCE => &[AbilityId::PRIMAL_SPRING, AbilityId::PRIMAL_SPRING_EARLY],

@@ -63,6 +63,10 @@ NON_GAMEPLAY_TYPES = frozenset(
         "dotaoss_core::UnitDef",
         "Stats",
         "Self",
+        "StatPanel",
+        "dotaoss_core::StatPanel",
+        "&[FallHook]",
+        "&[dotaoss_sim::game::FallHook]",
     }
 )
 

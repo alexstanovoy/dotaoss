@@ -166,7 +166,9 @@ pub use attack_wait::*;
 pub use aura::*;
 pub use buyback::*;
 pub use camp::*;
-pub use cast_plan::{CastReach, Reach as CastReachRule, away, cast_reach, runner_lead};
+pub use cast_plan::{
+    CastReach, Reach as CastReachRule, away, cast_reach, cast_reach_with_lead, runner_lead,
+};
 pub use cast_rule::*;
 pub use catalogue::*;
 pub use cells::*;

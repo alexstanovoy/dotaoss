@@ -944,6 +944,8 @@ fn begin_motion(world: &mut World, on: Entity, aim: Vec2, arc: bool) {
             effect: None,
             phase,
             kind: crate::game::PushKind::Carry,
+            began: 0,
+            lasts: 0,
         },
     );
     world.forget_walk(on);

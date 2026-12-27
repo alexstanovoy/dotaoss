@@ -610,23 +610,14 @@ impl World {
                 finished.push(caster);
                 continue;
             }
-            let centre = Vec2::from_ints(
-                origin.x.to_int() + axis.x.to_int() / 2,
-                origin.y.to_int() + axis.y.to_int() / 2,
-            );
+            let prev_pos = self.pos(caster).unwrap_or(origin);
             let along = dotaoss_core::Along::new(
-                dotaoss_core::Path::Orbit {
-                    centre,
-                    turn_rate: Angle {
-                        brads: (65536 / u32::from(total.max(1))) as u16,
-                    },
-                },
+                dotaoss_core::Path::Orbit { origin, axis, perp },
                 dotaoss_proto::Tick::new(self.tick.saturating_sub(u32::from(elapsed))),
                 dotaoss_proto::Ticks::new(u32::from(total.max(1))),
                 Fixed::ZERO,
             );
-            let next_pos = self.step_orbit_ellipse(along, origin, axis, perp, elapsed);
-            let prev_pos = self.pos(caster).unwrap_or(origin);
+            let next_pos = self.step_along(caster, prev_pos, along);
             if let Some(tr) = self.transform.get_mut(caster) {
                 tr.step_to(next_pos);
                 if next_pos != prev_pos {

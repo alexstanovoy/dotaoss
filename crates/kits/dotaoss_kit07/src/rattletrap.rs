@@ -475,7 +475,10 @@ impl World {
             };
             let along = dotaoss_core::Along::new(
                 dotaoss_core::Path::Steered {
-                    turn_rate: Angle { brads: 0 },
+                    desired: None,
+                    turn_rate: Angle {
+                        brads: stats.turn_rate,
+                    },
                 },
                 dotaoss_proto::Tick::new(self.tick),
                 dotaoss_proto::Ticks::new(jetpack.until.saturating_sub(self.tick)),

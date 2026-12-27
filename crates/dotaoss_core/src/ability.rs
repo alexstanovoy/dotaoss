@@ -638,8 +638,14 @@ const _: () = {
 /// What one ability is, or nothing if no such ability exists or it is
 /// retired.
 #[inline]
-pub fn ability_def(id: AbilityId) -> Option<&'static AbilityDef> {
-    ABILITIES.get(usize::from(id.0)).filter(|def| !def.retired)
+pub const fn ability_def(id: AbilityId) -> Option<&'static AbilityDef> {
+    let AbilityId(raw) = id;
+    let idx = raw as usize;
+    if idx < ABILITIES.len() && !ABILITIES[idx].retired {
+        Some(&ABILITIES[idx])
+    } else {
+        None
+    }
 }
 
 /// Functional courier role of `id`, or `None` for non-courier abilities.

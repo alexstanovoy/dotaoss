@@ -2,10 +2,10 @@
 use crate::engine::{Fnv, Specimen, StateHash, state_hash};
 use crate::game::{CastOrigin, Entity};
 use dotaoss_proto::{
-    AbilityId, DamageKind, EffectId, Fixed, ForcedPhase, ForcedView, Inflictor, Team, Vec2,
+    AbilityId, Angle, DamageKind, EffectId, Fixed, ForcedPhase, ForcedView, Inflictor, Team, Vec2,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub struct Push {
     pub source: Entity,
     pub inflictor: Inflictor,
@@ -15,8 +15,39 @@ pub struct Push {
     pub clear: Vec2,
     pub effect: Option<EffectId>,
     pub phase: PushPhase,
-    #[state_hash(ext = 1, default = PushKind::Carry)]
     pub kind: PushKind,
+    /// Tick when this forced motion began (`0` if unset).
+    pub began: u32,
+    /// Scheduled duration in ticks (`0` for untimed speed-driven motions).
+    pub lasts: u32,
+}
+
+impl StateHash for Push {
+    fn state_hash(&self, h: &mut Fnv) {
+        self.source.state_hash(h);
+        self.inflictor.state_hash(h);
+        self.team.state_hash(h);
+        self.aim.state_hash(h);
+        self.speed.state_hash(h);
+        self.clear.state_hash(h);
+        self.effect.state_hash(h);
+        self.phase.state_hash(h);
+        if self.kind != PushKind::Carry {
+            h.u8(1);
+            self.kind.state_hash(h);
+        }
+        // `Arc` and `Grip` hash their clocks inside `PushPhase`; speed-driven legacy phases
+        // (`Ground`, `Follow`, `ReboundDash`) do not read `began`/`lasts` during stepping.
+        // Clock-driven `Along` phases hash both fields so world fingerprints distinguish them.
+        if matches!(
+            self.phase,
+            PushPhase::Chase { .. } | PushPhase::Steered { .. } | PushPhase::Orbit { .. }
+        ) {
+            h.u8(2);
+            self.began.state_hash(h);
+            self.lasts.state_hash(h);
+        }
+    }
 }
 
 /// Relative precedence of concurrent forced-movement effects on the same unit.
@@ -146,6 +177,18 @@ pub enum PushPhase {
         tree_radius: i32,
         landing: Option<Landing>,
     },
+    Chase {
+        target: Entity,
+    },
+    Steered {
+        desired: Option<Angle>,
+        turn_rate: Angle,
+    },
+    Orbit {
+        origin: Vec2,
+        axis: Vec2,
+        perp: Vec2,
+    },
 }
 
 /// Values captured at launch. Health-based growth reads the game clock on landing.
@@ -173,6 +216,12 @@ pub struct Leaping {
     pub leaps_left: u8,
 }
 impl Push {
+    pub fn with_clock(mut self, began: u32, lasts: u32) -> Self {
+        self.began = began;
+        self.lasts = lasts;
+        self
+    }
+
     pub fn in_arc(
         mut self,
         started: u32,
@@ -181,14 +230,51 @@ impl Push {
         tree_radius: i32,
         landing: Option<Landing>,
     ) -> Self {
+        let duration = duration.max(1);
+        self.began = started;
+        self.lasts = duration;
         self.phase = PushPhase::Arc {
             from: self.clear,
             started,
-            duration: duration.max(1),
+            duration,
             height,
             tree_radius,
             landing,
         };
+        self
+    }
+
+    pub fn chasing(mut self, target: Entity, began: u32, lasts: u32) -> Self {
+        self.began = began;
+        self.lasts = lasts;
+        self.phase = PushPhase::Chase { target };
+        self
+    }
+
+    pub fn steered(
+        mut self,
+        desired: Option<Angle>,
+        turn_rate: Angle,
+        began: u32,
+        lasts: u32,
+    ) -> Self {
+        self.began = began;
+        self.lasts = lasts;
+        self.phase = PushPhase::Steered { desired, turn_rate };
+        self
+    }
+
+    pub fn orbiting(
+        mut self,
+        origin: Vec2,
+        axis: Vec2,
+        perp: Vec2,
+        began: u32,
+        lasts: u32,
+    ) -> Self {
+        self.began = began;
+        self.lasts = lasts.max(1);
+        self.phase = PushPhase::Orbit { origin, axis, perp };
         self
     }
 
@@ -212,7 +298,10 @@ impl Push {
             _ => match self.phase {
                 PushPhase::Grip { .. }
                 | PushPhase::ReboundDash { .. }
-                | PushPhase::Follow { .. } => MotionPriority::Medium,
+                | PushPhase::Follow { .. }
+                | PushPhase::Chase { .. }
+                | PushPhase::Steered { .. }
+                | PushPhase::Orbit { .. } => MotionPriority::Medium,
                 PushPhase::Ground | PushPhase::Arc { .. } => match self.kind {
                     PushKind::Displace => MotionPriority::Medium,
                     PushKind::Carry => MotionPriority::Low,
@@ -226,9 +315,16 @@ impl Push {
         let own = self.source == on;
         PushPolicy {
             ended_by: match self.inflictor {
-                Inflictor::Ability(AbilityId::TREE_DANCE | AbilityId::PRIMAL_SPRING) if own => {
-                    MotionEnd::Disable
+                Inflictor::Ability(ability @ AbilityId::TREE_DANCE) if own => {
+                    if dotaoss_core::flight_row(ability)
+                        .is_some_and(|row| row.ended_by.intersects(dotaoss_core::State::STUNNED))
+                    {
+                        MotionEnd::Disable
+                    } else {
+                        MotionEnd::Handoff
+                    }
                 }
+                Inflictor::Ability(AbilityId::PRIMAL_SPRING) if own => MotionEnd::Disable,
                 Inflictor::Ability(AbilityId::CRYSTAL_CLONE) => MotionEnd::Capture,
                 _ => MotionEnd::Handoff,
             },
@@ -296,7 +392,11 @@ impl Push {
             PushPhase::ReboundDash { .. } => return None,
             PushPhase::Grip { .. } => ForcedPhase::Held,
             PushPhase::Arc { .. } => airborne,
-            PushPhase::Ground | PushPhase::Follow { .. } => ForcedPhase::Pushed,
+            PushPhase::Ground
+            | PushPhase::Follow { .. }
+            | PushPhase::Chase { .. }
+            | PushPhase::Steered { .. }
+            | PushPhase::Orbit { .. } => ForcedPhase::Pushed,
         };
         Some(ForcedView {
             ability,
@@ -344,15 +444,17 @@ impl Push {
     }
 
     /// Projects this push controller onto the shared two-axis [`dotaoss_core::ForcedMotion`]
-    /// seam without altering storage layout or state-hash bytes.
-    pub fn to_forced_motion(self, now: dotaoss_proto::Tick) -> dotaoss_core::ForcedMotion {
+    /// seam using the stored clock (`began`, `lasts`) and geometric shape.
+    pub fn to_forced_motion(self) -> dotaoss_core::ForcedMotion {
         use dotaoss_core::{Along, ForcedMotion, Path};
         use dotaoss_proto::{Tick, Ticks};
+        let began = Tick::new(self.began);
+        let lasts = Ticks::new(self.lasts);
         match self.phase {
             PushPhase::Ground => ForcedMotion::empty().with_plane(Along::new(
                 Path::Line { aim: self.aim },
-                now,
-                Ticks::ZERO,
+                began,
+                lasts,
                 self.speed,
             )),
             PushPhase::Follow { anchor, gap, .. } => ForcedMotion::empty().with_plane(Along::new(
@@ -360,8 +462,8 @@ impl Push {
                     anchor: crate::game::wire_id(anchor),
                     gap,
                 },
-                now,
-                Ticks::ZERO,
+                began,
+                lasts,
                 self.speed,
             )),
             PushPhase::Arc {
@@ -372,7 +474,10 @@ impl Push {
                 ..
             } => {
                 let along = Along::new(
-                    Path::Arc { from },
+                    Path::Arc {
+                        from,
+                        aim: self.aim,
+                    },
                     Tick::new(started),
                     Ticks::new(duration),
                     self.speed,
@@ -392,7 +497,7 @@ impl Push {
                     offset: Vec2::ZERO,
                 },
                 Tick::new(started),
-                Ticks::ZERO,
+                lasts,
                 Fixed::ZERO,
             )),
             PushPhase::ReboundDash { anchor, offset, .. } => {
@@ -401,11 +506,30 @@ impl Push {
                         by: crate::game::wire_id(anchor),
                         offset,
                     },
-                    now,
-                    Ticks::ZERO,
+                    began,
+                    lasts,
                     self.speed,
                 ))
             }
+            PushPhase::Chase { target } => ForcedMotion::empty().with_plane(Along::new(
+                Path::Chase {
+                    target: crate::game::wire_id(target),
+                },
+                began,
+                lasts,
+                self.speed,
+            )),
+            PushPhase::Steered { desired, turn_rate } => {
+                ForcedMotion::empty().with_plane(Along::new(
+                    Path::Steered { desired, turn_rate },
+                    began,
+                    lasts,
+                    self.speed,
+                ))
+            }
+            PushPhase::Orbit { origin, axis, perp } => ForcedMotion::empty().with_plane(
+                Along::new(Path::Orbit { origin, axis, perp }, began, lasts, self.speed),
+            ),
         }
     }
 }
@@ -473,6 +597,21 @@ impl StateHash for PushPhase {
                 height.state_hash(h);
                 tree_radius.state_hash(h);
                 landing.state_hash(h);
+            }
+            Self::Chase { target } => {
+                h.u8(0x3A);
+                target.state_hash(h);
+            }
+            Self::Steered { desired, turn_rate } => {
+                h.u8(0x3B);
+                desired.state_hash(h);
+                turn_rate.state_hash(h);
+            }
+            Self::Orbit { origin, axis, perp } => {
+                h.u8(0x3C);
+                origin.state_hash(h);
+                axis.state_hash(h);
+                perp.state_hash(h);
             }
         }
     }

@@ -26,6 +26,8 @@ fn test_push(
         effect: None,
         kind,
         phase,
+        began: 0,
+        lasts: 0,
     }
 }
 

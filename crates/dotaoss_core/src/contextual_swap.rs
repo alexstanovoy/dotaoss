@@ -111,6 +111,9 @@ const COMES_AND_GOES: [bool; ABILITY_COUNT] = {
 #[must_use]
 #[inline]
 pub fn contextual_sub(primary: AbilityId) -> Option<AbilityId> {
+    if let Some(sub) = crate::panel::contextual_sub_from_panels(primary) {
+        return Some(sub);
+    }
     SUB_OF.get(usize::from(primary.0)).copied().flatten()
 }
 

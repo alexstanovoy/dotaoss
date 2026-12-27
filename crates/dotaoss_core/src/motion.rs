@@ -23,13 +23,64 @@ pub enum OrderAfter {
 /// The geometric shape of a forced movement along one axis.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Path {
-    Line { aim: Vec2 },
-    Arc { from: Vec2 },
-    Follow { anchor: EntityId, gap: Fixed },
-    Chase { target: EntityId },
-    Carried { by: EntityId, offset: Vec2 },
-    Steered { turn_rate: Angle },
-    Orbit { centre: Vec2, turn_rate: Angle },
+    Line {
+        aim: Vec2,
+    },
+    /// Clock-driven parabolic/planar arc from `from` to `aim` over `Along::lasts`.
+    Arc {
+        from: Vec2,
+        aim: Vec2,
+    },
+    Follow {
+        anchor: EntityId,
+        gap: Fixed,
+    },
+    Chase {
+        target: EntityId,
+    },
+    Carried {
+        by: EntityId,
+        offset: Vec2,
+    },
+    /// Heading-steered flight rotating toward `desired` (or active unit order when `None`)
+    /// by at most `turn_rate` per tick.
+    Steered {
+        desired: Option<Angle>,
+        turn_rate: Angle,
+    },
+    /// Clock-driven elliptical (or circular) orbit starting at `origin`, reaching `origin + axis`
+    /// halfway through `Along::lasts`, and displaced laterally by `perp` at quarter-period.
+    Orbit {
+        origin: Vec2,
+        axis: Vec2,
+        perp: Vec2,
+    },
+}
+
+impl Path {
+    /// Builds a circular [`Path::Orbit`] centered at `centre` beginning at `start` (CCW).
+    #[must_use]
+    pub fn circular_orbit(centre: Vec2, start: Vec2) -> Self {
+        let rx = start.x.raw.saturating_sub(centre.x.raw);
+        let ry = start.y.raw.saturating_sub(centre.y.raw);
+        Self::Orbit {
+            origin: start,
+            axis: Vec2 {
+                x: Fixed {
+                    raw: rx.saturating_mul(-2),
+                },
+                y: Fixed {
+                    raw: ry.saturating_mul(-2),
+                },
+            },
+            perp: Vec2 {
+                x: Fixed {
+                    raw: ry.saturating_neg(),
+                },
+                y: Fixed { raw: rx },
+            },
+        }
+    }
 }
 
 /// One forced-movement controller with an explicit clock and speed.
@@ -89,8 +140,8 @@ impl Along {
     /// Incremental planar step for a timed [`Path::Arc`] at `now`, preserving exact endpoints
     /// when run alone and adding cleanly when composed with an orthogonal horizontal controller.
     #[must_use]
-    pub fn arc_step(self, before: Vec2, aim: Vec2, now: Tick) -> Vec2 {
-        let Path::Arc { from } = self.path else {
+    pub fn arc_step(self, before: Vec2, now: Tick) -> Vec2 {
+        let Path::Arc { from, aim } = self.path else {
             return before;
         };
         let duration = self.lasts.count().max(1);
@@ -111,11 +162,16 @@ impl Along {
         })
     }
 
-    /// Position on an elliptical orbit (such as Icarus Dive) after `elapsed` ticks of `self.lasts`.
+    /// Position on a [`Path::Orbit`] (elliptical such as Icarus Dive, or circular) at `now`,
+    /// driven by `self.began` and `self.lasts`.
     #[must_use]
-    pub fn orbit_ellipse(self, origin: Vec2, axis: Vec2, perp: Vec2, elapsed: u16) -> Vec2 {
+    pub fn orbit_at(self, now: Tick) -> Vec2 {
+        let Path::Orbit { origin, axis, perp } = self.path else {
+            return Vec2::ZERO;
+        };
         let total = self.lasts.count().max(1);
-        let brads = ((u32::from(elapsed) * 65536) / total) as u16;
+        let elapsed = self.elapsed(now).min(total);
+        let brads = ((u64::from(elapsed) * 65536) / u64::from(total)) as u16;
         let trig_scale = 1000;
         let trig = point_ahead(Vec2::ZERO, Angle { brads }, Fixed::from_int(trig_scale));
         let f_num = trig_scale - trig.x.to_int();
@@ -221,9 +277,16 @@ impl ForcedMotion {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FlightRow {
     pub height: FlightHeight,
+    /// Alternate vertical height when cast in an alternate form (e.g. Shield Crash during Rolling
+    /// Thunder / Roll Up ball form: `350` units from VPK `jump_height_gyroshell`).
+    pub alt_height: Option<FlightHeight>,
     pub when_pulled: WhenPulled,
     pub impact: PulledImpact,
     /// States that end the whole flight.
+    ///
+    /// Note: Dota's Sleep also ends Enchant Totem and Tree Dance flights, but [`State`] does not
+    /// currently define a dedicated `SLEEP` bit; sleep interruption will attach here once `State`
+    /// tracks sleep explicitly.
     pub ended_by: State,
     /// States that hold the body in the plane while it comes down.
     pub held_by: State,
@@ -269,13 +332,18 @@ pub enum PulledImpact {
 }
 
 /// Measured flight rules table for airborne hero jumps.
+///
+/// Sleep limitation: Dota's Sleep interrupts Enchant Totem and Tree Dance in addition to the
+/// [`State`] bits listed below; [`State`] does not yet have a `SLEEP` flag.
 pub const FLIGHT_ROWS: &[(AbilityId, FlightRow)] = &[
     (
         AbilityId::ENCHANT_TOTEM,
         FlightRow {
             height: FlightHeight::Peak(dotaoss_data::measured::ENCHANT_TOTEM_FLIGHT_PEAK),
+            alt_height: None,
             when_pulled: WhenPulled::KeepsHeight,
             impact: PulledImpact::Lost,
+            // Also interrupted by Sleep in Dota once `State` adds a sleep bit.
             ended_by: State::STUNNED.union(State::HEXED).union(State::ROOTED),
             held_by: State::NONE,
         },
@@ -284,6 +352,7 @@ pub const FLIGHT_ROWS: &[(AbilityId, FlightRow)] = &[
         AbilityId::POUNCE,
         FlightRow {
             height: FlightHeight::Peak(dotaoss_data::measured::POUNCE_FLIGHT_PEAK),
+            alt_height: None,
             when_pulled: WhenPulled::KeepsHeight,
             impact: PulledImpact::Lost,
             ended_by: State::NONE,
@@ -294,6 +363,7 @@ pub const FLIGHT_ROWS: &[(AbilityId, FlightRow)] = &[
         AbilityId::LEAP,
         FlightRow {
             height: FlightHeight::Peak(dotaoss_data::measured::LEAP_FLIGHT_PEAK),
+            alt_height: None,
             when_pulled: WhenPulled::KeepsHeight,
             impact: PulledImpact::Lost,
             ended_by: State::NONE,
@@ -304,6 +374,7 @@ pub const FLIGHT_ROWS: &[(AbilityId, FlightRow)] = &[
         AbilityId::BLAST_OFF,
         FlightRow {
             height: FlightHeight::Peak(dotaoss_data::measured::BLAST_OFF_FLIGHT_PEAK),
+            alt_height: None,
             when_pulled: WhenPulled::KeepsHeight,
             impact: PulledImpact::Lost,
             ended_by: State::NONE,
@@ -314,6 +385,7 @@ pub const FLIGHT_ROWS: &[(AbilityId, FlightRow)] = &[
         AbilityId::TINY_TOSS,
         FlightRow {
             height: FlightHeight::Peak(dotaoss_data::measured::TINY_TOSS_FLIGHT_PEAK),
+            alt_height: None,
             when_pulled: WhenPulled::KeepsHeight,
             impact: PulledImpact::WhereItFell,
             ended_by: State::NONE,
@@ -323,7 +395,12 @@ pub const FLIGHT_ROWS: &[(AbilityId, FlightRow)] = &[
     (
         AbilityId::FIRESNAP_COOKIE,
         FlightRow {
-            height: FlightHeight::Peak(dotaoss_data::measured::FIRESNAP_COOKIE_FLIGHT_PEAK),
+            height: FlightHeight::Peak(dotaoss_data::fixed(
+                crate::heroes::snapfire::data::SNAPFIRE_FIRESNAP_COOKIE_V
+                    .jump_height
+                    .at(0),
+            )),
+            alt_height: None,
             when_pulled: WhenPulled::Falls,
             impact: PulledImpact::AtOnce,
             ended_by: State::NONE,
@@ -337,8 +414,10 @@ pub const FLIGHT_ROWS: &[(AbilityId, FlightRow)] = &[
                 divisor: dotaoss_data::measured::TREE_DANCE_FLIGHT_DIVISOR,
                 most: dotaoss_data::measured::TREE_DANCE_FLIGHT_MAX_HEIGHT,
             },
+            alt_height: None,
             when_pulled: WhenPulled::Falls,
             impact: PulledImpact::Lost,
+            // Also interrupted by Sleep in Dota once `State` adds a sleep bit.
             ended_by: State::STUNNED
                 .union(State::HEXED)
                 .union(State::ROOTED)
@@ -351,6 +430,11 @@ pub const FLIGHT_ROWS: &[(AbilityId, FlightRow)] = &[
         AbilityId::SHIELD_CRASH,
         FlightRow {
             height: FlightHeight::Peak(dotaoss_data::measured::SHIELD_CRASH_FLIGHT_PEAK),
+            alt_height: Some(FlightHeight::Peak(dotaoss_data::fixed(
+                crate::heroes::pangolier::data::PANGOLIER_SHIELD_CRASH_V
+                    .jump_height_gyroshell
+                    .at(0),
+            ))),
             when_pulled: WhenPulled::Falls,
             impact: PulledImpact::Lost,
             ended_by: State::NONE,
@@ -415,7 +499,10 @@ mod tests {
     #[test]
     fn forced_motion_holds_plane_and_height_axes_concurrently() {
         let arc = Along::new(
-            Path::Arc { from: Vec2::ZERO },
+            Path::Arc {
+                from: Vec2::ZERO,
+                aim: Vec2::from_ints(400, 0),
+            },
             Tick::new(10),
             Ticks::new(20),
             Fixed::ZERO,
@@ -439,6 +526,7 @@ mod tests {
 
         // Firesnap Cookie drops vertical height and triggers impact immediately on pull.
         let cookie = flight_row(AbilityId::FIRESNAP_COOKIE).expect("cookie flight row");
+        assert_eq!(cookie.height.peak_for(Fixed::ZERO), Fixed::from_int(257));
         assert_eq!(motion.apply_pull(pull, cookie), PulledImpact::AtOnce);
         assert_eq!(motion.plane, Some(pull));
         assert_eq!(motion.height, None);
@@ -447,7 +535,10 @@ mod tests {
     #[test]
     fn flight_row_state_sets_distinguish_ended_and_held_in_plane() {
         let arc = Along::new(
-            Path::Arc { from: Vec2::ZERO },
+            Path::Arc {
+                from: Vec2::ZERO,
+                aim: Vec2::from_ints(300, 0),
+            },
             Tick::new(1),
             Ticks::new(18),
             Fixed::ZERO,
@@ -466,8 +557,14 @@ mod tests {
         );
         assert!(on_leash.is_empty());
 
-        // Shield Crash is held in the horizontal plane by Root/Leash while keeping height.
+        // Shield Crash is held in the horizontal plane by Root/Leash while keeping height,
+        // and records both normal (250) and Rolling Thunder ball-form (350) heights.
         let crash = flight_row(AbilityId::SHIELD_CRASH).expect("shield crash row");
+        assert_eq!(crash.height.peak_for(Fixed::ZERO), Fixed::from_int(250));
+        assert_eq!(
+            crash.alt_height.map(|h| h.peak_for(Fixed::ZERO)),
+            Some(Fixed::from_int(350))
+        );
         let mut crashed = ForcedMotion::empty().with_plane(arc).with_height(arc);
         assert_eq!(
             crashed.apply_states(State::ROOTED, crash),
@@ -480,7 +577,10 @@ mod tests {
     #[test]
     fn along_clock_parabola_and_per_distance_height_are_exact() {
         let along = Along::new(
-            Path::Arc { from: Vec2::ZERO },
+            Path::Arc {
+                from: Vec2::ZERO,
+                aim: Vec2::from_ints(400, 0),
+            },
             Tick::new(100),
             Ticks::new(20),
             Fixed::ZERO,
@@ -511,34 +611,45 @@ mod tests {
         let from = Vec2::from_ints(100, 50);
         let aim = Vec2::from_ints(400, 350);
         let along = Along::new(
-            Path::Arc { from },
+            Path::Arc { from, aim },
             Tick::new(10),
             Ticks::new(12),
             Fixed::ZERO,
         );
         let mut pos = from;
         for t in 11..=22 {
-            pos = along.arc_step(pos, aim, Tick::new(t));
+            pos = along.arc_step(pos, Tick::new(t));
         }
         assert_eq!(pos, aim);
 
-        let orbit = Along::new(
-            Path::Orbit {
-                centre: Vec2::from_ints(500, 0),
-                turn_rate: Angle { brads: 1092 },
-            },
-            Tick::new(0),
-            Ticks::new(60),
-            Fixed::ZERO,
-        );
         let start = Vec2::from_ints(0, 0);
         let axis = Vec2::from_ints(1000, 0);
         let perp = Vec2::from_ints(0, 500);
-        assert_eq!(orbit.orbit_ellipse(start, axis, perp, 0), start);
-        assert_eq!(
-            orbit.orbit_ellipse(start, axis, perp, 30),
-            Vec2::from_ints(1000, 0)
+        let orbit = Along::new(
+            Path::Orbit {
+                origin: start,
+                axis,
+                perp,
+            },
+            Tick::new(10),
+            Ticks::new(60),
+            Fixed::ZERO,
         );
-        assert_eq!(orbit.orbit_ellipse(start, axis, perp, 60), start);
+        assert_eq!(orbit.orbit_at(Tick::new(10)), start);
+        assert_eq!(orbit.orbit_at(Tick::new(25)), Vec2::from_ints(500, 500));
+        assert_eq!(orbit.orbit_at(Tick::new(40)), Vec2::from_ints(1000, 0));
+        assert_eq!(orbit.orbit_at(Tick::new(70)), start);
+
+        // Circular orbit helper around (1000, 1000) starting at (1100, 1000).
+        let circle = Along::new(
+            Path::circular_orbit(Vec2::from_ints(1000, 1000), Vec2::from_ints(1100, 1000)),
+            Tick::new(0),
+            Ticks::new(40),
+            Fixed::ZERO,
+        );
+        assert_eq!(circle.orbit_at(Tick::new(0)), Vec2::from_ints(1100, 1000));
+        assert_eq!(circle.orbit_at(Tick::new(10)), Vec2::from_ints(1000, 1100));
+        assert_eq!(circle.orbit_at(Tick::new(20)), Vec2::from_ints(900, 1000));
+        assert_eq!(circle.orbit_at(Tick::new(40)), Vec2::from_ints(1100, 1000));
     }
 }

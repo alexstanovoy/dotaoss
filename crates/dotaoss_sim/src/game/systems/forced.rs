@@ -283,7 +283,9 @@ impl World {
             (i64::from(distance) * i64::from(rules::TICKS_PER_SECOND) / i64::from(duration_ticks))
                 .max(1) as i32,
         );
-        let mut push = self.push_from(source, Inflictor::Ability(ability), [vpos, aim], speed);
+        let mut push = self
+            .push_from(source, Inflictor::Ability(ability), [vpos, aim], speed)
+            .with_clock(self.tick, duration_ticks);
         if ability == dotaoss_proto::AbilityId::GODS_REBUKE {
             push.kind = PushKind::Displace;
         }
@@ -294,27 +296,16 @@ impl World {
         self.clamp_forced_step_for(unit, from, to, false)
     }
 
-    /// Clamps a forced-movement step from `from` toward `to` against terrain, barriers, and fissures.
-    pub fn clamp_step(&self, unit: Entity, from: Vec2, to: Vec2) -> Vec2 {
-        self.clamp_forced_step(unit, from, to)
-    }
-
-    /// Resolves clear ground where a forced motion sets `unit` down near `aim`.
-    pub fn settle_motion(&self, unit: Entity, aim: Vec2) -> Vec2 {
-        self.settle_landing_for(unit, aim).at
-    }
-
     /// Returns the combined two-axis [`dotaoss_core::ForcedMotion`] view currently active on `unit`.
     pub fn forced_motion_of(&self, unit: Entity) -> dotaoss_core::ForcedMotion {
-        let now = dotaoss_proto::Tick::new(self.tick);
         let mut motion = self
             .push
             .get(unit)
             .map_or_else(dotaoss_core::ForcedMotion::empty, |push| {
-                push.to_forced_motion(now)
+                push.to_forced_motion()
             });
         if let Some(horiz) = self.horizontal_push.get(unit)
-            && let Some(plane) = horiz.to_forced_motion(now).plane
+            && let Some(plane) = horiz.to_forced_motion().plane
         {
             motion.set_plane(plane);
         }
@@ -324,6 +315,7 @@ impl World {
     /// Advances `unit` one tick from `from` along any of the seven [`dotaoss_core::Path`] shapes.
     pub fn step_along(&self, unit: Entity, from: Vec2, along: dotaoss_core::Along) -> Vec2 {
         use dotaoss_core::Path;
+        let now = dotaoss_proto::Tick::new(self.tick);
         match along.path {
             Path::Line { aim } => {
                 if along.speed > Fixed::ZERO {
@@ -350,18 +342,7 @@ impl World {
                     }
                 }
             }
-            Path::Arc { from: origin } => {
-                let step = dotaoss_core::per_tick(along.speed);
-                if step <= Fixed::ZERO {
-                    return from;
-                }
-                let heading = if from != origin {
-                    dotaoss_core::facing_towards(origin, from)
-                } else {
-                    self.facing_of(unit)
-                };
-                dotaoss_core::clamp_to_map(point_ahead(from, heading, step))
-            }
+            Path::Arc { .. } => along.arc_step(from, now),
             Path::Follow { anchor, gap } => {
                 let Some(to) = self.of_wire(anchor).and_then(|entity| self.pos(entity)) else {
                     return from;
@@ -385,46 +366,31 @@ impl World {
                 };
                 dotaoss_core::clamp_to_map(carrier_pos + offset)
             }
-            Path::Steered { turn_rate: _ } => {
+            Path::Steered { desired, turn_rate } => {
                 let step = dotaoss_core::per_tick(along.speed);
-                if step > Fixed::ZERO {
-                    dotaoss_core::clamp_to_map(point_ahead(from, self.facing_of(unit), step))
-                } else {
-                    from
+                if step <= Fixed::ZERO {
+                    return from;
                 }
+                let current = self.facing_of(unit);
+                let goal = desired
+                    .or_else(|| self.steered_order_heading(unit, from))
+                    .unwrap_or(current);
+                let heading = dotaoss_core::turn_towards(current, goal, turn_rate.brads);
+                dotaoss_core::clamp_to_map(point_ahead(from, heading, step))
             }
-            Path::Orbit { centre, turn_rate } => {
-                let radius = Fixed {
-                    raw: dotaoss_core::isqrt64((from - centre).length_squared())
-                        .min(i64::from(i32::MAX)) as i32,
-                };
-                if radius <= Fixed::ZERO {
-                    return centre;
-                }
-                let current = dotaoss_core::facing_towards(centre, from);
-                let next_angle = dotaoss_proto::Angle {
-                    brads: current.brads.wrapping_add(turn_rate.brads),
-                };
-                dotaoss_core::clamp_to_map(point_ahead(centre, next_angle, radius))
-            }
+            Path::Orbit { .. } => along.orbit_at(now),
         }
     }
 
-    /// Advances a timed [`dotaoss_core::Path::Arc`] toward `aim` using its clock.
-    pub fn step_arc_to(&self, from: Vec2, along: dotaoss_core::Along, aim: Vec2) -> Vec2 {
-        along.arc_step(from, aim, dotaoss_proto::Tick::new(self.tick))
-    }
-
-    /// Evaluates one tick on an elliptical [`dotaoss_core::Path::Orbit`].
-    pub fn step_orbit_ellipse(
-        &self,
-        along: dotaoss_core::Along,
-        origin: Vec2,
-        axis: Vec2,
-        perp: Vec2,
-        elapsed: u16,
-    ) -> Vec2 {
-        along.orbit_ellipse(origin, axis, perp, elapsed)
+    fn steered_order_heading(&self, unit: Entity, from: Vec2) -> Option<dotaoss_proto::Angle> {
+        use crate::game::UnitOrder;
+        let spot = match self.orders.get(unit)?.current {
+            UnitOrder::Move { pos } | UnitOrder::AttackMove { pos } => Some(pos),
+            UnitOrder::Direction { by } => Some(from + by),
+            UnitOrder::Attack { target, last_seen } => self.pos(target).or(Some(last_seen)),
+            _ => None,
+        }?;
+        (spot != from).then(|| dotaoss_core::facing_towards(from, spot))
     }
 
     pub fn clamp_forced_step_for(
@@ -589,8 +555,8 @@ impl World {
                 anchor: wire_id(anchor),
                 gap,
             },
-            dotaoss_proto::Tick::new(self.tick),
-            dotaoss_proto::Ticks::ZERO,
+            dotaoss_proto::Tick::new(push.began),
+            dotaoss_proto::Ticks::new(push.lasts),
             push.speed,
         );
         let next = self.step_along(on, at, along);
@@ -703,6 +669,8 @@ impl World {
             effect: None,
             kind: PushKind::Carry,
             phase: PushPhase::Ground,
+            began: self.tick,
+            lasts: 0,
         }
     }
 
@@ -1077,12 +1045,15 @@ impl World {
         let age = self.tick.saturating_sub(started).min(duration);
         let before = self.pos(on).unwrap_or(from);
         let along = dotaoss_core::Along::new(
-            dotaoss_core::Path::Arc { from },
+            dotaoss_core::Path::Arc {
+                from,
+                aim: push.aim,
+            },
             dotaoss_proto::Tick::new(started),
             dotaoss_proto::Ticks::new(duration),
             push.speed,
         );
-        let aim = self.step_arc_to(before, along, push.aim);
+        let aim = self.step_along(on, before, along);
         let next = self.clear_push_step(on, before, aim, &mut push);
         if age == duration {
             self.push.insert(on, push);
@@ -1118,12 +1089,15 @@ impl World {
                 let duration = duration.max(1);
                 let age = self.tick.saturating_sub(started).min(duration);
                 let along = dotaoss_core::Along::new(
-                    dotaoss_core::Path::Arc { from },
+                    dotaoss_core::Path::Arc {
+                        from,
+                        aim: push.aim,
+                    },
                     dotaoss_proto::Tick::new(started),
                     dotaoss_proto::Ticks::new(duration),
                     push.speed,
                 );
-                (self.step_arc_to(before, along, push.aim), age == duration)
+                (self.step_along(on, before, along), age == duration)
             }
             PushPhase::Ground => {
                 let step = dotaoss_core::move_towards(
@@ -1508,9 +1482,40 @@ fn leap_ms(distance: i32, speed: i32, acceleration: i32) -> i32 {
     ((root - speed * 1000) / acceleration) as i32
 }
 
-/// Resolves clear ground where a forced motion sets `unit` down near `aim`.
-pub fn settle(world: &World, unit: Entity, aim: Vec2) -> Vec2 {
-    world.settle_motion(unit, aim)
+impl World {
+    /// Advances stored [`PushPhase::Chase`], [`PushPhase::Steered`], or [`PushPhase::Orbit`]
+    /// pushes via [`Self::step_along`], honoring their stored `began`/`lasts` clock.
+    pub fn tick_along_push(&mut self, on: Entity, at: Vec2, mut push: Push) {
+        let Some(along) = push.to_forced_motion().plane else {
+            self.push.remove(on);
+            return;
+        };
+        let next = self.step_along(on, at, along);
+        if let PushPhase::Steered { desired, turn_rate } = push.phase {
+            let current = self.facing_of(on);
+            let goal = desired
+                .or_else(|| self.steered_order_heading(on, at))
+                .unwrap_or(current);
+            if let Some(tr) = self.transform.get_mut(on) {
+                tr.facing = dotaoss_core::turn_towards(current, goal, turn_rate.brads);
+            }
+        }
+        let next = if push.kind == PushKind::Displace {
+            self.clamp_forced_step(on, at, next)
+        } else {
+            next
+        };
+        if self.landing_clear(on, next) {
+            push.clear = next;
+        }
+        let done = along.finished(dotaoss_proto::Tick::new(self.tick));
+        self.push.insert(on, push);
+        if done {
+            self.finish_push_position(on, next);
+        } else {
+            self.move_pushed_unit(on, next);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1520,15 +1525,16 @@ mod motion_seam_tests {
         AbilityId, Angle, Fixed, HeroId, Inflictor, SlotId, Team, Tick, Ticks, Vec2,
     };
 
-    use crate::game::{PushKind, World, wire_id};
+    use crate::game::{PushKind, UnitOrder, World, wire_id};
 
     fn test_world() -> World {
         World::new(&crate::game::systems::kit_calls::STUB_KITS)
     }
 
     #[test]
-    fn forced_motion_of_combines_vertical_and_horizontal_axes_concurrently() {
+    fn forced_motion_of_combines_vertical_and_horizontal_axes_concurrently_with_stored_clocks() {
         let mut world = test_world();
+        world.tick = 42;
         let hero = world.spawn_hero(
             Team::Radiant,
             Vec2::from_ints(1000, 1000),
@@ -1550,29 +1556,53 @@ mod motion_seam_tests {
             )
             .in_arc(world.tick, 18, 164, 0, None);
         assert!(world.start_forced_motion(hero, vert));
-        let mut horiz = world.push_from(
-            hero,
-            Inflictor::Ability(AbilityId::VACUUM),
-            [Vec2::from_ints(1000, 1000), Vec2::from_ints(1000, 1300)],
-            Fixed::from_int(600),
-        );
+        let mut horiz = world
+            .push_from(
+                hero,
+                Inflictor::Ability(AbilityId::VACUUM),
+                [Vec2::from_ints(1000, 1000), Vec2::from_ints(1000, 1300)],
+                Fixed::from_int(600),
+            )
+            .with_clock(42, 15);
         horiz.kind = PushKind::Displace;
         assert!(world.start_forced_motion(hero, horiz));
 
+        // Advancing world.tick must NOT reset stored began/lasts clocks on ForcedMotion!
+        world.tick = 51;
         let motion = world.forced_motion_of(hero);
         assert!(motion.has_plane() && motion.has_height());
-        assert!(matches!(
-            motion.plane.map(|a| a.path),
-            Some(Path::Line { aim }) if aim == Vec2::from_ints(1000, 1300)
-        ));
-        assert!(matches!(
-            motion.height.map(|a| a.path),
-            Some(Path::Arc { from }) if from == Vec2::from_ints(1000, 1000)
-        ));
+        let plane = motion.plane.expect("plane");
+        assert_eq!(plane.began, Tick::new(42));
+        assert_eq!(plane.lasts, Ticks::new(15));
+        assert_eq!(plane.elapsed(Tick::new(world.tick)), 9);
+        assert_eq!(
+            plane.path,
+            Path::Line {
+                aim: Vec2::from_ints(1000, 1300)
+            }
+        );
+
+        // Real Pounce Arc with speed == 0 moves along its arc through step_along (not stuck!).
+        let height = motion.height.expect("height");
+        assert_eq!(height.speed, Fixed::ZERO);
+        assert_eq!(height.began, Tick::new(42));
+        assert_eq!(height.lasts, Ticks::new(18));
+        assert_eq!(
+            height.path,
+            Path::Arc {
+                from: Vec2::from_ints(1000, 1000),
+                aim: Vec2::from_ints(1400, 1000),
+            }
+        );
+        let stepped = world.step_along(hero, Vec2::from_ints(1000, 1000), height);
+        assert!(
+            stepped.x > Fixed::from_int(1020),
+            "Arc step_along must move a real speed=0 Pounce push, got {stepped:?}"
+        );
     }
 
     #[test]
-    fn step_along_supports_all_seven_paths_and_clamp_and_settle() {
+    fn step_along_supports_all_seven_paths_honoring_turn_rate_and_orbit_and_stored_phases() {
         let mut world = test_world();
         let hero = world.spawn_hero(
             Team::Radiant,
@@ -1614,10 +1644,11 @@ mod motion_seam_tests {
             Vec2::from_ints(30, 0)
         );
 
-        // 2. Arc
+        // 2. Arc driven directly through step_along (speed == 0, clock-driven)
         let arc = Along::new(
             Path::Arc {
                 from: Vec2::from_ints(0, 0),
+                aim: Vec2::from_ints(300, 0),
             },
             now,
             Ticks::new(10),
@@ -1625,7 +1656,7 @@ mod motion_seam_tests {
         );
         world.tick = 5;
         assert_eq!(
-            world.step_arc_to(Vec2::from_ints(120, 0), arc, Vec2::from_ints(300, 0)),
+            world.step_along(hero, Vec2::from_ints(120, 0), arc),
             Vec2::from_ints(150, 0)
         );
 
@@ -1673,42 +1704,140 @@ mod motion_seam_tests {
             Vec2::from_ints(150, 0)
         );
 
-        // 6. Steered
+        // 6. Steered honors non-zero turn_rate (both explicit desired angle and active order)
         if let Some(tr) = world.transform.get_mut(hero) {
             tr.facing = Angle { brads: 0 };
         }
-        let steered = Along::new(
+        let steered_straight = Along::new(
             Path::Steered {
+                desired: Some(Angle { brads: 16_384 }),
                 turn_rate: Angle { brads: 0 },
             },
             now,
             Ticks::ZERO,
             Fixed::from_int(300),
         );
-        let steered_next = world.step_along(hero, Vec2::from_ints(0, 0), steered);
-        assert!(steered_next.x > Fixed::ZERO);
+        let steered_turned = Along::new(
+            Path::Steered {
+                desired: Some(Angle { brads: 16_384 }),
+                turn_rate: Angle { brads: 8_192 },
+            },
+            now,
+            Ticks::ZERO,
+            Fixed::from_int(300),
+        );
+        let p_straight = world.step_along(hero, Vec2::from_ints(0, 0), steered_straight);
+        let p_turned = world.step_along(hero, Vec2::from_ints(0, 0), steered_turned);
+        assert_ne!(
+            p_straight, p_turned,
+            "Steered must honor non-zero turn_rate"
+        );
+        assert_eq!(p_straight.y, Fixed::ZERO);
+        assert!(p_turned.y > Fixed::from_int(5));
 
-        // 7. Orbit
-        let orbit = Along::new(
-            Path::Orbit {
-                centre: Vec2::from_ints(1000, 1000),
+        world.set_order(
+            hero,
+            UnitOrder::Move {
+                pos: Vec2::from_ints(0, 500),
+            },
+        );
+        let steered_order = Along::new(
+            Path::Steered {
+                desired: None,
                 turn_rate: Angle { brads: 16_384 },
             },
             now,
+            Ticks::ZERO,
+            Fixed::from_int(300),
+        );
+        let p_order = world.step_along(hero, Vec2::from_ints(0, 0), steered_order);
+        assert!(p_order.y > Fixed::from_int(8));
+
+        // 7. Orbit (elliptical Phoenix dive & circular orbit) directly via step_along
+        world.tick = 30;
+        let dive = Along::new(
+            Path::Orbit {
+                origin: Vec2::from_ints(0, 0),
+                axis: Vec2::from_ints(1000, 0),
+                perp: Vec2::from_ints(0, 500),
+            },
+            Tick::new(0),
             Ticks::new(60),
             Fixed::ZERO,
         );
-        let orbited = world.step_along(hero, Vec2::from_ints(1100, 1000), orbit);
-        assert!(orbited.y > Fixed::from_int(1090));
-
-        // clamp_step & settle return valid on-map points
-        let clamped = world.clamp_step(
-            hero,
-            Vec2::from_ints(1000, 1000),
-            Vec2::from_ints(1050, 1000),
+        assert_eq!(
+            world.step_along(hero, Vec2::from_ints(0, 0), dive),
+            Vec2::from_ints(1000, 0)
         );
-        assert_eq!(clamped, Vec2::from_ints(1050, 1000));
-        let settled = super::settle(&world, hero, Vec2::from_ints(1000, 1000));
-        assert!(settled.within(Vec2::from_ints(1000, 1000), Fixed::from_int(64)));
+        world.tick = 10;
+        let circle = Along::new(
+            Path::circular_orbit(Vec2::from_ints(1000, 1000), Vec2::from_ints(1100, 1000)),
+            Tick::new(0),
+            Ticks::new(40),
+            Fixed::ZERO,
+        );
+        assert_eq!(
+            world.step_along(hero, Vec2::from_ints(1100, 1000), circle),
+            Vec2::from_ints(1000, 1100)
+        );
+
+        // Stored Chase / Steered / Orbit phases round-trip through Push & forced_motion_of
+        let chase_push = world
+            .push_from(
+                anchor,
+                Inflictor::Ability(AbilityId::SINISTER_GAZE),
+                [Vec2::from_ints(0, 0), Vec2::from_ints(300, 0)],
+                Fixed::from_int(300),
+            )
+            .chasing(anchor, 10, 30);
+        assert!(matches!(
+            chase_push.to_forced_motion().plane,
+            Some(Along {
+                path: Path::Chase { .. },
+                began,
+                lasts,
+                ..
+            }) if began == Tick::new(10) && lasts == Ticks::new(30)
+        ));
+        let steered_push = world
+            .push_from(
+                hero,
+                Inflictor::Ability(AbilityId::JETPACK),
+                [Vec2::from_ints(0, 0), Vec2::from_ints(0, 0)],
+                Fixed::from_int(300),
+            )
+            .steered(Some(Angle { brads: 8_192 }), Angle { brads: 4_096 }, 12, 60);
+        assert!(matches!(
+            steered_push.to_forced_motion().plane,
+            Some(Along {
+                path: Path::Steered { desired: Some(_), turn_rate },
+                began,
+                lasts,
+                ..
+            }) if turn_rate == Angle { brads: 4_096 } && began == Tick::new(12) && lasts == Ticks::new(60)
+        ));
+        let orbit_push = world
+            .push_from(
+                hero,
+                Inflictor::Ability(AbilityId::ICARUS_DIVE),
+                [Vec2::from_ints(0, 0), Vec2::from_ints(1000, 0)],
+                Fixed::ZERO,
+            )
+            .orbiting(
+                Vec2::from_ints(0, 0),
+                Vec2::from_ints(1000, 0),
+                Vec2::from_ints(0, 500),
+                20,
+                60,
+            );
+        assert!(matches!(
+            orbit_push.to_forced_motion().plane,
+            Some(Along {
+                path: Path::Orbit { .. },
+                began,
+                lasts,
+                ..
+            }) if began == Tick::new(20) && lasts == Ticks::new(60)
+        ));
     }
 }
