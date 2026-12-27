@@ -54,13 +54,20 @@ class RulesIdentityBuildTests(unittest.TestCase):
             self.git(tree, "commit", "-qm", "Base rules")
 
             server = tree / "crates/dotaoss_world/src/game/systems/illusion.rs"
-            original = server.read_text()
-            self.assertIn(server.resolve(), watched, "build.rs must watch server rule sources")
-            server.write_text(original + "\n// A comment, not a rule.\n")
+            original_server = server.read_text()
+            self.assertNotIn(server.resolve(), watched, "core build.rs must NOT watch dotaoss_world sources")
+            server.write_text(original_server + "\nfn identity_world_probe() -> u32 { 42 }\n")
+            self.assertEqual(self.script_identity(tree, build_script)[0], initial[:2], "world edits must not move core BUILD_ID")
+            server.write_text(original_server)
+
+            core_rule = tree / "crates/dotaoss_core/src/banner.rs"
+            original_core = core_rule.read_text()
+            self.assertIn(core_rule.resolve(), watched, "build.rs must watch core rule sources")
+            core_rule.write_text(original_core + "\n// A comment, not a rule.\n")
             self.assertEqual(self.script_identity(tree, build_script)[0], initial[:2], "comments must not move BUILD_ID")
-            server.write_text("#![allow(dead_code)]\n" + original)
+            core_rule.write_text("#![allow(dead_code)]\n" + original_core)
             self.assertEqual(self.script_identity(tree, build_script)[0], initial[:2], "pure lint attributes must not move BUILD_ID")
-            server.write_text(original)
+            core_rule.write_text(original_core)
 
             plumbing = tree / "crates/dotaoss_world/src/chat.rs"
             plumbing_source = plumbing.read_text()
@@ -130,16 +137,13 @@ class RulesIdentityBuildTests(unittest.TestCase):
             (tree / "crates/dotaoss_proto/registry/ids.txt").write_text(original_registry)
 
             self.git(tree, "switch", "-qc", "formation")
-            spacing = re.compile(r"(let rings = [^;]*count\.saturating_add\()(\d+)(\))")
-            changed_server, count = spacing.subn(
-                lambda match: match[1] + str(int(match[2]) + 1) + match[3], original, count=1,
-            )
-            self.assertEqual(count, 1, "illusion ring spacing probe must mutate illusion.rs")
-            server.write_text(changed_server)
+            changed_banner = original_core.replace(".with_spell_immune(true)", ".with_spell_immune(false)", 1)
+            self.assertNotEqual(changed_banner, original_core, "banner probe must mutate banner.rs")
+            core_rule.write_text(changed_banner)
             formation, _ = self.script_identity(tree, build_script)
-            self.assertNotEqual(formation[0], initial[0], "a server rule must automatically move BUILD_ID")
+            self.assertNotEqual(formation[0], initial[0], "a core rule must automatically move BUILD_ID")
             self.git(tree, "add", ".")
-            self.git(tree, "commit", "-qm", "Change illusion formation")
+            self.git(tree, "commit", "-qm", "Change banner policy")
 
             self.git(tree, "switch", "-qc", "duration", "base")
             map_source = tree / "crates/dotaoss_core/src/map.rs"
@@ -167,6 +171,168 @@ class RulesIdentityBuildTests(unittest.TestCase):
             self.assertIn("expected expression", result.stderr)
             self.assertIn("map.rs", result.stderr)
             self.assertNotIn("failed to run custom build command", result.stderr)
+
+    def test_hero_edit_moves_sim_id_without_rebuilding_core_client_or_replay(self):
+        with self.work_tree() as tree:
+            self.make_sim_tree(tree)
+            built1 = self.command(
+                tree,
+                "cargo",
+                "build",
+                "--offline",
+                "-p",
+                "sim_identity_probe",
+                "--message-format=json-render-diagnostics",
+            )
+            probe_bin, _ = self.parse_build_artifacts(built1)
+            self.assertIsNotNone(probe_bin, "sim_identity_probe executable must be built")
+            initial = self.run_probe(tree, probe_bin)
+            core_id_1, sim_id_1, sim_fp_1 = initial
+            self.assertEqual(len(core_id_1), 64)
+            self.assertEqual(len(sim_id_1), 64)
+            self.assertEqual(len(sim_fp_1), 16)
+            self.assertNotEqual(core_id_1, sim_id_1, "SIM_ID must differ from core BUILD_ID")
+
+            # Editing a comment in a hero file must leave both BUILD_ID and SIM_ID unchanged.
+            hero = tree / "crates/dotaoss_world/src/game/systems/axe.rs"
+            original_hero = hero.read_text()
+            hero.write_text(original_hero + "\n// editorial comment on hero\n")
+            built_comment = self.command(
+                tree,
+                "cargo",
+                "build",
+                "--offline",
+                "-p",
+                "sim_identity_probe",
+                "--message-format=json-render-diagnostics",
+            )
+            probe_bin, freshness_comment = self.parse_build_artifacts(built_comment)
+            for crate in ("dotaoss_core", "dotaoss_client", "dotaoss_replay"):
+                self.assertTrue(
+                    freshness_comment.get(crate),
+                    f"hero comment edit must not recompile {crate}: {freshness_comment}",
+                )
+            comment_vals = self.run_probe(tree, probe_bin)
+            self.assertEqual(comment_vals, initial, "hero comment must not change BUILD_ID or SIM_ID")
+
+            # Editing a real hero rule must change SIM_ID, keep core::BUILD_ID identical,
+            # and must NOT recompile dotaoss_core, dotaoss_client, or dotaoss_replay.
+            hero.write_text(original_hero + "\n#[allow(dead_code, reason = \"probe\")] fn sim_id_hero_probe() -> u32 { 7 }\n")
+            built2 = self.command(
+                tree,
+                "cargo",
+                "build",
+                "--offline",
+                "-p",
+                "sim_identity_probe",
+                "--message-format=json-render-diagnostics",
+            )
+            probe_bin, freshness = self.parse_build_artifacts(built2)
+            for crate in ("dotaoss_core", "dotaoss_client", "dotaoss_replay"):
+                self.assertTrue(
+                    freshness.get(crate),
+                    f"hero edit must NOT recompile {crate}; freshness={freshness}",
+                )
+            self.assertFalse(
+                freshness.get("dotaoss_world", True),
+                f"hero edit must recompile dotaoss_world; freshness={freshness}",
+            )
+            core_id_2, sim_id_2, _ = self.run_probe(tree, probe_bin)
+            self.assertEqual(core_id_2, core_id_1, "hero edit must leave dotaoss_core::BUILD_ID unchanged")
+            self.assertNotEqual(sim_id_2, sim_id_1, "hero edit must change dotaoss_world::SIM_ID")
+
+            # Editing world plumbing must leave SIM_ID unchanged too.
+            hero.write_text(original_hero)
+            plumbing = tree / "crates/dotaoss_world/src/chat.rs"
+            plumbing.write_text(plumbing.read_text() + "\n#[allow(dead_code, reason = \"probe\")] fn plumbing_probe() {}\n")
+            built3 = self.command(
+                tree,
+                "cargo",
+                "build",
+                "--offline",
+                "-p",
+                "sim_identity_probe",
+                "--message-format=json-render-diagnostics",
+            )
+            probe_bin, _ = self.parse_build_artifacts(built3)
+            self.assertEqual(self.run_probe(tree, probe_bin), initial, "world plumbing edit must not move SIM_ID")
+
+    def make_sim_tree(self, tree):
+        for crate in (
+            "dotaoss_proto",
+            "dotaoss_wire",
+            "dotaoss_core",
+            "dotaoss_derive",
+            "dotaoss_replay",
+            "dotaoss_client",
+            "dotaoss_bot_sdk",
+            "dotaoss_world",
+            "dotaoss_dev_features",
+        ):
+            shutil.copytree(ROOT / "crates" / crate, tree / "crates" / crate)
+        manifest = (ROOT / "Cargo.toml").read_text()
+        rest = manifest[manifest.index("[workspace.package]"):]
+        (tree / "Cargo.toml").write_text(
+            '[workspace]\nresolver = "3"\nmembers = [\n'
+            '    "crates/dotaoss_proto",\n'
+            '    "crates/dotaoss_wire",\n'
+            '    "crates/dotaoss_core",\n'
+            '    "crates/dotaoss_derive",\n'
+            '    "crates/dotaoss_replay",\n'
+            '    "crates/dotaoss_client",\n'
+            '    "crates/dotaoss_bot_sdk",\n'
+            '    "crates/dotaoss_world",\n'
+            '    "crates/dotaoss_dev_features",\n'
+            '    "sim_probe",\n'
+            ']\n' + rest
+        )
+        shutil.copyfile(ROOT / "Cargo.lock", tree / "Cargo.lock")
+        (tree / "sim_probe/src").mkdir(parents=True)
+        (tree / "sim_probe/Cargo.toml").write_text(
+            '[package]\nname = "sim_identity_probe"\nversion = "0.1.0"\nedition = "2024"\n'
+            '[dependencies]\n'
+            'dotaoss_core = { workspace = true }\n'
+            'dotaoss_client = { workspace = true }\n'
+            'dotaoss_replay = { workspace = true }\n'
+            'dotaoss_world = { workspace = true }\n'
+        )
+        (tree / "sim_probe/src/main.rs").write_text(
+            'fn hex32(bytes: [u8; 32]) -> String {\n'
+            '    let mut out = String::with_capacity(64);\n'
+            '    for b in bytes {\n'
+            '        use std::fmt::Write;\n'
+            '        let _ = write!(&mut out, "{b:02x}");\n'
+            '    }\n'
+            '    out\n'
+            '}\n'
+            'fn main() {\n'
+            '    let _ = std::hint::black_box(std::any::type_name::<dotaoss_client::ClientSession>());\n'
+            '    let _ = std::hint::black_box(std::any::type_name::<dotaoss_replay::meta::Recorder>());\n'
+            '    println!("{} {} {:016x}", hex32(dotaoss_core::BUILD_ID), hex32(dotaoss_world::SIM_ID), dotaoss_world::SIM_FINGERPRINT);\n'
+            '}\n'
+        )
+
+    def parse_build_artifacts(self, output):
+        probe_bin = None
+        freshness = {}
+        for line in output.splitlines():
+            if not line.startswith("{"):
+                continue
+            msg = json.loads(line)
+            if msg.get("reason") != "compiler-artifact":
+                continue
+            target = msg["target"]
+            kinds = target["kind"]
+            if "lib" in kinds:
+                freshness[target["name"]] = bool(msg.get("fresh"))
+            if target["name"] == "sim_identity_probe" and "bin" in kinds and msg.get("executable"):
+                probe_bin = Path(msg["executable"])
+        return probe_bin, freshness
+
+    def run_probe(self, tree, probe_bin):
+        ran = subprocess.run([str(probe_bin)], cwd=tree, capture_output=True, text=True, timeout=600)
+        self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+        return tuple(ran.stdout.strip().split())
 
     def append_item(self, tree, item_id):
         data = tree / "crates/dotaoss_core/src/data/items.rs"
@@ -306,3 +472,7 @@ class RulesIdentityBuildTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result.stdout.strip()
+
+
+if __name__ == "__main__":
+    unittest.main()

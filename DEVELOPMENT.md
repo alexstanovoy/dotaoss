@@ -181,14 +181,21 @@ provides the compact 64-bit fingerprint for matchmaker handoffs.
 
 `BUILD_ID` is a content-derived SHA-256 identity (`"dotaoss-build/v1"`), never an ordered counter. No author bumps it,
 checks in generated values, or renumbers it after merging another rule change. `dotaoss_core/build.rs` hashes
-`crates/dotaoss_proto/registry/wire.txt` together with canonicalized production module declarations from
-`dotaoss_core/src/lib.rs` (including `src/data/`), `dotaoss_world/src/{draft, engine, game, pause, session}`,
-and the simulation/limit modules of `dotaoss_proto/src/lib.rs`. Server transport, lobby plumbing, chat,
-CLI, profiling, local harness, and spectator plumbing remain outside `BUILD_ID`. New `dotaoss_world` root modules must
-be classified explicitly in `crates/dotaoss_core/rules_source.rs` (`WORLD_RULE_MODULES` vs `WORLD_PLUMBING_MODULES`).
-Decision helpers in the world belong under `game` or `engine`.
+`crates/dotaoss_proto/registry/wire.txt`, the transport codec files (`crates/dotaoss_wire/src/{unpack,frame,server/deflate}.rs`),
+and canonicalized production module declarations from `dotaoss_core/src/lib.rs` (including `src/data/`) and
+`dotaoss_proto/src/lib.rs`. `dotaoss_core::BUILD_ID` is intentionally decoupled from `dotaoss_world`, so editing
+simulation or hero mechanics leaves `dotaoss_core`, `dotaoss_client`, and `dotaoss_replay` cached without rebuilding.
 
-The graph includes order validation, per-side visibility/event mapping, map/configuration decisions, and literal
+Simulation identity is tracked separately by `dotaoss_world::SIM_ID` (`SHA-256("dotaoss-sim/v1" || dotaoss_core::BUILD_ID || SIM_SOURCES_ID)`)
+and its 64-bit little-endian prefix `dotaoss_world::SIM_FINGERPRINT`. `dotaoss_world/build.rs` and `crates/dotaoss_world/sim_source.rs`
+walk `dotaoss_world`'s Cargo dependency graph (both monolithic `dotaoss_world` and split `dotaoss_sim` + `crates/kits/dotaoss_kit*`),
+hash canonicalized production sources using the shared canonicalizer in `crates/dotaoss_core/canonical_source.rs`, and fail closed if
+any workspace dependency cannot be resolved or any `crates/kits/*` workspace member is unvisited. Server transport, lobby plumbing, chat,
+CLI, profiling, local harness, and spectator plumbing remain outside both identities. New simulation engine root modules must be
+classified explicitly in `crates/dotaoss_world/sim_source.rs` (`SIM_RULE_MODULES` vs `SIM_PLUMBING_MODULES`). Decision helpers in the
+simulation engine belong under `game` or `engine`.
+
+The graphs include order validation, per-side visibility/event mapping, map/configuration decisions, and literal
 `include!`, `include_str!` and `include_bytes!` inputs, including qualified standard-library macros. Module bindings
 bring newly declared files into the graph; unreferenced files and `cfg(test)` modules are ignored. Production
 `#[path]` modules are refused explicitly, including conditional path attributes that could be active in production.
@@ -198,30 +205,32 @@ declaration and table contents still enter the hash.
 Protocol IDs and generated core hero and neutral declarations enter the hash at their include sites. The build uses the
 same generators as the compiler inputs, so changes to an imported value or a manual override flow directly into `BUILD_ID`.
 
-Canonicalization uses exact `syn`, `proc-macro2` and `prettyplease` versions. It removes comments, documentation, pure
-lint attributes (`allow`/`expect`/`warn`/`deny`/`forbid`), test-only declarations and layout; normalizes optional
+Canonicalization (shared by `BUILD_ID` and `SIM_ID` in `crates/dotaoss_core/canonical_source.rs`) uses exact `syn`,
+`proc-macro2` and `prettyplease` versions. It removes comments, documentation, pure lint attributes
+(`allow`/`expect`/`warn`/`deny`/`forbid`), test-only declarations and layout; normalizes optional
 trailing commas and single-expression match-arm braces; and sorts imports. Semantic attributes (`#[repr]`, `#[serde]`,
 `#[derive]`, `#[cfg]`, `#[must_use]`), tuple commas, literal contents, macro punctuation and matchers remain significant.
 Opaque macro fragments are retained conservatively instead of guessing where an item ends. Other production refactors
-can change `BUILD_ID`: this is a source contract, not a proof of semantic equivalence. If parsing fails, the build warns
-and hashes CRLF-normalized raw source under a separate tag, leaving rustc to report the actual source error. The
-real-tree source test requires zero fallback inputs, so new syntax must be supported by the pinned parser before it can
-pass the gate.
+can change `BUILD_ID` or `SIM_ID`: this is a source contract, not a proof of semantic equivalence. If parsing fails, the
+build warns and hashes CRLF-normalized raw source under a separate tag, leaving rustc to report the actual source error.
+The real-tree source tests require zero fallback inputs, so new syntax must be supported by the pinned parser before it
+can pass the gate.
 
 Hash inputs have sorted repository-relative UTF-8 paths, framed lengths, explicit little-endian encoding and a
 versioned SHA-256 domain. Machine paths, Git history, timestamps, compiler debug output and target settings do not
-enter it. Match metadata keeps the frozen `rules_version: u32` header field (zero for content identities) and appends
-`MetaRecord::RulesIdentity { identity: BUILD_FINGERPRINT }`.
+enter it. Match metadata keeps the frozen `rules_version: u32` header field (zero for content identities), stamps
+`MetaHeader.wire_fingerprint = dotaoss_core::BUILD_FINGERPRINT`, and emits `MetaRecord::RulesIdentity { identity }`
+using `dotaoss_world::SIM_FINGERPRINT` from live simulation hosts (`dotaoss_server`, `dotaoss_gym`; world-free replay
+tools default to `dotaoss_core::BUILD_FINGERPRINT`).
 
-The build script reads bounded, regular, repository-contained inputs, follows no symlinks, performs no network
-requests and launches no processes. Dynamic includes are refused. It writes only in Cargo's output directory and
-only if output changes. Cargo watches each traced file individually and the build helper itself. Editing a test file
-under `dotaoss_world/src/**/tests` does not rerun the identity builder. Changes to an inline test in a traced
-production file can rerun it while preserving `BUILD_ID`. There are no directory watches: adding a production module
-changes its watched parent declaration; deleting a traced file invalidates its watch. A gate-only fence also keeps new
-manual view impls (such as `ClockShift` behavior) out of the wire view module; its existing client read helpers stay
-wire-only, with no extra build watches. A complete repository checkout is required, including the server rule sources
-even for client builds.
+The build scripts read bounded, regular, repository-contained inputs, follow no symlinks, perform no network
+requests and launch no processes. Dynamic includes are refused. `dotaoss_core/build.rs` writes only in Cargo's output
+directory and only if output changes. Cargo watches each traced file individually and the build helpers themselves.
+Editing a test file under `dotaoss_world/src/**/tests` does not rerun either identity builder. Changes to an inline test
+in a traced production file can rerun it while preserving `BUILD_ID` and `SIM_ID`. There are no directory watches: adding
+a production module changes its watched parent declaration; deleting a traced file invalidates its watch. A gate-only
+fence also keeps new manual view impls (such as `ClockShift` behavior) out of the wire view module; its existing client
+read helpers stay wire-only, with no extra build watches. A complete repository checkout is required.
 Packaging individual crates for crates.io is not supported by this build arrangement; publication policy is separate.
 
 ## Determinism

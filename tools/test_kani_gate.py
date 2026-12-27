@@ -293,10 +293,10 @@ class KaniManifestTest(unittest.TestCase):
         self.assertEqual(whole, len(list_kani("--list")), "every proof stands at the margin, where this test reads it")
 
     def test_no_proof_reads_the_build_identity(self) -> None:
-        # dotaoss_core's build script hashes the simulation into BUILD_ID, which no stamp of a proof covers.
+        # dotaoss_core's BUILD_ID and dotaoss_world's SIM_ID hash cross-crate sources that no proof stamp covers.
         for crate, module, source in proof_modules():
             with self.subTest(crate=crate, module=module):
-                self.assertEqual(re.findall(r"(?<!_)\bBUILD_ID\b", re.sub(r"//.*", "", source)), [])
+                self.assertEqual(re.findall(r"(?<!_)\b(?:BUILD_ID|SIM_ID)\b", re.sub(r"//.*", "", source)), [])
 
     def test_no_proof_calls_what_only_the_tests_build_on(self) -> None:
         # A stamp covers the manifests of those crates and not their sources.

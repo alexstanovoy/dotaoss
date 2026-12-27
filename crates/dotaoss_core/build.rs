@@ -10,6 +10,7 @@ fn main() {
         .join("../..")
         .canonicalize()
         .expect("the repository root");
+    println!("cargo:rerun-if-changed=canonical_source.rs");
     println!("cargo:rerun-if-changed=rules_source.rs");
     println!("cargo:rerun-if-changed=generated_include.rs");
     println!("cargo:rerun-if-changed=hero_codegen.rs");
@@ -26,6 +27,11 @@ fn main() {
     }
     let output = std::env::var_os("OUT_DIR").expect("Cargo supplies the output directory");
     let output = Path::new(&output);
+    let mut build_hex = String::with_capacity(64);
+    for byte in identity.build_id {
+        write!(build_hex, "{byte:02x}").expect("format build_id hex byte");
+    }
+    println!("cargo:build_id={build_hex}");
     let mut generated = identity.generated;
     generated.insert("build_id.rs".into(), format_build_id(identity.build_id));
     for (path, source) in generated {

@@ -3,12 +3,14 @@
 use dotaoss_proto::build_fingerprint;
 
 /// 256-bit build identity:
-/// `SHA-256("dotaoss-build/v1" || wire.txt || canonical_sources(proto, core, world, wire-codec))`.
+/// `SHA-256("dotaoss-build/v1" || wire.txt || canonical_sources(proto, core, wire-codec))`.
 ///
-/// Computed at build time; comments, layout, documentation, pure lint
-/// attributes (`allow`/`expect`/`warn`/`deny`/`forbid`), and test-only items
-/// do not affect it. Sent raw in the 40-byte wire and replay preambles before
-/// any postcard decoding; peers and replays must match all 32 bytes exactly.
+/// Computed at build time from the shared wire and core rules (independent of
+/// `dotaoss_world` simulation code, which carries its own `SIM_ID`); comments,
+/// layout, documentation, pure lint attributes
+/// (`allow`/`expect`/`warn`/`deny`/`forbid`), and test-only items do not affect
+/// it. Sent raw in the 40-byte wire and replay preambles before any postcard
+/// decoding; peers and replays must match all 32 bytes exactly.
 pub const BUILD_ID: [u8; 32] = include!(concat!(env!("OUT_DIR"), "/build_id.rs"));
 
 /// First 64 bits of [`BUILD_ID`], little endian, for external matchmakers and
