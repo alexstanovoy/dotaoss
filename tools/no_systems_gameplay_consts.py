@@ -768,6 +768,18 @@ def load_extra_baseline(
     return consts, const_fns, inline_caps, value_ctor_caps
 
 
+def _relocate_reviewed_base_const(root: Path, rel: str, name: str) -> tuple[str, str]:
+    """Map audited 1-to-1 file moves from pre-split `origin/main` without permitting growth."""
+    if (
+        rel == "crates/dotaoss_world/src/game/project.rs"
+        and name == "EVERY_UPGRADE"
+        and not (root / rel).is_file()
+        and (root / "crates/dotaoss_world/src/game/project/ability.rs").is_file()
+    ):
+        return ("crates/dotaoss_world/src/game/project/ability.rs", name)
+    return (rel, name)
+
+
 def canonical_baseline_lines(
     consts: frozenset[tuple[str, str]],
     const_fns: frozenset[tuple[str, str]],
@@ -844,6 +856,9 @@ def check(
         if base_text is not None:
             b_consts, b_fns, b_inline, b_ctors, b_errs = parse_extra_baseline_text(
                 base_text, "reviewed base"
+            )
+            b_consts = frozenset(
+                _relocate_reviewed_base_const(root, rel, name) for rel, name in b_consts
             )
             problems.extend(b_errs)
             for rel, name in sorted(extra_consts - b_consts):

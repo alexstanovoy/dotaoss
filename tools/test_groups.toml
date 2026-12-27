@@ -287,7 +287,7 @@ paths = [
     "crates/dotaoss_world/src/game/handles.rs",
     "crates/dotaoss_world/src/game/delay.rs",
     "crates/dotaoss_world/src/game/drift.rs",
-    "crates/dotaoss_world/src/game/project.rs",
+    "crates/dotaoss_world/src/game/project/**",
     "crates/dotaoss_world/src/game/perspective.rs",
     "crates/dotaoss_world/src/game/spots.rs",
     "crates/dotaoss_world/src/game/bodies.rs",
@@ -978,7 +978,7 @@ tests = [{ crate = "dotaoss_world", target = "lib", filters = [
 name = "game_vision"
 about = "who sees what: fog, blockers, wards"
 paths = [
-    "crates/dotaoss_world/src/game/project.rs",
+    "crates/dotaoss_world/src/game/project/**",
     "crates/dotaoss_world/src/game/tests/tree_identity.rs",
     "crates/dotaoss_world/src/game/systems/visibility.rs",
     "crates/dotaoss_world/src/game/systems/visibility/sources.rs",
@@ -1148,7 +1148,7 @@ paths = [
     "crates/dotaoss_scenarios/tests/contracts/**",
     "crates/dotaoss_scenarios/tests/oracle/**",
 ]
-also_paths = ["crates/dotaoss_world/src/game/project.rs", "tools/live_f32_growth.tsv"]
+also_paths = ["crates/dotaoss_world/src/game/project/**", "tools/live_f32_growth.tsv"]
 tests = [
     { crate = "dotaoss_testkit" },
     { crate = "dotaoss_scenarios", target = "test:contracts" },

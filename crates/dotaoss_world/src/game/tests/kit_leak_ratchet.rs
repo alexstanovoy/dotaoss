@@ -12,9 +12,18 @@ use syn::parse::{Parse, ParseStream, Parser};
 
 /// Count associated constants, constructors, aliases, and macro references to kit IDs.
 /// Keep separate ceilings so a reduction in one ID type cannot mask a new use of the other.
-const CEILINGS: [(&str, usize, usize); 20] = [
+const CEILINGS: [(&str, usize, usize); 29] = [
     ("config/ability.rs", 656, 0),
-    ("project.rs", 124, 5),
+    ("project/ability.rs", 115, 3),
+    ("project/effect.rs", 0, 2),
+    ("project/event.rs", 0, 0),
+    ("project/item.rs", 0, 0),
+    ("project/missile.rs", 4, 0),
+    ("project/mod.rs", 0, 0),
+    ("project/motion.rs", 3, 0),
+    ("project/player.rs", 0, 0),
+    ("project/unit.rs", 2, 0),
+    ("project/zone.rs", 0, 0),
     ("systems/actions.rs", 53, 6),
     ("systems/cast.rs", 6, 0),
     ("systems/cast_admission.rs", 19, 0),
@@ -58,7 +67,7 @@ fn runtime_has_no_hero_id_paths() {
     let root = game_root();
     let mut files = Vec::new();
     rust_files(&root, false, &mut files).unwrap();
-    for directory in ["systems", "components", "config"] {
+    for directory in ["systems", "components", "config", "project"] {
         rust_files(&root.join(directory), true, &mut files).unwrap();
     }
     files.sort_unstable();

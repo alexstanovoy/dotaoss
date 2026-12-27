@@ -1011,7 +1011,7 @@ const	crates/dotaoss_world/src/game/path.rs	PADDED_CIRCLES
 const	crates/dotaoss_world/src/game/path.rs	STRAIGHT
 const	crates/dotaoss_world/src/game/path.rs	UNSEEN
 const	crates/dotaoss_world/src/game/path.rs	VISITED
-const	crates/dotaoss_world/src/game/project.rs	EVERY_UPGRADE
+const	crates/dotaoss_world/src/game/project/ability.rs	EVERY_UPGRADE
 const	crates/dotaoss_world/src/game/rng.rs	HIT_ORDER_SLOT
 const	crates/dotaoss_world/src/game/rng.rs	PURPOSE_COUNT
 const	crates/dotaoss_world/src/game/rng.rs	PURPOSE_SHIFT

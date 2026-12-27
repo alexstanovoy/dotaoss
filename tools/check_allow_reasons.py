@@ -70,7 +70,7 @@ LEGACY_ALLOW_WITHOUT_REASON_CAPS: dict[str, int] = {
     "crates/dotaoss_world/src/game/components/gyrocopter.rs": 1,
     "crates/dotaoss_world/src/game/components/sniper.rs": 2,
     "crates/dotaoss_world/src/game/hash.rs": 2,
-    "crates/dotaoss_world/src/game/project.rs": 1,
+    "crates/dotaoss_world/src/game/project/player.rs": 1,
     "crates/dotaoss_world/src/game/systems/abaddon.rs": 1,
     "crates/dotaoss_world/src/game/systems/bex.rs": 1,
     "crates/dotaoss_world/src/game/systems/cast_helpers.rs": 1,
