@@ -823,6 +823,10 @@ impl Converter {
             }
         }
 
+        #[expect(
+            clippy::iter_over_hash_type,
+            reason = "existing FxHashMap iteration; tracked for BTreeMap replacement"
+        )]
         for (&c_handle, &seat) in courier_by_handle {
             if visible_handle_set.contains_key(&c_handle.raw()) {
                 continue;
@@ -922,6 +926,10 @@ impl Converter {
     fn observe_casters(&mut self, env: &SnapshotEnv<'_>, collected: &CollectedEntities<'_>) {
         self.caster_facts.clear();
         self.other_casters.get_mut().clear();
+        #[expect(
+            clippy::iter_over_hash_type,
+            reason = "existing FxHashMap iteration; tracked for BTreeMap replacement"
+        )]
         for (&handle, seat) in &collected.primary_hero_by_handle {
             let Some(hero) = env.entities.by_handle(handle) else {
                 continue;
@@ -2864,6 +2872,10 @@ impl Converter {
             .enumerate()
             .map(|(i, u)| (u.id, i))
             .collect();
+        #[expect(
+            clippy::iter_over_hash_type,
+            reason = "existing FxHashMap iteration; tracked for BTreeMap replacement"
+        )]
         for (eid, _, u_idx) in built.units_by_src_idx.values_mut() {
             if let Some(&new_i) = eid_to_u_idx.get(eid) {
                 *u_idx = new_i;

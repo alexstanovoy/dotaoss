@@ -722,7 +722,14 @@ class BuildTests(unittest.TestCase):
         release = self.product["profile"]["release"]
         audit = self.audit["profile"]["audit"]
         self.assertEqual(audit["inherits"], "release")
-        options = {option: value for option, value in release.items() if option not in ("package", "build-override")}
+        # `lto` stays pinned to `"fat"` in the audit profile (strictly stronger than release's
+        # `"thin"`) so whole-program panic reachability compiles into one LLVM unit.
+        self.assertEqual(audit.get("lto"), "fat")
+        options = {
+            option: value
+            for option, value in release.items()
+            if option not in ("package", "build-override", "lto")
+        }
         self.assertEqual({option: audit.get(option) for option in options}, options)
         # The product's own crates are dependencies here, which `"*"` applies to unless they are named.
         own = {package["name"] for package in self.audit_lock if "source" not in package} - {"panic_audit"}

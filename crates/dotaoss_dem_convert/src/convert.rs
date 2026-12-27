@@ -4978,6 +4978,10 @@ impl Converter {
         unit_indices: &FxHashMap<u32, (EntityId, (f64, f64), usize)>,
     ) {
         self.bag_sale_marks.clear();
+        #[expect(
+            clippy::iter_over_hash_type,
+            reason = "existing FxHashMap iteration; tracked for BTreeMap replacement"
+        )]
         for (&(actor_index, item_index), &(slot, _)) in &self.unit_item_entity_map {
             if usize::from(slot.index()) >= dotaoss_core::BAG_SLOTS {
                 continue;
@@ -5817,6 +5821,10 @@ fn advance_lotus_pools(
         held: pool_counts,
     } = stock;
     let tier = dotaoss_core::grown_at(dotaoss_tick, schedule);
+    #[expect(
+        clippy::iter_over_hash_type,
+        reason = "existing FxHashMap iteration; tracked for BTreeMap replacement"
+    )]
     for held in pool_counts.values_mut() {
         *held = dotaoss_core::disclosure::advance_lotuses(*held, *held_tier, tier, 0);
     }

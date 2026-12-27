@@ -173,6 +173,10 @@ impl AggroTracker {
                 *nearest = (*nearest).min((gap, target));
             }
         }
+        #[expect(
+            clippy::iter_over_hash_type,
+            reason = "existing FxHashMap iteration; tracked for BTreeMap replacement"
+        )]
         for (attacker, (_, target)) in faced {
             let before = self.fights.get(&attacker);
             let ordered = before.is_some_and(|fight| fight.ordered && fight.target == target);

@@ -72,6 +72,10 @@ impl MeleeAttackTracker {
             })
             .collect();
         let mut strikers: FxHashMap<EntityId, f32> = FxHashMap::default();
+        #[expect(
+            clippy::iter_over_hash_type,
+            reason = "existing FxHashMap iteration; tracked for BTreeMap replacement"
+        )]
         for (&eid, &lat) in current_last_attack {
             let prev = self.prev_last_attack.insert(eid, lat);
             let advanced = prev.is_some_and(|old| lat > old + 0.01);
@@ -81,6 +85,10 @@ impl MeleeAttackTracker {
         }
         name_who_struck(view, &strikers.keys().copied().collect(), events);
         let mut struck: Vec<(EntityId, Option<EntityId>, Option<u32>)> = Vec::new();
+        #[expect(
+            clippy::iter_over_hash_type,
+            reason = "existing FxHashMap iteration; tracked for BTreeMap replacement"
+        )]
         for (eid, lat) in strikers {
             let Some(unit) = view.unit(eid) else {
                 continue;
@@ -136,6 +144,10 @@ fn name_who_missed(swings: impl Iterator<Item = (EntityId, EntityId)>, events: &
             missed.entry(target).or_default().push(attacker);
         }
     }
+    #[expect(
+        clippy::iter_over_hash_type,
+        reason = "existing FxHashMap iteration; tracked for BTreeMap replacement"
+    )]
     for (target, attackers) in missed {
         let misses = events
             .iter_mut()
@@ -356,6 +368,10 @@ mod viewer_trackers {
                 })
                 .collect();
             let mut death_poses = Vec::new();
+            #[expect(
+                clippy::iter_over_hash_type,
+                reason = "existing FxHashMap iteration; tracked for BTreeMap replacement"
+            )]
             for (&eid, &prev) in &self.prev_units {
                 if next_units.contains_key(&eid) {
                     continue;

@@ -558,14 +558,23 @@ struct RunOutcome {
     final_world_hash: u64,
     final_orders_hash: u64,
     total_orders: u64,
-    #[cfg_attr(not(all(feature = "native", target_os = "linux")), allow(dead_code))]
+    #[cfg_attr(
+        not(all(feature = "native", target_os = "linux")),
+        allow(dead_code, reason = "read only by Linux native workshop test")
+    )]
     side_orders: [u64; 2],
-    #[cfg_attr(not(all(feature = "native", target_os = "linux")), allow(dead_code))]
+    #[cfg_attr(
+        not(all(feature = "native", target_os = "linux")),
+        allow(dead_code, reason = "read only by Linux native workshop test")
+    )]
     side_lua_failures: [u64; 2],
     tape: Vec<(u64, u64)>,
     checkpoints: Vec<PinCheckpoint>,
     live_divergence: Option<LiveDivergence>,
-    #[cfg_attr(not(all(feature = "native", target_os = "linux")), allow(dead_code))]
+    #[cfg_attr(
+        not(all(feature = "native", target_os = "linux")),
+        allow(dead_code, reason = "read only by Linux native workshop test")
+    )]
     stopped_after_dump: bool,
 }
 

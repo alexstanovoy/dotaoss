@@ -235,6 +235,10 @@ async fn run_actor(
                 #[cfg(test)]
                 PendingCmd::ExpireDue { reply } => {
                     let now = clock.now();
+                    #[expect(
+                        clippy::iter_over_hash_type,
+                        reason = "test-only expiry sweep drops expired streams independently of order"
+                    )]
                     for entry in entries.values_mut() {
                         if now >= entry.due {
                             drop(entry.stream.take());

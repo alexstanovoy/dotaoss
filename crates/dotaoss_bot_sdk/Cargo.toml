@@ -21,7 +21,7 @@ dotaoss_client.workspace = true
 dotaoss_core.workspace = true
 dotaoss_proto.workspace = true
 dotaoss_replay = { workspace = true, optional = true }
-rand_chacha = { version = "=0.10.0", default-features = false }
+rand_chacha = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 tracing = { workspace = true, optional = true }
@@ -32,8 +32,6 @@ dotaoss_client = { workspace = true, features = ["test-support"] }
 dotaoss_dev_features.workspace = true
 dotaoss_replay = { workspace = true, features = ["reader", "writer"] }
 dotaoss_world.workspace = true
-# Match the server's ChaCha features in test builds only.
-rand_chacha = { version = "=0.10.0", default-features = false, features = ["default"] }
 
 [[example]]
 name = "attack_move"

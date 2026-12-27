@@ -34,10 +34,10 @@ getrandom = { version = "=0.4.3", default-features = false, features = ["std", "
 libc = { version = "=0.2.189", default-features = false, features = ["default", "std"] }
 miniz_oxide = { version = "=0.9.1", default-features = false, features = ["default", "simd", "simd-adler32", "with-alloc"] }
 once_cell = { version = "=1.21.4", default-features = false, features = ["alloc", "default", "race", "std"] }
-ppv-lite86 = { version = "=0.2.21", default-features = false, features = ["simd", "std"] }
+ppv-lite86 = { version = "=0.2.21", default-features = false, features = ["simd"] }
 proc-macro2 = { version = "=1.0.107", default-features = false, features = ["default", "proc-macro", "span-locations"] }
 quote = { version = "=1.0.47", default-features = false, features = ["default", "proc-macro"] }
-rand_chacha = { version = "=0.10.0", default-features = false, features = ["default", "std"] }
+rand_chacha = { version = "=0.10.0", default-features = false, features = [] }
 regex-automata = { version = "=0.4.18", default-features = false, features = ["alloc", "dfa-build", "dfa-search", "meta", "nfa-pikevm", "nfa-thompson", "std", "syntax"] }
 rustix = { version = "=1.1.6", default-features = false, features = ["alloc", "fs", "process", "std", "thread", "time"] }
 serde = { version = "=1.0.230", default-features = false, features = ["alloc", "default", "derive", "serde_derive", "std"] }

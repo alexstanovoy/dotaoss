@@ -115,6 +115,7 @@ def static_steps(plan: Plan) -> list[Step]:
         Step("scenarios-layout", STATIC, python("scenarios_layout.py")),
         Step("intervals", STATIC, python("test_intervals.py")),
         Step("debug-assert-audit", STATIC, python("debug_assert_audit.py")),
+        Step("check-allow-reasons", STATIC, python("check_allow_reasons.py")),
         Step("no-hand-unitdefs", STATIC, python("no_hand_unitdefs.py")),
         Step("no-systems-gameplay-consts", STATIC, python("no_systems_gameplay_consts.py")),
         Step("no-amp-snapshot", STATIC, python("no_amp_snapshot.py")),

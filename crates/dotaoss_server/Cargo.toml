@@ -37,7 +37,7 @@ dotaoss_core = { workspace = true }
 dotaoss_proto = { workspace = true }
 dotaoss_world = { workspace = true }
 dotaoss_replay = { workspace = true, optional = true }
-rand_chacha = "0.10"
+rand_chacha = { workspace = true }
 dotaoss_wire = { workspace = true, optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

@@ -172,7 +172,7 @@ impl World {
             dotaoss_core::unit_facing_policy(def.0.kind, def.0.facing_class)
                 .is_some_and(|class| !class.attack_requires_facing)
                 // Io's innate action-facing rule is independent of the class's movement turning.
-                || core::ptr::eq(def.0, &dotaoss_core::heroes::wisp::WISP)
+                || def.0.template == dotaoss_core::heroes::wisp::WISP.template
         })
     }
 

@@ -1,1 +1,4 @@
+# Workspace-wide Clippy defaults for crates without a stricter crate-local `clippy.toml`.
+# Determinism lints (`clippy::iter_over_hash_type`, `unpredictable_function_pointer_comparisons`,
+# `ambiguous_wide_pointer_comparisons`) are denied across the workspace in root `Cargo.toml`.
 allow-unwrap-in-tests = true
