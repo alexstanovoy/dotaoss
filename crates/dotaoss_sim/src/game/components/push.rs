@@ -358,7 +358,14 @@ impl Push {
     pub fn is_horizontal_only(self) -> bool {
         !self.is_vertical()
             && !self.is_marci_motion()
-            && matches!(self.phase, PushPhase::Arc { .. } | PushPhase::Ground)
+            && matches!(
+                self.phase,
+                PushPhase::Arc { .. }
+                    | PushPhase::Ground
+                    | PushPhase::Chase { .. }
+                    | PushPhase::Steered { .. }
+                    | PushPhase::Orbit { .. }
+            )
     }
 
     /// Whether `self` and `other` occupy orthogonal (vertical + horizontal) motion controller slots.

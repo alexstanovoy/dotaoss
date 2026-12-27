@@ -116,55 +116,83 @@ pub struct Sums {
     pub status_resist_pct: i32,
     pub evasion_pct: i32,
     pub magic_resist_bp: i32,
-    /// Exact reduced rational `(num, den)` representing the remaining slow fraction across
-    /// multiplicative slow-resist sources so accumulation is strictly order-invariant.
-    slow_resist_ratio: Option<(u128, u128)>,
+    /// Canonical sorted multiset of `(kept_bp, count)` slow-resist factors so accumulation is
+    /// strictly order-invariant and never overflows `u128` at high stack counts.
+    slow_resist: SlowResistFactors,
     pub restoration_cut_bp: i32,
 }
 
-fn gcd_u128(mut a: u128, mut b: u128) -> u128 {
-    while b != 0 {
-        let r = a % b;
-        a = b;
-        b = r;
-    }
-    if a == 0 { 1 } else { a }
+const MAX_SLOW_RESIST_BUCKETS: usize = 32;
+const SLOW_RESIST_SCALE: u128 = 1_000_000_000_000_000_000;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct SlowResistFactors {
+    entries: [(u32, u32); MAX_SLOW_RESIST_BUCKETS],
+    len: u8,
+    has_zero: bool,
 }
 
-fn mul_reduced_ratio(num: u128, den: u128, factor_num: u128, factor_den: u128) -> (u128, u128) {
-    if num == 0 || factor_num == 0 {
-        return (0, 1);
+impl SlowResistFactors {
+    fn insert(&mut self, kept_bp: u32, stacks: u16) {
+        if stacks == 0 {
+            return;
+        }
+        if kept_bp == 0 {
+            self.has_zero = true;
+            self.len = 0;
+            self.entries = [(0, 0); MAX_SLOW_RESIST_BUCKETS];
+            return;
+        }
+        if self.has_zero {
+            return;
+        }
+        let len = self.len as usize;
+        match self.entries[..len].binary_search_by_key(&kept_bp, |&(k, _)| k) {
+            Ok(idx) => {
+                self.entries[idx].1 = self.entries[idx].1.saturating_add(u32::from(stacks));
+            }
+            Err(idx) => {
+                debug_assert!(
+                    len < MAX_SLOW_RESIST_BUCKETS,
+                    "distinct slow-resist factors exceeded {MAX_SLOW_RESIST_BUCKETS}"
+                );
+                if len < MAX_SLOW_RESIST_BUCKETS {
+                    self.entries.copy_within(idx..len, idx + 1);
+                    self.entries[idx] = (kept_bp, u32::from(stacks));
+                    self.len += 1;
+                }
+            }
+        }
     }
-    let g1 = gcd_u128(num, factor_den);
-    let g2 = gcd_u128(factor_num, den);
-    let n_a = num / g1;
-    let d_b = factor_den / g1;
-    let n_b = factor_num / g2;
-    let d_a = den / g2;
-    match (n_a.checked_mul(n_b), d_a.checked_mul(d_b)) {
-        (Some(n), Some(d)) => {
-            let g = gcd_u128(n, d);
-            (n / g, d / g)
+
+    fn kept_bp(&self) -> Option<i64> {
+        if self.has_zero {
+            return Some(0);
         }
-        _ => {
-            let denom = if d_b == 0 { 1 } else { d_b };
-            let scaled = n_a.saturating_mul(n_b / 100) / denom;
-            let g = gcd_u128(scaled, d_a);
-            (scaled / g, d_a / g)
+        if self.len == 0 {
+            return None;
         }
+        let nominal = rules::NOMINAL_BP as u128;
+        let mut acc = SLOW_RESIST_SCALE;
+        for &(kept, count) in &self.entries[..self.len as usize] {
+            let factor = u128::from(kept);
+            for _ in 0..count {
+                acc = acc.saturating_mul(factor) / nominal;
+                if acc == 0 {
+                    return Some(0);
+                }
+            }
+        }
+        Some((acc / (SLOW_RESIST_SCALE / nominal)) as i64)
     }
 }
 
 impl Sums {
-    /// Remaining slow fraction in basis points (`0..=NOMINAL_BP`), evaluated once from the exact
-    /// reduced rational so insertion order never changes the result.
+    /// Remaining slow fraction in basis points, evaluated once in canonical ascending factor order
+    /// so insertion order never changes the result and large stack counts never overflow.
     #[must_use]
     pub fn slow_resist_kept_bp(&self) -> Option<i64> {
-        let (num, den) = self.slow_resist_ratio?;
-        let nominal = rules::NOMINAL_BP as u128;
-        let g = gcd_u128(nominal, den);
-        let bp = num.saturating_mul(nominal / g) / (den / g);
-        Some(bp as i64)
+        self.slow_resist.kept_bp()
     }
 
     /// Accumulates one [`EffectStat`] row scaled by `stacks` using additive semantics.
@@ -245,13 +273,8 @@ impl Sums {
                 .saturating_mul(count),
         );
         if row.slow_resist_bp != 0 && stacks > 0 {
-            let (mut num, mut den) = self.slow_resist_ratio.unwrap_or((1, 1));
-            let single = (rules::NOMINAL_BP - row.slow_resist_bp).max(0) as u128;
-            let nominal = rules::NOMINAL_BP as u128;
-            for _ in 0..stacks {
-                (num, den) = mul_reduced_ratio(num, den, single, nominal);
-            }
-            self.slow_resist_ratio = Some((num, den));
+            let single = (rules::NOMINAL_BP - row.slow_resist_bp).max(0) as u32;
+            self.slow_resist.insert(single, stacks);
         }
         if row.restoration_cut_bp != 0 {
             self.restoration_cut_bp = combine.fold(
@@ -1169,6 +1192,54 @@ mod tests {
                 );
                 assert_eq!(candidate.slow_resist_kept_bp(), base.slow_resist_kept_bp());
             }
+        }
+    }
+
+    #[test]
+    fn sums_slow_resist_no_overflow_and_order_invariant_across_12_sources() {
+        use super::{EffectStat, Sums, rules};
+        let mut s20 = Sums::default();
+        let mut one_pct = EffectStat::ZERO;
+        one_pct.slow_resist_bp = 100;
+        s20.add(&one_pct, 20);
+        assert_eq!(s20.slow_resist_kept_bp(), Some(8179));
+
+        let mut s30 = Sums::default();
+        let mut five_pct = EffectStat::ZERO;
+        five_pct.slow_resist_bp = 500;
+        s30.add(&five_pct, 30);
+        assert_eq!(s30.slow_resist_kept_bp(), Some(2146));
+
+        let sources = [
+            137, 271, 419, 587, 733, 911, 1103, 1327, 1543, 1871, 2213, 2719,
+        ];
+        let mut base = Sums::default();
+        for &bp in &sources {
+            let mut row = EffectStat::ZERO;
+            row.slow_resist_bp = bp;
+            base.add(&row, 1);
+        }
+        let expected = base.slow_resist_kept_bp().expect("12 slow-resist sources");
+        assert!(expected > 0 && expected < rules::NOMINAL_BP as i64);
+
+        let mut rng = 0x1234_5678_9ABC_DEF0u64;
+        let mut perm = [0usize, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+        for _ in 0..256 {
+            for i in (1..perm.len()).rev() {
+                rng ^= rng << 13;
+                rng ^= rng >> 7;
+                rng ^= rng << 17;
+                let j = (rng as usize) % (i + 1);
+                perm.swap(i, j);
+            }
+            let mut cand = Sums::default();
+            for idx in perm {
+                let mut row = EffectStat::ZERO;
+                row.slow_resist_bp = sources[idx];
+                cand.add(&row, 1);
+            }
+            assert_eq!(cand, base);
+            assert_eq!(cand.slow_resist_kept_bp(), Some(expected));
         }
     }
 }

@@ -1107,6 +1107,13 @@ impl World {
                 );
                 (step, step == before || step == push.aim)
             }
+            PushPhase::Chase { .. } | PushPhase::Steered { .. } | PushPhase::Orbit { .. } => {
+                let Some((step, finished)) = self.advance_along_phase(on, before, push) else {
+                    self.horizontal_push.remove(on);
+                    return;
+                };
+                (step, finished)
+            }
             _ => {
                 self.horizontal_push.remove(on);
                 return;
@@ -1483,13 +1490,13 @@ fn leap_ms(distance: i32, speed: i32, acceleration: i32) -> i32 {
 }
 
 impl World {
-    /// Advances stored [`PushPhase::Chase`], [`PushPhase::Steered`], or [`PushPhase::Orbit`]
-    /// pushes via [`Self::step_along`], honoring their stored `began`/`lasts` clock.
-    pub fn tick_along_push(&mut self, on: Entity, at: Vec2, mut push: Push) {
-        let Some(along) = push.to_forced_motion().plane else {
-            self.push.remove(on);
-            return;
-        };
+    fn advance_along_phase(&mut self, on: Entity, at: Vec2, push: Push) -> Option<(Vec2, bool)> {
+        let along = push.to_forced_motion().plane?;
+        if let PushPhase::Chase { target } = push.phase
+            && (!self.alive(target) || self.pos(target).is_none())
+        {
+            return Some((at, true));
+        }
         let next = self.step_along(on, at, along);
         if let PushPhase::Steered { desired, turn_rate } = push.phase {
             let current = self.facing_of(on);
@@ -1500,6 +1507,26 @@ impl World {
                 tr.facing = dotaoss_core::turn_towards(current, goal, turn_rate.brads);
             }
         }
+        let done = if let PushPhase::Chase { target } = push.phase {
+            let arrived = self.pos(target).is_none_or(|goal| next == goal);
+            if push.lasts == 0 {
+                arrived
+            } else {
+                arrived || along.finished(dotaoss_proto::Tick::new(self.tick))
+            }
+        } else {
+            along.finished(dotaoss_proto::Tick::new(self.tick))
+        };
+        Some((next, done))
+    }
+
+    /// Advances stored [`PushPhase::Chase`], [`PushPhase::Steered`], or [`PushPhase::Orbit`]
+    /// pushes via [`Self::step_along`], honoring their stored `began`/`lasts` clock.
+    pub fn tick_along_push(&mut self, on: Entity, at: Vec2, mut push: Push) {
+        let Some((next, done)) = self.advance_along_phase(on, at, push) else {
+            self.push.remove(on);
+            return;
+        };
         let next = if push.kind == PushKind::Displace {
             self.clamp_forced_step(on, at, next)
         } else {
@@ -1508,7 +1535,6 @@ impl World {
         if self.landing_clear(on, next) {
             push.clear = next;
         }
-        let done = along.finished(dotaoss_proto::Tick::new(self.tick));
         self.push.insert(on, push);
         if done {
             self.finish_push_position(on, next);
@@ -1839,5 +1865,59 @@ mod motion_seam_tests {
                 ..
             }) if began == Tick::new(20) && lasts == Ticks::new(60)
         ));
+
+        // Orthogonal Chase runs concurrently in horizontal_push alongside a vertical leap
+        let vertical_leap = world
+            .push_from(
+                hero,
+                Inflictor::Ability(AbilityId::POUNCE),
+                [Vec2::from_ints(0, 0), Vec2::from_ints(400, 0)],
+                Fixed::ZERO,
+            )
+            .in_arc(0, 20, 164, 0, None);
+        let concurrent_chase = world
+            .push_from(
+                anchor,
+                Inflictor::Ability(AbilityId::SINISTER_GAZE),
+                [Vec2::from_ints(0, 0), Vec2::from_ints(300, 0)],
+                Fixed::from_int(300),
+            )
+            .chasing(anchor, 0, 0);
+        assert!(concurrent_chase.is_horizontal_only());
+        assert!(vertical_leap.is_orthogonal_to(concurrent_chase));
+        world.tick = 1;
+        world.health.get_mut(hero).unwrap().hp = Fixed::from_int(600);
+        world.health.get_mut(anchor).unwrap().hp = Fixed::from_int(600);
+        world.transform.get_mut(hero).unwrap().pos = Vec2::from_ints(0, 0);
+        world.transform.get_mut(anchor).unwrap().pos = Vec2::from_ints(20, 0);
+        world.push.insert(hero, vertical_leap);
+        assert!(world.start_forced_motion(hero, concurrent_chase));
+        assert!(
+            world.push.contains(hero) && world.horizontal_push.contains(hero),
+            "Chase must join vertical leap in horizontal_push rather than cancelling it"
+        );
+        world.tick_horizontal_push(hero);
+        assert!(
+            world.pos(hero).unwrap().x > Fixed::ZERO,
+            "horizontal_push must advance Chase"
+        );
+        // Untimed Chase finishes on arrival
+        world.tick_horizontal_push(hero);
+        assert!(
+            !world.horizontal_push.contains(hero),
+            "untimed Chase must end once it arrives at target"
+        );
+        // Untimed Chase finishes immediately when target dies
+        let mut dead_chase = concurrent_chase;
+        dead_chase.lasts = 0;
+        world.transform.get_mut(hero).unwrap().pos = Vec2::from_ints(0, 0);
+        world.transform.get_mut(anchor).unwrap().pos = Vec2::from_ints(500, 0);
+        world.health.get_mut(anchor).unwrap().hp = Fixed::ZERO;
+        world.horizontal_push.insert(hero, dead_chase);
+        world.tick_horizontal_push(hero);
+        assert!(
+            !world.horizontal_push.contains(hero),
+            "untimed Chase must end when target dies"
+        );
     }
 }

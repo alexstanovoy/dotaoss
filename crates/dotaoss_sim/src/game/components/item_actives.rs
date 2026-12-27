@@ -8,8 +8,7 @@ use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::{Entity, IdleState};
 
 /// Maximum pending Meteor Hammer / Starforge drops across a match (bounded DoS cap).
-pub const MAX_PENDING_METEORS: usize =
-    dotaoss_proto::limits::MAX_SEATS * dotaoss_proto::limits::MAX_SEATS;
+pub const MAX_PENDING_METEORS: usize = 64;
 
 /// A pending Manta Style split waiting its `0.1s` (`3` tick) invulnerability window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
