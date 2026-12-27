@@ -1426,7 +1426,7 @@ fn admission_refuses_foreign_and_fallen_units() {
     let fallen = player.respawn_left > Ticks::ZERO && of_the_hero;
     let found = named.or(player.unit) == Some(unit.id);
     let ally = unit.team == player.team;
-    let drives = match unit.controllable_by {
+    let drives = match unit.controllable_by() {
         Some(seats) => (u32::from(seats) >> player.slot.index()) & 1 == 1 && (ally || cheats),
         None => ally && unit.owner == Some(player.slot),
     };
@@ -1652,11 +1652,11 @@ fn admission_refuses_a_cast_for_its_reason() {
     let verdict = verdict_for(unit, order);
 
     let level = ability.level.unwrap_or(0);
-    let waits = ability.cooldown_left > Ticks::ZERO;
+    let waits = ability.cooldown_left() > Ticks::ZERO;
     assert!(!(verdict.is_legal() && (ability.passive || level == 0 || waits)));
     kani::assume(ordinary(ability.id));
 
-    let cost = ability.mana_cost.unwrap_or(0);
+    let cost = ability.mana_cost().unwrap_or(0);
     let through_stun = row & (CAST_WHILE_STUNNED | MISSING) == CAST_WHILE_STUNNED;
     let roots = on(StatusFlags::ROOTED) || on(StatusFlags::LEASHED);
     let expected = if on(StatusFlags::TAUNTED) && !through_stun {
@@ -1797,26 +1797,26 @@ fn admission_refuses_an_item_for_its_reason() {
     let verdict = verdict_for(unit, order);
 
     let roots = on(StatusFlags::ROOTED) || on(StatusFlags::LEASHED);
-    let rounded = mana == 1 && item.mana_cost == 1;
+    let rounded = mana == 1 && item.mana_cost() == 1;
     // A Chainmail is for its carrier alone, which an order without a target does not name.
     let fits = matches!(item.aim, Some(Aim::Own | Aim::Building)) && item.id != ItemId::CHAINMAIL;
     let expected = if on(StatusFlags::TAUNTED) {
         Verdict::Illegal(RejectReason::Disabled)
     } else if row & MISSING != 0 {
         Verdict::Illegal(RejectReason::EmptySlot)
-    } else if item.mute_left > Ticks::ZERO {
+    } else if item.mute_left() > Ticks::ZERO {
         Verdict::Illegal(RejectReason::NotReady)
     } else if item.aim.is_none() {
         Verdict::Illegal(RejectReason::NotCastable)
     } else if row & HOLDS_CHARGES != 0 && item.charges.is_none() {
         Verdict::Unknown(UnknownReason::MalformedView)
-    } else if item.cooldown_left > Ticks::ZERO {
+    } else if item.cooldown_left() > Ticks::ZERO {
         Verdict::Illegal(RejectReason::OnCooldown)
     } else if item.charges == Some(0) {
         Verdict::Illegal(RejectReason::NoCharges)
     } else if !fits {
         Verdict::Illegal(RejectReason::WrongTargetKind)
-    } else if mana < item.mana_cost {
+    } else if mana < item.mana_cost() {
         Verdict::Illegal(RejectReason::NotEnoughMana)
     } else if on(StatusFlags::FEARED)
         || on(StatusFlags::HEXED)

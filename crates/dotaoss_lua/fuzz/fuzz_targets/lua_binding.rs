@@ -122,7 +122,9 @@ fuzz_target!(|data: &[u8]| {
                 creep.items.clear();
                 creep.town_portal = None;
                 creep.effects.clear();
-                creep.queue.clear();
+                if let Some(queue) = creep.queue_mut() {
+                    queue.clear();
+                }
                 creep.pos.x.raw += (index as i32 % 7) * 40 * 65536;
                 creep.pos.y.raw += (index as i32 / 7) * 40 * 65536;
                 view.units.push(creep);
@@ -144,7 +146,7 @@ fuzz_target!(|data: &[u8]| {
                 unit.statuses.bits &= !dotaoss_proto::StatusFlags::INVULNERABLE;
             }
             for ability in &mut unit.abilities {
-                ability.cooldown_left = dotaoss_proto::Ticks::new(u32::from(byte % 3));
+                ability.set_cooldown_left(dotaoss_proto::Ticks::new(u32::from(byte % 3)));
             }
         }
         let tick = view.tick;
