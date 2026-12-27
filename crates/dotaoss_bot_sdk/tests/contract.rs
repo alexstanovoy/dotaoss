@@ -438,7 +438,7 @@ fn ability_eval_context_reads_innate_aoe_bonuses_accurately() {
     let mut dk = sessions[0].own_hero().unwrap().clone();
     dk.hero = Some(dotaoss_proto::HeroId::DRAGON_KNIGHT);
     dk.level = 18;
-    let mut ww = dk.abilities[0].clone();
+    let mut ww = dk.abilities[0];
     ww.id = AbilityId::WYRMS_WRATH;
     ww.level = Some(4);
     dk.abilities.push(ww);

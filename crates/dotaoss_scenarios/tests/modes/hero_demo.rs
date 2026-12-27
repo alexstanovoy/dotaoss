@@ -1143,7 +1143,9 @@ fn hero_demo_invulnerable_takes_zero_damage_while_remaining_targetable_and_stunn
     assert_eq!(s.view(hero).hp, hp0);
 
     // Targeted stun must still be accepted and stun the invulnerable Demo hero (while dealing 0 dmg).
-    s.hero(foe).cast_on(Ab::EARTH_SPIKE, hero).until_cast();
+    s.hero(foe)
+        .try_cast_on(Ab::EARTH_SPIKE, hero)
+        .expect_accepted();
     s.wait_until(
         2.s(),
         "Demo invulnerable hero stunned by Earth Spike",

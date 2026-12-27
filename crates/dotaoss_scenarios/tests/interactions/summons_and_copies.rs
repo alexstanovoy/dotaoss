@@ -526,8 +526,8 @@ fn battle_fury_cleave_off_spirit_bear_uses_hero_tier_60_percent() {
         Seat::rad(HeroId::SVEN)
             .level(15)
             .item("item_bfury")
-            .item("item_sacred_relic")
-            .item("item_sacred_relic"),
+            .item("item_relic")
+            .item("item_relic"),
         Seat::dire(HeroId::LONE_DRUID).level(7).east(1200),
         Seat::dire(HeroId::AXE)
             .level(15)
@@ -542,29 +542,39 @@ fn battle_fury_cleave_off_spirit_bear_uses_hero_tier_60_percent() {
     s.unit(creep).at(arena_east(800)).hold();
     s.advance(100.ms());
 
-    // Measure cleave off Spirit Bear onto bystander at east(260).
-    let hp_b0 = s.view(bys).hp;
+    // Measure cleave off Spirit Bear onto bystander at east(260) via damage events (no regen confound).
+    let m_bear = s.checkpoint();
     s.hero(sven).attack(bear).until_hit_on(bear);
     s.hero(sven).stop();
     s.advance(100.ms());
-    let cleave_bear = hp_b0 - s.view(bys).hp;
+    let cleave_bear = s
+        .events_for(bys)
+        .since(m_bear)
+        .damaged(bys)
+        .by_item("item_bfury")
+        .total();
     assert!(cleave_bear > 0, "control: cleave off Spirit Bear must land");
 
     // Move Bear out, bring melee creep to east(120), measure 40% creep-tier cleave.
     s.unit(bear).at(arena_east(1200)).hold();
     s.unit(creep).at(arena_east(120)).hold();
     s.advance(100.ms());
-    let hp_c0 = s.view(bys).hp;
+    let m_creep = s.checkpoint();
     s.hero(sven).attack(creep).until_hit_on(creep);
     s.hero(sven).stop();
     s.advance(100.ms());
-    let cleave_creep = hp_c0 - s.view(bys).hp;
+    let cleave_creep = s
+        .events_for(bys)
+        .since(m_creep)
+        .damaged(bys)
+        .by_item("item_bfury")
+        .total();
     assert!(cleave_creep > 0, "control: cleave off creep must land");
 
-    // Live 7029: 60% hero cleave / 40% creep cleave = 1.5x (bear ~197 vs creep ~121).
+    // Live 7029: 60% hero cleave / 40% creep cleave = ~1.45x (dotaoss uses 40% for both -> ~0.96x).
     assert!(
         cleave_bear * 100 >= cleave_creep * 135,
-        "Battle Fury cleave off Spirit Bear must use 60% hero tier (~1.5x creep), got bear={cleave_bear} vs creep={cleave_creep}"
+        "Battle Fury cleave off Spirit Bear must use 60% hero tier (~1.45x creep), got bear={cleave_bear} vs creep={cleave_creep}"
     );
 }
 
@@ -577,8 +587,8 @@ fn attack_lifesteal_off_spirit_bear_and_warlock_golem_uses_hero_rate() {
         Seat::rad(HeroId::SVEN)
             .level(15)
             .item("item_satanic")
-            .item("item_sacred_relic")
-            .item("item_sacred_relic"),
+            .item("item_relic")
+            .item("item_relic"),
         Seat::dire(HeroId::LONE_DRUID).level(7).east(1200),
         Seat::dire(HeroId::WARLOCK)
             .level(6)

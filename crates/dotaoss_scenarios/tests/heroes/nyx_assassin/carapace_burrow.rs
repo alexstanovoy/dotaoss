@@ -390,7 +390,7 @@ fn nyx_manta_illusion_inherits_scarab_metabolism_move_speed() {
     let ill = s.illusion(nyx, 0);
     let ill_ms = s.unit_view(ill).move_speed;
     assert!(
-        (ill_ms - real_ms).abs() <= Fixed::from_int(2),
+        ill_ms >= real_ms - Fixed::from_int(2) && ill_ms <= real_ms + Fixed::from_int(2),
         "Nyx Manta illusion must inherit Scarab Metabolism MS bonus (real_ms={real_ms}, ill_ms={ill_ms})"
     );
 }

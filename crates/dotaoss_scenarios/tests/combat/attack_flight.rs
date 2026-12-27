@@ -700,20 +700,21 @@ fn ranged_attack_projectile_launches_from_hand_and_strikes_target_hull() {
     let m = s.checkpoint();
     s.hero(lion).attack(foe).until_hit_on(foe);
     s.hero(lion).stop();
+    s.advance(100.ms());
 
     let lion_id = s.view(lion).id;
-    let foe_id = s.view(foe).id;
-    let launched_from = s
+    let (launched_missile, launched_from) = s
         .events_for(lion)
         .since(m)
         .all()
         .find_map(|ev| match &ev.kind {
             EventKind::ProjectileLaunched {
+                missile,
                 source: Some(src),
                 inflictor: None,
                 from,
                 ..
-            } if **src == lion_id => Some(*from),
+            } if **src == lion_id => Some((*missile, *from)),
             _ => None,
         })
         .expect("control: ranged attack emitted ProjectileLaunched");
@@ -723,11 +724,11 @@ fn ranged_attack_projectile_launches_from_hand_and_strikes_target_hull() {
         .all()
         .find_map(|ev| match &ev.kind {
             EventKind::ProjectileEnded {
-                target: Some(tgt),
+                missile,
                 at,
                 reason: FlightEnd::Impact,
                 ..
-            } if *tgt == foe_id => Some(*at),
+            } if *missile == launched_missile => Some(*at),
             _ => None,
         })
         .expect("control: ranged attack emitted ProjectileEnded::Impact");

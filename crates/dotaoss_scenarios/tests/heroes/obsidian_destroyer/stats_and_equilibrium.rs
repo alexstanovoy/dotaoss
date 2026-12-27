@@ -157,7 +157,7 @@ fn od_manta_illusion_inherits_equilibrium_l15l_mana_as_ms() {
     let ill = s.illusion(od, 0);
     let ill_ms = s.unit_view(ill).move_speed;
     assert!(
-        (ill_ms - real_ms).abs() <= Fixed::from_int(3),
+        ill_ms >= real_ms - Fixed::from_int(3) && ill_ms <= real_ms + Fixed::from_int(3),
         "OD Manta illusion must inherit L15L Equilibrium mana-as-MS (real_ms={real_ms}, ill_ms={ill_ms})"
     );
 }

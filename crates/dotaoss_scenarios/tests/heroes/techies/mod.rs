@@ -1287,7 +1287,7 @@ fn techies_manta_illusion_inherits_mad_mana_regen() {
     let real_gain = s.view(tech).mana - real_m0;
     let ill_gain = s.unit_view(ill).mana - ill_m0;
     assert!(
-        (real_gain - ill_gain).abs() <= 4,
+        (real_gain - 4..=real_gain + 4).contains(&ill_gain),
         "Techies Manta illusion must inherit MAD mana regen (real_gain={real_gain}, ill_gain={ill_gain})"
     );
 }

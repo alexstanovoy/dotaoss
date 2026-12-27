@@ -482,7 +482,8 @@ fn viper_manta_illusion_inherits_corrosive_skin_magic_resistance() {
     let ill = s.illusion(viper, 0);
     let ill_mr = s.unit_view(ill).magic_resist;
     assert!(
-        (ill_mr - real_mr).abs() <= Fixed::from_ratio(1, 100),
+        ill_mr >= real_mr - Fixed::from_ratio(1, 100)
+            && ill_mr <= real_mr + Fixed::from_ratio(1, 100),
         "Viper Manta illusion must inherit Corrosive Skin passive MR (real={real_mr}, ill={ill_mr})"
     );
 }

@@ -559,8 +559,8 @@ fn vengeful_spirit_crimson_guard_active_takes_ranged_penalty() {
             Seat::dire(HeroId::SVEN)
                 .east(120)
                 .level(18)
-                .item("item_sacred_relic")
-                .item("item_sacred_relic"),
+                .item("item_relic")
+                .item("item_relic"),
         ])
         .facing_each_other()
         .passive()
@@ -580,7 +580,7 @@ fn vengeful_spirit_crimson_guard_active_takes_ranged_penalty() {
     let lina_raw = measure(HeroId::LINA);
     let sven_raw = measure(HeroId::SVEN);
     assert!(
-        (vs_raw - lina_raw).abs() <= 12 && vs_raw >= sven_raw + 18,
+        (lina_raw - 12..=lina_raw + 12).contains(&vs_raw) && vs_raw >= sven_raw + 18,
         "Vengeful Spirit Crimson Guard active must take ranged -30 block penalty like Lina (vs_raw={vs_raw}, lina_raw={lina_raw}, sven_raw={sven_raw})"
     );
 }

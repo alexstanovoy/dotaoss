@@ -440,11 +440,12 @@ fn fallen_sky_descent_is_not_ethereal() {
     let (mut s, [sven, _foe]) = TestServer::arena([
         Seat::rad(HeroId::SVEN)
             .level(10)
-            .neutral(5, "item_fallen_sky", None),
+            .neutral(4, "item_fallen_sky", None),
         Seat::dire(HeroId::AXE).east(800),
     ])
     .passive()
     .build();
+    s.advance(3.5.s());
     s.hero(sven).use_neutral_on(arena_east(400)).until_cast();
     s.advance(200.ms());
     s.observe(sven).invulnerable.assert_true();

@@ -359,7 +359,7 @@ fn tiny_manta_illusion_inherits_insurmountable_slow_resistance() {
     let real_ms = s.view(tiny).move_speed;
     let ill_ms = s.unit_view(ill).move_speed;
     assert!(
-        (ill_ms - real_ms).abs() <= Fixed::from_int(3),
+        ill_ms >= real_ms - Fixed::from_int(3) && ill_ms <= real_ms + Fixed::from_int(3),
         "Tiny Manta illusion must inherit Insurmountable slow resist (real_ms={real_ms}, ill_ms={ill_ms})"
     );
 }
