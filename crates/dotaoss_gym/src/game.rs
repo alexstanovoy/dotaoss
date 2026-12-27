@@ -214,7 +214,9 @@ impl<A: Access> Game<A> {
         let (local, mut opening) =
             LocalMatch::new_shared(&config, &spec.order_delays, spec.record_meta)
                 .map_err(local_error)?;
-        let mut recorder = spec.record_meta.then(Recorder::new);
+        let mut recorder = spec
+            .record_meta
+            .then(|| Recorder::new().with_rules_identity(dotaoss_world::SIM_FINGERPRINT));
         if let Some(recorder) = &mut recorder
             && let LocalMessage::Wire(start) = &opening[0][0]
         {

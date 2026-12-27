@@ -368,6 +368,16 @@ fn recorded_metadata_agrees_with_the_scoreboard() {
         finished.tick
     );
     let meta = finished.meta.expect("recorded");
+    assert_eq!(
+        meta.header.wire_fingerprint,
+        dotaoss_core::BUILD_FINGERPRINT
+    );
+    assert_eq!(
+        meta.records.first(),
+        Some(&MetaRecord::RulesIdentity {
+            identity: dotaoss_world::SIM_FINGERPRINT
+        })
+    );
     let scoreboard = env.truth().stats();
     for scored in &scoreboard.slots {
         let last = meta

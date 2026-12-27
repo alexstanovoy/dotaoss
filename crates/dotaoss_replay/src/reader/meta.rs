@@ -46,8 +46,17 @@ impl ReplayMeta {
 /// read, or one whose bytes are corrupt or pass a bound of a replay file is an error; one cut
 /// short mid-stream or mid-record returns [`ReplayMeta::Partial`] with the metadata up to there.
 pub fn meta_of_replay(reader: impl Read + 'static) -> io::Result<ReplayMeta> {
+    meta_of_replay_with_rules_identity(reader, dotaoss_core::BUILD_FINGERPRINT)
+}
+
+/// Like [`meta_of_replay`], stamping [`crate::meta::MetaRecord::RulesIdentity`] with
+/// `rules_identity` (e.g. `dotaoss_world::SIM_FINGERPRINT` when verifying live server output).
+pub fn meta_of_replay_with_rules_identity(
+    reader: impl Read + 'static,
+    rules_identity: u64,
+) -> io::Result<ReplayMeta> {
     let mut frames = FrameReader::new();
-    let mut recorder = Recorder::new();
+    let mut recorder = Recorder::new().with_rules_identity(rules_identity);
     let mut unpacked = super::file::ReplayFrames::new(reader)?;
     let mut join = crate::keyframes::JoinSkip::default();
     let mut keyframes = 0usize;

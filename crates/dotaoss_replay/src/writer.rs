@@ -392,6 +392,15 @@ impl ReplayWriter {
         }
     }
 
+    /// Sets the 64-bit simulation/rules identity written into [`crate::meta::MetaRecord::RulesIdentity`].
+    /// Must be called before recording `MatchStart`. Defaults to `dotaoss_core::BUILD_FINGERPRINT`;
+    /// simulation hosts pass `dotaoss_world::SIM_FINGERPRINT`.
+    pub fn set_rules_identity(&mut self, identity: u64) {
+        if let Some(meta) = self.meta.as_mut() {
+            meta.recorder.set_rules_identity(identity);
+        }
+    }
+
     /// Records an observed Dota transport target alongside the converted timeline tick.
     pub fn record_dota_highlight(&mut self, tick: u32, demo_tick: u32) {
         if let Some(meta) = self.meta.as_mut() {

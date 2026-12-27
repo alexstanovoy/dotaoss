@@ -79,6 +79,7 @@ pub struct Recorder {
     pending_minute: Option<u32>,
     phase: Phase,
     origin: Origin,
+    rules_identity: u64,
 }
 
 impl Default for Recorder {
@@ -104,6 +105,7 @@ impl Default for Recorder {
             pending_minute: None,
             phase: Phase::Waiting,
             origin: Origin::LiveServer,
+            rules_identity: dotaoss_core::BUILD_FINGERPRINT,
         }
     }
 }
@@ -131,6 +133,20 @@ impl Recorder {
     #[must_use]
     pub fn with_origin(mut self, origin: Origin) -> Self {
         self.origin = origin;
+        self
+    }
+
+    /// Sets the 64-bit simulation/rules identity emitted in [`MetaRecord::RulesIdentity`].
+    /// Must be called before `start`. Defaults to `dotaoss_core::BUILD_FINGERPRINT` for
+    /// world-free replay consumers; live simulation hosts pass `dotaoss_world::SIM_FINGERPRINT`.
+    pub fn set_rules_identity(&mut self, identity: u64) {
+        self.rules_identity = identity;
+    }
+
+    /// Builder form of [`Self::set_rules_identity`].
+    #[must_use]
+    pub fn with_rules_identity(mut self, identity: u64) -> Self {
+        self.rules_identity = identity;
         self
     }
 
@@ -282,7 +298,7 @@ impl Recorder {
         self.out.push(&MetaRecord::Header(header), false);
         self.out.push(
             &MetaRecord::RulesIdentity {
-                identity: dotaoss_core::BUILD_FINGERPRINT,
+                identity: self.rules_identity,
             },
             false,
         );

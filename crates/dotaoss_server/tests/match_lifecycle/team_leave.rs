@@ -257,9 +257,11 @@ fn a_match_runs_on_for_a_teammate_after_a_seat_leaves_for_good() {
     assert!(report.stats.leaves[1].tick.index() < report.stats.duration.count());
     assert_eq!(recorded_leaves(&replay), report.stats.leaves);
     let bytes = std::fs::read(&meta).expect("metadata");
-    let rebuilt =
-        dotaoss_replay::reader::meta_of_replay(std::fs::File::open(&replay).expect("replay"))
-            .expect("offline metadata");
+    let rebuilt = dotaoss_replay::reader::meta_of_replay_with_rules_identity(
+        std::fs::File::open(&replay).expect("replay"),
+        dotaoss_world::SIM_FINGERPRINT,
+    )
+    .expect("offline metadata");
     assert_eq!(
         rebuilt,
         dotaoss_replay::reader::ReplayMeta::Whole(bytes.clone()),

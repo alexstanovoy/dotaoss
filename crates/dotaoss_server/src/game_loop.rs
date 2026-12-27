@@ -409,7 +409,7 @@ fn run_inner(
 ) -> std::io::Result<MatchEnd> {
     check_opts(&opts).map_err(std::io::Error::other)?;
     let secrets = draw_secrets(opts.seed, opts.match_id)?;
-    let replay = ReplayWriter::open_with_profiles(
+    let mut replay = ReplayWriter::open_with_profiles(
         opts.replay.as_deref(),
         opts.replay_max_bytes,
         opts.meta.as_deref(),
@@ -418,6 +418,7 @@ fn run_inner(
         true,
         profiles,
     )?;
+    replay.set_rules_identity(dotaoss_world::SIM_FINGERPRINT);
     let (tx, rx) = channel();
     let listeners = listeners.into();
     let (admission_deadlines, clock) = listeners.time()?;

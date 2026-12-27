@@ -233,9 +233,11 @@ fn metadata_keeps_the_seated_player_name_for_a_standalone_replay() {
             .any(|record| matches!(record, MetaRecord::SeatName { .. })),
         "the identity is the one record of who sat"
     );
-    let rebuilt =
-        dotaoss_replay::reader::meta_of_replay(std::fs::File::open(&files.replay).expect("replay"))
-            .expect("metadata from replay");
+    let rebuilt = dotaoss_replay::reader::meta_of_replay_with_rules_identity(
+        std::fs::File::open(&files.replay).expect("replay"),
+        dotaoss_world::SIM_FINGERPRINT,
+    )
+    .expect("metadata from replay");
     assert_eq!(
         rebuilt,
         dotaoss_replay::reader::ReplayMeta::Whole(bytes),
@@ -312,9 +314,11 @@ fn a_match_leaves_its_metadata_in_a_file_and_in_its_replay_and_the_recorder_writ
     let carried = dotaoss_replay::trailer::find(&mut replay).expect("reads");
     assert_eq!(carried.as_deref(), Some(&meta_file[..]));
     // A tool running the recorder over the replay afterwards writes the very same bytes.
-    let rebuilt =
-        dotaoss_replay::reader::meta_of_replay(std::fs::File::open(&left.replay).unwrap())
-            .expect("the replay records");
+    let rebuilt = dotaoss_replay::reader::meta_of_replay_with_rules_identity(
+        std::fs::File::open(&left.replay).unwrap(),
+        dotaoss_world::SIM_FINGERPRINT,
+    )
+    .expect("the replay records");
     assert_eq!(
         rebuilt,
         dotaoss_replay::reader::ReplayMeta::Whole(meta_file.clone()),
@@ -334,7 +338,7 @@ fn a_match_leaves_its_metadata_in_a_file_and_in_its_replay_and_the_recorder_writ
     assert_eq!(
         meta.records.first(),
         Some(&MetaRecord::RulesIdentity {
-            identity: dotaoss_core::BUILD_FINGERPRINT
+            identity: dotaoss_world::SIM_FINGERPRINT
         })
     );
     let over = records

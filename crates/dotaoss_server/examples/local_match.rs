@@ -88,6 +88,7 @@ fn main() {
     .expect("a valid match");
     let mut writer = replay.map(|path| {
         let mut writer = ReplayWriter::create(path.as_ref(), None).expect("a replay file to write");
+        writer.set_rules_identity(dotaoss_world::SIM_FINGERPRINT);
         writer.record(&ReplayRecord::Msg(opening[0][0].clone()));
         writer
     });
