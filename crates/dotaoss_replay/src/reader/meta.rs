@@ -40,17 +40,19 @@ impl ReplayMeta {
     }
 }
 
-/// The metadata file of the match a replay holds, written by the recorder over its records: the
-/// same bytes the server wrote while the match ran, if the replay is whole ([`ReplayMeta::Whole`]).
-/// `reader` is the replay as a file, packed or not. A replay of another wire, one that cannot be
-/// read, or one whose bytes are corrupt or pass a bound of a replay file is an error; one cut
-/// short mid-stream or mid-record returns [`ReplayMeta::Partial`] with the metadata up to there.
+/// The metadata file of the match a replay holds, written by the recorder over its records and
+/// stamped with [`dotaoss_core::BUILD_FINGERPRINT`] in [`crate::meta::MetaRecord::RulesIdentity`].
+/// To reproduce exact server metadata bytes (which stamp `dotaoss_world::SIM_FINGERPRINT`), call
+/// [`meta_of_replay_with_rules_identity`]. `reader` is the replay as a file, packed or not. A
+/// replay of another wire, one that cannot be read, or one whose bytes are corrupt or pass a bound
+/// of a replay file is an error; one cut short mid-stream or mid-record returns
+/// [`ReplayMeta::Partial`] with the metadata up to there.
 pub fn meta_of_replay(reader: impl Read + 'static) -> io::Result<ReplayMeta> {
     meta_of_replay_with_rules_identity(reader, dotaoss_core::BUILD_FINGERPRINT)
 }
 
 /// Like [`meta_of_replay`], stamping [`crate::meta::MetaRecord::RulesIdentity`] with
-/// `rules_identity` (e.g. `dotaoss_world::SIM_FINGERPRINT` when verifying live server output).
+/// `rules_identity` (matching the server's bytes when passed `dotaoss_world::SIM_FINGERPRINT`).
 pub fn meta_of_replay_with_rules_identity(
     reader: impl Read + 'static,
     rules_identity: u64,
