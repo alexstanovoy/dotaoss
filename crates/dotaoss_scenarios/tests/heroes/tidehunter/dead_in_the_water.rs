@@ -121,11 +121,12 @@ fn tidehunter_dead_in_the_water_interrupts_enemy_tp_scroll() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the anchor's chain is measured from where its victim stood, not from Tidehunter (live: 100; dotaoss: 325)"]
+#[ignore = "pv3 RED: Dead in the Water spawns its anchor on the victim instead of 50u in front of Tidehunter (tidehunter.rs:422); leash is already measured from the anchor (live: 100 MS at +0.9s; dotaoss: 325 MS)"]
 fn tidehunter_dead_in_the_water_chain_is_taut_350_units_from_tidehunter() {
-    // Build 7029: chain_length 350, max_movement_speed 100, from hull to hull. Live a Sven who
-    // walks straight away from Tidehunter is dragged down to 100 from 400 units off him: after
-    // 200 units when he was caught 200 off. dotaoss lets him walk 350 from where he was caught.
+    // Build 7029: `chain_length = 350`, `max_movement_speed = 100`. The leash is already measured
+    // from the anchor; the bug is `tidehunter.rs:422` spawning the anchor at the victim's feet
+    // rather than 50u in front of Tidehunter. Live Sven caught 200u east is pulled to 100 MS
+    // once 350u from the anchor near Tidehunter (~200u walked); dotaoss lets him walk 350u from east(200).
     let (mut s, [tide, foe]) = TestServer::arena([
         Seat::rad(HeroId::TIDEHUNTER).level(12).shard(),
         Seat::dire(HeroId::SVEN)

@@ -61,8 +61,7 @@ SHARED_LANES = frozenset({"EFFECT", "MOTION", "HIT", "ORDER", "VIEW", "ITEMS", "
 CONV_LANES = frozenset({"CONV1", "CONV2", "CONV3", "CONV4"})
 KIT_LANES = frozenset({f"K{i:02d}" for i in range(1, 11)})
 OTHER_LANES = frozenset({"WIRE", "POINTS", "DRAFT", "BOT"})
-# Temporary Stage-0 transition: `LEDGER` is removed in Commit 2 once all Stage-0 closures land.
-VALID_OPEN_LANES = SHARED_LANES | CONV_LANES | KIT_LANES | OTHER_LANES | frozenset({"LEDGER"})
+VALID_OPEN_LANES = SHARED_LANES | CONV_LANES | KIT_LANES | OTHER_LANES
 
 KIT_HERO_RANGES: tuple[tuple[str, str, str], ...] = (
     ("K01", "abaddon", "bounty_hunter"),
@@ -755,8 +754,6 @@ def check_row_lane_ownership(row: dict[str, str]) -> str | None:
         return f"ledger {rid}: OPEN row has invalid wave_id {wave!r}"
 
     file_part = row["file:line"].split(":", 1)[0].strip()
-    if wave == "LEDGER":
-        return None
 
     m_site = _ENGINE_SITE_PATH_RE.search(row["engine_site"])
     if m_site is None:
@@ -1035,7 +1032,7 @@ def cmd_check(
     ledger_path: Path,
     quirks_path: Path,
     *,
-    enforce_unregistered_quirks: bool = False,
+    enforce_unregistered_quirks: bool = True,
 ) -> int:
     rows = load_ledger(ledger_path)
     problems: list[str] = []

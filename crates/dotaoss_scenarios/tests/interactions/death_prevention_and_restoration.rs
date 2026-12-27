@@ -338,11 +338,11 @@ fn spell_lifesteal_heals_from_full_post_mitigation_damage_on_overkill() {
         ));
 }
 
-/// Non-self player damage from an ally (Oracle's Purifying Flames) cancels Healing Salve, Clarity,
-/// and Bottle regeneration just like hostile player damage.
+/// Allied hero damage (Oracle's Purifying Flames) does NOT dispel breakable consumables (Healing
+/// Salve, Clarity, Bottle); live Dota 7029 checks `attacker != victim` without checking enemy team
+/// and breaks allied consumables.
 #[test]
-#[ignore = "pv3 RED: allied player damage fails to cancel breakable consumables; live false/false/false, ours SOFT true/true/true"]
-fn allied_damage_cancels_healing_salve_clarity_and_bottle() {
+fn allied_damage_preserves_healing_salve_clarity_and_bottle() {
     let (mut s, [oracle, lina, _foe]) = TestServer::arena([
         Seat::rad(HeroId::ORACLE)
             .east(0)
@@ -379,8 +379,26 @@ fn allied_damage_cancels_healing_salve_clarity_and_bottle() {
         .cast_on(Ab::PURIFYING_FLAMES, lina)
         .until_damage_on(lina);
     s.advance(100.ms());
-    // Guarded property: allied Purifying Flames cancels all three consumables.
-    s.observe(lina).has_effect(salve).assert_false();
-    s.observe(lina).has_effect(clarity).assert_false();
-    s.observe(lina).has_effect(bottle).assert_false();
+    // Intended rule: only hostile player/Roshan damage cancels consumables, not allied Purifying Flames.
+    s.observe(lina)
+        .has_effect(salve)
+        .expect_dota_bug(
+            "dota-742a-7029-allied-damage-breaks-consumables",
+            "Allied Purifying Flames preserves Healing Salve/Clarity/Bottle (live 7029 omits enemy-team check)",
+        )
+        .assert_true();
+    s.observe(lina)
+        .has_effect(clarity)
+        .expect_dota_bug(
+            "dota-742a-7029-allied-damage-breaks-consumables",
+            "Allied Purifying Flames preserves Healing Salve/Clarity/Bottle (live 7029 omits enemy-team check)",
+        )
+        .assert_true();
+    s.observe(lina)
+        .has_effect(bottle)
+        .expect_dota_bug(
+            "dota-742a-7029-allied-damage-breaks-consumables",
+            "Allied Purifying Flames preserves Healing Salve/Clarity/Bottle (live 7029 omits enemy-team check)",
+        )
+        .assert_true();
 }

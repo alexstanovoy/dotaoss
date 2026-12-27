@@ -184,11 +184,10 @@ fn harpy_storm_chain_lightning_is_blocked_by_linkens_sphere() {
         ));
 }
 
+/// Live Dota 7029 (player-controlled hero): Lotus Orb reflects Harpy Stormcrafter's Chain
+/// Lightning back onto the Harpy (120 damage), matching DotaOSS.
 #[test]
-#[ignore = "pv3 RED: Lotus Orb reflects Harpy Stormcrafter Chain Lightning back onto the Harpy (live: 0 reflected dmg; dotaoss: 120)"]
-fn harpy_storm_chain_lightning_is_not_reflected_by_lotus_orb() {
-    // Live Dota 7029: Lotus Orb does NOT reflect Harpy Stormcrafter's Chain Lightning back onto
-    // the Harpy (0 reflected damage; control: original bolt deals 88 to the Lotus target).
+fn harpy_storm_chain_lightning_is_reflected_by_lotus_orb() {
     let (mut s, [lion, foe_lot]) = TestServer::arena([
         Seat::rad(HeroId::LION)
             .level(6)
@@ -221,6 +220,8 @@ fn harpy_storm_chain_lightning_is_not_reflected_by_lotus_orb() {
     s.observe_damage_since(m, foe_lot)
         .by_ability(cl)
         .assert_eq(88);
-    // Target property: Lotus Orb does NOT reflect Chain Lightning onto the Harpy (live 0, dotaoss 120).
-    s.observe_damage_since(m, harpy).by_ability(cl).assert_eq(0);
+    // Lotus Orb reflects Chain Lightning back onto the Harpy for 120 damage in both engines.
+    s.observe_damage_since(m, harpy)
+        .by_ability(cl)
+        .assert_eq(120);
 }

@@ -188,7 +188,6 @@ fn work_horse_and_hitch_a_ride_cart_flags_immunity_cd_blink_and_death() {
     s.advance(0.7.s());
     s.observe(ally).invulnerable.assert_true();
     s.observe(ally).rooted.assert_true();
-    s.observe(ally).ethereal.assert_true();
     s.observe(ally).phased.assert_true();
 
     // Blink Dagger preserves cart (run before Ravage so Blink isn't on 3s hero-damage mute)!
@@ -330,6 +329,7 @@ fn work_horse_cart_passenger_trails_240u_behind_centaur() {
     let (mut s, [c, sven, _axe]) = TestServer::arena([
         Seat::rad(HeroId::CENTAUR)
             .east(200)
+            .facing(arena_east(1500))
             .level(6)
             .learn(Ab::STAMPEDE, 1)
             .scepter()
@@ -368,6 +368,7 @@ fn work_horse_mount_cart_ends_when_work_horse_expires() {
     let (mut s, [c, sven, _axe]) = TestServer::arena([
         Seat::rad(HeroId::CENTAUR)
             .east(200)
+            .facing(arena_east(1500))
             .level(6)
             .learn(Ab::STAMPEDE, 1)
             .scepter()
@@ -403,6 +404,7 @@ fn work_horse_mount_tosses_ally_into_the_air_for_half_a_second() {
     let (mut s, [c, sven, _axe]) = TestServer::arena([
         Seat::rad(HeroId::CENTAUR)
             .east(200)
+            .facing(arena_east(1500))
             .level(6)
             .learn(Ab::STAMPEDE, 1)
             .scepter()
@@ -457,4 +459,29 @@ fn work_horse_with_unlearned_stampede_hitches_cart_without_stampede() {
     s.advance(700.ms());
     s.observe(sven).invulnerable.assert_true();
     s.observe(sven).rooted.assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: Hitch a Ride cart marks the mounted ally ETHEREAL in centaur/definition.rs:81 (live Dota 7029 ethereal=false, dotaoss true)"]
+fn hitch_a_ride_cart_does_not_make_passenger_ethereal() {
+    let (mut s, [c, ally, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::CENTAUR)
+            .level(18)
+            .learn(Ab::STAMPEDE, 1)
+            .scepter()
+            .held()
+            .no_auto_attack(),
+        Seat::rad(HeroId::LION).east(120).held().no_auto_attack(),
+        Seat::dire(HeroId::AXE).east(1200).held().no_auto_attack(),
+    ])
+    .build();
+    s.advance(100.ms());
+    s.hero(c).cast(Ab::WORK_HORSE).until_cast();
+    s.hero(c).cast_on(Ab::CENTAUR_MOUNT, ally).until_cast();
+    s.advance(700.ms());
+    // Control: passenger is mounted (invulnerable & rooted).
+    s.observe(ally).invulnerable.assert_true();
+    s.observe(ally).rooted.assert_true();
+    // Live Dota 7029: mounted ally is NOT ethereal (can still right-click and is not ghosted).
+    s.observe(ally).ethereal.assert_false();
 }

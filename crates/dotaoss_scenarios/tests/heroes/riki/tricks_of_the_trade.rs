@@ -75,7 +75,6 @@ fn tricks_of_the_trade_ranks_mana_cd_l15r_l25r_gleipnir_interval_targets_and_smo
         .until_cast();
     s.advance(200.ms());
     s.observe(riki).invulnerable.assert_true();
-    s.observe(riki).ethereal.assert_true();
     // Cast Smoke Screen mid-Tricks: keeps Tricks running AND silences foe1!
     s.hero(riki)
         .cast_on(Ab::SMOKE_SCREEN, arena_east(150))
@@ -427,4 +426,31 @@ fn tricks_of_the_trade_attack_speed_scaling_probe() {
     s.advance(2.4.s());
     let dmg_as = s.observe_damage_since(m_as, foe).total();
     dmg_as.assert_eq(548);
+}
+
+#[test]
+#[ignore = "pv3 RED: Tricks of the Trade marks Riki ETHEREAL in riki/definition.rs:22 (live Dota 7029 ethereal=false, dotaoss true)"]
+fn tricks_of_the_trade_does_not_make_riki_ethereal() {
+    let (mut s, [riki, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::RIKI)
+            .level(12)
+            .learn(Ab::TRICKS_OF_THE_TRADE, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(150)
+            .level(1)
+            .items([ItemId::HEART; 2])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.hero(riki)
+        .cast_on(Ab::TRICKS_OF_THE_TRADE, ARENA_WEST)
+        .until_cast();
+    s.advance(200.ms());
+    // Control: Riki is invulnerable while phased out during Tricks of the Trade.
+    s.observe(riki).invulnerable.assert_true();
+    // Live Dota 7029: Riki is NOT ethereal during Tricks of the Trade.
+    s.observe(riki).ethereal.assert_false();
 }

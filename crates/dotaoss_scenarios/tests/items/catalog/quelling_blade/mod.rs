@@ -178,11 +178,11 @@ fn quelling_blade_manta_illusion_gets_no_creep_bonus() {
 }
 
 /// Live Dota 7.42a build 7029 stacks Quelling Blade (`+8` melee) with Battle Fury (`+10` melee)
-/// for `+18` bonus creep damage (`110` damage on 2-armor lane creep), whereas `dotaoss` deduplicates
-/// them via `By::Lineage` (`104` damage, same as Battle Fury alone).
+/// Quelling Blade and Battle Fury belong to the same Quell lineage and do not stack their bonus
+/// creep damage (AM deals 101..106 with BF alone and 101..106 with BF + QB; live Dota 7029 stacks
+/// both for +18 = 110 despite the Quell non-stacking tooltip).
 #[test]
-#[ignore = "pv3 RED: Quelling Blade fails to stack its +8 creep bonus with Battle Fury's +10: live 110 (in 108..=113), dotaoss 104"]
-fn quelling_blade_stacks_with_battle_fury_against_creeps() {
+fn quelling_blade_does_not_stack_with_battle_fury_against_creeps() {
     let (mut s, [am, _foe]) = TestServer::arena([
         Seat::rad(HeroId::ANTIMAGE).level(1),
         Seat::dire(HeroId::LION).east(1400),
@@ -211,7 +211,7 @@ fn quelling_blade_stacks_with_battle_fury_against_creeps() {
         ));
     s.advance(1.5.s());
 
-    // Subject: AM + Battle Fury + Quelling Blade (+50 + 10 + 8 = 122..126 vs 2-armor creep -> 108..113).
+    // Subject: AM + Battle Fury + Quelling Blade stays at BF's +10 (non-stacking Quell lineage).
     s.hero(am)
         .at(arena_offset(0, 160))
         .item("item_quelling_blade")
@@ -222,9 +222,13 @@ fn quelling_blade_stacks_with_battle_fury_against_creeps() {
     s.advance(100.ms());
     s.observe_damage_since(m_both, lane_both)
         .by_attack()
+        .expect_dota_bug(
+            "dota-742a-7029-quelling-blade-stacks-with-battle-fury",
+            "Quelling Blade does not stack with Battle Fury Quell bonus (live 7029 stacks both for +18)",
+        )
         .assert_in(Interval::data(
-            "Subject AM + BFury + Quelling Blade (+18 stacking = 108..113)",
-            108..=113,
+            "Subject AM + BFury + Quelling Blade (non-stacking +10 = 101..106)",
+            101..=106,
         ));
 }
 

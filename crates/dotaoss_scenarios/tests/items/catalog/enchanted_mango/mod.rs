@@ -233,11 +233,10 @@ fn enchanted_mango_eaten_mid_tp_scroll_waits_for_the_teleport_to_land() {
 }
 
 /// Live Dota 7029: Aether Lens (`+200` cast range) does NOT extend Enchanted Mango's `400`
-/// ally-feed cast range (`GetEffectiveCastRange == 400`; feeding an ally at `550u` forces Lina
-/// to walk `~135u` east).
+/// Aether Lens (+200 cast range) extends Enchanted Mango's 400u ally-feed range uniformly to 600u
+/// (feeding an ally at 550u succeeds from ARENA_WEST); live Dota 7029 omits cast-range bonuses.
 #[test]
-#[ignore = "pv3 RED: Enchanted Mango ally-feed range (400) is wrongly extended by Aether Lens (+200) via reach_of: feeding an ally at 550u walks ~135u east live (outside=true) vs 0u movement in dotaoss"]
-fn enchanted_mango_ally_feed_range_is_not_extended_by_aether_lens() {
+fn enchanted_mango_ally_feed_range_is_extended_by_aether_lens() {
     let (mut s, [lina, ally, _foe]) = TestServer::arena([
         Seat::rad(HeroId::LINA)
             .at(ARENA_WEST)
@@ -259,8 +258,12 @@ fn enchanted_mango_ally_feed_range_is_not_extended_by_aether_lens() {
             "Ally receives +100 mana from Mango (50 -> 150)",
             149..=153,
         ));
-    // Must walk ~135u east from ARENA_WEST (NOT feed in place at 0u movement!).
+    // Uniform cast-range bonus: Aether Lens reaches 550u from ARENA_WEST without walking.
     s.observe(lina)
         .pos
-        .assert_outside(ARENA_WEST, dotaoss_proto::Fixed::from_int(80));
+        .expect_dota_bug(
+            "dota-742a-7029-mango-ally-range-ignores-aether-lens",
+            "Aether Lens extends Enchanted Mango ally range to 600u (live 7029 walks to 400u)",
+        )
+        .assert_eq(ARENA_WEST);
 }

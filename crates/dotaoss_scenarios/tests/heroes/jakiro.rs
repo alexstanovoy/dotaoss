@@ -1304,9 +1304,10 @@ fn macropyre_walks_into_1400_cast_range_before_casting() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Gleipnir widens Macropyre half-width by +60 instead of total width +60 (live: misses foe at y=315 with 0 dmg; dotaoss: burns foe at y=315)"]
+#[ignore = "pv3 RED: Gleipnir widens Macropyre half-width by +60 instead of total width +60 (same half-width-before-AoE bug affects Jakiro, Kunkka, and Ember Spirit; live misses y=315 with 0 dmg, dotaoss burns y=315)"]
 fn macropyre_gleipnir_adds_60_to_total_width_not_half_width() {
     // Macropyre path_width is 500; Gleipnir (+60 AoE) widens total width to 560 (half-width 280).
+    // Note: the same half-width-before-AoE pattern exists in Jakiro, Kunkka, and Ember Spirit.
     // With 24u hero hull: y=295 is inside (<= 304) and burns; y=315 is outside (> 304) and takes 0.
     let (mut s, [jak, in_foe, out_foe]) = TestServer::arena([
         Seat::rad(HeroId::JAKIRO)
@@ -1574,12 +1575,14 @@ mod dotaoss_only {
     }
 
     #[test]
-    #[ignore = "pv3 RED: Liquid Fire and Liquid Ice told reach ignores attack-range and cast-range bonuses (live: 600 bare, 905 with L15R + Dragon Lance + Aether Lens; dotaoss: 600)"]
+    #[ignore = "pv3 RED: Liquid Fire and Liquid Ice told reach ignores attack-range bonuses (live: 600 bare, 905 = 600 + 175 L15R + 130 Dragon Lance; Aether Lens adds 0; dotaoss: 600)"]
     fn jakiro_liquid_orbs_tell_their_attack_and_cast_range_bonuses() {
+        // Liquid Ice is linked to Liquid Fire (`linked: "jakiro_liquid_fire"`), so learning
+        // Liquid Fire to rank 4 levels both to rank 4 without a duplicate BadCheat upgrade.
         let (mut s, [jak, _]) = TestServer::arena([
             Seat::rad(HeroId::JAKIRO)
                 .level(15)
-                .skills(&[(Ab::LIQUID_FIRE, 4), (Ab::LIQUID_ICE, 4)]),
+                .skills(&[(Ab::LIQUID_FIRE, 4)]),
             Seat::dire(HeroId::AXE).east(1500),
         ])
         .passive()
@@ -1587,6 +1590,7 @@ mod dotaoss_only {
         .build();
         assert_eq!(s.view(jak).ability(Ab::LIQUID_FIRE).range(), Some(600));
         assert_eq!(s.view(jak).ability(Ab::LIQUID_ICE).range(), Some(600));
+        // Live Dota 7029: 600 base + 175 L15R + 130 Dragon Lance = 905 (Aether Lens adds 0).
         s.hero(jak)
             .talent("special_bonus_attack_range_175")
             .item("item_dragon_lance")

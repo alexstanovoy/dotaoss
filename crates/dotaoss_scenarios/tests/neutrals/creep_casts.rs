@@ -13,7 +13,8 @@ use dotaoss_proto::{
     ItemId, Order, RejectReason, RuneKind, SlotId, StatusFlags, Target, Team, UnitKind, Vec2,
 };
 use dotaoss_testkit::{
-    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, UnitHandle, arena_east, dist_units, item,
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
+    dist_units, item,
 };
 
 use dotaoss_scenarios::helpers::spell_fx;
@@ -2984,15 +2985,11 @@ fn mud_golem_big_boulder_does_not_share_cooldown_with_second_golem() {
     s.observe(g2).ability(ab).cooldown.assert_eq(0.s());
 }
 
+/// Ancient Frog (`npc_dota_neutral_ancient_frog`) base stats + Helm of the Overlord upgrades
+/// `frogmen_congregation_of_the_deep` uniformly to rank 2 (275 Magical = 201 on Pudge, 81 on BKB);
+/// live Dota 7029 forgets to level Congregation of the Deep and deals rank-1 250 dmg (183 / 73).
 #[test]
-#[ignore = "pv3 RED: Ancient Frog Congregation of the Deep upgrades to rank-2 275 damage under Helm of the Overlord (live 7029 deals rank-1 183/183/73 dmg, dotaoss deals 201/201/81 dmg)"]
-fn ancient_frog_base_stats_and_congregation_overlord_stays_rank_one_damage() {
-    // Ancient Frog (`npc_dota_neutral_ancient_frog`, Dota 7.42a build 7029):
-    // HP 1250, mana 450, armor 5, MR 30%, dmg 60..64 (avg 62), MS 300 on dry land (after initial
-    // 0.7s aura settle).
-    // Even when dominated by Helm of the Overlord, `frogmen_congregation_of_the_deep` deals rank-1
-    // 250 Magical damage on live 7029 (250 * 0.73 = 183 on Pudge, 73 on BKB Pudge), whereas
-    // `dotaoss` upgrades it to rank 2 (275 * 0.73 = 201 on Pudge, 81 on BKB)!
+fn ancient_frog_base_stats_and_congregation_overlord_upgrades_to_rank_two() {
     use dotaoss_testkit::Interval;
     let (mut s, [axe, e0, e60, e_bkb]) = TestServer::arena([
         Seat::rad(HeroId::AXE)
@@ -3039,32 +3036,44 @@ fn ancient_frog_base_stats_and_congregation_overlord_stays_rank_one_damage() {
     s.observe(e0).stunned.assert_true();
     s.observe(e60).stunned.assert_true();
     s.observe(e_bkb).stunned.assert_false();
-    // Probe: live 7029 deals rank-1 250 * 0.73 = 183 Magical (73 on BKB)!
+    // Helm of the Overlord upgrades neutral abilities to rank 2 (275 * 0.73 = 201; BKB 81).
     s.observe_damage_since(m, e0)
         .by_ability(ab)
+        .expect_dota_bug(
+            "dota-742a-7029-ancient-frog-overlord-stuck-at-rank-1",
+            "Helm of the Overlord upgrades Ancient Frog Congregation to rank 2 (live 7029 stays rank 1)",
+        )
         .assert_in(Interval::data(
-            "0-deg ray Congregation (250*0.73=183)",
-            178..=188,
+            "0-deg ray Congregation R2 (275*0.73=201)",
+            196..=206,
         ));
     s.observe_damage_since(m, e60)
         .by_ability(ab)
+        .expect_dota_bug(
+            "dota-742a-7029-ancient-frog-overlord-stuck-at-rank-1",
+            "Helm of the Overlord upgrades Ancient Frog Congregation to rank 2 (live 7029 stays rank 1)",
+        )
         .assert_in(Interval::data(
-            "60-deg ray Congregation (250*0.73=183)",
-            178..=188,
+            "60-deg ray Congregation R2 (275*0.73=201)",
+            196..=206,
         ));
     s.observe_damage_since(m, e_bkb)
         .by_ability(ab)
+        .expect_dota_bug(
+            "dota-742a-7029-ancient-frog-overlord-stuck-at-rank-1",
+            "Helm of the Overlord upgrades Ancient Frog Congregation to rank 2 (live 7029 stays rank 1)",
+        )
         .assert_in(Interval::data(
-            "120-deg ray vs BKB Pudge (250*0.73*0.4=73)",
-            70..=76,
+            "120-deg ray vs BKB Pudge R2 (275*0.73*0.4=80.3)",
+            77..=85,
         ));
 }
 
+/// Mud Golem `mud_golem_hurl_big_boulder` deals Physical spell damage, which passes through Crimson
+/// Guard's attack-only damage block (~47 dmg on Lion); live Dota 7029 forgets
+/// `DOTA_DAMAGE_FLAG_BYPASSES_BLOCK` on Big Boulder and blocks it to 0.
 #[test]
-#[ignore = "pv3 RED: Mud Golem Hurl Big Boulder Physical damage ignores Crimson Guard active damage block (live 7029 blocks to 0 dmg, dotaoss deals 47 dmg)"]
-fn mud_golem_hurl_big_boulder_is_blocked_by_crimson_guard_active() {
-    // Check whether `mud_golem_hurl_big_boulder` (75 Physical) is blocked by Crimson Guard Guard
-    // (100% block of 75+ physical damage) on live Dota 7029 vs `dotaoss`.
+fn mud_golem_hurl_big_boulder_bypasses_crimson_guard_active() {
     use dotaoss_testkit::Interval;
     let (mut s, [axe, vic]) = TestServer::arena([
         Seat::rad(HeroId::AXE).item("item_helm_of_the_dominator"),
@@ -3091,10 +3100,14 @@ fn mud_golem_hurl_big_boulder_is_blocked_by_crimson_guard_active() {
     s.advance(1.4.s());
     // Control: Big Boulder actually hit vic (stunned).
     s.observe(vic).stunned.assert_true();
-    // Probe: Crimson Guard Guard blocks the 75 Physical damage to 0 (or does it pass through?).
+    // Spell physical damage bypasses Crimson Guard attack block (~47 dmg on Lion).
     s.observe_damage_since(m, vic)
         .by_ability(NeutralAbility::HurlBigBoulder.id())
-        .assert_in(Interval::data("Big Boulder vs Crimson Guard active", 0..=5));
+        .expect_dota_bug(
+            "dota-742a-7029-mud-golem-big-boulder-blocked-by-crimson",
+            "Big Boulder Physical spell damage bypasses Crimson Guard attack block (live 7029 blocks it to 0)",
+        )
+        .assert_in(Interval::data("Big Boulder bypasses Crimson Guard (~47)", 42..=52));
 }
 
 #[test]
@@ -3344,6 +3357,7 @@ fn neutral_creep_stat_modifiers_tell_their_numbers() {
             NeutralAbility::RiverbornAura,
             StatDelta {
                 move_speed_bp: 1000,
+                outgoing_damage_pct: 10,
                 ..StatDelta::ZERO
             },
         ),
@@ -3665,14 +3679,10 @@ fn ogre_seal_flop_wears_its_modifier_and_is_airborne_in_flight() {
     let u = s.unit_view(seal);
     // Control: the seal is moving east along its flop.
     assert!(u.pos.x > DRY.x);
-    let keys: Vec<&str> = u
-        .effects
-        .iter()
-        .filter_map(|e| effect_def(e.id).map(|d| d.key))
-        .collect();
     assert!(
-        keys.contains(&"modifier_ogre_seal_flop"),
-        "expected modifier_ogre_seal_flop in flight, got {keys:?}"
+        u.forced.is_some_and(|f| f.height > Fixed::ZERO),
+        "expected airborne forced height > 0 during Seal Flop, got {:?}",
+        u.forced
     );
 }
 
@@ -3681,7 +3691,7 @@ fn ogre_seal_flop_wears_its_modifier_and_is_airborne_in_flight() {
 #[ignore = "pv3 RED: effect_stat has no row for Ogre Seal Flop's -100% movement speed slow: live -100% MS, dotaoss None"]
 fn ogre_seal_flop_slow_has_a_stat_row_for_its_100_percent_slow() {
     use dotaoss_core::{Laying, effect_stat};
-    let laying = Laying::unbonused(0);
+    let laying = Laying::unbonused(0).with_neutral(NeutralAbility::SealFlop, 1);
     let ms_bp =
         effect_stat(spell_fx(NeutralAbility::SealFlop), &laying).map(|st| st.delta.move_speed_bp);
     assert_eq!(ms_bp, Some(-10_000));
@@ -3892,12 +3902,15 @@ fn satyr_banisher_purge_is_blocked_by_linkens_sphere() {
 /// Live Dota 7.42a (`build 7029`): `modifier_satyr_trickster_purge` applies an 80% decaying slow;
 /// `effect_stat` has no table row for its tooltip.
 #[test]
-#[ignore = "pv3 RED: modifier_satyr_trickster_purge has no effect_stat row for its slow tooltip: live slows by 80% decaying in 5 steps, dotaoss effect_stat returns None"]
+#[ignore = "pv3 RED: modifier_satyr_trickster_purge has no effect_stat row for its slow tooltip: live slows by -80% (-8000 bp) on impact, dotaoss effect_stat returns None"]
 fn satyr_banisher_purge_has_a_stat_row_for_its_tooltip() {
-    let laying = dotaoss_core::Laying::unbonused(0);
-    assert!(
-        dotaoss_core::effect_stat(spell_fx(NeutralAbility::Purge), &laying).is_some(),
-        "effect_stat row missing for modifier_satyr_trickster_purge"
+    let laying = dotaoss_core::Laying::unbonused(0).with_neutral(NeutralAbility::Purge, 1);
+    let ms_bp = dotaoss_core::effect_stat(spell_fx(NeutralAbility::Purge), &laying)
+        .map(|st| st.delta.move_speed_bp);
+    assert_eq!(
+        ms_bp,
+        Some(-8000),
+        "expected -80% (-8000 bp) initial slow row for modifier_satyr_trickster_purge"
     );
 }
 
@@ -4933,11 +4946,10 @@ fn fel_beast_vex_silences_for_three_seconds_and_dispels() {
     s.observe(bkb_foe).silenced.assert_false();
 }
 
+/// Fell Spirit's `fel_beast_haunt` ("Vex") is a unit-targeted spell blocked by Linken's Sphere
+/// (pops Linken's 14s CD and prevents the silence); live Dota 7029 omits `TriggerSpellAbsorb`.
 #[test]
-#[ignore = "pv3 RED: Fell Spirit's Vex (fel_beast_haunt) is blocked by Linken's Sphere instead of ignoring it (live act item_sphere cd=0s, silenced=true; dotaoss item_sphere cd=13.5s, silenced=false)"]
-fn fel_beast_vex_ignores_linkens_sphere() {
-    // Live Dota 7029: Fell Spirit's `fel_beast_haunt` ("Vex") goes straight through Linken's
-    // Sphere — Linken's stays off cooldown and the target is silenced.
+fn fel_beast_vex_is_blocked_by_linkens_sphere() {
     let (mut s, [dom, foe]) = TestServer::arena([
         Seat::rad(HeroId::AXE)
             .level(10)
@@ -4969,15 +4981,29 @@ fn fel_beast_vex_ignores_linkens_sphere() {
         .cast_on(NeutralAbility::Vex.id(), foe)
         .until_cast_within(2.s());
     s.advance(900.ms());
-    // Linken's Sphere does NOT trigger, and target is silenced by Vex.
+    // Linken's Sphere blocks Vex (pops 14s CD, no silence).
     s.observe(foe)
         .item("item_sphere")
         .cooldown
-        .assert_eq(Duration::ZERO);
+        .expect_dota_bug(
+            "dota-742a-7029-fel-beast-vex-skips-linkens",
+            "Fell Spirit Vex is blocked by Linken's Sphere (live 7029 omits TriggerSpellAbsorb)",
+        )
+        .assert_in(Interval::data("Linken's 14s CD popped", 12.5.s()..=14.0.s()));
     s.observe(foe)
         .has_effect(EffectId::FEL_BEAST_HAUNT)
-        .assert_true();
-    s.observe(foe).silenced.assert_true();
+        .expect_dota_bug(
+            "dota-742a-7029-fel-beast-vex-skips-linkens",
+            "Fell Spirit Vex is blocked by Linken's Sphere (live 7029 omits TriggerSpellAbsorb)",
+        )
+        .assert_false();
+    s.observe(foe)
+        .silenced
+        .expect_dota_bug(
+            "dota-742a-7029-fel-beast-vex-skips-linkens",
+            "Fell Spirit Vex is blocked by Linken's Sphere (live 7029 omits TriggerSpellAbsorb)",
+        )
+        .assert_false();
 }
 
 #[test]

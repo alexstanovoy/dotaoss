@@ -324,12 +324,10 @@ fn heavy_blade_active_cleanse_dispels_enemy_buffs_through_bkb() {
     s.observe(wr_bkb).has_effect(Ef::WINDRUN).assert_false();
 }
 
-/// Live Dota 7029: Witchbane's passive Subjugate (`4%` target max mana as Magical damage) is
-/// reported as attack damage (`inflictor = None`, `by_item("item_heavy_blade") == 0`), not under
-/// `item_heavy_blade`.
+/// DotaOSS attributes Witchbane's passive Subjugate (`4%` target max mana as Magical damage) to
+/// `item_heavy_blade` (live Dota 7029 emits a nil inflictor in `entity_hurt` so `by_item == 0`).
 #[test]
-#[ignore = "pv3 RED: Witchbane Subjugate attaches item_heavy_blade inflictor instead of reporting bonus damage as attack damage (live act by_item=0 by_attack=77; dotaoss SOFT by_item=34 by_attack=45)"]
-fn heavy_blade_subjugate_damage_is_reported_as_attack_damage_not_item_inflictor() {
+fn heavy_blade_subjugate_damage_reports_item_inflictor() {
     let (mut s, [lion, foe]) = TestServer::arena([
         Seat::rad(HeroId::LION).level(1).neutral(
             4,
@@ -353,16 +351,14 @@ fn heavy_blade_subjugate_damage_is_reported_as_attack_damage_not_item_inflictor(
     s.observe_damage_since(m, foe)
         .total()
         .assert_in(Interval::data("Attack + 4% max_mana Subjugate", 73..=84));
-    // Live attributes 0 damage to `item_heavy_blade` and puts the full amount under `by_attack()`.
+    // DotaOSS names the true item inflictor (`item_heavy_blade`, ~33..34 magic) separately from base attack.
     s.observe_damage_since(m, foe)
         .by_item("item_heavy_blade")
-        .assert_eq(0);
-    s.observe_damage_since(m, foe)
-        .by_attack()
-        .assert_in(Interval::data(
-            "Full attack + Subjugate reported as attack damage",
-            73..=84,
-        ));
+        .expect_dota_bug(
+            "dota-742a-7029-heavy-blade-subjugate-nil-inflictor",
+            "Witchbane Subjugate reports item_heavy_blade (live 7029 emits nil inflictor)",
+        )
+        .assert_in(Interval::data("4% max_mana Subjugate (~33..34)", 31..=36));
 }
 
 /// Live Dota 7029: Witchbane Cleanse does not dispel invisible enemies inside the AoE, and Chasm

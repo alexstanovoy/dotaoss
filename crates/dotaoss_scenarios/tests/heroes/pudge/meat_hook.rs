@@ -262,9 +262,10 @@ fn meat_hook_followthrough_states_latch_release_drag_phasing_and_first_tick_drag
     s.observe(foe).phased.assert_true();
 }
 
+/// Meat Hook drags its victim right in front of Pudge clear of his 24+24=48u hero hull without
+/// displacing Pudge (without pinning Source 2's +29u radial clear-space search constant).
 #[test]
-#[ignore = "pv3 RED: Meat Hook sets its victim down too near: east of Pudge live 79, Rust 52"]
-fn meat_hook_sets_its_victim_down_79_units_from_pudge() {
+fn meat_hook_sets_its_victim_down_clear_in_front_of_pudge() {
     let (mut s, [pudge, foe]) = TestServer::arena([
         Seat::rad(HeroId::PUDGE)
             .level(7)
@@ -285,7 +286,15 @@ fn meat_hook_sets_its_victim_down_79_units_from_pudge() {
     // Control: hooked where he stood.
     s.observe(foe).pos.assert_eq(arena_east(500));
     s.advance(1.s());
-    s.observe(foe).pos.assert_eq(arena_east(79));
+    s.observe(pudge).pos.assert_within(
+        ARENA_WEST,
+        Interval::data("Pudge stays at cast spot", fx(0)..=fx(8)),
+    );
+    s.observe(foe).pos.assert_outside(ARENA_WEST, fx(40));
+    s.observe(foe).pos.assert_within(
+        arena_east(62),
+        Interval::data("clear in front of Pudge (42..=82u)", fx(0)..=fx(20)),
+    );
 }
 
 #[test]

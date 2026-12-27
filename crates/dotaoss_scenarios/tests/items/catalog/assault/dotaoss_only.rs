@@ -18,8 +18,9 @@ fn assault_cuirass_auras_tell_their_armor_and_attack_speed() {
     s.advance(600.ms());
     // Control: the aura itself works, and by as much.
     assert_eq!(bare - s.view(axe).armor, Fixed::from_int(5));
+    let laying = Laying::unbonused(0).with_item(dotaoss_testkit::item("item_assault"), 1, 0);
     let told = [Ef::ASSAULT_POSITIVE_ARMOR, Ef::ASSAULT_NEGATIVE_ARMOR].map(|aura| {
-        effect_stat(aura, &Laying::unbonused(0))
+        effect_stat(aura, &laying)
             .map(|stat| (stat.delta.armor_tenths, stat.delta.attack_speed))
     });
     assert_eq!(told, [Some((50, 30)), Some((-50, 0))]);

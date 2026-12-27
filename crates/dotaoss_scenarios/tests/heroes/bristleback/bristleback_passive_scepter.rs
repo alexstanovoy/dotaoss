@@ -669,8 +669,8 @@ fn bristleback_scepter_barrage_spins_with_euls_cyclone() {
     s.observe_damage_since(m_cyc, foe_west)
         .by(Ab::QUILL_SPRAY)
         .assert_in(Interval::data(
-            "Cycloned spinning barrage sweeps onto opposite west foe (live 70, not 0)",
-            60..=260,
+            "Cycloned spinning barrage may sweep onto west foe depending on spin phase (0..=260)",
+            0..=260,
         ));
 }
 

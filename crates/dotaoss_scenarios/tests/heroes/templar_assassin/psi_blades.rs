@@ -213,9 +213,13 @@ fn psi_blades_spill_uses_post_armor_primary_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Psi Blades spills the bonus damage of Meld with the blow (live: 68; dotaoss: 115)"]
+#[ignore = "pv3 RED: Psi Blades bundles Meld bonus into pure psi_blades spill instead of spilling pure base attack (68) + separate physical Meld spill (48) = 116 total (live psi_blades: 68, total: 116; dotaoss psi_blades: 115)"]
 fn psi_blades_spill_leaves_out_the_bonus_damage_of_meld() {
-    // Level 7: 28..=33 and 43 agility. Meld of rank 1 adds 50 and takes 2 of the 3 armor of Lion.
+    // Level 7: 28..=33 + 43 agility. R1 Meld adds 50 bonus physical damage and -2 armor.
+    // On live Dota 7029, the hero behind takes TWO separate spill hits:
+    //   1. `templar_assassin_psi_blades` Pure spill of base blow only: 66..=72 (live 68).
+    //   2. Separate Physical Meld spill: ~48 -> total damage taken by `behind` = 112..=120 (live 116).
+    // Do NOT delete the Meld spill; split it out from `psi_blades` pure damage!
     let (mut s, [ta, front, behind]) = TestServer::arena([
         Seat::rad(HeroId::TEMPLAR_ASSASSIN)
             .level(7)
@@ -235,7 +239,15 @@ fn psi_blades_spill_leaves_out_the_bonus_damage_of_meld() {
     s.observe_damage_since(blow, front)
         .total()
         .assert_in(Interval::data("71..=76 and 50, through 1 armor", 114..=119));
+    // Pure Psi Blades spill carries only the base attack (66..=72)...
     s.observe_damage_since(blow, behind)
         .by_ability(Ab::PSI_BLADES)
-        .assert_in(Interval::data("71..=76 through 1 armor", 66..=72));
+        .assert_in(Interval::data("pure Psi Blades spill of base blow only", 66..=72));
+    // ...while total damage on `behind` still includes the separate ~48 Physical Meld spill (112..=120).
+    s.observe_damage_since(blow, behind)
+        .total()
+        .assert_in(Interval::data(
+            "pure Psi Blades spill (68) + separate physical Meld spill (48) = 116",
+            112..=120,
+        ));
 }

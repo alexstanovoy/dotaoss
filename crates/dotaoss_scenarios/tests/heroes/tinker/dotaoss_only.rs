@@ -40,8 +40,8 @@ fn tinker_shrink_ray_has_a_stat_row_for_its_health_reduction() {
     let laying = Laying::unbonused(0);
     let stat = effect_stat(Ef::TINKER_SHRINK_RAY, &laying);
     assert!(
-        stat.is_some(),
-        "expected an effect_stat row for Scepter Shrink Ray (-9% max HP)"
+        stat.is_some_and(|s| s != dotaoss_core::EffectStat::ZERO),
+        "expected a non-zero effect_stat row for Scepter Shrink Ray (-9% max HP), got {stat:?}"
     );
 }
 

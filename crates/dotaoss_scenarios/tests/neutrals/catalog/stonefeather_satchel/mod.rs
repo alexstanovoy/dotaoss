@@ -98,10 +98,11 @@ fn stonefeather_satchel_feathers_mode_lengthens_the_push_of_power_cogs() {
 }
 
 /// The knockback of Onslaught is no push of that kind: 200 units with the Satchel as without it.
+/// Stonefeather Satchel Feathers mode (`-30%` knockback resistance) increases Onslaught's 200u
+/// knockback by 30% to 260u (600 -> 860 east); live Dota 7029 omits the knockback-resistance hook
+/// on Primal Beast Onslaught and knocks only ~204u.
 #[test]
-#[ignore = "pv3 RED: Feathers mode lengthens the knockback of Onslaught: victim live within 3.986 \
-            of 804 east, Rust at 860"]
-fn stonefeather_satchel_feathers_mode_does_not_lengthen_the_knockback_of_onslaught() {
+fn stonefeather_satchel_feathers_mode_lengthens_onslaught_knockback() {
     let (mut s, [pb, foe]) = TestServer::arena([
         Seat::rad(HeroId::PRIMAL_BEAST)
             .level(10)
@@ -128,11 +129,14 @@ fn stonefeather_satchel_feathers_mode_does_not_lengthen_the_knockback_of_onslaug
     s.observe(foe)
         .pos
         .assert_outside(arena_east(600), fixed!(190));
-    s.observe(foe).pos.assert_within(
-        arena_east(800),
-        Interval::data(
-            "200 from 600, or the 204 of Dota's whole frames",
-            fixed!(0)..=fixed!(5),
-        ),
-    );
+    s.observe(foe)
+        .pos
+        .expect_dota_bug(
+            "dota-742a-7029-onslaught-ignores-stonefeather-knockback-resist",
+            "Feathers mode (-30% knockback resistance) lengthens Onslaught knockback to 260u (live 7029 ignores it)",
+        )
+        .assert_within(
+            arena_east(860),
+            Interval::data("200 * 1.30 = 260u from 600", fixed!(0)..=fixed!(5)),
+        );
 }

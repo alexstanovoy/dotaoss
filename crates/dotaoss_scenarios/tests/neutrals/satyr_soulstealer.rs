@@ -256,6 +256,7 @@ fn satyr_soulstealer_mana_burn_does_not_burn_bkb_target() {
 fn satyr_soulstealer_mana_aura_has_a_stat_row_for_its_mana_regen() {
     // Live Dota 7029 `DOTA_Tooltip_modifier_forest_troll_high_priest_mana_aura_bonus_Description`
     // prints `%fMODIFIER_PROPERTY_MANA_REGEN_CONSTANT%` (+1.75 mana regen/s).
-    let row = effect_stat(spell_fx(NeutralAbility::ManaAura), &Laying::unbonused(0));
+    let laying = Laying::unbonused(0).with_neutral(NeutralAbility::ManaAura, 1);
+    let row = effect_stat(spell_fx(NeutralAbility::ManaAura), &laying);
     assert_eq!(row.map(|s| s.delta.mana_regen_hundredths), Some(175));
 }

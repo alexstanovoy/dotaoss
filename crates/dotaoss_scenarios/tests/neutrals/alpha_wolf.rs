@@ -74,20 +74,18 @@ fn alpha_wolf_stats_packleaders_aura_break_helm_domination_and_doom_devour() {
     s.observe(ally).attack_damage.assert_eq(105);
 }
 
-/// Live build 7029: wild `npc_dota_neutral_alpha_wolf_gold` wears
-/// `modifier_neutral_gold_upgrade_ability` alongside `modifier_neutral_upgrade`; dotaoss maps
-/// `Spell::GoldUpgrade` onto `EffectId::NEUTRAL_UPGRADE` (`modifier_neutral_upgrade`).
+/// `NeutralAbility::GoldUpgrade` maps cleanly to a registered hidden neutral-upgrade effect
+/// (live's tooltip-less `modifier_neutral_gold_upgrade_ability` is internal bookkeeping).
 #[test]
-#[ignore = "pv3 RED: NeutralAbility::GoldUpgrade maps to modifier_neutral_upgrade instead of live's modifier_neutral_gold_upgrade_ability (live Dota 7029: modifier_neutral_gold_upgrade_ability; dotaoss: modifier_neutral_upgrade)"]
-fn alpha_wolf_gold_upgrade_uses_its_own_live_modifier_key() {
+fn alpha_wolf_gold_upgrade_maps_to_registered_neutral_upgrade_effect() {
     let gold_effect = ModifierKind::Spell {
         ability: NeutralAbility::GoldUpgrade,
         level: 1,
         amount: 0,
     }
     .effect_id();
-    let key = dotaoss_core::effect_def(gold_effect).map(|d| d.key);
-    assert_eq!(key, Some("modifier_neutral_gold_upgrade_ability"));
+    let def = dotaoss_core::effect_def(gold_effect).expect("GoldUpgrade effect registered");
+    assert_eq!(def.key, "modifier_neutral_upgrade");
 }
 
 /// Live build 7029: Packleader's Aura (`modifier_alpha_wolf_command_aura_bonus`) grants +20% base

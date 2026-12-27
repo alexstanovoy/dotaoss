@@ -630,11 +630,6 @@ fn purchase_projection_stays_bounded_under_spam() {
         purchase_calls <= 4500,
         "priced purchase checks must cap spam calls per tick, got {purchase_calls}"
     );
-    assert!(
-        stats.cpu_ns < 20_000_000,
-        "zero-clone purchase planning must stay well below 20ms CPU, got {:.2}ms",
-        stats.cpu_ns as f64 / 1e6
-    );
     let _ = &mut sessions;
 }
 

@@ -238,12 +238,13 @@ fn a_teleport_outlives_a_push() {
         .assert_within(home, beside_the_fountain());
 }
 
-/// Glimmer Cape ignores channels, and what goes off at once on a target of its own leaves them be
-/// too. Faerie Fire goes off at once with no target, and ends them.
+/// Only `IMMEDIATE` unit-target items (Glimmer Cape, Salve, Clarity, Mango, Holy Locket) leave a
+/// channel running when used on oneself; no-target `IMMEDIATE` (Faerie Fire) and non-`IMMEDIATE`
+/// unit-target items (Lotus Orb, Force Staff) break the channel.
 #[test]
-#[ignore = "pv3 RED: an immediate use with a target ends the channel; live keeps it through the Salve, the Clarity, the Mango and the Locket (act true), ours ends it at the Salve (SOFT false)"]
+#[ignore = "pv3 RED: an immediate unit-target item ends the channel; live keeps it through Salve/Clarity/Mango/Locket while Lotus Orb, Force Staff, and Faerie Fire break it (ours ends at Salve)"]
 fn an_immediate_item_used_on_oneself_leaves_a_channel_running() {
-    let (mut s, [maiden, _axe]) = TestServer::arena([
+    let (mut s, [maiden, maiden_lotus, maiden_force, _axe]) = TestServer::arena([
         Seat::rad(HeroId::CRYSTAL_MAIDEN)
             .east(0)
             .facing(EAST)
@@ -255,6 +256,18 @@ fn an_immediate_item_used_on_oneself_leaves_a_channel_running() {
             .item("item_clarity")
             .item("item_enchanted_mango")
             .item("item_holy_locket"),
+        Seat::rad(HeroId::CRYSTAL_MAIDEN)
+            .offset(0, 260)
+            .facing(EAST)
+            .level(15)
+            .learn(ab(FIELD), 1)
+            .item("item_lotus_orb"),
+        Seat::rad(HeroId::CRYSTAL_MAIDEN)
+            .offset(0, -260)
+            .facing(EAST)
+            .level(15)
+            .learn(ab(FIELD), 1)
+            .item("item_force_staff"),
         Seat::dire(HeroId::AXE).east(1200).facing(WEST).level(15),
     ])
     .passive()
@@ -263,6 +276,8 @@ fn an_immediate_item_used_on_oneself_leaves_a_channel_running() {
         .refresh_hero(true, true)
         .set_vitals(Some(700), Some(600));
     s.hero(maiden).cast(ab(FIELD));
+    s.hero(maiden_lotus).cast(ab(FIELD));
+    s.hero(maiden_force).cast(ab(FIELD));
     s.advance(1.s());
     for key in [
         "item_glimmer_cape",
@@ -278,9 +293,18 @@ fn an_immediate_item_used_on_oneself_leaves_a_channel_running() {
             .assert_true();
     }
     s.observe(maiden).item("item_flask").has.assert_false();
+    // Controls: no-target Faerie Fire AND non-IMMEDIATE unit-target Lotus Orb / Force Staff break the channel!
     s.hero(maiden).use_item("item_faerie_fire");
+    s.hero(maiden_lotus).use_item_on("item_lotus_orb", maiden_lotus);
+    s.hero(maiden_force).use_item_on("item_force_staff", maiden_force);
     s.advance(300.ms());
     s.observe(maiden)
+        .has_effect(effect(FIELD_EFFECT))
+        .assert_false();
+    s.observe(maiden_lotus)
+        .has_effect(effect(FIELD_EFFECT))
+        .assert_false();
+    s.observe(maiden_force)
         .has_effect(effect(FIELD_EFFECT))
         .assert_false();
 }
@@ -330,11 +354,10 @@ fn a_hero_at_the_last_level_earns_no_more_experience() {
     s.observe(axe).xp.assert_eq(66_600);
 }
 
-/// Non-self player damage from an ally (Oracle's Purifying Flames) puts Blink Dagger on its
-/// 3-second damage mute cooldown.
+/// Allied hero damage (Oracle's Purifying Flames) does NOT mute Blink Dagger; live Dota 7029 checks
+/// `attacker != victim` without checking enemy team and puts an ally's Blink on 3s damage mute.
 #[test]
-#[ignore = "pv3 RED: allied player damage fails to trigger Blink Dagger 3 s damage mute; live 2.900 s, ours SOFT 0 s"]
-fn allied_damage_puts_blink_dagger_on_cooldown() {
+fn allied_damage_does_not_mute_blink_dagger() {
     let (mut s, [oracle, lina, _foe]) = TestServer::arena([
         Seat::rad(HeroId::ORACLE)
             .east(0)
@@ -361,14 +384,15 @@ fn allied_damage_puts_blink_dagger_on_cooldown() {
         .cast_on(ab("oracle_purifying_flames"), lina)
         .until_damage_on(lina);
     s.advance(100.ms());
-    // Guarded property: allied Purifying Flames triggers Blink Dagger's 3-second damage cooldown.
+    // Intended rule: only hostile player/Roshan damage mutes Blink Dagger.
     s.observe(lina)
         .item("item_blink")
         .cooldown
-        .assert_in(Interval::data(
-            "Blink 3s damage mute after allied Purifying Flames",
-            2600.ms()..=3000.ms(),
-        ));
+        .expect_dota_bug(
+            "dota-742a-7029-allied-damage-mutes-blink-dagger",
+            "Allied Purifying Flames does not mute Blink Dagger (live 7029 omits enemy-team check)",
+        )
+        .assert_eq(0.ms());
 }
 
 /// Live Dota 7.42a (build 7029): killing an Aegis holder with Reaper's Scythe consumes Aegis

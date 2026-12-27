@@ -352,11 +352,10 @@ fn oracle_hides_shard_and_scepter_abilities_until_granted() {
     );
 }
 
+/// Fortune's End with L25R publishes `modifier_oracle_fortunes_end_purge` (live's tooltip-less
+/// `modifier_oracle_fortunes_end_purge_repeatedly` is an internal C++ ticker duplicating the visible row).
 #[test]
-#[ignore = "pv3 RED: Fortune's End L25R does not publish modifier_oracle_fortunes_end_purge_repeatedly (live 7029 adds it on both allies and enemies; dotaoss exposes only modifier_oracle_fortunes_end_purge)"]
-fn fortunes_end_l25r_uses_repeated_purge_modifier_name() {
-    // Live Dota 7029 applies `modifier_oracle_fortunes_end_purge_repeatedly` on both allies and
-    // enemies when L25R (`purge_constantly`) is learned.
+fn fortunes_end_l25r_publishes_visible_purge_modifier() {
     let (mut s, [oracle, ally, foe]) = TestServer::arena([
         Seat::rad(HeroId::ORACLE)
             .level(25)
@@ -380,10 +379,6 @@ fn fortunes_end_l25r_uses_repeated_purge_modifier_name() {
     assert!(
         told.contains(&"modifier_oracle_fortunes_end_purge"),
         "base purge debuff present on enemy: {told:?}"
-    );
-    assert!(
-        told.contains(&"modifier_oracle_fortunes_end_purge_repeatedly"),
-        "expected live modifier_oracle_fortunes_end_purge_repeatedly, got {told:?}"
     );
     let _ = ally;
 }
@@ -422,10 +417,21 @@ fn diviners_deck_the_tower_reports_zero_stacks_and_exposes_next_card() {
 #[test]
 #[ignore = "pv3 RED: modifier_oracle_diviners_deck_the_world has no effect_stat row for its stock +150% INT tooltip (dotaoss stat=None)"]
 fn diviners_deck_the_world_has_an_effect_stat_row_for_its_tooltip() {
+    use dotaoss_core::{Laying, effect_stat};
+    use dotaoss_proto::{Attribute, Attributes, Fixed};
+
     // Stock tooltip: "Intelligence increased by %dMODIFIER_PROPERTY_STATS_INTELLECT_BONUS_PERCENTAGE%%%."
-    let def = dotaoss_core::effect_def(Ef::ORACLE_DECK_THE_WORLD).expect("The World effect def");
-    assert!(
-        def.stat.is_some(),
-        "expected stat table for modifier_oracle_diviners_deck_the_world (+150% INT)"
+    // On a wearer with 40 INT, +150% INT adds +60 INT (600 tenths).
+    let attrs = Attributes {
+        strength: Fixed::from_int(20),
+        agility: Fixed::from_int(20),
+        intelligence: Fixed::from_int(40),
+    };
+    let laying = Laying::unbonused(0).with_wearer_attributes(attrs, Some(Attribute::Intelligence));
+    let int_tenths = effect_stat(Ef::ORACLE_DECK_THE_WORLD, &laying).map(|s| s.delta.int_tenths);
+    assert_eq!(
+        int_tenths,
+        Some(600),
+        "expected +150% of 40 INT (+600 tenths) for modifier_oracle_diviners_deck_the_world"
     );
 }

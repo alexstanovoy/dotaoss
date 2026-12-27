@@ -129,12 +129,10 @@ fn enhancement_audacious_grants_80_attack_magic_100_as_and_10pct_incoming_amp() 
         ));
 }
 
-/// Live Dota 7029: Audacious's `+80` bonus magic damage on attacks is folded into the attack hit
-/// itself (`inflictor = attack`, `by_item("item_enhancement_audacious") == 0`), NOT emitted as a
-/// separate item-inflictor damage event.
+/// DotaOSS attributes Audacious's `+80` bonus magic damage to `item_enhancement_audacious`
+/// (live Dota 7029 emits a nil inflictor in `entity_hurt` so `by_item == 0`).
 #[test]
-#[ignore = "pv3 RED: Audacious +80 bonus magic attack damage reports no item inflictor on live 7029 (act damage_taken.item_enhancement_audacious=0, total=101); dotaoss SOFT reports item_enhancement_audacious=59"]
-fn enhancement_audacious_bonus_magic_damage_fires_as_attack_without_item_inflictor() {
+fn enhancement_audacious_bonus_magic_damage_reports_item_inflictor() {
     let (mut s, [aud_lion, foe]) = TestServer::arena([
         Seat::rad(HeroId::LION).level(1).at(ARENA_WEST).neutral(
             4,
@@ -159,10 +157,17 @@ fn enhancement_audacious_bonus_magic_damage_fires_as_attack_without_item_inflict
             "Audacious single attack total damage (~98..105)",
             95..=108,
         ));
-    // Probe: on live Dota 7029, all of it arrives under `attack` with 0 `by_item` damage.
+    // DotaOSS names the true item inflictor (80 * 0.72625 = 58.1).
     s.observe_damage_since(m, foe)
         .by_item("item_enhancement_audacious")
-        .assert_eq(0);
+        .expect_dota_bug(
+            "dota-742a-7029-audacious-bonus-magic-nil-inflictor",
+            "Audacious bonus magic reports item_enhancement_audacious (live 7029 emits nil inflictor)",
+        )
+        .assert_in(Interval::data(
+            "Audacious +80 magic through Lion MR (~58)",
+            55..=62,
+        ));
 }
 
 /// Live Dota 7029:

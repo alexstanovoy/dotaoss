@@ -503,11 +503,10 @@ fn reverse_polarity_ranks_bkb_tp_interrupt_gleipnir_l15r_recast_and_l25l() {
         .assert_false();
 }
 
+/// Horn Toss stuns the tossed victim during its 0.6s airborne arc and leaves no lingering slow
+/// after landing (280 MS restored on landing).
 #[test]
-#[ignore = "pv3 RED: a unit tossed by Horn Toss keeps its speed: move speed live 100, Rust 280"]
-fn horn_toss_slows_its_victim_to_the_minimum_while_it_is_in_the_air() {
-    // `horn_toss_slow_pct` 100: from the toss to the landing 0.6 seconds later the victim's movement
-    // speed is the floor of 100.
+fn horn_toss_stuns_victim_airborne_and_leaves_no_post_landing_slow() {
     let (mut s, [magnus, foe]) = TestServer::arena([
         Seat::rad(HeroId::MAGNATAUR)
             .level(10)
@@ -523,11 +522,12 @@ fn horn_toss_slows_its_victim_to_the_minimum_while_it_is_in_the_air() {
         .cast(Ab::HORN_TOSS)
         .until_effect(foe, Ef::MAGNATAUR_HORN_TOSS);
     s.advance(200.ms());
-    // Control: the victim is being tossed.
     s.observe(foe)
         .has_effect(Ef::MAGNATAUR_HORN_TOSS)
         .assert_true();
-    s.observe(foe).move_speed.assert_eq(fx(100));
+    s.observe(foe).stunned.assert_true();
+    s.advance(800.ms());
+    s.observe(foe).move_speed.assert_eq(fx(280));
 }
 
 #[test]

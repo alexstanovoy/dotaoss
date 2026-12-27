@@ -344,10 +344,12 @@ fn venomancer_noxious_plague_kaya_drop_before_scepter_spread_is_dynamic() {
         ));
 }
 
-/// Known Dota 7.42a bug: Venomancer Noxious Plague initial impact kills low-HP heroes in Dota 7.42a.
-/// `DotaOSS` enforces the intended Patch 7.41 rule: Noxious Plague initial impact is non-lethal.
+/// Live Dota 7.42a (`build 7029`): Noxious Plague's initial impact is non-lethal (leaves 1 HP),
+/// and its t=0 DoT beat is LETHAL and kills the 1-HP hero on the same tick. `dotaoss` sets
+/// `lethal: false` on the DoT in `venomancer.rs:354`, leaving Axe alive at 1 HP.
 #[test]
-fn dota_bug_venomancer_noxious_plague_initial_non_lethal() {
+#[ignore = "pv3 RED: Venomancer Noxious Plague DoT is built with lethal: false in venomancer.rs:354 (live Dota 7029 t=0 DoT kills 1%-HP Axe alive=false; dotaoss alive=true)"]
+fn venomancer_noxious_plague_t0_dot_kills_low_hp_hero() {
     let (mut s, [veno, axe]) = TestServer::arena([
         Seat::rad(HeroId::VENOMANCER)
             .level(6)
@@ -355,22 +357,13 @@ fn dota_bug_venomancer_noxious_plague_initial_non_lethal() {
         Seat::dire(HeroId::AXE).east(250),
     ])
     .passive()
-    .expect_dota_bug(
-        "dota-742a-noxious-plague-non-lethal",
-        "Venomancer Noxious Plague initial impact is non-lethal (Dota 7.42a kills 1-HP hero)",
-    )
     .build();
     s.hero(axe).set_pools(1, 100);
     s.hero(veno)
         .cast_on(Ab::NOXIOUS_PLAGUE, axe)
         .until_hit_on(axe);
-    s.observe(axe)
-        .alive
-        .expect_dota_bug(
-            "dota-742a-noxious-plague-non-lethal",
-            "Venomancer Noxious Plague initial impact is non-lethal (Dota 7.42a kills 1-HP hero)",
-        )
-        .assert_true();
+    s.advance(100.ms());
+    s.observe(axe).alive.assert_false();
 }
 
 #[test]

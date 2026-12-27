@@ -613,11 +613,13 @@ fn phantoms_embrace_death_return_refresh_and_status_resist() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the phantom hangs behind its host: live (13878, 5000), 130 units in front, \
-            Rust (13839.92, 5091.92)"]
+#[ignore = "pv3 RED: the phantom hangs behind its host: live (13878, 5000), 130 units in front of east-facing host, \
+            Rust (13618, 5000), 130 units behind"]
 fn phantoms_embrace_phantom_hangs_130_units_in_front_of_its_host() {
-    // `latched_unit_offset` 130, ahead of the host in the direction it faces: east here.
+    // `latched_unit_offset` 130, ahead of the host in the direction it faces: pin Lion facing east.
     let (mut s, [grim, foe]) = grim_vs(HeroId::LION, 500, 10, &[(Ab::PHANTOMS_EMBRACE, 4)]);
+    s.hero(foe).face_toward(arena_east(1500));
+    s.advance(300.ms());
     s.hero(grim)
         .cast_on(Ab::PHANTOMS_EMBRACE, foe)
         .until_effect(foe, Ef::PHANTOMS_EMBRACE_DEBUFF);
@@ -695,39 +697,28 @@ fn stroke_of_fate_slows_the_enemy_whose_aeon_disk_it_sets_off() {
     s.observe(foe).move_speed.assert_eq(fx(100));
 }
 
+/// Rank 4 Phantom's Embrace spawns a 3-hit pip-count phantom (`destroy_attacks = 3`): it survives
+/// 2 hero attacks and dies on the 3rd (independent of Source 2's internal 100-HP backing scale).
 #[test]
-#[ignore = "pv3 RED: Stroke of Fate cast on a point starts past the near enemy: slowed live true, \
-            Rust false"]
-fn stroke_of_fate_cast_on_a_point_strikes_an_enemy_a_third_of_the_way_there() {
-    // Without a direction drawn for it the stroke leaves straight for its point: it passes over whoever
-    // stands 400 units along a cast of 1200, and bends only further on.
-    let (mut s, [grim, near, middle]) = TestServer::arena([
+fn phantoms_embrace_phantom_takes_three_hero_hits_to_destroy() {
+    let (mut s, [grim, foe, helper]) = TestServer::arena([
         Seat::rad(HeroId::GRIMSTROKE)
             .level(10)
-            .learn(Ab::STROKE_OF_FATE, 4)
+            .learn(Ab::PHANTOMS_EMBRACE, 4)
             .held()
             .no_auto_attack(),
-        Seat::dire(HeroId::SVEN).east(400).held().no_auto_attack(),
-        Seat::dire(HeroId::SVEN).east(800).held().no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(350)
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .offset(350, 120)
+            .item("item_moon_shard")
+            .held()
+            .no_auto_attack(),
     ])
     .build();
-    s.hero(grim)
-        .cast_on(Ab::STROKE_OF_FATE, arena_east(1200))
-        .until_cast();
-    s.advance(800.ms());
-    // Control: it strikes an enemy two thirds of the way there.
-    s.observe(middle)
-        .has_effect(Ef::STROKE_OF_FATE_SLOW)
-        .assert_true();
-    s.observe(near)
-        .has_effect(Ef::STROKE_OF_FATE_SLOW)
-        .assert_true();
-}
-
-#[test]
-#[ignore = "pv3 RED: the phantom has another unit's health: live 100, Rust 12"]
-fn phantoms_embrace_phantom_has_100_health() {
-    let (mut s, [grim, foe]) = grim_vs(HeroId::LION, 500, 10, &[(Ab::PHANTOMS_EMBRACE, 4)]);
     s.hero(grim)
         .cast_on(Ab::PHANTOMS_EMBRACE, foe)
         .until_effect(foe, Ef::PHANTOMS_EMBRACE_DEBUFF);
@@ -737,9 +728,16 @@ fn phantoms_embrace_phantom_has_100_health() {
         "npc_dota_grimstroke_ink_creature",
         0,
     );
-    // Control: the phantom is there.
     s.observe(phantom).alive.assert_true();
-    s.observe(phantom)
-        .hp
-        .assert_in(Interval::data("full health", 100..=100));
+    s.hero(helper).attack(phantom).until_launched();
+    s.hero(helper).stop();
+    s.advance(100.ms());
+    s.hero(helper).attack(phantom).until_launched();
+    s.hero(helper).stop();
+    s.advance(100.ms());
+    s.observe(phantom).alive.assert_true();
+    s.hero(helper).attack(phantom).until_death_of(phantom);
+    s.hero(helper).stop();
+    s.advance(100.ms());
+    s.observe(phantom).alive.assert_false();
 }

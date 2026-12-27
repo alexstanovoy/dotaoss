@@ -251,7 +251,7 @@ fn ice_shards_l25_talent_deals_dps_and_50_pct_slow_and_bkb_suppresses_slow() {
 
 /// A hero standing where the wall comes up is set down beside it.
 #[test]
-#[ignore = "pv3 RED: Ice Shards leaves a hero standing inside its wall: live sets Pudge down 116 units from the spot, dotaoss leaves him on it"]
+#[ignore = "pv3 RED: Ice Shards leaves a hero standing inside its wall: live sets Pudge down ~87u from the spot, dotaoss leaves him on it"]
 fn ice_shards_sets_aside_a_hero_who_stands_where_the_wall_rises() {
     let (mut s, [tusk, pudge]) = arena_passive([
         me().level(20).learn(Ab::ICE_SHARDS, 4),
@@ -269,5 +269,5 @@ fn ice_shards_sets_aside_a_hero_who_stands_where_the_wall_rises() {
         .assert_in(Interval::data("300 less Pudge's 31 %", 206..=208));
     s.observe(pudge)
         .pos
-        .assert_outside(arena_east(600), fixed!(100));
+        .assert_outside(arena_east(600), fixed!(60));
 }

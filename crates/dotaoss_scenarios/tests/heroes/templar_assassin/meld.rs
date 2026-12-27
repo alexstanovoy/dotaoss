@@ -242,9 +242,10 @@ fn meld_armor_debuff_is_shortened_by_status_resistance() {
     s.observe(wr).has_effect(Ef::MELD_ARMOR).assert_false();
 }
 
+/// DotaOSS attributes the base right-click of a Melded attack to `__attack__` and its bonus damage
+/// to `templar_assassin_meld`. Live Dota 7029 folds both into `templar_assassin_meld` (`by_attack == 0`).
 #[test]
-#[ignore = "pv3 RED: the blow of a Melded attack is told as a plain attack, only its bonus as Meld's (live: 0 by attack; dotaoss: 93)"]
-fn melded_attack_is_told_whole_as_the_damage_of_meld() {
+fn melded_attack_reports_base_blow_as_attack_and_bonus_as_meld() {
     let (mut s, [ta, foe]) = TestServer::arena([
         Seat::rad(HeroId::TEMPLAR_ASSASSIN)
             .level(7)
@@ -269,7 +270,15 @@ fn melded_attack_is_told_whole_as_the_damage_of_meld() {
     let blow = s.checkpoint();
     s.hero(ta).attack(foe).until_damage_on(foe);
     s.hero(ta).stop();
-    // Live: two hits of `templar_assassin_meld`, the attack and the bonus damage. dotaoss: one
-    // of it, and one of an attack without an ability.
-    s.observe_damage_since(blow, foe).by_attack().assert_eq(0);
+    // DotaOSS keeps true attribution (base blow as attack, bonus damage as Meld).
+    s.observe_damage_since(blow, foe)
+        .by_attack()
+        .expect_dota_bug(
+            "dota-742a-7029-meld-attack-inflictor-folded",
+            "Melded attack attributes base blow to __attack__ (live 7029 folds it into templar_assassin_meld)",
+        )
+        .assert_in(Interval::data("base blow through Meld -8 armor", 80..=105));
+    s.observe_damage_since(blow, foe)
+        .by_ability(Ab::MELD)
+        .assert_in(Interval::data("R4 Meld bonus damage", 150..=300));
 }

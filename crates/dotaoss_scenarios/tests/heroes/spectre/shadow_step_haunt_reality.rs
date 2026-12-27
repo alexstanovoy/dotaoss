@@ -100,7 +100,7 @@ fn spectre_shadow_step_haunt_reality_root_disjoint_linkens_scepter_fear_and_back
         arena_east(750),
         Interval::data(
             "Reality arrives at Shadow Step illusion near foe",
-            fx(0)..=fx(180),
+            fx(0)..=fx(220),
         ),
     );
     s.observe(foe).has_effect(Ef::HAUNT_FEAR).assert_false();

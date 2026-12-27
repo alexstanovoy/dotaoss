@@ -1017,6 +1017,10 @@ fn midnight_feast_active_devour_night_only_targets_hp_mp_restore_and_break() {
     }
 
     // 3. Nighttime R4 devour on Dire melee creep: restores 24% max HP (288) & 16% max Mana (108)!
+    // Move foe, ancient, & bear out of attack range first so no stray hits confound the HP delta.
+    s.hero(foe).at(arena_east(900)).hold();
+    s.unit(ancient).at(arena_offset(800, 200)).hold();
+    s.unit(bear).at(arena_offset(500, 300)).hold();
     s.set_hp(ns, 400);
     s.set_mana(ns, 100);
     s.advance(100.ms());
@@ -1041,9 +1045,6 @@ fn midnight_feast_active_devour_night_only_targets_hp_mp_restore_and_break() {
         ));
 
     // 4. Active devour while Broken still kills creep and restores 24% max HP!
-    // Move foe & bear out of attack range so no stray hits confound HP delta.
-    s.hero(foe).at(arena_east(400)).hold();
-    s.unit(bear).at(arena_offset(200, 220)).hold();
     let creep2 = s.spawn_demo_melee_creep(ns, Team::Dire, arena_offset(0, -110));
     s.unit(creep2).hold();
     s.hero(ns).refresh_hero(true, true);

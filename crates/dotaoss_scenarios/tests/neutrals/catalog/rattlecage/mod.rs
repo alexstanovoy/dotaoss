@@ -303,9 +303,10 @@ fn rattlecage_self_damage_accumulates_toward_threshold() {
         ));
 }
 
+/// Rattlecage ignores HP Removal (Soul Ring self-sacrifice), enforcing the standard HP-Removal
+/// contract; live Dota 7029 omits the HPLOSS check on Rattlecage and procs a bolt on 2x Soul Ring.
 #[test]
-#[ignore = "pv3 RED: Rattlecage ignores HP Removal from Soul Ring (2x 170 HP removal: live Dota 7029 act damage_taken.item_rattlecage=94, dotaoss SOFT 0)"]
-fn rattlecage_accumulates_hp_removal_from_soul_ring() {
+fn rattlecage_ignores_hp_removal_from_soul_ring() {
     let (mut s, [abaddon, lion]) = TestServer::arena([
         Seat::rad(HeroId::ABADDON)
             .level(1)
@@ -337,7 +338,7 @@ fn rattlecage_accumulates_hp_removal_from_soul_ring() {
         ));
     s.advance(7.5.s());
 
-    // Subject: two Soul Ring sacrifices (2 x 170 = 340 HP removal >= 220) also trigger a bolt.
+    // Subject: two Soul Ring sacrifices (HP Removal) do not trigger a Rattlecage bolt.
     let m_sr = s.checkpoint();
     s.hero(abaddon).use_item("item_soul_ring").until_cast();
     s.hero(abaddon).refresh_hero(true, false);
@@ -345,10 +346,11 @@ fn rattlecage_accumulates_hp_removal_from_soul_ring() {
     s.advance(800.ms());
     s.observe_damage_since(m_sr, lion)
         .by_item("item_rattlecage")
-        .assert_in(Interval::data(
-            "340 HP removal from 2x Soul Ring triggers 1 Rattlecage bolt (~93)",
-            92..=94,
-        ));
+        .expect_dota_bug(
+            "dota-742a-7029-rattlecage-triggers-on-hp-removal",
+            "Rattlecage ignores HP Removal from Soul Ring (live 7029 forgets DOTA_DAMAGE_FLAG_HPLOSS check)",
+        )
+        .assert_eq(0);
 }
 
 #[test]

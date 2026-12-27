@@ -497,15 +497,10 @@ fn dismember_continues_when_victim_is_force_staffed_away() {
     s.observe(axe).stunned.assert_true();
 }
 
+/// Equipping Aghanim's Scepter while Rot is active immediately widens Rot's aura radius from 250u
+/// to 450u without requiring a manual re-toggle; live Dota 7029 caches the 250u radius on toggle-on.
 #[test]
-#[ignore = "pv3 RED: Rot widens mid-toggle when Scepter is equipped; live 7029 keeps 250u aura (foe_out modifier_pudge_rot=false, dmg=0), dotaoss true/186"]
-fn rot_does_not_widen_radius_when_scepter_is_equipped_mid_toggle() {
-    // Positive control: without Scepter, active R4 Rot (radius 250) hits foe_in (150u) and misses
-    // foe_out (380u); re-toggling Rot OFF then ON with Scepter equipped widens Rot to 450u and
-    // catches foe_out in both engines.
-    // Failing contract: equipping Aghanim's Scepter WITHOUT re-toggling Rot keeps the 250u radius
-    // on live Dota 7029 (`foe_out` stays un-rotted, 0 dmg), whereas dotaoss widens immediately
-    // (`true`, `186` dmg).
+fn rot_widens_radius_immediately_when_scepter_is_equipped_mid_toggle() {
     let (mut s, [p, foe_in, foe_out]) = TestServer::arena([
         Seat::rad(HeroId::PUDGE).level(10).learn(Ab::ROT, 4),
         Seat::dire(HeroId::LINA)
@@ -528,12 +523,22 @@ fn rot_does_not_widen_radius_when_scepter_is_equipped_mid_toggle() {
     s.observe(foe_in).has_effect(Ef::ROT).assert_true();
     s.observe(foe_out).has_effect(Ef::ROT).assert_false();
 
-    // Equip Scepter while Rot remains toggled ON (no re-toggle): live keeps 250u (0 dmg on foe_out).
+    // Equip Scepter while Rot remains toggled ON: radius widens immediately to 450u and hits foe_out.
     let m = s.checkpoint();
     s.hero(p).item("item_ultimate_scepter");
     s.advance(1.1.s());
-    s.observe(foe_out).has_effect(Ef::ROT).assert_false();
+    s.observe(foe_out)
+        .has_effect(Ef::ROT)
+        .expect_dota_bug(
+            "dota-742a-7029-pudge-rot-scepter-radius-stale-mid-toggle",
+            "Equipping Scepter widens active Rot immediately to 450u (live 7029 keeps cached 250u until re-toggle)",
+        )
+        .assert_true();
     s.observe_damage_since(m, foe_out)
         .by_ability(Ab::ROT)
-        .assert_eq(0);
+        .expect_dota_bug(
+            "dota-742a-7029-pudge-rot-scepter-radius-stale-mid-toggle",
+            "Equipping Scepter widens active Rot immediately to 450u (live 7029 keeps cached 250u until re-toggle)",
+        )
+        .assert_in(Interval::data("Scepter Rot damages foe_out at 380u", 100..=250));
 }

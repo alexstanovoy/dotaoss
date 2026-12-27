@@ -1137,14 +1137,15 @@ fn item_effects_tell_the_speed_they_change() {
     // Control: the slow itself works, and by as much.
     assert_eq!(s.view(axe).move_speed, Fixed::from_int(252));
     let told = [
-        EffectId::KOBOLD_CUP,
-        EffectId::WITCH_BLADE_SLOW,
-        EffectId::SKADI_SLOW,
-        EffectId::CRELLAS_CROZIER_MOVESPEED_BUFF,
-        EffectId::CRELLAS_CROZIER_MOVESPEED_DEBUFF,
+        (EffectId::KOBOLD_CUP, "item_kobold_cup"),
+        (EffectId::WITCH_BLADE_SLOW, "item_witch_blade"),
+        (EffectId::SKADI_SLOW, "item_skadi"),
+        (EffectId::CRELLAS_CROZIER_MOVESPEED_BUFF, "item_crellas_crozier"),
+        (EffectId::CRELLAS_CROZIER_MOVESPEED_DEBUFF, "item_crellas_crozier"),
     ]
-    .map(|effect| {
-        effect_stat(effect, &Laying::unbonused(0)).map(|stat| stat.delta.move_speed_bp / 100)
+    .map(|(effect, item_key)| {
+        let laying = Laying::unbonused(0).with_item(item(item_key), 1, 0);
+        effect_stat(effect, &laying).map(|stat| stat.delta.move_speed_bp / 100)
     });
     assert_eq!(told, [Some(10), Some(-25), Some(-20), Some(6), Some(-6)]);
 }

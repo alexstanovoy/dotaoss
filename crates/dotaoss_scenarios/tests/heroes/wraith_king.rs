@@ -270,10 +270,10 @@ fn wraith_delay_leaves_wraith_king_open_to_other_unit_spells() {
     s.observe(wk).has_effect(Ef::BATTLE_HUNGER).assert_true();
 }
 
-/// While he stands in Wraith Delay the Reincarnation he has not learned counts down what is left of it.
+/// Unlearned Reincarnation does not display a spurious cooldown during innate Wraith Delay
+/// (live Dota 7029 writes the remaining Wraith Delay timer onto the unlearned Reincarnation slot).
 #[test]
-#[ignore = "pv3 RED: Reincarnation's icon tells nothing of Wraith Delay: 1 s into a delay of 4.6 s live reads 3.6 s on it, dotaoss 0"]
-fn wraith_delay_counts_down_on_reincarnation() {
+fn unlearned_reincarnation_has_no_cooldown_during_wraith_delay() {
     let (mut s, [axe, wk]) = TestServer::arena([
         Seat::rad(HeroId::AXE).level(18),
         Seat::dire(HeroId::WRAITH_KING).east(150).level(6),
@@ -283,15 +283,16 @@ fn wraith_delay_counts_down_on_reincarnation() {
     s.hero(axe).hit(wk, 50_000, Dk::Pure);
     s.wait_effect(wk, Ef::WRAITH_DELAY);
     s.advance(1.s());
-    // Control: he is still in it.
+    // Control: he is still in Wraith Delay.
     s.observe(wk).has_effect(Ef::WRAITH_DELAY).assert_true();
     s.observe(wk)
         .ability(Ab::REINCARNATION)
         .cooldown
-        .assert_in(Interval::data(
-            "4.6 s less the second since",
-            3.4.s()..=3.7.s(),
-        ));
+        .expect_dota_bug(
+            "dota-742a-7029-wraith-delay-reincarnation-cooldown-leak",
+            "Unlearned Reincarnation stays at 0 CD during Wraith Delay (live 7029 leaks Wraith Delay timer onto it)",
+        )
+        .assert_eq(0.s());
 }
 
 // =============================================================================

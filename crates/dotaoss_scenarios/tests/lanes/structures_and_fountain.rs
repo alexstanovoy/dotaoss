@@ -871,8 +871,8 @@ fn t4_tower_armor_scales_with_standing_allied_barracks() {
     });
 }
 
-/// Known Dota 7.42a bug: Siege creep vs Tower damage suffers intermediate Source 2 integer
-/// truncation in Dota 7.42a. `DotaOSS` computes the exact 250% Reinforced armor rule.
+/// Siege creep vs Dire mid Tier 1 Tower applies 250% Reinforced scaling against 12 armor
+/// (35..46 * 2.5 / 1.72 = 50.87..66.86 -> 50..=67; verified identical on live Dota 7029).
 #[test]
 fn dota_bug_siege_creep_vs_tower_damage() {
     use dotaoss_proto::CreepTier;
@@ -888,10 +888,6 @@ fn dota_bug_siege_creep_vs_tower_damage() {
         Seat::rad(HeroId::SHADOW_FIEND),
         Seat::dire(HeroId::PUDGE).at(Vec2::from_ints(12_000, 12_000)),
     ])
-    .expect_dota_bug(
-        "dota-742a-siege-creep-vs-tower",
-        "Siege creep vs Tower uses exact armor & 250% Reinforced scaling without Source 2 integer truncation",
-    )
     .build();
     let dire_t1 = s.tower(rad, Team::Dire, 1, 1);
     let t1_pos = s.unit_view(dire_t1).pos;

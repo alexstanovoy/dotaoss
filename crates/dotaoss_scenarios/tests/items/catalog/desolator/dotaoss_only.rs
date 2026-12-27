@@ -26,6 +26,7 @@ fn desolator_shows_what_it_has_stolen_as_charges() {
 #[test]
 #[ignore = "pv3 RED: Corruption has no stat row, so its tooltip cannot tell the armor it takes: live takes 6, dotaoss has none"]
 fn corruption_has_a_stat_row_for_the_armor_it_takes() {
-    let row = effect_stat(Ef::DESOLATOR_CORRUPTION, &Laying::unbonused(0));
+    let laying = Laying::unbonused(0).with_item(dotaoss_testkit::item("item_desolator"), 1, 0);
+    let row = effect_stat(Ef::DESOLATOR_CORRUPTION, &laying);
     assert_eq!(row.map(|s| s.armor), Some(Fixed::from_int(-6)));
 }

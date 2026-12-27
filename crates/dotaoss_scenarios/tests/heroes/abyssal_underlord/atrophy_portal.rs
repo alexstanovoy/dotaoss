@@ -590,15 +590,15 @@ fn atrophy_aura_is_emitted_by_manta_illusions() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Atrophy Aura L20L (+10%) truncates per-kill bonus damage instead of accumulating fractional f32 values (live act: 176 after 5 creeps, 226 after hero; dotaoss SOFT: 173, 222)"]
+#[ignore = "pv3 RED: Atrophy Aura L20L (+10%) truncates per-kill bonus damage instead of accumulating fractional values (exact & live agree: 168 after 4 creeps, 217 after hero; dotaoss SOFT: 165, 214)"]
 fn atrophy_aura_l20l_accumulates_fractional_creep_and_hero_damage() {
     // Rank 4 Atrophy Aura grants +8/creep and +45/hero. With L20L (+10% Atrophy Aura values),
-    // each creep grants +8.8 and each hero grants +49.5 in f32:
+    // each creep grants +8.8 and each hero grants +49.5:
     //   - 1 pre-talent creep: +8 (125 -> 133).
-    //   - +5 L20L creeps: 8.0_f32 + 5 * 8.8_f32 = 51.999996 -> floor 51 (125 + 51 = 176),
-    //     rather than truncating each creep to 8 (133 + 40 = 173).
-    //   - +1 L20L hero: 51.999996 + 49.5_f32 = 101.49999 -> floor 101 (125 + 101 = 226),
-    //     rather than truncating 49.5 to 49 (173 + 49 = 222).
+    //   - +4 L20L creeps: 8 + 4 * 8.8 = 43.2 -> floor 43 (125 + 43 = 168 in BOTH exact decimal and
+    //     live f32), rather than truncating each creep to 8 (133 + 32 = 165).
+    //   - +1 L20L hero: 43.2 + 49.5 = 92.7 -> floor 92 (125 + 92 = 217 in BOTH exact decimal and
+    //     live f32), rather than truncating 49.5 to 49 (165 + 49 = 214).
     let (mut s, [ul, foe]) = TestServer::arena([
         Seat::rad(HeroId::ABYSSAL_UNDERLORD)
             .level(20)
@@ -619,20 +619,20 @@ fn atrophy_aura_l20l_accumulates_fractional_creep_and_hero_damage() {
     s.advance(100.ms());
     s.observe(ul).attack_damage.assert_eq(133);
 
-    // Take L20L (+10% Atrophy Aura values), wait for aura refresh, then spawn and kill 5 creeps
-    // one by one at the same clear spot (waiting 300ms each time for Atrophy Aura to attach).
+    // Take L20L (+10% Atrophy Aura values), wait for aura refresh, then spawn and kill 4 creeps
+    // one by one at the same clear spot (where exact decimal and f32 agree on floor 43 -> 168).
     s.hero(ul).talent(TalentSlot::of::<4>());
     s.advance(600.ms());
-    for _ in 0..5 {
+    for _ in 0..4 {
         let c = s.spawn_demo_melee_creep(ul, Team::Dire, arena_east(200));
         s.advance(300.ms());
         s.hero(ul).hit(c, 3000, DamageKind::Pure);
         s.advance(100.ms());
     }
-    s.observe(ul).attack_damage.assert_eq(176);
+    s.observe(ul).attack_damage.assert_eq(168);
 
-    // Kill enemy hero under L20L Atrophy Aura (+49.5 -> total 101.5 -> 226 vs dotaoss 222).
+    // Kill enemy hero under L20L Atrophy Aura (+49.5 -> total 92.7 -> 217 vs dotaoss 214).
     s.hero(ul).hit(foe, 5000, DamageKind::Pure);
     s.advance(100.ms());
-    s.observe(ul).attack_damage.assert_eq(226);
+    s.observe(ul).attack_damage.assert_eq(217);
 }

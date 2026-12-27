@@ -1373,8 +1373,8 @@ fn harmonizer_ignores_active_items_on_cooldown_without_cooling_abilities() {
     ));
 }
 
-/// Known Dota 7.42a bug: Vile Phial Toxic Tincture applies full unscaled heal reduction from
-/// illusions despite KV `apply_effectiveness=1` in Dota 7.42a. `DotaOSS` scales by illusion `ItemPotency`.
+/// Vile Phial Toxic Tincture scales heal reduction by illusion `ItemPotency` (20% of -35% = -7%),
+/// matching live Dota 7029 (verified: Mekansm 250 heal -> 232..234 on illusion vs 163 on hero).
 #[test]
 fn dota_bug_vile_phial_scales_heal_reduction_by_illusion_potency() {
     let phial = item("item_vile_phial");
@@ -1389,10 +1389,6 @@ fn dota_bug_vile_phial_scales_heal_reduction_by_illusion_potency() {
             .no_auto_attack(),
     ])
     .seed(7)
-    .expect_dota_bug(
-        "dota-742a-vile-phial-illusion-potency",
-        "Vile Phial Toxic Tincture heal reduction scales by illusion ItemPotency (Dota 7.42a ignores illusion potency)",
-    )
     .build();
     s.hero(tb).cast(Ab::CONJURE_IMAGE).until_cast();
     let ill = s.illusion(tb, 0);

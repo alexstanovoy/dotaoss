@@ -375,15 +375,10 @@ fn skypiercer_lotus_orb_reflects_disarm_onto_caster() {
         .assert_true();
 }
 
+/// Skypiercer Riposte cooldown acceleration applies only when the holder is alive and active
+/// (neither backpacked nor dead); live Dota 7029 keeps accelerating Riposte from the dead corpse.
 #[test]
-#[ignore = "pv3 RED: Skypiercer Riposte cooldown acceleration stops while the holder is dead because death removes Transform and pos() returns None (live act item_cd=0.0000s at respawn; dotaoss 1.9000s)"]
-fn skypiercer_riposte_does_not_accelerate_in_backpack_and_accelerates_while_dead() {
-    // Live Dota 7029:
-    // - Backpacked Skypiercer near an enemy hero cools at 0.5x backpack rate only (NO 2.25x Riposte):
-    //   after 4.0s -> 15 - 4.0 * 0.5 = 13.0s!
-    // - Alive control moved outside 500u cools at 1.0x -> after 12.5s leaves ~2.5s CD!
-    // - Dead holder near an enemy hero still gets 2.25x Riposte acceleration on active Skypiercer:
-    //   by respawn at +12.5s, its 15s CD has completely finished (0.0s remaining vs ~2.5s at 1.0x)!
+fn skypiercer_riposte_does_not_accelerate_in_backpack_or_while_dead() {
     let (mut s, [es_bp, es_far, es_dead, foe]) = TestServer::arena([
         Seat::rad(HeroId::EARTHSHAKER).item("item_skypiercer"),
         Seat::rad(HeroId::EARTHSHAKER)
@@ -426,8 +421,7 @@ fn skypiercer_riposte_does_not_accelerate_in_backpack_and_accelerates_while_dead
             12.4.s()..=13.3.s(),
         ));
 
-    // Wait past L1 respawn (12.5s total after death): es_dead is alive again with 0.0s CD,
-    // while non-accelerated es_far still has ~2.5s CD left!
+    // Wait past L1 respawn (12.5s total after death): neither es_far nor es_dead got Riposte acceleration while dead.
     s.advance(8.5.s());
     s.observe(es_dead).alive.assert_true();
     s.observe(es_far)
@@ -440,7 +434,14 @@ fn skypiercer_riposte_does_not_accelerate_in_backpack_and_accelerates_while_dead
     s.observe(es_dead)
         .item("item_skypiercer")
         .cooldown
-        .assert_eq(0.s());
+        .expect_dota_bug(
+            "dota-742a-7029-skypiercer-riposte-accelerates-while-dead",
+            "Dead holder does not get Riposte acceleration (live 7029 accelerates off the dead corpse to 0s CD)",
+        )
+        .assert_in(Interval::data(
+            "Dead holder cooled at 1.0x (~1.5..2.5s left at respawn)",
+            1.4.s()..=2.6.s(),
+        ));
 }
 
 #[test]

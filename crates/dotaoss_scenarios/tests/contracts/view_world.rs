@@ -1936,8 +1936,8 @@ fn luna_scepter_ally_eclipse_ground_zone_tracks_host_position() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Dark Seer Wall of Replica, Underlord Firestorm, and Leshrac initial Split Earth are omitted from WorldView.ground_zones"]
-fn dark_seer_wall_underlord_firestorm_and_leshrac_initial_split_earth_project_ground_zones() {
+#[ignore = "pv3 RED: Dark Seer Wall of Replica is omitted from WorldView.ground_zones"]
+fn dark_seer_wall_projects_ground_zone() {
     use dotaoss_proto::UnitTemplateId;
     use dotaoss_testkit::{arena_east, arena_offset};
 
@@ -1968,83 +1968,75 @@ fn dark_seer_wall_underlord_firestorm_and_leshrac_initial_split_earth_project_gr
         );
     }
 
-    let mut missing: Vec<&'static str> = Vec::new();
-
-    // 1. Dark Seer Wall of Replica.
-    {
-        let (mut s, [ds, _foe]) = TestServer::arena([
-            Seat::rad(HeroId::DARK_SEER)
-                .level(18)
-                .learn(Ab::WALL_OF_REPLICA, 3),
-            Seat::dire(HeroId::AXE).east(800),
-        ])
-        .passive()
-        .build();
-        s.hero(ds)
-            .cast_vector(Ab::WALL_OF_REPLICA, arena_east(300), arena_offset(300, 250))
-            .until_cast();
-        s.advance(200.ms());
-        if !s
-            .view_of(ds)
+    let (mut s, [ds, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::DARK_SEER)
+            .level(18)
+            .learn(Ab::WALL_OF_REPLICA, 3),
+        Seat::dire(HeroId::AXE).east(800),
+    ])
+    .passive()
+    .build();
+    s.hero(ds)
+        .cast_vector(Ab::WALL_OF_REPLICA, arena_east(300), arena_offset(300, 250))
+        .until_cast();
+    s.advance(200.ms());
+    assert!(
+        s.view_of(ds)
             .ground_zones
             .iter()
-            .any(|z| z.ability == Ab::WALL_OF_REPLICA)
-        {
-            missing.push("dark_seer_wall_of_replica");
-        }
-    }
+            .any(|z| z.ability == Ab::WALL_OF_REPLICA),
+        "Dark Seer Wall of Replica must be projected in WorldView.ground_zones"
+    );
+}
 
-    // 2. Underlord Firestorm.
-    {
-        let (mut s, [ul, _foe]) = TestServer::arena([
-            Seat::rad(HeroId::ABYSSAL_UNDERLORD)
-                .level(7)
-                .learn(Ab::FIRESTORM, 4),
-            Seat::dire(HeroId::AXE).east(800),
-        ])
-        .passive()
-        .build();
-        s.hero(ul)
-            .cast_on(Ab::FIRESTORM, arena_east(300))
-            .until_cast();
-        s.advance(200.ms());
-        if !s
-            .view_of(ul)
+#[test]
+#[ignore = "pv3 RED: Underlord Firestorm is omitted from WorldView.ground_zones"]
+fn underlord_firestorm_projects_ground_zone() {
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [ul, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::ABYSSAL_UNDERLORD)
+            .level(7)
+            .learn(Ab::FIRESTORM, 4),
+        Seat::dire(HeroId::AXE).east(800),
+    ])
+    .passive()
+    .build();
+    s.hero(ul)
+        .cast_on(Ab::FIRESTORM, arena_east(300))
+        .until_cast();
+    s.advance(200.ms());
+    assert!(
+        s.view_of(ul)
             .ground_zones
             .iter()
-            .any(|z| z.ability == Ab::FIRESTORM)
-        {
-            missing.push("abyssal_underlord_firestorm");
-        }
-    }
+            .any(|z| z.ability == Ab::FIRESTORM),
+        "Underlord Firestorm must be projected in WorldView.ground_zones"
+    );
+}
 
-    // 3. Leshrac initial Split Earth (0.35s formation before first detonation).
-    {
-        let (mut s, [lesh, _foe]) = TestServer::arena([
-            Seat::rad(HeroId::LESHRAC)
-                .level(7)
-                .learn(Ab::SPLIT_EARTH, 4),
-            Seat::dire(HeroId::AXE).east(800),
-        ])
-        .passive()
-        .build();
-        s.hero(lesh)
-            .cast_on(Ab::SPLIT_EARTH, arena_east(300))
-            .until_cast();
-        s.advance(100.ms());
-        if !s
-            .view_of(lesh)
+#[test]
+#[ignore = "pv3 RED: Leshrac initial Split Earth formation is omitted from WorldView.ground_zones"]
+fn leshrac_initial_split_earth_projects_ground_zone() {
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [lesh, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LESHRAC)
+            .level(7)
+            .learn(Ab::SPLIT_EARTH, 4),
+        Seat::dire(HeroId::AXE).east(800),
+    ])
+    .passive()
+    .build();
+    s.hero(lesh)
+        .cast_on(Ab::SPLIT_EARTH, arena_east(300))
+        .until_cast();
+    s.advance(100.ms());
+    assert!(
+        s.view_of(lesh)
             .ground_zones
             .iter()
-            .any(|z| z.ability == Ab::SPLIT_EARTH)
-        {
-            missing.push("leshrac_initial_split_earth");
-        }
-    }
-
-    assert_eq!(
-        missing,
-        Vec::<&str>::new(),
-        "Active ground-area abilities must be projected in WorldView.ground_zones"
+            .any(|z| z.ability == Ab::SPLIT_EARTH),
+        "Leshrac initial Split Earth (0.35s formation) must be projected in WorldView.ground_zones"
     );
 }

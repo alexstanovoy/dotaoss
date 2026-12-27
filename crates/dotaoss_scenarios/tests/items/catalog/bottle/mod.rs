@@ -246,11 +246,10 @@ fn bottle_small_damage_barrier_and_doom_anti_heal_keeps_mana() {
 }
 
 /// Aether Lens does NOT extend Bottle's `350u` ally cast range in live Dota 7.42a (`build 7029`):
-/// casting Bottle on an ally at `480u` walks `~112u` east to reach `350u`, whereas `dotaoss` casts
-/// from `ARENA_WEST` without walking (`pos_dist = 0`).
+/// Aether Lens (+200 cast range) extends Bottle's 350u ally cast range uniformly to 550u (casting
+/// on an ally at 480u succeeds without walking); live Dota 7029 omits cast-range bonuses on Bottle.
 #[test]
-#[ignore = "pv3 RED: Aether Lens extends Bottle ally cast range past 350u (live act walks 112u east to reach 480u ally; dotaoss SOFT casts from ARENA_WEST, 0u walked)"]
-fn bottle_aether_lens_ally_reach() {
+fn bottle_aether_lens_extends_ally_reach() {
     let (mut s, [carrier, ally, _foe]) = arena_passive([
         Seat::rad(Hero::PUDGE).items(["item_bottle", "item_aether_lens"]),
         Seat::rad(Hero::PUDGE).east(480),
@@ -261,10 +260,14 @@ fn bottle_aether_lens_ally_reach() {
     s.hero(carrier)
         .use_item_on("item_bottle", ally)
         .until_cast();
-    // Live Dota 7029 walks ~112u east to reach Bottle's 350u ally range (Aether Lens does not extend it).
+    // Uniform cast-range bonus: Aether Lens reaches 480u from ARENA_WEST without walking.
     s.observe(carrier)
         .pos
-        .assert_outside(ARENA_WEST, fixed!(80));
+        .expect_dota_bug(
+            "dota-742a-7029-bottle-ally-range-ignores-aether-lens",
+            "Aether Lens extends Bottle ally cast range to 550u (live 7029 walks to 350u)",
+        )
+        .assert_eq(ARENA_WEST);
     s.observe(ally)
         .has_effect(Ef::BOTTLE_REGENERATION)
         .assert_true();

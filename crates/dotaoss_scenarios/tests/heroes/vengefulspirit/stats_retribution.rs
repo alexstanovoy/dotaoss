@@ -348,9 +348,11 @@ fn retribution_melee_item_counting_survives_silver_edge_break() {
     s.observe(vs).move_speed.assert_eq(fx(355));
 }
 
+/// Vengeful Spirit's Retribution marks the enemy hero owner when their Manta illusion lands the
+/// killing blow (consistent with kill credit belonging to the illusion owner); live Dota 7029
+/// checks only the raw illusion entity and fails to mark the enemy hero owner.
 #[test]
-#[ignore = "pv3 RED: Vengeful Spirit Retribution marks the enemy hero owner when an enemy Manta illusion lands the killing blow: modifier_vengefulspirit_retribution_tracker live false, dotaoss true"]
-fn retribution_does_not_mark_owner_when_enemy_manta_illusion_kills_venge() {
+fn retribution_marks_owner_when_enemy_manta_illusion_kills_venge() {
     let (mut s, [vs, foe]) = TestServer::arena([
         Seat::rad(HeroId::VENGEFUL_SPIRIT).level(1).passive(),
         Seat::dire(HeroId::PUDGE)
@@ -376,10 +378,14 @@ fn retribution_does_not_mark_owner_when_enemy_manta_illusion_kills_venge() {
     s.advance(200.ms());
     // Control: the enemy Manta illusion killed Vengeful Spirit.
     s.observe(vs).alive.assert_false();
-    // Enemy hero owner is NOT marked with Retribution when their illusion deals the killing blow.
+    // Enemy hero owner is marked with Retribution when their illusion kills Vengeful Spirit.
     s.observe(foe)
         .has_effect(Ef::RETRIBUTION_TRACKER)
-        .assert_false();
+        .expect_dota_bug(
+            "dota-742a-7029-retribution-skips-illusion-owner",
+            "Retribution marks the enemy hero owner on illusion kill (live 7029 skips the illusion owner)",
+        )
+        .assert_true();
 }
 
 #[test]

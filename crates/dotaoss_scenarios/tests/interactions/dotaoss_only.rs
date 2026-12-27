@@ -26,11 +26,10 @@ fn scene(hero: HeroId, spell: &str) -> (TestServer, SeatHandle, SeatHandle) {
     (s, caster, target)
 }
 
-/// A silence holds up the end of Arcane Curse. Live renews it to 5 s at every beat of the curse in
-/// the silence: `modifier_silencer_curse_of_the_silent` reads d = 6.000 before the silence and
-/// d = 5.000, r = 4.967 … 4.167 all through it.
+/// A silence pauses Arcane Curse instead of growing its total duration on every tick: the total
+/// duration stays bounded in 5..=6s (freezing `ticks_total` at 6.0s rather than extending to 9s).
 #[test]
-#[ignore = "pv3 RED: every tick a silence holds up the curse is added to its full length; live d = 5.000, ours 9.033"]
+#[ignore = "pv3 RED: every tick a silence pauses Arcane Curse grows ticks_total via prolong(1) (expected 5..=6s, ours 9.033s)"]
 fn a_curse_that_a_silence_holds_up_is_told_with_a_full_length_of_five_seconds() {
     let (mut s, silencer, target) = scene(HeroId::SILENCER, "silencer_curse_of_the_silent");
     let curse = effect("modifier_silencer_curse_of_the_silent");

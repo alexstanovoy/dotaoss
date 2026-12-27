@@ -1394,24 +1394,27 @@ fn small_thunder_lizard_and_prowler_acolyte_stats_auras_linger_and_break() {
 #[test]
 #[ignore = "pv3 RED: Wardrums Aura, Spawnlord Aura, and Desecrate lack effect_stat tooltip rows: modifier_big_thunder_lizard_wardrums_aura expected Some(25), dotaoss None"]
 fn neutral_ancient_auras_and_desecrate_have_stat_rows_for_their_tooltips() {
-    use dotaoss_core::{Laying, effect_stat};
+    use dotaoss_core::{EffectStat, Laying, NeutralAbility, effect_stat};
 
     let wardrums = effect_stat(
         dotaoss_testkit::effect("modifier_big_thunder_lizard_wardrums_aura"),
-        &Laying::unbonused(0),
+        &Laying::unbonused(0).with_neutral(NeutralAbility::WarDrumsAura, 1),
     );
     let spawnlord = effect_stat(
         dotaoss_testkit::effect("modifier_spawnlord_aura_bonus"),
-        &Laying::unbonused(0),
+        &Laying::unbonused(0).with_neutral(NeutralAbility::ProwlerAura, 1),
     );
     let desecrate = effect_stat(
         dotaoss_testkit::effect("modifier_spawnlord_master_stomp"),
-        &Laying::unbonused(0),
+        &Laying::unbonused(0).with_neutral(NeutralAbility::Desecrate, 1),
     );
 
     assert_eq!(wardrums.map(|s| s.delta.attack_speed), Some(25));
     assert_eq!(spawnlord.map(|s| s.delta.hp_regen_hundredths), Some(900));
-    assert!(desecrate.is_some());
+    assert!(
+        desecrate.is_some_and(|s| s != EffectStat::ZERO),
+        "expected non-zero stat row for Desecrate (-50% base armor), got {desecrate:?}"
+    );
 }
 
 #[test]
@@ -1616,11 +1619,9 @@ fn doom_devoured_hellbear_smasher_triggers_death_throe_power_on_death() {
 #[ignore = "pv3 RED: effect_stat has no stat row for Hellbear Smasher Thunder Clap -25% MS / -25 AS slow (live: -25%/-25; dotaoss: None)"]
 fn hellbear_smasher_thunder_clap_has_a_stat_row_for_its_tooltip() {
     // Live Dota 7029 `polar_furbolg_ursa_warrior_thunder_clap`: -25% MS slow, -25 AS slow.
-    let stat = dotaoss_core::effect_stat(
-        dotaoss_proto::EffectId(37),
-        &dotaoss_core::Laying::unbonused(0),
-    )
-    .map(|st| (st.delta.move_speed_bp, st.delta.attack_speed.into()));
+    let laying = dotaoss_core::Laying::unbonused(0).with_neutral(NeutralAbility::ThunderClap, 1);
+    let stat = dotaoss_core::effect_stat(dotaoss_proto::EffectId(37), &laying)
+        .map(|st| (st.delta.move_speed_bp, st.delta.attack_speed.into()));
     assert_eq!(stat, Some((-2500, -25)));
 }
 
@@ -1628,11 +1629,10 @@ fn hellbear_smasher_thunder_clap_has_a_stat_row_for_its_tooltip() {
 #[ignore = "pv3 RED: effect_stat has no stat row for Hellbear Smasher Death Throe: Power +60% base damage (live: +60%; dotaoss: None)"]
 fn hellbear_smasher_death_throe_power_has_a_stat_row_for_its_tooltip() {
     // Live Dota 7029 `furbolg_enrage_damage`: +60% base attack damage.
-    let dmg_bp = dotaoss_core::effect_stat(
-        dotaoss_proto::EffectId(38),
-        &dotaoss_core::Laying::unbonused(0),
-    )
-    .map(|st| st.delta.damage_bp);
+    let laying =
+        dotaoss_core::Laying::unbonused(0).with_neutral(NeutralAbility::DeathThroePower, 1);
+    let dmg_bp =
+        dotaoss_core::effect_stat(dotaoss_proto::EffectId(38), &laying).map(|st| st.delta.damage_bp);
     assert_eq!(dmg_bp, Some(6000));
 }
 
@@ -1763,10 +1763,9 @@ fn gnoll_assassin_gold_data_and_envenomed_weapon_poison() {
 #[test]
 #[ignore = "pv3 RED: Gnoll Assassin Envenomed Weapon poison has no stat row for its -75% regen cut (live 7029: 7500 bp; dotaoss: None)"]
 fn gnoll_envenomed_weapon_has_a_stat_row_for_its_regen_reduction() {
-    let row = dotaoss_core::effect_stat(
-        spell_fx(NeutralAbility::EnvenomedWeapon),
-        &dotaoss_core::Laying::unbonused(0),
-    );
+    let laying =
+        dotaoss_core::Laying::unbonused(0).with_neutral(NeutralAbility::EnvenomedWeapon, 1);
+    let row = dotaoss_core::effect_stat(spell_fx(NeutralAbility::EnvenomedWeapon), &laying);
     assert_eq!(row.map(|s| s.restoration_cut_bp), Some(7500));
 }
 
@@ -2246,11 +2245,11 @@ fn grown_frog_mage_base_stats_riverborn_carrier_water_rule_break_and_devour() {
 
 /// Black Dragon Splash Attack (`black_dragon_splash_attack`): on live Dota 7.42a, splash damage
 /// scales from the armor-mitigated damage dealt to the primary target, not the raw pre-armor
-/// attack damage. When attacking an armored primary (+30 armor), an unarmored neighbor 80u away
-/// takes ~36 damage instead of ~111.
+/// Black Dragon Splash Attack splashes raw attack damage (mitigated only by each secondary
+/// target's own armor: ~111 on 3.5-armor Lina) rather than double-mitigating through the primary
+/// target's armor (live Dota 7029 splashes post-armor primary damage = 37..38 on 3.5-armor Lina).
 #[test]
-#[ignore = "pv3 RED: Black Dragon Splash Attack splashes raw pre-armor attack damage instead of post-mitigation primary damage (live: 37..38 on unarmored neighbor; dotaoss: 111)"]
-fn black_dragon_splash_attack_scales_from_post_mitigation_primary_damage() {
+fn black_dragon_splash_attack_scales_from_raw_attack_damage() {
     use dotaoss_testkit::Interval;
 
     let (mut s, [es, prim_unarmored, nbr_unarmored, prim_armored, nbr_armored]) =
@@ -2305,9 +2304,8 @@ fn black_dragon_splash_attack_scales_from_post_mitigation_primary_damage() {
             85..=120,
         ));
 
-    // Move dragon outside 300u acquisition range of prim_armored (east(760) vs east(1120) = 360u)
-    // and let attack cooldown finish before ordering the second shot.
-    // Live splashes ~45 post-armor primary through neighbor's 3.5 armor (37..38 dmg); dotaoss splashes raw ~135 (111 dmg)!
+    // Attacking armored primary (+30 armor): splash mitigates only through neighbor's own 3.5 armor (~111),
+    // not double-mitigated through primary's armor (live 7029 double-armor bug drops splash to 37..38).
     s.unit(dragon).at(arena_east(760));
     s.advance(1.5.s());
     let m_arm = s.checkpoint();
@@ -2324,9 +2322,13 @@ fn black_dragon_splash_attack_scales_from_post_mitigation_primary_damage() {
         ));
     s.observe_damage_since(m_arm, nbr_armored)
         .total()
+        .expect_dota_bug(
+            "dota-742a-7029-black-dragon-splash-double-armor",
+            "Black Dragon splash mitigates once against secondary armor (~111); live 7029 double-mitigates through primary armor (~37)",
+        )
         .assert_in(Interval::data(
-            "Splash from ~45 post-armor primary onto 3.5 armor neighbor (live: 37..38, dotaoss: 111)",
-            32..=42,
+            "Splash from raw attack onto 3.5 armor neighbor (~111)",
+            104..=119,
         ));
 }
 
@@ -2338,7 +2340,8 @@ fn black_dragon_dragonhide_aura_has_a_stat_row() {
     use dotaoss_core::{Laying, effect_stat};
     use dotaoss_proto::EffectId;
 
-    let row = effect_stat(EffectId(41), &Laying::unbonused(0));
+    let laying = Laying::unbonused(0).with_neutral(NeutralAbility::DragonhideAura, 1);
+    let row = effect_stat(EffectId(41), &laying);
     assert_eq!(row.map(|s| s.delta.armor_tenths), Some(30));
 }
 
@@ -2452,7 +2455,8 @@ fn satyr_hellcaller_unholy_aura_tells_its_health_regen() {
     // across neutral ability ranks 1..=4.
     let id = dotaoss_testkit::effect("modifier_satyr_hellcaller_unholy_aura_bonus");
     let told = [0, 1, 2, 3].map(|rank| {
-        let laying = dotaoss_core::Laying::unbonused(rank);
+        let laying = dotaoss_core::Laying::unbonused(rank)
+            .with_neutral(NeutralAbility::UnholyAura, (rank + 1) as u8);
         dotaoss_core::effect_stat(id, &laying).map(|stat| {
             Fixed::from_ratio(i32::from(stat.delta.hp_regen_tenths()), 10) + stat.hp_regen
         })

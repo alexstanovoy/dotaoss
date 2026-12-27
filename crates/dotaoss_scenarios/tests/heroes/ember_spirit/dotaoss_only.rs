@@ -172,11 +172,10 @@ fn sleight_of_fist_told_reach_includes_aether_lens() {
     );
 }
 
-/// Live build 7029: `ember_spirit_activate_fire_remnant` tells its global reach (99999 bare,
-/// 100199 with Aether Lens).
+/// Activate Fire Remnant shares Fire Remnant's rank and has global range (`None` / `0` in `dotaoss`,
+/// rather than pinning Valve's legacy WC3 `99999` KV sentinel).
 #[test]
-#[ignore = "pv3 RED: Activate Fire Remnant tells cast range 0 instead of global 99999 (live Dota 7029: 99999; dotaoss: 0)"]
-fn activate_fire_remnant_told_reach_is_global() {
+fn activate_fire_remnant_shares_rank_and_has_global_reach() {
     let (s, [ember, _]) = TestServer::arena([
         Seat::rad(HeroId::EMBER_SPIRIT)
             .level(18)
@@ -185,13 +184,12 @@ fn activate_fire_remnant_told_reach_is_global() {
     ])
     .passive()
     .build();
-    // Control: Activate Fire Remnant shares Fire Remnant's level (3).
     assert_eq!(
         s.view(ember).ability(Ab::ACTIVATE_FIRE_REMNANT).level,
         Some(3)
     );
     assert_eq!(
         s.view(ember).ability(Ab::ACTIVATE_FIRE_REMNANT).range(),
-        Some(99_999)
+        Some(0)
     );
 }

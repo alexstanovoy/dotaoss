@@ -7,9 +7,11 @@ use dotaoss_proto::EffectId as Ef;
 #[test]
 #[ignore = "pv3 RED: Bottle regeneration has no stat row for its HP and mana regen (live +40.741 HP/s, +22.222 mana/s; dotaoss None)"]
 fn bottle_regeneration_has_a_stat_row_for_its_hp_and_mana_regen() {
-    let row = effect_stat(Ef::BOTTLE_REGENERATION, &Laying::unbonused(0));
-    assert!(
-        row.is_some(),
-        "expected stat row for Bottle regeneration (+40.74 HP/s, +22.22 mana/s), got None"
+    let laying = Laying::unbonused(0).with_item(dotaoss_testkit::item("item_bottle"), 1, 0);
+    let row = effect_stat(Ef::BOTTLE_REGENERATION, &laying);
+    assert_eq!(
+        row.map(|s| (s.delta.hp_regen_hundredths, s.delta.mana_regen_hundredths)),
+        Some((4074, 2222)),
+        "expected Bottle regeneration stat row (+40.74 HP/s, +22.22 mana/s)"
     );
 }

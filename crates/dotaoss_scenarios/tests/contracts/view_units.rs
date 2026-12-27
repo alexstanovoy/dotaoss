@@ -882,34 +882,58 @@ fn unholy_strength_ramp_stacks_and_borrowed_max_hp_match_through_armlet_and_saba
 }
 
 #[test]
-#[ignore = "pv3 RED: seven effects go by names that no Dota modifier has, so whoever looks their icon or text up finds none (live act modifier_item_assault_positive, modifier_silence and five more; dotaoss modifier_item_assault_positive_armor, modifier_void_spirit_resonant_pulse_silence and five more)"]
+#[ignore = "pv3 RED: seven effects go by names that no Dota modifier has; retire old EffectIds and append live keys (live: modifier_item_ring_of_basilius_effect, modifier_item_assault_positive, modifier_elder_titan_echo_stomp_magic_immune, modifier_brewmaster_liquid_courage_passive, modifier_shredder_reactive_armor, modifier_silence)"]
 fn effects_go_by_the_names_dota_gives_them() {
-    // Read off `FindAllModifiers` on the hero that wears them, on Dota 7.42a build 7029. Each of
-    // these names has its `DOTA_Tooltip_modifier_*` text.
-    let name = |id| dotaoss_core::effect_def(id).map(|effect| effect.key);
-    // Control: the other of a pair, the one an enemy wears, has the right name.
-    assert_eq!(name(Ef::PUGNA_DECREPIFY), Some("modifier_pugna_decrepify"));
-    let told = [
-        Ef::RING_OF_BASILIUS_AURA,
-        Ef::ASSAULT_POSITIVE_ARMOR,
-        Ef::PUGNA_DECREPIFY_ALLY,
-        Ef::ANCESTRAL_SPIRIT_IMMUNITY,
-        Ef::LIQUID_COURAGE,
-        Ef::REACTIVE_ARMOR_STACK,
-        Ef::RESONANT_PULSE_SILENCE,
+    // Read off `FindAllModifiers` on Dota 7.42a build 7029. Do NOT rename existing EffectId numbers
+    // in place: retire the old IDs and append new live entries with these keys, then emit them.
+    let live_key_registered = |key: &str| {
+        dotaoss_core::EFFECTS
+            .iter()
+            .any(|def| !def.retired && def.key == key)
+    };
+    // Control: `modifier_pugna_decrepify` is already registered live.
+    assert!(live_key_registered("modifier_pugna_decrepify"));
+
+    let missing: Vec<&str> = [
+        "modifier_item_ring_of_basilius_effect",
+        "modifier_item_assault_positive",
+        "modifier_elder_titan_echo_stomp_magic_immune",
+        "modifier_brewmaster_liquid_courage_passive",
+        "modifier_shredder_reactive_armor",
+        "modifier_silence",
     ]
-    .map(name);
+    .into_iter()
+    .filter(|&key| !live_key_registered(key))
+    .collect();
     assert_eq!(
-        told,
-        [
-            "modifier_item_ring_of_basilius_effect",
-            "modifier_item_assault_positive",
-            "modifier_pugna_decrepify",
-            "modifier_elder_titan_echo_stomp_magic_immune",
-            "modifier_brewmaster_liquid_courage_passive",
-            "modifier_shredder_reactive_armor",
-            "modifier_silence",
-        ]
-        .map(Some)
+        missing,
+        Vec::<&str>::new(),
+        "live Dota modifier keys must be registered (retire old EffectIds and append)"
+    );
+
+    // Also verify gameplay emits the live keys (not the retired invented names) on Ring of Basilius
+    // and Assault Cuirass.
+    let (mut s, [sven, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .item("item_ring_of_basilius")
+            .item("item_assault"),
+        Seat::dire(HeroId::AXE).east(800),
+    ])
+    .passive()
+    .build();
+    s.advance(600.ms());
+    let active_keys: Vec<&str> = s
+        .view(sven)
+        .effects
+        .iter()
+        .filter_map(|row| dotaoss_core::effect_def(row.id).map(|d| d.key))
+        .collect();
+    assert!(
+        active_keys.contains(&"modifier_item_ring_of_basilius_effect"),
+        "expected Basilius aura to emit modifier_item_ring_of_basilius_effect, got {active_keys:?}"
+    );
+    assert!(
+        active_keys.contains(&"modifier_item_assault_positive"),
+        "expected Assault Cuirass aura to emit modifier_item_assault_positive, got {active_keys:?}"
     );
 }

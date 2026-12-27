@@ -205,27 +205,33 @@ fn permanent_essence_shift_debuff_uses_its_own_key_on_victim() {
     );
 }
 
-/// Live build 7029: Slark's stat-bearing effects (Saltwater Shiv debuff/buff, Essence Shift buff,
-/// and Barracuda passive regen) have tooltip numbers that require `effect_stat` rows.
+/// Live build 7029: Slark's stat-bearing effects (Saltwater Shiv debuff, Essence Shift buff,
+/// and Barracuda passive regen) have tooltip numbers that require concrete `effect_stat` rows.
 #[test]
-#[ignore = "pv3 RED: Slark stat-bearing effects lack effect_stat tooltip rows (live Dota 7029 has stat values for Saltwater Shiv, Essence Shift buff, and Barracuda regen; dotaoss effect_def.stat: None for all three)"]
+#[ignore = "pv3 RED: Slark stat-bearing effects lack effect_stat tooltip rows (live Dota 7029 has concrete stat values for Saltwater Shiv slow, Essence Shift +3 AGI/stack, and Barracuda regen/MS; dotaoss None)"]
 fn slark_stat_effects_have_stat_rows_for_their_tooltips() {
-    let told = [
-        (
-            "modifier_slark_saltwater_shiv_effect",
-            Ef::SALTWATER_SHIV_DEBUFF,
-        ),
-        ("modifier_slark_essence_shift_buff", Ef::ESSENCE_SHIFT_BUFF),
-        (
-            "modifier_slark_shadow_dance_passive_regen",
-            Ef::SHADOW_DANCE_PASSIVE_REGEN,
-        ),
-    ]
-    .map(|(key, id)| {
-        (
-            key,
-            dotaoss_core::effect_def(id).is_some_and(|d| d.stat.is_some()),
-        )
-    });
-    assert_eq!(told, told.map(|(k, _)| (k, true)));
+    use dotaoss_core::{Laying, effect_stat};
+
+    let shiv = effect_stat(
+        Ef::SALTWATER_SHIV_DEBUFF,
+        &Laying::unbonused(0).with_stacks(1),
+    );
+    assert!(
+        shiv.is_some_and(|s| s.delta.move_speed_bp < 0),
+        "expected negative move_speed_bp slow for Saltwater Shiv debuff, got {shiv:?}"
+    );
+    let essence = effect_stat(
+        Ef::ESSENCE_SHIFT_BUFF,
+        &Laying::unbonused(0).with_stacks(1),
+    );
+    assert_eq!(
+        essence.map(|s| s.delta.agi_tenths),
+        Some(30),
+        "expected +3 AGI (30 tenths) per Essence Shift buff stack"
+    );
+    let barracuda = effect_stat(Ef::SHADOW_DANCE_PASSIVE_REGEN, &Laying::unbonused(2));
+    assert!(
+        barracuda.is_some_and(|s| s.delta.hp_regen_hundredths > 0 && s.delta.move_speed_bp > 0),
+        "expected positive HP regen and move speed for R3 Barracuda passive, got {barracuda:?}"
+    );
 }

@@ -633,8 +633,8 @@ fn scorched_earth_l25l_talent_activates_permanently_on_learn() {
     ));
 }
 
-/// Known Dota 7.42a (`build 7029`) bug: Scorched Earth lands 0 damage pulses on enemy heroes AND
-/// creeps inside its radius, even though KV defines 20/30/40/50 DPS. `DotaOSS` enforces intended DPS.
+/// Live Dota 7.42a (`build 7029`, player-controlled hero): Scorched Earth deals 20/30/40/50 DPS
+/// to enemy heroes standing inside its radius (2 pulses on Sven = 2 * 50 * 0.73 = 73).
 #[test]
 fn dota_bug_scorched_earth_damages_enemy_heroes_in_its_radius() {
     let (mut s, [doom, sven]) = TestServer::arena([
@@ -660,10 +660,6 @@ fn dota_bug_scorched_earth_damages_enemy_heroes_in_its_radius() {
 
     s.observe_damage_since(m, sven)
         .by_ability(Ab::SCORCHED_EARTH)
-        .expect_dota_bug(
-            "dota-742a-scorched-earth-enemy-damage",
-            "Scorched Earth must damage the enemy hero standing in its radius",
-        )
         .assert_in(Interval::data(
             "R4 Scorched Earth 2 pulses on Sven (2 * 50 * 0.73 = 73)",
             70..=78,
@@ -1267,9 +1263,10 @@ fn infernal_blade_status_resistance_and_aether_lens_range() {
         .assert_false();
 }
 
+/// L25L permanent Scorched Earth ("Scorched Earth is Always Active") stays active after Doom
+/// respawns; live Dota 7029 strips the modifier on death and forgets to re-apply it on respawn.
 #[test]
-#[ignore = "pv3 RED: L25L permanent Scorched Earth stays active after death and respawn (live act modifier_doom_bringer_scorched_earth_effect=false after respawn; dotaoss SOFT true)"]
-fn scorched_earth_l25l_turns_off_after_death_and_respawn() {
+fn scorched_earth_l25l_stays_active_after_death_and_respawn() {
     let (mut s, [doom, lion]) = TestServer::arena([
         Seat::rad(HeroId::DOOM_BRINGER)
             .level(25)
@@ -1287,7 +1284,7 @@ fn scorched_earth_l25l_turns_off_after_death_and_respawn() {
     s.advance(200.ms());
     s.observe(doom).has_effect(Ef::SCORCHED_EARTH).assert_true();
 
-    // On death and respawn, live Dota 7029 leaves L25L Scorched Earth inactive until recast!
+    // After death and respawn, permanent Scorched Earth resumes automatically.
     s.hero(doom).set_vitals(Some(10), None);
     s.hero(lion).cast_on(Ab::FINGER_OF_DEATH, doom).until_cast();
     s.wait_death(doom);
@@ -1297,5 +1294,9 @@ fn scorched_earth_l25l_turns_off_after_death_and_respawn() {
     s.observe(doom).alive.assert_true();
     s.observe(doom)
         .has_effect(Ef::SCORCHED_EARTH)
-        .assert_false();
+        .expect_dota_bug(
+            "dota-742a-7029-doom-l25l-scorched-earth-lost-on-respawn",
+            "L25L permanent Scorched Earth resumes on respawn (live 7029 leaves it off until recast)",
+        )
+        .assert_true();
 }

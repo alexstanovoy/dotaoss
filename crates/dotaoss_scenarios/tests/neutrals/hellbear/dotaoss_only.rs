@@ -10,14 +10,10 @@ use dotaoss_scenarios::helpers::spell_fx;
 #[test]
 #[ignore = "pv3 RED: neutral Swiftness Aura and Death Throe: Rush effects have no effect_stat rows (live +15 AS and +120 AS; dotaoss None)"]
 fn hellbear_effects_have_stat_rows_for_attack_speed() {
-    let aura = effect_stat(
-        spell_fx(NeutralAbility::SwiftnessAura),
-        &Laying::unbonused(0),
-    );
-    let rush = effect_stat(
-        spell_fx(NeutralAbility::DeathThroeRush),
-        &Laying::unbonused(0),
-    );
+    let aura_laying = Laying::unbonused(0).with_neutral(NeutralAbility::SwiftnessAura, 1);
+    let aura = effect_stat(spell_fx(NeutralAbility::SwiftnessAura), &aura_laying);
+    let rush_laying = Laying::unbonused(0).with_neutral(NeutralAbility::DeathThroeRush, 1);
+    let rush = effect_stat(spell_fx(NeutralAbility::DeathThroeRush), &rush_laying);
     assert_eq!(aura.map(|s| s.delta.attack_speed), Some(15));
     assert_eq!(rush.map(|s| s.delta.attack_speed), Some(120));
 }

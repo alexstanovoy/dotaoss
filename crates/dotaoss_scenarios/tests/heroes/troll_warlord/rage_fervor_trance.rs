@@ -457,35 +457,34 @@ fn battle_trance_invulnerable_no_phase_switch_stance_bkb_and_post_expiry_death()
         Seat::dire(HeroId::SVEN)
             .east(280)
             .level(15)
-            .item(ItemId::HEART)
+            .items([ItemId::HEART, ItemId::CYCLONE])
             .no_auto_attack(),
     ])
     .passive()
     .build();
     s.advance(200.ms());
 
-    // Invulnerable target -> Battle Trance active, phased = false.
-    s.hero(foe).invulnerable(true);
+    // Real invulnerable target (Eul's Cyclone, 2.5s) -> Battle Trance active, phased = false.
+    s.hero(foe).use_item_on(ItemId::CYCLONE, foe).until_cast();
     s.hero(troll).cast(Ab::BATTLE_TRANCE).until_cast();
     s.advance(200.ms());
     s.observe(troll).has_effect(Ef::BATTLE_TRANCE).assert_true();
     s.observe(troll).phased.assert_false();
 
-    // Target becomes vulnerable -> locks & phases; Switch Stance and BKB remain permitted!
-    s.hero(foe).invulnerable(false);
-    s.advance(200.ms());
+    // Target lands vulnerable after 2.5s Cyclone -> locks & phases; Switch Stance and BKB remain permitted!
+    s.advance(2.6.s());
     s.observe(troll).phased.assert_true();
     s.hero(troll).cast(Ab::SWITCH_STANCE);
     s.hero(troll).use_item("item_black_king_bar").until_cast();
     s.advance(200.ms());
     s.observe(troll).debuff_immune.assert_true();
 
-    // After 6.5s Battle Trance expiry (and BKB 9s expiry), lethal Pure damage kills Troll cleanly.
-    s.advance(6.5.s());
+    // After Battle Trance expiry (6.5s total; ~3.5s left) and BKB expiry (9s), lethal Pure kills Troll.
+    s.advance(4.0.s());
     s.observe(troll)
         .has_effect(Ef::BATTLE_TRANCE)
         .assert_false();
-    s.advance(3.2.s());
+    s.advance(5.5.s());
     s.observe(troll).debuff_immune.assert_false();
     s.hero(foe).hit(troll, 50_000, Dk::Pure);
     s.advance(100.ms());

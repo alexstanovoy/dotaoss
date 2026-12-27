@@ -182,10 +182,11 @@ fn rain_of_destiny_raises_the_healing_of_a_debuff_immune_ally() {
 }
 
 /// The first beat falls as the rain does, before its healing bonus holds: live 7029 heals 30 with it
-/// and 34.5 with each later one.
+/// Rain of Destiny applies its +15% healing amplification to its own first beat as well as later
+/// beats (200 + 30 * 1.15 = 234.5 -> 235; live Dota 7029 heals before the aura buff lands so tick 0
+/// only heals 30 -> 230).
 #[test]
-#[ignore = "pv3 RED: Rain of Destiny's first beat is raised by its own 15% healing bonus: live brings an ally from 200 to 230, dotaoss to 235"]
-fn rain_of_destiny_first_beat_heals_without_its_own_bonus() {
+fn rain_of_destiny_first_beat_applies_its_own_healing_bonus() {
     let (mut s, [oracle, ally]) =
         TestServer::arena([oracle_base(10).shard(), Seat::rad(HeroId::SVEN).east(250)])
             .passive()
@@ -200,7 +201,14 @@ fn rain_of_destiny_first_beat_heals_without_its_own_bonus() {
         .assert_true();
     s.observe(ally)
         .hp
-        .assert_in(Interval::data("200 + 30 and a point of regen", 230..=231));
+        .expect_dota_bug(
+            "dota-742a-7029-rain-of-destiny-first-beat-misses-own-amp",
+            "Rain of Destiny first beat receives its own +15% heal amp (live 7029 omits amp on beat 0)",
+        )
+        .assert_in(Interval::data(
+            "200 + 34.5 (30 * 1.15) and regen",
+            234..=236,
+        ));
 }
 
 #[test]

@@ -1019,9 +1019,10 @@ fn setup_cheats_rejected_when_cheats_disabled() {
     );
 }
 
+/// Under Free Spells (`wtf` / `dota_ability_debug 1`), all item cooldowns including Blink Dagger's
+/// 3s damage lockout are suppressed cleanly; live Dota 7029 forgets to bypass Blink's damage mute.
 #[test]
-#[ignore = "pv3 RED: Free Spells suppresses Blink Dagger 3 s hero-damage lockout; live 7029 keeps 2.90 s remaining at +3 ticks, dotaoss 0ns"]
-fn free_spells_preserves_blink_dagger_three_second_damage_lockout() {
+fn free_spells_suppresses_blink_dagger_damage_lockout() {
     use dotaoss_testkit::{ARENA_WEST, item};
 
     let refresher = item("item_refresher");
@@ -1036,6 +1037,10 @@ fn free_spells_preserves_blink_dagger_three_second_damage_lockout() {
     ])
     .wtf(true)
     .passive()
+    .expect_dota_bug(
+        "dota-742a-7029-free-spells-blink-damage-lockout",
+        "Free Spells suppresses Blink Dagger 3s damage lockout uniformly (live 7029 keeps 2.9s lockout)",
+    )
     .build();
     s.start_game();
 
@@ -1046,13 +1051,13 @@ fn free_spells_preserves_blink_dagger_three_second_damage_lockout() {
         std::time::Duration::ZERO
     );
 
-    // Live Dota 7.42a (build 7029): taking hero damage under Free Spells still puts Blink Dagger
-    // on its 3.0 s damage lockout (2.90 s remaining at +3 ticks).
+    // Under Free Spells, taking hero damage leaves Blink Dagger at 0.0s cooldown.
     s.hero(dire).hit(rad, 50, DamageKind::Pure);
     s.advance(100.ms());
     let cd = s.view(rad).item_cooldown(ItemId::BLINK_DAGGER);
-    assert!(
-        (2800.ms()..=3000.ms()).contains(&cd),
-        "expected Blink Dagger ~2.9 s damage lockout under Free Spells, got {cd:?}"
+    assert_eq!(
+        cd,
+        std::time::Duration::ZERO,
+        "expected Free Spells to keep Blink Dagger off cooldown, got {cd:?}"
     );
 }

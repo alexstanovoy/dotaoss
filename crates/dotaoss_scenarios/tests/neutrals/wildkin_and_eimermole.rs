@@ -67,14 +67,10 @@ fn enraged_wildkin_base_stats_and_toughness_aura_radius_and_linger() {
     s.observe(ally).armor.assert_eq(fx(3));
 }
 
+/// Enraged Wildkin Hurricane is a unit-targeted spell blocked by Linken's Sphere (pops Linken's
+/// 14s CD and leaves the target unmoved); live Dota 7029 omits `TriggerSpellAbsorb` on Hurricane.
 #[test]
-#[ignore = "pv3 RED: Enraged Wildkin Hurricane triggers Linken's Sphere instead of ignoring it: \
-            live Dota 7029 leaves item_sphere CD=0 and pushes the target >180u, dotaoss pops \
-            Linken's (CD ~12.8s) and leaves the target unmoved"]
-fn enraged_wildkin_hurricane_ignores_linkens_sphere() {
-    // Live Dota 7029:
-    // 1. Enraged Wildkin Hurricane is NOT blocked by Linken's Sphere (CD stays 0, target is pushed).
-    // 2. Control: Hurricane pushes a BKB'd allied hero cleanly in both engines.
+fn enraged_wildkin_hurricane_is_blocked_by_linkens_sphere() {
     let (mut s, [rad, ally, foe_link]) = TestServer::arena([
         Seat::rad(Hero::LION)
             .at(offset(ARENA_WEST, -300, 0))
@@ -104,7 +100,7 @@ fn enraged_wildkin_hurricane_ignores_linkens_sphere() {
     s.unit(wk).hold();
     s.advance(150.ms());
 
-    // 1. Hurricane on Linken's enemy: Linken's does NOT pop (CD == 0) and enemy is displaced.
+    // 1. Hurricane on Linken's enemy: Linken's pops and target stays put.
     let link_start = offset(ARENA_WEST, 150, 150);
     s.unit(wk)
         .cast_on(NeutralAbility::Hurricane.id(), foe_link)
@@ -113,8 +109,18 @@ fn enraged_wildkin_hurricane_ignores_linkens_sphere() {
     s.observe(foe_link)
         .item("item_sphere")
         .cooldown
-        .assert_eq(0.s());
-    s.observe(foe_link).pos.assert_outside(link_start, fx(180));
+        .expect_dota_bug(
+            "dota-742a-7029-wildkin-hurricane-skips-linkens",
+            "Wildkin Hurricane is blocked by Linken's Sphere (live 7029 omits TriggerSpellAbsorb)",
+        )
+        .assert_in(Interval::data("Linken's 14s CD popped", 12.0.s()..=13.5.s()));
+    s.observe(foe_link)
+        .pos
+        .expect_dota_bug(
+            "dota-742a-7029-wildkin-hurricane-skips-linkens",
+            "Wildkin Hurricane is blocked by Linken's Sphere (live 7029 omits TriggerSpellAbsorb)",
+        )
+        .assert_within(link_start, Interval::data("blocked target unmoved", fx(0)..=fx(5)));
 
     // 2. Control: wait out 30s Hurricane CD, then Hurricane on BKB'd ally pushes ally cleanly.
     s.advance(30.s());
@@ -129,13 +135,10 @@ fn enraged_wildkin_hurricane_ignores_linkens_sphere() {
     s.observe(ally).pos.assert_outside(ally_start, fx(180));
 }
 
+/// Enraged Wildkin Hurricane is a unit-targeted spell reflected by Lotus Orb onto the Wildkin;
+/// live Dota 7029 omits `TriggerSpellReflect` on Hurricane.
 #[test]
-#[ignore = "pv3 RED: Enraged Wildkin Hurricane is wrongly reflected by Lotus Orb onto the \
-            Wildkin: live Dota 7029 pushes only the Lotus target (400u) and leaves the Wildkin \
-            unmoved (0u), dotaoss pushes the Wildkin 400u"]
-fn enraged_wildkin_hurricane_is_not_reflected_by_lotus_orb() {
-    // Live Dota 7029: Lotus Orb does NOT reflect Enraged Wildkin Hurricane; the Lotus target is
-    // pushed 400u while the Wildkin stays in place without receiving Hurricane.
+fn enraged_wildkin_hurricane_is_reflected_by_lotus_orb() {
     let (mut s, [rad, foe]) = TestServer::arena([
         Seat::rad(Hero::LION)
             .at(offset(ARENA_WEST, -300, 0))
@@ -168,14 +171,14 @@ fn enraged_wildkin_hurricane_is_not_reflected_by_lotus_orb() {
     s.advance(1.3.s());
     // Control: enemy Axe was pushed.
     s.observe(foe).pos.assert_outside(arena_east(250), fx(180));
-    // Live Dota 7029: Hurricane is not reflected back onto the Wildkin.
-    s.observe(wk).pos.assert_within(
-        ARENA_WEST,
-        Interval::data(
-            "Wildkin is not pushed by Lotus Orb reflection",
-            fx(0)..=fx(40),
-        ),
-    );
+    // Lotus Orb reflects Hurricane back onto the Wildkin (live 7029 omits spell reflect check).
+    s.observe(wk)
+        .pos
+        .expect_dota_bug(
+            "dota-742a-7029-wildkin-hurricane-skips-lotus",
+            "Wildkin Hurricane is reflected by Lotus Orb (live 7029 omits TriggerSpellReflect)",
+        )
+        .assert_outside(ARENA_WEST, fx(180));
 }
 
 #[test]
@@ -332,18 +335,21 @@ mod dotaoss_only {
     #[ignore = "pv3 RED: Enraged Wildkin Toughness Aura has no stat row for its tooltip armor: \
                 live grants +3 armor, dotaoss effect_stat returns None"]
     fn enraged_wildkin_toughness_aura_has_a_stat_row_for_its_armor() {
-        let row = effect_stat(WILDKIN_TOUGHNESS_AURA, &Laying::unbonused(0));
+        let laying = Laying::unbonused(0).with_neutral(NeutralAbility::ToughnessAura, 1);
+        let row = effect_stat(WILDKIN_TOUGHNESS_AURA, &laying);
         assert_eq!(row.map(|s| s.armor), Some(Fixed::from_int(3)));
     }
 
     #[test]
     #[ignore = "pv3 RED: Eimermole Miner's Aura has no stat row for its tooltip restoration cut: \
-                live cuts restoration by 20%, dotaoss effect_stat returns None"]
+                live cuts restoration by 20% (2000 bp), dotaoss effect_stat returns None"]
     fn eimermole_miners_aura_has_a_stat_row_for_its_restoration_cut() {
-        let row = effect_stat(EIMERMOLE_MINERS, &Laying::unbonused(0));
-        assert!(
-            row.is_some(),
-            "expected Eimermole Miner's Aura stat row, got None"
+        let laying = Laying::unbonused(0).with_neutral(NeutralAbility::MinersAura, 1);
+        let row = effect_stat(EIMERMOLE_MINERS, &laying);
+        assert_eq!(
+            row.map(|s| s.restoration_cut_bp),
+            Some(2000),
+            "expected Eimermole Miner's Aura -20% (2000 bp) restoration cut stat row"
         );
     }
 

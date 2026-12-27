@@ -1332,7 +1332,7 @@ fn windrunner_powershot_slows_for_its_whole_time_however_short_the_draw() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the first arrow of Focus Fire leaves without a draw, in live Dota 7029 it is drawn like any other: at 450 units it lands 11 ticks after the cast in dotaoss (74 taken half a second in) and 18 to 20 live (0)"]
+#[ignore = "pv3 RED: the first arrow of Focus Fire leaves without a draw, in live Dota 7029 it draws its 2-tick attack point: at 450 units it lands 11 ticks after cast in dotaoss (74 taken by tick 12 / 400ms) and on tick 13 live (0 at tick 12 / 400ms)"]
 fn windrunner_focusfire_draws_its_first_arrow() {
     let (mut s, [wr, foe]) = duel(
         me().level(18).learn(Ab::FOCUSFIRE, 3),
@@ -1342,11 +1342,11 @@ fn windrunner_focusfire_draws_its_first_arrow() {
     s.hero(wr)
         .cast_on(Ab::FOCUSFIRE, foe)
         .until_effect(wr, Ef::FOCUSFIRE);
-    s.advance(466.ms());
+    s.advance(400.ms());
     s.observe(wr).has_effect(Ef::FOCUSFIRE).assert_true();
     s.observe_damage_since(mark, foe).assert_eq(0);
     // Control: from the second arrow on both keep the same pace.
-    s.advance(534.ms());
+    s.advance(600.ms());
     let steady = s.checkpoint();
     s.advance(1.s());
     s.observe_damage_since(steady, foe)

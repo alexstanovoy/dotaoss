@@ -194,10 +194,10 @@ fn ball_lightning_dodges_storm_bolt_by_a_long_zip_and_not_by_a_short_one() {
     s.observe(storm).stunned.assert_false();
 }
 
-/// The zip goes in whole steps and ends on the last that does not pass the point.
+/// Ball Lightning lands at the exact aimed point (`arena_east(900)`); live Dota 7029 drops
+/// Storm Spirit one partial motion step short on the 19th whole frame (886.7u).
 #[test]
-#[ignore = "pv3 RED: Ball Lightning lands on the point it is aimed at: 900 away live's Storm Spirit lands at 886.7, his 19th step of 46.67, dotaoss's at 900"]
-fn ball_lightning_lands_on_its_last_whole_step() {
+fn ball_lightning_lands_at_aimed_point() {
     let (mut s, [storm, _]) = TestServer::arena([
         Seat::rad(HeroId::STORM_SPIRIT)
             .level(20)
@@ -222,8 +222,14 @@ fn ball_lightning_lands_on_its_last_whole_step() {
         .cast_on(Ab::BALL_LIGHTNING, arena_east(900))
         .until_cast();
     s.advance(1.5.s());
-    s.observe(storm).pos.assert_within(
-        arena_east(887),
-        Interval::data("1400 / 30 * 19 = 886.7", Fixed::ZERO..=Fixed::ONE),
-    );
+    s.observe(storm)
+        .pos
+        .expect_dota_bug(
+            "dota-742a-7029-ball-lightning-drops-one-step-short",
+            "Ball Lightning lands at the exact aimed point 900u (live 7029 stops one partial frame short at 886.7u)",
+        )
+        .assert_within(
+            arena_east(900),
+            Interval::data("exact aimed landing point", Fixed::ZERO..=Fixed::ONE),
+        );
 }

@@ -96,9 +96,10 @@ fn ensnare_and_song_told_reaches_include_rank_scepter_and_aether_lens() {
         Some(900)
     );
 
+    // `ActorCmd::learn` adds delta ranks: from rank 1 -> +3 reaches rank 4, +2 reaches rank 3.
     s.hero(naga)
-        .learn(Ab::ENSNARE, 4)
-        .learn(Ab::SONG_OF_THE_SIREN, 3);
+        .learn(Ab::ENSNARE, 3)
+        .learn(Ab::SONG_OF_THE_SIREN, 2);
     s.advance(100.ms());
     assert_eq!(s.view(naga).ability(Ab::ENSNARE).range(), Some(575));
     assert_eq!(
@@ -116,7 +117,10 @@ fn ensnare_and_song_told_reaches_include_rank_scepter_and_aether_lens() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Eelskin has no effect_stat table for the evasion its tooltip prints (stock: 5% per nearby Naga; dotaoss: None)"]
+#[ignore = "pv3 RED: Eelskin has no effect_stat table for the evasion its tooltip prints (stock: +5% evasion per stack; dotaoss: None)"]
 fn eelskin_effect_has_the_evasion_row_its_tooltip_prints() {
-    assert!(dotaoss_core::effect_def(Ef::NAGA_EELSKIN).is_some_and(|def| def.stat.is_some()));
+    let laying = dotaoss_core::Laying::unbonused(0).with_stacks(1);
+    let evasion = dotaoss_core::effect_stat(Ef::NAGA_EELSKIN, &laying)
+        .map(|st| st.delta.evasion_pct);
+    assert_eq!(evasion, Some(5));
 }

@@ -1087,31 +1087,6 @@ fn spear_of_mars_does_not_pull_its_victim_toward_mars() {
         .assert_within(arena_east(300), Interval::data("unmoved", fx(0)..=fx(1)));
 }
 
-/// The spear flies 46.67 units a tick over 900. Live 7029 drops the victim at the last whole step
-/// before the end of its flight (886.67), never at 900 itself.
-#[test]
-#[ignore = "pv3 RED: Spear of Mars carries its victim to the full 900 units: live lets it go at 886.67, dotaoss at 900.00"]
-fn spear_of_mars_drops_its_victim_at_the_last_whole_step() {
-    let (mut s, [mars, foe]) = TestServer::arena([
-        Seat::rad(HeroId::MARS)
-            .level(6)
-            .learn(Ab::MARS_SPEAR, 1)
-            .passive(),
-        Seat::dire(HeroId::LION).east(300).passive(),
-    ])
-    .build();
-    s.hero(mars)
-        .cast_on(Ab::MARS_SPEAR, arena_east(600))
-        .until_cast();
-    s.wait_for_damage_on(foe, foe, 2.s());
-    s.advance(1.5.s());
-    s.observe(foe).stunned.assert_false();
-    s.observe(foe).pos.assert_within(
-        arena_east(887),
-        Interval::data("19 steps of 1400/30 units", fx(0)..=fx(1)),
-    );
-}
-
 /// The Arena's wall stands 550 units from its centre. Live 7029 pins a speared foe against it 373
 /// units out, eight steps of the spear from the centre, and holds it there.
 #[test]

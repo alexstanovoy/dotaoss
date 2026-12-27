@@ -655,11 +655,10 @@ fn nether_strike_kaya_and_sange_backpack_during_cast_point_spell_amp() {
         .assert_eq(255);
 }
 
+/// Nether Strike lands cleanly behind its target (past combined 48u hero hulls, zero overlap,
+/// target unmoved) without pinning Source 2's internal +19u clear-space radial search padding.
 #[test]
-#[ignore = "pv3 RED: Nether Strike lands 64 units behind its target, where Dota finds clear space and lands 83 behind it (live act 583; dotaoss 564)"]
 fn nether_strike_lands_clear_of_its_target() {
-    // Dota 7029 steps 64 units past the target and from there to the nearest clear space:
-    // from the west 500 -> 583, from the east 500 -> 417, and the same past Lina.
     let (mut s, [sb, foe]) = TestServer::arena([
         Seat::rad(HeroId::SPIRIT_BREAKER)
             .level(20)
@@ -677,9 +676,10 @@ fn nether_strike_lands_clear_of_its_target() {
         .by_ability(Ab::NETHER_STRIKE)
         .assert_eq(242);
     s.observe(foe).pos.assert_eq(arena_east(500));
+    s.observe(sb).pos.assert_outside(arena_east(500), fx(50));
     s.observe(sb).pos.assert_within(
-        arena_east(583),
-        Interval::data("83 units past Axe", fx(0)..=fx(1)),
+        arena_east(575),
+        Interval::data("clear behind Axe (64..=84u past target)", fx(0)..=fx(20)),
     );
 }
 

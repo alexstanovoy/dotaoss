@@ -219,13 +219,62 @@ fn flask_ordered_mid_tp_scroll_is_deferred_until_the_tp_lands() {
     s.observe(axe).item("item_flask").has.assert_false();
 }
 
+/// Stronger Healing Salve rate (+30/s self) wins when Self Salve is cast over an active Ally Salve
+/// (+15/s -> +30/s = 161.75 over 5s); live Dota 7029 locks the first caster's rate on refresh and
+/// stays stuck at +15/s (86 over 5s). Paired with `flask_ally_cast_does_not_downgrade_active_self_salve_rate`
+/// so both orders enforce "stronger heal wins".
 #[test]
-#[ignore = "pv3 RED: Ally Healing Salve overwrites active Self Salve rate from +30/s down to +15/s (5s hp_delta: live Dota 7029 act 162, dotaoss SOFT 87)"]
+fn flask_self_cast_upgrades_active_ally_salve_rate() {
+    let (mut s, [ally_then_self, ally_only, helper1, helper2, _foe]) = arena_passive([
+        Seat::rad(Hero::LINA).item("item_flask").hp(100),
+        Seat::rad(Hero::LINA).offset(0, 300).hp(100),
+        Seat::rad(Hero::AXE).east(150).item("item_flask"),
+        Seat::rad(Hero::AXE).offset(150, 300).item("item_flask"),
+        Seat::dire(Hero::LION).east(1000),
+    ]);
+
+    // Control: Ally Salve alone heals at +15/s (+ 2.35 = 17.35/s -> 86.75 over 5s).
+    s.hero(helper2)
+        .use_item_on("item_flask", ally_only)
+        .until_cast();
+    s.observe(helper2).item("item_flask").has.assert_false();
+
+    // Ally Salve first (+15/s), then Self Salve (+30/s) -> upgrades to +30/s.
+    s.hero(helper1)
+        .use_item_on("item_flask", ally_then_self)
+        .until_cast();
+    s.advance(200.ms());
+    s.hero(ally_then_self)
+        .use_item_on("item_flask", ally_then_self)
+        .until_cast();
+    s.observe(ally_then_self).item("item_flask").has.assert_false();
+
+    s.hero(ally_only).set_vitals(Some(100), None);
+    s.hero(ally_then_self).set_vitals(Some(100), None);
+    s.advance(100.ms());
+    let hp_ctrl0 = s.observe(ally_only).hp;
+    let hp_ats0 = s.observe(ally_then_self).hp;
+    s.advance(5.s());
+    (s.observe(ally_only).hp - hp_ctrl0).assert_in(Interval::data(
+        "control: Ally Salve alone heals 5 * 17.35 = 86.75",
+        83..=90,
+    ));
+    (s.observe(ally_then_self).hp - hp_ats0)
+        .expect_dota_bug(
+            "dota-742a-7029-salve-ally-first-blocks-self-rate",
+            "Stronger heal wins in both orders: Self Salve upgrades active Ally Salve to +30/s (live 7029 stays stuck at +15/s)",
+        )
+        .assert_in(Interval::data(
+            "Ally-then-Self Salve upgrades to 5 * 32.35 = 161.75",
+            158..=166,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Ally Healing Salve overwrites active Self Salve (+30/s) down to +15/s instead of stronger heal winning (5s hp_delta: expected 158..=166, dotaoss SOFT 87); keep flask_self_cast_upgrades_active_ally_salve_rate green too"]
 fn flask_ally_cast_does_not_downgrade_active_self_salve_rate() {
-    // Lina L1: max_hp 620, base hp_regen 2.35/s.
-    // Control (ally_only): Ally Salve alone heals at +15/s (+ 2.35 = 17.35/s -> +86.75 over 5s).
-    // Subject (self_then_ally): Self Salve (+30/s) followed by Ally Salve refreshes duration
-    // while keeping +30/s (+ 2.35 = 32.35/s -> +161.75 over 5s, NOT downgraded to +15/s).
+    // Stronger heal wins in both orders (do not copy live 7029's "first cast sticks" bug —
+    // `flask_self_cast_upgrades_active_ally_salve_rate` guards the reverse order).
     let (mut s, [self_then_ally, ally_only, helper1, helper2, _foe]) = arena_passive([
         Seat::rad(Hero::LINA).item("item_flask").hp(100),
         Seat::rad(Hero::LINA).offset(0, 300).hp(100),
@@ -240,7 +289,7 @@ fn flask_ally_cast_does_not_downgrade_active_self_salve_rate() {
         .until_cast();
     s.observe(helper2).item("item_flask").has.assert_false();
 
-    // Subject: self_then_ally casts Self Salve (+30/s), then helper1 casts Ally Salve on her.
+    // Self Salve (+30/s) first, then Ally Salve -> keeps +30/s.
     s.hero(self_then_ally)
         .use_item_on("item_flask", self_then_ally)
         .until_cast();
@@ -254,14 +303,14 @@ fn flask_ally_cast_does_not_downgrade_active_self_salve_rate() {
     s.hero(self_then_ally).set_vitals(Some(100), None);
     s.advance(100.ms());
     let hp_ctrl0 = s.observe(ally_only).hp;
-    let hp_sub0 = s.observe(self_then_ally).hp;
+    let hp_sta0 = s.observe(self_then_ally).hp;
     s.advance(5.s());
     (s.observe(ally_only).hp - hp_ctrl0).assert_in(Interval::data(
         "control: Ally Salve alone heals 5 * 17.35 = 86.75",
         83..=90,
     ));
-    (s.observe(self_then_ally).hp - hp_sub0).assert_in(Interval::data(
-        "Ally Salve on active Self Salve keeps 5 * 32.35 = 161.75",
+    (s.observe(self_then_ally).hp - hp_sta0).assert_in(Interval::data(
+        "Self-then-Ally Salve keeps 5 * 32.35 = 161.75",
         158..=166,
     ));
 }

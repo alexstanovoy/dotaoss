@@ -122,10 +122,10 @@ fn elder_titan_natural_order_effects_have_stat_rows_for_their_tooltips() {
 #[test]
 #[ignore = "pv3 RED: Aghanim's Shard Echo Stomp teleport leaves the Astral Spirit on the map instead of consuming/returning it (live 7029 CAST_TOGGLE_ALT probe: spirit=gone; dotaoss: spirit remains present)"]
 fn elder_titan_echo_stomp_shard_teleport_returns_spirit() {
-    // Live Dota 7029 (verified via DOTA_UNIT_ORDER_CAST_TOGGLE_ALT probe because VScript export
-    // lowers `toggle_auto` to `CAST_TOGGLE_AUTO` rather than `CAST_TOGGLE_ALT`): finishing Shard
-    // alt-cast Echo Stomp teleports Elder Titan to the deployed Astral Spirit AND immediately
-    // consumes/returns the Spirit (`spirit = gone`), rather than leaving it on the map.
+    // Live Dota 7029: finishing Shard alt-cast Echo Stomp teleports Elder Titan to the deployed
+    // Astral Spirit, which immediately returns into Elder Titan 2 ticks later — one unified action
+    // that both despawns the Spirit (verified here) and grants `modifier_elder_titan_ancestral_spirit_buff`
+    // (+80 hero dmg, verified in `elder_titan_echo_stomp_shard_teleport_grants_astral_spirit_buff`).
     let (mut s, [et, foe]) = TestServer::arena([
         Seat::rad(HeroId::ELDER_TITAN)
             .level(18)
@@ -223,9 +223,9 @@ fn elder_titan_echo_stomp_shard_teleports_titan_without_swapping_spirit_to_origi
 #[test]
 #[ignore = "pv3 RED: Aghanim's Shard Echo Stomp teleport does not absorb the Astral Spirit or grant modifier_elder_titan_ancestral_spirit_buff (live 7029: buff=true and +80 dmg 2 ticks after stomp; dotaoss: buff=false, +0 dmg)"]
 fn elder_titan_echo_stomp_shard_teleport_grants_astral_spirit_buff() {
-    // Live Dota 7.42a (build 7029) tick trace: passing the Astral Spirit through an enemy hero
-    // (Axe) and finishing Shard alt-cast Echo Stomp teleports Elder Titan to the Spirit, which
-    // immediately returns into Elder Titan 2 ticks later and grants
+    // Live Dota 7.42a (build 7029) tick trace: one unified return action 2 ticks after Shard
+    // alt-cast Echo Stomp teleport absorbs the Spirit (also checked by
+    // `elder_titan_echo_stomp_shard_teleport_returns_spirit`) and grants
     // `modifier_elder_titan_ancestral_spirit_buff` (+80 hero attack damage at rank 4).
     let (mut s, [et, foe]) = TestServer::arena([
         Seat::rad(HeroId::ELDER_TITAN)

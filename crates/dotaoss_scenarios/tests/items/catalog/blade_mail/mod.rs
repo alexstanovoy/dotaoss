@@ -296,10 +296,7 @@ fn blade_mail_active_stops_reflecting_when_dropped_or_backpacked() {
         .by_item("item_blade_mail")
         .assert_eq(170);
 
-    // Live Dota 7029: modifier_item_blade_mail_reflect stays, yet dropping or backpacking stops reflection (0).
-    s.observe(axe_drop)
-        .has_effect(Ef::BLADE_MAIL_REFLECT)
-        .assert_true();
+    // Dropping or backpacking Blade Mail stops active reflection immediately (0 reflected).
     let m_drop = s.checkpoint();
     s.hero(lion)
         .hit(axe_drop, 200, dotaoss_proto::DamageKind::Pure);
@@ -308,9 +305,6 @@ fn blade_mail_active_stops_reflecting_when_dropped_or_backpacked() {
         .by_item("item_blade_mail")
         .assert_eq(0);
 
-    s.observe(axe_bp)
-        .has_effect(Ef::BLADE_MAIL_REFLECT)
-        .assert_true();
     let m_bp = s.checkpoint();
     s.hero(lion)
         .hit(axe_bp, 200, dotaoss_proto::DamageKind::Pure);

@@ -8,6 +8,7 @@ use dotaoss_proto::EffectId as Ef;
 fn witch_blade_slow_has_a_stat_row_for_its_movement_slow() {
     // Live Dota 7029 `DOTA_Tooltip_modifier_item_witch_blade_slow_Description` prints
     // `%dMODIFIER_PROPERTY_MOVESPEED_BONUS_PERCENTAGE%%%` (-25% MS slow).
-    let row = effect_stat(Ef::WITCH_BLADE_SLOW, &Laying::unbonused(0));
+    let laying = Laying::unbonused(0).with_item(dotaoss_testkit::item("item_witch_blade"), 1, 0);
+    let row = effect_stat(Ef::WITCH_BLADE_SLOW, &laying);
     assert_eq!(row.map(|s| s.delta.move_speed_pct()), Some(-25));
 }

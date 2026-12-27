@@ -96,11 +96,12 @@ fn odobenus_frostmage_seed_shot_damages_debuff_immune_enemy() {
 #[ignore = "pv3 RED: Wildkin Tornado's modifier_tornado_tempest_debuff has no effect_stat row: \
             live -15% MS and -15 AS, Rust None"]
 fn tornado_tempest_debuff_has_a_stat_row_for_its_slow() {
-    let laying = Laying::unbonused(0);
+    let laying = Laying::unbonused(0).with_neutral(dotaoss_core::NeutralAbility::Tempest, 1);
     let stat = effect_stat(Ef(53), &laying);
-    assert!(
-        stat.is_some(),
-        "expected an effect_stat row for modifier_tornado_tempest_debuff (-15% MS, -15 AS)"
+    assert_eq!(
+        stat.map(|s| (s.delta.move_speed_bp, s.delta.attack_speed)),
+        Some((-1500, -15)),
+        "expected modifier_tornado_tempest_debuff stat row (-15% MS, -15 AS)"
     );
 }
 

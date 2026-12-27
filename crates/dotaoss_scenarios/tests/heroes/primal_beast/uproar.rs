@@ -109,6 +109,7 @@ fn primal_beast_uproar_scepter_waves_damage_break_bkb_and_dispel() {
     // Waves deal reduced Magical damage through BKB, apply Break to non-BKB enemies (NOT BKB enemies).
     let (mut s, [pb, foe, bkb_foe]) = TestServer::arena([
         Seat::rad(HeroId::PRIMAL_BEAST)
+            .facing(arena_east(1500))
             .level(15)
             .learn(Ab::UPROAR, 4)
             .scepter()
@@ -165,6 +166,7 @@ fn primal_beast_uproar_scepter_break_uses_generic_modifier_break() {
     // `modifier_primal_beast_uproar_break`, which does not exist in live Dota).
     let (mut s, [pb, foe]) = TestServer::arena([
         Seat::rad(HeroId::PRIMAL_BEAST)
+            .facing(arena_east(1500))
             .level(15)
             .learn(Ab::UPROAR, 4)
             .scepter()

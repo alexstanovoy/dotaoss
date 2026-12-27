@@ -732,20 +732,22 @@ fn meepo_dig_drops_an_order_given_during_it() {
         .assert_within(ARENA_WEST, Interval::data("unmoved", fx(0)..=fx(1)));
 }
 
-/// Dig heals 12.5% of maximum health a second. Live 7029 pays it in beats of a tenth of a second,
-/// the first as he digs in.
+/// Dig keeps Meepo invulnerable for 4s and restores 50% of max health over its full duration
+/// (independent of Source 2's undocumented 0.1s discrete heal beat vs continuous regen).
 #[test]
-#[ignore = "pv3 RED: Dig heals tick by tick instead of in 0.1 s beats: 66 ms after digging in live has healed 17 of 1384 health, dotaoss 12"]
-fn meepo_dig_pays_its_first_beat_as_he_digs_in() {
+fn meepo_dig_restores_half_max_health_over_its_four_second_duration() {
     let (mut s, [meepo]) =
         TestServer::arena([Seat::rad(HeroId::MEEPO).level(18).scepter().passive()]).build();
     s.hero(meepo).set_vitals(Some(500), None);
     s.hero(meepo).cast(Ab::MEEPO_PETRIFY).until_cast();
     s.advance(66.ms());
     s.observe(meepo).invulnerable.assert_true();
+    s.advance(4.1.s());
+    s.observe(meepo).invulnerable.assert_false();
+    // 500 + 50% of ~1380 max HP (~690) (+ optional regen during/after Dig) = ~1190..=1230.
     s.observe(meepo).hp.assert_in(Interval::data(
-        "500, a beat of 17.3 and a point of regen",
-        518..=519,
+        "500 + 50% max HP (~690)",
+        1180..=1245,
     ));
 }
 

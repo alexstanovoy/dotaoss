@@ -11,7 +11,8 @@ use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east, are
 #[ignore = "pv3 RED: modifier_hill_troll_rally adds +2 attack damage per skeleton on live 7029 (Some(2)); dotaoss effect_stat returns None"]
 fn hill_troll_rally_has_a_stat_row_for_its_two_damage() {
     // Live Dota 7029: `modifier_hill_troll_rally` adds +2 attack damage per nearby Skeleton Warrior.
-    let row = effect_stat(spell_fx(NeutralAbility::Rally), &Laying::unbonused(0));
+    let laying = Laying::unbonused(0).with_neutral(NeutralAbility::Rally, 1);
+    let row = effect_stat(spell_fx(NeutralAbility::Rally), &laying);
     assert_eq!(row.map(|s| s.delta.damage), Some(2));
 }
 

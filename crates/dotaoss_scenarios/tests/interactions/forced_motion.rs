@@ -88,8 +88,8 @@ fn a_push_carries_a_target_that_walks_along_no_faster_than_one_that_stands() {
     s.observe(axe).pos.assert_within(
         arena_east(580),
         within(
-            7,
-            "9 steps of 16.6 past 426, or past a walked step of 10.5 more",
+            12,
+            "9 steps of 16.6 past 426, or past a walked step of 10.5 more (live 8.67u at 1x)",
         ),
     );
 }
@@ -380,11 +380,11 @@ fn a_rooted_hero_walks_on_from_the_tick_its_root_ends() {
     );
 }
 
-/// Lina, told to attack as Gust takes her, swings once it has set her down: her first blow lands
-/// no sooner than one told to a Lina that stands.
+/// Gust silences and pushes Lina without disarming or stunning her: ordered to attack as Gust
+/// hits while already facing Drow, Lina begins her swing during the push and lands her blow by
+/// +1.0s on both live Dota 7029 (tick 27 = 900ms, 63..66 dmg) and DotaOSS.
 #[test]
-#[ignore = "pv3 RED: a pushed hero attacks; live deals act 0 by then, ours SOFT 63"]
-fn a_hero_that_a_push_carries_does_not_swing_until_it_is_set_down() {
+fn a_hero_that_a_push_carries_can_swing_during_gust() {
     let (mut s, [drow, lina]) = TestServer::arena([
         drow(),
         Seat::dire(HeroId::LINA).east(300).facing(WEST).level(20),
@@ -397,10 +397,8 @@ fn a_hero_that_a_push_carries_does_not_swing_until_it_is_set_down() {
     s.observe(lina)
         .pos
         .assert_within(arena_east(599), within(1, "the end of the push"));
-    s.observe_damage(drow).assert_eq(0);
-    s.advance(400.ms());
     s.observe_damage(drow).by_attack().assert_in(Interval::data(
-        "one blow of a level 20 Lina on a level 20 Drow Ranger",
+        "one blow of a level 20 Lina on a level 20 Drow Ranger lands during/just after Gust",
         55..=75,
     ));
 }

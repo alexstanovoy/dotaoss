@@ -258,9 +258,10 @@ fn centaur_outrunner_doom_devour_grants_cloak_aura() {
 #[test]
 #[ignore = "pv3 RED: Centaur Outrunner Cloak Aura has no effect_stat row for its +10% hero magic resistance: live +10%, Rust None"]
 fn centaur_outrunner_cloak_aura_tells_its_magic_resist() {
-    use dotaoss_core::{Laying, StatDelta, effect_stat};
+    use dotaoss_core::{Laying, NeutralAbility, StatDelta, effect_stat};
 
-    let laying = Laying::unbonused(0);
+    // Hero wearer gets +10% MR (creep form gets +20% MR; EFFECT adds the creep form alongside).
+    let laying = Laying::unbonused(0).with_neutral(NeutralAbility::CloakAura, 1);
     let told = effect_stat(CLOAK_AURA, &laying).map(|stat| stat.delta);
     assert_eq!(
         told,

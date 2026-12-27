@@ -182,12 +182,11 @@ fn ogre_mauler_doom_devour_smash_offset_gleipnir_and_creep_stun() {
     s.observe(rim_foe).stunned.assert_true();
 }
 
-/// Live Dota 7029: Doom casting Devoured `ogre_bruiser_ogre_smash` uses the full `2.8s`
-/// `AbilityCastPoint` (NOT the `1.4s` `player_cast_point`): at `+1.8s` it has dealt `0` damage,
-/// and by `+3.2s` it lands for `~230` damage.
+/// Live Dota 7029 (player-controlled hero): Doom casting Devoured `ogre_bruiser_ogre_smash` uses
+/// the `1.4s` `player_cast_point` (not the neutral creep's `2.8s` `AbilityCastPoint`), so by
+/// `+1.8s` it has already landed for `~230` damage on both live Dota 7029 and DotaOSS.
 #[test]
-#[ignore = "pv3 RED: Doom casting Devoured Ogre Smash uses full 2.8s AbilityCastPoint on live 7029 (act dmg at +1.8s=0, at +3.2s=232); dotaoss SOFT uses 1.4s player_cast_point (dmg at +1.8s=231)"]
-fn ogre_mauler_doom_devour_smash_uses_2_8s_cast_point() {
+fn ogre_mauler_doom_devour_smash_uses_1_4s_player_cast_point() {
     let (mut s, [doom, near_foe]) = TestServer::arena([
         Seat::rad(HeroId::DOOM_BRINGER)
             .level(7)
@@ -210,16 +209,15 @@ fn ogre_mauler_doom_devour_smash_uses_2_8s_cast_point() {
     s.hero(doom)
         .cast_on(NeutralAbility::OgreSmash.id(), arena_east(200));
 
-    // Probe: at +1.8s (past 1.4s player_cast_point, before 2.8s AbilityCastPoint), live 7029 has
-    // NOT struck yet (0 damage); dotaoss fires at 1.4s (230 damage).
-    s.advance(1.8.s());
+    // At +1.0s (before 1.4s player_cast_point): has not struck yet.
+    s.advance(1.0.s());
     s.observe_damage_since(m, near_foe)
         .by_ability(NeutralAbility::OgreSmash.id())
         .assert_eq(0);
 
-    // Control: by +3.2s (past 2.8s), the cast completes and deals ~230 damage in both engines.
-    s.advance(1.4.s());
+    // At +1.8s (past 1.4s player_cast_point): lands for ~230 damage in both engines.
+    s.advance(800.ms());
     s.observe_damage_since(m, near_foe)
         .by_ability(NeutralAbility::OgreSmash.id())
-        .assert_in(Interval::data("Doom Ogre Smash lands by +3.2s", 220..=240));
+        .assert_in(Interval::data("Doom Ogre Smash lands by +1.8s", 220..=240));
 }

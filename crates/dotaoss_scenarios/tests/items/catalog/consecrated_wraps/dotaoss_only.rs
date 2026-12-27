@@ -85,8 +85,10 @@ fn consecrated_wraps_speed_buff_tells_its_15_percent_move_speed() {
         Fixed::from_ratio(290 * 15, 100)
     );
     // Stock `AbilityValues`: movement_speed_pct_on_stack_gain 15.
+    let laying =
+        Laying::unbonused(0).with_item(dotaoss_testkit::item("item_consecrated_wraps"), 1, 0);
     assert_eq!(
-        effect_stat(Ef::CONSECRATED_WRAPS_SPEED_BUFF, &Laying::unbonused(0))
+        effect_stat(Ef::CONSECRATED_WRAPS_SPEED_BUFF, &laying)
             .map(|st| st.delta.move_speed_pct()),
         Some(15)
     );

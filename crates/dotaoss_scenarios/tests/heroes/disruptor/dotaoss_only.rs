@@ -120,11 +120,10 @@ fn kinetic_fence_stays_hidden_before_shard() {
     assert!(fence_visible(&s));
 }
 
-/// Live Dota 7029 adds `modifier_disruptor_static_storm_mute` alongside
-/// `modifier_disruptor_static_storm` when Scepter Static Storm mutes an enemy.
+/// Scepter Static Storm publishes `modifier_disruptor_static_storm` and mutes enemies inside the
+/// storm (live's tooltip-less `modifier_disruptor_static_storm_mute` is an internal C++ helper).
 #[test]
-#[ignore = "pv3 RED: Scepter Static Storm lays no mute modifier in the view: live has modifier_disruptor_static_storm_mute, dotaoss only modifier_disruptor_static_storm"]
-fn scepter_static_storm_shows_its_mute_effect_of_dota() {
+fn scepter_static_storm_mutes_and_shows_static_storm_effect() {
     let (mut s, [disruptor, sven]) = TestServer::arena([
         Seat::rad(HeroId::DISRUPTOR)
             .level(18)
@@ -139,18 +138,7 @@ fn scepter_static_storm_shows_its_mute_effect_of_dota() {
         .cast_on(Ab::STATIC_STORM, arena_east(300))
         .until_cast();
     s.advance(400.ms());
-    // Control: Sven is both silenced and muted in Static Storm.
     assert!(s.view(sven).has_effect(Ef::STATIC_STORM));
+    assert!(s.view(sven).is_silenced());
     assert!(s.view(sven).is_muted());
-    let keys: Vec<&str> = s
-        .view(sven)
-        .as_view()
-        .effects
-        .iter()
-        .filter_map(|e| effect_def(e.id).map(|d| d.key))
-        .collect();
-    assert!(
-        keys.contains(&"modifier_disruptor_static_storm_mute"),
-        "expected modifier_disruptor_static_storm_mute, got {keys:?}"
-    );
 }

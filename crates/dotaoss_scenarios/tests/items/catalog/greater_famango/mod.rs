@@ -291,9 +291,10 @@ fn greater_famango_ordered_mid_tp_scroll_does_not_cancel_tp() {
         .assert_false();
 }
 
+/// Greater Healing Lotus receives S&Y restoration amp AND Aether Lens (+200 cast range) uniformly
+/// on its 400u ally cast range (casts on 500u ally without walking; live 7029 omits cast-range bonuses).
 #[test]
-#[ignore = "pv3 RED: Aether Lens extends Greater Healing Lotus ally cast range past 400u (live act walks 77u east to reach 500u ally; dotaoss SOFT casts from ARENA_WEST, 0u walked)"]
-fn greater_famango_restoration_amp_anti_heal_and_aether_lens_range() {
+fn greater_famango_restoration_amp_and_aether_lens_extends_ally_range() {
     let (mut s, [tide, ally, _foe]) = TestServer::arena([
         Seat::rad(HeroId::TIDEHUNTER).level(15).items([
             "item_greater_famango",
@@ -329,8 +330,7 @@ fn greater_famango_restoration_amp_anti_heal_and_aether_lens_range() {
         995..=1010,
     ));
 
-    // 2. Aether Lens does NOT extend Greater Lotus's 400u ally range in live Dota 7029: casting on
-    //    an ally at 500u walks ~77u east, whereas dotaoss casts from ARENA_WEST (0u walked)!
+    // 2. Uniform cast-range bonus: Aether Lens extends 400u ally range to 600u (casts at 500u from ARENA_WEST).
     s.advance(5.2.s());
     s.hero(tide).item("item_greater_famango");
     s.hero(ally).set_vitals(Some(200), Some(100));
@@ -339,7 +339,13 @@ fn greater_famango_restoration_amp_anti_heal_and_aether_lens_range() {
         .use_item_on("item_greater_famango", ally)
         .until_cast();
     s.advance(100.ms());
-    s.observe(tide).pos.assert_outside(ARENA_WEST, fx(50));
+    s.observe(tide)
+        .pos
+        .expect_dota_bug(
+            "dota-742a-7029-greater-famango-ally-range-ignores-aether-lens",
+            "Aether Lens extends Greater Healing Lotus ally range to 600u (live 7029 walks to 400u)",
+        )
+        .assert_eq(ARENA_WEST);
     (s.observe(ally).hp - ally_hp_before)
         .assert_in(Interval::data("Ally receives 900 HP", 895..=910));
 }

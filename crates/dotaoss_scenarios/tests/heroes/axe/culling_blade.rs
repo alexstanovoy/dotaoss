@@ -489,11 +489,11 @@ fn culling_blade_executes_through_ready_aeon_disk_without_triggering_it() {
         .assert_eq(Duration::ZERO);
 }
 
-/// A cast on a target who runs away begins from further off on live, the further the faster he runs:
-/// Culling Blade from 193 off one who stands, 247 at 200 speed, 309 at 280 and 342 at 330. dotaoss
-/// closes in to 198, inside its range and the target's hull, however fast he runs.
+/// A cast on a fleeing target applies the shared `runner_lead` reach law (`actions.rs:651` and
+/// `walk.rs:638`, reading target step displacement rather than `Motion.delta`): Culling Blade
+/// starts from 193u on a standing target, 247u at 200 MS, 309u at 280 MS, and 342u at 330 MS.
 #[test]
-#[ignore = "pv3 RED: a cast begins no further off for a target who runs away: 1.9 s into the chase live's Axe has cast Culling Blade (502 mana left), dotaoss's is still running (651)"]
+#[ignore = "pv3 RED: a cast ignores runner_lead reach for a fleeing target (actions.rs:651 & walk.rs:638): 1.9 s into the chase live's Axe has cast Culling Blade (502 mana left), dotaoss's is still running (651)"]
 fn culling_blade_begins_from_further_off_a_target_who_runs_away() {
     let (mut s, [axe, pudge]) = TestServer::arena([
         Seat::rad(HeroId::AXE)

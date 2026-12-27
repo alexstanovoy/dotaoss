@@ -251,10 +251,12 @@ fn disseminate_ranks_share_hp_loss_primary_and_secondary_bkb_dispel_l20r_and_dis
 }
 
 #[test]
-#[ignore = "pv3 RED: a caster runs after a fleeing target that Dota casts at from where he stands (live: caster at (13248, 5000); dotaoss: (13431.7, 4998.6))"]
+#[ignore = "pv3 RED: a caster runs after a fleeing target instead of applying runner_lead reach at actions.rs:651 & walk.rs:638 (live: caster at (13248, 5000); dotaoss: (13431.7, 4998.6))"]
 fn disseminate_is_cast_at_once_at_a_target_running_away_990_units_off() {
-    // Rank 4 reaches 925 units and a hull. Live, Shadow Demon steps up to a Lion who stands 990
-    // units away and casts at one who runs from there without a step. dotaoss runs after him.
+    // Rank 4 reaches 925 units and a hull. Live applies the shared `runner_lead` reach law
+    // (implemented at both `actions.rs:651` and `walk.rs:638`, computing target velocity from
+    // actual step displacement rather than `Motion.delta`): Shadow Demon steps up to a standing
+    // Lion 990u away, but casts immediately from ARENA_WEST on a fleeing Lion.
     let (mut s, [sd, lion]) = TestServer::arena([
         Seat::rad(HeroId::SHADOW_DEMON)
             .level(18)

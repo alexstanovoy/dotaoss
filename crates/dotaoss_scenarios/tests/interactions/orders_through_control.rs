@@ -304,14 +304,34 @@ fn an_attacker_stands_while_its_target_is_ethereal() {
     s.observe(axe).pos.assert_eq(arena_east(0));
 }
 
+/// Under real-game fog of war, when an attacked target turns invisible and vanishes from sight,
+/// the attacker walks to the last seen position where the target vanished (live Dota 7029 and
+/// DotaOSS both move Axe 150u east to Lion's vanish spot).
 #[test]
-#[ignore = "pv3 RED: an attacker walks to where its target vanished; live stays 0 from (13248, 5000), ours goes to SOFT (13398, 5000)"]
-fn an_attacker_stands_where_its_target_vanished() {
-    let (mut s, axe, lion) = striker("item_invis_sword");
+fn an_attacker_walks_to_where_its_target_vanished() {
+    let (mut s, [axe, lion]) = TestServer::arena([
+        Seat::rad(HeroId::AXE).east(0).facing(EAST).level(20),
+        Seat::dire(HeroId::LION)
+            .east(150)
+            .facing(EAST)
+            .level(20)
+            .item("item_invis_sword"),
+    ])
+    .passive()
+    .with_fog()
+    .build();
+    s.hero(axe).attack(lion).until_hit();
+    s.observe(axe).pos.assert_eq(arena_east(0));
     s.hero(lion).use_item("item_invis_sword").until_cast();
     s.advance(1500.ms());
     s.observe(lion).invisible.assert_true();
-    s.observe(axe).pos.assert_eq(arena_east(0));
+    s.observe(axe).pos.assert_within(
+        arena_east(150),
+        Interval::data(
+            "attacker walks to where invisible target vanished",
+            Fixed::ZERO..=Fixed::from_int(5),
+        ),
+    );
 }
 
 /// What a Lina 500 west of an Axe is told to do 0.3 s into a control of 1 s.

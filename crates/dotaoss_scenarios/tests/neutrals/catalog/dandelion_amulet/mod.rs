@@ -129,14 +129,57 @@ fn dandelion_amulet_blocks_300_magic_above_75_threshold_cd_10s_and_ignores_phys_
         ));
 }
 
+/// Carrying both Infused Raindrops (120 block) and Dandelion Amulet (300 block), a 100 raw magical
+/// hit is completely absorbed by Raindrops (0 remainder < 75), so Dandelion MUST NOT waste its 10s
+/// cooldown (live Dota 7029 triggers both items and wastes Dandelion's 10s CD on a 100 hit).
+/// Paired with `dandelion_amulet_stacks_with_infused_raindrop_on_same_magic_hit` (200 hit -> 80
+/// remainder >= 75 triggers both).
 #[test]
-#[ignore = "pv3 RED: Infused Raindrops and Dandelion Amulet both trigger on the same >=75 magic hit in live Dota 7029 (200 magic -> damage_taken=0, Dandelion CD=10.0s), whereas dotaoss stops at the first magic block item (SOFT damage_taken=59, Dandelion CD=0s)"]
+fn dandelion_amulet_does_not_waste_cd_when_raindrop_absorbs_entire_hit() {
+    let (mut s, [defender_100, caster]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(1)
+            .at(ARENA_WEST)
+            .item("item_infused_raindrop")
+            .neutral(
+                3,
+                "item_dandelion_amulet",
+                Some(item("item_enhancement_quickened")),
+            ),
+        Seat::dire(HeroId::LION).level(1).east(350),
+    ])
+    .passive()
+    .build();
+
+    let m_100 = s.checkpoint();
+    s.hero(caster).hit(defender_100, 100, DamageKind::Magical);
+    s.advance(100.ms());
+    s.observe_damage_since(m_100, defender_100).assert_eq(0);
+    s.observe(defender_100)
+        .item("item_infused_raindrop")
+        .cooldown
+        .assert_in(Interval::data("Raindrops 7s CD on 100 hit", 6.5.s()..=7.0.s()));
+    s.observe(defender_100)
+        .item("item_dandelion_amulet")
+        .cooldown
+        .expect_dota_bug(
+            "dota-742a-7029-dandelion-raindrop-wastes-cd-on-zero-remainder",
+            "Second magic shield only triggers if remainder >= 75 (live 7029 wastes Dandelion 10s CD on a 100 hit)",
+        )
+        .assert_eq(0.ms());
+}
+
+#[test]
+#[ignore = "pv3 RED: Infused Raindrops and Dandelion Amulet fail to chain on >=75 remainder (200 magic -> 120 blocked + 80 >= 75 remainder triggers Dandelion -> 0 dmg, whereas dotaoss stops at first block -> 59 dmg); keep dandelion_amulet_does_not_waste_cd_when_raindrop_absorbs_entire_hit green too"]
 fn dandelion_amulet_stacks_with_infused_raindrop_on_same_magic_hit() {
     // Carrying BOTH Infused Raindrops (120 block, 75 min_damage) and Dandelion Amulet (300 block,
-    // 75 min_damage): a 200 raw magical hit triggers BOTH items in live Dota 7029 -> 0 damage taken,
-    // Raindrops enters 7s CD, and Dandelion Amulet enters 10s CD.
-    // Control: a 50 raw magical hit (< 75 threshold) triggers NEITHER item (36..37 dmg, both CD 0).
-    let (mut s, [ctrl, defender, caster]) = TestServer::arena([
+    // 75 min_damage):
+    //   - 50 raw magical (< 75 threshold) triggers NEITHER item (36..37 dmg, both CD 0).
+    //   - 200 raw magical: Raindrops blocks 120 leaving 80 (>= 75), so Dandelion ALSO triggers ->
+    //     0 damage taken and both items enter CD!
+    //   - Keep `dandelion_amulet_does_not_waste_cd_when_raindrop_absorbs_entire_hit` green (do not
+    //     trigger Dandelion when remaining unblocked damage is < 75!).
+    let (mut s, [ctrl, defender_200, caster]) = TestServer::arena([
         Seat::rad(HeroId::LION)
             .level(1)
             .at(ARENA_WEST)
@@ -178,23 +221,23 @@ fn dandelion_amulet_stacks_with_infused_raindrop_on_same_magic_hit() {
         .cooldown
         .assert_eq(0.ms());
 
-    // 200 raw magical -> both Raindrops (120) and Dandelion (300) trigger -> 0 damage taken!
+    // 200 raw magical -> Raindrops blocks 120 leaving 80 >= 75, so Dandelion ALSO triggers -> 0 dmg!
     let m_both = s.checkpoint();
-    s.hero(caster).hit(defender, 200, DamageKind::Magical);
+    s.hero(caster).hit(defender_200, 200, DamageKind::Magical);
     s.advance(100.ms());
-    s.observe_damage_since(m_both, defender).assert_eq(0);
-    s.observe(defender)
+    s.observe_damage_since(m_both, defender_200).assert_eq(0);
+    s.observe(defender_200)
         .item("item_infused_raindrop")
         .cooldown
         .assert_in(Interval::data(
             "Raindrops 7s CD on 200 hit",
             6.5.s()..=7.0.s(),
         ));
-    s.observe(defender)
+    s.observe(defender_200)
         .item("item_dandelion_amulet")
         .cooldown
         .assert_in(Interval::data(
-            "Dandelion 10s CD also triggers on 200 magical hit",
+            "Dandelion 10s CD also triggers on 200 magical hit (80 remainder >= 75)",
             9.5.s()..=10.0.s(),
         ));
 }

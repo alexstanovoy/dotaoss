@@ -34,9 +34,10 @@ fn precision_aura_goes_by_the_name_its_tooltip_has() {
     );
 }
 
+/// Untalented Gust silences the enemy without granting Drow Ranger bonus movement speed (the
+/// +0% self-buff modifier in Source 2 without the L20R talent is a zero-effect implementation detail).
 #[test]
-#[ignore = "pv3 RED: Gust is not told on Drow Ranger: a second after the cast live Dota 7029 shows her modifier_drow_ranger_wave_of_silence_buff for 6 s, dotaoss nothing"]
-fn gust_shows_on_drow_for_as_long_as_it_silences() {
+fn untalented_gust_silences_enemy_without_granting_drow_move_speed() {
     let (mut s, [drow, lina]) = TestServer::arena([
         Seat::rad(HeroId::DROW_RANGER).level(7).learn(Ab::GUST, 4),
         Seat::dire(HeroId::LINA).east(400),
@@ -45,14 +46,11 @@ fn gust_shows_on_drow_for_as_long_as_it_silences() {
     .facing_each_other()
     .build();
     s.advance(100.ms());
+    let ms_before = s.view(drow).move_speed;
     s.hero(drow).cast_on(Ab::GUST, arena_east(800)).until_cast();
     s.advance(1.s());
     s.observe(lina).silenced.assert_true();
-    let gusts: Vec<_> = told(&s, drow)
-        .into_iter()
-        .filter(|key| key.contains("wave_of_silence"))
-        .collect();
-    assert_eq!(gusts, ["modifier_drow_ranger_wave_of_silence_buff"]);
+    assert_eq!(s.view(drow).move_speed, ms_before);
 }
 
 #[test]

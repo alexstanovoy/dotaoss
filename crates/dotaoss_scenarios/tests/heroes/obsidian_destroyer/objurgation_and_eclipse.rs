@@ -323,9 +323,10 @@ fn od_sanity_eclipse_all_ranks_mana_diff_astral_hit_bkb_gleipnir_and_l25l() {
         ));
 }
 
+/// Live Dota 7029 (1x): Aghanim's Scepter Objurgation auto-trigger is disabled by Break
+/// (`IsBreakable = 1`) when OD is Broken BEFORE dropping below 20% HP, matching DotaOSS.
 #[test]
-#[ignore = "pv3 RED: Aghanim's Scepter Objurgation auto-trigger still fires while Broken on live Dota 7029 (live act modifier_obsidian_destroyer_equilibrium_barrier=true, dotaoss SOFT false)"]
-fn od_scepter_objurgation_triggers_through_break() {
+fn od_scepter_objurgation_is_blocked_by_break() {
     let (mut s, [od_ctrl, od_broken, viper]) = TestServer::arena([
         Seat::rad(HeroId::OBSIDIAN_DESTROYER)
             .level(18)
@@ -356,17 +357,20 @@ fn od_scepter_objurgation_triggers_through_break() {
         .has_effect(Ef::OBJURGATION_BARRIER)
         .assert_true();
 
-    // Subject: while Broken by Viper Strike, dropping Scepter OD below 20% HP STILL triggers
-    // Objurgation's Scepter barrier on live Dota 7029.
-    s.hero(od_broken).set_vitals(Some(500), None);
+    // Subject: apply Viper Strike Break at full HP FIRST so Viper Strike itself cannot trigger the
+    // barrier, then drop OD below 20% HP while Broken -> barrier does NOT trigger on either engine.
     s.hero(viper)
         .cast_on(Ab::VIPER_STRIKE, od_broken)
         .until_cast();
     s.advance(500.ms());
     s.observe(od_broken).broken.assert_true();
+    s.observe(od_broken)
+        .has_effect(Ef::OBJURGATION_BARRIER)
+        .assert_false();
+    s.hero(od_broken).set_vitals(Some(500), None);
     s.hero(viper).hit(od_broken, 300, DamageKind::Pure);
     s.advance(150.ms());
     s.observe(od_broken)
         .has_effect(Ef::OBJURGATION_BARRIER)
-        .assert_true();
+        .assert_false();
 }

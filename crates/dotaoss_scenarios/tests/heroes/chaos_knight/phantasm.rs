@@ -341,12 +341,45 @@ fn phantasm_split_leaves_chaos_knight_invulnerable_and_stunned() {
     s.observe(ck).stunned.assert_true();
 }
 
+/// During Phantasm's 0.5s split, Chaos Knight projects `OUT_OF_GAME` and `HIDDEN_BODY` like Manta
+/// Style (split out of `OS-014`; already green in `dotaoss` via `banish_out_of_world`).
 #[test]
-#[ignore = "pv3 RED: the split of Phantasm disarms Chaos Knight: live IsDisarmed false, Rust true"]
-fn phantasm_split_does_not_disarm_chaos_knight() {
-    // The split stuns him, which keeps him from attacking; a disarm of its own it does not hold.
-    let (s, ck) = splitting_into_phantasms();
-    // Control: he is in the split.
-    s.observe(ck).stunned.assert_true();
-    s.observe(ck).disarmed.assert_false();
+fn phantasm_projects_out_of_game_and_hidden_body_like_manta() {
+    use dotaoss_proto::StatusFlags;
+
+    // Control: Manta Style sets INVULNERABLE | OUT_OF_GAME | HIDDEN_BODY.
+    {
+        let (mut s, [jugg, _foe]) = TestServer::arena([
+            Seat::rad(HeroId::JUGGERNAUT).level(18).item(ItemId::MANTA),
+            Seat::dire(HeroId::AXE).east(800),
+        ])
+        .passive()
+        .build();
+        s.hero(jugg).use_item(ItemId::MANTA).until_cast();
+        s.advance(34.ms());
+        let v = s.view(jugg);
+        assert!(v.has_status(StatusFlags::INVULNERABLE));
+        assert!(v.has_status(StatusFlags::OUT_OF_GAME));
+        assert!(v.has_status(StatusFlags::HIDDEN_BODY));
+        assert!(!v.has_world_body());
+    }
+
+    // Chaos Knight Phantasm (0.5s split): must set OUT_OF_GAME & HIDDEN_BODY.
+    let (mut s, [ck, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::CHAOS_KNIGHT)
+            .level(18)
+            .learn(Ab::PHANTASM, 3),
+        Seat::dire(HeroId::AXE).east(800),
+    ])
+    .passive()
+    .build();
+    s.hero(ck).cast(Ab::PHANTASM).until_cast();
+    s.advance(150.ms());
+    let v = s.view(ck);
+    assert!(v.has_status(StatusFlags::INVULNERABLE));
+    assert!(
+        v.has_status(StatusFlags::OUT_OF_GAME) && v.has_status(StatusFlags::HIDDEN_BODY),
+        "Chaos Knight Phantasm must project OUT_OF_GAME and HIDDEN_BODY (bits={:#x})",
+        v.statuses.bits
+    );
 }

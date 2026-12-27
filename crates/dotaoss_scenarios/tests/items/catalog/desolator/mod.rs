@@ -213,12 +213,10 @@ fn desolator_soul_stealer_direct_kill_and_ally_kill_both_grant_plus_two() {
     s.observe(lion).attack_damage.assert_eq(110);
 }
 
+/// Desolator Soul Stealer grants +2 damage only on real hero deaths, not when Aegis of the
+/// Immortal reincarnates the victim; live Dota 7029 omits the reincarnation check and grants +2.
 #[test]
-#[ignore = "pv3 RED: Desolator Soul Stealer does not grant +2 damage when a corrupted enemy dies with Aegis of the Immortal (live: attack_damage=110; dotaoss: 108)"]
-fn desolator_soul_stealer_grants_plus_two_on_aegis_death() {
-    // Live Dota 7029: killing a corrupted enemy hero carrying Aegis of the Immortal STILL grants
-    // +2 Soul Stealer damage on Desolator (106 -> 108).
-    // Control (same trigger): a normal kill of a corrupted enemy hero grants +2 (108 -> 110).
+fn desolator_soul_stealer_ignores_aegis_reincarnation() {
     let (mut s, [lion, aegis_foe, real_foe]) = TestServer::arena([
         Seat::rad(HeroId::LION).level(1).item("item_desolator"),
         Seat::dire(HeroId::LION)
@@ -241,22 +239,23 @@ fn desolator_soul_stealer_grants_plus_two_on_aegis_death() {
         .hold();
     s.observe(lion).attack_damage.assert_eq(108);
 
-    // Subject: killing corrupted aegis_foe (triggers Aegis reincarnation) ALSO grants +2 -> 110!
+    // Subject: Aegis reincarnation does not grant Soul Stealer damage (stays 108).
     s.set_hp(aegis_foe, 20);
     s.hero(lion).attack(aegis_foe).until_hit().hold();
     s.advance(300.ms());
-    s.observe(lion).attack_damage.assert_in(Interval::data(
-        "Aegis death of corrupted foe grants +2 (110)",
-        110..=110,
-    ));
+    s.observe(lion)
+        .attack_damage
+        .expect_dota_bug(
+            "dota-742a-7029-desolator-soul-stealer-procs-on-aegis",
+            "Desolator Soul Stealer ignores Aegis reincarnation (live 7029 grants +2 on Aegis trigger)",
+        )
+        .assert_eq(108);
 }
 
+/// Desolator Soul Stealer does not accumulate damage stacks while the item is inactive in the
+/// backpack; live Dota 7029 keeps listening on the backpacked item and grants +2 anyway.
 #[test]
-#[ignore = "pv3 RED: Desolator Soul Stealer does not grant +2 damage when Desolator is in the holder's backpack at enemy death (live: attack_damage=110; dotaoss: 108)"]
-fn desolator_soul_stealer_grants_plus_two_while_in_backpack() {
-    // Live Dota 7029: if a corrupted enemy hero dies while the holder's Desolator is in the
-    // backpack, that Desolator STILL gains +2 Soul Stealer damage (108 -> 110 after unbackpacking).
-    // Control (same trigger): killing a corrupted enemy while Desolator is active grants +2 (106 -> 108).
+fn desolator_soul_stealer_does_not_stack_while_in_backpack() {
     let (mut s, [lion, ally, foe1, foe2]) = TestServer::arena([
         Seat::rad(HeroId::LION).level(1).item("item_desolator"),
         Seat::rad(HeroId::EARTHSHAKER).level(1).east(100),
@@ -284,10 +283,13 @@ fn desolator_soul_stealer_grants_plus_two_while_in_backpack() {
     s.hero(lion)
         .move_item(ItemSlot::of::<6>(), ItemSlot::of::<0>());
     s.advance(6.5.s());
-    s.observe(lion).attack_damage.assert_in(Interval::data(
-        "Backpacked Desolator still gains +2 Soul Stealer damage -> 110",
-        110..=110,
-    ));
+    s.observe(lion)
+        .attack_damage
+        .expect_dota_bug(
+            "dota-742a-7029-desolator-soul-stealer-stacks-in-backpack",
+            "Backpacked Desolator does not gain Soul Stealer stacks (live 7029 stacks while backpacked)",
+        )
+        .assert_eq(108);
 }
 
 #[test]

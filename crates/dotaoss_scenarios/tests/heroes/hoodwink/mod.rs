@@ -1954,9 +1954,10 @@ fn hoodwink_hunters_boomerang_unit_target_triggers_linkens_and_lotus() {
         ));
 }
 
+/// Live Dota 7029 (1x): under Windrun (100% evasion), Acorn Shot's attack misses (0 damage)
+/// while its slow debuff (`modifier_hoodwink_acorn_shot_slow`) still applies.
 #[test]
-#[ignore = "pv3 RED: Acorn Shot evaded by Windrun still applies its slow debuff (live act modifier_hoodwink_acorn_shot_slow=false; dotaoss SOFT true)"]
-fn hoodwink_acorn_shot_evaded_by_windrun_does_not_apply_slow() {
+fn hoodwink_acorn_shot_evaded_by_windrun_still_applies_slow() {
     let (mut s, [hood, wr]) = duel(
         me().level(12).learn(Ab::HOODWINK_ACORN_SHOT, 4),
         Seat::dire(Hero::WINDRUNNER)
@@ -1975,7 +1976,8 @@ fn hoodwink_acorn_shot_evaded_by_windrun_does_not_apply_slow() {
         .has_effect(Ef::HOODWINK_ACORN_SHOT_SLOW)
         .assert_true();
 
-    // Wait for slow to expire, pop Windrun (100% evasion), cast Acorn Shot again -> misses!
+    // Wait for slow to expire, pop Windrun (100% evasion), cast Acorn Shot again:
+    // Windrun evades the attack damage (0) while Acorn Shot slow still lands (0.35s duration).
     s.advance(1.0.s());
     s.hero(hood).refresh_hero(true, true);
     s.hero(wr).cast(Ab::WINDRUN).until_cast();
@@ -1983,11 +1985,11 @@ fn hoodwink_acorn_shot_evaded_by_windrun_does_not_apply_slow() {
     s.hero(hood)
         .cast_on(Ab::HOODWINK_ACORN_SHOT, wr)
         .until_cast();
-    s.advance(450.ms());
+    s.advance(250.ms());
     s.observe_damage_since(m, wr).assert_eq(0);
     s.observe(wr)
         .has_effect(Ef::HOODWINK_ACORN_SHOT_SLOW)
-        .assert_false();
+        .assert_true();
 }
 
 #[test]
@@ -2060,8 +2062,8 @@ fn hoodwink_sharpshooter_recoil_blocked_by_leash() {
 
     // Test: under Slark Pounce Leash, firing Sharpshooter does not recoil out of ARENA_WEST.
     s.hero(hood).at(ARENA_WEST).stop().refresh_hero(true, true);
-    s.hero(slark).at(arena_east(120)).face_toward(ARENA_WEST);
-    s.advance(150.ms());
+    s.hero(slark).at(arena_east(250)).face_toward(ARENA_WEST);
+    s.advance(300.ms());
     s.hero(slark)
         .cast(Ab::POUNCE)
         .until_effect(hood, Ef::POUNCE_LEASH);

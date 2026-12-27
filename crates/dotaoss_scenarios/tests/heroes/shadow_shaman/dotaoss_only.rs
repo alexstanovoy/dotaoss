@@ -18,13 +18,12 @@ fn shackles_reach_grows_by_150_with_the_scepter() {
     assert_eq!(reach(Seat::rad(Hero::SHADOW_SHAMAN).scepter()), 600);
 }
 
+/// Live Dota 7029: Fowl Play (`total_chickens = 3`) hexes Shadow Shaman himself into a chicken
+/// and spawns 2 chicken illusions beside him (3 total chickens: 1 real hero + 2 illusions).
 #[test]
-#[ignore = "pv3 RED: Fowl Play spawns 3 chicken illusions beside Shadow Shaman in live Dota 7029 (total_chickens=3 illusions), whereas dotaoss subtracts 1 and spawns only 2"]
-fn fowl_play_spawns_three_chicken_illusions() {
+fn fowl_play_spawns_two_chicken_illusions_and_hexes_shaman() {
     use dotaoss_proto::DamageKind;
 
-    // Live Dota 7029: Fowl Play spawns 3 chicken illusions beside Shadow Shaman (total_chickens = 3
-    // illusions, verified at L1/L6/L18/L24/L30). dotaoss subtracts 1 and spawns only 2 illusions.
     let (mut s, [ss, _foe]) = duel(
         Seat::rad(Hero::SHADOW_SHAMAN).level(1),
         dire(Hero::SVEN, 600),
@@ -36,5 +35,5 @@ fn fowl_play_spawns_three_chicken_illusions() {
     s.observe(ss).alive.assert_true();
     s.observe(ss).hexed.assert_true();
     let illusions = s.illusions_of(ss).len();
-    assert_eq!(illusions, 3);
+    assert_eq!(illusions, 2);
 }

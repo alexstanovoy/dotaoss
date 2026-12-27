@@ -66,10 +66,9 @@ fn black_hole_cancels_enchant_totem_scepter_leap_and_suppresses_aftershock() {
     .passive()
     .build();
 
-    let start = s.view(es).pos;
     s.hero(es)
-        .cast_on(ab("earthshaker_enchant_totem"), arena_east(700));
-    wait_flight_start(&mut s, es, start);
+        .cast_on(ab("earthshaker_enchant_totem"), arena_east(700))
+        .until_departed();
     s.advance(150.ms());
     s.hero(enigma)
         .cast_on(ab("enigma_black_hole"), arena_offset(300, -60))
@@ -107,10 +106,9 @@ fn black_hole_cancels_techies_blast_off_and_suppresses_damage() {
     .passive()
     .build();
 
-    let start = s.view(techies).pos;
     s.hero(techies)
-        .cast_on(ab("techies_suicide"), arena_east(650));
-    wait_flight_start(&mut s, techies, start);
+        .cast_on(ab("techies_suicide"), arena_east(650))
+        .until_departed();
     s.advance(100.ms());
     s.hero(enigma)
         .cast_on(ab("enigma_black_hole"), arena_offset(280, -60))
@@ -150,9 +148,9 @@ fn black_hole_cancels_pangolier_shield_crash_and_suppresses_impact() {
     .passive()
     .build();
 
-    let start = s.view(pango).pos;
-    s.hero(pango).cast(ab("pangolier_shield_crash"));
-    wait_flight_start(&mut s, pango, start);
+    s.hero(pango)
+        .cast(ab("pangolier_shield_crash"))
+        .until_departed();
     s.hero(enigma)
         .cast_on(ab("enigma_black_hole"), arena_offset(110, -60))
         .until_cast();
@@ -305,7 +303,7 @@ fn chronosphere_interrupts_shield_crash_and_unperches_monkey_king() {
             .level(20)
             .learn(ab("faceless_void_chronosphere"), 3),
         Seat::dire(hero("npc_dota_hero_centaur"))
-            .at(arena_offset(225, 120))
+            .at(arena_offset(250, 180))
             .level(25)
             .items([ItemId::HEART, ItemId::HEART]),
     ])
@@ -409,10 +407,9 @@ fn force_staff_cancels_techies_blast_off_enemy_and_self_damage() {
     .passive()
     .build();
 
-    let start = s.view(techies).pos;
     s.hero(techies)
-        .cast_on(ab("techies_suicide"), arena_east(650));
-    wait_flight_start(&mut s, techies, start);
+        .cast_on(ab("techies_suicide"), arena_east(650))
+        .until_departed();
     s.advance(100.ms());
     s.hero(lion)
         .use_item_on(ItemId::FORCE_STAFF, techies)
@@ -631,10 +628,9 @@ fn euls_cyclone_cancels_techies_blast_off_and_self_damage() {
     .passive()
     .build();
 
-    let start = s.view(techies).pos;
     s.hero(techies)
-        .cast_on(ab("techies_suicide"), arena_east(650));
-    wait_flight_start(&mut s, techies, start);
+        .cast_on(ab("techies_suicide"), arena_east(650))
+        .until_departed();
     s.advance(100.ms());
     s.hero(lion)
         .use_item_on("item_cyclone", techies)
@@ -842,10 +838,9 @@ fn vacuum_cancels_mirana_leap_and_enchant_totem_scepter() {
     .passive()
     .build();
 
-    let es0 = s.view(es).pos;
     s.hero(es)
-        .cast_on(ab("earthshaker_enchant_totem"), arena_east(700));
-    wait_flight_start(&mut s, es, es0);
+        .cast_on(ab("earthshaker_enchant_totem"), arena_east(700))
+        .until_departed();
     s.hero(mirana).cast(ab("mirana_leap"));
     s.advance(100.ms());
     let vac_center = arena_offset(200, -140);
@@ -903,20 +898,19 @@ fn nether_swap_and_glimpse_cancel_techies_blast_off_and_mirana_leap() {
     s.advance(1.s());
     s.hero(mirana).at(arena_offset(0, 60)).face_toward(EAST);
 
-    let t0 = s.view(techies).pos;
     s.hero(techies)
-        .cast_on(ab("techies_suicide"), arena_east(650));
-    wait_flight_start(&mut s, techies, t0);
+        .cast_on(ab("techies_suicide"), arena_east(650))
+        .until_departed();
     s.advance(100.ms());
     s.hero(venge)
         .cast_on(ab("vengefulspirit_nether_swap"), techies)
         .until_cast();
 
-    // Glimpse Mirana while leaping forward.
+    // Glimpse Mirana while leaping forward (400u travel takes ~0.67s, so leap at +400ms mid-glimpse).
     s.hero(disruptor)
         .cast_on(ab("disruptor_glimpse"), mirana)
         .until_cast();
-    s.advance(1.2.s());
+    s.advance(400.ms());
     s.hero(mirana).cast(ab("mirana_leap"));
     s.advance(1.5.s());
 

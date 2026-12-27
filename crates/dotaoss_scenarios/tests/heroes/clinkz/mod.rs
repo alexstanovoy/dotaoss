@@ -1737,7 +1737,7 @@ fn clinkz_manta_illusion_infernal_shred_stacks_combine_with_clinkz() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Burning Barrage waves fly at Clinkz's 900 u/s attack speed instead of live ~1360 u/s (live 7029 damage_taken=55 at 800u by +0.55s, dotaoss damage_taken=0)"]
+#[ignore = "pv3 RED: Burning Barrage waves fly at Clinkz's 900 u/s attack speed instead of live 1200 u/s (at 800u, 1200 u/s arrives at 667ms -> hits by +700ms; 900 u/s takes 889ms -> 0 dmg at +700ms)"]
 fn clinkz_burning_barrage_waves_travel_faster_than_attack_projectiles() {
     let (mut s, [clinkz, foe_near, foe_far]) = TestServer::arena([
         me().level(15).shard().item("item_mystic_staff").passive(),
@@ -1750,16 +1750,16 @@ fn clinkz_burning_barrage_waves_travel_faster_than_attack_projectiles() {
     s.hero(clinkz)
         .cast_on(Ab::BURNING_BARRAGE, arena_east(800))
         .until_cast();
-    // Control: by +0.35s after cast point, wave 1 has struck foe_near at 300u in both engines.
-    s.advance(350.ms());
+    // Control: by +0.30s after cast point, wave 1 has struck foe_near at 300u in both engines.
+    s.advance(300.ms());
     s.observe_damage_since(mark, foe_near)
         .assert_in(Interval::data("wave 1 hits foe_near at 300u", 30..=180));
-    // Subject: by +0.55s after cast point (0.2s later), wave 1 has already reached 800u on live
-    // (~1360 u/s), while 900 u/s attack projectile speed takes 0.89s and has 0 damage at +0.55s.
-    s.advance(200.ms());
+    // Subject: live Burning Barrage travels at 1200 u/s (reaches 800u hitbox edge ~480ms), so by
+    // +550ms (+250ms later) wave 1 has struck foe_far at 800u, while 900 u/s takes ~640ms (0 dmg).
+    s.advance(250.ms());
     s.observe_damage_since(mark, foe_far)
         .assert_in(Interval::data(
-            "wave 1 reaches foe_far at 800u by +0.55s",
+            "wave 1 at 1200 u/s reaches foe_far at 800u by +0.55s",
             30..=180,
         ));
 }

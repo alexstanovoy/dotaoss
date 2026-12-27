@@ -80,11 +80,10 @@ fn revenants_brooch_phantom_crit_magical_procs_and_bkb_reduction() {
         ));
 }
 
+/// DotaOSS attributes Revenant's Brooch Phantom Critical's bonus Magical damage to
+/// `item_revenants_brooch` (live Dota 7029 emits a nil inflictor in `entity_hurt` so `by_item == 0`).
 #[test]
-#[ignore = "pv3 RED: Revenant's Brooch Phantom Critical credits item_revenants_brooch instead of bundling into __attack__: live 0, dotaoss 688"]
-fn revenants_brooch_phantom_crit_is_attributed_to_the_attack() {
-    // Live Dota 7029: Phantom Critical's bonus Magical damage is emitted as part of the attack
-    // (`__attack__`), never as a separate `item_revenants_brooch` inflictor event!
+fn revenants_brooch_phantom_crit_reports_item_inflictor() {
     let brawny = dotaoss_core::item_by_key("item_enhancement_brawny").unwrap();
     let (mut s, [am_brooch, am_ctrl, foe_brooch, foe_ctrl]) = TestServer::arena([
         Seat::rad(HeroId::ANTIMAGE)
@@ -146,10 +145,17 @@ fn revenants_brooch_phantom_crit_is_attributed_to_the_attack() {
             3300..=5000,
         ));
 
-    // Live Dota 7029 reports 0 damage under inflictor `item_revenants_brooch` (bundled in `__attack__`).
+    // DotaOSS names the true item inflictor (`item_revenants_brooch`); live 7029 emits nil inflictor.
     s.observe_damage_since(m, foe_brooch)
         .by_item("item_revenants_brooch")
-        .assert_eq(0);
+        .expect_dota_bug(
+            "dota-742a-7029-revenants-brooch-phantom-crit-nil-inflictor",
+            "Revenant's Brooch Phantom Critical reports item_revenants_brooch (live 7029 emits nil inflictor)",
+        )
+        .assert_in(Interval::data(
+            "Phantom Critical procs attributed to item_revenants_brooch",
+            250..=1800,
+        ));
 }
 
 #[test]

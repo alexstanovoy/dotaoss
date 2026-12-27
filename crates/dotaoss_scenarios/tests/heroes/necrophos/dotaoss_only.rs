@@ -7,25 +7,50 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, effect};
 
 #[test]
-#[ignore = "pv3 RED: Necrophos modifiers whose tooltips print stats have no effect_stat row (stock: 5/5 true; dotaoss: 0/5 true)"]
+#[ignore = "pv3 RED: Necrophos modifiers whose tooltips print stats have no effect_stat row (stock: Ghost Shroud -20% MR/+75% heal amp, Aura -25% MS, Heartstopper non-zero, Sadist regen > 0, Scythe +3 HP/MP regen per stack; dotaoss: None)"]
 fn necrophos_effects_have_the_numbers_their_tooltips_print() {
-    // Stock `AbilityValues`: Ghost Shroud (-20% MR, +45/55/65/75% heal amp), Ghost Shroud Aura
-    // (-16/19/22/25% MS), Heartstopper Aura (0.8/1.3/1.8/2.3% decay), Sadist (3.3 + 0.2/lvl regen),
-    // Reaper's Scythe kill counter (+1/2/3 HP & mana regen per kill).
-    let told = [
-        "modifier_necrolyte_ghost_shroud_active",
-        "modifier_necrolyte_ghost_shroud_aura_effect",
-        "modifier_necrolyte_heartstopper_aura_effect",
-        "modifier_necrolyte_sadist_counter",
-        "modifier_necrolyte_reapers_scythe_kill_counter",
-    ]
-    .map(|key| {
-        (
-            key,
-            effect_def(effect(key)).is_some_and(|def| def.stat.is_some()),
-        )
-    });
-    assert_eq!(told, told.map(|(key, _)| (key, true)));
+    use dotaoss_core::{EffectStat, Laying, effect_stat};
+
+    // Stock `AbilityValues`: Ghost Shroud R4 (-20% MR, +75% heal amp), Ghost Shroud Aura R4
+    // (-25% MS), Heartstopper Aura R4 (2.3% decay), Sadist (3.3 + 0.2/lvl regen),
+    // Reaper's Scythe kill counter R3 (+3 HP & mana regen per kill).
+    let ghost = effect_stat(
+        effect("modifier_necrolyte_ghost_shroud_active"),
+        &Laying::unbonused(3),
+    );
+    assert_eq!(
+        ghost.map(|s| (s.delta.magic_resist_pct, s.delta.heal_amp_pct)),
+        Some((-20, 75))
+    );
+    let aura = effect_stat(
+        effect("modifier_necrolyte_ghost_shroud_aura_effect"),
+        &Laying::unbonused(3),
+    );
+    assert_eq!(aura.map(|s| s.delta.move_speed_bp), Some(-2500));
+    let heartstopper = effect_stat(
+        effect("modifier_necrolyte_heartstopper_aura_effect"),
+        &Laying::unbonused(3),
+    );
+    assert!(
+        heartstopper.is_some_and(|s| s != EffectStat::ZERO),
+        "expected non-zero Heartstopper Aura stat row, got {heartstopper:?}"
+    );
+    let sadist = effect_stat(
+        effect("modifier_necrolyte_sadist_counter"),
+        &Laying::unbonused(0).with_stacks(1).with_caster_level(1),
+    );
+    assert!(
+        sadist.is_some_and(|s| s.delta.hp_regen_hundredths >= 300 || s.hp_regen > dotaoss_proto::Fixed::ZERO),
+        "expected positive Sadist regen stat row, got {sadist:?}"
+    );
+    let scythe = effect_stat(
+        effect("modifier_necrolyte_reapers_scythe_kill_counter"),
+        &Laying::unbonused(2).with_stacks(1),
+    );
+    assert_eq!(
+        scythe.map(|s| (s.delta.hp_regen_hundredths, s.delta.mana_regen_hundredths)),
+        Some((300, 300))
+    );
 }
 
 #[test]

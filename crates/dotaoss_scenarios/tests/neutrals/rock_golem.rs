@@ -148,10 +148,8 @@ fn rock_golem_ancient_cannot_be_dominated_by_plain_dominator() {
 fn rock_golem_weakening_aura_has_a_stat_row_for_its_armor_reduction() {
     // Live Dota 7029 `DOTA_Tooltip_modifier_ancient_rock_golem_weakening_Description` prints
     // `%dMODIFIER_PROPERTY_PHYSICAL_ARMOR_BONUS%` (-3 / -4 / -5 / -6 armor).
-    let row = effect_stat(
-        spell_fx(NeutralAbility::WeakeningAura),
-        &Laying::unbonused(0),
-    );
+    let laying = Laying::unbonused(0).with_neutral(NeutralAbility::WeakeningAura, 1);
+    let row = effect_stat(spell_fx(NeutralAbility::WeakeningAura), &laying);
     assert_eq!(row.map(|s| s.armor), Some(Fixed::from_int(-3)));
 }
 
