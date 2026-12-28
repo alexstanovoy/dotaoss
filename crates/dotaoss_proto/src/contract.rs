@@ -92,13 +92,20 @@
 //! floater, the coins and the sound, to a hero whose purse is full and takes none of it. Payments
 //! are told to the recipient's own side and full views alone, never to the opposing side.
 //!
-//! A missile is told as Dota draws it, to every side whose view holds it: an
-//! attack's missile with its look ([`ProjectileView::model`]: the
+//! A missile is told as Dota draws it, to every side whose view holds it: a
+//! plain attack's missile carries its look ([`ProjectileView::model`]: the
 //! `ProjectileModel` of the kind of unit that let it go, of the missile's
-//! side) even when its thrower stands in the fog, as a missile out of the fog
-//! wears its own particle. The look is all it tells of the thrower: who let
-//! it go ([`source`](crate::ProjectileView::source)) only to a side that sees
-//! the thrower, and never where the thrower stands.
+//! side) with `inflictor: None`, while an attack-modifier orb missile instead
+//! names its orb ability in [`ProjectileView::inflictor`] with `model: None`
+//! (mutually exclusive with `model`, as the orb replaces the default attack
+//! particle), even when its thrower stands in the fog, as a missile out of
+//! the fog wears its own particle. (Source 2 replay recordings leave
+//! `CDOTAUserMsg_TE_Projectile.ability` unset on attack projectiles, carrying
+//! only an opaque particle resource hash, so converted Dota replays project
+//! attack missiles with `inflictor: None` and `model: Some(...)`.) The look
+//! or orb is all it tells of the thrower: who let it go
+//! ([`source`](crate::ProjectileView::source)) only to a side that sees the
+//! thrower, and never where the thrower stands.
 //!
 //! Dota's kill feed and announcer make exceptions, told to both sides
 //! wherever they happen: the fall of a hero (not of an illusion), a tower, a
@@ -155,6 +162,7 @@
 //! [`LevelUp`]: crate::EventKind::LevelUp
 //! [`StructureDestroyed`]: crate::EventKind::StructureDestroyed
 //! [`ItemBought`]: crate::EventKind::ItemBought
+//! [`ProjectileView::inflictor`]: crate::ProjectileView::inflictor
 //! [`ProjectileView::model`]: crate::ProjectileView::model
 //! [`ProjectileLaunched`]: crate::EventKind::ProjectileLaunched
 //! [`ProjectileEnded`]: crate::EventKind::ProjectileEnded

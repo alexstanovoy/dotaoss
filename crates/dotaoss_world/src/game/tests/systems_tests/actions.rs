@@ -106,3 +106,52 @@ fn a_fast_cycle_lands_two_strikes_in_one_tick() {
     }
     assert_eq!(best, 2, "at 1.55 strikes a tick some tick carries two");
 }
+
+#[test]
+fn every_orb_ability_carries_attack_behavior_flag() {
+    use crate::game::HitEffect;
+
+    let orbs = [
+        HitEffect::PoisonAttack {
+            level: 0,
+            shard: false,
+        },
+        HitEffect::Jinada { level: 0 },
+        HitEffect::FrostArrows {
+            level: 0,
+            scepter: false,
+            ignore_base_armor: false,
+        },
+        HitEffect::HammerOfPurity { level: 0 },
+        HitEffect::LiquidFire { level: 0 },
+        HitEffect::LiquidIce { level: 0 },
+        HitEffect::BurningSpear { level: 0 },
+        HitEffect::ChillingTouch { level: 0 },
+        HitEffect::InfernalBlade { level: 0 },
+        HitEffect::CelestialQuiver { damage: 0 },
+        HitEffect::GlaivesOfWisdom {
+            level: 0,
+            bounce_left: 0,
+        },
+        HitEffect::ArcaneOrb,
+        HitEffect::SearingArrows {
+            bonus_damage: 0,
+            multishot: false,
+        },
+        HitEffect::LeechSeed { level: 0 },
+        HitEffect::Impetus {
+            level: 0,
+            from: Vec2::ZERO,
+        },
+    ];
+    for effect in orbs {
+        let id = effect.orb_ability().expect("orb ability");
+        let def = dotaoss_core::ability_def(id).expect("ability def");
+        assert!(
+            def.behavior.has(dotaoss_core::Behavior::ATTACK),
+            "{id:?} must carry Behavior::ATTACK so incoming projectile is_attack stays true"
+        );
+    }
+    assert_eq!(HitEffect::None.orb_ability(), None);
+    assert_eq!(HitEffect::Marksmanship.orb_ability(), None);
+}

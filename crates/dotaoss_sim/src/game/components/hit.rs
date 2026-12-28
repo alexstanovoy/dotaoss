@@ -1,7 +1,7 @@
 //! A blow on its way to being felt.
 
 use dotaoss_core::{AmpRule, Credit, Damage, DamageFlags, ItemPotency, SNAPSHOT_AMP, rules};
-use dotaoss_proto::{DamageKind, Inflictor, ItemId};
+use dotaoss_proto::{AbilityId, DamageKind, Inflictor, ItemId};
 
 use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::{CastOrigin, Entity};
@@ -946,6 +946,56 @@ impl HitEffect {
     /// it.
     pub const fn holds(self) -> bool {
         matches!(self, HitEffect::Stun { .. } | HitEffect::Root { .. })
+    }
+
+    /// The attack-modifier orb ability carried by this swing, if any.
+    ///
+    /// Used to project orb missile particles (`ProjectileView.inflictor`) and
+    /// `EventKind::ProjectileLaunched.inflictor` without changing the base attack's
+    /// damage credit (`Credit::Attack`).
+    pub const fn orb_ability(self) -> Option<AbilityId> {
+        match self {
+            HitEffect::PoisonAttack { .. } => Some(AbilityId::POISON_ATTACK),
+            HitEffect::Jinada { .. } => Some(AbilityId::JINADA),
+            HitEffect::FrostArrows { .. } => Some(AbilityId::FROST_ARROWS),
+            HitEffect::HammerOfPurity { .. } => Some(AbilityId::HAMMER_OF_PURITY),
+            HitEffect::LiquidFire { .. } => Some(AbilityId::LIQUID_FIRE),
+            HitEffect::LiquidIce { .. } => Some(AbilityId::LIQUID_ICE),
+            HitEffect::BurningSpear { .. } => Some(AbilityId::BURNING_SPEAR),
+            HitEffect::ChillingTouch { .. } => Some(AbilityId::CHILLING_TOUCH),
+            HitEffect::InfernalBlade { .. } => Some(AbilityId::INFERNAL_BLADE),
+            HitEffect::CelestialQuiver { .. } => Some(AbilityId::CELESTIAL_QUIVER),
+            HitEffect::GlaivesOfWisdom { .. } => Some(AbilityId::GLAIVES_OF_WISDOM),
+            HitEffect::ArcaneOrb => Some(AbilityId::ARCANE_ORB),
+            HitEffect::SearingArrows { .. } => Some(AbilityId::SEARING_ARROWS),
+            HitEffect::LeechSeed { .. } => Some(AbilityId::LEECH_SEED),
+            HitEffect::Impetus { .. } => Some(AbilityId::IMPETUS),
+            HitEffect::None
+            | HitEffect::PromiseSettlement
+            | HitEffect::PendulumRepayment
+            | HitEffect::FlingShare
+            | HitEffect::ExecuteBelowHealth { .. }
+            | HitEffect::CreepBuildingAttack { .. }
+            | HitEffect::Shadowraze { .. }
+            | HitEffect::Requiem { .. }
+            | HitEffect::Stun { .. }
+            | HitEffect::Root { .. }
+            | HitEffect::Dismember
+            | HitEffect::InkSwellHeal { .. }
+            | HitEffect::FountainDamage { .. }
+            | HitEffect::Marksmanship
+            | HitEffect::MistCoilAttack
+            | HitEffect::DoubleTrouble
+            | HitEffect::WalrusPunch { .. }
+            | HitEffect::LilShredder { .. }
+            | HitEffect::TimeLockFollowUp { .. }
+            | HitEffect::Meld { .. }
+            | HitEffect::WukongSoldier { .. }
+            | HitEffect::FervorShard
+            | HitEffect::WildAxes { .. }
+            | HitEffect::CatchyLick { .. }
+            | HitEffect::StickyNapalmApplication { .. } => None,
+        }
     }
 }
 

@@ -86,7 +86,12 @@ fn row(
     };
     let ability = abilities::handle(vm, state, identity)?;
     vm.raw_set_field(table, b"ability", ability)?;
-    let attack = missile.inflictor.is_none();
+    let attack = match missile.inflictor {
+        None => true,
+        Some(Inflictor::Ability(id)) => dotaoss_core::ability_def(id)
+            .is_some_and(|def| def.behavior.has(dotaoss_core::Behavior::ATTACK)),
+        Some(Inflictor::Item(_) | Inflictor::MapRule(_)) => false,
+    };
     vm.raw_set_field(table, b"is_attack", Value::Boolean(attack))?;
     vm.raw_set_field(table, b"is_dodgeable", Value::Boolean(missile.disjointable))?;
     Ok(table)

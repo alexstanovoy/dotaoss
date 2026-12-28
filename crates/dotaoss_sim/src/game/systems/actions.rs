@@ -3415,6 +3415,7 @@ impl World {
                 defense.surely_struck || (defense.structure && attacker_is_lane_creep)
             });
         let magical = self.attack_deals_magical(attacker, on);
+        let orb_inflictor = swing.effect.orb_ability().map(Inflictor::Ability);
         self.projectile.insert(
             missile,
             Projectile {
@@ -3448,7 +3449,7 @@ impl World {
                 crit_item: swing.crit_item,
             },
         );
-        self.tell_flight_launch(missile, attacker, Some(on), None, speed);
+        self.tell_flight_launch(missile, attacker, Some(on), orb_inflictor, speed);
     }
 
     /// How a ranged swing's missile looks: Dota's `ProjectileModel` of the

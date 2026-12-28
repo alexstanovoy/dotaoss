@@ -202,3 +202,186 @@ fn tracking_spell_disjointability_is_independent_of_attack_classification() {
     let turn = lua.think(session).unwrap();
     support::assert_ran_clean(&turn);
 }
+
+#[test]
+fn incoming_orb_attack_reports_is_attack_true_alongside_plain_attack_and_spell() {
+    use dotaoss_proto::{AbilitySlot, AttackTarget, NavTarget, Target};
+
+    let (mut local, mut sessions) = support::local_with_modifiers(
+        &[
+            (Team::Radiant, HeroId::DROW_RANGER),
+            (Team::Dire, HeroId::VENGEFUL_SPIRIT),
+        ],
+        Vec::new(),
+    );
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        0,
+        &[Cheat::StartGame, Cheat::AllVision { on: true }],
+    );
+    support::teleport(&mut local, &mut sessions, 0, Vec2::from_ints(9000, 9300));
+    support::teleport(&mut local, &mut sessions, 1, Vec2::from_ints(9550, 9300));
+
+    // Learn Frost Arrows on Drow (slot 0) and Magic Missile on Vengeful Spirit (slot 0), then hold.
+    let learn0 = support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Learn {
+            slot: AbilitySlot::of::<0>(),
+        }),
+    );
+    let learn1 = support::issue(
+        &mut sessions[1],
+        IssuedOrder::hero(Order::Learn {
+            slot: AbilitySlot::of::<0>(),
+        }),
+    );
+    step(&mut local, &mut sessions, &[&[learn0], &[learn1]]);
+    let stop0 = support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Move {
+            target: NavTarget::None,
+        }),
+    );
+    let stop1 = support::issue(
+        &mut sessions[1],
+        IssuedOrder::hero(Order::Move {
+            target: NavTarget::None,
+        }),
+    );
+    step(&mut local, &mut sessions, &[&[stop0], &[stop1]]);
+
+    let wait_missile =
+        |local: &mut _, sessions: &mut [dotaoss_bot_sdk::BotSession], target: usize| {
+            let target_id = seen_unit(&sessions[target], target);
+            for _ in 0..90 {
+                if sessions[target]
+                    .current()
+                    .expect("view")
+                    .projectiles
+                    .iter()
+                    .any(|p| p.target == Some(target_id))
+                {
+                    return;
+                }
+                step(local, sessions, &[&[], &[]]);
+            }
+            panic!("expected incoming tracking projectile on seat {target}");
+        };
+
+    // 1. Real orb attack (Drow Ranger Frost Arrows): is_attack == true, ability == frost_arrows.
+    let dire_from_rad = seen_unit(&sessions[0], 1);
+    let cast_orb = support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cast {
+            slot: AbilitySlot::of::<0>(),
+            target: Target::Unit(dire_from_rad),
+        }),
+    );
+    step(&mut local, &mut sessions, &[&[cast_orb], &[]]);
+    wait_missile(&mut local, &mut sessions, 1);
+
+    let mut orb_bot = support::default_team(Team::Dire, SlotId::of::<1>(), HeroId::VENGEFUL_SPIRIT);
+    orb_bot
+        .add_script(
+            SlotId::of::<1>(),
+            ScriptKind::Takeover,
+            "orb_incoming",
+            br#"
+            function Think()
+                local shots = GetBot():GetIncomingTrackingProjectiles()
+                assert(#shots == 1, "expected 1 orb missile, got " .. #shots)
+                local shot = shots[1]
+                assert(shot.is_attack == true, "orb attack must report is_attack == true")
+                assert(shot.is_dodgeable == true, "orb attack must be dodgeable")
+                assert(shot.ability ~= nil, "visible orb attack must report orb ability handle")
+                assert(shot.ability:GetName() == "drow_ranger_frost_arrows",
+                    "unexpected orb ability: " .. tostring(shot.ability:GetName()))
+            end
+            "#,
+        )
+        .expect("orb script");
+    support::assert_ran_clean(&orb_bot.think(&sessions[1]).expect("orb think"));
+
+    // Stop Drow and let the Frost Arrow finish landing before firing a plain attack.
+    let stop_after_orb = support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Move {
+            target: NavTarget::None,
+        }),
+    );
+    step(&mut local, &mut sessions, &[&[stop_after_orb], &[]]);
+    for _ in 0..45 {
+        step(&mut local, &mut sessions, &[&[], &[]]);
+    }
+    assert!(
+        sessions[1].current().expect("view").projectiles.is_empty(),
+        "control: orb missile cleared before plain attack"
+    );
+
+    // 2. Plain attack from Drow Ranger: is_attack == true, ability == nil.
+    let dire_target = seen_unit(&sessions[0], 1);
+    let plain_attack = support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Attack {
+            target: AttackTarget::Unit(dire_target),
+        }),
+    );
+    step(&mut local, &mut sessions, &[&[plain_attack], &[]]);
+    wait_missile(&mut local, &mut sessions, 1);
+
+    let mut plain_bot =
+        support::default_team(Team::Dire, SlotId::of::<1>(), HeroId::VENGEFUL_SPIRIT);
+    plain_bot
+        .add_script(
+            SlotId::of::<1>(),
+            ScriptKind::Takeover,
+            "plain_incoming",
+            br#"
+            function Think()
+                local shots = GetBot():GetIncomingTrackingProjectiles()
+                assert(#shots >= 1, "expected plain attack missile")
+                local shot = shots[1]
+                assert(shot.is_attack == true, "plain attack must report is_attack == true")
+                assert(shot.is_dodgeable == true, "plain attack must be dodgeable")
+                assert(shot.ability == nil, "plain attack must report ability == nil")
+            end
+            "#,
+        )
+        .expect("plain script");
+    support::assert_ran_clean(&plain_bot.think(&sessions[1]).expect("plain think"));
+
+    // 3. Spell projectile (Vengeful Spirit Magic Missile): is_attack == false.
+    let rad_from_dire = seen_unit(&sessions[1], 0);
+    let cast_spell = support::issue(
+        &mut sessions[1],
+        IssuedOrder::hero(Order::Cast {
+            slot: AbilitySlot::of::<0>(),
+            target: Target::Unit(rad_from_dire),
+        }),
+    );
+    step(&mut local, &mut sessions, &[&[], &[cast_spell]]);
+    wait_missile(&mut local, &mut sessions, 0);
+
+    let mut spell_bot =
+        support::default_team(Team::Radiant, SlotId::of::<0>(), HeroId::DROW_RANGER);
+    spell_bot
+        .add_script(
+            SlotId::of::<0>(),
+            ScriptKind::Takeover,
+            "spell_incoming",
+            br#"
+            function Think()
+                local shots = GetBot():GetIncomingTrackingProjectiles()
+                assert(#shots >= 1, "expected spell missile")
+                local shot = shots[1]
+                assert(shot.is_attack == false, "spell missile must report is_attack == false")
+                assert(shot.is_dodgeable == true, "Magic Missile is dodgeable")
+                assert(shot.ability ~= nil and shot.ability:GetName() == "vengefulspirit_magic_missile",
+                    "unexpected spell ability: " .. tostring(shot.ability and shot.ability:GetName()))
+            end
+            "#,
+        )
+        .expect("spell script");
+    support::assert_ran_clean(&spell_bot.think(&sessions[0]).expect("spell think"));
+}

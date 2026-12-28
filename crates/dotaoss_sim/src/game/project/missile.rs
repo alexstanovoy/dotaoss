@@ -49,15 +49,24 @@ impl World {
         }
         let ability = |id| Some(Inflictor::Ability(id));
         let facts = if let Some(missile) = self.projectile.get(entity) {
+            let orb = if missile.striker.is_some() {
+                missile.effect.orb_ability().map(Inflictor::Ability)
+            } else {
+                None
+            };
+            let inflictor = if missile.striker.is_some() {
+                orb
+            } else {
+                missile.inflictor
+            };
+            // An attack carrying an orb replaces the unit's default attack missile particle
+            // with the orb's particle, keeping `inflictor` and `model` mutually exclusive.
+            let model = if orb.is_some() { None } else { missile.model };
             (
-                if missile.striker.is_some() {
-                    None
-                } else {
-                    missile.inflictor
-                },
+                inflictor,
                 missile.source,
                 Some(missile.target),
-                missile.model,
+                model,
                 missile.striker.is_some(),
             )
         } else if let Some(flight) = self.linear_flight.get(entity) {

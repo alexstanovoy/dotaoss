@@ -84,7 +84,6 @@ fn missiles_told(
 }
 
 #[test]
-#[ignore = "pv3 RED: the missile of an attack that carries an orb does not name the orb (live: the missile of a Searing Arrow, a Glaive of Wisdom and an Arcane Orb wear particles of their own; dotaoss: inflictor None for all three)"]
 fn the_missile_of_an_orb_attack_names_its_orb() {
     let told = [
         (HeroId::CLINKZ, Ab::SEARING_ARROWS),
@@ -113,6 +112,103 @@ fn the_missile_of_an_orb_attack_names_its_orb() {
     });
     for (missile, orb) in told {
         assert_eq!(missile, orb);
+    }
+}
+
+#[test]
+fn orb_attack_missiles_project_inflictor_for_manual_and_autocast_with_replay_parity() {
+    use dotaoss_proto::ItemId;
+
+    let observe_in_flight =
+        |s: &mut TestServer, viewer: SeatHandle, thrower: SeatHandle, wanted: Option<Inflictor>| {
+            let src = s.entity_of(viewer, thrower).expect("thrower visible");
+            let mut saw: Option<(Option<Inflictor>, bool)> = None;
+            for _ in 0..45 {
+                if let Some(shot) = s
+                    .view_of(viewer)
+                    .projectiles
+                    .iter()
+                    .find(|p| p.source == Some(src) && p.inflictor == wanted)
+                {
+                    saw = Some((shot.inflictor, shot.model.is_some()));
+                    break;
+                }
+                s.advance(s.ticks_to_dur(Ticks::new(1)));
+            }
+            saw
+        };
+
+    for (hero, orb) in [
+        (HeroId::ANCIENT_APPARITION, Ab::CHILLING_TOUCH),
+        (HeroId::DROW_RANGER, Ab::FROST_ARROWS),
+        (HeroId::SILENCER, Ab::GLAIVES_OF_WISDOM),
+        (HeroId::JAKIRO, Ab::LIQUID_FIRE),
+    ] {
+        let (mut s, [archer, foe]) = TestServer::arena([
+            Seat::rad(hero).level(7).at(ARENA_WEST).learn(orb, 4),
+            Seat::dire(HeroId::AXE)
+                .level(18)
+                .east(480)
+                .item(ItemId::HEART)
+                .item(ItemId::HEART),
+        ])
+        .passive()
+        .with_replay_parity()
+        .build();
+        s.advance(100.ms());
+        let replay_mark = s.checkpoint();
+        let want_orb = Some(Inflictor::Ability(orb));
+
+        // 1. Plain attack (autocast off): inflictor None, default attack model Some(..).
+        let plain_mark = s.checkpoint();
+        s.hero(archer).attack(foe);
+        let plain_view = observe_in_flight(&mut s, archer, archer, None)
+            .expect("plain attack missile visible in ProjectileView");
+        s.hero(archer).stop();
+        s.advance(600.ms());
+        assert_eq!(plain_view, (None, true), "{hero:?} plain attack view");
+        let plain_events = missiles_told(&s, archer, plain_mark, archer);
+        assert!(
+            !plain_events.is_empty() && plain_events.iter().all(|inf| inf.is_none()),
+            "{hero:?} plain attack events must carry inflictor None: {plain_events:?}"
+        );
+
+        // 2. Manual single-cast orb attack: ProjectileView and ProjectileLaunched name the orb
+        // with model None (orb particle replaces the hero's default attack missile).
+        s.hero(archer).refresh_hero(true, true);
+        s.advance(100.ms());
+        let manual_mark = s.checkpoint();
+        s.hero(archer).cast_on(orb, foe);
+        let manual_view = observe_in_flight(&mut s, archer, archer, want_orb)
+            .expect("manual orb missile visible in ProjectileView");
+        s.hero(archer).stop();
+        s.advance(600.ms());
+        assert_eq!(manual_view, (want_orb, false), "{hero:?} manual orb view");
+        let manual_events = missiles_told(&s, archer, manual_mark, archer);
+        assert!(
+            manual_events.contains(&want_orb),
+            "{hero:?} manual orb launch event must name {orb:?}: {manual_events:?}"
+        );
+
+        // 3. Autocast orb attack: toggling autocast and issuing a normal attack order projects
+        // the same orb inflictor in both ProjectileView and ProjectileLaunched.
+        s.hero(archer).refresh_hero(true, true);
+        s.advance(100.ms());
+        let auto_mark = s.checkpoint();
+        s.hero(archer).toggle_auto(orb).attack(foe);
+        let auto_view = observe_in_flight(&mut s, archer, archer, want_orb)
+            .expect("autocast orb missile visible in ProjectileView");
+        s.hero(archer).stop();
+        s.advance(600.ms());
+        assert_eq!(auto_view, (want_orb, false), "{hero:?} autocast orb view");
+        let auto_events = missiles_told(&s, archer, auto_mark, archer);
+        assert!(
+            auto_events.contains(&want_orb),
+            "{hero:?} autocast orb launch event must name {orb:?}: {auto_events:?}"
+        );
+
+        // 4. Full live vs replay parity across every tick, ProjectileView, and event.
+        s.assert_all_replay_parity_since(replay_mark);
     }
 }
 
