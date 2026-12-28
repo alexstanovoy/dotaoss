@@ -351,11 +351,7 @@ impl World {
         let carriers: Vec<Entity> = self
             .entities
             .iter()
-            .filter(|&e| {
-                self.alive(e)
-                    && !self.wears_illusion(e)
-                    && self.carried_level(e, Ab::SCARAB_METABOLISM) > 0
-            })
+            .filter(|&e| self.alive(e) && self.carried_level(e, Ab::SCARAB_METABOLISM) > 0)
             .collect();
         for unit in carriers {
             let broken = !self.passive_active(unit, Ab::SCARAB_METABOLISM);

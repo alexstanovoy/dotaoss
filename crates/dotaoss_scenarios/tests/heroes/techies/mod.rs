@@ -1260,9 +1260,8 @@ fn techies_reactive_tazer_detonates_when_bearer_dies() {
 }
 
 /// Parity contract (code audit): Techies' Manta illusions inherit Mutually Assured Destruction
-/// bonus mana regen (`stats/mod.rs:4174` skips `wearer.illusion`).
+/// bonus mana regen.
 #[test]
-#[ignore = "pv3 RED: R4-052 Techies Manta illusion loses Mutually Assured Destruction mana regen (stats/mod.rs:4174)"]
 fn techies_manta_illusion_inherits_mad_mana_regen() {
     use dotaoss_proto::{HeroId, ItemId};
 

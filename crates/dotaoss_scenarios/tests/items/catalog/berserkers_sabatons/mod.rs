@@ -408,7 +408,6 @@ fn berserkers_sabatons_assembled_from_toggled_on_armlet_starts_toggled_off() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Manta illusions inherit phased movement from active Berserker's Sabatons (live act: illusion status.phased=false; dotaoss SOFT: status.Phased=true)"]
 fn berserkers_sabatons_manta_illusion_is_not_phased() {
     // Active Berserker's Sabatons grants phase movement to the hero, but Manta illusions spawned
     // while Sabatons is active do not inherit phased movement.

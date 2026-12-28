@@ -392,7 +392,6 @@ fn elder_titan_l10r_cleave_talent_is_not_breakable() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Momentum grants bonus armor from move speed to Elder Titan's Manta illusions (live act real 36.37, illusion 14.20; dotaoss illusion 36.37)"]
 fn elder_titan_manta_illusions_do_not_gain_momentum_armor() {
     // Live Dota 7029: Momentum's bonus armor from bonus move speed applies only to Elder Titan
     // himself, not to his Manta Style illusions.

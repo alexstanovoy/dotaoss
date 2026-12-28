@@ -7,9 +7,8 @@ use dotaoss_testkit::{DurationExt, Seat, TestServer, item};
 
 /// Live Dota 7.42a (`build 7029`): L10 Lion with Manta Style and Weighted Dice has base damage
 /// `89..=103` (spread `14` = base `6` + Weighted Dice `+8`), and its Manta illusion inherits the
-/// exact same `89..=103` spread (`14`). `dotaoss` strips `bonus_spread` from illusions (`6`).
+/// exact same `89..=103` spread (`14`).
 #[test]
-#[ignore = "pv3 RED: Manta illusions drop Weighted Dice's +8 max attack damage: live illusion damage spread is 14 (89..103), dotaoss illusion spread is 6 (89..95)"]
 fn weighted_dice_manta_illusion_inherits_bonus_max_damage() {
     let (mut s, [lion, _]) = TestServer::arena([
         Seat::rad(HeroId::LION)

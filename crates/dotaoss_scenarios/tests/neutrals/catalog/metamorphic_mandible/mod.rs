@@ -143,7 +143,6 @@ fn metamorphic_mandible_active_mr_ms_total_armor_duration_dispel_and_mute() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Metamorphic Mandible total_armor_pct multiplies negative total armor instead of reducing positive armor only, causing armor gain under Slardar Corrosive Haze (live act armor=-15.6833; dotaoss -9.68333)"]
 fn metamorphic_mandible_on_negative_armor_reduces_positive_armor_only() {
     // Live Dota 7029: Metamorphic Mandible's -30% armor reduces positive armor (base and positive
     // bonus armor), NEVER negative armor debuffs!
@@ -151,7 +150,6 @@ fn metamorphic_mandible_on_negative_armor_reduces_positive_armor_only() {
     // - Positive control (bare AM): 6.1667 * 0.70 = 4.3167.
     // - Under Slardar R3 Corrosive Haze (-20 armor -> -13.8333):
     //   Live reduces base armor by 30% (6.1667 * -0.30 = -1.85) -> -15.6833 armor!
-    //   dotaoss multiplies total armor -13.8333 * 0.70 = -9.6833 (GAINING +4.15 armor!).
     let (mut s, [am, slardar]) = TestServer::arena([
         Seat::rad(HeroId::ANTIMAGE).level(1).at(ARENA_WEST).neutral(
             2,

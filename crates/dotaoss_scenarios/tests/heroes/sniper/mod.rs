@@ -1194,7 +1194,6 @@ fn sniper_headshot_knockback_distance_falls_off_with_range() {
 /// remains 950 under Silver Edge Break). Broken Sniper must attack an enemy 850u away without
 /// walking closer.
 #[test]
-#[ignore = "pv3 RED: Silver Edge Break wrongly strips Take Aim passive +400 attack range: broken Sniper at 850u stays at (13248,5000) live 7029 (pos_dist=0, unbroken control 0==0), dotaoss walks to (13552,5000)"]
 fn sniper_take_aim_passive_attack_range_survives_break() {
     let (mut s, [hero, foe]) = arena_facing([
         me().level(7)

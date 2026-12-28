@@ -456,10 +456,9 @@ fn nose_dive_landing_leaves_its_victim_where_he_stands() {
     s.observe(lion).pos.assert_eq(arena_east(500));
 }
 
-/// Parity contract (code audit): Viper's Manta illusions inherit Corrosive Skin's `+25%` passive Magic
-/// Resistance (`stats/mod.rs:1272` gates it on `!wearer.illusion`).
+/// Parity contract (code audit): Viper's Manta illusions inherit Corrosive Skin's `+25%` passive
+/// Magic Resistance.
 #[test]
-#[ignore = "pv3 RED: R4-047 Viper Manta illusion loses Corrosive Skin passive Magic Resistance (stats/mod.rs:1272)"]
 fn viper_manta_illusion_inherits_corrosive_skin_magic_resistance() {
     use dotaoss_proto::Fixed;
 

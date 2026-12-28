@@ -263,6 +263,8 @@ struct ActiveStats {
     /// Health and mana a second, in hundredths.
     regen: (i32, i32),
     armor: Fixed,
+    /// The points of armor taken off, which no percentage of all armor scales.
+    armor_cut: Fixed,
     base_armor_cut: Sum,
     total_armor_pct: Sum,
     illusion: bool,
@@ -332,13 +334,18 @@ pub(crate) fn forged_spirit_range(max_health: i32) -> Fixed {
 }
 
 impl ActiveStats {
+    fn add_armor(&mut self, armor: Fixed) {
+        self.armor += armor;
+        self.armor_cut += (-armor).max(Fixed::ZERO);
+    }
+
     fn add_delta(&mut self, delta: StatDelta) {
         let armor = if self.illusion {
             delta.armor_tenths.min(0)
         } else {
             delta.armor_tenths
         };
-        self.armor += Fixed::from_ratio(i32::from(armor), 10);
+        self.add_armor(Fixed::from_ratio(i32::from(armor), 10));
         let total_armor = if self.illusion {
             delta.total_armor_pct.min(0)
         } else {
@@ -478,7 +485,7 @@ impl ActiveStats {
         let grow_rank = (context.ability_rank)(AbilityId::TINY_GROW);
         if grow_rank > 0 {
             let rank = usize::from(grow_rank - 1);
-            self.armor += Fixed::from_int(GROW.bonus_armor.value.at(rank).int());
+            self.add_armor(Fixed::from_int(GROW.bonus_armor.value.at(rank).int()));
             self.pace_flat += GROW.move_speed.value.at(rank).int();
             self.attack_speed_pct += GROW.attack_speed_reduction.first().int();
         }
@@ -604,7 +611,7 @@ impl ActiveStats {
             } else {
                 100
             };
-            self.armor += Fixed::from_ratio(armor * share, 100_000);
+            self.add_armor(Fixed::from_ratio(armor * share, 100_000));
         }
         for (ability, resist) in [
             (AbilityId::COUNTERSPELL, &COUNTERSPELL.magic_resistance),
@@ -1007,7 +1014,7 @@ pub(crate) fn compute_derived_stats(
     if let Some(gained) = momentum {
         use dotaoss_core::heroes::elder_titan::data::ELDER_TITAN_MOMENTUM_V as MOMENTUM;
         let share = at_hero_level(MOMENTUM.armor_from_movespeed.value, level, learned);
-        active.armor += gained.mul_ratio(share, 100_000);
+        active.add_armor(gained.mul_ratio(share, 100_000));
         let share = MOMENTUM
             .attack_speed_from_movespeed
             .value
@@ -1026,8 +1033,14 @@ pub(crate) fn compute_derived_stats(
         carried.armor + Fixed::from_int(tal_armor)
     };
     let armor = base_armor + bonus_armor + active.armor;
-    let armor = (armor - base_armor * Fixed::from_ratio(active.base_armor_cut.0, 100))
-        .scale_pct((100 + active.total_armor_pct.0).max(0));
+    let armor = armor - base_armor * Fixed::from_ratio(active.base_armor_cut.0, 100);
+    let armor = if active.total_armor_pct.0 == 0 {
+        armor
+    } else {
+        let held = armor + active.armor_cut;
+        let factor = (100 + active.total_armor_pct.0).max(0);
+        held.min(Fixed::ZERO) + held.max(Fixed::ZERO).scale_pct(factor) - active.armor_cut
+    };
 
     // 2. Attack Speed & Attack Timings (Q16.16 matching `dotaoss_server`).
     let base_as = unit_def.map_or(rules::BASE_ATTACK_SPEED, |u| u.attack_speed);

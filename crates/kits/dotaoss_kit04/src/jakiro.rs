@@ -439,7 +439,9 @@ impl World {
     /// queues the delayed second attack projectile. What the innate takes off the damage of both
     /// is in his stats.
     pub fn trigger_double_trouble(&mut self, attacker: Entity, target: Entity) {
-        if self.carried_level(attacker, Ab::DOUBLE_TROUBLE) == 0 || self.wears_illusion(attacker) {
+        if self.carried_level(attacker, Ab::DOUBLE_TROUBLE) == 0
+            || !self.passive_active(attacker, Ab::DOUBLE_TROUBLE)
+        {
             return;
         }
         let delay = self

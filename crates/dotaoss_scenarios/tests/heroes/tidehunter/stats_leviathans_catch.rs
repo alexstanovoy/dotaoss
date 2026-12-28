@@ -105,10 +105,9 @@ fn tidehunter_exact_fractional_growth_at_l11_and_l21() {
     s.observe(tide).attack_damage.assert_eq(127);
 }
 
-/// Parity contract (code audit): Tidehunter's Manta illusions inherit Leviathan's Catch bonus max HP and attack range
-/// (`stats/fold.rs:573` gates `TIDEHUNTER_LEVIATHANS_CATCH` on `!wearer.illusion`).
+/// Parity contract (code audit): Tidehunter's Manta illusions inherit Leviathan's Catch bonus max
+/// HP and attack range.
 #[test]
-#[ignore = "pv3 RED: R4-053 Tidehunter Manta illusion loses Leviathan's Catch bonus HP and range (stats/fold.rs:573)"]
 fn tidehunter_manta_illusion_inherits_leviathans_catch_hp_and_range() {
     use dotaoss_proto::ItemId;
 

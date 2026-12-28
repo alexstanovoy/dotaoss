@@ -82,7 +82,6 @@ fn possessed_mask_flat_7_hp_heal_on_heroes_creeps_barrier_and_break_invariance()
 }
 
 #[test]
-#[ignore = "pv3 RED: Manta illusions do not inherit Possessed Mask flat +7 HP heal: live 4-hit hp_delta=36, Rust 9"]
 fn possessed_mask_heals_manta_illusions() {
     // Live Dota 7029: Manta illusions inherit Possessed Mask's flat 7 HP lifesteal per attack
     // (4 hits = +28 HP + ~2s regen).

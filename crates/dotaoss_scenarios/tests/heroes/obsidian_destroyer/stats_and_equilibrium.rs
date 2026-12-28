@@ -133,10 +133,9 @@ fn od_equilibrium_innate_level_is_1_at_spawn() {
     s.observe(od).ability(Ab::EQUILIBRIUM).level.assert_eq(1);
 }
 
-/// Parity contract (code audit): Outworld Destroyer's Manta illusions inherit the L15L Equilibrium `+0.8%`
-/// current-mana-as-MS talent (`stats/mod.rs:2182` gates it on `!wearer.illusion`).
+/// Parity contract (code audit): Outworld Destroyer's Manta illusions inherit the L15L Equilibrium
+/// `+0.8%` current-mana-as-MS talent.
 #[test]
-#[ignore = "pv3 RED: R4-050 Outworld Destroyer Manta illusion loses Equilibrium L15L mana-as-MS bonus (stats/mod.rs:2182)"]
 fn od_manta_illusion_inherits_equilibrium_l15l_mana_as_ms() {
     use dotaoss_proto::ItemId;
 

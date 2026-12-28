@@ -18,8 +18,8 @@ use super::super::grenade::grenade_of;
 use super::flags::{apply_presence_flags, apply_states, banish_out_of_world, hide_body};
 use super::speed::scaled;
 use super::{
-    BatPlan, StatCurve, StatsCx, Sums, Wearer, add_magic_resist_pct, held_elapsed, kept,
-    let_more_magic_through, scale_restoration, scaled_bp,
+    BatPlan, StatCurve, StatsCx, Sums, Wearer, add_flat_armor, add_magic_resist_pct, held_elapsed,
+    kept, let_more_magic_through, scale_restoration, scaled_bp,
 };
 
 #[allow(clippy::too_many_arguments)]
@@ -234,7 +234,7 @@ fn fold_modifier(
                 delta.heal_amp_pct = 0;
             }
             if let Some(armor) = super::super::vengefulspirit::stolen_armor(held, modifiers) {
-                now.armor += kept(wearer.illusion, armor);
+                add_flat_armor(now, sums, wearer.illusion, armor);
             }
             if dotaoss_core::amplifies_heals_alone(effect) {
                 sums.add_heal_amp(i32::from(std::mem::take(&mut delta.heal_amp_pct)));
@@ -290,7 +290,8 @@ fn fold_modifier(
                         .with_stacks(stacks)
                         .with_kept(each.as_slice());
                     scaled.armor_tenths = 0;
-                    now.armor += crate::game::World::effect_stat(effect, &laying).armor;
+                    let armor = crate::game::World::effect_stat(effect, &laying).armor;
+                    add_flat_armor(now, sums, wearer.illusion, armor);
                 }
                 if effect == EffectId::BRISTLEBACK_VISCOUS_NASAL_GOO && stacks > 0 {
                     scaled.armor_tenths =
@@ -358,9 +359,8 @@ fn fold_modifier(
             ..
         } => {
             now.blind = now.blind.or(Odds::percent(miss_pct));
-            if armor_reduction > 0 {
-                now.armor -= Fixed::from_int(i32::from(armor_reduction));
-            }
+            let armor = Fixed::from_int(i32::from(armor_reduction));
+            add_flat_armor(now, sums, wearer.illusion, -armor);
         }
         ModifierKind::CloakAndDagger {
             faded: true,
@@ -425,9 +425,11 @@ fn fold_modifier(
             sums.pace
                 .change(-grenade_of(held.inflictor).map_or(0, |spec| spec.slow_pct));
         }
-        ModifierKind::BonusArmor { armor, .. } => now.armor += kept(wearer.illusion, armor),
+        ModifierKind::BonusArmor { armor, .. } => {
+            add_flat_armor(now, sums, wearer.illusion, armor);
+        }
         ModifierKind::ArmorBroken { armor, magic_pct } => {
-            now.armor -= armor;
+            add_flat_armor(now, sums, wearer.illusion, -armor);
             if magic_pct != 0 {
                 let_more_magic_through(now, magic_pct);
             }
@@ -497,7 +499,7 @@ fn fold_modifier(
             heal_reduction_pct, ..
         } => sums.hp_regen_amp_pct -= i32::from(heal_reduction_pct),
         ModifierKind::Guarded { armor, .. } => {
-            now.armor += kept(wearer.illusion, Fixed::from_int(armor));
+            add_flat_armor(now, sums, wearer.illusion, Fixed::from_int(armor));
         }
         ModifierKind::Inspired {
             magic_resist_pct, ..
@@ -561,7 +563,7 @@ fn fold_modifier(
             EffectId::CULLING_BLADE_PERMANENT => {
                 // Each kill keeps the armor it was worth, whatever rank the blade has now.
                 let tenths = i32::from(modifiers.delta(held).armor_tenths);
-                now.armor += kept(wearer.illusion, Fixed::from_ratio(tenths, 10));
+                add_flat_armor(now, sums, wearer.illusion, Fixed::from_ratio(tenths, 10));
             }
             EffectId::DUEL_DAMAGE_BOOST => {
                 sums.bonus_damage += count.min(i32::MAX as u32) as i32;
@@ -570,15 +572,15 @@ fn fold_modifier(
                 let per = ALCHEMIST_GOBLINS_GREED_V.scepter_bonus_damage.first().int();
                 sums.bonus_damage += per.saturating_mul(count.min(100) as i32);
             }
-            EffectId::TIDEHUNTER_LEVIATHANS_CATCH if !wearer.illusion => {
+            EffectId::TIDEHUNTER_LEVIATHANS_CATCH => {
                 let (hp, range, _) = dotaoss_core::leviathans_catch_bonuses(count);
                 now.max_hp += Fixed::from_int(hp);
                 now.attack_range += Fixed::from_int(range);
             }
             EffectId::EYE_OF_THE_STORM_ARMOR => {
                 let stacks = i32::try_from(count).unwrap_or(i32::MAX);
-                now.armor -=
-                    Fixed::from_int(stacks.saturating_mul(rules::EYE_OF_THE_STORM_ARMOR_REDUCTION));
+                let armor = stacks.saturating_mul(rules::EYE_OF_THE_STORM_ARMOR_REDUCTION);
+                add_flat_armor(now, sums, wearer.illusion, -Fixed::from_int(armor));
             }
             _ => {}
         },
@@ -660,11 +662,9 @@ fn fold_modifier(
         } => {
             if let Some(def) = item_def(item) {
                 sums.bonus_damage += def.value_int("unholy_bonus_damage");
-                now.armor += kept(
-                    wearer.illusion,
-                    dotaoss_core::unholy_strength_bonus_armor(item, ramp_ticks),
-                );
-                if item == dotaoss_proto::ItemId::BERSERKERS_SABATONS {
+                let armor = dotaoss_core::unholy_strength_bonus_armor(item, ramp_ticks);
+                add_flat_armor(now, sums, wearer.illusion, armor);
+                if item == dotaoss_proto::ItemId::BERSERKERS_SABATONS && !wearer.illusion {
                     now.phased = true;
                     if !wearer.ranged && now.turn_rate > 0 {
                         now.turn_rate = rules::TOWER_TURN_RATE_BRADS;
@@ -674,7 +674,7 @@ fn fold_modifier(
                     } else {
                         "phase_movement_speed"
                     };
-                    sums.pace.change(kept(wearer.illusion, def.value_int(key)));
+                    sums.pace.change(def.value_int(key));
                 }
             }
         }
@@ -690,7 +690,8 @@ fn fold_modifier(
                     .move_speed
                     .max(Fixed::from_int(def.value_int("speed_base")));
                 now.damage += def.value_int("creep_bonus_damage");
-                now.armor += Fixed::from_int(def.value_int("creep_bonus_armor"));
+                let armor = Fixed::from_int(def.value_int("creep_bonus_armor"));
+                add_flat_armor(now, sums, wearer.illusion, armor);
                 now.hp_regen += Fixed::from_ratio(
                     def.value_int("creep_bonus_hp_regen"),
                     rules::TICKS_PER_SECOND as i32,
@@ -724,7 +725,8 @@ fn fold_modifier(
                 let_more_magic_through(now, i32::from(magic_resist_pct) * s);
             }
             if armor_shred > 0 {
-                now.armor -= Fixed::from_int(i32::from(armor_shred) * s);
+                let armor = Fixed::from_int(i32::from(armor_shred) * s);
+                add_flat_armor(now, sums, wearer.illusion, -armor);
             }
         }
         ModifierKind::ViperNethertoxin { attack_slow, .. } => {
@@ -1033,7 +1035,8 @@ fn add_buff(
             scale_restoration(now.outgoing_heal_bp, out_heal * rules::NOMINAL_BP / 100);
     }
     sums.outgoing_attack_pct += of(Stat::OutgoingAttackPct);
-    now.armor += kept(wearer.illusion, Fixed::from_int(of(Stat::Armor)));
+    let armor = Fixed::from_int(of(Stat::Armor));
+    add_flat_armor(now, sums, wearer.illusion, armor);
     let base_change = kept(
         wearer.illusion,
         wearer.base_armor * i64::from(of(Stat::BaseArmorPct)) / 100,
@@ -1127,10 +1130,8 @@ fn add_stat_delta(
     }
     sums.damage_bp += delta.damage_bp;
     if delta.armor_tenths != 0 {
-        now.armor += kept(
-            wearer.illusion,
-            Fixed::from_ratio(i32::from(delta.armor_tenths), 10),
-        );
+        let armor = Fixed::from_ratio(i32::from(delta.armor_tenths), 10);
+        add_flat_armor(now, sums, wearer.illusion, armor);
     }
     if delta.total_armor_pct != 0 {
         sums.total_armor_pct += kept(wearer.illusion, i32::from(delta.total_armor_pct));

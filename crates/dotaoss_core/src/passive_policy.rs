@@ -37,6 +37,15 @@ const fn under_break(ability: AbilityId, breakable: bool, proof: &'static str) -
     }
 }
 
+const fn off_illusions(ability: AbilityId, proof: &'static str) -> PassiveOverride {
+    PassiveOverride {
+        ability,
+        breakable: None,
+        illusion: Some(IllusionPolicy::Disabled),
+        proof,
+    }
+}
+
 pub const PASSIVE_OVERRIDES: &[PassiveOverride] = &[
     under_break(
         AbilityId::PACK_HUNTER,
@@ -92,6 +101,14 @@ pub const PASSIVE_OVERRIDES: &[PassiveOverride] = &[
         AbilityId::CURSE_OF_THE_FOREST,
         true,
         "curse_of_the_forest_shard_hero_treant_timeline_dispel_bkb_and_break",
+    ),
+    off_illusions(
+        AbilityId::MOMENTUM,
+        "elder_titan_manta_illusions_do_not_gain_momentum_armor",
+    ),
+    off_illusions(
+        AbilityId::COUNTERSPELL,
+        "counterspell_passive_magic_resistance_is_not_inherited_by_manta_illusion",
     ),
 ];
 

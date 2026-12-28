@@ -1135,6 +1135,32 @@ fn a_storm_and_a_shards_smoke_take_armor() {
     assert_eq!(own - smoke(true), Fixed::from_int(5));
 }
 
+/// Dota 7.42a: 6.17 less 20 comes to -15.68 with a Metamorphic Mandible on, not to -9.68.
+#[test]
+fn a_share_of_all_armor_is_not_taken_of_what_is_taken_off() {
+    let storm = StatModifier {
+        name: "modifier_razor_eye_of_the_storm_armor",
+        stacks: 40,
+        ..StatModifier::default()
+    };
+    let mandible = StatModifier {
+        name: "modifier_metamorphic_mandible_active",
+        inflictor: dotaoss_core::item_by_key("item_metamorphic_mandible")
+            .map(dotaoss_proto::Inflictor::Item),
+        ..StatModifier::default()
+    };
+    let armor = |worn: &[StatModifier]| {
+        let inputs = StatInputs {
+            base_armor_s2: Some(10.0),
+            ..stat_inputs(HeroId::AXE.into())
+        };
+        compute_derived_stats(inputs, worn).armor
+    };
+    assert_eq!(armor(&[]), Fixed::from_int(10));
+    assert_eq!(armor(&[mandible]), Fixed::from_int(7));
+    assert_eq!(armor(&[mandible, storm]), Fixed::from_int(7 - 40));
+}
+
 #[test]
 fn a_mana_drain_slows_an_enemy_and_hastens_an_ally() {
     let speed = |of_an_enemy, mana| {

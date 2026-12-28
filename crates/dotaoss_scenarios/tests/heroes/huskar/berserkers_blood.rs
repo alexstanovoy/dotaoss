@@ -182,7 +182,6 @@ fn berserkers_blood_shard_cauterize_mr_cost_basic_dispel_3s_heal_and_bonus_per_d
 }
 
 #[test]
-#[ignore = "pv3 RED: Berserker's Blood skips illusions (!wearer.illusion), denying low-HP Manta illusions its HP regen and attack speed: live 120 HP over 2s and 175..195 attack dmg over 3s, dotaoss 16 HP and 65 dmg"]
 fn berserkers_blood_manta_illusion_gains_attack_speed_and_regen_at_low_hp() {
     // Live Dota 7029: Huskar's Manta illusions inherit Berserker's Blood attack speed and HP
     // regeneration as their HP drops (though not its bonus magic resistance).

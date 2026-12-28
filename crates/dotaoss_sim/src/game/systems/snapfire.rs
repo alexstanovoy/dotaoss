@@ -85,7 +85,8 @@ impl HitCx<'_> {
         );
         if cuts {
             let cut = Fixed::from_ratio(-i32::from(armor_tenths), 10);
-            apply_hit_armor_cut(stat, self.stats, blow.target, cut);
+            let on_it = self.modifiers.get(blow.target);
+            apply_hit_armor_cut(stat, self.stats, on_it, blow.target, cut);
         }
     }
 }

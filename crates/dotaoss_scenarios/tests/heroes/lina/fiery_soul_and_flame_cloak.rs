@@ -271,7 +271,6 @@ fn lina_scepter_flame_cloak_immediate_does_not_cancel_tp_scroll() {
 /// Live Dota 7029: Break stops Lina from gaining new Fiery Soul stacks, while already-accumulated
 /// stacks keep their full movement speed and attack speed while Broken.
 #[test]
-#[ignore = "pv3 RED: Fiery Soul uses BreakPolicy::SuppressEffect, stripping existing stacks under Break instead of only blocking new stacks (live act 297.25 MS; dotaoss SOFT 290)"]
 fn lina_fiery_soul_existing_stacks_persist_under_break() {
     let (mut s, [lina, _foe]) = TestServer::arena([
         Seat::rad(HeroId::LINA)

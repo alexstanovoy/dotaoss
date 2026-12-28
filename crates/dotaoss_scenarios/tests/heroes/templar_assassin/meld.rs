@@ -3,7 +3,7 @@
 use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot, Team};
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::{fx, ta_passive_vs_lion};
@@ -292,4 +292,45 @@ fn melded_attack_reports_base_blow_as_attack_and_bonus_as_meld() {
             "total Melded blow (base + R4 Meld bonus)",
             320..=365,
         ));
+}
+
+/// An illusion has no flat armor to lose: a Melded strike on one lands through all it has.
+#[test]
+fn meld_strike_on_an_illusion_goes_through_its_whole_armor() {
+    let (mut s, [ta, lion]) = TestServer::arena([
+        Seat::rad(HeroId::TEMPLAR_ASSASSIN)
+            .level(7)
+            .learn(Ab::MELD, 4),
+        Seat::dire(HeroId::LION)
+            .east(400)
+            .level(25)
+            .items([ItemId::MANTA, ItemId::HEART]),
+    ])
+    .passive()
+    .build();
+    s.hero(lion).use_item(ItemId::MANTA).until_cast();
+    s.advance(200.ms());
+    let illusion = s.illusion(lion, 0);
+    s.unit(illusion).at(arena_east(130)).hold();
+    s.advance(100.ms());
+
+    // A Manta illusion takes 300 %, and `1 / (1 + 0.06 * armor)` of it goes through.
+    let armor = s.unit_view(illusion).armor;
+    let whole = i64::from(Fixed::from_int(100).raw);
+    let through = |raw: i64| (3 * raw * whole / (whole + 6 * i64::from(armor.raw))) as i32;
+    s.hero(ta).cast(Ab::MELD).until_cast();
+    let blow = s.checkpoint();
+    s.hero(ta).attack(illusion).until_damage_on(illusion);
+    s.hero(ta).stop();
+    s.observe_damage_since(blow, illusion)
+        .total()
+        .assert_in(Interval::data(
+            "71..=75 and 200 of R4 Meld through the armor the illusion shows",
+            through(71 + 200) - 3..=through(75 + 200) + 3,
+        ));
+    assert_eq!(
+        s.unit_view(illusion).armor,
+        armor,
+        "Meld takes no armor off it"
+    );
 }

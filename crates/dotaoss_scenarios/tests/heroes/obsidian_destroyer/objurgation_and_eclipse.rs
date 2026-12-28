@@ -375,10 +375,9 @@ fn od_scepter_objurgation_is_blocked_by_break() {
         .assert_false();
 }
 
-/// Parity contract (code audit): Outworld Destroyer's Manta illusions inherit Objurgation's passive `+320`
-/// max mana (`stats/mod.rs:2155` gates it on `!wearer.illusion`).
+/// Parity contract (code audit): Outworld Destroyer's Manta illusions inherit Objurgation's passive
+/// `+320` max mana.
 #[test]
-#[ignore = "pv3 RED: R4-049 Outworld Destroyer Manta illusion loses Objurgation passive max mana (stats/mod.rs:2155)"]
 fn od_manta_illusion_inherits_objurgation_passive_max_mana() {
     let (mut s, [od, _foe]) = TestServer::arena([
         Seat::rad(HeroId::OBSIDIAN_DESTROYER)

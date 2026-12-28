@@ -64,7 +64,7 @@ use dotaoss_core::{
     Odds, Regen, Stat, StatTalent, Talent, UnitDef, agility_armor, agility_attack_speed, cut_rate,
     fixed, item_def, rules, scaled_primary_damage, soul_damage, stat_talent,
 };
-use dotaoss_proto::{AbilityId, Attributes, EffectId, Fixed, ItemId, TalentSlot};
+use dotaoss_proto::{AbilityId, Attributes, EffectId, Fixed, Inflictor, ItemId, TalentSlot};
 
 use super::cadence::{beats, period_of};
 use crate::game::{
@@ -514,6 +514,11 @@ impl<'a, 'data> Derivation<'a, 'data> {
             .then(|| usize::from(slot.level - 1))
     }
 
+    /// Whether it has Tiny's Insurmountable, whose slow resistance goes for slows of attack speed too.
+    fn is_insurmountable(&self) -> bool {
+        self.active_rank(AbilityId::TINY_INSURMOUNTABLE).is_some()
+    }
+
     /// The seat whose consumed upgrades this body carries: its own, or its main hero's.
     fn upgrade_seat(&self) -> Option<&'a crate::game::Seat> {
         let role = self.cx.hero_body_role.get(self.entity);
@@ -572,11 +577,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
         if self.sums.zero_vision {
             self.now.vision = Fixed::ZERO;
         }
-        if self.cx.destroyed_towers > 0
-            && !self.intermediate.wearer.broken
-            && !self.intermediate.wearer.illusion
-            && self.ranks.learned(AbilityId::OBLIVION_SAVANT).is_some()
-        {
+        if self.cx.destroyed_towers > 0 && self.active_rank(AbilityId::OBLIVION_SAVANT).is_some() {
             let rate = PUGNA_OBLIVION_SAVANT_V.tower_scale.at(0);
             self.now.spell_amp_bonus_bp = i32::from(self.cx.destroyed_towers) * (rate.0 / 10);
         }
@@ -854,7 +855,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 now.attributes.intelligence += Fixed::from_int(v);
             }
             StatTalent::AllStats(v) => now.attributes += Attributes::all(v),
-            StatTalent::Armor(v) => now.armor += kept(illusion, Fixed::from_int(v)),
+            StatTalent::Armor(v) => add_flat_armor(now, sums, illusion, Fixed::from_int(v)),
             StatTalent::MovementSpeed(v) => now.move_speed += Fixed::from_int(v),
             StatTalent::AttackDamage(v) => sums.bonus_damage += v,
             StatTalent::AttackBaseDamage(v) => now.damage += kept(illusion, v),
@@ -1088,7 +1089,10 @@ impl<'a, 'data> Derivation<'a, 'data> {
             self.now.turn_rate = turn_rate as u16;
         }
         let (attribute_secondary_pct, attribute_damage_pct) =
-            attribute_scales(self.book, self.broken, self.illusion);
+            match self.active_rank(AbilityId::INTRINSIC_EDGE) {
+                Some(_) => intrinsic_edge(),
+                None => (100, 100),
+            };
         self.intermediate.strength_owed = floor_attributes(&mut self.now.attributes);
         from_attributes(&mut self.now, attribute_secondary_pct, attribute_damage_pct);
         if self.intermediate.attribute_shift_str != Fixed::ZERO {
@@ -1185,10 +1189,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
         {
             return;
         }
-        if !self.broken
-            && !self.illusion
-            && self.ranks.learned(AbilityId::TINY_INSURMOUNTABLE).is_some()
-        {
+        if self.is_insurmountable() {
             let str_int = self.now.attributes.strength.to_int().max(0);
             let add_slow_bp = (str_int
                 * TINY_INSURMOUNTABLE_V.str_to_slow_resist_pct.value.levels[0].int())
@@ -1234,18 +1235,14 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 self.now.armor_for_damage() - wearer.base_armor * i64::from(no_armor_pct) / 100,
             );
         }
-        // Sniper's Take Aim passive attack range bonus (breakable, inherited by illusions).
+        // Sniper's Take Aim passive attack range bonus.
         if wearer.ranged
-            && !wearer.broken
             && let Some(book) = self.book
-            && let Some(slot) = self.ranks.learned(AbilityId::TAKE_AIM)
+            && let Some(rank) = self.active_rank(AbilityId::TAKE_AIM)
         {
             self.now.attack_range += Fixed::from_int(
-                book.talented(
-                    rules::TAKE_AIM_PASSIVE_RANGE_VALUE,
-                    usize::from(slot.level - 1),
-                )
-                .trunc(),
+                book.talented(rules::TAKE_AIM_PASSIVE_RANGE_VALUE, rank)
+                    .trunc(),
             );
         }
     }
@@ -1268,13 +1265,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
         }
         let wearer = self.intermediate.wearer;
         // Viper's Corrosive Skin passive MR (+10/15/20/25%, ramped up to +50% in Nethertoxin).
-        if !wearer.broken
-            && !wearer.illusion
-            && let Some(cs_level) = self
-                .ranks
-                .learned(AbilityId::CORROSIVE_SKIN)
-                .map(|s| usize::from(s.level - 1))
-        {
+        if let Some(cs_level) = self.active_rank(AbilityId::CORROSIVE_SKIN) {
             let base_pct =
                 dotaoss_core::ability_rank_value(&rules::CORROSIVE_SKIN_MAGIC_RESIST, cs_level);
             let ramp = u32::from(rules::NETHERTOXIN_MAX_DURATION_TICKS).max(1);
@@ -1325,13 +1316,8 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 self.sums.damage_bp +=
                     book.lv_talented(&MARCI_BODYGUARD_V.bonus_damage, idx).0 / 10;
             }
-            if !wearer.broken
-                && !wearer.illusion
-                && let Some(slot) = self.ranks.learned(AbilityId::COUNTERSPELL)
-            {
-                let mr_pct = book
-                    .lv_talented(&CS_V.magic_resistance, usize::from(slot.level - 1))
-                    .trunc();
+            if let Some(rank) = self.active_rank(AbilityId::COUNTERSPELL) {
+                let mr_pct = book.lv_talented(&CS_V.magic_resistance, rank).trunc();
                 add_magic_resist_pct(&mut self.now, mr_pct, false);
             }
         }
@@ -1413,7 +1399,8 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 let lvl_milli = 500 * i32::from(wearer.hero_level);
                 let armor_base = book.lv_talented(&db.armor, 0).0 + lvl_milli;
                 let regen_base = book.lv_talented(&db.health_regen, 0).0 + lvl_milli;
-                self.now.armor += Fixed::from_ratio(armor_base * mult_pct, 100_000);
+                let armor = Fixed::from_ratio(armor_base * mult_pct, 100_000);
+                add_flat_armor(&mut self.now, &mut self.sums, wearer.illusion, armor);
                 self.intermediate.dragon_blood_regen_milli = regen_base * mult_pct / 100;
             }
         }
@@ -1430,13 +1417,10 @@ impl<'a, 'data> Derivation<'a, 'data> {
         }
         let wearer = self.intermediate.wearer;
         let mut berserkers_hp_regen_per_tick = Fixed::ZERO;
-        if !wearer.broken
-            && !wearer.illusion
-            && let Some(book) = self.book
-            && let Some(slot) = self.ranks.learned(AbilityId::BERSERKERS_BLOOD)
+        if let Some(book) = self.book
+            && let Some(idx) = self.active_rank(AbilityId::BERSERKERS_BLOOD)
             && self.now.max_hp > Fixed::ZERO
         {
-            let idx = usize::from(slot.level - 1);
             let hp_now = self
                 .cx
                 .health
@@ -1448,8 +1432,11 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 book.lv_talented(value, idx)
             });
             self.now.attack_speed += blood.attack_speed;
-            if blood.magic_resist_bp > 0 {
-                add_magic_resistance(&mut self.now, blood.magic_resist_bp, false);
+            // Dota 7.42a (build 7029): an illusion has the attack speed and the regeneration, and
+            // not the magic resistance, which is a bonus.
+            let resist_bp = kept(wearer.illusion, blood.magic_resist_bp);
+            if resist_bp > 0 {
+                add_magic_resistance(&mut self.now, resist_bp, false);
             }
             let max_regen_pct = book
                 .lv_talented(&BERSERKERS_BLOOD_V.maximum_health_regen, idx)
@@ -1552,8 +1539,8 @@ impl<'a, 'data> Derivation<'a, 'data> {
         if self.working.has(EffectId::GLACIER_HILLTOP) {
             self.now.glacier_high_ground = true;
         }
-        if !wearer.broken
-            && let Some(book) = self.book
+        // Break keeps Lina from new stacks and leaves her those she has.
+        if let Some(book) = self.book
             && let Some(slot) = self.ranks.learned(AbilityId::FIERY_SOUL)
             && let Some(stacks) = self
                 .working
@@ -1786,7 +1773,8 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 .count()
                 .min(6) as i32;
             if standing > 0 {
-                self.now.armor += Fixed::from_int(standing * 4);
+                let armor = Fixed::from_int(standing * 4);
+                add_flat_armor(&mut self.now, &mut self.sums, wearer.illusion, armor);
             }
         }
         // Axe's One Man Army innate: +50% of final total armor as bonus Strength while solo.
@@ -1844,7 +1832,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 // Dota 7.42a (build 7029): an illusion has the damage, which is base damage, and
                 // not the armor, which is a bonus.
                 let armor = Fixed::from_int(grow.bonus_armor.value.levels[idx].int());
-                self.now.armor += kept(wearer.illusion, armor);
+                add_flat_armor(&mut self.now, &mut self.sums, wearer.illusion, armor);
                 self.now.damage += grow.bonus_damage.value.levels[idx].int();
                 self.sums.attack_speed_pct += grow.attack_speed_reduction.value.levels[0].int();
                 self.now.move_speed += Fixed::from_int(grow.move_speed.value.levels[idx].int());
@@ -1865,7 +1853,8 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 }
             }
         }
-        self.now.armor -= effective_blight_armor_cut(self.working.iter());
+        let blight = effective_blight_armor_cut(self.working.iter());
+        add_flat_armor(&mut self.now, &mut self.sums, wearer.illusion, -blight);
         self.sums.pace.change_bp(-self.sums.laid_slow_bp);
         if let Some(march) = self.cx.march.get(self.entity) {
             let slow_bp = rules::lane_creep_out_of_lane_slow_bp(march.off_lane_ticks);
@@ -1873,9 +1862,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 self.sums.pace.change_bp(-slow_bp);
             }
         }
-        let resists_as_slow = !self.broken
-            && !self.illusion
-            && super::tiny::has_insurmountable_book(self.cx.abilities.get(self.entity));
+        let resists_as_slow = self.is_insurmountable();
         let laid_as_slow = if resists_as_slow {
             (i64::from(self.sums.laid_attack_slow)
                 * i64::from(
@@ -1973,9 +1960,11 @@ impl<'a, 'data> Derivation<'a, 'data> {
             }
         }
         self.intermediate.nyx_burrowed = self.working.has(EffectId::NYX_BURROW);
-        let scarab_multiplier =
-            (!self.broken && !self.illusion && self.working.has(EffectId::NYX_SCARAB_METABOLISM))
-                .then(|| scarab_metabolism_multiplier(self.book, self.intermediate.nyx_burrowed));
+        let scarab_multiplier = self
+            .working
+            .effect(EffectId::NYX_SCARAB_METABOLISM)
+            .any(|held| matches!(held.inflictor, Some(Inflictor::Ability(by)) if self.passive_active(by)))
+            .then(|| scarab_metabolism_multiplier(self.book, self.intermediate.nyx_burrowed));
         if let Some(mult) = scarab_multiplier {
             let base_ms = NYX_ASSASSIN_SCARAB_METABOLISM_V
                 .bonus_movement_speed
@@ -2029,9 +2018,8 @@ impl<'a, 'data> Derivation<'a, 'data> {
     fn apply_momentum_and_damage(&mut self) {
         let wearer = self.intermediate.wearer;
         // Elder Titan's Momentum innate: bonus armor (and L25L attack speed) from bonus MS.
-        if !self.broken
-            && let Some(book) = self.book
-            && self.ranks.learned(AbilityId::MOMENTUM).is_some()
+        if let Some(book) = self.book
+            && self.active_rank(AbilityId::MOMENTUM).is_some()
         {
             let data = &ELDER_TITAN_MOMENTUM_V;
             let bonus_ms = (self.now.shown_move_speed() - Fixed::from_int(self.kind.move_speed))
@@ -2100,7 +2088,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
             self.sums.bonus_damage += ((i64::from(cur_hp) * i64::from(pct_milli)) / 100_000) as i32;
         }
         // Jakiro's two heads share his attack, whatever is on it.
-        if !self.illusion && self.now.projectile_speed.is_some() {
+        if self.now.projectile_speed.is_some() {
             self.sums.outgoing_attack_pct -= super::jakiro::double_trouble_reduction_pct(
                 |ability| self.active_rank(ability),
                 self.levels + 1,
@@ -2151,16 +2139,12 @@ impl<'a, 'data> Derivation<'a, 'data> {
     }
 
     fn apply_max_mana_and_runes(&mut self) {
-        let wearer = self.intermediate.wearer;
         // Outworld Destroyer: Objurgation passive bonus max mana, Astral max-mana steals, L15L MS.
-        if !wearer.broken
-            && !wearer.illusion
-            && let Some(slot) = self.ranks.learned(AbilityId::OBJURGATION)
-        {
+        if let Some(rank) = self.active_rank(AbilityId::OBJURGATION) {
             let bonus_mana = OBSIDIAN_DESTROYER_OBJURGATION_V
                 .bonus_mana
                 .value
-                .talented_at_rank(usize::from(slot.level - 1), |_| false)
+                .talented_at_rank(rank, |_| false)
                 .trunc();
             self.now.max_mana += Fixed::from_int(bonus_mana);
         }
@@ -2180,10 +2164,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
                     (self.now.max_mana + Fixed::from_int(delta_mp)).max(Fixed::ZERO);
             }
         }
-        if !wearer.broken
-            && !wearer.illusion
-            && self.ranks.learned(AbilityId::EQUILIBRIUM).is_some()
-        {
+        if self.active_rank(AbilityId::EQUILIBRIUM).is_some() {
             let ms_milli = OBSIDIAN_DESTROYER_EQUILIBRIUM_V
                 .mana_as_ms
                 .value
@@ -2260,9 +2241,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
         }
         if self.kind.attack_speed > 0 {
             if self.sums.enemy_as_slow > Fixed::ZERO {
-                let resists_as_slow = !self.broken
-                    && !self.illusion
-                    && super::tiny::has_insurmountable_book(self.cx.abilities.get(self.entity));
+                let resists_as_slow = self.is_insurmountable();
                 let effective = if resists_as_slow {
                     scaled_bp(
                         self.sums.enemy_as_slow,
@@ -2281,11 +2260,12 @@ impl<'a, 'data> Derivation<'a, 'data> {
                     .max(Fixed::from_int(rules::MIN_ATTACK_SPEED));
             }
             self.now.attack_speed = settled_as;
-            self.now.armor += super::troll_warlord::battle_stance_armor(
+            let stance = super::troll_warlord::battle_stance_armor(
                 self.book,
                 self.now.attack_speed,
                 base_as,
             );
+            add_flat_armor(&mut self.now, &mut self.sums, self.illusion, stance);
         }
     }
 
@@ -2447,9 +2427,17 @@ impl<'a, 'data> Derivation<'a, 'data> {
 
     fn clamp_armor_and_rebase_pools(&mut self) {
         if self.sums.total_armor_pct != 0 {
+            // Dota 7.42a (build 7029): the share (Metamorphic Mandible's) is one of the armor a unit
+            // has, not of what is taken off it: 6.17 less 20 comes to -15.68.
+            let cut = i64::from(self.sums.armor_cut.raw) * Stats::ARMOR_SUBUNITS;
+            let held = self.now.armor_for_damage() + cut;
             let factor = (i64::from(self.sums.total_armor_pct) + 100).max(0);
-            self.now
-                .set_armor_for_damage(self.now.armor_for_damage().saturating_mul(factor) / 100);
+            let share = if held > 0 {
+                held.saturating_mul(factor) / 100
+            } else {
+                held
+            };
+            self.now.set_armor_for_damage(share - cut);
         }
         if let Some(floor) = self.now.min_armor {
             self.now.set_armor_for_damage(
@@ -2505,6 +2493,11 @@ impl<'a, 'data> Derivation<'a, 'data> {
     }
 
     fn settle_regeneration(&mut self) {
+        let mad_regen = self
+            .active_rank(AbilityId::MUTUALLY_ASSURED_DESTRUCTION)
+            .map_or(Fixed::ZERO, |_| {
+                mad_mana_regen(self.intermediate.wearer.hero_level, self.now.max_mana)
+            });
         let regen = &mut self.intermediate.regen;
         if self.sums.hp_regen_amp_pct != 0 && regen.hp > Fixed::ZERO {
             regen.hp = scaled(regen.hp, (100 + self.sums.hp_regen_amp_pct).max(0));
@@ -2516,7 +2509,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
         self.now.mana_regen = if self.working.has(EffectId::EMPOWERED_MANA_BREAK_DEBUFF) {
             Fixed::ZERO
         } else {
-            regen.mana + mad_mana_regen(&self.intermediate.wearer, self.book, self.now.max_mana)
+            regen.mana + mad_regen
         };
     }
 
@@ -3293,6 +3286,8 @@ struct Sums {
     attack_speed_pct: i32,
     /// Percentage modification to total armor (base + bonus), e.g. Metamorphic Mandible.
     total_armor_pct: i32,
+    /// The points of armor taken off, which no such percentage scales.
+    armor_cut: Fixed,
     /// Additive sum of incoming damage manipulation in basis points (illusion scaling applies on top).
     incoming_damage_bp: i32,
     zero_vision: bool,
@@ -3341,6 +3336,7 @@ impl Sums {
             bonus_spread: 0,
             attack_speed_pct: 0,
             total_armor_pct: 0,
+            armor_cut: Fixed::ZERO,
             incoming_damage_bp: 0,
             zero_vision: false,
             restoration_cut_bp: 0,
@@ -3459,8 +3455,8 @@ pub fn effective_blight_armor_cut<'a>(mods: impl Iterator<Item = &'a Modifier>) 
 
 /// The attack damage as Dota 7.42a (build 7029) works it out. A percentage of base damage (Empower,
 /// Howl) scales each roll of the base and no bonus; one of outgoing damage (Breathe Fire, Enfeeble)
-/// scales the roll with every bonus. An illusion deals its base damage and only the latter changes
-/// it.
+/// scales the roll with every bonus. An illusion deals its base damage, its greatest roll with what
+/// raises that alone (Weighted Dice), and only the latter changes it.
 ///
 /// More than all of the base damage can be taken off, and what is then below nothing comes off the
 /// bonuses; of such a base the greatest roll makes the least hit.
@@ -3480,12 +3476,12 @@ fn attack_damage(now: &mut Stats, sums: &Sums, illusion: bool) {
         + share(average, sums.outgoing_attack_pct * 100)
         + sums.bonus_damage
         + sums.bonus_spread / 2;
-    let (base_bp, bonus_least, bonus_most) = if illusion {
-        (0, 0, 0)
+    let (base_bp, bonus_least) = if illusion {
+        (0, 0)
     } else {
-        let most = sums.bonus_damage + sums.bonus_spread;
-        (sums.damage_bp, sums.bonus_damage, most)
+        (sums.damage_bp, sums.bonus_damage)
     };
+    let bonus_most = bonus_least + sums.bonus_spread;
     let keep = (100 + sums.outgoing_attack_pct).max(0);
     let outgoing = |damage: i32| (i64::from(damage) * i64::from(keep) / 100) as i32;
     let hit = |roll: i32, bonus: i32| outgoing(roll + share(roll, base_bp) + bonus);
@@ -3519,13 +3515,23 @@ struct Wearer {
 }
 
 /// A bonus as a unit keeps it: an illusion keeps none of a bonus of attack
-/// damage, armor or magic resistance, but every cut of them.
+/// damage or magic resistance, but every cut of them.
 fn kept<T: Ord + Default>(illusion: bool, bonus: T) -> T {
     if illusion {
         bonus.min(T::default())
     } else {
         bonus
     }
+}
+
+/// Adds to a unit's armor, or takes off it, so many points. An illusion has its base armor alone:
+/// no points raise or cut it, only shares do.
+fn add_flat_armor(now: &mut Stats, sums: &mut Sums, illusion: bool, armor: Fixed) {
+    if illusion {
+        return;
+    }
+    now.armor += armor;
+    sums.armor_cut += (-armor).max(Fixed::ZERO);
 }
 
 /// Adds what the inventory proper carries; its flat damage is a bonus, and
@@ -3604,7 +3610,7 @@ fn add_carried_combat(
     now.damage_to_creeps += kept(illusion, carried.damage_to_creeps);
     now.attack_speed += Fixed::from_int(carried.attack_speed);
     sums.attack_speed_pct += carried.attack_speed_pct;
-    now.armor += kept(illusion, carried.armor);
+    add_flat_armor(now, sums, illusion, carried.armor);
     sums.boots_speed = sums.boots_speed.max(Fixed::from_int(carried.move_speed));
     now.move_speed += Fixed::from_int(carried.lace_speed + carried.flat_move_speed);
     if night && carried.night_vision != 0 {
@@ -3616,7 +3622,7 @@ fn add_carried_combat(
     }
     now.evasion = carried.evasion;
     now.lifesteal_pct += carried.lifesteal_pct;
-    now.attack_heal += kept(illusion, carried.attack_heal);
+    now.attack_heal += carried.attack_heal;
     now.roll_count = now.roll_count.max(kept(illusion, carried.roll_count));
     sums.bonus_spread += carried.max_damage;
     now.spell_lifesteal_pct += carried.spell_lifesteal_pct;
@@ -3725,21 +3731,6 @@ pub fn scaled_bp(value: Fixed, bp: i32) -> Fixed {
     let raw = i64::from(value.raw) * i64::from(bp) / i64::from(rules::NOMINAL_BP);
     Fixed {
         raw: raw.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32,
-    }
-}
-
-fn attribute_scales(book: Option<&AbilityBook>, broken: bool, illusion: bool) -> (i32, i32) {
-    if !broken
-        && !illusion
-        && book.is_some_and(|book| {
-            book.slots
-                .iter()
-                .any(|s| s.id == dotaoss_proto::AbilityId::INTRINSIC_EDGE && s.level > 0)
-        })
-    {
-        intrinsic_edge()
-    } else {
-        (100, 100)
     }
 }
 
@@ -4179,22 +4170,12 @@ fn apply_warp_flare_range_cut(now: &mut Stats) {
     };
 }
 
-fn mad_mana_regen(wearer: &Wearer, book: Option<&AbilityBook>, max_mana: Fixed) -> Fixed {
-    if wearer.broken
-        || wearer.illusion
-        || !book.is_some_and(|book| {
-            book.slots.iter().any(|slot| {
-                slot.id == dotaoss_proto::AbilityId::MUTUALLY_ASSURED_DESTRUCTION && slot.level > 0
-            })
-        })
-    {
-        return Fixed::ZERO;
-    }
+fn mad_mana_regen(hero_level: u8, max_mana: Fixed) -> Fixed {
     let pct_milli = eval_hero_level_milli(
         TECHIES_MUTUALLY_ASSURED_DESTRUCTION_V
             .bonus_mana_as_mana_regen
             .value,
-        wearer.hero_level,
+        hero_level,
         None,
         false,
     );

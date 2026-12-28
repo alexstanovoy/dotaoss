@@ -890,9 +890,8 @@ fn helm_of_the_dominator_creep_auto_attacks_nearby_enemy_without_orders() {
 
 /// Parity contract (code audit): illusions ignore ALL flat `PHYSICAL_ARMOR_BONUS`
 /// modifiers — both positive AND negative (e.g. Desolator `-6`, Corrosive Haze `-20`), while still
-/// taking base-armor percentage modifiers (`stats/mod.rs:3520` `kept()` uses `bonus.min(0)`).
+/// taking base-armor percentage modifiers.
 #[test]
-#[ignore = "pv3 RED: R4-058 illusions take negative flat armor reductions because stats/mod.rs:3520 kept() uses bonus.min(0)"]
 fn illusions_ignore_negative_flat_armor_modifiers_as_well_as_positive() {
     use dotaoss_proto::AbilityId as Ab;
 

@@ -1435,7 +1435,6 @@ fn liquid_fire_l25l_pct_health_burn_keeps_fractional_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Jakiro Manta illusions do not inherit Double Trouble (live: reduced attack dmg and 2nd head launches; dotaoss: skips Double Trouble on illusions)"]
 fn jakiro_manta_illusions_inherit_double_trouble_second_attack() {
     let (mut s, [jak, foe]) = TestServer::arena([
         Seat::rad(HeroId::JAKIRO).level(15).item("item_manta"),

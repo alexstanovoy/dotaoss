@@ -682,10 +682,10 @@ impl ActiveStats {
                         .and_then(|def| def.on_attack)
                         .expect("catalogued attack debuff");
                     let potency = modifier.potency();
-                    self.armor -= hit.armor.mul_ratio(
+                    self.add_armor(-hit.armor.mul_ratio(
                         i32::from(potency.for_value(hit.armor_uses_potency).basis_points()),
                         rules::NOMINAL_BP,
-                    );
+                    ));
                     let attack_slow = hit.attack_slow_at(context.ranged, potency);
                     // Eye of Skadi alone takes a share of the attack speed.
                     let share = item == ItemId::SKADI;
@@ -911,11 +911,11 @@ impl ActiveStats {
         self.add_delta(stat.delta);
         self.attack_speed_fraction += stat.attack_speed;
         self.slow_resist = resist_both(self.slow_resist, stat.slow_resist_bp);
-        self.armor += if self.illusion {
+        self.add_armor(if self.illusion {
             stat.armor.min(Fixed::ZERO)
         } else {
             stat.armor
-        };
+        });
         self.pace_bonus_fraction += stat.pace.max(Fixed::ZERO);
         self.pace_slow_fraction += stat.pace.min(Fixed::ZERO);
         if stat.magic_resist_bp != 0 && (!self.illusion || stat.magic_resist_bp < 0) {
@@ -1111,7 +1111,10 @@ impl ActiveStats {
             }
             "modifier_neutral_upgrade" if modifier.self_cast => {
                 let steps = modifier.stacks.min(rules::NEUTRAL_UPGRADE_CAP as u32) as i32;
-                self.armor += Fixed::from_ratio(rules::NEUTRAL_UPGRADE_ARMOR_HALVES * steps, 2);
+                self.add_armor(Fixed::from_ratio(
+                    rules::NEUTRAL_UPGRADE_ARMOR_HALVES * steps,
+                    2,
+                ));
                 self.attack_speed += rules::NEUTRAL_UPGRADE_ATTACK_SPEED * steps;
             }
             "modifier_elder_titan_ancestral_spirit_buff"
@@ -1462,7 +1465,8 @@ impl ActiveStats {
             "modifier_hexxed" => self.pace_base = Some(100),
             "modifier_nevermore_presence" => {
                 let cut = |stat| value(stat, AbilityId::PRESENCE);
-                self.armor += Fixed::from_ratio(cut(&DARK_LORD.presence_armor_reduction).0, 1_000);
+                let armor = cut(&DARK_LORD.presence_armor_reduction).0;
+                self.add_armor(Fixed::from_ratio(armor, 1_000));
                 delta.magic_resist_pct =
                     cut(&DARK_LORD.presence_magic_resistance_reduction).int() as i16;
             }
@@ -1488,11 +1492,12 @@ impl ActiveStats {
                 self.ethereal_pct = self.ethereal_pct.max(-taken.unwrap_or(0));
             }
             "modifier_riki_smoke_screen" => {
-                self.armor -= Fixed::from_ratio(hero_level_value(&SMOKE.armor_reduction), 1_000);
+                let armor = hero_level_value(&SMOKE.armor_reduction);
+                self.add_armor(-Fixed::from_ratio(armor, 1_000));
             }
             "modifier_razor_eye_of_the_storm_armor" => {
                 let each = value(&EYE.armor_reduction, AbilityId::EYE_OF_THE_STORM).int();
-                self.armor -= Fixed::from_int(each * modifier.stacks.min(1_000) as i32);
+                self.add_armor(-Fixed::from_int(each * modifier.stacks.min(1_000) as i32));
             }
             // While he walks to the gate. No script holds the number.
             "modifier_underlord_portal_warp_channel" => self.pace_share = Some(25),

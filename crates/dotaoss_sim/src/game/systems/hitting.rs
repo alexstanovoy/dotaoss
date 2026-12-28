@@ -1549,7 +1549,8 @@ impl HitCx<'_> {
             modifiers,
         );
         let mut stat = stat;
-        apply_hit_armor_cut(&mut stat, stats, blow.target, cut);
+        let on_it = modifiers.get(blow.target);
+        apply_hit_armor_cut(&mut stat, stats, on_it, blow.target, cut);
         let tidebringer = self.prepare_tidebringer_hit(blow, &mut stat);
         (stat, attacker_amp, tidebringer)
     }
@@ -1702,6 +1703,7 @@ impl HitCx<'_> {
         apply_hit_armor_cut(
             stat,
             stats,
+            modifiers.get(blow.target),
             blow.target,
             Fixed::from_ratio(delta_tenths, 10),
         );
@@ -3054,16 +3056,25 @@ fn damage_immune(modifiers: Option<&crate::game::Modifiers>) -> bool {
     })
 }
 
-pub fn apply_hit_armor_cut(stat: &mut Stats, stats: &mut Table<Stats>, target: Entity, cut: Fixed) {
-    if cut != Fixed::ZERO {
-        let mut raw = stat.armor_for_damage() - i64::from(cut.raw) * Stats::ARMOR_SUBUNITS;
-        if let Some(floor) = stat.min_armor {
-            raw = raw.max(i64::from(floor.raw) * Stats::ARMOR_SUBUNITS);
-        }
-        stat.set_armor_for_damage(raw);
-        if let Some(current) = stats.get_mut(target) {
-            current.set_armor_for_damage(raw);
-        }
+/// Takes the flat armor that a landing attack cuts off `target` before its own damage: `cut`, which
+/// `on_it` holds since. An illusion has no flat armor to lose.
+pub fn apply_hit_armor_cut(
+    stat: &mut Stats,
+    stats: &mut Table<Stats>,
+    on_it: Option<&Modifiers>,
+    target: Entity,
+    cut: Fixed,
+) {
+    if cut == Fixed::ZERO || on_it.is_some_and(super::econ::wears_illusion) {
+        return;
+    }
+    let mut raw = stat.armor_for_damage() - i64::from(cut.raw) * Stats::ARMOR_SUBUNITS;
+    if let Some(floor) = stat.min_armor {
+        raw = raw.max(i64::from(floor.raw) * Stats::ARMOR_SUBUNITS);
+    }
+    stat.set_armor_for_damage(raw);
+    if let Some(current) = stats.get_mut(target) {
+        current.set_armor_for_damage(raw);
     }
 }
 

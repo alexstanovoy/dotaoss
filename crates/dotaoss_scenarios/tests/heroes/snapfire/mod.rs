@@ -984,6 +984,46 @@ fn snapfire_lil_shredder_armor_shred_lands_before_shot_damage() {
     s.hero(snap).stop().hold();
 }
 
+/// An illusion has no flat armor to lose: a shot on one lands through all it has. On Lina herself it
+/// lands through 0.5 less, for 2 % more. Three Divine Rapiers keep the roll of 6 below that.
+#[test]
+fn snapfire_lil_shredder_shot_on_an_illusion_goes_through_its_whole_armor() {
+    let (mut s, [snap, foe]) = duel(
+        me().level(25).learn(Ab::LIL_SHREDDER, 4).items([
+            "item_rapier",
+            "item_rapier",
+            "item_rapier",
+        ]),
+        lina_at(1200).items([Item::MANTA, Item::HEART, Item::HEART]),
+    );
+    s.hero(foe).use_item(Item::MANTA).until_cast();
+    s.advance(200.ms());
+    let illusion = s.illusion(foe, 0);
+    s.unit(illusion).at(arena_east(650)).hold();
+    s.advance(100.ms());
+
+    // A Manta illusion takes 300 %, and `1 / (1 + 0.06 * armor)` of it goes through.
+    let armor = s.unit_view(illusion).armor;
+    let whole = i64::from(fx(100).raw);
+    let through = |raw: i64| (3 * raw * whole / (whole + 6 * i64::from(armor.raw))) as i32;
+    s.hero(snap)
+        .cast(Ab::LIL_SHREDDER)
+        .until_effect(snap, Ef::SNAPFIRE_LIL_SHREDDER_BUFF);
+    let shot = s.checkpoint();
+    s.hero(snap).attack(illusion).until_damage_on(illusion);
+    s.hero(snap).stop().hold();
+    s.observe_damage_since(shot, illusion)
+        .assert_in(Interval::data(
+            "65 + 35% of 1185..=1191 raw through the armor the illusion shows",
+            through(479) - 1..=through(482) + 1,
+        ));
+    assert_eq!(
+        s.unit_view(illusion).armor,
+        armor,
+        "a shot takes no armor off it"
+    );
+}
+
 // =============================================================================
 // 5. D/F — Scepter Gobble Up & Spit Creep (`snapfire_gobble_up`, `snapfire_spit_creep`)
 // =============================================================================

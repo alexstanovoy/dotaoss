@@ -57,7 +57,7 @@ const EFFECTS: &[EffectDef] = &[
     count: crate::Count::Stacks { most: u16::MAX },
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
-    breaks: crate::BreakPolicy::SuppressEffect,
+    breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,

@@ -330,10 +330,8 @@ fn grow_armor_is_bonus_armor_not_inherited_by_manta_illusion() {
     ));
 }
 
-/// Parity contract (code audit): Tiny's Manta illusions inherit Insurmountable slow resistance
-/// (`stats/mod.rs:1189` gates it on `!self.illusion`).
+/// Parity contract (code audit): Tiny's Manta illusions inherit Insurmountable slow resistance.
 #[test]
-#[ignore = "pv3 RED: R4-046 Tiny Manta illusion loses Insurmountable slow resistance (stats/mod.rs:1189)"]
 fn tiny_manta_illusion_inherits_insurmountable_slow_resistance() {
     use dotaoss_proto::ItemId;
 
