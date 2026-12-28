@@ -977,6 +977,39 @@ class Running(unittest.TestCase):
         exited, _, _ = select.select(started, [], [], 600)  # a hang guard: the kill is sent before run returns
         self.assertEqual(exited, started, "the server a binary started outlived the run")
 
+    def test_a_signal_stops_a_run_that_keeps_going_after_a_failure_as_well(self):
+        """It stops what runs and starts nothing that waits, whether a process has failed by then or not."""
+        for number in (signal.SIGTERM, signal.SIGINT):
+            for fails in (False, True):
+                with self.subTest(number=number.name, fails=fails):
+                    told, late = self.scratch / f"told-{number}-{fails}", self.scratch / f"late-{number}-{fails}"
+                    os.mkfifo(told)
+                    waiting = self.python("waiting", f"import os, signal\nopen({str(told)!r}, 'w').write(str(os.getpid()))\nsignal.pause()")
+                    queued = [dataclasses.replace(self.python(f"queued-{each}", f"open({str(late)!r}, 'w')"), cost=2) for each in range(3)]
+                    first = [self.python("failing", "raise SystemExit(1)")] if fails else []
+                    started = []
+
+                    def interrupt_once_started():
+                        started.append(os.pidfd_open(int(told.read_text())))
+                        os.kill(os.getpid(), number)
+
+                    threading.Thread(target=interrupt_once_started, daemon=True).start()
+                    pool = test_groups.Pool(2, None, self.scratch / "logs", keep_going=True)
+                    with redirect_stdout(io.StringIO()) as out, self.assertRaises((SystemExit, KeyboardInterrupt)):
+                        pool.run([*first, dataclasses.replace(waiting, cost=2), *queued])
+                    self.addCleanup(os.close, started[0])
+                    self.assertEqual(select.select(started, [], [], 0)[0], started, "a process outlived the run")
+                    self.assertFalse(late.exists(), "what waited was started")
+                    self.assertIn(f"test-groups: interrupted by {number.name}", out.getvalue())
+                    self.assertNotIn("[waiting]", out.getvalue().split("interrupted by")[1], "what was stopped is told as a failure")
+
+    def test_a_signal_waits_for_no_lock(self):
+        """It comes in the middle of whatever the main thread does, which may hold one, or print what another waits to print."""
+        pool = self.pool()
+        with pool.lock, pool.room, redirect_stdout(io.StringIO()) as out:
+            pool.interrupt(signal.SIGTERM, None)
+        self.assertEqual((pool.is_over(), out.getvalue()), (True, ""))
+
 
 RED = '#[ignore = "pv3 RED: un-ignored by its fix wave"]'
 

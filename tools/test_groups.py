@@ -2353,8 +2353,8 @@ def cost_of(entry: dict[str, float] | None, threads: int) -> int:
 class Pool:
     """Runs invocations side by side while their threads fit the share (one at a time when one alone does not), each in a
     process group of its own with its output in a file. The first failure (a test, a wrong count, a timeout, the runner
-    itself, SIGINT or SIGTERM) stops the rest and is reported last; with `keep_going` (the run of the pending contracts) the
-    rest runs on and every failure is told."""
+    itself) stops the rest and is reported last; with `keep_going` (the run of the pending contracts) the rest runs on and every
+    failure is told. SIGINT or SIGTERM stops everything either way."""
 
     def __init__(self, share: int, record: Path | None, logs: Path, keep_going: bool = False):
         self.share = share
@@ -2369,7 +2369,17 @@ class Pool:
         self.lock = threading.Lock()
         self.running: dict[int, subprocess.Popen] = {}
         self.failure: str | None = None  # the first failure's summary
+        self.interrupted: int | None = None  # the first signal
         self.history: dict[str, dict[str, float]] = {}  # of the invocations that passed
+
+    def interrupt(self, number: int, _frame: object = None) -> None:
+        """Handles a signal. It comes in the middle of whatever the main thread does, which may hold a lock or be printing, so it
+        takes no lock and prints nothing: `wait_for` does what it asks for."""
+        self.interrupted = self.interrupted or number
+
+    def is_over(self) -> bool:
+        """Whether nothing starts any more, and what still runs is stopped."""
+        return self.interrupted is not None or (self.failure is not None and not self.keep_going)
 
     def run(self, runs: list[Invocation]) -> bool:
         self.logs.mkdir(parents=True, exist_ok=True)
@@ -2377,14 +2387,7 @@ class Pool:
         missing = [(each.key, req) for each in runs for req in each.requires if req not in known]
         if missing:
             raise Failure(f"test-groups: unknown invocation prerequisite(s): {missing}")
-        interrupted: list[int] = []
-
-        def interrupt(number, _frame):
-            interrupted.append(number)
-            with self.lock:
-                self.fail(f"test-groups: interrupted by {signal.Signals(number).name}", set())
-
-        handlers = {number: signal.signal(number, interrupt) for number in (signal.SIGINT, signal.SIGTERM)}
+        handlers = {number: signal.signal(number, self.interrupt) for number in (signal.SIGINT, signal.SIGTERM)}
         pending = list(enumerate(runs))
         threads = []
         try:
@@ -2392,7 +2395,7 @@ class Pool:
                 picked: tuple[int, Invocation] | None = None
                 with self.room:
                     while True:
-                        if self.failure is not None and not self.keep_going:
+                        if self.is_over():
                             break
                         ready_idx = next(
                             (
@@ -2419,19 +2422,33 @@ class Pool:
                 thread.start()
                 threads.append(thread)
         finally:
-            for thread in threads:
-                thread.join()
+            self.wait_for(threads)
             for number, handler in handlers.items():
                 signal.signal(number, handler)
-        if pending and self.failure is None and not interrupted:
+        if pending and self.failure is None and self.interrupted is None:
             stuck = ", ".join(each.key for _, each in pending)
             with self.lock:
                 self.fail(f"test-groups: cyclic or unsatisfied prerequisites: {stuck}", set())
         if self.failure is not None:
             print(self.failure, flush=True)  # last, where a tail of the output finds it
-        if interrupted:
-            raise KeyboardInterrupt if interrupted[0] == signal.SIGINT else SystemExit(128 + interrupted[0])
+        if self.interrupted is not None:
+            raise KeyboardInterrupt if self.interrupted == signal.SIGINT else SystemExit(128 + self.interrupted)
         return self.failure is None
+
+    def wait_for(self, threads: list[threading.Thread]) -> None:
+        """Waits for what has started to end, and ends it when a signal comes. It looks for one again and again: a signal that
+        comes just before the main thread goes to sleep does not wake it."""
+        stopped = False
+        while True:
+            if self.interrupted is not None and not stopped:
+                stopped = True
+                with self.lock:
+                    self.fail(f"test-groups: interrupted by {signal.Signals(self.interrupted).name}", set())
+                    self.stop_others()
+            alive = next((thread for thread in threads if thread.is_alive()), None)
+            if alive is None:
+                return
+            alive.join(timeout=0.2)
 
     def execute(self, each: Invocation, log: Path) -> None:
         began = time.monotonic()
@@ -2444,8 +2461,8 @@ class Pool:
             status, cpu_seconds = self.spawn(each, log)
             seconds = time.monotonic() - began
             with self.lock:
-                if self.failure is not None and status != 0 and not self.keep_going:
-                    return  # stopped because another one failed
+                if self.is_over() and status != 0:
+                    return  # stopped by a signal, or because another one failed
                 if self.report(each, log, status, seconds):
                     passed = True
                     self.history[each.key] = {"seconds": round(seconds, 1), "cores": round(cpu_seconds / max(seconds, 0.1), 2)}
@@ -2466,7 +2483,7 @@ class Pool:
         behind; its exit status and the CPU seconds it and the children it waited for used."""
         with open(log, "wb") as out:
             with self.lock:
-                if self.failure is not None and not self.keep_going:
+                if self.is_over():
                     return -signal.SIGKILL, 0.0  # stopped before it started
                 process = subprocess.Popen(each.command, cwd=each.cwd, env=os.environ | each.env, stdout=out,
                                            stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
