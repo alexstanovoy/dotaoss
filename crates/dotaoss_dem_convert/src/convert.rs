@@ -3899,7 +3899,16 @@ impl Converter {
             let died = BTreeSet::from([unit]);
             self.project_combat_entries(&[entry], &names, &died, &mut deaths);
         }
-        deaths.retain(|event| deceased_unit(event).is_some_and(|unit| victims.contains(&unit)));
+        deaths.retain(|event| match deceased_unit(event) {
+            Some(unit) => victims.contains(&unit),
+            None => matches!(
+                event,
+                EventKind::Paid {
+                    from: Some(unit),
+                    ..
+                } if victims.contains(unit)
+            ),
+        });
         deaths.append(&mut restored);
         deaths
     }

@@ -1287,6 +1287,7 @@ pub struct SyntheticMatch {
     pub game_start_time: f32,
     pub rad_hero: HeroSpec,
     pub dire_hero: HeroSpec,
+    pub dire_ally: Option<HeroSpec>,
     pub rad_gold: (i32, i32, i32),
     pub dire_gold: (i32, i32, i32),
     pub extra_heroes: Vec<HeroSpec>,
@@ -1312,6 +1313,7 @@ impl SyntheticMatch {
             game_start_time: 90.0,
             rad_hero: HeroSpec::new(10, rad_class, TEAM_RADIANT, 0),
             dire_hero: HeroSpec::new(11, dire_class, TEAM_DIRE, 1),
+            dire_ally: None,
             rad_gold: (200, 800, 4000),
             dire_gold: (100, 500, 2000),
             extra_heroes: Vec::new(),
@@ -1427,7 +1429,7 @@ impl SyntheticMatch {
         ];
         let rad_h = Handle::new(self.rad_hero.idx, 1).raw();
         let dire_h = Handle::new(self.dire_hero.idx, 1).raw();
-        let pr_fields: Vec<FieldWrite> = vec![
+        let mut pr_fields: Vec<FieldWrite> = vec![
             (&[0, 0, 0], Val::I32(TEAM_RADIANT)),
             (&[0, 0, 1], Val::I32(2)),
             (&[0, 1, 0], Val::I32(TEAM_DIRE)),
@@ -1449,6 +1451,19 @@ impl SyntheticMatch {
             (&[1, 1, 3], Val::I32(self.dire_hero.level)),
             (&[1, 1, 4], Val::I32(0)),
         ];
+        if let Some(ally) = &self.dire_ally {
+            let ally_h = Handle::new(ally.idx, 1).raw();
+            pr_fields.extend_from_slice(&[
+                (&[0, 2, 0], Val::I32(TEAM_DIRE)),
+                (&[0, 2, 1], Val::I32(2)),
+                (&[1, 2, 0], Val::I32(Self::valve_hero_id(ally.class_id))),
+                (&[1, 2, 1], Val::U32(ally_h)),
+                (&[1, 2, 2], Val::I32(1)),
+                (&[1, 2, 3], Val::I32(ally.level)),
+                (&[1, 2, 4], Val::I32(0)),
+            ]);
+            pr_fields.sort_by_key(|(path, _)| *path);
+        }
 
         let mut vis = [0u64; 16];
         for idx in 10u32..120u32 {
@@ -1493,6 +1508,9 @@ impl SyntheticMatch {
                 self.dire_hero.fields(),
             ),
         ];
+        if let Some(ally) = &self.dire_ally {
+            creates.push((ally.idx, ally.class_id, ally.fields()));
+        }
         for h in &self.extra_heroes {
             creates.push((h.idx, h.class_id, h.fields()));
         }

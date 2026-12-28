@@ -8,10 +8,11 @@ mod parity_support;
 
 use dotadem::Handle;
 use dotaoss_proto::{
-    AbilityId, EventKind, Fixed, FlightEnd, ForcedPhase, Team, UnitTemplateId, Vec2,
+    AbilityId, EventKind, Fixed, FlightEnd, ForcedPhase, GoldWhy, ItemSlot, Order, Payment,
+    RecordedOrder, SlotId, Team, UnitTemplateId, Vec2,
 };
 #[cfg(feature = "viewer")]
-use dotaoss_proto::{HeroId, Inflictor, ItemId, RecapAttacker, RelocationCause, SlotId, UnitKind};
+use dotaoss_proto::{HeroId, Inflictor, ItemId, RecapAttacker, RelocationCause, UnitKind};
 use parity_support::*;
 
 #[test]
@@ -625,5 +626,204 @@ fn ability_cast_point_from_order_infest_control_host_and_summon_template() {
     assert!(
         lsa_point.is_some_and(|p: Vec2| p != Vec2::ZERO),
         "AbilityCast must inherit cast point from preceding Cast order when CombatLog omits coordinates"
+    );
+}
+
+#[test]
+fn pause_freeze_boundary_hero_death_recovers_died_and_kill_gold() {
+    let mut m = SyntheticMatch::new(CLS_HERO_ANTIMAGE, CLS_HERO_LINA);
+    m.dire_ally = Some(HeroSpec::new(12, CLS_HERO_SVEN, TEAM_DIRE, 2));
+    let am_cl = m.add_combat_log_name("npc_dota_hero_antimage");
+    let lina_cl = m.add_combat_log_name("npc_dota_hero_lina");
+    let sven_cl = m.add_combat_log_name("npc_dota_hero_sven");
+
+    // Tick 3002: game pauses on the exact tick Lina kills Anti-Mage with Sven assisting.
+    // Combat log carries DEATH plus GOLD(12) kill bounty (350) and assist gold (120).
+    let death = pb_msg(&[
+        pb_varint(1, 4), // DOTA_COMBATLOG_DEATH
+        pb_varint(2, u64::from(am_cl)),
+        pb_varint(4, u64::from(lina_cl)),
+        pb_varint(8, 1),  // is_attacker_hero
+        pb_varint(10, 1), // is_target_hero
+        pb_f32(15, 100.067),
+        pb_f32(24, 100.067), // timestamp_raw -> tick 3002 (in freeze window)
+        pb_varint(28, TEAM_DIRE as u64),
+        pb_varint(29, TEAM_RADIANT as u64),
+        pb_bytes(40, &[2]), // assist_players = [player_id 2 (Sven)]
+    ]);
+    let gold = |recipient_cl: u32, amount: u64| {
+        pb_msg(&[
+            pb_varint(1, 8), // DOTA_COMBATLOG_GOLD
+            pb_varint(2, u64::from(recipient_cl)),
+            pb_varint(10, 1),
+            pb_varint(13, amount),
+            pb_f32(15, 100.067),
+            pb_varint(23, 12), // DOTA_ModifyGold_HeroKill
+            pb_f32(24, 100.067),
+        ])
+    };
+    m.extra_ticks.push(ExtraTick {
+        server_tick: 3002,
+        ops: vec![
+            DeltaEnt::Update(
+                1,
+                vec![
+                    (&[0, 1], Val::Bool(true)), // m_bGamePaused
+                    (&[0, 3], Val::I32(3002)),  // m_nPauseStartTick
+                ],
+            ),
+            DeltaEnt::Update(
+                10,
+                vec![
+                    (HERO_LIFE_STATE, Val::I32(2)),
+                    (HERO_HP, Val::I32(0)),
+                    (HERO_RESPAWN_TIME, Val::F32(130.0)),
+                ],
+            ),
+            DeltaEnt::Update(2, vec![(&[1, 0, 4], Val::I32(30))]),
+        ],
+        msgs: vec![
+            (DOTA_UM_COMBAT_LOG_DATA_HLTV, death),
+            (DOTA_UM_COMBAT_LOG_DATA_HLTV, gold(lina_cl, 350)),
+            (DOTA_UM_COMBAT_LOG_DATA_HLTV, gold(sven_cl, 120)),
+        ],
+    });
+
+    // Tick 3004: game unpauses so staged freeze-boundary events flush.
+    m.extra_ticks.push(ExtraTick {
+        server_tick: 3004,
+        ops: vec![DeltaEnt::Update(
+            1,
+            vec![
+                (&[0, 1], Val::Bool(false)),
+                (&[0, 2], Val::I32(2)),
+                (&[0, 3], Val::I32(0)),
+            ],
+        )],
+        msgs: vec![],
+    });
+
+    let replay = convert_and_validate(m.build());
+    let deaths: Vec<_> = replay
+        .events
+        .iter()
+        .flat_map(|(_, evs)| evs.iter())
+        .filter_map(|ev| match *ev {
+            EventKind::Died {
+                unit,
+                killer,
+                assists,
+                ..
+            } if unit.index() == 10 => Some((killer.map(|id| id.index()), assists)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        deaths,
+        vec![(Some(11), 1u16 << 6)],
+        "freeze-boundary hero death must be recovered once with killer and assist bitmask"
+    );
+
+    let mut paid: Vec<_> = replay
+        .events
+        .iter()
+        .flat_map(|(_, evs)| evs.iter())
+        .filter_map(|ev| match *ev {
+            EventKind::Paid {
+                to,
+                team,
+                payment: Payment::Gold { amount, gross, why },
+                from,
+            } => Some((to, team, amount, gross, why, from.map(|id| id.index()))),
+            _ => None,
+        })
+        .collect();
+    paid.sort_by_key(|&(to, ..)| to);
+    assert_eq!(
+        paid,
+        vec![
+            (
+                SlotId::of::<5>(),
+                Team::Dire,
+                350,
+                350,
+                GoldWhy::KillBounty,
+                Some(10),
+            ),
+            (
+                SlotId::of::<6>(),
+                Team::Dire,
+                120,
+                120,
+                GoldWhy::Assist,
+                Some(10),
+            ),
+        ],
+        "freeze-boundary hero death must recover both KillBounty and Assist Paid events"
+    );
+}
+
+#[test]
+fn sale_mark_in_death_packet_emits_no_sell_order() {
+    let run = |dies_in_packet: bool| {
+        let mut m = SyntheticMatch::new(CLS_HERO_ANTIMAGE, CLS_HERO_LINA);
+        // Mid river (0, 0) is far from every shop so SET_ITEM_MARK_FOR_SELL toggles sale marks.
+        let branch = m.add_entity_name("item_branches");
+        let mut item = ItemSpec::new(60, branch, 0);
+        item.purchased_price = 50;
+        item.purchase_time = 95.0;
+        m.items.push(item);
+        m.rad_hero.items.push((0, Handle::new(60, 1).raw()));
+
+        let mark_for_sell = pb_msg(&[
+            pb_i32(1, 5), // Radiant seat 0 controller
+            pb_i32(2, dotadem::kinds::unit_orders::SET_ITEM_MARK_FOR_SELL),
+            pb_i32(3, 10), // carrier = Anti-Mage
+            pb_i32(4, 1),  // mark = true
+            pb_i32(5, 60), // item = entity 60 (bag slot 0)
+        ]);
+        let ops = if dies_in_packet {
+            vec![
+                DeltaEnt::Update(
+                    10,
+                    vec![
+                        (HERO_LIFE_STATE, Val::I32(2)),
+                        (HERO_HP, Val::I32(0)),
+                        (HERO_RESPAWN_TIME, Val::F32(130.0)),
+                    ],
+                ),
+                DeltaEnt::Update(2, vec![(&[1, 0, 4], Val::I32(30))]),
+            ]
+        } else {
+            vec![]
+        };
+        m.extra_ticks.push(ExtraTick {
+            server_tick: 3002,
+            ops,
+            msgs: vec![(DOTA_UM_SPECTATOR_UNIT_ORDERS, mark_for_sell)],
+        });
+
+        let replay = convert_and_validate(m.build());
+        replay.order_verdicts[0]
+            .iter()
+            .filter_map(|(order, _)| match order.order {
+                RecordedOrder::Unit {
+                    order: Order::Sell { slot },
+                    ..
+                } => Some(slot),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+
+    assert_eq!(
+        run(false),
+        vec![ItemSlot::of::<0>()],
+        "sanity: living carrier marking a bag item away from shops must emit Order::Sell"
+    );
+    assert_eq!(
+        run(true),
+        vec![],
+        "SET_ITEM_MARK_FOR_SELL in the same packet as the carrier's death must emit no Order::Sell"
     );
 }

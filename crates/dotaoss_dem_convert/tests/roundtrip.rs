@@ -1279,7 +1279,8 @@ fn convert_round_four_witness(
     test: &str,
 ) -> Option<(AuditDirectory, PathBuf, ConvertStats)> {
     let input_dir = std::env::var_os("DOTAOSS_TEST_DEM_DIR")?;
-    let input = discover_dem_files(Path::new(&input_dir))
+    let dir = Path::new(&input_dir);
+    let input = discover_dem_files(dir)
         .expect("discover replay witnesses")
         .into_iter()
         .find(|path| {
@@ -1287,7 +1288,14 @@ fn convert_round_four_witness(
                 .unwrap()
                 .to_string_lossy()
                 .starts_with(match_id)
-        })?;
+        })
+        .unwrap_or_else(|| {
+            panic!(
+                "missing replay witness {} (or .dem.zst) in DOTAOSS_TEST_DEM_DIR={}",
+                dir.join(format!("{match_id}.dem")).display(),
+                dir.display(),
+            )
+        });
     let work =
         AuditDirectory(std::env::temp_dir().join(format!("dotaoss-{test}-{}", std::process::id())));
     std::fs::create_dir_all(&work.0).expect("create replay test directory");
@@ -2029,15 +2037,50 @@ fn real_dem_end_to_end_roundtrip_and_determinism() {
 }
 
 #[test]
-fn real_pause_boundary_preserves_a_hero_death_after_earlier_pauses() {
-    assert_pause_boundary_death(
-        "9153491221",
-        70_999,
-        1314,
-        8,
-        1502,
-        [(5, 994), (7, 564), (8, 564)],
+fn real_hero_death_records_killer_and_kill_gold_once() {
+    let Some((_work, mut playback)) = round_four_witness("9153491221", "hero-death-kill-gold")
+    else {
+        return;
+    };
+    let death_tick = 70_999;
+    let victim = 1314;
+    let mut deaths = 0u32;
+    let mut at_death_tick = None;
+    let mut kill_gold: BTreeMap<u8, i32> = BTreeMap::new();
+    while !playback.finished() {
+        for message in playback.read_messages_through(u32::MAX) {
+            let ServerMsg::Spectate(full) = message else {
+                continue;
+            };
+            let tick = full.tick.index();
+            for event in full.events {
+                match event {
+                    EventKind::Died { unit, killer, .. } if unit.index() == victim => {
+                        deaths += 1;
+                        if tick == death_tick {
+                            assert!(at_death_tick.replace(killer).is_none());
+                        }
+                    }
+                    EventKind::Paid {
+                        to,
+                        payment: dotaoss_proto::Payment::Gold { amount, .. },
+                        ..
+                    } if tick == death_tick => {
+                        *kill_gold.entry(to.index()).or_default() += amount;
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    assert!(
+        playback.error().is_none(),
+        "hero death kill-gold witness playback failed"
     );
+    let killer = at_death_tick.expect("the hero's death at the recorded tick");
+    assert_eq!(deaths, 8, "each real death must appear once");
+    assert_eq!(killer.map(|unit| unit.index()), Some(1502));
+    assert_eq!(kill_gold, BTreeMap::from([(5, 994), (7, 564), (8, 564)]));
 }
 
 /// Collects every `Died` of the entity and returns the tick and killer entity of each.
@@ -2134,56 +2177,4 @@ fn real_barracks_destroyed_at_the_freeze_boundary_is_kept_once() {
         "six Dire barracks fell"
     );
     assert_eq!(distinct.len(), 6, "each barracks falls once: {barracks:?}");
-}
-
-fn assert_pause_boundary_death(
-    match_id: &str,
-    death_tick: u32,
-    victim: u32,
-    expected_deaths: u32,
-    expected_killer: u32,
-    expected_gold: [(u8, i32); 3],
-) {
-    let Some((_work, mut playback)) =
-        round_four_witness(match_id, &format!("pause-death-{match_id}"))
-    else {
-        return;
-    };
-    let mut deaths = 0;
-    let mut at_boundary = None;
-    let mut boundary_gold: BTreeMap<u8, i32> = BTreeMap::new();
-    while !playback.finished() {
-        for message in playback.read_messages_through(u32::MAX) {
-            let ServerMsg::Spectate(full) = message else {
-                continue;
-            };
-            let tick = full.tick.index();
-            for event in full.events {
-                match event {
-                    EventKind::Died { unit, killer, .. } if unit.index() == victim => {
-                        deaths += 1;
-                        if tick == death_tick {
-                            assert!(at_boundary.replace(killer).is_none());
-                        }
-                    }
-                    EventKind::Paid {
-                        to,
-                        payment: dotaoss_proto::Payment::Gold { amount, .. },
-                        ..
-                    } if tick == death_tick => {
-                        *boundary_gold.entry(to.index()).or_default() += amount;
-                    }
-                    _ => {}
-                }
-            }
-        }
-    }
-    assert!(
-        playback.error().is_none(),
-        "paused hero death witness playback failed"
-    );
-    let killer = at_boundary.expect("the hero's death at the freeze boundary");
-    assert_eq!(deaths, expected_deaths, "each real death must appear once");
-    assert_eq!(killer.map(|unit| unit.index()), Some(expected_killer));
-    assert_eq!(boundary_gold, BTreeMap::from(expected_gold));
 }

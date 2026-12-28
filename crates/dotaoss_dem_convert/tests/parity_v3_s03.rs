@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use dotaoss_dem_convert::{ConvertOptions, convert_buffered};
+use dotaoss_dem_convert::{ConvertOptions, convert_buffered, discover_dem_files};
 use dotaoss_proto::ServerMsg;
 use dotaoss_replay::reader::ReplayPlayer;
 
@@ -12,9 +12,23 @@ use dotaoss_replay::reader::ReplayPlayer;
 #[test]
 #[ignore = "needs DOTAOSS_TEST_DEM_DIR holding 9165714764.dem.zst (header build 10996); run with --ignored"]
 fn dem_conversion_caps_buffered_pregame_snapshots_in_playback() {
-    let corpus = std::env::var_os("DOTAOSS_TEST_DEM_DIR")
-        .expect("set DOTAOSS_TEST_DEM_DIR to a directory holding 9165714764.dem.zst");
-    let input = PathBuf::from(corpus).join("9165714764.dem.zst");
+    let corpus = PathBuf::from(std::env::var_os("DOTAOSS_TEST_DEM_DIR").expect(
+        "set DOTAOSS_TEST_DEM_DIR to a directory holding 9165714764.dem or 9165714764.dem.zst",
+    ));
+    let input = discover_dem_files(&corpus)
+        .expect("discover replay witnesses")
+        .into_iter()
+        .find(|path| {
+            path.file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with("9165714764"))
+        })
+        .unwrap_or_else(|| {
+            panic!(
+                "missing replay witness {} (or .dem) in DOTAOSS_TEST_DEM_DIR={}",
+                corpus.join("9165714764.dem.zst").display(),
+                corpus.display(),
+            )
+        });
     let options = ConvertOptions {
         max_ticks: 30,
         ..ConvertOptions::default()
