@@ -3,9 +3,9 @@
 //! Both the server's forced-movement producers and the client session validator
 //! read their heights and disable requirements from here.
 
-use dotaoss_proto::{AbilityId, EffectId, ForcedPhase};
+use dotaoss_proto::{AbilityId, EffectId, Fixed, ForcedPhase, Vec2};
 
-use crate::{Act, NeutralAbility, Spell, heroes, rules};
+use crate::{Act, NeutralAbility, Spell, clamp_to_map, heroes, isqrt64, rules};
 
 /// Peak visual arc height for Eul's Scepter / Wind Waker Cyclone.
 pub const CYCLONE_FORCED_HEIGHT: i32 = 250;
@@ -110,6 +110,9 @@ pub fn forced_movement_bounds(
         AbilityId::POUNCE => Some(ForcedMovementBounds::free(POUNCE_FORCED_HEIGHT)),
         AbilityId::CRYSTAL_CLONE => Some(ForcedMovementBounds::free(CRYSTAL_CLONE_FORCED_HEIGHT)),
         AbilityId::FLAMEBREAK => Some(ForcedMovementBounds::free(FLAMEBREAK_KNOCKBACK_HEIGHT)),
+        AbilityId::CENTAUR_MOUNT => Some(ForcedMovementBounds::free(
+            crate::engine_constants::CENTAUR_CART_PASSENGER_HEIGHT,
+        )),
         AbilityId::BUNNY_HOP => Some(ForcedMovementBounds::free(0)),
         AbilityId::ENCHANT_TOTEM => Some(ForcedMovementBounds::stunned(
             rules::ENCHANT_TOTEM_SCEPTER_HEIGHT,
@@ -171,6 +174,31 @@ fn neutral_forced_bounds(spell: &Spell, phase: ForcedPhase) -> Option<ForcedMove
     }
 }
 
+/// Returns `base + normalize(to - from) * dist`, clamped to the map in exact integer
+/// fixed-point arithmetic. When `from == to`, adds zero displacement (matching live Dota's
+/// `CDOTA_Modifier_Centaur_Mounted::UpdateHorizontalMotion`, which seats the passenger on the
+/// cart position itself).
+#[must_use]
+pub fn cart_ray_offset(base: Vec2, from: Vec2, to: Vec2, dist: i32) -> Vec2 {
+    let dx = i64::from(to.x.raw) - i64::from(from.x.raw);
+    let dy = i64::from(to.y.raw) - i64::from(from.y.raw);
+    let len = isqrt64(dx.saturating_mul(dx).saturating_add(dy.saturating_mul(dy)));
+    if len == 0 {
+        return clamp_to_map(base);
+    }
+    let span = i128::from(rules::units(dist).raw);
+    let x = i128::from(base.x.raw) + i128::from(dx) * span / i128::from(len);
+    let y = i128::from(base.y.raw) + i128::from(dy) * span / i128::from(len);
+    clamp_to_map(Vec2 {
+        x: Fixed {
+            raw: x.clamp(i128::from(i32::MIN), i128::from(i32::MAX)) as i32,
+        },
+        y: Fixed {
+            raw: y.clamp(i128::from(i32::MIN), i128::from(i32::MAX)) as i32,
+        },
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -189,6 +217,10 @@ mod tests {
             (AbilityId::POUNCE, POUNCE_FORCED_HEIGHT),
             (AbilityId::CRYSTAL_CLONE, CRYSTAL_CLONE_FORCED_HEIGHT),
             (AbilityId::FLAMEBREAK, FLAMEBREAK_KNOCKBACK_HEIGHT),
+            (
+                AbilityId::CENTAUR_MOUNT,
+                crate::engine_constants::CENTAUR_CART_PASSENGER_HEIGHT,
+            ),
             (AbilityId::BUNNY_HOP, 0),
         ] {
             assert_eq!(
@@ -258,5 +290,32 @@ mod tests {
                 "{ability:?}"
             );
         }
+    }
+
+    #[test]
+    fn coinciding_driver_and_cart_seat_passenger_on_cart_position() {
+        let cart = Vec2::from_ints(5000, 6000);
+        assert_eq!(
+            cart_ray_offset(
+                cart,
+                cart,
+                cart,
+                crate::engine_constants::CENTAUR_CART_PASSENGER_OFFSET
+            ),
+            cart,
+            "when driver stands on cart (dx == 0 && dy == 0), passenger sits on cart itself"
+        );
+
+        let driver = Vec2::from_ints(5150, 6000);
+        assert_eq!(
+            cart_ray_offset(
+                cart,
+                driver,
+                cart,
+                crate::engine_constants::CENTAUR_CART_PASSENGER_OFFSET
+            ),
+            Vec2::from_ints(4910, 6000),
+            "when driver is 150u east of cart, passenger sits 90u west of cart"
+        );
     }
 }

@@ -205,7 +205,6 @@ LEGACY_UNVERIFIED_CONSTS: frozenset[tuple[str, str]] = frozenset(
         ("crates/dotaoss_sim/src/game/systems/broodmother.rs", "MAX_SNARES_PER_OWNER"),
         ("crates/dotaoss_sim/src/game/systems/broodmother.rs", "MAX_WEBS_PER_OWNER"),
         ("crates/dotaoss_sim/src/game/systems/broodmother.rs", "SNARE_TRIGGER_RADIUS"),
-        ("crates/dotaoss_sim/src/game/systems/centaur.rs", "CART_TRAIL_OFFSET"),
         ("crates/dotaoss_sim/src/game/systems/chaos_knight.rs", "MAX_PHANTASM_ILLUSIONS"),
         ("crates/dotaoss_sim/src/game/systems/chaos_knight.rs", "REALITY_RIFT_ILLUSION_RADIUS"),
         ("crates/dotaoss_sim/src/game/systems/cheats.rs", "MAX_SEATS_WITH_CHEATS"),

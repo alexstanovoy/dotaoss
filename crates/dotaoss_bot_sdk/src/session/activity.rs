@@ -123,7 +123,10 @@ impl ActivityClock {
                     elapsed: 0,
                 }),
         );
-        let forced = unit.forced.is_some();
+        let riding_cart = unit.forced.is_some_and(|forced| {
+            forced.inflictor == Some(Inflictor::Ability(AbilityId::CENTAUR_MOUNT))
+        });
+        let forced = unit.forced.is_some() && !riding_cart;
         let stunned = unit.statuses.bits & StatusFlags::STUNNED != 0;
         if forced && !self.forced {
             self.forced_since = tick;
@@ -183,7 +186,7 @@ impl ActivityClock {
             self.ability = None;
             self.slot = None;
         }
-        let busy = forced || stunned || current.is_some();
+        let busy = forced || riding_cart || stunned || current.is_some();
         let was_busy = self.forced || self.stunned || previous.is_some();
         let moving = !busy && is_running(track, rate) && !dotaoss_core::kind_def(unit.kind).fixed;
         if self.id.is_none() || self.run_since.is_some() != moving || busy || was_busy {
@@ -478,5 +481,83 @@ mod cycle_bounds {
             assert_eq!(super::fixed_cycle(elapsed, duration, false).raw, expected);
         }
         assert_eq!(super::fixed_cycle(1, 1, true).raw, 0);
+    }
+
+    #[test]
+    fn cart_passenger_attack_and_idle_activities_do_not_flail() {
+        use super::{Activity, ActivityClock, ActivityProfile};
+        use crate::session::tracks::{Tracks, VelocityEstimate};
+        use dotaoss_proto::{
+            AbilityId, ActionPhase, Beat, ForcedPhase, ForcedView, Inflictor, Tick, UnitActionView,
+            UnitKind, Vec2, WorldView,
+        };
+
+        let map = dotaoss_core::map_of(dotaoss_core::DOTA_ID);
+        let profile = ActivityProfile::default();
+        let cart_forced = Some(ForcedView {
+            phase: ForcedPhase::Airborne,
+            height: dotaoss_proto::Fixed::from_int(
+                dotaoss_core::engine_constants::CENTAUR_CART_PASSENGER_HEIGHT,
+            ),
+            inflictor: Some(Inflictor::Ability(AbilityId::CENTAUR_MOUNT)),
+        });
+
+        let mut unit = crate::session::tests::unit_row(7, UnitKind::Hero, 600);
+        unit.forced = cart_forced;
+        unit.action = Some(UnitActionView {
+            began: Tick::new(10),
+            phase: ActionPhase::AttackWindup,
+            phase_zero: Beat::at(Tick::new(10)),
+            inflictor: None,
+        });
+
+        let view = WorldView {
+            tick: Tick::new(12),
+            units: vec![unit.clone()],
+            ..WorldView::default()
+        };
+        let mut tracks = Tracks::default();
+        tracks.fold_snapshot(&view, None, None, 300);
+        tracks.refresh_activities(map, 30);
+        let attacking = tracks
+            .get(unit.id)
+            .expect("tracked")
+            .activity
+            .sample(profile)
+            .expect("sampled");
+        assert_eq!(
+            attacking.activity,
+            Activity::Attack { alternate: false },
+            "mounted cart passenger attacking must report Activity::Attack, not Activity::Flail"
+        );
+
+        // Idle passenger towed by Centaur reports Idle (not Flail and not Run).
+        let mut towed = tracks.get(unit.id).expect("tracked").clone();
+        towed.unit.action = None;
+        towed.last_seen_tick = 13;
+        towed.velocity = Some(VelocityEstimate {
+            delta: Vec2::from_ints(15, 0),
+            elapsed_ticks: 1,
+        });
+        let mut clock = ActivityClock::default();
+        clock.observe(&towed, map, 30);
+        assert_eq!(
+            clock.sample(profile).expect("sampled").activity,
+            Activity::Idle,
+            "idle cart passenger being towed must report Activity::Idle"
+        );
+
+        // Control: non-cart forced movement still reports Activity::Flail.
+        towed.unit.forced = Some(ForcedView {
+            phase: ForcedPhase::Airborne,
+            height: dotaoss_proto::Fixed::from_int(250),
+            inflictor: Some(Inflictor::Ability(AbilityId::MARCI_DISPOSE)),
+        });
+        clock.observe(&towed, map, 30);
+        assert_eq!(
+            clock.sample(profile).expect("sampled").activity,
+            Activity::Flail,
+            "non-cart forced movement must continue reporting Activity::Flail"
+        );
     }
 }

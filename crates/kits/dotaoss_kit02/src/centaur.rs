@@ -5,16 +5,16 @@ use dotaoss_core::heroes::centaur::data::{
 };
 use dotaoss_core::heroes::centaur::stats::CartForm;
 use dotaoss_core::{
-    Damage, Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, StatDelta, percent_to_bp,
-    point_ahead, rules,
+    Damage, Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, StatDelta, cart_ray_offset,
+    clamp_to_map, engine_constants, percent_to_bp, point_ahead, rules,
 };
 use dotaoss_proto::RelocationCause;
 use dotaoss_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, UnitKind,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, UnitKind, Vec2,
 };
 use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::carriers::Carrier;
-use dotaoss_sim::game::systems::centaur::{CART_TRAIL_OFFSET, whole_tenths};
+use dotaoss_sim::game::systems::centaur::whole_tenths;
 use dotaoss_sim::game::{
     CastCx, CastResult, CentaurCart, Hit, HoofStompWindup, MAX_CENTAUR_CARTS, MAX_HOOF_STOMPS,
     MAX_STAMPEDES, Modifier, ModifierExtra, ModifierRuntime, RemovalReason, StampedeActive,
@@ -439,7 +439,7 @@ impl World {
         {
             return None;
         }
-        let driver_pos = self.pos(caster)?;
+        let driver_tf = *self.transform.get(caster)?;
         let duration = self.lv_ticks(caster, &CENTAUR_MOUNT_V.duration, 0).max(1);
         let break_dist = rules::units(self.lv_int(caster, &CENTAUR_MOUNT_V.break_distance, 0));
         let is_melee = self
@@ -475,39 +475,38 @@ impl World {
             let evicted = self.centaur.carts.remove(0);
             self.clear_cart_mod(evicted.passenger);
         }
+        let back = Angle {
+            brads: driver_tf.facing.brads.wrapping_add(32_768),
+        };
+        let cart_pos = clamp_to_map(point_ahead(
+            driver_tf.pos,
+            back,
+            rules::units(engine_constants::CENTAUR_CART_TONGUE_LENGTH),
+        ));
         self.centaur.carts.push(CentaurCart {
             driver: caster,
             passenger: ally,
             remaining_ticks: duration,
             break_distance: break_dist,
-            last_driver_pos: driver_pos,
+            cart_pos,
         });
-        self.snap_cart_passenger(caster, ally, true);
+        self.place_cart_passenger(driver_tf.pos, cart_pos, ally, true);
         WENT_OFF
     }
 
-    fn snap_cart_passenger(&mut self, driver: Entity, passenger: Entity, joining: bool) {
-        let Some(dt) = self.transform.get(driver).copied() else {
-            return;
-        };
-        let back = Angle {
-            brads: dt.facing.brads.wrapping_add(32_768),
-        };
-        let offset = point_ahead(
-            dotaoss_proto::Vec2::ZERO,
-            back,
-            rules::units(CART_TRAIL_OFFSET),
+    fn place_cart_passenger(
+        &mut self,
+        driver_pos: Vec2,
+        cart_pos: Vec2,
+        passenger: Entity,
+        joining: bool,
+    ) {
+        let pos = cart_ray_offset(
+            cart_pos,
+            driver_pos,
+            cart_pos,
+            engine_constants::CENTAUR_CART_PASSENGER_OFFSET,
         );
-        let along = dotaoss_core::Along::new(
-            dotaoss_core::Path::Carried {
-                by: dotaoss_sim::game::wire_id(driver),
-                offset,
-            },
-            dotaoss_proto::Tick::new(self.tick),
-            dotaoss_proto::Ticks::ZERO,
-            Fixed::ZERO,
-        );
-        let pos = self.step_along(passenger, dt.pos, along);
         if joining {
             self.place_unit(passenger, pos, RelocationCause::Forced);
         } else if let Some(pt) = self.transform.get_mut(passenger) {
@@ -644,6 +643,7 @@ impl World {
         if self.centaur.carts.is_empty() {
             return;
         }
+        let pull_threshold = rules::units(engine_constants::CENTAUR_CART_PULL_THRESHOLD);
         let carts = std::mem::take(&mut self.centaur.carts);
         let mut kept = Vec::with_capacity(carts.len());
         for mut c in carts {
@@ -651,15 +651,25 @@ impl World {
                 self.clear_cart_mod(c.passenger);
                 continue;
             }
-            let Some(dpos) = self.pos(c.driver) else {
+            let Some(dt) = self.transform.get(c.driver).copied() else {
                 self.clear_cart_mod(c.passenger);
                 continue;
             };
-            // Hitch a Ride persists through Blink Dagger and other long teleports (Patch 7.36+).
+            // Hitch a Ride persists through Blink Dagger and other teleports (Patch 7.36+).
+            // Tractrix wagon kinematics: the cart remains stationary while within `151u` of
+            // Centaur (so turning in place never swings the cart), and is pulled to `150u`
+            // behind Centaur along `(cart_pos - driver_pos)` once stretched past `151u`.
             let _ = c.break_distance;
-            c.last_driver_pos = dpos;
+            if !c.cart_pos.within(dt.pos, pull_threshold) {
+                c.cart_pos = cart_ray_offset(
+                    dt.pos,
+                    dt.pos,
+                    c.cart_pos,
+                    engine_constants::CENTAUR_CART_TONGUE_LENGTH,
+                );
+            }
             c.remaining_ticks -= 1;
-            self.snap_cart_passenger(c.driver, c.passenger, false);
+            self.place_cart_passenger(dt.pos, c.cart_pos, c.passenger, false);
             if c.remaining_ticks == 0 {
                 self.clear_cart_mod(c.passenger);
             } else {

@@ -485,3 +485,155 @@ fn hitch_a_ride_cart_does_not_make_passenger_ethereal() {
     // Live Dota 7029: mounted ally is NOT ethereal (can still right-click and is not ghosted).
     s.observe(ally).ethereal.assert_false();
 }
+
+#[test]
+fn hitch_a_ride_cart_wagon_physics_turn_in_place_tow_arc_and_blink() {
+    use dotaoss_proto::{ForcedPhase, Inflictor};
+    use dotaoss_testkit::{arena_offset, dist};
+
+    let (mut s, [c, sven, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::CENTAUR)
+            .east(200)
+            .facing(arena_east(1500))
+            .level(18)
+            .learn(Ab::STAMPEDE, 1)
+            .scepter()
+            .item(ItemId::BLINK_DAGGER)
+            .held()
+            .no_auto_attack(),
+        Seat::rad(HeroId::SVEN).east(320).held().no_auto_attack(),
+        Seat::dire(HeroId::AXE).east(1800).held().no_auto_attack(),
+    ])
+    .build();
+    s.advance(100.ms());
+
+    s.hero(c).cast(Ab::WORK_HORSE).until_cast();
+    s.hero(c).cast_on(Ab::CENTAUR_MOUNT, sven).until_cast();
+    s.advance(700.ms());
+
+    // Initial mount: passenger sits 240u behind east-facing Centaur (150u tongue + 90u seat)
+    // and projects the +82u airborne lift height.
+    let initial_passenger = s.view(sven).pos;
+    s.observe(sven).pos.assert_within(
+        arena_east(-40),
+        Interval::data("initial cart seat 240u behind Centaur", fx(0)..=fx(5)),
+    );
+    let forced = s
+        .view(sven)
+        .forced
+        .expect("mounted passenger projects ForcedView lift");
+    assert_eq!(forced.phase, ForcedPhase::Airborne);
+    assert_eq!(forced.height, fx(82));
+    assert_eq!(
+        forced.inflictor,
+        Some(Inflictor::Ability(Ab::CENTAUR_MOUNT))
+    );
+
+    // 1. Turning Centaur 180 degrees in place must NOT swing or displace the cart passenger.
+    let facing_before = s.view(c).facing;
+    s.hero(c).face_toward(arena_east(-500));
+    s.advance(600.ms());
+    assert_ne!(
+        s.view(c).facing,
+        facing_before,
+        "control: Centaur actually turned around in place"
+    );
+    let after_turn = s.view(sven).pos;
+    assert_eq!(
+        after_turn, initial_passenger,
+        "turning in place must not displace the towed cart passenger ({initial_passenger:?} -> {after_turn:?})"
+    );
+
+    // 2. Walking straight east pulls the passenger smoothly behind at 240u (150u + 90u).
+    s.hero(c).move_to(arena_east(550));
+    s.advance(1.2.s());
+    let c_east = s.view(c).pos;
+    s.observe(c).pos.assert_within(
+        arena_east(550),
+        Interval::data("control: Centaur reached arena_east(550)", fx(0)..=fx(20)),
+    );
+    s.observe(sven).pos.assert_within(
+        dotaoss_testkit::offset(c_east, -240, 0),
+        Interval::data(
+            "straight east tow keeps passenger 240u directly west behind Centaur",
+            fx(0)..=fx(5),
+        ),
+    );
+
+    // 3. Turning 90 degrees north while moving must arc the cart along a tractrix curve
+    // rather than snapping straight south behind Centaur's new north facing.
+    s.hero(c).move_to(arena_offset(550, 400));
+    s.advance(400.ms());
+    let c_mid = s.view(c).pos;
+    let p_mid = s.view(sven).pos;
+    assert!(
+        c_mid.y > c_east.y + fx(100),
+        "control: Centaur moved north into the 90-degree turn: {c_east:?} -> {c_mid:?}"
+    );
+    // On a towed tractrix arc, the passenger still trails significantly to the WEST of Centaur
+    // (x < c_mid.x - 100) while gradually swinging southward, whereas a facing-snap would put
+    // p_mid.x == c_mid.x immediately.
+    assert!(
+        p_mid.x < c_mid.x - fx(80),
+        "90-degree turn must arc the towed cart smoothly rather than snapping behind facing: driver={c_mid:?}, passenger={p_mid:?}"
+    );
+    assert!(
+        p_mid.y < c_mid.y,
+        "towed cart must trail behind Centaur as he turns north: driver={c_mid:?}, passenger={p_mid:?}"
+    );
+
+    // 4. Blinking 800u (> 600u) preserves the cart per live Dota 7029 (Patch 7.36+), drags the
+    // passenger along the Blink displacement ray to 240u behind, and turning in place afterward
+    // still leaves the passenger completely stationary.
+    s.hero(c).hold();
+    s.hero(c)
+        .use_item_on(ItemId::BLINK_DAGGER, arena_offset(1350, 400))
+        .until_cast();
+    s.hero(c).hold();
+    s.advance(100.ms());
+    s.observe(sven).invulnerable.assert_true();
+    let c_blink = s.view(c).pos;
+    let p_blink = s.view(sven).pos;
+    let blink_gap = dist(c_blink, p_blink);
+    assert!(
+        (235.0..=245.0).contains(&blink_gap),
+        "after Blink, passenger must sit 240u behind Centaur along the drag ray, got {blink_gap:.2}u (c_mid={c_mid:?}, c_blink={c_blink:?}, p_blink={p_blink:?})"
+    );
+    s.hero(c).face_toward(arena_offset(1350, -200));
+    s.advance(400.ms());
+    assert_eq!(
+        s.view(sven).pos,
+        p_blink,
+        "turning in place after Blink must not swing the cart passenger"
+    );
+
+    // 5. When Centaur stands at the exact same position as the cart, seat the passenger on the
+    // cart position itself (matching live Dota) rather than offsetting 90u behind Centaur's facing.
+    let (mut s2, [c2, ally2, _]) = TestServer::arena([
+        Seat::rad(HeroId::CENTAUR)
+            .east(200)
+            .facing(arena_east(1500))
+            .level(18)
+            .learn(Ab::STAMPEDE, 1)
+            .scepter()
+            .held()
+            .no_auto_attack(),
+        Seat::rad(HeroId::SVEN).east(320).held().no_auto_attack(),
+        Seat::dire(HeroId::AXE).east(1800).held().no_auto_attack(),
+    ])
+    .build();
+    s2.advance(100.ms());
+    s2.hero(c2).cast(Ab::WORK_HORSE).until_cast();
+    s2.hero(c2).cast_on(Ab::CENTAUR_MOUNT, ally2).until_cast();
+    s2.advance(100.ms());
+    let initial_c2 = s2.view(c2).pos;
+    // Initial cart sits 150u directly west behind east-facing Centaur.
+    let exact_cart = dotaoss_testkit::offset(initial_c2, -150, 0);
+    s2.hero(c2).at(exact_cart).hold();
+    s2.advance(100.ms());
+    assert_eq!(
+        s2.view(ally2).pos,
+        exact_cart,
+        "when Centaur stands on the exact cart position, passenger must sit on the cart itself"
+    );
+}

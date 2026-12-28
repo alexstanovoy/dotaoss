@@ -50,7 +50,8 @@ pub struct CentaurCart {
     pub passenger: Entity,
     pub remaining_ticks: u32,
     pub break_distance: Fixed,
-    pub last_driver_pos: Vec2,
+    /// Current 2D world position of the towed cart body (trails the driver on a tractrix tether).
+    pub cart_pos: Vec2,
 }
 
 /// Match-scoped Centaur Warrunner runtime state. Emits zero bytes to `StateHash` when empty.

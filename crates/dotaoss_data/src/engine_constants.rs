@@ -213,3 +213,33 @@ measured! {
     pub ATTACK_APPROACH_INSET: i32 = 60,
     live = "crates/dotaoss_scenarios/tests/combat/attacks.rs",
 }
+
+measured! {
+    /// Centaur Warrunner Hitch a Ride cart hitch/tongue distance behind Centaur when towed.
+    // ORACLE-VERIFIED: build 7029 `CDOTA_Modifier_Centaur_Cart::UpdateHorizontalMotion`
+    pub CENTAUR_CART_TONGUE_LENGTH: i32 = 150,
+    live = "crates/dotaoss_scenarios/tests/heroes/centaur/stampede_and_work_horse.rs::hitch_a_ride_cart_wagon_physics_turn_in_place_tow_arc_and_blink",
+}
+
+measured! {
+    /// Centaur Warrunner Hitch a Ride cart pull threshold: the cart stays stationary until
+    /// Centaur moves farther than `151` units from the cart center.
+    // ORACLE-VERIFIED: build 7029 `CDOTA_Modifier_Centaur_Cart::UpdateHorizontalMotion`
+    pub CENTAUR_CART_PULL_THRESHOLD: i32 = 151,
+    live = "crates/dotaoss_scenarios/tests/heroes/centaur/stampede_and_work_horse.rs::hitch_a_ride_cart_wagon_physics_turn_in_place_tow_arc_and_blink",
+}
+
+measured! {
+    /// Centaur Warrunner Hitch a Ride passenger offset behind the cart center along the tongue
+    /// ray (`150 + 90 = 240` units behind Centaur on straight towing).
+    // ORACLE-VERIFIED: build 7029 `CDOTA_Modifier_Centaur_Mounted::UpdateHorizontalMotion`
+    pub CENTAUR_CART_PASSENGER_OFFSET: i32 = 90,
+    live = "crates/dotaoss_scenarios/tests/heroes/centaur/stampede_and_work_horse.rs::hitch_a_ride_cart_wagon_physics_turn_in_place_tow_arc_and_blink",
+}
+
+measured! {
+    /// Centaur Warrunner Hitch a Ride passenger vertical lift height above the cart (`+82` units).
+    // ORACLE-VERIFIED: build 7029 `CDOTA_Modifier_Centaur_Mounted::UpdateVerticalMotion`
+    pub CENTAUR_CART_PASSENGER_HEIGHT: i32 = 82,
+    live = "crates/dotaoss_scenarios/tests/heroes/centaur/stampede_and_work_horse.rs::hitch_a_ride_cart_wagon_physics_turn_in_place_tow_arc_and_blink",
+}

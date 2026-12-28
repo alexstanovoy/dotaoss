@@ -7,9 +7,6 @@ use dotaoss_proto::{AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed};
 use crate::engine::Entity;
 use crate::game::{Hit, World};
 
-/// Offset distance behind Centaur where a cart passenger sits.
-pub const CART_TRAIL_OFFSET: i32 = 240;
-
 /// What `stacks` of `each` tenths come to.
 pub fn whole_tenths(stacks: u16, each: i16) -> Fixed {
     Fixed::from_ratio(i32::from(stacks) * i32::from(each), 10)
@@ -37,6 +34,18 @@ impl World {
     /// Whether `unit` is currently riding inside a Centaur Hitch a Ride cart.
     pub fn is_cart_passenger(&self, unit: Entity) -> bool {
         self.centaur.carts.iter().any(|c| c.passenger == unit)
+    }
+
+    /// Projected vertical lift while `unit` rides inside Centaur's Hitch a Ride cart.
+    pub fn cart_forced_view(&self, unit: Entity) -> Option<dotaoss_proto::ForcedView> {
+        self.is_cart_passenger(unit)
+            .then_some(dotaoss_proto::ForcedView {
+                phase: dotaoss_proto::ForcedPhase::Airborne,
+                height: Fixed::from_int(
+                    dotaoss_core::engine_constants::CENTAUR_CART_PASSENGER_HEIGHT,
+                ),
+                inflictor: Some(dotaoss_proto::Inflictor::Ability(Ab::CENTAUR_MOUNT)),
+            })
     }
     /// Whether `unit`'s attack-immunity comes solely from riding Centaur's Hitch a Ride cart,
     /// where the passenger remains able to attack normally (Dota 7.42a build 6997).
