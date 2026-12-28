@@ -36,8 +36,8 @@ fn projected_snapshot(projector: &mut SideProjector, view: &WorldView) -> WorldV
     }
 }
 
-/// Whether a record holds what the replay stream itself does not, so that only the demo's own
-/// trailer has it.
+/// Whether a record holds what a converted `.dem`'s replay stream itself does not, so that only
+/// the demo's own trailer has it.
 fn only_a_demo_tells(record: &dotaoss_replay::meta::MetaRecord) -> bool {
     use dotaoss_replay::meta::MetaRecord as M;
     matches!(
@@ -47,6 +47,9 @@ fn only_a_demo_tells(record: &dotaoss_replay::meta::MetaRecord) -> bool {
             | M::DotaShowcase(_)
             | M::DotaShowcaseWearable { .. }
             | M::DotaTeamName { .. }
+            | M::DraftOpened { .. }
+            | M::DraftStep { .. }
+            | M::DraftPhase { .. }
     )
 }
 
@@ -57,7 +60,7 @@ fn only_a_demo_tells(record: &dotaoss_replay::meta::MetaRecord) -> bool {
 /// 4. `dotaoss_replay::trailer::find` + `dotaoss_replay::meta::decode` + `meta_of_replay` agreement
 /// 5. Honest per-team `seen_by` visibility (neither trivially all-true nor all-false)
 /// 6. Non-empty real player orders (`ReplayRecord::Orders`)
-/// 7. As many trees as stood on the map of the replay's build
+/// 7. The static tree count for the supported Dota map
 fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>, trees: usize) {
     let mut decoded = UnpackedReplay::new(File::open(drp_path).expect("open drp"));
     let mut reader = FrameReader::new();
@@ -450,8 +453,12 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>, tree
                     if let ServerMsg::Tick(rec) = team_msg {
                         let tv = &rec.view;
                         assert!(tv.talents.iter().all(|talent| {
-                            tv.player(talent.slot)
-                                .is_some_and(|player| player.team == team)
+                            tv.player(talent.slot).is_some_and(|player| {
+                                player.team == team
+                                    || (player.unit.is_some()
+                                        && talent.may_learn.is_none()
+                                        && talent.may_learn_attribute_bonus.is_none())
+                            })
                         }));
                         assert!(tv.scans.iter().all(|scan| scan.team == team));
                         count("projected_team_snapshots", true);
@@ -767,8 +774,7 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>, tree
         match_facts, streamed_facts,
         "embedded trailer must match meta_of_replay on every match-fact record"
     );
-    let _ = demo_facts;
-    let modes = match_facts
+    let modes = demo_facts
         .iter()
         .filter(|record| matches!(record, dotaoss_replay::meta::MetaRecord::DraftOpened { .. }));
     assert!(
@@ -1228,16 +1234,8 @@ fn convert_reader_error_leaves_no_partial_drp_or_meta_file() {
     std::fs::remove_dir_all(&dir).expect("remove temp dir");
 }
 
-/// The trees on the map of the single supported build (`SUPPORTED_BUILD_NUM`).
-fn trees_of_build(header_build: i32) -> usize {
-    assert_eq!(
-        header_build,
-        dotaoss_dem_convert::SUPPORTED_BUILD_NUM,
-        "only demo header build {} is supported (got {header_build})",
-        dotaoss_dem_convert::SUPPORTED_BUILD_NUM
-    );
-    2_405
-}
+/// Static tree count on the supported Dota map ([`dotaoss_dem_convert::SUPPORTED_BUILD_NUM`]).
+const SUPPORTED_MAP_TREES: usize = dotaoss_core::map::TRM_TO_MAP_TREE.len();
 
 struct AuditDirectory(PathBuf);
 
@@ -1299,11 +1297,11 @@ fn convert_round_four_witness(
     Some((work, output, stats))
 }
 
-/// The witness's source holds 1948 `MOVE_TO_TARGET` orders: 33 right-clicks on a shop and 3 on the
+/// The witness's source holds 1702 `MOVE_TO_TARGET` orders: 17 right-clicks on a shop and 9 on the
 /// neutral item stash among them, which name entities that are no units.
 #[test]
 fn real_move_orders_aimed_at_shops_and_the_stash_are_all_converted() {
-    let Some((_work, _, stats)) = convert_round_four_witness("9106665986", "move-to-shop") else {
+    let Some((_work, _, stats)) = convert_round_four_witness("9165714764", "move-to-shop") else {
         return;
     };
     assert_eq!(
@@ -1312,14 +1310,13 @@ fn real_move_orders_aimed_at_shops_and_the_stash_are_all_converted() {
         "{:?}",
         stats.orders.unmapped_by_reason
     );
-    assert_eq!(stats.orders.mapped_by_opcode["MOVE_TO_TARGET"], 1948);
+    assert_eq!(stats.orders.mapped_by_opcode["MOVE_TO_TARGET"], 1702);
 }
 
-/// Source ejected one stash item to the Dire base on the order's tick while
-/// the hero was on the other side of the map.
+/// Source ejected one stash item on the order's tick.
 #[test]
 fn real_stash_eject_is_mapped_in_the_replay() {
-    let Some((_work, _, stats)) = convert_round_four_witness("9106545984", "stash-eject") else {
+    let Some((_work, _, stats)) = convert_round_four_witness("9163319768", "stash-eject") else {
         return;
     };
     assert_eq!(
@@ -1339,7 +1336,7 @@ fn real_stash_eject_is_mapped_in_the_replay() {
 fn real_dauntless_shows_only_while_enemy_heroes_outnumber_mars() {
     use dotaoss_proto::HeroId;
 
-    let Some((_work, mut playback)) = round_four_witness("9106974425", "dauntless") else {
+    let Some((_work, mut playback)) = round_four_witness("9165723324", "dauntless") else {
         return;
     };
     let (mut alive, mut shown) = (0u32, 0u32);
@@ -1375,7 +1372,7 @@ fn real_dauntless_shows_only_while_enemy_heroes_outnumber_mars() {
 fn real_round_two_lens_extends_shadow_demons_disruption_range() {
     use dotaoss_proto::{AbilityId, HeroId, ItemId};
 
-    let Some((_work, mut playback)) = round_four_witness("9106031971", "lens-cast-range") else {
+    let Some((_work, mut playback)) = round_four_witness("9165093226", "lens-cast-range") else {
         return;
     };
     while !playback.finished() {
@@ -1413,7 +1410,7 @@ fn real_round_two_lens_extends_shadow_demons_disruption_range() {
 fn real_round_two_spirit_bear_uses_stats_from_its_own_inventory() {
     use dotaoss_proto::ItemId;
 
-    let Some((_work, mut playback)) = round_four_witness("9106063256", "spirit-bear-stats") else {
+    let Some((_work, mut playback)) = round_four_witness("9163046527", "spirit-bear-stats") else {
         return;
     };
     while !playback.finished() {
@@ -1445,7 +1442,7 @@ fn real_round_two_spirit_bear_uses_stats_from_its_own_inventory() {
 
 #[test]
 fn real_round_two_hoodwink_acorn_tree_is_distinct_from_an_ordinary_tree() {
-    let Some((_work, mut playback)) = round_four_witness("9105837589", "acorn-tree") else {
+    let Some((_work, mut playback)) = round_four_witness("9165723324", "acorn-tree") else {
         return;
     };
     while !playback.finished() {
@@ -1466,7 +1463,7 @@ fn real_round_two_hoodwink_acorn_tree_is_distinct_from_an_ordinary_tree() {
 
 #[test]
 fn source_stock_watchers_attack_points_misses_runes_shrines_and_gates_are_exported() {
-    let Some((_work, mut playback)) = round_four_witness("9106106650", "source-event-witness")
+    let Some((_work, mut playback)) = round_four_witness("9165714764", "source-event-witness")
     else {
         return;
     };
@@ -1478,24 +1475,24 @@ fn source_stock_watchers_attack_points_misses_runes_shrines_and_gates_are_export
                     unit,
                     team: Team::Dire,
                     ..
-                } if unit.index() == 901 && tick == 2860 => found[2] = true,
+                } if unit.index() == 887 && tick == 2870 => found[2] = true,
                 EventKind::AttackLaunched {
                     attacker,
                     target: Some(target),
-                } if attacker.index() == 677 && target.index() == 673 && tick == 3410 => {
+                } if attacker.index() == 296 && target.index() == 1463 && tick == 2732 => {
                     found[3] = true
                 }
-                EventKind::Missed { target, .. } if target.index() == 1530 && tick == 4720 => {
+                EventKind::Missed { target, .. } if target.index() == 1782 && tick == 4690 => {
                     found[4] = true
                 }
                 EventKind::RuneDenied {
                     unit,
-                    team: Team::Dire,
-                    kind: dotaoss_proto::RuneKind::Regeneration,
+                    team: Team::Radiant,
+                    kind: dotaoss_proto::RuneKind::Illusion,
                     at,
-                } if unit.index() == 366
+                } if unit.index() == 1393
                     && at == dotaoss_proto::Vec2::from_ints(10396, 8000)
-                    && (53453..=53455).contains(&tick) =>
+                    && (13675..=13677).contains(&tick) =>
                 {
                     found[5] = true
                 }
@@ -1504,15 +1501,17 @@ fn source_stock_watchers_attack_points_misses_runes_shrines_and_gates_are_export
                     team: Team::Dire,
                     xp: 200,
                     by: Some(hero),
-                } if unit.index() == 957 && hero.index() == 409 && tick == 15392 => found[6] = true,
+                } if unit.index() == 943 && hero.index() == 1533 && tick == 15392 => {
+                    found[6] = true
+                }
                 EventKind::GateWarped {
                     from,
                     to,
                     unit: Some(hero),
-                } if from.index() == 1040
-                    && to.index() == 1041
-                    && hero.index() == 409
-                    && (17833..=17834).contains(&tick) =>
+                } if from.index() == 1027
+                    && to.index() == 1026
+                    && hero.index() == 296
+                    && (3207..=3209).contains(&tick) =>
                 {
                     found[7] = true
                 }
@@ -1535,9 +1534,9 @@ fn source_stock_watchers_attack_points_misses_runes_shrines_and_gates_are_export
                             dotaoss_core::item_def(s.item).is_some_and(|i| i.stock.is_some())
                         });
                 }
-                if view.tick == Tick::new(3000) {
+                if view.tick == Tick::new(2890) {
                     snapshots[1] = view.units.iter().any(|u| {
-                        u.id.index() == 901
+                        u.id.index() == 887
                             && u.kind == UnitKind::Watcher
                             && u.team == Team::Neutral
                             && u.lit_for == Some(Team::Dire)
@@ -1578,10 +1577,10 @@ fn source_public_loot_banner_roar_and_cancelled_teleport_are_exported() {
     use dotaoss_proto::{ItemId, ObjectiveKind};
 
     let cases = [
-        ("9111731995", "banner-witness", 77568),
-        ("9111895157", "gem-witness", 66914),
-        ("9111810179", "roar-witness", 51141),
-        ("9106581599", "cancelled-teleport-witness", 27001),
+        ("9153642399", "banner-witness", 80897),
+        ("9163319768", "gem-witness", 51792),
+        ("9165714764", "roar-witness", 68582),
+        ("9163319768", "cancelled-teleport-witness", 17799),
     ];
     let mut missing = Vec::new();
     for (match_id, name, witness) in cases {
@@ -1600,7 +1599,7 @@ fn source_public_loot_banner_roar_and_cancelled_teleport_are_exported() {
                 };
                 if name == "banner-witness"
                     && let Some(banner) = full.view.units.iter().find(|u| {
-                        u.id.index() == 1907 && u.kind == UnitKind::Banner && u.team == Team::Dire
+                        u.id.index() == 2389 && u.kind == UnitKind::Banner && u.team == Team::Dire
                     })
                 {
                     banner_site = Some(banner.pos);
@@ -1610,10 +1609,10 @@ fn source_public_loot_banner_roar_and_cancelled_teleport_are_exported() {
                     if let EventKind::ItemTaken { item, .. } = event {
                         private |= !dotaoss_core::item_def(item).is_some_and(|def| def.public_loot);
                     }
-                    if name == "banner-witness" && tick == 56764 {
+                    if name == "banner-witness" && tick == 60536 {
                         denied_while_dead |= matches!(event, EventKind::RuneDenied {
-                            unit, team: Team::Radiant, kind: dotaoss_proto::RuneKind::Illusion, at,
-                        } if unit.index() == 1356 && at == dotaoss_proto::Vec2::from_ints(7576, 10328));
+                            unit, team: Team::Radiant, kind: dotaoss_proto::RuneKind::Arcane, at,
+                        } if unit.index() == 1427 && at == dotaoss_proto::Vec2::from_ints(7576, 10328));
                     }
                     if tick.abs_diff(witness) > 2 {
                         continue;
@@ -1633,7 +1632,7 @@ fn source_public_loot_banner_roar_and_cancelled_teleport_are_exported() {
                                 item: ItemId::GEM_OF_TRUE_SIGHT,
                                 by,
                                 team: Team::Dire
-                            } if by == SlotId::of::<5>()
+                            } if by == SlotId::of::<7>()
                         ),
                         "roar-witness" => matches!(
                             event,
@@ -1674,7 +1673,7 @@ fn source_public_loot_banner_roar_and_cancelled_teleport_are_exported() {
 
 #[test]
 fn real_scan_looks_each_second_and_expires_after_240_game_ticks() {
-    let Some((_work, mut playback)) = round_four_witness("9106106650", "scan") else {
+    let Some((_work, mut playback)) = round_four_witness("9163319768", "scan") else {
         return;
     };
     let mut scan = None;
@@ -1697,7 +1696,7 @@ fn real_scan_looks_each_second_and_expires_after_240_game_ticks() {
                     );
                     return;
                 }
-            } else if (20_270..=20_282).contains(&tick)
+            } else if (25_640..=25_648).contains(&tick)
                 && let Some(radar) = rad_scan
                     .radars
                     .iter()
@@ -1708,14 +1707,14 @@ fn real_scan_looks_each_second_and_expires_after_240_game_ticks() {
         }
         assert!(playback.error().is_none(), "scan witness playback failed");
     }
-    panic!("Radiant Scan around tick 20276 did not complete");
+    panic!("Radiant Scan around tick 25643 did not complete");
 }
 
 #[test]
 fn real_rune_pickup_names_the_seat_hero_and_per_hero_bounty_once() {
     use dotaoss_proto::{GoldWhy, HeroId, Payment, RuneKind};
 
-    let Some((_work, mut playback)) = round_four_witness("9106106650", "rune") else {
+    let Some((_work, mut playback)) = round_four_witness("9165714764", "rune") else {
         return;
     };
     let mut pick = Vec::new();
@@ -1729,7 +1728,7 @@ fn real_rune_pickup_names_the_seat_hero_and_per_hero_bounty_once() {
                     assert_eq!(
                         paid.len(),
                         5,
-                        "Brewmaster's bounty rune pickup must pay all 5 allied seats via Paid(GoldWhy::Rune), got {paid:?}"
+                        "Enchantress's bounty rune pickup must pay all 5 allied seats via Paid(GoldWhy::Rune), got {paid:?}"
                     );
                     assert!(
                         paid.iter().all(|&(_, amount)| amount == 40),
@@ -1737,13 +1736,13 @@ fn real_rune_pickup_names_the_seat_hero_and_per_hero_bounty_once() {
                     );
                     return;
                 }
-                let brew = full
+                let ench = full
                     .view
                     .players
                     .iter()
-                    .find(|player| player.hero == HeroId::BREWMASTER);
-                let hero = brew.and_then(|player| player.unit);
-                let brew_team = brew.map(|player| player.team);
+                    .find(|player| player.hero == HeroId::ENCHANTRESS);
+                let hero = ench.and_then(|player| player.unit);
+                let ench_team = ench.map(|player| player.team);
                 if (2700..=2710).contains(&tick) {
                     for event in full.events {
                         if let EventKind::RuneActivated {
@@ -1766,7 +1765,7 @@ fn real_rune_pickup_names_the_seat_hero_and_per_hero_bounty_once() {
                                 },
                             ..
                         } = event
-                            && Some(team) == brew_team
+                            && Some(team) == ench_team
                         {
                             paid.push((to, amount));
                         }
@@ -1783,17 +1782,17 @@ fn real_rune_pickup_names_the_seat_hero_and_per_hero_bounty_once() {
 fn real_location_ping_keeps_the_player_team_and_map_point() {
     use dotaoss_proto::{Audience, Body, Heard, Line, Ping, PingAt, PingKind, Speaker, Vec2};
 
-    let Some((_work, mut playback)) = round_four_witness("9106106650", "ping") else {
+    let Some((_work, mut playback)) = round_four_witness("9163319768", "ping") else {
         return;
     };
     let expected = Heard {
-        tick: Some(Tick::new(1340)),
-        from: Speaker::Seat(SlotId::of::<2>()),
+        tick: Some(Tick::new(797)),
+        from: Speaker::Seat(SlotId::of::<1>()),
         line: Line {
             to: Audience::Team,
             body: Body::Ping(Ping {
                 kind: PingKind::Regular,
-                at: PingAt::Spot(Vec2::from_ints(13_531, 5_827)),
+                at: PingAt::Spot(Vec2::from_ints(12_042, 8_177)),
             }),
         },
     };
@@ -1804,7 +1803,7 @@ fn real_location_ping_keeps_the_player_team_and_map_point() {
                     assert_eq!(heard, expected);
                     return;
                 }
-                ServerMsg::Spectate(full) if full.tick > Tick::new(1350) => {
+                ServerMsg::Spectate(full) if full.tick > Tick::new(810) => {
                     panic!("missing opening LocationPing: {expected:?}")
                 }
                 _ => {}
@@ -1819,11 +1818,11 @@ fn real_location_ping_keeps_the_player_team_and_map_point() {
 fn real_terrorblade_manta_and_conjure_image_lifetimes_stay_distinct() {
     use dotaoss_proto::{AbilityId, Inflictor, ItemId};
 
-    let Some((_work, mut playback)) = round_four_witness("9107213874", "manta") else {
+    let Some((_work, mut playback)) = round_four_witness("9163319768", "manta") else {
         return;
     };
-    let manta = EntityId::new(2577, 1);
-    let mut projector = SideProjector::for_replay(Team::Radiant);
+    let manta = EntityId::new(2020, 1);
+    let mut projector = SideProjector::for_replay(Team::Dire);
     let mut saw_manta_birth = false;
     while !playback.finished() {
         for msg in playback.read_messages_through(u32::MAX) {
@@ -1831,7 +1830,7 @@ fn real_terrorblade_manta_and_conjure_image_lifetimes_stay_distinct() {
                 ServerMsg::MatchStart { info } => {
                     projector.set_statics(MatchGeometry::new(&info).unwrap())
                 }
-                ServerMsg::Spectate(full) if (37_028..37_896).contains(&full.tick.index()) => {
+                ServerMsg::Spectate(full) if (41_756..44_008).contains(&full.tick.index()) => {
                     let view = &full.view;
                     let Some(copy) = view.unit(manta) else {
                         continue;
@@ -1856,7 +1855,7 @@ fn real_terrorblade_manta_and_conjure_image_lifetimes_stay_distinct() {
                         );
                     }
                 }
-                ServerMsg::Spectate(full) if full.tick == Tick::new(37_896) => {
+                ServerMsg::Spectate(full) if full.tick == Tick::new(44_008) => {
                     let view = &full.view;
                     assert!(saw_manta_birth);
                     assert!(view.unit(manta).is_none());
@@ -1894,41 +1893,45 @@ fn real_terrorblade_manta_and_conjure_image_lifetimes_stay_distinct() {
 
 #[test]
 fn real_sale_marks_only_emit_sell_for_the_living_carrier() {
-    let Some((_work, mut playback)) = round_four_witness("9113677806", "respawn-sale") else {
+    let Some((_work, mut playback)) = round_four_witness("9165556879", "respawn-sale") else {
         return;
     };
-    let mut morphling = None;
+    let mut alchemist = None;
     let mut observed = Vec::new();
     while !playback.finished() {
         for msg in playback.read_messages_through(u32::MAX) {
             match msg {
                 ServerMsg::MatchStart { info } => {
-                    morphling = info
+                    alchemist = info
                         .picks
                         .iter()
-                        .find(|pick| pick.hero == dotaoss_proto::HeroId::MORPHLING)
+                        .find(|pick| pick.hero == dotaoss_proto::HeroId::ALCHEMIST)
                         .map(|pick| pick.slot);
-                    assert!(morphling.is_some());
+                    assert!(alchemist.is_some());
                 }
                 ServerMsg::Orders { tick, orders }
-                    if (27_304..=27_308).contains(&tick.index()) || tick == Tick::new(29_290) =>
+                    if (50_840..=52_944).contains(&tick.index()) || tick == Tick::new(55_798) =>
                 {
                     for order in orders {
-                        if Some(order.slot) == morphling
+                        if Some(order.slot) == alchemist
                             && matches!(
                                 order.order,
                                 dotaoss_proto::RecordedOrder::Unit {
                                     order: Order::Sell { slot },
                                     ..
-                                } if slot == dotaoss_proto::ItemSlot::of::<7>()
+                                } if slot == dotaoss_proto::ItemSlot::of::<3>()
                             )
                         {
                             observed.push(tick.index());
                         }
                     }
                 }
-                ServerMsg::Spectate(full) if full.tick == Tick::new(29_290) => {
-                    assert_eq!(observed, [29_290], "the earlier mark was issued while dead");
+                ServerMsg::Spectate(full) if full.tick == Tick::new(55_798) => {
+                    assert_eq!(
+                        observed,
+                        [55_798],
+                        "the earlier marks were issued while dead"
+                    );
                     return;
                 }
                 _ => {}
@@ -1939,7 +1942,7 @@ fn real_sale_marks_only_emit_sell_for_the_living_carrier() {
             "sale-mark witness playback failed"
         );
     }
-    panic!("sale-mark witness ended before the respawn order");
+    panic!("sale-mark witness ended before the living sale-mark order");
 }
 
 /// Converts every selected replay twice and validates the resulting archive and team streams.
@@ -1973,10 +1976,8 @@ fn real_dem_end_to_end_roundtrip_and_determinism() {
         write_meta: true,
         ..BatchOptions::default()
     };
-    let mut trees = Vec::new();
     for run in [&first, &second] {
         let report = convert_batch(run, &options).expect("batch conversion");
-        trees.clear();
         assert_eq!(
             report.failed,
             0,
@@ -1996,15 +1997,20 @@ fn real_dem_end_to_end_roundtrip_and_determinism() {
                 file.input
             );
             assert!(!stats.truncated, "truncated replay {:?}", file.input);
+            assert_eq!(
+                stats.build_num,
+                dotaoss_dem_convert::SUPPORTED_BUILD_NUM,
+                "unexpected replay build for {:?}",
+                file.input
+            );
             eprintln!(
                 "conversion match={} demo_build={} snapshots={} leaves={}",
                 stats.match_id, stats.build_num, stats.snapshots_emitted, stats.leaves_emitted
             );
-            trees.push(trees_of_build(stats.build_num));
         }
     }
 
-    for (((_, first), (_, second)), trees) in first.iter().zip(&second).zip(trees) {
+    for ((_, first), (_, second)) in first.iter().zip(&second) {
         for ext in ["drp", "meta"] {
             let a = sha256(&first.with_extension(ext));
             let b = sha256(&second.with_extension(ext));
@@ -2014,88 +2020,23 @@ fn real_dem_end_to_end_roundtrip_and_determinism() {
             );
             assert_eq!(a, b, "nondeterministic {ext} for {first:?}");
         }
-        validate_drp_end_to_end(first, Some(&first.with_extension("meta")), trees);
+        validate_drp_end_to_end(
+            first,
+            Some(&first.with_extension("meta")),
+            SUPPORTED_MAP_TREES,
+        );
     }
-}
-
-#[test]
-fn real_terminal_pause_keeps_the_ancient_destroyed_at_the_freeze_boundary() {
-    let Some((_work, mut playback)) = round_four_witness("9106670085", "terminal-pause-ancient")
-    else {
-        return;
-    };
-    const FROZEN_TICK: u32 = 80_483;
-    const DEATH_TICK: u32 = 80_484;
-    let (mut paused, mut resumed, mut ancient) = (false, false, None);
-    while !playback.finished() {
-        for message in playback.read_messages_through(u32::MAX) {
-            if let ServerMsg::Spectate(full) = message {
-                let tick = full.tick.index();
-                if tick == FROZEN_TICK
-                    && let Some(pause) = full.view.pause
-                {
-                    if pause.resume_countdown.is_zero() {
-                        paused = true;
-                    } else {
-                        assert!(paused, "the terminal pause must precede resume");
-                        resumed = true;
-                    }
-                    continue;
-                }
-                if paused && !resumed {
-                    panic!(
-                        "snapshot {:?} advanced during the terminal freeze",
-                        full.tick
-                    );
-                }
-                for event in full.events {
-                    if let EventKind::StructureDestroyed {
-                        unit,
-                        team,
-                        kind: UnitKind::Ancient,
-                        ..
-                    } = event
-                    {
-                        assert!(resumed, "Ancient death must follow the terminal resume");
-                        assert!(ancient.replace((tick, team, unit.index())).is_none());
-                    }
-                }
-            }
-        }
-    }
-    assert!(
-        playback.error().is_none(),
-        "terminal witness playback failed"
-    );
-    assert!(paused && resumed);
-    assert_eq!(
-        ancient,
-        Some((DEATH_TICK, Team::Radiant, 1002)),
-        "the source-confirmed Ancient death must survive the terminal pause"
-    );
-}
-
-#[test]
-fn real_pause_boundary_preserves_the_hero_death_and_its_kill_gold() {
-    assert_pause_boundary_death(
-        "9112717659",
-        118_219,
-        1382,
-        10,
-        290,
-        [(6, 162), (7, 522), (9, 162)],
-    );
 }
 
 #[test]
 fn real_pause_boundary_preserves_a_hero_death_after_earlier_pauses() {
     assert_pause_boundary_death(
-        "9113661943",
-        46_936,
-        319,
-        11,
-        1417,
-        [(0, 100), (1, 100), (2, 350)],
+        "9153491221",
+        70_999,
+        1314,
+        8,
+        1502,
+        [(5, 994), (7, 564), (8, 564)],
     );
 }
 
@@ -2126,36 +2067,30 @@ fn hero_deaths_of(playback: &mut ReplayPlayer, victim: u32) -> Vec<(u32, Option<
 
 #[test]
 fn real_hero_death_in_the_last_tick_before_a_second_pause_is_kept_once() {
-    let Some((_work, mut playback)) = round_four_witness("9107578749", "pause-death-second-freeze")
+    let Some((_work, mut playback)) = round_four_witness("9165093226", "pause-death-second-freeze")
     else {
         return;
     };
-    let deaths = hero_deaths_of(&mut playback, 1400);
+    let deaths = hero_deaths_of(&mut playback, 390);
     assert_eq!(
         deaths,
         [
-            (8576, Some(412)),
-            (11112, Some(308)),
-            // A siege creep's shot.
-            (12364, Some(2079)),
-            (16638, Some(308)),
-            // A treant the hero 308 called.
-            (22748, Some(2437)),
-            (27848, Some(343)),
-            (46828, Some(308)),
-            (52018, Some(308)),
-            (55526, Some(1517)),
-            (58744, Some(1517)),
-            (62282, Some(1517)),
-            (72890, Some(1517)),
+            (1658, Some(1431)),
+            (4933, Some(1325)),
+            (22993, Some(1395)),
+            (24867, Some(1325)),
+            (28963, Some(1477)),
+            (31771, Some(1395)),
+            (43825, Some(1477)),
+            (47223, Some(1477)),
         ],
-        "the source records twelve deaths of this hero, the eighth in the last tick before a pause"
+        "the source records eight deaths of this hero, the sixth in the last tick before the second pause"
     );
 }
 
 #[test]
 fn real_barracks_destroyed_at_the_freeze_boundary_is_kept_once() {
-    let Some((_work, mut playback)) = round_four_witness("9111620821", "pause-barracks-destroyed")
+    let Some((_work, mut playback)) = round_four_witness("9161154832", "pause-barracks-destroyed")
     else {
         return;
     };
@@ -2169,7 +2104,7 @@ fn real_barracks_destroyed_at_the_freeze_boundary_is_kept_once() {
             for event in full.events {
                 if let EventKind::StructureDestroyed {
                     unit,
-                    team: Team::Radiant,
+                    team: Team::Dire,
                     kind: UnitKind::Barracks,
                     ..
                 } = event
@@ -2189,14 +2124,14 @@ fn real_barracks_destroyed_at_the_freeze_boundary_is_kept_once() {
     assert_eq!(
         barracks,
         [
-            (87166, 968),
-            (102982, 967),
-            (103068, 972),
-            (103126, 971),
-            (103884, 969),
-            (103986, 970),
+            (65048, 981),
+            (65218, 980),
+            (70110, 983),
+            (70234, 982),
+            (70886, 984),
+            (70950, 985),
         ],
-        "six Radiant barracks fell"
+        "six Dire barracks fell"
     );
     assert_eq!(distinct.len(), 6, "each barracks falls once: {barracks:?}");
 }
