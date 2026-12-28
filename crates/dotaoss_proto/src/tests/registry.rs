@@ -656,7 +656,6 @@ fn trace_wire() -> Registry {
     trace::<EventKind>(&mut tracer, &samples, &mut enums);
     trace::<GoldWhy>(&mut tracer, &samples, &mut enums);
     trace::<Payment>(&mut tracer, &samples, &mut enums);
-    trace::<MapEdition>(&mut tracer, &samples, &mut enums);
     trace::<RejectReason>(&mut tracer, &samples, &mut enums);
     trace::<DamageKind>(&mut tracer, &samples, &mut enums);
     trace::<Inflictor>(&mut tracer, &samples, &mut enums);

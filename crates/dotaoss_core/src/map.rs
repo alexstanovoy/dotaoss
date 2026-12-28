@@ -11,7 +11,7 @@
 
 mod terrain;
 pub use dotaoss_data::map::TRM_TO_MAP_TREE;
-pub use dotaoss_data::{BuildingPose, HeroStart, MapEdition, PitZone};
+pub use dotaoss_data::{BuildingPose, HeroStart, PitZone};
 pub use terrain::*;
 
 use dotaoss_proto::{

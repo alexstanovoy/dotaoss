@@ -61,7 +61,7 @@ pub use dotaoss_data::roshan_data;
 pub mod unit_data;
 pub use dotaoss_data::{
     BuildingPose, DATA_FINGERPRINT, DATA_ID, DamageTypeTooltip, DisplayType, HeroRole,
-    ItemShareability, MapEdition, PerSecond, PerTick,
+    ItemShareability, PerSecond, PerTick,
 };
 pub use growth_clock::*;
 pub use map_data::{DEMO_HOME_SHOPS, DOTA_HOME_SHOPS, DOTA_MAP_PACKAGE, DOTA_NO_WARDS};

@@ -88,7 +88,7 @@ fn a_spectator_reconnects_during_picks_and_plays_after_the_lobby_is_repeated() {
 }
 
 /// A participant joining before the match starts receives lobby state before `MatchStart`, and
-/// derives the static tree positions locally from `MatchInfo`'s map identity and edition.
+/// derives the static tree positions locally from `MatchInfo`'s map identity.
 #[test]
 fn a_participant_joining_before_the_start_derives_static_trees_from_match_info() {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port");

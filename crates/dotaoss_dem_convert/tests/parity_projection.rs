@@ -1447,7 +1447,7 @@ fn minimal_and_viewer_builds_emit_identical_gameplay_stream() {
         .map(|b| format!("{b:02x}"))
         .collect();
     const EXPECTED_GAMEPLAY_DIGEST: &str =
-        "3ce294a32f9e0a712f4045a6167a318afa4b6ee17a2763ba18ca988224cce0de";
+        "d08070b84af7521fbfb1dd892c0b08aa852174c859932d50aa9e64e0f072fa1c";
     assert_eq!(
         digest, EXPECTED_GAMEPLAY_DIGEST,
         "canonical gameplay stream digest must match identically under minimal and viewer builds (viewer_cameras={viewer_cameras})"

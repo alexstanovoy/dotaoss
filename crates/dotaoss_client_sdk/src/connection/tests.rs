@@ -744,9 +744,9 @@ fn websocket_redialing_net_queues_orders_until_up_instead_of_dropping_into_dead_
 
 mod weight {
     use dotaoss_proto::{
-        EntityId, FullRecord, HeroId, Inflictor, ItemId, MapEdition, MapId, MatchInfo,
-        ObjectiveSet, Pick, RuneSet, ServerMsg, SlotId, Team, TetherSpan, TetherView, Tick,
-        TickMode, Ticks, Vec2, WorldView,
+        EntityId, FullRecord, HeroId, Inflictor, ItemId, MapId, MatchInfo, ObjectiveSet, Pick,
+        RuneSet, ServerMsg, SlotId, Team, TetherSpan, TetherView, Tick, TickMode, Ticks, Vec2,
+        WorldView,
     };
 
     use dotaoss_wire::message_weight;
@@ -755,7 +755,6 @@ mod weight {
         MatchInfo {
             match_id: 1,
             map: MapId(0),
-            map_edition: MapEdition::From7023,
             tick_rate: 30,
             mode: TickMode::Lockstep,
             picks: Vec::new(),

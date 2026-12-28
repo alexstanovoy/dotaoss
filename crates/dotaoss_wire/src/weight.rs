@@ -422,7 +422,6 @@ mod tests {
             info: Box::new(MatchInfo {
                 match_id: 1,
                 map: MapId::DOTA,
-                map_edition: dotaoss_proto::MapEdition::From7023,
                 tick_rate: 30,
                 mode: TickMode::Realtime,
                 picks: Vec::new(),

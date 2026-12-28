@@ -3,9 +3,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use dotaoss_proto::{
-    FullRecord, HeroId, MapEdition, MapId, MatchInfo, OwnPlayerView, Pick, PlayerView,
-    ReplayHeader, ReplayRecord, ServerMsg, SlotId, Team, Tick, TickMode, Ticks, WorldView,
-    encode_frame_to_vec, encode_replay_header,
+    FullRecord, HeroId, MapId, MatchInfo, OwnPlayerView, Pick, PlayerView, ReplayHeader,
+    ReplayRecord, ServerMsg, SlotId, Team, Tick, TickMode, Ticks, WorldView, encode_frame_to_vec,
+    encode_replay_header,
 };
 
 pub fn match_start(tick_rate: u16) -> ReplayRecord {
@@ -13,7 +13,6 @@ pub fn match_start(tick_rate: u16) -> ReplayRecord {
         info: Box::new(MatchInfo {
             match_id: 1,
             map: MapId(0),
-            map_edition: MapEdition::From7023,
             tick_rate,
             mode: TickMode::Lockstep,
             picks: vec![Pick {

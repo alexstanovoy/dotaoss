@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use dotaoss_core::{Catalogue, CellGrid, ShopEntry, ShopZone, rules};
 use dotaoss_proto::{
-    Fixed, ItemId, MapEdition, MapId, MatchInfo, MatchRules, ObjectiveSet, Pick, RuneSet, SlotId,
-    Team, TickMode, Ticks, Vec2, WorldView,
+    Fixed, ItemId, MapId, MatchInfo, MatchRules, ObjectiveSet, Pick, RuneSet, SlotId, Team,
+    TickMode, Ticks, Vec2, WorldView,
 };
 
 use dotaoss_core::match_info::{MatchGeometry, MatchInfoError};
@@ -66,7 +66,6 @@ pub use dotaoss_core::match_info::map_maximum_raw;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct MatchMetadata {
     pub map: MapId,
-    pub map_edition: MapEdition,
     /// Simulation ticks per second.
     pub tick_rate: u16,
     /// Ticks before game time zero.
@@ -127,7 +126,6 @@ impl MatchStatic {
         Ok(Arc::new(Self {
             metadata: MatchMetadata {
                 map: info.map,
-                map_edition: info.map_edition,
                 tick_rate: info.tick_rate,
                 pregame_ticks: info.rules.pregame_ticks,
                 terrain_cells: geometry.terrain_cells(),

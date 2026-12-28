@@ -87,7 +87,6 @@ pub(crate) fn build_match_info(match_id: u64, picks: Vec<Pick>) -> MatchInfo {
     MatchInfo {
         match_id,
         map: dotaoss_core::DOTA_ID,
-        map_edition: dotaoss_proto::MapEdition::From7023,
         tick_rate: rules::TICKS_PER_SECOND as u16,
         mode: TickMode::Realtime,
         picks,

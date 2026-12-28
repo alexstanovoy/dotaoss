@@ -629,8 +629,8 @@
 //! # Before the match
 //!
 //! Static map geometry (trees, terrain, fountains, shops) is bundled per
-//! [`MapEdition`](crate::MapEdition) and identified by
-//! [`MatchInfo::map_edition`](crate::MatchInfo::map_edition) when
+//! [`MapId`](crate::MapId) and identified by
+//! [`MatchInfo::map`](crate::MatchInfo::map) when
 //! [`ServerMsg::MatchStart`](crate::ServerMsg::MatchStart) begins the match, avoiding large
 //! pre-match scenery payloads on the wire.
 //!

@@ -7,11 +7,11 @@ use std::path::Path;
 
 use dotaoss_proto::{
     AbilitySlot, AttackTarget, Audience, Body, CameraTarget, Cheat, ClientMsg, Codec, DraftAction,
-    EntityId, EventKind, Fixed, FullRecord, HeroId, ItemId, ItemSlot, Line, LobbySlot, MapEdition,
-    MapPos, MatchAction, MatchInfo, MatchReport, MatchStats, NavTarget, Order, Pick, PickPhase,
-    PlayerId, QueueMode, RecordedOrder, RejectReason, ReplayRecord, Role, RulePreset, SeatIdentity,
-    SeatKey, SeatOrder, ServerMsg, SideRecord, SkippedTick, SlotId, SlotOrder, Target, Team, Tick,
-    TickMode, Ticks, Vec2, WorldView, encode_frame_to_vec, encode_match_report,
+    EntityId, EventKind, Fixed, FullRecord, HeroId, ItemId, ItemSlot, Line, LobbySlot, MapPos,
+    MatchAction, MatchInfo, MatchReport, MatchStats, NavTarget, Order, Pick, PickPhase, PlayerId,
+    QueueMode, RecordedOrder, RejectReason, ReplayRecord, Role, RulePreset, SeatIdentity, SeatKey,
+    SeatOrder, ServerMsg, SideRecord, SkippedTick, SlotId, SlotOrder, Target, Team, Tick, TickMode,
+    Ticks, Vec2, WorldView, encode_frame_to_vec, encode_match_report,
 };
 
 const MAX_COMMITTED_SEED_BYTES: usize = 4 * 1024;
@@ -90,7 +90,6 @@ fn compact_match_info() -> MatchInfo {
     MatchInfo {
         match_id: 1,
         map: dotaoss_core::DEMO_ID,
-        map_edition: MapEdition::From7023,
         tick_rate: 30,
         mode: TickMode::Lockstep,
         picks: vec![

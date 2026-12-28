@@ -248,7 +248,6 @@ fn map0_and_map2_initial_worlds_have_identical_buildings_heroes_and_shops() {
     let mid_info = config(MID_MAP).info();
     let full_geom = dotaoss_core::match_info::MatchGeometry::new(&full_info).expect("full");
     let mid_geom = dotaoss_core::match_info::MatchGeometry::new(&mid_info).expect("mid");
-    assert_eq!(mid_info.map_edition, full_info.map_edition);
     assert_eq!(mid_geom.trees(), full_geom.trees());
     assert_eq!(mid_geom.terrain_rle(), full_geom.terrain_rle());
     assert_eq!(mid_geom.opaque_cells(), full_geom.opaque_cells());

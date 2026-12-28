@@ -347,7 +347,6 @@ impl MatchConfig {
         MatchInfo {
             match_id: self.match_id,
             map: self.map,
-            map_edition: dotaoss_proto::MapEdition::From7023,
             tick_rate: dotaoss_core::rules::TICKS_PER_SECOND as u16,
             mode: self.mode,
             picks: self.picks.clone(),

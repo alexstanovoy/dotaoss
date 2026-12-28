@@ -1718,7 +1718,6 @@ mod tests {
         let info = MatchInfo {
             match_id: 1,
             map: MapId(0),
-            map_edition: dotaoss_proto::MapEdition::From7023,
             tick_rate: 30,
             mode: TickMode::Lockstep,
             picks: vec![
@@ -1972,7 +1971,6 @@ mod tests {
         let info = MatchInfo {
             match_id: 2,
             map: MapId(0),
-            map_edition: dotaoss_proto::MapEdition::From7023,
             tick_rate: 30,
             mode: TickMode::Lockstep,
             picks: vec![

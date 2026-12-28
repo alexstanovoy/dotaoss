@@ -1,4 +1,4 @@
-use dotaoss_proto::{HeroId, MapEdition, MapId, MatchInfo, Pick, SlotId, Team, TickMode, Ticks};
+use dotaoss_proto::{HeroId, MapId, MatchInfo, Pick, SlotId, Team, TickMode, Ticks};
 
 use crate::{MatchStatic, SessionError};
 
@@ -6,7 +6,6 @@ fn info() -> MatchInfo {
     MatchInfo {
         match_id: 1,
         map: MapId(0),
-        map_edition: MapEdition::From7023,
         tick_rate: 30,
         mode: TickMode::Lockstep,
         picks: vec![Pick {

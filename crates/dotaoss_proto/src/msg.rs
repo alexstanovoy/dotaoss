@@ -144,41 +144,6 @@ pub enum PickPhase {
     AbilityDraft(Box<AbilityDraftSnapshot>),
 }
 
-/// Which map tree/terrain edition this match or recording uses.
-///
-/// The map's static trees, terrain grid, opaque cells, fountains, secret shops, and shop tables
-/// are served locally from `dotaoss_data` keyed by `(map, map_edition)`.
-///
-/// Each variant is permanently bound to its map geometry edition and never moves to a future map
-/// layout: a future map change appends a new variant rather than reinterpreting an existing one.
-#[derive(
-    Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash,
-)]
-pub enum MapEdition {
-    /// Dota 7.42a map layout for builds 7023..=7029 (`CDemoFileHeader::build_num == 10_996`).
-    #[default]
-    From7023,
-    /// Earlier Dota 7.42a map layout for builds up to 6999 (`CDemoFileHeader::build_num == 10_982`).
-    Until6999,
-}
-
-impl MapEdition {
-    /// Replay header build number (`CDemoFileHeader::build_num`) for builds up to 6999.
-    pub const BUILD_UNTIL_6999: i32 = 10_982;
-    /// Replay header build number (`CDemoFileHeader::build_num`) for builds 7023..=7029.
-    pub const BUILD_FROM_7023: i32 = 10_996;
-
-    /// Resolves a replay header build number to its known map edition.
-    #[must_use]
-    pub const fn from_replay_build(header_build: i32) -> Option<Self> {
-        match header_build {
-            Self::BUILD_UNTIL_6999 => Some(Self::Until6999),
-            Self::BUILD_FROM_7023 => Some(Self::From7023),
-            _ => None,
-        }
-    }
-}
-
 /// The public description of a match.
 ///
 /// Sent when the match begins and to anyone joining later.
@@ -188,8 +153,6 @@ pub struct MatchInfo {
     pub match_id: u64,
     /// Which map is being played.
     pub map: MapId,
-    /// Which static map edition (trees/terrain/blockers) is used.
-    pub map_edition: MapEdition,
     /// Simulation ticks per second.
     pub tick_rate: u16,
     /// How the server advances ticks.

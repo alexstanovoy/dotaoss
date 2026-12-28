@@ -648,8 +648,6 @@ field LootView 5 level: u8
 variant LotusTier 0 Healing
 variant LotusTier 1 Great
 variant LotusTier 2 Greater
-variant MapEdition 0 From7023
-variant MapEdition 1 Until6999
 newtype MapId u16
 newtype MapPos Vec2
 variant MapRuleSource 0 FountainAura
@@ -667,14 +665,13 @@ field MatchClock 2 day: Ticks
 field MatchClock 3 light: Option<TimeOfDayOverride>
 field MatchInfo 0 match_id: u64
 field MatchInfo 1 map: MapId
-field MatchInfo 2 map_edition: MapEdition
-field MatchInfo 3 tick_rate: u16
-field MatchInfo 4 mode: TickMode
-field MatchInfo 5 picks: Vec<Pick>
-field MatchInfo 6 cheats: bool
-field MatchInfo 7 catalogue: u16
-field MatchInfo 8 neutral_items: bool
-field MatchInfo 9 rules: MatchRules
+field MatchInfo 2 tick_rate: u16
+field MatchInfo 3 mode: TickMode
+field MatchInfo 4 picks: Vec<Pick>
+field MatchInfo 5 cheats: bool
+field MatchInfo 6 catalogue: u16
+field MatchInfo 7 neutral_items: bool
+field MatchInfo 8 rules: MatchRules
 field MatchLeave 0 slot: SlotId
 field MatchLeave 1 tick: Tick
 field MatchReport 0 picks: Vec<Pick>

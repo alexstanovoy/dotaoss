@@ -2343,11 +2343,10 @@ mod leak_tests {
     }
 
     fn two_seat_session() -> crate::session::ClientSession {
-        use dotaoss_proto::{MapEdition, MapId, MatchInfo, ObjectiveSet, Pick, RuneSet, TickMode};
+        use dotaoss_proto::{MapId, MatchInfo, ObjectiveSet, Pick, RuneSet, TickMode};
         let info = MatchInfo {
             match_id: 1,
             map: MapId(0),
-            map_edition: MapEdition::From7023,
             tick_rate: 30,
             mode: TickMode::Lockstep,
             picks: vec![

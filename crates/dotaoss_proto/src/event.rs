@@ -250,7 +250,7 @@ pub enum EventKind {
     /// looks ([`WorldView::felled_trees`](crate::WorldView::felled_trees)).
     TreeFelled {
         /// Where it stood: a static map tree
-        /// ([`MatchInfo::map_edition`](crate::MatchInfo::map_edition)) or one of
+        /// ([`MatchInfo::map`](crate::MatchInfo::map)) or one of
         /// [`WorldView::planted_trees`](crate::WorldView::planted_trees).
         at: Vec2,
         /// Who brought it down, told as a blow's dealer is; `None` for one
@@ -261,7 +261,7 @@ pub enum EventKind {
     /// spot.
     TreeGrew {
         /// Where it stands: a static map tree
-        /// ([`MatchInfo::map_edition`](crate::MatchInfo::map_edition)).
+        /// ([`MatchInfo::map`](crate::MatchInfo::map)).
         at: Vec2,
     },
     /// A unit used an item and it took effect, as an

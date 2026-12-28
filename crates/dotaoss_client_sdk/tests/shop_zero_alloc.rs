@@ -11,10 +11,10 @@ use dotaoss_client_sdk::{
 };
 use dotaoss_core::{Catalogue, SHARD_ITEM, rules_for};
 use dotaoss_proto::{
-    Angle, Attributes, EntityId, Fixed, GameSpan, HeroId, HeroUpgrades, ItemId, ItemView,
-    MapEdition, MapId, MatchInfo, MatchRules, ObjectiveSet, OwnItemView, OwnPlayerView,
-    OwnUnitView, Pick, PlayerView, RulePreset, RuneSet, SideRecord, SlotId, StatusFlags, StockView,
-    Team, Tick, TickMode, Ticks, UnitKind, UnitUpgrades, UnitView, Vec2, WorldView,
+    Angle, Attributes, EntityId, Fixed, GameSpan, HeroId, HeroUpgrades, ItemId, ItemView, MapId,
+    MatchInfo, MatchRules, ObjectiveSet, OwnItemView, OwnPlayerView, OwnUnitView, Pick, PlayerView,
+    RulePreset, RuneSet, SideRecord, SlotId, StatusFlags, StockView, Team, Tick, TickMode, Ticks,
+    UnitKind, UnitUpgrades, UnitView, Vec2, WorldView,
 };
 
 thread_local! {
@@ -56,7 +56,6 @@ fn statics(free_purchases: bool) -> Arc<MatchStatic> {
     let info = MatchInfo {
         match_id: 7,
         map: MapId(0),
-        map_edition: MapEdition::From7023,
         tick_rate: 30,
         mode: TickMode::Lockstep,
         picks: vec![

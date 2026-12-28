@@ -172,7 +172,6 @@ fn test_info(tick_rate: u16, pregame_ticks: u32) -> MatchInfo {
     MatchInfo {
         match_id: 42,
         map: dotaoss_core::DOTA_ID,
-        map_edition: dotaoss_proto::MapEdition::From7023,
         tick_rate,
         mode: dotaoss_proto::TickMode::Realtime,
         picks: vec![

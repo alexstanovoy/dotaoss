@@ -1,7 +1,6 @@
 //! Pure geometric and landmark data types imported from Dota map packages (`dota.vpk` and
 //! `hero_demo_main.vpk`).
 
-pub use dotaoss_proto::MapEdition;
 use dotaoss_proto::{Angle, Fixed, Team, Vec2};
 
 /// Mid lane index.

@@ -4,9 +4,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use dotaoss_proto::limits::MAX_SEATS;
-use dotaoss_proto::{
-    Fixed, ItemId, MapEdition, MapId, MatchInfo, MatchRules, Pick, TickRate, Vec2,
-};
+use dotaoss_proto::{Fixed, ItemId, MapId, MatchInfo, MatchRules, Pick, TickRate, Vec2};
 
 use crate::{Catalogue, CellGrid, ShopEntry, ShopZone, Terrain, cell_tier, rules};
 
@@ -21,7 +19,6 @@ pub const MAX_TERRAIN_AXIS: u32 = 512;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MatchGeometry {
     map: MapId,
-    map_edition: MapEdition,
     rules: MatchRules,
     schedule: rules::MatchSchedule,
     roster: Vec<Pick>,
@@ -40,7 +37,7 @@ pub struct MatchGeometry {
 
 impl MatchGeometry {
     /// Validates the match opener and populates static geometry and shop tables from
-    /// `dotaoss_data` keyed by `(info.map, info.map_edition, info.catalogue)`.
+    /// `dotaoss_data` keyed by `(info.map, info.catalogue)`.
     pub fn new(info: &MatchInfo) -> Result<Arc<Self>, MatchInfoError> {
         let rate = info.tick_rate().map_err(|_| {
             if info.tick_rate == 0 {
@@ -67,7 +64,6 @@ impl MatchGeometry {
         validate_recipes(&shop)?;
         Ok(Arc::new(Self {
             map: info.map,
-            map_edition: info.map_edition,
             rules: info.rules,
             schedule,
             roster,
@@ -92,10 +88,6 @@ impl MatchGeometry {
 
     pub const fn map(&self) -> MapId {
         self.map
-    }
-
-    pub const fn map_edition(&self) -> MapEdition {
-        self.map_edition
     }
 
     pub const fn rules(&self) -> &MatchRules {

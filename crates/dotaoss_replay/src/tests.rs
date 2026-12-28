@@ -1049,7 +1049,6 @@ fn origin_provenance_roundtrips_live_server_dota_dem_and_legacy_defaults_live_se
     let info = MatchInfo {
         match_id: 77,
         map: dotaoss_core::DOTA_ID,
-        map_edition: dotaoss_proto::MapEdition::From7023,
         tick_rate: 30,
         mode: dotaoss_proto::TickMode::Realtime,
         picks: Vec::new(),
@@ -1111,7 +1110,6 @@ fn keyframe_match_info() -> dotaoss_proto::MatchInfo {
     MatchInfo {
         match_id: 77,
         map: dotaoss_core::DOTA_ID,
-        map_edition: dotaoss_proto::MapEdition::From7023,
         tick_rate: 30,
         mode: dotaoss_proto::TickMode::Realtime,
         picks: Vec::new(),

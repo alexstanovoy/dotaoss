@@ -570,7 +570,6 @@ pub fn match_info() -> MatchInfo {
     MatchInfo {
         match_id: 0xdead_beef,
         map: MapId(1),
-        map_edition: MapEdition::From7023,
         tick_rate: 30,
         mode: TickMode::Lockstep,
         neutral_items: false,

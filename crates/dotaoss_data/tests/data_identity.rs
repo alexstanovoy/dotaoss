@@ -101,17 +101,7 @@ fn editing_a_core_rule_does_not_change_data_id_while_editing_data_does() {
 }
 
 #[test]
-fn map_editions_resolve_known_replay_builds() {
-    use dotaoss_data::MapEdition;
-    assert_eq!(
-        MapEdition::from_replay_build(10_982),
-        Some(MapEdition::Until6999)
-    );
-    assert_eq!(
-        MapEdition::from_replay_build(10_996),
-        Some(MapEdition::From7023)
-    );
-    assert_eq!(MapEdition::from_replay_build(0), None);
+fn tree_crosswalk_matches_dota_map_tree_count() {
     assert_eq!(dotaoss_data::map::TRM_TO_MAP_TREE.len(), 2405);
 }
 

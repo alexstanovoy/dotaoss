@@ -242,7 +242,7 @@ fn boxed_variants_preserve_exact_postcard_wire_bytes() {
     let start_bytes = encode_frame_to_vec(&start_msg).expect("encode match_start");
     assert_eq!(
         (start_bytes.len(), fnv64(&start_bytes)),
-        (46, 0x3a30_0b88_b062_813a)
+        (45, 0xec60_1d27_19b2_e8bf)
     );
 
     let replay_msg = ReplayRecord::Msg(tick_msg);

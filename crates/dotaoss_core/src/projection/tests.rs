@@ -1417,7 +1417,6 @@ fn team_projector_freezes_fogged_level_forest_pools_masks_illusions_and_remaps_i
     let info = MatchInfo {
         match_id: 42,
         map: MapId(0),
-        map_edition: dotaoss_proto::MapEdition::From7023,
         tick_rate: 30,
         mode: TickMode::Lockstep,
         picks: vec![
@@ -4213,7 +4212,7 @@ fn project_record_takes_side_facts_into_the_next_snapshot_and_other_records_into
 }
 
 fn flat_match_info() -> MatchInfo {
-    use dotaoss_proto::{MapEdition, MapId, ObjectiveSet, Pick, RulePreset, RuneSet, TickMode};
+    use dotaoss_proto::{MapId, ObjectiveSet, Pick, RulePreset, RuneSet, TickMode};
 
     let mut match_rules = crate::rules_for(MapId::DOTA, RulePreset::Default);
     match_rules.objectives = ObjectiveSet::NONE;
@@ -4221,7 +4220,6 @@ fn flat_match_info() -> MatchInfo {
     MatchInfo {
         match_id: 77,
         map: MapId::DOTA,
-        map_edition: MapEdition::From7023,
         tick_rate: 30,
         mode: TickMode::Realtime,
         picks: vec![
