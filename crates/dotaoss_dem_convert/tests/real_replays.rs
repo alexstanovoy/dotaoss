@@ -2,8 +2,8 @@
 //! against the ground they cover, their attack time against how often they strike, and the swings and
 //! casts foretold against those that come.
 //!
-//! Set `DOTAOSS_TEST_DEM_DIR` to a directory of `.dem` or `.dem.zst` files, of any mix of the builds
-//! whose map is known. Without it there is nothing to read, and the test passes.
+//! Set `DOTAOSS_TEST_DEM_DIR` to a directory of `.dem` or `.dem.zst` files of the supported
+//! build. Without it there is nothing to read, and the test passes.
 
 #![expect(clippy::unwrap_used, reason = "integration test helpers")]
 
@@ -303,7 +303,7 @@ fn a_real_match_goes_as_its_views_foretell() {
         let id = stats.match_id;
         assert!(!stats.truncated, "match {id}");
         assert_eq!(stats.items_unmapped, 0, "match {id}");
-        // One match may hold a spell whose number another build changed. Most do not.
+        // An individual match may hit an unusual movement-speed modifier edge case; the corpus stays tighter.
         let speeds = seen.speeds;
         assert!(speeds.wrong_bp() <= 500, "match {id}: {speeds:?} speeds");
         all.speeds.add(seen.speeds);

@@ -1,6 +1,6 @@
 //! The pace the creeps of the early waves walk out at on the side lanes: for their first seconds
-//! those of the safe lane hurry and those of the offlane dawdle. Older builds tell this by
-//! modifiers of the creeps', later ones by nothing but the way the creeps go.
+//! those of the safe lane hurry and those of the offlane dawdle. The replay does not network
+//! modifiers for this pace, so it is inferred from each creep's spawn wave and lane.
 
 use crate::chat::LANES;
 use dotaoss_core::{MapDef, creep_spawn_pos, latest_wave, rules, wave_spawn_tick};

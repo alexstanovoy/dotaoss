@@ -207,14 +207,9 @@ impl SightMap {
         })
     }
 
-    /// Build a [`SightMap`] of `map` over other ground and trees than the embedded ones, such as those an earlier build
-    /// of the game had.
-    pub fn from_terrain(
-        map: MapId,
-        preset: RulePreset,
-        ground: &crate::map::Terrain,
-    ) -> Option<Self> {
+    fn from_embedded(map: MapId, preset: RulePreset) -> Option<Self> {
         let map_def = crate::validate_map_id(map).ok()?;
+        let ground = crate::Terrain::of(map)?;
         let walls = ground.fow_walls();
         let terrain = SightBlock::of_terrain(&|at| ground.tier(at), &walls);
         let match_rules = crate::rules_for(map, preset);
@@ -230,10 +225,6 @@ impl SightMap {
             rules: match_rules,
             schedule,
         })
-    }
-
-    fn from_embedded(map: MapId, preset: RulePreset) -> Option<Self> {
-        Self::from_terrain(map, preset, crate::Terrain::of(map)?)
     }
 
     #[inline]

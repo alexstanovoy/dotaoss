@@ -46,7 +46,7 @@ pub use highlights::DotaHighlightReceipt;
 pub use stats::{BatchFileResult, BatchReport, ConvertStats, OrderCoverage, VisibilityStats};
 
 /// The single Dota 2 replay header build number (`CDemoFileHeader::build_num`) supported by this
-/// converter (Dota 7.42a, build 7029).
+/// converter (the current Dota 7.42a header build).
 pub const SUPPORTED_BUILD_NUM: i32 = 10_996;
 
 /// Default hard cap on compressed/raw input file size (512 MiB).
@@ -125,13 +125,13 @@ pub enum ConvertError {
     Demo(String),
     #[error("Dota highlight receipt: {0}")]
     Highlights(String),
-    /// The converter supports only [`SUPPORTED_BUILD_NUM`] (Dota 7.42a / build 7029).
+    /// The converter supports only [`SUPPORTED_BUILD_NUM`].
     #[error(
-        "unsupported Dota replay build (demo header build {}); only build {supported} (Dota 7.42a / build 7029) is supported",
+        "unsupported Dota replay build (demo header build {}); only build {supported} is supported",
         build.map_or("missing".to_owned(), |build| build.to_string())
     )]
     UnsupportedBuild { build: Option<i32>, supported: i32 },
-    #[error("the replay has a second demo header, which could change its map mid-match")]
+    #[error("the replay has a second demo header")]
     RepeatedHeader,
     #[error(
         "the replay's map has {found} trees where that of its build (demo header build {build}) has {expected}"

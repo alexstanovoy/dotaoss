@@ -102,7 +102,17 @@ fn editing_a_core_rule_does_not_change_data_id_while_editing_data_does() {
 
 #[test]
 fn tree_crosswalk_matches_dota_map_tree_count() {
-    assert_eq!(dotaoss_data::map::TRM_TO_MAP_TREE.len(), 2405);
+    let bytes = dotaoss_data::map::DOTA_MAP_BYTES;
+    assert_eq!(&bytes[0..4], b"DMAP");
+    assert_eq!(u16::from_le_bytes([bytes[4], bytes[5]]), 1);
+    let rle_len = u32::from_le_bytes(bytes[6..10].try_into().expect("rle count")) as usize;
+    let tree_count_offset = 10 + rle_len * 3;
+    let tree_count = u32::from_le_bytes(
+        bytes[tree_count_offset..tree_count_offset + 4]
+            .try_into()
+            .expect("tree count"),
+    ) as usize;
+    assert_eq!(dotaoss_data::map::TRM_TO_MAP_TREE.len(), tree_count);
 }
 
 fn copy_dir(src: &Path, dst: &Path) {

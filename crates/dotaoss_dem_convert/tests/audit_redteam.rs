@@ -1278,8 +1278,11 @@ impl SyntheticMatch {
         let tick3_msg = pb_varint(1, 3004);
         let pkt3 = packet_payload(&[(NET_TICK, &tick3_msg)]);
 
-        // The header a recording opens with, of a build with a known map.
-        let header = pb_msg(&[pb_bytes(1, b"PBDEMS2\0"), pb_varint(13, 10_996)]);
+        // The header a recording opens with, naming the supported build.
+        let header = pb_msg(&[
+            pb_bytes(1, b"PBDEMS2\0"),
+            pb_varint(13, dotaoss_dem_convert::SUPPORTED_BUILD_NUM as u64),
+        ]);
         let frames = vec![
             dem_frame(DEM_FILE_HEADER, NO_TICK, &header),
             dem_frame(DEM_SIGNON_PACKET, NO_TICK, &signon_pkt),

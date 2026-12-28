@@ -97,8 +97,8 @@ fn catalogue() -> &'static FxHashMap<UnitTemplateId, Body> {
             for body in raised.clone().chain(standing.clone()) {
                 enter(dotaoss_core::template_key(body.def, team), body);
             }
-            // The maps of older builds stand some of them a little apart from where the server has
-            // them, so a place alone does not tell these.
+            // Match towers and barracks by template key as well as position; Source 2 coordinates
+            // can sit slightly off the static map coordinates.
             for lane in 0..3 {
                 for tier in 1..=4 {
                     let key = dotaoss_core::tower_key(team, lane, tier);

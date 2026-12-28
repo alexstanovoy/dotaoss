@@ -6,13 +6,13 @@ use std::sync::OnceLock;
 use dotaoss_core::map::{TRM_TO_MAP_TREE, Terrain};
 use dotaoss_core::vision::SightMap;
 use dotaoss_core::{MapDef, rules};
-use dotaoss_proto::{MatchInfo, Pick, RulePreset, Team, TickMode, UnitKind, Vec2};
+use dotaoss_proto::{MatchInfo, Pick, Team, TickMode, UnitKind, Vec2};
 
 /// Decoded static terrain, forest, and opaque fog-blocker cells of the Dota map for the single
 /// supported Dota build ([`crate::SUPPORTED_BUILD_NUM`]).
 pub(crate) struct DotaMapData {
-    pub terrain: Terrain,
-    pub sight_map: SightMap,
+    pub terrain: &'static Terrain,
+    pub sight_map: &'static SightMap,
     pub trees: Vec<Vec2>,
     #[cfg_attr(
         not(test),
@@ -21,7 +21,7 @@ pub(crate) struct DotaMapData {
     pub opaque_cells: Vec<(u16, u16)>,
     /// The index in `trees` of each tree by the number Dota gives it: its bit in
     /// `m_bWorldTreeState` and the target of a `CAST_TARGET_TREE` order.
-    tree_numbers: Vec<u16>,
+    tree_numbers: &'static [u16],
 }
 
 impl DotaMapData {
@@ -34,13 +34,12 @@ impl DotaMapData {
     /// The map `dotaoss_core` embeds for the single supported Dota build.
     pub(crate) fn latest() -> &'static Self {
         static LATEST: OnceLock<DotaMapData> = OnceLock::new();
-        LATEST.get_or_init(|| Self::new(latest_terrain().clone(), TRM_TO_MAP_TREE.to_vec()))
+        LATEST.get_or_init(|| Self::new(latest_terrain(), TRM_TO_MAP_TREE.as_slice()))
     }
 
-    fn new(terrain: Terrain, tree_numbers: Vec<u16>) -> Self {
+    fn new(terrain: &'static Terrain, tree_numbers: &'static [u16]) -> Self {
         let sight_map =
-            SightMap::from_terrain(dotaoss_core::DOTA_ID, RulePreset::Default, &terrain)
-                .expect("the dota map has a sight map over any ground");
+            SightMap::of(dotaoss_core::DOTA_ID).expect("embedded dota sight map is registered");
         let trees = terrain.tree_positions();
         assert_eq!(trees.len(), tree_numbers.len());
         Self {
@@ -182,13 +181,9 @@ mod tests {
 
     #[test]
     fn unsupported_builds_are_refused() {
-        let legacy_previous_build = crate::SUPPORTED_BUILD_NUM - 14;
         for build in [
+            -1,
             0,
-            10_939,
-            legacy_previous_build - 1,
-            legacy_previous_build,
-            legacy_previous_build + 1,
             crate::SUPPORTED_BUILD_NUM - 1,
             crate::SUPPORTED_BUILD_NUM + 1,
         ] {

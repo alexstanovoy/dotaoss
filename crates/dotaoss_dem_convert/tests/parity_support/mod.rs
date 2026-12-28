@@ -182,14 +182,23 @@ pub fn pb_msg(fields: &[Vec<u8>]) -> Vec<u8> {
     out
 }
 
-/// The header a recording opens with, of a build whose replays carry the number `build`.
-pub fn dem_file_header(build: u32) -> Vec<u8> {
-    let header = pb_msg(&[pb_bytes(1, b"PBDEMS2\0"), pb_varint(13, u64::from(build))]);
+/// The header a recording opens with, carrying `build` when present.
+pub fn dem_file_header_opt(build: Option<i32>) -> Vec<u8> {
+    let mut fields = vec![pb_bytes(1, b"PBDEMS2\0")];
+    if let Some(build) = build {
+        fields.push(pb_i32(13, build));
+    }
+    let header = pb_msg(&fields);
     dem_frame(DEM_FILE_HEADER, NO_TICK, &header)
 }
 
-/// The number the headers of the newest builds with a known map carry.
-pub const HEADER_BUILD: u32 = 10_996;
+/// The header a recording opens with, carrying the build number `build`.
+pub fn dem_file_header(build: i32) -> Vec<u8> {
+    dem_file_header_opt(Some(build))
+}
+
+/// The demo header build number supported by the converter.
+pub const HEADER_BUILD: i32 = dotaoss_dem_convert::SUPPORTED_BUILD_NUM;
 
 pub fn dem_frame(command: u32, tick: u32, payload: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();

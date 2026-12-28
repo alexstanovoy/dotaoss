@@ -2740,7 +2740,7 @@ impl Converter {
         // Update shared `dotaoss_core::vision::SightCache` for this tick's exact forest.
         let sight_block = self
             .sight_cache
-            .refresh_block(&env.map_data.sight_map, &felled_trees, &planted_trees)
+            .refresh_block(env.map_data.sight_map, &felled_trees, &planted_trees)
             .unwrap_or_else(|_| env.map_data.sight_map.terrain_block())
             .clone();
 

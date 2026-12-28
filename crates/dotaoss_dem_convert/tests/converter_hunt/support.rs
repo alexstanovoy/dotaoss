@@ -52,7 +52,7 @@ pub const DOTA_UM_CHAT_MESSAGE: u32 = 612;
 /// String table ID of `ActiveModifiers` created in `SyntheticDemo::build`.
 pub const ST_ACTIVE_MODIFIERS: i32 = 5;
 
-pub const HEADER_BUILD: u32 = 10_996;
+pub const HEADER_BUILD: u32 = dotaoss_dem_convert::SUPPORTED_BUILD_NUM as u32;
 pub const CLASS_ID_BITS: u32 = 7;
 pub const MAX_CLASSES: i32 = 96;
 

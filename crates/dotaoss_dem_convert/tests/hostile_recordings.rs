@@ -86,16 +86,49 @@ fn a_recording_that_names_no_build_is_refused() {
     let header = dem_file_header(HEADER_BUILD);
     assert_eq!(dem[FIRST_FRAME..][..header.len()], header);
     dem.drain(FIRST_FRAME..FIRST_FRAME + header.len());
-    let refused = converted("no-header", dem);
+    let err = converted("no-header", dem).expect_err("missing header must fail");
     assert!(
         matches!(
-            refused,
-            Err(ConvertError::UnsupportedBuild {
+            err,
+            ConvertError::UnsupportedBuild {
                 build: None,
                 supported: SUPPORTED_BUILD_NUM,
-            })
+            }
         ),
-        "{refused:?}"
+        "{err:?}"
+    );
+    let msg = err.to_string();
+    assert!(
+        msg.contains("missing") && msg.contains(&SUPPORTED_BUILD_NUM.to_string()),
+        "missing-header error must name 'missing' and supported build {SUPPORTED_BUILD_NUM}: {msg}"
+    );
+}
+
+#[test]
+fn a_header_without_build_num_is_refused() {
+    let mut dem = two_heroes().build();
+    let header = dem_file_header(HEADER_BUILD);
+    assert_eq!(dem[FIRST_FRAME..][..header.len()], header);
+    dem.splice(
+        FIRST_FRAME..FIRST_FRAME + header.len(),
+        dem_file_header_opt(None),
+    );
+    let err =
+        converted("header-no-build-num", dem).expect_err("header without build_num must fail");
+    assert!(
+        matches!(
+            err,
+            ConvertError::UnsupportedBuild {
+                build: None,
+                supported: SUPPORTED_BUILD_NUM,
+            }
+        ),
+        "{err:?}"
+    );
+    let msg = err.to_string();
+    assert!(
+        msg.contains("missing") && msg.contains(&SUPPORTED_BUILD_NUM.to_string()),
+        "missing-build error must name 'missing' and supported build {SUPPORTED_BUILD_NUM}: {msg}"
     );
 }
 
@@ -106,8 +139,7 @@ fn only_the_supported_build_converts_and_other_builds_are_refused() {
 
     let header = dem_file_header(HEADER_BUILD);
     assert_eq!(supported[FIRST_FRAME..][..header.len()], header);
-    let legacy_previous_build = HEADER_BUILD - 14;
-    for build in [0, legacy_previous_build, HEADER_BUILD - 1, HEADER_BUILD + 1] {
+    for build in [-1, 0, HEADER_BUILD - 1, HEADER_BUILD + 1] {
         let mut dem = supported.clone();
         dem.splice(
             FIRST_FRAME..FIRST_FRAME + header.len(),
@@ -121,7 +153,7 @@ fn only_the_supported_build_converts_and_other_builds_are_refused() {
                 ConvertError::UnsupportedBuild {
                     build: Some(found),
                     supported: SUPPORTED_BUILD_NUM,
-                } if found == build as i32
+                } if found == build
             ),
             "{build}: {err:?}"
         );
@@ -140,8 +172,8 @@ fn a_second_header_is_refused_before_the_match_and_in_the_middle_of_it() {
     let whole = two_heroes().build();
     let stop = dem_frame(DEM_STOP, 7, &[]);
     assert!(whole.ends_with(&stop));
-    // The same build and another unsupported build.
-    for build in [HEADER_BUILD, HEADER_BUILD - 14] {
+    // The same build and an unsupported build.
+    for build in [HEADER_BUILD, HEADER_BUILD - 1] {
         for at in [after_the_first, whole.len() - stop.len()] {
             let mut dem = whole.clone();
             dem.splice(at..at, dem_file_header(build));
