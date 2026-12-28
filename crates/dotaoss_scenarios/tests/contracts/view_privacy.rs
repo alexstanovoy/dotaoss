@@ -2441,9 +2441,11 @@ fn later_facts_are_told_to_someone() {
     assert!(!s.can_see(foe, cm), "Crystal Maiden must be hidden in fog");
     let mark_fog = s.checkpoint();
     s.hero(cm).cast(Ab::FREEZING_FIELD);
-    s.wait_until(2.s(), "fogged Crystal Maiden channels Freezing Field", |s| {
-        s.view(cm).action.map(|a| a.phase) == Some(ActionPhase::Channel)
-    });
+    s.wait_until(
+        2.s(),
+        "fogged Crystal Maiden channels Freezing Field",
+        |s| s.view(cm).action.map(|a| a.phase) == Some(ActionPhase::Channel),
+    );
     assert!(
         s.view_of(cm)
             .as_view()
@@ -2506,7 +2508,11 @@ fn later_facts_are_told_to_someone() {
             _ => None,
         })
         .collect();
-    assert_eq!(rad_aoe.len(), 1, "Radiant must see only its own AoeBonus: {rad_aoe:?}");
+    assert_eq!(
+        rad_aoe.len(),
+        1,
+        "Radiant must see only its own AoeBonus: {rad_aoe:?}"
+    );
     assert_eq!(rad_aoe[0].0, lesh_id);
     assert_eq!(rad_aoe[0].1, Team::Radiant);
     assert!(
@@ -2538,7 +2544,11 @@ fn later_facts_are_told_to_someone() {
             _ => None,
         })
         .collect();
-    assert_eq!(dire_aoe.len(), 1, "Dire must see only its own AoeBonus: {dire_aoe:?}");
+    assert_eq!(
+        dire_aoe.len(),
+        1,
+        "Dire must see only its own AoeBonus: {dire_aoe:?}"
+    );
     assert_eq!(dire_aoe[0].0, axe_id);
     assert_eq!(dire_aoe[0].1, Team::Dire);
     assert_eq!(dire_aoe[0].2, Fixed::from_int(gungir_aoe));
@@ -2563,7 +2573,10 @@ fn enemy_learned_talents_visible_while_private_details_and_fog_hidden() {
     .build();
     let mark = s.checkpoint();
     s.advance(200.ms());
-    assert!(s.can_see(rad, dire), "Dire Pudge must be visible to Radiant");
+    assert!(
+        s.can_see(rad, dire),
+        "Dire Pudge must be visible to Radiant"
+    );
 
     let dire_slot = s.view_of(dire).seat_player(dire).expect("Dire seat").slot;
 

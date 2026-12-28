@@ -311,11 +311,23 @@ fn talent_level_gates_free_points_attribute_bonus_privacy_and_level_27_unlock() 
         })
         .expect_rejected(RejectReason::CannotLearn);
 
-    // Level 10: talents cost 0 skill points; allies see them, enemies do not; sibling locked until 27.
+    // Level 10: talents cost 0 skill points; visible enemies see learned talents without
+    // private learnability flags; sibling locked until 27.
     s.hero(sf).level(10).talent(TalentSlot::of::<0>());
     assert!(s.view_of(sf).has_talent(sf, TalentSlot::of::<0>()));
     assert!(s.view_of(ally).has_talent(sf, TalentSlot::of::<0>()));
-    assert!(!s.view_of(dire).has_talent(sf, TalentSlot::of::<0>()));
+    assert!(s.view_of(dire).has_talent(sf, TalentSlot::of::<0>()));
+    let sf_slot = s.view_of(sf).seat_player(sf).expect("sf seat").slot;
+    let dire_sf_talents = s
+        .view_of(dire)
+        .as_view()
+        .talents
+        .iter()
+        .find(|row| row.slot == sf_slot)
+        .copied()
+        .expect("visible enemy sees SF's learned talents");
+    assert_eq!(dire_sf_talents.may_learn, None);
+    assert_eq!(dire_sf_talents.may_learn_attribute_bonus, None);
     s.hero(sf)
         .try_order(Order::LearnTalent {
             talent: TalentSlot::of::<1>(),
@@ -338,7 +350,8 @@ fn talent_level_gates_free_points_attribute_bonus_privacy_and_level_27_unlock() 
             .any()
     });
 
-    // Attribute bonus (+2 all stats = +40 HP at 20 HP/STR); L27 unlocks sibling; visible while dead.
+    // Attribute bonus (+2 all stats = +40 HP at 20 HP/STR); L27 unlocks sibling; visible to allies
+    // while dead and withheld from enemies once fallen.
     let hp_pre = s.view(sf).max_hp;
     s.hero(sf).level_attribute();
     assert_eq!(s.view(sf).max_hp, hp_pre + 40);
@@ -346,6 +359,7 @@ fn talent_level_gates_free_points_attribute_bonus_privacy_and_level_27_unlock() 
     assert!(s.view_of(sf).has_talent(sf, TalentSlot::of::<1>()));
     s.hero(sf).suicide();
     assert!(s.view_of(ally).has_talent(sf, TalentSlot::of::<0>()));
+    assert!(!s.view_of(dire).has_talent(sf, TalentSlot::of::<0>()));
 }
 
 #[test]

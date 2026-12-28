@@ -496,39 +496,39 @@ fn blood_rite_survives_death_and_aegis_until_reset_or_despawn() {
 
 #[test]
 fn migrated_effects_replay_to_pinned_gameplay_streams() {
-    // These pins cover encoded atomic `ServerMsg::Tick` streams (Protocol v2).
+    // These pins cover encoded atomic `ServerMsg::Tick` streams (Protocol v2.1).
     let cases: [(HeroId, Option<AbilityId>, u64); 5] = [
         (
             HeroId::JAKIRO,
             Some(AbilityId::MACROPYRE),
             // Macropyre publishes its active ground zones in WorldView.ground_zones. Jakiro's own
             // attack damage is shown as the share that Double Trouble leaves each of his heads.
-            0x0a73_973d_fed6_df38,
+            0xa485_bd37_f0c1_0f10,
         ),
         (
             HeroId::BLOODSEEKER,
             Some(AbilityId::BLOOD_RITE),
             // Blood Rite publishes its active ground zone in WorldView.ground_zones.
-            0x66a8_77d3_756d_2798,
+            0xe228_956d_b854_5766,
         ),
         (
             HeroId::LESHRAC,
             Some(AbilityId::SPLIT_EARTH),
             // Split Earth stun duration is 1.7s (51 ticks) in Dota 7.42a.
-            0xe285_47cc_e526_59ae,
+            0xd4a0_a618_c1c8_2058,
         ),
         (
             HeroId::ANCIENT_APPARITION,
             Some(AbilityId::ICE_VORTEX),
             // Ice Vortex no longer drags enemies in Dota 7.42a. Its burn beats every 1.0s (30 ticks),
             // counted from when its debuff was first worn.
-            0x0011_c625_4185_23fb,
+            0x42e0_2748_13fb_741e,
         ),
         (
             HeroId::SVEN,
             None,
             // BackpackView.used marks the Meteor Hammer, which its hero has held.
-            0xc77d_cc33_363e_1397,
+            0x2132_c323_245c_ae55,
         ),
     ];
     let actual = cases.map(|(hero, ability, _)| migrated_effect_stream(hero, ability));

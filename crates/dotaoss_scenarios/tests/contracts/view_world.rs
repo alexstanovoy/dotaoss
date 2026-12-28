@@ -2082,14 +2082,16 @@ fn world_sights_include_sun_strike_for_caster_and_redact_from_enemy() {
     s.hero(inv).cast(Ab::INVOKE).until_cast();
     let target_spot = arena_east(2200);
     let mark = s.checkpoint();
-    s.hero(inv).cast_on(Ab::SUN_STRIKE, target_spot).until_cast();
+    s.hero(inv)
+        .cast_on(Ab::SUN_STRIKE, target_spot)
+        .until_cast();
     s.advance(200.ms());
 
     let own_sights = &s.view_of(inv).as_view().sights;
     assert!(
-        own_sights
-            .iter()
-            .any(|sight| sight.team == Team::Radiant && sight.at == target_spot && sight.radius > 0),
+        own_sights.iter().any(|sight| sight.team == Team::Radiant
+            && sight.at == target_spot
+            && sight.radius > 0),
         "Sun Strike dynamic sight must be projected in caster team's WorldView.sights: {own_sights:?}"
     );
     let enemy_sights = &s.view_of(foe).as_view().sights;

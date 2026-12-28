@@ -1588,9 +1588,7 @@ fn unit_host_projects_weaver_swarm_and_grimstroke_phantom_for_both_sides() {
     // 1. Weaver The Swarm beetle latches onto enemy hero: both sides see beetle.host == victim id.
     {
         let (mut s, [weaver, victim]) = replay_arena([
-            Seat::rad(HeroId::WEAVER)
-                .level(7)
-                .learn(Ab::THE_SWARM, 4),
+            Seat::rad(HeroId::WEAVER).level(7).learn(Ab::THE_SWARM, 4),
             Seat::dire(HeroId::AXE).east(350).level(18),
         ])
         .day()
@@ -1648,8 +1646,7 @@ fn unit_host_projects_weaver_swarm_and_grimstroke_phantom_for_both_sides() {
             .until_cast();
         s.wait_until(2.s(), "Grimstroke Phantom latches onto Axe", |s| {
             s.view_of(grim).as_view().units.iter().any(|u| {
-                u.summoned_by == Some(Inflictor::Ability(Ab::PHANTOMS_EMBRACE))
-                    && u.host.is_some()
+                u.summoned_by == Some(Inflictor::Ability(Ab::PHANTOMS_EMBRACE)) && u.host.is_some()
             })
         });
         let rad_victim_id = s.seen_hero(grim, victim).id;
@@ -1700,7 +1697,12 @@ fn unit_look_projects_tiny_grow_and_elder_dragon_form() {
     }
 
     // 2. Dragon Knight Elder Dragon Form: 0 when knight, 1/2/3 by rank, 4 with Scepter Black Dragon.
-    for (rank, scepter, expected_look) in [(1u8, false, 1u8), (2, false, 2), (3, false, 3), (3, true, 4)] {
+    for (rank, scepter, expected_look) in [
+        (1u8, false, 1u8),
+        (2, false, 2),
+        (3, false, 3),
+        (3, true, 4),
+    ] {
         let mut seat = Seat::rad(HeroId::DRAGON_KNIGHT)
             .level(18)
             .learn(Ab::ELDER_DRAGON_FORM, rank);
@@ -1730,9 +1732,7 @@ fn enfeeble_panel_keeps_white_base_damage_and_places_loss_in_signed_bonus() {
     //   bare:       white 103..=109 (mid 106), bonus = -74 (shown 32), dealt 30..=32
     //   w/ Rapier:  white 103..=109 (mid 106), bonus = +276 (shown 382), dealt 135..=137
     let (mut s, [bane, bare_pudge, rapier_pudge]) = replay_arena([
-        Seat::rad(HeroId::BANE)
-            .level(7)
-            .learn(Ab::ENFEEBLE, 4),
+        Seat::rad(HeroId::BANE).level(7).learn(Ab::ENFEEBLE, 4),
         Seat::dire(HeroId::PUDGE).east(300).level(12),
         Seat::dire(HeroId::PUDGE)
             .east(450)
@@ -1754,7 +1754,11 @@ fn enfeeble_panel_keeps_white_base_damage_and_places_loss_in_signed_bonus() {
         ),
         (103, 109, 0)
     );
-    let rapier_before = s.view(rapier_pudge).panel().copied().expect("own stat panel");
+    let rapier_before = s
+        .view(rapier_pudge)
+        .panel()
+        .copied()
+        .expect("own stat panel");
     assert_eq!(
         (
             rapier_before.base_damage_min,
@@ -1766,7 +1770,9 @@ fn enfeeble_panel_keeps_white_base_damage_and_places_loss_in_signed_bonus() {
 
     s.hero(bane).cast_on(Ab::ENFEEBLE, bare_pudge).until_cast();
     s.hero(bane).refresh_hero(true, true);
-    s.hero(bane).cast_on(Ab::ENFEEBLE, rapier_pudge).until_cast();
+    s.hero(bane)
+        .cast_on(Ab::ENFEEBLE, rapier_pudge)
+        .until_cast();
     s.advance(100.ms());
 
     let bare_after = s.view(bare_pudge);

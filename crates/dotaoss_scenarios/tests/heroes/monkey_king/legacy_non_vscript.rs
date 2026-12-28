@@ -151,7 +151,14 @@ fn mischief_projects_disguise_conceals_identity_and_hides_replay_aggro() {
         .and_then(|p| p.unit)
         .expect("MK visible before Mischief");
     let (before_seen_at, before_level) = (before.players[0].seen_at, before.players[0].level);
-    assert!(!before.talents.iter().any(|t| t.slot == SlotId::of::<0>()));
+    let before_mk_talent = before
+        .talents
+        .iter()
+        .find(|t| t.slot == SlotId::of::<0>())
+        .expect("visible enemy MK learned talents are projected");
+    assert!(before_mk_talent.learned.has(TalentSlot::of::<0>()));
+    assert_eq!(before_mk_talent.may_learn, None);
+    assert_eq!(before_mk_talent.may_learn_attribute_bonus, None);
     assert!(
         s.view_of(mk)
             .talents
