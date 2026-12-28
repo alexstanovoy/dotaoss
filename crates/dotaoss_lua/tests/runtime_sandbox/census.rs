@@ -1,6 +1,6 @@
 #[test]
 fn installed_api_catalogue_is_available_without_pack_or_connection() {
-    let output = std::process::Command::new(env!("CARGO_BIN_EXE_dotaoss_botscript"))
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_dotaoss_lua"))
         .arg("--api-catalogue")
         .output()
         .expect("catalogue process");
@@ -25,7 +25,7 @@ fn installed_api_catalogue_is_available_without_pack_or_connection() {
 }
 
 #[test]
-fn botscript_reports_escaped_script_errors_to_stderr() {
+fn dotaoss_lua_reports_escaped_script_errors_to_stderr() {
     use std::io::{BufRead, BufReader};
     use std::net::TcpListener;
     use std::path::PathBuf;
@@ -55,7 +55,7 @@ fn botscript_reports_escaped_script_errors_to_stderr() {
 
     static NEXT_DIR: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let dir = TempDir(std::env::temp_dir().join(format!(
-        "dotaoss-botscript-stderr-{}-{}",
+        "dotaoss-lua-stderr-{}-{}",
         std::process::id(),
         NEXT_DIR.fetch_add(1, Ordering::Relaxed),
     )));
@@ -115,7 +115,7 @@ fn botscript_reports_escaped_script_errors_to_stderr() {
     );
     let server = thread::spawn(move || run_with(listener, opts, outside));
 
-    let mut child = Command::new(env!("CARGO_BIN_EXE_dotaoss_botscript"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_dotaoss_lua"))
         .env_remove("DOTAOSS_SEATS")
         .env_remove("RUST_LOG")
         .args([
@@ -137,7 +137,7 @@ fn botscript_reports_escaped_script_errors_to_stderr() {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("spawn dotaoss_botscript");
+        .expect("spawn dotaoss_lua");
 
     let stdout = child.stdout.take().expect("piped stdout");
     let stdout_thread = thread::spawn(move || std::io::read_to_string(stdout).unwrap_or_default());
@@ -151,14 +151,14 @@ fn botscript_reports_escaped_script_errors_to_stderr() {
             stop.store(true, Ordering::Relaxed);
         }
     }
-    let status = child.wait().expect("wait dotaoss_botscript");
+    let status = child.wait().expect("wait dotaoss_lua");
     let out = stdout_thread.join().expect("stdout thread");
     stop.store(true, Ordering::Relaxed);
     server.join().expect("server thread").expect("server exit");
 
     assert!(
         status.success(),
-        "dotaoss_botscript failed: stdout={out:?} stderr={lines:?}"
+        "dotaoss_lua failed: stdout={out:?} stderr={lines:?}"
     );
     let failure_line = lines
         .iter()

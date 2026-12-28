@@ -73,7 +73,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     match args.as_slice() {
         [flag] if flag == "--help" => {
             write_stdout_line(
-                "dotaoss_botscript --scripts DIR [--hash-keys A,B --rng-seed N] [--summary-json PATH] [--record-views PATH | --replay-in PATH --seat N --replay-scope seat|team] [--selection pack|fixed] [--map dota|demo] [--rules default|solo_mid|hero_demo|captains_mode] [--team radiant|dire] [--address HOST:PORT] [--think-ms N] [--runtime-scripts DIR] [--hero KEY]\nDefault: hash keys and random seed come from OS entropy (printed at startup) and each turn is bounded by fuel and a wall deadline (--think-ms), so two runs of a match can differ.\nSupply both --hash-keys and --rng-seed for a reproducible fuel-only run without wall deadlines: the same pack, binary, keys, seed and game give the same orders. One of them alone changes nothing about the deadline.\nSummary measurement costs under 0.1 microseconds per API call and may change live discard timing; measured and unmeasured strength results are not comparable.",
+                "dotaoss_lua --scripts DIR [--hash-keys A,B --rng-seed N] [--summary-json PATH] [--record-views PATH | --replay-in PATH --seat N --replay-scope seat|team] [--selection pack|fixed] [--map dota|demo] [--rules default|solo_mid|hero_demo|captains_mode] [--team radiant|dire] [--address HOST:PORT] [--think-ms N] [--runtime-scripts DIR] [--hero KEY]\nDefault: hash keys and random seed come from OS entropy (printed at startup) and each turn is bounded by fuel and a wall deadline (--think-ms), so two runs of a match can differ.\nSupply both --hash-keys and --rng-seed for a reproducible fuel-only run without wall deadlines: the same pack, binary, keys, seed and game give the same orders. One of them alone changes nothing about the deadline.\nSummary measurement costs under 0.1 microseconds per API call and may change live discard timing; measured and unmeasured strength results are not comparable.",
             )?;
             return Ok(());
         }
@@ -243,7 +243,7 @@ fn join(options: &Options) -> Result<Vec<(Net, Seated)>, Box<dyn std::error::Err
 
 fn options_from(args: Vec<std::ffi::OsString>) -> Result<Options, Box<dyn std::error::Error>> {
     if args.len() > 32 || !args.len().is_multiple_of(2) {
-        return Err("usage: dotaoss_botscript --scripts DIR [--runtime-scripts DIR] [--address HOST:PORT] [--team radiant|dire] [--hero KEY] [--selection pack|fixed] [--think-ms N]".into());
+        return Err("usage: dotaoss_lua --scripts DIR [--runtime-scripts DIR] [--address HOST:PORT] [--team radiant|dire] [--hero KEY] [--selection pack|fixed] [--think-ms N]".into());
     }
     let mut options = Options::default();
     for [key, value] in args.as_chunks::<2>().0 {

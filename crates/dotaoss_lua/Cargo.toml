@@ -46,8 +46,8 @@ native = ["dotaoss_bot_sdk/cli", "dep:rustix", "dep:getrandom", "dep:heatel", "d
 workspace = true
 
 [[bin]]
-name = "dotaoss_botscript"
-path = "src/bin/dotaoss_botscript.rs"
+name = "dotaoss_lua"
+path = "src/bin/dotaoss_lua.rs"
 required-features = ["native"]
 
 [[bench]]
