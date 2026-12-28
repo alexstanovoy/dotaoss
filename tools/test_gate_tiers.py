@@ -110,7 +110,7 @@ class Standard(unittest.TestCase):
             with self.subTest(crate=crate):
                 self.assertEqual(set(features), set(CRATES[crate].features))
                 self.assertEqual(called(steps("standard", source_of(crate))["clippy"]), [
-                    "cargo", "clippy", "-p", crate, "--features", ",".join(f"{crate}/{feature}" for feature in features), "--all-targets", "--", "-D", "warnings"])
+                    "cargo", "clippy", "-p", crate, "--features", ",".join(f"{crate}/{feature}" for feature in features), "--all-targets", "--keep-going", "--", "-D", "warnings"])
 
     def test_the_browser_builds_of_a_changed_crate_are_checked_when_asked_for(self):
         """Every crate that some build for the browser compiles is checked by one that does."""

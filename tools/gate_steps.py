@@ -1,7 +1,8 @@
 """The steps of tools/gate: what each checks, when a change needs it, and what runs beside it.
 
 A step belongs to a lane. The steps of a lane run in the order given here, because they share a cargo profile and so its
-lock, or build on each other; lanes run side by side. The steps of the `static` lane build nothing and all run at once.
+lock, or build on each other. The steps of the `static` lane build nothing and all run at once. Once they passed, those of `lint`
+run, and once these passed as well, the other lanes run side by side.
 """
 
 import hashlib
@@ -13,9 +14,9 @@ from pathlib import Path
 TIERS = ("standard", "extended", "full")
 # How far a tier looks past the crates a change touches (tools/test_groups.py plan); `full` checks everything.
 REACH = {"standard": "direct", "extended": "consumers"}
-STATIC = "static"
-# The lanes that build, the longest first: tools/gate_flow.py starts them in this order.
-LANES = ("test", "lint", "release", "proofs", "fuzz", "wasm", "panic")
+STATIC, LINT = "static", "lint"
+# The lanes that build and test, the longest first: tools/gate_flow.py starts them in this order.
+LANES = ("test", "release", "proofs", "fuzz", "wasm", "panic")
 PROVED = ("dotaoss_proto", "dotaoss_wire", "dotaoss_core", "dotaoss_sim")
 KIT_CRATES = tuple(f"dotaoss_kit{i:02d}" for i in range(1, 11))
 AUDITED = ("dotaoss_proto", "dotaoss_wire")  # the crates with the entrypoints that tools/panic_audit follows
@@ -139,19 +140,20 @@ def lint_steps(plan: Plan) -> list[Step]:
     def packages(units: tuple[str, ...]) -> list[str]:
         named = [argument for unit in units for argument in ("-p", unit)]
         features = ",".join(f"{unit}/{feature}" for unit in units for feature in CLIPPY_FEATURES.get(unit, ()))
-        return ["cargo", "clippy", *named, *(["--features", features] if features else []), "--all-targets", "--", "-D", "warnings"]
+        # A crate that fails keeps none from being linted but those that build on it.
+        return ["cargo", "clippy", *named, *(["--features", features] if features else []), "--all-targets", "--keep-going", "--", "-D", "warnings"]
 
     def variant(name: str, crate: str, *features: str) -> Step:
-        return Step(name, "lint", fixed("cargo", "clippy", "-p", crate, *features, "--all-targets", "--", "-D", "warnings"),
+        return Step(name, LINT, fixed("cargo", "clippy", "-p", crate, *features, "--all-targets", "--", "-D", "warnings"),
                     crate in plan.crates, plan.unchanged(crate))
 
     def importer(name: str, group: str) -> Step:
-        return Step(name, "lint", fixed("cargo", "clippy", "--manifest-path", f"tools/{group}/Cargo.toml", "--all-targets", "--", "-D", "warnings"),
+        return Step(name, LINT, fixed("cargo", "clippy", "--manifest-path", f"tools/{group}/Cargo.toml", "--all-targets", "--", "-D", "warnings"),
                     group in plan.groups, f"group {group} does not run")
 
     plain = tuple(crate for crate in plan.crates if crate not in SERVER_CLIENTS)
     return [
-        Step("clippy", "lint", packages, bool(plain), "no crate changed", units=plain),
+        Step("clippy", LINT, packages, bool(plain), "no crate changed", units=plain),
         variant("clippy-client-default", "dotaoss_client_sdk", "--no-default-features"),
         variant("clippy-client-tokio", "dotaoss_client_sdk", "--features", "tokio"),
         variant("clippy-bot-sdk-default", "dotaoss_bot_sdk", "--no-default-features"),
@@ -163,7 +165,7 @@ def lint_steps(plan: Plan) -> list[Step]:
         variant("clippy-radovid", "dotaoss_radovid", "--features", "e2e"),
         variant("clippy-lua", "dotaoss_lua", "--all-features"),
         # Apart from the other builds: rustdoc takes RUSTDOCFLAGS, and the audit of the builds expects the flags of the compiler.
-        Step("doc-proto", "lint", fixed("cargo", "doc", "--no-deps", "--locked", "-p", "dotaoss_proto", "--target-dir", str(target_directory() / "docs")),
+        Step("doc-proto", LINT, fixed("cargo", "doc", "--no-deps", "--locked", "-p", "dotaoss_proto", "--target-dir", str(target_directory() / "docs")),
              "dotaoss_proto" in plan.crates, plan.unchanged("dotaoss_proto"), environment={"RUSTDOCFLAGS": "-D rustdoc::broken_intra_doc_links"}),
         importer("import-clippy", "import_items"),
         importer("import-map-clippy", "import_map"),
@@ -195,7 +197,7 @@ def audit_steps(plan: Plan) -> list[Step]:
     return [
         Step("fuzz-smoke", "fuzz", python("fuzz_smoke.py", *FUZZ_MANIFESTS), plan.fuzz, fuzzed),
         Step("panic-audit", "panic", python("panic_audit.py"), audited, unchanged),
-        Step("panic-audit-clippy", "panic", fixed("cargo", "clippy", "--manifest-path", "tools/panic_audit/Cargo.toml", "--locked", "--", "-D", "warnings"),
+        Step("panic-audit-clippy", LINT, fixed("cargo", "clippy", "--manifest-path", "tools/panic_audit/Cargo.toml", "--locked", "--", "-D", "warnings"),
              audited, unchanged),
     ]
 
@@ -250,7 +252,7 @@ def extended_steps(plan: Plan) -> list[Step]:
         Step("radovid-e2e", "test", python("test_groups.py", "run", "radovid"), also_checked_by=("test:radovid",)),
         Step("network-stress", "test", python("stress_tests.py", *plan.selection), plan.selection == ("--all",) or any(name.endswith(".rs") for name in plan.changed),
              "no Rust changed", units=(plan.files,), also_checked_by=("network-stress:full",)),
-        Step("access-check", "lint", python("codemods/access.py", "--check")),
+        Step("access-check", LINT, python("codemods/access.py", "--check")),
         Step("bench-digests", "release", fixed("cargo", "bench", "-q", "-p", "dotaoss_world", "--features", "bench", "--bench", "dummy", "--", "--test")),
         Step("fuzz-apart", "fuzz", python("fuzz_smoke.py", "--apart", *FUZZ_MANIFESTS)),
         Step("fuzz-asan", "fuzz", python("fuzz_asan.py")),
@@ -275,7 +277,7 @@ def steps(plan: Plan, tier: str, arch: str, again: bool, wasm: bool) -> list[Ste
         chosen += wasm_steps(plan, release=True)
     names = [step.name for step in chosen]
     assert len(names) == len(set(names)), "a step is remembered by its name"
-    assert all(step.lane in (STATIC, *LANES) for step in chosen)
+    assert all(step.lane in (STATIC, LINT, *LANES) for step in chosen)
     return chosen
 
 

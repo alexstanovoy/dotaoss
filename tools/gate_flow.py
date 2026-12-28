@@ -1,5 +1,6 @@
-"""How tools/gate runs its steps (tools/gate_steps.py): once for each content of the tree, side by side, stopping at the
-first failure.
+"""How tools/gate runs its steps (tools/gate_steps.py): once for each content of the tree, in three phases, each only if all of
+the one before it passed. The static checks and then clippy tell all that they find; of what builds and tests, the first failure
+stops the rest.
 
 What passed is remembered for each step and each content of the tree and of the repositories beside it that it builds on, in
 the repository's common git directory. So a run after a failure goes on where it stopped, `extended` runs only what `standard`
@@ -27,12 +28,13 @@ import time
 import tomllib
 
 import gate_steps
-from gate_steps import LANES, STATIC, Plan, Step
+from gate_steps import LANES, LINT, STATIC, Plan, Step
 
 ROOT = Path(__file__).resolve().parents[1]
 TREES_KEPT = 200
 STATIC_AT_ONCE = 8
 LANES_AT_ONCE = 4
+TOLD_TOGETHER = (STATIC, LINT)  # the lanes in which one failure does not stop the others
 SHOWN_LINES = 40
 STOP_SECONDS = 10
 STEP_SECONDS = 3 * 3600  # a hang guard
@@ -268,7 +270,7 @@ class Tally:
 
 
 class Runner:
-    """Runs the steps of one gate; the first failure stops the others."""
+    """Runs the steps of one gate, a phase after the other."""
 
     def __init__(self, passed: Passed, tree: str, logs: Path, again: bool, dry_run: bool = False):
         self.passed = passed
@@ -278,7 +280,8 @@ class Runner:
         self.dry_run = dry_run
         self.tally = Tally()
         self.lock = threading.Lock()
-        self.failure: str | None = None
+        self.failures: list[str] = []
+        self.ended = False  # by a failure that stops the other steps
         self.signalled: int | None = None
         self.stopped, self.stop = os.pipe()  # a byte that nobody takes out makes `stopped` readable for every step at once
         os.set_blocking(self.stop, False)
@@ -302,10 +305,10 @@ class Runner:
         self.stop_steps()
 
     def outcome(self) -> str | None:
-        """What stopped the gate, if anything did."""
+        """What stopped the gate, if anything did: a line for each failure."""
         if self.signalled is not None:
             self.fail(f"GATE-FAIL interrupted by {signal.Signals(self.signalled).name}")
-        return self.failure
+        return "\n".join(failure.splitlines()[0] for failure in self.failures) or None
 
     def left(self, step: Step) -> tuple[str, ...]:
         """The units of `step` that did not pass yet with this tree."""
@@ -318,7 +321,7 @@ class Runner:
 
     def say(self, text: str) -> None:
         with self.lock:
-            if self.failure is None:
+            if not self.ended:
                 print(text, flush=True)
 
     def take(self, step: Step) -> None:
@@ -340,12 +343,15 @@ class Runner:
             return
         began = time.monotonic()
         problem = self.execute(step, command)
+        changed = self.what_changed() if problem is None else None
+        problem = problem or changed
         seconds = time.monotonic() - began
         self.time_step(step, seconds, problem)
         if problem is not None:
             if self.is_stopping():
                 return  # by what `outcome` tells
-            self.fail(f"GATE-FAIL {step.name} after {seconds:.0f} s ({problem}; full output: {self.log(step)})", self.log(step))
+            stops = changed is not None or step.lane not in TOLD_TOGETHER
+            self.fail(f"GATE-FAIL {step.name} after {seconds:.0f} s ({problem}; full output: {self.log(step)})", self.log(step), stops)
             return
         self.tally.ran.append(step.name)
         if step.remembered:
@@ -366,6 +372,10 @@ class Runner:
             return "stopped" if self.is_stopping() else f"no end after {STEP_SECONDS} s"
         if status != 0 and not (status == 2 and self.was_idle(step)):
             return f"exit status {status}"
+        return None
+
+    def what_changed(self) -> str | None:
+        """Why nothing is known of a step that passed, if the tree is another one by now."""
         if tree_key() == self.tree:
             return None
         others = ", ".join(source.name for source in sources()[1:])
@@ -409,31 +419,51 @@ class Runner:
         with self.lock, open(self.logs / "steps.tsv", "a") as file:
             file.write(f"{time.strftime('%FT%T')}\t{step.name}\t{seconds:.1f}\t{'ok' if problem is None else problem}\n")
 
-    def fail(self, summary: str, log: Path | None = None) -> None:
+    def fail(self, summary: str, log: Path | None = None, stops: bool = True) -> None:
+        """Tells a failure. It stops the other steps, unless they shall tell what else is wrong."""
         with self.lock:
-            if self.failure is not None:
+            if self.ended:
                 return
-            self.failure = summary
+            self.ended = stops
+            self.failures.append(summary)
             if log is not None:
                 print("\n".join(log.read_text(errors="replace").splitlines()[-SHOWN_LINES:]))
             print(summary, flush=True)
-            self.stop_steps()
+            if stops:
+                self.stop_steps()
 
     def run(self, steps: list[Step]) -> bool:
-        """Runs the static steps at once and the lanes side by side."""
-        works = [[step] for step in steps if step.lane == STATIC]
-        lanes = [[step for step in steps if step.lane == lane] for lane in LANES]
-        pools = [(works, STATIC_AT_ONCE), ([lane for lane in lanes if lane], 1 if self.dry_run else LANES_AT_ONCE)]
-        threads = []
-        for work, at_once in pools:
-            queue = iter(work)
-            shared = threading.Lock()
-            threads += [threading.Thread(target=self.drain, args=(queue, shared)) for _ in range(min(at_once, len(work)))]
+        """Runs the steps in three phases, each only if all of the one before it passed: the static ones at once, clippy, and
+        the lanes that build side by side. So what a check of seconds finds costs no build. The first two phases run to their
+        end and tell all that is wrong in one go; in the last the first failure stops the others."""
+        phases = [
+            [[step] for step in steps if step.lane == STATIC],
+            [[step for step in steps if step.lane == LINT]],
+            [[step for step in steps if step.lane == lane] for lane in LANES],
+        ]
+        for number, works in enumerate(phases):
+            self.side_by_side(works, STATIC_AT_ONCE if number == 0 else LANES_AT_ONCE)
+            if self.outcome() is not None:
+                self.say_what_waits(phases[number + 1:])
+                return False
+        return True
+
+    def side_by_side(self, works: list[list[Step]], at_once: int) -> None:
+        """Runs these works, the steps of each in their order."""
+        works = [work for work in works if work]
+        queue, shared = iter(works), threading.Lock()
+        workers = 1 if self.dry_run else min(at_once, len(works))
+        threads = [threading.Thread(target=self.drain, args=(queue, shared)) for _ in range(workers)]
         for thread in threads:
             thread.start()
         for thread in threads:
             thread.join()
-        return self.outcome() is None
+
+    def say_what_waits(self, phases: list[list[list[Step]]]) -> None:
+        """What a failure kept from starting."""
+        waiting = [step.name for works in phases for work in works for step in work if step.needed and self.left(step)]
+        if waiting and not self.is_stopping():
+            self.say(f"  --      not started, because that failed: {', '.join(waiting)}")
 
     def drain(self, queue, shared: threading.Lock) -> None:
         while True:
@@ -581,7 +611,7 @@ def conclude(options: argparse.Namespace, runner: Runner, seconds: float) -> int
     told = f"{len(tally.ran)} steps ran, {len(tally.reused)} had passed, {len(tally.not_needed)} not affected; {seconds:.0f} s"
     failure = runner.outcome()  # asked once no signal is left to its handler
     if failure is not None:
-        print(f"{failure.splitlines()[0]}\ngate: what passed is remembered: the next run goes on from here ({told})")
+        print(f"{failure}\ngate: what passed is remembered: the next run goes on from here ({told})")
         return 1
     if options.dry_run:
         print(f"gate: a dry run of {options.tier}: {len(tally.ran)} steps would run, {len(tally.reused)} had passed, {len(tally.not_needed)} not affected")

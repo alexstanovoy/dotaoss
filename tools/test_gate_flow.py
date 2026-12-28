@@ -202,7 +202,7 @@ class GateFlow(unittest.TestCase):
         calls = self.passes(FLOW_CRATES="dotaoss_client_sdk dotaoss_dem_convert dotaoss_lua")
         for call in (
             "cargo clippy -p dotaoss_client_sdk -p dotaoss_dem_convert --features "
-            "dotaoss_client_sdk/replay,dotaoss_client_sdk/tokio,dotaoss_client_sdk/websocket,dotaoss_client_sdk/test-support --all-targets -- -D warnings",
+            "dotaoss_client_sdk/replay,dotaoss_client_sdk/tokio,dotaoss_client_sdk/websocket,dotaoss_client_sdk/test-support --all-targets --keep-going -- -D warnings",
             "cargo clippy -p dotaoss_client_sdk --no-default-features --all-targets -- -D warnings",
             "cargo clippy -p dotaoss_client_sdk --features tokio --all-targets -- -D warnings",
             "cargo clippy -p dotaoss_dem_convert --no-default-features --all-targets -- -D warnings",
@@ -290,6 +290,47 @@ class GateFlow(unittest.TestCase):
         self.refused(2, "must be an absolute path", FLOW_GROUPS="import_items", DOTAOSS_DOTA_PATH="elsewhere")
         self.passes(FLOW_GROUPS="import_items", DOTAOSS_DOTA_PATH=str(install))
 
+    # --- in which order
+
+    def failures(self, told):
+        """The steps that a gate names at its end as failed."""
+        return re.findall(r"^GATE-FAIL (\S+) after", told[told.rindex("\n  --      not started"):], re.MULTILINE)
+
+    def test_every_static_check_that_fails_is_told_in_one_go_and_nothing_is_linted_or_built(self):
+        for tier in ("standard", "extended", "full"):
+            with self.subTest(tier=tier):
+                failing = {"fmt": STATIC["fmt"], "red-ledger": STATIC["red-ledger"], "tcb-audit": STATIC["tcb-audit"], "deny": STATIC["deny"]}
+                told = self.refused(1, "tcb_audit.py: told to fail", tier, "--again", FLOW_FAILS=";".join(failing.values()), **WHOLE)
+                self.assertEqual(set(self.failures(told)), set(failing))
+                self.assertEqual(sorted(self.trace.read_text().splitlines()), sorted(STATIC.values()), "the others ran to their end")
+                waiting = re.search(r"^  --      not started, because that failed: (.*)", told, re.MULTILINE)[1].split(", ")
+                self.assertLessEqual({"clippy", "doc-proto", "test", "fuzz-smoke"}, set(waiting))
+        self.assertEqual(self.passes(), sorted([STATIC[name] for name in failing] + [BUILT, "test_groups.py run core", "test_groups.py pending core"]),
+                         "what passed beside a failure is remembered")
+
+    def test_every_lint_that_fails_is_told_in_one_go_and_nothing_is_tested(self):
+        for tier in ("standard", "extended", "full"):
+            with self.subTest(tier=tier):
+                told = self.refused(1, "GATE-FAIL clippy after", tier, "--again", FLOW_FAILS="cargo clippy -p dotaoss_bot ;--manifest-path tools/panic_audit/Cargo.toml --locked", **WHOLE)
+                self.assertEqual(self.failures(told), ["clippy", "clippy-bot-default", "clippy-bot-cli", "panic-audit-clippy"])
+                calls = set(self.trace.read_text().splitlines()) - set(STATIC.values())
+                self.assertFalse([call for call in calls if not call.startswith(("cargo clippy", "cargo doc", "access.py"))])
+                self.assertIn("cargo clippy -p dotaoss_lua --all-features --all-targets -- -D warnings", calls)
+                self.assertTrue([call for call in calls if call.startswith("cargo doc")])
+
+    def test_what_builds_starts_after_the_last_lint_and_that_after_the_last_static_check(self):
+        self.passes("full", **WHOLE)
+        order = self.trace.read_text().splitlines()
+        lints = [number for number, call in enumerate(order) if call.startswith(("cargo clippy", "cargo doc", "access.py"))]
+        self.assertEqual(sorted(order[:len(STATIC)]), sorted(STATIC.values()))
+        self.assertEqual(lints, list(range(len(STATIC), len(STATIC) + len(lints))))
+        self.assertGreater(len(order), len(STATIC) + len(lints))
+
+    def test_a_tree_that_changes_under_a_static_check_stops_the_others(self):
+        """What they would find is of neither tree."""
+        told = self.refused(1, "the tree changed while it ran", FLOW_CHANGES="ignored_audit.sh", FLOW_WAITS="cargo deny", FLOW_TELL=os.devnull)
+        self.assertEqual(len(set(re.findall(r"^GATE-FAIL .*", told, re.MULTILINE))), 1)
+
     # --- what is remembered
 
     def test_nothing_that_passed_runs_again_with_the_same_tree(self):
@@ -300,15 +341,13 @@ class GateFlow(unittest.TestCase):
         self.assertEqual(len(self.passes("--no-cache")), 25)
 
     def test_a_run_after_a_failure_goes_on_where_it_stopped(self):
-        # `deny` still runs when the gate fails, and is stopped. Which other static checks have ended by then depends on the load.
-        told = self.refused(1, "GATE-FAIL pending-contracts", FLOW_FAILS="pending", FLOW_WAITS="cargo deny", FLOW_TELL=os.devnull)
+        # The fuzzers still run when the gate fails, and are stopped.
+        told = self.refused(1, "GATE-FAIL pending-contracts", FLOW_FAILS="pending", FLOW_FUZZ="1", FLOW_WAITS="fuzz_smoke.py", FLOW_TELL=os.devnull)
         passed = set(re.findall(r"^  ok +(\S+)", told, re.MULTILINE))
-        self.assertLessEqual({"test-groups-built", "test"}, passed)
-        calls = self.passes()
-        reused = set(re.findall(r"^  passed  (\S+):", self.told, re.MULTILINE))
-        self.assertLessEqual(passed, reused)
-        self.assertLessEqual({"cargo deny check", "test_groups.py pending core"}, set(calls))
-        self.assertEqual(len(calls) + len(reused), 25)
+        self.assertEqual(passed, {*STATIC, "test-groups-built", "test"})
+        calls = self.passes(FLOW_FUZZ="1")
+        self.assertEqual(calls, ["fuzz_smoke.py fuzz/Cargo.toml crates/dotaoss_lua/fuzz/Cargo.toml", "test_groups.py pending core"])
+        self.assertEqual(set(re.findall(r"^  passed  (\S+):", self.told, re.MULTILINE)), passed)
 
     def test_extended_and_full_run_only_what_no_earlier_tier_did(self):
         standard = self.passes(**WHOLE)
@@ -332,11 +371,11 @@ class GateFlow(unittest.TestCase):
         change = {"FLOW_CRATES": "dotaoss_core", "FLOW_GROUPS": "core", "FLOW_ABOVE_CRATES": "dotaoss_world dotaoss_lua", "FLOW_ABOVE_GROUPS": "game_world lua"}
         standard = self.passes(**change)
         self.assertIn("test_groups.py run core", standard)
-        self.assertIn("cargo clippy -p dotaoss_core --all-targets -- -D warnings", standard)
+        self.assertIn("cargo clippy -p dotaoss_core --all-targets --keep-going -- -D warnings", standard)
         self.assertFalse([call for call in standard if "dotaoss_world" in call or "dotaoss_lua" in call])
         extended = self.passes("extended", **change)
         for call in ("test_groups.py run game_world lua", "test_groups.py pending game_world lua", "test_groups.py check --consumers --base origin/main",
-                     "cargo clippy -p dotaoss_world --all-targets -- -D warnings", "cargo clippy -p dotaoss_lua --all-features --all-targets -- -D warnings"):
+                     "cargo clippy -p dotaoss_world --all-targets --keep-going -- -D warnings", "cargo clippy -p dotaoss_lua --all-features --all-targets -- -D warnings"):
             self.assertIn(call, extended)
         self.assertFalse(set(standard) & set(extended), "nothing is repeated")
         self.assertEqual(self.passes("extended", **change), [])
