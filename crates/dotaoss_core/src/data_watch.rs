@@ -153,7 +153,6 @@ const DATA_WATCH_BYTES: usize = include_bytes!("../../dotaoss_data/build.rs").le
     + include_bytes!("../../dotaoss_data/src/map/demo_map.rs").len()
     + include_bytes!("../../dotaoss_data/src/map/dota_map.bin").len()
     + include_bytes!("../../dotaoss_data/src/map/dota_map.rs").len()
-    + include_bytes!("../../dotaoss_data/src/map/earlier_map.rs").len()
     + include_bytes!("../../dotaoss_data/src/map/mod.rs").len()
     + include_bytes!("../../dotaoss_data/src/map/tree_crosswalk.rs").len()
     + include_bytes!("../../dotaoss_data/src/map_data.rs").len()

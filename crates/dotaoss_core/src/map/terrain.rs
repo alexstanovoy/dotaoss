@@ -3,14 +3,14 @@
 use std::fmt;
 use std::sync::OnceLock;
 
-use dotaoss_proto::{Fixed, MapEdition, MapId, Vec2};
+use dotaoss_proto::{Fixed, MapId, Vec2};
 
 use crate::{
     CellGrid, DEMO_ID, DOTA_ID, MAPS, MapDef, cell_blocks_flight, cell_is_walkable, cell_is_water,
     cell_tier, rules,
 };
 
-pub use dotaoss_data::map::{DEMO_MAP_BYTES, DOTA_MAP_BYTES, TRM_TO_MAP_TREE, earlier_map};
+pub use dotaoss_data::map::{DEMO_MAP_BYTES, DOTA_MAP_BYTES};
 
 /// Cells per terrain axis: the layout of [`crate::rules::GRID_CELLS`].
 pub const TERRAIN_CELLS: usize = rules::GRID_CELLS;
@@ -48,19 +48,8 @@ pub type MapTerrain = Terrain;
 impl Terrain {
     /// Look up the embedded static terrain for a validated [`MapId`].
     pub fn of(map: MapId) -> Option<&'static Terrain> {
-        Self::of_edition(map, MapEdition::From7023)
-    }
-
-    /// Look up the embedded static terrain for a validated `(map, edition)` pair.
-    ///
-    /// Each [`MapEdition`] variant is permanently bound to its own terrain asset so a future map
-    /// change never silently alters how older recordings decode.
-    pub fn of_edition(map: MapId, edition: MapEdition) -> Option<&'static Terrain> {
         if map == DOTA_ID {
-            Some(match edition {
-                MapEdition::From7023 => dota_7023_terrain(),
-                MapEdition::Until6999 => dota_earlier_terrain(),
-            })
+            Some(dota_terrain())
         } else if map == DEMO_ID {
             Some(demo_terrain())
         } else {
@@ -284,50 +273,13 @@ pub fn decode_map_blob(bytes: &[u8], lane_clear: i32) -> Result<Terrain, MapErro
     })
 }
 
-/// The Dota 7.42a map terrain for builds 7023..=7029 ([`MapEdition::From7023`]).
-///
-/// Bound permanently to [`MapEdition::From7023`] so recordings referencing that edition never
-/// silently shift if a later patch introduces a new map layout.
-pub fn dota_7023_terrain() -> &'static Terrain {
-    static DOTA_7023: OnceLock<Terrain> = OnceLock::new();
-    DOTA_7023.get_or_init(|| {
+/// The active Dota map's forest and ground (Dota 7.42a, build 7029), shared by every live match
+/// played on it.
+pub fn dota_terrain() -> &'static Terrain {
+    static DOTA: OnceLock<Terrain> = OnceLock::new();
+    DOTA.get_or_init(|| {
         decode_map_blob(DOTA_MAP_BYTES, rules::TREE_LANE_CLEAR)
             .expect("embedded dota_map.bin must be valid")
-    })
-}
-
-/// The active Dota map's forest and ground, shared by every live match played on it.
-pub fn dota_terrain() -> &'static Terrain {
-    dota_7023_terrain()
-}
-
-/// The earlier Dota 7.42a map revision (builds up to 6999, [`MapEdition::Until6999`]), derived
-/// from [`dota_7023_terrain`] plus the committed edition delta in [`earlier_map`].
-pub fn dota_earlier_terrain() -> &'static Terrain {
-    static EARLIER: OnceLock<Terrain> = OnceLock::new();
-    EARLIER.get_or_init(|| {
-        let mut terrain = dota_7023_terrain().clone();
-        let mut trees: Vec<(i16, i16)> = (0u16..)
-            .zip(TRM_TO_MAP_TREE)
-            .filter(|(number, _)| !earlier_map::TREES_OF_NOW.contains(number))
-            .map(|(_, index)| terrain.trees[usize::from(index)])
-            .collect();
-        for &(number, at) in earlier_map::TREES_OF_THEN {
-            trees.insert(usize::from(number), at);
-        }
-        for &(first, count, cell) in earlier_map::GROUND {
-            let first = first as usize;
-            terrain.cells[first..first + usize::from(count)].fill(cell);
-        }
-        terrain.terrain_rle = terrain
-            .cells
-            .chunk_by(|a, b| a == b)
-            .flat_map(|run| run.chunks(usize::from(u16::MAX)))
-            .map(|run| (run.len() as u16, run[0]))
-            .collect();
-        terrain.fow_blockers[earlier_map::WALL_INDEX] = earlier_map::WALL.into();
-        terrain.trees = trees.into_boxed_slice();
-        terrain
     })
 }
 

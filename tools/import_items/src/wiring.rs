@@ -841,7 +841,6 @@ fn hand_sources(overrides: &BTreeMap<PathBuf, String>) -> Vec<(PathBuf, String)>
         "crates/dotaoss_data/src/facing_policy_data.rs",
         "crates/dotaoss_data/src/map/dota_map.rs",
         "crates/dotaoss_data/src/map/demo_map.rs",
-        "crates/dotaoss_data/src/map/earlier_map.rs",
         "crates/dotaoss_data/src/map/tree_crosswalk.rs",
         "crates/dotaoss_core/src/data_watch.rs",
     ] {

@@ -60,8 +60,7 @@ impl MatchGeometry {
         validate_picks(&info.picks)?;
         let (catalogue, schedule) = validate_static_inputs(info, rate)?;
         let map = crate::map_of(info.map);
-        let terrain_data = Terrain::of_edition(info.map, info.map_edition)
-            .ok_or(MatchInfoError::UnsupportedMap(info.map))?;
+        let terrain_data = Terrain::of(info.map).ok_or(MatchInfoError::UnsupportedMap(info.map))?;
         let mut roster = info.picks.clone();
         roster.sort_by_key(|pick| pick.slot);
         let shop = crate::shop_entries(catalogue);

@@ -10,7 +10,7 @@
 //! jungle holds. The forest and the ground are published with the match itself.
 
 mod terrain;
-pub use dotaoss_data::map::{TRM_TO_MAP_TREE, earlier_map};
+pub use dotaoss_data::map::TRM_TO_MAP_TREE;
 pub use dotaoss_data::{BuildingPose, HeroStart, MapEdition, PitZone};
 pub use terrain::*;
 

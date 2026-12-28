@@ -1,4 +1,4 @@
-//! Permutation mapping `m_bWorldTreeState` bit indices (`0..2405`) of the builds from 7023 on
+//! Permutation mapping `m_bWorldTreeState` bit indices (`0..2405`) of the Dota 7.42a map
 //! to indices in `dota_map.bin`'s sorted static tree table.
 
 const WORLD_TREE_COUNT: usize = 2405;
