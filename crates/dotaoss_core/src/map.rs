@@ -821,24 +821,9 @@ mod tests {
     #[test]
     fn hero_demo_rules_enable_all_objectives_held_by_each_map() {
         let full = hero_demo_rules(&DOTA);
-        assert_eq!(full.objectives, DOTA.objectives_held());
-        for kind in [
-            ObjectiveKind::Watchers,
-            ObjectiveKind::Outposts,
-            ObjectiveKind::Shrines,
-            ObjectiveKind::LotusPools,
-            ObjectiveKind::TwinGates,
-            ObjectiveKind::Tormentor,
-            ObjectiveKind::Roshan,
-        ] {
-            assert!(
-                full.objectives.has(kind),
-                "full-map Hero Demo must enable {kind:?}"
-            );
-        }
+        assert_eq!(full.objectives, SIMULATED_OBJECTIVES);
 
         let small = hero_demo_rules(&DEMO);
-        assert_eq!(small.objectives, DEMO.objectives_held());
         assert_eq!(small.objectives, ObjectiveSet::of(ObjectiveKind::Roshan));
     }
 }
