@@ -580,16 +580,31 @@ fn type_contains_any_ident(ty: &syn::Type, banned: &[&str]) -> Option<String> {
         .map(|&name| format!("{name} in `{tokens}`"))
 }
 
-fn collect_fn_sigs(items: &[syn::Item], out: &mut Vec<(String, syn::Signature)>) {
+fn canonical_type_str(ty: &syn::Type) -> String {
+    quote::ToTokens::to_token_stream(ty).to_string()
+}
+
+fn expected_type_str(src: &str) -> String {
+    let ty: syn::Type = syn::parse_str(src)
+        .unwrap_or_else(|error| panic!("invalid expected type `{src}`: {error}"));
+    canonical_type_str(&ty)
+}
+
+fn collect_fn_sigs(items: &[syn::Item], out: &mut Vec<(String, syn::Visibility, syn::Signature)>) {
     for item in items {
         match item {
-            syn::Item::Fn(func) => out.push((func.sig.ident.to_string(), func.sig.clone())),
+            syn::Item::Fn(func) => out.push((
+                func.sig.ident.to_string(),
+                func.vis.clone(),
+                func.sig.clone(),
+            )),
             syn::Item::Impl(block) => {
                 let prefix = quote::ToTokens::to_token_stream(&block.self_ty).to_string();
                 for inner in &block.items {
                     if let syn::ImplItem::Fn(method) = inner {
                         out.push((
                             format!("{prefix}::{}", method.sig.ident),
+                            method.vis.clone(),
                             method.sig.clone(),
                         ));
                     }
@@ -613,14 +628,194 @@ fn collect_fn_sigs(items: &[syn::Item], out: &mut Vec<(String, syn::Signature)>)
     }
 }
 
+fn collect_structs(items: &[syn::Item], out: &mut Vec<syn::ItemStruct>) {
+    for item in items {
+        match item {
+            syn::Item::Struct(st) => out.push(st.clone()),
+            syn::Item::Mod(module) => {
+                if let Some((_, inner)) = &module.content {
+                    let is_test = module.attrs.iter().any(|attr| {
+                        attr.path().is_ident("cfg")
+                            && quote::ToTokens::to_token_stream(attr)
+                                .to_string()
+                                .contains("test")
+                    });
+                    if !is_test {
+                        collect_structs(inner, out);
+                    }
+                }
+            }
+            syn::Item::Macro(mac) if mac.mac.path.is_ident("neutral_row") => {
+                let inner: syn::File = syn::parse2(mac.mac.tokens.clone())
+                    .expect("neutral_row! macro tokens must parse as struct items");
+                collect_structs(&inner.items, out);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn assert_exact_param_types(
+    fns: &[(String, syn::Visibility, syn::Signature)],
+    fn_name: &str,
+    expected_receiver: Option<&str>,
+    expected_params: &[&str],
+) {
+    let (_, _, sig) = fns
+        .iter()
+        .find(|(name, _, _)| name == fn_name)
+        .unwrap_or_else(|| panic!("expected function `{fn_name}` to exist"));
+    let mut receiver = None;
+    let mut params = Vec::new();
+    for input in &sig.inputs {
+        match input {
+            syn::FnArg::Receiver(r) => {
+                receiver = Some(quote::ToTokens::to_token_stream(r).to_string());
+            }
+            syn::FnArg::Typed(pat_ty) => {
+                params.push(canonical_type_str(&pat_ty.ty));
+            }
+        }
+    }
+    let expected_recv = expected_receiver.map(|src| {
+        let r: syn::Receiver =
+            syn::parse_str(src).unwrap_or_else(|error| panic!("invalid receiver `{src}`: {error}"));
+        quote::ToTokens::to_token_stream(&r).to_string()
+    });
+    assert_eq!(
+        receiver, expected_recv,
+        "`{fn_name}` receiver changed; keep barrier plumbing on ModifierTable"
+    );
+    let expected: Vec<String> = expected_params
+        .iter()
+        .map(|src| expected_type_str(src))
+        .collect();
+    assert_eq!(
+        params, expected,
+        "`{fn_name}` parameter types drifted from allowlist"
+    );
+}
+
+fn assert_exact_struct_fields(
+    structs: &[syn::ItemStruct],
+    struct_name: &str,
+    expected_fields: &[(&str, &str)],
+) {
+    let st = structs
+        .iter()
+        .find(|st| st.ident == struct_name)
+        .unwrap_or_else(|| panic!("expected struct `{struct_name}` to exist"));
+    let syn::Fields::Named(fields) = &st.fields else {
+        panic!("expected `{struct_name}` to have named fields");
+    };
+    let actual: Vec<(String, String)> = fields
+        .named
+        .iter()
+        .map(|field| {
+            (
+                field.ident.as_ref().expect("named field").to_string(),
+                canonical_type_str(&field.ty),
+            )
+        })
+        .collect();
+    let expected: Vec<(String, String)> = expected_fields
+        .iter()
+        .map(|(name, ty)| ((*name).to_string(), expected_type_str(ty)))
+        .collect();
+    assert_eq!(
+        actual, expected,
+        "struct `{struct_name}` fields drifted from allowlist; keep barrier storage in ModifierTable"
+    );
+}
+
+fn tokens_contain_ident(stream: TokenStream, target: &str) -> bool {
+    for tree in stream {
+        match tree {
+            TokenTree::Ident(ident) if ident == target => return true,
+            TokenTree::Group(group) if tokens_contain_ident(group.stream(), target) => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+fn scan_rogue_barrier_remaining(items: &[syn::Item], file: &Path, hits: &mut Vec<String>) {
+    for item in items {
+        match item {
+            syn::Item::Struct(st) => {
+                if let syn::Fields::Named(fields) = &st.fields {
+                    for field in &fields.named {
+                        if field
+                            .ident
+                            .as_ref()
+                            .is_some_and(|i| i == "barrier_remaining")
+                        {
+                            hits.push(format!("{}:struct {}", file.display(), st.ident));
+                        }
+                    }
+                }
+            }
+            syn::Item::Enum(en) => {
+                for variant in &en.variants {
+                    if let syn::Fields::Named(fields) = &variant.fields {
+                        for field in &fields.named {
+                            if field
+                                .ident
+                                .as_ref()
+                                .is_some_and(|i| i == "barrier_remaining")
+                            {
+                                hits.push(format!(
+                                    "{}:enum {}::{}",
+                                    file.display(),
+                                    en.ident,
+                                    variant.ident
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+            syn::Item::Mod(module) => {
+                if let Some((_, inner)) = &module.content {
+                    let is_test = module.attrs.iter().any(|attr| {
+                        attr.path().is_ident("cfg")
+                            && quote::ToTokens::to_token_stream(attr)
+                                .to_string()
+                                .contains("test")
+                    });
+                    if !is_test {
+                        scan_rogue_barrier_remaining(inner, file, hits);
+                    }
+                }
+            }
+            syn::Item::Macro(mac) => {
+                if mac.mac.path.is_ident("neutral_row") {
+                    let inner: syn::File = syn::parse2(mac.mac.tokens.clone())
+                        .expect("neutral_row! macro tokens must parse");
+                    scan_rogue_barrier_remaining(&inner.items, file, hits);
+                } else if tokens_contain_ident(mac.mac.tokens.clone(), "barrier_remaining") {
+                    hits.push(format!(
+                        "{}:macro {}",
+                        file.display(),
+                        quote::ToTokens::to_token_stream(&mac.mac.path)
+                    ));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Structural gate: every damage barrier lives in `ModifierTable` (`BarrierPool` / `BarrierStore`),
-/// `hitting.rs` carries zero side-channel hero/item barrier parameters or structs, and unit
-/// projection reads `modifiers.barriers(entity)` directly.
+/// `hitting.rs` carries zero side-channel hero/item barrier parameters or structs, hero/item
+/// state structs are field-allowlisted, and unit projection reads `modifiers.barriers(entity)`
+/// directly.
 #[test]
 fn barriers_have_one_store() {
     let root = game_root();
 
-    // 1. `ModifierTable` owns `BarrierPool`, `BarrierStore`, `PoolId`, `barriers`, `spend_barriers`.
+    // 1. `ModifierTable` owns `BarrierPool`, `BarrierStore`, `PoolId`, `barriers`, and unified
+    //    `spend_barriers` with an allowlisted signature; `barrier_pool_mut` stays private.
     let modifiers_file = parse_rust(&root.join("components/modifiers.rs"));
     let mut mod_structs = BTreeSet::new();
     let mut mod_enums = BTreeSet::new();
@@ -649,119 +844,210 @@ fn barriers_have_one_store() {
     }
     let mut mod_fns = Vec::new();
     collect_fn_sigs(&modifiers_file.items, &mut mod_fns);
-    let has_method = |needle: &str| mod_fns.iter().any(|(name, _)| name == needle);
     assert!(
-        has_method("ModifierTable::barriers"),
+        mod_fns
+            .iter()
+            .any(|(name, _, _)| name == "ModifierTable::barriers"),
         "ModifierTable must expose `barriers`"
     );
     assert!(
-        has_method("ModifierTable::spend_barriers"),
-        "ModifierTable must expose `spend_barriers`"
+        !mod_fns
+            .iter()
+            .any(|(name, _, _)| name == "ModifierTable::spend_barriers_full"),
+        "ModifierTable must expose one unified `spend_barriers`, not `spend_barriers_full`"
     );
+    assert_exact_param_types(
+        &mod_fns,
+        "ModifierTable::spend_barriers",
+        Some("&mut self"),
+        &[
+            "BarrierSpend",
+            "Damage",
+            "&mut Vec<(PoolId, Fixed)>",
+            "&mut impl FnMut(BarrierEvent)",
+        ],
+    );
+    if let Some((_, vis, _)) = mod_fns
+        .iter()
+        .find(|(name, _, _)| name == "ModifierTable::barrier_pool_mut")
+    {
+        assert!(
+            matches!(vis, syn::Visibility::Inherited),
+            "ModifierTable::barrier_pool_mut must stay private so kits cannot mutate remaining directly"
+        );
+    }
 
-    // 2. `hitting.rs`: zero side-channel hero/item barrier params or structs.
+    // 2. `hitting.rs`: allowlisted signatures for `damage_taken`, `absorb_barriers`, and
+    //    `World::drain_barriers`, allowlisted fields for `HitCx` and `Defense`, and zero
+    //    side-channel barrier helper parameters anywhere in `hitting.rs`.
     let banned_types = [
         "BodyguardBarrier",
         "HowlingMassState",
+        "MarciState",
         "SafetyBubbleState",
         "Bubble",
-    ];
-    let banned_param_names = [
-        "bodyguard",
-        "bodyguard_barriers",
-        "bex_masses",
-        "bex_howling_masses",
-        "safety_bubble",
-        "safety_bubbles",
-        "bubble",
     ];
     let hitting_path = root.join("systems/hitting.rs");
     let hitting_file = parse_rust(&hitting_path);
     let mut hitting_fns = Vec::new();
     collect_fn_sigs(&hitting_file.items, &mut hitting_fns);
-    for (name, sig) in &hitting_fns {
+    assert_exact_param_types(
+        &hitting_fns,
+        "damage_taken",
+        None,
+        &[
+            "Hit",
+            "Dealer",
+            "&Stats",
+            "&mut crate::game::ModifierTable",
+            "Defense<'_>",
+            "&mut Vec<(PoolId, Fixed)>",
+            "&mut Vec<HitTrigger>",
+        ],
+    );
+    assert_exact_param_types(
+        &hitting_fns,
+        "absorb_barriers",
+        None,
+        &[
+            "&mut crate::game::ModifierTable",
+            "Damage",
+            "Hit",
+            "bool",
+            "i32",
+            "&mut Vec<(PoolId, Fixed)>",
+            "&mut Vec<HitTrigger>",
+        ],
+    );
+    assert_exact_param_types(
+        &hitting_fns,
+        "World::drain_barriers",
+        Some("&mut self"),
+        &["Entity", "Damage"],
+    );
+    for (name, _, sig) in &hitting_fns {
         let short = name.rsplit("::").next().unwrap_or(name);
         assert!(
             !matches!(short, "spend_barriers" | "spend_barrier"),
             "systems/hitting.rs must not define `{name}`; barrier spending belongs on ModifierTable"
         );
-        if matches!(short, "damage_taken" | "absorb_barriers" | "drain_barriers") {
-            for input in &sig.inputs {
-                let syn::FnArg::Typed(pat_ty) = input else {
-                    continue;
-                };
-                let pat_str = quote::ToTokens::to_token_stream(&pat_ty.pat).to_string();
-                assert!(
-                    !banned_param_names
-                        .iter()
-                        .any(|&b| pat_str.split_whitespace().any(|tok| tok == b)),
-                    "systems/hitting.rs `{name}` carries side-channel barrier parameter `{pat_str}`"
-                );
-                if let Some(hit) = type_contains_any_ident(&pat_ty.ty, &banned_types) {
-                    panic!("systems/hitting.rs `{name}` carries side-channel barrier type {hit}");
-                }
+        for input in &sig.inputs {
+            let syn::FnArg::Typed(pat_ty) = input else {
+                continue;
+            };
+            if let Some(hit) = type_contains_any_ident(&pat_ty.ty, &banned_types) {
+                panic!("systems/hitting.rs `{name}` carries side-channel barrier type {hit}");
             }
         }
     }
-    for item in &hitting_file.items {
-        if let syn::Item::Struct(st) = item {
-            let sname = st.ident.to_string();
-            assert_ne!(
-                sname, "Bubble",
-                "systems/hitting.rs must not keep side-channel `Bubble` struct"
-            );
-            if matches!(sname.as_str(), "HitCx" | "Defense")
-                && let syn::Fields::Named(fields) = &st.fields
-            {
-                for field in &fields.named {
-                    let fname = field
-                        .ident
-                        .as_ref()
-                        .map(ToString::to_string)
-                        .unwrap_or_default();
-                    assert!(
-                        !banned_param_names.contains(&fname.as_str()),
-                        "systems/hitting.rs `{sname}.{fname}` is a side-channel barrier field"
-                    );
-                    if let Some(hit) = type_contains_any_ident(&field.ty, &banned_types) {
-                        panic!(
-                            "systems/hitting.rs `{sname}.{fname}` carries side-channel type {hit}"
-                        );
-                    }
-                }
-            }
-        }
-    }
+    let mut hitting_structs = Vec::new();
+    collect_structs(&hitting_file.items, &mut hitting_structs);
+    assert!(
+        !hitting_structs.iter().any(|st| st.ident == "Bubble"),
+        "systems/hitting.rs must not keep side-channel `Bubble` struct"
+    );
+    assert_exact_struct_fields(
+        &hitting_structs,
+        "Defense",
+        &[
+            ("shred", "Option<ArmorShred>"),
+            ("guard", "MagicGuard<'a>"),
+            ("blocked_off", "Damage"),
+            ("reductions", "HitReductions"),
+            ("wild_axes_amp_tenths", "i32"),
+            ("illusion_taken_bp", "Option<i32>"),
+            ("hero_attacker", "bool"),
+            ("source_is_illusion", "bool"),
+            ("target_is_structure", "bool"),
+            ("skip_barriers", "bool"),
+            ("hostile", "bool"),
+            ("frost_shields", "[i32; 5]"),
+            ("frost_shield_count", "usize"),
+        ],
+    );
+    assert_exact_struct_fields(
+        &hitting_structs,
+        "HitCx",
+        &[
+            ("hits", "&'a mut VecDeque<Hit>"),
+            ("landed", "&'a mut VecDeque<Landed>"),
+            ("transform", "&'a Table<Transform>"),
+            ("bodies", "&'a crate::game::BodyIndex"),
+            ("timed_summons", "&'a crate::game::TimedSummons"),
+            ("team", "&'a Table<Team>"),
+            ("owner", "&'a Table<dotaoss_proto::SlotId>"),
+            ("stats", "&'a mut Table<Stats>"),
+            ("health", "&'a mut Table<Health>"),
+            ("mana", "&'a mut Table<crate::game::Mana>"),
+            ("level", "&'a Table<crate::game::Level>"),
+            ("modifiers", "&'a mut crate::game::ModifierTable"),
+            ("kind", "&'a Table<UnitKind>"),
+            ("immortal_structures", "bool"),
+            ("immortal_heroes", "bool"),
+            ("rng", "&'a MatchRng"),
+            ("prd", "&'a mut Table<PrdBank>"),
+            ("orphans", "&'a mut Vec<Orphan>"),
+            ("missed", "&'a mut VecDeque<Missed>"),
+            ("tick", "u32"),
+            ("broodmother", "&'a crate::game::BroodmotherState"),
+            ("abilities", "&'a mut Table<crate::game::AbilityBook>"),
+            ("triggers", "&'a mut Vec<HitTrigger>"),
+            ("fling_holds", "&'a [crate::game::FlingHold]"),
+            ("nyx", "&'a mut crate::game::NyxAssassinState"),
+            ("od_scepter_cds", "&'a mut Vec<(Entity, u32)>"),
+            ("seats", "&'a [crate::game::Seat]"),
+            (
+                "body_item_clocks",
+                "&'a crate::engine::SparseTable<crate::game::ItemClocks>",
+            ),
+            (
+                "hero_body_role",
+                "&'a crate::engine::SparseTable<crate::game::HeroBodyRole>",
+            ),
+            ("free_spells", "bool"),
+            ("inventory", "&'a mut Table<Inventory>"),
+            ("illusion", "&'a Table<Illusion>"),
+            (
+                "requiem_line",
+                "&'a mut crate::engine::SparseTable<crate::game::RequiemLine>",
+            ),
+            (
+                "neutral_items_rt",
+                "&'a mut super::item_runtime::neutral::NeutralItemsState",
+            ),
+            ("drained_pools", "&'a mut Vec<(PoolId, Fixed)>"),
+            (
+                "living_armor_blocks",
+                "&'a mut Vec<super::treant::LivingArmorBlock>",
+            ),
+            ("wtf", "bool"),
+        ],
+    );
 
-    // 3. Marci, Bex, and Safety Bubble runtime modules hold zero barrier remaining ledgers.
+    // 3. Marci, Bex, and Safety Bubble state structs are field-allowlisted (including macro-defined
+    //    `neutral_row!` rows) so renamed side-channel shield fields cannot sneak back in.
     let marci_file = parse_rust(&root.join("systems/marci.rs"));
     let mut marci_fns = Vec::new();
     collect_fn_sigs(&marci_file.items, &mut marci_fns);
     assert!(
         !marci_fns
             .iter()
-            .any(|(name, _)| name.ends_with("::shared_barrier_of")),
+            .any(|(name, _, _)| name.ends_with("::shared_barrier_of")),
         "systems/marci.rs must not keep `shared_barrier_of`"
     );
-    for item in &marci_file.items {
-        if let syn::Item::Struct(st) = item {
-            assert_ne!(
-                st.ident, "BodyguardBarrier",
-                "systems/marci.rs must not keep `BodyguardBarrier`"
-            );
-            if st.ident == "MarciState"
-                && let syn::Fields::Named(fields) = &st.fields
-            {
-                assert!(
-                    !fields
-                        .named
-                        .iter()
-                        .any(|f| f.ident.as_ref().is_some_and(|i| i == "barriers")),
-                    "MarciState must not keep a `barriers` store"
-                );
-            }
-        }
-    }
+    let mut marci_structs = Vec::new();
+    collect_structs(&marci_file.items, &mut marci_structs);
+    assert!(
+        !marci_structs
+            .iter()
+            .any(|st| st.ident == "BodyguardBarrier"),
+        "systems/marci.rs must not keep `BodyguardBarrier`"
+    );
+    assert_exact_struct_fields(
+        &marci_structs,
+        "MarciState",
+        &[("unleashes", "Vec<UnleashState>")],
+    );
 
     let bex_file = parse_rust(&root.join("systems/bex.rs"));
     let mut bex_fns = Vec::new();
@@ -769,24 +1055,34 @@ fn barriers_have_one_store() {
     assert!(
         !bex_fns
             .iter()
-            .any(|(name, _)| name == "HowlingMassState::absorb"
+            .any(|(name, _, _)| name == "HowlingMassState::absorb"
                 || name == "HowlingMassState::is_barrier"),
         "systems/bex.rs must not keep `HowlingMassState::absorb` or `is_barrier`"
     );
-    for item in &bex_file.items {
-        if let syn::Item::Struct(st) = item
-            && st.ident == "HowlingMassState"
-            && let syn::Fields::Named(fields) = &st.fields
-        {
-            assert!(
-                !fields
-                    .named
-                    .iter()
-                    .any(|f| f.ident.as_ref().is_some_and(|i| i == "barrier_remaining")),
-                "HowlingMassState must not store `barrier_remaining`"
-            );
-        }
-    }
+    let mut bex_structs = Vec::new();
+    collect_structs(&bex_file.items, &mut bex_structs);
+    assert_exact_struct_fields(
+        &bex_structs,
+        "HowlingMassState",
+        &[
+            ("caster", "Entity"),
+            ("lvl", "usize"),
+            ("transform_ticks", "u16"),
+            ("ticks_left", "u16"),
+            ("chewing_ticks", "u16"),
+            ("barrier_pool", "Option<PoolId>"),
+            ("shard_damage_acc", "Fixed"),
+            ("shard_releases", "u16"),
+            ("shard_release_cd", "u16"),
+            ("vel_x_milli", "i32"),
+            ("vel_y_milli", "i32"),
+            ("move_goal", "Option<Vec2>"),
+            ("drive_age", "u16"),
+            ("drive_facing", "Angle"),
+            ("last_pos", "Vec2"),
+            ("swap", "SlotSwap"),
+        ],
+    );
 
     let neutral_path = root.join("systems/item_runtime/neutral.rs");
     let neutral_file = parse_rust(&neutral_path);
@@ -800,24 +1096,31 @@ fn barriers_have_one_store() {
         assert!(
             !neutral_fns
                 .iter()
-                .any(|(name, _)| name.rsplit("::").next() == Some(forbidden)),
+                .any(|(name, _, _)| name.rsplit("::").next() == Some(forbidden)),
             "systems/item_runtime/neutral.rs must not keep `{forbidden}`"
         );
     }
-    let neutral_src = fs::read_to_string(&neutral_path).unwrap();
-    assert!(
-        !neutral_src.contains("pub left: Fixed"),
-        "SafetyBubbleState must not store barrier remaining `left: Fixed`"
+    let mut neutral_structs = Vec::new();
+    collect_structs(&neutral_file.items, &mut neutral_structs);
+    assert_exact_struct_fields(
+        &neutral_structs,
+        "SafetyBubbleState",
+        &[
+            ("entity", "Entity"),
+            ("pool", "PoolId"),
+            ("restore_at", "u32"),
+        ],
     );
 
-    // 4. Projection reads directly from `modifiers.barriers(...)` with zero side-channel helpers.
+    // 4. Projection reads directly from `modifiers.barriers(...)` with zero side-channel helpers
+    //    and derives effect-backed barrier disclosure from `view.effects`.
     let effect_file = parse_rust(&root.join("project/effect.rs"));
     let mut effect_fns = Vec::new();
     collect_fn_sigs(&effect_file.items, &mut effect_fns);
     assert!(
         !effect_fns
             .iter()
-            .any(|(name, _)| name.ends_with("::barrier_of")),
+            .any(|(name, _, _)| name.ends_with("::barrier_of")),
         "project/effect.rs must not keep `barrier_of`"
     );
     let unit_src = fs::read_to_string(root.join("project/unit.rs")).unwrap();
@@ -826,7 +1129,8 @@ fn barriers_have_one_store() {
         "project/unit.rs must project UnitView.barriers from `self.modifiers.barriers(...)`"
     );
 
-    // 5. No hero/item runtime struct anywhere outside `ModifierTable` stores `barrier_remaining`.
+    // 5. No struct, enum variant, or macro row across `systems/` or `kits/` defines
+    //    `barrier_remaining` outside `ModifierTable`.
     let mut scan_files = Vec::new();
     rust_files(&root.join("systems"), true, &mut scan_files).unwrap();
     let kits_dir = crates_root().join("kits");
@@ -840,21 +1144,7 @@ fn barriers_have_one_store() {
     let mut rogue_fields = Vec::new();
     for file in scan_files {
         let parsed = parse_rust(&file);
-        for item in parsed.items {
-            if let syn::Item::Struct(st) = item
-                && let syn::Fields::Named(fields) = st.fields
-            {
-                for field in fields.named {
-                    if field
-                        .ident
-                        .as_ref()
-                        .is_some_and(|i| i == "barrier_remaining")
-                    {
-                        rogue_fields.push(format!("{}:{}", file.display(), st.ident));
-                    }
-                }
-            }
-        }
+        scan_rogue_barrier_remaining(&parsed.items, &file, &mut rogue_fields);
     }
     assert!(
         rogue_fields.is_empty(),

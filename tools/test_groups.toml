@@ -507,6 +507,7 @@ paths = [
     "crates/dotaoss_sim/src/game/hash.rs",
     "crates/dotaoss_world/src/game/tests/hash.rs",
     "crates/dotaoss_sim/src/game/components/modifiers.rs",
+    "crates/dotaoss_sim/src/game/project/**",
     "crates/dotaoss_world/src/game/tests/specialist.rs",
     "crates/dotaoss_sim/src/game/specialist.rs",
     "crates/dotaoss_world/src/game/tests/ids.rs",

@@ -2354,8 +2354,6 @@ struct BarrierPoolEntry {
     pool: BarrierPool,
     kind: BarrierKind,
     standalone_inflictor: Option<Inflictor>,
-    hostile_only: bool,
-    post_illusion: bool,
     attached: u16,
 }
 
@@ -2525,12 +2523,6 @@ impl ModifierTable {
         }
     }
 
-    fn enforce_pool_cap(&mut self) {
-        while self.pools.len() >= dotaoss_proto::limits::MAX_VIEW_UNITS {
-            self.pools.remove(0);
-        }
-    }
-
     fn attach_pool_ref(&mut self, id: PoolId) {
         if let Some(entry) = self.pools.iter_mut().find(|entry| entry.id == id) {
             entry.attached = entry.attached.saturating_add(1);
@@ -2547,13 +2539,16 @@ impl ModifierTable {
     }
 
     /// Creates a modifier-attached [`BarrierPool`] shared by `bearers` in deterministic order.
+    /// Returns `None` without evicting existing pools if the pool table is at capacity.
     pub fn create_barrier_pool(
         &mut self,
         bearers: [Option<Entity>; 2],
         capacity: Fixed,
         kind: BarrierKind,
-    ) -> PoolId {
-        self.enforce_pool_cap();
+    ) -> Option<PoolId> {
+        if self.pools.len() >= dotaoss_proto::limits::MAX_VIEW_UNITS {
+            return None;
+        }
         let id = self.alloc_pool_id();
         self.pools.push(BarrierPoolEntry {
             id,
@@ -2564,25 +2559,24 @@ impl ModifierTable {
             },
             kind,
             standalone_inflictor: None,
-            hostile_only: false,
-            post_illusion: false,
             attached: 0,
         });
-        id
+        Some(id)
     }
 
-    /// Creates a standalone [`BarrierPool`] for a barrier that carries no modifier row
-    /// (e.g. an artifact barrier such as Safety Bubble).
+    /// Creates a standalone hostile-only, post-illusion [`BarrierPool`] for a barrier that
+    /// carries no modifier row (e.g. an artifact barrier such as Safety Bubble). Returns `None`
+    /// without evicting existing pools if the pool table is at capacity.
     pub fn create_standalone_barrier_pool(
         &mut self,
         bearer: Entity,
         capacity: Fixed,
         kind: BarrierKind,
         inflictor: Inflictor,
-        hostile_only: bool,
-        post_illusion: bool,
-    ) -> PoolId {
-        self.enforce_pool_cap();
+    ) -> Option<PoolId> {
+        if self.pools.len() >= dotaoss_proto::limits::MAX_VIEW_UNITS {
+            return None;
+        }
         let id = self.alloc_pool_id();
         let cap = capacity.max(Fixed::ZERO);
         self.pools.push(BarrierPoolEntry {
@@ -2594,11 +2588,9 @@ impl ModifierTable {
             },
             kind,
             standalone_inflictor: Some(inflictor),
-            hostile_only,
-            post_illusion,
             attached: 0,
         });
-        id
+        Some(id)
     }
 
     pub fn barrier_pool(&self, id: PoolId) -> Option<BarrierPool> {
@@ -2608,7 +2600,7 @@ impl ModifierTable {
             .map(|entry| entry.pool)
     }
 
-    pub fn barrier_pool_mut(&mut self, id: PoolId) -> Option<&mut BarrierPool> {
+    fn barrier_pool_mut(&mut self, id: PoolId) -> Option<&mut BarrierPool> {
         self.pools
             .iter_mut()
             .find(|entry| entry.id == id)
@@ -2679,12 +2671,11 @@ impl ModifierTable {
     /// Whether `on` carries a standalone pool that absorbs post-illusion-scaled damage
     /// for a hit with the given hostility.
     pub fn has_post_illusion_barrier(&self, on: Entity, hostile: bool) -> bool {
-        self.pools.iter().any(|entry| {
-            entry.standalone_inflictor.is_some()
-                && entry.post_illusion
-                && entry.has_bearer(on)
-                && (!entry.hostile_only || hostile)
-        })
+        hostile
+            && self
+                .pools
+                .iter()
+                .any(|entry| entry.standalone_inflictor.is_some() && entry.has_bearer(on))
     }
 
     fn modifier_barrier_view(
@@ -2763,22 +2754,41 @@ impl ModifierTable {
         modifier_barriers.chain(standalone_barriers)
     }
 
-    /// Spends `by.target()`'s barriers against `taken`, returning how much damage passes
-    /// through and recording exact drained amounts per [`PoolId`] into `drained`.
-    pub fn spend_barriers(
-        &mut self,
+    fn spend_standalone_pools(
+        pools: &mut [BarrierPoolEntry],
+        target: Entity,
         by: BarrierSpend,
-        taken: Damage,
+        mut left: Damage,
+        record_empty: bool,
         drained: &mut Vec<(PoolId, Fixed)>,
-    ) -> Damage {
-        self.spend_barriers_full(by, taken, drained, &mut |_| {})
-            .left
+    ) -> Soaked {
+        let mut absorbed = Damage::ZERO;
+        for entry in pools {
+            if left == Damage::ZERO {
+                break;
+            }
+            if entry.standalone_inflictor.is_none()
+                || !entry.has_bearer(target)
+                || !by.accepts_kind(entry.kind)
+            {
+                continue;
+            }
+            let soaked = left.min(Damage::fixed(entry.pool.remaining));
+            if soaked > Damage::ZERO || record_empty {
+                let lost = soaked.health();
+                entry.pool.remaining.raw = entry.pool.remaining.raw.saturating_sub(lost.raw).max(0);
+                drained.push((entry.id, lost));
+                left = left.subtract(soaked);
+                absorbed = absorbed.saturating_add(soaked);
+            }
+        }
+        Soaked { absorbed, left }
     }
 
-    /// Single deterministic barrier-consumption engine shared by hitting, shattering, and
-    /// [`Self::spend_barriers`]. Returns total [`Soaked`] and emits modifier-barrier combat
-    /// events through `on_event`.
-    pub fn spend_barriers_full(
+    /// Single deterministic barrier-consumption engine shared by hitting and shattering.
+    /// Spends `by.target()`'s barriers against `taken`, records per-pool drain amounts in
+    /// `drained`, emits modifier-barrier combat events through `on_event`, and returns [`Soaked`].
+    pub fn spend_barriers(
         &mut self,
         by: BarrierSpend,
         taken: Damage,
@@ -2826,27 +2836,11 @@ impl ModifierTable {
 
         match by {
             BarrierSpend::Shatter(target) => {
-                let mut standalone_absorbed = Damage::ZERO;
-                for entry in &mut self.pools {
-                    if left == Damage::ZERO {
-                        break;
-                    }
-                    if entry.standalone_inflictor.is_none() || !entry.has_bearer(target) {
-                        continue;
-                    }
-                    let soaked = left.min(Damage::fixed(entry.pool.remaining));
-                    if soaked > Damage::ZERO {
-                        let lost = soaked.health();
-                        entry.pool.remaining.raw =
-                            entry.pool.remaining.raw.saturating_sub(lost.raw).max(0);
-                        drained.push((entry.id, lost));
-                        left = left.subtract(soaked);
-                        standalone_absorbed = standalone_absorbed.saturating_add(soaked);
-                    }
-                }
+                let standalone =
+                    Self::spend_standalone_pools(&mut self.pools, target, by, left, false, drained);
                 Soaked {
-                    absorbed: ordinary_absorbed.saturating_add(standalone_absorbed),
-                    left,
+                    absorbed: ordinary_absorbed.saturating_add(standalone.absorbed),
+                    left: standalone.left,
                 }
             }
             BarrierSpend::Hit {
@@ -2855,65 +2849,21 @@ impl ModifierTable {
                 illusion_bp,
                 ..
             } => {
-                let has_post_illusion = self.has_post_illusion_barrier(target, hostile);
-                let mut pre_absorbed = Damage::ZERO;
-                for entry in &mut self.pools {
-                    if left == Damage::ZERO {
-                        break;
-                    }
-                    if entry.standalone_inflictor.is_none()
-                        || entry.post_illusion
-                        || !entry.has_bearer(target)
-                        || (entry.hostile_only && !hostile)
-                        || !by.accepts_kind(entry.kind)
-                    {
-                        continue;
-                    }
-                    let soaked = left.min(Damage::fixed(entry.pool.remaining));
-                    if soaked > Damage::ZERO {
-                        let lost = soaked.health();
-                        entry.pool.remaining.raw =
-                            entry.pool.remaining.raw.saturating_sub(lost.raw).max(0);
-                        drained.push((entry.id, lost));
-                        left = left.subtract(soaked);
-                        pre_absorbed = pre_absorbed.saturating_add(soaked);
-                    }
-                }
-                let absorbed = ordinary_absorbed.saturating_add(pre_absorbed);
-                if !has_post_illusion {
-                    return Soaked { absorbed, left };
+                if !self.has_post_illusion_barrier(target, hostile) {
+                    return Soaked {
+                        absorbed: ordinary_absorbed,
+                        left,
+                    };
                 }
                 // An illusion's post-illusion barrier (Safety Bubble) absorbs of the blow so
                 // multiplied (Dota 7.42a, build 7029: of 60 pure one that takes three times as
                 // much loses 3 x 60 - 125 = 55).
                 let due = left.basis_points(illusion_bp);
-                let mut post_left = due;
-                let mut post_absorbed = Damage::ZERO;
-                for entry in &mut self.pools {
-                    if post_left == Damage::ZERO {
-                        break;
-                    }
-                    if entry.standalone_inflictor.is_none()
-                        || !entry.post_illusion
-                        || !entry.has_bearer(target)
-                        || (entry.hostile_only && !hostile)
-                        || !by.accepts_kind(entry.kind)
-                    {
-                        continue;
-                    }
-                    let soaked = post_left.min(Damage::fixed(entry.pool.remaining));
-                    if soaked > Damage::ZERO {
-                        let lost = soaked.health();
-                        entry.pool.remaining.raw =
-                            entry.pool.remaining.raw.saturating_sub(lost.raw).max(0);
-                        drained.push((entry.id, lost));
-                        post_left = post_left.subtract(soaked);
-                        post_absorbed = post_absorbed.saturating_add(soaked);
-                    }
-                }
+                let post =
+                    Self::spend_standalone_pools(&mut self.pools, target, by, due, true, drained);
                 Soaked {
-                    absorbed: absorbed.saturating_add(post_absorbed),
-                    left: post_left,
+                    absorbed: ordinary_absorbed.saturating_add(post.absorbed),
+                    left: post.left,
                 }
             }
         }
@@ -3609,8 +3559,6 @@ impl ModifierTable {
             entry.pool.state_hash(fnv);
             fnv.u8(barrier_kind_tag(entry.kind));
             entry.standalone_inflictor.state_hash(fnv);
-            entry.hostile_only.state_hash(fnv);
-            entry.post_illusion.state_hash(fnv);
         }
     }
 }

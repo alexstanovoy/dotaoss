@@ -1319,7 +1319,7 @@ impl ModifierTracker {
     }
 
     /// Projects active Source 2 damage-absorption barrier modifiers onto `UnitView::barriers`
-    /// (`Vec<BarrierView>`, capped at `MAX_BARRIERS_PER_UNIT`, matching `dotaoss_server::World::barrier_of`).
+    /// (`Vec<BarrierView>`, capped at `MAX_BARRIERS_PER_UNIT`, matching `dotaoss_sim::game::ModifierTable::barriers`).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn project_barriers(
         &self,

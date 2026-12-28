@@ -1363,13 +1363,13 @@ impl World {
     }
 
     /// Ensures `carrier`'s Safety Bubble barrier pool exists in [`ModifierTable`] with updated
-    /// capacity, returning its `(PoolId, restore_at)`.
+    /// capacity, returning its `(PoolId, restore_at)` or `None` if the pool table is at capacity.
     fn ensure_safety_bubble_pool(
         &mut self,
         carrier: Entity,
         cap: Fixed,
         now: u32,
-    ) -> (PoolId, u32) {
+    ) -> Option<(PoolId, u32)> {
         if let Some(index) = self
             .neutral_items_rt
             .safety_bubbles
@@ -1379,27 +1379,23 @@ impl World {
             let existing = self.neutral_items_rt.safety_bubbles[index];
             if self.modifiers.barrier_pool(existing.pool).is_some() {
                 self.modifiers.set_barrier_pool_capacity(existing.pool, cap);
-                return (existing.pool, existing.restore_at);
+                return Some((existing.pool, existing.restore_at));
             }
             let pool = self.modifiers.create_standalone_barrier_pool(
                 carrier,
                 cap,
                 BarrierKind::All,
                 Inflictor::Item(SAFETY_BUBBLE),
-                true,
-                true,
-            );
+            )?;
             self.neutral_items_rt.safety_bubbles[index].pool = pool;
-            return (pool, existing.restore_at);
+            return Some((pool, existing.restore_at));
         }
         let pool = self.modifiers.create_standalone_barrier_pool(
             carrier,
             cap,
             BarrierKind::All,
             Inflictor::Item(SAFETY_BUBBLE),
-            true,
-            true,
-        );
+        )?;
         self.neutral_items_rt
             .safety_bubbles
             .push(SafetyBubbleState {
@@ -1407,7 +1403,7 @@ impl World {
                 pool,
                 restore_at: now,
             });
-        (pool, now)
+        Some((pool, now))
     }
 
     fn remove_safety_bubble_pool(&mut self, entity: Entity) {
@@ -1433,26 +1429,25 @@ impl World {
             .and_then(|_| item_def(SAFETY_BUBBLE));
         if let Some(def) = equipped {
             let cap = self.safety_bubble_capacity(entity, def);
-            self.ensure_safety_bubble_pool(entity, cap, self.tick);
+            let _ = self.ensure_safety_bubble_pool(entity, cap, self.tick);
         } else if !self.neutral_items_rt.is_idle() {
             self.remove_safety_bubble_pool(entity);
         }
     }
 
-    /// Resets Safety Bubble's recharge timer for any Safety Bubble pool that absorbed damage on
-    /// a hostile hit.
+    /// Resets Safety Bubble's recharge timer for any Safety Bubble pool met by a hostile hit,
+    /// including a spent pool whose wearer took 0 health damage (e.g. under False Promise).
     pub fn reset_safety_bubble_timers(&mut self, drained: &[(PoolId, Fixed)]) {
         let Some(def) = item_def(SAFETY_BUBBLE) else {
             return;
         };
         let next = self.tick + def.value_ticks("restore_time").max(1);
-        for &(pool, amount) in drained {
-            if amount > Fixed::ZERO
-                && let Some(entry) = self
-                    .neutral_items_rt
-                    .safety_bubbles
-                    .iter_mut()
-                    .find(|entry| entry.pool == pool)
+        for &(pool, _) in drained {
+            if let Some(entry) = self
+                .neutral_items_rt
+                .safety_bubbles
+                .iter_mut()
+                .find(|entry| entry.pool == pool)
             {
                 entry.restore_at = next;
             }
@@ -1470,11 +1465,12 @@ impl World {
                     .is_some_and(|i| i.id == SAFETY_BUBBLE)
                 {
                     let cap = self.safety_bubble_capacity(carrier, def);
-                    let (pool_id, restore_at) = self.ensure_safety_bubble_pool(carrier, cap, now);
-                    if self
-                        .modifiers
-                        .barrier_pool(pool_id)
-                        .is_some_and(|pool| pool.remaining < cap)
+                    if let Some((pool_id, restore_at)) =
+                        self.ensure_safety_bubble_pool(carrier, cap, now)
+                        && self
+                            .modifiers
+                            .barrier_pool(pool_id)
+                            .is_some_and(|pool| pool.remaining < cap)
                         && now >= restore_at
                     {
                         self.modifiers.refill_barrier_pool(pool_id, cap);

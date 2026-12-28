@@ -287,7 +287,7 @@ pub struct HitCx<'a> {
     pub requiem_line: &'a mut crate::engine::SparseTable<crate::game::RequiemLine>,
     /// Neutral artifact runtime defenses (Prophet's Pendulum delay).
     pub neutral_items_rt: &'a mut super::item_runtime::neutral::NeutralItemsState,
-    /// Barrier pool drain ledger populated by [`ModifierTable::spend_barriers_full`].
+    /// Barrier pool drain ledger populated by [`ModifierTable::spend_barriers`].
     pub drained_pools: &'a mut Vec<(PoolId, Fixed)>,
     /// Active Treant Protector Living Armor decaying damage blocks.
     pub living_armor_blocks: &'a mut Vec<super::treant::LivingArmorBlock>,
@@ -3626,7 +3626,7 @@ impl World {
         self.sync_safety_bubble_pool(target);
         let mut triggers = Vec::new();
         let mut drained = Vec::new();
-        let _ = self.modifiers.spend_barriers_full(
+        let _ = self.modifiers.spend_barriers(
             BarrierSpend::Shatter(target),
             damage,
             &mut drained,
@@ -3657,7 +3657,7 @@ fn absorb_barriers(
         hostile,
         illusion_bp,
     };
-    modifiers.spend_barriers_full(spending, taken, drained, &mut |event| {
+    modifiers.spend_barriers(spending, taken, drained, &mut |event| {
         push_barrier_trigger(event, triggers)
     })
 }

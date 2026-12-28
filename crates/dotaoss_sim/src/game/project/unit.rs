@@ -566,7 +566,7 @@ impl World {
             own.courier = is_courier.then(|| self.courier_view_shown(entity));
         }
         self.effects_on(viewer, entity, &mut view.effects);
-        self.project_barriers(viewer, entity, &mut view.barriers);
+        self.project_barriers(viewer, entity, &view.effects, &mut view.barriers);
         view.is_illusion = dotaoss_core::disclosure::shown_illusion(&view.effects);
         if !own_side && self.wears_illusion(entity) {
             dotaoss_core::disclosure::redact_illusion_timer(&mut view.effects);
@@ -598,22 +598,13 @@ impl World {
         &self,
         viewer: Option<Team>,
         entity: Entity,
+        effects: &[dotaoss_proto::EffectView],
         barriers: &mut Vec<dotaoss_proto::BarrierView>,
     ) {
         barriers.clear();
         for barrier in self.modifiers.barriers(entity) {
             let shown = match barrier.effect {
-                Some(id) => !dotaoss_core::effect_def(id).is_some_and(|def| {
-                    def.hidden
-                        || viewer.is_some_and(|team| {
-                            !def.audience
-                                .includes(team, self.team.get(entity).copied(), || None)
-                                && !dotaoss_core::disclosure::public_illusion_effect(
-                                    id,
-                                    barrier.inflictor,
-                                )
-                        })
-                }),
+                Some(id) => effects.iter().any(|held| held.id == id),
                 None => viewer.is_none() || self.own_to(viewer, entity),
             };
             if shown && barriers.len() < dotaoss_proto::limits::MAX_BARRIERS_PER_UNIT {

@@ -684,7 +684,7 @@ impl World {
             Fixed::from_int(shield),
             BarrierKind::All,
         );
-        let m_mod = Modifier::from_delta(
+        let mut m_mod = Modifier::from_delta(
             Mk::stat_mod(Ef::BEX_HOWLING_MASS, stat.delta, ModFlags::NONE),
             Some(c),
             Some(Inflictor::Ability(Ab::BEX_HOWLING_MASS)),
@@ -693,10 +693,14 @@ impl World {
         .with_extra(ModifierExtra {
             slow_resist_bp: i16::try_from(stat.slow_resist_bp).unwrap_or(0),
             ..Default::default()
-        })
-        .with_barrier_store(BarrierStore::Pool(barrier_pool));
+        });
+        if let Some(pool_id) = barrier_pool {
+            m_mod = m_mod.with_barrier_store(BarrierStore::Pool(pool_id));
+        }
         self.put_modifier(c, m_mod);
-        self.modifiers.cleanup_unattached_pool(barrier_pool);
+        if let Some(pool_id) = barrier_pool {
+            self.modifiers.cleanup_unattached_pool(pool_id);
+        }
         if self.lv_int(c, &MASS.horror_release_threshold, lvl) > 0 {
             self.put_tag(
                 c,
@@ -810,7 +814,7 @@ impl World {
         if let Some(m) = self.bex.howling_masses.iter_mut().find(|m| m.caster == c) {
             m.ticks_left = m.ticks_left.saturating_add(extra);
             if bonus_barrier > 0 {
-                pool = Some(m.barrier_pool);
+                pool = m.barrier_pool;
             }
         }
         if let Some(pool_id) = pool {

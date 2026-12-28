@@ -483,7 +483,7 @@ mod payload_tests {
 
     #[test]
     fn modifier_table_barrier_pool_shared_drain_order_and_cleanup() {
-        use crate::game::{BarrierSpend, BarrierStore, Modifier, ModifierTable, Modifiers, World};
+        use crate::game::{BarrierSpend, BarrierStore, Modifier, Modifiers, World};
         use dotaoss_core::{BarrierKind, Damage, Dispel, ModifierKind, rules};
         use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, ItemId};
 
@@ -494,11 +494,14 @@ mod payload_tests {
         world.modifiers.insert(bearer_b, Modifiers::default());
 
         // Shared All-damage pool across two bearers (Marci Bodyguard pattern).
-        let shared = world.modifiers.create_barrier_pool(
-            [Some(bearer_a), Some(bearer_b)],
-            Fixed::from_int(300),
-            BarrierKind::All,
-        );
+        let shared = world
+            .modifiers
+            .create_barrier_pool(
+                [Some(bearer_a), Some(bearer_b)],
+                Fixed::from_int(300),
+                BarrierKind::All,
+            )
+            .expect("shared pool");
         for on in [bearer_a, bearer_b] {
             world.modifiers.put_raw(
                 on,
@@ -527,14 +530,15 @@ mod payload_tests {
             ),
         );
         // Standalone hostile-only post-illusion pool (Safety Bubble pattern) must come last.
-        let standalone = world.modifiers.create_standalone_barrier_pool(
-            bearer_a,
-            Fixed::from_int(125),
-            BarrierKind::All,
-            Inflictor::Item(ItemId(183)),
-            true,
-            true,
-        );
+        let standalone = world
+            .modifiers
+            .create_standalone_barrier_pool(
+                bearer_a,
+                Fixed::from_int(125),
+                BarrierKind::All,
+                Inflictor::Item(ItemId(183)),
+            )
+            .expect("standalone pool");
 
         let views_a: Vec<_> = world.modifiers.barriers(bearer_a).collect();
         assert_eq!(views_a.len(), 3);
@@ -557,18 +561,22 @@ mod payload_tests {
 
         // Drain 200 Pure on bearer_a: skips Magical, drains 200 from shared pool (100 left on both).
         let mut drained = Vec::new();
-        let left = world.modifiers.spend_barriers(
-            BarrierSpend::Hit {
-                target: bearer_a,
-                kind: DamageKind::Pure,
-                attack: false,
-                reflected: false,
-                hostile: true,
-                illusion_bp: rules::NOMINAL_BP,
-            },
-            Damage::whole(200),
-            &mut drained,
-        );
+        let left = world
+            .modifiers
+            .spend_barriers(
+                BarrierSpend::Hit {
+                    target: bearer_a,
+                    kind: DamageKind::Pure,
+                    attack: false,
+                    reflected: false,
+                    hostile: true,
+                    illusion_bp: rules::NOMINAL_BP,
+                },
+                Damage::whole(200),
+                &mut drained,
+                &mut |_| {},
+            )
+            .left;
         assert_eq!(left, Damage::ZERO);
         assert_eq!(drained, vec![(shared, Fixed::from_int(200))]);
         assert_eq!(
@@ -581,42 +589,92 @@ mod payload_tests {
 
         // Drain 150 Pure on bearer_b: takes remaining 100 from shared pool and lets 50 through.
         drained.clear();
-        let left_b = world.modifiers.spend_barriers(
-            BarrierSpend::Hit {
-                target: bearer_b,
-                kind: DamageKind::Pure,
-                attack: false,
-                reflected: false,
-                hostile: true,
-                illusion_bp: rules::NOMINAL_BP,
-            },
-            Damage::whole(150),
-            &mut drained,
-        );
+        let left_b = world
+            .modifiers
+            .spend_barriers(
+                BarrierSpend::Hit {
+                    target: bearer_b,
+                    kind: DamageKind::Pure,
+                    attack: false,
+                    reflected: false,
+                    hostile: true,
+                    illusion_bp: rules::NOMINAL_BP,
+                },
+                Damage::whole(150),
+                &mut drained,
+                &mut |_| {},
+            )
+            .left;
         assert_eq!(left_b, Damage::whole(50));
         assert_eq!(drained, vec![(shared, Fixed::from_int(100))]);
         assert!(world.modifiers.barriers(bearer_b).next().is_none());
 
         // Self-hit (`hostile: false`) on bearer_a bypasses standalone Safety Bubble pool.
         drained.clear();
-        let self_left = world.modifiers.spend_barriers(
-            BarrierSpend::Hit {
-                target: bearer_a,
-                kind: DamageKind::Pure,
-                attack: false,
-                reflected: false,
-                hostile: false,
-                illusion_bp: rules::NOMINAL_BP,
-            },
-            Damage::whole(40),
-            &mut drained,
-        );
+        let self_left = world
+            .modifiers
+            .spend_barriers(
+                BarrierSpend::Hit {
+                    target: bearer_a,
+                    kind: DamageKind::Pure,
+                    attack: false,
+                    reflected: false,
+                    hostile: false,
+                    illusion_bp: rules::NOMINAL_BP,
+                },
+                Damage::whole(40),
+                &mut drained,
+                &mut |_| {},
+            )
+            .left;
         assert_eq!(self_left, Damage::whole(40));
         assert!(drained.is_empty());
         assert_eq!(
             world.modifiers.barrier_pool(standalone).unwrap().remaining,
             Fixed::from_int(125)
         );
+
+        // Break standalone pool on bearer_a, then take another hostile hit while empty:
+        // drained must still record `(standalone, Fixed::ZERO)` so recharge timers reset.
+        drained.clear();
+        let break_left = world
+            .modifiers
+            .spend_barriers(
+                BarrierSpend::Hit {
+                    target: bearer_a,
+                    kind: DamageKind::Pure,
+                    attack: false,
+                    reflected: false,
+                    hostile: true,
+                    illusion_bp: rules::NOMINAL_BP,
+                },
+                Damage::whole(150),
+                &mut drained,
+                &mut |_| {},
+            )
+            .left;
+        assert_eq!(break_left, Damage::whole(25));
+        assert_eq!(drained, vec![(standalone, Fixed::from_int(125))]);
+
+        drained.clear();
+        let spent_left = world
+            .modifiers
+            .spend_barriers(
+                BarrierSpend::Hit {
+                    target: bearer_a,
+                    kind: DamageKind::Pure,
+                    attack: false,
+                    reflected: false,
+                    hostile: true,
+                    illusion_bp: rules::NOMINAL_BP,
+                },
+                Damage::whole(40),
+                &mut drained,
+                &mut |_| {},
+            )
+            .left;
+        assert_eq!(spent_left, Damage::whole(40));
+        assert_eq!(drained, vec![(standalone, Fixed::ZERO)]);
 
         // Removing both bearers releases all pools cleanly with zero leaks.
         world.modifiers.remove(bearer_a);
@@ -625,6 +683,106 @@ mod payload_tests {
         world.modifiers.remove(bearer_b);
         assert!(world.modifiers.barrier_pool(shared).is_none());
         world.modifiers.assert_payload_accounting();
-        let _: &ModifierTable = &world.modifiers;
+    }
+
+    #[test]
+    fn modifier_table_barrier_pool_cap_refuses_new_without_evicting_live_shields() {
+        use crate::game::{BarrierStore, Modifier, Modifiers, World};
+        use dotaoss_core::{BarrierKind, ModifierKind};
+        use dotaoss_proto::{AbilityId, EffectId, Fixed, Inflictor, ItemId};
+
+        let mut world = World::new(&crate::KITS);
+        let live_bearer = world.spawn();
+        let filler_bearer = world.spawn();
+        let late_bearer = world.spawn();
+        world.modifiers.insert(live_bearer, Modifiers::default());
+        world.modifiers.insert(filler_bearer, Modifiers::default());
+        world.modifiers.insert(late_bearer, Modifiers::default());
+
+        // Attach one live modifier-backed shield on `live_bearer`.
+        let live_pool = world
+            .modifiers
+            .create_barrier_pool(
+                [Some(live_bearer), None],
+                Fixed::from_int(300),
+                BarrierKind::All,
+            )
+            .expect("initial pool");
+        world.modifiers.put_raw(
+            live_bearer,
+            Modifier::from_delta(
+                ModifierKind::state(EffectId::MARCI_BODYGUARD_BARRIER, Default::default()),
+                Some(live_bearer),
+                Some(Inflictor::Ability(AbilityId::MARCI_BODYGUARD)),
+                Some(60),
+            )
+            .with_barrier_store(BarrierStore::Pool(live_pool)),
+        );
+
+        // Fill remaining capacity up to `MAX_VIEW_UNITS` with standalone pools on `filler_bearer`.
+        let mut last_filler = None;
+        for _ in 1..dotaoss_proto::limits::MAX_VIEW_UNITS {
+            let id = world
+                .modifiers
+                .create_standalone_barrier_pool(
+                    filler_bearer,
+                    Fixed::from_int(125),
+                    BarrierKind::All,
+                    Inflictor::Item(ItemId(183)),
+                )
+                .expect("filler pool within cap");
+            last_filler = Some(id);
+        }
+
+        // At capacity, new pool allocations are refused instead of evicting `live_pool`.
+        assert!(
+            world
+                .modifiers
+                .create_barrier_pool(
+                    [Some(late_bearer), None],
+                    Fixed::from_int(200),
+                    BarrierKind::All,
+                )
+                .is_none()
+        );
+        assert!(
+            world
+                .modifiers
+                .create_standalone_barrier_pool(
+                    late_bearer,
+                    Fixed::from_int(125),
+                    BarrierKind::All,
+                    Inflictor::Item(ItemId(183)),
+                )
+                .is_none()
+        );
+        assert_eq!(
+            world.modifiers.barrier_pool(live_pool).map(|p| p.remaining),
+            Some(Fixed::from_int(300))
+        );
+        world.modifiers.assert_payload_accounting();
+
+        // Removing one pool restores capacity cleanly.
+        assert!(
+            world
+                .modifiers
+                .remove_barrier_pool(last_filler.unwrap())
+                .is_some()
+        );
+        let recovered = world
+            .modifiers
+            .create_standalone_barrier_pool(
+                late_bearer,
+                Fixed::from_int(125),
+                BarrierKind::All,
+                Inflictor::Item(ItemId(183)),
+            )
+            .expect("pool succeeds once a slot opens");
+        assert!(world.modifiers.barrier_pool(recovered).is_some());
+
+        world.modifiers.remove(live_bearer);
+        world.modifiers.remove(filler_bearer);
+        world.modifiers.remove(late_bearer);
+        world.modifiers.assert_payload_accounting();
     }
 }

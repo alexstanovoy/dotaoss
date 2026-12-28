@@ -192,7 +192,7 @@ pub struct HowlingMassState {
     pub transform_ticks: u16,
     pub ticks_left: u16,
     pub chewing_ticks: u16,
-    pub barrier_pool: PoolId,
+    pub barrier_pool: Option<PoolId>,
     pub shard_damage_acc: Fixed,
     pub shard_releases: u16,
     pub shard_release_cd: u16,
@@ -210,7 +210,7 @@ impl HowlingMassState {
     /// storage directly.
     pub fn record_drained(masses: &mut [Self], drained: &[(PoolId, Fixed)]) {
         for &(pool, amount) in drained {
-            if let Some(m) = masses.iter_mut().find(|m| m.barrier_pool == pool) {
+            if let Some(m) = masses.iter_mut().find(|m| m.barrier_pool == Some(pool)) {
                 m.shard_damage_acc.raw = m.shard_damage_acc.raw.saturating_add(amount.raw);
             }
         }

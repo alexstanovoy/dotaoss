@@ -252,11 +252,13 @@ impl World {
         }
         let d = &MARCI_BODYGUARD_V;
         let capacity = Fixed::from_int(self.lv_int(caster, &d.shared_barrier, lvl));
-        let pool_id = self.modifiers.create_barrier_pool(
+        let Some(pool_id) = self.modifiers.create_barrier_pool(
             [Some(caster), Some(ally)],
             capacity,
             BarrierKind::All,
-        );
+        ) else {
+            return;
+        };
         for on in [caster, ally] {
             let barrier = Modifier::from_delta(
                 Mk::state(Ef::MARCI_BODYGUARD_BARRIER, Default::default()),
