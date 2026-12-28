@@ -239,6 +239,15 @@ impl From<io::Error> for HandshakeError {
     }
 }
 
+fn is_peer_closed_io(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::BrokenPipe
+            | io::ErrorKind::ConnectionReset
+            | io::ErrorKind::ConnectionAborted
+    )
+}
+
 impl ClientConfig {
     pub fn greet(
         &self,
@@ -246,9 +255,30 @@ impl ClientConfig {
         greeting: Greeting,
     ) -> Result<Welcome, HandshakeError> {
         let hello = greeting.into_message()?;
-        link.send(&hello)?;
-        if link.wants_compression() {
-            link.send(&ClientMsg::Compress(Codec::Deflate))?;
+        let send_err = match link.send(&hello) {
+            Ok(()) if link.wants_compression() => {
+                link.send(&ClientMsg::Compress(Codec::Deflate)).err()
+            }
+            Ok(()) => None,
+            Err(err) => Some(err),
+        };
+        if let Some(err) = send_err {
+            if is_peer_closed_io(&err) {
+                for _ in 0..MAX_MESSAGES_BEFORE_WELCOME {
+                    match link.recv() {
+                        Ok(Some(ServerMsg::Refused { reason })) => {
+                            return Err(HandshakeError::Refused(reason));
+                        }
+                        Ok(Some(_)) => {}
+                        Ok(None) => break,
+                        Err(read_err) if build_mismatch(&read_err).is_some() => {
+                            return Err(HandshakeError::from(read_err));
+                        }
+                        Err(_) => break,
+                    }
+                }
+            }
+            return Err(err.into());
         }
         for _ in 0..MAX_MESSAGES_BEFORE_WELCOME {
             match link.recv()? {

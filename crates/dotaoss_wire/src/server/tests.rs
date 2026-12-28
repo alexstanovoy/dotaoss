@@ -613,6 +613,105 @@ fn websocket_preamble_mismatch_closes_and_reports_build_mismatch_both_sides() {
     );
 }
 
+#[cfg(all(feature = "native", feature = "websocket", feature = "tokio"))]
+#[test]
+fn websocket_preamble_mismatch_after_server_close_reports_build_mismatch() {
+    for zero_linger in [false, true] {
+        for redial in [crate::Redial::DEFAULT, crate::Redial::OFF] {
+            let server_id = [0xcc; 32];
+            let client_id = [0xdd; 32];
+            let (tx, rx) = mpsc::channel();
+            let (go_tx, go_rx) = mpsc::channel();
+            let live = LiveConnections::default();
+            let inbound = InboundBudget::default();
+            let tick = Arc::new(AtomicU32::new(0));
+            let time = HeldTime::start().expect("runtime");
+            let deadlines = time.deadlines();
+            let ws_tcp = std::net::TcpListener::bind("127.0.0.1:0").expect("bind ws");
+            let addr = ws_tcp.local_addr().expect("ws addr");
+            let ws_listener = crate::server::WsListener::new(ws_tcp, None);
+            let (handle, _) = deadlines.runtime_handle().expect("handle");
+            let pending = super::pending::PendingAdmissions::start_on(&handle);
+            ws_listener
+                .spawn_on(&handle, tx.clone(), pending, None)
+                .expect("start ws");
+
+            let client_thread = std::thread::spawn(move || {
+                let cfg = crate::ClientConfig {
+                    build_id: client_id,
+                };
+                let mut link = crate::Link::open(
+                    crate::Endpoint::parse(&format!("ws://{addr}")).expect("endpoint"),
+                    HANG_GUARD,
+                    cfg,
+                )
+                .expect("open ws")
+                .with_redial(redial);
+                go_rx.recv_timeout(HANG_GUARD).expect("server closed");
+                cfg.greet(
+                    &mut link,
+                    Greeting {
+                        role: Role::Bot,
+                        name: "ws-client".into(),
+                        key: None,
+                        agent: None,
+                    },
+                )
+            });
+
+            let NetEvent::Connected(stream) = rx.recv_timeout(HANG_GUARD).expect("connected")
+            else {
+                panic!("expected Connected event");
+            };
+            let linger = if zero_linger {
+                Linger::For(Duration::ZERO)
+            } else {
+                Linger::SERVED
+            };
+            let terms = Terms {
+                events: &tx,
+                inbound: &inbound,
+                idle_timeout: Some(Duration::from_secs(5)),
+                messages_per_sec: DEFAULT_MESSAGES_PER_SEC,
+                world_tick: &tick,
+                live: &live,
+                linger: &linger,
+                build_id: server_id,
+            };
+            let conn = Connection::spawn(PlayerId(2), stream, &terms, &deadlines, HELLO_DEADLINE)
+                .expect("spawn");
+            let event = rx.recv_timeout(HANG_GUARD).expect("server event");
+            assert!(
+                matches!(event, NetEvent::Breached(PlayerId(2), Breach::BuildMismatch { theirs }) if theirs == client_id),
+                "expected server BuildMismatch breach on WS"
+            );
+            if zero_linger {
+                conn.close();
+                let deadline = std::time::Instant::now() + HANG_GUARD;
+                while live.count() > 0 {
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "server tasks did not finish after zero-linger close"
+                    );
+                    std::thread::yield_now();
+                }
+            } else {
+                conn.close_and_wait();
+            }
+            go_tx.send(()).expect("signal client");
+
+            let err = client_thread
+                .join()
+                .expect("client thread")
+                .expect_err("ws client must fail greet on build mismatch");
+            assert!(
+                matches!(err, crate::HandshakeError::BuildMismatch { ours, theirs } if ours == client_id && theirs == server_id),
+                "unexpected ws client error (zero_linger={zero_linger}, redial={redial:?}): {err:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn async_tokio_client_speaks_to_async_tokio_server_driver() {
     let build_id = crate::test_config().build_id;

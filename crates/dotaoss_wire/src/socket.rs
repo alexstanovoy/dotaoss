@@ -161,6 +161,10 @@ impl Transport for Link {
                         Some(cause) if !self.rejoin.finished() => cause,
                         _ => return Ok(None),
                     },
+                    Err(read_err) if read_err.kind() == ErrorKind::InvalidData => {
+                        self.broken = None;
+                        read_err
+                    }
                     Err(read_err) => self.broken.take().unwrap_or(read_err),
                 }
             };

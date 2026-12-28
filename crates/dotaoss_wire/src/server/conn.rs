@@ -368,6 +368,17 @@ pub(crate) mod state {
             }
         }
 
+        /// Enters bounded draining after a build-preamble mismatch so the server's writer can
+        /// flush its own 40-byte preamble and close cleanly without a TCP RST from unread
+        /// pipelined client frames.
+        #[must_use]
+        pub fn drain_after_mismatch(cutoff: Option<MonoTime>) -> Self {
+            Self::Draining {
+                until: cutoff.unwrap_or(MonoTime(u64::MAX)),
+                drained: 0,
+            }
+        }
+
         /// Transitions unconditionally to [`Self::Closed`].
         #[must_use]
         pub fn close(self, reason: CloseReason) -> Self {
@@ -1350,6 +1361,7 @@ async fn tcp_read_task<R: AsyncRead + Unpin>(
     let clock = params.clock;
     let mut conn = receiver.take_conn(params.build_id);
     let mut buf = [0u8; 4096];
+    let mut reported_breach = false;
 
     let end = 'outer: loop {
         let now = clock.now();
@@ -1381,6 +1393,7 @@ async fn tcp_read_task<R: AsyncRead + Unpin>(
             if let state::Conn::Closed(reason) = conn {
                 break 'outer reason.into();
             }
+            let cutoff = conn.deadline();
             let (next_conn, event) = conn.receive(step_now, &mut slice);
             conn = receiver.sync_conn(next_conn);
             if let Some(event) = event {
@@ -1389,6 +1402,18 @@ async fn tcp_read_task<R: AsyncRead + Unpin>(
                     .await
                 {
                     Ok(next) => conn = next,
+                    Err(ReadEnd::Breach(Breach::BuildMismatch { theirs })) => {
+                        #[expect(
+                            clippy::let_underscore_must_use,
+                            reason = "server event loop may already have exited and dropped its receiver"
+                        )]
+                        let _ = events.send(NetEvent::Breached(
+                            receiver.id,
+                            Breach::BuildMismatch { theirs },
+                        ));
+                        reported_breach = true;
+                        conn = state::Conn::drain_after_mismatch(cutoff);
+                    }
                     Err(end) => break 'outer end,
                 }
             } else if slice.len() == before {
@@ -1396,11 +1421,15 @@ async fn tcp_read_task<R: AsyncRead + Unpin>(
             }
         }
     };
-    #[expect(
-        clippy::let_underscore_must_use,
-        reason = "server event loop may already have exited and dropped its receiver"
-    )]
-    let _ = events.send(receiver.end(end));
+    if reported_breach {
+        receiver.outbox.reader_ended();
+    } else {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "server event loop may already have exited and dropped its receiver"
+        )]
+        let _ = events.send(receiver.end(end));
+    }
 }
 
 async fn write_bytes_tcp<W: AsyncWrite + Unpin>(
