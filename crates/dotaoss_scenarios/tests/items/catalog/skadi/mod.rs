@@ -242,7 +242,6 @@ fn skadi_slow_and_restoration_cut_scale_with_evolved_item_potency() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Eye of Skadi slows Vengeful Spirit by ranged -40% (180 MS) instead of live Dota 7029 melee -20% (240 MS)"]
 fn skadi_slows_vengeful_spirit_by_melee_20pct() {
     // Live Dota 7.42a build 7029: Vengeful Spirit (300 base MS) is slowed by -20% (240 MS) by Eye
     // of Skadi, while Lion (290 base MS) is slowed by -40% (174 MS) and Luna (325 base MS) by -40% (195 MS).

@@ -1573,10 +1573,12 @@ impl ItemDef {
 
     /// What it adds to a carrier at physical item `level` (1-based), given melee/ranged form flags.
     /// A unit that counts as both melee and ranged (e.g. Vengeful Spirit's Retribution) takes the
-    /// melee bonus while keeping ranged-only strikes (e.g. Hydra's Breath / Specialist's Array).
+    /// melee bonus while keeping ranged-only strikes (e.g. Hydra's Breath / Specialist's Array), and
+    /// blocks damage as a ranged one.
     pub const fn carried_for_forms(&self, melee: bool, ranged: bool, level: u8) -> Carried {
         if melee && ranged && self.carried_levels.is_empty() {
             let mut best = self.carried;
+            best.damage_block = self.carried_by(true).damage_block;
             if best.strikes.is_empty()
                 && let Some(ranged_carried) = &self.ranged
                 && !ranged_carried.strikes.is_empty()

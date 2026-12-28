@@ -134,7 +134,7 @@ fn fold_modifier(
         }
         ModifierKind::ItemBuff { item, .. } => {
             let template = crate::game::checked_item_modifier(held.kind);
-            if let Some((mut buff, level)) = held.kind.stat_buff_for(wearer.ranged) {
+            if let Some((mut buff, level)) = held.kind.stat_buff_for(!wearer.counts_as_melee) {
                 if item == dotaoss_core::HELM_OF_THE_HIVEMIND {
                     for (_, ranks) in buff
                         .stats
@@ -436,9 +436,9 @@ fn fold_modifier(
         }
         ModifierKind::Laid { item, potency, .. } => {
             if let Some(laid) = item_def(item).and_then(|def| def.on_attack) {
-                let slow = laid.slow_bp_at(wearer.ranged, potency);
+                let slow = laid.slow_bp_at(!wearer.counts_as_melee, potency);
                 sums.laid_slow_bp = sums.laid_slow_bp.max(slow.clamp(0, rules::NOMINAL_BP));
-                let as_slow = laid.attack_slow_at(wearer.ranged, potency);
+                let as_slow = laid.attack_slow_at(!wearer.counts_as_melee, potency);
                 sums.laid_attack_slow = sums.laid_attack_slow.max(as_slow.max(0));
                 let cut = laid.restoration_cut_bp_at(potency);
                 sums.restoration_cut_bp =
@@ -666,13 +666,13 @@ fn fold_modifier(
                 add_flat_armor(now, sums, wearer.illusion, armor);
                 if item == dotaoss_proto::ItemId::BERSERKERS_SABATONS && !wearer.illusion {
                     now.phased = true;
-                    if !wearer.ranged && now.turn_rate > 0 {
+                    if wearer.counts_as_melee && now.turn_rate > 0 {
                         now.turn_rate = rules::TOWER_TURN_RATE_BRADS;
                     }
-                    let key = if wearer.ranged {
-                        "phase_movement_speed_range"
-                    } else {
+                    let key = if wearer.counts_as_melee {
                         "phase_movement_speed"
+                    } else {
+                        "phase_movement_speed_range"
                     };
                     sums.pace.change(def.value_int(key));
                 }
@@ -859,7 +859,7 @@ fn fold_stat_mod(
     }
     if held.inflictor == Some(dotaoss_proto::Inflictor::Item(ItemId::PHASE_BOOTS))
         && flags.has(dotaoss_core::ModFlags::PHASED)
-        && !wearer.ranged
+        && wearer.counts_as_melee
         && now.turn_rate > 0
     {
         now.turn_rate = now.turn_rate.max(rules::TOWER_TURN_RATE_BRADS);

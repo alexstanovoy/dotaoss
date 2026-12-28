@@ -172,8 +172,8 @@ pub struct Stats {
     pub outgoing_heal_bp: i32,
     /// Extra healing amplification when healing another unit, in basis points.
     pub outgoing_ally_heal_amp_bp: i32,
-    /// Whether this unit receives melee item bonuses (melee units, or Vengeful Spirit with unbroken
-    /// Retribution).
+    /// Whether this unit receives melee item bonuses (melee units, or Vengeful Spirit with her
+    /// Retribution, broken or not).
     pub counts_as_melee: bool,
     pub illusion_attack_taken_bp: i32,
     pub slow_resist_bp: i32,
@@ -362,7 +362,7 @@ impl Stats {
     /// - [`AttackForm::Missile`]: attacks launch a missile (`projectile_speed.is_some()`).
     /// - [`AttackForm::Counted`]: treated as ranged for item/mechanic scaling (`!counts_as_melee`).
     ///
-    /// Vengeful Spirit (with unbroken Retribution) answers `true` for `Missile` and `false` for
+    /// Vengeful Spirit (with Retribution, broken or not) answers `true` for `Missile` and `false` for
     /// `Counted`.
     #[inline]
     #[must_use]

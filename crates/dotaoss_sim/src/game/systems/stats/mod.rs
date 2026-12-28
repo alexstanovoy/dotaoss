@@ -637,8 +637,8 @@ impl<'a, 'data> Derivation<'a, 'data> {
             modifiers.is_some_and(|row| crate::game::break_with_immunity(row, spell_immune));
         let book = cx.abilities.get(entity);
         let ranks = AbilityRanks::new(book);
-        let counts_as_melee = now.projectile_speed.is_none()
-            || (!broken && super::vengefulspirit::counts_as_melee_book(book));
+        let counts_as_melee =
+            now.projectile_speed.is_none() || super::vengefulspirit::counts_as_melee_book(book);
         now.counts_as_melee = counts_as_melee;
         let (carried, items) = inventory_stats(
             cx,
@@ -657,7 +657,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
             cx.inventory.get(entity),
             holder_slot,
             WearerForm {
-                ranged: now.projectile_speed.is_some(),
+                counts_as_melee,
                 debuff_immune,
                 spell_immune,
             },
@@ -1159,6 +1159,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
             health_fraction: self.pool_fraction(),
             hero: self.kind.kind == dotaoss_proto::UnitKind::Hero,
             ranged: self.now.projectile_speed.is_some(),
+            counts_as_melee: self.now.counts_as_melee,
             illusion: self.illusion,
             sheltered_by_fountain: self.kind.fountain_shelters,
             night: self.cx.night,
@@ -2821,7 +2822,7 @@ struct WorkingModifiers<'a> {
 /// What of a wearer decides which modifiers work on it, and how strongly.
 #[derive(Clone, Copy)]
 struct WearerForm {
-    ranged: bool,
+    counts_as_melee: bool,
     debuff_immune: bool,
     spell_immune: bool,
 }
@@ -2834,7 +2835,7 @@ impl<'a> WorkingModifiers<'a> {
         bag: Option<&crate::game::Inventory>,
         holder: Option<dotaoss_proto::SlotId>,
         WearerForm {
-            ranged,
+            counts_as_melee,
             debuff_immune,
             spell_immune,
         }: WearerForm,
@@ -2872,7 +2873,7 @@ impl<'a> WorkingModifiers<'a> {
                 continue;
             }
             if working.len < rules::MAX_EFFECTS_PER_UNIT {
-                let values = resistance_values(held, table, ranged);
+                let values = resistance_values(held, table, !counts_as_melee);
                 for (sources, value) in resistance.iter_mut().zip(values) {
                     sources.add(value);
                 }
@@ -3502,7 +3503,10 @@ struct Wearer {
     base_armor: i64,
     health_fraction: Fixed,
     hero: bool,
+    /// Whether its attacks launch a missile.
     ranged: bool,
+    /// Whether items treat it as melee: those it uses, and those it is hit with.
+    counts_as_melee: bool,
     illusion: bool,
     sheltered_by_fountain: bool,
     night: bool,

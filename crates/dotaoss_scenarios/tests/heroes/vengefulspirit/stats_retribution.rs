@@ -327,7 +327,6 @@ fn retribution_manta_illusion_deals_melee_33_percent_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Silver Edge Break disables Vengeful Spirit Retribution melee-item counting on Power Treads: move speed while Broken live 355, dotaoss 345"]
 fn retribution_melee_item_counting_survives_silver_edge_break() {
     let (mut s, [vs, foe]) = TestServer::arena([
         Seat::rad(HeroId::VENGEFUL_SPIRIT)
@@ -502,7 +501,6 @@ fn vengeful_spirit_retribution_procs_melee_attack_and_phase_items() {
 /// Live Dota 7.42a (`build 7029`): Vengeful Spirit receives NO innate melee hero damage block and
 /// receives the ranged `25` damage block from Vanguard (matching Lina, NOT melee `50`).
 #[test]
-#[ignore = "pv3 RED: Vengeful Spirit Vanguard blocks melee 50 instead of ranged 25 (live 7029: VS and Lina both block 25 raw; dotaoss stats/mod.rs:646 passes counts_as_melee=true into inventory_stats)"]
 fn vengeful_spirit_vanguard_and_innate_block_use_ranged_defense_rules() {
     let measure_hits = |hero: HeroId, with_vanguard: bool| -> Vec<i32> {
         let mut seat = Seat::rad(hero).level(18).item(ItemId::HEART);
@@ -586,9 +584,8 @@ fn vengeful_spirit_crimson_guard_active_takes_ranged_penalty() {
 }
 
 /// Live 7029: Mask of Madness active Berserk grants Vengeful Spirit the melee `+12%` move speed
-/// bonus (`300 -> 336`), NOT the ranged `+6%` (`318`) (`stats/fold.rs:137` passes `wearer.ranged`).
+/// bonus (`300 -> 336`), NOT the ranged `+6%` (`318`).
 #[test]
-#[ignore = "pv3 RED: R4-029 Vengeful Spirit Mask of Madness active grants ranged +6% MS instead of melee +12% MS (stats/fold.rs:137)"]
 fn vengeful_spirit_mask_of_madness_active_grants_melee_12_pct_ms() {
     let (mut s, [vs, _foe]) = TestServer::arena([
         Seat::rad(HeroId::VENGEFUL_SPIRIT)
@@ -609,9 +606,8 @@ fn vengeful_spirit_mask_of_madness_active_grants_melee_12_pct_ms() {
 }
 
 /// Live 7029: Orb of Frost (`-6%` melee vs `-13%` ranged) and Orb of Corrosion (`-8%` melee vs
-/// `-16%` ranged) slow Vengeful Spirit as a melee defender (`stats/fold.rs:437` checks `wearer.ranged`).
+/// `-16%` ranged) slow Vengeful Spirit as a melee defender.
 #[test]
-#[ignore = "pv3 RED: R4-030 Vengeful Spirit takes ranged Orb of Frost/Corrosion slow instead of melee slow (stats/fold.rs:437)"]
 fn vengeful_spirit_orb_of_frost_and_corrosion_slow_at_melee_rate() {
     // 1. Orb of Corrosion: 300 * 0.92 = 276.0 melee (dotaoss gives 300 * 0.84 = 252.0 ranged).
     let (mut s, [vs, foe]) = TestServer::arena([
@@ -654,10 +650,9 @@ fn vengeful_spirit_orb_of_frost_and_corrosion_slow_at_melee_rate() {
     ));
 }
 
-/// Parity contract (code audit): Berserker's Sabatons active grants Vengeful Spirit the melee `+20%` move speed boost
-/// (`345 -> 414`), NOT the ranged `+10%` (`stats/fold.rs:669` checks `wearer.ranged`).
+/// Parity contract (code audit): Berserker's Sabatons active grants Vengeful Spirit the melee
+/// `+20%` move speed boost (`345 -> 414`), NOT the ranged `+10%`.
 #[test]
-#[ignore = "pv3 RED: R4-031 Vengeful Spirit Berserker's Sabatons active grants ranged +10% MS instead of melee +20% MS (stats/fold.rs:669)"]
 fn vengeful_spirit_berserkers_sabatons_active_grants_melee_20_pct_ms() {
     let (mut s, [vs, _foe]) = TestServer::arena([
         Seat::rad(HeroId::VENGEFUL_SPIRIT)
@@ -678,10 +673,9 @@ fn vengeful_spirit_berserkers_sabatons_active_grants_melee_20_pct_ms() {
     );
 }
 
-/// Parity contract (code audit): Phase Boots active raises Vengeful Spirit's turn rate to the melee Phase turn rate
-/// (`stats/fold.rs:860` gates the turn-rate boost on `!wearer.ranged`).
+/// Parity contract (code audit): Phase Boots active raises Vengeful Spirit's turn rate to the melee
+/// Phase turn rate.
 #[test]
-#[ignore = "pv3 RED: R4-032 Vengeful Spirit Phase Boots active omits melee turn-rate boost (stats/fold.rs:860)"]
 fn vengeful_spirit_phase_boots_active_grants_melee_turn_rate() {
     let measure_turn_brads = |hero: HeroId| -> u16 {
         let (mut s, [u, _foe]) = TestServer::arena([
@@ -712,10 +706,9 @@ fn vengeful_spirit_phase_boots_active_grants_melee_turn_rate() {
     );
 }
 
-/// Unit contract: `ItemDef::carried_for_forms(melee=true, ranged=true)` must pick ranged damage block
-/// (`32`) for Vanguard / Crimson Guard on Vengeful Spirit (`core/src/item.rs:1599`).
+/// Unit contract: `ItemDef::carried_for_forms(melee=true, ranged=true)` must pick ranged damage
+/// block (`32`) for Vanguard / Crimson Guard on Vengeful Spirit.
 #[test]
-#[ignore = "pv3 RED: R4-033 ItemDef::carried_for_forms picks melee 64 block instead of ranged 32 block on Vanguard for Vengeful Spirit (core/src/item.rs:1599)"]
 fn vengeful_spirit_vanguard_carried_for_forms_uses_ranged_block() {
     let vg = dotaoss_core::item_def(dotaoss_testkit::item("item_vanguard")).expect("vanguard def");
     let ranged = vg.carried_at(true, 1).damage_block;
