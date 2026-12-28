@@ -1184,3 +1184,75 @@ fn hero_demo_spawns_six_enemy_heroes_without_error() {
         assert_eq!(v.hero, Some(hero));
     }
 }
+
+#[test]
+fn full_map_hero_demo_spawns_all_map_objectives_while_demo_map_spawns_only_roshan() {
+    let count_alive = |s: &TestServer, kind: UnitKind| {
+        s.full_view()
+            .units
+            .iter()
+            .filter(|u| u.kind == kind && u.hp > 0)
+            .count()
+    };
+
+    let dota = map_of(DOTA_ID);
+    let (mut full, [_hero]) = TestServer::builder()
+        .map(DOTA_ID)
+        .preset(RulePreset::HeroDemo)
+        .with_spectator()
+        .seats([Seat::rad(HeroId::SHADOW_FIEND)])
+        .build();
+    full.advance(100.ms());
+
+    assert_eq!(count_alive(&full, UnitKind::Watcher), dota.watchers.len());
+    assert_eq!(count_alive(&full, UnitKind::Outpost), dota.outposts.len());
+    assert_eq!(count_alive(&full, UnitKind::Shrine), dota.shrines.len());
+    assert_eq!(
+        count_alive(&full, UnitKind::LotusPool),
+        dota.lotus_pools.len()
+    );
+    assert_eq!(
+        count_alive(&full, UnitKind::TwinGate),
+        dota.twin_gates.len()
+    );
+    assert_eq!(count_alive(&full, UnitKind::Roshan), dota.lairs.len());
+    assert!(
+        !dota.watchers.is_empty()
+            && !dota.outposts.is_empty()
+            && !dota.shrines.is_empty()
+            && !dota.lotus_pools.is_empty()
+            && !dota.twin_gates.is_empty()
+            && !dota.lairs.is_empty()
+    );
+    assert_eq!(count_alive(&full, UnitKind::Tormentor), 0);
+
+    full.set_game_time(15 * 60 - 1);
+    full.wait_until(
+        2.s(),
+        "Tormentor spawns at 15:00 in full-map Hero Demo",
+        |s| count_alive(s, UnitKind::Tormentor) == 1,
+    );
+
+    let (mut small, [_demo_hero]) = hero_demo([Seat::rad(HeroId::SHADOW_FIEND)])
+        .with_spectator()
+        .build();
+    small.advance(100.ms());
+    assert_eq!(count_alive(&small, UnitKind::Roshan), 1);
+    for kind in [
+        UnitKind::Watcher,
+        UnitKind::Outpost,
+        UnitKind::Shrine,
+        UnitKind::LotusPool,
+        UnitKind::TwinGate,
+        UnitKind::Tormentor,
+    ] {
+        assert_eq!(
+            count_alive(&small, kind),
+            0,
+            "small demo map must not spawn {kind:?}"
+        );
+    }
+    small.set_game_time(15 * 60 - 1);
+    small.advance(2.s());
+    assert_eq!(count_alive(&small, UnitKind::Tormentor), 0);
+}

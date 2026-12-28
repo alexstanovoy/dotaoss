@@ -400,8 +400,8 @@ pub const fn solo_mid_rules(map: &MapDef) -> MatchRules {
     }
 }
 
-/// Dota's Hero Demo (`dota_addons/hero_demo`) rules layered on top of a map
-/// (normally `demo`): Roshan in his pit, no pregame (`SetPreGameTime(0)`),
+/// Dota's Hero Demo (`dota_addons/hero_demo`) rules layered on top of a map:
+/// every objective the map holds, no pregame (`SetPreGameTime(0)`),
 /// fixed 4s respawn (`SetFixedRespawnTime(4)`) where the hero fell, free
 /// universal shop (`SetUseUniversalShopMode(true)`) with every shop in range everywhere
 /// (`dota_easybuy 1`), player-start spawns, and cheats required.
@@ -409,7 +409,7 @@ pub const fn hero_demo_rules(map: &MapDef) -> MatchRules {
     MatchRules {
         preset: RulePreset::HeroDemo,
         wave_lanes: map.playable_lanes(),
-        objectives: ObjectiveSet::of(ObjectiveKind::Roshan),
+        objectives: map.objectives_held(),
         runes: RuneSet::NONE,
         opening_runes: true,
         // No pregame: the horn sounds on the match's first tick.
@@ -816,5 +816,29 @@ mod tests {
             err99.to_string(),
             "unsupported map id 99; expected 0 ('dota') or 1 ('demo')"
         );
+    }
+
+    #[test]
+    fn hero_demo_rules_enable_all_objectives_held_by_each_map() {
+        let full = hero_demo_rules(&DOTA);
+        assert_eq!(full.objectives, DOTA.objectives_held());
+        for kind in [
+            ObjectiveKind::Watchers,
+            ObjectiveKind::Outposts,
+            ObjectiveKind::Shrines,
+            ObjectiveKind::LotusPools,
+            ObjectiveKind::TwinGates,
+            ObjectiveKind::Tormentor,
+            ObjectiveKind::Roshan,
+        ] {
+            assert!(
+                full.objectives.has(kind),
+                "full-map Hero Demo must enable {kind:?}"
+            );
+        }
+
+        let small = hero_demo_rules(&DEMO);
+        assert_eq!(small.objectives, DEMO.objectives_held());
+        assert_eq!(small.objectives, ObjectiveSet::of(ObjectiveKind::Roshan));
     }
 }
