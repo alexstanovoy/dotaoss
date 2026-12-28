@@ -329,8 +329,11 @@ class Runner:
 
     def outcome(self) -> str | None:
         """What stopped the gate, if anything did: a line for each failure."""
+        stopping = self.is_stopping()  # asked first: `interrupt` has run by the time that this is told
         if self.signalled is not None:
             self.fail(f"GATE-FAIL interrupted by {signal.Signals(self.signalled).name}")
+        elif stopping and not self.failures:  # by a signal that is another's: the steps were stopped all the same
+            self.fail("GATE-FAIL stopped by signal")
         return "\n".join(failure.splitlines()[0] for failure in self.failures) or None
 
     def left(self, step: Step) -> tuple[str, ...]:

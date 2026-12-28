@@ -726,6 +726,16 @@ class RunnerAlone(unittest.TestCase):
             self.assertEqual(stopping, [True])
             self.assertEqual(runner.outcome(), "GATE-FAIL interrupted by SIGTERM")
 
+    def test_a_gate_that_another_signal_has_stopped_does_not_pass(self):
+        """Any signal with a handler wakes what waits, so the steps stop. Nothing was checked by them."""
+        earlier = signal.signal(signal.SIGUSR1, lambda *_: None)
+        self.addCleanup(signal.signal, signal.SIGUSR1, earlier)
+        with contextlib.closing(self.runner()) as runner, gate_flow.stopped_by_signals(runner):
+            signal.raise_signal(signal.SIGUSR1)
+            self.assertFalse(runner.run([Step("fmt", STATIC_LANE, fixed("true"))]))
+            self.assertEqual(runner.outcome(), "GATE-FAIL stopped by signal")
+            self.assertEqual(runner.tally.ran, [])
+
     def test_a_runner_leaves_no_descriptor_open_whether_it_passes_or_fails(self):
         before = os.listdir("/proc/self/fd")
         for command, passes in (("true", True), ("false", False)):
