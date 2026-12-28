@@ -64,7 +64,7 @@ keywords = ["game", "simulation", "deterministic", "dota", "bot"]
 categories = ["games", "simulation"]
 
 [workspace.dependencies]
-heatel = { path = "../heatel", default-features = false }
+heatel = { path = "../heatel/crates/heatel", default-features = false }
 heatel_dota = { path = "../heatel/crates/heatel_dota", default-features = false }
 syn = { version = "=2.0.119", default-features = false, features = ["full", "parsing", "printing", "visit-mut", "clone-impls"] }
 proc-macro2 = { version = "=1.0.107", default-features = false }
