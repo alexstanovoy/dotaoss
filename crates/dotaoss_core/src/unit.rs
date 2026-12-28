@@ -233,6 +233,8 @@ pub struct UnitDef {
     pub per_upgrade: Growth,
     /// The auras it carries of its own, beside those of its abilities.
     pub auras: &'static [Aura],
+    /// Whether this body permanently hides its overhead health bar (`StatusFlags::NO_HEALTH_BAR`).
+    pub no_health_bar: bool,
     /// Its backdoor protection. Absent for whatever has none.
     pub backdoor: Option<BackdoorWatch>,
     /// What its own passives have it wear from the start and for good, as
@@ -288,8 +290,6 @@ impl UnitDef {
         with_collision: collision: i32,
         with_bound: bound: i32,
         with_auras: auras: &'static [Aura],
-        with_template: template: Template,
-        with_kind: kind: UnitKind,
         with_base_level: base_level: u8,
         with_tier: tier: Option<CreepTier>,
         with_max_hp: max_hp: i32,
@@ -330,6 +330,22 @@ impl UnitDef {
         with_per_level: per_level: Growth,
         with_per_upgrade: per_upgrade: Growth,
         with_backdoor: backdoor: Option<BackdoorWatch>,
+    }
+
+    #[must_use]
+    pub const fn with_template(mut self, template: Template) -> Self {
+        self.template = template;
+        self.no_health_bar = self.no_health_bar
+            || crate::effect::no_health_bar::template_def_hides_health_bar(template);
+        self
+    }
+
+    #[must_use]
+    pub const fn with_kind(mut self, kind: UnitKind) -> Self {
+        self.kind = kind;
+        self.no_health_bar =
+            self.no_health_bar || crate::effect::no_health_bar::kind_hides_health_bar(kind);
+        self
     }
 
     #[must_use]
@@ -474,6 +490,7 @@ pub(crate) const BARE_UNIT: UnitDef = UnitDef {
     per_level: NO_GROWTH,
     per_upgrade: NO_GROWTH,
     auras: &[],
+    no_health_bar: false,
     backdoor: None,
     innate: &[],
 };

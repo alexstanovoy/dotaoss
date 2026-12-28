@@ -554,6 +554,10 @@ pub fn core_table(build: &str) -> String {
          \x20           Some(key) => Template::Unit(key),\n\
          \x20           None => Template::None,\n\
          \x20       }},\n\
+         \x20       no_health_bar: match raw.template {{\n\
+         \x20           Some(key) => crate::template_hides_health_bar(key),\n\
+         \x20           None => false,\n\
+         \x20       }},\n\
          \x20       base_level: raw.base_level,\n\
          \x20       attributes: Attributes {{\n\
          \x20           strength: fixed(raw.strength),\n\

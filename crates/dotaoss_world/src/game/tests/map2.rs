@@ -212,7 +212,8 @@ fn map0_and_map2_initial_worlds_have_identical_buildings_heroes_and_shops() {
     let mortal = |mut view: dotaoss_proto::WorldView| {
         for unit in &mut view.units {
             if side_tier_ones.contains(&unit.id) {
-                unit.statuses.bits &= !dotaoss_proto::StatusFlags::INVULNERABLE;
+                unit.statuses.bits &= !(dotaoss_proto::StatusFlags::INVULNERABLE
+                    | dotaoss_proto::StatusFlags::NO_HEALTH_BAR);
             }
             if let Some(scroll) = unit.town_portal.as_mut()
                 && let Some(cd) = scroll.own.as_mut().and_then(|own| own.cooldown.as_mut())

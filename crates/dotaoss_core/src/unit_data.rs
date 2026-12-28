@@ -18,6 +18,10 @@ const fn unit_def_from_raw(raw: &dotaoss_data::RawUnitData) -> UnitDef {
             Some(key) => Template::Unit(key),
             None => Template::None,
         },
+        no_health_bar: match raw.template {
+            Some(key) => crate::template_hides_health_bar(key),
+            None => false,
+        },
         base_level: raw.base_level,
         attributes: Attributes {
             strength: fixed(raw.strength),

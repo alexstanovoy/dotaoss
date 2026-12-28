@@ -140,6 +140,7 @@ pub struct EffectRow {
     pub resist: Resist,
     pub immunity: ImmunityPolicy,
     pub beat: TickSchedule,
+    pub no_health_bar: bool,
 }
 
 /// Which dispels take an effect off its wearer.
@@ -202,7 +203,12 @@ impl EffectAudience {
     }
 }
 
+pub mod no_health_bar;
 pub mod resist;
+
+pub use no_health_bar::{
+    NO_HEALTH_BAR_EFFECT_KEYS, NO_HEALTH_BAR_TEMPLATES, template_hides_health_bar,
+};
 
 /// How status resistance and debuff amplification treat the duration of an effect.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -268,6 +274,8 @@ pub struct EffectDef {
     /// Whether periodic damage ticks from this effect carry `NO_CANCEL`
     /// (do not mute Blink Dagger or cancel breakable consumables).
     pub no_cancel: bool,
+    /// Whether this effect hides its wearer's overhead health bar (`StatusFlags::NO_HEALTH_BAR`).
+    pub no_health_bar: bool,
     /// How it changes the stats of whatever wears it ([`crate::effect_stat`]).
     pub stat: Option<crate::StatTable>,
     /// The states it holds on whatever wears it, as Dota's modifier declares them.
@@ -344,6 +352,7 @@ impl EffectDef {
             resist: self.resist,
             immunity: self.immunity,
             beat: self.tick_schedule,
+            no_health_bar: self.no_health_bar,
         }
     }
 }
@@ -380,6 +389,7 @@ const fn effect(
         ends_its_wearer: false,
         sighted_only: false,
         no_cancel: false,
+        no_health_bar: false,
         stat: None,
         states: StateRow::NONE,
     }
@@ -4071,7 +4081,63 @@ pub static EFFECTS: [EffectDef; EFFECT_COUNT] = {
     }
     // Bounty Hunter's Track debuff is only visible to Bounty Hunter's team, never the tracked enemy.
     table[EffectId::BOUNTY_HUNTER_TRACK.0 as usize].audience = EffectAudience::CasterSide;
+    let mut nohb = 0;
+    while nohb < NO_HEALTH_BAR_EFFECT_KEYS.len() {
+        let key = NO_HEALTH_BAR_EFFECT_KEYS[nohb].as_bytes();
+        let mut found = false;
+        let mut id = 0;
+        while id < EFFECT_COUNT {
+            if placed[id] && !table[id].retired {
+                let row_key = table[id].key.as_bytes();
+                if row_key.len() == key.len() {
+                    let mut byte = 0;
+                    let mut eq = true;
+                    while byte < key.len() {
+                        if row_key[byte] != key[byte] {
+                            eq = false;
+                            break;
+                        }
+                        byte += 1;
+                    }
+                    if eq {
+                        assert!(!found, "duplicate modifier key in EFFECTS");
+                        assert!(
+                            !table[id].no_health_bar,
+                            "duplicate key in NO_HEALTH_BAR_EFFECT_KEYS"
+                        );
+                        table[id].no_health_bar = true;
+                        found = true;
+                    }
+                }
+            }
+            id += 1;
+        }
+        assert!(
+            found,
+            "every NO_HEALTH_BAR_EFFECT_KEYS entry must match a live effect"
+        );
+        nohb += 1;
+    }
     table
+};
+
+/// All live [`EffectId`]s whose [`EffectDef::no_health_bar`] column is `true`.
+pub const NO_HEALTH_BAR_EFFECTS: [EffectId; NO_HEALTH_BAR_EFFECT_KEYS.len()] = {
+    let mut ids = [EffectId::STUNNED; NO_HEALTH_BAR_EFFECT_KEYS.len()];
+    let mut out = usize::MIN;
+    let mut rest: &[EffectDef] = &EFFECTS;
+    while let Some((def, tail)) = rest.split_first() {
+        if !def.retired && def.no_health_bar {
+            ids[out] = def.id;
+            out += true as usize;
+        }
+        rest = tail;
+    }
+    assert!(
+        out == NO_HEALTH_BAR_EFFECT_KEYS.len(),
+        "NO_HEALTH_BAR_EFFECTS count must match NO_HEALTH_BAR_EFFECT_KEYS"
+    );
+    ids
 };
 
 /// What one effect is, or nothing if the id is retired or was never handed
@@ -4079,6 +4145,13 @@ pub static EFFECTS: [EffectDef; EFFECT_COUNT] = {
 #[inline]
 pub fn effect_def(id: EffectId) -> Option<&'static EffectDef> {
     EFFECTS.get(usize::from(id.0)).filter(|def| !def.retired)
+}
+
+/// Whether an effect's declarative definition hides its wearer's overhead health bar.
+#[inline]
+#[must_use]
+pub fn effect_hides_health_bar(id: EffectId) -> bool {
+    effect_def(id).is_some_and(|def| def.no_health_bar)
 }
 
 #[cfg(test)]
@@ -4136,6 +4209,7 @@ mod tests {
             assert_eq!(row.resist, def.resist);
             assert_eq!(row.immunity, def.immunity);
             assert_eq!(row.beat, def.tick_schedule);
+            assert_eq!(row.no_health_bar, def.no_health_bar);
             if def.key.starts_with("bota_") {
                 assert_eq!(row.origin, Origin::Ours(def.key));
             } else {

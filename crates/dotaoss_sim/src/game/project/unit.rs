@@ -1181,7 +1181,10 @@ impl World {
             (stats.song_sleep_only, StatusFlags::SONG_SLEEP_ONLY),
             (stats.spell_immune, StatusFlags::MAGIC_IMMUNE),
             (self.is_channelling(entity), StatusFlags::CHANNELLING),
-            (self.is_reflection(entity), StatusFlags::NO_HEALTH_BAR),
+            (
+                self.hides_health_bar(entity, stats),
+                StatusFlags::NO_HEALTH_BAR,
+            ),
             (self.disarmed(entity), StatusFlags::DISARMED),
             (stats.ethereal, StatusFlags::ETHEREAL),
             (stats.phased, StatusFlags::PHASED),

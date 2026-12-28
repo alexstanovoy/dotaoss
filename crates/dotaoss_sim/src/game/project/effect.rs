@@ -7,6 +7,39 @@ use super::wire_id;
 use crate::game::{Entity, World};
 
 impl World {
+    /// Whether `entity` carries [`StatusFlags::NO_HEALTH_BAR`] in this tick's projection.
+    ///
+    /// Driven by four declarative sources:
+    /// 1. Permanent bar-less unit definitions ([`UnitDef::no_health_bar`](dotaoss_core::UnitDef::no_health_bar)),
+    ///    Reflections, and out-of-world / hidden bodies.
+    /// 2. Invulnerable non-heroes other than couriers (guarded structures, Earth Spirit Stone
+    ///    Remnants, MegaMeepo frame, Sticky Bomb countdown, Plague Ward on carrier) and
+    ///    invulnerable illusions; vulnerable or Glyphed structures and fountain-invulnerable
+    ///    couriers keep their health bars.
+    /// 3. Active working modifiers whose `EffectDef::no_health_bar` column is `true`.
+    pub(crate) fn hides_health_bar(&self, entity: Entity, stats: &crate::game::Stats) -> bool {
+        if self.is_reflection(entity) || stats.out_of_world || stats.hidden_body {
+            return true;
+        }
+        if self.def.get(entity).is_some_and(|def| def.0.no_health_bar) {
+            return true;
+        }
+        if stats.invulnerable {
+            let non_hero_non_courier = self.kind.get(entity).is_some_and(|&kind| {
+                kind != dotaoss_proto::UnitKind::Hero && kind != dotaoss_proto::UnitKind::Courier
+            });
+            if non_hero_non_courier || self.illusion.contains(entity) {
+                return true;
+            }
+        }
+        let immune = self.is_debuff_immune(entity);
+        self.modifiers
+            .get(entity)
+            .into_iter()
+            .flat_map(|on_it| on_it.working(immune))
+            .any(|held| dotaoss_core::effect_hides_health_bar(held.effect_id()))
+    }
+
     /// Everything showing on one entity: its active modifiers but those Dota
     /// hides, each with who put it on, while the viewer's units carry that
     /// one, and with what. One a Break disables shows a count of zero, as
