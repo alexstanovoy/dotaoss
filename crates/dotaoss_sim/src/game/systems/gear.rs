@@ -2057,14 +2057,12 @@ impl World {
             .is_some_and(|bag| bag.town_portal.is_some());
         if has_portal && !in_stash(from) && displaced.is_some_and(|stack| stack.is_scroll()) {
             if let Some(mut scroll) = displaced {
-                let residence = scroll.backpack;
                 scroll.backpack.leave();
                 let taken = self
                     .inventory
                     .get_mut(unit)
                     .is_some_and(|bag| bag.receive(scroll));
                 if !taken {
-                    scroll.backpack = residence;
                     self.put_slot(unit, seat, to, Some(scroll));
                     self.put_slot(unit, seat, from, Some(moved));
                     return false;

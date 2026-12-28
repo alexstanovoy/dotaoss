@@ -711,7 +711,8 @@ fn swap_refusal_safe() {
         has_portal: kani::any(),
     };
 
-    match swap_refusal(from, to, source, target, facts) {
+    let result = swap_refusal(from, to, source, target, facts);
+    match result {
         Ok(()) => {
             assert_ne!(from, to);
             assert!(valid_item_slot(from));
@@ -726,42 +727,66 @@ fn swap_refusal_safe() {
             if !(in_stash(from) && in_stash(to)) {
                 assert!(!facts.copied);
             }
-            let stows_scroll = facts.has_portal
-                && !in_town_portal(from)
-                && !in_stash(to)
-                && src.id == ItemId::TOWN_PORTAL_SCROLL;
-            if src.rune {
-                assert!(!stows_scroll && in_inventory(to));
-            }
-            if !stows_scroll
-                && let Some(dst) = target
-                && dst.rune
-            {
-                assert!(in_inventory(from));
-            }
             if in_town_portal(to) {
                 assert!(facts.has_portal);
                 assert_eq!(src.id, ItemId::TOWN_PORTAL_SCROLL);
             }
-            if !stows_scroll && let Some(def) = item_def(src.id) {
-                assert!(!(in_backpack(to) && !def.limits.backpack));
-                assert!(!(in_stash(to) && !def.limits.stash()));
-            }
-            if !stows_scroll
-                && let Some(dst) = target
-                && let Some(def) = item_def(dst.id)
-            {
-                assert!(!(in_backpack(from) && !def.limits.backpack));
-                assert!(!(in_stash(from) && !def.limits.stash()));
+            // A TP scroll on a unit with a dedicated portal slot never moves into a regular bag
+            // slot and never displaces `target` into `from`: it stows into `TOWN_PORTAL_SLOT`,
+            // which is outside main inventory and cannot hold a rune.
+            let lands_in_portal =
+                facts.has_portal && !in_stash(to) && src.id == ItemId::TOWN_PORTAL_SCROLL;
+            if lands_in_portal {
+                assert!(!src.rune);
+            } else {
+                if src.rune {
+                    assert!(in_inventory(to));
+                }
+                if let Some(dst) = target
+                    && dst.rune
+                {
+                    assert!(in_inventory(from));
+                }
+                if let Some(def) = item_def(src.id) {
+                    assert!(!(in_backpack(to) && !def.limits.backpack));
+                    assert!(!(in_stash(to) && !def.limits.stash()));
+                }
+                if let Some(dst) = target
+                    && let Some(def) = item_def(dst.id)
+                {
+                    assert!(!(in_backpack(from) && !def.limits.backpack));
+                    assert!(!(in_stash(from) && !def.limits.stash()));
+                }
             }
             kani::cover!(true, "valid swap accepted");
             kani::cover!(in_town_portal(to), "valid town portal swap accepted");
             kani::cover!(
-                stows_scroll && !in_town_portal(to),
-                "scroll stow from non-portal target accepted"
+                lands_in_portal && !in_town_portal(to),
+                "scroll stow via bag slot accepted"
+            );
+            kani::cover!(
+                lands_in_portal
+                    && !in_town_portal(to)
+                    && target.is_some_and(|dst| dst.rune)
+                    && in_stash(from),
+                "stashed scroll stows onto rune-holding target without moving target"
             );
         }
         Err(reason) => {
+            // Completeness check for TP scroll stow: a reachable, non-rune TP scroll on a
+            // physical portal-bearing hero targeting any bag or portal slot must never be refused
+            // because of `target` (e.g. a rune-holding or un-stashable item in `to`).
+            let valid_scroll_stow = from != to
+                && from < crate::BAG_SLOTS + stash_slots
+                && (to < crate::BAG_SLOTS || in_town_portal(to))
+                && facts.has_portal
+                && !facts.copied
+                && (!in_stash(from) || facts.stash_access)
+                && source.is_some_and(|src| src.id == ItemId::TOWN_PORTAL_SCROLL && !src.rune);
+            assert!(
+                !valid_scroll_stow,
+                "valid TP scroll stow must be accepted regardless of target slot contents"
+            );
             kani::cover!(reason == RejectReason::EmptySlot, "EmptySlot reachable");
             kani::cover!(reason == RejectReason::NotAtShop, "NotAtShop reachable");
             kani::cover!(reason == RejectReason::HoldsRune, "HoldsRune reachable");
