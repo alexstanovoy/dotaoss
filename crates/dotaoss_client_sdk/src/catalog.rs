@@ -94,7 +94,7 @@ pub struct DamageRange {
     /// range plus the primary attribute.
     pub min: i32,
     pub max: i32,
-    /// What items and effects add on top of that, shown apart.
+    /// What items and effects add on top of that, shown apart (negative for a loss).
     pub bonus: i32,
 }
 
@@ -102,14 +102,14 @@ pub struct DamageRange {
 /// range and the bonus on top.
 pub fn damage_range(unit: &dotaoss_proto::UnitView) -> DamageRange {
     // White, as Dota draws it: the hero's base range and what its primary
-    // attribute pays for every point it holds, from items too; green: flat
-    // bonus damage alone.
+    // attribute pays for every point it holds, from items too; green/red:
+    // signed bonus or loss on top of that base.
     let base_least = unit
         .hero
         .and_then(hero_def)
         .map(|hero| white_damage_least(hero.unit, unit.level, sane(unit.attributes)));
     // Saturating: the view is a peer's word.
-    let bonus = base_least.map_or(0, |base| unit.attack_damage_min.saturating_sub(base).max(0));
+    let bonus = base_least.map_or(0, |base| unit.attack_damage_min.saturating_sub(base));
     DamageRange {
         min: unit.attack_damage_min.saturating_sub(bonus),
         max: unit.attack_damage_max.saturating_sub(bonus),
@@ -243,4 +243,106 @@ pub fn stat_split(unit: &dotaoss_proto::UnitView) -> Option<StatSplit> {
 pub fn base_attributes(unit: &dotaoss_proto::UnitView) -> Option<[i32; 3]> {
     let has = attributes_at_level(hero_def(unit.hero?)?.unit, unit.level);
     Some([has.strength, has.agility, has.intelligence].map(Fixed::to_int))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::session::tests::unit_row;
+    use dotaoss_proto::{Attributes, UnitKind};
+
+    fn hero_with_base_106(
+        attack_damage_min: i32,
+        attack_damage_max: i32,
+    ) -> dotaoss_proto::UnitView {
+        let mut unit = unit_row(1, UnitKind::Hero, 600);
+        unit.hero = Some(HeroId::SVEN);
+        unit.level = 1;
+        // Sven base damage is 37..39 (Strength primary); 69 Strength gives 106..108 white damage.
+        unit.attributes = Attributes {
+            strength: Fixed::from_int(69),
+            agility: Fixed::from_int(18),
+            intelligence: Fixed::from_int(16),
+        };
+        let hero = hero_def(HeroId::SVEN).expect("Sven definition");
+        assert_eq!(
+            white_damage_least(hero.unit, unit.level, unit.attributes),
+            106
+        );
+        unit.attack_damage_min = attack_damage_min;
+        unit.attack_damage_max = attack_damage_max;
+        unit
+    }
+
+    #[test]
+    fn damage_range_preserves_negative_bonus_under_enfeeble_bare() {
+        let enfeebled = hero_with_base_106(32, 34);
+        assert_eq!(
+            damage_range(&enfeebled),
+            DamageRange {
+                min: 106,
+                max: 108,
+                bonus: -74,
+            }
+        );
+
+        let below_zero = hero_with_base_106(-7, -5);
+        assert_eq!(
+            damage_range(&below_zero),
+            DamageRange {
+                min: 106,
+                max: 108,
+                bonus: -113,
+            }
+        );
+    }
+
+    #[test]
+    fn damage_range_reports_positive_net_bonus_with_enfeeble_and_divine_rapier() {
+        let enfeebled_with_rapier = hero_with_base_106(382, 384);
+        assert_eq!(
+            damage_range(&enfeebled_with_rapier),
+            DamageRange {
+                min: 106,
+                max: 108,
+                bonus: 276,
+            }
+        );
+
+        let unmodified = hero_with_base_106(106, 108);
+        assert_eq!(
+            damage_range(&unmodified),
+            DamageRange {
+                min: 106,
+                max: 108,
+                bonus: 0,
+            }
+        );
+    }
+
+    #[test]
+    fn damage_range_keeps_non_heroes_and_extreme_peer_values_safe() {
+        let mut creep = unit_row(2, UnitKind::CreepMelee, 550);
+        creep.hero = None;
+        creep.attack_damage_min = 19;
+        creep.attack_damage_max = 23;
+        assert_eq!(
+            damage_range(&creep),
+            DamageRange {
+                min: 19,
+                max: 23,
+                bonus: 0,
+            }
+        );
+
+        let min_extreme = hero_with_base_106(i32::MIN, i32::MAX);
+        let range = damage_range(&min_extreme);
+        assert_eq!(range.bonus, i32::MIN);
+
+        let max_extreme = hero_with_base_106(i32::MAX, i32::MAX);
+        let range = damage_range(&max_extreme);
+        assert_eq!(range.min, 106);
+        assert_eq!(range.max, 106);
+        assert_eq!(range.bonus, i32::MAX - 106);
+    }
 }
