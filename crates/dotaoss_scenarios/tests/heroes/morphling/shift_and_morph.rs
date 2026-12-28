@@ -500,7 +500,6 @@ fn dotaoss_bug_morph_refuses_allied_hero() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Morphling in Razor's form gets nothing from the copied Unstable Current, where Dota gives it 1% speed a level (live act 356.304; dotaoss 296.92)"]
 fn morph_copies_razors_unstable_current() {
     // Dota 7029: `modifier_razor_unstable_current` on the morphed Morphling, 356.3 speed at level
     // 20 against 296.92 without the innate's 20%.
@@ -529,7 +528,6 @@ fn morph_copies_razors_unstable_current() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Morphling in Axe's form gets nothing from the copied One Man Army, where Dota gives it Strength from armor (live act 1760; dotaoss 1580)"]
 fn morph_copies_axes_one_man_army() {
     // Dota 7029: `modifier_axe_one_man_army` on the morphed Morphling, 78.1 Strength against 69.2,
     // so 1760 health against 1580.

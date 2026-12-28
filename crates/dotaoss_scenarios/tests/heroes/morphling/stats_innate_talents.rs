@@ -188,7 +188,6 @@ fn morphling_ebb_and_flow_innate_reports_level_1_at_spawn() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Ebb and Flow agility move speed is added after percentage bonuses instead of before (live act 338.217; dotaoss 335.97)"]
 fn ebb_and_flow_move_speed_scales_with_percentage_bonuses() {
     // Ebb and Flow's +0.15 MS per Agility is added BEFORE percentage move-speed bonuses
     // (Sange and Yasha +10% MS, +16 AGI).
@@ -219,7 +218,6 @@ fn ebb_and_flow_move_speed_scales_with_percentage_bonuses() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Ebb and Flow agility move speed is applied after the 550 standard move speed cap (live act 550.0; dotaoss 572.47)"]
 fn ebb_and_flow_move_speed_obeys_the_550_speed_cap() {
     // Ebb and Flow's +0.15 MS per Agility obeys the 550 standard move-speed cap instead of
     // stacking on top of 550.
@@ -255,7 +253,6 @@ fn ebb_and_flow_move_speed_obeys_the_550_speed_cap() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Ebb and Flow strength slow resistance is written after slowed move speed is derived (live act 212.863; dotaoss 162.57)"]
 fn ebb_and_flow_strength_slow_resistance_reduces_movement_slows() {
     // Ebb and Flow grants +0.25% slow resistance per point of Strength, reducing incoming
     // movement slows (Crystal Nova R4 -50% MS slow).

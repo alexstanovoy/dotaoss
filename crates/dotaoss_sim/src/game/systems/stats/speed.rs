@@ -63,7 +63,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 self.sums.pace.change(pct * dirt);
             }
             if trees > 0 {
-                self.sums.extra_hp_regen += Fixed::from_int(
+                self.sums.extra_regen.hp += Fixed::from_int(
                     dotaoss_core::heroes::meepo::data::MEEPO_GEOMANCY_V
                         .tree_regen
                         .at(0)

@@ -903,3 +903,4 @@ effect modifier_meepo_geostrike_debuff GEOSTRIKE_DEBUFF
 effect modifier_creep_slow CREEP_SLOW
 effect modifier_creep_haste CREEP_HASTE
 effect modifier_phased PHASED
+effect modifier_item_moon_shard_consumed MOON_SHARD_CONSUMED

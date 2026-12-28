@@ -45,7 +45,7 @@ pub fn add_modifiers<'a>(
             let resist_bp = kept(wearer.illusion, i32::from(extra.magic_resist_bp));
             add_magic_resistance(now, resist_bp, false);
         }
-        sums.extra_hp_regen += extra.hp_regen;
+        sums.extra_regen.hp += extra.hp_regen;
         now.attack_speed += extra.attack_speed_flat;
         now.move_speed += sums.pace.flat_value(extra.move_speed_flat);
         let effect = held.effect_id();
@@ -641,18 +641,13 @@ fn fold_modifier(
             sums.add_restoration_mod(-cut_bp.clamp(0, rules::NOMINAL_BP));
         }
         ModifierKind::HealAmpBuff { amp_pct, .. } => sums.add_heal_amp(amp_pct),
-        ModifierKind::BloodslingerDebuff {
-            slow_min_pct,
-            slow_max_pct,
-            total_ticks,
-            ..
-        } => {
-            let (min_s, max_s) = (i32::from(slow_min_pct), i32::from(slow_max_pct));
-            let total = i32::from(total_ticks).max(1);
-            let left = (held.ticks_left.unwrap_or(0) as i32).clamp(0, total);
-            sums.pace.change_fraction(
-                -Fixed::from_int(min_s) - Fixed::from_ratio((max_s - min_s) * left, total),
-            );
+        ModifierKind::BloodslingerDebuff { .. } => {
+            // It fades over the time it lasts here, which a status resistance has cut.
+            let laying = dotaoss_core::Laying::unbonused(0)
+                .with_item(ItemId::BLOODSLINGER, 1, 0)
+                .with_age(held_elapsed(held), held.ticks_total.unwrap_or_default());
+            let slow = crate::game::World::effect_stat(held.effect_id(), &laying).pace;
+            sums.pace.change_fraction(slow);
         }
         ModifierKind::ConsecratedSpeed { move_pct } if move_pct > 0 => {
             sums.pace.change(i32::from(move_pct));
@@ -692,14 +687,8 @@ fn fold_modifier(
                 now.damage += def.value_int("creep_bonus_damage");
                 let armor = Fixed::from_int(def.value_int("creep_bonus_armor"));
                 add_flat_armor(now, sums, wearer.illusion, armor);
-                now.hp_regen += Fixed::from_ratio(
-                    def.value_int("creep_bonus_hp_regen"),
-                    rules::TICKS_PER_SECOND as i32,
-                );
-                now.mana_regen += Fixed::from_ratio(
-                    def.value_int("creep_bonus_mp_regen"),
-                    rules::TICKS_PER_SECOND as i32,
-                );
+                sums.extra_regen.hp += Fixed::from_int(def.value_int("creep_bonus_hp_regen"));
+                sums.extra_regen.mana += Fixed::from_int(def.value_int("creep_bonus_mp_regen"));
             }
         }
         ModifierKind::MeteorBurn { slow_pct, .. }
@@ -1042,7 +1031,7 @@ fn add_buff(
         wearer.base_armor * i64::from(of(Stat::BaseArmorPct)) / 100,
     );
     now.set_armor_for_damage(now.armor_for_damage() + base_change);
-    let raw_resist = if wearer.hero {
+    let raw_resist = if wearer.hero || wearer.creep_hero {
         of(Stat::MagicResistPct)
     } else {
         let creep = of(Stat::MagicResistCreepPct);
@@ -1059,7 +1048,7 @@ fn add_buff(
     now.physical_amp_bp += outgoing;
     now.magic_amp_bp += outgoing;
     now.pure_amp_bp += outgoing;
-    now.lifesteal_pct += of(Stat::LifestealPct);
+    now.lifesteal_bp += of(Stat::LifestealPct) * 100;
     now.spell_lifesteal_pct += of(Stat::SpellLifestealPct);
     if of(Stat::MaxHpPct) != 0 {
         now.max_hp = scaled(now.max_hp, 100 + of(Stat::MaxHpPct));

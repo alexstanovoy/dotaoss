@@ -327,6 +327,7 @@ ENDLESS_CLOCK_KEYS: frozenset[str] = frozenset(
         "modifier_item_armlet_unholy_strength",
         "modifier_item_grisgris_counter",
         "modifier_item_helm_of_the_hivemind",
+        "modifier_item_moon_shard_consumed",
         "modifier_juggernaut_bladeform",
         "modifier_kez_sai_stance",
         "modifier_kez_switch_weapons_katana_bonus",

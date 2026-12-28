@@ -24,7 +24,7 @@ pub mod kits {
     pub use crate::meepo::MeepoKit;
     pub use crate::mirana::MiranaKit;
     pub use crate::monkey_king::MonkeyKingKit;
-    pub use crate::morphling::{MorphlingKit, MorphlingKit2, MorphlingKit3};
+    pub use crate::morphling::{MorphlingKit, MorphlingKit2};
     pub use crate::morphling_ticks::MorphlingTicksKit;
     pub use crate::muerta::MuertaKit;
     pub use crate::naga_siren::NagaSirenKit;
@@ -107,7 +107,6 @@ pub const MORPHLING: kit_calls::morphling::Calls = kit_calls::morphling::Calls {
     cast_shift_agility: <World as crate::morphling::MorphlingKit>::cast_shift_agility,
     cast_shift_strength: <World as crate::morphling::MorphlingKit>::cast_shift_strength,
     cast_waveform: <World as crate::morphling::MorphlingKit>::cast_waveform,
-    gather_ebb_and_flow: <World as crate::morphling::MorphlingKit3>::gather_ebb_and_flow,
     queue_morph_echoes: <World as crate::morphling::MorphlingKit2>::queue_morph_echoes,
 };
 pub const MORPHLING_TICKS: kit_calls::morphling_ticks::Calls = kit_calls::morphling_ticks::Calls {

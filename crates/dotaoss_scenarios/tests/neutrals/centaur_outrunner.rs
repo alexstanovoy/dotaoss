@@ -184,9 +184,8 @@ fn centaur_outrunner_cloak_aura_hero_creep_radius_linger_dedup_shard_and_break()
 }
 
 /// Spirit Bear (Creep-Hero) receives the hero `+10%` MR tier of Cloak Aura (`1000` Magic -> `672`
-/// damage on live Dota 7029), whereas `dotaoss` applies the creep `+20%` MR tier (`597` damage).
+/// damage on live Dota 7029), not the creep `+20%` MR tier (`597` damage).
 #[test]
-#[ignore = "pv3 RED: Centaur Outrunner Cloak Aura gives Spirit Bear the creep +20% MR instead of the hero +10% MR: live 672, dotaoss 597"]
 fn centaur_outrunner_cloak_aura_gives_hero_mr_to_spirit_bear() {
     let (mut s, [chen, ld, foe]) = TestServer::arena([
         Seat::rad(HeroId::CHEN)
@@ -226,7 +225,7 @@ fn centaur_outrunner_cloak_aura_gives_hero_mr_to_spirit_bear() {
     s.observe_damage_since(m_bear, bear)
         .total()
         .assert_in(Interval::data(
-            "Spirit Bear under L1 Cloak Aura: hero +10% MR (live 672, dotaoss 597)",
+            "Spirit Bear under L1 Cloak Aura: hero +10% MR (672, by the creep's 597)",
             670..=675,
         ));
 }

@@ -618,7 +618,10 @@ impl World {
         duration: Option<u32>,
         prev_pct: i32,
     ) -> i32 {
-        let ls_pct = self.stats.get(caster).map_or(0, |s| s.lifesteal_pct.max(0));
+        let ls_pct = self
+            .stats
+            .get(caster)
+            .map_or(0, |s| s.lifesteal_bp.max(0) / 100);
         if ls_pct == prev_pct {
             return ls_pct;
         }

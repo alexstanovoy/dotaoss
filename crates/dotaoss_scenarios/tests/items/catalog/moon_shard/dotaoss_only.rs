@@ -6,14 +6,14 @@ use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 /// Live Dota 7.42a build 7029 places a permanent `modifier_item_moon_shard_consumed` buff on the
 /// hero's HUD after consuming a Moon Shard (whose tooltip prints +60 attack speed and +200 night
-/// vision). `dotaoss` stores only a seat upgrade bit and projects no effect row.
+/// vision).
 #[test]
-#[ignore = "pv3 RED: consuming Moon Shard projects no modifier_item_moon_shard_consumed row in UnitView.effects (live Dota 7029: permanent modifier_item_moon_shard_consumed; dotaoss: absent)"]
 fn moon_shard_consumed_shows_its_modifier_in_unit_view() {
     let (mut s, [mars, _foe]) = TestServer::arena([
         Seat::rad(HeroId::MARS).level(1).item("item_moon_shard"),
         Seat::dire(HeroId::PUDGE).east(800),
     ])
+    .with_replay_parity()
     .passive()
     .build();
     s.advance(100.ms());

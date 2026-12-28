@@ -276,7 +276,6 @@ fn helm_of_the_overlord_damage_taken_cooldown_and_backpack_survival() {
 /// Helm of the Overlord grants dominated creeps `creep_bonus_hp_regen = 12` (+12 HP/s) and
 /// `creep_bonus_mp_regen = 4` (+4 MP/s) on top of their base regeneration.
 #[test]
-#[ignore = "pv3 RED: Helm of the Overlord does not apply creep_bonus_hp_regen (+12) or creep_bonus_mp_regen (+4) to dominated creeps (live: 552 HP and 20 MP after 4s; dotaoss: 504 HP and 4 MP)"]
 fn helm_of_the_overlord_grants_dominated_creep_bonus_hp_and_mana_regen() {
     use dotaoss_core::NeutralKind;
 

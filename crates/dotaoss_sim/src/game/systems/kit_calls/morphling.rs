@@ -1,7 +1,7 @@
 //! Generated `KitCalls` table and forwarders for `morphling`.
 
 use crate::engine::Entity;
-use crate::game::{CastCx, CastResult, StatOverlay, World};
+use crate::game::{CastCx, CastResult, World};
 use dotaoss_proto::{AbilityId as Ab, Target};
 
 #[derive(Clone, Copy)]
@@ -16,7 +16,6 @@ pub struct Calls {
     pub cast_shift_agility: fn(&mut World, CastCx) -> CastResult,
     pub cast_shift_strength: fn(&mut World, CastCx) -> CastResult,
     pub cast_waveform: fn(&mut World, CastCx) -> CastResult,
-    pub gather_ebb_and_flow: fn(&mut World, Option<&[Entity]>, &mut Vec<(Entity, StatOverlay)>),
     pub queue_morph_echoes: fn(&mut World, Entity, usize, Ab, Target),
 }
 
@@ -46,14 +45,6 @@ impl World {
         (self.kits.morphling.cast_waveform)(self, a0)
     }
     #[inline]
-    pub fn gather_ebb_and_flow(
-        &mut self,
-        a0: Option<&[Entity]>,
-        a1: &mut Vec<(Entity, StatOverlay)>,
-    ) {
-        (self.kits.morphling.gather_ebb_and_flow)(self, a0, a1)
-    }
-    #[inline]
     pub fn queue_morph_echoes(&mut self, a0: Entity, a1: usize, a2: Ab, a3: Target) {
         (self.kits.morphling.queue_morph_echoes)(self, a0, a1, a2, a3)
     }
@@ -78,11 +69,6 @@ pub const STUB: Calls = Calls {
     },
     cast_waveform: |_: &mut World, _: CastCx| -> CastResult {
         panic!("kit call `morphling::cast_waveform` invoked with stub KitCalls")
-    },
-    gather_ebb_and_flow: |_: &mut World,
-                          _: Option<&[Entity]>,
-                          _: &mut Vec<(Entity, StatOverlay)>| {
-        panic!("kit call `morphling::gather_ebb_and_flow` invoked with stub KitCalls")
     },
     queue_morph_echoes: |_: &mut World, _: Entity, _: usize, _: Ab, _: Target| {
         panic!("kit call `morphling::queue_morph_echoes` invoked with stub KitCalls")

@@ -99,7 +99,7 @@ pub fn stats() -> Stats {
         vision_grant: None,
         evasion: Odds::NEVER,
         blind: Odds::NEVER,
-        lifesteal_pct: 0,
+        lifesteal_bp: 0,
         attack_heal: 0,
         roll_count: 1,
         spell_lifesteal_pct: 0,

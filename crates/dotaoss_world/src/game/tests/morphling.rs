@@ -9,8 +9,7 @@ use dotaoss_proto::{
 };
 
 use super::support::HeroTestFixture;
-use crate::game::CastCx;
-use crate::game::{Entity, wire_id};
+use crate::game::{AbilityState, CastCx, Entity, MAX_BOOK_ENTRIES, SlotProvenance, wire_id};
 
 const WAVEFORM: u8 = 0;
 const ADAPTIVE_STRIKE: u8 = 1;
@@ -135,4 +134,56 @@ fn a_morph_past_the_form_cap_changes_nothing() {
     );
     assert_eq!(fx.world.abilities.get(fx.hero), Some(&book));
     assert!(!fx.has_effect(fx.hero, Ef::MORPH));
+}
+
+/// Whether the Morphling wears what Axe wears from birth.
+fn one_man_army(fx: &HeroTestFixture) -> bool {
+    let on_it = fx.world.modifiers.get(fx.hero);
+    on_it.is_some_and(|on_it| {
+        on_it
+            .active()
+            .any(|held| matches!(held.kind, ModifierKind::OneManArmy { .. }))
+    })
+}
+
+fn morph_into_axe(fx: &mut HeroTestFixture) {
+    let axe = fx.spawn_seated(2, Team::Dire, HeroId::AXE, (500, 200));
+    let aim = Target::Unit(wire_id(axe));
+    let cast = CastCx::at_level(fx.hero, Ab::MORPH, 0, aim);
+    assert!(fx.world.cast_morph(cast).is_some());
+}
+
+#[test]
+fn a_form_wears_what_its_hero_wears_from_birth_as_long_as_it_lasts() {
+    let mut fx = morphling(2000);
+    morph_into_axe(&mut fx);
+    assert!(one_man_army(&fx));
+    fx.step(30 * 26);
+    assert!(fx.world.morphling.is_idle());
+    assert!(!one_man_army(&fx));
+}
+
+#[test]
+fn a_form_without_room_for_the_innate_wears_nothing_of_it() {
+    let mut fx = morphling(2000);
+    assert!(fx.world.edit_ability_book(fx.hero, |book| {
+        for id in (0..dotaoss_core::ABILITY_COUNT as u16).map(Ab) {
+            if book.slots.len() == MAX_BOOK_ENTRIES {
+                break;
+            }
+            if id != Ab::ONE_MAN_ARMY {
+                let unlearned = AbilityState {
+                    id,
+                    level: 0,
+                    cooldown: 0,
+                    auto_cast: false,
+                };
+                book.push_entry(unlearned, SlotProvenance::NativeFixed);
+            }
+        }
+        book.slots.len() == MAX_BOOK_ENTRIES
+    }));
+    morph_into_axe(&mut fx);
+    assert_eq!(fx.world.carried_level(fx.hero, Ab::ONE_MAN_ARMY), 0);
+    assert!(!one_man_army(&fx));
 }

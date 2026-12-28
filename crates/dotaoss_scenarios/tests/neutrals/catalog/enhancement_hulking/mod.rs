@@ -161,9 +161,8 @@ fn enhancement_hulking_cuts_attack_speed_cadence_and_sy_amplifies_regen() {
 }
 
 /// Hulking (`+5%` Max Health tooltip) should add linear `+5%` (`1690 * 1.05 = 1774`), not replicate
-/// Source 2's circular `floor(hp / 0.95) = 1778` feedback loop (`stats/mod.rs:3257`).
+/// Source 2's circular `floor(hp / 0.95) = 1778` feedback loop.
 #[test]
-#[ignore = "pv3 RED: R4-041 Hulking max HP uses Source 2 circular floor(hp / 0.95) = 1778 instead of linear +5% = 1774 (stats/mod.rs:3257)"]
 fn hulking_max_hp_adds_linear_5_percent_not_div_095() {
     let (s, [ctrl, hulk, _dummy]) = TestServer::arena([
         Seat::rad(HeroId::EARTHSHAKER)
@@ -179,6 +178,10 @@ fn hulking_max_hp_adds_linear_5_percent_not_div_095() {
         Seat::dire(HeroId::EARTHSHAKER).level(1).east(1400),
     ])
     .passive()
+    .expect_dota_bug(
+        "dota-hulking-max-health-share-of-itself",
+        "Valve adds Hulking's 5% as a share of the maximum it comes to: 1778 out of 1690, not 1774",
+    )
     .build();
 
     // Control: 1690 HP; +5% linear = 1690 * 1.05 = 1774.5 -> 1774 or 1775 (not circular 1778).

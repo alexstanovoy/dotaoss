@@ -67,6 +67,8 @@ use dotaoss_core::{
 use dotaoss_proto::{AbilityId, Attributes, EffectId, Fixed, Inflictor, ItemId, TalentSlot};
 
 use super::cadence::{beats, period_of};
+use super::morphling::EbbAndFlow;
+use crate::game::dirty_stats::reads_pool_share;
 use crate::game::{
     AbilityBook, AppliedModifiers, Def, Entity, EntityAllocator, Health, Illusion, Inventory,
     Level, Mana, Modifier, Modifiers, Restoration, StatBonus, Stats, Table, Upgrades, disabled_in,
@@ -300,7 +302,24 @@ fn derive_one(cx: &mut StatsCx<'_>, entity: Entity, kind: &'static UnitDef) -> b
         .find(|lair| lair.unit == Some(entity))
         .and_then(|lair| lair.journey)
         .map(|journey| journey.modifier(entity));
-    let mut state = Derivation::new(cx, entity, kind, journey.as_ref());
+    let maximums =
+        |cx: &StatsCx<'_>| Some((cx.stats.get(entity)?.max_hp, cx.stats.get(entity)?.max_mana));
+    let before = maximums(cx);
+    let is_bex_horror = settle_one(cx, entity, kind, journey.as_ref());
+    // A new maximum moves the pool, and what goes by the share the pool holds with it.
+    if maximums(cx) != before && cx.abilities.get(entity).is_some_and(reads_pool_share) {
+        settle_one(cx, entity, kind, journey.as_ref());
+    }
+    is_bex_horror
+}
+
+fn settle_one(
+    cx: &mut StatsCx<'_>,
+    entity: Entity,
+    kind: &'static UnitDef,
+    journey: Option<&Modifier>,
+) -> bool {
+    let mut state = Derivation::new(cx, entity, kind, journey);
     state.fold_base_inputs();
     state.apply_passives();
     state.settle_combat();
@@ -442,6 +461,7 @@ struct Derivation<'a, 'data> {
     carried: Option<Carried>,
     item_true_sight: Fixed,
     item_scepter: bool,
+    carries_moon_shard: bool,
     broken: bool,
     has_item_debuff_immunity: bool,
     book: Option<&'data AbilityBook>,
@@ -540,6 +560,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
         self.apply_base_defenses();
         self.set_wearer();
         self.apply_insurmountable();
+        self.apply_ebb_and_flow();
         self.apply_modifier_combat_stats();
     }
 
@@ -681,6 +702,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
             carried,
             item_true_sight: items.true_sight,
             item_scepter: items.scepter,
+            carries_moon_shard: items.moon_shard,
             broken,
             has_item_debuff_immunity,
             book,
@@ -802,7 +824,8 @@ impl<'a, 'data> Derivation<'a, 'data> {
         self.apply_gifted_scepter();
         if !self.illusion && moon_shard {
             self.now.attack_speed += Fixed::from_int(dotaoss_core::MOON_SHARD_CONSUMED_AS);
-            if self.cx.night {
+            // Of a carried and an eaten one only the greater night vision counts: the carried.
+            if self.cx.night && !self.carries_moon_shard {
                 self.now.vision += Fixed::from_int(dotaoss_core::MOON_SHARD_CONSUMED_NIGHT_VISION);
             }
         }
@@ -869,7 +892,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 let ev = u8::try_from(v.clamp(0, 100)).unwrap_or(0);
                 now.evasion = now.evasion.or(Odds::percent(ev));
             }
-            StatTalent::Lifesteal(v) => now.lifesteal_pct += v,
+            StatTalent::Lifesteal(v) => now.lifesteal_bp += v * 100,
             StatTalent::SpellLifesteal(v) => now.spell_lifesteal_pct += v,
             StatTalent::SpellAmp(v) => now.spell_amp_pct += v,
             StatTalent::SpellAoe(v) => now.aoe_bonus += v,
@@ -1158,6 +1181,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
             base_armor: self.now.base_armor_for_damage(),
             health_fraction: self.pool_fraction(),
             hero: self.kind.kind == dotaoss_proto::UnitKind::Hero,
+            creep_hero: self.kind.creep_hero,
             ranged: self.now.projectile_speed.is_some(),
             counts_as_melee: self.now.counts_as_melee,
             illusion: self.illusion,
@@ -1198,15 +1222,34 @@ impl<'a, 'data> Derivation<'a, 'data> {
             let add_status_bp = (str_int
                 * TINY_INSURMOUNTABLE_V.str_to_status_resist_pct.value.levels[0].int())
             .clamp(0, rules::NOMINAL_BP);
-            self.sums.pace.slow_keep_bp = (i64::from(self.sums.pace.slow_keep_bp)
-                * i64::from(rules::NOMINAL_BP - add_slow_bp)
-                / i64::from(rules::NOMINAL_BP)) as i32;
-            self.now.slow_resist_bp = rules::NOMINAL_BP - self.sums.pace.slow_keep_bp;
+            self.resist_slows(add_slow_bp);
             let status_keep = (i64::from(rules::NOMINAL_BP - self.now.status_resist_bp)
                 * i64::from(rules::NOMINAL_BP - add_status_bp)
                 / i64::from(rules::NOMINAL_BP)) as i32;
             self.now.status_resist_bp = rules::NOMINAL_BP - status_keep;
         }
+    }
+
+    fn apply_ebb_and_flow(&mut self) {
+        if self.active_rank(EbbAndFlow::ABILITY).is_none() {
+            return;
+        }
+        let made = EbbAndFlow::of(self.now.attributes);
+        if self.now.projectile_speed.is_some() {
+            self.now.attack_range += made.attack_range;
+        }
+        self.now.move_speed += made.move_speed;
+        self.now.cast_range_bonus += made.cast_range;
+        self.resist_slows(made.slow_resist_bp);
+    }
+
+    /// Takes one more slow resistance into the slows still to come.
+    fn resist_slows(&mut self, basis_points: i32) {
+        let keep = i64::from(self.sums.pace.slow_keep_bp)
+            * i64::from(rules::NOMINAL_BP - basis_points)
+            / i64::from(rules::NOMINAL_BP);
+        self.sums.pace.slow_keep_bp = keep as i32;
+        self.now.slow_resist_bp = rules::NOMINAL_BP - self.sums.pace.slow_keep_bp;
     }
 
     fn apply_modifier_combat_stats(&mut self) {
@@ -1290,7 +1333,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
             && self.active_rank(AbilityId::VAMPIRIC_SPIRIT).is_some()
         {
             let base = book.talented(VAMPIRIC_SPIRIT_V.vampiric_aura.value, 0);
-            self.now.lifesteal_pct += (base.0 + 500 * i32::from(wearer.hero_level)) / 1000;
+            self.now.lifesteal_bp += (base.0 + 500 * i32::from(wearer.hero_level)) / 10;
         }
         if let Some(wk) = self.working.iter().find_map(|h| match h.kind {
             ModifierKind::BoneGuardSummon { .. } => h.source,
@@ -1303,17 +1346,14 @@ impl<'a, 'data> Derivation<'a, 'data> {
         {
             let wk_lvl = i32::from(self.cx.level.get(wk).map_or(1, |l| l.0.max(1)));
             let base = wk_book.talented(VAMPIRIC_SPIRIT_V.vampiric_aura.value, 0);
-            self.now.lifesteal_pct += (base.0 + 500 * wk_lvl) / 1000;
+            self.now.lifesteal_bp += (base.0 + 500 * wk_lvl) / 10;
         }
         // Marci Bodyguard self & allied lifesteal share, Anti-Mage Counterspell, Dark Seer Aggrandize.
         if let Some(book) = self.book {
             if let Some(rank) = self.active_rank(AbilityId::MARCI_BODYGUARD) {
                 let idx = rank.min(3);
-                self.now.lifesteal_pct += kept(
-                    wearer.illusion,
-                    book.lv_talented(&MARCI_BODYGUARD_V.lifesteal_pct, idx)
-                        .trunc(),
-                );
+                let lifesteal = book.lv_talented(&MARCI_BODYGUARD_V.lifesteal_pct, idx);
+                self.now.lifesteal_bp += kept(wearer.illusion, lifesteal.trunc() * 100);
                 self.sums.damage_bp +=
                     book.lv_talented(&MARCI_BODYGUARD_V.bonus_damage, idx).0 / 10;
             }
@@ -1337,7 +1377,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 .lv_talented(&MARCI_BODYGUARD_V.lifesteal_pct, idx)
                 .trunc();
             let share = MARCI_BODYGUARD_V.max_partner_penalty.at(0).int().max(0);
-            self.now.lifesteal_pct += (ls * share) / 100;
+            self.now.lifesteal_bp += ls * share;
         }
         let aggrandize = self.ranks.slot(AbilityId::AGGRANDIZE);
         if aggrandize.is_some_and(|slot| self.passive_active(slot.id)) {
@@ -1702,7 +1742,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
                     .map_or(0, dotaoss_core::Rank::index)
                     .min(2)
             });
-            self.now.lifesteal_pct += TROLL_WARLORD_BATTLE_TRANCE_V.lifesteal.at(idx).int();
+            self.now.lifesteal_bp += TROLL_WARLORD_BATTLE_TRANCE_V.lifesteal.at(idx).int() * 100;
         }
     }
 
@@ -2341,7 +2381,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
         let regen = settled_regen(
             self.kind,
             self.carried,
-            self.sums.extra_hp_regen,
+            self.sums.extra_regen,
             Attributes {
                 strength: scaled(
                     self.now.attributes.strength,
@@ -2595,11 +2635,13 @@ fn base_stat_block(
 struct InventoryTraits {
     true_sight: Fixed,
     scepter: bool,
+    moon_shard: bool,
 }
 
 impl InventoryTraits {
     fn observe(&mut self, stack: &crate::game::ItemStack) {
         self.scepter |= stack.id == dotaoss_core::SCEPTER_ITEM;
+        self.moon_shard |= stack.id == dotaoss_core::MOON_SHARD_ITEM;
         if let Some(def) = item_def(stack.id)
             && def.passive_true_sight > 0
         {
@@ -3080,7 +3122,7 @@ fn scarab_metabolism_multiplier(book: Option<&AbilityBook>, burrowed: bool) -> i
 fn settled_regen(
     kind: &UnitDef,
     carried: Option<Carried>,
-    extra_hp_regen: Fixed,
+    per_second: Regen,
     attributes: Attributes,
     max: Regen,
     working: impl Iterator<Item = (ModifierKind, Option<(Buff, u8)>, dotaoss_core::StatDelta)>,
@@ -3090,7 +3132,8 @@ fn settled_regen(
         hp: carried.hp_regen,
         mana: carried.mana_regen,
     });
-    extra.hp += dotaoss_core::per_tick(extra_hp_regen);
+    extra.hp += dotaoss_core::per_tick(per_second.hp);
+    extra.mana += dotaoss_core::per_tick(per_second.mana);
     let mut regen = dotaoss_core::regen_with_buffs(
         Regen {
             hp: kind.hp_regen,
@@ -3250,10 +3293,9 @@ fn add_carried_shares(now: &mut Stats, carried: &Carried, illusion: bool, base_a
         now.max_mana += now.max_mana * Fixed::from_ratio(carried.mana_pct, 100);
     }
     if carried.hp_pct != 0 {
-        // Dota 7.42a (build 7029): what an item adds is this share of the maximum it comes to, so 5 %
-        // of 640 make 673, and the whole points count.
-        let rest = 100 - carried.hp_pct.min(99);
-        now.max_hp = Fixed::from_int(now.max_hp.mul_ratio(100, rest).to_int());
+        // The whole points of the share its tooltip tells. Dota 7.42a (build 7029) adds the share of
+        // what the maximum comes to with it: 1778 out of 1690 by 5 %, not 1774.
+        now.max_hp = Fixed::from_int(scaled(now.max_hp, 100 + carried.hp_pct).to_int());
     }
     if carried.base_attack_speed_pct != 0 {
         let base = Fixed::from_int(base_attack_speed) + agility_attack_speed(now.attributes);
@@ -3305,7 +3347,8 @@ struct Sums {
     /// Absolute restoration block (Ice Blast, Wraith Delay, Doom, Courier outside fountain).
     restoration_blocked: bool,
     restoration_redirect_pct: i32,
-    extra_hp_regen: Fixed,
+    /// Health and mana a second that modifiers give.
+    extra_regen: Regen,
     hp_regen_amp_pct: i32,
     mana_regen_amp_pct: i32,
     /// Basis points of pace lost to the strongest of what attacks laid, added to other slows.
@@ -3346,7 +3389,7 @@ impl Sums {
             restoration_neg_bp: 0,
             restoration_blocked: false,
             restoration_redirect_pct: 0,
-            extra_hp_regen: Fixed::ZERO,
+            extra_regen: Regen::NONE,
             hp_regen_amp_pct: 0,
             mana_regen_amp_pct: 0,
             laid_slow_bp: 0,
@@ -3503,6 +3546,7 @@ struct Wearer {
     base_armor: i64,
     health_fraction: Fixed,
     hero: bool,
+    creep_hero: bool,
     /// Whether its attacks launch a missile.
     ranged: bool,
     /// Whether items treat it as melee: those it uses, and those it is hit with.
@@ -3617,15 +3661,17 @@ fn add_carried_combat(
     add_flat_armor(now, sums, illusion, carried.armor);
     sums.boots_speed = sums.boots_speed.max(Fixed::from_int(carried.move_speed));
     now.move_speed += Fixed::from_int(carried.lace_speed + carried.flat_move_speed);
-    if night && carried.night_vision != 0 {
-        now.vision += Fixed::from_int(carried.night_vision);
-    }
+    // Dota 7.42a (build 7029): the share comes off the vision of the unit's own, 800 by night with a
+    // Moon Shard and Manic to 1040.
     if carried.vision_reduce_pct != 0 {
         let keep = (100 - carried.vision_reduce_pct).clamp(0, 100);
         now.vision = now.vision * Fixed::from_ratio(keep, 100);
     }
+    if night && carried.night_vision != 0 {
+        now.vision += Fixed::from_int(carried.night_vision);
+    }
     now.evasion = carried.evasion;
-    now.lifesteal_pct += carried.lifesteal_pct;
+    now.lifesteal_bp += carried.lifesteal_pct * 100;
     now.attack_heal += carried.attack_heal;
     now.roll_count = now.roll_count.max(kept(illusion, carried.roll_count));
     sums.bonus_spread += carried.max_damage;
@@ -3920,7 +3966,7 @@ const BASE_STATS: Stats = Stats {
     mana_loss_rate_bp: rules::NOMINAL_BP,
     evasion: Odds::NEVER,
     blind: Odds::NEVER,
-    lifesteal_pct: 0,
+    lifesteal_bp: 0,
     attack_heal: 0,
     roll_count: 1,
     spell_lifesteal_pct: 0,
@@ -4153,13 +4199,20 @@ fn apply_shrink_ray_to_pool(now: &mut Stats, working: &WorkingModifiers<'_>) {
             _ => None,
         })
         .sum();
-    if stacks > 0 {
-        let per_stack = TINKER_LASER_V
-            .scepter_reduction_pct
-            .value
-            .talented(0, |key| key == "special_bonus_scepter")
-            .int();
-        now.max_hp = scaled(now.max_hp, 100 - (stacks * per_stack).clamp(0, 99)).max(Fixed::ONE);
+    let per_stack = TINKER_LASER_V
+        .scepter_reduction_pct
+        .value
+        .talented(0, |key| key == "special_bonus_scepter")
+        .int();
+    if stacks > 0 && per_stack > 0 {
+        // Each takes its share of what those before it left.
+        for _ in 0..stacks {
+            now.max_hp = scaled(now.max_hp, 100 - per_stack.min(99));
+            if now.max_hp <= Fixed::ONE {
+                break;
+            }
+        }
+        now.max_hp = now.max_hp.max(Fixed::ONE);
     }
 }
 

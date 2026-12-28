@@ -128,8 +128,8 @@ fn every_new_neutral_item_and_level_propagates_its_carried_stats_to_the_hero() {
 
                 let mut expected_hp = base.max_hp + Fixed::from_int(carried.hp + attr_hp_delta);
                 if carried.hp_pct != 0 {
-                    // The share is of the maximum it comes to, and whole points count.
-                    let whole = expected_hp.mul_ratio(100, 100 - carried.hp_pct).to_int();
+                    // Whole points count.
+                    let whole = expected_hp.mul_ratio(100 + carried.hp_pct, 100).to_int();
                     expected_hp = Fixed::from_int(whole);
                 }
                 assert_eq!(after.max_hp, expected_hp, "{tag}: max_hp");
@@ -260,8 +260,9 @@ fn every_new_neutral_item_and_level_propagates_its_carried_stats_to_the_hero() {
                     "{tag}: cast_time_reduction_pct"
                 );
                 assert_eq!(
-                    after.lifesteal_pct, carried.lifesteal_pct,
-                    "{tag}: lifesteal_pct"
+                    after.lifesteal_bp,
+                    carried.lifesteal_pct * 100,
+                    "{tag}: lifesteal_bp"
                 );
                 assert_eq!(
                     after.spell_lifesteal_pct, carried.spell_lifesteal_pct,

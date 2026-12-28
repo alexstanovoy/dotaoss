@@ -83,10 +83,8 @@ fn enhancement_manic_tier4_only_bat_override_stacking_vision_reduction_and_unpur
 
 /// Live Dota 7029 (`GetCurrentVisionRange` probe): Manic's `-20%` vision reduction scales base
 /// vision BEFORE adding flat night vision bonuses like Moon Shard (+400), giving Sven
-/// `800 * 0.80 + 400 = 1040 u` night vision (seeing a foe at 1000 u at night). dotaoss adds Moon
-/// Shard before multiplying (`(800 + 400) * 0.80 = 960 u`), hiding the foe at 1000 u.
+/// `800 * 0.80 + 400 = 1040 u` night vision (seeing a foe at 1000 u at night).
 #[test]
-#[ignore = "pv3 RED: Manic -20% night vision multiplies after Moon Shard +400 instead of before (live Dota 7029: 800*0.8+400 = 1040 u sees foe at 1000 u; dotaoss: (800+400)*0.8 = 960 u hides foe at 1000 u)"]
 fn enhancement_manic_night_vision_reduces_base_before_adding_moon_shard() {
     let (mut sf, [sven, foe]) = TestServer::arena([
         Seat::rad(HeroId::SVEN).item("item_moon_shard").neutral(
@@ -108,7 +106,7 @@ fn enhancement_manic_night_vision_reduces_base_before_adding_moon_shard() {
     sf.advance(200.ms());
     assert!(sf.can_see(sven, foe));
 
-    // Nighttime: live 800 * 0.80 + 400 = 1040 u sees foe at 1000 u; dotaoss 960 u hides it.
+    // Nighttime: 800 * 0.80 + 400 = 1040 u sees foe at 1000 u, (800 + 400) * 0.80 = 960 u would not.
     sf.hero(sven).cheat(Cheat::TimeOfDay { night: true });
     sf.advance(200.ms());
     assert!(

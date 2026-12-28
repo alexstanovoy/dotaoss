@@ -311,13 +311,7 @@ fn every_modifier() -> Vec<ModifierKind> {
             effect: EffectId::HOLY_LOCKET_BUFF,
             amp_pct: 15,
         },
-        ModifierKind::BloodslingerDebuff {
-            slow_min_pct: 15,
-            slow_max_pct: 30,
-            total_ticks: 150,
-            dps: 15,
-            since: 1,
-        },
+        ModifierKind::BloodslingerDebuff { dps: 15, since: 1 },
         ModifierKind::ConsecratedBarrier {
             left: 120,
             stacks: 1,
@@ -2087,6 +2081,10 @@ fn every_effect_is_shown_under_its_registered_id() {
     let mut shown: Vec<(u16, String)> = every_modifier().iter().map(shown_effect).collect();
     shown.push((EffectId::FORTIFIED.0, "modifier_fountain_glyph".to_string()));
     shown.push((EffectId::ILLUSION.0, "modifier_illusion".to_string()));
+    shown.push((
+        EffectId::MOON_SHARD_CONSUMED.0,
+        "modifier_item_moon_shard_consumed".to_string(),
+    ));
     shown.push((
         EffectId::ENCHANT_TOTEM_LEAP.0,
         "modifier_earthshaker_enchant_totem_leap".to_string(),

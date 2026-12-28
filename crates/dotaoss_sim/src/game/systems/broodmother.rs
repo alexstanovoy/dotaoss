@@ -151,7 +151,7 @@ pub fn apply_broodmother_stats<'a>(
                 ..
             } => {
                 let extra = table.extra(held);
-                now.lifesteal_pct += extra.cached_radius.unwrap_or(0);
+                now.lifesteal_bp += extra.cached_radius.unwrap_or(0) * 100;
                 let cut = if let Some(ModifierRuntime::AttackTimeCut(cut)) = extra.runtime {
                     cut
                 } else if let Some(book) = book

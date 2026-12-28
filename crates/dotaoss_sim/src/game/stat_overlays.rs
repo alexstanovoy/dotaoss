@@ -1,9 +1,7 @@
-//! What some kits make of a unit's stats once they are derived from its modifiers: a share of
-//! the derived attributes, a discipline's base numbers, a vision the derivation already
-//! narrowed. Every stat settlement, incremental or full, gathers them for the units it settles
-//! and lays them on in kit order, so both derive the same stats.
-
-use dotaoss_core::rules;
+//! What some kits make of a unit's stats once they are derived from its modifiers: a
+//! discipline's base numbers, a vision the derivation already narrowed. Every stat settlement,
+//! incremental or full, gathers them for the units it settles and lays them on in kit order, so
+//! both derive the same stats.
 
 use super::{Entity, Stats, Table, World};
 
@@ -20,15 +18,6 @@ pub enum StatOverlay {
     },
     /// Kez's Raven's Veil: its loss of vision.
     Blind,
-    /// Morphling's Ebb and Flow, its shares in hundredths: Agility as attack range and
-    /// movement speed, Strength as cast range, and slow resistance in basis points a point of
-    /// Strength.
-    EbbAndFlow {
-        range: i32,
-        speed: i32,
-        cast: i32,
-        resist: i32,
-    },
     /// Harmonizer dynamic spell lifesteal (+9% per eligible visible ability on cooldown).
     HarmonizerSpellLifesteal {
         pct: i32,
@@ -58,22 +47,6 @@ pub fn settle_stat_overlays(overlays: &[(Entity, StatOverlay)], stats: &mut Tabl
             }
             StatOverlay::Stance { sai, swap_pct } => super::discipline_stats(now, sai, swap_pct),
             StatOverlay::Blind => super::ravens_veil_blind_stats(now),
-            StatOverlay::EbbAndFlow {
-                range,
-                speed,
-                cast,
-                resist,
-            } => {
-                let (agility, strength) = (now.attributes.agility, now.attributes.strength);
-                if now.projectile_speed.is_some() {
-                    now.attack_range += agility.scale_pct(range);
-                }
-                now.move_speed += agility.scale_pct(speed);
-                now.cast_range_bonus += strength.to_int() * cast / 100;
-                let resist_bp = (strength.to_int() * resist).clamp(0, rules::NOMINAL_BP);
-                let held = now.slow_resist_bp.clamp(0, rules::NOMINAL_BP);
-                now.slow_resist_bp = dotaoss_core::resist_both(held, resist_bp);
-            }
             StatOverlay::HarmonizerSpellLifesteal { pct } => {
                 now.spell_lifesteal_pct = now.spell_lifesteal_pct.saturating_add(pct);
             }
@@ -86,7 +59,6 @@ impl World {
     pub fn stat_overlays(&mut self, only: Option<&[Entity]>) -> Vec<(Entity, StatOverlay)> {
         let mut overlays = Vec::new();
         self.gather_discipline_overlays(only, &mut overlays);
-        self.gather_ebb_and_flow(only, &mut overlays);
         for (unit, _) in self.inventory.iter() {
             if in_batch(only, unit) {
                 let pct = self.harmonizer_spell_lifesteal_pct(unit);

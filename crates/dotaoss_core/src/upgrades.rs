@@ -1,12 +1,16 @@
 //! Permanent hero upgrades from consumed items, and the ability rules they affect.
 
-use dotaoss_proto::{AbilityId, AbilityView, HeroUpgrades, ItemId};
+use dotaoss_proto::{AbilityId, AbilityView, EffectId, HeroUpgrades, ItemId};
 
 pub const SCEPTER_ITEM: ItemId = upgrade_row("item_ultimate_scepter").id;
 pub const SHARD_ITEM: ItemId = upgrade_row("item_aghanims_shard").id;
 const SHARD_COST: i32 = upgrade_row("item_aghanims_shard").cost;
 const BLESSING_COST: i32 = upgrade_row("item_ultimate_scepter_2").cost;
 const MOON_SHARD_COST: i32 = upgrade_row("item_moon_shard").cost;
+
+pub const MOON_SHARD_ITEM: ItemId = upgrade_row("item_moon_shard").id;
+/// What a unit whose seat has eaten a Moon Shard shows of it.
+pub const MOON_SHARD_EFFECT: EffectId = EffectId::MOON_SHARD_CONSUMED;
 
 /// Consumed Moon Shard permanent bonuses (from `item_moon_shard` VPK values).
 pub const MOON_SHARD_CONSUMED_AS: i32 = upgrade_val("item_moon_shard", "consumed_bonus");

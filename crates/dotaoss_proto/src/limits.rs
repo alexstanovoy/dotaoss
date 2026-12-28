@@ -74,7 +74,7 @@ limits! {
     MAX_ABILITY_SLOTS: usize = crate::game_limits::MAX_ABILITY_SLOTS;
     /// Most hidden abilities disclosed on one unit.
     MAX_HIDDEN_ABILITIES: usize = crate::game_limits::MAX_HIDDEN_ABILITIES;
-    /// Stored modifiers plus projected movement-controller effects.
+    /// Stored modifiers, and what a unit shows without one: a movement and a consumed upgrade.
     MAX_EFFECTS_PER_UNIT: usize = crate::game_limits::MAX_EFFECTS_PER_UNIT;
     /// Damage barriers one unit wears: one for each modifier at most.
     MAX_BARRIERS_PER_UNIT: usize = crate::game_limits::MAX_BARRIERS_PER_UNIT;

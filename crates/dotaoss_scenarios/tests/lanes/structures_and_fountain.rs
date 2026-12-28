@@ -1162,13 +1162,8 @@ fn structure_destroyed_event_reports_kind_lane_tier_and_ranged() {
 }
 
 /// Parity contract (code audit): Tier 4 towers receive `+4` Barracks Reinforcement armor per
-/// standing allied barracks (`systems/stats/mod.rs:1766`, 21 base + 24 = 45 with all 6 standing).
-/// When an allied barracks falls, `finish_falls` (`systems/fight.rs:406`) calls `ensure_stats`
-/// on each allied Tier 4 tower, but `dirty_stats.rs::needs_stat_settlement` and
-/// `collect_global_stat_changes` never track standing barracks count, leaving Tier 4 cached armor
-/// stale at `45` instead of `41` (and tripping `assert_ensured_stats` under invariant checks).
+/// standing allied barracks: 21 base + 24 = 45 with all 6 standing, and 41 once one has fallen.
 #[test]
-#[ignore = "pv3 RED: R4-095 Tier 4 tower Barracks Reinforcement armor stays stale at 45 after allied barracks dies (dirty_stats.rs:182)"]
 fn tier4_tower_drops_barracks_reinforcement_armor_when_allied_barracks_falls() {
     let (mut s, [striker, _ally, enemy]) = bounty_trio();
     for tier in 1..=3 {

@@ -105,12 +105,12 @@ pub struct Stats {
     pub evasion: Odds,
     /// Chance its own attacks miss (e.g. Riki's Smoke Screen).
     pub blind: Odds,
-    /// Percent of the physical damage its attacks deal healed back off a
+    /// Basis points of the physical damage its attacks deal healed back off a
     /// hero, and [`rules::LIFESTEAL_CREEP_PCT`] of it off anything else:
     /// every lifesteal, an item's or an ability's.
     ///
     /// [`rules::LIFESTEAL_CREEP_PCT`]: dotaoss_core::rules::LIFESTEAL_CREEP_PCT
-    pub lifesteal_pct: i32,
+    pub lifesteal_bp: i32,
     /// Flat health healed on each landed attack against an enemy unit (Possessed Mask).
     pub attack_heal: i32,
     /// How many times a swing's damage and a last hit's bounty are rolled, the highest kept.

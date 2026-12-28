@@ -223,11 +223,10 @@ fn moon_shard_ordered_mid_tp_scroll_waits_for_the_channel() {
 }
 
 #[test]
-#[ignore = "pv3 RED: carried and consumed Moon Shard night vision stack to +600 (1400) instead of taking the unique +400 max (1200) (live Dota 7029: 1300u foe fogged; dotaoss: visible=true)"]
 fn moon_shard_carried_and_consumed_night_vision_do_not_stack() {
     // Mars base night vision = 800. Carried Moon Shard (+400) + Consumed Moon Shard (+200):
     // Live Dota 7.42a build 7029 uses unique night vision max -> 800 + 400 = 1200 (1100u visible,
-    // 1300u fogged). `dotaoss` adds both -> 1400 (1300u visible).
+    // 1300u fogged), not the 1400 of both.
     let (mut s, [mars, near_foe, far_foe]) = TestServer::arena([
         Seat::rad(HeroId::MARS)
             .level(1)

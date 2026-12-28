@@ -1,13 +1,44 @@
 //! Morphling (`npc_dota_hero_morphling`): Waveform, Adaptive Strike, Attribute Shift and
 //! Morph. What the casts leave running is ticked in `morphling_ticks`.
 
+use dotaoss_core::heroes::morphling::data::MORPHLING_EBB_AND_FLOW_V;
 use dotaoss_core::heroes::morphling::{MORPH_HUD, SHIFT_HUD};
-use dotaoss_core::{ModFlags, ModifierKind};
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef};
+use dotaoss_core::{ModFlags, ModifierKind, rules};
+use dotaoss_proto::{AbilityId as Ab, Attributes, EffectId as Ef, Fixed};
 
 pub const MAX_MORPH_ECHOES: usize = 4 * MAX_MORPHLINGS;
 
 use crate::game::{AbilityBook, AbilityState, HudSlots, MAX_MORPHLINGS, SlotProvenance};
+
+/// What Ebb and Flow makes of a body's attributes: attack range, if it is ranged, and movement speed
+/// of its Agility, cast range and slow resistance of its Strength. A Morph keeps it, as it keeps his
+/// body.
+pub struct EbbAndFlow {
+    pub attack_range: Fixed,
+    pub move_speed: Fixed,
+    pub cast_range: i32,
+    pub slow_resist_bp: i32,
+}
+
+impl EbbAndFlow {
+    pub const ABILITY: Ab = Ab::EBB_AND_FLOW;
+
+    pub fn of(attributes: Attributes) -> Self {
+        let data = &MORPHLING_EBB_AND_FLOW_V;
+        let strength = attributes.strength.to_int();
+        let resist_bp = strength * data.slow_resist_per_str.first().int();
+        Self {
+            attack_range: attributes
+                .agility
+                .scale_pct(data.attack_range_per_agi.first().int()),
+            move_speed: attributes
+                .agility
+                .scale_pct(data.move_speed_per_agi.first().int()),
+            cast_range: strength * data.cast_range_per_str.first().int() / 100,
+            slow_resist_bp: resist_bp.clamp(0, rules::NOMINAL_BP),
+        }
+    }
+}
 
 /// HUD slots a body's other visible abilities fill around the two shifts and its ultimate.
 pub const OTHER_HUD: [usize; 5] = [0, 1, 2, 6, 7];

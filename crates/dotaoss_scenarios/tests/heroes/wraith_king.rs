@@ -1173,7 +1173,6 @@ fn wraithfire_blast_does_not_boost_skeleton_movement_speed() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Vampiric Spirit truncates 0.5% lifesteal on odd hero levels (live act 394 healed at L1 20.5%; dotaoss 381 at 20.0%)"]
 fn vampiric_spirit_lifesteal_keeps_half_percent_on_odd_levels() {
     // 6x Divine Rapier (+2100 raw dmg) against symmetric L1 Pudges at east(120) makes 0.5% = ~9.7 HP
     // (dwarfs +/-0.2 HP damage spread and swing-window regen).
@@ -1210,7 +1209,7 @@ fn vampiric_spirit_lifesteal_keeps_half_percent_on_odd_levels() {
         398..=412,
     ));
 
-    // Odd L1 (20.5%): live heals ~394 HP; dotaoss truncates to 20.0% (~381 HP).
+    // Odd L1 (20.5%): live heals ~394 HP, where whole percents would heal ~381 HP.
     s.set_hp(wk_odd, 200);
     s.advance(100.ms());
     let hp_odd0 = s.observe(wk_odd).hp;

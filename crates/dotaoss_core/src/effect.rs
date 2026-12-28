@@ -3548,6 +3548,21 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             beat: TickSchedule::AfterInterval,
         },
     ),
+    // An upgrade of the seat, shown on its bodies.
+    buff(
+        1110,
+        "modifier_item_moon_shard_consumed",
+        EffectPolicy {
+            stack: StackPolicy::Replace,
+            count: Count::None,
+            clock: Clock::Endless,
+            illusions: Inherit::No,
+            breaks: BreakPolicy::GateTrigger,
+            resist: Resist::Scaled,
+            immunity: ImmunityPolicy::AsInflictor,
+            beat: TickSchedule::AfterInterval,
+        },
+    ),
     debuff(
         1051,
         "modifier_frogmen_arm_of_the_deep_stun",

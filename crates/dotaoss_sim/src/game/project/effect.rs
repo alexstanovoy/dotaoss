@@ -1,7 +1,7 @@
 //! Effect and modifier projection.
 
-use dotaoss_core::{ModifierKind, effect_def};
-use dotaoss_proto::{CooldownView, EffectView, StatusFlags, Team, Ticks};
+use dotaoss_core::{ModifierKind, effect_def, rules};
+use dotaoss_proto::{CooldownView, EffectView, Inflictor, StatusFlags, Team, Ticks};
 
 use super::wire_id;
 use crate::game::{Entity, World};
@@ -116,22 +116,53 @@ impl World {
             }
             effects.push(effect);
         }
-        if let Some(push) = self.push.get(entity)
-            && let Some(effect) = push.effect
-        {
-            effects.push(EffectView {
-                id: effect,
-                key: 0xC000_0000 | u32::from(effect.0),
-                time: None,
-                stacks: None,
-                caster: Some(push.source)
-                    .filter(|by| self.carried(viewer, *by))
-                    .map(wire_id),
-                inflictor: Some(push.inflictor),
-                effective_controls: push.states().status_flags().bits & StatusFlags::CONTROLS,
-            });
-        }
-        assert!(effects.len() <= dotaoss_core::rules::MAX_EFFECTS_PER_UNIT);
+        // The room for these is counted: one more here does not compile until the limit has room for it.
+        let projected: [Option<EffectView>; rules::MAX_PROJECTED_EFFECTS_PER_UNIT] = [
+            self.push_effect(viewer, entity),
+            self.consumed_moon_shard_effect(viewer, entity),
+        ];
+        effects.extend(projected.into_iter().flatten());
+        assert!(effects.len() <= rules::MAX_EFFECTS_PER_UNIT);
+    }
+
+    /// The effect of the push that moves `entity`, where it shows one.
+    fn push_effect(&self, viewer: Option<Team>, entity: Entity) -> Option<EffectView> {
+        let push = self.push.get(entity)?;
+        let id = push.effect?;
+        Some(EffectView {
+            id,
+            key: 0xC000_0000 | u32::from(id.0),
+            time: None,
+            stacks: None,
+            caster: Some(push.source)
+                .filter(|by| self.carried(viewer, *by))
+                .map(wire_id),
+            inflictor: Some(push.inflictor),
+            effective_controls: push.states().status_flags().bits & StatusFlags::CONTROLS,
+        })
+    }
+
+    /// The Moon Shard that the seat of `entity` consumed, on every body of the seat.
+    fn consumed_moon_shard_effect(
+        &self,
+        viewer: Option<Team>,
+        entity: Entity,
+    ) -> Option<EffectView> {
+        let role = self.hero_body_role.get(entity);
+        crate::game::body_upgrade_seat(&self.seats, role, entity)
+            .filter(|seat| seat.upgrades.moon_shard)?;
+        let id = dotaoss_core::MOON_SHARD_EFFECT;
+        Some(EffectView {
+            id,
+            key: 0x8000_0000 | u32::from(id.0),
+            time: None,
+            stacks: None,
+            caster: Some(entity)
+                .filter(|by| self.carried(viewer, *by))
+                .map(wire_id),
+            inflictor: Some(Inflictor::Item(dotaoss_core::MOON_SHARD_ITEM)),
+            effective_controls: 0,
+        })
     }
 
     pub fn project_effect(

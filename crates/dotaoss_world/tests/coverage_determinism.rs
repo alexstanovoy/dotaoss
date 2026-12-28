@@ -1956,14 +1956,26 @@ fn activate_slot_in_drill(
     }
     d.step_one();
 
-    let candidates: Vec<Target> = {
+    let (candidates, risen) = {
         let side = d.side_record(MatchDriver::side_of(seat));
         let Some(me) = unit_of(&side.view, seat) else {
             return;
         };
         let probe = build_probe(&side.view, me, *tree_pos, allied_tower);
-        item_target_candidates(def, &probe)
+        let mut effects = me.effects.iter();
+        let risen = effects.any(|e| e.id == EffectId::FOUNTAIN_INVULNERABLE);
+        (item_target_candidates(def, &probe), risen)
     };
+    // A carrier that fell in an earlier drill rose untouchable, by its own items too, until it takes
+    // a command.
+    let usable = |d: &MatchDriver<'_>, target| d.is_legal(seat, None, Order::Use { slot, target });
+    if risen && !candidates.iter().any(|&target| usable(d, target)) {
+        let stand_still = Order::Move {
+            target: dotaoss_proto::NavTarget::None,
+        };
+        d.submit_order(seat, None, stand_still);
+        d.step_one();
+    }
 
     for target in candidates {
         if d.stopped || d.cov.items_used.contains(&item) {
@@ -5199,24 +5211,24 @@ fn run_kit_slices_parallel(specs: &[KitSliceSpec]) -> Vec<PinRunOutcome> {
 const COVERAGE_BEHAVIORAL_PINS: &[(&str, u64, u64)] = &[
     // BEGIN_COVERAGE_BEHAVIORAL_PINS
     ("heroes_00", 0x6558_dba9_f38f_2d3d, 0x78b1_32b1_ff59_ae47),
-    ("heroes_01", 0xda42_3687_0185_46a4, 0x5a8d_889e_34ea_2f0f),
-    ("heroes_02", 0x4cfe_2337_8059_f1c5, 0xc0a4_b65b_f61b_fdcf),
+    ("heroes_01", 0x05b8_66de_4cee_50ec, 0x6817_1690_fef3_8b68),
+    ("heroes_02", 0x0c0a_0430_f35d_b556, 0xc0a4_b65b_f61b_fdcf),
     ("heroes_03", 0xbed1_8da3_24bb_c0b6, 0x530e_08af_085b_a0b4),
-    ("heroes_04", 0xedad_a122_7d53_7071, 0xd5c5_96d9_a174_4e5f),
+    ("heroes_04", 0xdb43_8299_8674_4181, 0xd5c5_96d9_a174_4e5f),
     ("heroes_05", 0xd6a2_c436_d5d9_410f, 0x575b_9526_9ccf_00a1),
     ("heroes_06", 0x5522_6269_c97d_c8e4, 0x3850_72d6_6ea7_281b),
-    ("heroes_07", 0xc53d_558c_7618_1e00, 0x95d1_5579_5310_1752),
-    ("heroes_08", 0xc875_b67b_a527_876d, 0x0ce8_f4b1_16be_9a39),
+    ("heroes_07", 0xc5e9_8e74_b230_2b73, 0x95d1_5579_5310_1752),
+    ("heroes_08", 0x137a_f766_d18b_2f06, 0x0ce8_f4b1_16be_9a39),
     ("heroes_09", 0x4bf1_ecba_5aa2_b2ea, 0xdbf1_80a2_5d82_d0f9),
-    ("heroes_10", 0x593d_c0b5_407c_12c4, 0xd4da_620f_9673_bcb9),
-    ("heroes_11", 0x4108_7425_a8d0_77cb, 0xd34b_14e9_9d93_6466),
-    ("heroes_12", 0xf6fa_6137_5973_94ed, 0xeda8_bb49_8e6a_b711),
+    ("heroes_10", 0xec8d_68b1_220e_9179, 0xe924_25dc_451c_3326),
+    ("heroes_11", 0xfb77_f260_76c1_bc1e, 0xd34b_14e9_9d93_6466),
+    ("heroes_12", 0x06a2_47e9_c44b_ac14, 0xeda8_bb49_8e6a_b711),
     ("heroes_13", 0x2730_45ad_c98a_bcb2, 0x1e87_bd7f_d836_c4fd),
     ("heroes_14", 0xa809_840b_f44a_c895, 0x16d5_4346_600c_5b9f),
-    ("heroes_15", 0x7e67_b9fe_9937_da0e, 0xfff4_bec7_c36a_2b93),
+    ("heroes_15", 0x03bb_0aa7_3d44_1258, 0xfff4_bec7_c36a_2b93),
     (
         "heroes_overflow_00",
-        0x0a1e_1bde_f76c_5757,
+        0x1943_57e8_e372_7586,
         0x8ce5_139a_b17e_ecf2,
     ),
     (
@@ -5327,7 +5339,7 @@ const KIT_COVERAGE_PINS: &[KitPin] = &[
         final_tick: 138,
         world_hash: 0x5dcc_f074_8113_7ee7,
         orders_hash: 0xf759_3d91_8998_9935,
-        view_hash: 0xacd7_b82e_00ff_0cdc,
+        view_hash: 0xd2b9_cd08_6b34_2c4b,
         events_hash: 0x19bc_dbc6_7f52_5477,
     },
     KitPin {
@@ -5336,8 +5348,8 @@ const KIT_COVERAGE_PINS: &[KitPin] = &[
         final_tick: 161,
         world_hash: 0x221d_063e_f390_3442,
         orders_hash: 0xc2fd_3ad3_cd13_190f,
-        view_hash: 0x969f_3aba_8a46_af04,
-        events_hash: 0x9a6f_e7c5_e8b0_9a4d,
+        view_hash: 0xe01b_0d4c_7000_cea1,
+        events_hash: 0x68fc_1db8_d0d4_406f,
     },
     KitPin {
         kit: "kit07",

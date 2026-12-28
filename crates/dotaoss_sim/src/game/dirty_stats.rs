@@ -1,14 +1,20 @@
 //! Incremental settlement of the derived stats and their resource caps.
 
 use dotaoss_core::ModifierKind;
-use dotaoss_proto::{AbilityId, EffectId, Fixed, HeroId, HeroUpgrades, SlotId, UnitKind};
+use dotaoss_proto::{AbilityId, EffectId, Fixed, HeroId, HeroUpgrades, SlotId, Team, UnitKind};
 
 use crate::engine::SlotBits;
 
 use super::world::settle_summon_stats;
 use super::{
-    AbilityBook, Entity, Health, Index, Mana, Seat, Stats, StatsCx, Table, World, derive_stats,
+    AbilityBook, Entity, Health, Index, Mana, Seat, Stats, StatsCx, Table, Tier, World,
+    derive_stats,
 };
+
+/// Whether standing barracks armor the towers of `tier`: they do those of the last, by the Ancient.
+fn armored_by_barracks(tier: Tier) -> bool {
+    usize::from(tier.0) == dotaoss_core::TOWERS.len()
+}
 
 #[derive(Clone, Default)]
 pub struct DirtyStats {
@@ -30,6 +36,8 @@ pub struct DirtyStats {
     night: Option<bool>,
     wtf: bool,
     destroyed_towers: u16,
+    /// The barracks each side has standing, which armor its Tier 4 towers.
+    standing_barracks: [u8; 2],
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -66,9 +74,9 @@ fn health_passive(id: AbilityId) -> bool {
     )
 }
 
-// These passives read the pool before derivation rebases it. A rebase can
-// change the next result even after the pool's tracked writes were consumed.
-fn has_pre_rebase_pool_passive(book: &AbilityBook) -> bool {
+/// Whether a passive of `book` goes by the share of a pool its holder has left. A new maximum
+/// rebases the pool untracked, so [`derive_stats`] settles these by the pool it leaves.
+pub fn reads_pool_share(book: &AbilityBook) -> bool {
     book.slots.iter().any(|slot| {
         slot.level > 0 && (health_passive(slot.id) || slot.id == AbilityId::EQUILIBRIUM)
     })
@@ -191,12 +199,15 @@ impl World {
             || self.stats.get(entity).is_none()
             || self.linked_stat_inputs_changed(entity, &self.dirty_stats)
             || self.dynamic_stat_carriers().any(|unit| unit == entity)
-            || self
-                .abilities
-                .get(entity)
-                .is_some_and(has_pre_rebase_pool_passive)
+            || self.abilities.get(entity).is_some_and(reads_pool_share)
             || (self.dirty_stats.destroyed_towers != self.pugna.destroyed_towers
                 && self.abilities.get(entity).is_some_and(has_oblivion_savant))
+            || (self
+                .tier
+                .get(entity)
+                .copied()
+                .is_some_and(armored_by_barracks)
+                && self.dirty_stats.standing_barracks != self.standing_barracks())
             || self.transform_inputs_changed(entity, &self.dirty_stats)
     }
 
@@ -399,6 +410,29 @@ impl World {
                 }
             }
         }
+        let standing = self.standing_barracks();
+        if std::mem::replace(&mut dirty.standing_barracks, standing) != standing {
+            for (entity, _) in self
+                .tier
+                .iter()
+                .filter(|&(_, tier)| armored_by_barracks(*tier))
+            {
+                mark(&mut dirty.pending, entity.index());
+            }
+        }
+    }
+
+    fn standing_barracks(&self) -> [u8; 2] {
+        [Team::Radiant, Team::Dire].map(|side| {
+            let standing = self.rax.iter().filter(|&(barracks, _)| {
+                self.team.get(barracks) == Some(&side)
+                    && self
+                        .health
+                        .get(barracks)
+                        .is_some_and(|pool| pool.hp > Fixed::ZERO)
+            });
+            standing.count().try_into().unwrap_or(u8::MAX)
+        })
     }
 
     fn pool_inputs_changed(&self, entity: Entity) -> bool {
@@ -457,7 +491,7 @@ impl World {
             mark(active, entity.index());
         }
         for (entity, book) in self.abilities.iter() {
-            if has_pre_rebase_pool_passive(book) {
+            if reads_pool_share(book) {
                 mark(active, entity.index());
             }
         }

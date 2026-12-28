@@ -186,8 +186,6 @@ fn laser_talents_l15l_l25r_splash_scepter_shrink_ray_dispel_linkens_lotus_and_bk
 }
 
 #[test]
-#[ignore = "pv3 RED: two Shrink Rays take 18% of the whole instead of 9% twice: max HP live 1424, \
-            Rust 1410"]
 fn second_shrink_ray_takes_9_percent_of_what_the_first_left() {
     let (mut s, [tinker, pudge]) = TestServer::arena([
         Seat::rad(HeroId::TINKER)

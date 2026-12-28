@@ -265,9 +265,6 @@ impl World {
                 .unwrap_or(self.tick);
             let modifier = if let UseSpec::Bloodslinger(spec) = effect {
                 ModifierKind::BloodslingerDebuff {
-                    slow_min_pct: spec.slow_min_pct.clamp(0, 100) as u8,
-                    slow_max_pct: spec.slow_max_pct.clamp(0, 100) as u8,
-                    total_ticks: ticks.min(u32::from(u16::MAX)) as u16,
                     dps: spec.damage_per_second,
                     since,
                 }

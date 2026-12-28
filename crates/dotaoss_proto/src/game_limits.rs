@@ -26,7 +26,10 @@ pub const MAX_ABILITY_SLOTS: usize = 8;
 pub const MAX_HIDDEN_ABILITIES: usize = 32;
 /// Physical modifier storage is independent of the projected movement-controller rows.
 pub const MAX_MODIFIERS_PER_UNIT: usize = 128;
-pub const MAX_EFFECTS_PER_UNIT: usize = MAX_MODIFIERS_PER_UNIT + 2;
+/// Effects a unit shows and holds no modifier for: that of the push that moves it, and one of its
+/// seat, the Moon Shard it consumed. A boss, which has no seat, shows its journey instead.
+pub const MAX_PROJECTED_EFFECTS_PER_UNIT: usize = 2;
+pub const MAX_EFFECTS_PER_UNIT: usize = MAX_MODIFIERS_PER_UNIT + MAX_PROJECTED_EFFECTS_PER_UNIT;
 /// A barrier is worn through one modifier each, so no unit wears more of them than it holds.
 pub const MAX_BARRIERS_PER_UNIT: usize = MAX_MODIFIERS_PER_UNIT;
 pub const MAX_VIEW_UNITS: usize = 4_096;

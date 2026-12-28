@@ -34,7 +34,7 @@ pub(super) fn active_modifiers<'a>(
     let extras = if workshop {
         workshop_modifiers(state, unit)
     } else {
-        [None; 8]
+        [None; 7]
     };
     unit.effects
         .iter()
@@ -62,7 +62,7 @@ pub(super) fn active_modifiers<'a>(
         .chain(extras.into_iter().flatten())
 }
 
-fn workshop_modifiers(state: &State, unit: &UnitView) -> [Option<Modifier>; 8] {
+fn workshop_modifiers(state: &State, unit: &UnitView) -> [Option<Modifier>; 7] {
     let player = state.player(unit.id);
     let upgrades = player
         .and_then(|player| player.upgrades)
@@ -116,10 +116,6 @@ fn workshop_modifiers(state: &State, unit: &UnitView) -> [Option<Modifier>; 8] {
             .then_some(Modifier::from_state("modifier_invulnerable", None)),
         (unit.statuses.bits & StatusFlags::INVISIBLE != 0)
             .then_some(Modifier::from_state("modifier_invisible", None)),
-        upgrades.moon_shard.then_some(Modifier::from_state(
-            "modifier_item_moon_shard_consumed",
-            None,
-        )),
         if upgrades.scepter_blessing {
             Some(Modifier::from_state(
                 "modifier_item_ultimate_scepter_consumed",

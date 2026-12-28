@@ -309,7 +309,6 @@ fn bloodslinger_mid_tp_scroll_order_is_dropped_and_tp_completes() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Bloodslinger slow scales down on impact under Status Resistance because fold divides remaining ticks by unscaled 5s total (live Enrage 50% SR: ~222 MS; dotaoss: ~243 MS)"]
 fn bloodslinger_slow_starts_at_full_30_pct_under_status_resistance() {
     let (mut s, [lion, ursa]) = duel(
         Seat::rad(Hero::LION).item("item_bloodslinger"),
@@ -332,7 +331,7 @@ fn bloodslinger_slow_starts_at_full_30_pct_under_status_resistance() {
     ));
 
     // Wait out debuff, cast Enrage (50% Status Resistance, 0% Slow Resistance -> 2.5s duration),
-    // and throw Bloodslinger again: live starts at full -30% (~218..228 MS), dotaoss at -22% (~243 MS).
+    // and throw Bloodslinger again: it starts at full -30% (~218..228 MS), not at -22% (~243 MS).
     s.advance(5.5.s());
     s.hero(lion).refresh_hero(true, true);
     s.hero(ursa).cast(Ab::URSA_ENRAGE).until_cast();

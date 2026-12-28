@@ -905,9 +905,6 @@ macro_rules! with_modifier_kinds {
             124 =>
             /// Bloodslinger impact debuff: periodic magical damage and decaying movement slow.
             BloodslingerDebuff {
-                slow_min_pct: u8,
-                slow_max_pct: u8,
-                total_ticks: u16,
                 dps: i32,
                 since: u32,
             },

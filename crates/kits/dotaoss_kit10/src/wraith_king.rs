@@ -396,8 +396,8 @@ impl World {
         }
     }
 
-    /// Vampiric Spirit lifesteal percentage for `wk` (`0` when unlearned). Break leaves it.
-    pub fn vampiric_spirit_lifesteal_pct(&self, wk: Entity) -> i32 {
+    /// Vampiric Spirit's lifesteal for `wk` in basis points (`0` when unlearned). Break leaves it.
+    pub fn vampiric_spirit_lifesteal_bp(&self, wk: Entity) -> i32 {
         if !self.passive_active(wk, Ab::VAMPIRIC_SPIRIT)
             || self.carried_level(wk, Ab::VAMPIRIC_SPIRIT) == 0
         {
@@ -406,7 +406,7 @@ impl World {
         let val = VAMPIRIC_SPIRIT_V.vampiric_aura.value;
         let base = self.talented(wk, val, 0);
         let hero_lvl = i32::from(self.level.get(wk).map_or(1, |Level(l)| *l));
-        (base.0 + 500 * hero_lvl) / 1000
+        (base.0 + 500 * hero_lvl) / 10
     }
 
     /// Heals Wraith King via Vampiric Spirit lifesteal when his Mortal Strike Shard curse deals damage,
@@ -460,15 +460,18 @@ impl World {
                 && let Some(wk) = blow.source
                 && self.alive(wk)
             {
-                let ls_pct = self.vampiric_spirit_lifesteal_pct(wk);
-                if ls_pct > 0 {
+                let lifesteal_bp = self.vampiric_spirit_lifesteal_bp(wk);
+                if lifesteal_bp > 0 {
                     let creep_pct = if self.kind.get(blow.target) == Some(&UnitKind::Hero) {
                         100
                     } else {
                         rules::LIFESTEAL_CREEP_PCT
                     };
                     let heal_amt = dotaoss_core::Damage::fixed(blow.health_lost)
-                        .ratio(i64::from(ls_pct) * i64::from(creep_pct), 10_000)
+                        .ratio(
+                            i64::from(lifesteal_bp) * i64::from(creep_pct),
+                            i64::from(rules::NOMINAL_BP) * 100,
+                        )
                         .health();
                     if heal_amt > Fixed::ZERO {
                         let healed = dotaoss_sim::game::systems::restoration::heal_from(

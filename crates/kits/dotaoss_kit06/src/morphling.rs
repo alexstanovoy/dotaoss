@@ -5,8 +5,8 @@ use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::systems::morphling::{MAX_MORPH_ECHOES, lay_morph_form, own_mod};
 use dotaoss_sim::game::{
     AbilityBook, AbilityState, AdaptiveStrike, CastCx, CastResult, HudSlots, MAX_ADAPTIVE_STRIKES,
-    MAX_MORPHLINGS, MAX_WAVEFORMS, MorphEcho, MorphForm, ShiftedPoints, SlotProvenance,
-    StatOverlay, WENT_OFF, Waveform, World, in_batch, plain,
+    MAX_MORPHLINGS, MAX_WAVEFORMS, MorphEcho, MorphForm, ShiftedPoints, SlotProvenance, WENT_OFF,
+    Waveform, World, plain,
 };
 
 #[dotaoss_derive::kit(MorphlingKit)]
@@ -206,6 +206,7 @@ impl World {
         };
         let base_range = Fixed::from_int(def.0.attack_range);
         let base_move_speed = Fixed::from_int(def.0.move_speed);
+        let born_with = def.0.innate;
         self.revert_morph(caster);
         // A form the match has no room to remember could never be reverted: refuse it before
         // the book or the HUD changes.
@@ -225,6 +226,20 @@ impl World {
         for (state, _) in &copied {
             if let Some(saved) = self.morphling.remembered_charges(caster, state.id) {
                 self.restore_charge_history(caster, state.id, saved);
+            }
+        }
+        // What the hero wears from birth is its innate's, and goes with it ([`World::on_ability_lost`]):
+        // without that in the form, nothing would take it off again.
+        if let Some(innate) = self.hero_innate(uc.target)
+            && self.abilities.get(caster).is_some_and(|book| {
+                let held = book.slots.iter().position(|held| held.id == innate);
+                held.is_some_and(|at| {
+                    matches!(book.provenance(at), SlotProvenance::MorphedOverlay { .. })
+                })
+            })
+        {
+            for &kind in born_with {
+                self.apply_ability_mod(caster, kind, Some(caster), innate, None);
             }
         }
         self.adopt_kez_stance(caster, uc.target);
@@ -540,40 +555,5 @@ impl World {
         for held in remembered.into_iter().flatten() {
             self.morphling.remember_charges(held);
         }
-    }
-}
-
-#[dotaoss_derive::kit(MorphlingKit3)]
-impl World {
-    /// Ebb and Flow's [`StatOverlay`]s for the units of `only` (sorted; every unit when `None`):
-    /// shares of Morphling's current Agility become attack range and movement speed, and of his
-    /// current Strength cast range and slow resistance. Break suppresses it; a Morph keeps it,
-    /// as it keeps his body.
-    pub fn gather_ebb_and_flow(
-        &mut self,
-        only: Option<&[Entity]>,
-        overlays: &mut Vec<(Entity, StatOverlay)>,
-    ) {
-        use dotaoss_sim::game::carriers::Carrier;
-        let holders = self.snapshot_carrier(Carrier::Ability(Ab::EBB_AND_FLOW), false);
-        for &unit in holders.iter().filter(|&&unit| in_batch(only, unit)) {
-            let broken = self
-                .modifiers
-                .get(unit)
-                .is_some_and(dotaoss_sim::game::has_break);
-            if broken || self.carried_level(unit, Ab::EBB_AND_FLOW) == 0 {
-                continue;
-            }
-            let data = &d::MORPHLING_EBB_AND_FLOW_V;
-            let share = |value: &Lv| value.first().int();
-            let overlay = StatOverlay::EbbAndFlow {
-                range: share(&data.attack_range_per_agi),
-                speed: share(&data.move_speed_per_agi),
-                cast: share(&data.cast_range_per_str),
-                resist: share(&data.slow_resist_per_str),
-            };
-            overlays.push((unit, overlay));
-        }
-        self.recycle_entity_snapshot(holders);
     }
 }

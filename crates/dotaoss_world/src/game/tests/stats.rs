@@ -618,18 +618,7 @@ fn countdowns_invalidate_each_decaying_stat_modifier() {
             90,
             1,
         ),
-        (
-            BloodslingerDebuff {
-                slow_min_pct: 0,
-                slow_max_pct: 60,
-                total_ticks: 6,
-                dps: 0,
-                since: 0,
-            }
-            .into(),
-            6,
-            3,
-        ),
+        (BloodslingerDebuff { dps: 0, since: 0 }.into(), 6, 3),
         (
             ViperStrike {
                 dps: 0,
@@ -925,7 +914,6 @@ fn plain_creep(world: &mut crate::game::World) -> crate::game::Entity {
 /// moves his health along with it, and the stats settled with that change have to go by the health
 /// he has then: settling the same world once more must change nothing.
 #[test]
-#[ignore = "pv3 RED: with a new maximum of health Berserker's Blood is settled by the health from before it, and mends a tick at a rate that a second settlement of the same world corrects"]
 fn a_new_maximum_settles_the_regeneration_of_berserkers_blood_at_once() {
     use super::support::{HeroTestFixture, give_item};
     use dotaoss_proto::HeroId;

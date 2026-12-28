@@ -2487,7 +2487,7 @@ impl World {
         let Some(stats) = self.stats.get(by).copied() else {
             return;
         };
-        if stats.lifesteal_pct <= 0 {
+        if stats.lifesteal_bp <= 0 {
             return;
         }
         let Some(creep_pct) = self.attack_lifesteal_factor(by, on, dealt.ceil()) else {
@@ -2497,8 +2497,8 @@ impl World {
             by,
             dealt
                 .ratio(
-                    i64::from(stats.lifesteal_pct) * i64::from(creep_pct),
-                    10_000,
+                    i64::from(stats.lifesteal_bp) * i64::from(creep_pct),
+                    i64::from(rules::NOMINAL_BP) * 100,
                 )
                 .health(),
             &self.stats,
