@@ -81,6 +81,28 @@ fn spawn_player(
     })
 }
 
+/// Connects a spectator and waits for `Welcome` so it observes tick 1 before any player starts the match.
+fn connect_watcher(address: &str) -> Link {
+    let mut watcher = Link::connect(address, crate::common::IO_GUARD).expect("a connection");
+    watcher
+        .send(&dotaoss_proto::ClientMsg::hello(
+            dotaoss_proto::Role::Spectator,
+            "looker",
+            None,
+        ))
+        .expect("hello");
+    loop {
+        if let dotaoss_proto::ServerMsg::Welcome { slot, .. } = watcher
+            .recv()
+            .expect("watcher greet")
+            .expect("watcher open")
+        {
+            assert_eq!(slot, None);
+            return watcher;
+        }
+    }
+}
+
 #[test]
 fn a_practice_match_has_waves_on_all_three_lanes_and_stocked_camps() {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
@@ -91,6 +113,7 @@ fn a_practice_match_has_waves_on_all_three_lanes_and_stocked_camps() {
     let server = thread::spawn(move || run(listener, options));
     let map = dotaoss_core::map_of(MapId(0));
 
+    let mut watcher = connect_watcher(&address);
     let done = Arc::new(AtomicBool::new(false));
     let player = spawn_player(
         address.clone(),
@@ -98,15 +121,6 @@ fn a_practice_match_has_waves_on_all_three_lanes_and_stocked_camps() {
         None,
         Arc::clone(&done),
     );
-
-    let mut watcher = Link::connect(&address, crate::common::IO_GUARD).expect("a connection");
-    watcher
-        .send(&dotaoss_proto::ClientMsg::hello(
-            dotaoss_proto::Role::Spectator,
-            "looker",
-            None,
-        ))
-        .expect("hello");
     let mut lanes = [0usize; 3];
     let mut neutrals = 0usize;
     while let Ok(Some(msg)) = watcher.recv() {
@@ -178,6 +192,7 @@ fn pudge_can_be_picked_and_walks_in_a_practice_match() {
         dotaoss_core::hero_start_pos(dotaoss_core::map_of(MapId(0)), dotaoss_proto::Team::Radiant);
     // East across the plaza, away from the cliffs west and north of the start.
     let goal = start + Vec2::from_ints(400, -100);
+    let mut watcher = connect_watcher(&address);
     let done = Arc::new(AtomicBool::new(false));
     let player = spawn_player(
         address.clone(),
@@ -185,15 +200,6 @@ fn pudge_can_be_picked_and_walks_in_a_practice_match() {
         Some(goal),
         Arc::clone(&done),
     );
-
-    let mut watcher = Link::connect(&address, crate::common::IO_GUARD).expect("a connection");
-    watcher
-        .send(&dotaoss_proto::ClientMsg::hello(
-            dotaoss_proto::Role::Spectator,
-            "looker",
-            None,
-        ))
-        .expect("hello");
     let mut seated = None;
     let mut first = None;
     let mut moved = 0;

@@ -569,11 +569,15 @@ fn multi_client_tcp_ws_bad_network_stress() {
 
     let async_line = Line::to(tcp_addr);
     let async_addr = async_line.address;
-    let async_peer = thread::spawn(move || spectate_compressed(async_addr));
+    let (async_ready_tx, async_ready) = mpsc::channel();
+    let async_peer = thread::spawn(move || spectate_compressed(async_addr, async_ready_tx));
     let mut backlogged = BackloggedSpectator::join(ws_addr);
     let mut slow = SlowSpectator::join(tcp_addr);
     // No time passes here, so the server cannot be waiting for the refused peer's linger to run out.
     flood_after_a_refusal(tcp_addr);
+    async_ready
+        .recv_timeout(WAIT)
+        .expect("async spectator greeted and enabled compression");
 
     // The match waits for the silent seat until its idle timeout.
     let since = time.now();
@@ -604,9 +608,9 @@ fn multi_client_tcp_ws_bad_network_stress() {
     assert!(server.join().expect("server thread").is_ok());
 }
 
-/// Spectates over a [`dotaoss_client_sdk::AsyncLink`] with `ClientMsg::Compress(Codec::Deflate)` for ten ticks.
+/// Spectates over a [`dotaoss_client_sdk::AsyncLink`] with deflate compression for ten ticks.
 #[cfg(feature = "websocket")]
-fn spectate_compressed(address: SocketAddr) {
+fn spectate_compressed(address: SocketAddr, ready: mpsc::Sender<()>) {
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_io()
         .enable_time()
@@ -621,10 +625,25 @@ fn spectate_compressed(address: SocketAddr) {
             .await
             .expect("AsyncLink greet");
         assert_eq!(lobby.slot, None);
-        link.send(&ClientMsg::Compress(dotaoss_proto::Codec::Deflate))
+        // Confirm the server has processed Hello and Greet's Deflate request before held time advances.
+        link.send(&ClientMsg::Probe { id: 1 })
             .await
-            .expect("send compress");
+            .expect("send probe");
         let mut spectate_ticks = 0u32;
+        loop {
+            match link.recv().await.expect("AsyncLink recv") {
+                Some(ServerMsg::Echo { id: 1 }) => break,
+                Some(ServerMsg::Spectate(_)) => spectate_ticks += 1,
+                Some(ServerMsg::Compressed(_)) => {
+                    panic!("AsyncLink must unpack ServerMsg::Compressed transparently")
+                }
+                Some(_) => {}
+                None => panic!("AsyncLink closed before Probe Echo"),
+            }
+        }
+        ready
+            .send(())
+            .expect("notify test that async spectator is ready");
         while spectate_ticks < 10 {
             match link.recv().await.expect("AsyncLink recv") {
                 Some(ServerMsg::Spectate(_)) => spectate_ticks += 1,
