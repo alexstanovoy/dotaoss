@@ -148,8 +148,6 @@ pub struct AbilityHolder {
     upgrades: dotaoss_proto::HeroUpgrades,
     /// Whether ability points are its to spend.
     learns: bool,
-    /// Whether it is in Elder Dragon Form, which lengthens its casts.
-    elder_dragon: bool,
 }
 
 impl World {
@@ -546,7 +544,6 @@ impl World {
             level,
             upgrades,
             learns: self.may_learn_directly(entity),
-            elder_dragon: self.has_elder_dragon_form(entity),
         }
     }
 
@@ -628,69 +625,23 @@ impl World {
                 } else {
                     self.ability_mana_cost(entity, ability.id, ability.level)
                 },
-                range: Some(dotaoss_core::ability_range(ability.id, upgrades)),
+                range: Some(self.reach_of(
+                    entity,
+                    self.ability_cast_range(entity, ability.id, ability.level, false),
+                )),
                 learnable: false,
                 enabled: def.is_some_and(|_| !never_cast && self.ability_enabled(entity, *ability)),
                 charges,
                 charge_restore,
             }),
         };
-        if holder.elder_dragon
-            || matches!(
-                ability.id,
-                AbilityId::ARCANE_ORB
-                    | AbilityId::DRAGON_TAIL
-                    | AbilityId::FIREBALL
-                    | AbilityId::ENFEEBLE
-                    | AbilityId::BRAIN_SAP
-                    | AbilityId::NIGHTMARE
-                    | AbilityId::FIENDS_GRIP
-                    | AbilityId::SPECTRAL_DAGGER
-                    | AbilityId::SHADOW_STEP
-                    | AbilityId::REALITY
-            )
-        {
-            view.set_range(Some(self.ability_cast_range(
-                entity,
-                ability.id,
-                ability.level,
-                false,
-            )));
-        }
         self.project_familiar_command(entity, &mut view);
-        let edda_extended = ability.level == 5 && book.edda_level(ability.id) != 0;
-        self.project_cast_range(entity, ability, &mut view, edda_extended);
         let levels = self.scepter_ability_levels(entity, ability.id);
         if levels > 0 {
             view.level = Some(ability.level + levels);
             view.max_level += levels;
         }
         view
-    }
-
-    fn project_cast_range(
-        &self,
-        entity: Entity,
-        ability: &crate::game::AbilityState,
-        view: &mut AbilityView,
-        edda_extended: bool,
-    ) {
-        if let Some(range) = self.ad_cast_range_override(ability.id) {
-            view.set_range(Some(range));
-        } else if ability.id == AbilityId::DEAD_SHOT
-            || edda_extended
-            || (dotaoss_core::NeutralAbility::of(ability.id).is_some()
-                && dotaoss_core::ability_def(ability.id).is_some_and(|def| {
-                    matches!(def.cast_range, dotaoss_core::CastRange::Levels(_))
-                }))
-        {
-            view.set_range(Some(self.ability_cast_range(
-                entity,
-                ability.id,
-                ability.level,
-                false,
-            )));
-        }
     }
 
     /// Notes the bar this tick's views show of every book laid out on the fly

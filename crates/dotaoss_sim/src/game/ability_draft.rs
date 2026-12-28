@@ -1406,11 +1406,6 @@ impl World {
         .then_some(false)
     }
 
-    pub fn ad_cast_range_override(&self, ability: AbilityId) -> Option<i32> {
-        (self.drafted_kits.enabled && ability == AbilityId::POOF)
-            .then_some(dotaoss_core::AD_POOF_RANGE)
-    }
-
     pub const fn ad_contextual_hud_pair(parent: AbilityId, action: AbilityId) -> bool {
         parent.0 == AbilityId::GOBBLE_UP.0 && action.0 == AbilityId::SPIT_CREEP.0
     }

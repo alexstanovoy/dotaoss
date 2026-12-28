@@ -1508,3 +1508,77 @@ fn damage_range_splits_enfeebled_hero_bare_and_with_divine_rapier() {
         s.assert_all_replay_parity_since(mark);
     }
 }
+
+#[test]
+fn reach_is_one_number() {
+    // Projected OwnAbilityView.range must equal effective cast reach across Aether Lens,
+    // Bane Enfeeble, Aghanim's Scepter, and cast-range talents (individually and combined).
+
+    // 1. Crystal Maiden Frostbite: base 600 -> talent (+100 = 700) -> + Aether Lens (+200 = 900)
+    //    -> under Bane Enfeeble (-30% = 630). Verify cast walks when target is outside projected
+    //    range and casts from place when target stands within projected range.
+    {
+        let (mut s, [cm, bane]) = TestServer::arena([
+            Seat::rad(HeroId::CRYSTAL_MAIDEN)
+                .level(20)
+                .learn(Ab::FROSTBITE, 4),
+            Seat::dire(HeroId::BANE)
+                .east(850)
+                .level(7)
+                .learn(Ab::ENFEEBLE, 4),
+        ])
+        .passive()
+        .build();
+        s.advance(100.ms());
+        assert_eq!(s.view(cm).ability(Ab::FROSTBITE).range(), Some(600));
+
+        s.hero(cm)
+            .talent("special_bonus_unique_crystal_maiden_frostbite_castrange");
+        s.advance(100.ms());
+        assert_eq!(s.view(cm).ability(Ab::FROSTBITE).range(), Some(700));
+
+        s.hero(cm).item(ItemId::AETHER_LENS);
+        s.advance(100.ms());
+        assert_eq!(s.view(cm).ability(Ab::FROSTBITE).range(), Some(900));
+
+        // Bane stands 850u away (< 900u): Frostbite casts from ARENA_WEST without walking.
+        s.hero(cm).cast_on(Ab::FROSTBITE, bane).until_cast();
+        assert_eq!(s.view(cm).pos, ARENA_WEST);
+
+        // Apply Enfeeble (-30% cast range: 900 * 70 / 100 = 630).
+        s.hero(cm).refresh_hero(true, true);
+        s.hero(bane).cast_on(Ab::ENFEEBLE, cm).until_cast();
+        s.advance(100.ms());
+        assert_eq!(s.view(cm).ability(Ab::FROSTBITE).range(), Some(630));
+
+        // Now 850u exceeds projected 630u: Frostbite must walk east to enter range.
+        s.hero(cm).cast_on(Ab::FROSTBITE, bane).until_cast();
+        assert!(
+            s.view(cm).pos.x > ARENA_WEST.x + Fixed::from_int(100),
+            "Enfeebled Crystal Maiden must walk when target exceeds projected 630u reach: {:?}",
+            s.view(cm).pos
+        );
+    }
+
+    // 2. Shadow Shaman Shackles: base 450 -> Scepter (+150 = 600) -> + Aether Lens (+200 = 800).
+    {
+        let (mut s, [shaman, _foe]) = TestServer::arena([
+            Seat::rad(HeroId::SHADOW_SHAMAN)
+                .level(18)
+                .learn(Ab::SHACKLES, 4),
+            Seat::dire(HeroId::AXE).east(600),
+        ])
+        .passive()
+        .build();
+        s.advance(100.ms());
+        assert_eq!(s.view(shaman).ability(Ab::SHACKLES).range(), Some(450));
+
+        s.hero(shaman).item(item("item_ultimate_scepter"));
+        s.advance(100.ms());
+        assert_eq!(s.view(shaman).ability(Ab::SHACKLES).range(), Some(600));
+
+        s.hero(shaman).item(ItemId::AETHER_LENS);
+        s.advance(100.ms());
+        assert_eq!(s.view(shaman).ability(Ab::SHACKLES).range(), Some(800));
+    }
+}
