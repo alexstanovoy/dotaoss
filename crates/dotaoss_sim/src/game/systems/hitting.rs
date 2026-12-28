@@ -10,7 +10,7 @@ use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Team, Uni
 use crate::game::{
     CastOrigin, Category, Entity, Fear, Health, Hit, HitEffect, Illusion, Inventory, MatchRng,
     Modifier, Modifiers, PrdBank, PseudoRandom, Purpose, RiderKind, Riders, Stats, Table,
-    Transform, World, wire_id,
+    Transform, World, soak_capacity, wire_id,
 };
 
 use super::clinkz::ArmorShred;
@@ -3903,13 +3903,6 @@ fn absorb_item_barrier(
     {
         *ticks_left = crate::game::OptTicks::some(0);
     }
-    absorbed
-}
-
-pub fn soak_capacity(remaining: &mut i32, fraction: &mut u16, taken: Damage) -> Damage {
-    let capacity = Modifier::damage_amount(*remaining, *fraction);
-    let absorbed = taken.min(capacity);
-    (*remaining, *fraction) = Modifier::split_damage_amount(capacity.subtract(absorbed));
     absorbed
 }
 

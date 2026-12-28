@@ -3,12 +3,13 @@
 
 use std::num::NonZeroU32;
 
+use dotaoss_core::heroes::ember_spirit::data::EMBER_SPIRIT_FLAME_GUARD_V;
 use dotaoss_core::{
-    BarrierKind, Buff, ClockStep, DeltaModifier, DispelClass, ImmunityPolicy, ItemModifier,
-    ModifierKind, NeutralAbility, Rhythm, StackPolicy, StatDelta, TickSchedule, item_def, rules,
-    spell_effect,
+    BarrierKind, Buff, ClockStep, Damage, DeltaModifier, DispelClass, ImmunityPolicy, ItemModifier,
+    ModifierKind, NeutralAbility, Rhythm, Soaked, StackPolicy, StatDelta, TickSchedule, item_def,
+    rules, spell_effect,
 };
-use dotaoss_proto::{AbilityId, Fixed, Inflictor, Team, Ticks};
+use dotaoss_proto::{AbilityId, BarrierView, DamageKind, EffectId, Fixed, Inflictor, Team, Ticks};
 
 use crate::engine::{Entity, Table};
 use crate::engine::{Specimen, StateHash};
@@ -90,6 +91,8 @@ pub enum ModifierRuntime {
     ManaRoom(Fixed),
     /// Strength it gives beyond the tenths its stat change holds.
     Strength(Fixed),
+    /// Shared or out-of-modifier barrier pool backing this modifier (`BarrierStore::Pool`).
+    BarrierPool(PoolId),
 }
 
 impl crate::engine::StateHash for ModifierRuntime {
@@ -140,6 +143,10 @@ impl crate::engine::StateHash for ModifierRuntime {
             Self::Strength(points) => {
                 fnv.u8(11);
                 points.state_hash(fnv);
+            }
+            Self::BarrierPool(id) => {
+                fnv.u8(12);
+                id.state_hash(fnv);
             }
         }
     }
@@ -504,6 +511,34 @@ impl ModifierExtra {
         buff: None,
         delta: None,
     };
+
+    /// Where this modifier's barrier capacity is stored (`Held` inline or in a `BarrierPool`).
+    #[inline]
+    pub fn barrier_store(&self) -> BarrierStore {
+        match self.runtime {
+            Some(ModifierRuntime::BarrierPool(id)) => BarrierStore::Pool(id),
+            _ => BarrierStore::Held,
+        }
+    }
+
+    #[inline]
+    pub fn set_barrier_store(&mut self, store: BarrierStore) {
+        match store {
+            BarrierStore::Held => {
+                if matches!(self.runtime, Some(ModifierRuntime::BarrierPool(_))) {
+                    self.runtime = None;
+                }
+            }
+            BarrierStore::Pool(id) => {
+                debug_assert!(
+                    self.runtime.is_none()
+                        || matches!(self.runtime, Some(ModifierRuntime::BarrierPool(_))),
+                    "pool-backed barrier modifier cannot overwrite unrelated ModifierRuntime"
+                );
+                self.runtime = Some(ModifierRuntime::BarrierPool(id));
+            }
+        }
+    }
 }
 
 /// Input for the few modifier builders that supply cold state.
@@ -554,7 +589,15 @@ impl ModifierWithExtra {
         if extra.barrier_maximum == 0 {
             extra.barrier_maximum = self.extra.barrier_maximum;
         }
+        if extra.runtime.is_none() {
+            extra.runtime = self.extra.runtime;
+        }
         self.extra = extra;
+        self
+    }
+
+    pub fn with_barrier_store(mut self, store: BarrierStore) -> Self {
+        self.extra.set_barrier_store(store);
         self
     }
 
@@ -1022,9 +1065,8 @@ impl Modifier {
         }
     }
 
-    /// The damage barrier this modifier is and the whole points it still soaks, for every
-    /// kind that [`spend_barrier`](crate::game::systems) takes damage into. Barriers kept in
-    /// a ledger of their own (Marci's) are the world's to read.
+    /// The damage barrier this modifier holds directly and the whole points it still soaks.
+    /// Pool-backed barriers are read through [`ModifierTable::barriers`].
     pub fn barrier(&self) -> Option<(BarrierKind, i32)> {
         kind_barrier(self.kind)
     }
@@ -2159,15 +2201,236 @@ impl<T> PayloadSlab<T> {
     }
 }
 
-/// A world's modifier rows and the payloads indexed by their compact slots.
+/// Identifier of a [`BarrierPool`] owned by [`ModifierTable`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(transparent)]
+pub struct PoolId(pub NonZeroU32);
+
+impl StateHash for PoolId {
+    fn state_hash(&self, fnv: &mut crate::engine::Fnv) {
+        self.0.get().state_hash(fnv);
+    }
+}
+
+#[cfg(any(test, feature = "testing"))]
+impl Specimen for PoolId {
+    fn low() -> Self {
+        Self(NonZeroU32::MIN)
+    }
+
+    fn high() -> Self {
+        Self(NonZeroU32::MAX)
+    }
+}
+
+/// Shared or standalone damage barrier pool stored alongside [`ModifierTable`].
+///
+/// Used for barriers shared across two bearers (e.g. Marci Bodyguard), barriers whose
+/// modifier persists past shield break (e.g. Bex Howling Mass), and artifact barriers
+/// without a modifier row (e.g. Safety Bubble).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash)]
+pub struct BarrierPool {
+    pub bearers: [Option<Entity>; 2],
+    pub remaining: Fixed,
+    pub capacity: Fixed,
+}
+
+/// Where the remaining capacity of a barrier-bearing modifier lives.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BarrierStore {
+    #[default]
+    Held,
+    Pool(PoolId),
+}
+
+impl BarrierStore {
+    #[inline]
+    pub fn pool_id(self) -> Option<PoolId> {
+        match self {
+            Self::Held => None,
+            Self::Pool(id) => Some(id),
+        }
+    }
+}
+
+/// Barrier consumption priority tier: typed barriers drain before universal barriers,
+/// preserving modifier application order within each tier.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BarrierTier {
+    Magical,
+    Physical,
+    All,
+}
+
+pub const fn barrier_tier(kind: BarrierKind) -> BarrierTier {
+    match kind {
+        BarrierKind::Magical => BarrierTier::Magical,
+        BarrierKind::Physical | BarrierKind::PhysicalAttack => BarrierTier::Physical,
+        BarrierKind::All => BarrierTier::All,
+    }
+}
+
+fn proto_barrier_kind(kind: BarrierKind) -> dotaoss_proto::BarrierKind {
+    match kind {
+        BarrierKind::Physical | BarrierKind::PhysicalAttack => dotaoss_proto::BarrierKind::Physical,
+        BarrierKind::Magical => dotaoss_proto::BarrierKind::Magical,
+        BarrierKind::All => dotaoss_proto::BarrierKind::All,
+    }
+}
+
+fn barrier_kind_tag(kind: BarrierKind) -> u8 {
+    match kind {
+        BarrierKind::Physical => 0,
+        BarrierKind::PhysicalAttack => 1,
+        BarrierKind::Magical => 2,
+        BarrierKind::All => 3,
+    }
+}
+
+/// How a unit's barriers are spent. Shattering takes points of capacity directly.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BarrierSpend {
+    Hit {
+        target: Entity,
+        kind: DamageKind,
+        attack: bool,
+        reflected: bool,
+        hostile: bool,
+        illusion_bp: i32,
+    },
+    Shatter(Entity),
+}
+
+impl BarrierSpend {
+    pub fn target(self) -> Entity {
+        match self {
+            Self::Hit { target, .. } => target,
+            Self::Shatter(target) => target,
+        }
+    }
+
+    pub fn accepts_tier(self, tier: BarrierTier) -> bool {
+        match self {
+            Self::Shatter(_) => true,
+            Self::Hit { kind, .. } => matches!(
+                (tier, kind),
+                (BarrierTier::Physical, DamageKind::Physical)
+                    | (BarrierTier::Magical, DamageKind::Magical)
+                    | (BarrierTier::All, _)
+            ),
+        }
+    }
+
+    pub fn accepts_kind(self, barrier: BarrierKind) -> bool {
+        match self {
+            Self::Shatter(_) => true,
+            Self::Hit { kind, attack, .. } => match (barrier, kind) {
+                (BarrierKind::All, _)
+                | (BarrierKind::Physical, DamageKind::Physical)
+                | (BarrierKind::Magical, DamageKind::Magical) => true,
+                (BarrierKind::PhysicalAttack, DamageKind::Physical) => attack,
+                _ => false,
+            },
+        }
+    }
+}
+
+/// Side-effect event emitted while spending modifier-backed barriers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BarrierEvent {
+    SpentBubble(Entity),
+    BarrierAbsorbed {
+        target: Entity,
+        effect: EffectId,
+        absorbed: Damage,
+        reflected: bool,
+        depleted: bool,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct BarrierPoolEntry {
+    id: PoolId,
+    pool: BarrierPool,
+    kind: BarrierKind,
+    standalone_inflictor: Option<Inflictor>,
+    hostile_only: bool,
+    post_illusion: bool,
+    attached: u16,
+}
+
+impl BarrierPoolEntry {
+    fn has_bearer(&self, entity: Entity) -> bool {
+        self.pool.bearers[0] == Some(entity) || self.pool.bearers[1] == Some(entity)
+    }
+
+    fn detach_bearer(&mut self, entity: Entity) {
+        for slot in &mut self.pool.bearers {
+            if *slot == Some(entity) {
+                *slot = None;
+            }
+        }
+    }
+}
+
+pub fn soak_capacity(remaining: &mut i32, fraction: &mut u16, taken: Damage) -> Damage {
+    let capacity = Modifier::damage_amount(*remaining, *fraction);
+    let absorbed = taken.min(capacity);
+    (*remaining, *fraction) = Modifier::split_damage_amount(capacity.subtract(absorbed));
+    absorbed
+}
+
+fn absorb_capacity_barrier(
+    taken: Damage,
+    effect: EffectId,
+    (remaining, fraction): (&mut i32, &mut u16),
+    ticks_left: &mut OptTicks,
+) -> Damage {
+    let absorbed = soak_capacity(remaining, fraction, taken);
+    if *remaining == 0 && !barrier_refills(effect) {
+        *ticks_left = OptTicks::some(0);
+    }
+    if effect == EffectId::REFRACTION_ABSORB {
+        taken
+    } else {
+        absorbed
+    }
+}
+
+fn absorb_item_barrier(
+    taken: Damage,
+    kind: DamageKind,
+    item: dotaoss_proto::ItemId,
+    index: u8,
+    (amount, fraction): (&mut i32, &mut u16),
+    ticks_left: &mut OptTicks,
+) -> Damage {
+    let Some(template) = item_def(item).and_then(|def| def.modifiers.get(usize::from(index)))
+    else {
+        return Damage::ZERO;
+    };
+    if !template.barrier.is_some_and(|barrier| barrier.kind == kind) {
+        return Damage::ZERO;
+    }
+    let absorbed = soak_capacity(amount, fraction, taken);
+    if *amount == 0 && template.buff == Buff::EMPTY && template.ranged_buff.is_none() {
+        *ticks_left = OptTicks::some(0);
+    }
+    absorbed
+}
+
+/// A world's modifier rows, compact payload slabs, and unified barrier pools.
 #[derive(Clone)]
 pub struct ModifierTable {
     pub rows: Table<Modifiers>,
     pub extras: PayloadSlab<ModifierExtra>,
     pub buffs: PayloadSlab<Buff>,
     pub deltas: PayloadSlab<StatDelta>,
+    pools: Vec<BarrierPoolEntry>,
     /// Monotonic creation-time instance counter for [`Modifier::instance_id`] (projection-only).
     next_instance_id: u32,
+    /// Monotonic non-zero pool identifier counter.
+    next_pool_id: u32,
 }
 
 impl std::ops::Deref for ModifierTable {
@@ -2185,7 +2448,9 @@ impl ModifierTable {
             extras: PayloadSlab::default(),
             buffs: PayloadSlab::default(),
             deltas: PayloadSlab::default(),
+            pools: Vec::new(),
             next_instance_id: 0,
+            next_pool_id: 0,
         }
     }
 
@@ -2230,11 +2495,556 @@ impl ModifierTable {
     }
 
     pub fn remove(&mut self, target: Entity) -> Option<Modifiers> {
-        let mut row = self.rows.remove(target)?;
-        for held in &mut row.0 {
-            self.release(held);
+        self.pools
+            .retain(|entry| !(entry.standalone_inflictor.is_some() && entry.has_bearer(target)));
+        let removed = self.rows.remove(target);
+        if let Some(mut row) = removed {
+            for held in &mut row.0 {
+                self.release(held);
+            }
+            for entry in &mut self.pools {
+                entry.detach_bearer(target);
+            }
+            Some(row)
+        } else {
+            for entry in &mut self.pools {
+                entry.detach_bearer(target);
+            }
+            None
         }
-        Some(row)
+    }
+
+    fn alloc_pool_id(&mut self) -> PoolId {
+        loop {
+            self.next_pool_id = self.next_pool_id.wrapping_add(1);
+            if let Some(id) = NonZeroU32::new(self.next_pool_id).map(PoolId)
+                && !self.pools.iter().any(|entry| entry.id == id)
+            {
+                return id;
+            }
+        }
+    }
+
+    fn enforce_pool_cap(&mut self) {
+        while self.pools.len() >= dotaoss_proto::limits::MAX_VIEW_UNITS {
+            self.pools.remove(0);
+        }
+    }
+
+    fn attach_pool_ref(&mut self, id: PoolId) {
+        if let Some(entry) = self.pools.iter_mut().find(|entry| entry.id == id) {
+            entry.attached = entry.attached.saturating_add(1);
+        }
+    }
+
+    fn detach_pool_ref(pools: &mut Vec<BarrierPoolEntry>, id: PoolId) {
+        if let Some(pos) = pools.iter().position(|entry| entry.id == id) {
+            pools[pos].attached = pools[pos].attached.saturating_sub(1);
+            if pools[pos].attached == 0 && pools[pos].standalone_inflictor.is_none() {
+                pools.remove(pos);
+            }
+        }
+    }
+
+    /// Creates a modifier-attached [`BarrierPool`] shared by `bearers` in deterministic order.
+    pub fn create_barrier_pool(
+        &mut self,
+        bearers: [Option<Entity>; 2],
+        capacity: Fixed,
+        kind: BarrierKind,
+    ) -> PoolId {
+        self.enforce_pool_cap();
+        let id = self.alloc_pool_id();
+        self.pools.push(BarrierPoolEntry {
+            id,
+            pool: BarrierPool {
+                bearers,
+                remaining: capacity.max(Fixed::ZERO),
+                capacity: capacity.max(Fixed::ZERO),
+            },
+            kind,
+            standalone_inflictor: None,
+            hostile_only: false,
+            post_illusion: false,
+            attached: 0,
+        });
+        id
+    }
+
+    /// Creates a standalone [`BarrierPool`] for a barrier that carries no modifier row
+    /// (e.g. an artifact barrier such as Safety Bubble).
+    pub fn create_standalone_barrier_pool(
+        &mut self,
+        bearer: Entity,
+        capacity: Fixed,
+        kind: BarrierKind,
+        inflictor: Inflictor,
+        hostile_only: bool,
+        post_illusion: bool,
+    ) -> PoolId {
+        self.enforce_pool_cap();
+        let id = self.alloc_pool_id();
+        let cap = capacity.max(Fixed::ZERO);
+        self.pools.push(BarrierPoolEntry {
+            id,
+            pool: BarrierPool {
+                bearers: [Some(bearer), None],
+                remaining: cap,
+                capacity: cap,
+            },
+            kind,
+            standalone_inflictor: Some(inflictor),
+            hostile_only,
+            post_illusion,
+            attached: 0,
+        });
+        id
+    }
+
+    pub fn barrier_pool(&self, id: PoolId) -> Option<BarrierPool> {
+        self.pools
+            .iter()
+            .find(|entry| entry.id == id)
+            .map(|entry| entry.pool)
+    }
+
+    pub fn barrier_pool_mut(&mut self, id: PoolId) -> Option<&mut BarrierPool> {
+        self.pools
+            .iter_mut()
+            .find(|entry| entry.id == id)
+            .map(|entry| &mut entry.pool)
+    }
+
+    pub fn barrier_pools_bearing(
+        &self,
+        entity: Entity,
+    ) -> impl Iterator<Item = (PoolId, BarrierPool)> + '_ {
+        self.pools
+            .iter()
+            .filter(move |entry| entry.has_bearer(entity))
+            .map(|entry| (entry.id, entry.pool))
+    }
+
+    /// Replenishes a pool up to its existing capacity.
+    pub fn replenish_barrier_pool(&mut self, id: PoolId, amount: Fixed) {
+        if amount > Fixed::ZERO
+            && let Some(pool) = self.barrier_pool_mut(id)
+        {
+            pool.remaining = (pool.remaining + amount).min(pool.capacity);
+        }
+    }
+
+    /// Adds bonus shield capacity and remaining points to a pool.
+    pub fn add_barrier_pool(&mut self, id: PoolId, bonus: Fixed) {
+        if bonus > Fixed::ZERO
+            && let Some(pool) = self.barrier_pool_mut(id)
+        {
+            pool.remaining += bonus;
+            pool.capacity += bonus;
+        }
+    }
+
+    /// Refills a pool to `capacity` (updating capacity to match).
+    pub fn refill_barrier_pool(&mut self, id: PoolId, capacity: Fixed) {
+        let cap = capacity.max(Fixed::ZERO);
+        if let Some(pool) = self.barrier_pool_mut(id) {
+            pool.capacity = cap;
+            pool.remaining = cap;
+        }
+    }
+
+    /// Updates a pool's capacity without refilling its remaining amount.
+    pub fn set_barrier_pool_capacity(&mut self, id: PoolId, capacity: Fixed) {
+        let cap = capacity.max(Fixed::ZERO);
+        if let Some(pool) = self.barrier_pool_mut(id) {
+            pool.capacity = cap;
+        }
+    }
+
+    /// Explicitly removes a barrier pool by ID.
+    pub fn remove_barrier_pool(&mut self, id: PoolId) -> Option<BarrierPool> {
+        let pos = self.pools.iter().position(|entry| entry.id == id)?;
+        Some(self.pools.remove(pos).pool)
+    }
+
+    /// Drops a modifier-backed pool if no modifier ended up attaching to it.
+    pub fn cleanup_unattached_pool(&mut self, id: PoolId) {
+        if let Some(pos) = self.pools.iter().position(|entry| {
+            entry.id == id && entry.attached == 0 && entry.standalone_inflictor.is_none()
+        }) {
+            self.pools.remove(pos);
+        }
+    }
+
+    /// Whether `on` carries a standalone pool that absorbs post-illusion-scaled damage
+    /// for a hit with the given hostility.
+    pub fn has_post_illusion_barrier(&self, on: Entity, hostile: bool) -> bool {
+        self.pools.iter().any(|entry| {
+            entry.standalone_inflictor.is_some()
+                && entry.post_illusion
+                && entry.has_bearer(on)
+                && (!entry.hostile_only || hostile)
+        })
+    }
+
+    fn modifier_barrier_view(
+        &self,
+        on: Entity,
+        held: &Modifier,
+    ) -> Option<(BarrierTier, BarrierView)> {
+        let extra = self.extra(held);
+        let (kind, remaining, maximum) = match extra.barrier_store() {
+            BarrierStore::Pool(pool_id) => {
+                let entry = self
+                    .pools
+                    .iter()
+                    .find(|entry| entry.id == pool_id && entry.has_bearer(on))?;
+                (
+                    entry.kind,
+                    Damage::fixed(entry.pool.remaining).ceil(),
+                    Damage::fixed(entry.pool.capacity).ceil(),
+                )
+            }
+            BarrierStore::Held => {
+                let (kind, remaining) = held.barrier()?;
+                (kind, remaining, extra.barrier_maximum)
+            }
+        };
+        (remaining > 0).then(|| {
+            (
+                barrier_tier(kind),
+                BarrierView {
+                    kind: proto_barrier_kind(kind),
+                    remaining: remaining as u32,
+                    maximum: maximum.max(remaining) as u32,
+                    effect: Some(held.effect_id()),
+                    inflictor: held.inflictor,
+                },
+            )
+        })
+    }
+
+    fn standalone_barrier_view(entry: &BarrierPoolEntry) -> Option<BarrierView> {
+        let inflictor = entry.standalone_inflictor?;
+        let remaining = Damage::fixed(entry.pool.remaining).ceil();
+        let maximum = Damage::fixed(entry.pool.capacity).ceil();
+        (remaining > 0).then(|| BarrierView {
+            kind: proto_barrier_kind(entry.kind),
+            remaining: remaining as u32,
+            maximum: maximum.max(remaining) as u32,
+            effect: None,
+            inflictor: Some(inflictor),
+        })
+    }
+
+    /// All active barriers on `on` in consumption order (`Magical`, `Physical`, `All`, then
+    /// standalone pools). Single source of truth for both hitting and view projection.
+    pub fn barriers(&self, on: Entity) -> impl Iterator<Item = BarrierView> + '_ {
+        let tiers = [
+            BarrierTier::Magical,
+            BarrierTier::Physical,
+            BarrierTier::All,
+        ];
+        let modifier_barriers = tiers.into_iter().flat_map(move |tier| {
+            self.rows
+                .get(on)
+                .into_iter()
+                .flat_map(|row| row.active())
+                .filter_map(move |held| {
+                    let (t, view) = self.modifier_barrier_view(on, held)?;
+                    (t == tier).then_some(view)
+                })
+        });
+        let standalone_barriers = self
+            .pools
+            .iter()
+            .filter(move |entry| entry.standalone_inflictor.is_some() && entry.has_bearer(on))
+            .filter_map(Self::standalone_barrier_view);
+        modifier_barriers.chain(standalone_barriers)
+    }
+
+    /// Spends `by.target()`'s barriers against `taken`, returning how much damage passes
+    /// through and recording exact drained amounts per [`PoolId`] into `drained`.
+    pub fn spend_barriers(
+        &mut self,
+        by: BarrierSpend,
+        taken: Damage,
+        drained: &mut Vec<(PoolId, Fixed)>,
+    ) -> Damage {
+        self.spend_barriers_full(by, taken, drained, &mut |_| {})
+            .left
+    }
+
+    /// Single deterministic barrier-consumption engine shared by hitting, shattering, and
+    /// [`Self::spend_barriers`]. Returns total [`Soaked`] and emits modifier-barrier combat
+    /// events through `on_event`.
+    pub fn spend_barriers_full(
+        &mut self,
+        by: BarrierSpend,
+        taken: Damage,
+        drained: &mut Vec<(PoolId, Fixed)>,
+        on_event: &mut impl FnMut(BarrierEvent),
+    ) -> Soaked {
+        let target = by.target();
+        let mut left = taken;
+        {
+            let Self {
+                rows,
+                extras,
+                pools,
+                ..
+            } = self;
+            if let Some(on_it) = rows.get_mut(target) {
+                on_it.invalidate_cache();
+                for tier in [
+                    BarrierTier::Magical,
+                    BarrierTier::Physical,
+                    BarrierTier::All,
+                ] {
+                    if !by.accepts_tier(tier) {
+                        continue;
+                    }
+                    for held in on_it.iter_mut() {
+                        if left == Damage::ZERO {
+                            break;
+                        }
+                        if held.ticks_left == Some(0) {
+                            continue;
+                        }
+                        let store = held
+                            .extra
+                            .map_or(BarrierStore::Held, |idx| extras.get(idx).barrier_store());
+                        left = Self::spend_modifier_barrier(
+                            held, store, left, tier, by, pools, drained, on_event,
+                        );
+                    }
+                }
+            }
+        }
+        self.remove_depleted_barriers(target);
+        let ordinary_absorbed = taken.subtract(left);
+
+        match by {
+            BarrierSpend::Shatter(target) => {
+                let mut standalone_absorbed = Damage::ZERO;
+                for entry in &mut self.pools {
+                    if left == Damage::ZERO {
+                        break;
+                    }
+                    if entry.standalone_inflictor.is_none() || !entry.has_bearer(target) {
+                        continue;
+                    }
+                    let soaked = left.min(Damage::fixed(entry.pool.remaining));
+                    if soaked > Damage::ZERO {
+                        let lost = soaked.health();
+                        entry.pool.remaining.raw =
+                            entry.pool.remaining.raw.saturating_sub(lost.raw).max(0);
+                        drained.push((entry.id, lost));
+                        left = left.subtract(soaked);
+                        standalone_absorbed = standalone_absorbed.saturating_add(soaked);
+                    }
+                }
+                Soaked {
+                    absorbed: ordinary_absorbed.saturating_add(standalone_absorbed),
+                    left,
+                }
+            }
+            BarrierSpend::Hit {
+                target,
+                hostile,
+                illusion_bp,
+                ..
+            } => {
+                let has_post_illusion = self.has_post_illusion_barrier(target, hostile);
+                let mut pre_absorbed = Damage::ZERO;
+                for entry in &mut self.pools {
+                    if left == Damage::ZERO {
+                        break;
+                    }
+                    if entry.standalone_inflictor.is_none()
+                        || entry.post_illusion
+                        || !entry.has_bearer(target)
+                        || (entry.hostile_only && !hostile)
+                        || !by.accepts_kind(entry.kind)
+                    {
+                        continue;
+                    }
+                    let soaked = left.min(Damage::fixed(entry.pool.remaining));
+                    if soaked > Damage::ZERO {
+                        let lost = soaked.health();
+                        entry.pool.remaining.raw =
+                            entry.pool.remaining.raw.saturating_sub(lost.raw).max(0);
+                        drained.push((entry.id, lost));
+                        left = left.subtract(soaked);
+                        pre_absorbed = pre_absorbed.saturating_add(soaked);
+                    }
+                }
+                let absorbed = ordinary_absorbed.saturating_add(pre_absorbed);
+                if !has_post_illusion {
+                    return Soaked { absorbed, left };
+                }
+                // An illusion's post-illusion barrier (Safety Bubble) absorbs of the blow so
+                // multiplied (Dota 7.42a, build 7029: of 60 pure one that takes three times as
+                // much loses 3 x 60 - 125 = 55).
+                let due = left.basis_points(illusion_bp);
+                let mut post_left = due;
+                let mut post_absorbed = Damage::ZERO;
+                for entry in &mut self.pools {
+                    if post_left == Damage::ZERO {
+                        break;
+                    }
+                    if entry.standalone_inflictor.is_none()
+                        || !entry.post_illusion
+                        || !entry.has_bearer(target)
+                        || (entry.hostile_only && !hostile)
+                        || !by.accepts_kind(entry.kind)
+                    {
+                        continue;
+                    }
+                    let soaked = post_left.min(Damage::fixed(entry.pool.remaining));
+                    if soaked > Damage::ZERO {
+                        let lost = soaked.health();
+                        entry.pool.remaining.raw =
+                            entry.pool.remaining.raw.saturating_sub(lost.raw).max(0);
+                        drained.push((entry.id, lost));
+                        post_left = post_left.subtract(soaked);
+                        post_absorbed = post_absorbed.saturating_add(soaked);
+                    }
+                }
+                Soaked {
+                    absorbed: absorbed.saturating_add(post_absorbed),
+                    left: post_left,
+                }
+            }
+        }
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal helper borrows disjoint ModifierTable fields during barrier consumption"
+    )]
+    fn spend_modifier_barrier(
+        held: &mut Modifier,
+        store: BarrierStore,
+        taken: Damage,
+        tier: BarrierTier,
+        spending: BarrierSpend,
+        pools: &mut [BarrierPoolEntry],
+        drained: &mut Vec<(PoolId, Fixed)>,
+        on_event: &mut impl FnMut(BarrierEvent),
+    ) -> Damage {
+        let target = spending.target();
+        if let BarrierStore::Pool(pool_id) = store {
+            let Some(entry) = pools
+                .iter_mut()
+                .find(|entry| entry.id == pool_id && entry.has_bearer(target))
+            else {
+                return taken;
+            };
+            if barrier_tier(entry.kind) != tier || !spending.accepts_kind(entry.kind) {
+                return taken;
+            }
+            let soaked = taken.min(Damage::fixed(entry.pool.remaining));
+            if soaked > Damage::ZERO {
+                let lost = soaked.health();
+                entry.pool.remaining.raw = entry.pool.remaining.raw.saturating_sub(lost.raw).max(0);
+                drained.push((pool_id, lost));
+            }
+            return taken.subtract(soaked);
+        }
+
+        let shatter = matches!(spending, BarrierSpend::Shatter(_));
+        let absorbed = match &mut held.kind {
+            ModifierKind::Spell {
+                ability, amount, ..
+            } if tier == BarrierTier::Magical && crate::game::is_bubble(*ability) => {
+                let mut remaining = i32::from(*amount);
+                let absorbed = soak_capacity(&mut remaining, &mut held.damage_fraction, taken);
+                if remaining == 0 && *amount != 0 {
+                    on_event(BarrierEvent::SpentBubble(target));
+                }
+                *amount = remaining as u16;
+                absorbed
+            }
+            ModifierKind::ItemBuff {
+                item,
+                index,
+                amount,
+                ..
+            } if shatter || tier != BarrierTier::All => {
+                let kind = match tier {
+                    BarrierTier::Magical => DamageKind::Magical,
+                    BarrierTier::Physical => DamageKind::Physical,
+                    BarrierTier::All => DamageKind::Pure,
+                };
+                absorb_item_barrier(
+                    taken,
+                    kind,
+                    *item,
+                    *index,
+                    (amount, &mut held.damage_fraction),
+                    &mut held.ticks_left,
+                )
+            }
+            ModifierKind::Barrier {
+                effect,
+                kind,
+                remaining,
+                ..
+            } if barrier_tier(*kind) == tier && spending.accepts_kind(*kind) => {
+                let effect = *effect;
+                // A spell's barrier meets whole points alone: what a blow has over them is lost on
+                // it, where an item's barrier lets the fraction through (Dota 7.42a build 7029:
+                // 94.9 on a barrier of 51 leaves 43, 700.2 on a Pipe's 425 leaves 276). One of
+                // less than a point it stops as well and pays for, or any number of them would
+                // come to nothing.
+                let spent = *remaining == 0 && held.damage_fraction == 0;
+                let met = if shatter || spent || taken < Damage::whole(1) {
+                    taken
+                } else {
+                    Damage::whole(taken.floor())
+                };
+                let absorbed = if shatter {
+                    soak_capacity(remaining, &mut held.damage_fraction, met)
+                } else {
+                    let incoming = if effect == EffectId::FLAME_GUARD {
+                        met.percent(EMBER_SPIRIT_FLAME_GUARD_V.shield_pct_absorb.first().int())
+                    } else {
+                        met
+                    };
+                    absorb_capacity_barrier(
+                        incoming,
+                        effect,
+                        (remaining, &mut held.damage_fraction),
+                        &mut held.ticks_left,
+                    )
+                };
+                if let BarrierSpend::Hit { reflected, .. } = spending
+                    && absorbed > Damage::ZERO
+                {
+                    on_event(BarrierEvent::BarrierAbsorbed {
+                        target,
+                        effect,
+                        absorbed,
+                        reflected,
+                        depleted: depleted_kit_barrier(held),
+                    });
+                }
+                return met.subtract(absorbed);
+            }
+            ModifierKind::ItemInvis {
+                magic_barrier_left, ..
+            } if tier == BarrierTier::Magical => {
+                soak_capacity(magic_barrier_left, &mut held.damage_fraction, taken)
+            }
+            ModifierKind::RuneShield { left } | ModifierKind::ConsecratedBarrier { left, .. }
+                if tier == BarrierTier::All =>
+            {
+                soak_capacity(left, &mut held.damage_fraction, taken)
+            }
+            _ => return taken,
+        };
+        taken.subtract(absorbed)
     }
 
     fn alloc_instance_id(&mut self) -> u32 {
@@ -2262,6 +3072,9 @@ impl ModifierTable {
                 extra.delta = extra
                     .delta
                     .map(|index| self.deltas.insert(*self.deltas.get(index)));
+                if let BarrierStore::Pool(pool_id) = extra.barrier_store() {
+                    self.attach_pool_ref(pool_id);
+                }
                 held.extra = Some(self.extras.insert(extra));
             }
         }
@@ -2425,7 +3238,13 @@ impl ModifierTable {
             };
             let keep = retain(held, self.extras.get_mut(index));
             if !keep {
-                Self::release_payload(&mut self.extras, &mut self.buffs, &mut self.deltas, index);
+                Self::release_payload_with_pools(
+                    &mut self.extras,
+                    &mut self.buffs,
+                    &mut self.deltas,
+                    &mut self.pools,
+                    index,
+                );
             }
             keep
         });
@@ -2498,7 +3317,13 @@ impl ModifierTable {
 
     pub fn release(&mut self, held: &mut Modifier) {
         if let Some(index) = held.extra.take() {
-            Self::release_payload(&mut self.extras, &mut self.buffs, &mut self.deltas, index);
+            Self::release_payload_with_pools(
+                &mut self.extras,
+                &mut self.buffs,
+                &mut self.deltas,
+                &mut self.pools,
+                index,
+            );
         }
     }
 
@@ -2514,6 +3339,25 @@ impl ModifierTable {
         }
         if let Some(delta) = extra.delta {
             deltas.remove(delta);
+        }
+    }
+
+    fn release_payload_with_pools(
+        extras: &mut PayloadSlab<ModifierExtra>,
+        buffs: &mut PayloadSlab<Buff>,
+        deltas: &mut PayloadSlab<StatDelta>,
+        pools: &mut Vec<BarrierPoolEntry>,
+        index: NonZeroU32,
+    ) {
+        let extra = extras.remove(index);
+        if let Some(buff) = extra.buff {
+            buffs.remove(buff);
+        }
+        if let Some(delta) = extra.delta {
+            deltas.remove(delta);
+        }
+        if let BarrierStore::Pool(pool_id) = extra.barrier_store() {
+            Self::detach_pool_ref(pools, pool_id);
         }
     }
 
@@ -2596,6 +3440,7 @@ impl ModifierTable {
             input.modifier.extra = Some(self.extras.insert(input.extra));
         }
 
+        let pool_to_attach = input.extra.barrier_store().pool_id();
         let next_id = &mut self.next_instance_id;
         let (admitted, displaced) = row.put_with(
             input.modifier,
@@ -2610,8 +3455,12 @@ impl ModifierTable {
                 *next_id
             },
         );
-        if !admitted {
-            self.release(&mut input.modifier);
+        if admitted {
+            if let Some(pool_id) = pool_to_attach {
+                self.attach_pool_ref(pool_id);
+            }
+        } else if let Some(index) = input.modifier.extra.take() {
+            Self::release_payload(&mut self.extras, &mut self.buffs, &mut self.deltas, index);
         }
         displaced
     }
@@ -2695,23 +3544,73 @@ impl ModifierTable {
             "StatDelta slab leak: {live_deltas} live handles vs {} occupied slots",
             self.deltas.occupied_count()
         );
+        for (_, row) in self.rows.iter() {
+            for held in &row.0 {
+                if let BarrierStore::Pool(pool_id) = self.extra(held).barrier_store() {
+                    assert!(
+                        self.pools.iter().any(|entry| entry.id == pool_id),
+                        "modifier references missing BarrierPool {pool_id:?}"
+                    );
+                }
+            }
+        }
+        for entry in &self.pools {
+            let live_refs = self
+                .rows
+                .iter()
+                .flat_map(|(_, row)| row.0.iter())
+                .filter(|held| self.extra(held).barrier_store() == BarrierStore::Pool(entry.id))
+                .count();
+            assert_eq!(
+                live_refs,
+                usize::from(entry.attached),
+                "BarrierPool {:?} refcount mismatch: {live_refs} live modifiers vs attached={}",
+                entry.id,
+                entry.attached
+            );
+            if entry.standalone_inflictor.is_none() {
+                assert!(
+                    entry.attached > 0,
+                    "leaked unattached BarrierPool {:?}",
+                    entry.id
+                );
+            }
+        }
     }
 
     pub fn hash_row(&self, entity: Entity, tag: u8, fnv: &mut crate::engine::Fnv) {
-        let Some(row) = self.rows.get(entity) else {
-            return;
-        };
-        fnv.u8(tag);
-        row.0.len().state_hash(fnv);
-        for held in &row.0 {
-            let extra = self.extra(held);
-            let buff = extra
-                .buff
-                .map_or(&Buff::EMPTY, |index| self.buffs.get(index));
-            let delta = extra
-                .delta
-                .map_or(&StatDelta::ZERO, |index| self.deltas.get(index));
-            held.hash_with_extra(fnv, extra, buff, delta);
+        if let Some(row) = self.rows.get(entity) {
+            fnv.u8(tag);
+            row.0.len().state_hash(fnv);
+            for held in &row.0 {
+                let extra = self.extra(held);
+                let buff = extra
+                    .buff
+                    .map_or(&Buff::EMPTY, |index| self.buffs.get(index));
+                let delta = extra
+                    .delta
+                    .map_or(&StatDelta::ZERO, |index| self.deltas.get(index));
+                held.hash_with_extra(fnv, extra, buff, delta);
+                if let BarrierStore::Pool(pool_id) = extra.barrier_store()
+                    && let Some(entry) = self.pools.iter().find(|entry| entry.id == pool_id)
+                {
+                    fnv.u8(0xDA);
+                    entry.pool.state_hash(fnv);
+                    fnv.u8(barrier_kind_tag(entry.kind));
+                }
+            }
+        }
+        for entry in self
+            .pools
+            .iter()
+            .filter(|entry| entry.standalone_inflictor.is_some() && entry.has_bearer(entity))
+        {
+            fnv.u8(0xDB);
+            entry.pool.state_hash(fnv);
+            fnv.u8(barrier_kind_tag(entry.kind));
+            entry.standalone_inflictor.state_hash(fnv);
+            entry.hostile_only.state_hash(fnv);
+            entry.post_illusion.state_hash(fnv);
         }
     }
 }
@@ -2884,7 +3783,11 @@ impl Modifier {
         if extra.runtime.is_some()
             && !matches!(
                 extra.runtime,
-                Some(ModifierRuntime::ColdFeetOrigin(_) | ModifierRuntime::AttackTimeCut(_))
+                Some(
+                    ModifierRuntime::ColdFeetOrigin(_)
+                        | ModifierRuntime::AttackTimeCut(_)
+                        | ModifierRuntime::BarrierPool(_)
+                )
             )
         {
             fnv.u8(0x5E);
