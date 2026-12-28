@@ -353,6 +353,29 @@ fn wire_layout_hash_is_pinned_to_wire_revision_minor() {
     );
 }
 
+/// Resolves `registry/fixtures` at runtime via `CARGO_MANIFEST_DIR` (falling back to the
+/// compile-time path or checkout-relative locations when run outside `cargo test`), so binaries
+/// compiled inside a different mount path still find the fixtures at execution time.
+fn revision_fixtures_dir() -> std::path::PathBuf {
+    if let Some(manifest_dir) = std::env::var_os("CARGO_MANIFEST_DIR") {
+        return std::path::PathBuf::from(manifest_dir).join("registry/fixtures");
+    }
+    let compile_time = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("registry/fixtures");
+    if compile_time.is_dir() {
+        return compile_time;
+    }
+    for rel in [
+        "registry/fixtures",
+        "crates/dotaoss_proto/registry/fixtures",
+    ] {
+        let candidate = std::path::PathBuf::from(rel);
+        if candidate.is_dir() {
+            return candidate;
+        }
+    }
+    compile_time
+}
+
 /// Every committed revision fixture in `registry/fixtures/` matches its pinned SHA-256 in
 /// `registry/wire-revisions.txt`, decodes cleanly under the live Protocol v2 types, round-trips
 /// byte-for-byte identically, covers the core record families, and exists for every minor revision
@@ -360,7 +383,7 @@ fn wire_layout_hash_is_pinned_to_wire_revision_minor() {
 #[test]
 fn committed_revision_fixtures_decode_forever() {
     let rows = parse_wire_revisions();
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("registry/fixtures");
+    let dir = revision_fixtures_dir();
     for minor in 0..=WireRevision::CURRENT.minor {
         let name = format!("rev_{}_{minor}.bin", WireRevision::CURRENT.epoch);
         let path = dir.join(&name);
@@ -482,7 +505,7 @@ fn write_current_revision_fixture_when_requested() {
     if std::env::var_os("DOTAOSS_WRITE_REV_FIXTURE").is_none() {
         return;
     }
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("registry/fixtures");
+    let dir = revision_fixtures_dir();
     let path = dir.join(format!(
         "rev_{}_{}.bin",
         WireRevision::CURRENT.epoch,
