@@ -9,7 +9,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]
-#[ignore = "pv3 RED: the told reach of an ability is its first rank's at every rank (live: 850/900/950/1000; dotaoss: 850 at each)"]
 fn cold_embrace_told_reach_grows_with_its_rank() {
     // Live, `winter_wyvern_cold_embrace`: 850 / 900 / 950 / 1000. dotaoss casts it that far and tells 850 at every rank.
     let (mut s, [hero, _]) = TestServer::arena([

@@ -42,7 +42,6 @@ fn beastmaster_talents_have_the_numbers_their_labels_print() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the told reach of Primal Roar leaves out what its talent adds (live: 800; dotaoss: 600)"]
 fn primal_roar_told_reach_includes_its_talent() {
     // Live, `GetEffectiveCastRange` of `beastmaster_primal_roar` at rank 3: 600, and 800 with
     // `special_bonus_unique_beastmaster_4`. dotaoss tells 600 for both.
@@ -98,7 +97,6 @@ fn summon_thunderhide_is_hidden_on_the_bar_without_scepter() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Beastmaster's told AbilityView.range for Wild Axes and Primal Roar omits Aether Lens +200 (live: 1700/800; dotaoss: 1500/600)"]
 fn wild_axes_and_primal_roar_told_reach_includes_aether_lens() {
     // Live Dota 7029 (`GetEffectiveCastRange`): Wild Axes 1500 -> 1700, Primal Roar 600 -> 800
     // with Aether Lens (+200 cast range).

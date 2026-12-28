@@ -6,7 +6,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 #[test]
-#[ignore = "pv3 RED: Blink Strike's told reach stays at its first rank's: live 600/700/800/900 by rank, dotaoss 600 at every rank"]
 fn blink_strike_reach_grows_with_its_rank() {
     let (mut s, [riki]) = TestServer::arena([Seat::rad(HeroId::RIKI).level(20)]).build();
     let mut told = Vec::new();
@@ -20,7 +19,6 @@ fn blink_strike_reach_grows_with_its_rank() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Tricks of the Trade's told reach ignores Aghanim's Scepter: live 900, dotaoss 400"]
 fn tricks_of_the_trade_reach_grows_with_a_scepter() {
     let (mut s, [riki]) = TestServer::arena([Seat::rad(HeroId::RIKI)
         .level(12)

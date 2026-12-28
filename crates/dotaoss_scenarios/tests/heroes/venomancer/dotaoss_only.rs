@@ -5,7 +5,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]
-#[ignore = "pv3 RED: Snakebite's told reach stays at its first rank's: live 600/650/700/750 by rank, dotaoss 600 at every rank"]
 fn snakebite_reach_grows_with_its_rank() {
     let (mut s, [venomancer]) =
         TestServer::arena([Seat::rad(HeroId::VENOMANCER).level(20)]).build();
@@ -20,7 +19,6 @@ fn snakebite_reach_grows_with_its_rank() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Venomous Gale's told reach ignores Aghanim's Shard: live 1000, dotaoss 800"]
 fn venomous_gale_reach_grows_with_a_shard() {
     let (mut s, [venomancer]) = TestServer::arena([Seat::rad(HeroId::VENOMANCER)
         .level(12)
@@ -34,7 +32,6 @@ fn venomous_gale_reach_grows_with_a_shard() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Venomancer's told AbilityView.range for Plague Ward and Noxious Plague omits Aether Lens +200 (live: 1050/1100; dotaoss: 850/900)"]
 fn venomancer_abilities_told_reach_includes_aether_lens() {
     // Live Dota 7029 (`GetEffectiveCastRange`): Aether Lens (+200) raises bare cast ranges
     // Gale 800 -> 1000, Snakebite R4 750 -> 950, Plague Ward 850 -> 1050, Noxious Plague 900 -> 1100.

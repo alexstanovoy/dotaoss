@@ -34,7 +34,6 @@ fn ogre_magi_ability_bar_hides_unrefined_fireblast_fire_shield_and_dumb_luck() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Ignite AbilityView cast_range reports rank-1 700 across all ranks (live 7029 GetEffectiveCastRange 700/800/900/1000, dotaoss [Some(700); 4])"]
 fn ignite_told_reach_grows_with_its_rank() {
     // Live Dota 7029 (`ogre_magi_ignite`): 700 / 800 / 900 / 1000 across ranks 1..=4.
     let (mut s, [ogre]) = TestServer::arena([Seat::rad(HeroId::OGRE_MAGI).level(18)]).build();
@@ -47,7 +46,6 @@ fn ignite_told_reach_grows_with_its_rank() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Fireblast AbilityView cast_range omits Aether Lens bonus (live 7029 GetEffectiveCastRange 725, dotaoss Some(525))"]
 fn fireblast_told_reach_includes_an_aether_lens() {
     // Live Dota 7029 (`ogre_magi_fireblast`): 525 base, 725 with Aether Lens.
     let (mut s, [ogre]) = TestServer::arena([Seat::rad(HeroId::OGRE_MAGI)

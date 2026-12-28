@@ -6,7 +6,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]
-#[ignore = "pv3 RED: a cast range bonus is missing from the told reach: live 1275 with an Aether Lens, dotaoss 1075"]
 fn dragon_slave_reach_includes_an_aether_lens() {
     let (mut s, [lina]) =
         TestServer::arena([Seat::rad(HeroId::LINA).level(10).learn(Ab::DRAGON_SLAVE, 1)]).build();

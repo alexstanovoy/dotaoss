@@ -55,7 +55,6 @@ fn fireball_is_hidden_on_the_bar_before_shard() {
 /// Live Dota 7.42a (`build 7029`): `dragon_knight_breathe_fire` reports `GetEffectiveCastRange`
 /// `1000` bare, `1200` with Aether Lens, and `1550` with Aether Lens + Elder Dragon Form (`+350`).
 #[test]
-#[ignore = "pv3 RED: Breathe Fire told reach omits Aether Lens and Elder Dragon Form bonuses: live 1000 / 1200 / 1550, dotaoss 1000 / 1000 / 1000"]
 fn breathe_fire_reach_includes_aether_lens_and_elder_dragon_form() {
     let (mut s, [dk, _]) = TestServer::arena([
         Seat::rad(HeroId::DRAGON_KNIGHT)

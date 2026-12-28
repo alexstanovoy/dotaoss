@@ -61,7 +61,6 @@ fn bounty_hunter_ability_bar_order_and_shard_visibility() {
 /// Live Dota 7029 (`GetEffectiveCastRange`): Shuriken Toss tells `375` at rank 1, `525` at rank 4,
 /// and `600` with Aghanim's Scepter.
 #[test]
-#[ignore = "pv3 RED: Shuriken Toss told cast range leaves out rank and Scepter upgrades: live 525 at rank 4 and 600 with Scepter, dotaoss 375"]
 fn shuriken_toss_told_reach_follows_rank_and_scepter() {
     let reach = |seat: Seat| {
         let (s, [bh, _]) = TestServer::arena([seat, Seat::dire(HeroId::LINA).east(800)])

@@ -4,8 +4,6 @@
 use dotaoss_scenarios::helpers::prelude::*;
 
 #[test]
-#[ignore = "pv3 RED: Burrowstrike tells the reach of its first rank at every rank: live 550 / 625 / \
-            700 / 775, Rust 550 / 550 / 550 / 550"]
 fn burrowstrike_reach_follows_its_rank() {
     let reach = [1, 2, 3, 4].map(|rank| {
         let (s, [sand_king, _]) = duel(

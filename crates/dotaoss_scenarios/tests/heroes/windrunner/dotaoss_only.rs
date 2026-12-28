@@ -40,8 +40,6 @@ fn tailwind_is_one_icon_with_a_count() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Shackleshot's told reach leaves out the holder's cast range bonuses: live \
-            1000 with an Aether Lens, Rust 800"]
 fn windrunner_shackleshot_reach_includes_an_aether_lens() {
     let (mut s, [wr]) = TestServer::arena([Seat::rad(HeroId::WINDRUNNER)
         .level(7)

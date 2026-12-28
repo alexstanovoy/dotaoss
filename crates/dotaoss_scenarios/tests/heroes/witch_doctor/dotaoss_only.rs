@@ -65,7 +65,6 @@ fn voodoo_switcheroo_wears_its_dota_modifier_name() {
 /// Live Dota 7.42a (`build 7029`): Paralyzing Cask reports `GetEffectiveCastRange` 600 bare and
 /// 800 with an Aether Lens.
 #[test]
-#[ignore = "pv3 RED: Paralyzing Cask told reach omits Aether Lens cast range bonus: live 800 with Aether Lens, dotaoss 600"]
 fn paralyzing_cask_reach_includes_an_aether_lens() {
     let (mut s, [wd, _]) = TestServer::arena([
         Seat::rad(HeroId::WITCH_DOCTOR)

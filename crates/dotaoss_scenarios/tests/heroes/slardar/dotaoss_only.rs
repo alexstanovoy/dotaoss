@@ -6,7 +6,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]
-#[ignore = "pv3 RED: Corrosive Haze told reach omits Aether Lens cast range bonus (live GetEffectiveCastRange=1100; dotaoss view range=Some(900))"]
 fn corrosive_haze_reach_includes_an_aether_lens() {
     // Live Dota 7029: slardar_amplify_damage GetEffectiveCastRange is 900 bare, 1100 with Aether Lens.
     let (mut s, [slardar, _]) = TestServer::arena([

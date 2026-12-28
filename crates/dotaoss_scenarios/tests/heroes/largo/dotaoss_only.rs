@@ -8,7 +8,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]
-#[ignore = "pv3 RED: Catchy Lick told reach omits L15L +100 range talent (live 7029: 800; dotaoss: 700)"]
 fn catchy_lick_reach_includes_l15l_talent() {
     let (mut s, [largo]) =
         TestServer::arena([Seat::rad(HeroId::LARGO).level(15).learn(Ab::CATCHY_LICK, 4)]).build();

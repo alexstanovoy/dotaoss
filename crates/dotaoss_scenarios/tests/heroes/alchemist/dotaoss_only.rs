@@ -51,7 +51,6 @@ fn goblins_greed_is_a_count_without_a_clock() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a cast range bonus is missing from the told reach: live 1100 with an Aether Lens, dotaoss 900"]
 fn acid_spray_reach_includes_an_aether_lens() {
     let (mut s, [alch]) = TestServer::arena([Seat::rad(HeroId::ALCHEMIST)
         .level(10)

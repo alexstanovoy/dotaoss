@@ -199,7 +199,6 @@ fn odobenus_blight_effect_has_the_armor_row_its_tooltip_prints() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Water Bubble (Large) told reach leaves out an Aether Lens (live on Doom Devour: 550 -> 750; dotaoss: 550 -> 550)"]
 fn water_bubble_large_told_reach_includes_an_aether_lens() {
     let (mut s, [doom, _foe]) = TestServer::arena([
         Seat::rad(HeroId::DOOM_BRINGER)

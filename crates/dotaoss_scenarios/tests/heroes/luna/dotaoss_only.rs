@@ -51,7 +51,6 @@ fn eclipse_tells_its_area_around_luna() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Eclipse with Aghanim's Scepter tells cast range 0 instead of 2500: live GetEffectiveCastRange 2500, dotaoss 0"]
 fn eclipse_scepter_tells_its_2500_cast_range() {
     // Dota 7029 `GetEffectiveCastRange`: 0 without Scepter, 2500 with Scepter.
     let (mut s, [luna, _foe]) = TestServer::arena([

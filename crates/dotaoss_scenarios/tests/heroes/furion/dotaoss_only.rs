@@ -6,7 +6,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
 
 #[test]
-#[ignore = "pv3 RED: Sprout's told reach stays at its first rank's: live 625/700/775/850 by rank, dotaoss 625 at every rank"]
 fn sprout_reach_grows_with_its_rank() {
     let (mut s, [furion]) = TestServer::arena([Seat::rad(HeroId::FURION).level(20)]).build();
     let mut told = Vec::new();

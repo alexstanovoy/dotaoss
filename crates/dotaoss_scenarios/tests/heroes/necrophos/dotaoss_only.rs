@@ -97,7 +97,6 @@ fn sadist_stacks_fold_into_one_counter_row() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Reaper's Scythe and Death Seeker told reach leaves out Aether Lens cast range bonus (live: [800, 800]; dotaoss: [600, 600])"]
 fn reapers_scythe_and_death_seeker_told_reach_include_an_aether_lens() {
     // Live Dota 7029: `GetEffectiveCastRange` for Reaper's Scythe and Death Seeker is 600 bare
     // and 800 with an Aether Lens (+200).

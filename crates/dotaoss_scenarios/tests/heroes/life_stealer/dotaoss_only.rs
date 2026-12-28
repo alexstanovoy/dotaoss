@@ -68,7 +68,6 @@ fn an_infested_enemy_is_told_how_long_it_lasts() {
 
 /// Live Dota 7.42a (`GetEffectiveCastRange`): Open Wounds cast range scales 300/400/500/600 by rank.
 #[test]
-#[ignore = "pv3 RED: Open Wounds told reach stays at rank 1 (live: 300/400/500/600; dotaoss: 300 at every rank)"]
 fn open_wounds_told_reach_grows_with_its_rank() {
     let (mut s, [ls]) = TestServer::arena([Seat::rad(HeroId::LIFE_STEALER).level(18)])
         .passive()

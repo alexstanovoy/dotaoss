@@ -7,7 +7,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
 
 #[test]
-#[ignore = "pv3 RED: Grappling Claw's told reach stays at its first rank's: live 650/750/850/950 by rank, dotaoss 650 at every rank"]
 fn grappling_claw_reach_grows_with_its_rank() {
     let (mut s, [kez]) = TestServer::arena([Seat::rad(HeroId::KEZ).level(20)]).build();
     let mut told = Vec::new();

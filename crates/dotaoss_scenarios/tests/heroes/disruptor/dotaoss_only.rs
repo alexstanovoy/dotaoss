@@ -7,7 +7,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
 
 #[test]
-#[ignore = "pv3 RED: the reach told of Glimpse is that of its first rank: live Dota 7029 tells 600, 1000, 1400, 1800, dotaoss 600 at every rank"]
 fn the_reach_told_of_glimpse_grows_with_its_rank() {
     let (mut s, [disruptor, axe]) = TestServer::arena([
         Seat::rad(HeroId::DISRUPTOR).level(12),
@@ -27,7 +26,6 @@ fn the_reach_told_of_glimpse_grows_with_its_rank() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the reach told of a spell leaves out the cast range of its caster: with an Aether Lens live Dota 7029 tells 1000 for Thunder Strike, dotaoss 800"]
 fn the_reach_told_of_thunder_strike_grows_with_an_aether_lens() {
     let (mut s, [disruptor, axe]) = TestServer::arena([
         Seat::rad(HeroId::DISRUPTOR)

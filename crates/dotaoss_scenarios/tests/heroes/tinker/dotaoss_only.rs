@@ -10,8 +10,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
 
 #[test]
-#[ignore = "pv3 RED: Laser's told reach leaves out the holder's cast range bonuses: live 800 \
-            with an Aether Lens, Rust 600"]
 fn tinker_laser_reach_includes_an_aether_lens() {
     let (mut s, [tinker]) =
         TestServer::arena([Seat::rad(HeroId::TINKER).level(7).learn(Ab::LASER, 1)]).build();

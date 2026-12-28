@@ -14,7 +14,6 @@ fn told_range(s: &TestServer, axe: dotaoss_testkit::SeatHandle) -> Option<i32> {
 }
 
 #[test]
-#[ignore = "pv3 RED: the view tells the cast range of an ability's first rank: 900 on live for Battle Hunger at rank 4, 600 in dotaoss"]
 fn battle_hunger_tells_the_cast_range_of_its_rank() {
     let (s, [axe, _]) = axe_passive_vs_sven(7, &[(Ab::BATTLE_HUNGER, 1)], 800);
     assert_eq!(told_range(&s, axe), Some(600));

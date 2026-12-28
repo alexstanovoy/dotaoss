@@ -22,7 +22,6 @@ fn gravekeepers_cloak_counts_its_layers() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a cast range bonus is missing from the told reach: live 825 with an Aether Lens, dotaoss 625"]
 fn grave_chill_reach_includes_an_aether_lens() {
     let (mut s, [visage]) = TestServer::arena([Seat::rad(HeroId::VISAGE)
         .level(12)

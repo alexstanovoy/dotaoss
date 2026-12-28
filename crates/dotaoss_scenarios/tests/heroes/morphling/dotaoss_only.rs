@@ -42,7 +42,6 @@ fn morphed_bar_shows_the_spells_the_victim_has_not_learned() {
 }
 
 #[test]
-#[ignore = "pv3 RED: ability_view omits cast_range_bonus so Morphling's told Adaptive Strike range misses Ebb and Flow strength (live act 604/614; dotaoss 600/600)"]
 fn morphling_told_cast_range_includes_ebb_and_flow_strength() {
     // Live Dota 7029 (`GetEffectiveCastRange`): Adaptive Strike R1 base 600 + floor(0.25 * STR).
     // At L1 (STR 16 -> +4): 604; with Heart (+40 STR -> 56 -> +14): 614.

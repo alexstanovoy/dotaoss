@@ -22,7 +22,6 @@ fn puckish_sits_before_dream_coil() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a cast range bonus is missing from the told reach: live 950 with an Aether Lens, dotaoss 750"]
 fn dream_coil_reach_includes_an_aether_lens() {
     let (mut s, [puck]) =
         TestServer::arena([Seat::rad(HeroId::PUCK).level(12).learn(Ab::DREAM_COIL, 1)]).build();

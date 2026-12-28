@@ -79,7 +79,6 @@ fn mirror_image_split_wears_the_name_of_dota() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Ensnare and Song of the Siren told reaches ignore rank, Scepter, and Aether Lens (live: Ensnare 500 -> 575 -> 862 -> 1062, Song 900 -> 1400; dotaoss: 500 and 900)"]
 fn ensnare_and_song_told_reaches_include_rank_scepter_and_aether_lens() {
     let (mut s, [naga, _]) = TestServer::arena([
         Seat::rad(HeroId::NAGA_SIREN)

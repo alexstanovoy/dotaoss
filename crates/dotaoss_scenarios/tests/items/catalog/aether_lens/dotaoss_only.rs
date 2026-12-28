@@ -33,7 +33,6 @@ fn the_reach_of_an_item_is_told_with_the_lens() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the reach told of an ability leaves out the bonuses of its owner: Hex reaches 775 on live with an Aether Lens, dotaoss tells 575"]
 fn the_reach_of_an_ability_is_told_with_the_lens() {
     assert_eq!(told_reach(false).1, Some(575));
     assert_eq!(told_reach(true).1, Some(775));

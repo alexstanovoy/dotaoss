@@ -9,8 +9,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]
-#[ignore = "pv3 RED: Sunder's told reach leaves out the holder's cast range bonuses: live 675 \
-            with an Aether Lens, Rust 475"]
 fn terrorblade_sunder_reach_includes_an_aether_lens() {
     let (mut s, [tb]) =
         TestServer::arena([Seat::rad(HeroId::TERRORBLADE).level(6).learn(Ab::SUNDER, 1)]).build();

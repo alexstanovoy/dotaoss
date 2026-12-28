@@ -106,7 +106,6 @@ fn outfight_them_is_told_as_one_row_that_counts_its_spells() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Press the Attack AbilityView cast_range omits Aether Lens bonus (live 7029 GetEffectiveCastRange 900, dotaoss Some(700))"]
 fn press_the_attack_reach_includes_an_aether_lens() {
     let (mut s, [legion]) = TestServer::arena([Seat::rad(HeroId::LEGION_COMMANDER)
         .level(7)

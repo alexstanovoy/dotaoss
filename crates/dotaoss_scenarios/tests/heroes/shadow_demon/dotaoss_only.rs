@@ -46,7 +46,6 @@ fn demonic_purge_is_told_with_its_length() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the told reach of an ability is its first rank's at every rank (live: 700/775/850/925; dotaoss: 700 at each)"]
 fn disseminate_told_reach_grows_with_its_rank() {
     // Live, `shadow_demon_disseminate`: 700 / 775 / 850 / 925. dotaoss casts it that far and tells 700 at every rank.
     let (mut s, [hero, _]) = TestServer::arena([

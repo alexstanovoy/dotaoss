@@ -34,7 +34,6 @@ fn runic_infusion_counts_its_power_runes() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the told reach of an ability is its first rank's at every rank (live: 625/700/775/850; dotaoss: 625 at each)"]
 fn flux_told_reach_grows_with_its_rank() {
     // Live, `arc_warden_flux`: 625 / 700 / 775 / 850. dotaoss casts it that far and tells 625 at every rank.
     let (mut s, [hero, _]) = TestServer::arena([

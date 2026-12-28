@@ -124,7 +124,6 @@ fn flame_guard_lays_its_burn_debuff_on_burned_enemies() {
 /// Live build 7029: `ember_spirit_fire_remnant` tells reach 1400 bare, 3000 with Aghanim's
 /// Scepter, and 3200 with Scepter + Aether Lens.
 #[test]
-#[ignore = "pv3 RED: Fire Remnant told cast range ignores Scepter 3000 and Aether Lens +200 (live Dota 7029 with Scepter: 3000; dotaoss: 1400)"]
 fn fire_remnant_told_reach_includes_scepter_and_aether_lens() {
     let (mut s, [ember, _]) = TestServer::arena([
         Seat::rad(HeroId::EMBER_SPIRIT)
@@ -148,7 +147,6 @@ fn fire_remnant_told_reach_includes_scepter_and_aether_lens() {
 
 /// Live build 7029: `ember_spirit_sleight_of_fist` tells reach 650 bare and 850 with Aether Lens.
 #[test]
-#[ignore = "pv3 RED: Sleight of Fist told cast range ignores Aether Lens +200 (live Dota 7029: 850; dotaoss: 650)"]
 fn sleight_of_fist_told_reach_includes_aether_lens() {
     let (mut s, [ember, _]) = TestServer::arena([
         Seat::rad(HeroId::EMBER_SPIRIT)

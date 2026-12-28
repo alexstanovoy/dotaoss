@@ -123,8 +123,6 @@ fn brain_drain_permanent_loss_goes_by_its_dota_name() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Last Word's told reach leaves out Aether Lens: live Dota 7029 reads 1100, \
-            dotaoss reads 900"]
 fn last_word_reach_includes_an_aether_lens() {
     let reach = |sil: Seat| {
         let (s, [sil, _]) = TestServer::arena([
@@ -143,8 +141,6 @@ fn last_word_reach_includes_an_aether_lens() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Glaives of Wisdom's told reach leaves out Dragon Lance: live Dota 7029 reads \
-            730 (600 + 130, unaffected by Aether Lens), dotaoss reads 600"]
 fn glaives_of_wisdom_reach_includes_dragon_lance() {
     let reach = |sil: Seat| {
         let (s, [sil, _]) = TestServer::arena([

@@ -95,7 +95,6 @@ fn dead_shot_told_reach_includes_l10r_talent() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Muerta's told AbilityView.range for The Calling and Spectral Slug omits Aether Lens +200 (live: 800/775; dotaoss: 600/575)"]
 fn muerta_abilities_told_reach_includes_aether_lens() {
     // Live Dota 7029 (`GetEffectiveCastRange`): Aether Lens (+200) raises Dead Shot 1000 -> 1200,
     // The Calling 600 -> 800, Spectral Slug 575 -> 775.

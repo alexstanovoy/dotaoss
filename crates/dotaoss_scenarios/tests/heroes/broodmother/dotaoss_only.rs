@@ -54,7 +54,6 @@ fn each_spawn_spiderlings_cast_lays_its_own_mark() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a cast range bonus is missing from the told reach: live 1100 with an Aether Lens, dotaoss 900"]
 fn spawn_spiderlings_reach_includes_an_aether_lens() {
     let (mut s, [brood]) = TestServer::arena([Seat::rad(HeroId::BROODMOTHER)
         .level(10)

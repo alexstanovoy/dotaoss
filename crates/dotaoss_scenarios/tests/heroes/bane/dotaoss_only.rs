@@ -27,7 +27,6 @@ fn nightmare_end_takes_nightmares_slot_while_it_holds() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Enfeeble's cast range cut is missing from its victim's told reach: live 1000 becomes 700 under rank 4, dotaoss stays 1000"]
 fn enfeeble_shortens_the_told_reach_of_its_victim() {
     let (mut s, [bane, victim]) = TestServer::arena([
         Seat::rad(HeroId::BANE).level(12).learn(Ab::ENFEEBLE, 4),

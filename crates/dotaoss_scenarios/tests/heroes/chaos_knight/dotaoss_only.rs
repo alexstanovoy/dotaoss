@@ -55,8 +55,6 @@ fn flank_end_takes_the_place_of_armageddon_during_the_charge() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Reality Rift tells the reach of its first rank at every rank: live 600 / 650 / \
-            700 / 750, Rust 600 / 600 / 600 / 600"]
 fn reality_rift_reach_follows_its_rank() {
     let reach = [1, 2, 3, 4].map(|rank| {
         let (s, [ck, _]) = duel(

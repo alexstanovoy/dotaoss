@@ -146,7 +146,6 @@ fn escape_act_buff_tells_its_100_percent_slow_resistance() {
 /// Live Dota 7029 (`GetEffectiveCastRange`): Wheel of Wonder tells `1400` base and `1550` with
 /// the L25R radius/range talent (`special_bonus_unique_ringmaster_wheel_radius`).
 #[test]
-#[ignore = "pv3 RED: Wheel of Wonder told cast range omits the L25R talent bonus: live 1550, dotaoss 1400"]
 fn wheel_of_wonder_told_reach_grows_with_l25r_talent() {
     let reach = |talented: bool| {
         let mut rm = Seat::rad(HeroId::RINGMASTER)

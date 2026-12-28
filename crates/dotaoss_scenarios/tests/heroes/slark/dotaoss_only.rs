@@ -66,7 +66,6 @@ fn the_agility_essence_shift_gives_is_one_icon_with_a_count_on_slark() {
 /// Live build 7029: ranked `slark_saltwater_shiv` reports `GetEffectiveCastRange` 200 (150 base +
 /// 50 `melee_range_buffer`), whereas dotaoss tells 150.
 #[test]
-#[ignore = "pv3 RED: Saltwater Shiv told cast range omits melee range buffer (live Dota 7029: 200; dotaoss: 150)"]
 fn saltwater_shiv_told_reach_includes_melee_range_buffer() {
     use dotaoss_proto::AbilityId as Ab;
 
@@ -85,7 +84,6 @@ fn saltwater_shiv_told_reach_includes_melee_range_buffer() {
 
 /// Live build 7029: `slark_depth_shroud` tells 400 bare and 600 with Aether Lens (+200).
 #[test]
-#[ignore = "pv3 RED: Depth Shroud told cast range ignores Aether Lens +200 (live Dota 7029: 600; dotaoss: 400)"]
 fn depth_shroud_told_reach_includes_aether_lens() {
     use dotaoss_proto::AbilityId as Ab;
 

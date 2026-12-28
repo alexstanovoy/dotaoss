@@ -80,7 +80,6 @@ fn thirst_row_leaves_the_buff_bar_with_its_speed() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the told reach of an ability leaves out the cast range its owner's talent adds (live: 1200; dotaoss: 800)"]
 fn rupture_told_reach_includes_its_talent() {
     // Live, `bloodseeker_rupture`: 800, and 1200 with `special_bonus_unique_bloodseeker_3`.
     // dotaoss casts it that far and tells 800 for both.
@@ -125,7 +124,6 @@ fn thirst_vision_debuff_is_told_without_a_clock() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Blood Rite told cast range ignores Aether Lens bonus (live Dota 7029: 1700; dotaoss: 1500)"]
 fn blood_rite_told_reach_includes_aether_lens() {
     // Live build 7029: `bloodseeker_blood_bath` reports 1500 bare and 1700 with Aether Lens (+200).
     let (mut s, [hero, _]) = TestServer::arena([

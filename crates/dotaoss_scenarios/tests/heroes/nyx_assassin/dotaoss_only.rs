@@ -4,8 +4,6 @@
 use dotaoss_scenarios::helpers::prelude::*;
 
 #[test]
-#[ignore = "pv3 RED: the reach told of Impale leaves out the 400 Burrow adds: burrowed live 1150, \
-            Rust 750"]
 fn impale_reach_grows_by_400_while_burrowed() {
     let (mut s, [nyx, _]) = duel(
         Seat::rad(Hero::NYX_ASSASSIN)
@@ -21,7 +19,6 @@ fn impale_reach_grows_by_400_while_burrowed() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Mind Flare told reach leaves out the 400 Burrow adds (live 7029: burrowed 1200; dotaoss: 800)"]
 fn mind_flare_reach_grows_by_400_while_burrowed() {
     let (mut s, [nyx, _]) = duel(
         Seat::rad(Hero::NYX_ASSASSIN)

@@ -5,7 +5,6 @@
 use dotaoss_scenarios::helpers::prelude::*;
 
 #[test]
-#[ignore = "pv3 RED: Wukong's Command tells no reach: live 625, Rust 0"]
 fn wukongs_command_reach_is_625() {
     let (s, [mk, _]) = duel(
         Seat::rad(Hero::MONKEY_KING)

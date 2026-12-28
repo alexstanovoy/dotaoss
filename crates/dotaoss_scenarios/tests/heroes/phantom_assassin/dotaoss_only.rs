@@ -19,15 +19,11 @@ fn reach(ability: Ab) -> [i32; 4] {
 }
 
 #[test]
-#[ignore = "pv3 RED: Stifling Dagger tells the reach of its first rank at every rank: live 700 / \
-            850 / 1000 / 1150, Rust 700 / 700 / 700 / 700"]
 fn stifling_dagger_reach_follows_its_rank() {
     assert_eq!(reach(Ab::STIFLING_DAGGER), [700, 850, 1000, 1150]);
 }
 
 #[test]
-#[ignore = "pv3 RED: Phantom Strike tells the reach of its first rank at every rank: live 650 / \
-            750 / 850 / 950, Rust 650 / 650 / 650 / 650"]
 fn phantom_strike_reach_follows_its_rank() {
     assert_eq!(reach(Ab::PHANTOM_STRIKE), [650, 750, 850, 950]);
 }

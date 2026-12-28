@@ -46,7 +46,6 @@ fn launch_fire_spirit_counts_the_spirits_left() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Sun Ray's told reach omits cast range bonuses: live 1400 with an Aether Lens, dotaoss 1200"]
 fn sun_ray_reach_includes_an_aether_lens() {
     // Live Dota 7029 `GetEffectiveCastRange`: 1200 base, 1400 with Aether Lens.
     let (mut s, [phoenix]) =

@@ -69,7 +69,6 @@ fn shard_bonus_is_told_as_one_row_that_counts_its_spells() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the told reach of an ability is its first rank's at every rank (live: 700/750/800/850; dotaoss: 700 at each)"]
 fn ancient_seal_told_reach_grows_with_its_rank() {
     // Live, `skywrath_mage_ancient_seal`: 700 / 750 / 800 / 850. dotaoss casts it that far and tells 700 at every rank.
     let (mut s, [hero, _]) = TestServer::arena([
@@ -88,7 +87,6 @@ fn ancient_seal_told_reach_grows_with_its_rank() {
 }
 
 #[test]
-#[ignore = "pv3 RED: told cast range omits Aether Lens (+200) and L10L (+125) talent: live Arcane Bolt 1200 / Mystic Flare 1400, Rust Some(875)"]
 fn arcane_bolt_told_reach_includes_aether_lens_and_l10l_talent() {
     // Live Dota 7029 (`GetEffectiveCastRange`): Arcane Bolt bare 875, with Aether Lens (+200)
     // 1075, and with L10L (+125) + Aether Lens 1200; Mystic Flare bare 1200, with Aether Lens 1400.

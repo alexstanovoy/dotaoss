@@ -11,8 +11,6 @@ fn bar(s: &TestServer, hero: SeatHandle) -> Vec<&'static str> {
 }
 
 #[test]
-#[ignore = "pv3 RED: the reach told of Life Break leaves out the 250 its Scepter adds: live 800, \
-            Rust 550"]
 fn life_break_reach_grows_by_250_with_the_scepter() {
     let reach = |huskar: Seat| {
         let (s, [huskar, _]) = duel(

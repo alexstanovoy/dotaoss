@@ -85,9 +85,6 @@ fn blink_reach_is_its_distance_at_each_rank() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Shadow Strike tells rank-1 reach at every rank and omits Aether Lens: live \
-            Dota 7029 reads 450 / 500 / 550 / 600 (800 with Aether Lens at R4), dotaoss reads \
-            450 / 450 / 450 / 450 (450 with Aether Lens)"]
 fn shadow_strike_reach_follows_its_rank_and_aether_lens() {
     let reach = |qop: Seat, rank: u8| {
         let (s, [qop, _]) = TestServer::arena([

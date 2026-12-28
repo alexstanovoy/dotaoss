@@ -37,7 +37,6 @@ fn return_takes_the_slot_of_x_marks_the_spot() {
 }
 
 #[test]
-#[ignore = "pv3 RED: X Marks the Spot's told reach stays at its first rank's: live 675/750/875/1000 by rank, dotaoss 675 at every rank"]
 fn x_marks_the_spot_reach_grows_with_its_rank() {
     let (mut s, [kunkka]) = TestServer::arena([Seat::rad(HeroId::KUNKKA).level(20)]).build();
     let mut told = Vec::new();

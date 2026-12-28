@@ -6,7 +6,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
 
 #[test]
-#[ignore = "pv3 RED: Geomagnetic Grip told cast range ignores rank and Aether Lens (live Dota 7029: 1000/1100/1200/1300 by rank and 1500 with Aether Lens; dotaoss: 1000 at every rank)"]
 fn geomagnetic_grip_told_reach_grows_with_rank_and_aether_lens() {
     // Live Dota 7029: Geomagnetic Grip GetEffectiveCastRange is 1000/1100/1200/1300 by rank,
     // and 1500 at R4 with Aether Lens.

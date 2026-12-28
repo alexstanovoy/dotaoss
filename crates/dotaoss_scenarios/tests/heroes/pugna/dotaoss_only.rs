@@ -5,7 +5,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
 
 #[test]
-#[ignore = "pv3 RED: a spell's told reach leaves out what the caster's items add, where Dota's counts it (live act 900; dotaoss 700)"]
 fn life_drain_tells_its_reach_with_aether_lens() {
     // Dota 7029: `GetEffectiveCastRange` 700, and 900 with the 200 of an Aether Lens, from where a
     // target 850 units away is drained in both games.

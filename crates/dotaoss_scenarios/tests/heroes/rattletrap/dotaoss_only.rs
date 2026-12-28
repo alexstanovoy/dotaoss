@@ -54,8 +54,6 @@ fn jetpack_toggle_takes_the_place_of_jetpack_in_flight() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Hookshot tells the reach of its first rank at every rank: live 2000 / 2500 / \
-            3000, Rust 2000 / 2000 / 2000"]
 fn hookshot_reach_follows_its_rank() {
     let reach = [1, 2, 3].map(|rank| {
         let (s, [clockwerk, _]) = duel(
@@ -113,8 +111,6 @@ fn slow_after_overclocking_is_told_as_overheated() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Hookshot's told reach leaves out the holder's cast range bonuses: live 2200 \
-            with an Aether Lens, Rust 2000"]
 fn rattletrap_hookshot_reach_includes_an_aether_lens() {
     let (mut s, [clockwerk, _]) = duel(
         Seat::rad(Hero::RATTLETRAP).level(18).learn(Ab::HOOKSHOT, 1),

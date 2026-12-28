@@ -5,8 +5,6 @@
 use dotaoss_scenarios::helpers::prelude::*;
 
 #[test]
-#[ignore = "pv3 RED: Ink Swell tells the reach of its first rank at every rank: live 650 / 700 / \
-            750 / 800, Rust 650 / 650 / 650 / 650"]
 fn ink_swell_reach_follows_its_rank() {
     let reach = [1, 2, 3, 4].map(|rank| {
         let (s, [grim, _]) = duel(
@@ -45,8 +43,6 @@ fn dark_portrait_illusion_buff_goes_by_its_dota_name() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Stroke of Fate told reach leaves out its L25R +70% talent: live Dota 7029 \
-            reads 2380 (1400 * 1.7), dotaoss reads 1400"]
 fn stroke_of_fate_reach_includes_its_l25_talent() {
     let (s_base, [g_base, _]) = duel(
         Seat::rad(Hero::GRIMSTROKE)

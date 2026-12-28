@@ -32,7 +32,6 @@ fn fling_takes_the_slot_of_divided_we_stand_while_carrying() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Earthbind's told reach stays at its first rank's: live 750/900/1050/1200 by rank, dotaoss 750 at every rank"]
 fn earthbind_reach_grows_with_its_rank() {
     let (mut s, [meepo]) = TestServer::arena([Seat::rad(HeroId::MEEPO).level(20)]).build();
     let mut told = Vec::new();

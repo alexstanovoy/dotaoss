@@ -15,7 +15,6 @@ fn bar(s: &TestServer, hero: SeatHandle) -> Vec<&'static str> {
 
 /// 500, 600, 700 and 800 by rank on live.
 #[test]
-#[ignore = "pv3 RED: the view tells the cast range of an ability's first rank: 800 on live for Enchant at rank 4, 500 in dotaoss"]
 fn enchant_tells_the_cast_range_of_its_rank() {
     for (rank, range) in [(1, 500), (4, 800)] {
         let (s, [ench, _]) = ench_passive_vs(HeroId::SVEN, 800, 7, &[(Ab::ENCHANT, rank)]);

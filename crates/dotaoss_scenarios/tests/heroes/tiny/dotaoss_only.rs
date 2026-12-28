@@ -33,7 +33,6 @@ fn tiny_insurmountable_is_hidden_from_the_bar() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Toss ability view reports rank-1 cast range across all ranks: live 800/900/1000/1100, dotaoss 800/800/800/800"]
 fn tiny_toss_told_reach_grows_with_its_rank() {
     // Live Dota 7029 (`tiny_toss`): `AbilityCastRange = 800 900 1000 1100`.
     let (mut s, [tiny, _]) = TestServer::arena([

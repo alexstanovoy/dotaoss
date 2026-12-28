@@ -101,7 +101,6 @@ fn warpath_clock_keeps_its_full_length_when_the_older_stack_ends() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the told reach of an ability leaves out the cast range its owner's talent adds (live: 900; dotaoss: 650)"]
 fn nasal_goo_told_reach_includes_its_talent() {
     // Live, `bristleback_viscous_nasal_goo`: 650, and 900 with `special_bonus_unique_bristleback_5`.
     // dotaoss casts it that far and tells 650 for both.
@@ -171,7 +170,6 @@ fn viscous_nasal_goo_effect_stat_includes_base_armor_and_base_slow() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Hairball's told reach leaves out an Aether Lens (live: 750 -> 950; dotaoss: 750 -> 750)"]
 fn hairball_told_reach_includes_an_aether_lens() {
     let (mut s, [bb, _]) = TestServer::arena([
         Seat::rad(HeroId::BRISTLEBACK)

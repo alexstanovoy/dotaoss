@@ -6,7 +6,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]
-#[ignore = "pv3 RED: Tether told cast range ignores Aether Lens (live Dota 7029: 1800 with Aether Lens; dotaoss: 1600)"]
 fn tether_told_reach_includes_an_aether_lens() {
     // Live Dota 7029: Tether GetEffectiveCastRange is 1600 bare and 1800 with Aether Lens.
     let (mut s, [io]) =

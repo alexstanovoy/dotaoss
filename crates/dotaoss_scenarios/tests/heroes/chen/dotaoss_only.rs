@@ -28,7 +28,6 @@ fn persuaded_creep_shows_its_neutral_upgrade() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a cast range bonus is missing from the told reach: live 1000 with an Aether Lens, dotaoss 800"]
 fn penitence_reach_includes_an_aether_lens() {
     let (mut s, [chen]) = arena_of([me().level(10).learn(Ab::PENITENCE, 1)]);
     assert_eq!(s.view(chen).ability(Ab::PENITENCE).range(), Some(800));

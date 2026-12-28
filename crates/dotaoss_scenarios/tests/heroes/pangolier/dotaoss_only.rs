@@ -36,7 +36,6 @@ fn roll_up_tells_its_2_25_seconds() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Swashbuckle's told reach stays at its first rank's: live 575/650/725/800 by rank, dotaoss 575 at every rank"]
 fn swashbuckle_reach_grows_with_its_rank() {
     let (mut s, [pangolier]) = TestServer::arena([Seat::rad(HeroId::PANGOLIER).level(20)]).build();
     let mut told = Vec::new();

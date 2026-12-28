@@ -5,7 +5,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{Seat, TestServer};
 
 #[test]
-#[ignore = "pv3 RED: a spell's told reach stays that of rank 1, where Dota's grows with its rank (live act 800; dotaoss 500)"]
 fn poison_touch_tells_the_reach_of_its_rank() {
     // Dota 7029: `GetCastRange` 800 at rank 4, and a rank 4 Poison Touch hits 750 units away in
     // both games.
@@ -27,7 +26,6 @@ fn poison_touch_tells_the_reach_of_its_rank() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Nothl Projection with Aghanim's Shard tells its bare cast range instead of +200 Shard range: live GetEffectiveCastRange 650, dotaoss 450"]
 fn nothl_projection_shard_tells_its_650_cast_range() {
     // Dota 7029 `GetEffectiveCastRange`: 450 bare, 650 with Aghanim's Shard.
     let (mut s, [dazzle, _foe]) = TestServer::arena([

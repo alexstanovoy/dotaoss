@@ -36,7 +36,6 @@ fn earth_spike_tells_how_high_it_throws_its_victim() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the told reach of an ability is its first rank's at every rank (live: 575/600/625/650; dotaoss: 575 at each)"]
 fn hex_told_reach_grows_with_its_rank() {
     // Live, `lion_voodoo`: 575 / 600 / 625 / 650. dotaoss casts it that far and tells 575 at every rank.
     let (mut s, [hero, _]) = TestServer::arena([

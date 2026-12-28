@@ -7,7 +7,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]
-#[ignore = "pv3 RED: Sinister Gaze told reach omits Aether Lens cast range bonus (live 7029: 800; dotaoss: 600)"]
 fn sinister_gaze_reach_includes_an_aether_lens() {
     let (mut s, [lich]) =
         TestServer::arena([Seat::rad(HeroId::LICH).level(7).learn(Ab::SINISTER_GAZE, 4)]).build();

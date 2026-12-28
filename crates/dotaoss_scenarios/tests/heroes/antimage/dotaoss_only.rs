@@ -29,8 +29,6 @@ fn blink_reach_is_its_distance_at_each_rank() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the reach told of an ability leaves out the cast range of its owner's items: \
-            with Aether Lens live 800, Rust 600"]
 fn aether_lens_adds_200_to_the_reach_of_mana_void() {
     let reach = |am: Seat| {
         let (s, [am, _]) = duel(am.level(12).learn(Ab::MANA_VOID, 1), dire(Hero::SVEN, 1200));

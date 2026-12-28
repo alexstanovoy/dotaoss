@@ -90,7 +90,6 @@ fn freezing_field_tells_every_burst_even_over_empty_ground() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the told reach of an ability leaves out the cast range its owner's talent adds (live: 700; dotaoss: 600)"]
 fn frostbite_told_reach_includes_its_talent() {
     // Live, `GetEffectiveCastRange` of `crystal_maiden_frostbite` with
     // `special_bonus_unique_crystal_maiden_frostbite_castrange`: 700. dotaoss casts it that far

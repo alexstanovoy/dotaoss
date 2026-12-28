@@ -74,7 +74,6 @@ fn onslaught_rush_is_told_as_forced_motion() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Pulverize told reach omits Aether Lens cast range bonus (live GetEffectiveCastRange=400; dotaoss view range=Some(200))"]
 fn pulverize_reach_includes_an_aether_lens() {
     // Live Dota 7029: primal_beast_pulverize GetEffectiveCastRange is 200 bare, 400 with Aether Lens.
     let (mut s, [beast, _]) = duel(

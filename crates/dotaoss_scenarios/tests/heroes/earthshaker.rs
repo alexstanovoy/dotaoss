@@ -1143,7 +1143,6 @@ mod dotaoss_only {
 
     /// Live Dota 7.42a (`GetEffectiveCastRange`): Scepter Enchant Totem reports 950 cast range.
     #[test]
-    #[ignore = "pv3 RED: Scepter Enchant Totem tells 0 leap cast range in the client view (live: 950; dotaoss: Some(0))"]
     fn earthshaker_scepter_enchant_totem_tells_its_950_leap_range() {
         let (mut s, [es]) = TestServer::arena([Seat::rad(Hero::EARTHSHAKER)
             .level(10)
@@ -1162,7 +1161,6 @@ mod dotaoss_only {
     /// Live Dota 7.42a (`GetEffectiveCastRange`): Fissure reports 1600 cast range before the level
     /// 15 right talent (`special_bonus_unique_earthshaker_3`, +200 Fissure range) and 1800 after.
     #[test]
-    #[ignore = "pv3 RED: Fissure told cast range ignores the +200 L15R talent (live: 1800; dotaoss: 1600)"]
     fn earthshaker_fissure_l15r_tells_1800_cast_range() {
         let (mut s, [es]) =
             TestServer::arena([Seat::rad(Hero::EARTHSHAKER).level(15).learn(Ab::FISSURE, 4)])

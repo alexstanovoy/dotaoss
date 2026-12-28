@@ -57,7 +57,6 @@ fn the_release_takes_the_place_of_ice_blast_while_the_blast_flies() {
 /// Ice Vortex has cast range 1200 (1400 with Aether Lens). `AbilityView.range` must track rank
 /// and cast-range bonuses.
 #[test]
-#[ignore = "pv3 RED: Cold Feet and Ice Vortex AbilityView.range ignores rank and Aether Lens: live 7029 R4 Cold Feet 1000 (1200 with Lens), Ice Vortex 1200 (1400 with Lens), dotaoss Cold Feet Some(700)"]
 fn cold_feet_and_ice_vortex_told_reach_follows_rank_and_aether_lens() {
     let (mut s, [aa]) = TestServer::arena([Seat::rad(HeroId::ANCIENT_APPARITION)
         .level(18)
