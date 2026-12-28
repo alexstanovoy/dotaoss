@@ -726,10 +726,15 @@ fn swap_refusal_safe() {
             if !(in_stash(from) && in_stash(to)) {
                 assert!(!facts.copied);
             }
+            let stows_scroll = facts.has_portal
+                && !in_town_portal(from)
+                && !in_stash(to)
+                && src.id == ItemId::TOWN_PORTAL_SCROLL;
             if src.rune {
-                assert!(in_inventory(to));
+                assert!(!stows_scroll && in_inventory(to));
             }
-            if let Some(dst) = target
+            if !stows_scroll
+                && let Some(dst) = target
                 && dst.rune
             {
                 assert!(in_inventory(from));
@@ -738,11 +743,12 @@ fn swap_refusal_safe() {
                 assert!(facts.has_portal);
                 assert_eq!(src.id, ItemId::TOWN_PORTAL_SCROLL);
             }
-            if let Some(def) = item_def(src.id) {
+            if !stows_scroll && let Some(def) = item_def(src.id) {
                 assert!(!(in_backpack(to) && !def.limits.backpack));
                 assert!(!(in_stash(to) && !def.limits.stash()));
             }
-            if let Some(dst) = target
+            if !stows_scroll
+                && let Some(dst) = target
                 && let Some(def) = item_def(dst.id)
             {
                 assert!(!(in_backpack(from) && !def.limits.backpack));
@@ -750,6 +756,10 @@ fn swap_refusal_safe() {
             }
             kani::cover!(true, "valid swap accepted");
             kani::cover!(in_town_portal(to), "valid town portal swap accepted");
+            kani::cover!(
+                stows_scroll && !in_town_portal(to),
+                "scroll stow from non-portal target accepted"
+            );
         }
         Err(reason) => {
             kani::cover!(reason == RejectReason::EmptySlot, "EmptySlot reachable");

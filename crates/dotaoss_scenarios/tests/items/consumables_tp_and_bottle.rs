@@ -1392,3 +1392,144 @@ fn bottle_does_not_refill_during_fountain_aura_linger_outside_fountain() {
     s.observe(sven).has_effect(ftn_buff).assert_true();
     s.observe(sven).item("item_bottle").charges.assert_eq(2);
 }
+
+#[test]
+fn tp_scroll_always_stacks_into_town_portal_across_all_entry_paths() {
+    let (mut s, [hero, _foe]) = TestServer::builder()
+        .no_creeps()
+        .all_vision(true)
+        .seats([
+            Seat::rad(HeroId::SVEN).gold(10_000),
+            Seat::dire(HeroId::PUDGE).at(ARENA_EAST),
+        ])
+        .build();
+    s.start_game();
+    let home = s.fountain_stand_pos(Team::Radiant);
+    let cour = s.courier_unit(hero);
+    let assert_no_tp_in_bag = |s: &TestServer, ctx: &str| {
+        let view = s.view(hero);
+        assert!(
+            view.items
+                .iter()
+                .flatten()
+                .all(|it| it.id != ItemId::TOWN_PORTAL_SCROLL),
+            "{ctx}: TP scroll must never land in bag.slots[0..9], found {:?}",
+            view.items
+        );
+    };
+
+    // 1. Repeated shop purchases at fountain merge into town_portal.
+    s.hero(hero).at(home);
+    assert_eq!(s.view(hero).item_charges(ItemId::TOWN_PORTAL_SCROLL), 1);
+    s.hero(hero)
+        .buy(ItemId::TOWN_PORTAL_SCROLL)
+        .buy(ItemId::TOWN_PORTAL_SCROLL);
+    assert_eq!(s.view(hero).item_charges(ItemId::TOWN_PORTAL_SCROLL), 3);
+    assert_no_tp_in_bag(&s, "fountain repeated purchases");
+
+    // 2. Stash -> empty Bag(0) swap merges into town_portal instead of placing in bag.slots[0].
+    s.hero(hero).at(ARENA_WEST).buy(ItemId::TOWN_PORTAL_SCROLL);
+    let stash0 = s
+        .player(hero)
+        .stash_slot_of(ItemId::TOWN_PORTAL_SCROLL)
+        .expect("TP scroll in stash");
+    s.hero(hero).at(home).move_item(stash0, ItemSlot::of::<0>());
+    assert_eq!(s.view(hero).item_charges(ItemId::TOWN_PORTAL_SCROLL), 4);
+    assert!(s.player(hero).stash_item_ids().is_empty());
+    assert_no_tp_in_bag(&s, "stash -> empty bag swap");
+
+    // 3. Stash -> Backpack(6) swap merges into town_portal instead of placing in backpack.
+    s.hero(hero).at(ARENA_WEST).buy(ItemId::TOWN_PORTAL_SCROLL);
+    let stash0 = s
+        .player(hero)
+        .stash_slot_of(ItemId::TOWN_PORTAL_SCROLL)
+        .expect("TP scroll in stash");
+    s.hero(hero).at(home).move_item(stash0, ItemSlot::of::<6>());
+    assert_eq!(s.view(hero).item_charges(ItemId::TOWN_PORTAL_SCROLL), 5);
+    assert!(s.player(hero).stash_item_ids().is_empty());
+    assert_no_tp_in_bag(&s, "stash -> backpack swap");
+
+    // 4. Stash -> occupied Bag(0) swap merges into town_portal and leaves Bag(0) untouched.
+    s.hero(hero).buy(ItemId::IRON_BRANCH);
+    assert_eq!(
+        s.view(hero).item_in(ItemSlot::of::<0>()).map(|it| it.id),
+        Some(ItemId::IRON_BRANCH)
+    );
+    s.hero(hero).at(ARENA_WEST).buy(ItemId::TOWN_PORTAL_SCROLL);
+    let stash0 = s
+        .player(hero)
+        .stash_slot_of(ItemId::TOWN_PORTAL_SCROLL)
+        .expect("TP scroll in stash");
+    s.hero(hero).at(home).move_item(stash0, ItemSlot::of::<0>());
+    assert_eq!(s.view(hero).item_charges(ItemId::TOWN_PORTAL_SCROLL), 6);
+    assert_eq!(
+        s.view(hero).item_in(ItemSlot::of::<0>()).map(|it| it.id),
+        Some(ItemId::IRON_BRANCH)
+    );
+    assert!(s.player(hero).stash_item_ids().is_empty());
+    assert_no_tp_in_bag(&s, "stash -> occupied bag swap");
+
+    // 5. Bag(0)[Iron Branch] -> Stash(0)[TP] moves Iron Branch to stash and stows TP into town_portal.
+    s.hero(hero).at(ARENA_WEST).buy(ItemId::TOWN_PORTAL_SCROLL);
+    let stash0 = s
+        .player(hero)
+        .stash_slot_of(ItemId::TOWN_PORTAL_SCROLL)
+        .expect("TP scroll in stash");
+    s.hero(hero).at(home).move_item(ItemSlot::of::<0>(), stash0);
+    assert_eq!(s.view(hero).item_charges(ItemId::TOWN_PORTAL_SCROLL), 7);
+    assert_eq!(s.view(hero).item_in(ItemSlot::of::<0>()), None);
+    assert_eq!(s.player(hero).stash_item_ids(), vec![ItemId::IRON_BRANCH]);
+    assert_no_tp_in_bag(&s, "bag -> stash(TP) swap");
+    s.hero(hero).sell_slot(stash0);
+
+    // 6. Stash -> ItemSlot::TOWN_PORTAL continues to stack cleanly.
+    s.hero(hero).at(ARENA_WEST).buy(ItemId::TOWN_PORTAL_SCROLL);
+    let stash0 = s
+        .player(hero)
+        .stash_slot_of(ItemId::TOWN_PORTAL_SCROLL)
+        .expect("TP scroll in stash");
+    s.hero(hero)
+        .at(home)
+        .move_item(stash0, ItemSlot::TOWN_PORTAL);
+    assert_eq!(s.view(hero).item_charges(ItemId::TOWN_PORTAL_SCROLL), 8);
+    assert!(s.player(hero).stash_item_ids().is_empty());
+    assert_no_tp_in_bag(&s, "stash -> town_portal swap");
+
+    // 7. Courier delivery from stash stacks into town_portal, never into bag.slots[0..9].
+    s.hero(hero)
+        .at(ARENA_WEST)
+        .buy(ItemId::TOWN_PORTAL_SCROLL)
+        .buy(ItemId::TOWN_PORTAL_SCROLL);
+    s.unit(cour).at(home);
+    s.courier_cast(hero, AbilityId::TAKE_STASH);
+    s.wait_until(2.s(), "courier picks up stashed TP scrolls", |s| {
+        s.unit_view(cour).item_charges(ItemId::TOWN_PORTAL_SCROLL) == 2
+    });
+    s.unit(cour).at(offset(ARENA_WEST, -80, 0));
+    s.courier_cast(hero, AbilityId::DELIVER);
+    s.wait_until(4.s(), "courier delivers TP scrolls into town_portal", |s| {
+        s.view(hero).item_charges(ItemId::TOWN_PORTAL_SCROLL) == 10
+    });
+    assert_no_tp_in_bag(&s, "courier delivery");
+
+    // 8. Ground pickup (ejected from stash) stacks into town_portal.
+    s.hero(hero).at(ARENA_WEST).buy(ItemId::TOWN_PORTAL_SCROLL);
+    let stash0 = s
+        .player(hero)
+        .stash_slot_of(ItemId::TOWN_PORTAL_SCROLL)
+        .expect("TP scroll in stash");
+    s.hero(hero).eject_from_stash(stash0);
+    let loot_id = s.wait_for_loot(hero, ItemId::TOWN_PORTAL_SCROLL, 1.s());
+    s.hero(hero).at(home).take(loot_id);
+    s.wait_until(
+        2.s(),
+        "hero picks up ground TP scroll into town_portal",
+        |s| s.view(hero).item_charges(ItemId::TOWN_PORTAL_SCROLL) == 11,
+    );
+    assert_no_tp_in_bag(&s, "ground pickup");
+
+    // 9. Cheat grant (`-item item_tpscroll`) stacks into town_portal.
+    s.hero(hero).item(ItemId::TOWN_PORTAL_SCROLL);
+    assert_eq!(s.view(hero).item_charges(ItemId::TOWN_PORTAL_SCROLL), 12);
+    assert_no_tp_in_bag(&s, "cheat give_item");
+}

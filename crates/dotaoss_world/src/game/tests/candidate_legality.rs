@@ -1225,6 +1225,125 @@ fn the_backpack_still_refuses_a_gem_on_client_and_server() {
 }
 
 #[test]
+fn a_stashed_tp_scroll_stows_into_town_portal_with_client_server_parity() {
+    let mut local = parity_match(HeroId::LION);
+    let hero = local.hero_of(0).expect("hero");
+    let stash0 = ItemSlot::new(dotaoss_core::BAG_SLOTS as u8).expect("stash slot");
+    let backpack0 =
+        ItemSlot::new(dotaoss_core::rules::INVENTORY_SLOTS as u8).expect("backpack slot");
+    let aegis = dotaoss_core::item_by_key("item_aegis").expect("aegis");
+
+    // 1. Stash(TP) -> empty Bag(0), Backpack(6), and occupied Bag(0)[Aegis] are all Legal on both
+    //    client and server, and stow into town_portal without touching Bag(0..9).
+    for (target_slot, put_aegis, expected_charges) in [
+        (ItemSlot::of::<0>(), false, 2),
+        (backpack0, false, 3),
+        (ItemSlot::of::<0>(), true, 4),
+    ] {
+        let world = local.world_mut();
+        world.seats[0].stash.slots[0] =
+            ItemStack::bought(ItemId::TOWN_PORTAL_SCROLL, SEAT, world.tick);
+        if put_aegis {
+            world.inventory.get_mut(hero).unwrap().slots[0] =
+                Some(ItemStack::granted(aegis, SEAT, world.tick, 1));
+        }
+        let order = Order::Swap {
+            from: stash0,
+            to: target_slot,
+        };
+        let (client, server) = client_and_server(&mut local, order);
+        assert_eq!(server, Ok(()));
+        assert_eq!(client, dotaoss_core::admission::Verdict::Legal);
+        let world = local.world_mut();
+        assert!(world.move_item(
+            SEAT,
+            hero,
+            dotaoss_core::BAG_SLOTS,
+            usize::from(target_slot.index())
+        ));
+        assert_eq!(world.seats[0].stash.slots[0], None);
+        assert_eq!(
+            world
+                .inventory
+                .get(hero)
+                .and_then(|bag| bag.town_portal.flatten())
+                .map(|s| s.charges),
+            Some(expected_charges)
+        );
+        assert!(
+            world
+                .inventory
+                .get(hero)
+                .unwrap()
+                .slots
+                .iter()
+                .flatten()
+                .all(|s| s.id != ItemId::TOWN_PORTAL_SCROLL)
+        );
+        if put_aegis {
+            assert_eq!(world.held_in_bag(hero, 0).map(|s| s.id), Some(aegis));
+            world.inventory.get_mut(hero).unwrap().slots[0] = None;
+        }
+    }
+
+    // 2. Bag(0)[Iron Branch] -> Stash(0)[TP] moves Iron Branch to stash and stows TP.
+    {
+        let world = local.world_mut();
+        world.inventory.get_mut(hero).unwrap().slots[0] =
+            ItemStack::bought(ItemId::IRON_BRANCH, SEAT, world.tick);
+        world.seats[0].stash.slots[0] =
+            ItemStack::bought(ItemId::TOWN_PORTAL_SCROLL, SEAT, world.tick);
+    }
+    let reverse = Order::Swap {
+        from: ItemSlot::of::<0>(),
+        to: stash0,
+    };
+    let (client, server) = client_and_server(&mut local, reverse);
+    assert_eq!(server, Ok(()));
+    assert_eq!(client, dotaoss_core::admission::Verdict::Legal);
+    let world = local.world_mut();
+    assert!(world.move_item(SEAT, hero, 0, dotaoss_core::BAG_SLOTS));
+    assert_eq!(world.held_in_bag(hero, 0), None);
+    assert_eq!(
+        world.seats[0].stash.slots[0].map(|s| s.id),
+        Some(ItemId::IRON_BRANCH)
+    );
+    assert_eq!(
+        world
+            .inventory
+            .get(hero)
+            .and_then(|bag| bag.town_portal.flatten())
+            .map(|s| s.charges),
+        Some(5)
+    );
+    world.seats[0].stash.slots[0] = None;
+
+    // 3. Courier (no town_portal slot) still moves TP scroll from stash into its own bag slot 0.
+    let courier = local.world().seats[0].courier.expect("courier");
+    let world = local.world_mut();
+    world.seats[0].stash.slots[0] = ItemStack::bought(ItemId::TOWN_PORTAL_SCROLL, SEAT, world.tick);
+    let courier_swap = Order::Swap {
+        from: stash0,
+        to: ItemSlot::of::<0>(),
+    };
+    assert_eq!(
+        world.swap_refusal(courier, &world.seats[0], dotaoss_core::BAG_SLOTS, 0),
+        None
+    );
+    assert!(world.move_item(SEAT, courier, dotaoss_core::BAG_SLOTS, 0));
+    assert_eq!(
+        world.held_in_bag(courier, 0).map(|s| s.id),
+        Some(ItemId::TOWN_PORTAL_SCROLL)
+    );
+    assert_eq!(
+        local
+            .world()
+            .validate_order(SEAT, Some(crate::game::wire_id(courier)), &courier_swap),
+        Err(dotaoss_proto::RejectReason::EmptySlot)
+    );
+}
+
+#[test]
 fn an_item_whose_recipe_lies_past_the_catalogue_is_refused_before_anything_is_spent() {
     let catalogue = dotaoss_core::Catalogue::first(ItemId::FALCON_BLADE.0 + 1).expect("prefix");
     let recipe = dotaoss_core::item_by_key("item_recipe_falcon_blade").expect("recipe");

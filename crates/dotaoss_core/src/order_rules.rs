@@ -802,7 +802,21 @@ pub fn swap_refusal(
     if (in_stash(from) || in_stash(to)) && !facts.stash_access {
         return Err(RejectReason::NotAtShop);
     }
-    let leaving = [(Some(source), to), (target, from)];
+    let stows_scroll = facts.has_portal
+        && !in_town_portal(from)
+        && !in_stash(to)
+        && source.id == dotaoss_proto::ItemId::TOWN_PORTAL_SCROLL;
+    let leaving = [
+        (
+            Some(source),
+            if stows_scroll {
+                crate::rules::TOWN_PORTAL_SLOT
+            } else {
+                to
+            },
+        ),
+        ((!stows_scroll).then_some(target).flatten(), from),
+    ];
     if leaving
         .iter()
         .any(|(held, at)| held.is_some_and(|held| held.rune) && !in_inventory(*at))

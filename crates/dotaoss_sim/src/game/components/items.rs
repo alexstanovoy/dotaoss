@@ -595,7 +595,7 @@ impl Inventory {
                 if self.stash {
                     def.limits.stash()
                 } else {
-                    def.limits.backpack || *at < rules::INVENTORY_SLOTS
+                    !in_backpack(*at) || def.limits.backpack
                 }
             })
         })
@@ -645,16 +645,20 @@ impl Inventory {
         backpack_mute: u32,
         now: u32,
     ) -> bool {
+        if from == to || from == rules::TOWN_PORTAL_SLOT {
+            return false;
+        }
         let Some(mut moved) = self.slot(from).copied().flatten() else {
             return false;
         };
         let Some(displaced) = self.slot(to).copied() else {
             return false;
         };
-        if to == rules::TOWN_PORTAL_SLOT {
+        if to == rules::TOWN_PORTAL_SLOT || (self.town_portal.is_some() && moved.is_scroll()) {
             if self.receiving_slot(&moved) != Some(rules::TOWN_PORTAL_SLOT) {
                 return false;
             }
+            moved.backpack.leave();
             self.lay(from, None);
             return self.receive(moved);
         }
@@ -673,6 +677,18 @@ impl Inventory {
             }
         };
         let moved_grace = moved.backpack.left(now) > 0;
+        if self.town_portal.is_some()
+            && let Some(mut scroll) = displaced.filter(ItemStack::is_scroll)
+        {
+            if self.receiving_slot(&scroll) != Some(rules::TOWN_PORTAL_SLOT) {
+                return false;
+            }
+            scroll.backpack.leave();
+            mute(&mut moved, from, to, moved_grace);
+            self.lay(to, Some(moved));
+            self.lay(from, None);
+            return self.receive(scroll);
+        }
         if let Some(mut target) = displaced
             && target.merge_from(&mut moved, !self.stash)
         {

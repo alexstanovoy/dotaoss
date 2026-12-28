@@ -2000,11 +2000,36 @@ impl World {
         item.is_some_and(|item| self.swap_item(&item, to))
     }
 
+    /// Whether swapping `item` to `to` stows a Town Portal Scroll directly into the unit's
+    /// dedicated town portal slot without displacing `to`.
+    pub fn swap_stows_scroll(&self, item: &ItemRef, to: usize) -> bool {
+        let (seat, unit, from) = (item.seat(), item.holder(), item.at());
+        if in_town_portal(to) {
+            return true;
+        }
+        if in_town_portal(from) || in_stash(to) {
+            return false;
+        }
+        self.inventory
+            .get(unit)
+            .is_some_and(|bag| bag.town_portal.is_some())
+            && self
+                .seats
+                .get(seat)
+                .and_then(|s| self.stack_at(unit, s, from))
+                .is_some_and(|stack| stack.is_scroll())
+    }
+
     /// [`World::move_item`] of a stack that may go there. `false` when nothing changed: a scroll slot that is full takes no
     /// more.
     pub fn swap_item(&mut self, item: &ItemRef, to: usize) -> bool {
         let (seat, unit, from) = (item.seat(), item.holder(), item.at());
         self.track_backpack(unit);
+        if self.swap_stows_scroll(item, to) {
+            let changed = self.stow_scroll(unit, seat, from);
+            self.track_backpack(unit);
+            return changed;
+        }
         if !in_stash(from) && !in_stash(to) {
             let backpack_mute = if self.at_any_shop(unit)
                 || self.kind.get(unit) == Some(&dotaoss_proto::UnitKind::Courier)
@@ -2019,9 +2044,6 @@ impl World {
             self.track_backpack(unit);
             return changed;
         }
-        if in_town_portal(to) {
-            return self.stow_scroll(unit, seat, from);
-        }
         if self.slot_of(unit, seat, from).is_none() || self.slot_of(unit, seat, to).is_none() {
             return false;
         }
@@ -2029,6 +2051,29 @@ impl World {
             return false;
         };
         let mut displaced = self.take_slot(unit, seat, to);
+        let has_portal = self
+            .inventory
+            .get(unit)
+            .is_some_and(|bag| bag.town_portal.is_some());
+        if has_portal && !in_stash(from) && displaced.is_some_and(|stack| stack.is_scroll()) {
+            if let Some(mut scroll) = displaced {
+                let residence = scroll.backpack;
+                scroll.backpack.leave();
+                let taken = self
+                    .inventory
+                    .get_mut(unit)
+                    .is_some_and(|bag| bag.receive(scroll));
+                if !taken {
+                    scroll.backpack = residence;
+                    self.put_slot(unit, seat, to, Some(scroll));
+                    self.put_slot(unit, seat, from, Some(moved));
+                    return false;
+                }
+            }
+            self.put_slot(unit, seat, to, Some(moved));
+            self.track_backpack(unit);
+            return true;
+        }
         let merged = displaced
             .as_mut()
             .is_some_and(|target| target.merge_from(&mut moved, !in_stash(to)));

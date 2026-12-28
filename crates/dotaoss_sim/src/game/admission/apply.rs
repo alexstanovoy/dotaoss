@@ -118,7 +118,12 @@ impl World {
                 })
             }
             Deed::Swap { item, to } => {
-                self.keep_item_in_use(&item, to, |world| Ok(world.swap_item(&item, to)))
+                let landed = if self.swap_stows_scroll(&item, to) {
+                    dotaoss_core::rules::TOWN_PORTAL_SLOT
+                } else {
+                    to
+                };
+                self.keep_item_in_use(&item, landed, |world| Ok(world.swap_item(&item, to)))
             }
             Deed::SwitchWard(item) => self.switch_ward(&item),
             Deed::Disassemble(item) => self.disassemble_item(&item),
