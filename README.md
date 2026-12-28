@@ -13,18 +13,18 @@
 
 [**Play in Browser!**](https://play.dotaoss.com) | [Discord](https://discord.gg/CDdYvJMAsA)
 
-_Currently in alpha. Some bugs are still here._
+_Currently in alpha._
 
-An open-source, clean room reimplementation of Dota 2 (7.42a). For a human-facing client, see [gemdota](https://github.com/alexstanovoy/gemdota).
+An open-source, clean-room reimplementation of Dota 2 (7.42a). For a human-facing client, see [gemdota](https://github.com/alexstanovoy/gemdota).
 
 - **Complete**. Full feature parity with Dota 2: all heroes, items, creeps, map geometry, and game modes (All Pick, Captains Mode, Solo Mid, Ability Draft).
 - **Fair**. The server enforces fog of war so all players have the exact same fair state. No invalid order can ever be accepted. Maphacks and state manipulations are impossible.
-- **Secure**. Any external input, be it server or client orders, replay files, bot scripts, are considered hostile by default. This means the highest security standards which are supported by model checking, fuzzing, mutation testing and compile time lints.
+- **Secure**. Any external input, be it server or client orders, replay files, bot scripts, is considered hostile by default. This means the highest security standards which are supported by model checking, fuzzing, mutation testing and compile-time lints.
 - **First class bots**. SDK is developed and polished from day one with real bots already running, both deep learning and scripting. Workshop bots in Lua from Steam work as well through a bridge.
-- **Crazy fast**. Performance and energy consumption is a top priority. The simulator is capable to run several orders of magnitude faster than real time.
+- **Crazy fast**. Performance and energy consumption are a top priority. The simulator is capable of running several orders of magnitude faster than real time.
 - **Deterministic**. Dota-as-chess: identical seeds and orders produce exactly identical matches on any platform, making every game trivial to reproduce and verify.
 
-Since DotaOSS is a highly specilized Dota 2 simulator, support for custom games is not planned.
+Since DotaOSS is a highly specialized Dota 2 simulator, support for custom games is not planned.
 
 ## Valve assets
 
@@ -35,18 +35,18 @@ DotaOSS ships no Valve game assets and needs no Dota 2 installation to build or 
 - [**Development**](docs/development.md): The project's goals, non-goals, guides for developers and specific general approaches.
 - [**DotaOSS structure**](docs/structure.md): A high level structure of the project.
 
-## Dotations
+## Donations
 
 If you like this project and want to contribute, consider a donation.
 
 Currency | Credentials
 ---------|-------------
-USD      | Use [Patreon](https://patreon.com/alexstanovoy)
+USD      | [Ko-fi](https://ko-fi.com/alexstanovoy)
 USDT     | ERC20: `0xB7bc051CdB52a255aF838Cb01d43d701731de090` <br> BEP20: `0xB7bc051CdB52a255aF838Cb01d43d701731de090` <br> TRC20: `TP15FHdLmYwCDhAT89HY7grT7Hb4vVjcAL`
 USDC     | ERC20: `0xB7bc051CdB52a255aF838Cb01d43d701731de090`
 Dash     | DashPay: `alexstanovoy` <br>  L1: `XcAs9NuAMPsPGAj466rs5kHK8zKtKJB25P`
 Bitcoin  | `bc1q9m3h3w9tjl85rsqg0jmq6z4ywkjp9wkr6v4l06`
-Etherium | `0xB7bc051CdB52a255aF838Cb01d43d701731de090`
+Ethereum | `0xB7bc051CdB52a255aF838Cb01d43d701731de090`
 Monero   | `4AEAoPKNjZSbdyB6T6Li1qRu1vcfPqdapa3tx1NgWfceZpxaRuop9WEWxPcTPRVBnVaxTgmiG4xgA2M1mNEZoWvz9zrgcur`
 Zcash    | `tu10ljack2j3ye6yzwmwv5nh786tez0ejpulhnmk5kjpyrge5qvt4astw68f0jafxkcf8exzaftce9yrcr99q3n2faa`
 
