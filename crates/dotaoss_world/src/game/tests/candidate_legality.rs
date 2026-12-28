@@ -776,6 +776,7 @@ fn fill_queue(world: &mut World, hero: Entity, point: Vec2) {
 
 fn equip(world: &mut World, body: Entity, bits: u64) {
     let tick = world.tick;
+    let hero = world.hero.get(body).copied();
     let inventory = world.inventory.get_mut(body).expect("inventory");
     if let Some(portal) = &mut inventory.town_portal {
         *portal = ItemStack::bought(ItemId::TOWN_PORTAL_SCROLL, SEAT, tick);
@@ -794,12 +795,25 @@ fn equip(world: &mut World, body: Entity, bits: u64) {
         ItemId::GLIMMER_CAPE,
         ItemId::HURRICANE_PIKE,
         ItemId::WIND_WAKER,
+        dotaoss_core::SCEPTER_ITEM,
+        ItemId::CHAINMAIL,
     ];
     for (index, slot) in inventory.slots.iter_mut().enumerate() {
-        let item = items[(index + bits as usize % items.len()) % items.len()];
+        let item = match (hero, index) {
+            (Some(HeroId::ALCHEMIST), 0) => dotaoss_core::SCEPTER_ITEM,
+            (Some(HeroId::RATTLETRAP), 0) => ItemId::CHAINMAIL,
+            _ => items[(index + bits as usize % items.len()) % items.len()],
+        };
         *slot = ItemStack::bought(item, SEAT, tick);
         if let Some(stack) = slot.as_mut() {
             stack.cooldown = ((bits >> index) & 1) as u32;
+            stack.mute = if index < dotaoss_core::rules::INVENTORY_SLOTS
+                && ((bits >> (index + 9)) & 3) == 1
+            {
+                dotaoss_core::rules::BACKPACK_MUTE_TICKS
+            } else {
+                0
+            };
         }
     }
 }

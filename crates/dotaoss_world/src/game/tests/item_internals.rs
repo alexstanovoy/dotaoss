@@ -694,13 +694,16 @@ mod channelled_items {
 /// Verifies that holder-aware projected `ItemView::aim` matches the simulator's authoritative
 /// `World::item_aim` and order admission targeting rules across every live item in the catalogue.
 mod item_aim_rule {
+    use dotaoss_core::admission::{Facts, Verdict, item_readiness};
     use dotaoss_core::{ITEMS, ModifierKind, SCEPTER_ITEM, item_by_key, item_def};
     use dotaoss_proto::{
-        Aim, Angle, EffectId, HeroId, ItemId, ItemSlot, Order, QueueMode, RejectReason, SlotId,
-        Target, Team, Vec2,
+        Aim, Angle, EffectId, EntityId, HeroId, ItemId, ItemSlot, Order, QueueMode, RejectReason,
+        SlotId, Target, Team, Vec2,
     };
 
-    use crate::game::{Command, Entity, IllusionLifetime, IllusionSpec, ItemStack, World, wire_id};
+    use crate::game::{
+        Command, Entity, IllusionLifetime, IllusionSpec, ItemStack, RemovalReason, World, wire_id,
+    };
 
     use super::super::support::{
         config, grant_scepter, picks, put_on, replay_view, shown, spawn_seated,
@@ -862,6 +865,38 @@ mod item_aim_rule {
         )
     }
 
+    fn admit_radiant_use(world: &World, slot: usize, target: Target) -> Verdict {
+        let view = world.view(Team::Radiant);
+        let player = view.player(SlotId::of::<0>()).expect("radiant player");
+        let facts = Facts::new(
+            &view,
+            player,
+            world.map,
+            world.rules,
+            world.catalogue,
+            world.cheats,
+        );
+        facts.admit(
+            None,
+            Order::Use {
+                slot: ItemSlot::new(slot as u8).expect("item slot"),
+                target,
+            },
+            QueueMode::Now,
+        )
+    }
+
+    fn assert_use_parity(world: &World, slot: usize, target: Target, expected: Verdict, seq: u32) {
+        let server = world.check_alone(&use_order(slot, target, seq)).map(|_| ());
+        let client = admit_radiant_use(world, slot, target);
+        assert_eq!(
+            Verdict::from(server),
+            expected,
+            "server mismatch for {target:?}"
+        );
+        assert_eq!(client, expected, "client mismatch for {target:?}");
+    }
+
     #[test]
     fn aim_is_the_rule() {
         let moon_shard = item_by_key("item_moon_shard").expect("moon shard");
@@ -937,41 +972,138 @@ mod item_aim_rule {
             ));
             world.settle();
 
-            assert_eq!(
-                world
-                    .check_alone(&use_order(0, Target::Unit(wire_id(ally)), 1))
-                    .map(|_| ()),
-                Ok(())
+            let scepter_def = item_def(SCEPTER_ITEM).expect("scepter def");
+            let unseen = EntityId::new(999, 1);
+
+            assert_use_parity(&world, 0, Target::Unit(wire_id(ally)), Verdict::Legal, 1);
+            assert_use_parity(&world, 0, Target::Unit(wire_id(alch)), Verdict::Legal, 2);
+            assert_use_parity(
+                &world,
+                0,
+                Target::None,
+                Verdict::Illegal(RejectReason::WrongTargetKind),
+                3,
             );
-            assert_eq!(
-                world
-                    .check_alone(&use_order(0, Target::Unit(wire_id(alch)), 2))
-                    .map(|_| ()),
-                Ok(())
+            assert_use_parity(
+                &world,
+                0,
+                Target::Unit(wire_id(enemy)),
+                Verdict::Illegal(RejectReason::NotCastable),
+                4,
             );
-            assert_eq!(
-                world
-                    .check_alone(&use_order(0, Target::None, 3))
-                    .map(|_| ()),
-                Err(RejectReason::WrongTargetKind)
-            );
-            assert_eq!(
-                world
-                    .check_alone(&use_order(0, Target::Unit(wire_id(enemy)), 4))
-                    .map(|_| ()),
-                Err(RejectReason::NotCastable)
+            assert_use_parity(
+                &world,
+                0,
+                Target::Unit(unseen),
+                Verdict::Illegal(RejectReason::UnknownTarget),
+                5,
             );
 
-            // Once ally already has Scepter Blessing, gifting to that ally is rejected.
+            // Backpack-waking Scepter (`mute > 0`) is rejected as NotReady by usable(), server
+            // admission, item_readiness(), and client admission regardless of target visibility.
+            world.inventory.get_mut(alch).expect("bag").slots[0]
+                .as_mut()
+                .expect("scepter stack")
+                .mute = dotaoss_core::rules::BACKPACK_MUTE_TICKS;
+            let waking_stack = world.inventory.get(alch).expect("bag").slots[0].expect("scepter");
+            assert_eq!(
+                world.usable(alch, &waking_stack, scepter_def),
+                Err(RejectReason::NotReady)
+            );
+            let waking_view = shown(&world, Some(Team::Radiant), alch);
+            assert_eq!(
+                item_readiness(
+                    &waking_view,
+                    ItemSlot::of::<0>(),
+                    waking_view.items[0].as_ref().expect("waking scepter view"),
+                ),
+                Verdict::Illegal(RejectReason::NotReady)
+            );
+            for (seq, target) in [
+                (6, Target::Unit(wire_id(ally))),
+                (7, Target::Unit(wire_id(alch))),
+                (8, Target::Unit(unseen)),
+            ] {
+                assert_use_parity(
+                    &world,
+                    0,
+                    target,
+                    Verdict::Illegal(RejectReason::NotReady),
+                    seq,
+                );
+            }
+            world.inventory.get_mut(alch).expect("bag").slots[0]
+                .as_mut()
+                .expect("scepter stack")
+                .mute = 0;
+
+            // Untargetable self-cast remains legal on both sides, while untargetable ally is refused.
+            put_on(
+                &mut world,
+                alch,
+                ModifierKind::state(
+                    EffectId::SHADOW_REALM_BUFF,
+                    dotaoss_core::ModFlags::UNTARGETABLE,
+                ),
+                300,
+            );
+            put_on(
+                &mut world,
+                ally,
+                ModifierKind::state(
+                    EffectId::SHADOW_REALM_BUFF,
+                    dotaoss_core::ModFlags::UNTARGETABLE,
+                ),
+                300,
+            );
+            world.settle();
+            assert_use_parity(&world, 0, Target::Unit(wire_id(alch)), Verdict::Legal, 9);
+            assert_use_parity(
+                &world,
+                0,
+                Target::Unit(wire_id(ally)),
+                Verdict::Illegal(RejectReason::NotCastable),
+                10,
+            );
+            world.remove_modifiers_where(alch, RemovalReason::Replaced, |_| true);
+            world.remove_modifiers_where(ally, RemovalReason::Replaced, |_| true);
+            world.settle();
+
+            // Once ally already has Scepter Blessing, gifting to that ally is rejected as
+            // NotCastable even when Alchemist is muted (target check precedes item control).
             grant_scepter(&mut world, ally);
-            assert_eq!(
-                world
-                    .check_alone(&use_order(0, Target::Unit(wire_id(ally)), 5))
-                    .map(|_| ()),
-                Err(RejectReason::NotCastable)
+            assert_use_parity(
+                &world,
+                0,
+                Target::Unit(wire_id(ally)),
+                Verdict::Illegal(RejectReason::NotCastable),
+                11,
             );
+            put_on(
+                &mut world,
+                alch,
+                ModifierKind::state(EffectId::DOOM, dotaoss_core::ModFlags::MUTED),
+                300,
+            );
+            world.settle();
+            assert_use_parity(
+                &world,
+                0,
+                Target::Unit(wire_id(ally)),
+                Verdict::Illegal(RejectReason::NotCastable),
+                12,
+            );
+            assert_use_parity(
+                &world,
+                0,
+                Target::Unit(wire_id(alch)),
+                Verdict::Illegal(RejectReason::Disabled),
+                13,
+            );
+            world.remove_modifiers_where(alch, RemovalReason::Replaced, |_| true);
+            world.settle();
 
-            // Under Break, Scepter aim drops to None and gifting is rejected as NotCastable.
+            // Under Break, Scepter aim drops to None and both self and unseen targets are NotCastable.
             put_on(
                 &mut world,
                 alch,
@@ -982,11 +1114,61 @@ mod item_aim_rule {
                 300,
             );
             world.settle();
+            assert_use_parity(
+                &world,
+                0,
+                Target::Unit(wire_id(alch)),
+                Verdict::Illegal(RejectReason::NotCastable),
+                14,
+            );
+            assert_use_parity(
+                &world,
+                0,
+                Target::Unit(unseen),
+                Verdict::Illegal(RejectReason::NotCastable),
+                15,
+            );
+            world.remove_modifiers_where(alch, RemovalReason::Replaced, |_| true);
+            world.settle();
+
+            // Dead Alchemist loses Scepter Synth aim in can_synth_scepter, item_aim, equipment
+            // projection, and the fallen kit; respawning restores Some(Aim::Unit).
+            let mut dead_view = shown(&world, Some(Team::Radiant), alch);
+            world.kill_by_hp_removal(enemy, alch);
+            world.settle();
+            assert!(!world.alive(alch));
+            assert!(!world.can_synth_scepter(alch));
+            assert_eq!(world.item_aim(alch, SCEPTER_ITEM), None);
+            dead_view.hp = 0;
+            let mut slots = Vec::new();
+            let _ = world.project_equipment(alch, true, &mut dead_view, &mut slots, false);
             assert_eq!(
-                world
-                    .check_alone(&use_order(0, Target::Unit(wire_id(alch)), 6))
-                    .map(|_| ()),
-                Err(RejectReason::NotCastable)
+                dead_view.items[0].as_ref().expect("dead scepter view").aim,
+                None
+            );
+            let fallen_kit_aim = world
+                .view(Team::Radiant)
+                .player(SlotId::of::<0>())
+                .expect("radiant seat")
+                .kit()
+                .expect("fallen kit")
+                .items[0]
+                .as_ref()
+                .expect("fallen scepter")
+                .aim;
+            assert_eq!(fallen_kit_aim, None);
+
+            world.respawn(0);
+            world.settle();
+            assert!(world.alive(alch));
+            assert!(world.can_synth_scepter(alch));
+            assert_eq!(world.item_aim(alch, SCEPTER_ITEM), Some(Aim::Unit));
+            assert_eq!(
+                shown(&world, Some(Team::Radiant), alch).items[0]
+                    .as_ref()
+                    .expect("respawned scepter")
+                    .aim,
+                Some(Aim::Unit)
             );
         }
 
@@ -1036,23 +1218,34 @@ mod item_aim_rule {
             ));
             world.settle();
 
-            assert_eq!(
-                world
-                    .check_alone(&use_order(0, Target::Unit(wire_id(ally)), 1))
-                    .map(|_| ()),
-                Err(RejectReason::NotCastable)
+            let unseen = EntityId::new(999, 1);
+            assert_use_parity(
+                &world,
+                0,
+                Target::Unit(wire_id(ally)),
+                Verdict::Illegal(RejectReason::NotCastable),
+                1,
             );
-            assert_eq!(
-                world
-                    .check_alone(&use_order(0, Target::None, 2))
-                    .map(|_| ()),
-                Err(RejectReason::NotCastable)
+            assert_use_parity(
+                &world,
+                0,
+                Target::None,
+                Verdict::Illegal(RejectReason::NotCastable),
+                2,
             );
-            assert_eq!(
-                world
-                    .check_alone(&use_order(1, Target::Unit(wire_id(axe)), 3))
-                    .map(|_| ()),
-                Err(RejectReason::NotCastable)
+            assert_use_parity(
+                &world,
+                0,
+                Target::Unit(unseen),
+                Verdict::Illegal(RejectReason::NotCastable),
+                3,
+            );
+            assert_use_parity(
+                &world,
+                1,
+                Target::Unit(wire_id(axe)),
+                Verdict::Illegal(RejectReason::NotCastable),
+                4,
             );
         }
     }

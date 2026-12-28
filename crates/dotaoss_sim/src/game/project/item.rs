@@ -192,9 +192,7 @@ impl World {
             }
             view.town_portal = bag.town_portal.flatten().map(|stack| {
                 if own_side {
-                    let mut tp = self.priced_item_view(&stack, mana_rate, clocks);
-                    tp.aim = self.item_aim(entity, tp.id);
-                    tp
+                    self.priced_item_view(&stack, mana_rate, clocks)
                 } else {
                     item_view(&stack, mana_rate, clocks, self.tick)
                 }

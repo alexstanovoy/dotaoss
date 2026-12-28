@@ -1307,6 +1307,9 @@ impl<'a> Facts<'a> {
         ready: Verdict,
         mana: Verdict,
     ) -> Option<Verdict> {
+        if def.id == AbilityId::TRICKS_OF_THE_TRADE && mark.id == body.id {
+            return Some(Verdict::Illegal(RejectReason::WrongTargetKind));
+        }
         if def.id == AbilityId::REACTIVE_TAZER && allied && readiness::spirit_bear(mark) {
             return Some(ready.and(mana));
         }
@@ -1441,30 +1444,26 @@ impl<'a> Facts<'a> {
         if self.item_muted_by_owner(body, item) {
             return Verdict::Illegal(RejectReason::ItemRestricted);
         }
+        let (pre, _, _) = readiness::item_stages(body, slot, item, false);
+        if pre.is_illegal() {
+            return pre;
+        }
         if !self.seen(id) {
             return Verdict::Illegal(RejectReason::UnknownTarget);
         }
         let Some(ally) = self.seen_unit(id) else {
             return Verdict::Illegal(RejectReason::NotCastable);
         };
-        if !readiness::knows_ability_or_innate(body, AbilityId::GOBLINS_GREED)
-            || readiness::has_effect(body, EffectId::BROKEN)
-            || readiness::copied_bag(self.view, body)
-            || readiness::copied_bag(self.view, ally)
-            || ally.id == body.id
+        if readiness::copied_bag(self.view, ally)
             || ally.kind != UnitKind::Hero
             || ally.team != body.team
             || ally.hp <= 0
-            || ally.statuses.bits & StatusFlags::UNTARGETABLE != 0
+            || (ally.id != body.id && ally.statuses.bits & StatusFlags::UNTARGETABLE != 0)
         {
             return Verdict::Illegal(RejectReason::NotCastable);
         }
         let ally_block = ally_block_verdict(body, ally);
-        let control = readiness::item_use_control(body);
-        if !control.is_legal() {
-            return control;
-        }
-        match self
+        let target = match self
             .view
             .players
             .iter()
@@ -1476,7 +1475,11 @@ impl<'a> Facts<'a> {
                 RejectReason::NotCastable,
             )),
             None => ally_block.and(Verdict::Unknown(UnknownReason::HiddenState)),
+        };
+        if !target.is_legal() {
+            return target;
         }
+        pre.and(readiness::item_use_control(body))
     }
 
     fn use_item_view(

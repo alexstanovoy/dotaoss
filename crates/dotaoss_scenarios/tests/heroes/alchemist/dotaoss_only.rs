@@ -6,8 +6,8 @@ use dotaoss_core::{
     item_view_alternate_action,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, Aim, ControlKind, EffectId as Ef, HeroId, Order, RejectReason, StatusFlags,
-    Target, Team,
+    AbilityId as Ab, Aim, ControlKind, EffectId as Ef, EntityId, HeroId, Order, RejectReason,
+    StatusFlags, Target, Team,
 };
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
@@ -174,19 +174,111 @@ fn alchemist_scepter_projects_unit_aim_and_gifts_ally_via_item_order() {
         item_readiness(axe_view.as_view(), axe_slot, axe_scepter),
         Verdict::Illegal(RejectReason::NotCastable)
     );
+    let unseen = EntityId::new(999, 1);
+    assert_eq!(
+        s.hero(axe).assert_exact_parity(Order::Use {
+            slot: axe_slot,
+            target: Target::Unit(unseen),
+        }),
+        Verdict::Illegal(RejectReason::NotCastable)
+    );
 
-    // Under Break, Alchemist's Scepter aim reverts to passive None until Break expires.
+    // Under Break, Alchemist's Scepter aim reverts to passive None and unseen targets are
+    // refused as NotCastable on both client and server until Break expires.
     s.hero(axe).control(alch, ControlKind::Break, 1.s());
     s.advance(100.ms());
     assert_eq!(s.view(alch).item(SCEPTER_ITEM).aim, None);
+    assert_eq!(
+        s.hero(alch).assert_exact_parity(Order::Use {
+            slot,
+            target: Target::Unit(unseen),
+        }),
+        Verdict::Illegal(RejectReason::NotCastable)
+    );
     s.wait_status_end(alch, StatusFlags::BROKEN);
     s.advance(100.ms());
     assert_eq!(s.view(alch).item(SCEPTER_ITEM).aim, Some(Aim::Unit));
 
-    // Standard unit-targeted item cast order matches client/server parity and gifts Scepter to Zeus.
+    // While Scepter is waking from the backpack, readiness and client/server admission all report NotReady.
     let zeus_id = s.entity_of(alch, zeus).expect("ally Zeus handle");
+    let alch_id = s.entity_of(alch, alch).expect("self Alchemist handle");
+    s.hero(alch).backpack(SCEPTER_ITEM, 0);
+    s.advance(100.ms());
+    s.hero(alch).unbackpack(SCEPTER_ITEM, 0);
+    s.advance(100.ms());
+    let waking_view = s.view(alch);
+    let waking_slot = waking_view.item_slot(SCEPTER_ITEM);
+    assert_eq!(
+        item_readiness(
+            waking_view.as_view(),
+            waking_slot,
+            waking_view.item(SCEPTER_ITEM),
+        ),
+        Verdict::Illegal(RejectReason::NotReady)
+    );
+    for target in [
+        Target::Unit(zeus_id),
+        Target::Unit(alch_id),
+        Target::Unit(unseen),
+    ] {
+        assert_eq!(
+            s.hero(alch).assert_exact_parity(Order::Use {
+                slot: waking_slot,
+                target,
+            }),
+            Verdict::Illegal(RejectReason::NotReady)
+        );
+    }
+    s.advance(6100.ms());
+
+    // Self-cast Scepter matches client/server parity with no control and under stun/silence/root/ethereal.
+    let self_gift = Order::Use {
+        slot: waking_slot,
+        target: Target::Unit(alch_id),
+    };
+    assert_eq!(s.hero(alch).assert_exact_parity(self_gift), Verdict::Legal);
+    for (control, flag) in [
+        (ControlKind::Stun, StatusFlags::STUNNED),
+        (ControlKind::Silence, StatusFlags::SILENCED),
+        (ControlKind::Root, StatusFlags::ROOTED),
+        (ControlKind::Ethereal, StatusFlags::ETHEREAL),
+    ] {
+        s.hero(axe).control(alch, control, 300.ms());
+        s.advance(100.ms());
+        assert!(
+            s.view(alch).statuses.bits & flag != 0,
+            "expected {control:?} to be active on Alchemist"
+        );
+        assert_eq!(
+            s.hero(alch).assert_exact_parity(self_gift),
+            Verdict::Legal,
+            "self-cast Scepter under {control:?} must be Legal on client and server"
+        );
+        s.wait_status_end(alch, flag);
+        s.advance(100.ms());
+    }
+    for (control, flag) in [
+        (ControlKind::Mute, StatusFlags::MUTED),
+        (ControlKind::Hex, StatusFlags::HEXED),
+    ] {
+        s.hero(axe).control(alch, control, 300.ms());
+        s.advance(100.ms());
+        assert!(
+            s.view(alch).statuses.bits & flag != 0,
+            "expected {control:?} to be active on Alchemist"
+        );
+        assert_eq!(
+            s.hero(alch).assert_exact_parity(self_gift),
+            Verdict::Illegal(RejectReason::Disabled),
+            "self-cast Scepter under {control:?} must be Disabled on client and server"
+        );
+        s.wait_status_end(alch, flag);
+        s.advance(100.ms());
+    }
+
+    // Standard unit-targeted item cast order matches client/server parity and gifts Scepter to Zeus.
     let gift = Order::Use {
-        slot,
+        slot: waking_slot,
         target: Target::Unit(zeus_id),
     };
     assert_eq!(s.hero(alch).assert_exact_parity(gift), Verdict::Legal);
@@ -196,6 +288,59 @@ fn alchemist_scepter_projects_unit_aim_and_gifts_ally_via_item_order() {
     assert!(!s.view(alch).has_item(SCEPTER_ITEM));
     assert!(s.player(zeus).has_scepter_blessing());
     assert_eq!(s.view(zeus).ability(Ab::NIMBUS).level, Some(1));
+    assert_eq!(
+        s.view(alch)
+            .effect(Ef::ALCHEMIST_SCEPTER_SYNTH)
+            .and_then(|e| e.stacks),
+        Some(1)
+    );
+    s.assert_all_replay_parity_since(mark);
+}
+
+#[test]
+fn alchemist_scepter_self_cast_executes_and_death_clears_projected_aim() {
+    let (mut s, [alch, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::ALCHEMIST).level(10).item(SCEPTER_ITEM),
+        Seat::dire(HeroId::AXE).east(300),
+    ])
+    .with_replay_parity()
+    .passive()
+    .build();
+    let mark = s.checkpoint();
+    s.advance(100.ms());
+
+    // While dead, Alchemist's fallen kit keeps passive None; respawning restores Some(Aim::Unit).
+    s.hero(alch).suicide();
+    s.advance(100.ms());
+    let fallen_aim = s
+        .player(alch)
+        .as_view()
+        .kit()
+        .expect("fallen kit")
+        .items
+        .iter()
+        .flatten()
+        .find(|item| item.id == SCEPTER_ITEM)
+        .expect("scepter in fallen kit")
+        .aim;
+    assert_eq!(fallen_aim, None);
+    s.hero(alch).respawn();
+    s.advance(100.ms());
+    assert_eq!(s.view(alch).item(SCEPTER_ITEM).aim, Some(Aim::Unit));
+
+    // Self-cast Scepter passes client admission and consumes the Scepter onto Alchemist himself.
+    let alch_id = s.entity_of(alch, alch).expect("self Alchemist handle");
+    let slot = s.view(alch).item_slot(SCEPTER_ITEM);
+    let self_gift = Order::Use {
+        slot,
+        target: Target::Unit(alch_id),
+    };
+    assert_eq!(s.hero(alch).assert_exact_parity(self_gift), Verdict::Legal);
+    s.hero(alch).use_item_on(SCEPTER_ITEM, alch);
+    s.advance(300.ms());
+
+    assert!(!s.view(alch).has_item(SCEPTER_ITEM));
+    assert!(s.player(alch).has_scepter_blessing());
     assert_eq!(
         s.view(alch)
             .effect(Ef::ALCHEMIST_SCEPTER_SYNTH)
