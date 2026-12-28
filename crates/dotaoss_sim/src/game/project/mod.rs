@@ -136,10 +136,12 @@ impl World {
                 .is_some_and(|action| action.phase == dotaoss_proto::ActionPhase::Channel)
                 && let Some(total) = self.channel_total_ticks(entity)
             {
-                scratch.raw_later.push(dotaoss_proto::LaterFact::ChannelTotal {
-                    unit: unit.id,
-                    total: dotaoss_proto::Ticks::new(total),
-                });
+                scratch
+                    .raw_later
+                    .push(dotaoss_proto::LaterFact::ChannelTotal {
+                        unit: unit.id,
+                        total: dotaoss_proto::Ticks::new(total),
+                    });
             }
             let aoe = self.aoe_bonus(entity);
             let aoe_units = Fixed {

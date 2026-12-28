@@ -59,9 +59,23 @@ impl SightSources {
 }
 
 impl World {
-    /// Visits every dynamic ordinary sight source (`(team, at, radius, flying)`), stopping early
-    /// as soon as `visit` returns `true`. Shared by `SightSources::gather` and `side_sees_circle`.
+    /// Visits every ordinary sight source (`(team, at, radius, flying)`), including static map
+    /// base blockers, stopping early as soon as `visit` returns `true`. Shared by
+    /// `SightSources::gather` and `side_sees_circle`.
     pub fn visit_ordinary_sights(
+        &self,
+        mut visit: impl FnMut(Team, Vec2, i32, bool) -> bool,
+    ) -> bool {
+        self.visit_dynamic_ordinary_sights(&mut visit)
+            || self
+                .active_base_blockers()
+                .iter()
+                .any(|b| visit(b.team, b.at, dotaoss_core::BASE_BLOCKER_VISION, false))
+    }
+
+    /// Visits every dynamic ordinary sight source (`(team, at, radius, flying)`), excluding
+    /// static map base blockers (already derived from `MapDef` by `dotaoss_core::vision`).
+    pub fn visit_dynamic_ordinary_sights(
         &self,
         mut visit: impl FnMut(Team, Vec2, i32, bool) -> bool,
     ) -> bool {
@@ -129,10 +143,6 @@ impl World {
                 true,
             ))
         });
-        let blockers = self
-            .active_base_blockers()
-            .iter()
-            .map(|b| (b.team, b.at, dotaoss_core::BASE_BLOCKER_VISION, false));
         self.ground_distiller_sights()
             .chain(bolts)
             .chain(sun_strikes)
@@ -142,7 +152,6 @@ impl World {
             .chain(self.ground_zone_sights())
             .chain(self.vine_sights())
             .chain(eyes)
-            .chain(blockers)
             .any(|(side, at, radius, flying)| visit(side, at, radius, flying))
     }
 

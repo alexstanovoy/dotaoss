@@ -88,4 +88,9 @@ impl World {
     pub fn is_tossed(&self, unit: Entity) -> bool {
         self.has_effect(unit, Ef::TINY_TOSS)
     }
+
+    /// Tiny's learned Grow rank (`0..=3`), used to project `UnitView.look`.
+    pub fn tiny_grow_level(&self, unit: Entity) -> u8 {
+        self.carried_level(unit, Ab::TINY_GROW)
+    }
 }

@@ -252,8 +252,8 @@ impl World {
     pub fn project_talents(&self, viewer: Option<Team>) -> impl Iterator<Item = TalentView> + '_ {
         self.seats.iter().filter_map(move |seat| {
             let source = seat.unit?;
-            let own = viewer
-                .is_none_or(|team| team == seat.team || self.seat_driven_from(team, seat));
+            let own =
+                viewer.is_none_or(|team| team == seat.team || self.seat_driven_from(team, seat));
             if !own {
                 let visible = viewer.is_some_and(|team| {
                     dotaoss_core::disclosure::enemy_seat_hero_visible(
@@ -276,7 +276,10 @@ impl World {
                     .fold(Talents::default(), |acc, slot| {
                         acc.with(slot).unwrap_or(acc)
                     });
-                (Some(learnable), Some(self.can_learn_attribute_bonus(source)))
+                (
+                    Some(learnable),
+                    Some(self.can_learn_attribute_bonus(source)),
+                )
             } else {
                 (None, None)
             };

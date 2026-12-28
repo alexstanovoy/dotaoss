@@ -82,7 +82,7 @@ impl World {
             }
         }
         let until = Tick::new(self.tick.saturating_add(1));
-        self.visit_ordinary_sights(|side, at, radius, flying| {
+        self.visit_dynamic_ordinary_sights(|side, at, radius, flying| {
             if radius > 0 && viewer.is_none_or(|team| side == team) {
                 if sights.len() >= dotaoss_proto::limits::MAX_SIGHTS {
                     return true;

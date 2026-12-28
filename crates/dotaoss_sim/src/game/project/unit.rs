@@ -464,10 +464,7 @@ impl World {
             return u8::try_from(self.elder_dragon_form_level(entity).saturating_add(1))
                 .unwrap_or(u8::MAX);
         }
-        if self.hero.get(entity) == Some(&dotaoss_proto::HeroId::TINY) {
-            return self.carried_level(entity, AbilityId::TINY_GROW);
-        }
-        0
+        self.tiny_grow_level(entity)
     }
 
     /// Single source of truth for the faction model a unit wears (handles Demo lane creeps and
