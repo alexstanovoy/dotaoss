@@ -62,7 +62,8 @@ impl World {
         portals.truncate(dotaoss_proto::limits::MAX_PORTALS);
     }
 
-    /// Active temporary fog-of-war viewers (`AddFOWViewer`) disclosed to `viewer`.
+    /// Active fog-of-war viewers (`AddFOWViewer`) and dynamic ordinary sights (projectiles,
+    /// ground zones, Sun Strike, Invoker fronts, post-death vision, etc.) disclosed to `viewer`.
     pub fn project_sights(&self, viewer: Option<Team>, sights: &mut Vec<SightView>) {
         sights.clear();
         for fow in &self.fow_viewers {
@@ -72,7 +73,7 @@ impl World {
             if viewer.is_none_or(|team| fow.side == team) {
                 sights.push(SightView {
                     team: fow.side,
-                    at: fow.at,
+                    at: dotaoss_core::clamp_to_map(fow.at),
                     radius: fow.radius,
                     until: Tick::new(fow.until),
                     flying: fow.flying,
@@ -80,6 +81,23 @@ impl World {
                 });
             }
         }
+        let until = Tick::new(self.tick.saturating_add(1));
+        self.visit_ordinary_sights(|side, at, radius, flying| {
+            if radius > 0 && viewer.is_none_or(|team| side == team) {
+                if sights.len() >= dotaoss_proto::limits::MAX_SIGHTS {
+                    return true;
+                }
+                sights.push(SightView {
+                    team: side,
+                    at: dotaoss_core::clamp_to_map(at),
+                    radius,
+                    until,
+                    flying,
+                    true_sight: dotaoss_proto::Fixed::ZERO,
+                });
+            }
+            false
+        });
         sights.truncate(dotaoss_proto::limits::MAX_SIGHTS);
     }
 

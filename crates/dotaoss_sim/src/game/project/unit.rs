@@ -438,6 +438,38 @@ impl World {
         }
     }
 
+    /// Visible host that an attached summon (Weaver Swarm beetle, Grimstroke Phantom) is latched onto.
+    fn attached_host_of(&self, unit: Entity) -> Option<Entity> {
+        self.weaver
+            .beetles
+            .iter()
+            .find_map(|beetle| {
+                (beetle.summon == Some(unit))
+                    .then_some(beetle.host)
+                    .flatten()
+            })
+            .or_else(|| {
+                self.grimstroke.phantoms.iter().find_map(|phantom| {
+                    (phantom.phantom == unit
+                        && phantom.phase == crate::game::systems::grimstroke::PhantomPhase::Latched)
+                        .then_some(phantom.target)
+                })
+            })
+    }
+
+    /// Publicly visible appearance variant within the unit's template (Dragon Knight Elder Dragon
+    /// Form tier, Tiny Grow rank).
+    fn unit_look(&self, entity: Entity) -> u8 {
+        if self.has_elder_dragon_form(entity) {
+            return u8::try_from(self.elder_dragon_form_level(entity).saturating_add(1))
+                .unwrap_or(u8::MAX);
+        }
+        if self.hero.get(entity) == Some(&dotaoss_proto::HeroId::TINY) {
+            return self.carried_level(entity, AbilityId::TINY_GROW);
+        }
+        0
+    }
+
     /// Single source of truth for the faction model a unit wears (handles Demo lane creeps and
     /// Infested enemy lane creeps alike).
     fn model_side(&self, entity: Entity, kind: UnitKind, view_team: Team) -> Team {
@@ -486,12 +518,16 @@ impl World {
         let deny_buf = core::mem::take(&mut buffers.deny_issuers);
         let mut view = self.project_body(entity, stats, &transform, kind);
         buffers.put_into(&mut view);
-        if viewer.is_none_or(|side| side == view.team) {
-            view.host = self
-                .control_host_of(entity)
-                .filter(|&host| self.carried(viewer, host))
-                .map(wire_id);
-        }
+        view.host = self
+            .attached_host_of(entity)
+            .or_else(|| {
+                viewer
+                    .is_none_or(|side| side == view.team)
+                    .then(|| self.control_host_of(entity))
+                    .flatten()
+            })
+            .filter(|&host| self.carried(viewer, host))
+            .map(wire_id);
         view.summoned_by = self.summoned_by.get(entity).copied();
         let def = self.def.get(entity);
         let model_side = self.model_side(entity, kind, view.team);
@@ -925,7 +961,7 @@ impl World {
             objective_ready: None,
             neutral: None,
             host: None,
-            look: 0,
+            look: self.unit_look(entity),
             upgrades: self.illusion.get(entity).map_or_else(
                 || UnitUpgrades {
                     scepter: self.has_scepter(entity),

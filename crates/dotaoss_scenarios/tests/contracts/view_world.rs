@@ -2060,3 +2060,43 @@ fn leshrac_initial_split_earth_projects_ground_zone() {
         "Leshrac initial Split Earth (0.35s formation) must be projected in WorldView.ground_zones"
     );
 }
+
+#[test]
+fn world_sights_include_sun_strike_for_caster_and_redact_from_enemy() {
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [inv, foe]) = TestServer::arena([
+        Seat::rad(HeroId::INVOKER)
+            .level(18)
+            .skills(&[(Ab::EXORT, 7)]),
+        Seat::dire(HeroId::AXE).east(2200).level(18),
+    ])
+    .day()
+    .with_fog()
+    .with_replay_parity()
+    .passive()
+    .build();
+    for _ in 0..3 {
+        s.hero(inv).cast(Ab::EXORT).until_cast();
+    }
+    s.hero(inv).cast(Ab::INVOKE).until_cast();
+    let target_spot = arena_east(2200);
+    let mark = s.checkpoint();
+    s.hero(inv).cast_on(Ab::SUN_STRIKE, target_spot).until_cast();
+    s.advance(200.ms());
+
+    let own_sights = &s.view_of(inv).as_view().sights;
+    assert!(
+        own_sights
+            .iter()
+            .any(|sight| sight.team == Team::Radiant && sight.at == target_spot && sight.radius > 0),
+        "Sun Strike dynamic sight must be projected in caster team's WorldView.sights: {own_sights:?}"
+    );
+    let enemy_sights = &s.view_of(foe).as_view().sights;
+    assert!(
+        !enemy_sights.iter().any(|sight| sight.team == Team::Radiant),
+        "Sun Strike sight must be redacted from enemy WorldView.sights: {enemy_sights:?}"
+    );
+    s.advance(200.ms());
+    s.assert_all_replay_parity_since(mark);
+}

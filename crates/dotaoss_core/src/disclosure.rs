@@ -353,6 +353,7 @@ pub fn wear_sheet(illusion: &mut UnitView, hero: UnitView) {
         objective_ready: illusion.objective_ready,
         is_illusion: illusion.is_illusion,
         host: None,
+        look: illusion.look,
         summoned_by: None,
         own: illusion.own.take(),
         ..hero

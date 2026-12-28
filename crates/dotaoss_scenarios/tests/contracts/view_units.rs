@@ -1582,3 +1582,143 @@ fn reach_is_one_number() {
         assert_eq!(s.view(shaman).ability(Ab::SHACKLES).range(), Some(800));
     }
 }
+
+#[test]
+fn unit_host_projects_weaver_swarm_and_grimstroke_phantom_for_both_sides() {
+    // 1. Weaver The Swarm beetle latches onto enemy hero: both sides see beetle.host == victim id.
+    {
+        let (mut s, [weaver, victim]) = replay_arena([
+            Seat::rad(HeroId::WEAVER)
+                .level(7)
+                .learn(Ab::THE_SWARM, 4),
+            Seat::dire(HeroId::AXE).east(350).level(18),
+        ])
+        .day()
+        .with_fog()
+        .passive()
+        .build();
+        let mark = s.checkpoint();
+        s.hero(weaver)
+            .cast_on(Ab::THE_SWARM, arena_east(350))
+            .until_cast();
+        s.wait_until(2.s(), "Swarm beetle latches onto Axe", |s| {
+            s.view_of(weaver)
+                .as_view()
+                .units
+                .iter()
+                .any(|u| u.summoned_by == Some(Inflictor::Ability(Ab::THE_SWARM)))
+        });
+        let rad_victim_id = s.seen_hero(weaver, victim).id;
+        let dire_victim_id = s.view(victim).id;
+        let rad_beetle = s
+            .view_of(weaver)
+            .as_view()
+            .units
+            .iter()
+            .find(|u| u.summoned_by == Some(Inflictor::Ability(Ab::THE_SWARM)))
+            .expect("Radiant sees latched Swarm beetle");
+        let dire_beetle = s
+            .view_of(victim)
+            .as_view()
+            .units
+            .iter()
+            .find(|u| u.summoned_by == Some(Inflictor::Ability(Ab::THE_SWARM)))
+            .expect("Dire sees latched Swarm beetle");
+        assert_eq!(rad_beetle.host, Some(rad_victim_id));
+        assert_eq!(dire_beetle.host, Some(dire_victim_id));
+        s.advance(200.ms());
+        s.assert_all_replay_parity_since(mark);
+    }
+
+    // 2. Grimstroke Phantom's Embrace latches onto enemy hero: both sides see phantom.host == victim id.
+    {
+        let (mut s, [grim, victim]) = replay_arena([
+            Seat::rad(HeroId::GRIMSTROKE)
+                .level(7)
+                .learn(Ab::PHANTOMS_EMBRACE, 4),
+            Seat::dire(HeroId::AXE).east(300).level(18),
+        ])
+        .day()
+        .with_fog()
+        .passive()
+        .build();
+        let mark = s.checkpoint();
+        s.hero(grim)
+            .cast_on(Ab::PHANTOMS_EMBRACE, victim)
+            .until_cast();
+        s.wait_until(2.s(), "Grimstroke Phantom latches onto Axe", |s| {
+            s.view_of(grim).as_view().units.iter().any(|u| {
+                u.summoned_by == Some(Inflictor::Ability(Ab::PHANTOMS_EMBRACE))
+                    && u.host.is_some()
+            })
+        });
+        let rad_victim_id = s.seen_hero(grim, victim).id;
+        let dire_victim_id = s.view(victim).id;
+        let rad_phantom = s
+            .view_of(grim)
+            .as_view()
+            .units
+            .iter()
+            .find(|u| u.summoned_by == Some(Inflictor::Ability(Ab::PHANTOMS_EMBRACE)))
+            .expect("Radiant sees latched Phantom");
+        let dire_phantom = s
+            .view_of(victim)
+            .as_view()
+            .units
+            .iter()
+            .find(|u| u.summoned_by == Some(Inflictor::Ability(Ab::PHANTOMS_EMBRACE)))
+            .expect("Dire sees latched Phantom");
+        assert_eq!(rad_phantom.host, Some(rad_victim_id));
+        assert_eq!(dire_phantom.host, Some(dire_victim_id));
+        s.advance(200.ms());
+        s.assert_all_replay_parity_since(mark);
+    }
+}
+
+#[test]
+fn unit_look_projects_tiny_grow_and_elder_dragon_form() {
+    // 1. Tiny Grow: look tracks Grow rank 0 -> 1 -> 2 -> 3 for both sides.
+    {
+        let (mut s, [tiny, foe]) = replay_arena([
+            Seat::rad(HeroId::TINY).level(18),
+            Seat::dire(HeroId::AXE).east(350).level(18),
+        ])
+        .day()
+        .with_fog()
+        .passive()
+        .build();
+        let mark = s.checkpoint();
+        assert_eq!(s.view(tiny).look, 0);
+        assert_eq!(s.seen_hero(foe, tiny).look, 0);
+        for rank in 1u8..=3 {
+            s.hero(tiny).learn(Ab::TINY_GROW, 1);
+            s.advance(100.ms());
+            assert_eq!(s.view(tiny).look, rank);
+            assert_eq!(s.seen_hero(foe, tiny).look, rank);
+        }
+        s.assert_all_replay_parity_since(mark);
+    }
+
+    // 2. Dragon Knight Elder Dragon Form: 0 when knight, 1/2/3 by rank, 4 with Scepter Black Dragon.
+    for (rank, scepter, expected_look) in [(1u8, false, 1u8), (2, false, 2), (3, false, 3), (3, true, 4)] {
+        let mut seat = Seat::rad(HeroId::DRAGON_KNIGHT)
+            .level(18)
+            .learn(Ab::ELDER_DRAGON_FORM, rank);
+        if scepter {
+            seat = seat.scepter();
+        }
+        let (mut s, [dk, foe]) = replay_arena([seat, Seat::dire(HeroId::AXE).east(350).level(18)])
+            .day()
+            .with_fog()
+            .passive()
+            .build();
+        let mark = s.checkpoint();
+        assert_eq!(s.view(dk).look, 0);
+        assert_eq!(s.seen_hero(foe, dk).look, 0);
+        s.hero(dk).cast(Ab::ELDER_DRAGON_FORM).until_cast();
+        s.advance(200.ms());
+        assert_eq!(s.view(dk).look, expected_look);
+        assert_eq!(s.seen_hero(foe, dk).look, expected_look);
+        s.assert_all_replay_parity_since(mark);
+    }
+}

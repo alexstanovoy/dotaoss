@@ -832,7 +832,7 @@ pub(super) fn project_view_inner_into(
         let infested = u
             .effects
             .iter()
-            .any(|effect| effect.id == EffectId::INFEST_EFFECT);
+            .any(|effect| matches!(effect.id, EffectId::INFEST | EffectId::INFEST_EFFECT));
         if u.host
             .is_some_and(|host| !visible_units.contains(&host) || (u.team != team && infested))
         {
