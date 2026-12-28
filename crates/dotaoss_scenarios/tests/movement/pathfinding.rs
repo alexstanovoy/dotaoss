@@ -652,3 +652,269 @@ fn hero_creep_move_to_stops_at_live_bound_separation() {
         ),
     );
 }
+
+/// Finds a clean map cliff: a walkable highground plateau cell (`tier_high > tier_low`) with
+/// open ground leading up to a blocked cliff edge (zero trees blocking the approach), and walkable
+/// lowground across the cliff at ~725u (`near`), ~780u (`mid`), and ~1035u (`far`).
+/// Returns `(high, near, mid, far, high_tier, (dx, dy))`.
+fn find_highground_cliff_pair(
+    s: &TestServer,
+    seat: dotaoss_testkit::SeatHandle,
+) -> (Vec2, Vec2, Vec2, Vec2, u8, (i32, i32)) {
+    let statics = s.session(seat).statics().clone();
+    let terrain = statics.terrain();
+    let trees = statics.trees();
+    let cell_of = |cx: usize, cy: usize| terrain[cy * GRID_CELLS + cx];
+    let center = |cx: usize, cy: usize| Vec2::from_ints(cx as i32 * 64 + 32, cy as i32 * 64 + 32);
+    let tree_free = |p: Vec2, pad: i32| trees.iter().all(|&t| !p.within(t, rules::units(pad)));
+
+    // Search near the center of the playable map (river / jungle / base cliffs, not outer void).
+    let dirs: [(i32, i32); 4] = [(0, -1), (0, 1), (-1, 0), (1, 0)];
+    for cy in 80..GRID_CELLS - 80 {
+        for cx in 80..GRID_CELLS - 80 {
+            let cliff_edge = cell_of(cx, cy);
+            if cell_is_walkable(cliff_edge) {
+                continue;
+            }
+            for (dx, dy) in dirs {
+                let (px, py) = (-dy, dx);
+                // Blocked cliff wall at least 3 cells wide perpendicular to approach.
+                if (-1..=1).any(|k| {
+                    let wx = (cx as i32 + k * px) as usize;
+                    let wy = (cy as i32 + k * py) as usize;
+                    cell_is_walkable(cell_of(wx, wy))
+                }) {
+                    continue;
+                }
+                // Highground plateau 3 cells behind the cliff edge, with clear cells up to the edge.
+                let high_cx = (cx as i32 - 3 * dx) as usize;
+                let high_cy = (cy as i32 - 3 * dy) as usize;
+                let high_tier = dotaoss_core::cell_tier(cell_of(high_cx, high_cy));
+                if high_tier == 0 {
+                    continue;
+                }
+                if !(1..=4).all(|step| {
+                    (-1..=1).all(|side| {
+                        let x = (cx as i32 - step * dx + side * px) as usize;
+                        let y = (cy as i32 - step * dy + side * py) as usize;
+                        let c = cell_of(x, y);
+                        cell_is_walkable(c) && dotaoss_core::cell_tier(c) == high_tier
+                    })
+                }) {
+                    continue;
+                }
+                let high = center(high_cx, high_cy);
+                let edge_approach = center((cx as i32 - dx) as usize, (cy as i32 - dy) as usize);
+                let near = offset(high, dx * 725, dy * 725);
+                let mid = offset(high, dx * 780, dy * 780);
+                let far = offset(high, dx * 1035, dy * 1035);
+                let cell_coords = |p: Vec2| {
+                    let x = p.x.to_int() / 64;
+                    let y = p.y.to_int() / 64;
+                    (x >= 20
+                        && y >= 20
+                        && (x as usize) < GRID_CELLS - 20
+                        && (y as usize) < GRID_CELLS - 20)
+                        .then_some((x as usize, y as usize))
+                };
+                let (Some(near_c), Some(mid_c), Some(far_c)) =
+                    (cell_coords(near), cell_coords(mid), cell_coords(far))
+                else {
+                    continue;
+                };
+                if !cell_is_walkable(cell_of(near_c.0, near_c.1))
+                    || !cell_is_walkable(cell_of(mid_c.0, mid_c.1))
+                    || !cell_is_walkable(cell_of(far_c.0, far_c.1))
+                {
+                    continue;
+                }
+                let near_tier = dotaoss_core::cell_tier(cell_of(near_c.0, near_c.1));
+                let mid_tier = dotaoss_core::cell_tier(cell_of(mid_c.0, mid_c.1));
+                let far_tier = dotaoss_core::cell_tier(cell_of(far_c.0, far_c.1));
+                if near_tier >= high_tier || mid_tier >= high_tier || far_tier >= high_tier {
+                    continue;
+                }
+                // Guarantee `far` cannot be reached from any cell on `high_tier` (within 700u),
+                // so Case 1B must genuinely route down a ramp to lower ground.
+                let far_radius_cells = 11usize; // 11 * 64 = 704u > Flux reach (649u)
+                let any_high_near_far = (far_c.1.saturating_sub(far_radius_cells)
+                    ..=(far_c.1 + far_radius_cells).min(GRID_CELLS - 1))
+                    .any(|y| {
+                        (far_c.0.saturating_sub(far_radius_cells)
+                            ..=(far_c.0 + far_radius_cells).min(GRID_CELLS - 1))
+                            .any(|x| {
+                                let c = cell_of(x, y);
+                                cell_is_walkable(c)
+                                    && dotaoss_core::cell_tier(c) >= high_tier
+                                    && center(x, y).within(far, rules::units(700))
+                            })
+                    });
+                if any_high_near_far {
+                    continue;
+                }
+                // Ensure no trees block the highground approach or lowground target spots.
+                if !tree_free(high, 100)
+                    || !tree_free(edge_approach, 100)
+                    || !tree_free(near, 80)
+                    || !tree_free(mid, 80)
+                    || !tree_free(far, 80)
+                {
+                    continue;
+                }
+                return (high, near, mid, far, high_tier, (dx, dy));
+            }
+        }
+    }
+    panic!("expected a tree-free highground cliff above walkable lowground on the Dota map");
+}
+
+#[test]
+fn highground_cliff_edge_cast_and_attack_approach_without_routing_down_ramp() {
+    let (mut s, [aw, scout, foe]) = TestServer::arena([
+        Seat::rad(HeroId::ARC_WARDEN)
+            .level(6)
+            .skills(&[(Ab::FLUX, 1), (Ab::SPARK_WRAITH, 1)]),
+        Seat::rad(HeroId::AXE),
+        Seat::dire(HeroId::AXE).level(12).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    let (high, near, mid, far, high_tier, (dx, dy)) = find_highground_cliff_pair(&s, aw);
+    let statics = s.session(aw).statics().clone();
+    let terrain = statics.terrain();
+    let tier_at = |p: Vec2| {
+        let cx = (p.x.to_int() / 64) as usize;
+        let cy = (p.y.to_int() / 64) as usize;
+        dotaoss_core::cell_tier(terrain[cy * GRID_CELLS + cx])
+    };
+    let lateral_drift = |a: Vec2, b: Vec2| {
+        let (px, py) = (-dy, dx);
+        ((b.x - a.x).to_int() * px + (b.y - a.y).to_int() * py).abs()
+    };
+
+    // Keep lowground scout for vision so highground Arc Warden sees the lowground target.
+    s.hero(scout).at(near).hold();
+
+    // Case 1A: Arc Warden Flux (cast range 625 + 24 target hull = 649) on enemy 725u across
+    // the cliff. Hero stays on highground, steps minimally (~80..120u) to the cliff edge,
+    // and casts across the cliff instead of routing around down the ramp.
+    s.hero(aw).at(high).face_toward(near).hold();
+    s.hero(foe).at(near).hold();
+    s.advance(100.ms());
+    s.hero(aw).cast_on(Ab::FLUX, foe).until_cast();
+    let cast_pos = s.view(aw).pos;
+    assert_eq!(
+        tier_at(cast_pos),
+        high_tier,
+        "Arc Warden must remain on highground when Flux is reachable from the cliff edge"
+    );
+    assert!(
+        dist(high, cast_pos) < 180.0,
+        "Arc Warden should walk minimally (~90u) to the cliff edge, moved {:.1}u ({high:?} -> {cast_pos:?})",
+        dist(high, cast_pos)
+    );
+    assert!(
+        lateral_drift(high, cast_pos) < 40,
+        "Arc Warden should step straight toward the cliff edge without detouring to a ramp: {high:?} -> {cast_pos:?}"
+    );
+    assert!(
+        s.view(foe).has_effect(dotaoss_proto::EffectId::FLUX_DEBUFF),
+        "Flux must land on lowground target across the cliff"
+    );
+
+    // Case 1B: Target 1035u across (unreachable even from the cliff edge ~875u > 649u).
+    // Arc Warden must route around and descend the ramp onto lower ground to cast Flux.
+    s.advance(7.s());
+    s.hero(aw).refresh_hero(true, true).at(high).hold();
+    s.hero(foe).refresh_hero(true, true).at(far).hold();
+    s.hero(scout).at(far).hold();
+    s.advance(100.ms());
+    assert!(
+        !s.view(foe).has_effect(dotaoss_proto::EffectId::FLUX_DEBUFF),
+        "control: Flux debuff cleared before Case 1B"
+    );
+    s.hero(aw).cast_on(Ab::FLUX, foe);
+    s.wait_until(20.s(), "Arc Warden walks down ramp and casts Flux", |srv| {
+        srv.view(foe)
+            .has_effect(dotaoss_proto::EffectId::FLUX_DEBUFF)
+    });
+    let ramp_cast_pos = s.view(aw).pos;
+    assert!(
+        tier_at(ramp_cast_pos) < high_tier,
+        "unreachable-from-cliff Flux must route down the ramp onto lower ground, got {ramp_cast_pos:?} (tier {})",
+        tier_at(ramp_cast_pos)
+    );
+
+    // Case 2: Point-target ability (Lina Light Strike Array, 700 cast range) aimed across the cliff
+    // at `mid` (780u away) walks minimally on highground to the cliff edge and casts without
+    // routing down the ramp.
+    let (mut s2, [lina, scout2, foe2]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .level(6)
+            .learn(Ab::LIGHT_STRIKE_ARRAY, 1)
+            .item(ItemId::DAGON),
+        Seat::rad(HeroId::AXE),
+        Seat::dire(HeroId::AXE).level(12).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s2.hero(scout2).at(mid).hold();
+    s2.hero(foe2).at(mid).hold();
+    s2.hero(lina).at(high).face_toward(mid).hold();
+    s2.advance(100.ms());
+    s2.hero(lina)
+        .cast_on(Ab::LIGHT_STRIKE_ARRAY, mid)
+        .until_cast();
+    let lina_pos = s2.view(lina).pos;
+    assert_eq!(
+        tier_at(lina_pos),
+        high_tier,
+        "point-target cast across cliff must stay on highground, got {lina_pos:?}"
+    );
+    assert!(
+        dist(high, lina_pos) < 180.0,
+        "point-target cast across cliff should walk minimally to cliff edge, moved {:.1}u",
+        dist(high, lina_pos)
+    );
+
+    // Case 3: Ranged attack approach (Lina 670 attack range + hulls = 718, target at 780u away)
+    // walks minimally to the cliff edge on highground and launches the attack without walking down
+    // the ramp.
+    s2.hero(foe2).at(mid).hold();
+    s2.hero(lina).at(high).face_toward(mid).hold();
+    s2.advance(100.ms());
+    s2.hero(lina).attack(foe2).until_hit_on(foe2);
+    let atk_pos = s2.view(lina).pos;
+    assert_eq!(
+        tier_at(atk_pos),
+        high_tier,
+        "ranged attack across cliff must stay on highground, got {atk_pos:?}"
+    );
+    assert!(
+        dist(high, atk_pos) < 180.0,
+        "ranged attack across cliff should walk minimally to cliff edge, moved {:.1}u",
+        dist(high, atk_pos)
+    );
+
+    // Case 4: Targeted item use (Dagon 700 cast range + 24 hull = 724, target at 780u away)
+    // walks minimally to the cliff edge on highground and casts across the cliff.
+    s2.hero(foe2).at(mid).hold();
+    s2.hero(lina).at(high).face_toward(mid).hold();
+    s2.advance(100.ms());
+    let dagon_mark = s2.checkpoint();
+    s2.hero(lina).use_item_on(ItemId::DAGON, foe2).until_cast();
+    let item_pos = s2.view(lina).pos;
+    assert_eq!(
+        tier_at(item_pos),
+        high_tier,
+        "targeted item cast across cliff must stay on highground, got {item_pos:?}"
+    );
+    assert!(
+        dist(high, item_pos) < 180.0,
+        "targeted item cast across cliff should walk minimally to cliff edge, moved {:.1}u",
+        dist(high, item_pos)
+    );
+    s2.observe_damage_since(dagon_mark, foe2)
+        .by_item(ItemId::DAGON)
+        .assert_gt(0);
+}

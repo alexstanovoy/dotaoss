@@ -23,8 +23,8 @@ const TICK_WINDOWS: [u32; 2] = [600, 3_000];
 /// their target and attackers that walk in to their range moved both. Exact attribute growth and
 /// magic resistance finer than a basis point moved the world of the first window besides.
 const TICK_WINDOW_DIGESTS: [(u32, u64, u64); 2] = [
-    (600, 0x0994_fc72_5821_6f17, 0x664a_5962_7542_af13),
-    (3000, 0x1589_f732_a5fe_473b, 0x68f4_7bf0_9a51_1e5c),
+    (600, 0x3b28_0771_8f3b_c0ba, 0x0aa1_862c_8e04_ef3e),
+    (3000, 0x87bf_0834_883c_2511, 0x5dec_0037_1816_e2be),
 ];
 
 /// Ticks of the skirmish measured: the pregame and the lane
@@ -35,7 +35,7 @@ const SKIRMISH_TICKS: u32 = 9_000;
 /// Exact attribute growth, attack damage whose percentages scale each roll, and the flight of
 /// missiles and walk of attackers moved both. What an item remembers of who has held it and the turn
 /// a body has left to make moved the world alone.
-const SKIRMISH_DIGEST: (u64, u64) = (0xf346_94fa_dda3_34bf, 0xad9c_6899_0fe7_d9eb);
+const SKIRMISH_DIGEST: (u64, u64) = (0x9182_c46c_0f49_fb73, 0xcef3_5cbe_94d0_bc22);
 
 /// The fingerprint of the fixed isqrt64 answers.
 const ISQRT_DIGEST: u64 = 0x797c_0b4c_e20e_e1b1;

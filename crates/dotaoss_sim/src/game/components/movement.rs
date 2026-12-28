@@ -25,6 +25,10 @@ pub struct Route {
     /// into, kept while those bodies stand there. Empty for a route laid
     /// over the ground alone.
     pub round: Vec<(Vec2, Fixed)>,
+    /// The reach distance the route was laid to stop within (`Fixed::ZERO` for straight-line or
+    /// exact-point routes).
+    #[state_hash(ext = 0xE9)]
+    pub reach: Fixed,
 }
 
 impl Route {
@@ -35,6 +39,7 @@ impl Route {
             end: Vec2::ZERO,
             done: false,
             round: Vec::new(),
+            reach: Fixed::ZERO,
         }
     }
 }

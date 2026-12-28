@@ -157,6 +157,11 @@ impl Planner {
         }
     }
 
+    /// Number of A* searches run by this planner since it was created.
+    pub const fn searches(&self) -> u32 {
+        self.epoch / EPOCH_STEP
+    }
+
     /// A* over the lattice for a body of a collision size, returning the
     /// corners of the walk, the last of them where the walk ends: at `to`
     /// when it can be stood on and reached, else at the open spot nearest
@@ -201,15 +206,30 @@ impl Planner {
         budget: u32,
         spots: &mut Vec<Vec2>,
     ) {
+        self.find_path_in_reach_into(ob, (from, to), Fixed::ZERO, collision, budget, spots);
+    }
+
+    /// A* over the lattice stopping at the shortest walkable path to any node within `reach`
+    /// of `to` (or routing to `to` itself when `reach <= Fixed::ZERO` or no walkable node can
+    /// stand inside `reach`).
+    pub fn find_path_in_reach_into(
+        &mut self,
+        ob: &Obstacles,
+        (from, to): (Vec2, Vec2),
+        reach: Fixed,
+        collision: Fixed,
+        budget: u32,
+        spots: &mut Vec<Vec2>,
+    ) {
         if self.walk_keeping(
             ob,
             (from, to),
-            plan_radius(collision),
-            collision,
+            reach,
+            (plan_radius(collision), collision),
             budget,
             spots,
         ) {
-            self.walk_keeping(ob, (from, to), collision, collision, budget, spots);
+            self.walk_keeping(ob, (from, to), reach, (collision, collision), budget, spots);
         }
     }
 
@@ -228,8 +248,8 @@ impl Planner {
         &mut self,
         ob: &Obstacles,
         (from, to): (Vec2, Vec2),
-        room: Fixed,
-        body: Fixed,
+        reach: Fixed,
+        (room, body): (Fixed, Fixed),
         budget: u32,
         spots: &mut Vec<Vec2>,
     ) -> bool {
@@ -241,12 +261,24 @@ impl Planner {
         let Some(start) = nearest_node(ob, stands, room, reached) else {
             return true;
         };
-        let Some(goal) = goal_node(ob, asked, to, from, start, room) else {
-            return true;
+        let use_range = reach > rules::units(NODE_SIZE) && {
+            ob.fits(asked, room)
+                || routable_node(ob, asked, room).is_some_and(|closest| {
+                    Clearance::node_center(closest).within(to, reach + rules::units(NODE_SIZE))
+                })
+                || reach > rules::units(OPEN_SEARCH_NODES * NODE_SIZE)
         };
-        if start == goal {
-            return !ob.fits(asked, room) && ob.fits(asked, body);
-        }
+        let search_goal = if use_range {
+            SearchGoal::Within { target: to, reach }
+        } else {
+            let Some(goal) = goal_node(ob, asked, to, from, start, room) else {
+                return true;
+            };
+            if start == goal {
+                return !ob.fits(asked, room) && ob.fits(asked, body);
+            }
+            SearchGoal::Node(goal)
+        };
         let mut seeds = [start; NEIGHBOURS.len() + 1];
         let mut count = 1;
         for (dx, dy) in NEIGHBOURS {
@@ -257,37 +289,60 @@ impl Planner {
                 count += 1;
             }
         }
-        let (end, shut) = self.search(ob, from, &seeds[..count], goal, room, budget);
+        let (end, shut) = self.search(ob, from, &seeds[..count], search_goal, room, budget);
         if end == idx(start) {
+            if use_range && search_goal.reached(start) {
+                let spot = straight_reach_stop(ob, from, to, reach, room)
+                    .unwrap_or_else(|| Clearance::node_center(start));
+                spots.push(spot);
+                return false;
+            }
             return shut;
         }
-        let goal = (end % NODES, end / NODES);
+        let end_node = (end % NODES, end / NODES);
         self.corners(end, spots);
-        // The walk ends on the asked spot when its node was reached or
-        // the last node has a straight line to it. The spot may be
-        // standable even when the centre of its node is not.
-        if goal == asked || ob.clear(Clearance::node_center(goal), to, room) {
-            *spots.last_mut().expect("the end is kept") = to;
+        if use_range {
+            pull_string(ob, from, spots, room);
+            tighten(ob, from, spots, room);
+            pull_string(ob, from, spots, room);
+            if search_goal.reached(end_node) {
+                let prev = if spots.len() >= 2 {
+                    spots[spots.len() - 2]
+                } else {
+                    from
+                };
+                if let Some(stop) = straight_reach_stop(ob, prev, to, reach, room) {
+                    *spots.last_mut().expect("the end is kept") = stop;
+                }
+            } else if end_node == asked || ob.clear(Clearance::node_center(end_node), to, room) {
+                *spots.last_mut().expect("the end is kept") = to;
+            }
+        } else {
+            // The walk ends on the asked spot when its node was reached or
+            // the last node has a straight line to it. The spot may be
+            // standable even when the centre of its node is not.
+            if end_node == asked || ob.clear(Clearance::node_center(end_node), to, room) {
+                *spots.last_mut().expect("the end is kept") = to;
+            }
+            pull_string(ob, from, spots, room);
+            tighten(ob, from, spots, room);
+            pull_string(ob, from, spots, room);
         }
-        pull_string(ob, from, spots, room);
-        tighten(ob, from, spots, room);
-        pull_string(ob, from, spots, room);
         shut
     }
 
     /// Runs A* from where a body stands, through the nodes it sets out from
-    /// (each at the cost of the straight way to it), towards a goal node
-    /// within a budget of nodes to expand, and answers the node the walk
-    /// ends in: the goal when it was got to within the budget, else the node
-    /// got to that lies nearest it. Ties break on node index. Answers too
-    /// whether every node got to was expanded within the budget without
-    /// getting to the goal.
+    /// (each at the cost of the straight way to it), towards `goal` within a
+    /// budget of nodes to expand, and answers the node the walk ends in: the
+    /// goal when it was got to within the budget, else the node got to that
+    /// lies nearest it. Ties break on node index. Answers too whether every
+    /// node got to was expanded within the budget without getting to the goal.
     fn search(
         &mut self,
         ob: &Obstacles,
         from: Vec2,
         seeds: &[(usize, usize)],
-        goal: (usize, usize),
+        goal: SearchGoal,
         room: Fixed,
         budget: u32,
     ) -> (usize, bool) {
@@ -306,12 +361,14 @@ impl Planner {
             if self.nodes[i].is_visited(epoch) && self.nodes[i].g() <= g {
                 continue;
             }
+            let left = goal.heuristic(seed);
             self.nodes[i].set_visit(epoch, g, DIR_SEED);
-            self.open.push(g + heuristic(seed, goal), i);
-            nearest = nearest.min((heuristic(seed, goal), i));
+            self.open.push(g + left, i);
+            nearest = nearest.min((left, i));
         }
         let mut expanded = 0;
         let mut shut = true;
+        let mut reached = None;
         let mut padded = [PaddedCircle::default(); PADDED_CIRCLES];
         let padded_len = ob.extra.len().min(padded.len());
         let padded = &mut padded[..padded_len];
@@ -321,22 +378,27 @@ impl Planner {
         while let Some((f, at)) = self.open.pop() {
             let node = (at % NODES, at / NODES);
             let g = self.nodes[at].g();
-            if f > g + heuristic(node, goal) {
+            let left = goal.heuristic(node);
+            if f > g + left {
                 continue; // an entry left behind by a better way to the node
             }
-            if node == goal || expanded >= budget {
+            if expanded >= budget {
+                shut = false;
+                break;
+            }
+            if goal.reached(node) {
+                reached = Some(at);
                 shut = false;
                 break;
             }
             expanded += 1;
-            let left = heuristic(node, goal);
             if left < nearest.0 {
                 nearest = (left, at);
             }
             self.expand(ob, node, goal, room, padded);
         }
-        if self.nodes[idx(goal)].is_visited(epoch) && expanded < budget {
-            (idx(goal), false)
+        if let Some(at) = reached {
+            (at, false)
         } else {
             (nearest.1, shut)
         }
@@ -348,7 +410,7 @@ impl Planner {
         &mut self,
         ob: &Obstacles,
         node: (usize, usize),
-        goal: (usize, usize),
+        goal: SearchGoal,
         room: Fixed,
         padded: &[PaddedCircle],
     ) {
@@ -372,7 +434,7 @@ impl Planner {
                 continue;
             }
             self.nodes[ni].set_visit(epoch, cost, i as u32);
-            self.open.push(cost + heuristic(next, goal), ni);
+            self.open.push(cost + goal.heuristic(next), ni);
         }
     }
 
@@ -574,10 +636,70 @@ impl OpenList {
     }
 }
 
+#[derive(Clone, Copy)]
+enum SearchGoal {
+    Node((usize, usize)),
+    Within { target: Vec2, reach: Fixed },
+}
+
+impl SearchGoal {
+    #[inline]
+    fn heuristic(self, node: (usize, usize)) -> u32 {
+        match self {
+            SearchGoal::Node(goal) => heuristic(node, goal),
+            SearchGoal::Within { target, reach } => range_heuristic(node, target, reach),
+        }
+    }
+
+    #[inline]
+    fn reached(self, node: (usize, usize)) -> bool {
+        match self {
+            SearchGoal::Node(goal) => node == goal,
+            SearchGoal::Within { target, reach } => {
+                Clearance::node_center(node).within(target, reach)
+            }
+        }
+    }
+}
+
 fn heuristic(a: (usize, usize), b: (usize, usize)) -> u32 {
     let dx = a.0.abs_diff(b.0) as u32;
     let dy = a.1.abs_diff(b.1) as u32;
     STRAIGHT * dx.max(dy) + (DIAGONAL - STRAIGHT) * dx.min(dy)
+}
+
+fn range_heuristic(node: (usize, usize), target: Vec2, reach: Fixed) -> u32 {
+    let dist = isqrt64(Clearance::node_center(node).distance_squared(target));
+    let rem = dist - i64::from(reach.raw);
+    if rem <= 0 {
+        return 0;
+    }
+    // Scale by `STRAIGHT - 1` (99) per lattice node so a cardinal step drops the estimate by
+    // at most 99 (< STRAIGHT) and a diagonal step drops it by at most 141 (== DIAGONAL),
+    // keeping `f = g + h` consistent for [`OpenList`].
+    (rem * i64::from(STRAIGHT - 1) / i64::from(rules::units(NODE_SIZE).raw)) as u32
+}
+
+/// The closest point along the straight segment `from -> to` that stands within `reach` of `to`,
+/// when that segment is clear for a body of clearance `room`.
+pub fn straight_reach_stop(
+    ob: &Obstacles,
+    from: Vec2,
+    to: Vec2,
+    reach: Fixed,
+    room: Fixed,
+) -> Option<Vec2> {
+    if reach <= Fixed::ZERO || from.within(to, reach) {
+        return None;
+    }
+    let dist = isqrt64(from.distance_squared(to));
+    // Step 1u past the reach boundary so fixed-point rounding stays strictly inside `reach`.
+    let need = (dist - i64::from(reach.raw) + i64::from(Fixed::ONE.raw)).min(dist);
+    if need <= 0 {
+        return None;
+    }
+    let stop = point_along(from, to, Fixed { raw: need as i32 });
+    (stop.within(to, reach) && ob.clear(from, stop, room)).then_some(stop)
 }
 
 const NEIGHBOURS: [(i32, i32); 8] = [
@@ -937,7 +1059,14 @@ mod tests {
         let mut planner = Planner::new();
         for room in [1, 4, 1] {
             let room = Fixed::from_int(room);
-            let (end, _) = planner.search(&obstacles, from, &[start], goal, room, 16);
+            let (end, _) = planner.search(
+                &obstacles,
+                from,
+                &[start],
+                super::SearchGoal::Node(goal),
+                room,
+                16,
+            );
             assert_eq!(end == super::idx(goal), room == Fixed::ONE);
         }
     }
@@ -975,5 +1104,117 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn range_heuristic_stays_consistent_for_open_list_steps() {
+        let targets = [
+            Vec2::from_ints(5000, 5000),
+            Vec2::from_ints(5017, 5029),
+            Vec2::from_ints(1234, 15999),
+        ];
+        let reaches = [
+            Fixed::from_int(64),
+            Fixed::from_int(300),
+            Fixed::from_int(649),
+            Fixed::from_int(1400),
+        ];
+        for target in targets {
+            for reach in reaches {
+                for ny in 140..175 {
+                    for nx in 140..175 {
+                        let node = (nx, ny);
+                        let h_node = super::range_heuristic(node, target, reach);
+                        if Clearance::node_center(node).within(target, reach) {
+                            assert_eq!(h_node, 0);
+                        }
+                        for (i, &(dx, dy)) in super::NEIGHBOURS.iter().enumerate() {
+                            let next = super::offset_node(node, dx, dy).unwrap();
+                            let step_cost = if i >= 4 { DIAGONAL } else { super::STRAIGHT };
+                            let h_next = super::range_heuristic(next, target, reach);
+                            assert!(
+                                step_cost + h_next >= h_node,
+                                "inconsistent step {node:?}->{next:?} target={target:?} reach={reach:?}: {step_cost}+{h_next} < {h_node}"
+                            );
+                            assert!(
+                                step_cost + h_next - h_node < OPEN_SPAN,
+                                "open-list span exceeded: {step_cost}+{h_next}-{h_node} >= {OPEN_SPAN}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn range_goal_search_stops_at_cliff_edge_when_in_reach_and_routes_around_when_too_far() {
+        // Horizontal cliff wall at GridNav row y = 100 (world y = 6400..6464) with a ramp gap
+        // far to the east (cx = 130..=134, world x = 8320..8640).
+        let mut grid = dotaoss_core::CellGrid::open();
+        for cx in 70..130 {
+            grid.close_cell(cx, 100);
+        }
+        // Place a small obstacle directly south of the hero on highground so range-goal A*
+        // (not just the straight-line fast path) must navigate around it to the cliff edge.
+        grid.close_cell(100, 103);
+        let field = Clearance::from_cells(grid);
+        let ob = Obstacles {
+            field: &field,
+            extra: &[],
+            base_blockers: &[],
+            team: Team::Neutral,
+            fissures: &[],
+            skip_fissure_of: None,
+        };
+        let collision = Fixed::from_int(27);
+        let reach = Fixed::from_int(649);
+        let from = Vec2::from_ints(100 * 64 + 32, 105 * 64 + 32); // (6432, 6752) on highground
+        let mut planner = Planner::new();
+        let mut corners = Vec::new();
+
+        // Case 1: target 725u south on lowground (reachable from cliff edge ~256u south).
+        let near_target = Vec2::from_ints(6432, 6752 - 725);
+        planner.find_path_in_reach_into(
+            &ob,
+            (from, near_target),
+            reach,
+            collision,
+            dotaoss_core::rules::PATH_EXPANSIONS,
+            &mut corners,
+        );
+        let end = *corners.last().expect("path to cliff edge");
+        assert!(
+            end.within(near_target, reach),
+            "cliff-edge endpoint {end:?} must reach {near_target:?} within {reach:?}"
+        );
+        assert!(
+            end.y > Fixed::from_int(6464),
+            "hero must stay on highground above the cliff wall (y > 6464), got {end:?}"
+        );
+        assert!(
+            end.x < Fixed::from_int(7000),
+            "hero must not detour east to the ramp (x ~ 8320), got {end:?}"
+        );
+
+        // Case 2: target 1035u south on lowground (closest cliff edge ~779u away > 649u reach).
+        let far_target = Vec2::from_ints(6432, 6752 - 1035);
+        planner.find_path_in_reach_into(
+            &ob,
+            (from, far_target),
+            reach,
+            collision,
+            dotaoss_core::rules::PATH_EXPANSIONS,
+            &mut corners,
+        );
+        let far_end = *corners.last().expect("path around ramp");
+        assert!(
+            far_end.within(far_target, reach),
+            "ramp endpoint {far_end:?} must reach {far_target:?} within {reach:?}"
+        );
+        assert!(
+            far_end.y < Fixed::from_int(6400),
+            "unreachable-from-cliff target must route down the ramp onto lowground, got {far_end:?}"
+        );
     }
 }

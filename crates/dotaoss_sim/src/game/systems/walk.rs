@@ -941,6 +941,7 @@ impl World {
             route.goal = None;
             route.end = Vec2::ZERO;
             route.done = false;
+            route.reach = Fixed::ZERO;
         }
         if let Some(plan) = self.plan.get_mut(entity) {
             plan.clear();
@@ -970,12 +971,17 @@ impl World {
             return;
         };
         let collision = self.collision(entity);
-        let (aim, last) = self.lay_route(entity, from, dest, collision, &[]);
+        let (aim, last) = self.lay_route(entity, from, dest, arrive, collision, &[]);
         if self.route.get(entity).is_some_and(|route| route.done) {
             self.turn_to(entity, dest);
             self.stand(entity);
             return;
         }
+        let end_in_reach = arrive > Fixed::ZERO
+            && self
+                .route
+                .get(entity)
+                .is_some_and(|route| route.end != dest && route.end.within(dest, arrive));
         let mut leg = Leg {
             entity,
             from,
@@ -984,15 +990,17 @@ impl World {
             step,
             collision,
             // A walk that ends within a reach of its destination is judged
-            // against the destination itself, not the spot beside it the
-            // route ends on: a tower's centre cannot be stood on, but its
-            // reach is measured from there.
-            aim: if last && arrive > Fixed::ZERO {
+            // against the destination itself when the route stops outside reach
+            // (e.g. a tower's footprint), or against the in-reach stop when
+            // range-goal pathfinding already landed inside `arrive` (e.g. a
+            // cliff edge).
+            aim: if last && arrive > Fixed::ZERO && !end_in_reach {
                 dest
             } else {
                 aim
             },
             last,
+            end_in_reach,
             before_relay: None,
         };
         let goal = self
@@ -1034,6 +1042,7 @@ impl World {
             collision,
             aim: dest,
             last: true,
+            end_in_reach: false,
             before_relay: None,
         };
         if !self.collide(&leg, dest) {
@@ -1257,17 +1266,28 @@ impl World {
             before.goal = route.goal;
             before.end = route.end;
             before.done = route.done;
+            before.reach = route.reach;
             true
         });
-        let (aim, last) = self.lay_route(leg.entity, leg.from, leg.dest, leg.collision, stationary);
+        let (aim, last) = self.lay_route(
+            leg.entity,
+            leg.from,
+            leg.dest,
+            leg.arrive,
+            leg.collision,
+            stationary,
+        );
         let route = self.route.get_mut(leg.entity).expect("route was just laid");
+        let end_in_reach = leg.arrive > Fixed::ZERO
+            && route.end != leg.dest
+            && route.end.within(leg.dest, leg.arrive);
         let reached = if route.corners.is_empty() && route.end == leg.from {
             if had_route {
                 std::mem::swap(route, &mut before);
             }
             false
         } else {
-            leg.try_relay(aim, last);
+            leg.try_relay(aim, last, end_in_reach);
             let mut round = std::mem::take(&mut self.plan_scratch);
             let reached = self.lay_plan(leg, stationary, scratch, &mut round);
             if reached || round.len() > steps.len() {
@@ -1597,6 +1617,7 @@ impl World {
         entity: Entity,
         from: Vec2,
         dest: Vec2,
+        arrive: Fixed,
         collision: Fixed,
         extra: &[(Vec2, Fixed)],
     ) -> (Vec2, bool) {
@@ -1629,6 +1650,7 @@ impl World {
             &mut route,
             from,
             dest,
+            arrive,
             room,
         );
         if !kept {
@@ -1641,7 +1663,15 @@ impl World {
         let fresh = !kept || left || !extra.is_empty();
         if fresh {
             let _path_profile = self.scope(Phase::PathQuery);
-            relay(&mut self.planner, &mut route, &ob, from, dest, collision);
+            relay(
+                &mut self.planner,
+                &mut route,
+                &ob,
+                from,
+                dest,
+                arrive,
+                collision,
+            );
         }
         pass_corners(&ob, &mut route, from, collision);
         // A push can leave the walker with no straight way back to its route.
@@ -1651,11 +1681,19 @@ impl World {
         {
             {
                 let _path_profile = self.scope(Phase::PathQuery);
-                relay(&mut self.planner, &mut route, &ob, from, dest, collision);
+                relay(
+                    &mut self.planner,
+                    &mut route,
+                    &ob,
+                    from,
+                    dest,
+                    arrive,
+                    collision,
+                );
             }
             pass_corners(&ob, &mut route, from, collision);
         }
-        let aim = next_aim(&ob, &mut route, from, dest, collision);
+        let aim = next_aim(&ob, &mut route, from, dest, arrive, collision);
         route.round = round;
         self.route.insert(entity, route);
         aim
@@ -1854,38 +1892,47 @@ struct Leg {
     aim: Vec2,
     /// Whether that spot is the route's end.
     last: bool,
-    /// The aim and end it had before a route laid round standing bodies
+    /// Whether the route's end stands within `arrive` of `dest`, short of `dest` itself.
+    end_in_reach: bool,
+    /// The aim, end, and in-reach state it had before a route laid round standing bodies
     /// was tried, while one is.
-    before_relay: Option<(Vec2, bool)>,
+    before_relay: Option<(Vec2, bool, bool)>,
 }
 
 impl Leg {
     /// How near the aim is near enough: the destination's own reach at the
-    /// route's end, a waypoint's short of it.
+    /// route's end (or exact arrival when the end already sits within reach),
+    /// a waypoint's short of it.
     fn aim_arrive(&self) -> Fixed {
         if self.last {
-            self.arrive
+            if self.end_in_reach {
+                Fixed::ZERO
+            } else {
+                self.arrive
+            }
         } else {
             rules::units(rules::WAYPOINT_RADIUS)
         }
     }
 
     /// Tries the aim of a route laid afresh, keeping what it replaces.
-    fn try_relay(&mut self, aim: Vec2, last: bool) {
-        self.before_relay = Some((self.aim, self.last));
-        self.aim = if last && self.arrive > Fixed::ZERO {
+    fn try_relay(&mut self, aim: Vec2, last: bool, end_in_reach: bool) {
+        self.before_relay = Some((self.aim, self.last, self.end_in_reach));
+        self.aim = if last && self.arrive > Fixed::ZERO && !end_in_reach {
             self.dest
         } else {
             aim
         };
         self.last = last;
+        self.end_in_reach = end_in_reach;
     }
 
     /// Goes back to the aim a tried route replaced.
     fn undo_relay(&mut self) {
-        if let Some((aim, last)) = self.before_relay.take() {
+        if let Some((aim, last, end_in_reach)) = self.before_relay.take() {
             self.aim = aim;
             self.last = last;
+            self.end_in_reach = end_in_reach;
         }
     }
 }
@@ -1893,12 +1940,48 @@ impl Leg {
 /// Whether a route still serves a destination: as it is for the one it was
 /// laid to, and with its last leg swung onto one that drifted a little when
 /// that leg stays clear. Anything else asks for a route laid afresh.
-fn keeps_route(ob: &Obstacles, route: &mut Route, from: Vec2, dest: Vec2, room: Fixed) -> bool {
+pub fn keeps_route(
+    ob: &Obstacles,
+    route: &mut Route,
+    from: Vec2,
+    dest: Vec2,
+    arrive: Fixed,
+    room: Fixed,
+) -> bool {
+    let straight_to_goal = route.corners.is_empty() && route.goal == Some(route.end);
+    if !straight_to_goal && route.reach != arrive {
+        return false;
+    }
     match route.goal {
         None => false,
         Some(goal) if goal == dest => true,
         Some(goal) if !goal.within(dest, rules::units(rules::REPATH_DRIFT)) => false,
-        Some(_) => {
+        Some(goal) => {
+            if arrive > Fixed::ZERO && route.end != goal {
+                if route.end.within(dest, arrive) {
+                    route.goal = Some(dest);
+                    route.done = false;
+                    return true;
+                }
+                let anchor = if route.corners.len() >= 2 {
+                    route.corners[route.corners.len() - 2]
+                } else {
+                    from
+                };
+                let Some(stop) =
+                    crate::game::path::straight_reach_stop(ob, anchor, dest, arrive, room)
+                else {
+                    return false;
+                };
+                let Some(last) = route.corners.last_mut() else {
+                    return false;
+                };
+                *last = stop;
+                route.end = stop;
+                route.goal = Some(dest);
+                route.done = false;
+                return true;
+            }
             let anchor = if route.corners.len() >= 2 {
                 route.corners[route.corners.len() - 2]
             } else {
@@ -1928,9 +2011,12 @@ fn next_aim(
     route: &mut Route,
     from: Vec2,
     dest: Vec2,
+    arrive: Fixed,
     radius: Fixed,
 ) -> (Vec2, bool) {
-    if route.corners.len() == 1
+    let end_in_reach = arrive > Fixed::ZERO && route.end != dest && route.end.within(dest, arrive);
+    if !end_in_reach
+        && route.corners.len() == 1
         && route.end != dest
         && from.within(route.end, rules::units(rules::WAYPOINT_RADIUS))
     {
@@ -1971,28 +2057,51 @@ fn pass_corners(ob: &Obstacles, route: &mut Route, from: Vec2, collision: Fixed)
 }
 
 /// Lays a route afresh from a spot to a destination: no corners when the
-/// destination is in a straight line, else the corners found.
+/// destination is in a straight line, else the corners found. When `arrive > 0`,
+/// any clear spot within `arrive` of `dest` ends the search immediately so a
+/// hero on highground steps to the cliff edge instead of routing down the ramp.
 fn relay(
     planner: &mut Planner,
     route: &mut Route,
     ob: &Obstacles,
     from: Vec2,
     dest: Vec2,
+    arrive: Fixed,
     collision: Fixed,
 ) {
     route.goal = Some(dest);
     route.done = false;
-    if ob.clear(from, dest, plan_radius(collision)) {
+    let room = plan_radius(collision);
+    if ob.clear(from, dest, room) {
         route.corners.clear();
         route.end = dest;
+        route.reach = Fixed::ZERO;
+    } else if let Some(stop) = crate::game::path::straight_reach_stop(ob, from, dest, arrive, room)
+    {
+        route.corners.clear();
+        route.corners.push(stop);
+        route.end = stop;
+        route.reach = arrive;
     } else {
         let budget = if ob.extra.is_empty() {
             rules::PATH_EXPANSIONS
         } else {
             rules::STALL_PATH_EXPANSIONS
         };
-        planner.find_path_into(ob, from, dest, collision, budget, &mut route.corners);
+        planner.find_path_in_reach_into(
+            ob,
+            (from, dest),
+            arrive,
+            collision,
+            budget,
+            &mut route.corners,
+        );
         route.end = route.corners.last().copied().unwrap_or(from);
+        route.reach = if route.corners.is_empty() && route.end == dest {
+            Fixed::ZERO
+        } else {
+            arrive
+        };
     }
 }
 

@@ -270,3 +270,190 @@ fn an_unfinished_turn_is_over_once_its_body_is_set_facing_elsewhere() {
     super::support::run(&mut f.world, 5);
     assert_eq!(f.world.transform.get(f.hero).unwrap().facing, left_at);
 }
+
+#[test]
+fn chasing_moving_target_keeps_route_without_per_tick_replanning() {
+    for attack in [true, false] {
+        let mut world = World::on_map(&crate::KITS, dotaoss_core::map_of(dotaoss_core::DOTA_ID));
+        world.all_vision = true;
+        let chaser_start = Vec2::from_ints(3000, 6500);
+        let target_start = Vec2::from_ints(8200, 8200);
+        let chaser = seated_hero(&mut world, chaser_start, HeroId::AXE);
+        let target = seat_hero(
+            &mut world,
+            1,
+            if attack { Team::Dire } else { Team::Radiant },
+            target_start,
+        );
+        world.set_order(chaser, UnitOrder::Hold);
+        world.set_order(target, UnitOrder::Hold);
+        super::support::run(&mut world, 6);
+
+        // Move the target continuously across open ground while the chaser pursues from ~5400u away.
+        world.set_order(
+            target,
+            UnitOrder::Move {
+                pos: Vec2::from_ints(9100, 9100),
+            },
+        );
+        let searches_before = world.planner.searches();
+        world.set_order(
+            chaser,
+            if attack {
+                UnitOrder::Attack {
+                    target,
+                    last_seen: target_start,
+                }
+            } else {
+                UnitOrder::Follow {
+                    target,
+                    last_seen: target_start,
+                }
+            },
+        );
+        super::support::run(&mut world, 90);
+        let searches_used = world.planner.searches() - searches_before;
+        let chaser_pos = world.pos(chaser).expect("chaser alive");
+        let target_pos = world.pos(target).expect("target alive");
+
+        assert!(
+            !target_pos.within(target_start, Fixed::from_int(500)),
+            "control: moving target must walk across open ground ({target_start:?} -> {target_pos:?})"
+        );
+        assert!(
+            !chaser_pos.within(chaser_start, Fixed::from_int(500)),
+            "control: chaser must walk toward moving target ({chaser_start:?} -> {chaser_pos:?})"
+        );
+        assert!(
+            (1..=2).contains(&searches_used),
+            "chasing a moving target across open ground (attack={attack}) must plan once and keep its route: ran {searches_used} searches over 90 ticks"
+        );
+    }
+}
+
+#[test]
+fn range_route_retargets_last_leg_and_falls_back_on_edge_cases() {
+    use crate::game::{Clearance, Obstacles, Route, systems::walk::keeps_route};
+
+    let mut grid = dotaoss_core::CellGrid::open();
+    // Vertical wall at cx = 110 (x = 7040..7104), cy = 96..106 (y = 6144..6784).
+    for cy in 96..106 {
+        grid.close_cell(110, cy);
+    }
+    // Unwalkable cliff block east of x = 7680 (cx >= 120), cy = 90..110.
+    for cy in 90..110 {
+        for cx in 120..126 {
+            grid.close_cell(cx, cy);
+        }
+    }
+    let field = Clearance::from_cells(grid);
+    let ob = Obstacles {
+        field: &field,
+        extra: &[],
+        base_blockers: &[],
+        team: Team::Neutral,
+        fissures: &[],
+        skip_fissure_of: None,
+    };
+    let room = Fixed::from_int(32);
+    let arrive = Fixed::from_int(200);
+
+    // 1. Empty corners (< 2, no last corner) safely falls back to replan.
+    let mut empty = Route {
+        goal: Some(Vec2::from_ints(6500, 6400)),
+        end: Vec2::from_ints(6301, 6400),
+        reach: arrive,
+        corners: Vec::new(),
+        done: false,
+        round: Vec::new(),
+    };
+    assert!(!keeps_route(
+        &ob,
+        &mut empty,
+        Vec2::from_ints(6000, 6400),
+        Vec2::from_ints(6520, 6400),
+        arrive,
+        room,
+    ));
+
+    // 2. Single-corner route (anchor = from): swings end forward across open ground.
+    let from = Vec2::from_ints(6000, 6400);
+    let mut single = Route {
+        goal: Some(Vec2::from_ints(6500, 6400)),
+        end: Vec2::from_ints(6301, 6400),
+        reach: arrive,
+        corners: vec![Vec2::from_ints(6301, 6400)],
+        done: true,
+        round: Vec::new(),
+    };
+    let stepped = Vec2::from_ints(6540, 6400);
+    assert!(keeps_route(&ob, &mut single, from, stepped, arrive, room));
+    assert_eq!(single.goal, Some(stepped));
+    assert_eq!(single.corners[0], single.end);
+    assert!(single.end.within(stepped, arrive));
+    assert!(!single.done);
+
+    // 3. Multi-corner route (anchor = corners[len - 2]): falls back to replan when the target
+    //    steps behind the wall at x = 7040..7104.
+    let anchor = Vec2::from_ints(6800, 6400);
+    let mut multi = Route {
+        goal: Some(Vec2::from_ints(7200, 6400)),
+        end: Vec2::from_ints(7001, 6400),
+        reach: arrive,
+        corners: vec![
+            Vec2::from_ints(6400, 6400),
+            anchor,
+            Vec2::from_ints(7001, 6400),
+        ],
+        done: false,
+        round: Vec::new(),
+    };
+    let behind_wall = Vec2::from_ints(7270, 6400);
+    assert!(!keeps_route(
+        &ob,
+        &mut multi,
+        Vec2::from_ints(6200, 6400),
+        behind_wall,
+        arrive,
+        room,
+    ));
+
+    // 4. Target steps onto an unwalkable cliff at cx >= 120 (x >= 7680):
+    //    - While `stop` remains on walkable ground west of x = 7680, keeps route.
+    //    - Once target moves deep enough onto the cliff that `stop` enters unwalkable cells,
+    //      falls back to replan.
+    let cliff_anchor = Vec2::from_ints(7300, 6400);
+    let mut cliff = Route {
+        goal: Some(Vec2::from_ints(7800, 6400)),
+        end: Vec2::from_ints(7601, 6400),
+        reach: arrive,
+        corners: vec![
+            Vec2::from_ints(7150, 6400),
+            cliff_anchor,
+            Vec2::from_ints(7601, 6400),
+        ],
+        done: false,
+        round: Vec::new(),
+    };
+    let shallow_cliff = Vec2::from_ints(7820, 6400);
+    assert!(keeps_route(
+        &ob,
+        &mut cliff,
+        Vec2::from_ints(7150, 6400),
+        shallow_cliff,
+        arrive,
+        room,
+    ));
+    assert!(cliff.end.within(shallow_cliff, arrive));
+    assert!(cliff.end.x < Fixed::from_int(7680));
+
+    let deep_cliff = Vec2::from_ints(7920, 6400);
+    assert!(!keeps_route(
+        &ob,
+        &mut cliff,
+        Vec2::from_ints(7150, 6400),
+        deep_cliff,
+        arrive,
+        room,
+    ));
+}
