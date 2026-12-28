@@ -210,18 +210,21 @@ pub enum EventKind {
         /// found no ground to land on.
         landed: bool,
     },
-    /// Something thrown at a spot came down there and went off, as a Blood
-    /// Grenade bursts. Told to the sides that see the spot, or to the
-    /// thrower's when none does.
+    /// Something thrown at a spot hit or went off there, such as a Blood
+    /// Grenade bursting or a hook latching onto its catch. Told to the sides
+    /// that see the spot, or to the thrower's when none does.
     Landed {
         /// What was thrown.
         inflictor: Inflictor,
         /// Who threw it, told as a blow's dealer is; may name a unit that has
         /// since died.
         caster: Option<EntityId>,
-        /// Where it went off.
+        /// Where it hit or went off.
         at: Vec2,
-        /// The missile that ended here; absent in records without flight identity.
+        /// The missile that landed here; absent in records without flight
+        /// identity. Most point-targeted missiles end on this tick, whereas a
+        /// returning hook lands when it latches and flies on until
+        /// [`EventKind::ProjectileEnded`].
         missile: Option<EntityId>,
     },
     /// A building changed hands: an Outpost captured. Told to both sides.
