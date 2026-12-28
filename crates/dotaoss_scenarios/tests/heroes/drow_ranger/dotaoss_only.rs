@@ -88,7 +88,6 @@ fn glacier_hilltop_wears_the_name_of_dota() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Frost Arrows and Gust told reaches ignore attack-range and cast-range bonuses (live: Frost Arrows 625 -> 700 L15R -> 830 +Dragon Lance, Gust 900 -> 1100 +Aether Lens; dotaoss: 625 and 900)"]
 fn frost_arrows_and_gust_told_reaches_include_range_bonuses() {
     let (mut s, [drow, _]) = TestServer::arena([
         Seat::rad(HeroId::DROW_RANGER)

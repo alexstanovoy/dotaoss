@@ -45,7 +45,6 @@ fn scorched_earth_stat_row_keeps_exact_6_66_hp_regen() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Devour's told cast range omits Aether Lens +200 bonus (live GetEffectiveCastRange 500 while Infernal Blade stays 200; dotaoss Devour stays 300)"]
 fn devour_told_reach_includes_an_aether_lens() {
     // Live Dota 7029 (`GetEffectiveCastRange` with Aether Lens +200): Devour grows 300 -> 500,
     // Doom grows 400 -> 600, while Infernal Blade stays 200.
