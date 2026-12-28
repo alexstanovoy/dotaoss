@@ -252,6 +252,8 @@ paths = [
     "tools/fuzz_smoke.py",
     "tools/gate",
     "tools/gate_flow.py",
+    "tools/gate_manifests.py",
+    "tools/gate_rules.py",
     "tools/gate_steps.py",
     "tools/gate_targets.py",
     "tools/kani.py",

@@ -224,12 +224,12 @@ def cargo_features(name: str, manifest: str | None, requested: tuple[str, ...]) 
     return tuple(sorted(set(result.stdout.strip().split(",")) - {"default", ""}))
 
 
-def build_features(crate: Crate, extra=()) -> tuple[str, ...]:
+def build_features(crate: Crate, extra=(), resolve=cargo_features) -> tuple[str, ...]:
     wanted = tuple(sorted(set(crate.features).union(extra)))
-    return cargo_features(crate.name, crate.manifest, wanted) if wanted or crate.has_default else ()
+    return resolve(crate.name, crate.manifest, wanted) if wanted or crate.has_default else ()
 
 
-def load_crates(config: dict) -> dict[str, Crate]:
+def load_crates(config: dict, metadata=metadata) -> dict[str, Crate]:
     crates: dict[str, Crate] = {}
     outside: dict[str, dict] = {}  # the packages of the crates with a manifest of their own, which also depend on workspace crates
     workspace = metadata(None)
@@ -270,15 +270,16 @@ def load_crates(config: dict) -> dict[str, Crate]:
     return crates
 
 
-def load() -> tuple[dict[str, Crate], list[Group], list[tuple[list[str], list[str]]]]:
+def load(metadata=metadata, resolve=cargo_features) -> tuple[dict[str, Crate], list[Group], list[tuple[list[str], list[str]]]]:
+    """The crates, groups and routes. Cargo tells of the crates, unless the caller names what else does (tools/gate_manifests.py)."""
     config = tomllib.loads(CONFIG.read_text())
-    crates = load_crates(config)
-    groups = [load_group(entry, crates) for entry in config.get("group", [])]
+    crates = load_crates(config, metadata)
+    groups = [load_group(entry, crates, resolve) for entry in config.get("group", [])]
     routes = [(route["paths"], route["groups"]) for route in config.get("route", [])]
     return crates, groups, routes
 
 
-def load_group(entry: dict, crates: dict[str, Crate]) -> Group:
+def load_group(entry: dict, crates: dict[str, Crate], resolve=cargo_features) -> Group:
     selectors = []
     for test in entry.get("tests", []):
         if "unittest" in test:  # Python tests: every test_*.py under the directory
@@ -290,7 +291,7 @@ def load_group(entry: dict, crates: dict[str, Crate]) -> Group:
         crate = crates.get(test["crate"])
         if crate is None:
             raise Failure(f"test_groups.toml: group {entry['name']} names crate {test['crate']}, which has no [crate] table")
-        build = Build(crate.name, test.get("profile", crate.profile), build_features(crate, test.get("features", ())))
+        build = Build(crate.name, test.get("profile", crate.profile), build_features(crate, test.get("features", ()), resolve))
         selectors.append(
             Selector(
                 build=build,
@@ -1359,6 +1360,7 @@ def cfg_holds(cfgs: tuple, fact) -> bool | None:
     return False if False in values else None if None in values else True
 
 
+@functools.cache
 def host_cfg() -> set[tuple[str, str | None]]:
     """The cfgs of a native build for this machine, as rustc prints them (nothing is compiled), less the ones flags change."""
     done = subprocess.run([os.environ.get("RUSTC", "rustc"), "--print", "cfg"], cwd=ROOT, capture_output=True, text=True)
@@ -1456,13 +1458,15 @@ def source_target(root: str, read, available: set[str], parsed: dict[str, Source
     return found
 
 
-def list_source(crates: dict[str, Crate], builds: list[Build], read, available: set[str]) -> tuple[dict[Build, Listed], set, list[str]]:
+def list_source(crates: dict[str, Crate], builds: list[Build], read, available: set[str],
+                parsed: dict[str, SourceItems] | None = None) -> tuple[dict[Build, Listed], set, list[str]]:
     """What `list_build` lists, read from the source: per build, the tests of every test target it compiles (required
     features met) that their cfgs compile in, and the files their module trees compile. Also the tests behind a cfg that
-    cannot be told without building (crate, target, name), and the test-writing macro invocations that could not be expanded."""
+    cannot be told without building (crate, target, name), and the test-writing macro invocations that could not be expanded.
+    `parsed` holds the files that need not be read again, and gets those that were read."""
     host = host_cfg()
     host_keys = {key for key, _ in host}
-    parsed: dict[str, SourceItems] = {}
+    parsed = {} if parsed is None else parsed
     sources: dict[tuple[str, str], SourceTarget] = {}
     listings: dict[Build, Listed] = {}
     unknown: set[tuple[str, str, str]] = set()
@@ -1688,9 +1692,9 @@ def check_patterns(groups: list[Group], router: Router, every_file: list[str]) -
     return problems
 
 
-def plain_build(crate: Crate) -> Build:
+def plain_build(crate: Crate, resolve=cargo_features) -> Build:
     """The build a crate's groups use unless they ask for more: its profile, its group features and its defaults."""
-    return Build(crate.name, crate.profile, build_features(crate))
+    return Build(crate.name, crate.profile, build_features(crate, resolve=resolve))
 
 
 def check_tests(crates: dict[str, Crate], groups: list[Group], router: Router, scope: set[str], paths: list[str] | None, direct: bool = False) -> list[str]:

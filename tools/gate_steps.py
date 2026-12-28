@@ -33,22 +33,9 @@ CLIPPY_FEATURES = {
     "dotaoss_testkit": ("parity", "host"),
     "dotaoss_wire": ("server", "websocket", "test-support", "panic-audit"),
 }
-# What cargo resolves the workspace from. The checks of that ask cargo dozens of times, and each waits for every other cargo here.
-RESOLVED = r"(?:.*/)?(?:Cargo\.(?:toml|lock)|clippy\.toml|rust-toolchain\.toml)|\.cargo/.*|tools/test_groups\.toml"
-# In `pregate` these run only for a change of the files that they look at, and none looks at a document. The other tiers do not ask.
-ONLY_IF_CHANGED = {
-    "crate-graph": rf"{RESOLVED}|tools/crate_graph\.py",
-    "feature-forks": rf"{RESOLVED}|tools/feature_forks\.py",
-    "deny": r"(?:.*/)?Cargo\.(?:toml|lock)|deny\.toml",
-    "registries": r"crates/dotaoss_proto/.*|tools/red_ledger\.py",
-    "import-fmt": r"tools/import_items/.*",
-    "import-map-fmt": r"tools/import_map/.*",
-    "panic-audit-fmt": r"tools/panic_audit/.*",
-    "import-clippy": r"tools/import_(?:items|common)/.*",
-    "import-map-clippy": r"tools/import_(?:map|common)/.*",
-    "panic-audit-clippy": r"tools/panic_audit/.*",
-}
-FUZZ_MANIFESTS = ("fuzz/Cargo.toml", "crates/dotaoss_lua/fuzz/Cargo.toml")
+# The crates of the fuzz targets. The first is the workspace of them all.
+FUZZ_CRATES = {"fuzz/Cargo.toml": "dotaoss_fuzz", "crates/dotaoss_lua/fuzz/Cargo.toml": "dotaoss_lua_fuzz"}
+FUZZ_MANIFESTS = tuple(FUZZ_CRATES)
 WORKSHOP_PREFIX_TICKS = 9_000
 
 
@@ -64,6 +51,8 @@ class Plan:
     scope: str  # `full`, or a name for the reach, the merge-base and what they selected
     changed: tuple[str, ...]  # the files; empty with --all
     forced_by: str = ""  # the changed file that selects everything, if one does
+    chosen: dict[str, str] = field(default_factory=dict)  # the steps of `pregate`, `STEP` or `STEP:CRATE`, and why it runs each
+    skipped: dict[str, str] = field(default_factory=dict)  # the others, as far as a rule tells why not
     tests: tuple[str, ...] = ()  # those of `pregate`, and why each is one of them
     later: tuple[str, ...] = ()  # the changed files that `pregate` runs no test for, and why
 
@@ -76,6 +65,10 @@ class Plan:
         if not self.direct:
             return f"{crate} and what it builds on are unchanged"
         return f"{', '.join((crate, *below))} themselves are unchanged" if below else f"{crate} itself is unchanged"
+
+    def units(self, step: str) -> tuple[str, ...]:
+        """The crates that `pregate` runs a step for."""
+        return tuple(name.partition(":")[2] for name in self.chosen if name.startswith(f"{step}:"))
 
     def touches(self, prefix: str) -> bool:
         return any(name.startswith(prefix) for name in self.changed)
@@ -93,7 +86,7 @@ class Step:
     lane: str
     command: Callable[[tuple[str, ...]], list[str]]  # given the units it still has to check
     needed: bool = True
-    reason: str = ""  # why it is not needed
+    reason: str = ""  # why it is not needed, or in `pregate` why it is
     units: tuple[str, ...] = ()  # what it checks, each remembered on its own; the step itself when empty
     also_checked_by: tuple[str, ...] = ()  # units, any of which passed stands for this step
     environment: dict[str, str] = field(default_factory=dict)
@@ -117,6 +110,10 @@ def python(script: str, *arguments: str) -> Callable[[tuple[str, ...]], list[str
 def target_directory() -> Path:
     """Where cargo builds, seen from the root of the workspace."""
     return Path(os.environ.get("CARGO_TARGET_DIR") or "target")
+
+
+WORKSHOP = Step("workshop-pin", "release", python("pins.py", "verify", "workshop"))
+WORKSHOP_PREFIX = Step("workshop-pin-prefix", "release", python("pins.py", "verify", "workshop", "--ticks", str(WORKSHOP_PREFIX_TICKS)), also_checked_by=(WORKSHOP.name,))
 
 
 def static_steps(plan: Plan) -> list[Step]:
@@ -164,7 +161,7 @@ def lint_steps(plan: Plan) -> list[Step]:
 
     def variant(name: str, crate: str, *features: str) -> Step:
         return Step(name, LINT, fixed("cargo", "clippy", "-p", crate, *features, "--all-targets", "--", "-D", "warnings"),
-                    crate in plan.crates, plan.unchanged(crate))
+                    crate in plan.crates, plan.chosen.get(f"clippy:{crate}") or plan.unchanged(crate))
 
     def importer(name: str, group: str) -> Step:
         return Step(name, LINT, fixed("cargo", "clippy", "--manifest-path", f"tools/{group}/Cargo.toml", "--all-targets", "--", "-D", "warnings"),
@@ -278,20 +275,44 @@ def extended_steps(plan: Plan) -> list[Step]:
     ]
 
 
-def pregate_steps(plan: Plan) -> list[Step]:
-    """What tells soonest that a change is wrong: the static checks, clippy of the changed crates and a few tests. The checks are
-    those of the other tiers and pass for them. The tests are a part of their groups, so they pass under a name of their own."""
+def pregate_steps(plan: Plan, wasm: bool) -> list[Step]:
+    """What a change calls for, soonest first: any step of `standard`, and the pins, each for the crates or the files that need it.
+    tools/gate_rules.py has the rules; a step that has none always runs. A step is the one of the other tiers and passes for them, but
+    for those that check a part of theirs, which pass under a name of their own."""
 
-    def if_changed(step: Step) -> Step:
-        looked_at = ONLY_IF_CHANGED.get(step.name)
-        if looked_at is None:
-            return step
-        looked_at_changed = any(re.fullmatch(looked_at, name) and not name.endswith(".md") for name in plan.changed)
-        return replace(step, needed=looked_at_changed, reason="nothing that it looks at changed")
+    def by_rule(step: Step) -> Step:
+        why = plan.chosen.get(step.name)
+        return replace(step, needed=why is not None or step.name not in plan.skipped, reason=why or plan.skipped.get(step.name, "it has no rule"))
 
-    checks = [step for step in static_steps(plan) + lint_steps(plan) + audit_steps(plan) if step.lane in (STATIC, LINT)]
-    tests = Step("pregate-tests", "test", python("gate_targets.py", "run", *plan.selection), bool(plan.tests), "the change calls for no test", units=(plan.files,))
-    return [*map(if_changed, checks), tests]
+    def by_crate(name: str, lane: str, crates: tuple[str, ...], command: Callable[[tuple[str, ...]], list[str]], unneeded: str, *whole: str) -> Step:
+        return Step(name, lane, command, bool(crates), unneeded, units=crates, also_checked_by=whole)
+
+    def named(option: str, *words: str) -> Callable[[tuple[str, ...]], list[str]]:
+        return lambda crates: [*words, *(argument for crate in crates for argument in (option, crate))]
+
+    def pinned(name: str, crate: str, features: str, bench: str) -> Step:
+        """The matches of a bench, built as the tests of its crate are."""
+        return Step(name, "test", fixed("cargo", "test", "--profile", "test-release", "-q", "-p", crate, "--features", features, "--bench", bench, "--", "--test"))
+
+    proved = PROVED if "kani-gate" in plan.chosen else plan.units("kani-gate")
+    whole = proof_step(plan, "standard", again=False)
+    of_crates = {step.name for step in lint_steps(plan) if step.name.startswith("clippy")}  # those that the crates to lint decide
+    checks = [step for step in static_steps(plan) + lint_steps(plan) + audit_steps(plan) if step.name != "fmt"]
+    variants = [step for step in test_steps(plan) if step.name in ("test-client-default", "test-dem-convert-minimal")]
+    browser = [replace(step, reason="--wasm asks for it") if wasm and step.needed else by_rule(step) for step in wasm_steps(plan, release=False)]
+    return [
+        by_crate("fmt", STATIC, plan.units("fmt"), lambda crates: [*named("-p", "cargo", "fmt")(crates), "--check"], "no Rust of a crate changed", "fmt"),
+        *(step if step.name in of_crates else by_rule(step) for step in checks),
+        by_crate("fuzz-check", LINT, plan.units("fuzz-check"),
+                 lambda manifests: named("-p", "cargo", "check", "--manifest-path", FUZZ_MANIFESTS[0], "--locked", "--all-targets")(tuple(FUZZ_CRATES[each] for each in manifests)),
+                 "no fuzz target uses what changed"),
+        Step("pregate-tests", "test", python("gate_targets.py", "run", *plan.selection), bool(plan.tests), "the change calls for no test", units=(plan.files,)),
+        *map(by_rule, (*variants, pinned("bench-pins", "dotaoss_world", "bench,testing", "dummy"), pinned("bench-pins-lua", "dotaoss_lua", "native", "lua_host"))),
+        by_rule(WORKSHOP_PREFIX),
+        by_crate("kani-gate", "proofs", proved, named("--crate", "tools/kani.sh", "--lane", "gate"), "no proof uses what changed",
+                 *whole.also_checked_by, *whole.parts().values()),
+        *browser,
+    ]
 
 
 def merge_steps(plan: Plan, tier: str, again: bool) -> list[Step]:
@@ -301,18 +322,16 @@ def merge_steps(plan: Plan, tier: str, again: bool) -> list[Step]:
     if tier != "standard":
         chosen += extended_steps(plan)
         # Beside the network tests, which take long: one match leaves them most of the processors.
-        whole = Step("workshop-pin", "release", python("pins.py", "verify", "workshop"))
-        prefix = Step("workshop-pin-prefix", "release", python("pins.py", "verify", "workshop", "--ticks", str(WORKSHOP_PREFIX_TICKS)), also_checked_by=(whole.name,))
-        chosen.append(whole if tier == "full" else prefix)
+        chosen.append(WORKSHOP if tier == "full" else WORKSHOP_PREFIX)
     return chosen
 
 
 def steps(plan: Plan, tier: str, arch: str, again: bool, wasm: bool) -> list[Step]:
     """Every step of `tier`; one that the change does not need says so. The browser's builds are checked when `wasm` or `arch`
     asks for them and before a release."""
-    chosen = pregate_steps(plan) if tier == "pregate" else merge_steps(plan, tier, again)
     release = arch == "all" or tier == "full"
-    if wasm or release:
+    chosen = pregate_steps(plan, wasm or release) if tier == "pregate" else merge_steps(plan, tier, again)
+    if (wasm or release) and tier != "pregate":
         chosen += wasm_steps(plan, release=False)
     if release:
         chosen += wasm_steps(plan, release=True)
@@ -320,6 +339,17 @@ def steps(plan: Plan, tier: str, arch: str, again: bool, wasm: bool) -> list[Ste
     assert len(names) == len(set(names)), "a step is remembered by its name"
     assert all(step.lane in (STATIC, LINT, *LANES) for step in chosen)
     return chosen
+
+
+def stage_of(step: Step) -> str:
+    """The part of the gate that a step belongs to, as `pregate --plan` tells it."""
+    if step.name.endswith("fmt"):
+        return "fmt"
+    if step.lane in ("proofs", "fuzz", "wasm", "panic") or step.name.startswith(("fuzz-", "panic-")):
+        return "targets"
+    if step.name.startswith("bench-"):
+        return "benchmarks"
+    return {STATIC: "static", LINT: "clippy"}.get(step.lane, "tests")
 
 
 def fuzz_manifests(root: Path) -> set[str]:

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """The checks a change must pass before it is merged or released.
 
-    tools/gate pregate       after an edit, in a minute or so: static checks, clippy of the changed crates, and the few tests that
-                             the changed files call for. It says which and why. What passes counts for the other tiers, but for
-                             those tests, and no change is merged by it
+    tools/gate pregate       after an edit: of every part of the gate (format, static checks, clippy, tests, benches, targets) what the
+                             change calls for, by the rules of tools/gate_rules.py. What passes counts for the other tiers, but
+                             for the tests, and no change is merged by it
+    tools/gate pregate --plan    the same, but only tells of every step and test why it would run or not, in a second
     tools/gate [standard]    while working: static checks, and clippy, tests and proofs of the crates the change touches alone
     tools/gate extended      before a merge: every crate that builds on them as well, the fuzzers, the pins, sanitizers, the
                              extended proofs, release-server matches and repeated network tests
@@ -13,7 +14,7 @@
 
 Each tier runs its static checks first, then clippy, then what builds and tests, and stops at the end of a phase that failed.
 A change of what every build comes from (Cargo.toml, the gate itself) selects every crate in every tier but `pregate`.
-tools/gate_steps.py lists the steps, tools/gate_targets.py finds the tests of `pregate`, tools/gate_flow.py runs them all.
+tools/gate_steps.py lists the steps, tools/gate_targets.py finds what a change calls for in `pregate`, tools/gate_flow.py runs it all.
 `tools/gate --help` tells the options.
 """
 

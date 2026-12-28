@@ -198,12 +198,14 @@ def read_targets(base: str) -> Plan:
 def targets_of(told: str, base: str, changed: tuple[str, ...]) -> Plan | None:
     """The plan of `pregate`, or none when it is not whole."""
     try:
-        crates, tests, later = (tuple(json.loads(told)[name]) for name in ("crates", "tests", "later"))
-    except (ValueError, KeyError, TypeError):
+        chosen, skipped, tests, later = (json.loads(told)[name] for name in ("steps", "skipped", "tests", "later"))
+        words = (*chosen, *chosen.values(), *skipped, *skipped.values(), *tests, *later)
+    except (ValueError, KeyError, TypeError, AttributeError):
         return None
-    if not all(isinstance(each, str) for each in (*crates, *tests, *later)):
+    if not all(isinstance(each, str) for each in words):
         return None
-    return Plan(("--direct",), ("--base", base), (), crates, False, "pregate", changed, tests=tests, later=later)
+    crates = tuple(name.removeprefix("clippy:") for name in chosen if name.startswith("clippy:"))
+    return Plan(("--direct",), ("--base", base), (), crates, False, "pregate", changed, chosen=chosen, skipped=skipped, tests=tuple(tests), later=tuple(later))
 
 
 def plan_of(rows: list[str], reach: str | None, base: str, changed: tuple[str, ...]) -> Plan | None:
@@ -553,8 +555,8 @@ class BuildAudit:
 
 def parse(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="tools/gate", description="The checks a change must pass before it is merged or released.")
-    parser.add_argument("tier", nargs="?", choices=gate_steps.TIERS, default="standard", help="pregate after an edit: the static checks, clippy of the "
-                        "changed crates and the few tests that the changed files call for; standard (default) while working: the crates the "
+    parser.add_argument("tier", nargs="?", choices=gate_steps.TIERS, default="standard", help="pregate after an edit: the checks, lints, tests, benches "
+                        "and targets that the change calls for by the rules of tools/gate_rules.py; standard (default) while working: the crates the "
                         "change touches, and nothing that builds on them; extended before a merge: every crate that builds on them as well, and what "
                         "takes longer; full before a release: everything, whatever changed")
     parser.add_argument("--wasm", action="store_true", help="also type-check the browser's wasm32 builds of the selected crates (full does)")
@@ -563,10 +565,13 @@ def parse(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--base", default=None, help="what the change is measured against (default origin/main, or main without an origin)")
     parser.add_argument("--again", "--no-cache", action="store_true", help="run what passed already with this very tree as well")
     parser.add_argument("--dry-run", action="store_true", help="say what would run and run nothing")
+    parser.add_argument("--plan", action="store_true", help="with pregate: say of every step and test why the change calls for it or not, and run nothing")
     parser.add_argument("--only", action="append", default=[], metavar="STEP", help="run this step alone, to iterate on it; may be given again; never a pass")
     options = parser.parse_args(argv)
     if options.all and options.tier == "pregate":
         parser.error("argument --all: not allowed with pregate, which looks at the change alone")
+    if options.plan and options.tier != "pregate":
+        parser.error("argument --plan: only pregate chooses by rules (--dry-run tells what another tier would run)")
     return options
 
 
@@ -583,6 +588,26 @@ def announce(options: argparse.Namespace, plan: Plan, tree: str) -> None:
             print(f"  {word}   {each}", flush=True)
         if len(those) > SHOWN_FILES:
             print(f"  {word}   and {len(those) - SHOWN_FILES} more", flush=True)
+
+
+def explain(options: argparse.Namespace, plan: Plan) -> int:
+    """Tells of every step, part by part, why it runs or does not."""
+    steps = chosen_steps(options, plan)
+    print(f"gate: the plan of pregate since {plan.selection[1]}: {len(plan.changed)} files changed")
+    for stage in ("fmt", "static", "clippy", "tests", "benchmarks", "targets"):
+        print(stage)
+        for step in sorted((step for step in steps if gate_steps.stage_of(step) == stage), key=lambda step: not step.needed):
+            if step.name == "pregate-tests" and step.needed:
+                rows = [("run ", each) for each in plan.tests]
+            elif step.needed and step.units:
+                rows = [("run ", f"{step.name} {unit}: {plan.chosen.get(f'{step.name}:{unit}') or plan.chosen.get(step.name)}") for unit in step.units]
+            else:
+                rows = [("run " if step.needed else "skip", f"{step.name}: {plan.chosen.get(step.name) or step.reason}")]
+            for word, told in rows:
+                print(f"  {word}  {told}")
+        for each in plan.later if stage == "tests" else ():
+            print(f"  skip  {each}")
+    return 0
 
 
 def chosen_steps(options: argparse.Namespace, plan: Plan) -> list[Step]:
@@ -619,6 +644,8 @@ def dota_install() -> Path | None:
 def main(argv: list[str]) -> int:
     options = parse(argv)
     try:
+        if options.plan:
+            return explain(options, read_targets(options.base or default_base()))
         with only_gate_of_this_worktree(options.tier):
             return gate(options)
     except Refusal as refusal:

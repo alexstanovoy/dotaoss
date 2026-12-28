@@ -17,6 +17,8 @@ import unittest
 from unittest import mock
 
 import gate_flow
+import gate_rules
+import gate_steps
 from gate_steps import STATIC as STATIC_LANE, Step, fixed
 
 TOOLS = Path(__file__).resolve().parent
@@ -53,7 +55,10 @@ if called.startswith("test_groups.py plan"):
     sys.exit(0)
 if called.startswith("gate_targets.py plan"):
     tests = os.environ.get("FLOW_TARGETS", "sample lib (3 tests): the unit tests of sample, which changed")
-    print(os.environ.get("FLOW_TOLD") or json.dumps({"crates": os.environ.get("FLOW_CRATES", "").split(), "tests": [line for line in tests.split(";") if line],
+    steps = [f"{step}:{crate}" for crate in os.environ.get("FLOW_CRATES", "").split() for step in ("clippy", "fmt")] + os.environ.get("FLOW_STEPS", "").split()
+    skipped = set(os.environ["FLOW_RULED"].split()) - set(steps)
+    print(os.environ.get("FLOW_TOLD") or json.dumps({"steps": dict.fromkeys(steps, "extra.rs changed"), "skipped": dict.fromkeys(sorted(skipped), "no change of it"),
+                                                    "tests": [line for line in tests.split(";") if line],
                                                     "later": [line for line in os.environ.get("FLOW_LATER", "").split(";") if line]}))
     sys.exit(0)
 with open(os.environ["FLOW_TRACE"], "a") as trace:
@@ -122,7 +127,7 @@ class GateFlow(unittest.TestCase):
                  if not name.startswith(("DOTAOSS_", "GATE_", "FLOW_", "HEAVY_", "RECORD", "CARGO_TARGET_DIR", "FUZZ_", "KANI_")) and not name.endswith("FLAGS")}
         self.environment = clean | {
             "PATH": f"{self.root / 'bin'}{os.pathsep}{os.environ['PATH']}", "HOME": str(self.root / "home"),
-            "FLOW_TRACE": str(self.trace), "GIT_CONFIG_GLOBAL": os.devnull,
+            "FLOW_TRACE": str(self.trace), "GIT_CONFIG_GLOBAL": os.devnull, "FLOW_RULED": " ".join(gate_rules.STEPS),
         }
         self.git("init", "-q", "-b", "work")
         self.commit()
@@ -300,26 +305,43 @@ class GateFlow(unittest.TestCase):
     PREGATE_TESTS = "gate_targets.py run --base origin/main"
 
     def test_pregate_runs_the_checks_that_look_at_the_change_and_its_tests_and_tells_which_and_why(self):
-        always = set(STATIC) - {"deny", "registries", "crate-graph", "feature-forks", "import-fmt", "import-map-fmt", "panic-audit-fmt"}
-        lint = "cargo clippy -p dotaoss_core --all-targets --keep-going -- -D warnings"
-        calls = self.passes("pregate", FLOW_CRATES="dotaoss_core", FLOW_LATER="new.txt: it has no test of its own")
-        self.assertEqual(calls, sorted([*(STATIC[name] for name in always), lint, self.PREGATE_TESTS]))
+        calls = self.passes("pregate", FLOW_CRATES="dotaoss_core", FLOW_STEPS="red-ledger kani-gate:dotaoss_core", FLOW_LATER="new.txt: it has no test of its own")
+        self.assertEqual(calls, sorted([
+            "cargo fmt -p dotaoss_core --check", STATIC["red-ledger"], "cargo clippy -p dotaoss_core --all-targets --keep-going -- -D warnings",
+            "kani.sh --lane gate --crate dotaoss_core", self.PREGATE_TESTS]))
         self.assertIn("  tests   sample lib (3 tests): the unit tests of sample, which changed\n  later   new.txt: it has no test of its own\n", self.told)
-        self.assertRegex(self.told, r"GATE-OK pregate \(17 steps ran, .*\); tools/gate standard checks the rest, and nothing twice\n$")
+        self.assertIn("  --      deny: not affected (no change of it)\n", self.told)
+        self.assertRegex(self.told, r"GATE-OK pregate \(5 steps ran, .*\); tools/gate standard checks the rest, and nothing twice\n$")
+
+    def test_a_step_without_a_rule_always_runs(self):
+        ruled = " ".join(set(gate_rules.STEPS) - {"deny"})
+        self.assertIn(STATIC["deny"], self.passes("pregate", FLOW_RULED=ruled))
+
+    def test_the_plan_tells_every_step_with_its_reason_and_runs_none(self):
+        done = self.gate("pregate", "--plan", FLOW_CRATES="dotaoss_core dotaoss_lua", FLOW_STEPS="deny", FLOW_LATER="new.txt: it has no test of its own")
+        self.assertEqual((done.returncode, done.stderr, self.trace.read_text()), (0, "", ""))
+        self.assertEqual(re.findall(r"^\w+$", done.stdout, re.MULTILINE), ["fmt", "static", "clippy", "tests", "benchmarks", "targets"])
+        for told in ("run   fmt dotaoss_core: extra.rs changed", "run   deny: extra.rs changed", "skip  red-ledger: no change of it", "run   clippy dotaoss_core: extra.rs changed",
+                     "run   sample lib (3 tests): the unit tests of sample, which changed", "skip  new.txt: it has no test of its own", "skip  bench-pins: no change of it",
+                     "skip  kani-gate: no proof uses what changed"):
+            self.assertIn(f"  {told}\n", done.stdout)
+        names = {step.name for step in gate_steps.pregate_steps(gate_flow.targets_of('{"steps": {}, "skipped": {}, "tests": [], "later": []}', "main", ()), wasm=False)}
+        self.assertEqual({name for name in names - {"pregate-tests"} if not re.search(rf"^  (?:run|skip)\s+{re.escape(name)}[ :]", done.stdout, re.MULTILINE)}, set())
+        self.assertEqual(self.gate("standard", "--plan").returncode, 2)
 
     def test_what_pregate_passed_is_not_checked_again_but_for_its_tests(self):
         crate = {"FLOW_CRATES": "dotaoss_core"}
-        pregate = self.passes("pregate", **crate)
+        pregate = self.passes("pregate", FLOW_STEPS="red-ledger tcb-audit kani-gate:dotaoss_core", **crate)
         self.assertEqual(self.passes("pregate", **crate), [])
         standard = self.passes(**crate)
-        self.assertFalse(set(pregate) & set(standard))
+        self.assertEqual(set(pregate) & set(standard), {"kani.sh --lane gate --crate dotaoss_core"}, "the proofs remember on their own what they proved")
         self.assertLessEqual({"cargo deny check", BUILT, "test_groups.py run core", "test_groups.py pending core", "kani.sh --lane gate --crate dotaoss_core"}, set(standard))
         self.assertEqual(self.passes("extended", **crate)[:1], ["access.py --check"])
 
     def test_pregate_starts_no_test_when_a_check_or_clippy_fails(self):
-        for failing, named in ((f"{STATIC['fmt']};{STATIC['red-ledger']}", {"fmt", "red-ledger"}), ("cargo clippy", {"clippy", "clippy-lua"})):
+        for failing, named in ((f"cargo fmt;{STATIC['red-ledger']}", {"fmt", "red-ledger"}), ("cargo clippy", {"clippy", "clippy-lua"})):
             with self.subTest(failing=failing):
-                told = self.refused(1, "not started, because that failed: ", "pregate", "--again", FLOW_FAILS=failing, FLOW_CRATES="dotaoss_core dotaoss_lua")
+                told = self.refused(1, "not started, because that failed: ", "pregate", "--again", FLOW_FAILS=failing, FLOW_CRATES="dotaoss_core dotaoss_lua", FLOW_STEPS="red-ledger")
                 self.assertEqual(set(self.failures(told)), named)
                 self.assertNotIn(self.PREGATE_TESTS, self.trace.read_text())
         self.refused(1, "GATE-FAIL pregate-tests after", "pregate", FLOW_FAILS=self.PREGATE_TESTS)
@@ -330,7 +352,8 @@ class GateFlow(unittest.TestCase):
 
     def test_pregate_looks_at_a_change_and_not_at_everything(self):
         self.refused(2, "argument --all: not allowed with pregate", "pregate", "--all")
-        for told in ("[]", "{", '{"crates": [], "tests": []}', '{"crates": [1], "tests": [], "later": []}'):
+        for told in ("[]", "{", '{"steps": {}, "tests": [], "later": []}', '{"steps": [], "skipped": {}, "tests": [], "later": []}',
+                     '{"steps": {"deny": 1}, "skipped": {}, "tests": [], "later": []}'):
             with self.subTest(told=told):
                 self.refused(2, "GATE-FAIL plan (tools/gate_targets.py plan --base origin/main): ", "pregate", FLOW_TOLD=told)
 

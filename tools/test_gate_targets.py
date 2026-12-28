@@ -12,17 +12,20 @@ import unittest
 from unittest import mock
 
 sys.dont_write_bytecode = True
+import gate_manifests  # noqa: E402
+import gate_rules  # noqa: E402
 import gate_targets  # noqa: E402
 import test_groups  # noqa: E402
+from test_gate_rules import CRATES, GROUPS, ROUTER, SOURCES, touched  # noqa: E402
 
-CRATES, GROUPS, ROUTES = test_groups.load()
-ROUTER = test_groups.Router(CRATES, GROUPS, ROUTES)
 SCENARIOS = "crates/dotaoss_scenarios/tests"
 SIM = "crates/dotaoss_sim/src/game"
 
 
 def choose(*paths):
-    return gate_targets.Chooser(ROUTER, sorted(paths)).choose()
+    """What a change of these files calls for by where they lie: the rules, which tools/test_gate_rules.py looks at, are left out."""
+    with mock.patch.object(gate_rules, "TESTS", ()):
+        return gate_targets.Chooser(ROUTER, [touched(path) for path in sorted(paths)], SOURCES).choose()
 
 
 def tests(choice):
@@ -35,23 +38,31 @@ def tests(choice):
 
 def listed(crate, target):
     """All tests of a target in the build that most of its groups run."""
-    plain = test_groups.plain_build(CRATES[crate])
-    return {name for name, build in gate_targets.Sources(CRATES, GROUPS).of(crate)[target].tests.items() if build == plain}
+    plain = test_groups.plain_build(CRATES[crate], gate_manifests.features)
+    return {name for name, build in SOURCES.of(crate)[target].tests.items() if build == plain}
 
 
 class Rust(unittest.TestCase):
-    def test_a_library_calls_for_all_unit_tests_of_its_crate_and_no_other(self):
+    def test_a_library_calls_for_all_tests_of_its_crate_that_are_quick_and_for_no_other(self):
+        beside = {"dotaoss_core": {"admission_alloc", "boundaries", "dota_turns", "rules_source", "shop_geometry", "unit_facing"}, "dotaoss_proto": {"control_wire", "decoding", "id_registry"}}
         for path, crate in (("crates/dotaoss_core/src/lib.rs", "dotaoss_core"), ("crates/dotaoss_proto/src/view.rs", "dotaoss_proto"),
                             (f"{SIM}/world.rs", "dotaoss_sim"), ("crates/dotaoss_core/build.rs", "dotaoss_core"), ("crates/dotaoss_core/Cargo.toml", "dotaoss_core")):
             with self.subTest(path=path):
                 choice = choose(path)
-                self.assertEqual(choice.crates, {crate})
-                self.assertEqual(tests(choice), {f"{crate} lib": listed(crate, "lib")})
+                self.assertEqual(set(choice.crates), {crate})
+                targets = {"lib", *(f"test:{name}" for name in beside.get(crate, ()))}
+                self.assertEqual(tests(choice), {f"{crate} {target}": listed(crate, target) for target in targets})
+
+    def test_the_integration_tests_of_a_crate_wait_where_they_are_most_of_it_or_need_a_build_first(self):
+        for crate in ("dotaoss_lua", "dotaoss_dem_convert", "dotaoss_gym", "dotaoss_radovid", "dotaoss_server", "dotaoss_world"):
+            with self.subTest(crate=crate):
+                choice = choose(f"crates/{crate}/src/lib.rs")
+                self.assertEqual([target for target in tests(choice) if not target.startswith(f"{crate} lib")], [])
 
     def test_a_file_of_scenarios_calls_for_its_own_tests_alone(self):
         path = f"{SCENARIOS}/heroes/luna/eclipse.rs"
         choice = choose(path)
-        self.assertEqual(choice.crates, {"dotaoss_scenarios"})
+        self.assertEqual(set(choice.crates), {"dotaoss_scenarios"})
         found = tests(choice)["dotaoss_scenarios test:heroes_k05"]
         self.assertEqual(len(tests(choice)), 1)
         self.assertEqual({name.rsplit("::", 1)[0] for name in found}, {"luna::eclipse"})
@@ -74,6 +85,17 @@ class Rust(unittest.TestCase):
         self.assertEqual(set(system), {"dotaoss_sim lib", "dotaoss_world lib", "dotaoss_scenarios test:items"})
         self.assertTrue(all("courier" in name.split("::") for name in system["dotaoss_world lib"] | system["dotaoss_scenarios test:items"]))
 
+    def test_the_same_name_is_looked_for_in_every_group_that_a_file_is_routed_to(self):
+        hero = tests(choose("crates/dotaoss_core/src/heroes/luna/mod.rs"))
+        self.assertEqual(hero["dotaoss_scenarios test:heroes_k05"], tests(choose("crates/kits/dotaoss_kit05/src/luna.rs"))["dotaoss_scenarios test:heroes_k05"])
+        for path in (f"{SIM}/ability_draft.rs", "crates/dotaoss_core/src/ability_draft.rs"):
+            with self.subTest(path=path):
+                found = tests(choose(path))
+                self.assertTrue(found["dotaoss_scenarios test:modes"])
+                self.assertTrue(all(name.startswith("ability_draft::") for name in found["dotaoss_scenarios test:modes"]))
+        self.assertNotIn("dotaoss_lua test:actions", tests(choose(f"{SIM}/systems/actions.rs")), "that crate names its tests after its own parts")
+        self.assertEqual({name.split()[0] for name in tests(choose("crates/dotaoss_client_sdk/src/catalog.rs"))}, {"dotaoss_client_sdk"}, "its catalog is not the one of the scenarios")
+
     def test_unit_tests_that_are_split_among_groups_run_by_the_file(self):
         found = tests(choose("crates/dotaoss_world/src/game/tests/movement.rs"))
         self.assertEqual(set(found), {"dotaoss_world lib"})
@@ -89,7 +111,7 @@ class Rust(unittest.TestCase):
     def test_what_takes_minutes_runs_only_when_its_own_file_changed(self):
         for crate, target in gate_targets.MARATHONS:
             with self.subTest(target=target):
-                found = gate_targets.Sources(CRATES, GROUPS).of(crate)[target]
+                found = SOURCES.of(crate)[target]
                 if found.root in found.files.values():
                     self.assertIn(f"{crate} {target}", tests(choose(found.root)))
                 source = CRATES[crate].directory + "/src/lib.rs"
@@ -125,11 +147,11 @@ class Rust(unittest.TestCase):
         for path in (f"{SIM}/world.rs", "crates/dotaoss_world/src/game/tests/movement.rs", "crates/dotaoss_wire/src/server/ws.rs"):
             with self.subTest(path=path):
                 crate = ROUTER.crate_of(path).name
-                self.assertEqual({place.build for place in choose(path).tests}, {test_groups.plain_build(CRATES[crate])})
+                self.assertEqual({place.build for place in choose(path).tests}, {test_groups.plain_build(CRATES[crate], gate_manifests.features)})
 
     def test_an_importer_calls_for_its_own_tests_and_no_crate_of_the_workspace(self):
         choice = choose("tools/import_items/src/main.rs")
-        self.assertEqual((choice.crates, set(tests(choice))), (set(), {"import_items bin:import_items"}))
+        self.assertEqual((set(choice.crates), set(tests(choice))), (set(), {"import_items bin:import_items"}))
 
 
 class Elsewhere(unittest.TestCase):
@@ -137,33 +159,37 @@ class Elsewhere(unittest.TestCase):
         for path, modules in (
             ("tools/gate_flow.py", {"test_gate_flow"}), ("tools/red_ledger.py", {"test_red_ledger"}), ("tools/test_groups.py", {"test_test_groups"}),
             ("tools/test_pins.py", {"test_pins"}), ("tools/kani.py", {"test_kani_gate"}), ("tools/codemods/access.py", {"test_access_codemod"}),
-            ("tools/gate_steps.py", {"test_gate_flow", "test_gate_tiers"}), ("tools/gate", {"test_gate_flow"}),
+            ("tools/gate_steps.py", {"test_gate_flow", "test_gate_rules", "test_gate_tiers"}), ("tools/gate", {"test_gate_flow"}),
         ):
             with self.subTest(path=path):
                 choice = choose(path)
-                self.assertEqual((choice.modules, choice.tests, choice.crates), (modules, {}, set()))
+                self.assertEqual((set(choice.modules), choice.tests, choice.crates), (modules, {}, {}))
 
     def test_python_tests_that_build_rust_run_only_when_they_changed(self):
-        self.assertEqual(choose("tools/test_fuzz_smoke.py").modules, {"test_fuzz_smoke"})
+        self.assertEqual(set(choose("tools/test_fuzz_smoke.py").modules), {"test_fuzz_smoke"})
         choice = choose("tools/fuzz_smoke.py")
-        self.assertEqual((choice.modules, choice.later), (set(), {"tools/fuzz_smoke.py": "test_fuzz_smoke builds Rust"}))
+        self.assertEqual((choice.modules, choice.later), ({}, {"tools/fuzz_smoke.py": "test_fuzz_smoke builds Rust"}))
 
     def test_a_file_that_selects_everything_elsewhere_calls_for_no_more_than_itself(self):
         choice = choose("Cargo.toml", "Cargo.lock", "clippy.toml", "somewhere/new.txt")
-        self.assertEqual((choice.crates, choice.tests, choice.modules), (set(), {}, set()))
+        self.assertEqual((choice.crates, choice.tests, choice.modules), ({}, {}, {}))
         self.assertEqual(set(choice.later), {"Cargo.toml", "Cargo.lock", "clippy.toml", "somewhere/new.txt"})
         self.assertEqual(tests(choose("Cargo.toml", "crates/dotaoss_core/src/lib.rs")), tests(choose("crates/dotaoss_core/src/lib.rs")))
 
-    def test_a_document_calls_for_nothing_and_a_fuzz_target_is_named(self):
-        self.assertEqual(choose("README.md", "crates/dotaoss_server/README.md"), gate_targets.Choice())
-        self.assertEqual(choose("fuzz/fuzz_targets/server_orders.rs").later, {"fuzz/fuzz_targets/server_orders.rs": "the fuzzers take minutes"})
+    def test_a_document_calls_for_nothing_and_a_fuzz_target_for_a_step_alone(self):
+        choice = choose("README.md", "crates/dotaoss_server/README.md")
+        self.assertEqual((choice.crates, choice.steps, choice.tests, choice.modules, choice.later), ({}, {}, {}, {}, {}))
+        fuzzed = choose("fuzz/fuzz_targets/server_orders.rs")
+        self.assertEqual((fuzzed.tests, fuzzed.later, "fuzz-smoke" in fuzzed.steps), ({}, {}, True))
 
     def test_the_gate_is_told_the_crates_the_tests_with_their_reasons_and_what_is_left(self):
         path = f"{SCENARIOS}/heroes/luna/eclipse.rs"
         told = json.loads(gate_targets.plan(choose(path, "Cargo.toml", "tools/pins.py")))
         count = len(tests(choose(path))["dotaoss_scenarios test:heroes_k05"])
-        self.assertEqual(told, {
-            "crates": ["dotaoss_scenarios"],
+        self.assertEqual({name for name in told["steps"] if ":" in name}, {"clippy:dotaoss_scenarios", "fmt:dotaoss_scenarios"})
+        self.assertEqual(set(told["steps"]) & set(told["skipped"]), set())
+        self.assertEqual({name.partition(":")[0] for name in (*told["steps"], *told["skipped"])}, set(gate_rules.STEPS) | {"clippy", "fmt"})
+        self.assertEqual({"tests": told["tests"], "later": told["later"]}, {
             "tests": [f"dotaoss_scenarios test:heroes_k05 ({count} tests): in {path}", "tools/test_pins.py: tests tools/pins.py"],
             "later": ["Cargo.toml: it has no test of its own"],
         })
@@ -191,13 +217,32 @@ class Running(unittest.TestCase):
             gate_targets.rust_runs(CRATES, choice)
 
     def test_the_python_tests_of_a_module_run_once_each_however_many_processes_share_them(self):
-        runs = gate_targets.python_runs({"test_gate_flow", "test_pins"})
+        runs = gate_targets.python_runs({"test_gate_flow": "", "test_pins": ""})
         ids = [name for run in runs for name in run.command[4:]]
         self.assertEqual(sorted(ids), sorted(name for name in test_groups.list_unittest("tools").tests[test_groups.UNITTEST]
                                              if name.split(".")[0] in ("test_gate_flow", "test_pins")))
         self.assertLessEqual(max(sum(run.groups == {f"tools/{module}.py"} for run in runs) for module in ("test_gate_flow", "test_pins")),
                              gate_targets.PYTHON_PROCESSES_A_MODULE)
         self.assertTrue(all(run.expected == len(run.command[4:]) for run in runs))
+
+    def test_a_rule_may_ask_for_one_class_of_a_module(self):
+        run, = gate_targets.python_runs({"test_kani_gate": "WireTagTableTest"})
+        self.assertTrue(run.command[4:])
+        self.assertTrue(all(name.startswith("test_kani_gate.WireTagTableTest.") for name in run.command[4:]))
+
+    def test_a_pending_contract_runs_alone_and_a_ledger_that_names_another_is_a_failure(self):
+        choice = choose(f"{SCENARIOS}/heroes/luna/eclipse.rs")
+        (place, names), = choice.tests.items()
+        choice.tests, choice.pending = {}, {place: names}
+        for pending, fails in ((frozenset(names), False), (frozenset(), True)):
+            listed = test_groups.Listed({place.target: sorted(names)}, {}, {place.target: Path("/bin/true")}, pending={place.target: pending})
+            with self.subTest(fails=fails), mock.patch.object(gate_targets, "build", lambda *_: {place.build: listed}):
+                if fails:
+                    with self.assertRaisesRegex(test_groups.Failure, "contracts open that are none"):
+                        gate_targets.rust_runs(CRATES, choice)
+                    continue
+                run, = gate_targets.rust_runs(CRATES, choice)
+                self.assertEqual((run.still_red, run.command[1:]), (True, ["--exact", *sorted(names), "--ignored"]))
 
     def ran(self, *statuses):
         """Whether a run of processes that end like this passed, what it told, and what it left in the target directory."""
