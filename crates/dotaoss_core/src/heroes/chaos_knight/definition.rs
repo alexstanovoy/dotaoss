@@ -23,8 +23,7 @@ pub const ARMAGEDDON_END: AbilityDef = ability_from_data(
         AbilityId::ARMAGEDDON_END,
         D_ARMA_END,
     )
-    .with_hidden(false)
-    .with_bar(crate::BarRule::WhileEffect(dotaoss_proto::EffectId::ARMAGEDDON_CHARGE));
+    .with_hidden(false);
 pub const HERO_DEF: HeroDef = HeroDef {
     id: HeroId::CHAOS_KNIGHT,
     key: data::NPC_DOTA_HERO_CHAOS_KNIGHT.key,

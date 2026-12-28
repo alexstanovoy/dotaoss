@@ -144,9 +144,18 @@ pub struct AbilityLayout {
     /// with what the body does, without an edit of the book.
     #[state_hash(ext = 0x9c)]
     pub shown: Option<HudSlots>,
-    /// The tick of the first view that showed [`Self::shown`].
+    /// The tick of the most recent change to any button of [`Self::shown`].
     #[state_hash(ext = 0x9c)]
     pub shown_at: u32,
+    /// The tick of the first view that showed each button of [`Self::shown`].
+    #[state_hash(ext = 0x9d)]
+    pub shown_slots_at: [u32; MAX_ABILITY_SLOTS],
+    /// The owning book entry of each button when it differs from [`Self::shown`].
+    #[state_hash(ext = 0x9d)]
+    pub shown_owners: Option<HudSlots>,
+    /// The tick of the first view that placed each owning entry on its button.
+    #[state_hash(ext = 0x9d)]
+    pub shown_owner_slots_at: [u32; MAX_ABILITY_SLOTS],
 }
 
 /// The abilities an entity holds, in slot order.
@@ -262,6 +271,11 @@ impl AbilityBook {
         }
         if let Some(shown) = &mut self.layout.shown {
             for slot in shown.iter_mut().flatten() {
+                shift(slot);
+            }
+        }
+        if let Some(shown_owners) = &mut self.layout.shown_owners {
+            for slot in shown_owners.iter_mut().flatten() {
                 shift(slot);
             }
         }
@@ -400,19 +414,61 @@ impl AbilityBook {
         self.layout.shown.as_ref()
     }
 
-    /// The tick of the first view that showed the bar as it stands now: a
-    /// press given on an older view meant another bar.
-    pub fn shown_bar_at(&self) -> u32 {
-        self.layout.shown_at
+    pub fn shown_owner_bar(&self) -> Option<&HudSlots> {
+        self.layout
+            .shown_owners
+            .as_ref()
+            .or(self.layout.shown.as_ref())
     }
 
-    /// Notes the bar the views of `tick` show. The first bar noted is where
-    /// the bar starts; any other than the last one noted moved on `tick`.
-    pub fn note_shown_bar(&mut self, bar: HudSlots, tick: u32) {
-        if self.layout.shown.is_some_and(|shown| shown != bar) {
-            self.layout.shown_at = tick;
+    /// The tick of the first view that showed button `slot`'s displayed action as it stands now:
+    /// a cast press on that button given on an older view meant another spell.
+    pub fn shown_slot_at(&self, slot: usize) -> u32 {
+        self.layout.shown_slots_at.get(slot).copied().unwrap_or(0)
+    }
+
+    /// The tick of the first view that placed button `slot`'s owning ability there: a non-cast
+    /// order (`Learn`, `ToggleAuto`, `ConsumeEdda`) targets the owning ability and remains valid
+    /// across an in-place swap until the owning slot itself moves.
+    pub fn shown_owner_slot_at(&self, slot: usize) -> u32 {
+        self.layout
+            .shown_owner_slots_at
+            .get(slot)
+            .copied()
+            .unwrap_or(0)
+    }
+
+    /// Notes both the owning entries and displayed actions the views of `tick` show. The first bar
+    /// noted is where the bar starts; each button whose displayed action or owning entry differs
+    /// from the last bar noted moved on `tick`.
+    pub fn note_shown_bar(&mut self, owners: HudSlots, bar: HudSlots, tick: u32) {
+        if let Some(prev) = self.layout.shown {
+            let prev_owners = self.layout.shown_owners.unwrap_or(prev);
+            let mut changed = false;
+            for ((slot_at, old), new) in self.layout.shown_slots_at.iter_mut().zip(prev).zip(bar) {
+                if old != new {
+                    *slot_at = tick;
+                    changed = true;
+                }
+            }
+            for ((owner_at, old), new) in self
+                .layout
+                .shown_owner_slots_at
+                .iter_mut()
+                .zip(prev_owners)
+                .zip(owners)
+            {
+                if old != new {
+                    *owner_at = tick;
+                    changed = true;
+                }
+            }
+            if changed {
+                self.layout.shown_at = tick;
+            }
         }
         self.layout.shown = Some(bar);
+        self.layout.shown_owners = (owners != bar).then_some(owners);
     }
 
     pub fn inherit_layout_epoch(&mut self, epoch: u32, tick: u32) {

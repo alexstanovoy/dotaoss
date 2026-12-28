@@ -5,7 +5,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]
-#[ignore = "pv3 RED: Return is told last and X Marks the Spot stays on the bar: live [Torrent, Tidebringer, Return, Admiral's Rum, Ghostship], dotaoss [Torrent, Tidebringer, X Marks the Spot, Admiral's Rum, Ghostship, Return]"]
 fn return_takes_the_slot_of_x_marks_the_spot() {
     let (mut s, [kunkka, foe]) = TestServer::arena([
         Seat::rad(HeroId::KUNKKA)

@@ -1158,26 +1158,25 @@ pub fn cheat_access(enabled: bool) -> Result<(), RejectReason> {
 
 /// Public HUD visibility of an ability slot that is present in `UnitView::abilities`.
 ///
-/// Most slots shown in the list are always visible; a paired sub-ability whose visibility flips on
-/// a public buff (such as Unstable Concoction / Unstable Concoction Throw while brewing) toggles
-/// here using only public effects so both sides and team replays agree.
+/// Contextual `InsteadOf` replacements are swapped in place on the wire by
+/// [`crate::contextual_swap::BAR_SWAPS`], so every non-empty ability present on the bar is visible
+/// except hidden innates and the permanently hidden Focus Fire cancel marker.
 pub fn ability_visible(
     id: AbilityId,
-    has_scepter: bool,
-    has_effect: impl Fn(EffectId) -> bool,
+    _has_scepter: bool,
+    _has_effect: impl Fn(EffectId) -> bool,
 ) -> bool {
     match id {
-        AbilityId::UNSTABLE_CONCOCTION_THROW => has_effect(EffectId::UNSTABLE_CONCOCTION_BREW),
-        AbilityId::UNSTABLE_CONCOCTION => !has_effect(EffectId::UNSTABLE_CONCOCTION_BREW),
-        AbilityId::FREEZING_FIELD => !(has_scepter && has_effect(EffectId::FREEZING_FIELD)),
-        AbilityId::ARMAGEDDON => !has_effect(EffectId::ARMAGEDDON_CHARGE),
         AbilityId::EMPTY | AbilityId::FOCUSFIRE_CANCEL => false,
-        _ => crate::ability_def(id).is_none_or(|def| {
-            !(def.innate
-                && def.bar == crate::BarRule::Ordinary
-                && crate::ability_data(def.key)
-                    .map_or(def.hidden, |data| data.behavior.has(Behavior::HIDDEN)))
-        }),
+        _ => {
+            crate::contextual_swap::bar_swap_for_sub(id).is_some()
+                || crate::ability_def(id).is_none_or(|def| {
+                    !(def.innate
+                        && def.bar == crate::BarRule::Ordinary
+                        && crate::ability_data(def.key)
+                            .map_or(def.hidden, |data| data.behavior.has(Behavior::HIDDEN)))
+                })
+        }
     }
 }
 
@@ -1695,18 +1694,9 @@ mod tests {
         );
         assert_eq!(alt_of(AbilityId::EMPOWER, none, false), None);
 
-        // Concoction public visibility flips on the brew effect.
+        // Contextual InsteadOf abilities are swapped on the wire by BAR_SWAPS, so any
+        // primary or sub-ability present on the bar stays visible (no enemy-bar hole).
         assert!(ability_visible(
-            AbilityId::UNSTABLE_CONCOCTION,
-            false,
-            |_| { false }
-        ));
-        assert!(!ability_visible(
-            AbilityId::UNSTABLE_CONCOCTION_THROW,
-            false,
-            |_| false
-        ));
-        assert!(!ability_visible(
             AbilityId::UNSTABLE_CONCOCTION,
             false,
             |e| e == EffectId::UNSTABLE_CONCOCTION_BREW
@@ -1716,19 +1706,20 @@ mod tests {
             false,
             |e| e == EffectId::UNSTABLE_CONCOCTION_BREW
         ));
-        // Freezing Field hides only when Scepter is held; Armageddon hides only during charge.
-        assert!(ability_visible(AbilityId::FREEZING_FIELD, false, |e| {
-            e == EffectId::FREEZING_FIELD
-        }));
-        assert!(!ability_visible(AbilityId::FREEZING_FIELD, true, |e| {
+        assert!(ability_visible(AbilityId::FREEZING_FIELD, true, |e| {
             e == EffectId::FREEZING_FIELD
         }));
         assert!(ability_visible(AbilityId::ARMAGEDDON, false, |e| {
-            e == EffectId::ARMAGEDDON_WINDUP
-        }));
-        assert!(!ability_visible(AbilityId::ARMAGEDDON, false, |e| {
             e == EffectId::ARMAGEDDON_CHARGE
         }));
+        for swap in crate::contextual_swap::BAR_SWAPS {
+            assert!(
+                ability_visible(swap.sub, false, |_| false),
+                "BAR_SWAPS sub {:?} must be visible when projected on the bar",
+                swap.sub
+            );
+        }
+        assert!(!ability_visible(AbilityId::EMPTY, false, |_| false));
         assert!(!ability_visible(AbilityId::FOCUSFIRE_CANCEL, false, |e| {
             e == EffectId::FOCUSFIRE
         }));

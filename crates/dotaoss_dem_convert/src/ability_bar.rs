@@ -87,6 +87,11 @@ fn has_button(held: Held) -> bool {
     if takes_anothers_button(held.id) || (held.id == AbilityId::SPOTLIGHT && held.level == 0) {
         return false;
     }
+    if contextual_swap::bar_swap_for_sub(held.id)
+        .is_some_and(|row| row.place == contextual_swap::BarPlace::AlwaysButOff)
+    {
+        return true;
+    }
     if comes_and_goes(held.id) {
         return !held.hidden;
     }
@@ -220,6 +225,24 @@ mod tests {
 
     #[test]
     fn a_running_action_joins_the_bar_and_its_ability_stays() {
+        let spirit = |out: bool| {
+            [
+                held(AbilityId::ILLUMINATE, 1, false),
+                held(AbilityId::BLINDING_LIGHT, 1, false),
+                held(AbilityId::CHAKRA_MAGIC, 1, false),
+                held(AbilityId::SOLAR_BIND, 1, !out),
+                held(AbilityId::SPIRIT_FORM, 1, false),
+            ]
+        };
+        let at_rest = bar(HeroId::KEEPER_OF_THE_LIGHT, &spirit(false));
+        assert!(!at_rest.contains(&AbilityId::SOLAR_BIND));
+        assert!(at_rest.contains(&AbilityId::SPIRIT_FORM));
+        let in_form = bar(HeroId::KEEPER_OF_THE_LIGHT, &spirit(true));
+        assert_eq!(in_form.len(), at_rest.len() + 1);
+        assert!(in_form.contains(&AbilityId::SOLAR_BIND));
+        assert!(in_form.contains(&AbilityId::SPIRIT_FORM));
+
+        // An InsteadOf sub-ability replaces its parent button rather than adding an extra button.
         let blast = |out: bool| {
             [
                 held(AbilityId::COLD_FEET, 1, false),
@@ -229,11 +252,18 @@ mod tests {
                 held(AbilityId::ICE_BLAST_RELEASE, 1, !out),
             ]
         };
-        let at_rest = bar(HeroId::ANCIENT_APPARITION, &blast(false));
-        assert_eq!(at_rest.last(), Some(&AbilityId::ICE_BLAST));
-        let in_flight = bar(HeroId::ANCIENT_APPARITION, &blast(true));
-        assert_eq!(in_flight[..4], at_rest);
-        assert_eq!(in_flight[4], AbilityId::ICE_BLAST_RELEASE);
+        let expected_base = [
+            AbilityId::COLD_FEET,
+            AbilityId::ICE_VORTEX,
+            AbilityId::CHILLING_TOUCH,
+            AbilityId::ICE_BLAST,
+        ];
+        assert_eq!(
+            bar(HeroId::ANCIENT_APPARITION, &blast(false)),
+            expected_base
+        );
+        assert_eq!(bar(HeroId::ANCIENT_APPARITION, &blast(true)), expected_base);
+        assert!(takes_anothers_button(AbilityId::ICE_BLAST_RELEASE));
     }
 
     #[test]

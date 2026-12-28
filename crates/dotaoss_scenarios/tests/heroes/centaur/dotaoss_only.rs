@@ -10,8 +10,6 @@ fn bar(s: &TestServer, hero: SeatHandle) -> Vec<&'static str> {
 }
 
 #[test]
-#[ignore = "pv3 RED: with the cart hitched up the bar shows Work Horse and Mount: live \
-            centaur_mount stands in the place of centaur_work_horse, Rust shows both"]
 fn mount_takes_the_place_of_work_horse_while_the_cart_is_hitched_up() {
     let (mut s, [centaur, _]) = arena_of([
         Seat::rad(Hero::CENTAUR)

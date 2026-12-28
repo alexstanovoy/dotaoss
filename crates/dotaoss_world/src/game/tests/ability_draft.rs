@@ -1057,10 +1057,9 @@ fn x_marks_put_down_while_ice_blast_flies() -> (World, MatchConfig, Entity, u32,
     (world, cfg, hero, seen, before)
 }
 
-/// A drafted bar numbers its buttons as they stand, and Return comes onto it
-/// beside X Marks the Spot as the mark is put down, pushing the buttons after
-/// it along: a press given on a view from before is refused, never cast as
-/// whatever stands on that button now.
+/// A drafted bar numbers its buttons as they stand, and Return replaces X Marks
+/// the Spot in place as the mark is put down: a press given on a view from
+/// before the swap is refused, never cast as whatever stands on that button now.
 #[test]
 fn a_press_from_before_x_marks_return_appeared_is_refused_and_never_returns() {
     let (mut world, cfg, hero, seen, before) = x_marks_put_down_while_ice_blast_flies();

@@ -24,14 +24,6 @@ pub const ONSLAUGHT_RELEASE: AbilityDef = ability_from_data(
         ONSLAUGHT_RELEASE_DATA,
     )
     .with_hidden(false)
-    .with_bar(
-        crate::BarRule::WhileAnyEffect(
-            &[
-                dotaoss_proto::EffectId::ONSLAUGHT_WINDUP,
-                dotaoss_proto::EffectId::ONSLAUGHT_RUSH,
-            ],
-        ),
-    )
     .with_range(0);
 pub const PULVERIZE: AbilityDef = ability_from_data(AbilityId::PULVERIZE, PULVERIZE_DATA)
     .with_block(BlockTiming::Cast);

@@ -59,9 +59,9 @@ impl World {
         let WorldOrder::Unit(unit_order) = &cmd.order else {
             return Ok(None);
         };
-        if unit_order.ability_slot().is_none() {
+        let Some(hud_slot) = unit_order.ability_slot() else {
             return Ok(None);
-        }
+        };
         let seat = self.acting_seat(cmd.slot, cmd.unit, &cmd.order);
         let Some(unit) = self.driven_by(seat, cmd.unit) else {
             return Ok(None);
@@ -70,8 +70,16 @@ impl World {
         if let (Some(book), Some(seen)) = (self.abilities.get(unit), seen) {
             let rebound = epoch != 0 && (seen < book.changed_layout_at() || seen > self.tick);
             // A bar laid out on the fly moves without an edit of the book: a
-            // press from a view before it moved would land on another spell.
-            let moved = seen < book.shown_bar_at();
+            // cast press on a button whose displayed spell changed since `seen`
+            // would land on another spell, whereas non-cast slot orders (Learn,
+            // ToggleAuto, ConsumeEdda) still target the slot's owning ability
+            // unless that owning slot itself moved.
+            let slot_changed_at = if matches!(unit_order, ResolvedOrder::Cast { .. }) {
+                book.shown_slot_at(usize::from(hud_slot.index()))
+            } else {
+                book.shown_owner_slot_at(usize::from(hud_slot.index()))
+            };
+            let moved = seen < slot_changed_at;
             if rebound || moved {
                 // The existing wire reason covers a slot whose old binding is gone.
                 return Err(RejectReason::EmptySlot);

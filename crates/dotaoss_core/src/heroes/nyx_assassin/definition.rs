@@ -27,8 +27,7 @@ pub const UNBURROW: AbilityDef = ability_from_data(
         &data::NYX_ASSASSIN_UNBURROW,
     )
     .with_scepter(true)
-    .with_hidden(false)
-    .with_bar(crate::BarRule::InParentButton);
+    .with_hidden(false);
 pub const VENDETTA: AbilityDef = ability_from_data(
     AbilityId::VENDETTA,
     &data::NYX_ASSASSIN_VENDETTA,

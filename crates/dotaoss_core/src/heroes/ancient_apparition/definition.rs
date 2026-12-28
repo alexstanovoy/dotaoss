@@ -30,7 +30,6 @@ pub const ICE_BLAST_RELEASE: AbilityDef = ability_from_data(
         &data::ANCIENT_APPARITION_ICE_BLAST_RELEASE,
     )
     .with_hidden(false)
-    .with_bar(crate::BarRule::WhileCompanionReady)
     .with_procs_magic_stick(false);
 pub const ABILITIES: &[AbilityDef] = &[
     COLD_FEET,

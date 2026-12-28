@@ -330,7 +330,6 @@ fn outworld_destroyer_arcane_orb_range_tracks_attack_range() {
 /// `ICE_BLAST_RELEASE`, `KUNKKA_RETURN`, `CONVERGE`, `NIGHTMARE_END`), leaking hidden companion
 /// readiness (e.g., an Ice Blast tracer flying in fog) onto the enemy's `WorldView`.
 #[test]
-#[ignore = "pv3 RED: opposing_ability_bar leaks BarRule::WhileCompanionReady sub-abilities to enemy views"]
 fn opposing_ability_bar_redacts_companion_ready_sub_abilities_from_enemy_view() {
     let mut demo = SyntheticDemo::new(HERO_ANCIENT_APPARITION, HERO_ANTIMAGE);
     // Ancient Apparition has launched Ice Blast: ICE_BLAST is hidden, ICE_BLAST_RELEASE is shown.

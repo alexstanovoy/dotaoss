@@ -34,14 +34,12 @@ pub const WISP_SPIRITS_IN: AbilityDef = ability_from_data(
         AbilityId::WISP_SPIRITS_IN,
         &data::WISP_SPIRITS_IN,
     )
-    .with_hidden(false)
-    .with_bar(crate::BarRule::WhileCompanionReady);
+    .with_hidden(false);
 pub const WISP_SPIRITS_OUT: AbilityDef = ability_from_data(
         AbilityId::WISP_SPIRITS_OUT,
         &data::WISP_SPIRITS_OUT,
     )
-    .with_hidden(false)
-    .with_bar(crate::BarRule::WhileCompanionReady);
+    .with_hidden(false);
 pub const WISP_RELOCATE: AbilityDef = ability_from_data(
         AbilityId::WISP_RELOCATE,
         &data::WISP_RELOCATE,

@@ -23,9 +23,6 @@ fn chaos_knight_far_from_pudge() -> (TestServer, SeatHandle) {
 }
 
 #[test]
-#[ignore = "pv3 RED: during the charge the bar moves the last place: live \
-            chaos_knight_armageddons_flank_end stands in the place of chaos_knight_armageddon, \
-            before chaos_knight_phantasm, Rust shows it after chaos_knight_phantasm"]
 fn flank_end_takes_the_place_of_armageddon_during_the_charge() {
     let (mut s, ck) = chaos_knight_far_from_pudge();
     assert_eq!(

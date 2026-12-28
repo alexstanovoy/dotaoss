@@ -6,7 +6,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]
-#[ignore = "pv3 RED: Nightmare End is told last and Nightmare stays on the bar: live [Enfeeble, Brain Sap, Nightmare End, Fiend's Grip], dotaoss [Enfeeble, Brain Sap, Nightmare, Fiend's Grip, Nightmare End]"]
 fn nightmare_end_takes_nightmares_slot_while_it_holds() {
     let (mut s, [bane, foe]) = TestServer::arena([
         Seat::rad(HeroId::BANE).level(12).learn(Ab::NIGHTMARE, 4),

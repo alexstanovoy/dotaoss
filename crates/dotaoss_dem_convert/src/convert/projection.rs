@@ -33,7 +33,6 @@ pub(super) fn opposing_ability_bar(unit: &UnitView) -> Option<Vec<AbilityId>> {
     let opposing = shown.clone().filter_map(|id| {
         let base = own_side_ability_swap(id)
             .map(|(base, _)| base)
-            .filter(|base| native.contains(base))
             .unwrap_or(id);
         let private_grant = native.contains(&base)
             && dotaoss_core::ability_def(base)
@@ -1363,5 +1362,64 @@ mod tests {
             Some(Inflictor::Ability(AbilityId::MARCI_DISPOSE))
         );
         assert_eq!(dispose.phase, ForcedPhase::Airborne);
+    }
+
+    #[test]
+    fn opposing_ability_bar_restores_every_instead_of_swap_and_omits_private_grants() {
+        use dotaoss_core::contextual_swap::{BAR_SWAPS, BarPlace};
+        use dotaoss_proto::AbilityView;
+
+        let make_ab = |id| AbilityView {
+            id,
+            level: Some(1),
+            max_level: 4,
+            aim: dotaoss_proto::Aim::Own,
+            passive: false,
+            on: false,
+            own: None,
+        };
+        let hero_with = |hero: HeroId, abilities: &[AbilityId]| {
+            let mut unit = crate::convert::combat_state::tests::minimal_unit(EntityId::new(1, 1));
+            unit.kind = UnitKind::Hero;
+            unit.team = Team::Radiant;
+            unit.hero = Some(hero);
+            unit.abilities = abilities.iter().copied().map(make_ab).collect();
+            unit
+        };
+
+        for row in BAR_SWAPS.iter().filter(|r| r.place == BarPlace::InsteadOf) {
+            let owner = dotaoss_core::HEROES
+                .iter()
+                .find(|h| h.abilities.contains(&row.primary))
+                .expect("every InsteadOf primary belongs to a hero");
+            let primary_is_grant = dotaoss_core::ability_def(row.primary)
+                .is_some_and(|def| def.granted_by_scepter || def.granted_by_shard);
+            let with_sub = hero_with(owner.id, &[row.sub]);
+            let opposing = opposing_ability_bar(&with_sub);
+            if primary_is_grant {
+                assert_eq!(
+                    opposing,
+                    Some(vec![]),
+                    "private grant {:?} -> {:?} must be omitted from opposing bar",
+                    row.primary,
+                    row.sub
+                );
+            } else {
+                assert_eq!(
+                    opposing,
+                    Some(vec![row.primary]),
+                    "InsteadOf {:?} -> {:?} must restore primary on opposing bar",
+                    row.primary,
+                    row.sub
+                );
+                let with_primary = hero_with(owner.id, &[row.primary]);
+                assert_eq!(
+                    opposing_ability_bar(&with_primary),
+                    None,
+                    "primary {:?} needs no opposing-bar rewrite",
+                    row.primary
+                );
+            }
+        }
     }
 }

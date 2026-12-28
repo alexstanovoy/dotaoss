@@ -36,11 +36,6 @@ pub const CONSUME: AbilityDef = ability_from_data(
         &data::LIFE_STEALER_CONSUME,
     )
     .with_hidden(false)
-    .with_bar(
-        crate::BarRule::WhileAnyEffect(
-            &[dotaoss_proto::EffectId::INFEST, dotaoss_proto::EffectId::INFEST_EFFECT],
-        ),
-    )
     .with_cast_while_stunned(true)
     .with_behavior_flags(crate::Behavior::IGNORE_SILENCE);
 pub const ABILITIES: &[AbilityDef] = &[

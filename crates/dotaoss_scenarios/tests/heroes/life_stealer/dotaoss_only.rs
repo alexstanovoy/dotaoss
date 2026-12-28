@@ -31,7 +31,6 @@ fn infested(host: Seat) -> (TestServer, [SeatHandle; 2]) {
 }
 
 #[test]
-#[ignore = "pv3 RED: inside a host the bar holds on to every spell: live shows Consume alone, dotaoss Rage, Open Wounds, Feast, Infest and Consume"]
 fn infest_leaves_consume_alone_on_the_bar() {
     let (mut s, [ls, _]) = infested(Seat::rad(HeroId::SVEN));
     let inside = shown_bar(&s, ls);

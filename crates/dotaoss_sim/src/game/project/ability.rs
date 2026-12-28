@@ -3,7 +3,7 @@
 use dotaoss_core::heroes::bristleback::data::BRISTLEBACK_BRISTLEBACK_V as BRISTLEBACK_V;
 use dotaoss_core::{
     ability_mana_cost,
-    contextual_swap::{comes_and_goes, contextual_sub, is_contextual_sub},
+    contextual_swap::{bar_swap_for_primary, comes_and_goes, contextual_sub, is_contextual_sub},
     effect_def, rules,
 };
 #[cfg(any(test, feature = "testing"))]
@@ -112,9 +112,7 @@ fn is_unlocked_ad_extra(held: &crate::game::AbilityState) -> bool {
 fn can_drop_hud_slot(id: AbilityId) -> bool {
     id == AbilityId::SIDE_GUNNER
         || World::is_souvenir_slot(id)
-        || (crate::game::is_conditional_linked_slot(id)
-            && id != AbilityId::REALITY
-            && crate::game::ability_draft::ad_cancelled_parent(id).is_none())
+        || (crate::game::is_conditional_linked_slot(id) && id != AbilityId::REALITY)
         || (dotaoss_core::is_hero_innate(id)
             && dotaoss_core::ability_def(id).is_none_or(|d| d.passive))
         || dotaoss_core::ability_def(id)
@@ -185,6 +183,9 @@ impl World {
         held: &crate::game::AbilityState,
         own_side: bool,
     ) -> bool {
+        if let Some(shown) = self.bar_sub_slot_shown(entity, held, own_side) {
+            return shown;
+        }
         // An action that takes the button of another ability has none of its own, not even one an
         // upgrade grants: Dota 7.42a (build 7029) puts Focused Detonate in M.A.D.'s place.
         if !self.drafted_kits.enabled
@@ -201,16 +202,6 @@ impl World {
         }
         if is_contextual_sub(held.id) || !slot_shown(held) {
             return false;
-        }
-        let active_effect = match held.id {
-            AbilityId::TINY_TOSS_TREE => Some(dotaoss_proto::EffectId::TINY_TREE_GRAB),
-            AbilityId::HOODWINK_SHARPSHOOTER_RELEASE => {
-                Some(dotaoss_proto::EffectId::HOODWINK_SHARPSHOOTER_WINDUP)
-            }
-            _ => None,
-        };
-        if let Some(effect) = active_effect {
-            return own_side && held.level > 0 && self.has_effect(entity, effect);
         }
         if held.id == AbilityId::SPOTLIGHT && held.level == 0 {
             return false;
@@ -285,34 +276,16 @@ impl World {
     ) -> bool {
         if matches!(
             held.id,
-            AbilityId::TIME_WALK_REVERSE
-                | AbilityId::CURSE_OF_THE_FOREST
-                | AbilityId::JETPACK_TOGGLE
+            AbilityId::TIME_WALK_REVERSE | AbilityId::CURSE_OF_THE_FOREST | AbilityId::BUNNY_HOP
         ) {
             return false;
         }
-        if matches!(
-            held.id,
-            AbilityId::NOTHL_PROJECTION_END | AbilityId::BUNNY_HOP | AbilityId::SOLAR_BIND
-        ) {
-            return false;
-        }
-        if (held.id == AbilityId::NIGHTMARE_END && (!own_side || !self.has_live_nightmare(entity)))
-            || (held.id == AbilityId::REALITY && held.level == 0)
+        if held.id == AbilityId::WHIRLING_AXES_MELEE
+            && !self.has_ability_slot(entity, AbilityId::SWITCH_STANCE)
         {
             return false;
         }
-        if held.id == AbilityId::UNBURROW
-            || (held.id == AbilityId::FREEZING_FIELD_STOP
-                && (!own_side || !self.has_freezing_field(entity)))
-            || (held.id == AbilityId::KUNKKA_RETURN
-                && (!own_side || !self.has_active_x_mark(entity)))
-        {
-            return false;
-        }
-        if held.id == AbilityId::ICE_BLAST_RELEASE
-            && (!own_side || !self.has_ice_blast_tracer(entity))
-        {
+        if held.id == AbilityId::REALITY && held.level == 0 {
             return false;
         }
         if held.level == 0
@@ -642,11 +615,12 @@ impl World {
     }
 
     /// Notes the bar this tick's views show of every book laid out on the fly
-    /// (a drafted kit's, or one whose buttons come and go: Return beside X
-    /// Marks the Spot, Release beside Ice Blast, Toss Tree beside Tree Grab).
-    /// Its buttons are numbered as they stand, so a bar that moved since a
-    /// view answers a press given on that view with another spell; the tick
-    /// it moved lets the admission refuse such a press instead.
+    /// (a drafted kit's, or one whose buttons swap in place or come and go).
+    /// Each button records the tick its displayed ability last changed and the
+    /// tick its owning ability last moved so admission refuses stale casts on a
+    /// swapped button (and any stale order on a truly moved slot) without
+    /// dropping non-cast orders on an in-place swap or presses on unmoved
+    /// neighbours.
     pub fn note_ability_bars(&mut self) {
         let mut shown = std::mem::take(&mut self.ability_bar_scratch);
         let mut moved = Vec::new();
@@ -658,19 +632,25 @@ impl World {
                 continue;
             }
             self.visible_ability_slots_into(unit, book, &mut shown);
+            let mut owners: crate::game::HudSlots =
+                [None; dotaoss_proto::game_limits::MAX_ABILITY_SLOTS];
             let mut bar: crate::game::HudSlots =
                 [None; dotaoss_proto::game_limits::MAX_ABILITY_SLOTS];
-            for (button, &index) in bar.iter_mut().zip(shown.iter()) {
-                *button = u8::try_from(index).ok();
+            for ((owner_button, button), &index) in
+                owners.iter_mut().zip(bar.iter_mut()).zip(shown.iter())
+            {
+                *owner_button = u8::try_from(index).ok();
+                let displayed = self.contextual_ability(unit, book, index).0;
+                *button = u8::try_from(displayed).ok();
             }
-            if book.shown_bar() != Some(&bar) {
-                moved.push((unit, bar));
+            if book.shown_bar() != Some(&bar) || book.shown_owner_bar() != Some(&owners) {
+                moved.push((unit, owners, bar));
             }
         }
         self.ability_bar_scratch = shown;
-        for (unit, bar) in moved {
+        for (unit, owners, bar) in moved {
             if let Some(book) = self.abilities.get_mut_untracked(unit) {
-                book.note_shown_bar(bar, self.tick);
+                book.note_shown_bar(owners, bar, self.tick);
             }
         }
     }
@@ -734,6 +714,10 @@ impl World {
             });
         }
         let ability = |index: usize| &book.slots[index];
+        if own_side && self.bar_isolates_infest_consume(entity, book) {
+            shown.retain(|&index| ability(index).id == AbilityId::INFEST);
+            return;
+        }
         if own_side
             && self.is_burrowed(entity)
             && let Some(button) = shown
@@ -774,16 +758,6 @@ impl World {
                 .rposition(|&index| can_drop_hud_slot(ability(index).id))
             {
                 shown.remove(pos);
-            } else if let Some((cancel, parent)) =
-                shown.iter().enumerate().find_map(|(at, &index)| {
-                    crate::game::ability_draft::ad_cancelled_parent(ability(index).id)
-                        .map(|parent| (at, parent))
-                })
-            {
-                let replacement = shown.remove(cancel);
-                if let Some(parent) = shown.iter_mut().find(|index| ability(**index).id == parent) {
-                    *parent = replacement;
-                }
             } else if let Some(pos) = self.compact_spirits_slots(entity, book, shown) {
                 shown.remove(pos);
             } else if self.drafted_kits.enabled
@@ -953,6 +927,10 @@ impl World {
                                 (AbilityId::TIME_WALK, AbilityId::TIME_WALK_REVERSE)
                                     | (AbilityId::JETPACK, AbilityId::JETPACK_TOGGLE)
                                     | (AbilityId::SPIRIT_FORM, AbilityId::SOLAR_BIND)
+                                    | (
+                                        AbilityId::WHIRLING_AXES_RANGED,
+                                        AbilityId::WHIRLING_AXES_MELEE
+                                    )
                                     | (AbilityId::WISP_SPIRITS_IN, AbilityId::WISP_SPIRITS_OUT)
                                     | (AbilityId::WISP_SPIRITS_OUT, AbilityId::WISP_SPIRITS_IN)
                             )
@@ -1087,6 +1065,13 @@ impl World {
             AbilityId::SPIRIT_FORM if self.drafted_kits.enabled && self.has_spirit_form(entity) => {
                 AbilityId::SOLAR_BIND
             }
+            AbilityId::WHIRLING_AXES_RANGED
+                if self.drafted_kits.enabled
+                    && original.auto_cast
+                    && !self.has_ability_slot(entity, AbilityId::SWITCH_STANCE) =>
+            {
+                AbilityId::WHIRLING_AXES_MELEE
+            }
             _ => {
                 return contextual_sub(original.id)
                     .filter(|&sub| self.offers_contextual_sub(entity, original, sub));
@@ -1102,25 +1087,9 @@ impl World {
         original: &crate::game::AbilityState,
         sub: AbilityId,
     ) -> bool {
-        match sub {
-            AbilityId::FOCUSED_DETONATE => self.has_planted_mad_barrel(entity),
-            AbilityId::ILLUMINATE_END => self.has_active_illuminate_charge(entity),
-            AbilityId::PRIMAL_SPRING_EARLY => self.is_channeling_primal_spring(entity),
-            AbilityId::REACTIVE_TAZER_STOP => self.has_active_reactive_tazer(entity),
-            AbilityId::RETURN_SPIRIT => self.has_active_astral_spirit(entity),
-            AbilityId::TAME_THE_BEASTS_CRACK => self.is_channeling_tame_the_beasts(entity),
-            AbilityId::TRANSFIGURATION => self.has_wukong_arena(entity),
-            AbilityId::UNTRANSFORM => self.is_mischief_active(entity),
-            AbilityId::WHIRLING_AXES_MELEE => {
-                self.is_troll_melee(entity)
-                    || (original.auto_cast
-                        && !self.has_ability_slot(entity, AbilityId::SWITCH_STANCE))
-            }
-            AbilityId::WISP_TETHER_BREAK => self.is_wisp_tethered(entity),
-            // Chakram's return and Unburrow are laid out with the bar itself, and the songs and
-            // the Song's cancel are found before this.
-            _ => false,
-        }
+        bar_swap_for_primary(original.id)
+            .filter(|swap| swap.sub == sub)
+            .is_some_and(|swap| self.bar_swap_active(entity, swap))
     }
 
     /// Whether an entity has a toggle switched on right now: it wears a modifier it put on itself

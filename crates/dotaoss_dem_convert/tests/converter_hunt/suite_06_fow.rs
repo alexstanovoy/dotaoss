@@ -91,7 +91,6 @@ fn opposing_ability_bar_hides_with_upgrade_bar_rule() {
 // DC-061: `opposing_ability_bar` omits `BarRule::WhileEffectWithUpgrade` abilities such as
 // Crystal Maiden's Scepter-gated `FREEZING_FIELD_STOP`.
 #[test]
-#[ignore = "pv3 RED: opposing_ability_bar omits BarRule::WhileEffectWithUpgrade abilities"]
 fn opposing_ability_bar_hides_while_effect_with_upgrade_bar_rule() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_CRYSTAL_MAIDEN);
     demo.rad_hero.pos = (0.0, 0.0);
@@ -121,7 +120,6 @@ fn opposing_ability_bar_hides_while_effect_with_upgrade_bar_rule() {
 // (`HOODWINK_SHARPSHOOTER_RELEASE` and `TINY_TOSS_TREE`), leaking Hoodwink's Sharpshooter
 // windup state onto the opposing team's ability bar.
 #[test]
-#[ignore = "pv3 RED: opposing_ability_bar leaks own-side-only HOODWINK_SHARPSHOOTER_RELEASE"]
 fn opposing_ability_bar_hides_hoodwink_sharpshooter_release() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_HOODWINK);
     demo.rad_hero.pos = (0.0, 0.0);
@@ -151,7 +149,6 @@ fn opposing_ability_bar_hides_hoodwink_sharpshooter_release() {
 // `.filter(|base| native.contains(base))`, so drafted or stolen own-side swaps carried by
 // another hero body leak onto the opposing side's ability bar.
 #[test]
-#[ignore = "pv3 RED: opposing_ability_bar skips own-side ability swaps not in native hero kit"]
 fn opposing_ability_bar_redacts_non_native_own_side_swap() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
     demo.rad_hero.pos = (0.0, 0.0);

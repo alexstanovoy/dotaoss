@@ -1137,15 +1137,6 @@ pub const LARGO_SONGS: [AbilityId; 3] = [
     AbilityId::LARGO_SONG_GOOD_VIBRATIONS,
 ];
 
-pub fn ad_cancelled_parent(id: AbilityId) -> Option<AbilityId> {
-    match id {
-        AbilityId::FREEZING_FIELD_STOP => Some(AbilityId::FREEZING_FIELD),
-        AbilityId::NOTHL_PROJECTION_END => Some(AbilityId::NOTHL_PROJECTION),
-        AbilityId::NIGHTMARE_END => Some(AbilityId::NIGHTMARE),
-        _ => None,
-    }
-}
-
 fn situational_ad_button(id: AbilityId) -> bool {
     is_conditional_linked_slot(id)
         || dotaoss_core::is_linked_sub_ability(id) && id == AbilityId::JETPACK_TOGGLE
@@ -1174,6 +1165,7 @@ fn active_slot_count(hero: Option<HeroId>, abilities: &[AbilityId]) -> usize {
         .into_iter()
         .filter(|slot| {
             !optional_ad_slot(slot.id)
+                && !dotaoss_core::contextual_swap::is_contextual_sub(slot.id)
                 && slot.id != AbilityId::FAN_OF_KNIVES
                 && (dotaoss_core::ad_sai_action(slot.id)
                     || ability_def(slot.id).is_some_and(|def| !def.hidden))

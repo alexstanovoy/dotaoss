@@ -24,7 +24,6 @@ fn tusk_and_pudge(dx: i32) -> (TestServer, [SeatHandle; 2]) {
 }
 
 #[test]
-#[ignore = "pv3 RED: inside the ball Snowball stays on the bar beside Launch Snowball: live shows Launch in its place, dotaoss both"]
 fn launch_snowball_takes_the_place_of_snowball_on_the_bar() {
     let (mut s, [tusk, pudge]) = tusk_and_pudge(900);
     // Control: before the cast there is no Launch.

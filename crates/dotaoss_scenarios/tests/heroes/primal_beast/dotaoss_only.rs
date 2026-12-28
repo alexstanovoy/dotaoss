@@ -24,9 +24,6 @@ fn onslaught_wound_up() -> (TestServer, SeatHandle) {
 }
 
 #[test]
-#[ignore = "pv3 RED: while Onslaught winds up the bar shows it and, further on, its release: live \
-            primal_beast_onslaught_release stands in the first place instead of \
-            primal_beast_onslaught, Rust shows both"]
 fn onslaught_release_takes_the_place_of_onslaught_while_it_winds_up() {
     let (s, beast) = onslaught_wound_up();
     assert_eq!(
@@ -42,8 +39,6 @@ fn onslaught_release_takes_the_place_of_onslaught_while_it_winds_up() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the release stays on the bar during the rush: live only \
-            primal_beast_onslaught, Rust primal_beast_onslaught and primal_beast_onslaught_release"]
 fn onslaught_release_leaves_the_bar_as_the_rush_starts() {
     let (mut s, beast) = onslaught_wound_up();
     s.hero(beast).cast(Ab::ONSLAUGHT_RELEASE);

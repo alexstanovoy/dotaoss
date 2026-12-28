@@ -33,8 +33,7 @@ pub const SOLAR_BIND: AbilityDef = ability_from_data(
         &data::KEEPER_OF_THE_LIGHT_RADIANT_BIND,
     )
     .with_hidden(false)
-    .with_block(BlockTiming::Cast)
-    .with_bar(crate::BarRule::WhileEffect(dotaoss_proto::EffectId::SPIRIT_FORM));
+    .with_block(BlockTiming::Cast);
 pub const WILL_O_WISP: AbilityDef = ability_from_data(
         AbilityId::WILL_O_WISP,
         &data::KEEPER_OF_THE_LIGHT_WILL_O_WISP,

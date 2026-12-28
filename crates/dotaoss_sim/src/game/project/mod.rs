@@ -1,6 +1,7 @@
 //! The world as a side is allowed to see it.
 
 mod ability;
+mod bar_swap;
 mod effect;
 mod event;
 mod item;

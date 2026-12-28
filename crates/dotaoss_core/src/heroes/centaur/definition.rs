@@ -30,8 +30,7 @@ pub const CENTAUR_MOUNT: AbilityDef = ability_from_data(
         &data::CENTAUR_MOUNT,
     )
     .with_scepter(true)
-    .with_hidden(false)
-    .with_bar(crate::BarRule::WhileEffect(dotaoss_proto::EffectId::CENTAUR_WORK_HORSE));
+    .with_hidden(false);
 pub const STAMPEDE: AbilityDef = ability_from_data(
     AbilityId::STAMPEDE,
     &data::CENTAUR_STAMPEDE,

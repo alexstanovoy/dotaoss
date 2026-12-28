@@ -58,9 +58,6 @@ pub const NOTHL_PROJECTION_END: AbilityDef = ability_from_data(
         &data::DAZZLE_NOTHL_PROJECTION_END,
     )
     .with_hidden(false)
-    .with_bar(
-        crate::BarRule::WhileEffect(dotaoss_proto::EffectId::NOTHL_PROJECTION_SOUL),
-    )
     .with_ultimate(true)
     .with_behavior_flags(crate::Behavior::IMMEDIATE)
     .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL);

@@ -47,10 +47,7 @@ pub const LAUNCH_SNOWBALL: AbilityDef = ability_from_data(
         AbilityId::LAUNCH_SNOWBALL,
         &data::TUSK_LAUNCH_SNOWBALL,
     )
-    .with_hidden(false)
-    .with_bar(
-        crate::BarRule::WhileEffect(dotaoss_proto::EffectId::TUSK_SNOWBALL_MOVEMENT),
-    );
+    .with_hidden(false);
 pub const BITTER_CHILL: AbilityDef = ability_from_data(
     AbilityId::BITTER_CHILL,
     &data::TUSK_BITTER_CHILL,

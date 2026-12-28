@@ -29,7 +29,6 @@ fn charging_sharpshooter() -> (TestServer, [SeatHandle; 2]) {
 }
 
 #[test]
-#[ignore = "pv3 RED: the button of Sharpshooter stays beside its release while it charges: live Dota 7029 shows [Acorn Shot, Bushwhack, Scurry, Release], dotaoss [Acorn Shot, Bushwhack, Scurry, Sharpshooter, Release]"]
 fn the_release_takes_the_place_of_sharpshooter_while_it_charges() {
     let (mut s, [hood, _]) = charging_sharpshooter();
     s.advance(1.s());

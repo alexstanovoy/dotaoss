@@ -284,14 +284,10 @@ pub const fn ad_sai_action(id: AbilityId) -> bool {
     )
 }
 
-/// A linked action that occupies its parent’s displayed slot while available.
+/// A linked action that occupies its parent's displayed slot while available,
+/// derived from [`crate::contextual_swap::BAR_SWAPS`].
 pub const fn replacement_action(ability: AbilityId) -> Option<AbilityId> {
-    match ability {
-        AbilityId::FREEZING_FIELD => Some(AbilityId::FREEZING_FIELD_STOP),
-        AbilityId::NOTHL_PROJECTION => Some(AbilityId::NOTHL_PROJECTION_END),
-        AbilityId::JETPACK => Some(AbilityId::JETPACK_TOGGLE),
-        _ => None,
-    }
+    crate::contextual_swap::const_instead_of_sub(ability)
 }
 
 /// The runtime sub-actions of an ability: what its holder casts to steer or end it while it

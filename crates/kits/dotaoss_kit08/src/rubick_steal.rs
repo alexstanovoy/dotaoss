@@ -272,6 +272,7 @@ impl World {
             Ab::TRANSFIGURATION => self.has_wukong_arena(unit),
             Ab::SONG_OF_THE_SIREN_CANCEL => self.song_cancel_slot(unit).is_some(),
             Ab::REACTIVE_TAZER_STOP => self.has_active_reactive_tazer(unit),
+            Ab::FOCUSED_DETONATE => self.has_planted_mad_barrel(unit),
             Ab::ILLUMINATE_END => self.has_active_illuminate_charge(unit),
             Ab::SOLAR_BIND => self.has_spirit_form(unit),
             Ab::MOVE_SPIRIT => {

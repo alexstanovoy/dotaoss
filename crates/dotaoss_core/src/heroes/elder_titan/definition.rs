@@ -36,7 +36,6 @@ pub const MOVE_SPIRIT: AbilityDef = ability_from_data(
     )
     .with_hidden(false)
     .with_granted_at(1)
-    .with_bar(crate::BarRule::WhileCompanionReady)
     .with_behavior_flags(crate::Behavior::IMMEDIATE)
     .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL)
     .with_behavior_flags(crate::Behavior::IGNORE_SILENCE)

@@ -151,16 +151,15 @@ pub fn attack_target(target: &mut Option<EntityId>, visible: impl FnOnce(EntityI
 
 /// The base button and the contextual action shown only to its own side.
 /// Either member of the pair can identify the swap.
+///
+/// Derived from [`crate::contextual_swap::BAR_SWAPS`] (`BarPlace::InsteadOf`) plus
+/// in-place relabelling pairs that share a single book entry.
 pub const fn own_side_ability_swap(id: AbilityId) -> Option<(AbilityId, AbilityId)> {
+    if let Some(pair) = crate::contextual_swap::const_instead_of_pair(id) {
+        return Some(pair);
+    }
     use AbilityId as A;
     Some(match id {
-        A::CATCHY_LICK | A::LARGO_SONG_FIGHT_SONG => (A::CATCHY_LICK, A::LARGO_SONG_FIGHT_SONG),
-        A::FROGSTOMP | A::LARGO_SONG_DOUBLE_TIME => (A::FROGSTOMP, A::LARGO_SONG_DOUBLE_TIME),
-        A::CROAK_OF_GENIUS | A::LARGO_SONG_GOOD_VIBRATIONS => {
-            (A::CROAK_OF_GENIUS, A::LARGO_SONG_GOOD_VIBRATIONS)
-        }
-        A::CHAKRAM | A::RETURN_CHAKRAM => (A::CHAKRAM, A::RETURN_CHAKRAM),
-        A::BURROW | A::UNBURROW => (A::BURROW, A::UNBURROW),
         A::BEX_SHRIEK | A::BEX_SHRIEK_STOP => (A::BEX_SHRIEK, A::BEX_SHRIEK_STOP),
         A::BEX_HOWLING_MASS | A::BEX_ENGORGE => (A::BEX_HOWLING_MASS, A::BEX_ENGORGE),
         _ => return None,

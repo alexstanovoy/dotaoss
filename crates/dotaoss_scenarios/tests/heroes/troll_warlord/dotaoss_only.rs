@@ -14,7 +14,6 @@ fn bar(s: &TestServer, seat: SeatHandle) -> Vec<Ab> {
 }
 
 #[test]
-#[ignore = "pv3 RED: the Whirling Axes of the other stance have no button, and in live Dota 7029 can be thrown in either: in the ranged stance live shows [Switch Stance, Ranged Axes, Melee Axes, Fervor, Rage, Trance], dotaoss leaves the Melee Axes out"]
 fn both_kinds_of_whirling_axes_have_a_button_in_either_stance() {
     let (mut s, [troll, axe]) = TestServer::arena([
         Seat::rad(HeroId::TROLL_WARLORD).level(18).max_abilities(),

@@ -13,7 +13,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]
-#[ignore = "pv3 RED: the Throw button is told after Chemical Rage, not in the brew's slot: live [Acid Spray, Throw, Corrosive Weaponry, Chemical Rage], dotaoss [Acid Spray, Corrosive Weaponry, Chemical Rage, Throw]"]
 fn concoction_throw_takes_the_brews_slot_on_the_bar() {
     let (mut s, [alch]) = TestServer::arena([Seat::rad(HeroId::ALCHEMIST)
         .level(10)

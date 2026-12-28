@@ -773,11 +773,11 @@ fn ad_slot_stability_eyes_in_the_forest_and_learn_refusals() {
 
 #[test]
 fn ad_slot_stability_freezing_field_and_enchantress_shard_scepter() {
-    // 1. Freezing Field Stop overlays slot 3 without shifting other drafted slots.
+    // 1. Scepter Freezing Field Stop overlays slot 3 without shifting other drafted slots.
     let (mut s, [es, _]) = ad_one(
         [Ab::RAZE_NEAR, Ab::DEATH_PULSE, Ab::FROSTBITE],
         Ab::FREEZING_FIELD,
-        Seat::rad(HeroId::EMBER_SPIRIT).level(30).shard(),
+        Seat::rad(HeroId::EMBER_SPIRIT).level(30).shard().scepter(),
     )
     .build();
     learn(&mut s, es, 3);
@@ -795,6 +795,7 @@ fn ad_slot_stability_freezing_field_and_enchantress_shard_scepter() {
             .filter(|&i| i != 3)
             .all(|i| active[i] == first[i])
     );
+    s.advance(1.1.s());
     cast_s(&mut s, es, 3, Target::None);
     wait_slot(&mut s, es, 3, Ab::FREEZING_FIELD);
 

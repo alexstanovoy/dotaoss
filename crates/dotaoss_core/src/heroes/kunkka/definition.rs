@@ -51,7 +51,6 @@ pub const KUNKKA_RETURN: AbilityDef = ability_from_data(
         &data::KUNKKA_RETURN,
     )
     .with_hidden(false)
-    .with_bar(crate::BarRule::WhileCompanionReady)
     .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL);
 pub const ABILITIES: &[AbilityDef] = &[
     TORRENT,

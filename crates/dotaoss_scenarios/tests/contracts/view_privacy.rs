@@ -1827,8 +1827,19 @@ fn legality_parity_lifestealer_infest_allows_only_consume() {
         !s.view(ls).has_world_body()
     });
     assert_move_disabled(&s, ls);
-    s.hero(ls)
-        .assert_cast_parity(Ab::RAGE, Target::None, Verdict::Illegal(Rj::Disabled));
+    assert_eq!(s.view(ls).ability_bar(), [Ab::CONSUME]);
+    assert!(s.view(ls).try_ability(Ab::RAGE).is_none());
+    assert_eq!(
+        s.assert_order_parity(
+            ls,
+            None,
+            Order::Cast {
+                slot: AbilitySlot::of::<1>(),
+                target: Target::None,
+            }
+        ),
+        Verdict::Illegal(Rj::Disabled)
+    );
     s.hero(ls)
         .assert_cast_parity(Ab::CONSUME, Target::None, Verdict::Legal);
 }

@@ -75,7 +75,6 @@ fn starbreaker_smash_tells_how_high_it_throws_its_victims() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Converge comes to the bar beside Celestial Hammer, not in its place (live: hammer hidden, Converge second; dotaoss: hammer second, Converge fourth)"]
 fn converge_takes_the_button_of_celestial_hammer_while_it_is_out() {
     // Live, the hammer's button is hidden from the throw until it is back in her hand, and
     // Converge has its place. dotaoss shows both, and moves Solar Guardian to a fifth button.
@@ -104,7 +103,6 @@ fn converge_takes_the_button_of_celestial_hammer_while_it_is_out() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a hidden ability takes a fifth button on the bar while Dawnbreaker flies (live: 4 buttons; dotaoss: 5)"]
 fn solar_guardian_flight_adds_no_button_to_the_bar() {
     // Live, `dawnbreaker_land` stays hidden through the whole flight. dotaoss puts it beside
     // Solar Guardian.

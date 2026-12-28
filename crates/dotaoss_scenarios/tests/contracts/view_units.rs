@@ -218,41 +218,46 @@ fn alternate_actions_unstable_concoction_visibility_public_enabled_private() {
     let mark = s.checkpoint();
     let (brew, throw) = (Ab::UNSTABLE_CONCOCTION, Ab::UNSTABLE_CONCOCTION_THROW);
     let (own_u, foe_u) = (s.view(alch), s.seen_hero(foe, alch));
-    let (own_b, own_t) = (own_u.ability(brew), own_u.ability(throw));
+    let own_b = own_u.ability(brew);
     assert_eq!(
         (
             own_u.ability_visible(own_b),
             own_b.enabled(),
-            own_u.ability_visible(own_t),
-            own_t.enabled()
+            own_u.try_ability(throw).is_some(),
         ),
-        (true, Some(true), false, Some(false))
+        (true, Some(true), false)
     );
     let foe_b = foe_u.ability(brew);
     assert_eq!(
-        (foe_u.ability_visible(foe_b), foe_b.enabled()),
-        (true, None)
+        (
+            foe_u.ability_visible(foe_b),
+            foe_b.enabled(),
+            foe_u.try_ability(throw).is_some(),
+        ),
+        (true, None, false)
     );
 
     s.hero(alch).cast(brew).until_cast();
     let (own_u, foe_u) = (s.view(alch), s.seen_hero(foe, alch));
-    let (own_b, own_t) = (own_u.ability(brew), own_u.ability(throw));
+    let own_t = own_u.ability(throw);
     assert_eq!(
         (
-            own_u.ability_visible(own_b),
+            own_u.try_ability(brew).is_some(),
             own_u.ability_visible(own_t),
-            own_t.enabled()
+            own_t.enabled(),
+            own_u.visible_abilities().count(),
         ),
-        (false, true, Some(true))
+        (false, true, Some(true), 4)
     );
-    let (foe_b, foe_t) = (foe_u.ability(brew), foe_u.ability(throw));
+    let foe_b = foe_u.ability(brew);
     assert_eq!(
         (
             foe_u.ability_visible(foe_b),
-            foe_u.ability_visible(foe_t),
-            foe_t.enabled()
+            foe_b.enabled(),
+            foe_u.try_ability(throw).is_some(),
+            foe_u.visible_abilities().count(),
         ),
-        (false, true, None)
+        (true, None, false, 4)
     );
     s.assert_all_replay_parity_since(mark);
 }

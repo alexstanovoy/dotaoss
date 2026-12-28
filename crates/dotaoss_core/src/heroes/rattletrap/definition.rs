@@ -48,8 +48,7 @@ pub const JETPACK_TOGGLE: AbilityDef = ability_from_data(
         AbilityId::JETPACK_TOGGLE,
         &data::RATTLETRAP_JETPACK_TOGGLE,
     )
-    .with_hidden(false)
-    .with_bar(crate::BarRule::WhileCompanionReady);
+    .with_hidden(false);
 pub const HERO_DEF: HeroDef = HeroDef {
     id: HeroId::RATTLETRAP,
     key: "npc_dota_hero_rattletrap",

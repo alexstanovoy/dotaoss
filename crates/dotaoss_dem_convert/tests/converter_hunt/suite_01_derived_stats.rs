@@ -472,7 +472,6 @@ fn courier_inside_roshan_pit_reports_zero_vision_radius() {
 }
 
 #[test]
-#[ignore = "pv3 RED: comes_and_goes sub-ability cast is dropped when hidden on prior tick"]
 fn comes_and_goes_sub_ability_cast_is_not_dropped_when_hidden_on_prior_tick() {
     let mut demo = SyntheticDemo::new(HERO_KUNKKA, HERO_LINA);
     demo.give_rad_ability(50, "kunkka_x_marks_the_spot", 4);

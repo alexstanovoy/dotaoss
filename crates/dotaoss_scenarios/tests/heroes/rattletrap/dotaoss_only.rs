@@ -11,8 +11,6 @@ fn bar(s: &TestServer, hero: SeatHandle) -> Vec<&'static str> {
 }
 
 #[test]
-#[ignore = "pv3 RED: in flight the bar shows Jetpack and, at its end, its toggle: live \
-            rattletrap_jetpack_toggle stands in the place of rattletrap_jetpack, Rust shows both"]
 fn jetpack_toggle_takes_the_place_of_jetpack_in_flight() {
     let (mut s, [clockwerk, _]) = arena_of([
         Seat::rad(Hero::RATTLETRAP)

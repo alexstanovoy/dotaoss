@@ -26,7 +26,6 @@ pub const LUMINOSITY: AbilityDef = ability_from_data(
 );
 pub const CONVERGE: AbilityDef = ability_from_data(AbilityId::CONVERGE, CONVERGE_DATA)
     .with_hidden(false)
-    .with_bar(crate::BarRule::WhileCompanionReady)
     .with_range(0);
 pub const BREAK_OF_DAWN: AbilityDef = ability_from_data(
     AbilityId::BREAK_OF_DAWN,
@@ -42,8 +41,7 @@ pub const DAWNBREAKER_LAND: AbilityDef = ability_from_data(
         LAND_DATA,
     )
     .with_hidden(false)
-    .with_cast_while_stunned(true)
-    .with_bar(crate::BarRule::WhileEffect(dotaoss_proto::EffectId::SOLAR_GUARDIAN_AIR));
+    .with_cast_while_stunned(true);
 const ABILITY_IDS: &[AbilityId] = &[
     AbilityId::STARBREAKER,
     AbilityId::CELESTIAL_HAMMER,

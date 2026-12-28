@@ -913,20 +913,7 @@ pub(crate) fn hidden_sub_ability_parent(id: AbilityId) -> Option<AbilityId> {
     {
         return Some(base);
     }
-    let swaps = dotaoss_core::contextual_swap::CONTEXTUAL_SWAPS;
-    if let Some(swap) = swaps.iter().find(|swap| swap.sub == id) {
-        return Some(swap.primary);
-    }
     match id {
-        AbilityId::FREEZING_FIELD_STOP => Some(AbilityId::FREEZING_FIELD),
-        AbilityId::NOTHL_PROJECTION_END => Some(AbilityId::NOTHL_PROJECTION),
-        AbilityId::NIGHTMARE_END => Some(AbilityId::NIGHTMARE),
-        AbilityId::ICE_BLAST_RELEASE => Some(AbilityId::ICE_BLAST),
-        AbilityId::KUNKKA_RETURN => Some(AbilityId::X_MARKS_THE_SPOT),
-        AbilityId::ONSLAUGHT_RELEASE => Some(AbilityId::ONSLAUGHT),
-        AbilityId::CONVERGE => Some(AbilityId::CELESTIAL_HAMMER),
-        AbilityId::TINY_TOSS_TREE => Some(AbilityId::TINY_TREE_GRAB),
-        AbilityId::HOODWINK_SHARPSHOOTER_RELEASE => Some(AbilityId::HOODWINK_SHARPSHOOTER),
         AbilityId::REEL_IN_AD => Some(AbilityId::REEL_IN),
         AbilityId::SHODO_SAI_PARRY_CANCEL => Some(AbilityId::SHODO_SAI),
         AbilityId::TELEKINESIS_LAND | AbilityId::TELEKINESIS_LAND_SELF => {
@@ -942,7 +929,6 @@ pub(crate) fn hidden_sub_ability_parent(id: AbilityId) -> Option<AbilityId> {
         AbilityId::GYROSHELL_STOP => Some(AbilityId::GYROSHELL),
         AbilityId::ROLLUP_STOP => Some(AbilityId::ROLLUP),
         AbilityId::MORPH_REPLICATE => Some(AbilityId::MORPH),
-        AbilityId::LAUNCH_SNOWBALL => Some(AbilityId::SNOWBALL),
         _ => None,
     }
 }
@@ -3568,42 +3554,38 @@ pub(crate) mod tests {
         let expected = dotaoss_core::hero_def(HeroId::TROLL_WARLORD)
             .unwrap()
             .abilities;
-        // The axes of the stance he fights in have the button of the two, though Dota shows both.
-        for (in_melee, axes) in [
-            (false, AbilityId::WHIRLING_AXES_RANGED),
-            (true, AbilityId::WHIRLING_AXES_MELEE),
-        ] {
+        // Troll Warlord keeps both Whirling Axes buttons on the bar in either stance.
+        assert_eq!(
+            hidden_sub_ability_parent(AbilityId::WHIRLING_AXES_MELEE),
+            None
+        );
+        for in_melee in [false, true] {
             let mut stance = stub_ability(AbilityId::SWITCH_STANCE);
             stance.on = in_melee;
             let raw = vec![
                 (10, false, stance),
                 (11, false, stub_ability(AbilityId::WHIRLING_AXES_RANGED)),
+                (12, false, stub_ability(AbilityId::WHIRLING_AXES_MELEE)),
                 (13, false, stub_ability(AbilityId::FERVOR)),
                 (14, false, stub_ability(AbilityId::BERSERKERS_RAGE)),
                 (15, false, stub_ability(AbilityId::BATTLE_TRANCE)),
             ];
-            let melee = (
-                12,
-                false,
-                stub_ability(AbilityId::WHIRLING_AXES_MELEE),
-                hidden_sub_ability_parent(AbilityId::WHIRLING_AXES_MELEE)
-                    .expect("the melee axes take a button"),
-            );
             let (hud, map) =
-                layout_hero_abilities(HeroId::TROLL_WARLORD, expected, raw, &[melee], false);
+                layout_hero_abilities(HeroId::TROLL_WARLORD, expected, raw, &[], false);
             let ids: Vec<AbilityId> = hud.iter().map(|a| a.id).collect();
             assert_eq!(
                 ids,
                 vec![
                     AbilityId::SWITCH_STANCE,
-                    axes,
+                    AbilityId::WHIRLING_AXES_RANGED,
+                    AbilityId::WHIRLING_AXES_MELEE,
                     AbilityId::FERVOR,
                     AbilityId::BERSERKERS_RAGE,
                     AbilityId::BATTLE_TRANCE,
                 ]
             );
             assert!(map.contains(&(11, 1)));
-            assert!(map.contains(&(12, 1)));
+            assert!(map.contains(&(12, 2)));
         }
     }
 
@@ -3663,13 +3645,10 @@ pub(crate) mod tests {
             ability_bar::has_button_on(owner.id, held)
         };
         for beside in [
-            AbilityId::NIGHTMARE_END,
-            AbilityId::FREEZING_FIELD_STOP,
-            AbilityId::NOTHL_PROJECTION_END,
-            AbilityId::ICE_BLAST_RELEASE,
-            AbilityId::KUNKKA_RETURN,
-            AbilityId::ONSLAUGHT_RELEASE,
-            AbilityId::CONVERGE,
+            AbilityId::SOLAR_BIND,
+            AbilityId::MOVE_SPIRIT,
+            AbilityId::WISP_SPIRITS_IN,
+            AbilityId::WISP_SPIRITS_OUT,
         ] {
             assert!(offered(beside, false), "{beside:?} has a button of its own");
             assert!(
@@ -3677,15 +3656,19 @@ pub(crate) mod tests {
                 "{beside:?} only while it is offered"
             );
         }
-        for within in [
-            AbilityId::TELEKINESIS_LAND,
-            AbilityId::TELEKINESIS_LAND_SELF,
+        for (within, parent) in [
+            (AbilityId::NIGHTMARE_END, AbilityId::NIGHTMARE),
+            (AbilityId::FREEZING_FIELD_STOP, AbilityId::FREEZING_FIELD),
+            (AbilityId::NOTHL_PROJECTION_END, AbilityId::NOTHL_PROJECTION),
+            (AbilityId::ICE_BLAST_RELEASE, AbilityId::ICE_BLAST),
+            (AbilityId::KUNKKA_RETURN, AbilityId::X_MARKS_THE_SPOT),
+            (AbilityId::ONSLAUGHT_RELEASE, AbilityId::ONSLAUGHT),
+            (AbilityId::CONVERGE, AbilityId::CELESTIAL_HAMMER),
+            (AbilityId::TELEKINESIS_LAND, AbilityId::TELEKINESIS),
+            (AbilityId::TELEKINESIS_LAND_SELF, AbilityId::TELEKINESIS),
         ] {
             assert!(!offered(within, false), "{within:?} takes a button");
-            assert_eq!(
-                hidden_sub_ability_parent(within),
-                Some(AbilityId::TELEKINESIS)
-            );
+            assert_eq!(hidden_sub_ability_parent(within), Some(parent));
         }
     }
 
@@ -4201,7 +4184,7 @@ pub(crate) mod tests {
             Some(AbilityId::SNOWBALL)
         );
         assert!(ability_bar::takes_anothers_button(AbilityId::UNBURROW));
-        assert!(!ability_bar::takes_anothers_button(
+        assert!(ability_bar::takes_anothers_button(
             AbilityId::LAUNCH_SNOWBALL
         ));
         assert!(is_non_learnable_sub_or_extra(AbilityId::UNBURROW));

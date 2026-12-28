@@ -14,7 +14,6 @@ fn bar(s: &TestServer, seat: SeatHandle) -> Vec<Ab> {
 }
 
 #[test]
-#[ignore = "pv3 RED: the button of Ice Blast stays beside its release while the blast flies: live Dota 7029 shows [Cold Feet, Ice Vortex, Chilling Touch, Release], dotaoss [Cold Feet, Ice Vortex, Chilling Touch, Ice Blast, Release]"]
 fn the_release_takes_the_place_of_ice_blast_while_the_blast_flies() {
     let (mut s, [aa, axe]) = TestServer::arena([
         Seat::rad(HeroId::ANCIENT_APPARITION)
