@@ -248,3 +248,83 @@ fn vengeful_spirit_vengeance_illusion_preserves_full_hero_vision() {
         unit.vision_radius()
     );
 }
+
+#[test]
+fn alchemist_scepter_projects_unit_aim_matching_sim_rules() {
+    // 1. Alive Alchemist with Aghanim's Scepter in active inventory (slot 0) and backpack (slot 6)
+    //    projects Aim::Unit, while stash (slot 9), illusion, and non-Alchemist project None.
+    let mut demo = SyntheticDemo::new(HERO_ALCHEMIST, HERO_LINA);
+    demo.give_rad_ability(50, "alchemist_goblins_greed", 1);
+    demo.give_rad_item(60, 0, "item_ultimate_scepter");
+    demo.give_rad_item(61, 6, "item_ultimate_scepter");
+    demo.give_rad_item(62, 9, "item_ultimate_scepter");
+    demo.give_dire_item(63, 0, "item_ultimate_scepter");
+
+    let mut ill = HeroSpec::new(25, demo.rad_hero.class_id, TEAM_RADIANT, 0);
+    ill.pos = (100.0, 0.0);
+    let ill_item_name = demo.add_entity_name("item_ultimate_scepter");
+    demo.items.push(ItemSpec::new(64, ill_item_name, 0));
+    ill.items.push((0, Handle::new(64, 1).raw()));
+    demo.extra_heroes.push(ill);
+    let ill_h = Handle::new(25, 1).raw();
+    let rad_h = Handle::new(10, 1).raw();
+    let ill_mod = demo.add_modifier_name("modifier_illusion");
+    let mut m_ill = ModSpec::new(ill_h, 0, ill_mod);
+    m_ill.caster_handle = Some(rad_h);
+    m_ill.duration = -1.0;
+    demo.modifiers.push(m_ill);
+
+    let replay = convert_and_validate(demo.build());
+    let alch = unit_by_index(&replay, 0, 10);
+    assert_eq!(
+        alch.items[0].as_ref().expect("slot 0 scepter").aim,
+        Some(Aim::Unit),
+        "Alchemist active inventory Aghanim's Scepter must project Aim::Unit"
+    );
+    assert_eq!(
+        alch.items[6].as_ref().expect("slot 6 scepter").aim,
+        Some(Aim::Unit),
+        "Alchemist backpack Aghanim's Scepter must project Aim::Unit"
+    );
+    let rad_seat = replay.snapshots[0]
+        .players
+        .iter()
+        .find(|p| p.unit == Some(alch.id))
+        .expect("Radiant seat");
+    let stash_scepter = rad_seat
+        .stash()
+        .expect("Radiant stash")
+        .iter()
+        .flatten()
+        .find(|it| it.id == dotaoss_core::SCEPTER_ITEM)
+        .expect("stash scepter");
+    assert_eq!(
+        stash_scepter.aim, None,
+        "stashed Aghanim's Scepter must keep base aim None"
+    );
+    let alch_ill = unit_by_index(&replay, 0, 25);
+    assert_eq!(
+        alch_ill.items[0].as_ref().expect("illusion scepter").aim,
+        None,
+        "Alchemist illusion Aghanim's Scepter must project None"
+    );
+    let lina = unit_by_index(&replay, 0, 11);
+    assert_eq!(
+        lina.items[0].as_ref().expect("Lina scepter").aim,
+        None,
+        "non-Alchemist Aghanim's Scepter must project None"
+    );
+
+    // 2. Broken Alchemist cannot synth Scepter -> aim reverts to None.
+    let mut broken = SyntheticDemo::new(HERO_ALCHEMIST, HERO_LINA);
+    broken.give_rad_ability(50, "alchemist_goblins_greed", 1);
+    broken.give_rad_item(60, 0, "item_ultimate_scepter");
+    broken.rad_hero.state64 = S2_PASSIVES_DISABLED;
+    let broken_replay = convert_and_validate(broken.build());
+    let broken_alch = unit_by_index(&broken_replay, 0, 10);
+    assert_eq!(
+        broken_alch.items[0].as_ref().expect("broken scepter").aim,
+        None,
+        "broken Alchemist Aghanim's Scepter must project None"
+    );
+}

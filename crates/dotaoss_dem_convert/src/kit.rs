@@ -1134,6 +1134,7 @@ pub(crate) fn read_hero_kit(
     slot: SlotId,
     hero_level: u8,
     ability_points: i32,
+    is_alive: bool,
     can_learn_directly: bool,
     died_at_secs: Option<f32>,
     mod_flags: UnitModifierFlags,
@@ -1495,6 +1496,20 @@ pub(crate) fn read_hero_kit(
             && !mod_flags.is_illusion
             && view.id == ItemId::CHAINMAIL
             && slot_idx < HERO_ITEM_SLOTS
+        {
+            view.aim = Some(dotaoss_proto::Aim::Unit);
+        }
+        // Alchemist's Greevil's Greed innate allows gifting Aghanim's Scepter to allies (`Aim::Unit`).
+        if view.id == dotaoss_core::SCEPTER_ITEM
+            && slot_idx < HERO_ITEM_SLOTS
+            && can_synth_scepter_in_kit(
+                hero_id,
+                history.drafted,
+                is_alive,
+                can_learn_directly,
+                mod_flags,
+                &held,
+            )
         {
             view.aim = Some(dotaoss_proto::Aim::Unit);
         }
@@ -2947,6 +2962,31 @@ fn layout_kez_hud(
     (abilities, ability_entity_to_slot)
 }
 
+/// Matches `World::can_synth_scepter`: an alive holder with a physical inventory and unbroken
+/// Greevil's Greed may target Aghanim's Scepter onto allied heroes (`Aim::Unit`).
+fn can_synth_scepter_in_kit(
+    hero_id: HeroId,
+    drafted: bool,
+    is_alive: bool,
+    can_learn_directly: bool,
+    mod_flags: UnitModifierFlags,
+    held: &[AbilityView],
+) -> bool {
+    if !is_alive
+        || !can_learn_directly
+        || mod_flags.is_illusion
+        || mod_flags.is_clone_modifier
+        || (dotaoss_core::passive_policy::is_breakable(AbilityId::GOBLINS_GREED)
+            && mod_flags.passives_disabled)
+    {
+        return false;
+    }
+    match held.iter().find(|ab| ab.id == AbilityId::GOBLINS_GREED) {
+        Some(ab) => ab.level.unwrap_or(0) > 0,
+        None => hero_id == HeroId::ALCHEMIST && !drafted,
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -4284,5 +4324,118 @@ pub(crate) mod tests {
             flags(false)
         ));
         assert!(!runs_by_its_modifier(AbilityId::FERVOR, flags(true)));
+    }
+
+    #[test]
+    fn alchemist_scepter_aim_matches_can_synth_scepter_rules() {
+        let normal = UnitModifierFlags::default();
+        let greed = vec![stub_ability(AbilityId::GOBLINS_GREED)];
+        let mut greed_lvl0 = stub_ability(AbilityId::GOBLINS_GREED);
+        greed_lvl0.level = Some(0);
+
+        // Alive Alchemist (explicit innate or non-drafted default) can synth Scepter.
+        assert!(can_synth_scepter_in_kit(
+            HeroId::ALCHEMIST,
+            false,
+            true,
+            true,
+            normal,
+            &greed,
+        ));
+        assert!(can_synth_scepter_in_kit(
+            HeroId::ALCHEMIST,
+            false,
+            true,
+            true,
+            normal,
+            &[],
+        ));
+
+        // Ability Draft follows actual carried Greevil's Greed rather than hero identity alone.
+        assert!(can_synth_scepter_in_kit(
+            HeroId::LINA,
+            true,
+            true,
+            true,
+            normal,
+            &greed,
+        ));
+        assert!(!can_synth_scepter_in_kit(
+            HeroId::ALCHEMIST,
+            true,
+            true,
+            true,
+            normal,
+            &[],
+        ));
+        assert!(!can_synth_scepter_in_kit(
+            HeroId::ALCHEMIST,
+            false,
+            true,
+            true,
+            normal,
+            &[greed_lvl0],
+        ));
+
+        // Non-Alchemist without Greevil's Greed cannot synth Scepter.
+        assert!(!can_synth_scepter_in_kit(
+            HeroId::LINA,
+            false,
+            true,
+            true,
+            normal,
+            &[],
+        ));
+
+        // Dead, illusion, clone, and broken holders cannot synth Scepter.
+        assert!(!can_synth_scepter_in_kit(
+            HeroId::ALCHEMIST,
+            false,
+            false,
+            true,
+            normal,
+            &greed,
+        ));
+        assert!(!can_synth_scepter_in_kit(
+            HeroId::ALCHEMIST,
+            false,
+            true,
+            false,
+            normal,
+            &greed,
+        ));
+        assert!(!can_synth_scepter_in_kit(
+            HeroId::ALCHEMIST,
+            false,
+            true,
+            true,
+            UnitModifierFlags {
+                is_illusion: true,
+                ..normal
+            },
+            &greed,
+        ));
+        assert!(!can_synth_scepter_in_kit(
+            HeroId::ALCHEMIST,
+            false,
+            true,
+            true,
+            UnitModifierFlags {
+                is_clone_modifier: true,
+                ..normal
+            },
+            &greed,
+        ));
+        assert!(!can_synth_scepter_in_kit(
+            HeroId::ALCHEMIST,
+            false,
+            true,
+            true,
+            UnitModifierFlags {
+                passives_disabled: true,
+                ..normal
+            },
+            &greed,
+        ));
     }
 }
