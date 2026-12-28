@@ -3,15 +3,14 @@
 
 use std::sync::OnceLock;
 
-use dotaoss_core::map::{MapEdition, TRM_TO_MAP_TREE, Terrain, earlier_map};
+use dotaoss_core::map::{TRM_TO_MAP_TREE, Terrain};
 use dotaoss_core::vision::SightMap;
 use dotaoss_core::{MapDef, rules};
 use dotaoss_proto::{MatchInfo, Pick, RulePreset, Team, TickMode, UnitKind, Vec2};
 
-/// Decoded static terrain, forest, and opaque fog-blocker cells of the Dota map, as one span of
-/// its builds had them.
+/// Decoded static terrain, forest, and opaque fog-blocker cells of the Dota map for the single
+/// supported Dota build ([`crate::SUPPORTED_BUILD_NUM`]).
 pub(crate) struct DotaMapData {
-    pub edition: MapEdition,
     pub terrain: Terrain,
     pub sight_map: SightMap,
     pub trees: Vec<Vec2>,
@@ -26,56 +25,25 @@ pub(crate) struct DotaMapData {
 }
 
 impl DotaMapData {
-    /// The map of the builds whose replays carry `header_build`, or `None` for builds whose map is not known.
+    /// Returns the static map data if `header_build` matches [`crate::SUPPORTED_BUILD_NUM`], or
+    /// `None` for any other build.
     pub(crate) fn of_build(header_build: i32) -> Option<&'static Self> {
-        static EARLIER: OnceLock<DotaMapData> = OnceLock::new();
-        match MapEdition::from_replay_build(header_build)? {
-            MapEdition::Until6999 => Some(EARLIER.get_or_init(Self::earlier)),
-            MapEdition::From7023 => Some(Self::latest()),
-        }
+        (header_build == crate::SUPPORTED_BUILD_NUM).then(Self::latest)
     }
 
-    /// The map `dotaoss_core` has too.
+    /// The map `dotaoss_core` embeds for the single supported Dota build.
     pub(crate) fn latest() -> &'static Self {
         static LATEST: OnceLock<DotaMapData> = OnceLock::new();
-        LATEST.get_or_init(|| {
-            Self::new(
-                MapEdition::From7023,
-                latest_terrain().clone(),
-                TRM_TO_MAP_TREE.to_vec(),
-            )
-        })
+        LATEST.get_or_init(|| Self::new(latest_terrain().clone(), TRM_TO_MAP_TREE.to_vec()))
     }
 
-    fn earlier() -> Self {
-        let mut terrain = latest_terrain().clone();
-        let mut trees: Vec<(i16, i16)> = (0u16..)
-            .zip(TRM_TO_MAP_TREE)
-            .filter(|(number, _)| !earlier_map::TREES_OF_NOW.contains(number))
-            .map(|(_, index)| terrain.trees[usize::from(index)])
-            .collect();
-        for &(number, at) in earlier_map::TREES_OF_THEN {
-            trees.insert(usize::from(number), at);
-        }
-        for &(first, count, cell) in earlier_map::GROUND {
-            let first = first as usize;
-            terrain.cells[first..first + usize::from(count)].fill(cell);
-        }
-        terrain.terrain_rle = run_lengths(&terrain.cells);
-        terrain.fow_blockers[earlier_map::WALL_INDEX] = earlier_map::WALL.into();
-        let numbers = (0u16..).take(trees.len()).collect();
-        terrain.trees = trees.into_boxed_slice();
-        Self::new(MapEdition::Until6999, terrain, numbers)
-    }
-
-    fn new(edition: MapEdition, terrain: Terrain, tree_numbers: Vec<u16>) -> Self {
+    fn new(terrain: Terrain, tree_numbers: Vec<u16>) -> Self {
         let sight_map =
             SightMap::from_terrain(dotaoss_core::DOTA_ID, RulePreset::Default, &terrain)
                 .expect("the dota map has a sight map over any ground");
         let trees = terrain.tree_positions();
         assert_eq!(trees.len(), tree_numbers.len());
         Self {
-            edition,
             sight_map,
             trees,
             opaque_cells: terrain.fow_wall_cells(),
@@ -112,22 +80,14 @@ fn latest_terrain() -> &'static Terrain {
     Terrain::of(dotaoss_core::DOTA_ID).expect("embedded dota terrain is registered")
 }
 
-fn run_lengths(cells: &[u8]) -> Box<[(u16, u8)]> {
-    cells
-        .chunk_by(|a, b| a == b)
-        .flat_map(|run| run.chunks(usize::from(u16::MAX)))
-        .map(|run| (run.len() as u16, run[0]))
-        .collect()
-}
-
 /// Constructs a valid [`MatchInfo`] for the full 5v5 Dota map (`DOTA_ID`).
-pub(crate) fn build_match_info(match_id: u64, picks: Vec<Pick>, data: &DotaMapData) -> MatchInfo {
+pub(crate) fn build_match_info(match_id: u64, picks: Vec<Pick>) -> MatchInfo {
     let map: &MapDef = dotaoss_core::map_of(dotaoss_core::DOTA_ID);
     let rules = dotaoss_core::default_rules(map);
     MatchInfo {
         match_id,
         map: dotaoss_core::DOTA_ID,
-        map_edition: data.edition,
+        map_edition: dotaoss_proto::MapEdition::From7023,
         tick_rate: rules::TICKS_PER_SECOND as u16,
         mode: TickMode::Realtime,
         picks,
@@ -191,51 +151,48 @@ mod tests {
     }
 
     #[test]
-    fn trees_of_builds_before_the_forest_changed_keep_the_numbers_they_had() {
-        let earlier = DotaMapData::of_build(10_982).expect("known build");
-        let later = DotaMapData::of_build(10_996).expect("known build");
-        assert_eq!((earlier.tree_count(), later.tree_count()), (2_394, 2_405));
-        assert_eq!(at(earlier, 131), at(later, 131));
-        assert_eq!(at(earlier, 132), Some((16_448, 13_952)));
-        assert_eq!(at(later, 132), Some((16_448, 13_888)));
-        assert_eq!(at(earlier, 941), Some((14_848, 6_784)));
-        assert_eq!(at(earlier, 1_683), Some((10_816, 11_328)));
-        assert_eq!(at(earlier, 2_055), Some((16_512, 14_656)));
-        assert_eq!(at(earlier, 2_393), Some((9_728, 17_920)));
-        assert_eq!(at(earlier, 2_394), None);
-        assert_eq!(at(later, 2_405), None);
+    fn supported_build_loads_the_current_dota_map_and_trees() {
+        let map = DotaMapData::of_build(crate::SUPPORTED_BUILD_NUM).expect("supported build");
+        assert_eq!(map.tree_count(), 2_405);
+        assert_eq!(at(map, 132), Some((16_448, 13_888)));
+        assert_eq!(at(map, 2_405), None);
     }
 
     #[test]
-    fn every_known_map_numbers_each_of_its_trees_once() {
-        for build in [10_982, 10_996] {
-            let map = DotaMapData::of_build(build).expect("known build");
-            let mut indices: Vec<_> = (0..map.tree_count())
-                .map(|number| map.tree_index(number).expect("a tree of the map") as usize)
-                .collect();
-            indices.sort_unstable();
-            assert!(indices.into_iter().eq(0..map.trees.len()), "{build}");
-            assert!(!map.opaque_cells.is_empty());
-        }
+    fn supported_map_numbers_each_of_its_trees_once() {
+        let map = DotaMapData::of_build(crate::SUPPORTED_BUILD_NUM).expect("supported build");
+        let mut indices: Vec<_> = (0..map.tree_count())
+            .map(|number| map.tree_index(number).expect("a tree of the map") as usize)
+            .collect();
+        indices.sort_unstable();
+        assert!(indices.into_iter().eq(0..map.trees.len()));
+        assert!(!map.opaque_cells.is_empty());
     }
 
     #[test]
-    fn the_ground_of_every_known_map_agrees_with_its_run_lengths() {
-        for build in [10_982, 10_996] {
-            let map = DotaMapData::of_build(build).expect("known build");
-            let unpacked: Vec<u8> = map
-                .terrain
-                .terrain_rle
-                .iter()
-                .flat_map(|&(run, cell)| std::iter::repeat_n(cell, usize::from(run)))
-                .collect();
-            assert!(unpacked == *map.terrain.cells, "{build}");
-        }
+    fn supported_map_ground_agrees_with_its_run_lengths() {
+        let map = DotaMapData::of_build(crate::SUPPORTED_BUILD_NUM).expect("supported build");
+        let unpacked: Vec<u8> = map
+            .terrain
+            .terrain_rle
+            .iter()
+            .flat_map(|&(run, cell)| std::iter::repeat_n(cell, usize::from(run)))
+            .collect();
+        assert!(unpacked == *map.terrain.cells);
     }
 
     #[test]
-    fn the_map_of_an_unknown_build_is_not_guessed() {
-        for build in [0, 10_939, 10_981, 10_983, 10_995, 10_997] {
+    fn unsupported_builds_are_refused() {
+        let legacy_previous_build = crate::SUPPORTED_BUILD_NUM - 14;
+        for build in [
+            0,
+            10_939,
+            legacy_previous_build - 1,
+            legacy_previous_build,
+            legacy_previous_build + 1,
+            crate::SUPPORTED_BUILD_NUM - 1,
+            crate::SUPPORTED_BUILD_NUM + 1,
+        ] {
             assert!(DotaMapData::of_build(build).is_none(), "{build}");
         }
     }

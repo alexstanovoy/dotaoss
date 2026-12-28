@@ -508,7 +508,12 @@ fn run_conversion<R: Read>(
         match msg {
             DemoMessage::FileHeader(header) => conv.read_header(header.build_num)?,
             // Nothing is taken from a recording that has not named its build.
-            _ if !conv.header_read => return Err(ConvertError::UnknownBuild { build: None }),
+            _ if !conv.header_read => {
+                return Err(ConvertError::UnsupportedBuild {
+                    build: None,
+                    supported: crate::SUPPORTED_BUILD_NUM,
+                });
+            }
             DemoMessage::FileInfo(info) => {
                 if let Ok(Some(g)) = info.game_info()
                     && let Ok(Some(dota)) = g.dota()
@@ -4047,15 +4052,19 @@ impl Converter {
         ))));
     }
 
-    /// Takes the map of the build a recording's header names. A second header could change the map
-    /// under a match that has begun, and no server writes one.
+    /// Verifies that the recording's header names the single supported Dota build. A second
+    /// header is refused because no server writes one.
     fn read_header(&mut self, build: Option<i32>) -> Result<(), ConvertError> {
         if self.header_read {
             return Err(ConvertError::RepeatedHeader);
         }
-        self.map_data = build
-            .and_then(DotaMapData::of_build)
-            .ok_or(ConvertError::UnknownBuild { build })?;
+        self.map_data =
+            build
+                .and_then(DotaMapData::of_build)
+                .ok_or(ConvertError::UnsupportedBuild {
+                    build,
+                    supported: crate::SUPPORTED_BUILD_NUM,
+                })?;
         self.stats.build_num = build.unwrap_or_default();
         self.header_read = true;
         Ok(())
@@ -4080,7 +4089,7 @@ impl Converter {
             })
             .collect();
 
-        let info = build_match_info(match_id, self.active_picks.clone(), self.map_data);
+        let info = build_match_info(match_id, self.active_picks.clone());
         writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart {
             info: Box::new(info),
         }));

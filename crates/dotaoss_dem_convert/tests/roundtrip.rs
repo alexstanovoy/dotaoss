@@ -1228,13 +1228,15 @@ fn convert_reader_error_leaves_no_partial_drp_or_meta_file() {
     std::fs::remove_dir_all(&dir).expect("remove temp dir");
 }
 
-/// The trees on the map of a build, by the number its replay headers carry.
+/// The trees on the map of the single supported build (`SUPPORTED_BUILD_NUM`).
 fn trees_of_build(header_build: i32) -> usize {
-    match header_build {
-        10_982 => 2_394,
-        10_996 => 2_405,
-        _ => panic!("no map known for demo header build {header_build}"),
-    }
+    assert_eq!(
+        header_build,
+        dotaoss_dem_convert::SUPPORTED_BUILD_NUM,
+        "only demo header build {} is supported (got {header_build})",
+        dotaoss_dem_convert::SUPPORTED_BUILD_NUM
+    );
+    2_405
 }
 
 struct AuditDirectory(PathBuf);
