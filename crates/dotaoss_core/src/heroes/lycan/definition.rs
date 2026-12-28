@@ -154,7 +154,7 @@ const EFFECTS: &[EffectDef] = &[
 }).with_stat(stats::wolf_hightail).with_states(crate::StateRow::always(crate::State::PHASED)),
     dispellable_debuff(EffectId::LYCAN_WOLF_CRIPPLE.0, "modifier_lycan_summon_wolves_critical_strike", crate::EffectPolicy {
     stack: crate::StackPolicy::Multiple,
-    count: crate::Count::Rows,
+    count: crate::Count::None,
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,

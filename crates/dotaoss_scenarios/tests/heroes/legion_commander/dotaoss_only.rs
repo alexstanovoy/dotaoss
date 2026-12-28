@@ -80,7 +80,6 @@ fn moment_of_courage_counts_down_to_its_next_strike() {
 }
 
 #[test]
-#[ignore = "pv3 RED: each spell adds an uncounted row of Outfight Them! instead of a count to the one (live: one row counting 1, 2; dotaoss: 1, 2 rows without a count)"]
 fn outfight_them_is_told_as_one_row_that_counts_its_spells() {
     // Live, `modifier_legion_commander_outfight_them_buff` after one and two spells: one row,
     // GetStackCount 1 and 2, GetDuration 6.0. dotaoss tells one row and two, without a count.

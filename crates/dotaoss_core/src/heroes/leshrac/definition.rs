@@ -51,7 +51,7 @@ const ABILITIES: &[AbilityDef] = &[
 const EFFECTS: &[EffectDef] = &[
     buff(EffectId::LESHRAC_DIABOLIC_EDICT.0, "modifier_leshrac_diabolic_edict", crate::EffectPolicy {
     stack: crate::StackPolicy::Multiple,
-    count: crate::Count::Rows,
+    count: crate::Count::None,
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,

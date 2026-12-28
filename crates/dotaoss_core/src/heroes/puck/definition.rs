@@ -64,7 +64,7 @@ const EFFECTS: &[EffectDef] = &[
             ),),
     debuff(EffectId::DREAM_COIL.0, "modifier_puck_coiled", crate::EffectPolicy {
     stack: crate::StackPolicy::Multiple,
-    count: crate::Count::Rows,
+    count: crate::Count::None,
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,

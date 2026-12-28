@@ -16,7 +16,6 @@ fn rows(s: &TestServer, seat: SeatHandle, effect: Ef) -> Vec<(Option<u32>, Optio
 }
 
 #[test]
-#[ignore = "pv3 RED: every stack of Tailwind is an icon of its own, in live Dota 7029 there is one that counts: after two casts live tells one row of 2, dotaoss two of 1"]
 fn tailwind_is_one_icon_with_a_count() {
     let (mut s, [windranger, axe]) = TestServer::arena([
         Seat::rad(HeroId::WINDRUNNER)

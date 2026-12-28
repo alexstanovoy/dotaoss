@@ -80,7 +80,7 @@ const EFFECTS: &[EffectDef] = &[
 }),
     dispellable_debuff(EffectId::TIME_DILATION_SLOW.0, "modifier_faceless_void_time_dilation_slow", crate::EffectPolicy {
     stack: crate::StackPolicy::Multiple,
-    count: crate::Count::Rows,
+    count: crate::Count::None,
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,

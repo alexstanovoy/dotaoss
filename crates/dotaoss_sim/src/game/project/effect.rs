@@ -66,7 +66,8 @@ impl World {
             .filter(|(held, _)| !held.kind.seal_slow_suppressed(spell_immune));
         for (held, instance_id) in visible {
             let id = held.effect_id();
-            if effect_def(id).is_some_and(|def| {
+            let def = effect_def(id);
+            if def.is_some_and(|def| {
                 def.hidden
                     || viewer.is_some_and(|team| {
                         !def.audience
@@ -81,25 +82,32 @@ impl World {
             {
                 continue;
             }
-            let raw_key = if instance_id != 0 {
-                instance_id
-            } else {
+            let folds = def.is_some_and(|def| def.count == dotaoss_core::Count::Rows);
+            let raw_key = if folds || instance_id == 0 {
                 0x8000_0000 | u32::from(id.0)
+            } else {
+                instance_id
             };
             let mut effect = self.project_effect(viewer, held, id, raw_key, debuff_immune);
-            let count = match held.kind {
-                dotaoss_core::ModifierKind::BoneChill { stacks, .. } => Some(u32::from(stacks)),
-                kind => Self::decay_counter_strength(kind, self.modifiers.delta(held)),
-            };
-            if let Some(strength) = count {
+            if folds {
+                let strength = if self.disabled(held) {
+                    0
+                } else {
+                    Self::decay_counter_strength(held.kind, self.modifiers.delta(held))
+                        .unwrap_or_else(|| {
+                            if held.barrier().is_some() {
+                                1
+                            } else {
+                                held.kind.stacks().unwrap_or(1)
+                            }
+                        })
+                };
                 effect.stacks = Some(strength);
                 if let Some(counter) = effects.iter_mut().find(|counter| counter.id == id) {
                     let stacks = counter.stacks.unwrap_or(0) + strength;
                     let controls = counter.effective_controls | effect.effective_controls;
-                    let keep_key = counter.key;
                     if effect.time.map(|t| t.left) >= counter.time.map(|t| t.left) {
                         *counter = effect;
-                        counter.key = keep_key;
                     }
                     counter.stacks = Some(stacks);
                     counter.effective_controls = controls;
@@ -107,18 +115,6 @@ impl World {
                 }
             }
             effects.push(effect);
-        }
-        let absorb = dotaoss_proto::EffectId::REFRACTION_ABSORB;
-        if let Some(first) = effects.iter().position(|effect| effect.id == absorb) {
-            let mut count = 0;
-            effects.retain(|effect| {
-                if effect.id == absorb {
-                    count += 1;
-                    return count == 1;
-                }
-                true
-            });
-            effects[first].stacks = Some(count);
         }
         if let Some(push) = self.push.get(entity)
             && let Some(effect) = push.effect

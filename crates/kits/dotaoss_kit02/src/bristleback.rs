@@ -484,6 +484,7 @@ impl World {
     fn release_passive_quill_spray(&mut self, victim: Entity, pos: Vec2) {
         let qs_lvl = self.carried_level(victim, Ab::QUILL_SPRAY);
         if qs_lvl > 0 {
+            self.tell_ability_proc(Ab::QUILL_SPRAY, victim, None);
             self.release_quill_wave(victim, usize::from(qs_lvl - 1), pos, None, true);
             self.add_warpath_stack(victim);
         }

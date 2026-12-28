@@ -72,7 +72,7 @@ pub const EFFECTS: &[EffectDef] = &[
 }),
     fleeting(EffectId::OBJURGATION_BARRIER.0, "modifier_obsidian_destroyer_equilibrium_barrier", crate::EffectPolicy {
     stack: crate::StackPolicy::Multiple,
-    count: crate::Count::Rows,
+    count: crate::Count::None,
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,

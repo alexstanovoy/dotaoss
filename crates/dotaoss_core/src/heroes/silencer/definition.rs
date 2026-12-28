@@ -41,8 +41,8 @@ pub const EFFECTS: &[EffectDef] = &[
     beat: crate::TickSchedule::AfterInterval,
 }).with_stat(stats::arcane_curse),
     buff(EffectId::GLAIVES_INT_BUFF.0, "modifier_silencer_glaives_of_wisdom_buff_counter", crate::EffectPolicy {
-    stack: crate::StackPolicy::Replace,
-    count: crate::Count::None,
+    stack: crate::StackPolicy::Multiple,
+    count: crate::Count::Rows,
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
@@ -51,8 +51,8 @@ pub const EFFECTS: &[EffectDef] = &[
     beat: crate::TickSchedule::AfterInterval,
 }),
     debuff(EffectId::GLAIVES_INT_DEBUFF.0, "modifier_silencer_glaives_of_wisdom_debuff_counter", crate::EffectPolicy {
-    stack: crate::StackPolicy::Replace,
-    count: crate::Count::None,
+    stack: crate::StackPolicy::Multiple,
+    count: crate::Count::Rows,
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,

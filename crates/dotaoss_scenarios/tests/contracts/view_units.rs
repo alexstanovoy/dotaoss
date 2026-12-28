@@ -1018,6 +1018,74 @@ fn effect_instance_key_remains_stable_when_earlier_stack_expires() {
         s.hero(bb).cast(Ab::QUILL_SPRAY).until_cast();
         s.advance(3.s());
     }
+    let quill_rows = |s: &TestServer| {
+        s.view(foe)
+            .effects
+            .iter()
+            .filter(|e| e.id == Ef::BRISTLEBACK_QUILL_SPRAY)
+            .map(|e| (e.key, e.stacks))
+            .collect::<Vec<_>>()
+    };
+    let initial = quill_rows(&s);
+    assert_eq!(
+        initial.len(),
+        1,
+        "expected 1 consolidated Quill Spray row: {initial:?}"
+    );
+    let stable_key = initial[0].0;
+    assert_eq!(
+        initial[0].1,
+        Some(3),
+        "expected 3 Quill Spray stacks: {initial:?}"
+    );
+
+    let mut seen_counts = vec![3u32];
+    for _ in 0..420 {
+        s.advance(34.ms());
+        let now = quill_rows(&s);
+        if now.is_empty() {
+            break;
+        }
+        assert_eq!(
+            now.len(),
+            1,
+            "consolidated Quill Spray must remain one row: {now:?}"
+        );
+        assert_eq!(
+            now[0].0, stable_key,
+            "consolidated Quill Spray key changed from {stable_key} to {} at stacks {:?}",
+            now[0].0, now[0].1
+        );
+        let count = now[0].1.expect("consolidated stack count");
+        if seen_counts.last().copied() != Some(count) {
+            seen_counts.push(count);
+        }
+    }
+    assert_eq!(
+        seen_counts,
+        vec![3, 2, 1],
+        "expected Quill Spray stacks to step down 3 -> 2 -> 1 with stable key"
+    );
+}
+
+#[test]
+fn independent_multi_row_effect_keys_remain_stable_when_earlier_stack_expires() {
+    let (mut s, [oracle, foe]) = TestServer::arena([
+        Seat::rad(HeroId::ORACLE)
+            .level(20)
+            .skills(&[(Ab::PURIFYING_FLAMES, 1)]),
+        Seat::dire(HeroId::AXE).east(300).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(300.ms());
+    for _ in 0..3 {
+        s.hero(oracle).refresh_hero(true, true);
+        s.hero(oracle)
+            .cast_on(Ab::PURIFYING_FLAMES, foe)
+            .until_cast();
+        s.advance(2.s());
+    }
     let rows = |s: &TestServer| {
         let tick = s.view_of(foe).as_view().tick.index();
         s.view(foe)
@@ -1029,7 +1097,7 @@ fn effect_instance_key_remains_stable_when_earlier_stack_expires() {
     let mut last = rows(&s);
     assert!(
         last.len() >= 3,
-        "expected 3 independent Quill Spray stacks, got {last:?}"
+        "expected 3 independent Purifying Flames stacks, got {last:?}"
     );
     let mut saw_expiry = false;
     for _ in 0..420 {
@@ -1050,7 +1118,7 @@ fn effect_instance_key_remains_stable_when_earlier_stack_expires() {
     }
     assert!(
         saw_expiry,
-        "expected earliest Quill Spray stack to expire during observation"
+        "expected earliest Purifying Flames stack to expire during observation"
     );
 }
 

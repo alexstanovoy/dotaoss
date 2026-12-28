@@ -92,14 +92,18 @@ class EffectPoliciesCodemodTests(unittest.TestCase):
         sample = (
             "const EFFECTS: &[EffectDef] = &[\n"
             '    buff(1, "modifier_doom_bringer_devour"),\n'
+            '    buff(2, "modifier_silencer_glaives_of_wisdom_buff_counter"),\n'
             "];\n"
         )
         changed, migrated, errors = effect_policies.process_text(sample, False, "sample.rs")
         self.assertTrue(changed)
-        self.assertEqual(len(errors), 1)
-        self.assertIn("crate::StackPolicy::Multiple", migrated)
-        self.assertIn("crate::Count::Rows", migrated)
-        self.assertIn("crate::Clock::Timed", migrated)
+        self.assertEqual(len(errors), 2)
+        devour_row, glaives_row = migrated.split('"modifier_silencer_glaives_of_wisdom_buff_counter"')
+        self.assertIn("crate::StackPolicy::Multiple", devour_row)
+        self.assertIn("crate::Count::None", devour_row)
+        self.assertIn("crate::Clock::Timed", devour_row)
+        self.assertIn("crate::StackPolicy::Multiple", glaives_row)
+        self.assertIn("crate::Count::Rows", glaives_row)
         # Idempotent on a second pass.
         changed2, _, errors2 = effect_policies.process_text(migrated, False, "sample.rs")
         self.assertFalse(changed2)

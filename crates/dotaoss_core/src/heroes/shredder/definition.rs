@@ -48,7 +48,7 @@ pub const ABILITIES: &[AbilityDef] = &[
 pub const EFFECTS: &[EffectDef] = &[
     dispellable_debuff(EffectId::WHIRLING_DEATH_DEBUFF.0, "modifier_shredder_whirling_death_debuff", crate::EffectPolicy {
     stack: crate::StackPolicy::Multiple,
-    count: crate::Count::Rows,
+    count: crate::Count::None,
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,

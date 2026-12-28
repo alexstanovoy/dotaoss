@@ -205,6 +205,7 @@ impl World {
                 if let Some(m) = self.mana.get_mut(on) {
                     m.mana = (m.mana - actual).max(Fixed::ZERO);
                 }
+                self.tell_ability_proc(Ab::MANA_BREAK, by, Some(on));
                 let dmg_pct = self.lv_int(src, &MB_V.percent_damage_per_burn, idx);
                 let dmg = actual.scale_pct(dmg_pct).to_int();
                 if dmg > 0 && self.alive(on) {

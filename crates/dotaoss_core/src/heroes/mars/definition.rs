@@ -123,7 +123,7 @@ const EFFECTS: &[EffectDef] = &[
     dispellable: true,
     ..buff(EffectId::MARS_ARENA_KILL_BUFF.0, "modifier_mars_arena_of_blood_scepter_buff", crate::EffectPolicy {
     stack: crate::StackPolicy::Multiple,
-    count: crate::Count::Rows,
+    count: crate::Count::None,
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,

@@ -38,7 +38,7 @@ pub enum Count {
     None,
     /// Explicit stack counter capped at `most`.
     Stacks { most: u16 },
-    /// Counts coexisting active rows of this effect.
+    /// Folds coexisting active rows of this effect into one counted HUD icon.
     Rows,
 }
 
@@ -1430,7 +1430,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         "modifier_rune_regen",
         EffectPolicy {
             stack: StackPolicy::Multiple,
-            count: Count::Rows,
+            count: Count::None,
             clock: Clock::Timed,
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
@@ -2675,7 +2675,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         "modifier_item_soul_ring_buff",
         EffectPolicy {
             stack: StackPolicy::Multiple,
-            count: Count::Rows,
+            count: Count::None,
             clock: Clock::Timed,
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,

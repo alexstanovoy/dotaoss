@@ -81,7 +81,7 @@ pub const EFFECTS: &[EffectDef] = &[
 }),
     dispellable_debuff(EffectId::LARGO_CROAK_OF_GENIUS_DEBUFF.0, "modifier_largo_croak_of_genius_debuff", crate::EffectPolicy {
     stack: crate::StackPolicy::Multiple,
-    count: crate::Count::Rows,
+    count: crate::Count::None,
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,

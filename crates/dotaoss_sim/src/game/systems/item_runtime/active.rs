@@ -1,7 +1,7 @@
 //! Runs catalogue actives and emits the cast event after a successful use.
 
 use dotaoss_core::{AllyUse, ItemDef, ModifierKind, UseSpec, visibility::item_used_visibility};
-use dotaoss_proto::{Inflictor, ItemId, Target, Team};
+use dotaoss_proto::{AbilityId, Inflictor, ItemId, Target, Team};
 
 use crate::game::{Entity, Event, EventVisibility, World, wire_id};
 
@@ -72,9 +72,9 @@ impl World {
         });
     }
 
-    /// Tells a passive or reactive item trigger to the sides that see the carrier or target,
-    /// withholding any unit handle that side does not see.
-    pub fn tell_item_proc(&mut self, item: ItemId, carrier: Entity, target: Option<Entity>) {
+    /// Tells a passive or reactive ability/item trigger to the sides that see the carrier or
+    /// target, withholding any unit handle that side does not see.
+    pub fn tell_proc(&mut self, inflictor: Inflictor, carrier: Entity, target: Option<Entity>) {
         let carrier_told_to = self.who_sees_actor_action(carrier);
         let target_told_to =
             target.map_or(EventVisibility::Nobody, |t| self.who_sees_actor_action(t));
@@ -83,13 +83,28 @@ impl World {
             carrier_told_to.tells(Team::Dire) || target_told_to.tells(Team::Dire),
         );
         self.events.push(Event::Proc {
-            inflictor: Inflictor::Item(item),
+            inflictor,
             carrier: wire_id(carrier),
             target: target.map(wire_id),
             visible_to,
             carrier_told_to,
             target_told_to,
         });
+    }
+
+    /// Tells a passive or reactive item trigger to the sides that see the carrier or target.
+    pub fn tell_item_proc(&mut self, item: ItemId, carrier: Entity, target: Option<Entity>) {
+        self.tell_proc(Inflictor::Item(item), carrier, target);
+    }
+
+    /// Tells a passive or reactive ability trigger to the sides that see the carrier or target.
+    pub fn tell_ability_proc(
+        &mut self,
+        ability: AbilityId,
+        carrier: Entity,
+        target: Option<Entity>,
+    ) {
+        self.tell_proc(Inflictor::Ability(ability), carrier, target);
     }
 
     /// A use that grants a permanent upgrade (Moon Shard): to the allied hero aimed at, where the

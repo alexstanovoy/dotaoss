@@ -119,7 +119,7 @@ pub const EFFECTS: &[EffectDef] = &[
 }.with_states(crate::StateRow::always(crate::State::STUNNED)),
     fleeting(EffectId::MAGNATAUR_RP_STATS.0, "modifier_magnataur_reverse_polarity_stats", crate::EffectPolicy {
     stack: crate::StackPolicy::Multiple,
-    count: crate::Count::Rows,
+    count: crate::Count::None,
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,

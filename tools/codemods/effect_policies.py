@@ -113,6 +113,8 @@ MULTIPLE_KEYS: frozenset[str] = frozenset(
         "modifier_ringmaster_wheel_mesmerize_facing",
         "modifier_rune_regen",
         "modifier_shredder_whirling_death_debuff",
+        "modifier_silencer_glaives_of_wisdom_buff_counter",
+        "modifier_silencer_glaives_of_wisdom_debuff_counter",
         "modifier_skywrath_mage_shard_bonus_counter",
         "modifier_skywrath_mage_shield_barrier",
         "modifier_slark_essence_shift_buff",
@@ -203,23 +205,23 @@ STACKS_KEYS: frozenset[str] = frozenset(
     }
 )
 
-BARRIER_KEYS: frozenset[str] = frozenset(
+# Multiple-instance effects whose active rows fold into a single counted HUD icon (`Count::Rows`).
+ROWS_COUNT_KEYS: frozenset[str] = frozenset(
     {
-        "modifier_abaddon_aphotic_shield",
-        "modifier_crystal_maiden_crystal_nova_barrier",
-        "modifier_ember_spirit_flame_guard",
-        "modifier_legion_commander_overwhelming_odds_shield",
-        "modifier_miniboss_unyielding_shield",
-        "modifier_oracle_diviners_deck_the_tower",
-        "modifier_pangolier_shield_crash_buff",
-        "modifier_royale_with_cheese",
-        "modifier_rune_shield",
-        "modifier_shredder_reactive_armor_bomb",
-        "modifier_spirit_breaker_bulldoze_barrier",
-        "modifier_sven_warcry_barrier",
-        "modifier_underlord_portal_barrier",
-        "modifier_vengefulspirit_nether_swap_damage_reduction",
-        "modifier_void_spirit_resonant_pulse_physical_buff",
+        "modifier_ancient_apparition_bone_chill_debuff",
+        "modifier_bristleback_quill_spray",
+        "modifier_legion_commander_outfight_them_buff",
+        "modifier_necrolyte_sadist_counter",
+        "modifier_silencer_glaives_of_wisdom_buff_counter",
+        "modifier_silencer_glaives_of_wisdom_debuff_counter",
+        "modifier_skywrath_mage_shard_bonus_counter",
+        "modifier_skywrath_mage_shield_barrier",
+        "modifier_slark_essence_shift_buff",
+        "modifier_slark_essence_shift_debuff_counter",
+        "modifier_templar_assassin_refraction_absorb",
+        "modifier_undying_decay_buff_counter",
+        "modifier_undying_decay_debuff_counter",
+        "modifier_windrunner_tailwind_counter",
     }
 )
 
@@ -1424,7 +1426,7 @@ def expected_stack(ctor: str, key: str) -> str:
 def infer_count(ctor: str, key: str, stack: str) -> str:
     if ctor == "gathered" or key in STACKS_KEYS:
         return "Count::Stacks { most: u16::MAX }"
-    if stack == "StackPolicy::Multiple" and key not in BARRIER_KEYS:
+    if stack == "StackPolicy::Multiple" and key in ROWS_COUNT_KEYS:
         return "Count::Rows"
     return "Count::None"
 

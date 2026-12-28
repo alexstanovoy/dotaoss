@@ -43,7 +43,6 @@ fn spray(s: &mut TestServer, bristleback: SeatHandle, lion: SeatHandle) -> i32 {
 }
 
 #[test]
-#[ignore = "pv3 RED: Quill Spray stacks are told as one uncounted row each, not as one row with their count (live: one row counting 1, 2, 3; dotaoss: 1, 2, 3 rows without a count)"]
 fn quill_spray_is_told_as_one_row_that_counts_its_stacks() {
     // Live, `modifier_bristleback_quill_spray` on Lion after sprays 1, 2, 3: one row, its
     // GetStackCount 1, 2, 3, its GetDuration 14.0. dotaoss tells 1, 2, 3 rows with no count.

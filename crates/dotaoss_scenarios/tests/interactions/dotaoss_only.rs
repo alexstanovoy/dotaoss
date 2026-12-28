@@ -55,7 +55,6 @@ fn a_curse_that_a_silence_holds_up_is_told_with_a_full_length_of_five_seconds() 
 /// Three sprays are one icon with a 3 on it in live: one `modifier_bristleback_quill_spray` with
 /// s = 3, over three hidden `modifier_bristleback_quill_spray_stack`.
 #[test]
-#[ignore = "pv3 RED: each stack is told as a row of its own with no count; live one row with s = 3, ours three with none"]
 fn stacks_that_run_out_one_by_one_are_told_as_one_row_with_their_count() {
     let spray = effect("modifier_bristleback_quill_spray");
     let (mut s, bristleback, target) = scene(HeroId::BRISTLEBACK, "bristleback_quill_spray");

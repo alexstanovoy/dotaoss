@@ -15,7 +15,6 @@ fn rows(s: &TestServer, seat: SeatHandle, effect: Ef) -> Vec<Option<u32>> {
 }
 
 #[test]
-#[ignore = "pv3 RED: every hit of Essence Shift puts an icon of its own on its victim, live Dota 7029 one that counts: after two hits live tells a count of 2, dotaoss two rows without one"]
 fn essence_shift_is_one_icon_with_a_count_on_its_victim() {
     let (mut s, [slark, axe]) = TestServer::arena([
         Seat::rad(HeroId::SLARK).level(12),

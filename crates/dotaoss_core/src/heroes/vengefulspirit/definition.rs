@@ -61,7 +61,7 @@ const EFFECTS: &[EffectDef] = &[
 }).with_stat(stats::wave_of_terror),
     fleeting(EffectId::WAVE_OF_TERROR_BUFF.0, "modifier_vengefulspirit_wave_of_terror_buff", crate::EffectPolicy {
     stack: crate::StackPolicy::Multiple,
-    count: crate::Count::Rows,
+    count: crate::Count::None,
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,

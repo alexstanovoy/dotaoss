@@ -521,8 +521,8 @@ fn migrated_effects_replay_to_pinned_gameplay_streams() {
             HeroId::ANCIENT_APPARITION,
             Some(AbilityId::ICE_VORTEX),
             // Ice Vortex no longer drags enemies in Dota 7.42a. Its burn beats every 1.0s (30 ticks),
-            // counted from when its debuff was first worn.
-            0x42e0_2748_13fb_741e,
+            // counted from when its debuff was first worn; folded Bone Chill carries a stable key.
+            0xb9f5_e56d_5c6d_bd13,
         ),
         (
             HeroId::SVEN,

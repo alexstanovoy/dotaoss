@@ -42,7 +42,7 @@ pub const HERO: HeroEntry = HeroEntry {
 }).with_states(StateRow::always(State::LEASHED)),
         dispellable_debuff(281, "modifier_slark_saltwater_shiv_effect", crate::EffectPolicy {
     stack: crate::StackPolicy::Multiple,
-    count: crate::Count::Rows,
+    count: crate::Count::None,
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
@@ -52,7 +52,7 @@ pub const HERO: HeroEntry = HeroEntry {
 }),
         buff(282, "modifier_slark_saltwater_shiv_buff", crate::EffectPolicy {
     stack: crate::StackPolicy::Multiple,
-    count: crate::Count::Rows,
+    count: crate::Count::None,
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,

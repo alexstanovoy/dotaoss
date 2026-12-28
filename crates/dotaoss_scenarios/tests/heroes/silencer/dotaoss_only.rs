@@ -54,7 +54,6 @@ fn an_arcane_curse_paused_by_a_silence_is_told_no_longer_than_it_was_put_on_for(
 }
 
 #[test]
-#[ignore = "pv3 RED: every hit of Glaives of Wisdom puts an icon of its own on Silencer, live Dota 7029 one that counts: after two hits live tells one row of 10 for 40 s, dotaoss two rows"]
 fn stolen_intelligence_is_one_icon_with_a_count() {
     let (mut s, [silencer, axe]) = TestServer::arena([
         Seat::rad(HeroId::SILENCER)

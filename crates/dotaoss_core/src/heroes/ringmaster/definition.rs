@@ -152,7 +152,7 @@ pub const EFFECTS: &[EffectDef] = &[
 }).with_stat(stats::spotlight_debuff),
     debuff(EffectId::RINGMASTER_WHEEL_MESMERIZE.0, "modifier_ringmaster_wheel_mesmerize_facing", crate::EffectPolicy {
     stack: crate::StackPolicy::Multiple,
-    count: crate::Count::Rows,
+    count: crate::Count::None,
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,

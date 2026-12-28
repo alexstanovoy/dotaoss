@@ -98,7 +98,7 @@ const EFFECTS: &[EffectDef] = &[
 }).with_stat(stats::meld).with_states(crate::StateRow::always(crate::State::INVISIBLE.union(crate::State::PHASED)),),
     debuff(EffectId::MELD_ARMOR.0, "modifier_templar_assassin_meld_armor", crate::EffectPolicy {
     stack: crate::StackPolicy::Multiple,
-    count: crate::Count::Rows,
+    count: crate::Count::None,
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,

@@ -74,7 +74,7 @@ const EFFECTS: &[EffectDef] = &[
 }).with_stat(stats::flame_cloak),
     debuff(EffectId::LINA_SLOW_BURN.0, "modifier_lina_slow_burn", crate::EffectPolicy {
     stack: crate::StackPolicy::Multiple,
-    count: crate::Count::Rows,
+    count: crate::Count::None,
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,

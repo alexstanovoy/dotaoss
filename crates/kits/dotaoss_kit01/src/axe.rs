@@ -253,6 +253,7 @@ impl World {
         let Some(at) = self.pos(axe) else {
             return;
         };
+        self.tell_ability_proc(AbilityId::COUNTER_HELIX, axe, None);
         let damage = self
             .talented(axe, rules::COUNTER_HELIX_DAMAGE_VALUE, idx)
             .trunc();

@@ -56,7 +56,6 @@ fn necrophos_effects_have_the_numbers_their_tooltips_print() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Sadist stacks are emitted as separate modifier rows instead of folding into one counter row (live: 1 row with stack count 8; dotaoss: 2 rows)"]
 fn sadist_stacks_fold_into_one_counter_row() {
     // Live Dota 7029: killing a hero (4 stacks) and then a creep (1 stack) leaves ONE
     // `modifier_necrolyte_sadist_counter` row with `GetStackCount() == 5`, not two separate rows.

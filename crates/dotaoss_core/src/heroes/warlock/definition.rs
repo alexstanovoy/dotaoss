@@ -85,7 +85,7 @@ pub const HERO_DEF: HeroDef = HeroDef {
 const EFFECTS: &[EffectDef] = &[
     dispellable_debuff(EffectId::FATAL_BONDS.0, "modifier_warlock_fatal_bonds", crate::EffectPolicy {
     stack: crate::StackPolicy::Multiple,
-    count: crate::Count::Rows,
+    count: crate::Count::None,
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,

@@ -16,7 +16,7 @@ pub const HERO: HeroEntry = HeroEntry {
     dispellable: false,
     ..debuff(154, "modifier_queenofpain_sonic_wave_damage", crate::EffectPolicy {
     stack: crate::StackPolicy::Multiple,
-    count: crate::Count::Rows,
+    count: crate::Count::None,
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,

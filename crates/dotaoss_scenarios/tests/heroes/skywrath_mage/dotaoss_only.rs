@@ -43,7 +43,6 @@ fn bolted(bolts: usize) -> (TestServer, SeatHandle) {
 }
 
 #[test]
-#[ignore = "pv3 RED: each spell adds a row of the scion's shield instead of a count to the one (live: one row counting 3; dotaoss: 3 rows counting 40)"]
 fn scion_shield_is_told_as_one_row_that_counts_its_spells() {
     // Live, `modifier_skywrath_mage_shield_barrier` after three spells: one row, GetStackCount
     // 3, GetDuration 10.0. dotaoss tells three rows, each with the points of its shield as its
@@ -56,7 +55,6 @@ fn scion_shield_is_told_as_one_row_that_counts_its_spells() {
 }
 
 #[test]
-#[ignore = "pv3 RED: each spell adds a row of the Shard's bonus instead of a count to the one (live: one row counting 3; dotaoss: 3 rows counting 1)"]
 fn shard_bonus_is_told_as_one_row_that_counts_its_spells() {
     // Live, `modifier_skywrath_mage_shard_bonus_counter` after three spells: one row,
     // GetStackCount 3, GetDuration 25.0. dotaoss tells three rows of one.

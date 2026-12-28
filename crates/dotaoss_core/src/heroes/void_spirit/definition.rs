@@ -105,7 +105,7 @@ const EFFECTS: &[EffectDef] = &[
 }).with_states(StateRow::always(State::SILENCED)),
     dispellable_debuff(EffectId::ASTRAL_STEP_DEBUFF.0, "modifier_void_spirit_astral_step_debuff", crate::EffectPolicy {
     stack: crate::StackPolicy::Multiple,
-    count: crate::Count::Rows,
+    count: crate::Count::None,
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,

@@ -16,7 +16,7 @@ const CEILINGS: [(&str, usize, usize); 30] = [
     ("config/ability.rs", 656, 0),
     ("project/ability.rs", 102, 1),
     ("project/bar_swap.rs", 9, 1),
-    ("project/effect.rs", 0, 2),
+    ("project/effect.rs", 0, 1),
     ("project/event.rs", 0, 0),
     ("project/item.rs", 0, 0),
     ("project/missile.rs", 4, 0),
