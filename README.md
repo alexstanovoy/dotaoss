@@ -1,65 +1,56 @@
-# DotaOSS
+![banner](images/dotaoss_banner.webp)
 
-Dota 2 (`7.42a` / build `7029`) rebuilt as a deterministic 30 Hz game server and simulator in Rust for players, bot authors, and match-analysis tools. Identical seeds and orders produce bit-identical matches on any platform (`Fixed` Q16.16 fixed-point math, `u16` brad angles, deterministic `ChaCha8Rng`, zero simulation floats), and the server enforces Fog of War, invisibility, True Sight, trees, and highground so bots and human clients receive the exact same `WorldView`.
+[![Crates.io][crates-badge]][crates-url]
+[![BSD3 licensed][bsd-badge]][bsd-url]
+[![Build Status][actions-badge]][actions-url]
+[![Discord chat][discord-badge]][discord-url]
 
-Ecosystem projects: `gemdota` is the native/browser game client, `radovid` is the matchmaking and server-launching service, `heatel` reads local Source 2 files for the offline data importers, and `dotadem` parses Valve `.dem` replays. `dotaoss_lua` uses `luagee` (from crates.io) for its deterministic Lua sandbox.
+[crates-badge]: https://img.shields.io/crates/v/dotaoss.svg
+[crates-url]: https://crates.io/crates/dotaoss
+[bsd-badge]: https://img.shields.io/badge/license-BSD3-blue.svg
+[bsd-url]: https://github.com/alexstanovoy/dotaoss/blob/main/LICENSE
+[actions-badge]: https://github.com/alexstanovoy/dotaoss/workflows/CI/badge.svg
+[actions-url]: https://github.com/alexstanovoy/actions?query=
+[discord-badge]: https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdiscord.com%2Fapi%2Finvites%2FCDdYvJMAsA%3Fwith_counts%3Dtrue&query=%24.approximate_member_count&label=discord&suffix=%20total&logo=discord&logoColor=white&color=5865F2
+[discord-url]: https://discord.gg/CDdYvJMAsA
 
-## What works today
+[**Play in Browser!**](https://dotaoss.com) | [Discord](https://discord.gg/CDdYvJMAsA)
 
-- **All 128 heroes (`7.42a`):** abilities, innates, talents, Aghanim's Scepter and Shard upgrades, summons, illusions, clones, Spell Steal, Morph, and Ability Draft.
-- **Shop & neutral crafting:** consumables, basic and upgraded items, stock timers, backpacks, couriers, Town Portal Scrolls, neutral tiers, and neutral crafting.
-- **Maps, rules & objectives:** two maps, `dota` (the full 5v5 map) and `demo` (the compact Hero Demo map), each played under a rule preset (`--rules default`, `solo_mid`, `hero_demo`, `captains_mode`, plus `--ability-draft` for Ability Draft), with lane waves, neutral and ancient camps, Roshan, Tormentors, Watchers, Outposts, Shrines of Wisdom, Lotus Pools, Twin Gates, runes, wards, Smoke of Deceit, Glyph, Scan, and Buyback.
-- **Servers, replays & scripting:** real-time and lockstep servers over TCP and WebSocket/TLS (`dotaoss_server`), in-process `LocalMatch` and parallel multi-match stepping (`dotaoss_gym`), compact Zstandard `.drp` replays with embedded metadata trailers and optional `.meta` sidecars (`dotaoss_replay`), live spectators, matchmaking integration (`dotaoss_radovid`), bot SDK (`dotaoss_bot_sdk`), built-in default bot & CLI (`dotaoss_bot`), and sandboxed Lua bot hosting (`dotaoss_lua`).
+An open-source, clean room reimplementation of Dota 2 (7.42a). For a human-facing client, see [gemdota](https://github.com/alexstanovoy/gemdota).
 
-## What is missing
+- **Complete**. Full feature parity with Dota 2: all heroes, items, creeps, map geometry, and game modes (All Pick, Captains Mode, Solo Mid, Ability Draft).
+- **Fair**. The server enforces fog of war so all players have the exact same fair state. No invalid order can ever be accepted. Maphacks and state manipulations are impossible.
+- **Secure**. Any external input, be it server or client orders, replay files, bot scripts, are considered hostile by default. This means the highest security standards which are supported by model checking, fuzzing, mutation testing and compile time lints.
+- **First class bots**. SDK is developed and polished from day one with real bots already running, both deep learning and scripting. Workshop bots in Lua from Steam work as well through a bridge.
+- **Crazy fast**. Performance and energy consumption is a top priority. The simulator is capable to run several orders of magnitude faster than real time.
+- **Deterministic**. Dota-as-chess: identical seeds and orders produce exactly identical matches on any platform, making every game trivial to reproduce and verify.
 
-- No built-in graphics or GUI (use `gemdota`) and no accounts/matchmaking service (use `radovid`).
-- `dotaoss_bot` (shared by `dotaoss_lua`'s built-in native fallback) covers Shadow Fiend Solo Mid and delegated Workshop full-map modes (`laning`, `retreat`, `attack`, `push`/`defend`), not a full-featured competitive 5v5 AI.
-- Replay provenance tags supplied by external matchmakers (`DOTAOSS_MATCHMAKER`, `DOTAOSS_PROFILE_ACCOUNTS`) are stored as untrusted display metadata only.
-
-## Quick start
-
-Requires Rust (edition 2024, MSRV 1.100) and sibling checkouts `../heatel`, `../radovid`, and `../dotadem` beside this repository.
-
-1. Run a self-contained in-process lockstep duel (add `-- --replay match.drp` to record a replay for `gemdota`):
-
-   ```sh
-   cargo run --release -p dotaoss_server --example local_match
-   ```
-
-2. Or start a Solo Mid server with an idle opponent and connect the standalone default bot (`dotaoss_bot`) or the minimal SDK example:
-
-   ```sh
-   # Terminal 1
-   cargo run --release -p dotaoss_server -- --map dota --rules solo_mid --mode lockstep --dummy-seat
-
-   # Terminal 2 (built-in StockBot CLI)
-   cargo run --release -p dotaoss_bot --features cli -- --address 127.0.0.1:4455
-
-   # Or the minimal SDK example
-   cargo run --release -p dotaoss_bot_sdk --features play --example attack_move
-   ```
-
-3. Or step parallel in-process matches with `dotaoss_gym`:
-
-   ```sh
-   cargo run --release -p dotaoss_gym --example random_duel -- --slots 8 --workers 2 --decisions 300
-   ```
-
-See `cargo run --release -p dotaoss_server -- --help` for server flags and `cargo doc -p dotaoss_proto --open` (`dotaoss_proto::contract`) for the wire and visibility contract.
+Since DotaOSS is a highly specilized Dota 2 simulator, support for custom games is not planned.
 
 ## Valve assets
 
-`DotaOSS` ships no Valve game assets and needs no Dota 2 installation to build or run matches. Only the offline verification and table-regeneration tools (`tools/import_map`, `tools/import_items`) read a user's own local Dota 2 installation via `heatel`.
+DotaOSS ships no Valve game assets and needs no Dota 2 installation to build or run matches. Only the offline verification and table-regeneration tools (`tools/import_map`, `tools/import_items`) read a user's own local Dota 2 installation.
 
-## Development
+## Documentation
 
-- Build: `cargo build --release --workspace`
-- Test: `cargo test --profile test-release -p <crate> -- <filter>` (for `dotaoss_world`'s internal unit tests pass `--features testing`: `cargo test --profile test-release -p dotaoss_world --features testing --lib -- <filter>`; affected groups: `python3 tools/test_groups.py run --affected --fast-only`; the changed crates: `tools/gate`; before a merge: `tools/gate extended`)
-- Lint & audit: `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`, `cargo deny check`
+- [**Development**](docs/development.md): The project's goals, non-goals, guides for developers and specific general approaches.
+- [**DotaOSS structure**](docs/structure.md): A high level structure of the project.
 
-See [DEVELOPMENT.md](DEVELOPMENT.md) for the crate graph, launcher contract, `BUILD_ID`, and determinism invariants.
+## Dotations
+
+If you like this project and want to contribute, consider a donation.
+
+Currency | Credentials
+---------|-------------
+USD      | Use [Patreon](https://patreon.com/alexstanovoy)
+USDT     | ERC20: `0xB7bc051CdB52a255aF838Cb01d43d701731de090` <br> BEP20: `0xB7bc051CdB52a255aF838Cb01d43d701731de090` <br> TRC20: `TP15FHdLmYwCDhAT89HY7grT7Hb4vVjcAL`
+USDC     | ERC20: `0xB7bc051CdB52a255aF838Cb01d43d701731de090`
+Dash     | DashPay: `alexstanovoy` <br>  L1: `XcAs9NuAMPsPGAj466rs5kHK8zKtKJB25P`
+Bitcoin  | `bc1q9m3h3w9tjl85rsqg0jmq6z4ywkjp9wkr6v4l06`
+Etherium | `0xB7bc051CdB52a255aF838Cb01d43d701731de090`
+Monero   | `4AEAoPKNjZSbdyB6T6Li1qRu1vcfPqdapa3tx1NgWfceZpxaRuop9WEWxPcTPRVBnVaxTgmiG4xgA2M1mNEZoWvz9zrgcur`
+Zcash    | `tu10ljack2j3ye6yzwmwv5nh786tez0ejpulhnmk5kjpyrge5qvt4astw68f0jafxkcf8exzaftce9yrcr99q3n2faa`
 
 ## License
 
-BSD-3-Clause, see [LICENSE](LICENSE).
+DotaOSS is a forever open, free project. Licensed under BSD-3-Clause, see [LICENSE](LICENSE).
