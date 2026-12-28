@@ -372,9 +372,9 @@ pub(crate) mod state {
         /// flush its own 40-byte preamble and close cleanly without a TCP RST from unread
         /// pipelined client frames.
         #[must_use]
-        pub fn drain_after_mismatch(cutoff: Option<MonoTime>) -> Self {
+        pub fn drain_after_mismatch(cutoff: MonoTime) -> Self {
             Self::Draining {
-                until: cutoff.unwrap_or(MonoTime(u64::MAX)),
+                until: cutoff,
                 drained: 0,
             }
         }
@@ -923,6 +923,13 @@ impl Connection {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn wait_sent(&self) {
+        if let Some(sent) = &self.sent {
+            sent.wait();
+        }
+    }
+
     /// Lets the peer go: wakes any reader waiting on the inbound queue, the writer drains
     /// what is queued and hangs up, and the connection is read on for a bounded while only.
     pub fn close(&self) {
@@ -958,7 +965,7 @@ pub(crate) struct Receiver {
     pub(crate) id: PlayerId,
     opened: MonoTime,
     /// When the connection ends at the latest, unless the host lets the peer in.
-    cutoff: MonoTime,
+    pub(crate) cutoff: MonoTime,
     initial_allowance: Option<Allowance>,
     pub(super) budget: Arc<PeerBudget>,
     pub(crate) outbox: Outbox,
@@ -1361,7 +1368,7 @@ async fn tcp_read_task<R: AsyncRead + Unpin>(
     let clock = params.clock;
     let mut conn = receiver.take_conn(params.build_id);
     let mut buf = [0u8; 4096];
-    let mut reported_breach = false;
+    let mut mismatch = None;
 
     let end = 'outer: loop {
         let now = clock.now();
@@ -1393,7 +1400,7 @@ async fn tcp_read_task<R: AsyncRead + Unpin>(
             if let state::Conn::Closed(reason) = conn {
                 break 'outer reason.into();
             }
-            let cutoff = conn.deadline();
+            let cutoff = conn.deadline().unwrap_or(receiver.cutoff);
             let (next_conn, event) = conn.receive(step_now, &mut slice);
             conn = receiver.sync_conn(next_conn);
             if let Some(event) = event {
@@ -1402,16 +1409,9 @@ async fn tcp_read_task<R: AsyncRead + Unpin>(
                     .await
                 {
                     Ok(next) => conn = next,
-                    Err(ReadEnd::Breach(Breach::BuildMismatch { theirs })) => {
-                        #[expect(
-                            clippy::let_underscore_must_use,
-                            reason = "server event loop may already have exited and dropped its receiver"
-                        )]
-                        let _ = events.send(NetEvent::Breached(
-                            receiver.id,
-                            Breach::BuildMismatch { theirs },
-                        ));
-                        reported_breach = true;
+                    Err(end @ ReadEnd::Breach(Breach::BuildMismatch { .. })) => {
+                        receiver.outbox.close(Parting::LetGo);
+                        mismatch = Some(end);
                         conn = state::Conn::drain_after_mismatch(cutoff);
                     }
                     Err(end) => break 'outer end,
@@ -1421,15 +1421,12 @@ async fn tcp_read_task<R: AsyncRead + Unpin>(
             }
         }
     };
-    if reported_breach {
-        receiver.outbox.reader_ended();
-    } else {
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "server event loop may already have exited and dropped its receiver"
-        )]
-        let _ = events.send(receiver.end(end));
-    }
+    let end = mismatch.unwrap_or(end);
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "server event loop may already have exited and dropped its receiver"
+    )]
+    let _ = events.send(receiver.end(end));
 }
 
 async fn write_bytes_tcp<W: AsyncWrite + Unpin>(

@@ -271,7 +271,7 @@ impl ClientConfig {
                         }
                         Ok(Some(_)) => {}
                         Ok(None) => break,
-                        Err(read_err) if build_mismatch(&read_err).is_some() => {
+                        Err(read_err) if read_err.kind() == io::ErrorKind::InvalidData => {
                             return Err(HandshakeError::from(read_err));
                         }
                         Err(_) => break,
@@ -394,5 +394,75 @@ mod tests {
             agent: Some("v1.0 (clean)".into()),
         };
         assert!(ok.into_message().is_ok());
+    }
+
+    #[test]
+    fn greet_surfaces_invalid_data_and_build_mismatch_over_peer_closed_send() {
+        struct StubTransport {
+            send_err: io::ErrorKind,
+            recv_res: Option<io::Result<Option<ServerMsg>>>,
+        }
+
+        impl Transport for StubTransport {
+            fn send(&mut self, _msg: &ClientMsg) -> io::Result<()> {
+                Err(io::Error::new(self.send_err, "peer closed"))
+            }
+
+            fn recv(&mut self) -> io::Result<Option<ServerMsg>> {
+                self.recv_res.take().unwrap_or(Ok(None))
+            }
+        }
+
+        let cfg = ClientConfig { build_id: [1; 32] };
+        let greeting = || Greeting {
+            role: Role::Bot,
+            name: "bot".into(),
+            key: None,
+            agent: None,
+        };
+
+        // BuildMismatch takes precedence over BrokenPipe from send.
+        let mut mismatch = StubTransport {
+            send_err: io::ErrorKind::BrokenPipe,
+            recv_res: Some(Err(build_mismatch_io([1; 32], [2; 32]))),
+        };
+        let err = cfg
+            .greet(&mut mismatch, greeting())
+            .expect_err("must report BuildMismatch");
+        assert!(matches!(
+            err,
+            HandshakeError::BuildMismatch { ours, theirs } if ours == [1; 32] && theirs == [2; 32]
+        ));
+
+        // Non-mismatch InvalidData (e.g. bad magic / corrupt stream) also takes precedence.
+        let mut bad_magic = StubTransport {
+            send_err: io::ErrorKind::ConnectionReset,
+            recv_res: Some(Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "invalid server build preamble",
+            ))),
+        };
+        let err = cfg
+            .greet(&mut bad_magic, greeting())
+            .expect_err("must report InvalidData");
+        assert!(matches!(
+            err,
+            HandshakeError::Io(ref io_err) if io_err.kind() == io::ErrorKind::InvalidData
+        ));
+
+        // ServerMsg::Refused also takes precedence over peer-closed send.
+        let mut refused = StubTransport {
+            send_err: io::ErrorKind::BrokenPipe,
+            recv_res: Some(Ok(Some(ServerMsg::Refused {
+                reason: RejectReason::NotAdmitted,
+            }))),
+        };
+        let err = cfg
+            .greet(&mut refused, greeting())
+            .expect_err("must report Refused");
+        assert!(matches!(
+            err,
+            HandshakeError::Refused(RejectReason::NotAdmitted)
+        ));
     }
 }

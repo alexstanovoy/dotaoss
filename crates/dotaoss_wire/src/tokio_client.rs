@@ -179,6 +179,10 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncLink<S> {
     pub async fn recv(&mut self) -> io::Result<Option<ServerMsg>> {
         self.ensure_healthy()?;
         self.flush_write().await?;
+        self.recv_inner(true).await
+    }
+
+    async fn recv_inner(&mut self, answer_pings: bool) -> io::Result<Option<ServerMsg>> {
         loop {
             let mut slice = self
                 .read_buf
@@ -188,9 +192,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncLink<S> {
             self.read_pos = self.read_len.saturating_sub(slice.len());
             if let Some(message) = next? {
                 if matches!(message, ServerMsg::Ping) {
-                    crate::client::encode_into(&ClientMsg::Pong, &mut self.write_buf)?;
-                    self.write_pos = 0;
-                    self.flush_write().await?;
+                    if answer_pings {
+                        crate::client::encode_into(&ClientMsg::Pong, &mut self.write_buf)?;
+                        self.write_pos = 0;
+                        self.flush_write().await?;
+                    }
                     continue;
                 }
                 return Ok(Some(message));
@@ -229,10 +235,37 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncLink<S> {
         let hello = greeting.into_message()?;
         let timeout = self.timeout;
         tokio::time::timeout(timeout, async {
-            self.send(&hello).await.map_err(HandshakeError::from)?;
-            self.send(&ClientMsg::Compress(dotaoss_proto::Codec::Deflate))
-                .await
-                .map_err(HandshakeError::from)?;
+            let send_err = match self.send(&hello).await {
+                Ok(()) => self
+                    .send(&ClientMsg::Compress(dotaoss_proto::Codec::Deflate))
+                    .await
+                    .err(),
+                Err(err) => Some(err),
+            };
+            if let Some(err) = send_err {
+                if matches!(
+                    err.kind(),
+                    ErrorKind::BrokenPipe
+                        | ErrorKind::ConnectionReset
+                        | ErrorKind::ConnectionAborted
+                        | ErrorKind::WriteZero
+                ) {
+                    for _ in 0..crate::handshake::MAX_MESSAGES_BEFORE_WELCOME {
+                        match self.recv_inner(false).await {
+                            Ok(Some(ServerMsg::Refused { reason })) => {
+                                return Err(HandshakeError::Refused(reason));
+                            }
+                            Ok(Some(_)) => {}
+                            Ok(None) => break,
+                            Err(read_err) if read_err.kind() == ErrorKind::InvalidData => {
+                                return Err(HandshakeError::from(read_err));
+                            }
+                            Err(_) => break,
+                        }
+                    }
+                }
+                return Err(HandshakeError::from(err));
+            }
             for _ in 0..crate::handshake::MAX_MESSAGES_BEFORE_WELCOME {
                 match self.recv().await {
                     Ok(Some(ServerMsg::Welcome {
@@ -343,6 +376,113 @@ mod tests {
                 .await
                 .expect("send after read timeout still works");
             server.abort();
+        });
+    }
+
+    #[test]
+    fn greet_surfaces_build_mismatch_invalid_data_and_refused_after_server_close() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .start_paused(true)
+            .build()
+            .expect("paused runtime");
+        let greeting = || Greeting {
+            role: Role::Bot,
+            name: "async-bot".into(),
+            key: None,
+            agent: None,
+        };
+        let client_id = [0xdd; 32];
+        let server_id = [0xcc; 32];
+
+        rt.block_on(async {
+            // 1. Server sends mismatched preamble and immediately closes before client sends Hello.
+            let (client_io, mut server_io) = tokio::io::duplex(4096);
+            let mut link = AsyncLink::from_stream(
+                client_io,
+                Duration::from_secs(2),
+                ClientConfig {
+                    build_id: client_id,
+                },
+            )
+            .await
+            .expect("from_stream");
+            let mut got = [0u8; PREAMBLE_LEN];
+            server_io.read_exact(&mut got).await.expect("client preamble");
+            server_io
+                .write_all(&encode_preamble(WIRE_PREAMBLE_MAGIC, server_id))
+                .await
+                .expect("server preamble");
+            drop(server_io);
+            let err = link
+                .greet(greeting())
+                .await
+                .expect_err("must report BuildMismatch");
+            assert!(
+                matches!(err, HandshakeError::BuildMismatch { ours, theirs } if ours == client_id && theirs == server_id),
+                "expected BuildMismatch after server close, got {err:?}"
+            );
+
+            // 2. Server sends invalid preamble magic and immediately closes before client sends Hello.
+            let (client_io, mut server_io) = tokio::io::duplex(4096);
+            let mut link = AsyncLink::from_stream(
+                client_io,
+                Duration::from_secs(2),
+                ClientConfig {
+                    build_id: client_id,
+                },
+            )
+            .await
+            .expect("from_stream");
+            server_io.read_exact(&mut got).await.expect("client preamble");
+            server_io.write_all(&[0x55; PREAMBLE_LEN]).await.expect("bad magic");
+            drop(server_io);
+            let err = link
+                .greet(greeting())
+                .await
+                .expect_err("must report InvalidData");
+            assert!(
+                matches!(err, HandshakeError::Io(ref io_err) if io_err.kind() == ErrorKind::InvalidData),
+                "expected InvalidData after server close, got {err:?}"
+            );
+
+            // 3. Server sends matching preamble + Refused and immediately closes before client sends Hello.
+            let (client_io, mut server_io) = tokio::io::duplex(4096);
+            let mut link = AsyncLink::from_stream(
+                client_io,
+                Duration::from_secs(2),
+                ClientConfig {
+                    build_id: client_id,
+                },
+            )
+            .await
+            .expect("from_stream");
+            server_io.read_exact(&mut got).await.expect("client preamble");
+            server_io
+                .write_all(&encode_preamble(WIRE_PREAMBLE_MAGIC, client_id))
+                .await
+                .expect("matching preamble");
+            server_io
+                .write_all(
+                    &encode_frame_to_vec(&ServerMsg::Refused {
+                        reason: dotaoss_proto::RejectReason::NotAdmitted,
+                    })
+                    .expect("refused"),
+                )
+                .await
+                .expect("send refused");
+            drop(server_io);
+            let err = link
+                .greet(greeting())
+                .await
+                .expect_err("must report Refused");
+            assert!(
+                matches!(
+                    err,
+                    HandshakeError::Refused(dotaoss_proto::RejectReason::NotAdmitted)
+                ),
+                "expected Refused after server close, got {err:?}"
+            );
         });
     }
 }

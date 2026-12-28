@@ -1402,4 +1402,321 @@ mod matches {
             "gold must not drop from a duplicate purchase: {gold_after_resume:?} -> {gold_after_step:?}"
         );
     }
+
+    /// One source address holding mismatched connections open must stay bounded by the per-source
+    /// stranger cap (and remain evictable under saturation) so newcomers from another address are
+    /// always admitted cleanly, over both TCP and WebSocket.
+    #[test]
+    fn mismatched_peers_from_one_source_respect_stranger_cap_and_admit_newcomers() {
+        use std::io::{Read as _, Write as _};
+        use std::net::{TcpListener, TcpStream};
+
+        let make_server = |max_connections: usize, time: &HeldTime| {
+            let opts = ServerOpts {
+                max_connections: Some(max_connections),
+                idle_timeout: Some(Duration::from_secs(300)),
+                ..crate::net::tests::realtime(5)
+            };
+            let secrets = draw_secrets(opts.seed, None).unwrap();
+            configured_server(ServerInit {
+                opts,
+                secrets,
+                replay: ReplayWriter::disabled(),
+                channels: channel(),
+                outside: Outside::default(),
+                clock: Clock::Wall,
+                admission_deadlines: time.deadlines(),
+                cm_config: None,
+                ad_config: None,
+                hooks: TestHooks::default(),
+            })
+            .expect("configured server")
+        };
+
+        let wait_connected = |server: &mut Server| loop {
+            let event = server
+                .rx
+                .recv_timeout(HANG_GUARD)
+                .expect("listener must deliver Connected");
+            let is_connected = matches!(event, NetEvent::Connected(_));
+            server.hear_in_lobby(event);
+            if is_connected {
+                break;
+            }
+        };
+
+        // 1. TCP: 32 mismatched connections from 127.0.0.1 stay capped at 16 strangers/live
+        //    under max_connections = 64, and an honest [::1] newcomer is admitted cleanly.
+        {
+            let time = HeldTime::start().expect("runtime");
+            let mut server = make_server(64, &time);
+            let four = TcpListener::bind("127.0.0.1:0").expect("bind v4");
+            let six = TcpListener::bind("[::1]:0").expect("bind v6");
+            let (four_at, six_at) = (four.local_addr().unwrap(), six.local_addr().unwrap());
+            Listeners::from(four)
+                .start_with_deadlines(&server.tx, time.deadlines())
+                .expect("start v4");
+            Listeners::from(six)
+                .start_with_deadlines(&server.tx, time.deadlines())
+                .expect("start v6");
+
+            let mut attackers = Vec::new();
+            for i in 0..32 {
+                let mut peer = TcpStream::connect(four_at).expect("connect v4");
+                peer.set_read_timeout(Some(HANG_GUARD)).expect("read guard");
+                peer.set_write_timeout(Some(HANG_GUARD))
+                    .expect("write guard");
+                peer.write_all(&dotaoss_proto::encode_preamble(
+                    dotaoss_proto::WIRE_PREAMBLE_MAGIC,
+                    [0xEE; 32],
+                ))
+                .expect("mismatched preamble");
+                wait_connected(&mut server);
+                if i < 16 {
+                    let mut server_preamble = [0u8; dotaoss_proto::PREAMBLE_LEN];
+                    peer.read_exact(&mut server_preamble)
+                        .expect("admitted mismatched peer receives server preamble");
+                }
+                attackers.push(peer);
+            }
+            while let Ok(event) = server.rx.try_recv() {
+                server.hear_in_lobby(event);
+            }
+            assert_eq!(
+                server.strangers().count(),
+                16,
+                "single IPv4 source must be bounded by the per-source stranger cap"
+            );
+            assert!(
+                server.live.count() <= 16,
+                "mismatched peers must not leak live tasks past the per-source cap (got {})",
+                server.live.count()
+            );
+
+            let mut honest = TcpStream::connect(six_at).expect("connect v6");
+            honest
+                .set_read_timeout(Some(HANG_GUARD))
+                .expect("read guard");
+            honest
+                .set_write_timeout(Some(HANG_GUARD))
+                .expect("write guard");
+            honest
+                .write_all(&dotaoss_proto::encode_preamble(
+                    dotaoss_proto::WIRE_PREAMBLE_MAGIC,
+                    BUILD_ID,
+                ))
+                .expect("honest preamble");
+            wait_connected(&mut server);
+            let mut server_preamble = [0u8; dotaoss_proto::PREAMBLE_LEN];
+            honest
+                .read_exact(&mut server_preamble)
+                .expect("honest newcomer receives server preamble");
+            assert!(
+                server
+                    .conns
+                    .iter()
+                    .any(|c| c.peer.is_some_and(|ip| ip.is_ipv6())),
+                "honest newcomer from another address must be admitted alongside mismatched peers"
+            );
+            drop((attackers, honest));
+        }
+
+        // 2. TCP saturation: when mismatched connections from 127.0.0.1 fill the stranger share of
+        //    max_connections = 16, a newcomer from another address evicts a mismatched stranger
+        //    via make_room and is admitted cleanly.
+        {
+            let time = HeldTime::start().expect("runtime");
+            let mut server = make_server(16, &time);
+            let stranger_share = (16 / STRANGERS_SHARE_DIVISOR).max(1);
+            let four = TcpListener::bind("127.0.0.1:0").expect("bind v4");
+            let six = TcpListener::bind("[::1]:0").expect("bind v6");
+            let (four_at, six_at) = (four.local_addr().unwrap(), six.local_addr().unwrap());
+            Listeners::from(four)
+                .start_with_deadlines(&server.tx, time.deadlines())
+                .expect("start v4");
+            Listeners::from(six)
+                .start_with_deadlines(&server.tx, time.deadlines())
+                .expect("start v6");
+
+            let mut attackers = Vec::new();
+            for i in 0..(stranger_share + 4) {
+                let mut peer = TcpStream::connect(four_at).expect("connect v4");
+                peer.set_read_timeout(Some(HANG_GUARD)).expect("read guard");
+                peer.set_write_timeout(Some(HANG_GUARD))
+                    .expect("write guard");
+                peer.write_all(&dotaoss_proto::encode_preamble(
+                    dotaoss_proto::WIRE_PREAMBLE_MAGIC,
+                    [0xEE; 32],
+                ))
+                .expect("mismatched preamble");
+                wait_connected(&mut server);
+                if i < stranger_share {
+                    let mut server_preamble = [0u8; dotaoss_proto::PREAMBLE_LEN];
+                    peer.read_exact(&mut server_preamble)
+                        .expect("server preamble");
+                }
+                attackers.push(peer);
+            }
+            assert_eq!(server.strangers().count(), stranger_share);
+
+            let mut honest = TcpStream::connect(six_at).expect("connect v6");
+            honest
+                .set_read_timeout(Some(HANG_GUARD))
+                .expect("read guard");
+            honest
+                .set_write_timeout(Some(HANG_GUARD))
+                .expect("write guard");
+            honest
+                .write_all(&dotaoss_proto::encode_preamble(
+                    dotaoss_proto::WIRE_PREAMBLE_MAGIC,
+                    BUILD_ID,
+                ))
+                .expect("honest preamble");
+            wait_connected(&mut server);
+            let mut server_preamble = [0u8; dotaoss_proto::PREAMBLE_LEN];
+            honest
+                .read_exact(&mut server_preamble)
+                .expect("honest newcomer admitted after evicting mismatched stranger");
+            assert!(
+                server
+                    .conns
+                    .iter()
+                    .any(|c| c.peer.is_some_and(|ip| ip.is_ipv6())),
+                "saturated server must evict a mismatched stranger to admit an honest newcomer"
+            );
+            drop((attackers, honest));
+        }
+
+        // 3. WebSocket: 24 mismatched WS connections from 127.0.0.1 stay capped at 16 strangers,
+        //    an honest [::1] WS newcomer is admitted and welcomed, and advancing HeldTime past
+        //    LINGER cleanly tears down every lingering mismatched connection.
+        {
+            use tokio_tungstenite::tungstenite::{Message, client};
+
+            let time = HeldTime::start().expect("runtime");
+            let mut server = make_server(64, &time);
+            let tcp4 = TcpListener::bind("127.0.0.1:0").expect("bind dummy tcp4");
+            let ws4 = TcpListener::bind("127.0.0.1:0").expect("bind ws4");
+            let tcp6 = TcpListener::bind("[::1]:0").expect("bind dummy tcp6");
+            let ws6 = TcpListener::bind("[::1]:0").expect("bind ws6");
+            let (ws4_at, ws6_at) = (ws4.local_addr().unwrap(), ws6.local_addr().unwrap());
+            Listeners::with_websocket(tcp4, crate::net::WsListener::new(ws4, None))
+                .start_with_deadlines(&server.tx, time.deadlines())
+                .expect("start ws4");
+            Listeners::with_websocket(tcp6, crate::net::WsListener::new(ws6, None))
+                .start_with_deadlines(&server.tx, time.deadlines())
+                .expect("start ws6");
+
+            let mut attackers = Vec::new();
+            for i in 0..24 {
+                let socket = TcpStream::connect(ws4_at).expect("connect ws4");
+                socket
+                    .set_read_timeout(Some(HANG_GUARD))
+                    .expect("read guard");
+                socket
+                    .set_write_timeout(Some(HANG_GUARD))
+                    .expect("write guard");
+                let (mut ws, _) = client(format!("ws://{ws4_at}"), socket).expect("ws upgrade");
+                ws.send(Message::Binary(
+                    dotaoss_proto::encode_preamble(dotaoss_proto::WIRE_PREAMBLE_MAGIC, [0xEE; 32])
+                        .to_vec()
+                        .into(),
+                ))
+                .expect("ws mismatched preamble");
+                wait_connected(&mut server);
+                if i < 16 {
+                    let frame = ws.read().expect("server ws preamble");
+                    assert!(
+                        matches!(frame, Message::Binary(ref b) if b.len() == dotaoss_proto::PREAMBLE_LEN),
+                        "admitted WS peer must receive 40-byte server preamble"
+                    );
+                }
+                attackers.push(ws);
+            }
+            while let Ok(event) = server.rx.try_recv() {
+                server.hear_in_lobby(event);
+            }
+            assert_eq!(
+                server.strangers().count(),
+                16,
+                "single IPv4 WS source must be bounded by the per-source stranger cap"
+            );
+            assert!(
+                server.live.count() <= 16,
+                "mismatched WS peers must not leak live tasks past the per-source cap (got {})",
+                server.live.count()
+            );
+
+            let socket = TcpStream::connect(ws6_at).expect("connect ws6");
+            socket
+                .set_read_timeout(Some(HANG_GUARD))
+                .expect("read guard");
+            socket
+                .set_write_timeout(Some(HANG_GUARD))
+                .expect("write guard");
+            let (mut honest, _) = client(format!("ws://{ws6_at}"), socket).expect("ws6 upgrade");
+            honest
+                .send(Message::Binary(
+                    dotaoss_proto::encode_preamble(dotaoss_proto::WIRE_PREAMBLE_MAGIC, BUILD_ID)
+                        .to_vec()
+                        .into(),
+                ))
+                .expect("honest ws preamble");
+            honest
+                .send(Message::Binary(
+                    dotaoss_proto::encode_frame_to_vec(&ClientMsg::hello(
+                        Role::Bot,
+                        "honest-ws",
+                        None,
+                    ))
+                    .expect("encode hello")
+                    .into(),
+                ))
+                .expect("honest ws hello");
+            wait_connected(&mut server);
+            let mut welcomed = false;
+            let deadline = std::time::Instant::now() + HANG_GUARD;
+            while !welcomed {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "honest WS newcomer was not welcomed"
+                );
+                let event = server.rx.recv_timeout(HANG_GUARD).expect("server event");
+                server.hear_in_lobby(event);
+                welcomed = server
+                    .conns
+                    .iter()
+                    .any(|c| c.peer.is_some_and(|ip| ip.is_ipv6()) && server.greeted(c.id));
+            }
+
+            // Advancing HeldTime past the stranger linger/cutoff terminates all 16 lingering
+            // mismatched WS peers while keeping the greeted honest newcomer live.
+            time.advance(Duration::from_secs(21));
+            let deadline = std::time::Instant::now() + HANG_GUARD;
+            while server.strangers().count() > 0 {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "lingering mismatched WS peers did not exit (strangers={})",
+                    server.strangers().count()
+                );
+                let event = server.rx.recv_timeout(HANG_GUARD).expect("stranger exit");
+                server.hear_in_lobby(event);
+            }
+            let deadline = std::time::Instant::now() + HANG_GUARD;
+            while server.live.count() > 1 {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "lingering mismatched WS tasks did not drop (live={})",
+                    server.live.count()
+                );
+                while let Ok(event) = server.rx.try_recv() {
+                    server.hear_in_lobby(event);
+                }
+                std::thread::yield_now();
+            }
+            assert_eq!(server.strangers().count(), 0);
+            assert_eq!(server.live.count(), 1);
+            drop((attackers, honest));
+        }
+    }
 }

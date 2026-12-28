@@ -757,7 +757,7 @@ async fn ws_read_task<S>(
         clock.now(),
     );
     let mut conn = receiver.take_conn(expected_build_id);
-    let mut reported_breach = false;
+    let mut mismatch = None;
 
     let end = loop {
         if *abort_rx.borrow() || *shut_read.borrow() {
@@ -829,7 +829,7 @@ async fn ws_read_task<S>(
             }
             Err(end) => break end,
         };
-        let cutoff = conn.deadline();
+        let cutoff = conn.deadline().unwrap_or(receiver.cutoff);
         let (next_conn, event) = conn.receive_ws_binary(step_now, &bytes);
         conn = receiver.sync_conn(next_conn);
         if let Some(event) = event {
@@ -838,31 +838,21 @@ async fn ws_read_task<S>(
                 .await
             {
                 Ok(next) => conn = next,
-                Err(ReadEnd::Breach(Breach::BuildMismatch { theirs })) => {
-                    #[expect(
-                        clippy::let_underscore_must_use,
-                        reason = "server event loop may already have exited and dropped its receiver"
-                    )]
-                    let _ = events.send(NetEvent::Breached(
-                        receiver.id,
-                        Breach::BuildMismatch { theirs },
-                    ));
-                    reported_breach = true;
+                Err(end @ ReadEnd::Breach(Breach::BuildMismatch { .. })) => {
+                    receiver.outbox.close(Parting::LetGo);
+                    mismatch = Some(end);
                     conn = ConnState::drain_after_mismatch(cutoff);
                 }
                 Err(end) => break end,
             }
         }
     };
-    if reported_breach {
-        receiver.outbox.reader_ended();
-    } else {
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "server event loop may already have exited and dropped its receiver"
-        )]
-        let _ = events.send(receiver.end(end));
-    }
+    let end = mismatch.unwrap_or(end);
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "server event loop may already have exited and dropped its receiver"
+    )]
+    let _ = events.send(receiver.end(end));
 }
 
 /// Tells the writer that the peer went idle and waits briefly until the close reason is flushed,

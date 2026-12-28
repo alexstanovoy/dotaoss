@@ -680,13 +680,15 @@ fn websocket_preamble_mismatch_after_server_close_reports_build_mismatch() {
             };
             let conn = Connection::spawn(PlayerId(2), stream, &terms, &deadlines, HELLO_DEADLINE)
                 .expect("spawn");
-            let event = rx.recv_timeout(HANG_GUARD).expect("server event");
-            assert!(
-                matches!(event, NetEvent::Breached(PlayerId(2), Breach::BuildMismatch { theirs }) if theirs == client_id),
-                "expected server BuildMismatch breach on WS"
-            );
+            // Wait until the mismatch reader has closed the outbox and the writer has flushed both
+            // the server's 40-byte preamble and the WebSocket Close frame before the client sends Hello.
+            conn.wait_sent();
             if zero_linger {
-                conn.close();
+                let event = rx.recv_timeout(HANG_GUARD).expect("server event");
+                assert!(
+                    matches!(event, NetEvent::Breached(PlayerId(2), Breach::BuildMismatch { theirs }) if theirs == client_id),
+                    "expected server BuildMismatch breach on WS"
+                );
                 let deadline = std::time::Instant::now() + HANG_GUARD;
                 while live.count() > 0 {
                     assert!(
@@ -695,8 +697,6 @@ fn websocket_preamble_mismatch_after_server_close_reports_build_mismatch() {
                     );
                     std::thread::yield_now();
                 }
-            } else {
-                conn.close_and_wait();
             }
             go_tx.send(()).expect("signal client");
 
@@ -708,8 +708,392 @@ fn websocket_preamble_mismatch_after_server_close_reports_build_mismatch() {
                 matches!(err, crate::HandshakeError::BuildMismatch { ours, theirs } if ours == client_id && theirs == server_id),
                 "unexpected ws client error (zero_linger={zero_linger}, redial={redial:?}): {err:?}"
             );
+            if !zero_linger {
+                let event = rx.recv_timeout(HANG_GUARD).expect("server event");
+                assert!(
+                    matches!(event, NetEvent::Breached(PlayerId(2), Breach::BuildMismatch { theirs }) if theirs == client_id),
+                    "expected server BuildMismatch breach on WS after client closed"
+                );
+                let deadline = std::time::Instant::now() + HANG_GUARD;
+                while live.count() > 0 {
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "server tasks did not finish after client closed"
+                    );
+                    std::thread::yield_now();
+                }
+            }
+            assert!(
+                rx.try_recv().is_err(),
+                "BuildMismatch must be the reader's single final event"
+            );
         }
     }
+}
+
+#[cfg(all(feature = "native", feature = "websocket", feature = "tokio"))]
+#[test]
+fn mismatched_peer_flooding_past_drain_cap_emits_single_build_mismatch() {
+    use std::io::Write;
+    use std::net::TcpStream;
+
+    let server_id = [0xaa; 32];
+    let client_id = [0xbb; 32];
+
+    // 1. TCP mismatched peer stays open and floods past MAX_LET_GO_DRAIN_BYTES while linger is held.
+    {
+        let tcp = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = tcp.local_addr().expect("addr");
+        let (tx, rx) = mpsc::channel();
+        let live = LiveConnections::default();
+        let inbound = InboundBudget::default();
+        let tick = Arc::new(AtomicU32::new(0));
+        let switch = LingerSwitch::default();
+        let linger = Linger::Held(switch.clone());
+        let time = HeldTime::start().expect("runtime");
+        let deadlines = time.deadlines();
+        Listeners::from(tcp)
+            .start_with_deadlines(&tx, deadlines.clone())
+            .expect("listeners start");
+
+        let mut peer = TcpStream::connect(addr).expect("connect");
+        peer.set_write_timeout(Some(HANG_GUARD))
+            .expect("write timeout");
+        peer.write_all(&dotaoss_proto::encode_preamble(
+            WIRE_PREAMBLE_MAGIC,
+            client_id,
+        ))
+        .expect("preamble");
+
+        let NetEvent::Connected(stream) = rx.recv_timeout(HANG_GUARD).expect("connected") else {
+            panic!("expected Connected");
+        };
+        let terms = Terms {
+            events: &tx,
+            inbound: &inbound,
+            idle_timeout: Some(Duration::from_secs(300)),
+            messages_per_sec: DEFAULT_MESSAGES_PER_SEC,
+            world_tick: &tick,
+            live: &live,
+            linger: &linger,
+            build_id: server_id,
+        };
+        let conn = Connection::spawn(PlayerId(1), stream, &terms, &deadlines, HELLO_DEADLINE)
+            .expect("spawn");
+        conn.wait_sent();
+        assert!(
+            rx.try_recv().is_err(),
+            "Breached must wait until the bounded drain ends"
+        );
+
+        let flood = vec![0u8; 96 * 1024];
+        drop(peer.write_all(&flood));
+
+        let event = rx
+            .recv_timeout(HANG_GUARD)
+            .expect("flooding mismatched TCP peer must be cut off at drain cap");
+        assert!(
+            matches!(event, NetEvent::Breached(PlayerId(1), Breach::BuildMismatch { theirs }) if theirs == client_id),
+            "expected BuildMismatch after exceeding drain cap"
+        );
+        switch.fire();
+        drop(peer);
+        let deadline = std::time::Instant::now() + HANG_GUARD;
+        while live.count() > 0 {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        assert!(
+            rx.try_recv().is_err(),
+            "flooding mismatched TCP peer must emit exactly one event"
+        );
+        drop(conn);
+        drop(deadlines);
+    }
+
+    // 2. WebSocket mismatched peer stays open and floods frames past MAX_LET_GO_DRAIN_BYTES.
+    {
+        let ws_tcp = std::net::TcpListener::bind("127.0.0.1:0").expect("bind ws");
+        let addr = ws_tcp.local_addr().expect("ws addr");
+        let (tx, rx) = mpsc::channel();
+        let live = LiveConnections::default();
+        let inbound = InboundBudget::default();
+        let tick = Arc::new(AtomicU32::new(0));
+        let switch = LingerSwitch::default();
+        let linger = Linger::Held(switch.clone());
+        let time = HeldTime::start().expect("runtime");
+        let deadlines = time.deadlines();
+        let (handle, _) = deadlines.runtime_handle().expect("handle");
+        let pending = super::pending::PendingAdmissions::start_on(&handle);
+        crate::server::WsListener::new(ws_tcp, None)
+            .spawn_on(&handle, tx.clone(), pending, None)
+            .expect("start ws");
+
+        let socket = TcpStream::connect(addr).expect("connect ws");
+        socket
+            .set_write_timeout(Some(HANG_GUARD))
+            .expect("write timeout");
+        let (mut ws, _) = tungstenite::client(format!("ws://{addr}"), socket).expect("upgrade");
+        ws.send(tungstenite::Message::Binary(
+            dotaoss_proto::encode_preamble(WIRE_PREAMBLE_MAGIC, client_id)
+                .to_vec()
+                .into(),
+        ))
+        .expect("ws preamble");
+
+        let NetEvent::Connected(stream) = rx.recv_timeout(HANG_GUARD).expect("ws connected") else {
+            panic!("expected WS Connected");
+        };
+        let terms = Terms {
+            events: &tx,
+            inbound: &inbound,
+            idle_timeout: Some(Duration::from_secs(300)),
+            messages_per_sec: DEFAULT_MESSAGES_PER_SEC,
+            world_tick: &tick,
+            live: &live,
+            linger: &linger,
+            build_id: server_id,
+        };
+        let conn = Connection::spawn(PlayerId(2), stream, &terms, &deadlines, HELLO_DEADLINE)
+            .expect("spawn");
+        conn.wait_sent();
+        assert!(
+            rx.try_recv().is_err(),
+            "WS Breached must wait until the bounded drain ends"
+        );
+
+        let chunk: tungstenite::Bytes = vec![0u8; 1024].into();
+        for _ in 0..96 {
+            if ws
+                .send(tungstenite::Message::Binary(chunk.clone()))
+                .is_err()
+            {
+                break;
+            }
+        }
+
+        let event = rx
+            .recv_timeout(HANG_GUARD)
+            .expect("flooding mismatched WS peer must be cut off at drain cap");
+        assert!(
+            matches!(event, NetEvent::Breached(PlayerId(2), Breach::BuildMismatch { theirs }) if theirs == client_id),
+            "expected WS BuildMismatch after exceeding drain cap"
+        );
+        switch.fire();
+        drop(ws);
+        let deadline = std::time::Instant::now() + HANG_GUARD;
+        while live.count() > 0 {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        assert!(
+            rx.try_recv().is_err(),
+            "flooding mismatched WS peer must emit exactly one event"
+        );
+        drop(conn);
+        drop(deadlines);
+    }
+}
+
+#[cfg(all(feature = "native", feature = "websocket", feature = "tokio"))]
+#[test]
+fn silent_mismatched_peer_terminates_at_deadline_with_single_build_mismatch() {
+    use std::io::Write;
+    use std::net::TcpStream;
+
+    let server_id = [0x11; 32];
+    let client_id = [0x22; 32];
+
+    for (use_ws, hold_linger) in [(false, false), (true, false), (false, true)] {
+        let tcp = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = tcp.local_addr().expect("addr");
+        let (tx, rx) = mpsc::channel();
+        let live = LiveConnections::default();
+        let inbound = InboundBudget::default();
+        let tick = Arc::new(AtomicU32::new(0));
+        let switch = LingerSwitch::default();
+        let linger = if hold_linger {
+            Linger::Held(switch.clone())
+        } else {
+            Linger::SERVED
+        };
+        let time = HeldTime::start().expect("runtime");
+        let deadlines = time.deadlines();
+        if use_ws {
+            let (handle, _) = deadlines.runtime_handle().expect("handle");
+            let pending = super::pending::PendingAdmissions::start_on(&handle);
+            crate::server::WsListener::new(tcp, None)
+                .spawn_on(&handle, tx.clone(), pending, None)
+                .expect("start ws");
+        } else {
+            Listeners::from(tcp)
+                .start_with_deadlines(&tx, deadlines.clone())
+                .expect("listeners start");
+        }
+
+        // Keep the silent peer open for the whole test so only the server's timer can end it.
+        let _peer_guard: Box<dyn std::any::Any> = if use_ws {
+            let socket = TcpStream::connect(addr).expect("connect ws");
+            socket
+                .set_write_timeout(Some(HANG_GUARD))
+                .expect("write timeout");
+            let (mut ws, _) = tungstenite::client(format!("ws://{addr}"), socket).expect("upgrade");
+            ws.send(tungstenite::Message::Binary(
+                dotaoss_proto::encode_preamble(WIRE_PREAMBLE_MAGIC, client_id)
+                    .to_vec()
+                    .into(),
+            ))
+            .expect("ws preamble");
+            Box::new(ws)
+        } else {
+            let mut peer = TcpStream::connect(addr).expect("connect");
+            peer.set_write_timeout(Some(HANG_GUARD))
+                .expect("write timeout");
+            peer.write_all(&dotaoss_proto::encode_preamble(
+                WIRE_PREAMBLE_MAGIC,
+                client_id,
+            ))
+            .expect("preamble");
+            Box::new(peer)
+        };
+
+        let NetEvent::Connected(stream) = rx.recv_timeout(HANG_GUARD).expect("connected") else {
+            panic!("expected Connected");
+        };
+        let terms = Terms {
+            events: &tx,
+            inbound: &inbound,
+            idle_timeout: Some(Duration::from_secs(300)),
+            messages_per_sec: DEFAULT_MESSAGES_PER_SEC,
+            world_tick: &tick,
+            live: &live,
+            linger: &linger,
+            build_id: server_id,
+        };
+        let conn = Connection::spawn(PlayerId(3), stream, &terms, &deadlines, HELLO_DEADLINE)
+            .expect("spawn");
+        conn.wait_sent();
+        assert_eq!(
+            live.count(),
+            1,
+            "silent mismatched peer remains live while draining"
+        );
+        assert!(
+            rx.try_recv().is_err(),
+            "Breached must not fire while silent mismatched peer is still draining"
+        );
+
+        // Advance past LINGER (when using Linger::SERVED) or past the hard stranger cutoff
+        // (when linger is held indefinitely).
+        let step = if hold_linger {
+            HELLO_DEADLINE + crate::server::STRANGER_CLOSE_GRACE + Duration::from_secs(1)
+        } else {
+            Duration::from_secs(11)
+        };
+        time.advance(step);
+
+        let event = rx.recv_timeout(HANG_GUARD).expect("deadline breach");
+        assert!(
+            matches!(event, NetEvent::Breached(PlayerId(3), Breach::BuildMismatch { theirs }) if theirs == client_id),
+            "expected BuildMismatch at deadline (use_ws={use_ws}, hold_linger={hold_linger})"
+        );
+        let deadline = std::time::Instant::now() + HANG_GUARD;
+        while live.count() > 0 {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "live connection did not exit after deadline (use_ws={use_ws}, hold_linger={hold_linger})"
+            );
+            std::thread::yield_now();
+        }
+        assert!(
+            rx.try_recv().is_err(),
+            "silent mismatched peer must emit exactly one event"
+        );
+        drop(conn);
+        drop(deadlines);
+    }
+}
+
+#[cfg(all(feature = "native", feature = "tokio"))]
+#[test]
+fn async_link_greet_after_mismatched_server_close_reports_build_mismatch() {
+    let server_id = [0xcc; 32];
+    let client_id = [0xdd; 32];
+    let tcp = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = tcp.local_addr().expect("addr");
+    let (tx, rx) = mpsc::channel();
+    let (go_tx, go_rx) = mpsc::channel();
+    let live = LiveConnections::default();
+    let inbound = InboundBudget::default();
+    let tick = Arc::new(AtomicU32::new(0));
+    let time = HeldTime::start().expect("runtime");
+    let deadlines = time.deadlines();
+
+    let client = std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("client runtime");
+        rt.block_on(async move {
+            let cfg = crate::ClientConfig {
+                build_id: client_id,
+            };
+            let mut link = crate::AsyncLink::connect(&addr.to_string(), HANG_GUARD, cfg)
+                .await
+                .expect("connect");
+            go_rx.recv_timeout(HANG_GUARD).expect("server closed");
+            link.greet(Greeting {
+                role: Role::Bot,
+                name: "async-client".into(),
+                key: None,
+                agent: None,
+            })
+            .await
+        })
+    });
+
+    let (stream, _) = tcp.accept().expect("accept");
+    let linger = Linger::For(Duration::ZERO);
+    let terms = Terms {
+        events: &tx,
+        inbound: &inbound,
+        idle_timeout: Some(Duration::from_secs(300)),
+        messages_per_sec: DEFAULT_MESSAGES_PER_SEC,
+        world_tick: &tick,
+        live: &live,
+        linger: &linger,
+        build_id: server_id,
+    };
+    let conn = Connection::spawn(
+        PlayerId(1),
+        Box::new(stream),
+        &terms,
+        &deadlines,
+        HELLO_DEADLINE,
+    )
+    .expect("spawn");
+    let event = rx.recv_timeout(HANG_GUARD).expect("server breach");
+    assert!(
+        matches!(event, NetEvent::Breached(PlayerId(1), Breach::BuildMismatch { theirs }) if theirs == client_id),
+        "expected server BuildMismatch breach"
+    );
+    let deadline = std::time::Instant::now() + HANG_GUARD;
+    while live.count() > 0 {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    go_tx.send(()).expect("signal client");
+
+    let err = client
+        .join()
+        .expect("client thread")
+        .expect_err("async client must fail greet on build mismatch");
+    assert!(
+        matches!(err, crate::HandshakeError::BuildMismatch { ours, theirs } if ours == client_id && theirs == server_id),
+        "unexpected async client error: {err:?}"
+    );
+    drop(conn);
+    drop(deadlines);
 }
 
 #[test]
