@@ -73,7 +73,7 @@ LEGACY_ALLOW_WITHOUT_REASON_CAPS: dict[str, int] = {
     "crates/dotaoss_sim/src/game/systems/cast_helpers.rs": 1,
     "crates/dotaoss_sim/src/game/systems/dark_willow.rs": 1,
     "crates/dotaoss_sim/src/game/systems/gear.rs": 2,
-    "crates/dotaoss_sim/src/game/systems/hitting.rs": 3,
+    "crates/dotaoss_sim/src/game/systems/hitting.rs": 2,
     "crates/dotaoss_sim/src/game/systems/item_runtime/movement.rs": 1,
     "crates/dotaoss_sim/src/game/systems/item_runtime/spell_shields.rs": 1,
     "crates/dotaoss_sim/src/game/systems/item_runtime/vision.rs": 1,

@@ -1,16 +1,16 @@
 //! Taking blows off the health they landed on.
 
 use dotaoss_core::{
-    AmpRule, BarrierKind, Damage, DamageFlags, Defender, Effects, INTERCEPTORS, Interceptor,
-    ItemDef, ItemPotency, ModifierKind, Odds, Outcome, Packet, Soaked, Stage, Step, bite,
-    bite_share, cooldown_after, item_def, kind_def, rules,
+    AmpRule, Damage, DamageFlags, Defender, Effects, INTERCEPTORS, Interceptor, ItemDef,
+    ItemPotency, ModifierKind, Odds, Outcome, Packet, Soaked, Stage, Step, bite, bite_share,
+    cooldown_after, item_def, kind_def, rules,
 };
 use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Team, UnitKind, Vec2};
 
 use crate::game::{
-    CastOrigin, Category, Entity, Fear, Health, Hit, HitEffect, Illusion, Inventory, MatchRng,
-    Modifier, Modifiers, PrdBank, PseudoRandom, Purpose, RiderKind, Riders, Stats, Table,
-    Transform, World, soak_capacity, wire_id,
+    BarrierEvent, BarrierSpend, CastOrigin, Category, Entity, Fear, Health, Hit, HitEffect,
+    Illusion, Inventory, MatchRng, Modifier, Modifiers, PoolId, PrdBank, PseudoRandom, Purpose,
+    RiderKind, Riders, Stats, Table, Transform, World, wire_id,
 };
 
 use super::clinkz::ArmorShred;
@@ -20,7 +20,7 @@ use super::modifiers::resisted_with_amp;
 pub const PARTISANS_BRAND: dotaoss_proto::ItemId = dotaoss_proto::ItemId(191);
 
 use dotaoss_core::heroes::abaddon::data::ABADDON_BORROWED_TIME_V as BORROWED_TIME_V;
-use dotaoss_core::heroes::ember_spirit::data::EMBER_SPIRIT_FLAME_GUARD_V;
+use dotaoss_core::heroes::marci::data::MARCI_BODYGUARD_V;
 use dotaoss_core::heroes::medusa::data::{
     MEDUSA_MANA_SHIELD_V as MANA_SHIELD_V, MEDUSA_STONE_GAZE_V as STONE_GAZE_V,
 };
@@ -285,10 +285,10 @@ pub struct HitCx<'a> {
     pub illusion: &'a Table<Illusion>,
     /// Active Requiem of Souls lines: returning Scepter lines accumulate heal for arrival.
     pub requiem_line: &'a mut crate::engine::SparseTable<crate::game::RequiemLine>,
-    /// Neutral artifact runtime defenses (Safety Bubble barrier, Prophet's Pendulum delay).
-    pub bodyguard_barriers: &'a mut [super::marci::BodyguardBarrier],
-    pub bex_howling_masses: &'a mut [super::bex::HowlingMassState],
+    /// Neutral artifact runtime defenses (Prophet's Pendulum delay).
     pub neutral_items_rt: &'a mut super::item_runtime::neutral::NeutralItemsState,
+    /// Barrier pool drain ledger populated by [`ModifierTable::spend_barriers_full`].
+    pub drained_pools: &'a mut Vec<(PoolId, Fixed)>,
     /// Active Treant Protector Living Armor decaying damage blocks.
     pub living_armor_blocks: &'a mut Vec<super::treant::LivingArmorBlock>,
     /// Whether every cooldown comes to nothing (`-wtf`).
@@ -659,6 +659,7 @@ impl World {
     pub fn settle_hit_queue(&mut self, hits: &mut VecDeque<Hit>) -> (Vec<Orphan>, Vec<HitTrigger>) {
         let mut orphans = Vec::new();
         let mut triggers = Vec::new();
+        let mut drained_pools = Vec::new();
         if hits.is_empty() {
             return (orphans, triggers);
         }
@@ -668,13 +669,15 @@ impl World {
             if !self.read_items_at_impact(&mut blow) {
                 continue;
             }
+            self.sync_safety_bubble_pool(blow.target);
             let dealer = self.dealer_of(&blow, &rabblerousers);
             let answered = triggers.len();
-            self.hit_cx(hits, &mut orphans, &mut triggers).settle_hit(
-                blow,
-                dealer,
-                &mut confirmed_attack,
-            );
+            self.hit_cx(hits, &mut orphans, &mut triggers, &mut drained_pools)
+                .settle_hit(blow, dealer, &mut confirmed_attack);
+            if !drained_pools.is_empty() {
+                self.apply_pool_drains(&drained_pools, true);
+                drained_pools.clear();
+            }
             // One it broke meets the blow again without the armor and resistance of its passives.
             if confirmed_attack && blow.riders.backstab_break.is_some() {
                 self.ensure_stats(blow.target);
@@ -682,6 +685,17 @@ impl World {
             self.start_item_waits(&triggers[answered..]);
         }
         (orphans, triggers)
+    }
+
+    /// Dispatches drained [`BarrierPool`](crate::game::BarrierPool) amounts to consumers
+    /// (Bex Howling Mass Shard accumulation and Safety Bubble hit-timer resets).
+    fn apply_pool_drains(&mut self, drained: &[(PoolId, Fixed)], from_hit: bool) {
+        if !self.bex.is_idle() {
+            super::bex::HowlingMassState::record_drained(&mut self.bex.howling_masses, drained);
+        }
+        if from_hit && !self.neutral_items_rt.is_idle() {
+            self.reset_safety_bubble_timers(drained);
+        }
     }
 
     /// Has the items a blow set off wait before the next blow meets them: what an attack took from
@@ -711,6 +725,7 @@ impl World {
         hits: &'a mut VecDeque<Hit>,
         orphans: &'a mut Vec<Orphan>,
         triggers: &'a mut Vec<HitTrigger>,
+        drained_pools: &'a mut Vec<(PoolId, Fixed)>,
     ) -> HitCx<'a> {
         HitCx {
             timed_summons: &self.timed_summons,
@@ -747,9 +762,8 @@ impl World {
             illusion: &self.illusion,
             requiem_line: &mut self.requiem_line,
             neutral_items_rt: &mut self.neutral_items_rt,
+            drained_pools,
             living_armor_blocks: &mut self.treant.living_armor_blocks,
-            bodyguard_barriers: &mut self.marci.barriers,
-            bex_howling_masses: &mut self.bex.howling_masses,
             wtf: self.wtf,
         }
     }
@@ -2068,15 +2082,6 @@ impl HitCx<'_> {
         let hostile = blow
             .source
             .is_none_or(|source| self.team.get(source) != Some(&side));
-        let bubble = self
-            .worn_artifact(blow.target, super::item_runtime::neutral::SAFETY_BUBBLE)
-            .filter(|_| hostile)
-            .map(|def| Bubble {
-                pools: self.neutral_items_rt,
-                def,
-                potency: artifact_potency,
-                tick: self.tick,
-            });
         let holder = self.owner.get(blow.target).copied();
         let guard = MagicGuard {
             artifact_potency,
@@ -2140,12 +2145,11 @@ impl HitCx<'_> {
                 source_is_illusion,
                 target_is_structure,
                 skip_barriers: borrowed || carapace.is_some(),
-                bubble,
+                hostile,
                 frost_shields,
                 frost_shield_count,
             },
-            self.bodyguard_barriers,
-            self.bex_howling_masses,
+            self.drained_pools,
             self.triggers,
         );
         if self.emit_damage_triggers(blow, defended.fire_shield, carapace, defended.outcome) {
@@ -2764,7 +2768,6 @@ impl HitCx<'_> {
             kind,
             team,
             modifiers,
-            bodyguard_barriers,
             ..
         } = self;
         if blow.attack
@@ -2774,17 +2777,20 @@ impl HitCx<'_> {
             && let Some(caster) = blow
                 .source
                 .filter(|&caster| team.get(caster) != Some(&side))
-            && modifiers.get(caster).is_some_and(|mods| {
-                mods.active().any(|modifier| {
-                    modifier.kind.effect_id() == dotaoss_proto::EffectId::MARCI_BODYGUARD_BARRIER
-                        && modifier.source == Some(caster)
+            && let Some(pool_id) = modifiers.get(caster).and_then(|mods| {
+                mods.active().find_map(|modifier| {
+                    (modifier.kind.effect_id() == EffectId::MARCI_BODYGUARD_BARRIER
+                        && modifier.source == Some(caster))
+                    .then(|| modifiers.extra(modifier).barrier_store().pool_id())
+                    .flatten()
                 })
             })
-            && let Some(pool) = bodyguard_barriers
-                .iter_mut()
-                .find(|pool| pool.caster == caster)
         {
-            pool.replenish(applied);
+            let pct = MARCI_BODYGUARD_V
+                .shared_barrier_replenish_amount
+                .first()
+                .int();
+            modifiers.replenish_barrier_pool(pool_id, applied.scale_pct(pct));
         }
         // Record damage taken for end-of-duration burn debuffs (Orchid / Bloodthorn).
         if applied > Fixed::ZERO
@@ -3145,24 +3151,10 @@ struct Defense<'a> {
     target_is_structure: bool,
     /// Whether the blow goes elsewhere before any barrier meets it (Borrowed Time, Spiked Carapace).
     skip_barriers: bool,
-    bubble: Option<Bubble<'a>>,
+    /// Whether the blow originates from a hostile (or sourceless) source.
+    hostile: bool,
     frost_shields: [i32; 5],
     frost_shield_count: usize,
-}
-
-/// The Safety Bubble a blow's target carries.
-struct Bubble<'a> {
-    pools: &'a mut super::item_runtime::neutral::NeutralItemsState,
-    def: &'static ItemDef,
-    potency: i32,
-    tick: u32,
-}
-
-impl Bubble<'_> {
-    /// What it leaves of the damage.
-    fn absorb(self, target: Entity, taken: Damage) -> Damage {
-        World::soak_safety_bubble(self.pools, self.def, self.potency, target, taken, self.tick)
-    }
 }
 
 /// A blow settled up to the health.
@@ -3338,15 +3330,13 @@ fn push_attack_shields(
 
 /// What a blow takes of a target's health before the special defenses, each effect at its
 /// stage ([`Packet::mitigate`]).
-#[allow(clippy::too_many_arguments)]
 fn damage_taken(
     blow: Hit,
     dealer: Dealer,
     stat: &Stats,
     modifiers: &mut crate::game::ModifierTable,
     mut defense: Defense<'_>,
-    bodyguard_barriers: &mut [super::marci::BodyguardBarrier],
-    bex_howling_masses: &mut [super::bex::HowlingMassState],
+    drained: &mut Vec<(PoolId, Fixed)>,
     triggers: &mut Vec<HitTrigger>,
 ) -> Defended {
     if blow.effect == HitEffect::PendulumRepayment {
@@ -3392,7 +3382,8 @@ fn damage_taken(
         || blow
             .flags()
             .intersects(DamageFlags::HPLOSS.union(DamageFlags::IGNORES_BARRIERS));
-    let bubble = defense.bubble.filter(|_| !past_barriers);
+    let has_post_illusion =
+        !past_barriers && modifiers.has_post_illusion_barrier(blow.target, defense.hostile);
     let ignores_incoming = blow.flags().contains(DamageFlags::IGNORE_INCOMING_AMP);
     // The multiple of a blow an illusion takes, which its `damage_taken_bp` has in it.
     let illusion_bp = defense
@@ -3400,8 +3391,13 @@ fn damage_taken(
         .filter(|&bp| bp > 0 && !ignores_incoming)
         .unwrap_or(rules::NOMINAL_BP);
     if !ignores_incoming {
-        // Its bubble absorbs of the blow so multiplied, and what that leaves is so already.
-        let applied_bp = bubble.as_ref().map_or(rules::NOMINAL_BP, |_| illusion_bp);
+        // Post-illusion barriers absorb of the blow so multiplied, and what that leaves is so
+        // already.
+        let applied_bp = if has_post_illusion {
+            illusion_bp
+        } else {
+            rules::NOMINAL_BP
+        };
         effects.push(
             Stage::IncomingPct,
             Step::Scale {
@@ -3418,26 +3414,15 @@ fn damage_taken(
         if past_barriers {
             return Soaked::nothing_of(damage);
         }
-        let left = absorb_barriers(
+        absorb_barriers(
             modifiers,
             damage,
             blow,
-            bodyguard_barriers,
-            bex_howling_masses,
+            defense.hostile,
+            illusion_bp,
+            drained,
             triggers,
-        );
-        let absorbed = damage.subtract(left);
-        let Some(bubble) = bubble else {
-            return Soaked { absorbed, left };
-        };
-        // An illusion's bubble absorbs what the illusion takes (Dota 7.42a, build 7029: of 60 pure
-        // one that takes three times as much loses 3 × 60 - 125 = 55).
-        let due = left.basis_points(illusion_bp);
-        let left = bubble.absorb(blow.target, due);
-        Soaked {
-            absorbed: absorbed.saturating_add(due.subtract(left)),
-            left,
-        }
+        )
     };
     let outcome = packet.mitigate(defender, &effects, meet_barriers);
     let non_illusion = outcome
@@ -3617,87 +3602,41 @@ impl Struck<'_> {
     }
 }
 
-/// Barrier consumption priority tier: typed barriers drain before universal barriers,
-/// preserving modifier application order within each tier.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum BarrierTier {
-    Magical,
-    Physical,
-    All,
-}
-
-const fn barrier_tier(kind: BarrierKind) -> BarrierTier {
-    match kind {
-        BarrierKind::Magical => BarrierTier::Magical,
-        BarrierKind::Physical | BarrierKind::PhysicalAttack => BarrierTier::Physical,
-        BarrierKind::All => BarrierTier::All,
-    }
-}
-
-/// How a shield is spent. Shattering takes points of capacity directly.
-#[derive(Clone, Copy)]
-enum BarrierSpend {
-    Hit {
-        target: Entity,
-        kind: DamageKind,
-        attack: bool,
-        reflected: bool,
-    },
-    Shatter(Entity),
-}
-
-impl BarrierSpend {
-    fn target(self) -> Entity {
-        match self {
-            Self::Hit { target, .. } => target,
-            Self::Shatter(target) => target,
-        }
-    }
-
-    fn accepts_tier(self, tier: BarrierTier) -> bool {
-        match self {
-            Self::Shatter(_) => true,
-            Self::Hit { kind, .. } => matches!(
-                (tier, kind),
-                (BarrierTier::Physical, DamageKind::Physical)
-                    | (BarrierTier::Magical, DamageKind::Magical)
-                    | (BarrierTier::All, _)
-            ),
-        }
-    }
-
-    fn accepts_kind(self, barrier: BarrierKind) -> bool {
-        match self {
-            Self::Shatter(_) => true,
-            Self::Hit { kind, attack, .. } => match (barrier, kind) {
-                (BarrierKind::All, _)
-                | (BarrierKind::Physical, DamageKind::Physical)
-                | (BarrierKind::Magical, DamageKind::Magical) => true,
-                (BarrierKind::PhysicalAttack, DamageKind::Physical) => attack,
-                _ => false,
-            },
-        }
+fn push_barrier_trigger(event: BarrierEvent, triggers: &mut Vec<HitTrigger>) {
+    match event {
+        BarrierEvent::SpentBubble(target) => triggers.push(HitTrigger::SpentBubble(target)),
+        BarrierEvent::BarrierAbsorbed {
+            target,
+            effect,
+            absorbed,
+            reflected,
+            depleted,
+        } => triggers.push(HitTrigger::BarrierAbsorbed {
+            target,
+            effect,
+            absorbed,
+            reflected,
+            depleted,
+        }),
     }
 }
 
 impl World {
     pub fn drain_barriers(&mut self, target: Entity, damage: Damage) {
+        self.sync_safety_bubble_pool(target);
         let mut triggers = Vec::new();
-        let left = if self.modifiers.get(target).is_some() {
-            spend_barriers(
-                &mut self.modifiers,
-                damage,
-                BarrierSpend::Shatter(target),
-                &mut self.marci.barriers,
-                &mut self.bex.howling_masses,
-                &mut triggers,
-            )
-        } else {
-            damage
-        };
+        let mut drained = Vec::new();
+        let _ = self.modifiers.spend_barriers_full(
+            BarrierSpend::Shatter(target),
+            damage,
+            &mut drained,
+            &mut |event| push_barrier_trigger(event, &mut triggers),
+        );
+        if !drained.is_empty() {
+            self.apply_pool_drains(&drained, false);
+        }
         self.apply_hit_triggers(triggers);
         self.consume_depleted_kit_barriers(target);
-        self.neutral_items_rt.drain_safety_bubble(target, left);
     }
 }
 
@@ -3705,205 +3644,22 @@ fn absorb_barriers(
     modifiers: &mut crate::game::ModifierTable,
     taken: Damage,
     blow: Hit,
-    bodyguard: &mut [super::marci::BodyguardBarrier],
-    bex_masses: &mut [super::bex::HowlingMassState],
+    hostile: bool,
+    illusion_bp: i32,
+    drained: &mut Vec<(PoolId, Fixed)>,
     triggers: &mut Vec<HitTrigger>,
-) -> Damage {
+) -> Soaked {
     let spending = BarrierSpend::Hit {
         target: blow.target,
         kind: blow.kind,
         attack: blow.attack,
         reflected: blow.flags().intersects(DamageFlags::REFLECTION),
+        hostile,
+        illusion_bp,
     };
-    spend_barriers(modifiers, taken, spending, bodyguard, bex_masses, triggers)
-}
-
-/// Within each barrier tier, keep application order.
-fn spend_barriers(
-    modifiers: &mut crate::game::ModifierTable,
-    mut taken: Damage,
-    spending: BarrierSpend,
-    bodyguard: &mut [super::marci::BodyguardBarrier],
-    bex_masses: &mut [super::bex::HowlingMassState],
-    triggers: &mut Vec<HitTrigger>,
-) -> Damage {
-    let target = spending.target();
-    if let Some(on_it) = modifiers.get_mut(target) {
-        for tier in [
-            BarrierTier::Magical,
-            BarrierTier::Physical,
-            BarrierTier::All,
-        ] {
-            if spending.accepts_tier(tier) {
-                for held in on_it.iter_mut() {
-                    if taken == Damage::ZERO {
-                        break;
-                    }
-                    if held.ticks_left != Some(0) {
-                        taken = spend_barrier(
-                            held, taken, tier, spending, bodyguard, bex_masses, triggers,
-                        );
-                    }
-                }
-            }
-        }
-    }
-    modifiers.remove_depleted_barriers(target);
-    taken
-}
-
-fn spend_barrier(
-    held: &mut Modifier,
-    taken: Damage,
-    tier: BarrierTier,
-    spending: BarrierSpend,
-    bodyguard: &mut [super::marci::BodyguardBarrier],
-    bex_masses: &mut [super::bex::HowlingMassState],
-    triggers: &mut Vec<HitTrigger>,
-) -> Damage {
-    let target = spending.target();
-    let shatter = matches!(spending, BarrierSpend::Shatter(_));
-    let absorbed = match &mut held.kind {
-        ModifierKind::StatMod {
-            effect: EffectId::MARCI_BODYGUARD_BARRIER,
-            ..
-        } if tier == BarrierTier::All => {
-            super::marci::BodyguardBarrier::absorb(bodyguard, held.source, target, taken)
-        }
-        ModifierKind::StatMod { effect, .. }
-            if tier == BarrierTier::All && super::bex::HowlingMassState::is_barrier(*effect) =>
-        {
-            super::bex::HowlingMassState::absorb(bex_masses, target, taken)
-        }
-        ModifierKind::Spell {
-            ability, amount, ..
-        } if tier == BarrierTier::Magical && super::bubble::is_bubble(*ability) => {
-            let mut remaining = i32::from(*amount);
-            let absorbed = soak_capacity(&mut remaining, &mut held.damage_fraction, taken);
-            if remaining == 0 && *amount != 0 {
-                triggers.push(HitTrigger::SpentBubble(target));
-            }
-            *amount = remaining as u16;
-            absorbed
-        }
-        ModifierKind::ItemBuff {
-            item,
-            index,
-            amount,
-            ..
-        } if shatter || tier != BarrierTier::All => {
-            let kind = match tier {
-                BarrierTier::Magical => DamageKind::Magical,
-                BarrierTier::Physical => DamageKind::Physical,
-                BarrierTier::All => DamageKind::Pure,
-            };
-            absorb_item_barrier(
-                taken,
-                kind,
-                *item,
-                *index,
-                (amount, &mut held.damage_fraction),
-                &mut held.ticks_left,
-            )
-        }
-        ModifierKind::Barrier {
-            effect,
-            kind,
-            remaining,
-            ..
-        } if barrier_tier(*kind) == tier && spending.accepts_kind(*kind) => {
-            let effect = *effect;
-            // A spell's barrier meets whole points alone: what a blow has over them is lost on it,
-            // where an item's barrier lets the fraction through (Dota 7.42a build 7029: 94.9 on a
-            // barrier of 51 leaves 43, 700.2 on a Pipe's 425 leaves 276). One of less than a point
-            // it stops as well and pays for, or any number of them would come to nothing.
-            let spent = *remaining == 0 && held.damage_fraction == 0;
-            let met = if shatter || spent || taken < Damage::whole(1) {
-                taken
-            } else {
-                Damage::whole(taken.floor())
-            };
-            let absorbed = if shatter {
-                soak_capacity(remaining, &mut held.damage_fraction, met)
-            } else {
-                let incoming = if effect == EffectId::FLAME_GUARD {
-                    met.percent(EMBER_SPIRIT_FLAME_GUARD_V.shield_pct_absorb.first().int())
-                } else {
-                    met
-                };
-                absorb_capacity_barrier(
-                    incoming,
-                    effect,
-                    (remaining, &mut held.damage_fraction),
-                    &mut held.ticks_left,
-                )
-            };
-            if let BarrierSpend::Hit { reflected, .. } = spending
-                && absorbed > Damage::ZERO
-            {
-                triggers.push(HitTrigger::BarrierAbsorbed {
-                    target,
-                    effect,
-                    absorbed,
-                    reflected,
-                    depleted: crate::game::depleted_kit_barrier(held),
-                });
-            }
-            return met.subtract(absorbed);
-        }
-        ModifierKind::ItemInvis {
-            magic_barrier_left, ..
-        } if tier == BarrierTier::Magical => {
-            soak_capacity(magic_barrier_left, &mut held.damage_fraction, taken)
-        }
-        ModifierKind::RuneShield { left } | ModifierKind::ConsecratedBarrier { left, .. }
-            if tier == BarrierTier::All =>
-        {
-            soak_capacity(left, &mut held.damage_fraction, taken)
-        }
-        _ => return taken,
-    };
-    taken.subtract(absorbed)
-}
-
-fn absorb_capacity_barrier(
-    taken: Damage,
-    effect: EffectId,
-    (remaining, fraction): (&mut i32, &mut u16),
-    ticks_left: &mut crate::game::OptTicks,
-) -> Damage {
-    let absorbed = soak_capacity(remaining, fraction, taken);
-    if *remaining == 0 && !crate::game::barrier_refills(effect) {
-        *ticks_left = crate::game::OptTicks::some(0);
-    }
-    if effect == EffectId::REFRACTION_ABSORB {
-        taken
-    } else {
-        absorbed
-    }
-}
-
-fn absorb_item_barrier(
-    taken: Damage,
-    kind: DamageKind,
-    item: dotaoss_proto::ItemId,
-    index: u8,
-    (amount, fraction): (&mut i32, &mut u16),
-    ticks_left: &mut crate::game::OptTicks,
-) -> Damage {
-    let Some(template) = item_def(item).and_then(|def| def.modifiers.get(usize::from(index)))
-    else {
-        return Damage::ZERO;
-    };
-    if !template.barrier.is_some_and(|barrier| barrier.kind == kind) {
-        return Damage::ZERO;
-    }
-    let absorbed = soak_capacity(amount, fraction, taken);
-    if *amount == 0 && template.buff == dotaoss_core::Buff::EMPTY && template.ranged_buff.is_none()
-    {
-        *ticks_left = crate::game::OptTicks::some(0);
-    }
-    absorbed
+    modifiers.spend_barriers_full(spending, taken, drained, &mut |event| {
+        push_barrier_trigger(event, triggers)
+    })
 }
 
 /// The magic an attack's critical strike lands on top once the attack landed (Revenant's Brooch's
@@ -4437,6 +4193,8 @@ fn hold(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::soak_capacity;
+    use dotaoss_core::BarrierKind;
 
     #[test]
     fn fractional_damage_reports_round_up_without_rounding_health_loss() {
@@ -4552,15 +4310,18 @@ mod tests {
                 let blow = Hit::spell_damage(None, dotaoss_core::Credit::World, target, 125, kind)
                     .unamplified();
                 let mut triggers = Vec::new();
+                let mut drained = Vec::new();
                 assert_eq!(
                     absorb_barriers(
                         &mut world.modifiers,
                         Damage::whole(125),
                         blow,
-                        &mut [],
-                        &mut [],
-                        &mut triggers
-                    ),
+                        true,
+                        rules::NOMINAL_BP,
+                        &mut drained,
+                        &mut triggers,
+                    )
+                    .left,
                     Damage::ZERO
                 );
                 world.modifiers.assert_payload_accounting();
@@ -4617,15 +4378,18 @@ mod tests {
         )
         .unamplified();
         let mut triggers = Vec::new();
+        let mut drained = Vec::new();
         assert_eq!(
             absorb_barriers(
                 &mut world.modifiers,
                 Damage::whole(60),
                 spell,
-                &mut [],
-                &mut [],
-                &mut triggers
-            ),
+                true,
+                rules::NOMINAL_BP,
+                &mut drained,
+                &mut triggers,
+            )
+            .left,
             Damage::ZERO
         );
         world.modifiers.assert_payload_accounting();
@@ -4655,10 +4419,12 @@ mod tests {
                 &mut world.modifiers,
                 Damage::whole(120),
                 attack,
-                &mut [],
-                &mut [],
-                &mut triggers
-            ),
+                true,
+                rules::NOMINAL_BP,
+                &mut drained,
+                &mut triggers,
+            )
+            .left,
             Damage::ZERO
         );
         world.modifiers.assert_payload_accounting();

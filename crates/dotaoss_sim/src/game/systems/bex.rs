@@ -8,11 +8,11 @@
 //! - D (Scepter): Tendril from Beyond (`bex_tendril` + `bex_tendril_strike`, pip ward slamming highest-Madness line)
 
 use dotaoss_core::heroes::bex::data::{BEX_COSMIC_HORRORS_V as HORRORS, BEX_MADNESS_V as MADNESS};
-use dotaoss_core::{Damage, isqrt64, rules};
+use dotaoss_core::{isqrt64, rules};
 use dotaoss_proto::{AbilityId as Ab, Angle, EffectId as Ef, Fixed, RejectReason, Vec2};
 
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{IdleState, Stats, World};
+use crate::game::{IdleState, PoolId, Stats, World};
 
 pub const MAX_MADNESS: usize = 64;
 pub const MAX_PENDING: usize = 160;
@@ -192,7 +192,7 @@ pub struct HowlingMassState {
     pub transform_ticks: u16,
     pub ticks_left: u16,
     pub chewing_ticks: u16,
-    pub barrier_remaining: Fixed,
+    pub barrier_pool: PoolId,
     pub shard_damage_acc: Fixed,
     pub shard_releases: u16,
     pub shard_release_cd: u16,
@@ -206,23 +206,14 @@ pub struct HowlingMassState {
 }
 
 impl HowlingMassState {
-    pub fn is_barrier(ef: Ef) -> bool {
-        ef == Ef::BEX_HOWLING_MASS
-    }
-
-    /// Soaks damage from Bex's Howling Mass barrier without ending `BEX_HOWLING_MASS` on break.
-    pub fn absorb(masses: &mut [Self], target: Entity, damage: Damage) -> Damage {
-        let Some(m) = masses
-            .iter_mut()
-            .find(|m| m.caster == target && m.barrier_remaining > Fixed::ZERO)
-        else {
-            return Damage::ZERO;
-        };
-        let soaked = damage.min(Damage::fixed(m.barrier_remaining));
-        let lost = soaked.health().raw;
-        m.barrier_remaining.raw = m.barrier_remaining.raw.saturating_sub(lost).max(0);
-        m.shard_damage_acc.raw = m.shard_damage_acc.raw.saturating_add(lost);
-        soaked
+    /// Accumulates Shard retaliation damage from drained barrier pools without reading barrier
+    /// storage directly.
+    pub fn record_drained(masses: &mut [Self], drained: &[(PoolId, Fixed)]) {
+        for &(pool, amount) in drained {
+            if let Some(m) = masses.iter_mut().find(|m| m.barrier_pool == pool) {
+                m.shard_damage_acc.raw = m.shard_damage_acc.raw.saturating_add(amount.raw);
+            }
+        }
     }
 }
 

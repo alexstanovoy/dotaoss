@@ -335,13 +335,13 @@ fn armed_duel(artifact: &str, curio: bool) -> (World, Entity, Entity, ItemId) {
 #[test]
 fn safety_bubble_soaks_a_hit_too_large_to_count_in_hundredths_as_i32() {
     let (mut world, hero, enemy, _) = armed_duel("item_safety_bubble", false);
-    assert!(
-        world
-            .neutral_items_rt
-            .safety_bubbles
-            .iter()
-            .any(|entry| entry.entity == hero && entry.left > Fixed::ZERO)
-    );
+    assert!(world.neutral_items_rt.safety_bubbles.iter().any(|entry| {
+        entry.entity == hero
+            && world
+                .modifiers
+                .barrier_pool(entry.pool)
+                .is_some_and(|pool| pool.remaining > Fixed::ZERO)
+    }));
     world.push_hit(Some(enemy), hero, 30_000_000, DamageKind::Pure, None);
     world.step();
     assert!(!world.alive(hero));

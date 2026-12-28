@@ -3,16 +3,17 @@ use dotaoss_core::heroes::marci::data::{
     MARCI_UNLEASH_V,
 };
 use dotaoss_core::{
-    ModifierKind as Mk, clamp_to_map, isqrt64, move_towards, point_ahead, point_along, rules as r,
+    BarrierKind, ModifierKind as Mk, clamp_to_map, isqrt64, move_towards, point_ahead, point_along,
+    rules as r,
 };
 use dotaoss_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, RelocationCause,
     Target, Vec2,
 };
-use dotaoss_sim::game::systems::marci::{BodyguardBarrier, MAX_MARCI_RECORDS, UnleashState};
+use dotaoss_sim::game::systems::marci::{MAX_MARCI_RECORDS, UnleashState};
 use dotaoss_sim::game::{
-    CastCx, CastResult, CooldownAdjust, Dispel, DispelPower, Entity, Errand, Landed, Landing, Push,
-    PushPhase, RemovalReason, WENT_OFF, World, plain, retain_state,
+    BarrierStore, CastCx, CastResult, CooldownAdjust, Dispel, DispelPower, Entity, Errand, Landed,
+    Landing, Modifier, Push, PushPhase, RemovalReason, WENT_OFF, World, plain, retain_state,
 };
 
 #[dotaoss_derive::kit(MarciKit)]
@@ -210,47 +211,63 @@ impl World {
         WENT_OFF
     }
 
-    fn start_bodyguard_barrier(&mut self, caster: Entity, ally: Entity, lvl: usize, duration: u32) {
-        for index in (0..self.marci.barriers.len()).rev() {
-            if self.marci.barriers[index].caster == caster {
-                self.remove_bodyguard_barrier(index);
+    fn bodyguard_pairs_bearing(&self, entity: Entity) -> Vec<(Entity, [Option<Entity>; 2])> {
+        let mut pairs = Vec::new();
+        for (pool_id, pool) in self.modifiers.barrier_pools_bearing(entity) {
+            let caster = pool.bearers.into_iter().flatten().find_map(|bearer| {
+                self.modifiers.get(bearer)?.active().find_map(|held| {
+                    (held.effect_id() == Ef::MARCI_BODYGUARD_BARRIER
+                        && self.modifiers.extra(held).barrier_store()
+                            == BarrierStore::Pool(pool_id))
+                    .then_some(held.source)
+                    .flatten()
+                })
+            });
+            if let Some(caster) = caster {
+                pairs.push((caster, pool.bearers));
             }
         }
-        if self.marci.barriers.len() == MAX_MARCI_RECORDS {
-            self.remove_bodyguard_barrier(0);
-        }
-        let d = &MARCI_BODYGUARD_V;
-        let capacity = Fixed::from_int(self.lv_int(caster, &d.shared_barrier, lvl));
-        let replenish_pct = self.lv_int(caster, &d.shared_barrier_replenish_amount, lvl);
-        self.marci.barriers.push(BodyguardBarrier {
-            caster,
-            ally,
-            remaining: capacity,
-            capacity,
-            replenish_pct,
-        });
-        for on in [caster, ally] {
-            self.lay_mod(
-                on,
-                Mk::state(Ef::MARCI_BODYGUARD_BARRIER, Default::default()),
-                caster,
-                Ab::MARCI_BODYGUARD,
-                duration,
-            );
-        }
+        pairs
     }
 
-    fn remove_bodyguard_barrier(&mut self, index: usize) {
-        let pool = self.marci.barriers.remove(index);
-        for on in [pool.caster, pool.ally] {
+    fn clear_bodyguard_pair(&mut self, caster: Entity, bearers: [Option<Entity>; 2]) {
+        for on in bearers.into_iter().flatten() {
             self.remove_modifiers_where(on, RemovalReason::Expired, |modifier| {
                 matches!(
                     modifier.kind.effect_id(),
                     Ef::MARCI_BODYGUARDED | Ef::MARCI_BODYGUARD_BARRIER
-                ) && modifier.source == Some(pool.caster)
+                ) && modifier.source == Some(caster)
             });
+            if on != caster {
+                self.ensure_stats(on);
+            }
         }
-        self.ensure_stats(pool.ally);
+    }
+
+    fn start_bodyguard_barrier(&mut self, caster: Entity, ally: Entity, lvl: usize, duration: u32) {
+        for (source, bearers) in self.bodyguard_pairs_bearing(caster) {
+            if source == caster {
+                self.clear_bodyguard_pair(caster, bearers);
+            }
+        }
+        let d = &MARCI_BODYGUARD_V;
+        let capacity = Fixed::from_int(self.lv_int(caster, &d.shared_barrier, lvl));
+        let pool_id = self.modifiers.create_barrier_pool(
+            [Some(caster), Some(ally)],
+            capacity,
+            BarrierKind::All,
+        );
+        for on in [caster, ally] {
+            let barrier = Modifier::from_delta(
+                Mk::state(Ef::MARCI_BODYGUARD_BARRIER, Default::default()),
+                Some(caster),
+                Some(Inflictor::Ability(Ab::MARCI_BODYGUARD)),
+                Some(duration),
+            )
+            .with_barrier_store(BarrierStore::Pool(pool_id));
+            self.put_modifier(on, barrier);
+        }
+        self.modifiers.cleanup_unattached_pool(pool_id);
     }
 
     /// Innate — Special Delivery: instantly summons Marci's living courier to her position,
@@ -376,19 +393,6 @@ impl World {
     #[inline(never)]
     pub fn tick_marci(&mut self) {
         self.tick_marci_unleashes();
-        for index in (0..self.marci.barriers.len()).rev() {
-            let pool = self.marci.barriers[index];
-            if ![pool.caster, pool.ally].into_iter().any(|on| {
-                self.modifiers.get(on).is_some_and(|mods| {
-                    mods.active().any(|modifier| {
-                        modifier.kind.effect_id() == Ef::MARCI_BODYGUARD_BARRIER
-                            && modifier.source == Some(pool.caster)
-                    })
-                })
-            }) {
-                self.marci.barriers.remove(index);
-            }
-        }
     }
 
     pub fn land_marci_motion(&mut self, on: Entity, push: Push, landing: Vec2, data: Landing) {
@@ -623,11 +627,8 @@ impl World {
                 self.interrupt_marci_motion(unit);
             }
         }
-        for index in (0..self.marci.barriers.len()).rev() {
-            let pool = self.marci.barriers[index];
-            if pool.caster == entity || pool.ally == entity {
-                self.remove_bodyguard_barrier(index);
-            }
+        for (caster, bearers) in self.bodyguard_pairs_bearing(entity) {
+            self.clear_bodyguard_pair(caster, bearers);
         }
         self.marci.unleashes.retain(|u| u.unit != entity);
     }

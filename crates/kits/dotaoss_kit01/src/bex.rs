@@ -7,8 +7,9 @@ use dotaoss_core::heroes::bex::{
     BEX_COSMIC_HORROR_LESSER_UNIT, BEX_COSMIC_HORROR_UNIT, BEX_TENDRIL_UNIT, SELF_STRIKE_TICKS,
 };
 use dotaoss_core::{
-    Control, Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, Ms, StatDelta,
-    clamp_to_map, facing_towards, isqrt64, move_towards, point_ahead, rules, turn_towards,
+    BarrierKind, Control, Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, Ms,
+    StatDelta, clamp_to_map, facing_towards, isqrt64, move_towards, point_ahead, rules,
+    turn_towards,
 };
 use dotaoss_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, RelocationCause,
@@ -24,8 +25,8 @@ use dotaoss_sim::game::systems::bex::{
 };
 use dotaoss_sim::game::systems::cadence::{beats, period_of_ms};
 use dotaoss_sim::game::{
-    CastCx, CastResult, Hit, Landed, Modifier, ModifierExtra, PushKind, RemovalReason, StatBonus,
-    Stats, UnitOrder, WENT_OFF, World, push_bounded, wire_id,
+    BarrierStore, CastCx, CastResult, Hit, Landed, Modifier, ModifierExtra, PushKind,
+    RemovalReason, StatBonus, Stats, UnitOrder, WENT_OFF, World, push_bounded, wire_id,
 };
 
 #[dotaoss_derive::kit(BexKit)]
@@ -677,6 +678,12 @@ impl World {
             Ef::BEX_HOWLING_MASS_TRANSFORM,
             Some(u32::from(xf)),
         );
+        self.remove_effect(c, RemovalReason::Replaced, Ef::BEX_HOWLING_MASS);
+        let barrier_pool = self.modifiers.create_barrier_pool(
+            [Some(c), None],
+            Fixed::from_int(shield),
+            BarrierKind::All,
+        );
         let m_mod = Modifier::from_delta(
             Mk::stat_mod(Ef::BEX_HOWLING_MASS, stat.delta, ModFlags::NONE),
             Some(c),
@@ -685,11 +692,11 @@ impl World {
         )
         .with_extra(ModifierExtra {
             slow_resist_bp: i16::try_from(stat.slow_resist_bp).unwrap_or(0),
-            barrier_maximum: shield,
             ..Default::default()
-        });
-        self.remove_effect(c, RemovalReason::Replaced, Ef::BEX_HOWLING_MASS);
+        })
+        .with_barrier_store(BarrierStore::Pool(barrier_pool));
         self.put_modifier(c, m_mod);
+        self.modifiers.cleanup_unattached_pool(barrier_pool);
         if self.lv_int(c, &MASS.horror_release_threshold, lvl) > 0 {
             self.put_tag(
                 c,
@@ -709,7 +716,7 @@ impl World {
                 transform_ticks: xf,
                 ticks_left: total,
                 chewing_ticks: 0,
-                barrier_remaining: Fixed::from_int(shield),
+                barrier_pool,
                 shard_damage_acc: Fixed::ZERO,
                 shard_releases: 0,
                 shard_release_cd: 0,
@@ -799,11 +806,16 @@ impl World {
     }
 
     fn extend_howling_mass(&mut self, c: Entity, extra: u16, bonus_barrier: i32) {
+        let mut pool = None;
         if let Some(m) = self.bex.howling_masses.iter_mut().find(|m| m.caster == c) {
             m.ticks_left = m.ticks_left.saturating_add(extra);
             if bonus_barrier > 0 {
-                m.barrier_remaining += Fixed::from_int(bonus_barrier);
+                pool = Some(m.barrier_pool);
             }
+        }
+        if let Some(pool_id) = pool {
+            self.modifiers
+                .add_barrier_pool(pool_id, Fixed::from_int(bonus_barrier));
         }
         if let Some(mods) = self.modifiers.get_mut(c) {
             for h in mods.iter_mut() {

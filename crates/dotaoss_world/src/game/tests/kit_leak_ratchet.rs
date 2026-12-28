@@ -29,7 +29,7 @@ const CEILINGS: [(&str, usize, usize); 29] = [
     ("systems/cast_admission.rs", 19, 0),
     ("systems/cast_resolve.rs", 4, 0),
     ("systems/cast_settle.rs", 4, 0),
-    ("systems/hitting.rs", 18, 23),
+    ("systems/hitting.rs", 18, 20),
     ("systems/modifiers/duration.rs", 0, 0),
     ("systems/modifiers/flags.rs", 0, 1),
     ("systems/modifiers/mod.rs", 8, 45),

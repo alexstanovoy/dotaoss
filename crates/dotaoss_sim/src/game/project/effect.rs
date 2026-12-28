@@ -1,7 +1,7 @@
-//! Effect, modifier, and damage-barrier projection.
+//! Effect and modifier projection.
 
 use dotaoss_core::{ModifierKind, effect_def};
-use dotaoss_proto::{BarrierView, CooldownView, EffectView, StatusFlags, Team, Ticks};
+use dotaoss_proto::{CooldownView, EffectView, StatusFlags, Team, Ticks};
 
 use super::wire_id;
 use crate::game::{Entity, World};
@@ -11,15 +11,8 @@ impl World {
     /// hides, each with who put it on, while the viewer's units carry that
     /// one, and with what. One a Break disables shows a count of zero, as
     /// Dota's HUD shows a broken aura's icon.
-    pub fn effects_on(
-        &self,
-        viewer: Option<Team>,
-        entity: Entity,
-        effects: &mut Vec<EffectView>,
-        barriers: &mut Vec<dotaoss_proto::BarrierView>,
-    ) {
+    pub fn effects_on(&self, viewer: Option<Team>, entity: Entity, effects: &mut Vec<EffectView>) {
         effects.clear();
-        barriers.clear();
         let spell_immune = self
             .stats
             .get(entity)
@@ -61,7 +54,6 @@ impl World {
                 0x8000_0000 | u32::from(id.0)
             };
             let mut effect = self.project_effect(viewer, held, id, raw_key, debuff_immune);
-            barriers.extend(self.barrier_of(entity, held));
             let count = match held.kind {
                 dotaoss_core::ModifierKind::BoneChill { stacks, .. } => Some(u32::from(stacks)),
                 kind => Self::decay_counter_strength(kind, self.modifiers.delta(held)),
@@ -111,37 +103,6 @@ impl World {
             });
         }
         assert!(effects.len() <= dotaoss_core::rules::MAX_EFFECTS_PER_UNIT);
-        let room = barriers.len() < dotaoss_proto::limits::MAX_BARRIERS_PER_UNIT;
-        if room && (viewer.is_none() || self.own_to(viewer, entity)) {
-            barriers.extend(self.safety_bubble_barrier(entity));
-        }
-        assert!(barriers.len() <= dotaoss_proto::limits::MAX_BARRIERS_PER_UNIT);
-    }
-
-    /// The damage barrier `held` is on `entity`, told with the effect that shows it: a barrier
-    /// is told to exactly the sides the effect behind it is, with the figures of its `stacks`.
-    /// Nothing while it is spent.
-    fn barrier_of(&self, entity: Entity, held: &crate::game::Modifier) -> Option<BarrierView> {
-        let (kind, remaining, maximum) = match self.shared_barrier_of(entity, held) {
-            Some((remaining, maximum)) => (dotaoss_core::BarrierKind::All, remaining, maximum),
-            None => {
-                let (kind, remaining) = held.barrier()?;
-                (kind, remaining, self.modifiers.extra(held).barrier_maximum)
-            }
-        };
-        (remaining > 0).then(|| BarrierView {
-            kind: match kind {
-                dotaoss_core::BarrierKind::Physical | dotaoss_core::BarrierKind::PhysicalAttack => {
-                    dotaoss_proto::BarrierKind::Physical
-                }
-                dotaoss_core::BarrierKind::Magical => dotaoss_proto::BarrierKind::Magical,
-                dotaoss_core::BarrierKind::All => dotaoss_proto::BarrierKind::All,
-            },
-            remaining: remaining as u32,
-            maximum: maximum.max(remaining) as u32,
-            effect: Some(held.effect_id()),
-            inflictor: held.inflictor,
-        })
     }
 
     pub fn project_effect(

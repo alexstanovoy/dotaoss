@@ -565,7 +565,8 @@ impl World {
             own.panel = self.stat_panel_shown(entity, stats);
             own.courier = is_courier.then(|| self.courier_view_shown(entity));
         }
-        self.effects_on(viewer, entity, &mut view.effects, &mut view.barriers);
+        self.effects_on(viewer, entity, &mut view.effects);
+        self.project_barriers(viewer, entity, &mut view.barriers);
         view.is_illusion = dotaoss_core::disclosure::shown_illusion(&view.effects);
         if !own_side && self.wears_illusion(entity) {
             dotaoss_core::disclosure::redact_illusion_timer(&mut view.effects);
@@ -591,6 +592,35 @@ impl World {
         view.objective_ready = self.project_objective_ready(entity);
         view.set_deny(self.project_deny_eligibility(entity, own_side, deny_buf, scratch));
         Some((view, castability))
+    }
+
+    fn project_barriers(
+        &self,
+        viewer: Option<Team>,
+        entity: Entity,
+        barriers: &mut Vec<dotaoss_proto::BarrierView>,
+    ) {
+        barriers.clear();
+        for barrier in self.modifiers.barriers(entity) {
+            let shown = match barrier.effect {
+                Some(id) => !dotaoss_core::effect_def(id).is_some_and(|def| {
+                    def.hidden
+                        || viewer.is_some_and(|team| {
+                            !def.audience
+                                .includes(team, self.team.get(entity).copied(), || None)
+                                && !dotaoss_core::disclosure::public_illusion_effect(
+                                    id,
+                                    barrier.inflictor,
+                                )
+                        })
+                }),
+                None => viewer.is_none() || self.own_to(viewer, entity),
+            };
+            if shown && barriers.len() < dotaoss_proto::limits::MAX_BARRIERS_PER_UNIT {
+                barriers.push(barrier);
+            }
+        }
+        assert!(barriers.len() <= dotaoss_proto::limits::MAX_BARRIERS_PER_UNIT);
     }
 
     fn project_objective_ready(&self, entity: Entity) -> Option<dotaoss_proto::ObjectiveReadiness> {

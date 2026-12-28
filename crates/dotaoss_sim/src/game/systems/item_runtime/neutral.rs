@@ -3,8 +3,8 @@
 //! Uses shared push, projectile, modifier, hit, and illusion primitives.
 
 use dotaoss_core::{
-    Control, ItemDef, ItemPotency, Laying, ModifierKind, NeutralActive, NeutralAttack, NeutralCast,
-    NeutralPassive, UseSpec, clamp_to_map, item_def, point_ahead, rules, ticks_of_ms,
+    BarrierKind, Control, ItemDef, ItemPotency, Laying, ModifierKind, NeutralActive, NeutralAttack,
+    NeutralCast, NeutralPassive, UseSpec, clamp_to_map, item_def, point_ahead, rules, ticks_of_ms,
 };
 use dotaoss_proto::{
     Angle, DamageKind, EffectId, Fixed, Inflictor, ItemId, SlotId, Target, Team, UnitKind, Vec2,
@@ -15,7 +15,7 @@ use crate::engine::{Fnv, Specimen, StateHash, state_hash};
 use crate::game::specialist::AttackPrd;
 use crate::game::{
     AreaQuery, Dispel, DispelPower, Entity, GoldPool, Hit, IdleState, ItemStack, Landed, Modifier,
-    Pierce, Purpose, Radius, RemovalReason, Tree, World, wire_id,
+    Pierce, PoolId, Purpose, Radius, RemovalReason, Tree, World, wire_id,
 };
 
 use crate::game::systems::hitting::DamageSourceClass;
@@ -97,10 +97,11 @@ macro_rules! neutral_row {
 }
 
 neutral_row! {
-    /// Passive recharging barrier for Safety Bubble.
+    /// Recharge timer link for Safety Bubble's [`BarrierPool`](crate::game::BarrierPool) in
+    /// [`ModifierTable`](crate::game::ModifierTable).
     pub struct SafetyBubbleState {
         pub entity: Entity,
-        pub left: Fixed,
+        pub pool: PoolId,
         pub restore_at: u32,
     }
 
@@ -335,36 +336,8 @@ impl NeutralItemsState {
         true
     }
 
-    fn ensure_safety_bubble(
-        &mut self,
-        entity: Entity,
-        shield: Fixed,
-        now: u32,
-    ) -> &mut SafetyBubbleState {
-        let index = self
-            .safety_bubbles
-            .iter()
-            .position(|b| b.entity == entity)
-            .unwrap_or_else(|| {
-                let index = self.safety_bubbles.len();
-                self.safety_bubbles.push(SafetyBubbleState {
-                    entity,
-                    left: shield,
-                    restore_at: now,
-                });
-                index
-            });
-        &mut self.safety_bubbles[index]
-    }
-
     fn safety_bubble_mut(&mut self, entity: Entity) -> Option<&mut SafetyBubbleState> {
         self.safety_bubbles.iter_mut().find(|b| b.entity == entity)
-    }
-
-    pub fn drain_safety_bubble(&mut self, target: Entity, amount: dotaoss_core::Damage) {
-        if let Some(bubble) = self.safety_bubble_mut(target) {
-            bubble.left -= amount.health().min(bubble.left);
-        }
     }
 
     /// Registers or refreshes Block of Cheese Savory Shield's idle-recharge entry.
@@ -429,8 +402,16 @@ impl World {
         slot: Option<SlotId>,
         keep_persistent: bool,
     ) {
+        let modifiers = &mut self.modifiers;
         let rt = &mut self.neutral_items_rt;
-        rt.safety_bubbles.retain(|b| b.entity != entity);
+        rt.safety_bubbles.retain(|b| {
+            if b.entity == entity {
+                modifiers.remove_barrier_pool(b.pool);
+                false
+            } else {
+                true
+            }
+        });
         rt.spellslingers.retain(|s| s.entity != entity);
         rt.pendulums.retain(|p| p.entity != entity);
         rt.rattlecages.retain(|r| r.entity != entity);
@@ -1381,27 +1362,101 @@ impl World {
         )
     }
 
-    /// What a carrier's Safety Bubble soaks still and when full, as the all-damage barrier it
-    /// is. It rides on the artifact and no effect shows it, so it is told to its own side alone.
-    pub fn safety_bubble_barrier(&self, carrier: Entity) -> Option<dotaoss_proto::BarrierView> {
-        let def = item_def(SAFETY_BUBBLE)?;
-        self.neutral_artifact(carrier)
-            .filter(|artifact| artifact.id == SAFETY_BUBBLE)?;
-        let bubble = self
+    /// Ensures `carrier`'s Safety Bubble barrier pool exists in [`ModifierTable`] with updated
+    /// capacity, returning its `(PoolId, restore_at)`.
+    fn ensure_safety_bubble_pool(
+        &mut self,
+        carrier: Entity,
+        cap: Fixed,
+        now: u32,
+    ) -> (PoolId, u32) {
+        if let Some(index) = self
             .neutral_items_rt
             .safety_bubbles
             .iter()
-            .find(|bubble| bubble.entity == carrier)?;
-        let remaining = dotaoss_core::Damage::fixed(bubble.left).ceil();
-        let capacity =
-            dotaoss_core::Damage::fixed(self.safety_bubble_capacity(carrier, def)).ceil();
-        (remaining > 0).then(|| dotaoss_proto::BarrierView {
-            kind: dotaoss_proto::BarrierKind::All,
-            remaining: remaining as u32,
-            maximum: capacity.max(remaining) as u32,
-            effect: None,
-            inflictor: Some(dotaoss_proto::Inflictor::Item(SAFETY_BUBBLE)),
-        })
+            .position(|entry| entry.entity == carrier)
+        {
+            let existing = self.neutral_items_rt.safety_bubbles[index];
+            if self.modifiers.barrier_pool(existing.pool).is_some() {
+                self.modifiers.set_barrier_pool_capacity(existing.pool, cap);
+                return (existing.pool, existing.restore_at);
+            }
+            let pool = self.modifiers.create_standalone_barrier_pool(
+                carrier,
+                cap,
+                BarrierKind::All,
+                Inflictor::Item(SAFETY_BUBBLE),
+                true,
+                true,
+            );
+            self.neutral_items_rt.safety_bubbles[index].pool = pool;
+            return (pool, existing.restore_at);
+        }
+        let pool = self.modifiers.create_standalone_barrier_pool(
+            carrier,
+            cap,
+            BarrierKind::All,
+            Inflictor::Item(SAFETY_BUBBLE),
+            true,
+            true,
+        );
+        self.neutral_items_rt
+            .safety_bubbles
+            .push(SafetyBubbleState {
+                entity: carrier,
+                pool,
+                restore_at: now,
+            });
+        (pool, now)
+    }
+
+    fn remove_safety_bubble_pool(&mut self, entity: Entity) {
+        let modifiers = &mut self.modifiers;
+        self.neutral_items_rt.safety_bubbles.retain(|b| {
+            if b.entity == entity {
+                modifiers.remove_barrier_pool(b.pool);
+                false
+            } else {
+                true
+            }
+        });
+    }
+
+    /// Synchronizes `entity`'s Safety Bubble standalone [`BarrierPool`](crate::game::BarrierPool)
+    /// with its equipped neutral artifact before damage resolution or barrier shatter.
+    pub fn sync_safety_bubble_pool(&mut self, entity: Entity) {
+        let equipped = self
+            .inventory
+            .get(entity)
+            .and_then(|bag| bag.neutral)
+            .filter(|slot| slot.artifact.id == SAFETY_BUBBLE)
+            .and_then(|_| item_def(SAFETY_BUBBLE));
+        if let Some(def) = equipped {
+            let cap = self.safety_bubble_capacity(entity, def);
+            self.ensure_safety_bubble_pool(entity, cap, self.tick);
+        } else if !self.neutral_items_rt.is_idle() {
+            self.remove_safety_bubble_pool(entity);
+        }
+    }
+
+    /// Resets Safety Bubble's recharge timer for any Safety Bubble pool that absorbed damage on
+    /// a hostile hit.
+    pub fn reset_safety_bubble_timers(&mut self, drained: &[(PoolId, Fixed)]) {
+        let Some(def) = item_def(SAFETY_BUBBLE) else {
+            return;
+        };
+        let next = self.tick + def.value_ticks("restore_time").max(1);
+        for &(pool, amount) in drained {
+            if amount > Fixed::ZERO
+                && let Some(entry) = self
+                    .neutral_items_rt
+                    .safety_bubbles
+                    .iter_mut()
+                    .find(|entry| entry.pool == pool)
+            {
+                entry.restore_at = next;
+            }
+        }
     }
 
     /// Unified idle-recharging barriers: Safety Bubble (instant refill after `restore_time`)
@@ -1415,21 +1470,29 @@ impl World {
                     .is_some_and(|i| i.id == SAFETY_BUBBLE)
                 {
                     let cap = self.safety_bubble_capacity(carrier, def);
-                    let entry = self
-                        .neutral_items_rt
-                        .ensure_safety_bubble(carrier, cap, now);
-                    if entry.left < cap && now >= entry.restore_at {
-                        entry.left = cap;
+                    let (pool_id, restore_at) = self.ensure_safety_bubble_pool(carrier, cap, now);
+                    if self
+                        .modifiers
+                        .barrier_pool(pool_id)
+                        .is_some_and(|pool| pool.remaining < cap)
+                        && now >= restore_at
+                    {
+                        self.modifiers.refill_barrier_pool(pool_id, cap);
                     }
                 }
             }
             let inv = &self.inventory;
+            let modifiers = &mut self.modifiers;
             self.neutral_items_rt.safety_bubbles.retain(|b| {
-                carriers.contains(&b.entity)
+                let keep = carriers.contains(&b.entity)
                     && inv
                         .get(b.entity)
                         .and_then(|g| g.neutral)
-                        .is_some_and(|n| n.artifact.id == SAFETY_BUBBLE)
+                        .is_some_and(|n| n.artifact.id == SAFETY_BUBBLE);
+                if !keep {
+                    modifiers.remove_barrier_pool(b.pool);
+                }
+                keep
             });
         }
         if !self.neutral_items_rt.cheese_barriers.is_empty()
@@ -2371,27 +2434,6 @@ impl World {
     /// hit pipeline (`HitCx::health_damage`) asks the same.
     fn enemy_damage(&self, source: Option<Entity>, target: Entity) -> bool {
         source.is_none_or(|source| self.team.get(source) != self.team.get(target))
-    }
-
-    /// What an enemy's blow is left with past the target's Safety Bubble, the last of its barriers.
-    pub fn soak_safety_bubble(
-        rt: &mut NeutralItemsState,
-        def: &ItemDef,
-        potency: i32,
-        target: Entity,
-        damage: dotaoss_core::Damage,
-        tick: u32,
-    ) -> dotaoss_core::Damage {
-        if damage == dotaoss_core::Damage::ZERO {
-            return damage;
-        }
-        let shield = def.value_int("shield").max(0) * BUBBLE_SCALE;
-        let unarmed = Fixed::from_ratio(def.curio_value("shield", shield, potency), BUBBLE_SCALE);
-        let entry = rt.ensure_safety_bubble(target, unarmed, tick);
-        let soak = damage.min(dotaoss_core::Damage::fixed(entry.left));
-        entry.left -= soak.health();
-        entry.restore_at = tick + def.value_ticks("restore_time").max(1);
-        damage.subtract(soak)
     }
 
     /// What a carrier of Prophet's Pendulum takes now of the damage it is due: the rest comes off
