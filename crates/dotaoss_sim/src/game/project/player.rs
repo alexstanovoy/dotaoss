@@ -246,30 +246,46 @@ impl World {
         }
     }
 
-    /// Talents of allied seats and those the viewer's players order, including fallen heroes, or
-    /// all seats in a full view.
+    /// Talents of allied seats and those the viewer's players order (including fallen heroes),
+    /// learned talents of visibly identified opposing heroes (without private learnability flags),
+    /// or all seats in a full view.
     pub fn project_talents(&self, viewer: Option<Team>) -> impl Iterator<Item = TalentView> + '_ {
         self.seats.iter().filter_map(move |seat| {
-            if viewer.is_some_and(|team| team != seat.team && !self.seat_driven_from(team, seat)) {
-                return None;
-            }
             let source = seat.unit?;
+            let own = viewer
+                .is_none_or(|team| team == seat.team || self.seat_driven_from(team, seat));
+            if !own {
+                let visible = viewer.is_some_and(|team| {
+                    dotaoss_core::disclosure::enemy_seat_hero_visible(
+                        self.shows(team, source) && !self.mischief_disguises(viewer, source),
+                        self.shows_same_side_illusion(team, source),
+                    )
+                });
+                if !visible {
+                    return None;
+                }
+            }
             let book = self.abilities.get(source)?;
             if !book.has_tree() {
                 return None;
             }
-            let learnable = (0..TalentSlot::COUNT)
-                .filter_map(TalentSlot::new)
-                .filter(|slot| self.can_learn_talent(source, *slot))
-                .fold(Talents::default(), |acc, slot| {
-                    acc.with(slot).unwrap_or(acc)
-                });
+            let (may_learn, may_learn_attribute_bonus) = if own {
+                let learnable = (0..TalentSlot::COUNT)
+                    .filter_map(TalentSlot::new)
+                    .filter(|slot| self.can_learn_talent(source, *slot))
+                    .fold(Talents::default(), |acc, slot| {
+                        acc.with(slot).unwrap_or(acc)
+                    });
+                (Some(learnable), Some(self.can_learn_attribute_bonus(source)))
+            } else {
+                (None, None)
+            };
             Some(TalentView {
                 slot: seat.slot,
                 learned: book.talents,
                 attribute_bonus: book.attribute_bonus,
-                may_learn: Some(learnable),
-                may_learn_attribute_bonus: Some(self.can_learn_attribute_bonus(source)),
+                may_learn,
+                may_learn_attribute_bonus,
             })
         })
     }

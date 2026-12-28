@@ -1147,7 +1147,22 @@ pub(super) fn project_view_inner_into(
         }
     }
 
-    v.talents.retain(|t| team_slots.contains(&t.slot));
+    v.talents.retain_mut(|t| {
+        if team_slots.contains(&t.slot) {
+            return true;
+        }
+        let visible_enemy = v
+            .players
+            .iter()
+            .any(|pl| pl.slot == t.slot && pl.unit.is_some());
+        if visible_enemy {
+            t.may_learn = None;
+            t.may_learn_attribute_bonus = None;
+            true
+        } else {
+            false
+        }
+    });
 
     if !has_prognosticate {
         v.predicted_power_rune = None;

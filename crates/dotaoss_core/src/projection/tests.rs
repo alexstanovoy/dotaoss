@@ -4945,3 +4945,99 @@ fn fatal_tick_damage_and_attack_on_visible_enemy_are_preserved_while_fogged_stay
         EventKind::Damaged { target, amount: 120, .. } if target == seen_alias
     ));
 }
+
+#[test]
+fn project_view_for_team_exposes_visible_enemy_learned_talents_without_learnability() {
+    let own_id = EntityId::new(1, 1);
+    let visible_foe_id = EntityId::new(2, 1);
+    let fogged_foe_id = EntityId::new(3, 1);
+    let mut own = test_hero(
+        own_id,
+        Team::Radiant,
+        SlotId::of::<0>(),
+        HeroId::PUDGE,
+        SeenBy {
+            radiant: true,
+            dire: true,
+        },
+    );
+    own.effects.clear();
+    let mut visible_foe = test_hero(
+        visible_foe_id,
+        Team::Dire,
+        SlotId::of::<5>(),
+        HeroId::LINA,
+        SeenBy {
+            radiant: true,
+            dire: true,
+        },
+    );
+    visible_foe.effects.clear();
+    let mut fogged_foe = test_hero(
+        fogged_foe_id,
+        Team::Dire,
+        SlotId::of::<6>(),
+        HeroId::SLARK,
+        SeenBy {
+            radiant: false,
+            dire: true,
+        },
+    );
+    fogged_foe.effects.clear();
+
+    let raw = WorldView {
+        tick: Tick::new(20),
+        viewer: None,
+        units: vec![own, visible_foe, fogged_foe],
+        players: vec![
+            test_player(SlotId::of::<0>(), Team::Radiant, HeroId::PUDGE, own_id),
+            test_player(SlotId::of::<5>(), Team::Dire, HeroId::LINA, visible_foe_id),
+            test_player(SlotId::of::<6>(), Team::Dire, HeroId::SLARK, fogged_foe_id),
+        ],
+        talents: vec![
+            TalentView {
+                slot: SlotId::of::<0>(),
+                learned: Talents { bits: 0b0001 },
+                attribute_bonus: 1,
+                may_learn: Some(Talents { bits: 0b0100 }),
+                may_learn_attribute_bonus: Some(true),
+            },
+            TalentView {
+                slot: SlotId::of::<5>(),
+                learned: Talents { bits: 0b1010 },
+                attribute_bonus: 2,
+                may_learn: Some(Talents { bits: 0b0001 }),
+                may_learn_attribute_bonus: Some(true),
+            },
+            TalentView {
+                slot: SlotId::of::<6>(),
+                learned: Talents { bits: 0b0010 },
+                attribute_bonus: 0,
+                may_learn: Some(Talents { bits: 0b0001 }),
+                may_learn_attribute_bonus: Some(false),
+            },
+        ],
+        ..Default::default()
+    };
+
+    let rad = project_view_for_team(&raw, Team::Radiant, None);
+    assert_eq!(
+        rad.talents,
+        vec![
+            TalentView {
+                slot: SlotId::of::<0>(),
+                learned: Talents { bits: 0b0001 },
+                attribute_bonus: 1,
+                may_learn: Some(Talents { bits: 0b0100 }),
+                may_learn_attribute_bonus: Some(true),
+            },
+            TalentView {
+                slot: SlotId::of::<5>(),
+                learned: Talents { bits: 0b1010 },
+                attribute_bonus: 2,
+                may_learn: None,
+                may_learn_attribute_bonus: None,
+            },
+        ]
+    );
+}

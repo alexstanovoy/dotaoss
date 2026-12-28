@@ -2545,3 +2545,79 @@ fn later_facts_are_told_to_someone() {
     assert_eq!(dire_aoe[0].3, 0);
     s.assert_all_replay_parity_since(mark_aoe);
 }
+
+#[test]
+fn enemy_learned_talents_visible_while_private_details_and_fog_hidden() {
+    let (mut s, [rad, dire]) = TestServer::arena([
+        Seat::rad(HeroId::AXE).level(18),
+        Seat::dire(HeroId::PUDGE)
+            .east(350)
+            .level(20)
+            .talent(TalentSlot::of::<0>())
+            .talent(TalentSlot::of::<3>()),
+    ])
+    .day()
+    .with_fog()
+    .with_replay_parity()
+    .passive()
+    .build();
+    let mark = s.checkpoint();
+    s.advance(200.ms());
+    assert!(s.can_see(rad, dire), "Dire Pudge must be visible to Radiant");
+
+    let dire_slot = s.view_of(dire).seat_player(dire).expect("Dire seat").slot;
+
+    // Own side sees learned talents AND private learnability flags (unspent points at L20).
+    let own_row = s
+        .view_of(dire)
+        .as_view()
+        .talents
+        .iter()
+        .find(|row| row.slot == dire_slot)
+        .copied()
+        .expect("Dire sees own TalentView");
+    assert!(own_row.learned.has(TalentSlot::of::<0>()));
+    assert!(own_row.learned.has(TalentSlot::of::<3>()));
+    assert!(
+        own_row.may_learn.is_some_and(|open| open.bits != 0),
+        "Control: L20 Pudge with unspent skill points has learnable talents: {own_row:?}"
+    );
+    assert_eq!(own_row.may_learn_attribute_bonus, Some(true));
+
+    // Enemy sees learned talents while private learnability flags remain withheld.
+    let enemy_row = s
+        .view_of(rad)
+        .as_view()
+        .talents
+        .iter()
+        .find(|row| row.slot == dire_slot)
+        .copied()
+        .expect("Radiant sees visible Dire Pudge's learned talents");
+    assert_eq!(enemy_row.learned, own_row.learned);
+    assert_eq!(enemy_row.attribute_bonus, own_row.attribute_bonus);
+    assert_eq!(enemy_row.may_learn, None);
+    assert_eq!(enemy_row.may_learn_attribute_bonus, None);
+
+    // Move Dire Pudge into fog and learn a third talent: row is withheld from Radiant.
+    s.hero(dire).at(FAR_FOG).talent(TalentSlot::of::<4>());
+    s.advance(200.ms());
+    assert!(!s.can_see(rad, dire), "Dire Pudge must be hidden in fog");
+    assert!(
+        !s.view_of(rad)
+            .as_view()
+            .talents
+            .iter()
+            .any(|row| row.slot == dire_slot),
+        "Fogged enemy's talents must be withheld"
+    );
+    assert!(
+        s.view_of(dire)
+            .as_view()
+            .talents
+            .iter()
+            .find(|row| row.slot == dire_slot)
+            .is_some_and(|row| row.learned.has(TalentSlot::of::<4>())),
+        "Dire still sees its own newly learned talent in fog"
+    );
+    s.assert_all_replay_parity_since(mark);
+}

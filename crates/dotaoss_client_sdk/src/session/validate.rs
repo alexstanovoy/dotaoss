@@ -225,8 +225,13 @@ fn withheld(
             glyph.team != team && (glyph.ready_after.is_some() || glyph.charges.is_some())
         })
         || view.talents.iter().any(|talents| {
-            view.player(talents.slot)
-                .is_none_or(|player| player.team != team && !driven(talents.slot))
+            view.player(talents.slot).is_none_or(|player| {
+                player.team != team
+                    && !driven(talents.slot)
+                    && (player.unit.is_none()
+                        || talents.may_learn.is_some()
+                        || talents.may_learn_attribute_bonus.is_some())
+            })
         })
         || view
             .units
@@ -1968,7 +1973,7 @@ mod leak_tests {
         let expected = Err(SessionError::Stream(
             "a side's view tells what the other side keeps to itself",
         ));
-        let cases: [LeakCase; 10] = [
+        let cases: [LeakCase; 11] = [
             ("enemy.order_delays", |v| {
                 v.order_delays.push(OrderDelayView {
                     slot: SlotId::of::<1>(),
@@ -2027,6 +2032,10 @@ mod leak_tests {
                     charges: None,
                 })
             }),
+            ("enemy.talents.fogged", |v| {
+                v.players[1].unit = None;
+                v.talents.push(enemy_talent(None, None));
+            }),
             ("enemy.talents.may_learn", |v| {
                 v.talents
                     .push(enemy_talent(Some(Talents { bits: 1 }), None))
@@ -2035,6 +2044,14 @@ mod leak_tests {
                 v.talents.push(enemy_talent(None, Some(true)))
             }),
         ];
+        // Control: visible opposing hero's learned talents without `may_learn*` are valid.
+        let mut with_enemy_learned = clean.clone();
+        with_enemy_learned.talents.push(TalentView {
+            learned: Talents { bits: 0b101 },
+            attribute_bonus: 2,
+            ..enemy_talent(None, None)
+        });
+        assert_eq!(validate_snapshot(&with_enemy_learned), Ok(()));
         for (label, mutate) in cases {
             let mut bad = clean.clone();
             mutate(&mut bad);

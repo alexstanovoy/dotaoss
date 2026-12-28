@@ -237,7 +237,10 @@
 //! Ability rank, mana cost, cast range, cooldown and autocast state are private. Public
 //! toggles and bottled rune kinds remain visible. Bottle timers, neutral artifact runtime,
 //! view radii, control permissions and the flying vision and true-sight immunity flags are
-//! private. A side sees only its own talent trees, reliable gold, fallen kits, the
+//! private. A visible, unmasked enemy hero shows its learned talents and attribute bonus in
+//! [`WorldView::talents`](crate::WorldView::talents) without `may_learn` or
+//! `may_learn_attribute_bonus` (fogged, fallen, disguised, and illusion-masked enemies omit
+//! talent rows). A side sees only its own open talent learnability, reliable gold, fallen kits, the
 //! [`ItemView::sell_price`](crate::ItemView::sell_price) of the items its heroes carry (death
 //! time and death gold loss are derived client-side via `dotaoss_core::death_time` and
 //! `dotaoss_core::player_death_cost`),
