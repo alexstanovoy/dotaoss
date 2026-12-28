@@ -157,7 +157,9 @@ impl Planner {
         }
     }
 
-    /// Number of A* searches run by this planner since it was created.
+    /// Current `u32` search epoch divided by its step (`EPOCH_STEP`), matching the number of A*
+    /// searches run by this planner until the 29-bit epoch counter wraps back to `1` (after
+    /// ~537 million searches).
     pub const fn searches(&self) -> u32 {
         self.epoch / EPOCH_STEP
     }
