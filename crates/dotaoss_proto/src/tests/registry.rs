@@ -358,7 +358,10 @@ fn wire_layout_hash_is_pinned_to_wire_revision_minor() {
 /// compiled inside a different mount path still find the fixtures at execution time.
 fn revision_fixtures_dir() -> std::path::PathBuf {
     if let Some(manifest_dir) = std::env::var_os("CARGO_MANIFEST_DIR") {
-        return std::path::PathBuf::from(manifest_dir).join("registry/fixtures");
+        let candidate = std::path::PathBuf::from(manifest_dir).join("registry/fixtures");
+        if candidate.is_dir() {
+            return candidate;
+        }
     }
     let compile_time = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("registry/fixtures");
     if compile_time.is_dir() {
