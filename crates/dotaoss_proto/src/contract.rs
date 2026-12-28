@@ -62,10 +62,13 @@
 //! disclosed via [`LaterFact::ChannelTotal`](crate::LaterFact::ChannelTotal)
 //! to every viewer that sees the unit and, when the duration depends on a
 //! target's status resistance (`resisted_by`), also sees that target so a
-//! hidden target's status resistance never leaks. Display time belongs to
-//! clients. A unit not seen by the viewer has no action-phase or channel-total
-//! observation. Which hidden unit a visible attacker swings at does not change
-//! this fact.
+//! hidden target's status resistance never leaks. A teleport's channel
+//! duration is reported solely through
+//! [`TeleportView::ticks_total`](crate::TeleportView::ticks_total), never
+//! [`LaterFact::ChannelTotal`](crate::LaterFact::ChannelTotal). Display time
+//! belongs to clients. A unit not seen by the viewer has no action-phase or
+//! channel-total observation. Which hidden unit a visible attacker swings at
+//! does not change this fact.
 //!
 //! Effective Area of Effect bonuses ([`LaterFact::AoeBonus`](crate::LaterFact::AoeBonus))
 //! are disclosed only to the unit's own team and full views, never to the

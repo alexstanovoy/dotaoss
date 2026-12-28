@@ -2813,3 +2813,111 @@ fn resisted_channel_total_withheld_when_target_hidden_and_delivered_when_visible
     s.advance(200.ms());
     s.assert_all_replay_parity_since(mark_visible);
 }
+
+#[test]
+fn teleport_channel_total_is_omitted_and_hides_hidden_ally_destination() {
+    use dotaoss_proto::{ActionPhase, LaterFact, Ticks};
+
+    let map = map_of(DOTA_ID);
+    let rad_home = dotaoss_core::fountain_landing_aim(map, Team::Radiant);
+    let tower_a = map
+        .radiant_towers
+        .iter()
+        .find(|&&(lane, tier, _)| lane == rules::LANE_TOP && tier == 2)
+        .expect("Radiant top tier-2 tower")
+        .2;
+    let tower_b = map
+        .radiant_towers
+        .iter()
+        .find(|&&(lane, tier, _)| lane == rules::LANE_MID && tier == 2)
+        .expect("Radiant mid tier-2 tower")
+        .2;
+
+    let run = |ally_dest: Vec2, expected_ticks: u32| -> Vec<u8> {
+        let (mut s, [mars, ally, foe]) = TestServer::arena([
+            Seat::rad(HeroId::MARS).item(ItemId::TOWN_PORTAL_SCROLL),
+            Seat::rad(HeroId::SVEN)
+                .at(rad_home)
+                .item(ItemId::TOWN_PORTAL_SCROLL),
+            Seat::dire(HeroId::AXE).east(350),
+        ])
+        .day()
+        .with_fog()
+        .with_replay_parity()
+        .passive()
+        .build();
+        s.hero(mars).refresh();
+        s.hero(ally).refresh();
+        s.advance(100.ms());
+        assert!(s.can_see(foe, mars), "Mars must be visible to Dire");
+        assert!(!s.can_see(foe, ally), "Ally must be hidden in fog");
+
+        let mark = s.checkpoint();
+        s.hero(ally).order(Order::Use {
+            slot: ItemSlot::TOWN_PORTAL,
+            target: Target::Pos(ally_dest),
+        });
+        s.advance(500.ms());
+        s.hero(mars).order(Order::Use {
+            slot: ItemSlot::TOWN_PORTAL,
+            target: Target::Pos(tower_a),
+        });
+        s.wait_until(1.s(), "Mars enters TP channel", |s| {
+            s.view(mars).action.map(|a| a.phase) == Some(ActionPhase::Channel)
+        });
+        s.advance(100.ms());
+
+        let mars_slot = s.view_of(mars).seat_player(mars).expect("Mars seat").slot;
+        let own_tp = s
+            .view_of(mars)
+            .as_view()
+            .teleports
+            .iter()
+            .find(|tp| tp.slot == mars_slot)
+            .copied()
+            .expect("Radiant sees Mars's TeleportView");
+        assert_eq!(
+            own_tp.ticks_total,
+            Ticks::new(expected_ticks),
+            "Mars TP duration must reflect whether the hidden ally targeted the same tower"
+        );
+        assert!(
+            !s.view_of(mars)
+                .as_view()
+                .later
+                .iter()
+                .any(|fact| matches!(*fact, LaterFact::ChannelTotal { .. })),
+            "Teleport duration is reported solely through TeleportView::ticks_total"
+        );
+
+        assert!(s.can_see(foe, mars), "Mars remains visible to Dire");
+        assert_eq!(
+            s.seen_hero(foe, mars).action.map(|a| a.phase),
+            Some(ActionPhase::Channel),
+            "Dire still sees Mars channeling"
+        );
+        assert!(
+            s.view_of(foe).as_view().teleports.is_empty(),
+            "Dire must not receive TeleportView for a fogged tower destination"
+        );
+        assert!(
+            !s.view_of(foe)
+                .as_view()
+                .later
+                .iter()
+                .any(|fact| matches!(*fact, LaterFact::ChannelTotal { .. })),
+            "Dire must not receive ChannelTotal during a teleport"
+        );
+
+        let enemy_view = snapshot_bytes(&s, foe);
+        s.assert_all_replay_parity_since(mark);
+        enemy_view
+    };
+
+    let same_tower = run(tower_a, 150);
+    let other_tower = run(tower_b, 90);
+    assert_eq!(
+        same_tower, other_tower,
+        "opposing team's view must be identical regardless of a hidden ally's teleport destination"
+    );
+}

@@ -2370,6 +2370,14 @@ impl World {
             } => PendingCast::Item { slot, target },
             _ => return None,
         };
+        // How long a teleport takes tells where it goes and who went there before: only those who
+        // are told of its destination learn it, from `TeleportView::ticks_total`.
+        if self
+            .teleport_of(entity)
+            .is_some_and(|teleport| teleport.live)
+        {
+            return None;
+        }
         let duration = self.timing_of(entity, what)?.duration;
         if duration == 0 {
             return None;
