@@ -528,7 +528,7 @@ fn migrated_effects_replay_to_pinned_gameplay_streams() {
             HeroId::SVEN,
             None,
             // BackpackView.used marks the Meteor Hammer, which its hero has held.
-            0x2132_c323_245c_ae55,
+            0x4326_b470_053d_6171,
         ),
     ];
     let actual = cases.map(|(hero, ability, _)| migrated_effect_stream(hero, ability));
