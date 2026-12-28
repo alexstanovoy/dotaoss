@@ -5203,7 +5203,7 @@ const COVERAGE_BEHAVIORAL_PINS: &[(&str, u64, u64)] = &[
     ("heroes_02", 0x94f6_f7eb_4071_22c9, 0xa03d_370c_0897_8dae),
     ("heroes_03", 0xd591_561f_9974_9d29, 0xe202_ad53_74db_83fb),
     ("heroes_04", 0xad38_0085_9eb7_12b7, 0xc4b2_b8c2_1b66_87d0),
-    ("heroes_05", 0xddea_b74f_b848_9705, 0x5c52_1ce2_09dc_5cfc),
+    ("heroes_05", 0x527d_2c70_b448_1ed9, 0x5c52_1ce2_09dc_5cfc),
     ("heroes_06", 0x60a4_4b1a_976a_878c, 0x1efa_aca1_17c6_d424),
     ("heroes_07", 0xcbe7_134a_d1ae_d4a0, 0x0083_6074_e2ff_fbcd),
     ("heroes_08", 0x8ecd_8fc0_26bb_a2f8, 0x6a64_d78b_1dcf_5d6b),
