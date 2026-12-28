@@ -381,3 +381,231 @@ fn meat_hook_continues_and_damages_target_when_pudge_dies_mid_flight() {
         .by_ability(Ab::MEAT_HOOK)
         .assert_eq(360);
 }
+
+#[test]
+fn meat_hook_emits_landed_on_latch_tick_with_fog_privacy_and_replay_parity() {
+    use dotaoss_proto::{EventKind, FlightEnd, Inflictor, RuneKind};
+
+    let (mut s, [pudge, ally, foe]) = TestServer::builder()
+        .no_creeps()
+        .with_fog()
+        .with_replay_parity()
+        .seats([
+            Seat::rad(HeroId::PUDGE)
+                .level(7)
+                .learn(Ab::MEAT_HOOK, 4)
+                .at(ARENA_WEST)
+                .passive(),
+            Seat::rad(HeroId::SVEN)
+                .level(7)
+                .at(arena_east(650))
+                .passive(),
+            Seat::dire(HeroId::LINA)
+                .level(7)
+                .at(arena_offset(0, 4500))
+                .item("item_vitality_booster")
+                .passive(),
+        ])
+        .build();
+    let far_dire = s.fountain_stand_pos(Team::Dire);
+    s.hero(foe).at(far_dire).hold();
+    s.advance(100.ms());
+    assert!(
+        s.entity_of(foe, pudge).is_none() && s.entity_of(foe, ally).is_none(),
+        "Dire hero at fountain must not see Radiant Pudge or Sven"
+    );
+
+    let find_landed = |s: &TestServer, viewer: dotaoss_testkit::SeatHandle, mark| {
+        s.events_for(viewer)
+            .since(mark)
+            .all()
+            .filter_map(|ev| match ev.kind {
+                EventKind::Landed {
+                    inflictor,
+                    missile,
+                    at,
+                    ..
+                } if inflictor == Inflictor::Ability(Ab::MEAT_HOOK) => Some((ev.time, missile, at)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let find_ended = |s: &TestServer, viewer: dotaoss_testkit::SeatHandle, mark, id| {
+        s.events_for(viewer)
+            .since(mark)
+            .all()
+            .find_map(|ev| match ev.kind {
+                EventKind::ProjectileEnded {
+                    missile: ended_id,
+                    reason: FlightEnd::Impact,
+                    ..
+                } if ended_id == id => Some(ev.time),
+                _ => None,
+            })
+    };
+
+    // 1. Ally hero hooked in Dire's fog: Radiant receives Landed strictly before ProjectileEnded,
+    //    while fogged Dire receives zero Landed events.
+    let m_ally = s.checkpoint();
+    s.hero(pudge)
+        .cast_on(Ab::MEAT_HOOK, arena_east(650))
+        .until_cast();
+    s.advance(1.2.s());
+    let rad_ally_landed = find_landed(&s, pudge, m_ally);
+    assert_eq!(rad_ally_landed.len(), 1, "expected 1 Landed for ally hook");
+    let (ally_land_tick, ally_missile, _) = rad_ally_landed[0];
+    let ally_missile = ally_missile.expect("hook Landed carries missile id");
+    let ally_end_tick = find_ended(&s, pudge, m_ally, ally_missile)
+        .expect("hook ProjectileEnded after dragging ally back");
+    assert!(
+        ally_land_tick < ally_end_tick,
+        "ally hook Landed ({ally_land_tick:?}) must arrive before ProjectileEnded ({ally_end_tick:?})"
+    );
+    assert!(
+        find_landed(&s, foe, m_ally).is_empty(),
+        "enemy in fog must not receive leaked Landed event for ally hook"
+    );
+
+    // 2. Enemy hero hooked in shared vision: both Radiant and Dire receive Landed on the exact
+    //    latch/damage tick, strictly before ProjectileEnded at let_go().
+    s.hero(ally).at(arena_offset(0, -400)).hold();
+    s.hero(pudge).refresh_hero(true, true);
+    s.hero(foe).at(arena_east(650)).hold();
+    s.advance(100.ms());
+    let m_enemy = s.checkpoint();
+    s.hero(pudge)
+        .cast_on(Ab::MEAT_HOOK, arena_east(650))
+        .until_cast();
+    s.advance(1.2.s());
+    let rad_enemy_landed = find_landed(&s, pudge, m_enemy);
+    let dire_enemy_landed = find_landed(&s, foe, m_enemy);
+    assert_eq!(
+        rad_enemy_landed.len(),
+        1,
+        "expected 1 Radiant Landed for enemy hook"
+    );
+    assert_eq!(
+        dire_enemy_landed.len(),
+        1,
+        "expected 1 Dire Landed for enemy hook"
+    );
+    let (enemy_land_tick, enemy_missile, _) = rad_enemy_landed[0];
+    assert_eq!(enemy_land_tick, dire_enemy_landed[0].0);
+    let dmg_tick = s
+        .events_for(pudge)
+        .since(m_enemy)
+        .all()
+        .find_map(|ev| match ev.kind {
+            EventKind::Damaged {
+                inflictor: Some(Inflictor::Ability(Ab::MEAT_HOOK)),
+                ..
+            } => Some(ev.time),
+            _ => None,
+        })
+        .expect("Meat Hook damage event");
+    assert_eq!(
+        enemy_land_tick, dmg_tick,
+        "enemy hook Landed must arrive on the exact latch/damage tick"
+    );
+    let enemy_end_tick = find_ended(
+        &s,
+        pudge,
+        m_enemy,
+        enemy_missile.expect("enemy hook missile id"),
+    )
+    .expect("enemy hook ProjectileEnded");
+    assert!(
+        enemy_land_tick < enemy_end_tick,
+        "enemy hook Landed ({enemy_land_tick:?}) must arrive before ProjectileEnded ({enemy_end_tick:?})"
+    );
+
+    // 3. Neutral creep executed in Dire's fog: Radiant receives Landed strictly before
+    //    ProjectileEnded, Dire receives zero Landed events.
+    s.hero(foe).at(far_dire).hold();
+    s.hero(pudge).refresh_hero(true, true);
+    let neutral = s.spawn_demo_neutral_at(pudge, NeutralKind::Kobold, arena_east(650));
+    s.unit(neutral).hold();
+    s.advance(100.ms());
+    let m_creep = s.checkpoint();
+    s.hero(pudge)
+        .cast_on(Ab::MEAT_HOOK, arena_east(650))
+        .until_cast();
+    s.advance(1.2.s());
+    s.observe(neutral).alive.assert_false();
+    let rad_creep_landed = find_landed(&s, pudge, m_creep);
+    assert_eq!(
+        rad_creep_landed.len(),
+        1,
+        "expected 1 Landed for creep execution"
+    );
+    let (creep_land_tick, creep_missile, _) = rad_creep_landed[0];
+    let creep_end_tick = find_ended(
+        &s,
+        pudge,
+        m_creep,
+        creep_missile.expect("creep hook missile id"),
+    )
+    .expect("creep hook ProjectileEnded");
+    assert!(
+        creep_land_tick < creep_end_tick,
+        "creep hook Landed ({creep_land_tick:?}) must arrive before ProjectileEnded ({creep_end_tick:?})"
+    );
+    assert!(
+        find_landed(&s, foe, m_creep).is_empty(),
+        "enemy in fog must not receive leaked Landed event for neutral creep hook"
+    );
+
+    // 4. Lone enemy lane creep executed with no other Dire vision nearby: tests replay parity too.
+    s.hero(pudge).refresh_hero(true, true);
+    let dire_creep = s.spawn_demo_melee_creep(pudge, Team::Dire, arena_east(650));
+    s.unit(dire_creep).hold();
+    s.advance(100.ms());
+    let m_dcreep = s.checkpoint();
+    s.hero(pudge)
+        .cast_on(Ab::MEAT_HOOK, arena_east(650))
+        .until_cast();
+    s.advance(1.2.s());
+    s.observe(dire_creep).alive.assert_false();
+    let rad_dcreep_landed = find_landed(&s, pudge, m_dcreep);
+    assert_eq!(
+        rad_dcreep_landed.len(),
+        1,
+        "expected 1 Landed for Dire creep execution"
+    );
+    let (dcreep_land_tick, dcreep_missile, _) = rad_dcreep_landed[0];
+    let dcreep_end_tick = find_ended(
+        &s,
+        pudge,
+        m_dcreep,
+        dcreep_missile.expect("Dire creep hook missile id"),
+    )
+    .expect("Dire creep hook ProjectileEnded");
+    assert!(dcreep_land_tick < dcreep_end_tick);
+
+    // 5. Rune hooked in Dire's fog: Radiant receives Landed strictly before ProjectileEnded,
+    //    Dire receives zero Landed events.
+    let rune = s.spawn_rune_visible(pudge, RuneKind::Haste, arena_east(650));
+    s.hero(pudge)
+        .at(dotaoss_testkit::offset(rune.pos, -650, 0))
+        .hold()
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    let m_rune = s.checkpoint();
+    s.hero(pudge).cast_on(Ab::MEAT_HOOK, rune.pos).until_cast();
+    s.advance(1.2.s());
+    let rad_rune_landed = find_landed(&s, pudge, m_rune);
+    assert_eq!(rad_rune_landed.len(), 1, "expected 1 Landed for rune hook");
+    let (rune_land_tick, rune_missile, _) = rad_rune_landed[0];
+    let rune_end_tick = find_ended(
+        &s,
+        pudge,
+        m_rune,
+        rune_missile.expect("rune hook missile id"),
+    )
+    .expect("rune hook ProjectileEnded");
+    assert!(rune_land_tick < rune_end_tick);
+    assert!(
+        find_landed(&s, foe, m_rune).is_empty(),
+        "enemy in fog must not receive leaked Landed event for fogged rune hook"
+    );
+}

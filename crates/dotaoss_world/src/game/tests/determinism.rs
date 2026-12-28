@@ -761,6 +761,10 @@ fn what_the_sides_are_shown_never_changes_the_simulation() {
 /// Range-goal A* pathfinding for cliff-edge casts and attacks (with anchor-retargeted route
 /// reuse on moving targets) moves world hashes, stream digests, and final digests across all
 /// seven seeds whenever units approach targets across blocked terrain.
+/// Emitting `EventKind::Landed` on Pudge Meat Hook's latch tick moves only the encoded stream
+/// digests and final digests of `dota+default` seed 1 (from tick 12000) and `demo+default`
+/// seed 3 (from tick 6000); all 62 world state hashes across all seven seeds and the other
+/// five seeds remain bit-for-bit identical.
 const PINS: [Pinned; 7] = [
     Pinned {
         map: MapId(0),
@@ -775,13 +779,13 @@ const PINS: [Pinned; 7] = [
             (7500, 0xfe95_f43b_36bf_528c, 0xa915_694f_dd04_af6c),
             (9000, 0x4c38_15ab_09e7_9376, 0x691a_7f63_8224_cbe9),
             (10500, 0xe571_005a_ee72_cefe, 0x1123_9959_4cdd_9336),
-            (12000, 0xa24d_b3ad_25eb_6b22, 0xa002_759a_7914_c25b),
-            (13500, 0xa4a3_02b6_5ce0_776d, 0xee62_9400_b84f_fd38),
-            (15000, 0x4cb3_f5bc_daa4_13ea, 0x0dc4_4296_1660_e037),
-            (16500, 0xe84a_d093_5e75_d1a4, 0x8973_c5ef_6460_6f67),
-            (18000, 0xefb6_717e_d5dd_219a, 0xa863_3686_b0b1_9244),
+            (12000, 0xa24d_b3ad_25eb_6b22, 0x394d_72ae_0f58_435a),
+            (13500, 0xa4a3_02b6_5ce0_776d, 0x7b58_7989_460a_60fd),
+            (15000, 0x4cb3_f5bc_daa4_13ea, 0x587c_0c07_a6bf_0fba),
+            (16500, 0xe84a_d093_5e75_d1a4, 0x9675_1b2e_f344_821c),
+            (18000, 0xefb6_717e_d5dd_219a, 0x2ef9_2d2e_c017_c82b),
         ],
-        last: 0x55bb_f73a_0db9_3a68,
+        last: 0x9e66_f7e8_32be_fe32,
     },
     Pinned {
         map: MapId(0),
@@ -813,17 +817,17 @@ const PINS: [Pinned; 7] = [
             (1500, 0xbfd3_fa7a_3517_d5cd, 0xc642_e047_b488_7844),
             (3000, 0x261d_3ab9_1453_3c66, 0x9dde_27f9_c8e8_df47),
             (4500, 0x7e23_320f_d1ef_d92a, 0x2f47_88aa_50d0_5b47),
-            (6000, 0xd219_ffa5_eb3b_205f, 0x4d9f_05e2_ecb3_ecb3),
-            (7500, 0x0ff4_6ddc_0deb_745c, 0x9081_f8e5_ce6b_ee94),
-            (9000, 0x460e_7fbd_6734_c6a1, 0x5858_686b_7c6b_a29c),
-            (10500, 0xab17_7049_65a6_5d41, 0x5144_c67a_6c84_f1ca),
-            (12000, 0x8779_8ad8_87df_8695, 0x314b_d35a_c0cc_1a94),
-            (13500, 0x8f66_7b51_c2e1_19d8, 0x5878_84f0_13ed_4157),
-            (15000, 0x2b1d_e95e_b7df_a71f, 0x2f3e_cf60_a22f_0558),
-            (16500, 0x25e4_ffc0_3955_a840, 0x1c48_38b9_ce97_afc5),
-            (18000, 0x42d7_891b_067d_dbde, 0x3e79_bfd3_8931_9ce4),
+            (6000, 0xd219_ffa5_eb3b_205f, 0xf550_9949_22a1_63e1),
+            (7500, 0x0ff4_6ddc_0deb_745c, 0x72c9_7d79_561e_ced8),
+            (9000, 0x460e_7fbd_6734_c6a1, 0xb9ac_c34d_7d77_2f24),
+            (10500, 0xab17_7049_65a6_5d41, 0x1bb0_6ebc_dc65_0474),
+            (12000, 0x8779_8ad8_87df_8695, 0x789b_394c_25ab_3840),
+            (13500, 0x8f66_7b51_c2e1_19d8, 0x3266_82c8_c3cb_4d41),
+            (15000, 0x2b1d_e95e_b7df_a71f, 0x9fdd_25cc_579f_5393),
+            (16500, 0x25e4_ffc0_3955_a840, 0x9123_104c_b803_e42f),
+            (18000, 0x42d7_891b_067d_dbde, 0x46de_60e6_fea5_e88c),
         ],
-        last: 0xd8a9_44ff_baad_83e3,
+        last: 0xe396_9307_ee4a_28c5,
     },
     Pinned {
         map: MapId(1),

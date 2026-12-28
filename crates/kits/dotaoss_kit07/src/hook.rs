@@ -194,6 +194,7 @@ impl World {
                 self.put_at(hook_entity, spot, hook.from);
                 self.lay_chain(hook, home, spot);
             }
+            self.emit_hook_landed(hook_entity, hook.owner);
             return;
         }
         let enemy = self.team.get(caught) != self.team.get(hook.owner);
@@ -206,6 +207,7 @@ impl World {
                     .get(caught)
                     .is_some_and(|kind| kind_def(*kind).creep));
         if enemy && executed {
+            self.emit_hook_landed(hook_entity, hook.owner);
             // A point-target HP removal is neither damage nor a unit-target
             // cast, so nearby camp mates stay asleep. Sources:
             // https://liquipedia.net/dota2/Pudge
@@ -232,6 +234,7 @@ impl World {
             }
             self.apply_hook_stun(hook_entity, hook.owner, caught);
         }
+        self.emit_hook_landed(hook_entity, hook.owner);
         if !enemy {
             return;
         }
@@ -243,6 +246,18 @@ impl World {
             damage,
             DamageKind::Pure,
         );
+    }
+
+    fn emit_hook_landed(&mut self, hook_entity: Entity, owner: Entity) {
+        if let (Some(at), Some(side)) = (self.pos(hook_entity), self.team.get(owner).copied()) {
+            self.emit_point_projectile_landed(
+                hook_entity,
+                Inflictor::Ability(AbilityId::MEAT_HOOK),
+                owner,
+                at,
+                side,
+            );
+        }
     }
 
     /// Aghanim's Shard's bonus for the distance a hook pulls what it caught: a share of the way
