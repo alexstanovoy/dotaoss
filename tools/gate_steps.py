@@ -8,11 +8,13 @@ run, and once these passed as well, the other lanes run side by side.
 import hashlib
 import os
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
+import re
 
-TIERS = ("standard", "extended", "full")
-# How far a tier looks past the crates a change touches (tools/test_groups.py plan); `full` checks everything.
+TIERS = ("pregate", "standard", "extended", "full")
+# How far a tier looks past the crates a change touches (tools/test_groups.py plan); `full` checks everything, and `pregate` asks
+# tools/gate_targets.py.
 REACH = {"standard": "direct", "extended": "consumers"}
 STATIC, LINT = "static", "lint"
 # The lanes that build and test, the longest first: tools/gate_flow.py starts them in this order.
@@ -31,13 +33,28 @@ CLIPPY_FEATURES = {
     "dotaoss_testkit": ("parity", "host"),
     "dotaoss_wire": ("server", "websocket", "test-support", "panic-audit"),
 }
+# What cargo resolves the workspace from. The checks of that ask cargo dozens of times, and each waits for every other cargo here.
+RESOLVED = r"(?:.*/)?(?:Cargo\.(?:toml|lock)|clippy\.toml|rust-toolchain\.toml)|\.cargo/.*|tools/test_groups\.toml"
+# In `pregate` these run only for a change of the files that they look at. The other tiers do not ask.
+ONLY_IF_CHANGED = {
+    "crate-graph": rf"{RESOLVED}|tools/crate_graph\.py",
+    "feature-forks": rf"{RESOLVED}|tools/feature_forks\.py",
+    "deny": r"(?:.*/)?Cargo\.(?:toml|lock)|deny\.toml",
+    "registries": r"crates/dotaoss_proto/.*",
+    "import-fmt": r"tools/import_items/.*",
+    "import-map-fmt": r"tools/import_map/.*",
+    "panic-audit-fmt": r"tools/panic_audit/.*",
+    "import-clippy": r"tools/import_(?:items|common)/.*",
+    "import-map-clippy": r"tools/import_(?:map|common)/.*",
+    "panic-audit-clippy": r"tools/panic_audit/.*",
+}
 FUZZ_MANIFESTS = ("fuzz/Cargo.toml", "crates/dotaoss_lua/fuzz/Cargo.toml")
 WORKSHOP_PREFIX_TICKS = 9_000
 
 
 @dataclass(frozen=True)
 class Plan:
-    """What a change selects (tools/test_groups.py plan)."""
+    """What a change selects (tools/test_groups.py plan, or tools/gate_targets.py plan for `pregate`)."""
 
     reach: tuple[str, ...]  # --direct or --consumers; empty with --all
     selection: tuple[str, ...]  # how it was asked for: --all, or --base REVISION
@@ -47,6 +64,8 @@ class Plan:
     scope: str  # `full`, or a name for the reach, the merge-base and what they selected
     changed: tuple[str, ...]  # the files; empty with --all
     forced_by: str = ""  # the changed file that selects everything, if one does
+    tests: tuple[str, ...] = ()  # those of `pregate`, and why each is one of them
+    later: tuple[str, ...] = ()  # the changed files that `pregate` runs no test for, and why
 
     @property
     def direct(self) -> bool:
@@ -259,9 +278,23 @@ def extended_steps(plan: Plan) -> list[Step]:
     ]
 
 
-def steps(plan: Plan, tier: str, arch: str, again: bool, wasm: bool) -> list[Step]:
-    """Every step of `tier`; one that the change does not need says so. The browser's builds are checked when `wasm` or `arch`
-    asks for them and before a release."""
+def pregate_steps(plan: Plan) -> list[Step]:
+    """What tells soonest that a change is wrong: the static checks, clippy of the changed crates and a few tests. The checks are
+    those of the other tiers and pass for them. The tests are a part of their groups, so they pass under a name of their own."""
+
+    def if_changed(step: Step) -> Step:
+        looked_at = ONLY_IF_CHANGED.get(step.name)
+        if looked_at is None:
+            return step
+        return replace(step, needed=any(re.fullmatch(looked_at, name) for name in plan.changed), reason="nothing that it looks at changed")
+
+    checks = [step for step in static_steps(plan) + lint_steps(plan) + audit_steps(plan) if step.lane in (STATIC, LINT)]
+    tests = Step("pregate-tests", "test", python("gate_targets.py", "run", *plan.selection), bool(plan.tests), "the change calls for no test", units=(plan.files,))
+    return [*map(if_changed, checks), tests]
+
+
+def merge_steps(plan: Plan, tier: str, again: bool) -> list[Step]:
+    """What a change must pass before it is merged or released."""
     chosen = static_steps(plan) + lint_steps(plan) + test_steps(plan) + audit_steps(plan)
     chosen.append(proof_step(plan, tier, again))
     if tier != "standard":
@@ -270,6 +303,13 @@ def steps(plan: Plan, tier: str, arch: str, again: bool, wasm: bool) -> list[Ste
         whole = Step("workshop-pin", "release", python("pins.py", "verify", "workshop"))
         prefix = Step("workshop-pin-prefix", "release", python("pins.py", "verify", "workshop", "--ticks", str(WORKSHOP_PREFIX_TICKS)), also_checked_by=(whole.name,))
         chosen.append(whole if tier == "full" else prefix)
+    return chosen
+
+
+def steps(plan: Plan, tier: str, arch: str, again: bool, wasm: bool) -> list[Step]:
+    """Every step of `tier`; one that the change does not need says so. The browser's builds are checked when `wasm` or `arch`
+    asks for them and before a release."""
+    chosen = pregate_steps(plan) if tier == "pregate" else merge_steps(plan, tier, again)
     release = arch == "all" or tier == "full"
     if wasm or release:
         chosen += wasm_steps(plan, release=False)

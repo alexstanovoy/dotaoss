@@ -14,6 +14,7 @@ import unittest
 sys.dont_write_bytecode = True
 import gate_flow  # noqa: E402
 import gate_steps  # noqa: E402
+import gate_targets  # noqa: E402
 import test_groups  # noqa: E402
 
 CRATES, GROUPS, ROUTES = test_groups.load()
@@ -27,6 +28,10 @@ BY_UNIT = ("test", "clippy", "pending-contracts")  # the steps that remember eac
 
 def steps(tier, *paths, wasm=False, arch="native"):
     """The steps of `tier` by name, for a change of `paths`."""
+    if tier == "pregate":
+        told = gate_targets.plan(gate_targets.Chooser(ROUTER, sorted(paths)).choose())
+        plan = gate_flow.targets_of(told, "origin/main", tuple(sorted(paths)))
+        return {step.name: step for step in gate_steps.steps(plan, tier, arch, again=False, wasm=wasm)}
     reach = gate_steps.REACH.get(tier)
     changed = list(paths) if reach else None
     rows = test_groups.plan_report(ROUTER, "a" * 40 if reach else None, changed, direct=reach == "direct")
@@ -74,6 +79,82 @@ def compiled_for_the_browser(command):
 
 def source_of(crate):
     return f"{CRATES[crate].directory}/src/lib.rs"
+
+
+class Pregate(unittest.TestCase):
+    """What tells soonest that a change is wrong."""
+
+    # The static checks that look at the whole tree and always run.
+    ALWAYS = {"fmt", "ignored-audit", "scenarios-layout", "intervals", "debug-assert-audit", "check-allow-reasons", "no-hand-unitdefs", "check-measured",
+              "check-effect-modifiers", "no-systems-gameplay-consts", "no-amp-snapshot", "no-wall-clock-tests", "red-ledger", "tcb-audit", "test-groups"}
+    GRAPH = {"crate-graph", "feature-forks"}  # what cargo resolves
+    SCENARIO = "crates/dotaoss_scenarios/tests/heroes/luna/eclipse.rs"
+    CHANGES = ((CORE,), (LUA,), (SIM,), (WORLD,), (SCENARIO,), ("crates/dotaoss_proto/src/lib.rs",), ("Cargo.toml", "Cargo.lock"), ("tools/gate_steps.py",), ("tools/kani.py",),
+               ("tools/panic_audit/src/main.rs",), ("tools/import_items/src/main.rs",), ("fuzz/Cargo.toml",), ("README.md",))
+
+    def static(self, chosen):
+        return {name for name, step in chosen.items() if step.needed and step.lane == gate_steps.STATIC}
+
+    def test_a_change_runs_the_checks_that_look_at_it_and_the_tests_that_it_calls_for(self):
+        for paths, static, more in (
+            ((CORE,), set(), {"clippy", "pregate-tests"}),
+            ((self.SCENARIO,), set(), {"clippy", "pregate-tests"}),
+            ((LUA,), set(), {"clippy-lua", "pregate-tests"}),
+            (("crates/dotaoss_proto/src/lib.rs",), {"registries"}, {"clippy", "doc-proto", "pregate-tests"}),
+            (("crates/dotaoss_core/Cargo.toml",), {"deny"} | self.GRAPH, {"clippy", "pregate-tests"}),
+            (("Cargo.toml",), {"deny"} | self.GRAPH, set()),
+            (("Cargo.lock",), {"deny"} | self.GRAPH, set()),
+            (("fuzz/Cargo.toml",), {"deny"} | self.GRAPH, set()),
+            (("rust-toolchain.toml",), self.GRAPH, set()),
+            (("crates/dotaoss_bot/clippy.toml",), self.GRAPH, {"clippy", "clippy-bot-default", "clippy-bot-cli", "pregate-tests"}),
+            (("tools/crate_graph.py",), {"crate-graph"}, {"pregate-tests"}),
+            (("tools/feature_forks.py",), {"feature-forks"}, {"pregate-tests"}),
+            (("tools/test_groups.toml",), self.GRAPH, set()),
+            (("deny.toml",), {"deny"}, set()),
+            (("tools/red_ledger.py",), set(), {"pregate-tests"}),
+            (("tools/gate_flow.py", "tools/gate_steps.py", "tools/test_groups.py"), set(), {"pregate-tests"}),
+            (("tools/import_items/src/main.rs",), {"import-fmt"}, {"import-clippy", "pregate-tests"}),
+            (("tools/import_common/src/lib.rs",), set(), {"import-clippy", "import-map-clippy"}),
+            (("tools/panic_audit/src/main.rs",), {"panic-audit-fmt"}, {"panic-audit-clippy"}),
+            (("README.md",), set(), set()),
+        ):
+            with self.subTest(paths=paths):
+                chosen = steps("pregate", *paths)
+                self.assertEqual(self.static(chosen), self.ALWAYS | static)
+                self.assertEqual(needed(chosen), more)
+
+    def test_only_the_changed_crates_are_linted_also_when_a_file_selects_everything_elsewhere(self):
+        for more in ((), ("tools/gate_flow.py",), ("Cargo.toml",)):
+            with self.subTest(more=more):
+                self.assertEqual(steps("pregate", CORE, *more)["clippy"].units, ("dotaoss_core",))
+        self.assertGreater(len(steps("standard", CORE, "Cargo.toml")["clippy"].units), 20)
+
+    def test_nothing_that_takes_minutes_is_in_it_whatever_changed(self):
+        slow = {"test", "pending-contracts", "test-groups-built", "fuzz-smoke", "panic-audit", "kani-gate", "bench-digests", "coverage-pins", "workshop-pin", "network-stress"}
+        for paths in self.CHANGES:
+            with self.subTest(paths=paths):
+                chosen = steps("pregate", *paths)
+                self.assertFalse(slow & set(chosen))
+                self.assertFalse([name for name in chosen if name.startswith(("wasm", "kani"))])
+                self.assertEqual([name for name, step in chosen.items() if step.lane in gate_steps.LANES], ["pregate-tests"])
+
+    def test_the_browser_builds_of_the_changed_crates_are_checked_when_asked_for(self):
+        self.assertEqual({name for name in needed(steps("pregate", LUA, wasm=True)) if name.startswith("wasm")}, {"wasm-lua"})
+
+    def test_every_check_of_it_is_the_one_of_the_other_tiers(self):
+        """So a pass of it is one of theirs."""
+        for paths in self.CHANGES:
+            chosen, standard = steps("pregate", *paths), steps("standard", *paths)
+            for name in set(chosen) - {"pregate-tests"}:
+                with self.subTest(paths=paths, step=name):
+                    crates = chosen[name].units
+                    self.assertLessEqual(set(crates), set(standard[name].units))
+                    self.assertEqual(chosen[name].command(crates), standard[name].command(crates))
+                    self.assertEqual(chosen[name].environment, standard[name].environment)
+                    self.assertTrue(standard[name].needed or not chosen[name].needed, "standard leaves out what pregate asks for")
+
+    def test_the_conditions_name_checks_that_are_there(self):
+        self.assertLessEqual(set(gate_steps.ONLY_IF_CHANGED), set(steps("pregate", CORE)))
 
 
 class Standard(unittest.TestCase):
@@ -255,6 +336,26 @@ class Remembered(unittest.TestCase):
                 self.assertIn("fuzz-smoke", left)
                 self.assertEqual("kani-ext" in left, crate in {"dotaoss_core", "dotaoss_sim"})
                 self.assertNotIn("fmt", left)
+
+    def test_a_pass_of_pregate_leaves_every_test_to_the_other_tiers_and_none_of_its_checks(self):
+        """It ran a part of the groups, and a part stands for no group."""
+        own = {"test", "pending-contracts", "test-groups-built", "test-client-default", "test-dem-convert-minimal", "alloc-budgets", "coverage-pins", "radovid-e2e"}
+        for paths in Pregate.CHANGES:
+            for tier in ("standard", "extended", "full"):
+                with self.subTest(paths=paths, tier=tier):
+                    pregate, later = steps("pregate", *paths), steps(tier, *(() if tier == "full" else paths))
+                    left = self.left(pregate, later)
+                    for name in own & needed(later):
+                        self.assertEqual(left.get(name), set(later[name].parts()), name)
+                    remembered = {unit for step in pregate.values() if step.needed for unit in step.parts().values()}
+                    checked = {unit for step in later.values() if step.lane in (gate_steps.STATIC, gate_steps.LINT) for unit in step.parts().values()}
+                    self.assertEqual({unit for unit in remembered - checked if not unit.startswith("pregate-tests:")}, set())
+                    for name in set(left) & set(pregate):
+                        self.assertFalse(left[name] & set(pregate[name].parts()) if pregate[name].needed else set(), f"{name} runs twice")
+
+    def test_no_pass_of_another_tier_stands_for_the_tests_of_pregate(self):
+        """It is cheap to run, and what its groups ran it for may differ."""
+        self.assertEqual(set(self.left(steps("standard", CORE), steps("pregate", CORE))), {"pregate-tests"})
 
     def test_a_pass_of_the_changed_crate_is_reused(self):
         left = self.left(steps("standard", CORE), steps("extended", CORE))

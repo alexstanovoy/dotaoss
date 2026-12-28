@@ -253,6 +253,7 @@ paths = [
     "tools/gate",
     "tools/gate_flow.py",
     "tools/gate_steps.py",
+    "tools/gate_targets.py",
     "tools/kani.py",
     "tools/kani_cbmc.py",
     "tools/kani_budgets.tsv",

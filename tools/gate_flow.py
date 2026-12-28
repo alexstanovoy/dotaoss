@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 import fcntl
 import functools
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -34,6 +35,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TREES_KEPT = 200
 STATIC_AT_ONCE = 8
 LANES_AT_ONCE = 4
+SHOWN_FILES = 12
 TOLD_TOGETHER = (STATIC, LINT)  # the lanes in which one failure does not stop the others
 SHOWN_LINES = 40
 STOP_SECONDS = 10
@@ -181,6 +183,27 @@ def read_plan(reach: str | None, base: str) -> Plan:
     if plan is None:
         raise Refusal(2, f"GATE-FAIL plan (tools/test_groups.py plan {' '.join(asked)}): {(planned.stderr or planned.stdout).strip()[-2000:]}")
     return plan
+
+
+def read_targets(base: str) -> Plan:
+    """What the change itself calls for: its own crates and a few tests. A file that selects everything elsewhere does not here."""
+    asked = ("plan", "--base", base)
+    planned = subprocess.run([sys.executable, "-B", "tools/gate_targets.py", *asked], cwd=ROOT, capture_output=True, text=True)
+    plan = targets_of(planned.stdout, base, changed_files(base)) if planned.returncode == 0 else None
+    if plan is None:
+        raise Refusal(2, f"GATE-FAIL plan (tools/gate_targets.py {' '.join(asked)}): {(planned.stderr or planned.stdout).strip()[-2000:]}")
+    return plan
+
+
+def targets_of(told: str, base: str, changed: tuple[str, ...]) -> Plan | None:
+    """The plan of `pregate`, or none when it is not whole."""
+    try:
+        crates, tests, later = (tuple(json.loads(told)[name]) for name in ("crates", "tests", "later"))
+    except (ValueError, KeyError, TypeError):
+        return None
+    if not all(isinstance(each, str) for each in (*crates, *tests, *later)):
+        return None
+    return Plan(("--direct",), ("--base", base), (), crates, False, "pregate", changed, tests=tests, later=later)
 
 
 def plan_of(rows: list[str], reach: str | None, base: str, changed: tuple[str, ...]) -> Plan | None:
@@ -527,7 +550,8 @@ class BuildAudit:
 
 def parse(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="tools/gate", description="The checks a change must pass before it is merged or released.")
-    parser.add_argument("tier", nargs="?", choices=gate_steps.TIERS, default="standard", help="standard (default) while working: the crates the "
+    parser.add_argument("tier", nargs="?", choices=gate_steps.TIERS, default="standard", help="pregate after an edit: the static checks, clippy of the "
+                        "changed crates and the few tests that the changed files call for; standard (default) while working: the crates the "
                         "change touches, and nothing that builds on them; extended before a merge: every crate that builds on them as well, and what "
                         "takes longer; full before a release: everything, whatever changed")
     parser.add_argument("--wasm", action="store_true", help="also type-check the browser's wasm32 builds of the selected crates (full does)")
@@ -537,7 +561,25 @@ def parse(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--again", "--no-cache", action="store_true", help="run what passed already with this very tree as well")
     parser.add_argument("--dry-run", action="store_true", help="say what would run and run nothing")
     parser.add_argument("--only", action="append", default=[], metavar="STEP", help="run this step alone, to iterate on it; may be given again; never a pass")
-    return parser.parse_args(argv)
+    options = parser.parse_args(argv)
+    if options.all and options.tier == "pregate":
+        parser.error("argument --all: not allowed with pregate, which looks at the change alone")
+    return options
+
+
+def announce(options: argparse.Namespace, plan: Plan, tree: str) -> None:
+    """What the change selects. The tests of `pregate` are a choice, so it says which and why, and what it leaves to the others."""
+    selected = f"crates {' '.join(plan.crates) or 'none'}"
+    if options.tier != "pregate":
+        selected = f"groups {' '.join(plan.groups) or 'none'}; {selected}"
+    print(f"gate: {options.tier} of tree {tree[:12]} ({' '.join((*plan.reach, *plan.selection))}): {selected}", flush=True)
+    if plan.forced_by:
+        print(f"gate: every crate and group is selected, because {plan.forced_by} changed", flush=True)
+    for word, those in (("tests", plan.tests), ("later", plan.later)):
+        for each in those[:SHOWN_FILES]:
+            print(f"  {word}   {each}", flush=True)
+        if len(those) > SHOWN_FILES:
+            print(f"  {word}   and {len(those) - SHOWN_FILES} more", flush=True)
 
 
 def chosen_steps(options: argparse.Namespace, plan: Plan) -> list[Step]:
@@ -583,7 +625,8 @@ def main(argv: list[str]) -> int:
 
 def gate(options: argparse.Namespace) -> int:
     began = time.monotonic()
-    plan = read_plan(None if options.all else gate_steps.REACH.get(options.tier), options.base or default_base())
+    base = options.base or default_base()
+    plan = read_targets(base) if options.tier == "pregate" else read_plan(None if options.all else gate_steps.REACH.get(options.tier), base)
     tree = tree_key()
     logs = ROOT / "temp/gate" / options.tier
     logs.mkdir(parents=True, exist_ok=True)
@@ -592,9 +635,7 @@ def gate(options: argparse.Namespace) -> int:
         steps = chosen_steps(options, plan)
         if not options.dry_run:
             needs_an_install(steps, runner)
-        print(f"gate: {options.tier} of tree {tree[:12]} ({' '.join((*plan.reach, *plan.selection))}): groups {' '.join(plan.groups) or 'none'}; crates {' '.join(plan.crates) or 'none'}", flush=True)
-        if plan.forced_by:
-            print(f"gate: every crate and group is selected, because {plan.forced_by} changed", flush=True)
+        announce(options, plan, tree)
         with stopped_by_signals(runner), tempfile.TemporaryDirectory(prefix="gate-") as scratch:
             audit = BuildAudit(Path(scratch))
             missing = "a dry run builds nothing" if options.dry_run else audit.begin()
@@ -619,5 +660,5 @@ def conclude(options: argparse.Namespace, runner: Runner, seconds: float) -> int
     if options.only:
         print(f"GATE-PARTIAL {options.tier}: only {', '.join(options.only)} ({told}): that is not a pass")
         return 3
-    print(f"GATE-OK {options.tier} ({told})")
+    print(f"GATE-OK {options.tier} ({told})" + ("; tools/gate standard checks the rest, and nothing twice" if options.tier == "pregate" else ""))
     return 0

@@ -23,13 +23,13 @@ TOOLS = Path(__file__).resolve().parent
 INSTALL = ".steam/steam/steamapps/common/dota 2 beta/game/dota/pak01_dir.vpk"
 OWN = ("gate", "gate_flow.py", "gate_steps.py")
 STAND_INS = (
-    "check_allow_reasons.py", "check_effect_modifiers.py", "check_measured.py", "codemods/access.py", "crate_graph.py", "debug_assert_audit.py", "feature_forks.py", "fuzz_asan.py", "fuzz_smoke.py", "ignored_audit.sh", "kani.sh",
+    "check_allow_reasons.py", "check_effect_modifiers.py", "check_measured.py", "codemods/access.py", "crate_graph.py", "debug_assert_audit.py", "feature_forks.py", "fuzz_asan.py", "fuzz_smoke.py", "gate_targets.py", "ignored_audit.sh", "kani.sh",
     "no_amp_snapshot.py", "no_hand_unitdefs.py", "no_systems_gameplay_consts.py", "no_wall_clock_tests.py", "panic_audit.py", "pins.py",
     "red_ledger.py", "scenarios_layout.py", "stress_tests.py", "tcb_audit.py", "test_groups.py", "test_intervals.py",
 )
 # Each stand-in tells its name and arguments. FLOW_FAILS names the calls that fail, by any part of them.
 STAND_IN = r'''#!/usr/bin/env python3
-import hashlib, os, signal, subprocess, sys
+import hashlib, json, os, signal, subprocess, sys
 from pathlib import Path
 name, arguments = Path(sys.argv[0]).name, sys.argv[1:]
 called = " ".join([name, *arguments])
@@ -50,6 +50,11 @@ if called.startswith("test_groups.py plan"):
     print("crates", crates)
     print("fuzz", os.environ.get("FLOW_FUZZ", "0"))
     print("scope", scope)
+    sys.exit(0)
+if called.startswith("gate_targets.py plan"):
+    tests = os.environ.get("FLOW_TARGETS", "sample lib (3 tests): the unit tests of sample, which changed")
+    print(os.environ.get("FLOW_TOLD") or json.dumps({"crates": os.environ.get("FLOW_CRATES", "").split(), "tests": [line for line in tests.split(";") if line],
+                                                    "later": [line for line in os.environ.get("FLOW_LATER", "").split(";") if line]}))
     sys.exit(0)
 with open(os.environ["FLOW_TRACE"], "a") as trace:
     trace.write(called + "\n")
@@ -157,7 +162,7 @@ class GateFlow(unittest.TestCase):
         self.trace.write_text("")
         done = self.gate(*arguments, **environment)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        self.assertRegex(done.stdout.splitlines()[-1], r"^GATE-OK (standard|extended|full) \(")
+        self.assertRegex(done.stdout.splitlines()[-1], r"^GATE-OK (pregate|standard|extended|full) \(")
         self.told = done.stdout
         return sorted(self.trace.read_text().splitlines())
 
@@ -289,6 +294,45 @@ class GateFlow(unittest.TestCase):
             (install / "game/dota" / name).touch()
         self.refused(2, "must be an absolute path", FLOW_GROUPS="import_items", DOTAOSS_DOTA_PATH="elsewhere")
         self.passes(FLOW_GROUPS="import_items", DOTAOSS_DOTA_PATH=str(install))
+
+    # --- the quick look after an edit
+
+    PREGATE_TESTS = "gate_targets.py run --base origin/main"
+
+    def test_pregate_runs_the_checks_that_look_at_the_change_and_its_tests_and_tells_which_and_why(self):
+        always = set(STATIC) - {"deny", "registries", "crate-graph", "feature-forks", "import-fmt", "import-map-fmt", "panic-audit-fmt"}
+        lint = "cargo clippy -p dotaoss_core --all-targets --keep-going -- -D warnings"
+        calls = self.passes("pregate", FLOW_CRATES="dotaoss_core", FLOW_LATER="new.txt: it has no test of its own")
+        self.assertEqual(calls, sorted([*(STATIC[name] for name in always), lint, self.PREGATE_TESTS]))
+        self.assertIn("  tests   sample lib (3 tests): the unit tests of sample, which changed\n  later   new.txt: it has no test of its own\n", self.told)
+        self.assertRegex(self.told, r"GATE-OK pregate \(17 steps ran, .*\); tools/gate standard checks the rest, and nothing twice\n$")
+
+    def test_what_pregate_passed_is_not_checked_again_but_for_its_tests(self):
+        crate = {"FLOW_CRATES": "dotaoss_core"}
+        pregate = self.passes("pregate", **crate)
+        self.assertEqual(self.passes("pregate", **crate), [])
+        standard = self.passes(**crate)
+        self.assertFalse(set(pregate) & set(standard))
+        self.assertLessEqual({"cargo deny check", BUILT, "test_groups.py run core", "test_groups.py pending core", "kani.sh --lane gate --crate dotaoss_core"}, set(standard))
+        self.assertEqual(self.passes("extended", **crate)[:1], ["access.py --check"])
+
+    def test_pregate_starts_no_test_when_a_check_or_clippy_fails(self):
+        for failing, named in ((f"{STATIC['fmt']};{STATIC['red-ledger']}", {"fmt", "red-ledger"}), ("cargo clippy", {"clippy", "clippy-lua"})):
+            with self.subTest(failing=failing):
+                told = self.refused(1, "not started, because that failed: ", "pregate", "--again", FLOW_FAILS=failing, FLOW_CRATES="dotaoss_core dotaoss_lua")
+                self.assertEqual(set(self.failures(told)), named)
+                self.assertNotIn(self.PREGATE_TESTS, self.trace.read_text())
+        self.refused(1, "GATE-FAIL pregate-tests after", "pregate", FLOW_FAILS=self.PREGATE_TESTS)
+
+    def test_pregate_without_a_test_for_the_change_says_so(self):
+        self.assertNotIn(self.PREGATE_TESTS, self.passes("pregate", FLOW_TARGETS=""))
+        self.assertIn("  --      pregate-tests: not affected (the change calls for no test)", self.told)
+
+    def test_pregate_looks_at_a_change_and_not_at_everything(self):
+        self.refused(2, "argument --all: not allowed with pregate", "pregate", "--all")
+        for told in ("[]", "{", '{"crates": [], "tests": []}', '{"crates": [1], "tests": [], "later": []}'):
+            with self.subTest(told=told):
+                self.refused(2, "GATE-FAIL plan (tools/gate_targets.py plan --base origin/main): ", "pregate", FLOW_TOLD=told)
 
     # --- in which order
 
