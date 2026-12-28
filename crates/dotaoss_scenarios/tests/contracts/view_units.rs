@@ -1462,3 +1462,49 @@ fn cast_ticks_left_at_matches_simulator_cast_ticks_across_all_overrides() {
         );
     }
 }
+
+#[test]
+fn damage_range_splits_enfeebled_hero_bare_and_with_divine_rapier() {
+    use dotaoss_client_sdk::{DamageRange, damage_range};
+
+    for (rapier, before_bonus, after_bonus) in [(false, 0, -74), (true, 350, 276)] {
+        let mut pudge_seat = Seat::dire(HeroId::PUDGE).east(400).level(12);
+        if rapier {
+            pudge_seat = pudge_seat.item("item_rapier");
+        }
+        let (mut s, [bane, pudge]) = replay_arena([
+            Seat::rad(HeroId::BANE).level(7).learn(Ab::ENFEEBLE, 4),
+            pudge_seat,
+        ])
+        .passive()
+        .build();
+        let mark = s.checkpoint();
+        s.advance(100.ms());
+
+        assert_eq!(
+            damage_range(s.seen_hero(bane, pudge).as_view()),
+            DamageRange {
+                min: 103,
+                max: 109,
+                bonus: before_bonus,
+            }
+        );
+
+        s.hero(bane).cast_on(Ab::ENFEEBLE, pudge).until_cast();
+        let seen = s.seen_hero(bane, pudge);
+        assert!(seen.has_effect(Ef::BANE_ENFEEBLE));
+        assert_eq!(
+            damage_range(seen.as_view()),
+            DamageRange {
+                min: 103,
+                max: 109,
+                bonus: after_bonus,
+            }
+        );
+        assert_eq!(
+            damage_range(s.view(pudge).as_view()),
+            damage_range(seen.as_view())
+        );
+        s.assert_all_replay_parity_since(mark);
+    }
+}
