@@ -561,3 +561,303 @@ fn scanner_reports_each_runtime_line_and_exempts_only_the_fingerprint_declaratio
 fn decreasing_the_count_requires_a_lower_ceiling() {
     check_ceiling("systems/walk.rs", "AbilityId", 5, 3);
 }
+
+fn parse_rust(path: &Path) -> syn::File {
+    let source =
+        fs::read_to_string(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+    syn::parse_file(&source).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+}
+
+fn type_contains_any_ident(ty: &syn::Type, banned: &[&str]) -> Option<String> {
+    let tokens = quote::ToTokens::to_token_stream(ty).to_string();
+    banned
+        .iter()
+        .find(|&&name| {
+            tokens
+                .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .any(|tok| tok == name)
+        })
+        .map(|&name| format!("{name} in `{tokens}`"))
+}
+
+fn collect_fn_sigs(items: &[syn::Item], out: &mut Vec<(String, syn::Signature)>) {
+    for item in items {
+        match item {
+            syn::Item::Fn(func) => out.push((func.sig.ident.to_string(), func.sig.clone())),
+            syn::Item::Impl(block) => {
+                let prefix = quote::ToTokens::to_token_stream(&block.self_ty).to_string();
+                for inner in &block.items {
+                    if let syn::ImplItem::Fn(method) = inner {
+                        out.push((
+                            format!("{prefix}::{}", method.sig.ident),
+                            method.sig.clone(),
+                        ));
+                    }
+                }
+            }
+            syn::Item::Mod(module) => {
+                if let Some((_, inner)) = &module.content {
+                    let is_test = module.attrs.iter().any(|attr| {
+                        attr.path().is_ident("cfg")
+                            && quote::ToTokens::to_token_stream(attr)
+                                .to_string()
+                                .contains("test")
+                    });
+                    if !is_test {
+                        collect_fn_sigs(inner, out);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Structural gate: every damage barrier lives in `ModifierTable` (`BarrierPool` / `BarrierStore`),
+/// `hitting.rs` carries zero side-channel hero/item barrier parameters or structs, and unit
+/// projection reads `modifiers.barriers(entity)` directly.
+#[test]
+fn barriers_have_one_store() {
+    let root = game_root();
+
+    // 1. `ModifierTable` owns `BarrierPool`, `BarrierStore`, `PoolId`, `barriers`, `spend_barriers`.
+    let modifiers_file = parse_rust(&root.join("components/modifiers.rs"));
+    let mut mod_structs = BTreeSet::new();
+    let mut mod_enums = BTreeSet::new();
+    for item in &modifiers_file.items {
+        match item {
+            syn::Item::Struct(s) => {
+                mod_structs.insert(s.ident.to_string());
+            }
+            syn::Item::Enum(e) => {
+                mod_enums.insert(e.ident.to_string());
+            }
+            _ => {}
+        }
+    }
+    for required in ["PoolId", "BarrierPool", "ModifierTable"] {
+        assert!(
+            mod_structs.contains(required),
+            "components/modifiers.rs must define struct `{required}`"
+        );
+    }
+    for required in ["BarrierStore", "BarrierTier", "BarrierSpend"] {
+        assert!(
+            mod_enums.contains(required),
+            "components/modifiers.rs must define enum `{required}`"
+        );
+    }
+    let mut mod_fns = Vec::new();
+    collect_fn_sigs(&modifiers_file.items, &mut mod_fns);
+    let has_method = |needle: &str| mod_fns.iter().any(|(name, _)| name == needle);
+    assert!(
+        has_method("ModifierTable::barriers"),
+        "ModifierTable must expose `barriers`"
+    );
+    assert!(
+        has_method("ModifierTable::spend_barriers"),
+        "ModifierTable must expose `spend_barriers`"
+    );
+
+    // 2. `hitting.rs`: zero side-channel hero/item barrier params or structs.
+    let banned_types = [
+        "BodyguardBarrier",
+        "HowlingMassState",
+        "SafetyBubbleState",
+        "Bubble",
+    ];
+    let banned_param_names = [
+        "bodyguard",
+        "bodyguard_barriers",
+        "bex_masses",
+        "bex_howling_masses",
+        "safety_bubble",
+        "safety_bubbles",
+        "bubble",
+    ];
+    let hitting_path = root.join("systems/hitting.rs");
+    let hitting_file = parse_rust(&hitting_path);
+    let mut hitting_fns = Vec::new();
+    collect_fn_sigs(&hitting_file.items, &mut hitting_fns);
+    for (name, sig) in &hitting_fns {
+        let short = name.rsplit("::").next().unwrap_or(name);
+        assert!(
+            !matches!(short, "spend_barriers" | "spend_barrier"),
+            "systems/hitting.rs must not define `{name}`; barrier spending belongs on ModifierTable"
+        );
+        if matches!(short, "damage_taken" | "absorb_barriers" | "drain_barriers") {
+            for input in &sig.inputs {
+                let syn::FnArg::Typed(pat_ty) = input else {
+                    continue;
+                };
+                let pat_str = quote::ToTokens::to_token_stream(&pat_ty.pat).to_string();
+                assert!(
+                    !banned_param_names
+                        .iter()
+                        .any(|&b| pat_str.split_whitespace().any(|tok| tok == b)),
+                    "systems/hitting.rs `{name}` carries side-channel barrier parameter `{pat_str}`"
+                );
+                if let Some(hit) = type_contains_any_ident(&pat_ty.ty, &banned_types) {
+                    panic!("systems/hitting.rs `{name}` carries side-channel barrier type {hit}");
+                }
+            }
+        }
+    }
+    for item in &hitting_file.items {
+        if let syn::Item::Struct(st) = item {
+            let sname = st.ident.to_string();
+            assert_ne!(
+                sname, "Bubble",
+                "systems/hitting.rs must not keep side-channel `Bubble` struct"
+            );
+            if matches!(sname.as_str(), "HitCx" | "Defense")
+                && let syn::Fields::Named(fields) = &st.fields
+            {
+                for field in &fields.named {
+                    let fname = field
+                        .ident
+                        .as_ref()
+                        .map(ToString::to_string)
+                        .unwrap_or_default();
+                    assert!(
+                        !banned_param_names.contains(&fname.as_str()),
+                        "systems/hitting.rs `{sname}.{fname}` is a side-channel barrier field"
+                    );
+                    if let Some(hit) = type_contains_any_ident(&field.ty, &banned_types) {
+                        panic!(
+                            "systems/hitting.rs `{sname}.{fname}` carries side-channel type {hit}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Marci, Bex, and Safety Bubble runtime modules hold zero barrier remaining ledgers.
+    let marci_file = parse_rust(&root.join("systems/marci.rs"));
+    let mut marci_fns = Vec::new();
+    collect_fn_sigs(&marci_file.items, &mut marci_fns);
+    assert!(
+        !marci_fns
+            .iter()
+            .any(|(name, _)| name.ends_with("::shared_barrier_of")),
+        "systems/marci.rs must not keep `shared_barrier_of`"
+    );
+    for item in &marci_file.items {
+        if let syn::Item::Struct(st) = item {
+            assert_ne!(
+                st.ident, "BodyguardBarrier",
+                "systems/marci.rs must not keep `BodyguardBarrier`"
+            );
+            if st.ident == "MarciState"
+                && let syn::Fields::Named(fields) = &st.fields
+            {
+                assert!(
+                    !fields
+                        .named
+                        .iter()
+                        .any(|f| f.ident.as_ref().is_some_and(|i| i == "barriers")),
+                    "MarciState must not keep a `barriers` store"
+                );
+            }
+        }
+    }
+
+    let bex_file = parse_rust(&root.join("systems/bex.rs"));
+    let mut bex_fns = Vec::new();
+    collect_fn_sigs(&bex_file.items, &mut bex_fns);
+    assert!(
+        !bex_fns
+            .iter()
+            .any(|(name, _)| name == "HowlingMassState::absorb"
+                || name == "HowlingMassState::is_barrier"),
+        "systems/bex.rs must not keep `HowlingMassState::absorb` or `is_barrier`"
+    );
+    for item in &bex_file.items {
+        if let syn::Item::Struct(st) = item
+            && st.ident == "HowlingMassState"
+            && let syn::Fields::Named(fields) = &st.fields
+        {
+            assert!(
+                !fields
+                    .named
+                    .iter()
+                    .any(|f| f.ident.as_ref().is_some_and(|i| i == "barrier_remaining")),
+                "HowlingMassState must not store `barrier_remaining`"
+            );
+        }
+    }
+
+    let neutral_path = root.join("systems/item_runtime/neutral.rs");
+    let neutral_file = parse_rust(&neutral_path);
+    let mut neutral_fns = Vec::new();
+    collect_fn_sigs(&neutral_file.items, &mut neutral_fns);
+    for forbidden in [
+        "safety_bubble_barrier",
+        "drain_safety_bubble",
+        "soak_safety_bubble",
+    ] {
+        assert!(
+            !neutral_fns
+                .iter()
+                .any(|(name, _)| name.rsplit("::").next() == Some(forbidden)),
+            "systems/item_runtime/neutral.rs must not keep `{forbidden}`"
+        );
+    }
+    let neutral_src = fs::read_to_string(&neutral_path).unwrap();
+    assert!(
+        !neutral_src.contains("pub left: Fixed"),
+        "SafetyBubbleState must not store barrier remaining `left: Fixed`"
+    );
+
+    // 4. Projection reads directly from `modifiers.barriers(...)` with zero side-channel helpers.
+    let effect_file = parse_rust(&root.join("project/effect.rs"));
+    let mut effect_fns = Vec::new();
+    collect_fn_sigs(&effect_file.items, &mut effect_fns);
+    assert!(
+        !effect_fns
+            .iter()
+            .any(|(name, _)| name.ends_with("::barrier_of")),
+        "project/effect.rs must not keep `barrier_of`"
+    );
+    let unit_src = fs::read_to_string(root.join("project/unit.rs")).unwrap();
+    assert!(
+        unit_src.contains("self.modifiers.barriers("),
+        "project/unit.rs must project UnitView.barriers from `self.modifiers.barriers(...)`"
+    );
+
+    // 5. No hero/item runtime struct anywhere outside `ModifierTable` stores `barrier_remaining`.
+    let mut scan_files = Vec::new();
+    rust_files(&root.join("systems"), true, &mut scan_files).unwrap();
+    let kits_dir = crates_root().join("kits");
+    for entry in fs::read_dir(&kits_dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            rust_files(&path.join("src"), true, &mut scan_files).unwrap();
+        }
+    }
+    scan_files.sort_unstable();
+    let mut rogue_fields = Vec::new();
+    for file in scan_files {
+        let parsed = parse_rust(&file);
+        for item in parsed.items {
+            if let syn::Item::Struct(st) = item
+                && let syn::Fields::Named(fields) = st.fields
+            {
+                for field in fields.named {
+                    if field
+                        .ident
+                        .as_ref()
+                        .is_some_and(|i| i == "barrier_remaining")
+                    {
+                        rogue_fields.push(format!("{}:{}", file.display(), st.ident));
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        rogue_fields.is_empty(),
+        "found side-channel `barrier_remaining` fields outside ModifierTable: {rogue_fields:?}"
+    );
+}

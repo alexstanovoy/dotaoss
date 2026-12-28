@@ -1,7 +1,10 @@
 //! What the client is told of Bex beside live Dota 7.42a build 7029: a view is no `observe()`
 //! property, so each value here was read off live by script and is quoted where it is compared.
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId};
+use dotaoss_proto::{
+    AbilityId as Ab, BarrierKind, DamageKind, EffectId as Ef, Fixed, HeroId, Inflictor, ItemId,
+    TalentSlot,
+};
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer, arena_east};
 
@@ -89,11 +92,8 @@ fn bex_madness_tracker_shows_six_second_duration() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Howling Mass barrier absent from UnitView.barriers; live 7029 exposes 600 all-damage shield, dotaoss barriers.len() == 0"]
 fn bex_howling_mass_publishes_its_all_damage_barrier() {
-    // R1 Howling Mass grants a 600 all-damage barrier (shown as the white barrier bar on live
-    // Dota 7029, soaking 500 Pure damage with zero HP loss). dotaoss tracks `barrier_remaining`
-    // inside `bex.howling_masses` and never projects it into `UnitView.barriers` (empty `[]`).
+    // R1 Howling Mass grants a 600 all-damage barrier projected directly from `BarrierPool`.
     let (mut s, [bex, _axe]) = TestServer::arena([
         Seat::rad(HeroId::BEX)
             .level(20)
@@ -105,7 +105,6 @@ fn bex_howling_mass_publishes_its_all_damage_barrier() {
     .build();
     s.hero(bex).cast(Ab::BEX_HOWLING_MASS).until_cast();
     s.wait_for_effect_end(bex, Ef::BEX_HOWLING_MASS_TRANSFORM, 1.5.s());
-    // Control: Howling Mass is active and absorbs 500 Pure damage with zero HP lost.
     assert!(s.view(bex).has_effect(Ef::BEX_HOWLING_MASS));
     let barriers = s.view(bex).barriers.clone();
     assert_eq!(
@@ -114,6 +113,65 @@ fn bex_howling_mass_publishes_its_all_damage_barrier() {
         "Howling Mass barrier missing from UnitView.barriers"
     );
     assert_eq!((barriers[0].remaining, barriers[0].maximum), (600, 600));
+    assert_eq!(barriers[0].kind, BarrierKind::All);
+    assert_eq!(barriers[0].effect, Some(Ef::BEX_HOWLING_MASS));
+    assert_eq!(
+        barriers[0].inflictor,
+        Some(Inflictor::Ability(Ab::BEX_HOWLING_MASS))
+    );
+}
+
+#[test]
+fn bex_howling_mass_barrier_drains_accumulates_shard_and_updates_view() {
+    let (mut s, [bex, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::BEX)
+            .level(20)
+            .learn(Ab::BEX_COSMIC_HORRORS, 4)
+            .learn(Ab::BEX_HOWLING_MASS, 1)
+            .talent(TalentSlot::of::<4>()), // L20L: +350 shield per swallowed enemy hero
+        Seat::dire(HeroId::AXE)
+            .east(160)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+    s.hero(bex).shard().item(ItemId::HEART);
+    s.hero(bex).cast(Ab::BEX_HOWLING_MASS).until_cast();
+    s.wait_for_effect_end(bex, Ef::BEX_HOWLING_MASS_TRANSFORM, 1.5.s());
+    s.hero(bex).root_self(10.s());
+
+    // Initial R1 barrier projects 600/600 in UnitView.barriers.
+    let b0 = &s.view(bex).barriers;
+    assert_eq!(b0.len(), 1);
+    assert_eq!((b0[0].remaining, b0[0].maximum), (600, 600));
+
+    // 350 Pure damage reduces projected barrier to 250/600 with zero HP lost and feeds Shard
+    // retaliation through `drained`, releasing Cosmic Horror #0 (260 HP).
+    let m0 = s.checkpoint();
+    s.hero(bex).damage(350, DamageKind::Pure);
+    s.observe_damage_since(m0, bex).total().assert_eq(0);
+    let b1 = &s.view(bex).barriers;
+    assert_eq!(b1.len(), 1);
+    assert_eq!((b1[0].remaining, b1[0].maximum), (250, 600));
+    let h0 = s.summoned(bex, Ab::BEX_COSMIC_HORRORS, "npc_dota_bex_cosmic_horror", 0);
+    s.observe(h0).alive.assert_true();
+    s.observe(h0).max_hp.assert_eq(260);
+
+    // L20L Engorge on 1 enemy hero adds +350 to both remaining and capacity (250/600 -> 600/950).
+    s.hero(bex).cast(Ab::BEX_ENGORGE).until_cast();
+    s.advance(100.ms());
+    let b2 = &s.view(bex).barriers;
+    assert_eq!(b2.len(), 1);
+    assert_eq!((b2[0].remaining, b2[0].maximum), (600, 950));
+
+    // Breaking the remaining 600 barrier drops it from UnitView.barriers while keeping Howling Mass active.
+    let m1 = s.checkpoint();
+    s.hero(bex).damage(650, DamageKind::Pure);
+    s.observe_damage_since(m1, bex).total().assert_eq(50);
+    assert!(s.view(bex).barriers.is_empty());
+    assert!(s.view(bex).has_effect(Ef::BEX_HOWLING_MASS));
 }
 
 #[test]
