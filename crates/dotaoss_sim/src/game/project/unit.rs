@@ -348,7 +348,7 @@ impl World {
 
     fn stat_panel_shown(&self, entity: Entity, stats: &Stats) -> Option<StatPanelView> {
         let def = self.def.get(entity)?.0;
-        let base_mid = stats.base_attack_damage + stats.base_attack_spread / 2;
+        let base_mid = stats.panel_base_attack_damage + stats.panel_base_attack_spread / 2;
         let base_attributes = self.hero.get(entity).map(|_| {
             let level = self.level.get(entity).map_or(1, |l| l.0);
             let gain = def
@@ -367,8 +367,8 @@ impl World {
             .saturating_add(stats.spell_amp_bonus_bp)
             .saturating_sub(stats.spell_amp_debuff_bp);
         Some(StatPanelView {
-            base_damage_min: stats.base_attack_damage,
-            base_damage_max: stats.base_attack_damage + stats.base_attack_spread,
+            base_damage_min: stats.panel_base_attack_damage,
+            base_damage_max: stats.panel_base_attack_damage + stats.panel_base_attack_spread,
             bonus_damage: stats.shown_attack_damage.saturating_sub(base_mid),
             base_armor: stats.base_armor,
             base_move_speed: Fixed::from_int(def.move_speed),

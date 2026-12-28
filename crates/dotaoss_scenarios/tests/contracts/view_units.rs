@@ -1722,3 +1722,76 @@ fn unit_look_projects_tiny_grow_and_elder_dragon_form() {
         s.assert_all_replay_parity_since(mark);
     }
 }
+
+#[test]
+fn enfeeble_panel_keeps_white_base_damage_and_places_loss_in_signed_bonus() {
+    // L12 Pudge has pure white base damage 103..=109 (midpoint 106, no bonus-damage innate).
+    // Under R4 Enfeeble (-70%):
+    //   bare:       white 103..=109 (mid 106), bonus = -74 (shown 32), dealt 30..=32
+    //   w/ Rapier:  white 103..=109 (mid 106), bonus = +276 (shown 382), dealt 135..=137
+    let (mut s, [bane, bare_pudge, rapier_pudge]) = replay_arena([
+        Seat::rad(HeroId::BANE)
+            .level(7)
+            .learn(Ab::ENFEEBLE, 4),
+        Seat::dire(HeroId::PUDGE).east(300).level(12),
+        Seat::dire(HeroId::PUDGE)
+            .east(450)
+            .level(12)
+            .item(ItemId::RAPIER),
+    ])
+    .day()
+    .passive()
+    .build();
+    let mark = s.checkpoint();
+    s.advance(100.ms());
+
+    let bare_before = s.view(bare_pudge).panel().copied().expect("own stat panel");
+    assert_eq!(
+        (
+            bare_before.base_damage_min,
+            bare_before.base_damage_max,
+            bare_before.bonus_damage,
+        ),
+        (103, 109, 0)
+    );
+    let rapier_before = s.view(rapier_pudge).panel().copied().expect("own stat panel");
+    assert_eq!(
+        (
+            rapier_before.base_damage_min,
+            rapier_before.base_damage_max,
+            rapier_before.bonus_damage,
+        ),
+        (103, 109, 350)
+    );
+
+    s.hero(bane).cast_on(Ab::ENFEEBLE, bare_pudge).until_cast();
+    s.hero(bane).refresh_hero(true, true);
+    s.hero(bane).cast_on(Ab::ENFEEBLE, rapier_pudge).until_cast();
+    s.advance(100.ms());
+
+    let bare_after = s.view(bare_pudge);
+    let bare_panel = bare_after.panel().copied().expect("own stat panel");
+    assert_eq!(bare_panel.base_damage_min, 103);
+    assert_eq!(bare_panel.base_damage_max, 109);
+    assert_eq!(bare_panel.bonus_damage, -74);
+    assert_eq!(bare_after.attack_damage, 32);
+    assert_eq!(
+        (bare_after.attack_damage_min, bare_after.attack_damage_max),
+        (30, 32)
+    );
+
+    let rapier_after = s.view(rapier_pudge);
+    let rapier_panel = rapier_after.panel().copied().expect("own stat panel");
+    assert_eq!(rapier_panel.base_damage_min, 103);
+    assert_eq!(rapier_panel.base_damage_max, 109);
+    assert_eq!(rapier_panel.bonus_damage, 276);
+    assert_eq!(rapier_after.attack_damage, 382);
+    assert_eq!(
+        (
+            rapier_after.attack_damage_min,
+            rapier_after.attack_damage_max,
+        ),
+        (135, 137)
+    );
+    s.assert_all_replay_parity_since(mark);
+}

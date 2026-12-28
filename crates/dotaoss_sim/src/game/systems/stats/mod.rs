@@ -3489,6 +3489,8 @@ fn attack_damage(now: &mut Stats, sums: &Sums, illusion: bool) {
     let keep = (100 + sums.outgoing_attack_pct).max(0);
     let outgoing = |damage: i32| (i64::from(damage) * i64::from(keep) / 100) as i32;
     let hit = |roll: i32, bonus: i32| outgoing(roll + share(roll, base_bp) + bonus);
+    now.panel_base_attack_damage = least;
+    now.panel_base_attack_spread = now.damage_spread;
     now.base_attack_damage = outgoing(least);
     now.base_attack_spread = outgoing(now.damage_spread);
     let ends = [hit(least, bonus_least), hit(most, bonus_most)];
@@ -3893,6 +3895,8 @@ const BASE_STATS: Stats = Stats {
     damage_spread: 0,
     base_attack_damage: 0,
     base_attack_spread: 0,
+    panel_base_attack_damage: 0,
+    panel_base_attack_spread: 0,
     shown_attack_damage: 0,
     damage_to_creeps: 0,
     attack_range: Fixed::ZERO,

@@ -59,6 +59,8 @@ pub fn stats() -> Stats {
         base_attack_damage: 0,
         shown_attack_damage: 0,
         base_attack_spread: 0,
+        panel_base_attack_damage: 0,
+        panel_base_attack_spread: 0,
         damage_to_creeps: 0,
         vision: Fixed::ZERO,
         true_sight: Fixed::ZERO,

@@ -102,6 +102,7 @@ pub fn discipline_stats(now: &mut Stats, sai: bool, swap_pct: i32) {
         };
         now.damage = armed(now.damage);
         now.base_attack_damage = armed(now.base_attack_damage);
+        now.panel_base_attack_damage = armed(now.panel_base_attack_damage);
         now.shown_attack_damage = armed(now.shown_attack_damage);
     }
 }

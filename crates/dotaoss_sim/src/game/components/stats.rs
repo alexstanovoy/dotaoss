@@ -32,6 +32,10 @@ pub struct Stats {
     /// Base attack damage and spread after outgoing damage reductions.
     pub base_attack_damage: i32,
     pub base_attack_spread: i32,
+    /// Unreduced white base attack damage and spread (before outgoing damage reductions such as
+    /// Enfeeble or Breathe Fire), for HUD stat-panel splitting.
+    pub panel_base_attack_damage: i32,
+    pub panel_base_attack_spread: i32,
     /// The attack damage Dota shows, which takes a cut of outgoing damage of the base alone.
     pub shown_attack_damage: i32,
     /// Attack damage added against a creep and nothing else.
