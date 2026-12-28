@@ -122,7 +122,9 @@ pub fn project_later_facts(
             LaterFactAudience::Public => true,
             LaterFactAudience::Team(team) => viewer.is_none_or(|v| v == team),
             LaterFactAudience::Point(at) => viewer.is_none() || sees_point(at),
-            LaterFactAudience::Unit(id) => viewer.is_none() || sees_unit(id),
+            LaterFactAudience::Units(id, also) => {
+                viewer.is_none() || (sees_unit(id) && also.is_none_or(&mut sees_unit))
+            }
         };
         if keep {
             out.push(fact.clone());

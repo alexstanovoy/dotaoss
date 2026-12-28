@@ -2410,7 +2410,11 @@ fn later_facts_are_told_to_someone() {
         .later
         .iter()
         .find_map(|fact| match *fact {
-            LaterFact::ChannelTotal { unit, total } if unit == own_cm_id => Some(total),
+            LaterFact::ChannelTotal {
+                unit,
+                total,
+                resisted_by: None,
+            } if unit == own_cm_id => Some(total),
             _ => None,
         });
     let enemy_total = s
@@ -2419,7 +2423,11 @@ fn later_facts_are_told_to_someone() {
         .later
         .iter()
         .find_map(|fact| match *fact {
-            LaterFact::ChannelTotal { unit, total } if unit == foe_cm_id => Some(total),
+            LaterFact::ChannelTotal {
+                unit,
+                total,
+                resisted_by: None,
+            } if unit == foe_cm_id => Some(total),
             _ => None,
         });
     assert!(
@@ -2447,11 +2455,14 @@ fn later_facts_are_told_to_someone() {
         |s| s.view(cm).action.map(|a| a.phase) == Some(ActionPhase::Channel),
     );
     assert!(
-        s.view_of(cm)
-            .as_view()
-            .later
-            .iter()
-            .any(|fact| matches!(*fact, LaterFact::ChannelTotal { unit, total } if unit == own_cm_id && total > Ticks::ZERO)),
+        s.view_of(cm).as_view().later.iter().any(|fact| matches!(
+            *fact,
+            LaterFact::ChannelTotal {
+                unit,
+                total,
+                resisted_by: None,
+            } if unit == own_cm_id && total > Ticks::ZERO
+        )),
         "own view must still report ChannelTotal in fog"
     );
     assert!(
@@ -2633,4 +2644,172 @@ fn enemy_learned_talents_visible_while_private_details_and_fog_hidden() {
         "Dire still sees its own newly learned talent in fog"
     );
     s.assert_all_replay_parity_since(mark);
+}
+
+#[test]
+fn resisted_channel_total_withheld_when_target_hidden_and_delivered_when_visible() {
+    use dotaoss_proto::{ActionPhase, LaterFact, Ticks};
+
+    // Spawn real neutral camp creeps (not demo_shared), pick a camp far from Radiant structures,
+    // place a Radiant Sentry Ward (150u vision) seeing Dire Pudge (<= 115u) without seeing the
+    // neutral target (> 180u), park Radiant at fountain, then enable fog-of-war.
+    let (mut s, [rad, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::AXE).level(18).item(ItemId::SENTRY_WARD),
+        Seat::dire(HeroId::PUDGE).level(18).learn(Ab::DISMEMBER, 3),
+    ])
+    .day()
+    .with_replay_parity()
+    .passive()
+    .build();
+    s.spawn_neutrals();
+    s.advance(100.ms());
+
+    let map = map_of(DOTA_ID);
+    let terrain = dotaoss_core::Terrain::of(DOTA_ID).expect("dota terrain");
+    let all_view = s.view_of(rad).as_view().clone();
+    let rad_buildings: Vec<Vec2> = all_view
+        .units
+        .iter()
+        .filter(|u| u.team == Team::Radiant && u.hero.is_none() && u.kind != Uk::Courier)
+        .map(|u| u.pos)
+        .collect();
+    let (creep_pos, creep_kind, pudge_pos, ward_pos) = all_view
+        .units
+        .iter()
+        .filter(|u| {
+            u.neutral_creep.is_some()
+                && !rad_buildings
+                    .iter()
+                    .any(|b| b.within(u.pos, Fixed::from_int(2200)))
+        })
+        .find_map(|creep| {
+            for (pdx, pdy) in [(-110, 0), (110, 0), (0, -110), (0, 110)] {
+                let ppos = offset(creep.pos, pdx, pdy);
+                if !terrain.walkable(ppos) {
+                    continue;
+                }
+                for (wdx, wdy) in [(-105, 0), (105, 0), (0, -105), (0, 105)] {
+                    let wpos = offset(ppos, wdx, wdy);
+                    if terrain.walkable(wpos) && !creep.pos.within(wpos, Fixed::from_int(180)) {
+                        return Some((creep.pos, creep.neutral_creep?, ppos, wpos));
+                    }
+                }
+            }
+            None
+        })
+        .expect("Dire-side neutral creep with offset Sentry Ward spot");
+
+    let rad_home = dotaoss_core::fountain_landing_aim(map, Team::Radiant);
+    let dire_home = dotaoss_core::fountain_landing_aim(map, Team::Dire);
+    s.hero(pudge).at(dire_home);
+    s.hero(rad).at(ward_pos);
+    s.hero(rad)
+        .use_item_on(ItemId::SENTRY_WARD, ward_pos)
+        .until_cast();
+    s.hero(rad).at(rad_home);
+    s.hero(pudge).at(pudge_pos);
+    s.hero(rad).cheat(Cheat::AllVision { on: false });
+    s.advance(100.ms());
+
+    let creep = s.require_unit(pudge, |u| {
+        u.neutral_creep == Some(creep_kind) && u.pos.within(creep_pos, Fixed::from_int(32))
+    });
+    assert!(
+        s.can_see(rad, pudge),
+        "Radiant Sentry Ward must see Dire Pudge"
+    );
+    assert!(
+        s.try_unit_view_for(rad, creep).is_none(),
+        "Neutral creep > 180u from Sentry Ward must be hidden from Radiant"
+    );
+
+    // 1. Hidden target: Dire receives ChannelTotal with resisted_by == Some(creep);
+    //    Radiant sees Pudge channeling but MUST NOT receive ChannelTotal.
+    let mark_hidden = s.checkpoint();
+    s.hero(pudge).cast_on(Ab::DISMEMBER, creep);
+    s.wait_until(
+        2.s(),
+        "Pudge enters Dismember channel on hidden creep",
+        |s| s.view(pudge).action.map(|a| a.phase) == Some(ActionPhase::Channel),
+    );
+    assert!(s.can_see(rad, pudge), "Pudge remains visible to Radiant");
+    assert_eq!(
+        s.seen_hero(rad, pudge).action.map(|a| a.phase),
+        Some(ActionPhase::Channel)
+    );
+    assert!(
+        s.try_unit_view_for(rad, creep).is_none(),
+        "Neutral creep must remain hidden from Radiant during Dismember"
+    );
+
+    let dire_pudge_id = s.view(pudge).id;
+    let dire_creep_id = s
+        .try_unit_view_for(pudge, creep)
+        .expect("Dire sees Dismember target")
+        .id;
+    let dire_total = s
+        .view_of(pudge)
+        .as_view()
+        .later
+        .iter()
+        .find_map(|fact| match *fact {
+            LaterFact::ChannelTotal {
+                unit,
+                total,
+                resisted_by,
+            } if unit == dire_pudge_id => Some((total, resisted_by)),
+            _ => None,
+        });
+    assert!(
+        matches!(dire_total, Some((t, Some(target))) if t > Ticks::ZERO && target == dire_creep_id),
+        "Dire must receive resisted ChannelTotal naming its remapped target: {:?}",
+        s.view_of(pudge).as_view().later
+    );
+    assert!(
+        !s.view_of(rad)
+            .as_view()
+            .later
+            .iter()
+            .any(|fact| matches!(*fact, LaterFact::ChannelTotal { .. })),
+        "Radiant must NOT receive resisted ChannelTotal while target is hidden: {:?}",
+        s.view_of(rad).as_view().later
+    );
+    s.advance(200.ms());
+    s.assert_all_replay_parity_since(mark_hidden);
+
+    // 2. Visible target: move Radiant observer to ward_pos (1800u day vision covers both Pudge
+    //    and the neutral creep); Radiant now receives matching ChannelTotal with its remapped IDs.
+    let mark_visible = s.checkpoint();
+    s.hero(rad).at(ward_pos);
+    s.advance(100.ms());
+    assert_eq!(
+        s.view(pudge).action.map(|a| a.phase),
+        Some(ActionPhase::Channel),
+        "Pudge must still be channeling Dismember"
+    );
+    let rad_pudge_id = s.seen_hero(rad, pudge).id;
+    let rad_creep_id = s
+        .try_unit_view_for(rad, creep)
+        .expect("Radiant now sees Dismember target")
+        .id;
+    let rad_total = s
+        .view_of(rad)
+        .as_view()
+        .later
+        .iter()
+        .find_map(|fact| match *fact {
+            LaterFact::ChannelTotal {
+                unit,
+                total,
+                resisted_by,
+            } if unit == rad_pudge_id => Some((total, resisted_by)),
+            _ => None,
+        });
+    assert_eq!(
+        rad_total,
+        Some((dire_total.unwrap().0, Some(rad_creep_id))),
+        "Radiant must receive matching resisted ChannelTotal once target is visible"
+    );
+    s.advance(200.ms());
+    s.assert_all_replay_parity_since(mark_visible);
 }

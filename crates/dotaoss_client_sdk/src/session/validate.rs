@@ -219,7 +219,9 @@ fn withheld(
             dotaoss_proto::LaterFactAudience::Public
             | dotaoss_proto::LaterFactAudience::Point(_) => false,
             dotaoss_proto::LaterFactAudience::Team(fact_team) => fact_team != team,
-            dotaoss_proto::LaterFactAudience::Unit(id) => view.unit(id).is_none(),
+            dotaoss_proto::LaterFactAudience::Units(id, also) => {
+                view.unit(id).is_none() || also.is_some_and(|other| view.unit(other).is_none())
+            }
         })
         || view.glyphs.iter().any(|glyph| {
             glyph.team != team && (glyph.ready_after.is_some() || glyph.charges.is_some())
@@ -1973,7 +1975,7 @@ mod leak_tests {
         let expected = Err(SessionError::Stream(
             "a side's view tells what the other side keeps to itself",
         ));
-        let cases: [LeakCase; 11] = [
+        let cases: [LeakCase; 12] = [
             ("enemy.order_delays", |v| {
                 v.order_delays.push(OrderDelayView {
                     slot: SlotId::of::<1>(),
@@ -2022,6 +2024,15 @@ mod leak_tests {
                 v.later.push(dotaoss_proto::LaterFact::ChannelTotal {
                     unit: EntityId::new(999, 1),
                     total: Ticks::new(90),
+                    resisted_by: None,
+                });
+            }),
+            ("enemy.later.hidden_resisted_channel_target", |v| {
+                let visible_unit = v.units[0].id;
+                v.later.push(dotaoss_proto::LaterFact::ChannelTotal {
+                    unit: visible_unit,
+                    total: Ticks::new(83),
+                    resisted_by: Some(EntityId::new(999, 1)),
                 });
             }),
             ("enemy.glyph.ready_after", |v| {

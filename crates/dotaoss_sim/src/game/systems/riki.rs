@@ -27,13 +27,23 @@ impl World {
             .get(target)
             .is_some_and(|m| m.active().any(|h| blk(h.kind)))
     }
-    pub fn tricks_duration_ticks(&self, caster: Entity) -> u32 {
-        let extra = if self.has_scepter(caster) {
+    pub fn tricks_duration_ticks(&self, caster: Entity, target: dotaoss_proto::Target) -> u32 {
+        let extra = if self.has_scepter(caster) && matches!(target, dotaoss_proto::Target::Unit(_))
+        {
             TRICKS_OF_THE_TRADE_SCEPTER_DURATION_TICKS
         } else {
             0
         };
         TRICKS_OF_THE_TRADE_CHANNEL_TICKS + extra
+    }
+    pub fn tricks_channel_ticks(
+        &self,
+        caster: Entity,
+        ability: dotaoss_proto::AbilityId,
+        target: dotaoss_proto::Target,
+    ) -> Option<u32> {
+        (ability == dotaoss_proto::AbilityId::TRICKS_OF_THE_TRADE)
+            .then(|| self.tricks_duration_ticks(caster, target))
     }
     pub fn backstab_potency(&self, a: Entity, d: Entity, base: ItemPotency) -> ItemPotency {
         if !self.can_backstab(a, d)

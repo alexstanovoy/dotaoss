@@ -4,4 +4,4 @@
 # Any change to wire.txt requires bumping WireRevision::CURRENT.minor, committing
 # registry/fixtures/rev_<epoch>_<minor>.bin, and appending the new revision's hashes here.
 2.0 e9bf110c8dc42df7e4469eb26cebc4a75b1264755540caeee40586d779b1b370 2a74c5d6fe559e334923dbeaf3d121957ac70efc744b4678108a0cc7804a97a7
-2.1 7156d0cc1bcc9c74c60728b0ef5008b3c64c5cac271c608caf4ffd2f07a87079 adce1678ac72a7bc0708326dba1567bfab687940c718566ae7c05bbb63ad8c74
+2.1 0aa72eeb9b90bb93116651361d14f2391f178e3c9db30311babd8deea8d61bb8 0f05284778dfde31a7c767bada97721b684ae81f6ddd158c11bd40b61f6cdad0

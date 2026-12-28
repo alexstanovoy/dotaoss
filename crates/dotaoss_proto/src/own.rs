@@ -35,8 +35,8 @@ pub enum LaterFactAudience {
     Team(crate::Team),
     /// Disclosed only to teams that see the named world point.
     Point(crate::Vec2),
-    /// Disclosed only to teams that see the named unit.
-    Unit(EntityId),
+    /// Disclosed only to teams that see the named unit and, when present, the secondary unit.
+    Units(EntityId, Option<EntityId>),
 }
 
 impl crate::LaterFact {
@@ -46,7 +46,9 @@ impl crate::LaterFact {
     pub const fn audience(&self) -> LaterFactAudience {
         match *self {
             Self::Reserved => LaterFactAudience::Drop,
-            Self::ChannelTotal { unit, .. } => LaterFactAudience::Unit(unit),
+            Self::ChannelTotal {
+                unit, resisted_by, ..
+            } => LaterFactAudience::Units(unit, resisted_by),
             Self::AoeBonus { team, .. } => LaterFactAudience::Team(team),
         }
     }

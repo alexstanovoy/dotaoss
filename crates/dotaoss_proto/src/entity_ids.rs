@@ -8,7 +8,13 @@ impl LaterFact {
     pub fn visit_ids(&mut self, visit: &mut dyn FnMut(&mut EntityId)) {
         match self {
             LaterFact::Reserved => {}
-            LaterFact::ChannelTotal { unit, .. } | LaterFact::AoeBonus { unit, .. } => visit(unit),
+            LaterFact::ChannelTotal {
+                unit, resisted_by, ..
+            } => {
+                visit(unit);
+                resisted_by.iter_mut().for_each(visit);
+            }
+            LaterFact::AoeBonus { unit, .. } => visit(unit),
         }
     }
 }
@@ -256,9 +262,11 @@ impl WorldView {
         aggro.sort_unstable_by_key(|entry| entry.unit);
         tethers.sort_unstable_by_key(|tether| tether.id);
         later.sort_unstable_by_key(|fact| match *fact {
-            LaterFact::Reserved => (0u8, EntityId::new(0, 0)),
-            LaterFact::ChannelTotal { unit, .. } => (1u8, unit),
-            LaterFact::AoeBonus { unit, .. } => (2u8, unit),
+            LaterFact::Reserved => (0u8, EntityId::new(0, 0), None),
+            LaterFact::ChannelTotal {
+                unit, resisted_by, ..
+            } => (1u8, unit, resisted_by),
+            LaterFact::AoeBonus { unit, .. } => (2u8, unit, None),
         });
     }
 }

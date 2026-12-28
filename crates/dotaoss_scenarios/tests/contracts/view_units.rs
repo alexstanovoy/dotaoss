@@ -1581,6 +1581,180 @@ fn reach_is_one_number() {
         s.advance(100.ms());
         assert_eq!(s.view(shaman).ability(Ab::SHACKLES).range(), Some(800));
     }
+
+    // 3. Attack modifiers (Behavior::ATTACK) follow max(cast_range, attack_range) and ignore
+    //    cast-range bonuses (Aether Lens) and cuts (Bane Enfeeble), matching cast reach without walking.
+    {
+        // Outworld Destroyer Arcane Orb (450 base / 450 attack range): stays 450 with Aether Lens,
+        // grows to 580 with Dragon Lance, stays 580 under Enfeeble, and casts at 560u without walking.
+        let (mut s, [od, bane]) = TestServer::arena([
+            Seat::rad(HeroId::OBSIDIAN_DESTROYER)
+                .level(18)
+                .learn(Ab::ARCANE_ORB, 4),
+            Seat::dire(HeroId::BANE)
+                .east(560)
+                .level(7)
+                .learn(Ab::ENFEEBLE, 4),
+        ])
+        .passive()
+        .build();
+        s.advance(100.ms());
+        assert_eq!(s.view(od).ability(Ab::ARCANE_ORB).range(), Some(450));
+
+        s.hero(od).item(ItemId::AETHER_LENS);
+        s.advance(100.ms());
+        assert_eq!(s.view(od).ability(Ab::ARCANE_ORB).range(), Some(450));
+
+        s.hero(od).item(item("item_dragon_lance"));
+        s.advance(100.ms());
+        assert_eq!(s.view(od).ability(Ab::ARCANE_ORB).range(), Some(580));
+
+        s.hero(bane).cast_on(Ab::ENFEEBLE, od).until_cast();
+        s.advance(100.ms());
+        assert_eq!(s.view(od).ability(Ab::ARCANE_ORB).range(), Some(580));
+
+        s.hero(od).cast_on(Ab::ARCANE_ORB, bane).until_cast();
+        assert_eq!(s.view(od).pos, ARENA_WEST);
+    }
+    {
+        // Drow Ranger Frost Arrows (625 base / 625 attack range): ignores Aether Lens and Enfeeble.
+        let (mut s, [drow, bane]) = TestServer::arena([
+            Seat::rad(HeroId::DROW_RANGER)
+                .level(18)
+                .learn(Ab::FROST_ARROWS, 4),
+            Seat::dire(HeroId::BANE)
+                .east(600)
+                .level(7)
+                .learn(Ab::ENFEEBLE, 4),
+        ])
+        .passive()
+        .build();
+        s.advance(100.ms());
+        assert_eq!(s.view(drow).ability(Ab::FROST_ARROWS).range(), Some(625));
+
+        s.hero(drow).item(ItemId::AETHER_LENS);
+        s.hero(bane).cast_on(Ab::ENFEEBLE, drow).until_cast();
+        s.advance(100.ms());
+        assert_eq!(s.view(drow).ability(Ab::FROST_ARROWS).range(), Some(625));
+
+        s.hero(drow).cast_on(Ab::FROST_ARROWS, bane).until_cast();
+        assert_eq!(s.view(drow).pos, ARENA_WEST);
+    }
+    {
+        // Doom Infernal Blade (200 base / 150 melee attack range): ignores Aether Lens and Enfeeble.
+        let (mut s, [doom, bane]) = TestServer::arena([
+            Seat::rad(HeroId::DOOM_BRINGER)
+                .level(18)
+                .learn(Ab::INFERNAL_BLADE, 4),
+            Seat::dire(HeroId::BANE)
+                .east(190)
+                .level(7)
+                .learn(Ab::ENFEEBLE, 4),
+        ])
+        .passive()
+        .build();
+        s.advance(100.ms());
+        assert_eq!(s.view(doom).ability(Ab::INFERNAL_BLADE).range(), Some(200));
+
+        s.hero(doom).item(ItemId::AETHER_LENS);
+        s.hero(bane).cast_on(Ab::ENFEEBLE, doom).until_cast();
+        s.advance(100.ms());
+        assert_eq!(s.view(doom).ability(Ab::INFERNAL_BLADE).range(), Some(200));
+
+        s.hero(doom).cast_on(Ab::INFERNAL_BLADE, bane).until_cast();
+        assert_eq!(s.view(doom).pos, ARENA_WEST);
+    }
+
+    // 4. Ability Draft Meepo Poof reports its drafted 2000u reach override.
+    {
+        let (mut s, [drafter, _foe]) = dotaoss_scenarios::helpers::ad_duel(
+            vec![Ab::POOF, Ab::EARTHBIND, Ab::RANSACK, Ab::DIVIDED_WE_STAND],
+            Seat::rad(HeroId::AXE).level(18).learn(Ab::POOF, 4),
+            800,
+            true,
+        );
+        s.advance(100.ms());
+        assert_eq!(
+            s.view(drafter).ability(Ab::POOF).range(),
+            Some(dotaoss_core::AD_POOF_RANGE)
+        );
+    }
+}
+
+#[test]
+fn tricks_of_the_trade_scepter_channel_total_distinguishes_ground_and_ally() {
+    use dotaoss_proto::{LaterFact, Ticks};
+
+    let (mut s, [riki, ally, _foe]) = replay_arena([
+        Seat::rad(HeroId::RIKI)
+            .level(18)
+            .learn(Ab::TRICKS_OF_THE_TRADE, 4)
+            .scepter(),
+        Seat::rad(HeroId::SVEN).east(250).level(12),
+        Seat::dire(HeroId::AXE).east(400).level(18),
+    ])
+    .day()
+    .with_fog()
+    .passive()
+    .build();
+    let mark = s.checkpoint();
+    let riki_id = s.view(riki).id;
+
+    // 1. Scepter Tricks of the Trade cast at ground: ChannelTotal == 60 ticks and lasts 60 ticks.
+    s.hero(riki).cast_on(Ab::TRICKS_OF_THE_TRADE, ARENA_WEST);
+    s.wait_until(2.s(), "Riki channels ground Tricks of the Trade", |s| {
+        s.view(riki).action.map(|a| a.phase) == Some(ActionPhase::Channel)
+    });
+    let ground_start = s.view_of(riki).as_view().tick.index();
+    let ground_total = s
+        .view_of(riki)
+        .as_view()
+        .later
+        .iter()
+        .find_map(|fact| match *fact {
+            LaterFact::ChannelTotal {
+                unit,
+                total,
+                resisted_by: None,
+            } if unit == riki_id => Some(total),
+            _ => None,
+        });
+    assert_eq!(ground_total, Some(Ticks::new(60)));
+    s.wait_until(4.s(), "ground Tricks channel ends", |s| {
+        s.view(riki).action.map(|a| a.phase) != Some(ActionPhase::Channel)
+    });
+    let ground_elapsed = s.view_of(riki).as_view().tick.index() - ground_start;
+    assert_eq!(ground_elapsed, 60);
+
+    // 2. Scepter Tricks of the Trade cast on ally: ChannelTotal == 90 ticks and lasts 90 ticks.
+    s.hero(riki).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(riki).cast_on(Ab::TRICKS_OF_THE_TRADE, ally);
+    s.wait_until(2.s(), "Riki channels ally Tricks of the Trade", |s| {
+        s.view(riki).action.map(|a| a.phase) == Some(ActionPhase::Channel)
+    });
+    let ally_start = s.view_of(riki).as_view().tick.index();
+    let ally_total = s
+        .view_of(riki)
+        .as_view()
+        .later
+        .iter()
+        .find_map(|fact| match *fact {
+            LaterFact::ChannelTotal {
+                unit,
+                total,
+                resisted_by: None,
+            } if unit == riki_id => Some(total),
+            _ => None,
+        });
+    assert_eq!(ally_total, Some(Ticks::new(90)));
+    s.wait_until(5.s(), "ally Tricks channel ends", |s| {
+        s.view(riki).action.map(|a| a.phase) != Some(ActionPhase::Channel)
+    });
+    let ally_elapsed = s.view_of(riki).as_view().tick.index() - ally_start;
+    assert_eq!(ally_elapsed, 90);
+
+    s.assert_all_replay_parity_since(mark);
 }
 
 #[test]

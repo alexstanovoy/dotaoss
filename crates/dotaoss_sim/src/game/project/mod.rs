@@ -134,14 +134,18 @@ impl World {
             if unit
                 .action
                 .is_some_and(|action| action.phase == dotaoss_proto::ActionPhase::Channel)
-                && let Some(total) = self.channel_total_ticks(entity)
+                && let Some((total, resisted_by)) = self.channel_total_info(entity)
             {
-                scratch
-                    .raw_later
-                    .push(dotaoss_proto::LaterFact::ChannelTotal {
-                        unit: unit.id,
-                        total: dotaoss_proto::Ticks::new(total),
-                    });
+                let resisted_by = resisted_by.map(wire_id);
+                if resisted_by.is_none_or(|id| units.binary_search_by_key(&id, |u| u.id).is_ok()) {
+                    scratch
+                        .raw_later
+                        .push(dotaoss_proto::LaterFact::ChannelTotal {
+                            unit: unit.id,
+                            total: dotaoss_proto::Ticks::new(total),
+                            resisted_by,
+                        });
+                }
             }
             let aoe = self.aoe_bonus(entity);
             let aoe_units = Fixed {
@@ -163,7 +167,7 @@ impl World {
             &scratch.raw_later,
             later,
             |at| viewer.is_none_or(|team| self.can_see_point(team, at)),
-            |id| self.of_wire(id).is_some_and(|e| self.carried(viewer, e)),
+            |id| units.binary_search_by_key(&id, |unit| unit.id).is_ok(),
         );
         later.truncate(dotaoss_proto::limits::MAX_LATER_FACTS);
         debug_assert!(within_limits(view), "a view past the protocol's bounds");

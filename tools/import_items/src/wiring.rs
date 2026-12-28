@@ -158,7 +158,7 @@ const DYNAMIC: [Dynamic; 5] = [
         shape: "imported(id,\"AbilityChannelTime\"){",
         key: "AbilityChannelTime",
         reach: Reach::Abilities { except: &[] },
-        body: 0x4cd4a8100dce5151,
+        body: 0x3cd7cda54665ab38,
         helpers: &IMPORTED_PINS,
     },
     Dynamic {

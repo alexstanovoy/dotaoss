@@ -212,6 +212,12 @@ fn later_facts_roundtrip_declare_audience_visit_ids_and_canonicalize() {
     let channel = LaterFact::ChannelTotal {
         unit: id(9),
         total: Ticks::new(150),
+        resisted_by: None,
+    };
+    let resisted = LaterFact::ChannelTotal {
+        unit: id(12),
+        total: Ticks::new(60),
+        resisted_by: Some(id(15)),
     };
     let aoe = LaterFact::AoeBonus {
         unit: id(4),
@@ -220,26 +226,24 @@ fn later_facts_roundtrip_declare_audience_visit_ids_and_canonicalize() {
         pct: 15,
     };
     assert_eq!(LaterFact::Reserved.audience(), LaterFactAudience::Drop);
-    assert_eq!(channel.audience(), LaterFactAudience::Unit(id(9)));
+    assert_eq!(channel.audience(), LaterFactAudience::Units(id(9), None));
+    assert_eq!(
+        resisted.audience(),
+        LaterFactAudience::Units(id(12), Some(id(15)))
+    );
     assert_eq!(aoe.audience(), LaterFactAudience::Team(Team::Dire));
     assert_eq!(roundtrip(&channel), Some(channel.clone()));
+    assert_eq!(roundtrip(&resisted), Some(resisted.clone()));
     assert_eq!(roundtrip(&aoe), Some(aoe.clone()));
 
     let mut view = super::fixtures::empty_world_view();
-    view.later = vec![
-        aoe.clone(),
-        LaterFact::ChannelTotal {
-            unit: id(12),
-            total: Ticks::new(60),
-        },
-        channel.clone(),
-    ];
+    view.later = vec![aoe.clone(), resisted, channel];
     let mut visited = Vec::new();
     view.visit_ids(&mut |e| {
         visited.push(*e);
         *e = EntityId::new(e.index() + 100, 0);
     });
-    assert_eq!(visited, [id(4), id(12), id(9)]);
+    assert_eq!(visited, [id(4), id(12), id(15), id(9)]);
     view.canonicalize_after_rename();
     assert_eq!(
         view.later,
@@ -247,10 +251,12 @@ fn later_facts_roundtrip_declare_audience_visit_ids_and_canonicalize() {
             LaterFact::ChannelTotal {
                 unit: EntityId::new(109, 0),
                 total: Ticks::new(150),
+                resisted_by: None,
             },
             LaterFact::ChannelTotal {
                 unit: EntityId::new(112, 0),
                 total: Ticks::new(60),
+                resisted_by: Some(EntityId::new(115, 0)),
             },
             LaterFact::AoeBonus {
                 unit: EntityId::new(104, 0),

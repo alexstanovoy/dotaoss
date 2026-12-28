@@ -625,10 +625,7 @@ impl World {
                 } else {
                     self.ability_mana_cost(entity, ability.id, ability.level)
                 },
-                range: Some(self.reach_of(
-                    entity,
-                    self.ability_cast_range(entity, ability.id, ability.level, false),
-                )),
+                range: Some(self.told_ability_reach(entity, ability.id, ability.level)),
                 learnable: false,
                 enabled: def.is_some_and(|_| !never_cast && self.ability_enabled(entity, *ability)),
                 charges,

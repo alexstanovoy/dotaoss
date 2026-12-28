@@ -319,7 +319,7 @@ impl World {
     /// channel: what the entity's talents make of an imported ability's.
     pub fn ability_duration(&self, entity: Entity, id: AbilityId, level: u8) -> u32 {
         if id == AbilityId::TRICKS_OF_THE_TRADE {
-            return self.tricks_duration_ticks(entity);
+            return self.tricks_duration_ticks(entity, dotaoss_proto::Target::None);
         }
         if id == AbilityId::FREEZING_FIELD && self.has_scepter(entity) {
             return 0;

@@ -565,6 +565,39 @@ impl World {
         }
     }
 
+    /// How far a cast of `id` goes whose own range is `range`. An attack modifier rides a swing
+    /// and reaches wherever the swing does; every other cast takes what its caster adds or loses.
+    fn ability_reach_from(&self, entity: Entity, id: dotaoss_proto::AbilityId, range: i32) -> i32 {
+        let swings = ability_def(id)
+            .and_then(|def| dotaoss_core::ability_data(def.key))
+            .is_some_and(|data| data.behavior.has(Behavior::ATTACK));
+        if !swings {
+            return self.reach_of(entity, range);
+        }
+        let attack = self
+            .stats
+            .get(entity)
+            .map_or(0, |stats| stats.attack_range.to_int());
+        range.max(attack)
+    }
+
+    /// The reach a unit's own side is told of `id`, with no target named yet.
+    pub fn told_ability_reach(
+        &self,
+        entity: Entity,
+        id: dotaoss_proto::AbilityId,
+        level: u8,
+    ) -> i32 {
+        if let Some(range) = self.ad_cast_range_override(id) {
+            return range;
+        }
+        self.ability_reach_from(
+            entity,
+            id,
+            self.ability_cast_range(entity, id, level, false),
+        )
+    }
+
     /// The range of a pending cast, bonuses included. Zero for casts that never walk.
     fn pending_cast_range(&self, entity: Entity, pending: PendingCast) -> i32 {
         if let PendingCast::Ability { slot, target } = pending
@@ -630,18 +663,8 @@ impl World {
                     dotaoss_proto::AbilityId::LIQUID_FIRE | dotaoss_proto::AbilityId::LIQUID_ICE
                 ) {
                     self.jakiro_orb_reach(entity, range)
-                } else if ability_def(id)
-                    .and_then(|def| dotaoss_core::ability_data(def.key))
-                    .is_some_and(|data| data.behavior.has(Behavior::ATTACK))
-                {
-                    // An attack modifier rides a swing, and reaches wherever the swing does.
-                    range.max(
-                        self.stats
-                            .get(entity)
-                            .map_or(0, |stats| stats.attack_range.to_int()),
-                    )
                 } else {
-                    self.reach_of(entity, range)
+                    self.ability_reach_from(entity, id, range)
                 }
             }
             PendingCast::Item { slot, target } => {
@@ -2331,8 +2354,9 @@ impl World {
         }
     }
 
-    /// Total duration in ticks of the active channel held by `entity`, if any.
-    pub fn channel_total_ticks(&self, entity: Entity) -> Option<u32> {
+    /// Total duration in ticks of the active channel held by `entity`, together with the target
+    /// entity when that duration depends on the target's status resistance.
+    pub fn channel_total_info(&self, entity: Entity) -> Option<(u32, Option<Entity>)> {
         let what = match self.action.get(entity)?.state {
             ActionState::CastAbility {
                 target,
@@ -2347,7 +2371,20 @@ impl World {
             _ => return None,
         };
         let duration = self.timing_of(entity, what)?.duration;
-        (duration > 0).then_some(duration)
+        if duration == 0 {
+            return None;
+        }
+        let resisted_by = match what {
+            PendingCast::Ability { slot, target } => {
+                let id = self.ability_in(entity, slot);
+                ability_def(id)
+                    .is_some_and(|def| def.resisted_channel)
+                    .then(|| self.unit_aimed_at(target))
+                    .flatten()
+            }
+            PendingCast::Item { .. } => None,
+        };
+        Some((duration, resisted_by))
     }
 
     /// How long a cast holds the body. Absent when the slot holds nothing.
@@ -2370,6 +2407,7 @@ impl World {
                     .map_or(0, |held| held.level);
                 let base = self
                     .fiends_gate_channel_ticks(entity, id, target)
+                    .or_else(|| self.tricks_channel_ticks(entity, id, target))
                     .unwrap_or_else(|| self.ability_duration(entity, id, level));
                 let duration = if id == dotaoss_proto::AbilityId::KEEN_TELEPORT {
                     self.keen_channel_ticks(entity, base)
@@ -2408,7 +2446,9 @@ impl World {
         ability: crate::game::AbilityState,
         target: dotaoss_proto::Target,
     ) -> u32 {
-        let base = self.ability_duration(entity, ability.id, ability.level);
+        let base = self
+            .tricks_channel_ticks(entity, ability.id, target)
+            .unwrap_or_else(|| self.ability_duration(entity, ability.id, ability.level));
         if let Some(def) = ability_def(ability.id)
             && def.resisted_channel
         {

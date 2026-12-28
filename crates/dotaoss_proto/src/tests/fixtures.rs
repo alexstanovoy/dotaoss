@@ -526,6 +526,7 @@ pub fn world_view(creeps: u32) -> WorldView {
             LaterFact::ChannelTotal {
                 unit: entity(7),
                 total: Ticks::new(90),
+                resisted_by: Some(entity(100)),
             },
             LaterFact::AoeBonus {
                 unit: entity(7),

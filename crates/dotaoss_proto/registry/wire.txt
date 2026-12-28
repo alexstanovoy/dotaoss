@@ -625,6 +625,7 @@ variant LaterFact 0 Reserved
 variant LaterFact 1 ChannelTotal {}
 field LaterFact::ChannelTotal 0 unit: EntityId
 field LaterFact::ChannelTotal 1 total: Ticks
+field LaterFact::ChannelTotal 2 resisted_by: Option<EntityId>
 variant LaterFact 2 AoeBonus {}
 field LaterFact::AoeBonus 0 unit: EntityId
 field LaterFact::AoeBonus 1 team: Team

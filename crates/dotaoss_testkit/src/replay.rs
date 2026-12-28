@@ -96,6 +96,9 @@ pub fn without_handles(view: &WorldView) -> WorldView {
     for zone in &mut norm.ground_zones {
         zone.host = zone.host.map(|_| NAMELESS);
     }
+    zero_and_sort(&mut norm.later, |fact| {
+        fact.visit_ids(&mut |id| *id = NAMELESS);
+    });
     norm
 }
 

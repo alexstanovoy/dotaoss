@@ -953,7 +953,9 @@ pub struct GroundZoneView {
     pub formation: Ticks,
 }
 
-/// One temporary fog-of-war viewer (`AddFOWViewer`) lighting the map for a side.
+/// One temporary or dynamic sight source lighting the map for a side: explicit fog-of-war
+/// viewers (`AddFOWViewer`) as well as dynamic sight sources (projectiles, zones, Sun Strike,
+/// and post-death vision) whose `until` is the next tick.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct SightView {
     pub team: Team,
@@ -1030,8 +1032,14 @@ pub enum LaterFact {
     /// Reserved variant 0 so wire layout reflection records `LaterFact` as an enum before the
     /// first post-freeze minor revision appends a real fact. Never emitted on the wire.
     Reserved,
-    /// Total duration of the channel currently held by `unit`.
-    ChannelTotal { unit: EntityId, total: Ticks },
+    /// Total duration of the channel currently held by `unit`. When the duration depends on a
+    /// target's status resistance (`resisted_by`), the fact is disclosed only to viewers that see
+    /// both `unit` and that target.
+    ChannelTotal {
+        unit: EntityId,
+        total: Ticks,
+        resisted_by: Option<EntityId>,
+    },
     /// Effective Area of Effect bonus carried by `unit`: flat world units added first, then percent.
     AoeBonus {
         unit: EntityId,
