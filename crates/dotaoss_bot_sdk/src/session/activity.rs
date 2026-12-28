@@ -186,9 +186,12 @@ impl ActivityClock {
             self.ability = None;
             self.slot = None;
         }
-        let busy = forced || riding_cart || stunned || current.is_some();
+        let busy = forced || stunned || current.is_some();
         let was_busy = self.forced || self.stunned || previous.is_some();
-        let moving = !busy && is_running(track, rate) && !dotaoss_core::kind_def(unit.kind).fixed;
+        let moving = !busy
+            && !riding_cart
+            && is_running(track, rate)
+            && !dotaoss_core::kind_def(unit.kind).fixed;
         if self.id.is_none() || self.run_since.is_some() != moving || busy || was_busy {
             self.idle_since = tick;
             self.run_since = moving.then_some(tick);
@@ -559,5 +562,69 @@ mod cycle_bounds {
             Activity::Flail,
             "non-cart forced movement must continue reporting Activity::Flail"
         );
+    }
+
+    #[test]
+    fn cart_passenger_idle_animation_clock_advances_like_standing() {
+        use super::{Activity, ActivityClock, ActivityProfile};
+        use crate::session::tracks::{Tracks, VelocityEstimate};
+        use dotaoss_proto::{
+            AbilityId, ForcedPhase, ForcedView, Inflictor, Tick, UnitKind, Vec2, WorldView,
+        };
+
+        let map = dotaoss_core::map_of(dotaoss_core::DOTA_ID);
+        let profile = ActivityProfile {
+            idle_ms: Some(1_000),
+            ..ActivityProfile::default()
+        };
+
+        let standing_unit = crate::session::tests::unit_row(7, UnitKind::Hero, 600);
+        let view = WorldView {
+            tick: Tick::new(10),
+            units: vec![standing_unit.clone()],
+            ..WorldView::default()
+        };
+        let mut tracks = Tracks::default();
+        tracks.fold_snapshot(&view, None, None, 300);
+
+        let mut standing_track = tracks.get(standing_unit.id).expect("tracked").clone();
+        let mut mounted_track = standing_track.clone();
+        mounted_track.unit.forced = Some(ForcedView {
+            phase: ForcedPhase::Airborne,
+            height: dotaoss_proto::Fixed::from_int(
+                dotaoss_core::engine_constants::CENTAUR_CART_PASSENGER_HEIGHT,
+            ),
+            inflictor: Some(Inflictor::Ability(AbilityId::CENTAUR_MOUNT)),
+        });
+        mounted_track.velocity = Some(VelocityEstimate {
+            delta: Vec2::from_ints(15, 0),
+            elapsed_ticks: 1,
+        });
+
+        let mut standing_clock = ActivityClock::default();
+        let mut mounted_clock = ActivityClock::default();
+        let mut prev_cycle = None;
+
+        for tick in [10u32, 11, 15, 22, 29] {
+            standing_track.last_seen_tick = tick;
+            mounted_track.last_seen_tick = tick;
+            standing_clock.observe(&standing_track, map, 30);
+            mounted_clock.observe(&mounted_track, map, 30);
+
+            let standing = standing_clock.sample(profile).expect("standing sample");
+            let mounted = mounted_clock.sample(profile).expect("mounted sample");
+            assert_eq!(mounted.activity, Activity::Idle);
+            assert_eq!(mounted.started_at, 10);
+            assert_eq!(mounted, standing);
+
+            let cycle = mounted.cycle.expect("idle cycle");
+            if let Some(prev) = prev_cycle {
+                assert!(
+                    cycle > prev,
+                    "mounted idle cycle must advance across ticks: prev={prev:?}, now={cycle:?}"
+                );
+            }
+            prev_cycle = Some(cycle);
+        }
     }
 }
