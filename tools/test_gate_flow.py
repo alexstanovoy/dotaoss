@@ -12,6 +12,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -626,6 +627,21 @@ class RunnerAlone(unittest.TestCase):
         done = subprocess.run([sys.executable, "-B", "-c", code], cwd=TOOLS, capture_output=True, text=True, timeout=600)
         self.assertEqual(done.stdout.splitlines(), ["GATE-FAIL interrupted by SIGTERM", "False GATE-FAIL interrupted by SIGTERM"], done.stderr)
         self.assertFalse((self.directory / "ran").exists())
+
+    def test_a_signal_stops_the_steps_although_the_main_thread_sleeps_through_it(self):
+        """Python runs a handler in the main thread alone, and nothing wakes that for a signal that came just before it slept."""
+        stopping = []
+
+        def elsewhere():
+            signal.pthread_kill(threading.get_ident(), signal.SIGTERM)
+            stopping.append(runner.is_stopping())
+
+        with contextlib.closing(self.runner()) as runner, gate_flow.stopped_by_signals(runner):
+            thread = threading.Thread(target=elsewhere)
+            thread.start()
+            thread.join()
+            self.assertEqual(stopping, [True])
+            self.assertEqual(runner.outcome(), "GATE-FAIL interrupted by SIGTERM")
 
     def test_a_runner_leaves_no_descriptor_open_whether_it_passes_or_fails(self):
         before = os.listdir("/proc/self/fd")

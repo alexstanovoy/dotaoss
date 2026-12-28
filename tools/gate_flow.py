@@ -291,6 +291,10 @@ class Runner:
         with contextlib.suppress(BlockingIOError):  # full: readable as well
             os.write(self.stop, b"\0")
 
+    def is_stopping(self) -> bool:
+        """Whether a failure or a signal stops the steps. A signal does before `interrupt` hears of it."""
+        return bool(select.select([self.stopped], [], [], 0)[0])
+
     def interrupt(self, number: int, _frame: object = None) -> None:
         """Handles a signal. It comes in the middle of whatever the main thread does, which may hold the lock or be printing,
         so it takes no lock and prints nothing: `outcome` tells."""
@@ -318,7 +322,7 @@ class Runner:
                 print(text, flush=True)
 
     def take(self, step: Step) -> None:
-        if self.failure is not None or self.signalled is not None:
+        if self.is_stopping():
             return
         if not step.needed:
             self.tally.not_needed.append(step.name)
@@ -339,8 +343,8 @@ class Runner:
         seconds = time.monotonic() - began
         self.time_step(step, seconds, problem)
         if problem is not None:
-            if self.signalled is not None:
-                return  # that stopped it, and `outcome` tells
+            if self.is_stopping():
+                return  # by what `outcome` tells
             self.fail(f"GATE-FAIL {step.name} after {seconds:.0f} s ({problem}; full output: {self.log(step)})", self.log(step))
             return
         self.tally.ran.append(step.name)
@@ -359,7 +363,7 @@ class Runner:
                 return str(error)
             status = self.wait(process)
         if status is None:
-            return "stopped" if self.failure is not None or self.signalled is not None else f"no end after {STEP_SECONDS} s"
+            return "stopped" if self.is_stopping() else f"no end after {STEP_SECONDS} s"
         if status != 0 and not (status == 2 and self.was_idle(step)):
             return f"exit status {status}"
         if tree_key() == self.tree:
@@ -446,10 +450,14 @@ class Runner:
 
 @contextlib.contextmanager
 def stopped_by_signals(runner: Runner):
+    """A signal stops the steps by itself: `interrupt` runs in the main thread, which may go to sleep just as the signal comes and
+    then waits for the steps with nothing to wake it."""
     earlier = {number: signal.signal(number, runner.interrupt) for number in (signal.SIGINT, signal.SIGTERM)}
+    woken = signal.set_wakeup_fd(runner.stop, warn_on_full_buffer=False)
     try:
         yield
     finally:
+        signal.set_wakeup_fd(woken)
         for number, handler in earlier.items():
             signal.signal(number, handler)
 
