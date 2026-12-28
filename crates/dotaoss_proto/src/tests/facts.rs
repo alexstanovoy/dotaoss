@@ -206,3 +206,58 @@ fn map_rule_sources_forced_inflictor_and_proc_roundtrip_and_visit_ids() {
     proc_ev.visit_ids(&mut |e| visited.push(*e));
     assert_eq!(visited, [id(7), id(12)]);
 }
+
+#[test]
+fn later_facts_roundtrip_declare_audience_visit_ids_and_canonicalize() {
+    let channel = LaterFact::ChannelTotal {
+        unit: id(9),
+        total: Ticks::new(150),
+    };
+    let aoe = LaterFact::AoeBonus {
+        unit: id(4),
+        team: Team::Dire,
+        units: Fixed::from_ratio(151, 2),
+        pct: 15,
+    };
+    assert_eq!(LaterFact::Reserved.audience(), LaterFactAudience::Drop);
+    assert_eq!(channel.audience(), LaterFactAudience::Unit(id(9)));
+    assert_eq!(aoe.audience(), LaterFactAudience::Team(Team::Dire));
+    assert_eq!(roundtrip(&channel), Some(channel.clone()));
+    assert_eq!(roundtrip(&aoe), Some(aoe.clone()));
+
+    let mut view = super::fixtures::empty_world_view();
+    view.later = vec![
+        aoe.clone(),
+        LaterFact::ChannelTotal {
+            unit: id(12),
+            total: Ticks::new(60),
+        },
+        channel.clone(),
+    ];
+    let mut visited = Vec::new();
+    view.visit_ids(&mut |e| {
+        visited.push(*e);
+        *e = EntityId::new(e.index() + 100, 0);
+    });
+    assert_eq!(visited, [id(4), id(12), id(9)]);
+    view.canonicalize_after_rename();
+    assert_eq!(
+        view.later,
+        vec![
+            LaterFact::ChannelTotal {
+                unit: EntityId::new(109, 0),
+                total: Ticks::new(150),
+            },
+            LaterFact::ChannelTotal {
+                unit: EntityId::new(112, 0),
+                total: Ticks::new(60),
+            },
+            LaterFact::AoeBonus {
+                unit: EntityId::new(104, 0),
+                team: Team::Dire,
+                units: Fixed::from_ratio(151, 2),
+                pct: 15,
+            },
+        ]
+    );
+}

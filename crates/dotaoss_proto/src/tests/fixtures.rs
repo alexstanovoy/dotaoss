@@ -522,7 +522,18 @@ pub fn world_view(creeps: u32) -> WorldView {
                 found: true,
             }],
         }],
-        later: Vec::new(),
+        later: vec![
+            LaterFact::ChannelTotal {
+                unit: entity(7),
+                total: Ticks::new(90),
+            },
+            LaterFact::AoeBonus {
+                unit: entity(7),
+                team: Team::Radiant,
+                units: fixed(75),
+                pct: 10,
+            },
+        ],
     }
 }
 

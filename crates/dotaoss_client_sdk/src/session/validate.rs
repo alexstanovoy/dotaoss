@@ -214,6 +214,13 @@ fn withheld(
         || view.stock.iter().any(|stock| stock.team != team)
         || view.scans.iter().any(|scan| scan.team != team)
         || view.sights.iter().any(|sight| sight.team != team)
+        || view.later.iter().any(|fact| match fact.audience() {
+            dotaoss_proto::LaterFactAudience::Drop => true,
+            dotaoss_proto::LaterFactAudience::Public
+            | dotaoss_proto::LaterFactAudience::Point(_) => false,
+            dotaoss_proto::LaterFactAudience::Team(fact_team) => fact_team != team,
+            dotaoss_proto::LaterFactAudience::Unit(id) => view.unit(id).is_none(),
+        })
         || view.glyphs.iter().any(|glyph| {
             glyph.team != team && (glyph.ready_after.is_some() || glyph.charges.is_some())
         })
@@ -1961,7 +1968,7 @@ mod leak_tests {
         let expected = Err(SessionError::Stream(
             "a side's view tells what the other side keeps to itself",
         ));
-        let cases: [LeakCase; 7] = [
+        let cases: [LeakCase; 10] = [
             ("enemy.order_delays", |v| {
                 v.order_delays.push(OrderDelayView {
                     slot: SlotId::of::<1>(),
@@ -1994,6 +2001,23 @@ mod leak_tests {
                     flying: true,
                     true_sight: Fixed::ZERO,
                 })
+            }),
+            ("enemy.later.reserved", |v| {
+                v.later.push(dotaoss_proto::LaterFact::Reserved);
+            }),
+            ("enemy.later.aoe_bonus", |v| {
+                v.later.push(dotaoss_proto::LaterFact::AoeBonus {
+                    unit: EntityId::new(2, 1),
+                    team: Team::Dire,
+                    units: Fixed::from_int(75),
+                    pct: 0,
+                });
+            }),
+            ("enemy.later.hidden_channel", |v| {
+                v.later.push(dotaoss_proto::LaterFact::ChannelTotal {
+                    unit: EntityId::new(999, 1),
+                    total: Ticks::new(90),
+                });
             }),
             ("enemy.glyph.ready_after", |v| {
                 v.glyphs.push(GlyphView {

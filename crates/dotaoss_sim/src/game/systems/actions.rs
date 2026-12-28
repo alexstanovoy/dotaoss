@@ -2331,6 +2331,25 @@ impl World {
         }
     }
 
+    /// Total duration in ticks of the active channel held by `entity`, if any.
+    pub fn channel_total_ticks(&self, entity: Entity) -> Option<u32> {
+        let what = match self.action.get(entity)?.state {
+            ActionState::CastAbility {
+                target,
+                slot,
+                phase: ActionPhase::During { .. },
+            } => PendingCast::Ability { slot, target },
+            ActionState::UseItem {
+                target,
+                slot,
+                phase: ActionPhase::During { .. },
+            } => PendingCast::Item { slot, target },
+            _ => return None,
+        };
+        let duration = self.timing_of(entity, what)?.duration;
+        (duration > 0).then_some(duration)
+    }
+
     /// How long a cast holds the body. Absent when the slot holds nothing.
     fn timing_of(&self, entity: Entity, what: PendingCast) -> Option<Timing> {
         if self.is_tidebringer_cast(entity, what) {

@@ -56,10 +56,18 @@
 //! A visible body's own action phase is told independently of its target:
 //! idle or moving, attack wind-up or backswing, cast point, channel or cast
 //! backswing. Only the existing raw animation progress is copied, with no
-//! duration, remaining time, target identity, target position, item identity or
-//! queued order. Idle bodies omit the record. Display time belongs to clients.
-//! A unit not seen by the viewer has no action-phase observation.
+//! cast-point/attack duration, remaining time, target identity, target
+//! position, item identity or queued order. Idle bodies omit the record.
+//! When a visible body is actively channeling, its total channel duration is
+//! disclosed to every viewer that sees the unit via
+//! [`LaterFact::ChannelTotal`](crate::LaterFact::ChannelTotal), matching
+//! Dota's public channel bar. Display time belongs to clients. A unit not
+//! seen by the viewer has no action-phase or channel-total observation.
 //! Which hidden unit a visible attacker swings at does not change this fact.
+//!
+//! Effective Area of Effect bonuses ([`LaterFact::AoeBonus`](crate::LaterFact::AoeBonus))
+//! are disclosed only to the unit's own team and full views, never to the
+//! opposing side.
 //!
 //! # What a side is told of what happens
 //!

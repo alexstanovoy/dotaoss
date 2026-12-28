@@ -1030,6 +1030,15 @@ pub enum LaterFact {
     /// Reserved variant 0 so wire layout reflection records `LaterFact` as an enum before the
     /// first post-freeze minor revision appends a real fact. Never emitted on the wire.
     Reserved,
+    /// Total duration of the channel currently held by `unit`.
+    ChannelTotal { unit: EntityId, total: Ticks },
+    /// Effective Area of Effect bonus carried by `unit`: flat world units added first, then percent.
+    AoeBonus {
+        unit: EntityId,
+        team: Team,
+        units: Fixed,
+        pct: i32,
+    },
 }
 
 /// Everything one team is allowed to know, as of one tick.

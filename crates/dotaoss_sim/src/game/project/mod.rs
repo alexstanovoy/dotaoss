@@ -66,7 +66,7 @@ impl World {
         let WorldView {
             tick,
             viewer: viewed_as,
-            units: _,
+            units,
             projectiles: _,
             players,
             felled_trees,
@@ -126,14 +126,44 @@ impl World {
         self.project_sights(viewer, sights);
         *pause = self.pause;
         *cheats = self.project_cheats();
-        let raw_later: [dotaoss_proto::LaterFact; 0] = [];
+        scratch.raw_later.clear();
+        for unit in units.iter() {
+            let Some(entity) = self.of_wire(unit.id) else {
+                continue;
+            };
+            if unit
+                .action
+                .is_some_and(|action| action.phase == dotaoss_proto::ActionPhase::Channel)
+                && let Some(total) = self.channel_total_ticks(entity)
+            {
+                scratch.raw_later.push(dotaoss_proto::LaterFact::ChannelTotal {
+                    unit: unit.id,
+                    total: dotaoss_proto::Ticks::new(total),
+                });
+            }
+            let aoe = self.aoe_bonus(entity);
+            let aoe_units = Fixed {
+                raw: Fixed::from_int(aoe.units)
+                    .raw
+                    .saturating_add(aoe.fraction.raw),
+            };
+            if aoe_units != Fixed::ZERO || aoe.pct != 0 {
+                scratch.raw_later.push(dotaoss_proto::LaterFact::AoeBonus {
+                    unit: unit.id,
+                    team: unit.team,
+                    units: aoe_units,
+                    pct: aoe.pct,
+                });
+            }
+        }
         dotaoss_core::visibility::project_later_facts(
             viewer,
-            &raw_later,
+            &scratch.raw_later,
             later,
             |at| viewer.is_none_or(|team| self.can_see_point(team, at)),
             |id| self.of_wire(id).is_some_and(|e| self.carried(viewer, e)),
         );
+        later.truncate(dotaoss_proto::limits::MAX_LATER_FACTS);
         debug_assert!(within_limits(view), "a view past the protocol's bounds");
     }
 
@@ -276,6 +306,7 @@ pub struct ProjectScratch {
     spare_bars: Vec<Vec<AbilityId>>,
     spare_deny_issuers: Vec<Vec<dotaoss_proto::EntityId>>,
     bound_ids: Vec<dotaoss_proto::EntityId>,
+    raw_later: Vec<dotaoss_proto::LaterFact>,
     deny_scan: DenyScan,
     /// The sheet each hero lends its illusions in the view being projected, by hero, in
     /// the order first asked for; empty between projections.

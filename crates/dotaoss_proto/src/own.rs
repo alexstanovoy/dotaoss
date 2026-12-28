@@ -46,6 +46,8 @@ impl crate::LaterFact {
     pub const fn audience(&self) -> LaterFactAudience {
         match *self {
             Self::Reserved => LaterFactAudience::Drop,
+            Self::ChannelTotal { unit, .. } => LaterFactAudience::Unit(unit),
+            Self::AoeBonus { team, .. } => LaterFactAudience::Team(team),
         }
     }
 }

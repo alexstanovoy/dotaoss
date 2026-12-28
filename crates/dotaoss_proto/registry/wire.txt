@@ -622,6 +622,14 @@ variant LaneKind 1 Top
 variant LaneKind 2 Bot
 field LaneSet 0 bits: u16
 variant LaterFact 0 Reserved
+variant LaterFact 1 ChannelTotal {}
+field LaterFact::ChannelTotal 0 unit: EntityId
+field LaterFact::ChannelTotal 1 total: Ticks
+variant LaterFact 2 AoeBonus {}
+field LaterFact::AoeBonus 0 unit: EntityId
+field LaterFact::AoeBonus 1 team: Team
+field LaterFact::AoeBonus 2 units: Fixed
+field LaterFact::AoeBonus 3 pct: i32
 field Line 0 to: Audience
 field Line 1 body: Body
 field LobbySlot 0 slot: SlotId

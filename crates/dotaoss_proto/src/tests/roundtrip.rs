@@ -154,7 +154,11 @@ fn replay_header_and_wire_revision_rules() {
     };
     let newer_id_bytes = encode_replay_header(newer_ids);
     assert_eq!(
-        check_replay_header(&newer_id_bytes, v2_0, ReplayIdCounts::CURRENT),
+        check_replay_header(
+            &newer_id_bytes,
+            WireRevision::CURRENT,
+            ReplayIdCounts::CURRENT
+        ),
         Err(ReplayHeaderError::UnknownIds {
             reader: ReplayIdCounts::CURRENT,
             file: newer_ids.ids,

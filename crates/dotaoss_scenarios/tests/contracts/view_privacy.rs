@@ -2380,3 +2380,168 @@ fn withheld_enemy_cast_rate_stays_nominal_in_live_and_replay_views() {
     s.advance(500.ms());
     s.assert_all_replay_parity_since(mark);
 }
+
+#[test]
+fn later_facts_are_told_to_someone() {
+    use dotaoss_proto::{ActionPhase, LaterFact, Ticks};
+
+    // 1. ChannelTotal: visible enemy channel is disclosed to both sides; fogged channel is withheld.
+    let (mut s, [cm, foe]) = TestServer::arena([
+        Seat::rad(HeroId::CRYSTAL_MAIDEN)
+            .level(18)
+            .learn(Ab::FREEZING_FIELD, 3),
+        Seat::dire(HeroId::AXE).east(350).level(18),
+    ])
+    .day()
+    .with_fog()
+    .with_replay_parity()
+    .passive()
+    .build();
+    let mark = s.checkpoint();
+    s.hero(cm).cast(Ab::FREEZING_FIELD);
+    s.wait_until(2.s(), "Crystal Maiden enters Freezing Field channel", |s| {
+        s.view(cm).action.map(|a| a.phase) == Some(ActionPhase::Channel)
+    });
+    let own_cm_id = s.view(cm).id;
+    let foe_cm_id = s.seen_hero(foe, cm).id;
+    let own_total = s
+        .view_of(cm)
+        .as_view()
+        .later
+        .iter()
+        .find_map(|fact| match *fact {
+            LaterFact::ChannelTotal { unit, total } if unit == own_cm_id => Some(total),
+            _ => None,
+        });
+    let enemy_total = s
+        .view_of(foe)
+        .as_view()
+        .later
+        .iter()
+        .find_map(|fact| match *fact {
+            LaterFact::ChannelTotal { unit, total } if unit == foe_cm_id => Some(total),
+            _ => None,
+        });
+    assert!(
+        own_total.is_some_and(|t| t > Ticks::ZERO),
+        "own view must report positive ChannelTotal while channeling: {:?}",
+        s.view_of(cm).as_view().later
+    );
+    assert_eq!(
+        enemy_total, own_total,
+        "enemy must receive matching ChannelTotal with remapped unit handle while caster is visible"
+    );
+    s.advance(200.ms());
+    s.assert_all_replay_parity_since(mark);
+
+    // Move caster into fog and channel again: own team sees ChannelTotal, enemy sees none.
+    s.hero(cm).stop();
+    s.hero(cm).at(FAR_FOG).refresh_hero(true, true);
+    s.advance(200.ms());
+    assert!(!s.can_see(foe, cm), "Crystal Maiden must be hidden in fog");
+    let mark_fog = s.checkpoint();
+    s.hero(cm).cast(Ab::FREEZING_FIELD);
+    s.wait_until(2.s(), "fogged Crystal Maiden channels Freezing Field", |s| {
+        s.view(cm).action.map(|a| a.phase) == Some(ActionPhase::Channel)
+    });
+    assert!(
+        s.view_of(cm)
+            .as_view()
+            .later
+            .iter()
+            .any(|fact| matches!(*fact, LaterFact::ChannelTotal { unit, total } if unit == own_cm_id && total > Ticks::ZERO)),
+        "own view must still report ChannelTotal in fog"
+    );
+    assert!(
+        !s.view_of(foe)
+            .as_view()
+            .later
+            .iter()
+            .any(|fact| matches!(*fact, LaterFact::ChannelTotal { .. })),
+        "enemy must NOT receive ChannelTotal while channeling unit is hidden in fog: {:?}",
+        s.view_of(foe).as_view().later
+    );
+    s.advance(200.ms());
+    s.assert_all_replay_parity_since(mark_fog);
+
+    // 2. AoeBonus: team sees its own hero's fractional units and pct; enemy NEVER sees it even when visible.
+    let dezun = item("item_dezun_bloodrite");
+    let dezun_tier = neutral_tier_of(dezun).expect("Dezun Bloodrite tier");
+    let (mut s, [lesh, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LESHRAC)
+            .level(10)
+            .item(item("item_gungir"))
+            .neutral(dezun_tier, dezun, None),
+        Seat::dire(HeroId::AXE)
+            .east(350)
+            .level(10)
+            .item(item("item_gungir")),
+    ])
+    .day()
+    .with_fog()
+    .with_replay_parity()
+    .passive()
+    .build();
+    let mark_aoe = s.checkpoint();
+    s.advance(200.ms());
+    assert!(s.can_see(foe, lesh), "Leshrac must be visible to Dire");
+    assert!(s.can_see(lesh, foe), "Axe must be visible to Radiant");
+
+    let rad_later = &s.view_of(lesh).as_view().later;
+    let dire_later = &s.view_of(foe).as_view().later;
+    let lesh_id = s.view(lesh).id;
+    let axe_id = s.view(foe).id;
+    let gungir_aoe = dotaoss_core::item_aoe_units(core::iter::once(item("item_gungir")));
+    assert!(gungir_aoe > 0, "Gleipnir must grant a positive AoE bonus");
+
+    let rad_aoe: Vec<_> = rad_later
+        .iter()
+        .filter_map(|fact| match *fact {
+            LaterFact::AoeBonus {
+                unit,
+                team,
+                units,
+                pct,
+            } => Some((unit, team, units, pct)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(rad_aoe.len(), 1, "Radiant must see only its own AoeBonus: {rad_aoe:?}");
+    assert_eq!(rad_aoe[0].0, lesh_id);
+    assert_eq!(rad_aoe[0].1, Team::Radiant);
+    assert!(
+        rad_aoe[0].2 > Fixed::from_int(gungir_aoe),
+        "Leshrac with Gleipnir + Defilement must keep fractional AoE units above {gungir_aoe}: {:?}",
+        rad_aoe[0].2
+    );
+    assert_ne!(
+        rad_aoe[0].2.raw & ((1 << Fixed::FRAC_BITS) - 1),
+        0,
+        "Defilement fractional AoE bonus must not be truncated on the wire: {:?}",
+        rad_aoe[0].2
+    );
+    assert!(
+        rad_aoe[0].3 > 0,
+        "Dezun Bloodrite must populate positive AoeBonus.pct: {:?}",
+        rad_aoe[0]
+    );
+
+    let dire_aoe: Vec<_> = dire_later
+        .iter()
+        .filter_map(|fact| match *fact {
+            LaterFact::AoeBonus {
+                unit,
+                team,
+                units,
+                pct,
+            } => Some((unit, team, units, pct)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(dire_aoe.len(), 1, "Dire must see only its own AoeBonus: {dire_aoe:?}");
+    assert_eq!(dire_aoe[0].0, axe_id);
+    assert_eq!(dire_aoe[0].1, Team::Dire);
+    assert_eq!(dire_aoe[0].2, Fixed::from_int(gungir_aoe));
+    assert_eq!(dire_aoe[0].3, 0);
+    s.assert_all_replay_parity_since(mark_aoe);
+}

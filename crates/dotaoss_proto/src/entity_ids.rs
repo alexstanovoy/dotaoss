@@ -5,9 +5,10 @@ use crate::{EntityId, EventKind, LaterFact, SlotOrder, WorkshopCastabilityView, 
 impl LaterFact {
     /// Calls `visit` on every entity handle carried by a post-freeze fact.
     /// Matched without `_` so any new variant declares its handle translation at compile time.
-    pub fn visit_ids(&mut self, _visit: &mut dyn FnMut(&mut EntityId)) {
-        match *self {
+    pub fn visit_ids(&mut self, visit: &mut dyn FnMut(&mut EntityId)) {
+        match self {
             LaterFact::Reserved => {}
+            LaterFact::ChannelTotal { unit, .. } | LaterFact::AoeBonus { unit, .. } => visit(unit),
         }
     }
 }
@@ -240,7 +241,7 @@ impl WorldView {
             sights: _,
             pause: _,
             scans: _,
-            later: _,
+            later,
         } = self;
         units.sort_unstable_by_key(|unit| unit.id);
         for unit in units.iter_mut() {
@@ -254,5 +255,10 @@ impl WorldView {
         pools.sort_unstable_by_key(|pool| pool.id);
         aggro.sort_unstable_by_key(|entry| entry.unit);
         tethers.sort_unstable_by_key(|tether| tether.id);
+        later.sort_unstable_by_key(|fact| match *fact {
+            LaterFact::Reserved => (0u8, EntityId::new(0, 0)),
+            LaterFact::ChannelTotal { unit, .. } => (1u8, unit),
+            LaterFact::AoeBonus { unit, .. } => (2u8, unit),
+        });
     }
 }
