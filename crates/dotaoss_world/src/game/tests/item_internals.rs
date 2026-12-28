@@ -690,3 +690,370 @@ mod channelled_items {
         );
     }
 }
+
+/// Verifies that holder-aware projected `ItemView::aim` matches the simulator's authoritative
+/// `World::item_aim` and order admission targeting rules across every live item in the catalogue.
+mod item_aim_rule {
+    use dotaoss_core::{ITEMS, ModifierKind, SCEPTER_ITEM, item_by_key, item_def};
+    use dotaoss_proto::{
+        Aim, Angle, EffectId, HeroId, ItemId, ItemSlot, Order, QueueMode, RejectReason, SlotId,
+        Target, Team, Vec2,
+    };
+
+    use crate::game::{Command, Entity, IllusionLifetime, IllusionSpec, ItemStack, World, wire_id};
+
+    use super::super::support::{
+        config, grant_scepter, picks, put_on, replay_view, shown, spawn_seated,
+    };
+
+    fn world_with_hero(hero: HeroId) -> (World, Entity, Entity, Entity) {
+        let mut cfg = config();
+        cfg.picks = picks(&[Team::Radiant, Team::Dire]);
+        cfg.picks[0].hero = hero;
+        cfg.picks[1].hero = HeroId::AXE;
+        let mut world = World::for_match(&crate::KITS, &cfg, cfg.rng());
+        let holder = world.seats[0].unit.expect("holder hero");
+        let enemy = world.seats[1].unit.expect("enemy hero");
+        let spot = Vec2::from_ints(9000, 9216);
+        world.transform.get_mut(holder).expect("holder pos").pos = spot;
+        world.transform.get_mut(enemy).expect("enemy pos").pos = spot + Vec2::from_ints(120, 0);
+        let ally = spawn_seated(
+            &mut world,
+            2,
+            Team::Radiant,
+            HeroId::ZEUS,
+            spot + Vec2::from_ints(0, 120),
+        );
+        world.settle();
+        (world, holder, ally, enemy)
+    }
+
+    fn spawn_illusion_of(world: &mut World, owner: Entity) -> Entity {
+        let pos = world.pos(owner).expect("owner pos") + Vec2::from_ints(60, 0);
+        let copy = world
+            .spawn_illusion(IllusionSpec {
+                owner,
+                template_unit: owner,
+                pos,
+                facing: Angle { brads: 0 },
+                dealt_bp: 3_000,
+                taken_bp: 20_000,
+                item_potency: dotaoss_core::ItemPotency::ILLUSION,
+                inflictor: None,
+                lifetime: IllusionLifetime::OnIllusion(300),
+                bounty_override: None,
+                copy_hp_mana: false,
+            })
+            .expect("illusion");
+        world.settle();
+        copy
+    }
+
+    fn assert_catalogue_aim_parity(world: &mut World, holder: Entity, is_illusion: bool) {
+        let live_items: Vec<_> = ITEMS.iter().filter(|def| !def.retired).collect();
+        let owner = world
+            .owner
+            .get(holder)
+            .copied()
+            .unwrap_or(SlotId::of::<0>());
+        let tick = world.tick;
+        for chunk in live_items.chunks(dotaoss_core::rules::INVENTORY_SLOTS) {
+            {
+                let bag = world.inventory.get_mut(holder).expect("holder bag");
+                bag.slots.fill(None);
+                for (at, def) in chunk.iter().enumerate() {
+                    let charges = if def.tracks_charges() {
+                        def.charges.max(1)
+                    } else {
+                        0
+                    };
+                    let mut stack = ItemStack::granted(def.id, owner, tick, charges);
+                    stack.mute = 0;
+                    stack.cooldown = 0;
+                    bag.slots[at] = Some(stack);
+                }
+            }
+
+            let own_view = shown(world, Some(Team::Radiant), holder);
+            let foe_view = shown(world, Some(Team::Dire), holder);
+            let replay_foe = replay_view(world, Team::Dire)
+                .units
+                .into_iter()
+                .find(|u| u.id == wire_id(holder))
+                .expect("holder in replay dire view");
+
+            for (at, def) in chunk.iter().enumerate() {
+                let stack = world
+                    .inventory
+                    .get(holder)
+                    .and_then(|bag| bag.slots[at])
+                    .expect("slotted item");
+                let rule_aim = world.item_aim(holder, def.id);
+                let own_aim = own_view.items[at].as_ref().expect("own item view").aim;
+
+                assert_eq!(
+                    own_aim, rule_aim,
+                    "own projected aim diverged from item_aim for {} (illusion={is_illusion})",
+                    def.key
+                );
+                if is_illusion {
+                    assert_eq!(
+                        foe_view.items[at].as_ref().map(|item| (item.id, item.aim)),
+                        replay_foe.items[at]
+                            .as_ref()
+                            .map(|item| (item.id, item.aim)),
+                        "enemy live/replay illusion item view diverged at slot {at}"
+                    );
+                } else {
+                    let foe_aim = foe_view.items[at].as_ref().expect("foe item view").aim;
+                    let replay_foe_aim = replay_foe.items[at]
+                        .as_ref()
+                        .expect("replay foe item view")
+                        .aim;
+                    assert_eq!(
+                        foe_aim, def.aim,
+                        "enemy projected aim must remain catalogue aim for {}",
+                        def.key
+                    );
+                    assert_eq!(
+                        replay_foe_aim, def.aim,
+                        "replay enemy projected aim must remain catalogue aim for {}",
+                        def.key
+                    );
+                }
+
+                let usable = world.usable(holder, &stack, def);
+                if is_illusion {
+                    assert!(
+                        usable.is_err(),
+                        "illusion must not be able to use {}",
+                        def.key
+                    );
+                } else {
+                    match rule_aim {
+                        Some(expected) => assert_eq!(
+                            usable,
+                            Ok(expected),
+                            "admission usable() aim diverged from item_aim for {}",
+                            def.key
+                        ),
+                        None => assert_eq!(
+                            usable,
+                            Err(RejectReason::NotCastable),
+                            "passive item {} must be rejected as NotCastable by usable()",
+                            def.key
+                        ),
+                    }
+                }
+            }
+        }
+    }
+
+    fn use_order(slot: usize, target: Target, seq: u32) -> Command {
+        Command::unit(
+            SlotId::of::<0>(),
+            None,
+            Order::Use {
+                slot: ItemSlot::new(slot as u8).expect("item slot"),
+                target,
+            },
+            QueueMode::Now,
+            seq,
+        )
+    }
+
+    #[test]
+    fn aim_is_the_rule() {
+        let moon_shard = item_by_key("item_moon_shard").expect("moon shard");
+
+        // 1. Every live item across representative heroes and states matches projection == item_aim == admission.
+        {
+            let (mut world, alch, _, _) = world_with_hero(HeroId::ALCHEMIST);
+            assert_eq!(world.item_aim(alch, SCEPTER_ITEM), Some(Aim::Unit));
+            assert_eq!(world.item_aim(alch, ItemId::CHAINMAIL), None);
+            assert_eq!(world.item_aim(alch, moon_shard), Some(Aim::Unit));
+            assert_catalogue_aim_parity(&mut world, alch, false);
+
+            let alch_ill = spawn_illusion_of(&mut world, alch);
+            assert_eq!(world.item_aim(alch_ill, SCEPTER_ITEM), None);
+            assert_catalogue_aim_parity(&mut world, alch_ill, true);
+
+            put_on(
+                &mut world,
+                alch,
+                ModifierKind::Control {
+                    effect: EffectId::BROKEN,
+                    control: dotaoss_core::Control::Break,
+                },
+                300,
+            );
+            world.settle();
+            assert_eq!(world.item_aim(alch, SCEPTER_ITEM), None);
+            assert_catalogue_aim_parity(&mut world, alch, false);
+        }
+
+        {
+            let (mut world, clock, _, _) = world_with_hero(HeroId::RATTLETRAP);
+            assert_eq!(world.item_aim(clock, ItemId::CHAINMAIL), Some(Aim::Unit));
+            assert_eq!(world.item_aim(clock, SCEPTER_ITEM), None);
+            assert_eq!(world.item_aim(clock, moon_shard), Some(Aim::Unit));
+            assert_catalogue_aim_parity(&mut world, clock, false);
+
+            let clock_ill = spawn_illusion_of(&mut world, clock);
+            assert_eq!(world.item_aim(clock_ill, ItemId::CHAINMAIL), None);
+            assert_catalogue_aim_parity(&mut world, clock_ill, true);
+        }
+
+        {
+            let (mut world, axe, _, _) = world_with_hero(HeroId::AXE);
+            assert_eq!(world.item_aim(axe, SCEPTER_ITEM), None);
+            assert_eq!(world.item_aim(axe, ItemId::CHAINMAIL), None);
+            assert_eq!(world.item_aim(axe, moon_shard), Some(Aim::Unit));
+            for (item, expected) in [
+                (ItemId::TANGO, Some(Aim::Tree)),
+                (ItemId::OBSERVER_WARD, Some(Aim::Point)),
+                (ItemId::SENTRY_WARD, Some(Aim::Point)),
+                (ItemId::WARD_DISPENSER, Some(Aim::Point)),
+                (ItemId::BOTTLE, Some(Aim::Own)),
+                (ItemId::MANGO, Some(Aim::Own)),
+                (ItemId::CLARITY, Some(Aim::Unit)),
+                (ItemId::HEALING_SALVE, Some(Aim::Unit)),
+                (ItemId::TOWN_PORTAL_SCROLL, Some(Aim::Building)),
+            ] {
+                assert_eq!(world.item_aim(axe, item), expected, "{item:?}");
+                assert_eq!(item_def(item).and_then(|d| d.aim), expected, "{item:?}");
+            }
+            assert_catalogue_aim_parity(&mut world, axe, false);
+        }
+
+        // 2. Order admission targeting checks for holder-conditional items match projection 1-to-1.
+        {
+            let (mut world, alch, ally, enemy) = world_with_hero(HeroId::ALCHEMIST);
+            world.inventory.get_mut(alch).expect("bag").slots[0] = Some(ItemStack::granted(
+                SCEPTER_ITEM,
+                SlotId::of::<0>(),
+                world.tick,
+                0,
+            ));
+            world.settle();
+
+            assert_eq!(
+                world
+                    .check_alone(&use_order(0, Target::Unit(wire_id(ally)), 1))
+                    .map(|_| ()),
+                Ok(())
+            );
+            assert_eq!(
+                world
+                    .check_alone(&use_order(0, Target::Unit(wire_id(alch)), 2))
+                    .map(|_| ()),
+                Ok(())
+            );
+            assert_eq!(
+                world
+                    .check_alone(&use_order(0, Target::None, 3))
+                    .map(|_| ()),
+                Err(RejectReason::WrongTargetKind)
+            );
+            assert_eq!(
+                world
+                    .check_alone(&use_order(0, Target::Unit(wire_id(enemy)), 4))
+                    .map(|_| ()),
+                Err(RejectReason::NotCastable)
+            );
+
+            // Once ally already has Scepter Blessing, gifting to that ally is rejected.
+            grant_scepter(&mut world, ally);
+            assert_eq!(
+                world
+                    .check_alone(&use_order(0, Target::Unit(wire_id(ally)), 5))
+                    .map(|_| ()),
+                Err(RejectReason::NotCastable)
+            );
+
+            // Under Break, Scepter aim drops to None and gifting is rejected as NotCastable.
+            put_on(
+                &mut world,
+                alch,
+                ModifierKind::Control {
+                    effect: EffectId::BROKEN,
+                    control: dotaoss_core::Control::Break,
+                },
+                300,
+            );
+            world.settle();
+            assert_eq!(
+                world
+                    .check_alone(&use_order(0, Target::Unit(wire_id(alch)), 6))
+                    .map(|_| ()),
+                Err(RejectReason::NotCastable)
+            );
+        }
+
+        {
+            let (mut world, clock, ally, _) = world_with_hero(HeroId::RATTLETRAP);
+            world.inventory.get_mut(clock).expect("bag").slots[0] = Some(ItemStack::granted(
+                ItemId::CHAINMAIL,
+                SlotId::of::<0>(),
+                world.tick,
+                0,
+            ));
+            world.settle();
+
+            assert_eq!(
+                world
+                    .check_alone(&use_order(0, Target::Unit(wire_id(clock)), 1))
+                    .map(|_| ()),
+                Ok(())
+            );
+            assert_eq!(
+                world
+                    .check_alone(&use_order(0, Target::Unit(wire_id(ally)), 2))
+                    .map(|_| ()),
+                Err(RejectReason::WrongTargetKind)
+            );
+            assert_eq!(
+                world
+                    .check_alone(&use_order(0, Target::None, 3))
+                    .map(|_| ()),
+                Err(RejectReason::WrongTargetKind)
+            );
+        }
+
+        {
+            let (mut world, axe, ally, _) = world_with_hero(HeroId::AXE);
+            world.inventory.get_mut(axe).expect("bag").slots[0] = Some(ItemStack::granted(
+                SCEPTER_ITEM,
+                SlotId::of::<0>(),
+                world.tick,
+                0,
+            ));
+            world.inventory.get_mut(axe).expect("bag").slots[1] = Some(ItemStack::granted(
+                ItemId::CHAINMAIL,
+                SlotId::of::<0>(),
+                world.tick,
+                0,
+            ));
+            world.settle();
+
+            assert_eq!(
+                world
+                    .check_alone(&use_order(0, Target::Unit(wire_id(ally)), 1))
+                    .map(|_| ()),
+                Err(RejectReason::NotCastable)
+            );
+            assert_eq!(
+                world
+                    .check_alone(&use_order(0, Target::None, 2))
+                    .map(|_| ()),
+                Err(RejectReason::NotCastable)
+            );
+            assert_eq!(
+                world
+                    .check_alone(&use_order(1, Target::Unit(wire_id(axe)), 3))
+                    .map(|_| ()),
+                Err(RejectReason::NotCastable)
+            );
+        }
+    }
+}

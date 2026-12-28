@@ -2,7 +2,8 @@
 
 use dotaoss_core::rules;
 use dotaoss_proto::{
-    CooldownView, Fixed, ItemView, OwnNeutralView, Team, Ticks, UnitView, WorkshopCastability,
+    Aim, CooldownView, Fixed, ItemId, ItemView, OwnNeutralView, Team, Ticks, UnitView,
+    WorkshopCastability,
 };
 
 use super::ability::AbilityProjectionMode;
@@ -115,6 +116,22 @@ impl World {
         })
     }
 
+    /// Effective targeting aim of `item` when held by `holder`.
+    ///
+    /// Shared by item projection ([`World::project_equipment`]), order admission, and execution
+    /// ([`World::usable`]) so projected `ItemView::aim` and simulation targeting rules stay
+    /// identical.
+    #[must_use]
+    pub fn item_aim(&self, holder: Entity, item: ItemId) -> Option<Aim> {
+        if item == ItemId::CHAINMAIL && self.can_consume_chainmail(holder) {
+            return Some(Aim::Unit);
+        }
+        if item == dotaoss_core::SCEPTER_ITEM && self.can_synth_scepter(holder) {
+            return Some(Aim::Unit);
+        }
+        dotaoss_core::item_def(item).and_then(|def| def.aim)
+    }
+
     pub fn project_equipment(
         &self,
         entity: Entity,
@@ -169,17 +186,15 @@ impl World {
             }
             if own_side {
                 self.price_sales(bag, &mut view.items);
-            }
-            if own_side && self.can_consume_chainmail(entity) {
                 for item in view.items.iter_mut().flatten() {
-                    if item.id == dotaoss_proto::ItemId::CHAINMAIL {
-                        item.aim = Some(dotaoss_proto::Aim::Unit);
-                    }
+                    item.aim = self.item_aim(entity, item.id);
                 }
             }
             view.town_portal = bag.town_portal.flatten().map(|stack| {
                 if own_side {
-                    self.priced_item_view(&stack, mana_rate, clocks)
+                    let mut tp = self.priced_item_view(&stack, mana_rate, clocks);
+                    tp.aim = self.item_aim(entity, tp.id);
+                    tp
                 } else {
                     item_view(&stack, mana_rate, clocks, self.tick)
                 }

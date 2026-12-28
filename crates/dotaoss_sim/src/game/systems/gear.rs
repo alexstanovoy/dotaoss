@@ -1280,16 +1280,11 @@ impl World {
         {
             return false;
         }
-        if stack.id == dotaoss_core::SCEPTER_ITEM
-            && !self.item_muted_for(entity, &stack)
-            && matches!(target, Target::Unit(_))
-            && self.carried_level(entity, dotaoss_proto::AbilityId::GOBLINS_GREED) > 0
-            && self.passive_active(entity, AbilityId::GOBLINS_GREED)
-        {
-            return self.try_gift_scepter(entity, slot, target);
-        }
         if self.usable(entity, &stack, def).is_err() {
             return false;
+        }
+        if stack.id == dotaoss_core::SCEPTER_ITEM {
+            return self.try_gift_scepter(entity, slot, target);
         }
         // One charge given to an ally waits for no cooldown and costs nothing.
         if let Some(AllyUse::Give { item }) = self.ally_use_on(entity, def, &target)
@@ -1528,11 +1523,7 @@ impl World {
         }) {
             return Err(RejectReason::ItemRestricted);
         }
-        let aim = if stack.id == ItemId::CHAINMAIL && self.can_consume_chainmail(unit) {
-            Some(Aim::Unit)
-        } else {
-            def.aim
-        };
+        let aim = self.item_aim(unit, stack.id);
         dotaoss_core::item_usability(aim, stack.mute, self.wears_illusion(unit))
     }
 

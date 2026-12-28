@@ -1,6 +1,14 @@
 //! What the client is told about Alchemist: his bar, his Greed counter and the reach of his casts.
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, Team};
+use dotaoss_core::{
+    AlternateAction, SCEPTER_ITEM,
+    admission::{Verdict, item_readiness},
+    item_view_alternate_action,
+};
+use dotaoss_proto::{
+    AbilityId as Ab, Aim, ControlKind, EffectId as Ef, HeroId, Order, RejectReason, StatusFlags,
+    Target, Team,
+};
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
@@ -126,4 +134,73 @@ fn chemical_rage_transform_uses_its_own_modifier_name() {
             .filter_map(|row| row.id.key())
             .collect::<Vec<_>>()
     );
+}
+
+#[test]
+fn alchemist_scepter_projects_unit_aim_and_gifts_ally_via_item_order() {
+    let (mut s, [alch, zeus, axe]) = TestServer::arena([
+        Seat::rad(HeroId::ALCHEMIST).level(10).item(SCEPTER_ITEM),
+        Seat::rad(HeroId::ZEUS).level(6).east(200),
+        Seat::dire(HeroId::AXE).east(300).item(SCEPTER_ITEM),
+    ])
+    .with_replay_parity()
+    .passive()
+    .build();
+    let mark = s.checkpoint();
+    s.advance(100.ms());
+
+    // Alchemist sees unit-targeted active aim, clickable readiness, and self-cast alternate action.
+    let alch_view = s.view(alch);
+    let slot = alch_view.item_slot(SCEPTER_ITEM);
+    let scepter = alch_view.item(SCEPTER_ITEM);
+    assert_eq!(scepter.aim, Some(Aim::Unit));
+    assert_eq!(
+        item_readiness(alch_view.as_view(), slot, scepter),
+        Verdict::Legal
+    );
+    assert_eq!(
+        item_view_alternate_action(scepter),
+        Some(AlternateAction::SelfUnit)
+    );
+
+    // Enemy viewing Alchemist never sees the holder-specific aim override; non-Alchemist sees passive None.
+    let foe_alch = s.seen_hero(axe, alch);
+    assert_eq!(foe_alch.item(SCEPTER_ITEM).aim, None);
+    let axe_view = s.view(axe);
+    let axe_slot = axe_view.item_slot(SCEPTER_ITEM);
+    let axe_scepter = axe_view.item(SCEPTER_ITEM);
+    assert_eq!(axe_scepter.aim, None);
+    assert_eq!(
+        item_readiness(axe_view.as_view(), axe_slot, axe_scepter),
+        Verdict::Illegal(RejectReason::NotCastable)
+    );
+
+    // Under Break, Alchemist's Scepter aim reverts to passive None until Break expires.
+    s.hero(axe).control(alch, ControlKind::Break, 1.s());
+    s.advance(100.ms());
+    assert_eq!(s.view(alch).item(SCEPTER_ITEM).aim, None);
+    s.wait_status_end(alch, StatusFlags::BROKEN);
+    s.advance(100.ms());
+    assert_eq!(s.view(alch).item(SCEPTER_ITEM).aim, Some(Aim::Unit));
+
+    // Standard unit-targeted item cast order matches client/server parity and gifts Scepter to Zeus.
+    let zeus_id = s.entity_of(alch, zeus).expect("ally Zeus handle");
+    let gift = Order::Use {
+        slot,
+        target: Target::Unit(zeus_id),
+    };
+    assert_eq!(s.hero(alch).assert_exact_parity(gift), Verdict::Legal);
+    s.hero(alch).use_item_on(SCEPTER_ITEM, zeus);
+    s.advance(300.ms());
+
+    assert!(!s.view(alch).has_item(SCEPTER_ITEM));
+    assert!(s.player(zeus).has_scepter_blessing());
+    assert_eq!(s.view(zeus).ability(Ab::NIMBUS).level, Some(1));
+    assert_eq!(
+        s.view(alch)
+            .effect(Ef::ALCHEMIST_SCEPTER_SYNTH)
+            .and_then(|e| e.stacks),
+        Some(1)
+    );
+    s.assert_all_replay_parity_since(mark);
 }

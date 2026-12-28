@@ -50,13 +50,20 @@ pub struct AlchemistState {
 }
 
 impl World {
+    /// Whether `holder` (alive, carrying unbroken Greevil's Greed, with a physical inventory)
+    /// can target Aghanim's Scepter for Scepter Synth.
+    pub fn can_synth_scepter(&self, holder: Entity) -> bool {
+        self.alive(holder)
+            && self.carried_level(holder, Ab::GOBLINS_GREED) > 0
+            && self.passive_active(holder, Ab::GOBLINS_GREED)
+            && self.physical_inventory(holder)
+    }
+
     /// Whether `caster` (carrying unbroken Greevil's Greed) can melt Aghanim's Scepter onto
     /// `ally` (including self). The Scepter must be a real one, and the recipient a seat's own
     /// hero, whom the upgrade is kept for: no Tempest Double or Meepo clone gives or takes one.
     pub fn can_gift_scepter(&self, caster: Entity, ally: Entity) -> bool {
-        self.carried_level(caster, Ab::GOBLINS_GREED) > 0
-            && self.passive_active(caster, Ab::GOBLINS_GREED)
-            && self.physical_inventory(caster)
+        self.can_synth_scepter(caster)
             && self.alive(ally)
             && self.seat_of(ally).is_some()
             && self.team.get(ally) == self.team.get(caster)

@@ -1220,20 +1220,6 @@ impl World {
         if !dotaoss_core::can_use_item_slot(at, def) {
             return Err(RejectReason::WrongTargetKind);
         }
-        // Alchemist Greevil's Greed Scepter Synth: Aghanim's Scepter can be targeted onto an
-        // allied hero who doesn't already hold Scepter Blessing.
-        if stack.id == dotaoss_core::SCEPTER_ITEM
-            && !crate::game::item_muted_for_foreign_owner(self.owner.get(unit).copied(), &stack)
-            && let Target::Unit(id) = target
-        {
-            let mark = self.seen_by(seat, *id)?;
-            if self.can_gift_scepter(unit, mark) {
-                if !self.order_control(unit).allows(Act::Item) {
-                    return Err(RejectReason::Disabled);
-                }
-                return Ok(());
-            }
-        }
         self.check_item_use(unit, seat, &stack, def, target)
     }
 
@@ -1285,6 +1271,16 @@ impl World {
         aim: Aim,
         ally: Option<AllyUse>,
     ) -> Result<(), RejectReason> {
+        if def.id == dotaoss_core::SCEPTER_ITEM {
+            let Target::Unit(id) = target else {
+                return Err(RejectReason::WrongTargetKind);
+            };
+            let mark = self.seen_by(seat, *id)?;
+            return self
+                .can_gift_scepter(unit, mark)
+                .then_some(())
+                .ok_or(RejectReason::NotCastable);
+        }
         let allied_mend = def.is_allied_unit_mend();
         // What the side cannot see is refused as a dead target, whatever it is aimed for.
         if (ally.is_some() || allied_mend)
