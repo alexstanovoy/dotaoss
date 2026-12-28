@@ -6,9 +6,10 @@
 
 What a changed file calls for (tools/test_groups.toml says which crate and which groups it belongs to):
   - a file with tests in it: those tests; a module without any: the tests of the modules below it;
-  - a helper or the root of an integration test: that test target, unless another changed file is a module of it, or the helper
+  - a helper or the root of an integration test, or of an example with tests: that test target, unless another changed file is a module of it, or the helper
     is one of more than MOST_TARGETS;
-  - any file of a crate whose unit tests are one group: all unit tests of the crate;
+  - any file of a crate whose unit tests are one group: all unit tests of the crate; those that only a build with more features
+    has run in that build, and only for a change of their own file;
   - a source file: also the tests of its groups in a module or a target of the same name (`luna.rs`: `luna::`);
   - a Python tool: tools/test_NAME.py, or where there is none the tests that import it.
 Only the test targets that hold one of them are built. What takes minutes (MARATHONS, and the Python tests that build Rust) runs
@@ -22,6 +23,7 @@ from dataclasses import dataclass, field
 import json
 from pathlib import Path
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -41,6 +43,7 @@ MARATHONS = frozenset({
     ("dotaoss_radovid", "test:matchmaking"),
     ("dotaoss_server", "test:match_lifecycle"),
 })
+BESIDE = ("test:", "example:")  # the test targets beside the library and the binaries: in tests/ and examples/
 MOST_TARGETS = 3
 # More tests than this are not what a file is about, only because they share its name.
 MOST_OF_A_NAME = 400
@@ -82,41 +85,62 @@ def segments(name: str) -> tuple[str, ...]:
     return tuple(name.split("::")[:-1])
 
 
+@dataclass
+class Target:
+    """A test target of a crate, as its source declares it."""
+
+    root: str
+    usual: Build  # the first that has it: the plain one, unless only one with more features does
+    modules: dict[str, tuple[str, ...]] = field(default_factory=dict)  # its files, each with the module it is
+    tests: dict[str, Build] = field(default_factory=dict)  # each with the first build that a group runs it in
+    files: dict[str, str] = field(default_factory=dict)  # its tests, each with the file it is in
+
+    def usually(self) -> list[str]:
+        """The tests that need no build of more features. One of those compiles the crate and all below it again, so it takes a
+        change of its own tests."""
+        return [name for name, build in self.tests.items() if build == self.usual]
+
+
 class Sources:
     """The tests of the crates, read from their source: nothing is built."""
 
     def __init__(self, crates: dict[str, Crate], groups: list[Group]):
         self.crates = crates
-        self.groups = groups
+        self.selectors = [selector for group in groups for selector in group.selectors]
         self.available = set(test_groups.files())
-        self.listed: dict[str, dict[str, Listed]] = {}
+        self.targets: dict[str, dict[str, Target]] = {}
 
-    def of(self, crate: str) -> dict[str, tuple[Build, Listed]]:
-        """Each test target of the crate, with the build that the groups run it in."""
-        if crate not in self.listed:
+    def of(self, crate: str) -> dict[str, Target]:
+        """The test targets of the crate, in all the builds that the groups run them in."""
+        if crate not in self.targets:
             plain = test_groups.plain_build(self.crates[crate])
-            builds = {selector.build for group in self.groups for selector in group.selectors if selector.build.crate == crate}
-            ordered = sorted(builds, key=lambda build: (build != plain, str(build)))
-            listings, _, _ = test_groups.list_source(self.crates, ordered, test_groups.read_source, self.available)
-            found: dict[str, tuple[Build, Listed]] = {}
-            for build in ordered:
-                for target in listings[build].tests:
-                    found.setdefault(target, (build, listings[build]))
-            self.listed[crate] = found
-        return self.listed[crate]
+            builds = sorted({selector.build for selector in self.selectors if selector.build.crate == crate}, key=lambda build: (build != plain, str(build)))
+            listings, _, _ = test_groups.list_source(self.crates, builds, test_groups.read_source, self.available)
+            found: dict[str, Target] = {}
+            for build in builds:
+                for name in listings[build].tests:
+                    self.add(found.setdefault(name, Target(relative(listings[build].roots[name]), build)), build, listings[build], name)
+            self.targets[crate] = found
+        return self.targets[crate]
 
-    def selector(self, build: Build, target: str, name: str) -> tuple[Group, Selector] | None:
-        """The group that runs a test, and what it gives it."""
-        return next(((group, selector) for group in self.groups for selector in group.selectors
-                     if selector.build == build and test_groups.selects(selector, target, name)), None)
+    def add(self, target: Target, build: Build, listed: Listed, name: str) -> None:
+        """Adds what a build has of a target, of which others may be known."""
+        target.modules.setdefault(target.root, ())
+        for (of, module), file in listed.module_paths.items():
+            if of == name:
+                target.modules.setdefault(relative(file), module)
+        for test in listed.tests[name]:
+            if test not in target.tests and self.selector(build, name, test) is not None:  # one in no group: `test_groups.py check` tells
+                target.tests[test] = build
+                target.files[test] = relative(test_groups.test_file(listed, name, test))
 
-    def modules(self, listed: Listed, target: str) -> dict[str, tuple[str, ...]]:
-        """The files of a test target, each with the module it is."""
-        found = {str(listed.roots[target].relative_to(ROOT)): ()}
-        for (of, path), file in listed.module_paths.items():
-            if of == target:
-                found.setdefault(str(file.relative_to(ROOT)), path)
-        return found
+    def selector(self, build: Build, target: str, test: str) -> Selector | None:
+        """How a group runs a test."""
+        return next((selector for selector in self.selectors if selector.build == build and test_groups.selects(selector, target, test)), None)
+
+
+def relative(file: Path) -> str:
+    return file.relative_to(ROOT).as_posix()
 
 
 class Chooser:
@@ -147,8 +171,8 @@ class Chooser:
     def rust(self, path: str, crate: Crate) -> bool:
         """Whether a file of a crate calls for a test."""
         targets = self.sources.of(crate.name)
-        holding = {target: modules[path] for target, (_, listed) in targets.items() if path in (modules := self.sources.modules(listed, target))}
-        integration = {target: module for target, module in holding.items() if target.startswith("test:")}
+        holding = {name: target.modules[path] for name, target in targets.items() if path in target.modules}
+        integration = {name: module for name, module in holding.items() if name.startswith(BESIDE)}
         if len(integration) > MOST_TARGETS:
             self.choice.later[path] = f"{len(integration)} test targets of {crate.name} build on it"
             return False
@@ -157,43 +181,42 @@ class Chooser:
             tested = self.fixture(path, crate.name)
         if path.startswith((f"{crate.directory}/tests/", f"{crate.directory}/benches/", f"{crate.directory}/examples/")):
             return tested
-        units = [self.units(path, crate.name, target, holding.get(target)) for target in targets if not target.startswith("test:")]
+        units = [self.units(path, crate.name, target, holding.get(target)) for target in targets if not target.startswith(BESIDE)]
         return any([tested, *units, self.namesakes(path, crate)])
 
     def units(self, path: str, crate: str, target: str, module: tuple[str, ...] | None) -> bool:
         """The unit tests of a crate: all of them, or those of the file where they are split among many groups."""
-        build, listed = self.sources.of(crate)[target]
-        whole = any(selector.build == build and selector.target in (None, target) and not selector.filters
-                    for group in self.router.groups for selector in group.selectors)
+        found = self.sources.of(crate)[target]
+        whole = any(selector.build == found.usual and selector.target in (None, target) and not selector.filters for selector in self.sources.selectors)
         if whole and (target == "lib" or module is not None):
-            return self.take(crate, target, listed.tests[target], f"the unit tests of {crate}, which changed")
+            others = [test for test, file in found.files.items() if file == path and found.tests[test] != found.usual]
+            return any([self.take(crate, target, found.usually(), f"the unit tests of {crate}, which changed"), self.take(crate, target, others, f"in {path}")])
         return module is not None and self.module(path, crate, target, module)
 
     def module(self, path: str, crate: str, target: str, module: tuple[str, ...]) -> bool:
         """The tests in a file of a test target, or else those that the file is there for."""
-        _, listed = self.sources.of(crate)[target]
-        own = [name for name in listed.tests[target] if test_groups.test_file(listed, target, name) == ROOT / path]
+        found = self.sources.of(crate)[target]
+        own = [test for test, file in found.files.items() if file == path]
         if own:
             return self.take(crate, target, own, f"in {path}")
         if (crate, target) in MARATHONS:
             self.choice.later[path] = f"{crate} {target} takes minutes"
             return False
-        below = [name for name in listed.tests[target] if module and segments(name)[:len(module)] == module]
+        below = [test for test in found.usually() if module and segments(test)[:len(module)] == module]
         if below:
             return self.take(crate, target, below, f"below {path}")
-        if not target.startswith("test:"):
+        if not target.startswith(BESIDE):
             return False
-        others = self.sources.modules(listed, target).keys() & set(self.paths) - {path}
-        if any(test_groups.test_file(listed, target, name) == ROOT / other for other in others for name in listed.tests[target]):
+        if (set(self.paths) - {path}) & set(found.files.values()):
             return True  # a new module changes the file above it
-        return self.take(crate, target, listed.tests[target], f"all of them build on {path}")
+        return self.take(crate, target, found.usually(), f"all of them build on {path}")
 
     def fixture(self, path: str, crate: str) -> bool:
         """The test target beside whose sources a file lies that is none of them."""
-        for target, (_, listed) in self.sources.of(crate).items():
-            root = listed.roots[target]
-            if target.startswith("test:") and root.name == "main.rs" and (ROOT / path).is_relative_to(root.parent) and (crate, target) not in MARATHONS:
-                return self.take(crate, target, listed.tests[target], f"{path} is beside them")
+        for target, found in self.sources.of(crate).items():
+            root = Path(found.root)
+            if target.startswith(BESIDE) and root.name == "main.rs" and Path(path).is_relative_to(root.parent) and (crate, target) not in MARATHONS:
+                return self.take(crate, target, found.usually(), f"{path} is beside them")
         return False
 
     def namesakes(self, path: str, crate: Crate) -> bool:
@@ -211,10 +234,10 @@ class Chooser:
 
     def named(self, name: str, path: str, crate: str, group: Group) -> bool:
         found = False
-        for target, (build, listed) in self.sources.of(crate).items():
+        for target, of_target in self.sources.of(crate).items():
             if (crate, target) in MARATHONS:
                 continue
-            tests = [test for test in listed.tests[target] if (name in segments(test) or target == f"test:{name}")
+            tests = [test for test, build in of_target.tests.items() if (name in segments(test) or target == f"test:{name}")
                      and any(selector.build == build and test_groups.selects(selector, target, test) for selector in group.selectors)]
             if len(tests) > MOST_OF_A_NAME:
                 self.choice.later[path] = f"the {len(tests)} tests of {crate} {target} that are named after it are more than {MOST_OF_A_NAME}"
@@ -224,18 +247,15 @@ class Chooser:
 
     def take(self, crate: str, target: str, names: Iterable[str], reason: str) -> bool:
         """Adds tests of a target, each as its group runs it."""
-        build, _ = self.sources.of(crate)[target]
-        taken = False
+        builds, names = self.sources.of(crate)[target].tests, list(names)
         for name in names:
-            if (run_by := self.sources.selector(build, target, name)) is None:
-                continue  # `test_groups.py check` tells
-            _, selector = run_by
-            before = selector.before if target.startswith("test:") else ()  # no unit test starts what those build
-            self.choice.tests.setdefault(Place(build, target, selector.args, selector.env, before), set()).add(name)
-            taken = True
-        if taken:
+            selector = self.sources.selector(builds[name], target, name)
+            assert selector is not None, "a target has only tests that a group runs"
+            before = selector.before if target.startswith(BESIDE) else ()  # no unit test starts what those build
+            self.choice.tests.setdefault(Place(builds[name], target, selector.args, selector.env, before), set()).add(name)
+        if names:
             self.choice.because(f"{crate} {target}", reason)
-        return taken
+        return bool(names)
 
     # --- Python
 
@@ -405,6 +425,8 @@ def main(argv: list[str]) -> int:
     except Failure as failure:
         print(f"gate-targets: {failure}", file=sys.stderr)
         return 2
+    except KeyboardInterrupt:
+        return 128 + signal.SIGINT
 
 
 if __name__ == "__main__":

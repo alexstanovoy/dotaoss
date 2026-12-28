@@ -35,12 +35,12 @@ CLIPPY_FEATURES = {
 }
 # What cargo resolves the workspace from. The checks of that ask cargo dozens of times, and each waits for every other cargo here.
 RESOLVED = r"(?:.*/)?(?:Cargo\.(?:toml|lock)|clippy\.toml|rust-toolchain\.toml)|\.cargo/.*|tools/test_groups\.toml"
-# In `pregate` these run only for a change of the files that they look at. The other tiers do not ask.
+# In `pregate` these run only for a change of the files that they look at, and none looks at a document. The other tiers do not ask.
 ONLY_IF_CHANGED = {
     "crate-graph": rf"{RESOLVED}|tools/crate_graph\.py",
     "feature-forks": rf"{RESOLVED}|tools/feature_forks\.py",
     "deny": r"(?:.*/)?Cargo\.(?:toml|lock)|deny\.toml",
-    "registries": r"crates/dotaoss_proto/.*",
+    "registries": r"crates/dotaoss_proto/.*|tools/red_ledger\.py",
     "import-fmt": r"tools/import_items/.*",
     "import-map-fmt": r"tools/import_map/.*",
     "panic-audit-fmt": r"tools/panic_audit/.*",
@@ -286,7 +286,8 @@ def pregate_steps(plan: Plan) -> list[Step]:
         looked_at = ONLY_IF_CHANGED.get(step.name)
         if looked_at is None:
             return step
-        return replace(step, needed=any(re.fullmatch(looked_at, name) for name in plan.changed), reason="nothing that it looks at changed")
+        looked_at_changed = any(re.fullmatch(looked_at, name) and not name.endswith(".md") for name in plan.changed)
+        return replace(step, needed=looked_at_changed, reason="nothing that it looks at changed")
 
     checks = [step for step in static_steps(plan) + lint_steps(plan) + audit_steps(plan) if step.lane in (STATIC, LINT)]
     tests = Step("pregate-tests", "test", python("gate_targets.py", "run", *plan.selection), bool(plan.tests), "the change calls for no test", units=(plan.files,))

@@ -34,8 +34,9 @@ def tests(choice):
 
 
 def listed(crate, target):
-    """All tests that the source of a target declares."""
-    return set(gate_targets.Sources(CRATES, GROUPS).of(crate)[target][1].tests[target])
+    """All tests of a target in the build that most of its groups run."""
+    plain = test_groups.plain_build(CRATES[crate])
+    return {name for name, build in gate_targets.Sources(CRATES, GROUPS).of(crate)[target].tests.items() if build == plain}
 
 
 class Rust(unittest.TestCase):
@@ -88,10 +89,9 @@ class Rust(unittest.TestCase):
     def test_what_takes_minutes_runs_only_when_its_own_file_changed(self):
         for crate, target in gate_targets.MARATHONS:
             with self.subTest(target=target):
-                of, found = gate_targets.Sources(CRATES, GROUPS).of(crate)[target]
-                path = str(found.roots[target].relative_to(test_groups.ROOT))
-                if any(test_groups.test_file(found, target, name) == found.roots[target] for name in found.tests[target]):
-                    self.assertIn(f"{crate} {target}", tests(choose(path)))
+                found = gate_targets.Sources(CRATES, GROUPS).of(crate)[target]
+                if found.root in found.files.values():
+                    self.assertIn(f"{crate} {target}", tests(choose(found.root)))
                 source = CRATES[crate].directory + "/src/lib.rs"
                 self.assertNotIn(f"{crate} {target}", tests(choose(source)))
 
@@ -100,6 +100,32 @@ class Rust(unittest.TestCase):
         choice = choose(path)
         self.assertEqual(choice.tests, {})
         self.assertRegex(choice.later[path], r"^\d+ test targets of dotaoss_lua build on it$")
+
+    def test_an_example_that_is_tested_calls_for_its_tests(self):
+        examples = "crates/dotaoss_gym/examples"
+        own = tests(choose(f"{examples}/arena/tests.rs"))
+        self.assertEqual(set(own), {"dotaoss_gym example:dotaoss_arena"})
+        self.assertTrue(own["dotaoss_gym example:dotaoss_arena"])
+        self.assertEqual(tests(choose(f"{examples}/arena/mod.rs")), own, "the tests below it")
+        self.assertEqual(set(tests(choose(f"{examples}/dotaoss_arena.rs"))), set(own))
+        self.assertEqual(choose(f"{examples}/random_duel.rs").tests, {}, "nothing tests that one")
+
+    def test_a_test_that_only_a_build_with_more_features_has_runs_in_that_build(self):
+        for crate, path, module in (("dotaoss_world", "crates/dotaoss_world/src/game/tests/moved_inline/profile.rs", "game::tests::moved_inline::profile"),
+                                    ("dotaoss_sim", "crates/dotaoss_sim/src/profile/record.rs", "profile::record")):
+            with self.subTest(path=path):
+                featured = {place: names for place, names in choose(path).tests.items() if "phase-profile" in place.build.features}
+                (place, names), = featured.items()
+                self.assertEqual((place.build.crate, place.build.profile, place.target), (crate, "dev", "lib"))
+                self.assertTrue(names)
+                self.assertTrue(all(name.startswith(f"{module}::") for name in names), names)
+
+    def test_a_build_with_more_features_is_left_out_unless_a_test_of_it_changed(self):
+        """It compiles the crate and all below it a second time."""
+        for path in (f"{SIM}/world.rs", "crates/dotaoss_world/src/game/tests/movement.rs", "crates/dotaoss_wire/src/server/ws.rs"):
+            with self.subTest(path=path):
+                crate = ROUTER.crate_of(path).name
+                self.assertEqual({place.build for place in choose(path).tests}, {test_groups.plain_build(CRATES[crate])})
 
     def test_an_importer_calls_for_its_own_tests_and_no_crate_of_the_workspace(self):
         choice = choose("tools/import_items/src/main.rs")

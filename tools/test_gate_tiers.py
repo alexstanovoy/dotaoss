@@ -90,7 +90,7 @@ class Pregate(unittest.TestCase):
     GRAPH = {"crate-graph", "feature-forks"}  # what cargo resolves
     SCENARIO = "crates/dotaoss_scenarios/tests/heroes/luna/eclipse.rs"
     CHANGES = ((CORE,), (LUA,), (SIM,), (WORLD,), (SCENARIO,), ("crates/dotaoss_proto/src/lib.rs",), ("Cargo.toml", "Cargo.lock"), ("tools/gate_steps.py",), ("tools/kani.py",),
-               ("tools/panic_audit/src/main.rs",), ("tools/import_items/src/main.rs",), ("fuzz/Cargo.toml",), ("README.md",))
+               ("tools/panic_audit/src/main.rs",), ("tools/import_items/src/main.rs",), ("tools/import_items/README.md",), ("fuzz/Cargo.toml",), ("README.md",))
 
     def static(self, chosen):
         return {name for name, step in chosen.items() if step.needed and step.lane == gate_steps.STATIC}
@@ -111,12 +111,13 @@ class Pregate(unittest.TestCase):
             (("tools/feature_forks.py",), {"feature-forks"}, {"pregate-tests"}),
             (("tools/test_groups.toml",), self.GRAPH, set()),
             (("deny.toml",), {"deny"}, set()),
-            (("tools/red_ledger.py",), set(), {"pregate-tests"}),
             (("tools/gate_flow.py", "tools/gate_steps.py", "tools/test_groups.py"), set(), {"pregate-tests"}),
             (("tools/import_items/src/main.rs",), {"import-fmt"}, {"import-clippy", "pregate-tests"}),
             (("tools/import_common/src/lib.rs",), set(), {"import-clippy", "import-map-clippy"}),
             (("tools/panic_audit/src/main.rs",), {"panic-audit-fmt"}, {"panic-audit-clippy"}),
+            (("tools/red_ledger.py",), {"registries"}, {"pregate-tests"}),
             (("README.md",), set(), set()),
+            (("tools/import_items/README.md", "tools/import_common/README.md", "tools/panic_audit/README.md", "crates/dotaoss_proto/README.md"), set(), set()),
         ):
             with self.subTest(paths=paths):
                 chosen = steps("pregate", *paths)
