@@ -172,7 +172,6 @@ fn a_lifted_hero_comes_down_where_it_was_lifted() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a lift sets its target down where it took it up; live is 0 from (14148, 5000), ours at SOFT (13548, 5000)"]
 fn a_lifted_hero_that_is_pushed_comes_down_where_the_push_took_it() {
     let (mut s, axe) = lifted_and_forced(true);
     s.advance(2.s());

@@ -1,22 +1,22 @@
+use dotaoss_core::heroes::sand_king::EPICENTER_SHARD_SLOW_DIVISOR;
 use dotaoss_core::heroes::sand_king::data::{
     SANDKING_BURROWSTRIKE_V, SANDKING_CAUSTIC_FINALE_V, SANDKING_EPICENTER_V,
     SANDKING_SAND_STORM_V, SANDKING_SCORPION_STRIKE_V,
 };
 use dotaoss_core::{
-    ModFlags, ModifierKind, StatDelta, clamp_to_map, facing_towards, move_towards, percent_to_bp,
-    rules,
+    ModFlags, ModifierKind, StatDelta, clamp_to_map, facing_towards, move_towards, per_tick,
+    percent_to_bp, rules,
 };
 use dotaoss_proto::RelocationCause;
-use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Team, Vec2};
+use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Team, Vec2};
 use dotaoss_sim::engine::TeardownPolicy;
 use dotaoss_sim::game::systems::sand_king::{
-    ActiveEpicenter, ActiveSandStorm, BurrowstrikeTrail, EpicenterShardTimer,
-    MAX_BURROWSTRIKE_TRAILS, MAX_EPICENTERS, MAX_SAND_STORMS, MAX_SHARD_TIMERS,
-    STINGER_ITEM_POTENCY,
+    ActiveEpicenter, ActiveSandStorm, BurrowstrikeTrail, BurrowstrikeTunnel, EpicenterShardTimer,
+    MAX_BURROWSTRIKES, MAX_EPICENTERS, MAX_SAND_STORMS, MAX_SHARD_TIMERS, STINGER_ITEM_POTENCY,
 };
 use dotaoss_sim::game::{
-    CastCx, CastResult, Entity, Hit, InstantAttackSpec, OwnedEffect, OwnedLifetime, RelocateSpec,
-    RemovalReason, WENT_OFF, World, push_bounded, retain_state,
+    CastCx, CastResult, Entity, GroundZone, Hit, InstantAttackSpec, OwnedEffect, OwnedLifetime,
+    RelocateSpec, RemovalReason, WENT_OFF, World, push_bounded, retain_growing_state, retain_state,
 };
 
 #[dotaoss_derive::kit(SandKingKit)]
@@ -35,21 +35,89 @@ impl World {
         } else {
             clamp_to_map(move_towards(from, raw_to, rules::units(max_range)))
         };
+        let dest = self.settle_landing_for(caster, clamped_to).at;
+        if let Some(tr) = self.transform.get_mut(caster)
+            && dest != from
+        {
+            tr.facing = facing_towards(from, dest);
+        }
+        self.schedule_burrowstrike_trail(caster, side, idx, from, dest);
+        let mut hit = Vec::new();
+        self.hit_burrowstrike_targets(caster, side, idx, from, from, &mut hit);
+        if dest == from {
+            self.finish_burrowstrike_surface(caster, dest);
+            return WENT_OFF;
+        }
+        let speed = self.lv_int(caster, &data.burrow_speed, idx).max(1);
+        self.cancel_displaced_motion(caster);
+        let from = self.pos(caster).unwrap_or(from);
+        self.forget_walk(caster);
+        self.sand_king.tunnels.retain(|t| t.caster != caster);
+        push_bounded(
+            &mut self.sand_king.tunnels,
+            MAX_BURROWSTRIKES,
+            BurrowstrikeTunnel {
+                caster,
+                team: side,
+                idx: idx as u8,
+                caster_pos: from,
+                front: from,
+                to: dest,
+                speed,
+                surface: true,
+                hit,
+            },
+        );
+        WENT_OFF
+    }
+
+    fn finish_burrowstrike_surface(&mut self, caster: Entity, dest: Vec2) {
+        if !self.alive(caster) {
+            return;
+        }
         let blink = RelocateSpec {
             cause: RelocationCause::Blink,
             ..Default::default()
         };
-        let landing = self.relocate_unit(caster, clamped_to, blink).landing()?;
-        if let Some(tr) = self.transform.get_mut(caster)
-            && landing != from
-        {
-            tr.facing = facing_towards(from, landing);
+        let landed = self
+            .acting_as(Inflictor::Ability(AbilityId::BURROWSTRIKE), |world| {
+                world.relocate_unit(caster, dest, blink)
+            })
+            .landing();
+        if let Some(landing) = landed {
+            self.finish_burrowstrike_sand_storm(caster, landing);
         }
-        self.finish_burrowstrike_sand_storm(caster, landing);
+    }
 
-        self.hit_burrowstrike_targets(caster, side, idx, from, landing);
-        self.schedule_burrowstrike_trail(caster, side, idx, from, landing);
-        WENT_OFF
+    fn tick_burrowstrike_tunnels(&mut self) {
+        retain_growing_state!(self.sand_king.tunnels, |tunnel| {
+            if !self.alive(tunnel.caster) {
+                return false;
+            }
+            if tunnel.surface && self.burrowstrike_displaced(tunnel.caster, tunnel.caster_pos) {
+                tunnel.surface = false;
+            }
+            let prev = tunnel.front;
+            let step = per_tick(rules::units(tunnel.speed));
+            let next = move_towards(prev, tunnel.to, step);
+            tunnel.front = next;
+            self.hit_burrowstrike_targets(
+                tunnel.caster,
+                tunnel.team,
+                usize::from(tunnel.idx),
+                prev,
+                next,
+                &mut tunnel.hit,
+            );
+            if next == tunnel.to {
+                if tunnel.surface {
+                    self.finish_burrowstrike_surface(tunnel.caster, tunnel.to);
+                }
+                false
+            } else {
+                true
+            }
+        });
     }
 
     fn hit_burrowstrike_targets(
@@ -58,7 +126,8 @@ impl World {
         side: Team,
         idx: usize,
         from: Vec2,
-        landing: Vec2,
+        to: Vec2,
+        already_hit: &mut Vec<Entity>,
     ) {
         let ab = AbilityId::BURROWSTRIKE;
         let data = &SANDKING_BURROWSTRIKE_V;
@@ -75,9 +144,13 @@ impl World {
                 widened_w,
                 dotaoss_sim::game::Pierce::Bkb,
             ),
-            landing,
+            to,
         );
         for e in victims {
+            if already_hit.contains(&e) {
+                continue;
+            }
+            already_hit.push(e);
             self.lay_stat_mod(
                 e,
                 ModifierKind::state(EffectId::BURROWSTRIKE_STUN, ModFlags::NONE),
@@ -117,10 +190,7 @@ impl World {
         to: Vec2,
     ) {
         let stinger_level = self.carried_level(caster, AbilityId::SCORPION_STRIKE);
-        if !self.has_scepter(caster)
-            || stinger_level == 0
-            || self.sand_king.trails.len() == MAX_BURROWSTRIKE_TRAILS
-        {
+        if !self.has_scepter(caster) || self.sand_king.trails.len() == MAX_BURROWSTRIKES {
             return;
         }
         let data = &SANDKING_BURROWSTRIKE_V;
@@ -148,7 +218,10 @@ impl World {
             }
             self.sand_king.trails.remove(index);
             let radius = self.ability_reach(trail.caster, AbilityId::BURROWSTRIKE, trail.radius);
-            let level = usize::from(trail.stinger_level - 1).min(3);
+            let learned = trail
+                .stinger_level
+                .checked_sub(1)
+                .map(|l| usize::from(l).min(3));
             for target in self.area_targets_along(
                 dotaoss_sim::game::AreaQuery::enemies(
                     trail.team,
@@ -158,9 +231,26 @@ impl World {
                 ),
                 trail.to,
             ) {
-                self.stinger_attack(trail.caster, target, level, true, trail.damage_pct);
+                if let Some(level) = learned {
+                    self.stinger_attack(trail.caster, target, level, true, trail.damage_pct);
+                } else {
+                    self.stinger_spine_attack_unlearned(trail.caster, target, trail.damage_pct);
+                }
             }
         }
+    }
+
+    fn stinger_spine_attack_unlearned(&mut self, caster: Entity, v: Entity, damage_pct: i32) {
+        self.perform_instant_attack(InstantAttackSpec {
+            true_strike: true,
+            can_miss: false,
+            roll_damage: true,
+            post_scale_bonus_damage: 0,
+            damage_scale_bp: (100 * damage_pct) as u16,
+            item_potency: Some(STINGER_ITEM_POTENCY),
+            reveal_attacker: true,
+            ..InstantAttackSpec::with_procs(caster, v, dotaoss_core::Credit::Attack)
+        });
     }
 
     /// Sand Storm conceals on cast. Only a subsequent reveal starts its fade delay.
@@ -191,6 +281,7 @@ impl World {
         if self.sand_king.storms.len() >= MAX_SAND_STORMS {
             let old = self.sand_king.storms.remove(0);
             self.remove_sand_storm_mod(old.owner);
+            self.remove_sand_storm_zone(old.owner);
         }
         self.sand_king.storms.push(ActiveSandStorm {
             owner: caster,
@@ -205,6 +296,18 @@ impl World {
             slow_pct,
             blind_pct,
             keep_invis_tick: Some(self.tick),
+        });
+        let shown_radius = self.ability_reach_units(caster, AbilityId::SAND_STORM, radius);
+        self.spawn_ground_zone(GroundZone {
+            period: None,
+            ..GroundZone::new(
+                caster,
+                side,
+                AbilityId::SAND_STORM,
+                center,
+                shown_radius,
+                duration,
+            )
         });
         self.apply_sand_storm_cover(caster, duration, 0);
         WENT_OFF
@@ -265,12 +368,20 @@ impl World {
         }
     }
 
+    fn remove_sand_storm_zone(&mut self, caster: Entity) {
+        self.owned_effects
+            .records
+            .ground_zones
+            .retain(|z| !(z.owner == caster && z.ability == AbilityId::SAND_STORM));
+    }
+
     fn end_sand_storm(&mut self, caster: Entity) {
         let before = self.sand_king.storms.len();
         self.sand_king.storms.retain(|s| s.owner != caster);
         if self.sand_king.storms.len() != before {
             self.remove_sand_storm_mod(caster);
         }
+        self.remove_sand_storm_zone(caster);
     }
 
     /// E — Stinger (`sandking_scorpion_strike`): strikes all enemies in AoE around target point
@@ -511,6 +622,7 @@ impl World {
     /// Per-tick Sand King update: advances Sand Storms, Epicenters, and Shard passive pulses.
     #[inline(never)]
     pub fn tick_sand_king(&mut self) {
+        self.tick_burrowstrike_tunnels();
         self.tick_sand_storms();
         self.tick_epicenters();
         self.tick_epicenter_shard();
@@ -526,6 +638,7 @@ impl World {
         for mut st in storms {
             if !self.alive(st.owner) || st.remaining_ticks == 0 {
                 self.remove_sand_storm_mod(st.owner);
+                self.remove_sand_storm_zone(st.owner);
                 continue;
             }
             let widened_rad = self.ability_reach(st.owner, AbilityId::SAND_STORM, st.radius);
@@ -534,6 +647,7 @@ impl World {
                 .is_some_and(|p| p.within(st.center, widened_rad));
             if !inside {
                 self.remove_sand_storm_mod(st.owner);
+                self.remove_sand_storm_zone(st.owner);
                 continue;
             }
 
@@ -550,6 +664,7 @@ impl World {
                 kept.push(st);
             } else {
                 self.remove_sand_storm_mod(st.owner);
+                self.remove_sand_storm_zone(st.owner);
             }
         }
         self.sand_king.storms = kept;
@@ -674,7 +789,9 @@ impl World {
                 let dmg = self.lv_int(owner, &data.epicenter_damage, idx);
                 let slow = self.laid_stat(EffectId::EPICENTER_SLOW, owner, idx).delta;
                 let (slow_ms, slow_as) = (slow.move_speed_pct(), slow.attack_speed);
-                let slow_ticks = self.lv_ticks(owner, &data.linger_duration, idx).max(1);
+                let slow_ticks = (self.lv_ticks(owner, &data.linger_duration, idx)
+                    / EPICENTER_SHARD_SLOW_DIVISOR)
+                    .max(1);
                 self.emit_epicenter_pulse(owner, pos, rad, dmg, slow_ms, slow_as, slow_ticks);
             }
         }
@@ -687,6 +804,9 @@ impl World {
             // An Epicenter goes on around the body of a Sand King who died in it.
             self.sand_king.epicenters.retain(|e| e.owner != entity);
         }
+        self.sand_king
+            .tunnels
+            .retain(|tunnel| tunnel.caster != entity);
         self.end_sand_storm(entity);
         self.sand_king.shard_timers.retain(|t| t.owner != entity);
     }

@@ -5,13 +5,26 @@ use dotaoss_core::ItemPotency;
 use dotaoss_proto::{Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::{Entity, IdleState};
+use crate::game::{Entity, IdleState, World};
 
 pub const MAX_SAND_STORMS: usize = 16;
 pub const MAX_EPICENTERS: usize = 16;
 pub const MAX_SHARD_TIMERS: usize = 16;
-pub const MAX_BURROWSTRIKE_TRAILS: usize = 16;
+pub const MAX_BURROWSTRIKES: usize = 16;
 pub const STINGER_ITEM_POTENCY: ItemPotency = ItemPotency::from_percent(60);
+
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct BurrowstrikeTunnel {
+    pub caster: Entity,
+    pub team: Team,
+    pub idx: u8,
+    pub caster_pos: Vec2,
+    pub front: Vec2,
+    pub to: Vec2,
+    pub speed: i32,
+    pub surface: bool,
+    pub hit: Vec<Entity>,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct BurrowstrikeTrail {
@@ -74,4 +87,24 @@ pub struct SandKingState {
     pub epicenters: Vec<ActiveEpicenter>,
     pub shard_timers: Vec<EpicenterShardTimer>,
     pub trails: Vec<BurrowstrikeTrail>,
+    pub tunnels: Vec<BurrowstrikeTunnel>,
+}
+
+impl World {
+    /// Whether a Burrowstrike caster has been externally relocated, pushed, banished, or cycloned
+    /// away from the spot where the tunnel started.
+    pub fn burrowstrike_displaced(&self, unit: Entity, cast_pos: Vec2) -> bool {
+        self.pos(unit) != Some(cast_pos)
+            || self.has_forced_motion(unit)
+            || self.is_out_of_world(unit)
+            || self.is_cycloned(unit)
+    }
+
+    /// Whether `unit` is currently locked underground during its Burrowstrike travel.
+    /// Releases immediately if an external effect relocates, pushes, banishes, or cyclones it.
+    pub fn is_burrowing(&self, unit: Entity) -> bool {
+        self.sand_king.tunnels.iter().any(|t| {
+            t.caster == unit && t.surface && !self.burrowstrike_displaced(unit, t.caster_pos)
+        })
+    }
 }

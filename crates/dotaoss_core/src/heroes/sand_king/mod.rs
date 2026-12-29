@@ -13,3 +13,7 @@ use crate::{
 };
 
 include!("definition.rs");
+
+/// Ratio between cast Epicenter slow duration (`linger_duration`, 3.0 s) and the Aghanim's Shard
+/// passive pulse slow duration (1.5 s).
+pub use dotaoss_data::engine_constants::EPICENTER_SHARD_SLOW_DIVISOR;

@@ -159,7 +159,6 @@ fn a_thunderhide_passes_a_twin_gate_as_a_razorback_does() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a Rubick who plays a stolen Amphibian Rhapsody has no button for its three songs (live act: Fight Song, Double Time and Good Vibrations take his first three slots, and each plays; dotaoss: his own three spells stay there)"]
 fn a_rubick_who_plays_a_stolen_rhapsody_has_its_three_songs_on_the_bar() {
     let (mut s, [rubick, largo]) = TestServer::arena([
         Seat::rad(HeroId::RUBICK).level(25).at(ARENA_WEST).skills(&[

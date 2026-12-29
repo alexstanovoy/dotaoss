@@ -176,6 +176,7 @@ impl World {
         if self.motion_states(entity).contains(State::STUNNED)
             || self.has_hookshot_grip(entity)
             || self.landing_hold.binary_search(&entity).is_ok()
+            || self.is_burrowing(entity)
         {
             return true;
         }
@@ -206,6 +207,7 @@ impl World {
     fn held_without_push(&self, entity: Entity) -> bool {
         self.controlled(entity, dotaoss_core::Control::Stun)
             || self.landing_hold.binary_search(&entity).is_ok()
+            || self.is_burrowing(entity)
     }
 
     /// Whether an entity is rooted: it cannot walk, nor turn to walk, but

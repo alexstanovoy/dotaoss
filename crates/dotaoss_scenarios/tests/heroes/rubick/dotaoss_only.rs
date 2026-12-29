@@ -68,7 +68,6 @@ fn a_stolen_spell_counts_down_on_rubick() {
 
 /// Curiosity grants +1 attack damage per stack (and +2 AoE, +0.3% modifier duration amp).
 #[test]
-#[ignore = "pv3 RED: effect_stat has no row for Rubick's Curiosity innate bonuses: live +1 dmg per stack, dotaoss None"]
 fn curiosity_has_a_stat_row_for_its_bonuses() {
     let laying = Laying::unbonused(0).with_stacks(5);
     let dmg = effect_stat(Ef::CURIOSITY, &laying).map(|st| st.delta.damage);

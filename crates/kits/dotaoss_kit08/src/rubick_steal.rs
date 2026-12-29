@@ -238,7 +238,9 @@ impl World {
         let Some(book) = self.abilities.get(unit) else {
             return;
         };
-        let Some(hud) = spell_steal_layout(book, |id| self.companion_ready(unit, id)) else {
+        let in_rhapsody = self.is_in_amphibian_rhapsody(unit);
+        let Some(hud) = spell_steal_layout(book, in_rhapsody, |id| self.companion_ready(unit, id))
+        else {
             return;
         };
         if book.explicit_hud() != Some(&hud) {

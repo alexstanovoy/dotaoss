@@ -179,8 +179,6 @@ fn burrowed_through_two() -> (TestServer, [SeatHandle; 3]) {
 }
 
 #[test]
-#[ignore = "pv3 RED: Sand King surfaces at once instead of tunnelling at 2000 units a second: \
-            east as the near enemy is hit live 13248, Rust 13836"]
 fn burrowstrike_surfaces_after_tunnelling_at_2000_units_per_second() {
     // `burrow_speed` 2000: the 600 units take 0.3 seconds, and until then he is where he dug in.
     let (s, [sk, near, _far]) = burrowed_through_two();
@@ -192,8 +190,6 @@ fn burrowstrike_surfaces_after_tunnelling_at_2000_units_per_second() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Burrowstrike hits the whole line at once: the far enemy, as the near one is \
-            hit, live false, Rust true"]
 fn burrowstrike_impales_a_far_enemy_once_the_tunnel_reaches_him() {
     // The tunnel is 150 wide on either side, so it reaches Sven 450 units on, after 0.2 seconds.
     let (s, [_sk, near, far]) = burrowed_through_two();
@@ -207,7 +203,6 @@ fn burrowstrike_impales_a_far_enemy_once_the_tunnel_reaches_him() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Burrowstrike skips its 0.8s spine trail when Scorpion Strike is level 0: trail damage at y=185 live 60..63, dotaoss 0"]
 fn burrowstrike_scepter_spine_trail_erupts_without_scorpion_strike_learned() {
     // L20 Sand King + Scepter with Burrowstrike 4 and Scorpion Strike level 0:
     // Lina at (300, 185) sits outside Burrowstrike's 150+24=174u burrow width,
@@ -245,4 +240,141 @@ fn burrowstrike_scepter_spine_trail_erupts_without_scorpion_strike_learned() {
             "Scepter Burrowstrike spine trail erupts even with Stinger level 0 (~63)",
             56..=72,
         ));
+}
+
+#[test]
+fn burrowstrike_queued_move_waits_for_surfacing() {
+    use dotaoss_client_sdk::IssuedOrder;
+    use dotaoss_proto::{NavTarget, Order, Target};
+
+    let (mut s, [sk, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::SAND_KING)
+            .level(10)
+            .learn(Ab::BURROWSTRIKE, 4),
+        Seat::dire(HeroId::AXE).east(1800),
+    ])
+    .passive()
+    .build();
+
+    let bur_slot = s.view(sk).ability_slot(Ab::BURROWSTRIKE);
+    s.step_issued(
+        sk,
+        &[
+            IssuedOrder::hero(Order::Cast {
+                slot: bur_slot,
+                target: Target::Pos(arena_east(700)),
+            }),
+            IssuedOrder::hero(Order::Move {
+                target: NavTarget::Pos(arena_east(1200)),
+            })
+            .queued(),
+        ],
+    );
+
+    // Mid-tunnel (700u / 2000 u/s = 0.35s): Sand King must stay at the cast point, not walk early.
+    s.advance(150.ms());
+    s.observe(sk).pos.assert_eq(ARENA_WEST);
+
+    // After surfacing at 700, the queued move walks onward from 700 toward 1200.
+    s.advance(450.ms());
+    assert!(
+        s.view(sk).pos.x > arena_east(720).x,
+        "queued move should resume from destination 700 after surfacing, got {:?}",
+        s.view(sk).pos
+    );
+    s.advance(2.s());
+    s.observe(sk).pos.assert_within(
+        arena_east(1200),
+        Interval::data("queued move reaches 1200 after surfacing", fx(0)..=fx(20)),
+    );
+}
+
+#[test]
+fn burrowstrike_external_relocation_during_tunnel_is_not_undone() {
+    let dest = offset(ARENA_WEST, 0, 700);
+    let (mut s, [sk, venge]) = TestServer::arena([
+        Seat::rad(HeroId::SAND_KING)
+            .level(10)
+            .learn(Ab::BURROWSTRIKE, 4)
+            .item(ItemId::BLINK_DAGGER),
+        Seat::dire(HeroId::VENGEFUL_SPIRIT)
+            .at(dest)
+            .level(18)
+            .learn(Ab::NETHER_SWAP, 3),
+    ])
+    .passive()
+    .build();
+
+    // Start Nether Swap (0.3s cast point) shortly before Burrowstrike so the swap lands mid-tunnel.
+    s.hero(venge).cast_on(Ab::NETHER_SWAP, sk);
+    s.advance(200.ms());
+    s.hero(sk)
+        .cast_on(Ab::BURROWSTRIKE, arena_east(700))
+        .until_cast();
+    s.advance(150.ms());
+    // Control: Nether Swap relocated Sand King north to `dest` while the tunnel was still in flight.
+    s.observe(sk).pos.assert_within(
+        dest,
+        Interval::data("Nether Swap moved Sand King mid-tunnel", fx(0)..=fx(40)),
+    );
+
+    // Wait well past tunnel completion: Sand King must remain at `dest`, never pulled back to 700.
+    s.advance(600.ms());
+    s.observe(sk).pos.assert_within(
+        dest,
+        Interval::data(
+            "external relocation during tunnel is never undone",
+            fx(0)..=fx(40),
+        ),
+    );
+
+    // Blink issued during a fresh tunnel must also never be undone by tunnel surfacing.
+    s.hero(sk).refresh_hero(true, true).at(ARENA_WEST).hold();
+    s.advance(100.ms());
+    s.hero(sk)
+        .cast_on(Ab::BURROWSTRIKE, arena_east(700))
+        .until_cast();
+    s.advance(100.ms());
+    let blink_spot = offset(ARENA_WEST, 0, 900);
+    s.hero(sk).use_item_on(ItemId::BLINK_DAGGER, blink_spot);
+    s.advance(700.ms());
+    assert!(
+        s.view(sk).pos.y > offset(ARENA_WEST, 0, 500).y,
+        "Blink issued during tunnel must never be undone back to (700, 0), got {:?}",
+        s.view(sk).pos
+    );
+}
+
+#[test]
+fn burrowstrike_during_force_staff_push_completes_burrowstrike() {
+    let (mut s, [sk, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::SAND_KING)
+            .facing(arena_east(1500))
+            .level(10)
+            .learn(Ab::BURROWSTRIKE, 4)
+            .item("item_force_staff"),
+        Seat::dire(HeroId::AXE).east(1800),
+    ])
+    .passive()
+    .build();
+
+    s.hero(sk).use_item_on("item_force_staff", sk).until_cast();
+    s.advance(100.ms());
+    let mid_push = s.view(sk).pos;
+    assert!(
+        mid_push.x > ARENA_WEST.x && mid_push.x < arena_east(500).x,
+        "Force Staff should be pushing Sand King east, got {mid_push:?}"
+    );
+
+    let dest = offset(mid_push, 650, 0);
+    s.hero(sk).cast_on(Ab::BURROWSTRIKE, dest).until_cast();
+    s.advance(700.ms());
+
+    s.observe(sk).pos.assert_within(
+        dest,
+        Interval::data(
+            "Burrowstrike cast mid-Force Staff completes 650u forward instead of stopping at Force Staff distance",
+            fx(0)..=fx(40),
+        ),
+    );
 }

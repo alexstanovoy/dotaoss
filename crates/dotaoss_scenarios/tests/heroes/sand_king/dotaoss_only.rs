@@ -41,7 +41,6 @@ fn burrowstrike_knockup_marks_target_airborne_in_forced_movement() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Sand Storm publishes no GroundZone in WorldView.ground_zones: live shows a 700-radius storm at cast spot, dotaoss []"]
 fn sand_storm_publishes_its_area_in_ground_zones() {
     // Live Dota 7029 creates a visible 700-radius storm centered where Sand Storm was cast.
     let (mut s, [sk, foe]) = duel(
@@ -64,5 +63,34 @@ fn sand_storm_publishes_its_area_in_ground_zones() {
     assert_eq!(
         zones,
         [(ARENA_WEST, dotaoss_proto::ZoneShape::Circle { radius: 700 })]
+    );
+}
+
+#[test]
+fn sand_storm_ground_zone_clears_when_storm_ends_early() {
+    let (mut s, [sk, _foe]) = duel(
+        Seat::rad(Hero::SAND_KING).level(7).learn(Ab::SAND_STORM, 4),
+        dire(Hero::SVEN, 250),
+    );
+    s.hero(sk).cast(Ab::SAND_STORM).until_cast();
+    s.advance(150.ms());
+    assert!(
+        s.view_of(sk)
+            .ground_zones
+            .iter()
+            .any(|z| z.inflictor == dotaoss_proto::Inflictor::Ability(Ab::SAND_STORM)),
+        "active Sand Storm must publish a ground zone"
+    );
+
+    // Leaving Sand Storm ends the storm early and must immediately clear its ground zone.
+    s.hero(sk).at(arena_east(1200)).hold();
+    s.advance(150.ms());
+    assert!(!s.view(sk).has_effect(Ef::SAND_STORM));
+    assert!(
+        !s.view_of(sk)
+            .ground_zones
+            .iter()
+            .any(|z| z.inflictor == dotaoss_proto::Inflictor::Ability(Ab::SAND_STORM)),
+        "ended Sand Storm must remove its published ground zone"
     );
 }

@@ -1,8 +1,12 @@
 use crate::kits::{RubickCuriosityKit, RubickStealKit};
 use dotaoss_core::heroes::rubick::TELEKINESIS_FRIENDLY_THROW_PCT;
 use dotaoss_core::heroes::rubick::data::{RUBICK_FADE_BOLT_V, RUBICK_TELEKINESIS_V};
-use dotaoss_core::{ModFlags, ModifierKind, StatDelta, UnitTargets, move_towards, rules};
-use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, RelocationCause, Target};
+use dotaoss_core::{
+    ModFlags, ModifierKind, StatDelta, UnitTargets, clamp_to_map, move_towards, rules,
+};
+use dotaoss_proto::{
+    AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, RelocationCause, Target, Vec2,
+};
 use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::area::{AreaQuery, Pierce, Prefer};
 use dotaoss_sim::game::carriers::Carrier;
@@ -37,6 +41,7 @@ impl World {
             0
         };
         let max_land = self.lv_int(caster, &data.max_land_distance, level);
+        let fall_ticks = self.lv_ticks(caster, &data.fall_duration, level).max(1);
         self.remove_effect(on, RemovalReason::Replaced, Ef::TELEKINESIS);
         if self.rubick.lifts.len() >= MAX_TELEKINESIS_LIFTS {
             return None;
@@ -47,8 +52,10 @@ impl World {
             side,
             origin,
             land: origin,
+            last_pos: origin,
             max_land: max_land * (100 + farther_pct) / 100,
             radius: self.lv_aoe(caster, &data.radius, level),
+            fall_ticks,
             stun_ticks: self.lv_ticks(caster, &data.stun_duration, level),
             landing_damage: self.lv_int(caster, &data.landing_damage, level),
             cast_origin: self.running_cast_origin(Some(caster)),
@@ -137,9 +144,12 @@ impl World {
         else {
             return;
         };
-        let lift = self.rubick.lifts.remove(index);
+        let mut lift = self.rubick.lifts.remove(index);
         if reason != RemovalReason::Expired || !self.alive(target) {
             return;
+        }
+        if let Some(cur) = self.pos(lift.target) {
+            sync_telekinesis_displacement(&mut lift, cur);
         }
         let at = self.resolve_landing_for(lift.target, lift.land).at;
         let cause = if lift.target == lift.caster {
@@ -148,6 +158,7 @@ impl World {
             RelocationCause::Forced
         };
         self.place_unit(lift.target, at, cause);
+        self.fell_trees_along(at, at, lift.radius, lift.caster);
         self.ensure_stats(lift.target);
         let query = AreaQuery::enemies(lift.side, at, rules::units(lift.radius), Pierce::NoBkb);
         let mut struck = self.area_scratch.take();
@@ -155,6 +166,48 @@ impl World {
         for unit in struck {
             self.strike_telekinesis_impact(lift, unit);
         }
+    }
+
+    fn tick_telekinesis_lifts(&mut self) {
+        if self.rubick.lifts.is_empty() {
+            return;
+        }
+        let mut lifts = std::mem::take(&mut self.rubick.lifts);
+        for lift in &mut lifts {
+            if !self.alive(lift.target) {
+                continue;
+            }
+            let Some(cur) = self.pos(lift.target) else {
+                continue;
+            };
+            sync_telekinesis_displacement(lift, cur);
+            let ticks_left = self.modifiers.get(lift.target).and_then(|mods| {
+                mods.active()
+                    .find(|held| held.kind.effect_id() == Ef::TELEKINESIS)
+                    .and_then(|held| held.ticks_left.get())
+            });
+            if let Some(left) = ticks_left
+                && left > 0
+                && left <= lift.fall_ticks
+                && cur != lift.land
+            {
+                let rem = i64::from(left);
+                let step_x = (i64::from(lift.land.x.raw) - i64::from(cur.x.raw)) / rem;
+                let step_y = (i64::from(lift.land.y.raw) - i64::from(cur.y.raw)) / rem;
+                let next = clamp_to_map(Vec2 {
+                    x: Fixed {
+                        raw: cur.x.raw.saturating_add(step_x as i32),
+                    },
+                    y: Fixed {
+                        raw: cur.y.raw.saturating_add(step_y as i32),
+                    },
+                });
+                self.move_pushed_unit(lift.target, next);
+                lift.last_pos = next;
+            }
+        }
+        lifts.append(&mut self.rubick.lifts);
+        self.rubick.lifts = lifts;
     }
 
     /// The landing hurts and stuns an enemy near it. A thrown enemy is hurt by it alone.
@@ -370,6 +423,7 @@ impl World {
     #[inline(never)]
     pub fn tick_rubick(&mut self) {
         self.forget_vanished_rubick_units();
+        self.tick_telekinesis_lifts();
         self.tick_fade_bolts();
         self.tick_spell_steal();
         self.sync_arcane_supremacy();
@@ -388,4 +442,21 @@ impl World {
             .curiosity
             .retain(|charge| world.contains(charge.holder) && world.contains(charge.from));
     }
+}
+
+fn sync_telekinesis_displacement(lift: &mut TelekinesisLift, current: Vec2) {
+    if current == lift.last_pos {
+        return;
+    }
+    let dx = current.x - lift.last_pos.x;
+    let dy = current.y - lift.last_pos.y;
+    lift.origin = clamp_to_map(Vec2 {
+        x: lift.origin.x + dx,
+        y: lift.origin.y + dy,
+    });
+    lift.land = clamp_to_map(Vec2 {
+        x: lift.land.x + dx,
+        y: lift.land.y + dy,
+    });
+    lift.last_pos = current;
 }

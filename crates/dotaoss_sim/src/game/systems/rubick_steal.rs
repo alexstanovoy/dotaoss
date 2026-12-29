@@ -147,13 +147,20 @@ pub fn restock_stolen(
 /// that can act takes its place there. Slot 7 holds the other of the pair: the first stolen
 /// spell's when it has companions, unless only the second's can act, so every companion and
 /// every spell of a companion acting stays reachable.
-pub fn spell_steal_layout(book: &AbilityBook, ready: impl Fn(Ab) -> bool) -> Option<HudSlots> {
+pub fn spell_steal_layout(
+    book: &AbilityBook,
+    in_rhapsody: bool,
+    ready: impl Fn(Ab) -> bool,
+) -> Option<HudSlots> {
     let steal = book
         .slots
         .iter()
         .position(|held| held.id == Ab::SPELL_STEAL)?;
     let mut hud: HudSlots = [None; MAX_ABILITY_SLOTS];
-    lay_out_native_basics(book, steal, &ready, &mut hud);
+    let rhapsody_songs = in_rhapsody && lay_out_rhapsody_songs(book, &mut hud);
+    if !rhapsody_songs {
+        lay_out_native_basics(book, steal, &ready, &mut hud);
+    }
     hud[usize::from(SPELL_STEAL_HUD_SLOT)] = Some(to_entry(steal));
     hud[usize::from(INNATE_HUD_SLOT)] = (0..book.slots.len())
         .find(|&at| is_hero_innate(book.slots[at].id))
@@ -169,6 +176,10 @@ pub fn spell_steal_layout(book: &AbilityBook, ready: impl Fn(Ab) -> bool) -> Opt
             .iter()
             .position(|held| held.id == spell.ability)
             .map(to_entry);
+        if rhapsody_songs && spell.ability == Ab::AMPHIBIAN_RHAPSODY {
+            hud[usize::from(place)] = primary;
+            continue;
+        }
         let Some(first) = companion_entries(book, spell.ability).next() else {
             hud[usize::from(place)] = primary;
             continue;
@@ -190,6 +201,23 @@ pub fn spell_steal_layout(book: &AbilityBook, ready: impl Fn(Ab) -> bool) -> Opt
     };
     hud[usize::from(COMPANION_HUD_SLOT)] = shown;
     Some(hud)
+}
+
+/// While playing a stolen Amphibian Rhapsody, its three songs take slots 0, 1 and 2.
+fn lay_out_rhapsody_songs(book: &AbilityBook, hud: &mut HudSlots) -> bool {
+    let mut slots = [None; 3];
+    for (slot, &song) in slots.iter_mut().zip(crate::game::LARGO_SONGS.iter()) {
+        let Some(at) = book
+            .slots
+            .iter()
+            .position(|held| held.id == song && held.level > 0)
+        else {
+            return false;
+        };
+        *slot = Some(to_entry(at));
+    }
+    hud[..3].copy_from_slice(&slots);
+    true
 }
 
 /// The holder's own basics at 0, 1 and 2, each shown as the companion of it that can act.

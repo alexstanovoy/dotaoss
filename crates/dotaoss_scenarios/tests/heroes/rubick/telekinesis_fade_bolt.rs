@@ -529,7 +529,6 @@ fn fade_bolt_debuff_attack_and_spell_damage_reduction_with_l20r() {
 
 /// The thrown body flies: over the last 0.3 s of the lift it crosses to where it lands.
 #[test]
-#[ignore = "pv3 RED: Telekinesis does not carry its victim through the air: 1.6 s in, half way down, live has him 119 units along of 240, dotaoss still at 0"]
 fn telekinesis_carries_its_victim_to_the_landing_spot() {
     let (mut s, [rubick, sven]) = TestServer::arena([
         Seat::rad(HeroId::RUBICK)
@@ -555,7 +554,6 @@ fn telekinesis_carries_its_victim_to_the_landing_spot() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Telekinesis landing does not destroy trees at the landing spot (live act dist 0u from tree spot; dotaoss stopped at (13652.49, 4992.55), 46u away)"]
 fn rubick_telekinesis_landing_destroys_trees() {
     let (mut s, [rubick, lina]) = TestServer::arena([
         Seat::rad(HeroId::RUBICK)

@@ -240,8 +240,6 @@ fn epicenter_continues_pulsing_after_sand_king_dies() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the slow of the Shard pulse lasts 3 s instead of 1.5: move speed after that \
-            live 280, Rust 196"]
 fn epicenter_shard_pulse_slows_for_a_second_and_a_half() {
     // The Shard pulses every `shard_interval` of 3 seconds without a cast, and such a pulse slows for
     // half of it: the enemy walks at full speed for the other half.

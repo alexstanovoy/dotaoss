@@ -104,8 +104,6 @@ RINGMASTER_TAME_THE_BEASTS_V: crack_duration
 RINGMASTER_THE_BOX_V: slow_resist transform_time
 RINGMASTER_WHEEL_V: tick_rate vision_cone vision_radius
 RINGMASTER_WHOOPEE_CUSHION_V: leap_speed
-RUBICK_TELEKINESIS_V: fall_duration
-SANDKING_BURROWSTRIKE_V: burrow_speed
 SANDKING_SCORPION_STRIKE_V: potency
 SHADOW_DEMON_DISRUPTION_V: illusion_bounty_growth
 SHADOW_SHAMAN_MASS_SERPENT_WARD_V: mega_ward_multiplier_health

@@ -243,3 +243,10 @@ measured! {
     pub CENTAUR_CART_PASSENGER_HEIGHT: i32 = 82,
     live = "crates/dotaoss_scenarios/tests/heroes/centaur/stampede_and_work_horse.rs::hitch_a_ride_cart_wagon_physics_turn_in_place_tow_arc_and_blink",
 }
+
+measured! {
+    /// Ratio between cast Epicenter slow duration (`linger_duration`, 3.0 s) and the Aghanim's
+    /// Shard passive pulse slow duration (1.5 s).
+    pub EPICENTER_SHARD_SLOW_DIVISOR: u32 = 2,
+    live = "crates/dotaoss_scenarios/tests/heroes/sand_king/epicenter.rs::epicenter_shard_pulse_slows_for_a_second_and_a_half",
+}

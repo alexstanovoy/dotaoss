@@ -384,7 +384,7 @@ LEGACY_UNVERIFIED_CONSTS: frozenset[tuple[str, str]] = frozenset(
         ("crates/dotaoss_sim/src/game/systems/ringmaster.rs", "MAX_WHEELS"),
         ("crates/dotaoss_sim/src/game/systems/ringmaster.rs", "MAX_WHEEL_CONTACTS"),
         ("crates/dotaoss_sim/src/game/systems/ringmaster.rs", "SCALE"),
-        ("crates/dotaoss_sim/src/game/systems/sand_king.rs", "MAX_BURROWSTRIKE_TRAILS"),
+        ("crates/dotaoss_sim/src/game/systems/sand_king.rs", "MAX_BURROWSTRIKES"),
         ("crates/dotaoss_sim/src/game/systems/sand_king.rs", "MAX_EPICENTERS"),
         ("crates/dotaoss_sim/src/game/systems/sand_king.rs", "MAX_SAND_STORMS"),
         ("crates/dotaoss_sim/src/game/systems/sand_king.rs", "MAX_SHARD_TIMERS"),
