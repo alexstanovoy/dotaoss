@@ -1595,6 +1595,226 @@ impl World {
             self.hits.push_back(Hit { target, ..hit });
         }
     }
+
+    /// Projects active hero dashes, leaps, and vertical knockups that run outside `self.push`.
+    pub fn hero_forced_view(&self, entity: Entity) -> Option<dotaoss_proto::ForcedView> {
+        self.hero_dash_forced_view(entity)
+            .or_else(|| self.hero_leap_forced_view(entity))
+            .or_else(|| self.knockup_forced_view(entity))
+    }
+
+    fn hero_dash_forced_view(&self, entity: Entity) -> Option<dotaoss_proto::ForcedView> {
+        use dotaoss_proto::{AbilityId, ForcedPhase, ForcedView};
+        if self
+            .morphling
+            .waveforms
+            .iter()
+            .any(|wave| wave.owner == entity && wave.steps_left > 0)
+        {
+            return Some(ForcedView {
+                phase: ForcedPhase::Pushed,
+                height: Fixed::ZERO,
+                inflictor: Some(Inflictor::Ability(AbilityId::WAVEFORM)),
+            });
+        }
+        if let Some(hop) = self
+            .crystal_maiden
+            .clone_hops
+            .iter()
+            .find(|h| h.unit == entity && h.step_done < h.total_ticks)
+        {
+            let (ability, peak) = if self.has_effect(entity, EffectId::ZEUS_HEAVENLY_JUMP) {
+                (
+                    AbilityId::HEAVENLY_JUMP,
+                    dotaoss_core::HEAVENLY_JUMP_FORCED_HEIGHT,
+                )
+            } else {
+                (AbilityId::CRYSTAL_CLONE, 0)
+            };
+            let span = i64::from(hop.total_ticks.max(1));
+            let age = i64::from(hop.step_done.max(1)).min(span);
+            let rem = (span - age).max(1);
+            return Some(airborne_view(
+                ability,
+                parabolic_height_parts(peak, age, rem, span),
+            ));
+        }
+        if let Some(toss) = self
+            .magnataur
+            .horn_tosses
+            .iter()
+            .find(|toss| toss.target == entity && toss.elapsed < toss.total_ticks)
+            && self
+                .working_modifiers(entity)
+                .any(|held| held.effect_id() == EffectId::MAGNATAUR_HORN_TOSS)
+        {
+            return Some(airborne_view(
+                AbilityId::HORN_TOSS,
+                parabolic_height(
+                    dotaoss_core::HORN_TOSS_FORCED_HEIGHT,
+                    i64::from(toss.elapsed.max(1)),
+                    i64::from(toss.total_ticks.max(1)),
+                ),
+            ));
+        }
+        None
+    }
+
+    fn hero_leap_forced_view(&self, entity: Entity) -> Option<dotaoss_proto::ForcedView> {
+        use dotaoss_proto::AbilityId;
+        if let Some(leap) = self
+            .mirana
+            .leaps
+            .iter()
+            .find(|leap| leap.unit == entity && leap.distance_left > Fixed::ZERO)
+        {
+            let lvl = usize::from(
+                self.carried_level(entity, AbilityId::LEAP)
+                    .saturating_sub(1),
+            );
+            let base = rules::units(
+                dotaoss_core::heroes::mirana::data::MIRANA_LEAP_V
+                    .leap_distance
+                    .at(lvl)
+                    .int()
+                    .max(1),
+            );
+            let total = i64::from(base.raw)
+                .max(i64::from(leap.distance_left.raw))
+                .max(1);
+            let rem = i64::from(leap.distance_left.raw).min(total);
+            let done = (total - rem).max(1);
+            return Some(airborne_view(
+                AbilityId::LEAP,
+                parabolic_height_parts(
+                    dotaoss_core::MIRANA_LEAP_FORCED_HEIGHT,
+                    done,
+                    rem.max(1),
+                    total,
+                ),
+            ));
+        }
+        if let Some(leap) = self
+            .techies
+            .blast_offs
+            .iter()
+            .find(|leap| leap.caster == entity && leap.done_ticks < leap.total_ticks)
+        {
+            return Some(airborne_view(
+                AbilityId::BLAST_OFF,
+                parabolic_height(
+                    dotaoss_core::BLAST_OFF_FORCED_HEIGHT,
+                    i64::from(leap.done_ticks.max(1)),
+                    i64::from(leap.total_ticks.max(1)),
+                ),
+            ));
+        }
+        if let Some(hop) = self
+            .pangolier
+            .hops
+            .iter()
+            .find(|hop| hop.caster == entity && hop.elapsed < hop.total)
+        {
+            let peak = if self.is_pangolier_rolling(entity) {
+                dotaoss_core::SHIELD_CRASH_BALL_FORCED_HEIGHT
+            } else {
+                dotaoss_core::SHIELD_CRASH_FORCED_HEIGHT
+            };
+            return Some(airborne_view(
+                AbilityId::SHIELD_CRASH,
+                parabolic_height(
+                    peak,
+                    i64::from(hop.elapsed.max(1)),
+                    i64::from(hop.total.max(1)),
+                ),
+            ));
+        }
+        None
+    }
+
+    fn knockup_forced_view(&self, entity: Entity) -> Option<dotaoss_proto::ForcedView> {
+        use dotaoss_proto::AbilityId;
+        for held in self.working_modifiers(entity) {
+            if let dotaoss_core::ModifierKind::EarthSpikeStun { land_at, .. } = held.kind
+                && self.tick < land_at
+            {
+                let total = i64::from(rules::EARTH_SPIKE_AIR_TIME_TICKS.max(1));
+                let rem = i64::from(land_at - self.tick).min(total);
+                let elapsed = (total - rem).max(1);
+                return Some(airborne_view(
+                    AbilityId::EARTH_SPIKE,
+                    parabolic_height(dotaoss_core::IMPALE_FORCED_HEIGHT, elapsed, total),
+                ));
+            }
+            let total = held.ticks_total.unwrap_or(0);
+            let left = held.ticks_left.unwrap_or(0).min(total);
+            if total == 0 || left == 0 {
+                continue;
+            }
+            let elapsed = total.saturating_sub(left);
+            match held.effect_id() {
+                EffectId::TORRENT_STUN => {
+                    return Some(airborne_view(
+                        AbilityId::TORRENT,
+                        parabolic_height(
+                            dotaoss_core::TORRENT_FORCED_HEIGHT,
+                            i64::from(elapsed.max(1)),
+                            i64::from(total),
+                        ),
+                    ));
+                }
+                EffectId::NYX_IMPALE => {
+                    let air = rules::EARTH_SPIKE_AIR_TIME_TICKS.max(1);
+                    if elapsed < air {
+                        return Some(airborne_view(
+                            AbilityId::NYX_IMPALE,
+                            parabolic_height(
+                                dotaoss_core::IMPALE_FORCED_HEIGHT,
+                                i64::from(elapsed.max(1)),
+                                i64::from(air),
+                            ),
+                        ));
+                    }
+                }
+                EffectId::TUSK_WALRUS_PUNCH_AIR => {
+                    return Some(airborne_view(
+                        AbilityId::WALRUS_PUNCH,
+                        parabolic_height(
+                            dotaoss_core::WALRUS_PUNCH_FORCED_HEIGHT,
+                            i64::from(elapsed.max(1)),
+                            i64::from(total),
+                        ),
+                    ));
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+}
+
+fn airborne_view(ability: dotaoss_proto::AbilityId, height: Fixed) -> dotaoss_proto::ForcedView {
+    dotaoss_proto::ForcedView {
+        phase: dotaoss_proto::ForcedPhase::Airborne,
+        height,
+        inflictor: Some(Inflictor::Ability(ability)),
+    }
+}
+
+fn parabolic_height(peak_units: i32, elapsed: i64, total: i64) -> Fixed {
+    let age = elapsed.clamp(0, total);
+    parabolic_height_parts(peak_units, age, total - age, total)
+}
+
+fn parabolic_height_parts(peak_units: i32, age: i64, rem: i64, total: i64) -> Fixed {
+    if peak_units <= 0 || total <= 0 {
+        return Fixed::ZERO;
+    }
+    let span = i128::from(total);
+    let max_raw = i128::from(peak_units) * i128::from(Fixed::ONE.raw);
+    let raw = (4 * max_raw * i128::from(age.max(0)) * i128::from(rem.max(0)) / (span * span))
+        .clamp(0, max_raw) as i32;
+    Fixed { raw }
 }
 
 fn clamp_step(from: Vec2, to: Vec2, clear: impl Fn(Vec2) -> bool) -> Vec2 {

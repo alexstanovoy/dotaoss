@@ -67,7 +67,6 @@ fn morphling_told_cast_range_includes_ebb_and_flow_strength() {
 }
 
 #[test]
-#[ignore = "pv3 RED: forced_view omits Morphling's active waveforms so UnitView.forced stays None during Waveform (live IsCurrentlyHorizontalMotionControlled true; dotaoss None)"]
 fn waveform_tells_morphlings_forced_motion() {
     // Live Dota 7029: during Waveform, `IsCurrentlyHorizontalMotionControlled()` is true.
     let (mut s, [morph, _foe]) = TestServer::arena([

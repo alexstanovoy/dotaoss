@@ -1158,7 +1158,6 @@ fn earthshaker_scepter_totem_peak_height_is_about_608_not_950() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Eul's Cyclone projects CYCLONE_FORCED_HEIGHT=250 instead of live 7029 peak Z=469.9"]
 fn cyclone_peak_height_is_about_470_not_250() {
     let (mut s, [lina, _]) = TestServer::arena([
         Seat::rad(HeroId::LINA)
@@ -1181,7 +1180,6 @@ fn cyclone_peak_height_is_about_470_not_250() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Slark Pounce projects POUNCE_FORCED_HEIGHT=125 instead of live 7029 peak Z=164.0"]
 fn slark_pounce_peak_height_is_about_164_not_125() {
     let (mut s, [slark, _]) = TestServer::arena([
         Seat::rad(HeroId::SLARK)
@@ -1204,7 +1202,6 @@ fn slark_pounce_peak_height_is_about_164_not_125() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Mirana Leap (187u), Techies Blast Off (281u), and Pangolier Shield Crash (250u) project forced=None instead of airborne ForcedView"]
 fn mirana_leap_techies_blast_off_and_shield_crash_report_airborne_heights() {
     let (mut s, [mirana, techies, pango, _]) = TestServer::arena([
         Seat::rad(HeroId::MIRANA)
@@ -1253,7 +1250,6 @@ fn mirana_leap_techies_blast_off_and_shield_crash_report_airborne_heights() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Vertical knockups (Torrent 350u, Lion Earth Spike 350u, Nyx Impale 350u, Walrus Punch 650u, Horn Toss 300u) project forced=None"]
 fn vertical_knockups_torrent_impale_walrus_punch_and_horn_toss_report_airborne_heights() {
     let (mut s, [kunkka, lion, tusk, magnus, victim]) = TestServer::arena([
         Seat::rad(HeroId::KUNKKA)
@@ -1328,7 +1324,6 @@ fn vertical_knockups_torrent_impale_walrus_punch_and_horn_toss_report_airborne_h
 }
 
 #[test]
-#[ignore = "pv3 RED: Tusk Walrus Kick (473.5u) and Enchantress Sproink (150.0u) hardcode height=0 in forced_movement.rs"]
 fn walrus_kick_and_enchantress_sproink_report_nonzero_airborne_heights() {
     let (mut s, [tusk, ench, victim]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_tusk"))
@@ -1368,7 +1363,6 @@ fn walrus_kick_and_enchantress_sproink_report_nonzero_airborne_heights() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Marci Dispose (149.3u) and Rebound (199.8u) hardcode 250u, and CM Crystal Clone projects 50u despite live 7029 being flat (peak Z=0)"]
 fn marci_dispose_rebound_and_cm_crystal_clone_heights_match_live_7029() {
     let (mut s, [marci, ally, cm, victim]) = TestServer::arena([
         Seat::rad(HeroId::MARCI)
@@ -1416,13 +1410,8 @@ fn marci_dispose_rebound_and_cm_crystal_clone_heights_match_live_7029() {
     );
 
     // 3. Marci Rebound (live 7029: 199.8u, not 250u).
-    let _ = ally;
     s.hero(marci)
-        .cast_vector(
-            ab("marci_companion_run"),
-            arena_offset(250, 200),
-            arena_offset(650, 200),
-        )
+        .cast_vector(ab("marci_companion_run"), ally, arena_offset(650, 200))
         .until_cast();
     let (rebound_peak, _) = sample_peak_forced_height(&mut s, marci, 35);
     assert!(
@@ -1432,7 +1421,6 @@ fn marci_dispose_rebound_and_cm_crystal_clone_heights_match_live_7029() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Monkey King Tree Dance leap uses constant MONKEY_KING_LEAP_HEIGHT=192 instead of live 7029 distance-scaled min(dist/3, 200) (99.8u at 300u, 200.0u at 900u)"]
 fn monkey_king_tree_dance_leap_height_scales_with_distance_up_to_200() {
     let (mut s, [mk, _]) = TestServer::arena([
         Seat::rad(HeroId::MONKEY_KING)

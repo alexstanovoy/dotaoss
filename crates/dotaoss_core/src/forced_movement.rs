@@ -7,16 +7,54 @@ use dotaoss_proto::{AbilityId, EffectId, Fixed, ForcedPhase, Vec2};
 
 use crate::{Act, NeutralAbility, Spell, clamp_to_map, heroes, isqrt64, rules};
 
-/// Peak visual arc height for Eul's Scepter / Wind Waker Cyclone.
+/// Legacy replay-synthesis fallback height for Cyclone lift.
 pub const CYCLONE_FORCED_HEIGHT: i32 = 250;
+/// Peak visual arc height for Eul's Scepter / Wind Waker / Tornado Cyclone.
+pub const CYCLONE_PEAK_HEIGHT: i32 = dotaoss_data::measured::CYCLONE_FORCED_HEIGHT;
 /// Peak visual arc height for Slark Pounce.
-pub const POUNCE_FORCED_HEIGHT: i32 = 125;
-/// Peak visual arc height for Crystal Maiden Crystal Clone hop.
+pub const POUNCE_FORCED_HEIGHT: i32 = dotaoss_data::measured::POUNCE_FLIGHT_PEAK.to_int();
+/// Client wire upper bound for Crystal Maiden Crystal Clone hop.
 pub const CRYSTAL_CLONE_FORCED_HEIGHT: i32 = 50;
-/// Peak visual arc height for Marci Dispose and Rebound arcs.
+/// Client wire upper bound for Marci Dispose and Rebound arcs.
 pub const MARCI_FORCED_HEIGHT: i32 = 250;
-/// Peak visual arc height for Monkey King leap arcs.
-pub const MONKEY_KING_LEAP_HEIGHT: i32 = 192;
+/// Peak visual arc height for Marci Dispose.
+pub const MARCI_DISPOSE_FORCED_HEIGHT: i32 = dotaoss_data::measured::MARCI_DISPOSE_FORCED_HEIGHT;
+/// Peak visual arc height for Marci Rebound.
+pub const MARCI_REBOUND_FORCED_HEIGHT: i32 = dotaoss_data::measured::MARCI_REBOUND_FORCED_HEIGHT;
+/// Maximum visual arc height for Monkey King leap arcs.
+pub const MONKEY_KING_LEAP_HEIGHT: i32 = dotaoss_data::measured::TREE_DANCE_FLIGHT_MAX_HEIGHT;
+/// Peak visual arc height for Zeus Heavenly Jump, from imported ability data.
+pub const HEAVENLY_JUMP_FORCED_HEIGHT: i32 = heroes::zeus::data::ZUUS_HEAVENLY_JUMP_V
+    .hop_height
+    .first()
+    .int();
+/// Peak visual arc height for Enchantress Sproink, from imported ability data.
+pub const SPROINK_FORCED_HEIGHT: i32 = heroes::enchantress::data::ENCHANTRESS_BUNNY_HOP_V
+    .hop_height
+    .first()
+    .int();
+/// Peak visual arc height for Mirana Leap.
+pub const MIRANA_LEAP_FORCED_HEIGHT: i32 = dotaoss_data::measured::LEAP_FLIGHT_PEAK.to_int();
+/// Peak visual arc height for Techies Blast Off!.
+pub const BLAST_OFF_FORCED_HEIGHT: i32 = dotaoss_data::measured::BLAST_OFF_FLIGHT_PEAK.to_int();
+/// Peak visual arc height for Pangolier Shield Crash on foot.
+pub const SHIELD_CRASH_FORCED_HEIGHT: i32 =
+    dotaoss_data::measured::SHIELD_CRASH_FLIGHT_PEAK.to_int();
+/// Peak visual arc height for Pangolier Shield Crash in Rolling Thunder, from imported data.
+pub const SHIELD_CRASH_BALL_FORCED_HEIGHT: i32 = heroes::pangolier::data::PANGOLIER_SHIELD_CRASH_V
+    .jump_height_gyroshell
+    .first()
+    .int();
+/// Peak vertical knockup height for Kunkka Torrent.
+pub const TORRENT_FORCED_HEIGHT: i32 = dotaoss_data::measured::TORRENT_FORCED_HEIGHT;
+/// Peak vertical knockup height for Lion Earth Spike and Nyx Assassin Impale.
+pub const IMPALE_FORCED_HEIGHT: i32 = dotaoss_data::measured::IMPALE_FORCED_HEIGHT;
+/// Peak vertical knockup height for Tusk Walrus Punch.
+pub const WALRUS_PUNCH_FORCED_HEIGHT: i32 = dotaoss_data::measured::WALRUS_PUNCH_FORCED_HEIGHT;
+/// Peak vertical knockup height for Magnus Horn Toss.
+pub const HORN_TOSS_FORCED_HEIGHT: i32 = dotaoss_data::measured::HORN_TOSS_FORCED_HEIGHT;
+/// Peak visual arc height for Tusk Walrus Kick.
+pub const WALRUS_KICK_FORCED_HEIGHT: i32 = dotaoss_data::measured::WALRUS_KICK_FORCED_HEIGHT;
 const fn max_rank_int(value: &crate::AbilityValue) -> i32 {
     let mut best = 0;
     let mut i = 0;
@@ -54,7 +92,7 @@ const _: () = {
 
 /// Whether a unit wearing `effect` is lifted as Cyclone lifts it: every Cyclone-like modifier
 /// (Eul's Scepter, Wind Waker, Brewmaster Storm Cyclone, Invoker Tornado) wears one of these, and
-/// its lift is told as `AbilityId(0)` [`ForcedPhase::Airborne`] up to [`CYCLONE_FORCED_HEIGHT`].
+/// its lift is told as `AbilityId(0)` [`ForcedPhase::Airborne`] up to [`CYCLONE_PEAK_HEIGHT`].
 pub const fn lifts_as_cyclone(effect: EffectId) -> bool {
     matches!(
         effect,
@@ -104,16 +142,20 @@ pub fn forced_movement_bounds(
         return None;
     }
     match ability {
-        AbilityId(0) if has_cyclone_effect => {
-            Some(ForcedMovementBounds::free(CYCLONE_FORCED_HEIGHT))
-        }
+        AbilityId(0) if has_cyclone_effect => Some(ForcedMovementBounds::free(CYCLONE_PEAK_HEIGHT)),
         AbilityId::POUNCE => Some(ForcedMovementBounds::free(POUNCE_FORCED_HEIGHT)),
         AbilityId::CRYSTAL_CLONE => Some(ForcedMovementBounds::free(CRYSTAL_CLONE_FORCED_HEIGHT)),
+        AbilityId::HEAVENLY_JUMP => Some(ForcedMovementBounds::free(HEAVENLY_JUMP_FORCED_HEIGHT)),
+        AbilityId::LEAP => Some(ForcedMovementBounds::free(MIRANA_LEAP_FORCED_HEIGHT)),
+        AbilityId::BLAST_OFF => Some(ForcedMovementBounds::free(BLAST_OFF_FORCED_HEIGHT)),
+        AbilityId::SHIELD_CRASH => {
+            Some(ForcedMovementBounds::free(SHIELD_CRASH_BALL_FORCED_HEIGHT))
+        }
         AbilityId::FLAMEBREAK => Some(ForcedMovementBounds::free(FLAMEBREAK_KNOCKBACK_HEIGHT)),
         AbilityId::CENTAUR_MOUNT => Some(ForcedMovementBounds::free(
             crate::engine_constants::CENTAUR_CART_PASSENGER_HEIGHT,
         )),
-        AbilityId::BUNNY_HOP => Some(ForcedMovementBounds::free(0)),
+        AbilityId::BUNNY_HOP => Some(ForcedMovementBounds::free(SPROINK_FORCED_HEIGHT)),
         AbilityId::ENCHANT_TOTEM => Some(ForcedMovementBounds::stunned(
             rules::ENCHANT_TOTEM_SCEPTER_HEIGHT,
         )),
@@ -129,12 +171,18 @@ pub fn forced_movement_bounds(
         AbilityId::BOUNDLESS_STRIKE | AbilityId::TREE_DANCE | AbilityId::PRIMAL_SPRING => {
             Some(ForcedMovementBounds::stunned(MONKEY_KING_LEAP_HEIGHT))
         }
+        AbilityId::TORRENT => Some(ForcedMovementBounds::stunned(TORRENT_FORCED_HEIGHT)),
+        AbilityId::EARTH_SPIKE | AbilityId::NYX_IMPALE => {
+            Some(ForcedMovementBounds::stunned(IMPALE_FORCED_HEIGHT))
+        }
+        AbilityId::WALRUS_PUNCH => Some(ForcedMovementBounds::stunned(WALRUS_PUNCH_FORCED_HEIGHT)),
+        AbilityId::HORN_TOSS => Some(ForcedMovementBounds::stunned(HORN_TOSS_FORCED_HEIGHT)),
+        AbilityId::WALRUS_KICK => Some(ForcedMovementBounds::stunned(WALRUS_KICK_FORCED_HEIGHT)),
         // Timed displacements told flat: the victim is carried, and stunned, with no arc.
         AbilityId::PRIMAL_ROAR
         | AbilityId::DEPLOY_TURRETS
         | AbilityId::CATCHY_LICK
         | AbilityId::CINDER_DASH
-        | AbilityId::WALRUS_KICK
         | AbilityId::INNER_FIRE
         | AbilityId::ARENA_OF_BLOOD
         | AbilityId::SCATTERBLAST => Some(ForcedMovementBounds::stunned(0)),
@@ -207,7 +255,7 @@ mod tests {
     fn forced_movement_bounds_cover_all_hero_and_neutral_producers() {
         assert_eq!(
             forced_movement_bounds(AbilityId(0), ForcedPhase::Airborne, true),
-            Some(ForcedMovementBounds::free(CYCLONE_FORCED_HEIGHT))
+            Some(ForcedMovementBounds::free(CYCLONE_PEAK_HEIGHT))
         );
         assert_eq!(
             forced_movement_bounds(AbilityId(0), ForcedPhase::Airborne, false),
@@ -216,12 +264,16 @@ mod tests {
         for (ability, max_height) in [
             (AbilityId::POUNCE, POUNCE_FORCED_HEIGHT),
             (AbilityId::CRYSTAL_CLONE, CRYSTAL_CLONE_FORCED_HEIGHT),
+            (AbilityId::HEAVENLY_JUMP, HEAVENLY_JUMP_FORCED_HEIGHT),
+            (AbilityId::LEAP, MIRANA_LEAP_FORCED_HEIGHT),
+            (AbilityId::BLAST_OFF, BLAST_OFF_FORCED_HEIGHT),
+            (AbilityId::SHIELD_CRASH, SHIELD_CRASH_BALL_FORCED_HEIGHT),
             (AbilityId::FLAMEBREAK, FLAMEBREAK_KNOCKBACK_HEIGHT),
             (
                 AbilityId::CENTAUR_MOUNT,
                 crate::engine_constants::CENTAUR_CART_PASSENGER_HEIGHT,
             ),
-            (AbilityId::BUNNY_HOP, 0),
+            (AbilityId::BUNNY_HOP, SPROINK_FORCED_HEIGHT),
         ] {
             assert_eq!(
                 forced_movement_bounds(ability, ForcedPhase::Airborne, false),
@@ -249,11 +301,16 @@ mod tests {
             (AbilityId::BOUNDLESS_STRIKE, MONKEY_KING_LEAP_HEIGHT),
             (AbilityId::TREE_DANCE, MONKEY_KING_LEAP_HEIGHT),
             (AbilityId::PRIMAL_SPRING, MONKEY_KING_LEAP_HEIGHT),
+            (AbilityId::TORRENT, TORRENT_FORCED_HEIGHT),
+            (AbilityId::EARTH_SPIKE, IMPALE_FORCED_HEIGHT),
+            (AbilityId::NYX_IMPALE, IMPALE_FORCED_HEIGHT),
+            (AbilityId::WALRUS_PUNCH, WALRUS_PUNCH_FORCED_HEIGHT),
+            (AbilityId::HORN_TOSS, HORN_TOSS_FORCED_HEIGHT),
+            (AbilityId::WALRUS_KICK, WALRUS_KICK_FORCED_HEIGHT),
             (AbilityId::PRIMAL_ROAR, 0),
             (AbilityId::DEPLOY_TURRETS, 0),
             (AbilityId::CATCHY_LICK, 0),
             (AbilityId::CINDER_DASH, 0),
-            (AbilityId::WALRUS_KICK, 0),
             (AbilityId::INNER_FIRE, 0),
             (AbilityId::ARENA_OF_BLOOD, 0),
             (AbilityId::SCATTERBLAST, 0),

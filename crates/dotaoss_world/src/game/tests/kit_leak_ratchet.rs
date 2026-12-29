@@ -21,7 +21,7 @@ const CEILINGS: [(&str, usize, usize); 30] = [
     ("project/item.rs", 0, 0),
     ("project/missile.rs", 4, 0),
     ("project/mod.rs", 0, 0),
-    ("project/motion.rs", 2, 0),
+    ("project/motion.rs", 1, 0),
     ("project/player.rs", 0, 0),
     ("project/unit.rs", 2, 0),
     ("project/zone.rs", 0, 0),

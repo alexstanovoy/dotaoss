@@ -335,7 +335,17 @@ impl World {
             leap: None,
             area_radius: self.lv_aoe(caster, &WALRUS_KICK_V.search_radius, 0),
         };
-        self.start_linear_push_to(caster, on, inflictor, aim, air_ticks, Some(landing));
+        let mut push = self
+            .push_from(caster, inflictor, [uc.to, clamp_to_map(aim)], Fixed::ZERO)
+            .in_arc(
+                self.tick,
+                air_ticks,
+                dotaoss_core::WALRUS_KICK_FORCED_HEIGHT,
+                0,
+                Some(landing),
+            );
+        push.kind = dotaoss_sim::game::PushKind::Displace;
+        self.start_forced_motion(on, push);
         Some(if self.is_hero(on) {
             CooldownAdjust::None
         } else {

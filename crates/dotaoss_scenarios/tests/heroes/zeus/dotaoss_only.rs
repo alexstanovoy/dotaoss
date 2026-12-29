@@ -6,7 +6,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]
-#[ignore = "pv3 RED: Heavenly Jump forced view reports Crystal Clone instead of Heavenly Jump (live Dota 7029: modifier_zuus_heavenly_jump / AbilityId(211); dotaoss: AbilityId(185) CRYSTAL_CLONE)"]
 fn heavenly_jump_forced_view_names_heavenly_jump() {
     let (mut s, [zeus, _foe]) = TestServer::arena([
         Seat::rad(HeroId::ZEUS).level(7).learn(Ab::HEAVENLY_JUMP, 4),
@@ -32,7 +31,6 @@ fn heavenly_jump_forced_view_names_heavenly_jump() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Heavenly Jump forced view height caps at Crystal Clone's 50 instead of KV hop_height 250 (live Dota 7029: peak dz=248.9; dotaoss: peak=49.77777)"]
 fn heavenly_jump_forced_view_reaches_250_height() {
     let (mut s, [zeus, _foe]) = TestServer::arena([
         Seat::rad(HeroId::ZEUS).level(7).learn(Ab::HEAVENLY_JUMP, 4),

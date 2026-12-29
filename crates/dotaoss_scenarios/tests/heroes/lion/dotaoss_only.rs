@@ -14,7 +14,6 @@ fn told_height(s: &TestServer, hero: SeatHandle) -> Option<i32> {
 }
 
 #[test]
-#[ignore = "pv3 RED: who is thrown up by Earth Spike is told as standing on the ground (live: up to 350 units; dotaoss: no motion told)"]
 fn earth_spike_tells_how_high_it_throws_its_victim() {
     // Live, its victim is carried up for half a second, to 350 units at the top.
     let (mut s, [lion, sven]) = TestServer::arena([

@@ -434,7 +434,13 @@ impl World {
                     [from, to],
                     Fixed::ZERO,
                 )
-                .in_arc(self.tick, duration, 0, 0, None)
+                .in_arc(
+                    self.tick,
+                    duration,
+                    dotaoss_core::SPROINK_FORCED_HEIGHT,
+                    0,
+                    None,
+                )
         };
         self.start_forced_motion(caster, push)
     }

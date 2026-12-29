@@ -106,19 +106,18 @@ impl World {
             leap: None,
             area_radius: 0,
         });
+        let height = if ability == Ab::MARCI_DISPOSE {
+            dotaoss_core::MARCI_DISPOSE_FORCED_HEIGHT
+        } else {
+            dotaoss_core::MARCI_REBOUND_FORCED_HEIGHT
+        };
         self.push_from(
             source,
             Inflictor::Ability(ability),
             [from, clamp_to_map(aim)],
             Fixed::ZERO,
         )
-        .in_arc(
-            self.tick,
-            duration,
-            dotaoss_core::MARCI_FORCED_HEIGHT,
-            0,
-            landing,
-        )
+        .in_arc(self.tick, duration, height, 0, landing)
     }
 
     pub fn tick_rebound_dash(&mut self, marci: Entity, at: Vec2, mut push: Push) {

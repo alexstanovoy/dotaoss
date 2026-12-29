@@ -397,13 +397,7 @@ impl World {
                 [from, dotaoss_core::clamp_to_map(to)],
                 Fixed::ZERO,
             )
-            .in_arc(
-                self.tick,
-                u32::from(r::CRYSTAL_CLONE_HOP_TICKS),
-                dotaoss_core::CRYSTAL_CLONE_FORCED_HEIGHT,
-                0,
-                None,
-            );
+            .in_arc(self.tick, u32::from(r::CRYSTAL_CLONE_HOP_TICKS), 0, 0, None);
         push.kind = PushKind::Displace;
         self.start_forced_motion(cm, push);
         WENT_OFF

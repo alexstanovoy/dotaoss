@@ -41,15 +41,18 @@ impl World {
         if self.monkey_king.leaps.len() >= MAX_MONKEY_KING_LEAPS {
             return false;
         }
+        let height = if let Some(row) = dotaoss_core::flight_row(ability) {
+            let dist = Fixed {
+                raw: dotaoss_core::isqrt64(from.distance_squared(aim)).min(i64::from(i32::MAX))
+                    as i32,
+            };
+            row.height.peak_for(dist).to_int()
+        } else {
+            dotaoss_core::MONKEY_KING_LEAP_HEIGHT
+        };
         let push = self
             .push_from(unit, Inflictor::Ability(ability), [from, aim], Fixed::ZERO)
-            .in_arc(
-                self.tick,
-                duration,
-                dotaoss_core::MONKEY_KING_LEAP_HEIGHT,
-                0,
-                None,
-            );
+            .in_arc(self.tick, duration, height, 0, None);
         if !self.start_forced_motion(unit, push) {
             return false;
         }

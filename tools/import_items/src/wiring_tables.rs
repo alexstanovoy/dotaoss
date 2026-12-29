@@ -340,7 +340,6 @@ pub(super) const PRESENTATION_VALUES: &[&str] = &[
     "DRAGON_KNIGHT_ELDER_DRAGON_FORM_V.model_scale",
     "DROW_RANGER_GLACIER_V.knockback_height",
     "DROW_RANGER_GLACIER_V.z_speed_override",
-    "ENCHANTRESS_BUNNY_HOP_V.hop_height",
     "ENIGMA_BLACK_HOLE_V.animation_rate",
     "ENIGMA_DEMONIC_CONVERSION_V.self_modelscale",
     "GRIMSTROKE_DARK_ARTISTRY_V.vector_reticle_distance",
@@ -379,7 +378,6 @@ pub(super) const PRESENTATION_VALUES: &[&str] = &[
     "URSA_EARTHSHOCK_V.hop_height",
     "VENOMANCER_PLAGUE_WARD_V.ward_model_scale",
     "VOID_SPIRIT_DISSIMILATE_V.destination_fx_radius",
-    "ZUUS_HEAVENLY_JUMP_V.hop_height",
     // Other cosmetic VFX, audio, arc-height, and animation-only keys.
     "CHAOS_KNIGHT_ARMAGEDDON_V.formation_jitter",
     "CHAOS_KNIGHT_ARMAGEDDON_V.jump_height",

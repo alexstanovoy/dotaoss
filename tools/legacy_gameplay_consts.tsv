@@ -64,8 +64,6 @@ const	crates/dotaoss_core/src/effect.rs	EFFECTS
 const	crates/dotaoss_core/src/forced_movement.rs	CRYSTAL_CLONE_FORCED_HEIGHT
 const	crates/dotaoss_core/src/forced_movement.rs	CYCLONE_FORCED_HEIGHT
 const	crates/dotaoss_core/src/forced_movement.rs	MARCI_FORCED_HEIGHT
-const	crates/dotaoss_core/src/forced_movement.rs	MONKEY_KING_LEAP_HEIGHT
-const	crates/dotaoss_core/src/forced_movement.rs	POUNCE_FORCED_HEIGHT
 const	crates/dotaoss_core/src/hero.rs	CUT_SHARES
 const	crates/dotaoss_core/src/hero.rs	HEROES
 const	crates/dotaoss_core/src/hero.rs	HERO_DATA

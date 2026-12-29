@@ -2831,7 +2831,7 @@ mod leak_tests {
                 AbilityId::FLAMEBREAK,
                 dotaoss_core::FLAMEBREAK_KNOCKBACK_HEIGHT,
             ),
-            (AbilityId::BUNNY_HOP, 0),
+            (AbilityId::BUNNY_HOP, dotaoss_core::SPROINK_FORCED_HEIGHT),
         ] {
             let mut ok = base_unit(1, Team::Radiant, SlotId::of::<0>());
             ok.forced = Some(ForcedView {

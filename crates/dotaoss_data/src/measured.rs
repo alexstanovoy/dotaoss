@@ -259,6 +259,7 @@ measured! {
     pub ICE_SHAMAN_INCENDIARY_BOMB_SPEED: i32 = 1000,
     live = "crates/dotaoss_scenarios/tests/neutrals/creep_casts.rs::ice_shaman_incendiary_bomb_projectile_travels_at_1000_units_per_second",
 }
+
 measured! {
     /// Measured forward distance (units) ahead of Visage's facing where Summon Familiars spawns.
     pub VISAGE_FAMILIAR_SPAWN_FORWARD: i32 = 200,
@@ -275,6 +276,54 @@ measured! {
     /// Measured distance (units) ahead of its host's facing where a latched The Swarm beetle stands.
     pub WEAVER_SWARM_LATCH_OFFSET: i32 = 64,
     live = "crates/dotaoss_scenarios/tests/heroes/weaver/mod.rs::weaver_the_swarm_beetle_stands_64_units_in_front_of_its_host",
+}
+
+measured! {
+    /// Peak vertical lift height for Cyclone, Wind Waker, and Tornado lifts.
+    pub CYCLONE_FORCED_HEIGHT: i32 = 470,
+    live = "crates/dotaoss_scenarios/tests/interactions/leaps_and_interrupts.rs::cyclone_peak_height_is_about_470_not_250",
+}
+
+measured! {
+    /// Peak vertical knockup height for Kunkka Torrent.
+    pub TORRENT_FORCED_HEIGHT: i32 = 350,
+    live = "crates/dotaoss_scenarios/tests/interactions/leaps_and_interrupts.rs::vertical_knockups_torrent_impale_walrus_punch_and_horn_toss_report_airborne_heights",
+}
+
+measured! {
+    /// Peak vertical knockup height for Lion Earth Spike and Nyx Assassin Impale.
+    pub IMPALE_FORCED_HEIGHT: i32 = 350,
+    live = "crates/dotaoss_scenarios/tests/interactions/leaps_and_interrupts.rs::vertical_knockups_torrent_impale_walrus_punch_and_horn_toss_report_airborne_heights",
+}
+
+measured! {
+    /// Peak vertical knockup height for Tusk Walrus Punch.
+    pub WALRUS_PUNCH_FORCED_HEIGHT: i32 = 650,
+    live = "crates/dotaoss_scenarios/tests/interactions/leaps_and_interrupts.rs::vertical_knockups_torrent_impale_walrus_punch_and_horn_toss_report_airborne_heights",
+}
+
+measured! {
+    /// Peak vertical knockup height for Magnus Horn Toss.
+    pub HORN_TOSS_FORCED_HEIGHT: i32 = 300,
+    live = "crates/dotaoss_scenarios/tests/interactions/leaps_and_interrupts.rs::vertical_knockups_torrent_impale_walrus_punch_and_horn_toss_report_airborne_heights",
+}
+
+measured! {
+    /// Peak arc height for Tusk Walrus Kick.
+    pub WALRUS_KICK_FORCED_HEIGHT: i32 = 474,
+    live = "crates/dotaoss_scenarios/tests/interactions/leaps_and_interrupts.rs::walrus_kick_and_enchantress_sproink_report_nonzero_airborne_heights",
+}
+
+measured! {
+    /// Peak arc height for Marci Dispose.
+    pub MARCI_DISPOSE_FORCED_HEIGHT: i32 = 150,
+    live = "crates/dotaoss_scenarios/tests/interactions/leaps_and_interrupts.rs::marci_dispose_rebound_and_cm_crystal_clone_heights_match_live_7029",
+}
+
+measured! {
+    /// Peak arc height for Marci Rebound.
+    pub MARCI_REBOUND_FORCED_HEIGHT: i32 = 200,
+    live = "crates/dotaoss_scenarios/tests/interactions/leaps_and_interrupts.rs::marci_dispose_rebound_and_cm_crystal_clone_heights_match_live_7029",
 }
 
 /// Compile-time parity check matching `turn_rate_brads(2.5) == turn_rate_brads(1.0)` (capped at 1.0).
