@@ -431,7 +431,6 @@ fn mischief_disguised_ability_cast_does_not_leak_to_enemy() {
 // Silencer's `modifier_silencer_last_word` (which grants 300 vision to the caster's team in
 // `dotaoss_world` and feeds `SideProjector`'s geometric sight map).
 #[test]
-#[ignore = "pv3 RED: UnitView::vision_grant omits Silencer Last Word 300-radius caster sight"]
 fn silencer_last_word_projects_enemy_vision_grant() {
     let mut demo = SyntheticDemo::new(HERO_SILENCER, HERO_LINA);
     demo.rad_hero.pos = (0.0, 0.0);

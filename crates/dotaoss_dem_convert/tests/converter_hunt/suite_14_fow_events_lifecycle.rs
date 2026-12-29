@@ -460,7 +460,6 @@ fn unlearned_autocast_ability_toggle_auto_order_is_ignored() {
 /// (e.g. Bounty Hunter Track `400`). A rune 150 units from a Tracked fogged enemy reports
 /// `seen_by.radiant == false` instead of `true`.
 #[test]
-#[ignore = "pv3 RED: tracked enemy caster_vision circle missing from Pass 4 FoW team_vision_sources"]
 fn tracked_enemy_caster_vision_reveals_nearby_fogged_rune() {
     let mut demo = SyntheticDemo::new(HERO_BOUNTY_HUNTER, HERO_ANTIMAGE);
     // Keep Radiant Bounty Hunter far from the rune; place Tracked Dire Anti-Mage next to it.
@@ -503,7 +502,6 @@ fn tracked_enemy_caster_vision_reveals_nearby_fogged_rune() {
 /// for Sniper's Take Aim (`EffectId::TAKE_AIM_BONUS` 120-degree forward vision cone), leaking
 /// `seen_by.radiant == true` for a ground rune standing directly behind Sniper.
 #[test]
-#[ignore = "pv3 RED: Pass 4 FoW omits Sniper Take Aim SightCone and leaks rune behind Sniper"]
 fn sniper_take_aim_sight_cone_withholds_rune_behind_sniper() {
     let mut demo = SyntheticDemo::new(HERO_SNIPER, HERO_ANTIMAGE);
     // Sniper on flat open Radiant mid lane facing East (`Angle { brads: 0 }`); Dire hero far away.

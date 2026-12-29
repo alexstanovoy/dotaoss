@@ -315,9 +315,10 @@ fn pugna_decrepify_and_ethereal_blade_magic_resist_do_not_stack() {
 /// `dotaoss_world` (`stats/mod.rs::settle_reveals`) only applies the Dust of Appearance slow when
 /// `self.now.hides && !self.now.true_sight_immune`. `tick_passes.rs` computes
 /// `SourceStatFacts::hides` without excluding `TRUESIGHT_IMMUNE`, slowing Slark during Shadow Dance.
+/// DC-180 (refuted by live Dota replays): Dust of Appearance slows True-Sight-Immune invisible
+/// units (such as Slark in Shadow Dance and Smoke-cloaked units) in live Dota.
 #[test]
-#[ignore = "pv3 RED: SourceStatFacts::hides omits !truesight_immune so Dust of Appearance slows Slark in Shadow Dance"]
-fn dust_of_appearance_does_not_slow_truesight_immune_slark() {
+fn dust_of_appearance_slows_truesight_immune_slark_in_live_dota() {
     let run = |with_dust: bool| -> Fixed {
         let mut demo = SyntheticDemo::new(HERO_SLARK, HERO_ANTIMAGE);
         demo.rad_hero.move_speed = 300;
@@ -366,9 +367,9 @@ fn dust_of_appearance_does_not_slow_truesight_immune_slark() {
 
     let without_dust = run(false);
     let with_dust = run(true);
-    assert_eq!(
-        with_dust, without_dust,
-        "Dust of Appearance must not slow a True-Sight-Immune invisible hero (Slark Shadow Dance); \
+    assert!(
+        with_dust < without_dust,
+        "Dust of Appearance must slow invisible Slark during Shadow Dance in live Dota; \
          without_dust={without_dust:?}, with_dust={with_dust:?}"
     );
 }

@@ -490,7 +490,6 @@ fn pangolier_shield_crash_barrier_maximum_preserves_initial_multi_hero_shield() 
 }
 
 #[test]
-#[ignore = "pv3 RED: Courier inside Roshan pit does not apply pit_vision blindness"]
 fn courier_inside_roshan_pit_reports_zero_vision_radius() {
     // World point (12000, 6550) lies strictly inside `DOTA_BOSS_ZONES[0]`.
     // Source 2 coordinates are world coordinates minus MAP_ORIGIN_OFFSET (9216.0).

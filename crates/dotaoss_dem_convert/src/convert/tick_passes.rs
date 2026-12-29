@@ -165,13 +165,28 @@ pub(super) fn wave_creep_tier(name: &str) -> CreepTier {
 /// Candidate unit selected during Pass 1 for Pass 2 & Pass 3 projection.
 type CandidateUnit<'a> = (&'a Entity, (f64, f64), u32, u64, i32);
 
+/// Saved activity derivation context for units whose final `move_speed` is resolved in
+/// `finalize_built_units` (tethered Io and Elder Titan's Astral Spirit).
+#[cfg(feature = "viewer")]
+#[derive(Clone, Copy)]
+struct DeferredActivity {
+    moving: bool,
+    hasted: bool,
+    flies: bool,
+    cast_speed: crate::derived_stats::CastSpeed,
+}
+
+#[cfg(not(feature = "viewer"))]
+#[derive(Clone, Copy)]
+struct DeferredActivity;
+
 /// Who holds whom by a Tether.
 #[derive(Default)]
 struct Tethers {
     /// Its caster, and which of the units built it holds.
     links: Vec<(EntityId, usize)>,
-    /// Which of the units built cast one, and what their speed comes of.
-    paces: Vec<(usize, crate::derived_stats::Pace)>,
+    /// Which of the units built cast one, what their speed comes of, and their activity inputs.
+    paces: Vec<(usize, crate::derived_stats::Pace, DeferredActivity)>,
 }
 
 /// Output of Pass 1 (`collect_entities`).
@@ -245,6 +260,7 @@ pub(super) struct BuiltUnits {
     meat_hook_caught: Vec<(EntityId, EntityId)>,
     stolen_abilities: FxHashMap<EntityId, Vec<AbilityId>>,
     neutral_potency: FxHashMap<EntityId, i32>,
+    bex_horrors: Vec<(usize, u32)>,
     /// Whether anyone channels a warp through a Twin Gate.
     gates_are_in_use: bool,
 }
@@ -551,19 +567,24 @@ impl Converter {
                 illusion_origins.insert(idx, origin);
             }
             let eid = self.entity_id(ent);
+            let raw_handle = ent.handle().raw();
             let team = read_i32(ent, team_path.as_ref())
                 .and_then(team_from_dota)
                 .unwrap_or(Team::Neutral);
-            handle_to_team.insert(ent.handle().raw(), team);
+            handle_to_team.insert(raw_handle, team);
+            self.source_events
+                .tick_memory
+                .handle_team_cache
+                .insert(raw_handle, team);
             if read_u32(ent, life_state_path.as_ref()).unwrap_or(0) == 0 {
-                alive_reveal_handles.insert(ent.handle().raw());
+                alive_reveal_handles.insert(raw_handle);
             }
             if !matches!(
                 layout_kind,
                 ClassKind::GroundItem | ClassKind::Rune | ClassKind::TempTree
             ) {
                 live_unit_ids.insert(idx, eid);
-                handle_to_eid.insert(ent.handle().raw(), eid);
+                handle_to_eid.insert(raw_handle, eid);
             }
         }
 
@@ -595,6 +616,10 @@ impl Converter {
                 if matches_hero {
                     primary_hero_by_handle.insert(h, *seat);
                     handle_to_team.insert(h.raw(), seat.team);
+                    self.source_events
+                        .tick_memory
+                        .handle_team_cache
+                        .insert(h.raw(), seat.team);
                 }
             }
         }
@@ -1273,6 +1298,7 @@ impl Converter {
             meat_hook_caught: Vec::new(),
             stolen_abilities: FxHashMap::default(),
             neutral_potency: FxHashMap::default(),
+            bex_horrors: Vec::new(),
             gates_are_in_use: false,
         };
 
@@ -1320,8 +1346,9 @@ impl Converter {
         built
     }
 
-    /// Takes note of what every seat's hero brings to the values of the modifiers it lays. Its
-    /// talents are those of the tick before: a hero is read only as its own unit is built.
+    /// Takes note of what every seat's hero brings to the values of the modifiers it lays,
+    /// reading current-tick learned talents directly from each hero's ability slots so caster
+    /// talent bonuses never lag by one tick.
     fn observe_casters(&mut self, env: &SnapshotEnv<'_>, collected: &CollectedEntities<'_>) {
         self.caster_facts.clear();
         self.other_casters.get_mut().clear();
@@ -1333,9 +1360,8 @@ impl Converter {
             let Some(hero) = env.entities.by_handle(handle) else {
                 continue;
             };
-            let level = self
-                .layouts
-                .get(&hero.class_id())
+            let layout = self.layouts.get(&hero.class_id());
+            let level = layout
                 .and_then(|layout| read_unit_level(hero, layout.level.as_ref()))
                 .unwrap_or(1);
             let flags = self.modifiers.unit_flags(
@@ -1344,12 +1370,17 @@ impl Converter {
                 env.clock.now_secs,
                 env.tables,
             );
-            let talents = self.prev_talents.get(&seat.slot).map(|before| before.0);
+            let talents = layout
+                .and_then(|layout| {
+                    read_hero_learned_talents(hero, seat.hero, layout, env, &mut self.kit_cache)
+                })
+                .or_else(|| self.prev_talents.get(&seat.slot).map(|before| before.0))
+                .unwrap_or_default();
             self.caster_facts.insert(
                 handle.raw(),
                 CasterFacts {
                     hero: seat.hero,
-                    talents: talents.unwrap_or_default(),
+                    talents,
                     level,
                     scepter: flags.scepter_active,
                     shard: flags.upgrades.shard,
@@ -2216,10 +2247,9 @@ impl Converter {
                 resolve_caster,
             );
         }
-        // Once he has learned both, both of Kez's weapons lie on him throughout as passives: the
-        // stance is of the one held.
-        if hero_opt == Some(HeroId::KEZ)
-            && !fights_with_sai(&abilities)
+        // Once Kez (or Morphling morphed into Kez) holds both weapon passives, the active
+        // stance is determined by the equipped weapon abilities rather than the passive modifier.
+        if !fights_with_sai(&abilities)
             && has_active_modifier(
                 &self.modifiers,
                 ent,
@@ -2283,7 +2313,7 @@ impl Converter {
         collected: &CollectedEntities<'a>,
         kit_mod: UnitKitAndModifiers<'a>,
         tethers: &mut Tethers,
-        astral_spirits: &mut Vec<(Handle, usize)>,
+        astral_spirits: &mut Vec<(Handle, usize, DeferredActivity)>,
         roshan_interrupts: &mut Option<RoshanMovement>,
         built: &mut BuiltUnits,
     ) {
@@ -2404,6 +2434,7 @@ impl Converter {
             },
         };
         let mut astral_speed = None;
+        let mut pending_astral_owner: Option<Handle> = None;
         if layout.class_name == "CDOTA_Unit_Elder_Titan_AncestralSpirit"
             && let Some(owner) = owner_hero_body(&self.layouts, env.entities, ent, layout)
         {
@@ -2428,7 +2459,7 @@ impl Converter {
                 })
                 .map(f32_to_fixed);
             if astral_speed.is_none() {
-                astral_spirits.push((owner.handle(), built.units.len()));
+                pending_astral_owner = Some(owner.handle());
             }
         }
         let roshan_stops = if layout.kind == ClassKind::Roshan {
@@ -2604,7 +2635,11 @@ impl Converter {
                     base.attack_range
                 },
                 base_vision_s2: base_vision,
-                base_true_sight: default_true_sight(layout.kind),
+                base_true_sight: if matches!(layout.kind, ClassKind::Ancient | ClassKind::Outpost) {
+                    0
+                } else {
+                    default_true_sight(layout.kind)
+                },
                 bat_s2: base.base_attack_time,
                 items: &items,
                 neutral: hero_neutral_snap,
@@ -2692,6 +2727,26 @@ impl Converter {
             hp_regen += regen_gained.0;
             mana_regen += regen_gained.1;
         }
+        // Active Armlet Unholy Strength drains HP/s outside Source 2 `m_flHealthThinkRegen`.
+        if let Some(unholy) = effects
+            .iter()
+            .find(|effect| effect.id == EffectId::UNHOLY_STRENGTH)
+        {
+            let item = match unholy.inflictor {
+                Some(Inflictor::Item(id)) => id,
+                _ => ItemId::ARMLET,
+            };
+            if let Some(item_def) = dotaoss_core::item_def(item) {
+                let drain = item_def.value_int("unholy_health_drain_per_second").max(0);
+                hp_regen -= Fixed::from_int(drain);
+            }
+        }
+        let vision_radius = dotaoss_core::pit_vision(
+            vision_radius,
+            def.is_some_and(|d| d.pit_blind),
+            pos,
+            env.map.boss_zones,
+        );
         let armor = armor
             + unit_bodies::armor_by_the_clock(
                 abilities
@@ -2713,12 +2768,9 @@ impl Converter {
                 .iter()
                 .filter_map(|modifier| Some((modifier.tether_caster?, u_vec_idx))),
         );
-        if stat_modifiers
+        let is_tether_caster = stat_modifiers
             .iter()
-            .any(|modifier| modifier.mark() == Some(Mark::Tether) && modifier.self_cast)
-        {
-            tethers.paces.push((u_vec_idx, pace));
-        }
+            .any(|modifier| modifier.mark() == Some(Mark::Tether) && modifier.self_cast);
         drop(stat_modifiers);
 
         let move_speed = astral_speed.unwrap_or(move_speed);
@@ -2924,14 +2976,21 @@ impl Converter {
             attack_time,
         );
         #[cfg(feature = "viewer")]
-        let activity = {
+        let (activity, deferred_activity) = {
             let hasted =
-                mod_flags.haste_rune || move_speed >= Fixed::from_int(rules::MAX_MOVE_SPEED);
-            let flies = flying_courier || state64 & unit_state::FLYING != 0;
+                self.is_unit_hasted(env, idx, ent.handle().raw(), unit_kind, state64, mod_flags);
+            let grounded_stone_form = effects
+                .iter()
+                .any(|effect| effect.id == EffectId::FAMILIAR_STONE_FORM);
+            let flies = flying_courier
+                || state64 & unit_state::FLYING != 0
+                || (!grounded_stone_form
+                    && (unit_body.is_some_and(|b| b.def.flies)
+                        || self.has_visual_flight_effect(env, idx, ent.handle().raw(), &effects)));
             let moving = action.is_none()
                 && forced.is_none()
                 && matches!(network_activity, Some(1502 | 1506));
-            derive_unit_activity(
+            let view = derive_unit_activity(
                 unit_kind,
                 hero_opt,
                 neutral_opt,
@@ -2944,13 +3003,41 @@ impl Converter {
                 action,
                 exact_attack_speed,
                 cast_speed,
+            );
+            (
+                view,
+                DeferredActivity {
+                    moving,
+                    hasted,
+                    flies,
+                    cast_speed,
+                },
             )
         };
         #[cfg(not(feature = "viewer"))]
-        let activity = {
+        let (activity, deferred_activity) = {
             let _ = cast_speed;
-            dotaoss_proto::ActivityView::default()
+            (dotaoss_proto::ActivityView::default(), DeferredActivity)
         };
+        if is_tether_caster {
+            tethers.paces.push((u_vec_idx, pace, deferred_activity));
+        }
+        if let Some(owner_handle) = pending_astral_owner {
+            astral_spirits.push((owner_handle, u_vec_idx, deferred_activity));
+        }
+        if let Some(caster_raw) =
+            self.modifiers
+                .for_entity(idx, ent.handle().raw())
+                .find_map(|modifier| {
+                    (self.modifiers.modifier_name(modifier, env.tables)
+                        == Some("modifier_bex_cosmic_horror_behavior")
+                        && self.modifiers.takes_effect(modifier, now_secs))
+                    .then_some(modifier.caster_handle)
+                    .flatten()
+                })
+        {
+            built.bex_horrors.push((u_vec_idx, caster_raw));
+        }
         let deny = compute_deny_eligibility(
             unit_body.map_or(unit_kind, |body| body.def.kind),
             team,
@@ -3017,14 +3104,40 @@ impl Converter {
             evasion,
             seen_by: Some(seen_by),
             hit_health,
-            vision_grant: lit_for.map(|side| {
-                let radius = if env.is_night {
-                    dotaoss_core::WATCHER_NIGHT_VISION
-                } else {
-                    dotaoss_core::WATCHER_DAY_VISION
-                };
-                (side, Fixed::from_int(radius))
-            }),
+            vision_grant: lit_for
+                .map(|side| {
+                    let radius = if env.is_night {
+                        dotaoss_core::WATCHER_NIGHT_VISION
+                    } else {
+                        dotaoss_core::WATCHER_DAY_VISION
+                    };
+                    (side, Fixed::from_int(radius))
+                })
+                .or_else(|| {
+                    self.modifiers
+                        .for_entity(idx, ent.handle().raw())
+                        .find_map(|modifier| {
+                            (self.modifiers.modifier_name(modifier, env.tables)
+                                == Some("modifier_silencer_last_word")
+                                && self.modifiers.takes_effect(modifier, now_secs))
+                            .then(|| {
+                                let caster = modifier.caster_handle?;
+                                let side = collected
+                                    .handle_to_team
+                                    .get(&caster)
+                                    .or_else(|| {
+                                        self.source_events
+                                            .tick_memory
+                                            .handle_team_cache
+                                            .get(&caster)
+                                    })
+                                    .copied()?;
+                                (side != team && matches!(side, Team::Radiant | Team::Dire))
+                                    .then_some((side, Fixed::from_int(300)))
+                            })
+                            .flatten()
+                        })
+                }),
             gathering: None,
             lit_for,
             forced,
@@ -3173,7 +3286,8 @@ impl Converter {
                         .starts_with("modifier_invoker_")
                         .then_some(modifier.caster_handle)
                         .flatten()
-                        .map(|invoker| self.modifiers.orb_levels(invoker, env.tables)),
+                        .map(|invoker| self.modifiers.orb_levels(invoker, env.tables))
+                        .filter(|&levels| levels != [0, 0, 0]),
                     told_pace: modifier.told_pace(name).or_else(|| {
                         self.modifiers
                             .pace_of_the_charge(modifier, name, env.tables)
@@ -3249,7 +3363,14 @@ impl Converter {
                     caster_ability_rank,
                     caster_team_is_enemy: modifier
                         .caster_handle
-                        .and_then(|caster| collected.handle_to_team.get(&caster))
+                        .and_then(|caster| {
+                            collected.handle_to_team.get(&caster).or_else(|| {
+                                self.source_events
+                                    .tick_memory
+                                    .handle_team_cache
+                                    .get(&caster)
+                            })
+                        })
                         .is_some_and(|&caster_team| caster_team != team),
                     level: modifier.ability_level.clamp(0, i32::from(u8::MAX)) as u8,
                     stacks,
@@ -3282,9 +3403,8 @@ impl Converter {
                         "modifier_tower_armor_bonus" | "modifier_tower_aura_bonus"
                     )
                     .then(|| {
-                        let tower = env
-                            .entities
-                            .by_handle(Handle::from_raw(modifier.caster_handle?))?;
+                        let tower_handle = modifier.caster_handle.or(modifier.aura_owner_handle)?;
+                        let tower = env.entities.by_handle(Handle::from_raw(tower_handle))?;
                         let layout = self.layouts.get(&tower.class_id())?;
                         let key = unit_name(
                             tower,
@@ -3308,7 +3428,7 @@ impl Converter {
         env: &SnapshotEnv<'_>,
         collected: &CollectedEntities<'_>,
         tethers: &Tethers,
-        astral_spirits: Vec<(Handle, usize)>,
+        astral_spirits: Vec<(Handle, usize, DeferredActivity)>,
         roshan_interrupts: Option<RoshanMovement>,
         current_alive_structures: BTreeSet<EntityId>,
         pending_captures: Vec<(EntityId, UnitKind, Team, Vec2)>,
@@ -3321,22 +3441,55 @@ impl Converter {
             let Some(&(id, _, caster_index)) = built.units_by_src_idx.get(&caster.index()) else {
                 continue;
             };
-            let pace = tethers.paces.iter().find(|&&(at, _)| at == caster_index);
-            if let Some((_, pace)) = pace.filter(|_| id == caster) {
+            let pace = tethers.paces.iter().find(|&&(at, ..)| at == caster_index);
+            if let Some(&(_, pace, deferred)) = pace.filter(|_| id == caster) {
                 let ally_speed = built.units[ally_index].move_speed;
-                built.units[caster_index].move_speed = pace.tethered_to(ally_speed);
+                let final_speed = pace.tethered_to(ally_speed);
+                let unit = &mut built.units[caster_index];
+                unit.move_speed = final_speed;
+                refresh_unit_activity(unit, deferred);
             }
         }
 
         if let Some(migration) = roshan_interrupts {
             self.roshan_movement = migration;
         }
-        for (owner, spirit_index) in astral_spirits {
+        for (owner, spirit_index, deferred) in astral_spirits {
             if let Some(&(owner_id, _, owner_index)) = built.units_by_src_idx.get(&owner.index())
                 && collected.visible_handle_set.get(&owner.raw()) == Some(&owner_id)
             {
-                built.units[spirit_index].move_speed = built.units[owner_index].move_speed;
+                let final_speed = built.units[owner_index].move_speed;
+                let unit = &mut built.units[spirit_index];
+                unit.move_speed = final_speed;
+                refresh_unit_activity(unit, deferred);
             }
+        }
+
+        // Bex Cosmic Horrors dynamically share 50% of Bex's armor and magic resistance.
+        let share_pct = dotaoss_core::heroes::bex::data::BEX_COSMIC_HORRORS_V
+            .horror_resistance_share_percent
+            .first()
+            .int();
+        for &(u_idx, caster_raw) in &built.bex_horrors {
+            let Some(&caster_id) = collected.visible_handle_set.get(&caster_raw) else {
+                continue;
+            };
+            let Some(&(id, _, owner_index)) = built.units_by_src_idx.get(&caster_id.index()) else {
+                continue;
+            };
+            if id != caster_id || owner_index == u_idx {
+                continue;
+            }
+            let (owner_armor, owner_mr) = (
+                built.units[owner_index].armor,
+                built.units[owner_index].magic_resist,
+            );
+            let horror = &mut built.units[u_idx];
+            horror.armor += Fixed {
+                raw: (i64::from(owner_armor.raw) * i64::from(share_pct) / 100) as i32,
+            };
+            horror.magic_resist =
+                combine_shared_magic_resist(horror.magic_resist, owner_mr, share_pct);
         }
 
         self.action_phases.retain_live(&built.units_by_src_idx);
@@ -3474,32 +3627,83 @@ impl Converter {
             .clone();
 
         let mut team_vision_sources = [Vec::new(), Vec::new()];
+        let mut coned_vision: [Vec<(PointSight, Option<dotaoss_core::SightCone>)>; 2] =
+            [Vec::new(), Vec::new()];
         for &(side, pos, radius, flying) in &collected.sight_markers {
             let radius = radius[usize::from(env.is_night)];
             if radius > 0 {
-                team_vision_sources[side].push(PointSight {
+                let eye = PointSight {
                     pos,
                     radius: Fixed::from_int(radius),
                     tier: env.map_data.ground_tier(pos),
                     flying,
-                });
+                };
+                team_vision_sources[side].push(eye);
+                coned_vision[side].push((eye, None));
             }
         }
+        let team_of_eid = |id: EntityId| -> Option<Team> {
+            built
+                .units_by_src_idx
+                .get(&id.index())
+                .filter(|&&(eid, ..)| eid == id)
+                .map(|&(_, _, u_idx)| built.units[u_idx].team)
+                .or_else(|| {
+                    self.active_seats
+                        .iter()
+                        .find(|s| self.hero_entity_id.get(&s.slot).copied() == Some(id))
+                        .map(|s| s.team)
+                })
+        };
         for unit in &built.units {
-            for (side, eye) in
-                PointSight::from_unit(unit, env.map, env.map_data.ground_tier(unit.pos))
-            {
+            let tier = env.map_data.ground_tier(unit.pos);
+            let own_cone = dotaoss_core::SightCone::from_unit(unit);
+            let mut own_vision_pending = unit.vision_radius().is_some_and(|r| r > Fixed::ZERO);
+            for (side, eye) in PointSight::from_unit(unit, env.map, tier) {
+                let cone = if own_vision_pending && side == unit.team {
+                    own_vision_pending = false;
+                    own_cone
+                } else {
+                    None
+                };
                 if let Some(index) = SCAN_TEAMS.iter().position(|&team| team == side) {
                     team_vision_sources[index].push(eye);
+                    coned_vision[index].push((eye, cone));
+                }
+            }
+            if unit.statuses.bits & (StatusFlags::TRUESIGHT_IMMUNE | StatusFlags::OUT_OF_GAME) == 0
+            {
+                for effect in &unit.effects {
+                    let Some(edef) =
+                        dotaoss_core::effect_def(effect.id).filter(|d| d.caster_vision > 0)
+                    else {
+                        continue;
+                    };
+                    let Some(caster_team) = effect.caster.and_then(team_of_eid) else {
+                        continue;
+                    };
+                    if caster_team == unit.team {
+                        continue;
+                    }
+                    if let Some(index) = SCAN_TEAMS.iter().position(|&team| team == caster_team) {
+                        let eye = PointSight {
+                            pos: unit.pos,
+                            radius: Fixed::from_int(i32::from(edef.caster_vision)),
+                            tier,
+                            flying: true,
+                        };
+                        team_vision_sources[index].push(eye);
+                        coned_vision[index].push((eye, None));
+                    }
                 }
             }
         }
         let point_seen = |pos, forest: &SightBlock| {
-            point_seen_by_geom(
+            point_seen_with_cones(
                 pos,
                 env.map_data.ground_tier(pos),
                 env.map.boss_zones,
-                &team_vision_sources,
+                &coned_vision,
                 forest,
             )
         };
@@ -4209,7 +4413,323 @@ impl Converter {
         self.last_slot_stats = slot_stats;
         (players, new_leaves)
     }
+
+    #[cfg(feature = "viewer")]
+    fn haste_class_of(
+        &self,
+        modifier: &LiveModifier,
+        tables: &StringTables,
+    ) -> source_events::HasteClass {
+        const MAX_HASTE_CLASS_CACHE: usize = 4_096;
+        if let Some(cls) = modifier
+            .modifier_class
+            .and_then(|c| usize::try_from(c).ok())
+            && cls < MAX_HASTE_CLASS_CACHE
+        {
+            if let Some(&Some(cached)) = self
+                .source_events
+                .tick_memory
+                .haste_class_cache
+                .borrow()
+                .get(cls)
+            {
+                return cached;
+            }
+            let Some(name) = self.modifiers.modifier_name(modifier, tables) else {
+                return source_events::HasteClass::None;
+            };
+            let class = classify_haste_name(name);
+            let mut cache = self
+                .source_events
+                .tick_memory
+                .haste_class_cache
+                .borrow_mut();
+            if cache.len() <= cls {
+                cache.resize(cls + 1, None);
+            }
+            cache[cls] = Some(class);
+            return class;
+        }
+        self.modifiers
+            .modifier_name(modifier, tables)
+            .map_or(source_events::HasteClass::None, classify_haste_name)
+    }
+
+    #[cfg(feature = "viewer")]
+    fn is_unit_hasted(
+        &self,
+        env: &SnapshotEnv<'_>,
+        idx: u32,
+        handle_raw: u32,
+        unit_kind: UnitKind,
+        state64: u64,
+        mod_flags: UnitModifierFlags,
+    ) -> bool {
+        use source_events::HasteClass;
+        if mod_flags.haste_rune {
+            return true;
+        }
+        let now_secs = env.clock.now_secs;
+        self.modifiers.for_entity(idx, handle_raw).any(|modifier| {
+            let class = self.haste_class_of(modifier, env.tables);
+            if class == HasteClass::None || !self.modifiers.takes_effect(modifier, now_secs) {
+                return false;
+            }
+            let caster_learned = |key: &str| {
+                let caster = modifier.caster_handle.unwrap_or(handle_raw);
+                self.facts_of_caster(env.entities, caster)
+                    .is_some_and(|c| dotaoss_core::has_talent_key_of(c.hero, c.talents, key))
+            };
+            match class {
+                HasteClass::None => false,
+                HasteClass::Always => true,
+                HasteClass::ItemTimed(unslowable_ticks) => {
+                    modifier_ticks(modifier.creation_time, modifier.duration, now_secs)
+                        .is_some_and(|(left, total)| total.saturating_sub(left) < unslowable_ticks)
+                }
+                HasteClass::CourierOnly => unit_kind == UnitKind::Courier,
+                HasteClass::CourierFountain => {
+                    unit_kind == UnitKind::Courier
+                        && rules::COURIER_FOUNTAIN_SPEED >= dotaoss_core::HASTE_RUNE_SPEED
+                }
+                HasteClass::Hightail => {
+                    let rank = usize::from(modifier.ability_level.clamp(1, 4) as u8 - 1);
+                    dotaoss_core::heroes::lycan::data::LYCAN_SUMMON_WOLVES_HIGHTAIL_V
+                        .min_movespeed
+                        .at(rank)
+                        .int()
+                        >= dotaoss_core::HASTE_RUNE_SPEED
+                }
+                HasteClass::BattleTrance => state64 & unit_state::NO_UNIT_COLLISION != 0,
+                HasteClass::PrimalBeastTrample => {
+                    let rank = usize::from(modifier.ability_level.clamp(1, 4) as u8 - 1);
+                    dotaoss_core::heroes::primal_beast::data::PRIMAL_BEAST_TRAMPLE_V
+                        .unslowable
+                        .value
+                        .talented(rank, caster_learned)
+                        .int()
+                        > 0
+                }
+                HasteClass::Exorcism => {
+                    let rank = usize::from(modifier.ability_level.clamp(1, 3) as u8 - 1);
+                    dotaoss_core::heroes::death_prophet::numbers::EXORCISM_UNSLOWABLE_VALUE
+                        .talented(rank, caster_learned)
+                        .int()
+                        > 0
+                }
+                HasteClass::WispOvercharge => {
+                    let rank = usize::from(modifier.ability_level.clamp(1, 4) as u8 - 1);
+                    dotaoss_core::heroes::wisp::data::WISP_OVERCHARGE_V
+                        .unslowable
+                        .value
+                        .talented(rank, caster_learned)
+                        .int()
+                        > 0
+                }
+            }
+        })
+    }
+
+    #[cfg(feature = "viewer")]
+    fn has_visual_flight_effect(
+        &self,
+        env: &SnapshotEnv<'_>,
+        idx: u32,
+        handle_raw: u32,
+        effects: &[EffectView],
+    ) -> bool {
+        let mut has_escape_act = false;
+        for effect in effects {
+            if matches!(
+                effect.id,
+                EffectId::FIREFLY
+                    | EffectId::ARCTIC_BURN_FLIGHT
+                    | EffectId::DARK_ASCENSION
+                    | EffectId::JETPACK
+                    | EffectId::BLAST_OFF_LEAP
+            ) || dotaoss_core::effect_def(effect.id).is_some_and(|def| {
+                def.states
+                    .always
+                    .contains(dotaoss_core::State::FLYING_MOVEMENT)
+            }) {
+                return true;
+            }
+            if effect.id == EffectId::RINGMASTER_ESCAPE_ACT {
+                has_escape_act = true;
+            }
+        }
+        if !has_escape_act {
+            return false;
+        }
+        self.modifiers.for_entity(idx, handle_raw).any(|modifier| {
+            if self.modifiers.modifier_name(modifier, env.tables)
+                != Some("modifier_ringmaster_the_box_buff")
+                || !self.modifiers.takes_effect(modifier, env.clock.now_secs)
+            {
+                return false;
+            }
+            let rank = usize::from(modifier.ability_level.clamp(1, 4) as u8 - 1);
+            let learned = |key: &str| {
+                modifier
+                    .caster_handle
+                    .and_then(|c| self.facts_of_caster(env.entities, c))
+                    .is_some_and(|c| dotaoss_core::has_talent_key_of(c.hero, c.talents, key))
+            };
+            dotaoss_core::heroes::ringmaster::data::RINGMASTER_THE_BOX_V
+                .grant_flying
+                .value
+                .talented(rank, learned)
+                .int()
+                > 0
+        })
+    }
 }
+
+#[cfg(feature = "viewer")]
+fn classify_haste_name(name: &str) -> source_events::HasteClass {
+    use source_events::HasteClass;
+    if let Some(&(always, unslowable_ticks)) = item_unslowable_table().get(name) {
+        if always {
+            return HasteClass::Always;
+        }
+        if unslowable_ticks > 0 {
+            return HasteClass::ItemTimed(unslowable_ticks);
+        }
+    }
+    match name {
+        "modifier_rune_haste"
+        | "modifier_centaur_stampede"
+        | "modifier_dark_seer_surge"
+        | "modifier_weaver_shukuchi"
+        | "modifier_lycan_shapeshift"
+        | "modifier_lycan_wolf_bite"
+        | "modifier_lycan_shapeshift_speed"
+        | "modifier_ringmaster_the_box_buff"
+        | "modifier_pangolier_gyroshell"
+        | "modifier_nyx_assassin_vendetta_fast" => HasteClass::Always,
+        "modifier_courier_burst" => HasteClass::CourierOnly,
+        "modifier_fountain_aura_buff" => HasteClass::CourierFountain,
+        "modifier_lycan_summon_wolves_hightail" => HasteClass::Hightail,
+        "modifier_troll_warlord_battle_trance" => HasteClass::BattleTrance,
+        "modifier_primal_beast_trample" => HasteClass::PrimalBeastTrample,
+        "modifier_death_prophet_exorcism" => HasteClass::Exorcism,
+        "modifier_wisp_overcharge" => HasteClass::WispOvercharge,
+        _ => HasteClass::None,
+    }
+}
+
+#[cfg(feature = "viewer")]
+fn item_unslowable_table() -> &'static FxHashMap<&'static str, (bool, u32)> {
+    static TABLE: std::sync::OnceLock<FxHashMap<&'static str, (bool, u32)>> =
+        std::sync::OnceLock::new();
+    TABLE.get_or_init(|| {
+        let mut map = FxHashMap::default();
+        for item in &dotaoss_core::ITEMS {
+            for template in item.modifiers {
+                let always = template.flags.has(dotaoss_core::ModFlags::UNSLOWABLE);
+                let ticks = template.unslowable_ticks;
+                if (always || ticks > 0)
+                    && let Some(def) = dotaoss_core::effect_def(template.effect)
+                {
+                    let entry = map.entry(def.key).or_insert((false, 0));
+                    entry.0 |= always;
+                    entry.1 = entry.1.max(ticks);
+                }
+            }
+        }
+        map
+    })
+}
+
+fn read_hero_learned_talents(
+    hero: &Entity,
+    hero_id: HeroId,
+    layout: &UnitClassLayout,
+    env: &SnapshotEnv<'_>,
+    kit_cache: &mut KitFieldCache,
+) -> Option<Talents> {
+    let keys = dotaoss_core::hero_talent_keys(hero_id)?;
+    let mut learned = Talents::default();
+    for path in layout.ability_places(hero).iter().flatten() {
+        let Some(ab_handle) = hero.handle_at(path) else {
+            continue;
+        };
+        let Some(ab_ent) = env.entities.by_handle(ab_handle) else {
+            continue;
+        };
+        let paths = kit_cache.ability_paths(env.entities, ab_ent.class_id());
+        if read_u32(ab_ent, paths.level.as_ref()).unwrap_or(0) > 0
+            && let Some(key) = crate::kit::resolve_ability_key(ab_ent, paths, env.tables)
+            && let Some(pos) = keys.iter().position(|&k| k == key)
+            && let Some(slot) = u8::try_from(pos).ok().and_then(TalentSlot::new)
+            && let Some(updated) = learned.with(slot)
+        {
+            learned = updated;
+        }
+    }
+    Some(learned)
+}
+
+fn combine_shared_magic_resist(base: Fixed, owner: Fixed, percent: i32) -> Fixed {
+    let one = i128::from(Fixed::ONE.raw);
+    let shared_num = i128::from(owner.raw) * i128::from(percent);
+    let shared_raw = if shared_num < 0 {
+        (shared_num - 50) / 100
+    } else {
+        (shared_num + 50) / 100
+    };
+    let base_through = (one - i128::from(base.raw)).max(0);
+    let shared_through = (one - shared_raw).max(0);
+    let combined_through = (base_through * shared_through + (one / 2)) / one;
+    let least = i128::from(
+        dotaoss_core::MagicResist::basis_points(rules::MIN_MAGIC_RESIST_BP)
+            .shown()
+            .raw,
+    );
+    Fixed {
+        raw: (one - combined_through).max(least) as i32,
+    }
+}
+
+fn point_seen_with_cones(
+    pos: Vec2,
+    tier: u8,
+    pits: &[dotaoss_core::PitZone],
+    vision_sources: &[Vec<(PointSight, Option<dotaoss_core::SightCone>)>; 2],
+    sight_block: &SightBlock,
+) -> SeenBy {
+    let seen_team = |side: usize| -> bool {
+        vision_sources[side].iter().any(|&(eye, cone)| {
+            dotaoss_core::SightCone::permits(cone, eye.pos, pos)
+                && eye.sees(pos, tier, pits, sight_block)
+        })
+    };
+    SeenBy {
+        radiant: seen_team(0),
+        dire: seen_team(1),
+    }
+}
+
+#[cfg(feature = "viewer")]
+fn refresh_unit_activity(unit: &mut UnitView, deferred: DeferredActivity) {
+    unit.activity = derive_unit_activity(
+        unit.kind,
+        unit.hero,
+        unit.neutral_creep,
+        unit.team,
+        unit.pos,
+        unit.move_speed,
+        deferred.moving,
+        deferred.hasted,
+        deferred.flies,
+        unit.action,
+        unit.attack_speed,
+        deferred.cast_speed,
+    );
+}
+
+#[cfg(not(feature = "viewer"))]
+fn refresh_unit_activity(_unit: &mut UnitView, _deferred: DeferredActivity) {}
 
 /// Checks whether a non-illusion hero is actively channeling `ability_capture` (Outpost)
 /// or `ability_lamp_use` (Watcher) on this tick.

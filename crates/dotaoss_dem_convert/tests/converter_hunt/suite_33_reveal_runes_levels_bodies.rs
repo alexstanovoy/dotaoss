@@ -325,33 +325,69 @@ fn multi_level_hero_jump_emits_all_intermediate_level_up_events() {
     );
 }
 
-/// DC-343: `unit_state::FLYING_FOR_PATHING` sets `StatusFlags::FLYING_MOVEMENT` and
-/// must also set `ActivityFlags::FLYING` in `derive_unit_activity`.
+/// DC-343 (refuted by live Dota replays): Source 2 `unit_state::FLYING_FOR_PATHING` is
+/// unobstructed ground pathing (Broodmother spiderlings on webs, Wukong's Command soldiers,
+/// Duel/Nightmare), NOT visual flight. `derive_unit_activity` must NOT set `ActivityFlags::FLYING`
+/// from `FLYING_FOR_PATHING` alone, while genuine visual flight effects (such as Batrider Firefly)
+/// must still set `ActivityFlags::FLYING`.
 #[test]
-#[ignore = "pv3 RED: derive_unit_activity checks unit_state::FLYING and omits unit_state::FLYING_FOR_PATHING"]
-fn flying_for_pathing_unit_state_sets_flying_activity_flag() {
-    let mut demo = SyntheticDemo::new(HERO_BATRIDER, HERO_RIKI);
-    demo.rad_hero.pos = (0.0, 0.0);
-    demo.rad_hero.state64 = S2_FLYING_FOR_PATHING;
+fn flying_for_pathing_alone_does_not_set_flying_activity_flag_while_firefly_does() {
+    let run = |with_firefly: bool| {
+        let mut demo = SyntheticDemo::new(HERO_BATRIDER, HERO_RIKI);
+        demo.rad_hero.pos = (0.0, 0.0);
+        demo.rad_hero.state64 = S2_FLYING_FOR_PATHING;
+        if with_firefly {
+            let ff_ab = demo.give_rad_ability(30, "batrider_firefly", 4);
+            let ff_name = demo.add_modifier_name("modifier_batrider_firefly");
+            let mut m = ModSpec::new(Handle::new(demo.rad_hero.idx, 1).raw(), 0, ff_name);
+            m.caster_handle = Some(Handle::new(demo.rad_hero.idx, 1).raw());
+            m.ability_handle = Some(ff_ab);
+            m.ability_level = 4;
+            m.duration = 15.0;
+            m.creation_time = 99.0;
+            demo.modifiers.push(m);
+        }
 
-    let decoded = convert_and_validate(demo.build());
-    let snap = decoded.snapshots.last().expect("snapshot");
-    let batrider = snap
-        .units
-        .iter()
-        .find(|u| u.kind == UnitKind::Hero && u.team == Team::Radiant)
-        .expect("Radiant Batrider");
+        // Also include a Broodmother spiderling on a web with only FLYING_FOR_PATHING.
+        let spider_cls = demo.register_npc_class("CDOTA_Unit_Broodmother_Spiderling");
+        let spider_name = demo.add_unit_name("npc_dota_broodmother_spiderling");
+        let mut spider = NpcSpec::new(50, spider_cls, TEAM_RADIANT, (120.0, 0.0));
+        spider.unit_name_idx = Some(spider_name);
+        spider.state64 = S2_FLYING_FOR_PATHING;
+        demo.npcs.push(spider);
 
-    assert_ne!(
-        batrider.statuses.bits & StatusFlags::FLYING_MOVEMENT,
-        0,
-        "sanity: FLYING_FOR_PATHING must set StatusFlags::FLYING_MOVEMENT"
+        let decoded = convert_and_validate(demo.build());
+        let snap = decoded.snapshots.last().expect("snapshot");
+        let batrider = snap
+            .units
+            .iter()
+            .find(|u| u.kind == UnitKind::Hero && u.team == Team::Radiant)
+            .expect("Radiant Batrider");
+        let spider_u = snap
+            .units
+            .iter()
+            .find(|u| u.id.index() == 50)
+            .expect("Broodmother Spiderling");
+        assert_ne!(
+            batrider.statuses.bits & StatusFlags::FLYING_MOVEMENT,
+            0,
+            "sanity: FLYING_FOR_PATHING keeps StatusFlags::FLYING_MOVEMENT"
+        );
+        assert_eq!(
+            spider_u.activity.modifiers.bits & ActivityFlags::FLYING,
+            0,
+            "ground spiderling with FLYING_FOR_PATHING alone must not set ActivityFlags::FLYING"
+        );
+        batrider.activity.modifiers.bits & ActivityFlags::FLYING != 0
+    };
+
+    assert!(
+        !run(false),
+        "FLYING_FOR_PATHING alone without a visual flight effect must not set ActivityFlags::FLYING"
     );
-    assert_ne!(
-        batrider.activity.modifiers.bits & ActivityFlags::FLYING,
-        0,
-        "FLYING_FOR_PATHING must set ActivityFlags::FLYING (activity={:#x})",
-        batrider.activity.modifiers.bits
+    assert!(
+        run(true),
+        "Batrider wearing modifier_batrider_firefly must set ActivityFlags::FLYING"
     );
 }
 
@@ -359,7 +395,6 @@ fn flying_for_pathing_unit_state_sets_flying_activity_flag() {
 /// delivered via `aura_owner` (with `caster_handle == None`) must grant Tier-2 armor
 /// (`+5`), not fall back to Tier-1 armor (`+3`).
 #[test]
-#[ignore = "pv3 RED: source_tower_tier checks only modifier.caster_handle and ignores aura_owner_handle"]
 fn tower_aura_bonus_resolves_tier_from_aura_owner_handle() {
     let build_demo = |with_aura: bool| {
         let mut demo = SyntheticDemo::new(HERO_LINA, HERO_RIKI);

@@ -84,6 +84,47 @@ struct MissAlert {
     handle: Option<Handle>,
 }
 
+const TEAM_CACHE_GEN_CAP: usize = 4_096;
+
+/// Two-generation bounded cache of entity handle -> last observed [`Team`].
+/// Rotating generations keeps recently deleted casters available without wiping the
+/// entire cache at once or exceeding `2 * TEAM_CACHE_GEN_CAP` entries.
+#[derive(Default)]
+pub(super) struct BoundedTeamCache {
+    current: FxHashMap<u32, Team>,
+    previous: FxHashMap<u32, Team>,
+}
+
+impl BoundedTeamCache {
+    pub(super) fn insert(&mut self, handle: u32, team: Team) {
+        if self.current.len() >= TEAM_CACHE_GEN_CAP && !self.current.contains_key(&handle) {
+            self.previous = std::mem::take(&mut self.current);
+        }
+        self.current.insert(handle, team);
+    }
+
+    pub(super) fn get(&self, handle: &u32) -> Option<&Team> {
+        self.current
+            .get(handle)
+            .or_else(|| self.previous.get(handle))
+    }
+}
+
+#[cfg(feature = "viewer")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum HasteClass {
+    None,
+    Always,
+    ItemTimed(u32),
+    CourierOnly,
+    CourierFountain,
+    Hightail,
+    BattleTrance,
+    PrimalBeastTrample,
+    Exorcism,
+    WispOvercharge,
+}
+
 #[derive(Default)]
 pub(super) struct TickPassMemory {
     /// Previously visible planted `CDOTA_TempTree` handles -> positions, bounded by `MAX_PLANTED_TREES`.
@@ -94,6 +135,11 @@ pub(super) struct TickPassMemory {
     pub(super) prev_capture_channelers: Vec<(EntityId, Team, Vec2, UnitKind)>,
     /// Standing barracks count per side `[Radiant, Dire]` from the previous tick.
     pub(super) prev_standing_barracks: [u8; 2],
+    /// Last observed team per entity handle (for lingering debuffs from deleted casters), bounded.
+    pub(super) handle_team_cache: BoundedTeamCache,
+    /// Per-`modifier_class` cached haste classification, bounded.
+    #[cfg(feature = "viewer")]
+    pub(super) haste_class_cache: std::cell::RefCell<Vec<Option<HasteClass>>>,
 }
 
 #[derive(Default)]

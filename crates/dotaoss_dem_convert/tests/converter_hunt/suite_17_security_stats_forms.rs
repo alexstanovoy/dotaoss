@@ -486,7 +486,6 @@ fn tier_4_tower_adds_four_armor_per_standing_allied_barracks() {
 }
 
 #[test]
-#[ignore = "pv3 RED: converter passes raw m_flHealthThinkRegen through during Armlet Unholy Strength without subtracting 45 HP/s health drain"]
 fn armlet_unholy_strength_subtracts_health_drain_from_hp_regen() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
     demo.rad_hero.hp_regen = Some(60.0);

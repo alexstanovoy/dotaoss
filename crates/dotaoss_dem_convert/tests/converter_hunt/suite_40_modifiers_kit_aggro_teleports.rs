@@ -200,7 +200,6 @@ fn haste_rune_does_not_block_slows_above_haste_floor_on_unbounded_hero() {
 /// `modifier_kez_katana` is active ONLY if `hero_opt == Some(HeroId::KEZ)`, leaving a spurious
 /// `EffectId::KEZ_SAI_STANCE` on `HeroId::MORPHLING`.
 #[test]
-#[ignore = "pv3 RED: tick_passes gates Katana stance suppression of EffectId::KEZ_SAI_STANCE on hero_opt == Some(HeroId::KEZ), leaving spurious KEZ_SAI_STANCE on Morphling morphed into Katana Kez"]
 fn morphling_morphed_into_katana_kez_omits_kez_sai_stance_effect() {
     let mut demo = SyntheticDemo::new(HERO_MORPHLING, HERO_KEZ);
     let morph_h = Handle::new(demo.rad_hero.idx, 1).raw();
@@ -285,7 +284,6 @@ fn morphling_morphed_into_katana_kez_omits_kez_sai_stance_effect() {
 /// Rubick; `scripted_modifiers.rs:799` then overrides `at = rank - 1` with `levels[orb].max(1) - 1 = 0`,
 /// clamping Rubick's stolen Alacrity attack speed to Wex level 1 (+10) instead of level 7 (+82).
 #[test]
-#[ignore = "pv3 RED: tick_passes returns orb_levels=Some([0,0,0]) for Rubick stolen Invoker spells, clamping Alacrity attack speed bonus to level 1 (+10) instead of level 7 (+82)"]
 fn rubick_stolen_invoker_alacrity_scales_attack_speed_by_ability_level() {
     let build_as = |with_alacrity: bool| {
         let mut demo = SyntheticDemo::new(HERO_RUBICK, HERO_INVOKER);
@@ -656,7 +654,6 @@ fn overlapping_non_stacking_aura_instances_deduplicate_on_unit_effects() {
 /// `collected.handle_to_team`, flipping it from `true` to `false` the tick the neutral caster is
 /// deleted so `scripted_modifiers.rs:645` stops holding off the non-piercing slow through BKB.
 #[test]
-#[ignore = "pv3 RED: tick_passes resolves caster_team_is_enemy solely from live handle_to_team, flipping it to false once a neutral or summon caster is deleted so its non-piercing slow bypasses Debuff Immunity"]
 fn deleted_neutral_caster_debuff_remains_blocked_by_debuff_immunity() {
     let build_demo = |debuff_immune: bool| {
         let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_LINA);

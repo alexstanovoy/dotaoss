@@ -53,7 +53,6 @@ fn luna_lunar_blessing_night_vision_bonus() {
 /// (multiplicatively combined with their own 20% base MR), which Source 2 does not network on
 /// `CDOTA_Unit_Bex_CosmicHorror`.
 #[test]
-#[ignore = "pv3 RED: Bex Cosmic Horror omits 50% shared armor and magic resistance from Bex"]
 fn bex_cosmic_horror_shared_armor_and_magic_resist() {
     let mut demo = SyntheticDemo::new(HERO_BEX, HERO_ANTIMAGE);
     demo.rad_hero.level = 15;
@@ -284,7 +283,6 @@ fn weaver_swarm_debuff_applies_armor_reduction_without_stack_count() {
 /// DC-043: `observe_casters` reads `self.prev_talents` (from the prior tick) before `build_units`
 /// scans current-tick learned talents, causing a 1-tick lag on caster-talented modifiers.
 #[test]
-#[ignore = "pv3 RED: CasterFacts.talents lags by 1 tick and misses newly learned caster talents"]
 fn caster_facts_talents_apply_on_same_tick_without_one_tick_lag() {
     let mut demo = SyntheticDemo::new(HERO_SHADOW_FIEND, HERO_ANTIMAGE);
     demo.rad_hero.level = 15;

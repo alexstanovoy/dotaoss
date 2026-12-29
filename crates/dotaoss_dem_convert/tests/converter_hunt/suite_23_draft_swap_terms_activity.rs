@@ -549,7 +549,6 @@ fn spirit_bear_and_summon_activity_rate_scales_with_move_speed() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: tick_passes sets hasted = move_speed >= MAX_MOVE_SPEED, falsely setting ActivityFlags::HASTE on non-hasted 550 MS hero"]
 fn non_hasted_hero_at_max_move_speed_does_not_set_activity_haste_flag() {
     // Dawnbreaker's KV move speed modifiers are [("walk", 0), ("run", 350), ("run_fast", 440)]
     // with no "haste" modifier; reaching 550 MS via ordinary speed must yield RUN_FAST, not HASTE.
@@ -592,7 +591,6 @@ fn non_hasted_hero_at_max_move_speed_does_not_set_activity_haste_flag() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: tick_passes omits unit_body.def.flies when computing ActivityFlags::FLYING"]
 fn naturally_flying_summons_and_stones_set_activity_flying_flag() {
     let mut demo = SyntheticDemo::new(HERO_VISAGE, HERO_AXE);
     let stone_cls = demo.register_npc_class("CDOTA_Unit_Earth_Spirit_Stone");
@@ -649,5 +647,202 @@ fn naturally_flying_summons_and_stones_set_activity_flying_flag() {
         0,
         "Visage Familiar (UnitDef::flies == true) must set ActivityFlags::FLYING; bits={:#x}",
         familiar_view.activity.modifiers.bits
+    );
+}
+
+#[test]
+fn visage_familiar_in_stone_form_clears_activity_flying_flag() {
+    let mut demo = SyntheticDemo::new(HERO_VISAGE, HERO_AXE);
+    let familiar_cls = demo.register_npc_class("CDOTA_Unit_VisageFamiliar");
+    let familiar_name = demo.add_unit_name("npc_dota_visage_familiar1");
+    let stone_form_mod = demo.add_modifier_name("modifier_visage_summon_familiars_stone_form_buff");
+    let silent_mod = demo.add_modifier_name("modifier_visage_silent_as_the_grave");
+
+    let mut airborne = NpcSpec::new(25, familiar_cls, TEAM_RADIANT, (150.0, 0.0));
+    airborne.unit_name_idx = Some(familiar_name);
+    airborne.player_id = 0;
+    airborne.state64 = 0;
+    demo.npcs.push(airborne);
+
+    let mut grounded = NpcSpec::new(26, familiar_cls, TEAM_RADIANT, (250.0, 0.0));
+    grounded.unit_name_idx = Some(familiar_name);
+    grounded.player_id = 0;
+    grounded.state64 = 0;
+    demo.npcs.push(grounded);
+
+    // Stone Form Familiar ALSO carrying Silent as the Grave (`State::FLYING_MOVEMENT`).
+    let mut grounded_silent = NpcSpec::new(27, familiar_cls, TEAM_RADIANT, (350.0, 0.0));
+    grounded_silent.unit_name_idx = Some(familiar_name);
+    grounded_silent.player_id = 0;
+    grounded_silent.state64 = 0;
+    demo.npcs.push(grounded_silent);
+
+    let grounded_h = Handle::new(26, 1).raw();
+    let mut m = ModSpec::new(grounded_h, 0, stone_form_mod);
+    m.caster_handle = Some(grounded_h);
+    m.duration = 6.0;
+    m.creation_time = 99.0;
+    demo.modifiers.push(m);
+
+    let rad_h = Handle::new(demo.rad_hero.idx, 1).raw();
+    let grounded_silent_h = Handle::new(27, 1).raw();
+    let mut m_sf = ModSpec::new(grounded_silent_h, 0, stone_form_mod);
+    m_sf.caster_handle = Some(grounded_silent_h);
+    m_sf.duration = 6.0;
+    m_sf.creation_time = 99.0;
+    demo.modifiers.push(m_sf);
+    let mut m_sag = ModSpec::new(grounded_silent_h, 1, silent_mod);
+    m_sag.caster_handle = Some(rad_h);
+    m_sag.duration = 35.0;
+    m_sag.creation_time = 98.0;
+    demo.modifiers.push(m_sag);
+
+    let decoded = convert_and_validate(demo.build());
+    let snap = decoded.snapshots.last().expect("final snapshot");
+    let airborne_view = snap
+        .units
+        .iter()
+        .find(|u| u.id == EntityId::new(25, 1))
+        .expect("airborne Visage Familiar");
+    let grounded_view = snap
+        .units
+        .iter()
+        .find(|u| u.id == EntityId::new(26, 1))
+        .expect("grounded Visage Familiar");
+    let grounded_silent_view = snap
+        .units
+        .iter()
+        .find(|u| u.id == EntityId::new(27, 1))
+        .expect("grounded Silent as the Grave Visage Familiar");
+
+    let flying_status = StatusFlags::FLYING_MOVEMENT | StatusFlags::FLYING_VISION;
+    assert_ne!(
+        airborne_view.activity.modifiers.bits & ActivityFlags::FLYING,
+        0,
+        "airborne Visage Familiar must keep ActivityFlags::FLYING"
+    );
+    assert_eq!(
+        grounded_view.activity.modifiers.bits & ActivityFlags::FLYING,
+        0,
+        "Visage Familiar in Stone Form must not set ActivityFlags::FLYING; bits={:#x}",
+        grounded_view.activity.modifiers.bits
+    );
+    assert!(
+        grounded_silent_view
+            .effects
+            .iter()
+            .any(|e| e.id == EffectId::SILENT_AS_THE_GRAVE),
+        "sanity: grounded Familiar must wear SILENT_AS_THE_GRAVE"
+    );
+    assert_eq!(
+        grounded_silent_view.statuses.bits & flying_status,
+        0,
+        "Visage Familiar in Stone Form under Silent as the Grave must not set flying statuses; bits={:#x}",
+        grounded_silent_view.statuses.bits
+    );
+    assert_eq!(
+        grounded_silent_view.activity.modifiers.bits & ActivityFlags::FLYING,
+        0,
+        "Visage Familiar in Stone Form under Silent as the Grave must not set ActivityFlags::FLYING; bits={:#x}",
+        grounded_silent_view.activity.modifiers.bits
+    );
+}
+
+#[test]
+fn primal_beast_trample_exorcism_and_boots_of_bearing_gate_activity_haste_accurately() {
+    // Primal Beast Trample has no active unslowable talent and must not set ActivityFlags::HASTE.
+    {
+        let mut demo = SyntheticDemo::new(HERO_PRIMAL_BEAST, HERO_AXE);
+        let rad_h = Handle::new(demo.rad_hero.idx, 1).raw();
+        let trample_ab = demo.give_rad_ability(30, "primal_beast_trample", 4);
+        let trample_mod = demo.add_modifier_name("modifier_primal_beast_trample");
+        let mut m = ModSpec::new(rad_h, 0, trample_mod);
+        m.caster_handle = Some(rad_h);
+        m.ability_handle = Some(trample_ab);
+        m.ability_level = 4;
+        m.duration = 5.5;
+        m.creation_time = 99.0;
+        demo.modifiers.push(m);
+
+        let decoded = convert_and_validate(demo.build());
+        let snap = decoded.snapshots.last().expect("final snapshot");
+        let pb = snap
+            .units
+            .iter()
+            .find(|u| u.hero == Some(HeroId::PRIMAL_BEAST))
+            .expect("Primal Beast");
+        assert_eq!(
+            pb.activity.modifiers.bits & ActivityFlags::HASTE,
+            0,
+            "Primal Beast Trample must not set ActivityFlags::HASTE"
+        );
+    }
+
+    // Death Prophet Exorcism sets ActivityFlags::HASTE only when her unslowable talent is learned.
+    let run_exorcism = |with_talent: bool| -> bool {
+        let mut demo = SyntheticDemo::new(HERO_DEATH_PROPHET, HERO_AXE);
+        let rad_h = Handle::new(demo.rad_hero.idx, 1).raw();
+        let exo_ab = demo.give_rad_ability(30, "death_prophet_exorcism", 3);
+        if with_talent {
+            demo.give_rad_ability(31, "special_bonus_unique_death_prophet_4", 1);
+        }
+        let exo_mod = demo.add_modifier_name("modifier_death_prophet_exorcism");
+        let mut m = ModSpec::new(rad_h, 0, exo_mod);
+        m.caster_handle = Some(rad_h);
+        m.ability_handle = Some(exo_ab);
+        m.ability_level = 3;
+        m.duration = 35.0;
+        m.creation_time = 99.0;
+        demo.modifiers.push(m);
+
+        let decoded = convert_and_validate(demo.build());
+        let snap = decoded.snapshots.last().expect("final snapshot");
+        let dp = snap
+            .units
+            .iter()
+            .find(|u| u.hero == Some(HeroId::DEATH_PROPHET))
+            .expect("Death Prophet");
+        dp.activity.modifiers.bits & ActivityFlags::HASTE != 0
+    };
+
+    assert!(
+        !run_exorcism(false),
+        "Death Prophet Exorcism without unslowable talent must not set ActivityFlags::HASTE"
+    );
+    assert!(
+        run_exorcism(true),
+        "Death Prophet Exorcism with special_bonus_unique_death_prophet_4 must set ActivityFlags::HASTE"
+    );
+
+    let run_boots_of_bearing = |creation_time: f32| -> bool {
+        let mut demo = SyntheticDemo::new(HERO_DAWNBREAKER, HERO_AXE);
+        let rad_h = Handle::new(demo.rad_hero.idx, 1).raw();
+        let bob_item = demo.give_rad_item(40, 0, "item_boots_of_bearing");
+        let bob_mod = demo.add_modifier_name("modifier_item_boots_of_bearing_active");
+        let mut m = ModSpec::new(rad_h, 0, bob_mod);
+        m.caster_handle = Some(rad_h);
+        m.ability_handle = Some(bob_item);
+        m.duration = 6.0;
+        m.creation_time = creation_time;
+        demo.modifiers.push(m);
+
+        let decoded = convert_and_validate(demo.build());
+        let snap = decoded.snapshots.last().expect("final snapshot");
+        let dawn = snap
+            .units
+            .iter()
+            .find(|u| u.hero == Some(HeroId::DAWNBREAKER))
+            .expect("Dawnbreaker");
+        dawn.activity.modifiers.bits & ActivityFlags::HASTE != 0
+    };
+
+    // Snapshot time is 100.0s: 0.5s elapsed (< 1.5s unslowable window) vs 2.0s elapsed (>= 1.5s).
+    assert!(
+        run_boots_of_bearing(99.5),
+        "Boots of Bearing active within its 1.5s unslowable window must set ActivityFlags::HASTE"
+    );
+    assert!(
+        !run_boots_of_bearing(98.0),
+        "Boots of Bearing active after its 1.5s unslowable window must not set ActivityFlags::HASTE"
     );
 }

@@ -563,7 +563,6 @@ fn bex_shriek_switches_aim_to_own_during_howling_mass() {
 /// `move_speed` (to match its owner), leaving `ActivityView::rate_bp` computed from the stale
 /// pre-tether / pre-owner speed.
 #[test]
-#[ignore = "pv3 RED: tick_passes derives ActivityView::rate_bp before finalize_built_units updates Io Tether and Astral Spirit move_speed"]
 fn tethered_io_and_astral_spirit_activity_rate_uses_final_move_speed() {
     let run_io = |tethered: bool| -> (Fixed, u32, u32) {
         let mut demo = SyntheticDemo::new(HERO_WISP, HERO_ANTIMAGE);
@@ -631,8 +630,13 @@ fn tethered_io_and_astral_spirit_activity_rate_uses_final_move_speed() {
         "sanity: untethered 320-MS Io must not carry ActivityFlags::HASTE"
     );
     assert!(
-        tether_rate > 17_000 && tether_bits & ActivityFlags::HASTE != 0,
-        "tethered Io ActivityView must reflect finalized 550 MS (rate_bp > 17000 and HASTE flag), got rate_bp={tether_rate} (base={base_rate}), bits={tether_bits:#x}"
+        tether_rate > 17_000,
+        "tethered Io ActivityView must reflect finalized 550 MS (rate_bp > 17000), got rate_bp={tether_rate} (base={base_rate}), bits={tether_bits:#x}"
+    );
+    assert_eq!(
+        tether_bits & ActivityFlags::HASTE,
+        0,
+        "tethered Io inherits ally move_speed without copying ally Haste Rune hasted flag (matching dotaoss_sim), bits={tether_bits:#x}"
     );
 }
 

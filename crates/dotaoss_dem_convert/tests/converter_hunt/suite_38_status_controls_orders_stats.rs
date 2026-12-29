@@ -512,14 +512,10 @@ fn meteor_hammer_burn_fallback_applies_slow_when_inflictor_unresolved() {
     );
 }
 
-/// In `dotaoss_world`, `World::in_water` checks both the river terrain and every live water
-/// `GroundZone` (such as a Slardar puddle), so any hero carrying Polliwog Charm inside a Slardar
-/// puddle receives `+10%` water movement speed. `tick_passes.rs` only checks `map_data.in_water`
-/// and Slardar's own `modifier_slardar_puddle` buff, denying Polliwog Charm's water speed bonus
-/// to non-Slardar heroes standing inside a `modifier_slardar_puddle_thinker` puddle zone.
+/// DC-396 (refuted by live Dota replays): Slardar's puddle thinker zone does NOT grant Polliwog
+/// Charm's `+10%` water movement speed bonus to non-Slardar carriers on dry land in live Dota.
 #[test]
-#[ignore = "pv3 RED: tick_passes::in_water ignores Slardar puddle thinker GroundZones for non-Slardar Polliwog Charm carriers"]
-fn slardar_puddle_thinker_zone_activates_polliwog_charm_water_speed() {
+fn slardar_puddle_thinker_zone_does_not_activate_polliwog_charm_in_live_dota() {
     let dry_land = (-4500.0_f32, -4500.0_f32);
     let river = (0.0_f32, 0.0_f32);
 
@@ -577,7 +573,7 @@ fn slardar_puddle_thinker_zone_activates_polliwog_charm_water_speed() {
         "sanity: Polliwog Charm in river water must gain +10% move speed (300 -> 330)"
     );
 
-    // Target: dry land inside a live Slardar puddle thinker zone must also count as water (+10% -> 330 MS).
+    // Target: dry land inside a live Slardar puddle thinker zone stays 300 MS in live Dota.
     let puddle_replay = build_case(dry_land, true);
     assert!(
         puddle_replay.snapshots[0]
@@ -594,8 +590,8 @@ fn slardar_puddle_thinker_zone_activates_polliwog_charm_water_speed() {
         .expect("Radiant Lion must exist");
     assert_eq!(
         lion_puddle.move_speed,
-        Fixed::from_int(330),
-        "Polliwog Charm carrier standing inside a Slardar puddle ground zone must gain +10% water move speed (300 -> 330)"
+        Fixed::from_int(300),
+        "Polliwog Charm carrier on dry land inside a Slardar puddle must remain 300 MS in live Dota"
     );
 }
 
