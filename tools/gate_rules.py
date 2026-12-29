@@ -530,6 +530,13 @@ TESTS = (
     On(PROJECTION + r"|crates/dotaoss_core/src/(?:contextual_swap|disclosure|order_rules|visibility|projection/.*)\.rs", source, "dotaoss_scenarios test:contracts"),
     # What a body holds from its spawn on is shown to both sides.
     On(r"crates/dotaoss_(?:core/src/unit|sim/src/game/systems/spawn)\.rs", source, "dotaoss_scenarios test:contracts"),
+    # Neutral ability catalog changes affect Lua bot tests that query `NeutralAbility` metadata or estimates.
+    *(
+        On(r"crates/dotaoss_core/src/ability_neutral\.rs", source, target, r"\bNeutralAbility\b")
+        for target in ("dotaoss_lua test:actions", "dotaoss_lua test:api", "dotaoss_lua test:combat_items")
+    ),
+    # Measured-constant baseline and checker edits are also verified by check_measured's unit suite.
+    On(r"tools/(?:check_measured\.py|measured_file_only\.tsv)", code, "tools/test_check_measured.py"),
     # A client refuses what the server would, by a copy of its rules and by the view that it has.
     On(PROJECTION + r"|crates/dotaoss_(?:core/src/admission|sim/src/game/admission/).*", source, "dotaoss_world lib game::tests::candidate_legality::"),
     # Shared combat pipeline sources are checked black-box by the combat scenario suite and Lua runtime_sandbox TestServer fixtures.

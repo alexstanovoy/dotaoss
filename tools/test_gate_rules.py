@@ -141,7 +141,10 @@ MISSES = (
             "let bat_ms = self.stats.get(unit).map_or(1, |s| s.attack_time);"),
      "import_items bin:import_items wiring::no_value_is_unwired_beyond_the_baseline_and_the_baseline_only_shrinks"),
     ("a new measured constant broke test_check_measured.py", touched("crates/dotaoss_data/src/measured.rs"),
-     "tools/test_check_measured.py"),
+     "tools/test_check_measured.py", "check-measured"),
+    ("a neutral ability catalog edit broke a Lua bot damage estimate", touched(f"{CORE}/ability_neutral.rs"),
+     "dotaoss_lua test:actions order_legality::available_damage_includes_passive_continuous_projections_even_when_the_caster_is_disabled",
+     "dotaoss_lua test:api catalogue::petrify_projects_physical_damage_without_a_magical_contribution"),
 )
 
 
@@ -267,9 +270,39 @@ class Misses(unittest.TestCase):
         )
         self.assertNotIn(wiring_hero, tests(choose(touched(f"{SIM}/systems/walk.rs"))))
 
-        # Seam 8: other files holding `measured!` also select test_check_measured.py.
-        self.assertIn("tools/test_check_measured.py", tests(choose(touched("crates/dotaoss_data/src/engine_constants.rs"))))
+        # Seam 8: other files holding `measured!` and measured baselines also select test_check_measured.py.
+        for path in (
+            "crates/dotaoss_data/src/rules_data.rs",
+            "crates/dotaoss_data/src/engine_constants.rs",
+            "tools/measured_file_only.tsv",
+        ):
+            with self.subTest(measured=path):
+                self.assertIn("tools/test_check_measured.py", tests(choose(touched(path))))
         self.assertNotIn("tools/test_check_measured.py", tests(choose(touched("crates/dotaoss_data/src/items.rs"))))
+        self.assertNotIn("tools/test_check_measured.py", tests(choose(touched(f"{SIM}/systems/walk.rs"))))
+
+        # Seam 9: neutral ability catalog edits select NeutralAbility-referencing Lua tests, and
+        # comment-only or unrelated edits do not.
+        neutral_choice = choose(
+            edited(f"{CORE}/ability_neutral.rs", "Petrify,", "Petrify, /* changed */")
+        )
+        self.assertFalse([n for n in tests(neutral_choice) if n.startswith("dotaoss_lua test:")])
+        neutral_code = choose(
+            edited(f"{CORE}/ability_neutral.rs", "max_level: 4,", "max_level: 3,")
+        )
+        neutral_tests = tests(neutral_code)
+        self.assertIn(
+            "dotaoss_lua test:actions order_legality::available_damage_includes_passive_continuous_projections_even_when_the_caster_is_disabled",
+            neutral_tests,
+        )
+        self.assertIn(
+            "dotaoss_lua test:api catalogue::petrify_projects_physical_damage_without_a_magical_contribution",
+            neutral_tests,
+        )
+        self.assertIn(
+            "dotaoss_lua test:combat_items upgrade_estimates::",
+            {n.rsplit("::", 1)[0] + "::" for n in neutral_tests if n.startswith("dotaoss_lua test:combat_items ")},
+        )
 
 
 class Precision(unittest.TestCase):
