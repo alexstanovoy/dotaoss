@@ -35,7 +35,7 @@ const SKIRMISH_TICKS: u32 = 9_000;
 /// Exact attribute growth, attack damage whose percentages scale each roll, and the flight of
 /// missiles and walk of attackers moved both. What an item remembers of who has held it and the turn
 /// a body has left to make moved the world alone.
-const SKIRMISH_DIGEST: (u64, u64) = (0xaa27_ff53_1e81_dc3a, 0x5890_37eb_d983_1298);
+const SKIRMISH_DIGEST: (u64, u64) = (0xaa27_ff53_1e81_dc3a, 0xae33_5df2_4249_e8a7);
 
 /// The fingerprint of the fixed isqrt64 answers.
 const ISQRT_DIGEST: u64 = 0x797c_0b4c_e20e_e1b1;
