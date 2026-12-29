@@ -342,6 +342,7 @@ impl World {
             .get_mut(to)
             .is_some_and(|bag| bag.receive(handed))
         {
+            self.strip_inactive_item_modifiers(unit);
             return Ok(());
         }
         if let Some(held) = self
@@ -635,6 +636,7 @@ impl World {
         self.track_backpack(unit);
         let mut stack = self.inventory.get_mut(unit)?.slot_mut(slot)?.take()?;
         stack.backpack.leave();
+        self.strip_inactive_item_modifiers(unit);
         Some(stack)
     }
 }

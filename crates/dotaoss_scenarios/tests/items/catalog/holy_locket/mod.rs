@@ -293,7 +293,6 @@ fn enemy_spell_charges_the_first_stick_item_in_inventory_order() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Holy Locket passive charge recharge ignores Octarine Core cooldown reduction (live 7029 charges=1 at +8.5s, dotaoss charges=0; bare control 0 both)"]
 fn holy_locket_passive_recharge_scales_with_octarine_core() {
     let (mut s, [bare, octarine, ally, _foe]) = arena_passive([
         Seat::rad(Hero::LINA).item("item_holy_locket"),

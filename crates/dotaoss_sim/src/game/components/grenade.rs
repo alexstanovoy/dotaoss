@@ -1,7 +1,7 @@
 //! A Blood Grenade in flight, and what each side's shop has left of an item
 //! sold from a limited stock.
 
-use dotaoss_proto::{ItemId, Team, Vec2};
+use dotaoss_proto::{Fixed, ItemId, Team, Vec2};
 
 use crate::engine::Entity;
 use crate::engine::{Specimen, StateHash};
@@ -19,6 +19,8 @@ pub struct Grenade {
     pub item: ItemId,
     /// Where it lands.
     pub aim: Vec2,
+    /// Blast radius snapshotted at throw time (with the thrower's cast-time AoE bonuses).
+    pub reach: Fixed,
 }
 
 /// What one side's shop has left of one item sold from a limited stock.

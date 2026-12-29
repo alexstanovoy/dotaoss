@@ -274,7 +274,6 @@ fn flask_self_cast_upgrades_active_ally_salve_rate() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Ally Healing Salve overwrites active Self Salve (+30/s) down to +15/s instead of stronger heal winning (5s hp_delta: expected 158..=166, dotaoss SOFT 87); keep flask_self_cast_upgrades_active_ally_salve_rate green too"]
 fn flask_ally_cast_does_not_downgrade_active_self_salve_rate() {
     // Stronger heal wins in both orders (do not copy live 7029's "first cast sticks" bug —
     // `flask_self_cast_upgrades_active_ally_salve_rate` guards the reverse order).

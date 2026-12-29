@@ -86,6 +86,7 @@ impl World {
         *self.slot_mut(unit, seat, at).ok_or(gone)? = first;
         // No drift is found past this point. The other parts lay where the first one does.
         self.track_backpack(unit);
+        self.strip_inactive_item_modifiers(unit);
         let backpack = self
             .slot_mut(unit, seat, at)
             .map_or(first.backpack, |first| first.backpack);

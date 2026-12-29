@@ -4,7 +4,7 @@ use dotaoss_core::{
     ItemDef, ItemShareability, ModifierKind, NeutralAbility, UseSpec, effect_def, item_def,
     item_wait_key, rules,
 };
-use dotaoss_proto::{AbilityId, EffectId, Inflictor, ItemId, SlotId, UnitKind};
+use dotaoss_proto::{AbilityId, EffectId, Inflictor, ItemId, SlotId};
 
 use crate::game::{Entity, Inventory, ItemStack, Modifier, RemovalReason, World, in_inventory};
 
@@ -97,6 +97,8 @@ fn tick_slot_charge(stack: &mut ItemStack, max_charges: u8, period: u32) -> bool
     }
     if stack.recharge_left == 0 {
         stack.recharge_left = period;
+    } else {
+        stack.recharge_left = stack.recharge_left.min(period);
     }
     stack.recharge_left -= 1;
     if stack.recharge_left == 0 {
@@ -493,7 +495,7 @@ impl World {
         entities.any(|other| {
             other != entity
                 && self.alive(other)
-                && self.kind.get(other) == Some(&UnitKind::Hero)
+                && self.is_hero_or_creep_hero(other)
                 && self.team.get(other).is_some_and(|team| team != side)
                 && self.stats.get(other).is_some_and(|stats| !stats.hides)
                 && self.pos(other).is_some_and(|p| p.within(at, reach))
@@ -686,7 +688,11 @@ fn recharge_stack(
 ) -> Option<(u8, u32)> {
     if let UseSpec::HolyLocket(spec) = def.effect {
         if hero_alive && spec.recharge_ticks > 0 {
-            tick_slot_charge(stack, def.cast_charges, spec.recharge_ticks);
+            tick_slot_charge(
+                stack,
+                def.cast_charges,
+                dotaoss_core::cooldown_after(spec.recharge_ticks, cd_rate),
+            );
         }
     } else if let Some(barrier) = def.charge_barrier {
         if hero_alive

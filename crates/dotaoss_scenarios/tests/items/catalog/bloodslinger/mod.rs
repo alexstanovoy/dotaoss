@@ -397,7 +397,6 @@ fn bloodslinger_projectile_still_lands_when_caster_dies_in_flight() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Bloodslinger reads AoE bonus at impact instead of snapshotting on cast (live: equipping Gleipnir mid-flight misses enemy at 330u; dotaoss: retroactively widens and hits)"]
 fn bloodslinger_snapshots_aoe_radius_on_cast_not_impact() {
     let (mut s, [lion, near_foe, far_foe]) = arena_passive([
         Seat::rad(Hero::LION).item("item_bloodslinger"),

@@ -236,7 +236,6 @@ fn phase_boots_ignore_channel_mid_tp_controls_stacking_backpack_and_manta_illusi
 }
 
 #[test]
-#[ignore = "pv3 RED: moving Phase Boots to backpack immediately ends modifier_item_phase_boots_active on live 7029 (act active=false, phased=false, ms=315); dotaoss SOFT leaves Phase active (true, true, 378)"]
 fn phase_boots_active_buff_ends_immediately_when_backpacked() {
     // Live Dota 7029: moving Phase Boots into the backpack while Phase (`modifier_item_phase_boots_active`)
     // is active immediately strips the buff and Phased status instead of letting the 3.0s buff linger.
@@ -267,7 +266,6 @@ fn phase_boots_active_buff_ends_immediately_when_backpacked() {
 }
 
 #[test]
-#[ignore = "pv3 RED: dropping Phase Boots immediately ends modifier_item_phase_boots_active on live 7029 (act active=false, phased=false, ms=315); dotaoss SOFT leaves Phase active (true, true, 378)"]
 fn phase_boots_active_buff_ends_immediately_when_dropped() {
     // Live Dota 7029: dropping Phase Boots onto the ground while Phase is active immediately
     // strips `modifier_item_phase_boots_active` and Phased status.

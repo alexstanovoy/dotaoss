@@ -1011,7 +1011,6 @@ fn spirit_vessel_and_urn_can_target_spirit_bear_and_warlock_golem() {
 /// Live 7029: Skypiercer Riposte accelerates its cooldown at 2.25x within 500u of an enemy Spirit
 /// Bear or Warlock Golem (`gear_clock.rs:496` checks `UnitKind::Hero`).
 #[test]
-#[ignore = "pv3 RED: R4-017 Skypiercer Riposte ignores nearby enemy Spirit Bear and Warlock Golem for 2.25x CD acceleration (gear_clock.rs:496)"]
 fn skypiercer_riposte_accelerates_cd_near_enemy_spirit_bear_and_golem() {
     use dotaoss_testkit::{Interval, arena_offset};
 

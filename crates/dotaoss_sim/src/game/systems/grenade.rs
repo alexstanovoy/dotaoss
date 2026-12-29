@@ -153,11 +153,12 @@ impl World {
         if !self.alive(user) || !from.within(aim, rules::units(reach)) {
             return false;
         }
-        let cap = match item_def(item).map(|def| def.effect) {
-            Some(UseSpec::Grenade(_)) => 128,
-            Some(UseSpec::Bloodslinger(_)) => 32,
+        let (cap, base_radius) = match item_def(item).map(|def| def.effect) {
+            Some(UseSpec::Grenade(spec)) => (128, spec.radius),
+            Some(UseSpec::Bloodslinger(spec)) => (32, spec.radius),
             _ => return false,
         };
+        let blast_reach = self.item_reach(user, base_radius);
         let mut flights = self.grenade.iter().filter(|(_, shot)| shot.item == item);
         let first = flights.next().map(|(entity, _)| entity);
         if flights.count() + 1 >= cap
@@ -172,6 +173,7 @@ impl World {
                 owner: user,
                 item,
                 aim,
+                reach: blast_reach,
             },
         );
         true
@@ -227,14 +229,13 @@ impl World {
         let Some(effect) = item_def(shot.item).map(|def| def.effect) else {
             return;
         };
-        let (radius, damage, ticks) = match effect {
-            UseSpec::Grenade(spec) => (spec.radius, spec.impact_damage, spec.debuff_ticks),
-            UseSpec::Bloodslinger(spec) => (spec.radius, spec.impact_damage, spec.debuff_ticks),
+        let (damage, ticks) = match effect {
+            UseSpec::Grenade(spec) => (spec.impact_damage, spec.debuff_ticks),
+            UseSpec::Bloodslinger(spec) => (spec.impact_damage, spec.debuff_ticks),
             _ => return,
         };
-        let reach = self.item_reach(shot.owner, radius);
         let struck: Vec<Entity> = self
-            .item_foes_at(side, shot.aim, reach)
+            .item_foes_at(side, shot.aim, shot.reach)
             .filter(|&unit| {
                 self.kind
                     .get(unit)

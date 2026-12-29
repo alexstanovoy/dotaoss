@@ -84,9 +84,8 @@ mod speed;
 mod tests;
 
 use flags::banish_out_of_world;
-use fold::{
-    active_item_present, add_magic_resistance, add_modifiers, fold_applied, item_buff_outranked,
-};
+pub(super) use fold::active_item_present;
+use fold::{add_magic_resistance, add_modifiers, fold_applied, item_buff_outranked};
 use speed::scaled;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

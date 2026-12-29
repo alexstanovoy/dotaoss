@@ -1903,6 +1903,29 @@ impl World {
             self.fell_tree(tree, user);
         }
         let per_tick = dotaoss_core::mend_per_tick(total, ticks);
+        let (per_tick, ticks) = if pool == Pool::Health && !eats_a_tree {
+            self.modifiers
+                .get(on)
+                .and_then(|mods| {
+                    mods.active().find_map(|held| match held.kind {
+                        ModifierKind::Mending {
+                            effect: dotaoss_proto::EffectId::MENDING,
+                            per_tick: existing,
+                            ..
+                        } => Some((existing, held.ticks_left.get().unwrap_or(0))),
+                        _ => None,
+                    })
+                })
+                .map_or((per_tick, ticks), |(existing, left)| {
+                    if existing > per_tick {
+                        (existing, ticks.max(left))
+                    } else {
+                        (per_tick, ticks)
+                    }
+                })
+        } else {
+            (per_tick, ticks)
+        };
         self.put_modifier(
             on,
             Modifier::new(
@@ -2025,6 +2048,29 @@ impl World {
                 .is_some_and(|stack| stack.is_scroll())
     }
 
+    /// Strips active self-buffs that end immediately once their source item leaves the 6 active
+    /// inventory slots (e.g. Phase Boots active when backpacked, dropped, sold, or handed off).
+    pub fn strip_inactive_item_modifiers(&mut self, unit: Entity) {
+        let holder = self.owner.get(unit).copied();
+        let bag = self.inventory.get(unit);
+        let phase_inflictor = Some(Inflictor::Item(ItemId::PHASE_BOOTS));
+        let stale = self.modifiers.get(unit).is_some_and(|mods| {
+            mods.active().any(|held| {
+                held.kind.effect_id() == EffectId::PHASE_BOOTS_ACTIVE
+                    && held.inflictor == phase_inflictor
+                    && !super::stats::active_item_present(bag, holder, phase_inflictor)
+            })
+        });
+        if !stale {
+            return;
+        }
+        self.remove_modifiers_where(unit, crate::game::RemovalReason::Teardown, |held| {
+            held.kind.effect_id() == EffectId::PHASE_BOOTS_ACTIVE
+                && held.inflictor == phase_inflictor
+        });
+        self.ensure_stats(unit);
+    }
+
     /// [`World::move_item`] of a stack that may go there. `false` when nothing changed: a scroll slot that is full takes no
     /// more.
     pub fn swap_item(&mut self, item: &ItemRef, to: usize) -> bool {
@@ -2033,6 +2079,7 @@ impl World {
         if self.swap_stows_scroll(item, to) {
             let changed = self.stow_scroll(unit, seat, from);
             self.track_backpack(unit);
+            self.strip_inactive_item_modifiers(unit);
             return changed;
         }
         if !in_stash(from) && !in_stash(to) {
@@ -2047,6 +2094,7 @@ impl World {
                 bag.swap_slots_with_backpack_mute(from, to, backpack_mute, self.tick)
             });
             self.track_backpack(unit);
+            self.strip_inactive_item_modifiers(unit);
             return changed;
         }
         if self.slot_of(unit, seat, from).is_none() || self.slot_of(unit, seat, to).is_none() {
@@ -2075,6 +2123,7 @@ impl World {
             }
             self.put_slot(unit, seat, to, Some(moved));
             self.track_backpack(unit);
+            self.strip_inactive_item_modifiers(unit);
             return true;
         }
         let merged = displaced
@@ -2088,6 +2137,7 @@ impl World {
         self.put_slot(unit, seat, to, target);
         self.put_slot(unit, seat, from, source);
         self.track_backpack(unit);
+        self.strip_inactive_item_modifiers(unit);
         true
     }
 
