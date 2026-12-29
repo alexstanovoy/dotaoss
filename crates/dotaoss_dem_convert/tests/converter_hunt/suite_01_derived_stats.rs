@@ -393,7 +393,6 @@ fn tiny_insurmountable_slow_resistance_scales_enemy_attack_speed_slows() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Pangolier Shield Crash barrier maximum shrinks when hitting multiple heroes"]
 fn pangolier_shield_crash_barrier_maximum_preserves_initial_multi_hero_shield() {
     let mut demo = SyntheticDemo::new(HERO_PANGOLIER, HERO_LINA);
     let crash_ab = demo.give_rad_ability(50, "pangolier_shield_crash", 4);

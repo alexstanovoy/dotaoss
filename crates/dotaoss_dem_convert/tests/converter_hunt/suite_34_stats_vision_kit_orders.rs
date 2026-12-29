@@ -407,7 +407,6 @@ fn metamorphosis_adds_bonus_attack_range_without_overwriting_ranged_base() {
 // ============================================================================
 
 #[test]
-#[ignore = "pv3 RED: barriers::Worn::of_a_spell_that_tells_its_whole sets fallback ability=None for TELEPORTATION_SHIELD and REACTIVE_ARMOR_BOMB, dropping BarrierView::inflictor when ability_handle is absent"]
 fn teleportation_shield_and_reactive_armor_bomb_barriers_preserve_ability_inflictor() {
     let mut demo = SyntheticDemo::new(HERO_FURION, HERO_SHREDDER);
     let mod_tp = demo.add_modifier_name("modifier_furion_teleport_shield");

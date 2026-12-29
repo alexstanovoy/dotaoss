@@ -48,19 +48,89 @@ pub(crate) fn barrier_beside(effect: EffectId, modifier: &LiveModifier) -> Optio
         EffectId::BULLDOZE if modifier.fade_time.map(points) > Some(0) => {
             Some(EffectId::BULLDOZE_BARRIER)
         }
-        EffectId::MARCI_BODYGUARDED => Some(EffectId::MARCI_BODYGUARD_BARRIER),
+        EffectId::MARCI_BODYGUARDED
+            if modifier.damage.unwrap_or(0).max(0)
+                < marci_bodyguard_whole(modifier.ability_level) =>
+        {
+            Some(EffectId::MARCI_BODYGUARD_BARRIER)
+        }
         _ => None,
     }
+}
+
+/// Full shared barrier capacity of Marci's Bodyguard at `ability_level` (including Edda rank 5).
+fn marci_bodyguard_whole(ability_level: i32) -> i32 {
+    use dotaoss_core::heroes::marci::data::MARCI_BODYGUARD_V as BODYGUARD;
+    let rank = usize::try_from(ability_level.max(1) - 1).unwrap_or(0);
+    let thousandths = dotaoss_core::edda_value(BODYGUARD.shared_barrier.ranks(), rank, |r| {
+        i64::from(BODYGUARD.shared_barrier.at(r).0)
+    });
+    i32::try_from(thousandths / 1_000).unwrap_or(i32::MAX)
 }
 
 impl Worn<'_> {
     /// The barrier that `effect` is, unless it is none or is spent.
     pub(crate) fn barrier(&self, effect: EffectId) -> Option<BarrierView> {
+        if effect == EffectId::REFRACTION_ABSORB {
+            let mut one = Vec::with_capacity(1);
+            self.refraction_barriers(&mut one, 1);
+            return one.into_iter().next();
+        }
         let told = (self.of_a_spell(effect))
             .or_else(|| self.of_a_spell_that_tells_its_whole(effect))
             .or_else(|| self.of_an_item(effect))?;
         let shown = barrier_beside(effect, self.modifier).unwrap_or(effect);
         self.view(told, Some(shown))
+    }
+
+    /// Appends all active barriers carried by `effect` into `out`, stopping at `limit`.
+    /// Templar Assassin's Refraction emits one per-instance barrier per remaining charge.
+    pub(crate) fn barriers(&self, effect: EffectId, out: &mut Vec<BarrierView>, limit: usize) {
+        if out.len() >= limit {
+            return;
+        }
+        if effect == EffectId::REFRACTION_ABSORB {
+            self.refraction_barriers(out, limit);
+            return;
+        }
+        if let Some(view) = self.barrier(effect) {
+            out.push(view);
+        }
+    }
+
+    fn refraction_barriers(&self, out: &mut Vec<BarrierView>, limit: usize) {
+        use dotaoss_core::heroes::templar_assassin::data::TEMPLAR_ASSASSIN_REFRACTION_V as REFRACTION;
+        let per_instance = self.value(&REFRACTION.shield_per_instance, 1);
+        if per_instance <= 0 {
+            return;
+        }
+        let stacks = self.modifier.stack_count.max(1);
+        let taken = self.modifier.damage.unwrap_or(0).max(0);
+        let full_spent = (taken / per_instance).min(stacks);
+        let left_instances = stacks - full_spent;
+        if left_instances <= 0 {
+            return;
+        }
+        let partial_taken = taken % per_instance;
+        let inflictor = (self.inflictor)().or(Some(Inflictor::Ability(AbilityId::REFRACTION)));
+        let max_u32 = per_instance as u32;
+        let count = usize::try_from(left_instances)
+            .unwrap_or(usize::MAX)
+            .min(limit.saturating_sub(out.len()));
+        for idx in 0..count {
+            let remaining = if idx == 0 {
+                (per_instance - partial_taken) as u32
+            } else {
+                max_u32
+            };
+            out.push(BarrierView {
+                kind: All,
+                remaining,
+                maximum: max_u32,
+                effect: Some(EffectId::REFRACTION_ABSORB),
+                inflictor,
+            });
+        }
     }
 
     /// What is left of a Safety Bubble, which no effect shows. It is whole again once its wearer
@@ -108,7 +178,7 @@ impl Worn<'_> {
             skywrath_mage::data::SKYWRATH_MAGE_SHIELD_OF_THE_SCION_V as SCION,
             spirit_breaker::data::SPIRIT_BREAKER_BULLDOZE_V as BULLDOZE,
             sven::data::SVEN_WARCRY_V as WARCRY,
-            templar_assassin::data::TEMPLAR_ASSASSIN_REFRACTION_V as REFRACTION,
+            vengefulspirit::data::VENGEFULSPIRIT_NETHER_SWAP_V as NETHER_SWAP,
         };
         let held = self.modifier;
         let stacks = held.stack_count.max(1);
@@ -121,10 +191,6 @@ impl Worn<'_> {
                 let whole = self.value(&FLAME_GUARD.absorb_amount, 1);
                 (Magical, whole, Left(held.armor), AbilityId::FLAME_GUARD)
             }
-            EffectId::REFRACTION_ABSORB => {
-                let whole = self.value(&REFRACTION.shield_per_instance, stacks);
-                (All, whole, Taken(held.damage), AbilityId::REFRACTION)
-            }
             EffectId::SHIELD_OF_THE_SCION_BARRIER => {
                 let whole = self.value(&SCION.damage_barrier, stacks);
                 let ability = AbilityId::SHIELD_OF_THE_SCION;
@@ -135,9 +201,14 @@ impl Worn<'_> {
                 (Physical, whole, Left(held.damage), AbilityId::WARCRY)
             }
             EffectId::SHIELD_CRASH_BUFF => {
-                let whole = self.value(&SHIELD_CRASH.base_shield, 1)
+                let single_hero = self.value(&SHIELD_CRASH.base_shield, 1)
                     + self.value(&SHIELD_CRASH.hero_shield, 1);
+                let whole = single_hero.max(held.peak_armor.unwrap_or(0));
                 (All, whole, Left(held.armor), AbilityId::SHIELD_CRASH)
+            }
+            EffectId::NETHER_SWAP_SHIELD => {
+                let whole = self.value(&NETHER_SWAP.damage, 1);
+                (All, whole, Taken(held.armor), AbilityId::NETHER_SWAP)
             }
             EffectId::BULLDOZE => {
                 let whole = self.value(&BULLDOZE.damage_barrier, 1);
@@ -200,10 +271,23 @@ impl Worn<'_> {
             }
             // It soaks half of its wearer's health.
             EffectId::RUNE_SHIELD => (All, Some(self.max_hp / 2), Taken(held.armor), None),
-            // No replay seen so far holds either.
-            EffectId::TELEPORTATION_SHIELD | EffectId::REACTIVE_ARMOR_BOMB => {
+            EffectId::TELEPORTATION_SHIELD => {
                 let left = Some(held.armor.or(held.damage).unwrap_or(0));
-                (All, held.bonus_health, Left(left), None)
+                (
+                    All,
+                    held.bonus_health,
+                    Left(left),
+                    Some(AbilityId::TELEPORTATION),
+                )
+            }
+            EffectId::REACTIVE_ARMOR_BOMB => {
+                let left = Some(held.armor.or(held.damage).unwrap_or(0));
+                (
+                    All,
+                    held.bonus_health,
+                    Left(left),
+                    Some(AbilityId::REACTIVE_ARMOR),
+                )
             }
             _ => return None,
         };
@@ -255,14 +339,22 @@ impl Worn<'_> {
         })
     }
 
-    /// So many times a value of the spell, at its level and with what its caster has learned.
+    /// So many times a value of the spell, at its level (including Eldwurm's Edda rank 5) and with
+    /// what its caster has learned.
     fn value(&self, value: &Lv, times: i32) -> i32 {
         let rank = usize::try_from(self.modifier.ability_level.max(1) - 1).unwrap_or(0);
-        let one = (self.caster)().map_or_else(
-            || value.at(rank),
-            |caster| value.held_at_hero_level(rank, caster.level, |by| caster.holds(by)),
-        );
-        let thousandths = i64::from(one.0) * i64::from(times);
+        let caster = (self.caster)();
+        let one = dotaoss_core::edda_value(value.ranks(), rank, |r| {
+            i64::from(
+                caster
+                    .map_or_else(
+                        || value.at(r),
+                        |caster| value.held_at_hero_level(r, caster.level, |by| caster.holds(by)),
+                    )
+                    .0,
+            )
+        });
+        let thousandths = one.saturating_mul(i64::from(times));
         i32::try_from(thousandths / 1_000).unwrap_or(i32::MAX)
     }
 
@@ -305,6 +397,7 @@ pub(crate) mod tests {
         stack_count: 0,
         damage: None,
         armor: None,
+        peak_armor: None,
         bonus_health: None,
         move_slow: None,
         activity: None,

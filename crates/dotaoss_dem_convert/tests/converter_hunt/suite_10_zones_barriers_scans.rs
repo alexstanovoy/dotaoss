@@ -122,7 +122,6 @@ fn scan_detects_enemy_spirit_bear_roshan_pit_heroes_and_illusions() {
 /// All-damage barrier equal to `VENGEFULSPIRIT_NETHER_SWAP_V.damage` with `armor`
 /// counting damage already soaked. `barriers::Worn::of_a_spell` omits `NETHER_SWAP_SHIELD`.
 #[test]
-#[ignore = "pv3 RED: Worn::of_a_spell omits Vengeful Spirit NETHER_SWAP_SHIELD barrier"]
 fn vengeful_nether_swap_shield_projects_all_damage_barrier() {
     let mut demo = SyntheticDemo::new(HERO_VENGEFUL, HERO_LINA);
     demo.rad_hero.level = 12;
@@ -170,7 +169,6 @@ fn vengeful_nether_swap_shield_projects_all_damage_barrier() {
 /// `dotaoss_core::edda_value` (level-5 Aphotic Shield = 225, not rank-4 210).
 /// `barriers::Worn::value` indexes `Lv::held_at_hero_level` without `edda_value`, clamping rank 5 to rank 4.
 #[test]
-#[ignore = "pv3 RED: barriers::Worn::value clamps Eldwurm's Edda rank-5 barriers to rank 4"]
 fn eldwurms_edda_rank_five_barrier_scales_beyond_rank_four() {
     let mut demo = SyntheticDemo::new(HERO_ABADDON, HERO_LINA);
     demo.rad_hero.level = 18;
@@ -223,7 +221,6 @@ fn eldwurms_edda_rank_five_barrier_scales_beyond_rank_four() {
 /// `barriers::barrier_beside` unconditionally emits `MARCI_BODYGUARD_BARRIER` whenever
 /// `MARCI_BODYGUARDED` is present.
 #[test]
-#[ignore = "pv3 RED: barrier_beside keeps ghost MARCI_BODYGUARD_BARRIER effect after barrier is spent"]
 fn spent_marci_bodyguard_barrier_drops_barrier_beside_effect() {
     let mut demo = SyntheticDemo::new(HERO_MARCI, HERO_LINA);
     demo.rad_hero.level = 12;

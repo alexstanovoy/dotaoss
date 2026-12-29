@@ -40,6 +40,9 @@ pub(crate) struct LiveModifier {
     pub stack_count: i32,
     pub damage: Option<i32>,
     pub armor: Option<i32>,
+    /// Highest `armor` value observed on this live modifier instance (for shields whose remaining
+    /// capacity shrinks in `armor` without a separate maximum field).
+    pub peak_armor: Option<i32>,
     pub bonus_health: Option<i32>,
     pub move_slow: Option<f32>,
     /// What Liquid Courage tells its present change of speed with, in percent.
@@ -617,15 +620,23 @@ impl ModifierTracker {
                     return None;
                 }
                 let parent_index = parent_handle.index();
-                let new_application =
-                    self.slots
-                        .get(index)
-                        .and_then(Option::as_ref)
-                        .is_none_or(|prior| {
-                            prior.parent_handle != parent_raw
-                                || prior.mod_index != key.index
-                                || prior.serial_num != key.serial_num
-                        });
+                let prior = self.slots.get(index).and_then(Option::as_ref).copied();
+                let new_application = prior.is_none_or(|prior| {
+                    prior.parent_handle != parent_raw
+                        || prior.mod_index != key.index
+                        || prior.serial_num != key.serial_num
+                });
+                let creation_time = entry.creation_time.unwrap_or(0.0);
+                let armor = entry.armor.map(believed);
+                let peak_armor = match prior.filter(|prior| {
+                    !new_application && prior.creation_time.to_bits() == creation_time.to_bits()
+                }) {
+                    Some(prior) => match (prior.peak_armor, armor) {
+                        (Some(a), Some(b)) => Some(a.max(b)),
+                        (a, b) => a.or(b),
+                    },
+                    None => armor,
+                };
                 self.remove_slot(index);
                 if index >= self.slots.len() {
                     self.slots.resize(index + 1, None);
@@ -645,12 +656,13 @@ impl ModifierTracker {
                     ability_level: believed(entry.ability_level.unwrap_or(0)),
                     stack_count: believed(entry.stack_count.unwrap_or(0)),
                     damage: entry.damage.map(believed),
-                    armor: entry.armor.map(believed),
+                    armor,
+                    peak_armor,
                     bonus_health: entry.bonus_health.map(believed),
                     move_slow: entry.move_slow,
                     activity: entry.activity.map(believed),
                     movement_speed: entry.movement_speed.map(believed),
-                    creation_time: entry.creation_time.unwrap_or(0.0),
+                    creation_time,
                     duration: entry.duration.unwrap_or(-1.0),
                     channel_time: entry.channel_time.unwrap_or(0.0),
                     caster_handle: entry.caster,
@@ -1332,8 +1344,19 @@ impl ModifierTracker {
         facts_of: impl Fn(u32) -> Option<CasterFacts>,
     ) -> Vec<BarrierView> {
         let cat = catalogue();
-        let held = |modifier: &LiveModifier| {
-            let name = self.modifier_name(modifier, tables)?;
+        let mut mods: Vec<&LiveModifier> = self
+            .for_entity(parent_index, parent_handle)
+            .filter(|modifier| modifier.holds(now_secs))
+            .collect();
+        mods.sort_by_key(|modifier| (modifier.mod_index, modifier.serial_num));
+        let mut out = Vec::new();
+        for modifier in mods {
+            if out.len() >= MAX_BARRIERS_PER_UNIT {
+                break;
+            }
+            let Some(name) = self.modifier_name(modifier, tables) else {
+                continue;
+            };
             let effect = (self.cached_class(modifier.modifier_class))
                 .map_or_else(|| cat.effect_by_key(name), |cached| cached.effect);
             let worn = Worn {
@@ -1343,16 +1366,14 @@ impl ModifierTracker {
                 max_hp: unit_max_hp,
             };
             if name == "modifier_item_safety_bubble" {
-                worn.safety_bubble()
-            } else {
-                worn.barrier(effect?)
+                if let Some(bubble) = worn.safety_bubble() {
+                    out.push(bubble);
+                }
+            } else if let Some(effect) = effect {
+                worn.barriers(effect, &mut out, MAX_BARRIERS_PER_UNIT);
             }
-        };
-        self.for_entity(parent_index, parent_handle)
-            .filter(|modifier| modifier.holds(now_secs))
-            .filter_map(held)
-            .take(MAX_BARRIERS_PER_UNIT)
-            .collect()
+        }
+        out
     }
 
     /// Whether the entity currently carries `modifier_monkey_king_fur_army_soldier_hidden`.
@@ -2346,6 +2367,7 @@ mod tests {
             stack_count: 0,
             damage: None,
             armor: None,
+            peak_armor: None,
             bonus_health: None,
             move_slow: None,
             activity: None,

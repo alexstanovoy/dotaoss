@@ -41,7 +41,6 @@ fn encode_combat_log_heal(
 }
 
 #[test]
-#[ignore = "pv3 RED: effect_terms::count_what_barriers_have_left calls barriers.iter().find(...) from index 0 for every EffectView, overwriting distinct remaining amounts on stacking Crystal Maiden Glacial Guard barriers with the first barrier's remaining value"]
 fn crystal_maiden_independent_barriers_preserve_distinct_effect_stacks() {
     let mut demo = SyntheticDemo::new(HERO_CRYSTAL_MAIDEN, HERO_AXE);
     let cm_h = Handle::new(10, 1).raw();

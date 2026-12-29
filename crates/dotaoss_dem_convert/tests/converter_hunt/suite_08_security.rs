@@ -106,7 +106,6 @@ fn death_recap_overflow_preserves_client_session_validity() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: GroundEffects::radius emits i32::MAX from crafted particle CP, bypassing SideProjector FoW"]
 fn ground_zone_particle_radius_is_bounded_against_fow_bypass() {
     // Radiant stands in Radiant fountain (-6500, -6500); Dire stands in Dire fountain (6000, 6000)
     // deep in fog and emits a jakiro_macropyre particle with crafted radius CP4.x = 1e30.

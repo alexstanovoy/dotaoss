@@ -166,7 +166,6 @@ fn anonymized_dire_seat_names_number_from_one_in_short_rosters() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: effect_terms::untold_cause omits modifier_item_blood_grenade_debuff and modifier_item_royale_with_cheese"]
 fn consumed_blood_grenade_and_royale_with_cheese_preserve_effect_inflictor() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
     let rad_h = Handle::new(demo.rad_hero.idx, 1).raw();

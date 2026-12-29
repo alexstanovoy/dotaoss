@@ -684,7 +684,6 @@ fn homing_spell_projectile_killing_deleted_target_emits_impact_and_landed() {
 /// collapsing `EffectView` into a single `REFRACTION_ABSORB` row with `stacks = Some(N)`.
 /// `barriers.rs:124` multiplies `shield_per_instance * stacks` into a single merged `BarrierView`.
 #[test]
-#[ignore = "pv3 RED: barriers.rs merges all Templar Assassin Refraction charges into one summed BarrierView instead of projecting one per-instance BarrierView per charge"]
 fn templar_assassin_refraction_projects_per_instance_barriers() {
     let mut demo = SyntheticDemo::new(HERO_TEMPLAR_ASSASSIN, HERO_LINA);
     let ta_h = Handle::new(demo.rad_hero.idx, 1).raw();

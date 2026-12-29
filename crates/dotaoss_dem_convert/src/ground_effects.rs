@@ -28,6 +28,9 @@ const POINTS: usize = 6;
 /// as the server tells its own.
 const LINE_STEP: i32 = 200;
 const MAX_LINE_CIRCLES: i64 = 8;
+/// Upper bound on any particle-reported ground-zone radius so crafted control points cannot
+/// expand a fogged zone across the map to bypass FoW visibility checks.
+const MAX_DRAWN_RADIUS: f32 = 2_000.0;
 
 /// Where an effect holds a number: a control point, and which of its three coordinates.
 #[derive(Clone, Copy)]
@@ -204,14 +207,14 @@ impl Drawn {
     fn number(&self, held: Held) -> Option<f32> {
         self.points[held.point]
             .map(|point| point[held.axis])
-            .filter(|number| *number > 0.0)
+            .filter(|number| number.is_finite() && *number > 0.0)
     }
 
     fn radius(&self) -> Option<i32> {
         self.drawing
             .radius
             .and_then(|held| self.number(held))
-            .map(|radius| radius.round() as i32)
+            .map(|radius| radius.clamp(0.0, MAX_DRAWN_RADIUS).round() as i32)
     }
 
     fn at(&self, point: usize) -> Option<Vec2> {
@@ -310,7 +313,7 @@ impl GroundEffects {
                     && x.is_finite()
                     && y.is_finite()
                 {
-                    *point = Some([x, y, at.z.unwrap_or(0.0)]);
+                    *point = Some([x, y, at.z.filter(|z| z.is_finite()).unwrap_or(0.0)]);
                 }
             }
             particle_messages::DESTROY => self.forget(index),

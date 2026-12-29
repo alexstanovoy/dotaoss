@@ -10,8 +10,10 @@ fn untold_cause(modifier: &str) -> Option<Inflictor> {
         "modifier_clarity_potion" => ItemId::CLARITY,
         "modifier_flask_healing" => ItemId::HEALING_SALVE,
         "modifier_foragers_health_buff" => ItemId::FORAGERS_HEALTH,
+        "modifier_item_blood_grenade_debuff" => ItemId::BLOOD_GRENADE,
         "modifier_item_dustofappearance" => ItemId::DUST_OF_APPEARANCE,
         "modifier_item_polliwog_charm_buff" => ItemId::POLLIWOG_CHARM,
+        "modifier_item_royale_with_cheese" => ItemId::ROYALE_WITH_CHEESE,
         "modifier_smoke_of_deceit" => ItemId::SMOKE_OF_DECEIT,
         "modifier_tango_heal" => ItemId::TANGO,
         _ => {
@@ -199,15 +201,19 @@ pub(crate) fn told_as_the_server_does(effect: EffectView, modifier: &str) -> Eff
 }
 
 /// Counts in an effect that is a barrier what is left of it. A Refraction counts its charges.
+/// Pairs independent stacking barriers 1-to-1 with matching effects in order.
 pub(crate) fn count_what_barriers_have_left(effects: &mut [EffectView], barriers: &[BarrierView]) {
+    let mut used = vec![false; barriers.len()];
     for effect in effects {
         if effect.id == EffectId::REFRACTION_ABSORB {
             continue;
         }
-        let barrier = barriers
+        if let Some((idx, barrier)) = barriers
             .iter()
-            .find(|barrier| barrier.effect == Some(effect.id));
-        if let Some(barrier) = barrier {
+            .enumerate()
+            .find(|&(idx, barrier)| !used[idx] && barrier.effect == Some(effect.id))
+        {
+            used[idx] = true;
             effect.stacks = Some(barrier.remaining);
         }
     }
