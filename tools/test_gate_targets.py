@@ -1,6 +1,7 @@
 """Which tests tools/gate_targets.py finds for a change of this repository, and how it builds and runs them. No Rust is built."""
 
 import contextlib
+import dataclasses
 import io
 import json
 from pathlib import Path
@@ -26,6 +27,25 @@ def choose(*paths):
     """What a change of these files calls for by where they lie: the rules, which tools/test_gate_rules.py looks at, are left out."""
     with mock.patch.object(gate_rules, "TESTS", ()):
         return gate_targets.Chooser(ROUTER, [touched(path) for path in sorted(paths)], SOURCES).choose()
+
+
+def choose_with_before(crate, before, *paths):
+    """Like `choose`, with a `before` prerequisite attached to `crate`'s selectors."""
+    patched = [
+        dataclasses.replace(
+            group,
+            selectors=[
+                dataclasses.replace(selector, before=before) if selector.build.crate == crate else selector
+                for selector in group.selectors
+            ],
+        )
+        for group in GROUPS
+    ]
+    sources = gate_targets.Sources(CRATES, patched)
+    sources.parsed = SOURCES.parsed
+    with mock.patch.object(gate_rules, "TESTS", ()):
+        return gate_targets.Chooser(test_groups.Router(CRATES, patched, test_groups.load(gate_manifests.metadata, gate_manifests.features)[2]),
+                                    [touched(path) for path in sorted(paths)], sources).choose()
 
 
 def tests(choice):
@@ -54,10 +74,12 @@ class Rust(unittest.TestCase):
                 self.assertEqual(tests(choice), {f"{crate} {target}": listed(crate, target) for target in targets})
 
     def test_the_integration_tests_of_a_crate_wait_where_they_are_most_of_it_or_need_a_build_first(self):
-        for crate in ("dotaoss_lua", "dotaoss_dem_convert", "dotaoss_gym", "dotaoss_radovid", "dotaoss_server", "dotaoss_world"):
+        for crate in ("dotaoss_lua", "dotaoss_dem_convert", "dotaoss_gym", "dotaoss_server", "dotaoss_world"):
             with self.subTest(crate=crate):
                 choice = choose(f"crates/{crate}/src/lib.rs")
                 self.assertEqual([target for target in tests(choice) if not target.startswith(f"{crate} lib")], [])
+        with_before = choose_with_before("dotaoss_core", (("cargo", "build", "--release", "-p", "dotaoss_server"),), "crates/dotaoss_core/src/lib.rs")
+        self.assertEqual(set(tests(with_before)), {"dotaoss_core lib"})
 
     def test_a_file_of_scenarios_calls_for_its_own_tests_alone(self):
         path = f"{SCENARIOS}/heroes/luna/eclipse.rs"
@@ -104,9 +126,10 @@ class Rust(unittest.TestCase):
     def test_each_test_runs_as_its_group_runs_it(self):
         place, = choose("crates/dotaoss_world/src/game/tests/invoker.rs").tests
         self.assertEqual(dict(place.env), {"DOTAOSS_VERIFY_KIT_GATES": "1"})
-        self.assertEqual({place.before for place in choose("crates/dotaoss_radovid/src/lib.rs").tests}, {()}, "no unit test starts the server")
-        place, = choose("crates/dotaoss_radovid/tests/matchmaking.rs").tests
-        self.assertEqual(place.before, (("cargo", "build", "--release", "-p", "dotaoss_server"),))
+        before = (("cargo", "build", "--release", "-p", "dotaoss_server"),)
+        self.assertEqual({place.before for place in choose_with_before("dotaoss_core", before, "crates/dotaoss_core/src/lib.rs").tests}, {()}, "no unit test starts the server")
+        place, = choose_with_before("dotaoss_core", before, "crates/dotaoss_core/tests/boundaries.rs").tests
+        self.assertEqual(place.before, before)
 
     def test_what_takes_minutes_runs_only_when_its_own_file_changed(self):
         for crate, target in gate_targets.MARATHONS:

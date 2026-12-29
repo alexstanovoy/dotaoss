@@ -435,14 +435,13 @@ STEPS: dict[str, tuple[On, ...]] = {
     "wasm-bot-sdk": (On(r"crates/dotaoss_bot_sdk/(?:src/.*|Cargo\.toml)", browser),),
     "wasm-bot": (On(r"crates/dotaoss_bot/(?:src/.*|Cargo\.toml)", browser),),
     "wasm-lua": (On(r"crates/dotaoss_(?:lua|replay)/(?:src/.*|Cargo\.toml)", browser),),
-    "wasm-radovid": (On(r"crates/dotaoss_radovid/(?:src/.*|Cargo\.toml)", browser),),
     "wasm-web": (On(r"crates/dotaoss_(?:client_sdk|wire)/(?:src/.*|Cargo\.toml)", browser),),
 }
 
 # The tests of a crate whose build has fewer features, and the one that compiles what a crate has for the browser alone: each is needed
 # when something changed below that this part uses.
 MINIMAL = {"dotaoss_client_sdk": "test-client-default", "dotaoss_dem_convert": "test-dem-convert-minimal"}
-BROWSER_BUILDS = {"dotaoss_client_sdk": "wasm-web", "dotaoss_wire": "wasm-web", "dotaoss_radovid": "wasm-radovid"}
+BROWSER_BUILDS = {"dotaoss_client_sdk": "wasm-web", "dotaoss_wire": "wasm-web"}
 
 # The projection writes the types of these files, and what plays a match reads them, on the far side of the wire.
 PROJECTION = r"crates/dotaoss_sim/src/game/project/.*\.rs"

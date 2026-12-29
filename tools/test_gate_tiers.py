@@ -220,7 +220,7 @@ class Standard(unittest.TestCase):
         builds = {name: compiled_for_the_browser(called(step)) for name, step in steps("full").items() if name.startswith("wasm")}
         browser = set().union(*builds.values())
         self.assertLessEqual({"dotaoss_proto", "dotaoss_wire", "dotaoss_core", "dotaoss_replay", "dotaoss_derive", "dotaoss_client_sdk", "dotaoss_sim", "dotaoss_world",
-                              "dotaoss_bot_sdk", "dotaoss_bot", "dotaoss_lua", "dotaoss_radovid"}, browser)
+                              "dotaoss_bot_sdk", "dotaoss_bot", "dotaoss_lua"}, browser)
         for crate in sorted(browser):
             for options, kinds in (({"wasm": True}, {"wasm"}), ({"arch": "all"}, {"wasm", "wasm-release"})):
                 with self.subTest(crate=crate, options=options):
@@ -306,7 +306,7 @@ class Extended(unittest.TestCase):
         def wasm(**options):
             return {name for name in needed(steps("extended", CORE, **options)) if name.startswith("wasm")}
 
-        development = {f"wasm{name}" for name in ("", "-world", "-bot-sdk", "-bot", "-lua", "-radovid", "-web")}
+        development = {f"wasm{name}" for name in ("", "-world", "-bot-sdk", "-bot", "-lua", "-web")}
         self.assertEqual(wasm(), set())
         self.assertEqual(wasm(wasm=True), development)
         self.assertEqual(wasm(arch="all"), development | {name.replace("wasm", "wasm-release", 1) for name in development})
@@ -322,7 +322,7 @@ class Everything(unittest.TestCase):
                     self.assertEqual(set(chosen["test"].units), set(ROUTER.names))
                     self.assertEqual(set(chosen["clippy"].units), ROUTER.linted() - set(gate_steps.SERVER_CLIENTS))
                     self.assertEqual(chosen["test-groups-built"].units, ("full",))
-                    self.assertLessEqual({"clippy-lua", "clippy-radovid", "doc-proto", "panic-audit", proofs}, needed(chosen))
+                    self.assertLessEqual({"clippy-lua", "doc-proto", "panic-audit", proofs}, needed(chosen))
 
     def test_a_release_leaves_nothing_out(self):
         chosen = steps("full")
@@ -330,7 +330,7 @@ class Everything(unittest.TestCase):
         self.assertEqual(set(chosen["test"].units), set(ROUTER.names))
         self.assertEqual(called(chosen["kani-all"]), ["tools/kani.sh", "--lane", "all", "--again"])
         self.assertEqual(called(chosen["workshop-pin"]), ["python3", "tools/pins.py", "verify", "workshop"])
-        self.assertEqual(sum(name.startswith("wasm") for name in chosen), 14)
+        self.assertEqual(sum(name.startswith("wasm") for name in chosen), 12)
         self.assertLessEqual(set(steps("extended", "Cargo.toml", arch="all")) - {"kani-ext", "workshop-pin-prefix"}, set(chosen))
 
 
@@ -361,7 +361,7 @@ class Remembered(unittest.TestCase):
 
     def test_a_pass_of_pregate_leaves_every_test_to_the_other_tiers_and_none_of_its_checks(self):
         """It ran a part of the groups, and a part stands for no group."""
-        own = {"test", "pending-contracts", "test-groups-built", "test-client-default", "test-dem-convert-minimal", "alloc-budgets", "coverage-pins", "radovid-e2e"}
+        own = {"test", "pending-contracts", "test-groups-built", "test-client-default", "test-dem-convert-minimal", "alloc-budgets", "coverage-pins"}
         for paths in Pregate.CHANGES:
             for tier in ("standard", "extended", "full"):
                 with self.subTest(paths=paths, tier=tier):

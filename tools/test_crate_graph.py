@@ -95,9 +95,9 @@ class CrateGraph(unittest.TestCase):
         both["features"]["server"] = ["dep:dotaoss_wire"]
         self.assertEqual(graph.declarations(both), [])
         # A crate-local feature may share its name with a dev-only dependency without enabling it.
-        same_name = self.package("radovid", "radovid", kind="dev", req="^0.1")
-        same_name["features"]["radovid"] = []
-        same_name["features"]["native"] = ["radovid"]
+        same_name = self.package("lua", "fixture", kind="dev", req="^0.1")
+        same_name["features"]["fixture"] = []
+        same_name["features"]["native"] = ["fixture"]
         self.assertEqual(graph.declarations(same_name), [])
 
     def test_an_optional_target_edge_is_checked_under_its_package_name(self):
@@ -109,8 +109,8 @@ class CrateGraph(unittest.TestCase):
             problems = graph.declarations(self.package("core", "dotaoss_dev_features", kind))
             self.assertEqual(bool(problems), kind != "dev")
 
-    def test_radovid_and_world_are_checked_for_browser_builds(self):
-        self.assertIn("radovid", graph.BROWSER)
+    def test_lua_and_world_are_checked_for_browser_builds(self):
+        self.assertIn("lua", graph.BROWSER)
         self.assertIn("world", graph.BROWSER)
 
     def test_runtime_closure_and_feature_implications(self):
@@ -304,9 +304,8 @@ class CrateGraph(unittest.TestCase):
         self.assertEqual(graph.violations("bot", {"cli"}, {"dotaoss_lua", "dotaoss_world", "dotaoss_server", "dotaoss_gym"}), {"dotaoss_lua", "dotaoss_world", "dotaoss_server", "dotaoss_gym"})
         self.assertIn("dotaoss_bot normal -> dotaoss_replay", graph.declarations(self.package("bot", "dotaoss_replay", optional=True)))
         self.assertIn("dotaoss_gym normal -> dotaoss_bot", graph.declarations(self.package("gym", "dotaoss_bot")))
-        self.assertIn("dotaoss_radovid normal -> dotaoss_client_sdk must be optional", graph.declarations(self.package("radovid", "dotaoss_client_sdk", optional=False)))
-        self.assertEqual(graph.declarations(self.package("radovid", "dotaoss_client_sdk", optional=True)), [])
-        self.assertEqual(graph.violations("radovid", set(), {"dotaoss_client_sdk", "dotaoss_wire"}), {"dotaoss_client_sdk", "dotaoss_wire"})
+        self.assertIn("dotaoss_gym normal -> dotaoss_client_sdk must be optional", graph.declarations(self.package("gym", "dotaoss_client_sdk", optional=False)))
+        self.assertEqual(graph.declarations(self.package("gym", "dotaoss_client_sdk", optional=True)), [])
         self.assertEqual(
             graph.violations("lua", set(), {"dotaoss_wire", "heatel", "heatel_dota", "socket2", "getrandom", "tokio", "zstd"}),
             {"dotaoss_wire", "heatel", "heatel_dota", "socket2", "getrandom", "tokio", "zstd"},

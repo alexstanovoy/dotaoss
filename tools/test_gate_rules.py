@@ -105,7 +105,7 @@ MISSES = (
     ("what the fuzz target of the Lua host uses changed", edited("crates/dotaoss_lua/src/team.rs", "pub struct LuaTeam {", "pub struct LuaTeam {\n    pub added_by_a_test: u8,"),
      "fuzz-check:crates/dotaoss_lua/fuzz/Cargo.toml"),
     ("a message changed that the browser's socket reads", edited(f"{PROTO}/msg.rs", "pub enum ClientMsg {", "pub enum ClientMsg {\n    AddedByATest,"), "wasm-web"),
-    ("nothing had compiled what the browser alone does", touched("crates/dotaoss_radovid/src/web.rs"), "wasm-radovid"),
+    ("nothing had compiled what the browser alone does", touched("crates/dotaoss_wire/src/web.rs"), "wasm-web"),
     ("a helper of what is proved changed", edited(f"{CORE}/admission.rs", "fn scan_legality(", "fn scan_legality(added_by_a_test: u8, "), "kani-gate:dotaoss_core"),
     ("the importer pins the functions that read values by computed names", touched(f"{SIM}/systems/applied.rs"),
      "import_items bin:import_items wiring::every_dynamic_reader_stands_as_audited"),
@@ -260,7 +260,7 @@ class Steps(unittest.TestCase):
             ("crates/dotaoss_core/src/map.rs", '\n#[cfg(target_arch = "wasm32")]\nfn odd() {}\n', {"wasm"}), (KIT, "\nconst _: usize = size_of::<usize>();\n", {"wasm-world"}),
             ("crates/dotaoss_bot_sdk/src/shop.rs", '\n#[cfg(target_arch = "wasm32")]\nfn odd() {}\n', {"wasm-bot-sdk"}),
             ("crates/dotaoss_bot/src/lib.rs", '\n#[cfg(target_arch = "wasm32")]\nfn odd() {}\n', {"wasm-bot"}), ("crates/dotaoss_lua/src/lib.rs", '\n#[cfg(target_arch = "wasm32")]\nfn odd() {}\n', {"wasm-lua"}),
-            ("crates/dotaoss_radovid/src/client.rs", None, {"wasm-radovid"}), ("crates/dotaoss_wire/src/lib.rs", None, {"wasm-web", "panic-audit"}),
+            ("crates/dotaoss_client_sdk/src/connection.rs", None, {"wasm-web"}), ("crates/dotaoss_wire/src/lib.rs", None, {"wasm-web", "panic-audit"}),
         ):
             with self.subTest(path=path, more=more):
                 choice = choose(touched(path, more))

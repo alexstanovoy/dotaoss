@@ -15,7 +15,6 @@ members = [
     "crates/dotaoss_gym",
     "crates/dotaoss_lua",
     "crates/dotaoss_proto",
-    "crates/dotaoss_radovid",
     "crates/dotaoss_replay",
     "crates/dotaoss_server",
     "crates/dotaoss_testkit",
@@ -24,7 +23,7 @@ members = [
     "crates/kits/*",
     "crates/dotaoss_world",
 ]
-# dotaoss_dem_convert, dotaoss_radovid, dotaoss_gym and dotaoss_lua are helpers and hosts for client and bot writers and stay out of a plain cargo build and
+# dotaoss_dem_convert, dotaoss_gym and dotaoss_lua are helpers and hosts for client and bot writers and stay out of a plain cargo build and
 # test: they are built by `-p` and `--workspace`.
 default-members = [
     "crates/dotaoss_bot",
@@ -85,9 +84,6 @@ dotaoss_derive = { path = "crates/dotaoss_derive", version = "=0.1.0", default-f
 dotaoss_lua = { path = "crates/dotaoss_lua", version = "=0.1.0", default-features = false }
 dotaoss_proto = { path = "crates/dotaoss_proto", version = "=0.1.0", default-features = false }
 dotaoss_replay = { path = "crates/dotaoss_replay", version = "=0.1.0", default-features = false }
-radovid = { path = "../radovid/crates/radovid", default-features = false }
-radovid_client = { path = "../radovid/crates/radovid_client", default-features = false }
-radovid_proto = { path = "../radovid/crates/radovid_proto", default-features = false }
 dotaoss_server = { path = "crates/dotaoss_server", version = "=0.1.0", default-features = false }
 dotaoss_testkit = { path = "crates/dotaoss_testkit", version = "=0.1.0", default-features = false }
 dotaoss_wire = { path = "crates/dotaoss_wire", version = "=0.1.0", default-features = false }

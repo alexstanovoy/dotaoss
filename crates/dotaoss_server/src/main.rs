@@ -120,19 +120,19 @@ struct Args {
     #[arg(long, default_value_t = dotaoss_replay::limits::DEFAULT_REPLAY_MAX_MIB, requires = "replay", value_parser = parse_replay_max_mib)]
     replay_max_mib: u32,
     /// The newest version of the `RESULT` line the launcher reads (a launcher says so with this
-    /// flag or the variable). Version 1 is the line of the first servers; fields added later
+    /// flag). Version 1 is the line of the first servers; fields added later
     /// (`replay=truncated`, version 2) are printed only for a launcher that knows them, so an
     /// older launcher reads every line, whatever the order the two are updated in.
-    #[arg(long, env = "RADOVID_RESULT_VERSION", default_value_t = 1, value_parser = clap::value_parser!(u16).range(1..))]
+    #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u16).range(1..))]
     result_version: u16,
     /// End the match at this many seconds of wall-clock time after the server's start (just before
     /// `READY`: a launcher that counts from `READY` sees the game's limit fall due first), in
     /// lockstep and realtime alike, not of game time, whatever is happening: every
     /// connection is told why and a warning goes out ahead
     /// (`--time-limit-warning-secs`), the replay is closed and the result line says
-    /// `aborted=time_limit`. A launcher that runs matches for a limit says it in the variable.
+    /// `aborted=time_limit`. A launcher that runs matches for a limit passes this flag.
     /// Absent: no limit.
-    #[arg(long, env = "RADOVID_MAX_DURATION_SECS", value_parser = clap::value_parser!(u64).range(1..))]
+    #[arg(long, value_parser = clap::value_parser!(u64).range(1..))]
     time_limit_secs: Option<u64>,
     /// How many seconds before the time limit every connection is warned (at most half of it).
     #[arg(long, default_value_t = DEFAULT_WARNING.as_secs(), requires = "time_limit_secs")]
@@ -524,15 +524,7 @@ fn report_fields(report: &dotaoss_proto::MatchReport) -> (u32, String) {
 
 /// Listens, says `READY`, and plays the match; its end is also told to `told` as soon as it is
 /// known.
-fn serve(mut args: Args, told: std::sync::mpsc::Sender<MatchEnd>) -> std::io::Result<MatchEnd> {
-    if args.matchmaker.is_none() {
-        args.matchmaker = std::env::var("RADOVID_PUBLIC_IDENTITY")
-            .ok()
-            .filter(|value| !value.is_empty())
-            .map(|value| public_matchmaker(&value))
-            .transpose()
-            .map_err(std::io::Error::other)?;
-    }
+fn serve(args: Args, told: std::sync::mpsc::Sender<MatchEnd>) -> std::io::Result<MatchEnd> {
     let opts = server_opts(&args)?;
     // Contradicting options fail before READY, never after.
     check_opts(&opts).map_err(std::io::Error::other)?;

@@ -22,7 +22,7 @@ LANES = ("test", "release", "proofs", "fuzz", "wasm", "panic")
 PROVED = ("dotaoss_proto", "dotaoss_wire", "dotaoss_core", "dotaoss_sim")
 KIT_CRATES = tuple(f"dotaoss_kit{i:02d}" for i in range(1, 11))
 AUDITED = ("dotaoss_proto", "dotaoss_wire")  # the crates with the entrypoints that tools/panic_audit follows
-SERVER_CLIENTS = ("dotaoss_radovid", "dotaoss_lua")  # linted with their own features below
+SERVER_CLIENTS = ("dotaoss_lua",)  # linted with their own features below
 # The features clippy names for a crate, those its tests are built with (tools/test_groups.toml). Cargo turns some of them on
 # by itself, but only for a crate that is linted beside the ones that use them: a crate that passed alone would stand for code
 # that nothing linted.
@@ -178,7 +178,6 @@ def lint_steps(plan: Plan) -> list[Step]:
         variant("clippy-bot-cli", "dotaoss_bot", "--all-features"),
         variant("clippy-dem-convert-minimal", "dotaoss_dem_convert", "--no-default-features"),
         variant("clippy-world-testing", "dotaoss_world", "--features", "bench,testing"),
-        variant("clippy-radovid", "dotaoss_radovid", "--features", "e2e"),
         variant("clippy-lua", "dotaoss_lua", "--all-features"),
         # Apart from the other builds: rustdoc takes RUSTDOCFLAGS, and the audit of the builds expects the flags of the compiler.
         Step("doc-proto", LINT, fixed("cargo", "doc", "--no-deps", "--locked", "-p", "dotaoss_proto", "--target-dir", str(target_directory() / "docs")),
@@ -234,7 +233,6 @@ def wasm_steps(plan: Plan, release: bool) -> list[Step]:
         checked("-bot-sdk", ("dotaoss_bot_sdk",), "-p", "dotaoss_bot_sdk", "--no-default-features"),
         checked("-bot", ("dotaoss_bot",), "-p", "dotaoss_bot", "--no-default-features"),
         checked("-lua", ("dotaoss_lua", "dotaoss_replay"), "-p", "dotaoss_lua", "--no-default-features"),
-        checked("-radovid", ("dotaoss_radovid",), "-p", "dotaoss_radovid", "--features", "web"),
         checked("-web", ("dotaoss_client_sdk", "dotaoss_wire"), "-p", "dotaoss_client_sdk", "--features", "dotaoss_client_sdk/web"),
     ]
 
@@ -265,7 +263,6 @@ def extended_steps(plan: Plan) -> list[Step]:
         Step("alloc-budgets", "test", fixed("cargo", "test", "--profile", "test-release", "-p", "dotaoss_world", "--features", "bench",
                                             "--test", "steady_state_alloc", "--test", "laning_alloc_budget"), also_checked_by=("test:game_world",)),
         Step("coverage-pins", "test", python("pins.py", "verify", "coverage"), also_checked_by=("test:game_determinism",)),
-        Step("radovid-e2e", "test", python("test_groups.py", "run", "radovid"), also_checked_by=("test:radovid",)),
         Step("network-stress", "test", python("stress_tests.py", *plan.selection), plan.selection == ("--all",) or any(name.endswith(".rs") for name in plan.changed),
              "no Rust changed", units=(plan.files,), also_checked_by=("network-stress:full",)),
         Step("access-check", LINT, python("codemods/access.py", "--check")),

@@ -153,7 +153,7 @@ def unifier(trees, choices=None, locked=(), forwards=()) -> str:
 def unifier_manifest() -> str:
     """Resolve with the unifier empty so stale features cannot keep themselves alive."""
     # Place the scratch workspace outside ROOT so sibling workspaces linked via `..`
-    # (e.g. `../radovid`) are not intercepted by ROOT's outer `Cargo.toml`.
+    # (e.g. `../heatel`, `../dotadem`) are not intercepted by ROOT's outer `Cargo.toml`.
     with tempfile.TemporaryDirectory(prefix="dotaoss-feature-forks-") as directory:
         tree = Path(directory) / "workspace"
         tree.mkdir()

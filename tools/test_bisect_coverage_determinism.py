@@ -425,7 +425,7 @@ sys.exit(0 if state == "good" else 101)
         """P1-3 regression: coverage bisect worktree sits beside repo root so ../sibling path deps resolve."""
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
-            for dep in ("dotadem", "heatel", "radovid"):
+            for dep in ("dotadem", "heatel"):
                 d = base / dep
                 d.mkdir()
                 (d / "Cargo.toml").write_text(f'[package]\nname = "{dep}"\n', encoding="utf-8")
@@ -462,7 +462,7 @@ from pathlib import Path
 sys.path.insert(0, {str(Path(_TOOLS_DIR))!r})
 import bisect_workshop_determinism as bwd
 
-for dep in ("dotadem", "heatel", "radovid"):
+for dep in ("dotadem", "heatel"):
     manifest = (Path.cwd() / ".." / dep / "Cargo.toml").resolve()
     if not manifest.is_file():
         sys.stderr.write(f"failed to read {{manifest}}\\n")

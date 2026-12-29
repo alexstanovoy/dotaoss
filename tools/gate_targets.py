@@ -56,7 +56,6 @@ MARATHONS = frozenset({
     ("dotaoss_lua", "test:end_to_end"),
     ("dotaoss_lua", "test:workshop_determinism"),
     ("dotaoss_gym", "test:e2e"),
-    ("dotaoss_radovid", "test:matchmaking"),
     ("dotaoss_server", "test:match_lifecycle"),
 })
 BESIDE = ("test:", "example:")  # the test targets beside the library and the binaries: in tests/ and examples/

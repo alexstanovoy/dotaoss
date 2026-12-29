@@ -784,7 +784,7 @@ def _create_sibling_worktree_dir(root: Path, worktree_prefix: str) -> tuple[Path
     """Create a temporary detached-worktree directory whose parent sees root's sibling path deps.
 
     Prefers placing the worktree directly in root.parent so relative workspace path dependencies
-    (e.g. ../dotadem, ../heatel, ../radovid) resolve identically to root. Falls back to a temp dir
+    (e.g. ../dotadem, ../heatel) resolve identically to root. Falls back to a temp dir
     with symlinks to sibling entries only when root.parent is not writable.
     """
     try:

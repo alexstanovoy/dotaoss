@@ -79,7 +79,6 @@ class Routing(unittest.TestCase):
 
     def test_the_world_runs_server_groups_and_consumers_with_real_matches(self):
         expected = {g.name for g in GROUPS if g.name.startswith(("game_", "server_"))} | {
-            "radovid",
             "import_items",
             "lua",
             "bot",
@@ -131,7 +130,7 @@ class Routing(unittest.TestCase):
                     self.assertEqual(test_groups.plan(ROUTER, [path], direct=reach), (set(), set(), True))
 
     def test_a_change_the_fuzz_targets_do_not_build_on_leaves_them_alone(self):
-        for path in ("DEVELOPMENT.md", "crates/dotaoss_radovid/src/lib.rs"):
+        for path in ("DEVELOPMENT.md", "crates/dotaoss_gym/src/lib.rs"):
             self.assertFalse(test_groups.plan(ROUTER, [path])[2], path)
 
     def test_a_server_change_lints_the_server_and_the_crates_that_run_real_matches(self):
@@ -467,7 +466,7 @@ class Placement(unittest.TestCase):
 class FeatureBuilds(unittest.TestCase):
     """Which builds a change lists, and the full check's proof that skipping the others is safe."""
 
-    WORLD_CRATES = {"dotaoss_world", "dotaoss_server", "dotaoss_radovid"}
+    WORLD_CRATES = {"dotaoss_world", "dotaoss_server", "dotaoss_lua"}
 
     def listed(self, *paths):
         builds = test_groups.builds_to_list(CRATES, GROUPS, ROUTER, self.WORLD_CRATES, list(paths))
@@ -1415,12 +1414,16 @@ class FastIterationTest(unittest.TestCase):
         self.assertFalse(test_groups.is_heavy_group(CRATES, by_name["server_matches"]))
         self.assertFalse(test_groups.is_heavy_group(CRATES, by_name["server_transport"]))
         self.assertFalse(test_groups.is_heavy_group(CRATES, by_name["wire"]))
-        self.assertTrue(test_groups.is_heavy_group(CRATES, by_name["radovid"]))
+        with_before = dataclasses.replace(
+            by_name["core"],
+            selectors=[dataclasses.replace(by_name["core"].selectors[0], before=(("cargo", "build", "--release", "-p", "dotaoss_server"),))],
+        )
+        self.assertTrue(test_groups.is_heavy_group(CRATES, with_before))
         self.assertTrue(test_groups.is_heavy_group(CRATES, by_name["server_profile"]))
         self.assertTrue(test_groups.is_heavy_group(CRATES, by_name["game_determinism"]))
         self.assertTrue(test_groups.is_heavy_group(CRATES, by_name["import_items"]))
         self.assertTrue(test_groups.is_heavy_group(CRATES, by_name["tooling"]))
-        selected = test_groups.select_run_groups(CRATES, GROUPS, ["core", "game_combat", "radovid", "tooling"], fast_only=True)
+        selected = test_groups.select_run_groups(CRATES, GROUPS, ["core", "game_combat", "game_determinism", "tooling"], fast_only=True)
         self.assertEqual([g.name for g in selected], ["core", "game_combat"])
         listed = "\n".join(test_groups.format_group_list(CRATES, GROUPS))
         self.assertIn("game_combat", listed)
@@ -1557,8 +1560,13 @@ class BatchingAndDagTest(unittest.TestCase):
         self.assertEqual(cmd[-2:], ["--doc", "--"])
 
     def test_build_scope_preserves_batch_across_record_fast_and_heavy_splits(self):
-        all_chosen = [g for g in GROUPS if g.name in ("client", "bot_sdk", "game_determinism", "radovid")]
-        heavy_only = [g for g in all_chosen if g.name in ("game_determinism", "radovid")]
+        by_name = {g.name: g for g in GROUPS}
+        lua_heavy = dataclasses.replace(
+            by_name["lua"],
+            selectors=[dataclasses.replace(by_name["lua"].selectors[0], before=(("cargo", "build", "--release", "-p", "dotaoss_server"),))],
+        )
+        all_chosen = [by_name["client"], by_name["bot_sdk"], by_name["game_determinism"], lua_heavy]
+        heavy_only = [by_name["game_determinism"], lua_heavy]
         seen_batches: list[tuple[set[str], set[str]]] = []
 
         def fake_list_batch(crates, batch, include_doc_builds, inspect_builds=None):
@@ -1574,11 +1582,11 @@ class BatchingAndDagTest(unittest.TestCase):
                         },
                         executables={"lib": Path("/fake/dotaoss_world"), "test:coverage_determinism": Path("/fake/coverage_determinism")},
                     )
-                elif b.crate == "dotaoss_radovid":
+                elif b.crate == "dotaoss_lua":
                     result[b] = test_groups.Listed(
-                        {"lib": ["r::a"]},
-                        {"lib": test_groups.ROOT / "crates/dotaoss_radovid/src/lib.rs"},
-                        executables={"lib": Path("/fake/dotaoss_radovid")},
+                        {"lib": ["l::a"]},
+                        {"lib": test_groups.ROOT / "crates/dotaoss_lua/src/lib.rs"},
+                        executables={"lib": Path("/fake/dotaoss_lua")},
                     )
                 else:
                     result[b] = test_groups.Listed({}, {})
@@ -1588,8 +1596,8 @@ class BatchingAndDagTest(unittest.TestCase):
             runs = test_groups.invocations(CRATES, heavy_only, {"target_dir": "/fake"}, build_scope=all_chosen)
         self.assertEqual(len(seen_batches), 1)
         batch_crates, inspected = seen_batches[0]
-        self.assertEqual(batch_crates, {"dotaoss_client_sdk", "dotaoss_bot_sdk", "dotaoss_world", "dotaoss_radovid"})
-        self.assertEqual(inspected, {"dotaoss_world", "dotaoss_radovid"})
+        self.assertEqual(batch_crates, {"dotaoss_client_sdk", "dotaoss_bot_sdk", "dotaoss_world", "dotaoss_lua"})
+        self.assertEqual(inspected, {"dotaoss_world", "dotaoss_lua"})
         self.assertTrue(runs)
 
     def test_pool_runs_independent_invocations_while_blocking_dependent_until_prerequisite_passes(self):
@@ -1604,7 +1612,7 @@ class BatchingAndDagTest(unittest.TestCase):
         prereq = test_groups.Invocation(
             "before_cmd",
             [sys.executable, "-c", f"import pathlib, time; deadline=time.monotonic()+600\nwhile not pathlib.Path({str(indep_ran)!r}).exists() and time.monotonic()<deadline: time.sleep(0.02)\nassert pathlib.Path({str(indep_ran)!r}).exists()\npathlib.Path({str(prereq_done)!r}).write_text('ok')"],
-            root, {}, None, {"radovid"}, cost=1,
+            root, {}, None, {"server_matches"}, cost=1,
         )
         indep = test_groups.Invocation(
             "indep_cmd",
@@ -1614,7 +1622,7 @@ class BatchingAndDagTest(unittest.TestCase):
         dep = test_groups.Invocation(
             "dep_cmd",
             [sys.executable, "-c", f"import pathlib; assert pathlib.Path({str(prereq_done)!r}).exists(); pathlib.Path({str(dep_saw_prereq)!r}).write_text('ok')"],
-            root, {}, None, {"radovid"}, cost=1, requires=("before_cmd",),
+            root, {}, None, {"server_matches"}, cost=1, requires=("before_cmd",),
         )
         pool = test_groups.Pool(4, None, root / "logs")
         with redirect_stdout(io.StringIO()):
@@ -1627,8 +1635,8 @@ class BatchingAndDagTest(unittest.TestCase):
         self.addCleanup(scratch.cleanup)
         root = Path(scratch.name)
         dep_ran = root / "dep_ran"
-        prereq = test_groups.Invocation("before_fail", [sys.executable, "-c", "raise SystemExit(2)"], root, {}, None, {"radovid"}, cost=1)
-        dep = test_groups.Invocation("dep_cmd", [sys.executable, "-c", f"import pathlib; pathlib.Path({str(dep_ran)!r}).write_text('bad')"], root, {}, None, {"radovid"}, cost=1, requires=("before_fail",))
+        prereq = test_groups.Invocation("before_fail", [sys.executable, "-c", "raise SystemExit(2)"], root, {}, None, {"server_matches"}, cost=1)
+        dep = test_groups.Invocation("dep_cmd", [sys.executable, "-c", f"import pathlib; pathlib.Path({str(dep_ran)!r}).write_text('bad')"], root, {}, None, {"server_matches"}, cost=1, requires=("before_fail",))
         pool = test_groups.Pool(4, None, root / "logs")
         with redirect_stdout(io.StringIO()):
             passed = pool.run([prereq, dep])
@@ -1643,7 +1651,7 @@ class BatchingAndDagTest(unittest.TestCase):
         batches = test_groups.batch_builds(CRATES, all_builds)
         self.assertEqual(len(batches), 1)
         drifted = {b.crate for b in test_groups.drifted_batch_builds(CRATES, batches[0])}
-        for expected_drifted in ("dotaoss_bot_sdk", "dotaoss_lua", "dotaoss_radovid", "dotaoss_testkit", "dotaoss_scenarios", "dotaoss_gym"):
+        for expected_drifted in ("dotaoss_bot_sdk", "dotaoss_lua", "dotaoss_testkit", "dotaoss_scenarios", "dotaoss_gym"):
             self.assertIn(expected_drifted, drifted)
         for expected_clean in ("dotaoss_proto", "dotaoss_core", "dotaoss_replay", "dotaoss_wire"):
             self.assertNotIn(expected_clean, drifted)
@@ -1740,7 +1748,12 @@ class BatchingAndDagTest(unittest.TestCase):
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
         root = Path(scratch.name)
-        chosen = [g for g in GROUPS if g.name in ("radovid", "tooling")]
+        by_name = {g.name: g for g in GROUPS}
+        with_before = dataclasses.replace(
+            by_name["client"],
+            selectors=[dataclasses.replace(by_name["client"].selectors[0], before=(("cargo", "build", "--release", "-p", "dotaoss_server"),))],
+        )
+        chosen = [with_before, by_name["tooling"]]
         captured: list[test_groups.Invocation] = []
 
         def fake_pool_run(pool_self, runs):

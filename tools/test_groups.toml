@@ -34,10 +34,6 @@ features = ["native"]
 features = ["replay", "tokio", "websocket", "test-support"]
 wasm_only_features = ["web"]
 
-[crate.dotaoss_radovid]
-features = ["e2e"]
-wasm_only_features = ["web"]
-
 [crate.dotaoss_gym]
 [crate.dotaoss_bot_sdk]
 features = ["cli", "test-support"]
@@ -92,8 +88,6 @@ features = ["bench", "testing"]
 [crate.dotaoss_server]
 routed = true
 features = ["test-support"]
-# dotaoss_radovid's end-to-end tests launch the release dotaoss_server.
-dependents = ["dotaoss_radovid"]
 
 [crate.dotaoss_testkit]
 features = ["parity", "host"]
@@ -202,13 +196,6 @@ tests = [{ crate = "dotaoss_gym", args = ["--include-ignored"] }]
 name = "dem_convert"
 about = "Source 2 .dem to DotaOSS .drp converter: unit, determinism, fuzz/corruption and roundtrip checks"
 tests = [{ crate = "dotaoss_dem_convert" }]
-
-[[group]]
-name = "radovid"
-about = "a real radovid in-process, matching players and launching the release dotaoss_server"
-tests = [{ crate = "dotaoss_radovid", env = { DOTAOSS_SERVER_BIN = "{target_dir}/release/dotaoss_server" }, before = [
-    ["cargo", "build", "--release", "-p", "dotaoss_server"],
-] }]
 
 [[group]]
 name = "import_items"
@@ -420,12 +407,12 @@ paths = [
     "crates/dotaoss_server/src/spectators.rs",
     "crates/dotaoss_server/src/replay.rs",
 ]
-groups = ["server_net", "server_launch", "server_transport", "server_matches", "server_practice", "radovid"]
+groups = ["server_net", "server_launch", "server_transport", "server_matches", "server_practice"]
 
 [[route]]
 # Match owns draft, pause, leave, and projections across local and networked hosts.
 paths = ["crates/dotaoss_sim/src/session.rs"]
-groups = ["game_match", "server_net", "server_launch", "server_transport", "server_matches", "server_practice", "radovid"]
+groups = ["game_match", "server_net", "server_launch", "server_transport", "server_matches", "server_practice"]
 
 [[route]]
 paths = [

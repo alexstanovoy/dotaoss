@@ -84,15 +84,6 @@ fn start(args: &[&str]) -> Server {
 /// As [`start`], under a file size limit of `fsize_kib` KiB (what `docker --ulimit fsize` sets),
 /// when given.
 fn start_limited(args: &[&str], fsize_kib: Option<u32>) -> Server {
-    start_with(args, fsize_kib, &[])
-}
-
-/// As [`start`], with these environment variables (what a launcher sets) besides the seats'.
-fn start_env(args: &[&str], env: &[(&str, &str)]) -> Server {
-    start_with(args, None, env)
-}
-
-fn start_with(args: &[&str], fsize_kib: Option<u32>, env: &[(&str, &str)]) -> Server {
     let seats = format!("{}:1:first,{}:0:second", KEYS[0].to_hex(), KEYS[1].to_hex());
     let mut command = match fsize_kib {
         None => Command::new(env!("CARGO_BIN_EXE_dotaoss_server")),
@@ -120,7 +111,6 @@ fn start_with(args: &[&str], fsize_kib: Option<u32>, env: &[(&str, &str)]) -> Se
         ])
         .args(args)
         .env("DOTAOSS_SEATS", seats)
-        .envs(env.iter().copied())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -344,7 +334,7 @@ fn play_until_told(
     (seat, ticking)
 }
 
-/// The time limit a launcher gives (`RADOVID_MAX_DURATION_SECS`) is read by the server, counted on
+/// The time limit a launcher gives (`--time-limit-secs`) is read by the server, counted on
 /// its wall clock from its start (a second here, the least there is), and ends a match nobody
 /// came to as an abort for the time limit: the line says so, the exit code is the one of a match
 /// nobody played, and no result is said. What a match that began says at its limit (the result
@@ -358,7 +348,7 @@ fn play_until_told(
 // tick to spend, no cap to reach), so the limit is the only thing left to happen.
 #[test]
 fn the_limit_a_launcher_gave_is_read_and_ends_a_match_nobody_came_to_as_a_time_limit() {
-    let mut server = start_env(&[], &[("RADOVID_MAX_DURATION_SECS", "1")]);
+    let mut server = start(&["--time-limit-secs", "1"]);
     assert_eq!(server.line(), "ABORTED reason=time_limit");
     assert_eq!(server.exit().code(), Some(3));
     assert_eq!(
@@ -371,10 +361,16 @@ fn the_limit_a_launcher_gave_is_read_and_ends_a_match_nobody_came_to_as_a_time_l
 /// SIGTERM is how a launcher asks a game to finish: the match ends by the service's request.
 #[test]
 fn a_launcher_that_asks_with_sigterm_gets_the_match_ended_as_stopped() {
-    let mut server = start_env(
+    let mut server = start(
         // Both clients withhold their acknowledgements at the first tick.
-        &["--mode", "lockstep", "--ack-timeout-ticks", "1000000"],
-        &[("RADOVID_RESULT_VERSION", "3")],
+        &[
+            "--mode",
+            "lockstep",
+            "--ack-timeout-ticks",
+            "1000000",
+            "--result-version",
+            "3",
+        ],
     );
     let (first, first_ticking) = play_until_told(server.addr.clone(), KEYS[0], HeroId::PUDGE);
     let (second, second_ticking) =

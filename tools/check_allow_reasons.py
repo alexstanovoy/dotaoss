@@ -50,7 +50,6 @@ LEGACY_ALLOW_WITHOUT_REASON_CAPS: dict[str, int] = {
     "crates/dotaoss_dem_convert/tests/converter_hunt/support.rs": 5,
     "crates/dotaoss_lua/tests/parity_v4_s06.rs": 1,
     "crates/dotaoss_proto/src/proofs.rs": 3,
-    "crates/dotaoss_radovid/tests/common/mod.rs": 1,
     "crates/dotaoss_scenarios/tests/combat/main.rs": 1,
     "crates/dotaoss_scenarios/tests/contracts/main.rs": 1,
     "crates/dotaoss_scenarios/tests/economy/main.rs": 1,

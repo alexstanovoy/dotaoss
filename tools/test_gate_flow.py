@@ -92,8 +92,8 @@ STATIC = {
     "deny": "cargo deny check",
 }
 BUILT = "test_groups.py check --direct --base origin/main"
-WHOLE = {"FLOW_CRATES": "dotaoss_bot dotaoss_bot_sdk dotaoss_client_sdk dotaoss_core dotaoss_dem_convert dotaoss_lua dotaoss_proto dotaoss_radovid "
-         "dotaoss_sim dotaoss_wire dotaoss_world", "FLOW_GROUPS": "core game_world game_determinism radovid", "FLOW_FUZZ": "1"}
+WHOLE = {"FLOW_CRATES": "dotaoss_bot dotaoss_bot_sdk dotaoss_client_sdk dotaoss_core dotaoss_dem_convert dotaoss_lua dotaoss_proto "
+         "dotaoss_sim dotaoss_wire dotaoss_world", "FLOW_GROUPS": "core game_world game_determinism", "FLOW_FUZZ": "1"}
 
 
 class GateFlow(unittest.TestCase):
@@ -221,7 +221,7 @@ class GateFlow(unittest.TestCase):
             "cargo test --profile test-release -p dotaoss_dem_convert --no-default-features --quiet",
         ):
             self.assertIn(call, calls)
-        self.assertFalse([call for call in calls if "dotaoss_bot" in call or "dotaoss_radovid" in call])
+        self.assertFalse([call for call in calls if "dotaoss_bot" in call or "dotaoss_world" in call])
         self.assertIn("test-client-default", self.told)
         self.assertIn("(3 passed, 0 failed, 1 ignored)", self.told)
 
@@ -263,7 +263,7 @@ class GateFlow(unittest.TestCase):
         def wasm(calls):
             return [call for call in calls if "wasm32" in call]
 
-        crates = {"FLOW_CRATES": "dotaoss_client_sdk dotaoss_world dotaoss_lua dotaoss_radovid"}
+        crates = {"FLOW_CRATES": "dotaoss_client_sdk dotaoss_world dotaoss_lua dotaoss_bot"}
         for tier in ("standard", "extended"):
             self.assertEqual(wasm(self.passes(tier, **crates)), [])
             self.assertNotIn("wasm", self.told)
@@ -424,13 +424,13 @@ class GateFlow(unittest.TestCase):
             "access.py --check", "cargo bench -q -p dotaoss_world --features bench --bench dummy -- --test", "fuzz_asan.py",
             "fuzz_smoke.py --apart fuzz/Cargo.toml crates/dotaoss_lua/fuzz/Cargo.toml", "kani.sh --lane ext --affected --base origin/main",
             "pins.py verify workshop --ticks 9000", "stress_tests.py --base origin/main", "test_groups.py check --consumers --base origin/main",
-        ]), "the allocation budgets, the coverage pins and the radovid matches passed with their test groups")
+        ]), "the allocation budgets and the coverage pins passed with their test groups")
         full = self.passes("full", **WHOLE)
         self.assertFalse(set(full) & (set(standard) | set(extended)), "nothing is repeated")
         self.assertIn("kani.sh --lane all --again", full)
         self.assertIn("pins.py verify workshop", full)
-        self.assertEqual(sum("cargo check --release --target wasm32" in call for call in full), 7)
-        self.assertEqual(sum("cargo check --target wasm32" in call for call in full), 7)
+        self.assertEqual(sum("cargo check --release --target wasm32" in call for call in full), 6)
+        self.assertEqual(sum("cargo check --target wasm32" in call for call in full), 6)
         self.assertEqual(self.passes("full", **WHOLE), [])
         self.assertEqual(self.passes("extended", "--all", **WHOLE), [], "a release stands for what comes before it")
 
@@ -449,7 +449,7 @@ class GateFlow(unittest.TestCase):
 
     def test_extended_checks_itself_what_no_test_group_did(self):
         calls = self.passes("extended")
-        for call in ("pins.py verify coverage", "test_groups.py run radovid",
+        for call in ("pins.py verify coverage",
                      "cargo test --profile test-release -p dotaoss_world --features bench --test steady_state_alloc --test laning_alloc_budget"):
             self.assertIn(call, calls)
 

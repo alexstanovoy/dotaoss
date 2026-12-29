@@ -130,7 +130,6 @@ CHECK_FEATURES = (
     "dotaoss_client_sdk/websocket",
     "dotaoss_client_sdk/test-support",
     "dotaoss_lua/native",
-    "dotaoss_radovid/e2e",
     "dotaoss_replay/reader",
     "dotaoss_replay/writer",
     "dotaoss_server/test-support",
@@ -1033,7 +1032,7 @@ def prepare_probe_workspace(repo: Path, tmp_root: Path) -> Path:
     """Creates an isolated copy of `repo` inside `tmp_root` with probed `view.rs`.
 
     Tracked files in `repo` are never modified. Sibling directories referenced
-    by relative path dependencies (`../heatel`, `../radovid`, `../dotadem`, ...)
+    by relative path dependencies (`../heatel`, `../dotadem`, ...)
     are symlinked beside the temporary copy.
     """
     repo = repo.resolve()
