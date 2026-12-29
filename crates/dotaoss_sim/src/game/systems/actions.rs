@@ -3162,9 +3162,9 @@ impl World {
         // The Break of a backstab is for whom it was aimed at.
         let mut extra_swing = swing.clone();
         extra_swing.riders.backstab_break = None;
+        main.swing.echo_slow_item = self.trigger_echo_strike(attacker, on);
         match stats.projectile_speed {
             None => {
-                main.swing.echo_slow_item = self.trigger_echo_strike(attacker, on);
                 self.strike_home(attacker, on, main.swing);
                 self.fire_lil_shredder_extra_targets(
                     attacker,
@@ -3178,7 +3178,8 @@ impl World {
                 self.trigger_medusa_split_shot(attacker, on, *stats, None);
             }
             Some(speed) => {
-                self.throw_at(attacker, on, swing.clone(), speed);
+                self.throw_at(attacker, on, main.swing.clone(), speed);
+                main.swing.echo_slow_item = None;
                 self.fire_lil_shredder_extra_targets(
                     attacker,
                     on,

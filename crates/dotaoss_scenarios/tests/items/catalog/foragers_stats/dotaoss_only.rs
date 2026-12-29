@@ -33,7 +33,6 @@ fn eaten_ironwood_nuts_go_by_their_own_name() {
 }
 
 #[test]
-#[ignore = "pv3 RED: eating multiple Forager's Pine Cones creates separate unstacked modifier rows instead of one stacked row (live 7029: [Some(3)]; dotaoss: [None, None, None])"]
 fn foragers_stats_multiple_eaten_nuts_stack_on_one_icon() {
     // Live Dota 7029: eating 3 Pine Cones produces a single stacked modifier row
     // (`modifier_item_foragers_nuts_consumed`, stack count 3), not 3 separate unstacked rows.

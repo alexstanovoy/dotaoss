@@ -481,14 +481,16 @@ impl World {
                 crate::game::RemovalReason::Consumed,
                 EffectId::ECHO_SABRE_HASTE,
             );
-            return None;
+            self.ensure_stats(attacker);
         }
+        let echo_target = self.proc_target(attacker, target)
+            || (self.item_enemies(attacker, target) == Some(true)
+                && self.kind.get(target).is_some_and(|&kind| {
+                    dotaoss_core::kind_def(kind).target_class == dotaoss_core::TargetClass::Ward
+                }));
         if !self.is_real_hero(attacker)
-            || self
-                .stats
-                .get(attacker)
-                .is_none_or(|s| s.projectile_speed.is_some())
-            || !self.proc_target(attacker, target)
+            || self.stats.get(attacker).is_none_or(|s| !s.counts_as_melee)
+            || !echo_target
         {
             return None;
         }
@@ -520,7 +522,15 @@ impl World {
             Self::item_stat(EffectId::ECHO_SABRE_HASTE, item).delta,
             ModFlags::NONE,
         );
-        self.put_item_modifier(attacker, item, attacker, haste, 45);
+        self.put_stat_modifier(
+            attacker,
+            crate::game::Modifier::from_delta(
+                haste,
+                Some(attacker),
+                Some(Inflictor::Item(item)),
+                None,
+            ),
+        );
         self.ensure_stats(attacker);
         self.tell_item_proc(item, attacker, Some(target));
         Some(item)
@@ -528,6 +538,9 @@ impl World {
 
     /// Applies Echo Sabre / Harpoon movement slow strictly on landed attacks (never on missed swings).
     pub fn on_attack_landed_echo_sabre(&mut self, attacker: Entity, target: Entity, item: ItemId) {
+        if !self.proc_target(attacker, target) {
+            return;
+        }
         let Some(spec) = item_def(item).and_then(|def| def.echo_strike) else {
             return;
         };

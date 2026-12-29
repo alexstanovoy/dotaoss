@@ -408,6 +408,7 @@ fn fold_modifier(
         }
         ModifierKind::FingerPunch { level, .. } => {
             now.projectile_speed = None;
+            now.counts_as_melee = true;
             now.attack_range =
                 Fixed::from_int(rules::FINGER_PUNCH_ATTACK_RANGE + wearer.melee_range_bonus);
             now.move_speed += Fixed::from_int(rules::FINGER_PUNCH_BONUS_MS);

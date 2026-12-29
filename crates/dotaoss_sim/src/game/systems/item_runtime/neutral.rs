@@ -915,22 +915,7 @@ impl World {
                 );
             }
             ItemId::FORAGERS_STATS => {
-                let laying = Laying::unbonused(0)
-                    .with_item(def.id, 1, def.charges)
-                    .with_wearer_attributes(stats.attributes, stats.primary);
-                self.put_stat_modifier(
-                    on,
-                    Modifier::from_delta(
-                        ModifierKind::stat_mod_stackable(
-                            EffectId::FORAGERS_KIT,
-                            Self::effect_stat(EffectId::FORAGERS_KIT, &laying).delta,
-                            dotaoss_core::ModFlags::UNDISPELLABLE,
-                        ),
-                        Some(user),
-                        with,
-                        None,
-                    ),
-                );
+                self.stack_foragers_stats(user, on, def, &stats, with);
             }
             ItemId::FORAGERS_MANA => {
                 let restored = Fixed::from_int(def.value_int("replenish_amount"))
@@ -940,6 +925,55 @@ impl World {
             _ => return None,
         }
         Some(())
+    }
+
+    fn stack_foragers_stats(
+        &mut self,
+        user: Entity,
+        on: Entity,
+        def: &ItemDef,
+        stats: &crate::game::Stats,
+        with: Option<Inflictor>,
+    ) {
+        let mut stacked = false;
+        if let Some(mods) = self.modifiers.get_mut_untracked(on) {
+            for held in mods.iter_mut() {
+                if let ModifierKind::Stacks {
+                    effect: EffectId::FORAGERS_KIT,
+                    stacks,
+                    max_stacks,
+                    ..
+                } = &mut held.kind
+                {
+                    *stacks = stacks.saturating_add(1).min(*max_stacks);
+                    stacked = true;
+                    break;
+                }
+            }
+        }
+        if stacked {
+            self.modifiers.mark_changed(on);
+            self.ensure_stats(on);
+            return;
+        }
+        let laying = Laying::unbonused(0)
+            .with_item(def.id, 1, def.charges)
+            .with_wearer_attributes(stats.attributes, stats.primary);
+        self.put_stat_modifier(
+            on,
+            Modifier::from_delta(
+                ModifierKind::stacks_mod(
+                    EffectId::FORAGERS_KIT,
+                    dotaoss_core::Dispel::No,
+                    1,
+                    u16::MAX,
+                    Self::effect_stat(EffectId::FORAGERS_KIT, &laying).delta,
+                ),
+                Some(user),
+                with,
+                None,
+            ),
+        );
     }
 
     fn neutral_point(&self, user: Entity, target: Target, reach: i32) -> Option<(Vec2, Team)> {
@@ -1339,6 +1373,7 @@ impl World {
         self.tick_stormcrafter(&carriers);
         self.tick_giants_ring(&carriers);
         self.tick_foragers_kit(&carriers);
+        self.tick_foragers_health();
         self.recycle_entity_snapshot(carriers);
         self.tick_fallen_skies();
         let now = self.tick;
@@ -1347,6 +1382,45 @@ impl World {
         rt.catalysts.retain(|c| c.reset_at > now);
         rt.flicker_struck
             .retain(|&(_, at)| now < at + FLICKER_DAMAGE_WINDOW);
+    }
+
+    /// Keeps active Forager's Health buffs tracking their wearer's current max HP.
+    fn tick_foragers_health(&mut self) {
+        let Some(def) = item_def(ItemId::FORAGERS_HEALTH) else {
+            return;
+        };
+        let regen_pct = def.value_int("health_regen_pct");
+        let denom = 100 * rules::TICKS_PER_SECOND as i32;
+        let units: Vec<Entity> = self.effect_candidates(EffectId::FORAGERS_HEALTH).collect();
+        for entity in units {
+            let Some(max_hp) = self
+                .alive(entity)
+                .then(|| self.stats.get(entity).map(|s| s.max_hp))
+                .flatten()
+            else {
+                continue;
+            };
+            let desired = max_hp.mul_ratio(regen_pct, denom);
+            let mut changed = false;
+            if let Some(mods) = self.modifiers.get_mut_untracked(entity) {
+                for held in mods.iter_mut() {
+                    if let ModifierKind::Mending {
+                        effect: EffectId::FORAGERS_HEALTH,
+                        per_tick,
+                        ..
+                    } = &mut held.kind
+                        && *per_tick != desired
+                    {
+                        *per_tick = desired;
+                        changed = true;
+                    }
+                }
+            }
+            if changed {
+                self.modifiers.mark_changed(entity);
+                self.ensure_stats(entity);
+            }
+        }
     }
 
     /// What a carrier's Safety Bubble holds when full, in hundredths of a hit point: its

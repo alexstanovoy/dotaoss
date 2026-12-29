@@ -7,7 +7,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east, arena_offset, item};
 
 #[test]
-#[ignore = "pv3 RED: Echo Sabre does not proc its 5s cooldown and follow-up haste on enemy Observer Wards (live 7029 cd 5.00s, haste true; dotaoss cd 0s, haste false)"]
 fn echo_sabre_procs_cooldown_and_haste_on_enemy_observer_ward() {
     let (mut s, [axe, lion_ranged, foe]) = TestServer::arena([
         Seat::rad(HeroId::AXE)
@@ -71,4 +70,73 @@ fn echo_sabre_procs_cooldown_and_haste_on_enemy_observer_ward() {
         has_haste && axe_cd >= Ticks::new(135),
         "Echo Sabre must proc haste and 5s CD on enemy Observer Ward (got has_haste={has_haste}, cd={axe_cd:?})"
     );
+}
+
+#[test]
+fn echo_sabre_haste_clears_when_item_leaves_active_inventory() {
+    let (mut s, [axe, foe]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .level(1)
+            .at(ARENA_WEST)
+            .item("item_echo_sabre"),
+        Seat::dire(HeroId::LION)
+            .level(1)
+            .at(arena_east(130))
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+    let base_as = s.view(axe).attack_speed;
+
+    // 1. Drop Echo Sabre after proccing: haste and attack speed bonus end immediately.
+    s.hero(axe).attack(foe).until_hit_on(foe);
+    s.hero(axe).stop();
+    s.observe(axe)
+        .has_effect(Ef::ECHO_SABRE_HASTE)
+        .assert_true();
+    assert!(s.view(axe).attack_speed > base_as);
+
+    s.hero(axe).drop_item("item_echo_sabre", arena_east(40));
+    s.advance(100.ms());
+    s.observe(axe)
+        .has_effect(Ef::ECHO_SABRE_HASTE)
+        .assert_false();
+    assert_eq!(s.view(axe).attack_speed, base_as);
+
+    // 2. Backpack Echo Sabre after proccing: haste ends immediately too.
+    s.hero(axe).item("item_echo_sabre").refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(axe).attack(foe).until_hit_on(foe);
+    s.hero(axe).stop();
+    s.observe(axe)
+        .has_effect(Ef::ECHO_SABRE_HASTE)
+        .assert_true();
+
+    s.hero(axe).backpack("item_echo_sabre", 0);
+    s.advance(100.ms());
+    s.observe(axe)
+        .has_effect(Ef::ECHO_SABRE_HASTE)
+        .assert_false();
+    assert_eq!(s.view(axe).attack_speed, base_as);
+
+    // 3. Disassemble Echo Sabre after proccing: haste ends immediately too.
+    s.hero(axe).move_item(
+        dotaoss_proto::ItemSlot::of::<6>(),
+        dotaoss_proto::ItemSlot::of::<0>(),
+    );
+    s.advance(7.s());
+    s.hero(axe).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(axe).attack(foe).until_hit_on(foe);
+    s.hero(axe).stop();
+    s.observe(axe)
+        .has_effect(Ef::ECHO_SABRE_HASTE)
+        .assert_true();
+
+    s.hero(axe).disassemble("item_echo_sabre");
+    s.advance(100.ms());
+    s.observe(axe)
+        .has_effect(Ef::ECHO_SABRE_HASTE)
+        .assert_false();
+    assert_eq!(s.view(axe).attack_speed, base_as);
 }

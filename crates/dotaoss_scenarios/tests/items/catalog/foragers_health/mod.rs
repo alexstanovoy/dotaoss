@@ -276,7 +276,6 @@ fn foragers_health_ordered_mid_tp_scroll_is_deferred_until_the_tp_lands() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Forager's Health snapshots max HP at cast time instead of dynamically scaling 1% max HP/s when max HP changes (live: +4x Vitality Booster adds ~+80 HP over 8s; dotaoss: 0 extra)"]
 fn foragers_health_regen_updates_dynamically_when_max_hp_changes() {
     // Two identical L10 Svens (1300 base max HP, ~6.3 HP/s base regen) eat Forager's Health at t=0.
     // Immediately after eating, `scaled` gains 4x Vitality Booster (+1000 max HP, 0 flat HP regen).

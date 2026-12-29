@@ -2053,32 +2053,54 @@ impl World {
                 .is_some_and(|stack| stack.is_scroll())
     }
 
+    fn is_stale_inactive_item_modifier(
+        held: &Modifier,
+        bag: Option<&Inventory>,
+        holder: Option<SlotId>,
+    ) -> bool {
+        match held.kind.effect_id() {
+            EffectId::PHASE_BOOTS_ACTIVE => {
+                let phase_inflictor = Some(Inflictor::Item(ItemId::PHASE_BOOTS));
+                held.inflictor == phase_inflictor
+                    && !super::stats::active_item_present(bag, holder, phase_inflictor)
+            }
+            EffectId::ECHO_SABRE_HASTE => {
+                !super::stats::active_item_present(
+                    bag,
+                    holder,
+                    Some(Inflictor::Item(ItemId::ECHO_SABRE)),
+                ) && !super::stats::active_item_present(
+                    bag,
+                    holder,
+                    Some(Inflictor::Item(ItemId::HARPOON)),
+                )
+            }
+            _ => false,
+        }
+    }
+
     /// Whether `unit` holds an active self-buff whose source item is no longer in its 6 active
     /// inventory slots.
     pub fn has_stale_inactive_item_modifier(&self, unit: Entity) -> bool {
         let holder = self.owner.get(unit).copied();
         let bag = self.inventory.get(unit);
-        let phase_inflictor = Some(Inflictor::Item(ItemId::PHASE_BOOTS));
         self.modifiers.get(unit).is_some_and(|mods| {
-            mods.active().any(|held| {
-                held.kind.effect_id() == EffectId::PHASE_BOOTS_ACTIVE
-                    && held.inflictor == phase_inflictor
-                    && !super::stats::active_item_present(bag, holder, phase_inflictor)
-            })
+            mods.active()
+                .any(|held| Self::is_stale_inactive_item_modifier(held, bag, holder))
         })
     }
 
     /// Strips active self-buffs that end immediately once their source item leaves the 6 active
-    /// inventory slots (e.g. Phase Boots active when backpacked, dropped, sold, handed off, or
-    /// mirrored off a Meepo clone).
+    /// inventory slots (e.g. Phase Boots active and Echo Sabre / Harpoon haste when backpacked,
+    /// dropped, sold, disassembled, handed off, or mirrored off a Meepo clone).
     pub fn strip_inactive_item_modifiers(&mut self, unit: Entity) {
         if !self.has_stale_inactive_item_modifier(unit) {
             return;
         }
-        let phase_inflictor = Some(Inflictor::Item(ItemId::PHASE_BOOTS));
+        let holder = self.owner.get(unit).copied();
+        let bag = self.inventory.get(unit).cloned();
         self.remove_modifiers_where(unit, crate::game::RemovalReason::Teardown, |held| {
-            held.kind.effect_id() == EffectId::PHASE_BOOTS_ACTIVE
-                && held.inflictor == phase_inflictor
+            Self::is_stale_inactive_item_modifier(held, bag.as_ref(), holder)
         });
         self.ensure_stats(unit);
     }

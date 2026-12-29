@@ -194,7 +194,6 @@ fn echo_sabre_dispel_bkb_blind_shared_cd_break_and_illusion_exclusion() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Echo Sabre haste expires after 1.5s instead of persisting until the follow-up swing (live act has_effect true at +2.3s; dotaoss false)"]
 fn echo_sabre_haste_persists_past_1500ms_until_next_attack() {
     let (mut s, [axe, foe]) = TestServer::arena([
         Seat::rad(HeroId::AXE)

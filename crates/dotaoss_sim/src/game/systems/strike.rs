@@ -2382,7 +2382,7 @@ impl World {
         if self
             .stats
             .get(by)
-            .is_none_or(|stats| stats.projectile_speed.is_some())
+            .is_none_or(|stats| !stats.counts_as_melee)
         {
             return hit;
         }

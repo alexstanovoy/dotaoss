@@ -282,7 +282,7 @@ impl World {
                 let ranged = self
                     .stats
                     .get(user)
-                    .is_some_and(|stats| stats.projectile_speed.is_some());
+                    .is_some_and(|stats| !stats.counts_as_melee);
                 self.walk_through(user, ranged, ticks, with)
             }
             UseSpec::Blink { range, on_land } => {
