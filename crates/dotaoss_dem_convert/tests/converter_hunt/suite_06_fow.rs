@@ -9,7 +9,6 @@ use dotaoss_proto::{AbilityId, EventKind, Fixed, HeroId, StatusFlags, Team};
 // enemy private ability swaps (`bex_shriek_stop`) leak onto the opponent's projected view on
 // pause entry and exit.
 #[test]
-#[ignore = "pv3 RED: write_pause omits SideFacts and leaks enemy own-side ability swaps on pause"]
 fn pause_snapshot_preserves_side_facts_enemy_bar_redaction() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_BEX);
     demo.rad_hero.pos = (0.0, 0.0);

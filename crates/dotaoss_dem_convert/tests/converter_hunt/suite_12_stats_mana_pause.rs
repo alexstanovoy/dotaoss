@@ -4,15 +4,19 @@
 //! `dotaoss_dem_convert::convert_reader`, validates full and team-projected views through
 //! `ClientSession`, and asserts a specific converter bug against live-server semantics.
 
+#[cfg(feature = "viewer")]
+use crate::support::encode_combat_log_damage_ex;
 use crate::support::{
     AbilitySpec, CLS_CREEP_LANE, CLS_ROSHAN, DOTA_UM_COMBAT_LOG_BULK_DATA, DeltaEnt, ExtraTick,
     HERO_ANTIMAGE, HERO_AXE, HERO_LINA, HERO_MONKEY_KING, HERO_NYX_ASSASSIN, HERO_RIKI, HERO_SVEN,
     HERO_TROLL_WARLORD, HERO_VISAGE, HERO_WINTER_WYVERN, ItemSpec, ModSpec, NpcSpec, S2_INVISIBLE,
     SyntheticDemo, TEAM_DIRE, TEAM_NEUTRAL, TEAM_RADIANT, Val, convert_and_validate,
-    encode_combat_log_bulk, encode_combat_log_damage_ex, encode_combat_log_death_ex,
+    encode_combat_log_bulk, encode_combat_log_death_ex,
 };
 use dotadem::Handle;
-use dotaoss_proto::{AbilityId, EventKind, Fixed, HeroId, ObjectiveKind, SlotId, UnitKind};
+#[cfg(feature = "viewer")]
+use dotaoss_proto::SlotId;
+use dotaoss_proto::{AbilityId, EventKind, Fixed, HeroId, ObjectiveKind, UnitKind};
 
 // ---------------------------------------------------------------------------
 // DC-127: Monkey King Tree Dance Perch lowers vision radius to 700/500
@@ -347,7 +351,7 @@ fn harmonizer_ignores_zero_cooldown_scepter_arctic_burn() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: events_lost_at_freeze saves Died while retain_pause_legal clears combat_log_buf before RecapTracker runs, wiping Kit::recap"]
+#[cfg(feature = "viewer")]
 fn pause_freeze_boundary_hero_death_preserves_death_recap() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_LINA);
     demo.combat_log_names = vec![
@@ -450,7 +454,6 @@ fn pause_freeze_boundary_hero_death_preserves_death_recap() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: freeze_death_victim only checks buildings and heroes, dropping Roshan BossFell and LairView update at a pause freeze boundary"]
 fn pause_freeze_boundary_roshan_death_preserves_boss_fell_and_lair() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_AXE);
     let mut roshan = NpcSpec::new(20, CLS_ROSHAN, TEAM_NEUTRAL, (200.0, 0.0));

@@ -30,7 +30,6 @@ use sha2::{Digest, Sha256};
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: convert.rs unconditionally clears conv.modifiers on every DEM_StringTables frame even when ActiveModifiers is absent from the snapshot"]
 fn mid_match_string_tables_without_active_modifiers_preserves_live_effects() {
     let mut demo = SyntheticDemo::new(HERO_SVEN, HERO_AXE);
     let wc_ab = demo.give_rad_ability(30, "sven_warcry", 4);

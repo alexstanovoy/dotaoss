@@ -823,7 +823,6 @@ fn death_recap_falls_back_to_fallen_hero_when_killer_unknown() {
 // ============================================================================
 
 #[test]
-#[ignore = "pv3 RED: events_lost_at_freeze filters only gold_reason=12 and projects each frozen building death without GOLD(11) entries, zeroing Died::bounty to Some(0)"]
 fn pause_freeze_boundary_building_death_preserves_bounty_gold() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_LINA);
     let tower_name = demo.add_entity_name("npc_dota_badguys_tower1_mid");

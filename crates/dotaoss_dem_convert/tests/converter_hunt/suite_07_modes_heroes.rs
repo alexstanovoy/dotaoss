@@ -260,7 +260,6 @@ fn ability_draft_hero_swap_does_not_duplicate_meta_draft() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: record_draft reads match-end m_vecAbilities slot and records undraftable sub-ability"]
 fn ability_draft_meta_records_base_ability_not_end_sub_ability() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_LIFE_STEALER);
     demo.game_mode = ABILITY_DRAFT_MODE;
@@ -844,7 +843,6 @@ fn morphling_morphed_into_sai_kez_applies_sai_attack_time() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: reset_pregame_state omits roshan_alive_seen on pregame hero swap"]
 fn pregame_hero_swap_clears_roshan_alive_seen() {
     // Tick 1 (PRE_GAME = 4): Radiant Lina stands next to Roshan -> roshan_alive_seen.radiant = true.
     // Tick 2 (PRE_GAME = 4): Radiant swaps hero from Lina to Sniper, back in Radiant fountain

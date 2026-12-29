@@ -20,7 +20,6 @@ use dotaoss_proto::{EffectId, HeroId, SlotId};
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: emit_pause_changed/write_pause bypasses admit_tick and options.max_ticks"]
 fn pause_toggles_respect_max_ticks_budget() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
     demo.base_server_tick = 3000;

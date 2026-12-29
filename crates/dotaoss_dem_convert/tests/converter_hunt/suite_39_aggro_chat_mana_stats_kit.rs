@@ -14,7 +14,7 @@ use crate::support::{
 use dotadem::Handle;
 use dotaoss_proto::{
     AbilityId, ActionPhase, Body, EventKind, Fixed, HeroId, ItemId, NavTarget, Order,
-    RecordedOrder, RuneKind, Team, TeamCall, UnitKind, UnitView, WorldView,
+    RecordedOrder, RuneKind, SlotId, Speaker, Team, TeamCall, UnitKind, UnitView, WorldView,
 };
 
 fn find_hero(snapshots: &[WorldView], idx: usize, hero: HeroId) -> &UnitView {
@@ -168,14 +168,13 @@ fn rank_three_weaver_time_lapse_clears_stale_nonzero_source2_mana_cost() {
 }
 
 // ============================================================================
-// DC-400: Pre-match chat messages are discarded and do not leak onto PRE_GAME tick 0
+// DC-400: Pre-match chat messages emit with `tick: None` before the first playable tick
 // ============================================================================
 
-/// Every non-playable early return in `Converter::on_tick_end` (`convert.rs:3154`) clears
-/// `source_events`, `rune_pickups`, `pings`, `combat_log_buf`, and `orders`, but omits
-/// `self.said.clear()`, leaking pre-match `ChatMessage` lines onto the first playable tick.
+/// Pre-match `ChatMessage` lines received during `HERO_SELECTION` / `STRATEGY_TIME` must not
+/// leak onto the first playable tick's `Heard` records with a match tick; instead they emit at
+/// `MatchStart` with `Heard::tick == None` (matching the server lobby chat contract).
 #[test]
-#[ignore = "pv3 RED: Converter::on_tick_end omits self.said.clear() on non-playable pre-match early returns, leaking HERO_SELECTION chat messages onto the first playable PRE_GAME tick"]
 fn pre_match_chat_messages_do_not_leak_onto_first_playable_tick() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_LINA);
     demo.initial_game_state = 2; // DOTA_STATE_HERO_SELECTION (pre-match)
@@ -214,21 +213,35 @@ fn pre_match_chat_messages_do_not_leak_onto_first_playable_tick() {
         !decoded.snapshots.is_empty(),
         "sanity control: playable PRE_GAME snapshots must be emitted"
     );
-    let texts: Vec<&str> = decoded
+    let draft_pos = decoded
         .heard
         .iter()
-        .filter_map(|h| match &h.line.body {
-            Body::Text(s) => Some(s.as_str()),
-            _ => None,
-        })
-        .collect();
+        .position(|h| matches!(&h.line.body, Body::Text(s) if s == "glhf from draft"))
+        .expect("pre-match HERO_SELECTION chat message must be preserved in Heard records");
+    let draft_line = &decoded.heard[draft_pos];
+    assert_eq!(
+        draft_line.tick, None,
+        "pre-match chat must emit with tick == None rather than leaking onto a playable tick: {draft_line:?}"
+    );
+    assert_eq!(
+        draft_line.from,
+        Speaker::Seat(SlotId::of::<0>()),
+        "pre-match chat must resolve speaker seat from player_id: {draft_line:?}"
+    );
+
+    let playable_pos = decoded
+        .heard
+        .iter()
+        .position(|h| matches!(&h.line.body, Body::Text(s) if s == "playable hello"))
+        .expect("sanity control: playable-tick chat message must be emitted");
     assert!(
-        texts.contains(&"playable hello"),
-        "sanity control: playable-tick chat message must be emitted, got {texts:?}"
+        decoded.heard[playable_pos].tick.is_some(),
+        "playable-tick chat message must carry a match tick: {:?}",
+        decoded.heard[playable_pos]
     );
     assert!(
-        !texts.contains(&"glhf from draft"),
-        "pre-match HERO_SELECTION chat message must not leak into playable Heard records, got {texts:?}"
+        draft_pos < playable_pos,
+        "pre-match chat must precede playable-tick chat in replay order"
     );
 }
 
@@ -314,7 +327,6 @@ fn spirit_bear_rune_denial_attributes_rune_denied_to_spirit_bear() {
 /// `self.last_seen` without checking that the named hero belongs to the opposing team, emitting
 /// `TeamCall::Missing` for allied heroes as well.
 #[test]
-#[ignore = "pv3 RED: Converter::project_said emits TeamCall::Missing for allied heroes recorded in last_seen without checking seat.team != speaker_team"]
 fn chat_wheel_missing_hero_ignores_allied_heroes() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_LINA);
     // Both heroes visible to each other on tick 0 so `remember_sightings` records both in `last_seen`.

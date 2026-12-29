@@ -98,7 +98,6 @@ fn draft_observation_survives_pre_selection_map_load_and_player_draft_states() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: flush_match_start uses slot.saturating_sub(4) for anonymized Dire seat names in short rosters"]
 fn anonymized_dire_seat_names_number_from_one_in_short_rosters() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
     let sniper_cls = demo.register_hero_class(HERO_SNIPER);
@@ -238,7 +237,6 @@ fn consumed_blood_grenade_and_royale_with_cheese_preserve_effect_inflictor() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: reset_pregame_state omits self.recaps and self.lifecycle_jumps on pregame hero swap"]
 fn pregame_hero_swap_clears_viewer_recap_and_lifecycle_trackers() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
     demo.initial_game_state = 4; // PRE_GAME
