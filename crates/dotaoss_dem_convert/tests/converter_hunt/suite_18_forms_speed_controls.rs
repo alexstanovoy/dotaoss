@@ -246,7 +246,6 @@ fn skull_basher_bash_sets_stunned_effective_controls_through_debuff_immunity() {
 // ============================================================================
 
 #[test]
-#[ignore = "pv3 RED: scripted_modifiers sets only floor=550 on modifier_lycan_shapeshift, omitting UNSLOWABLE and UNBOUNDED_SPEED so hasted Shapeshift is capped at 550 and slowed"]
 fn lycan_shapeshift_grants_unslowable_and_unbounded_move_speed() {
     let mut demo = SyntheticDemo::new(HERO_LYCAN, HERO_QUEEN_OF_PAIN);
     let base_ms = dotaoss_core::hero_def(HeroId::LYCAN)
@@ -316,7 +315,6 @@ fn lycan_shapeshift_grants_unslowable_and_unbounded_move_speed() {
 // ============================================================================
 
 #[test]
-#[ignore = "pv3 RED: modifier_spirit_breaker_bull_rush_intrinsic omits self.unbounded = true, clamping Spirit Breaker at 550 MS during Bull Rush"]
 fn spirit_breaker_bull_rush_lifts_move_speed_cap() {
     let mut demo = SyntheticDemo::new(HERO_SPIRIT_BREAKER, HERO_ANTIMAGE);
     let base_ms = dotaoss_core::hero_def(HeroId::SPIRIT_BREAKER)
@@ -359,7 +357,6 @@ fn spirit_breaker_bull_rush_lifts_move_speed_cap() {
 // ============================================================================
 
 #[test]
-#[ignore = "pv3 RED: derived_stats omits Death Prophet level-25 Exorcism unslowable talent (special_bonus_unique_death_prophet_4), applying enemy slows during Exorcism"]
 fn death_prophet_exorcism_level_25_talent_grants_unslowable() {
     let mut demo = SyntheticDemo::new(HERO_DEATH_PROPHET, HERO_QUEEN_OF_PAIN);
     let base_ms = dotaoss_core::hero_def(HeroId::DEATH_PROPHET)

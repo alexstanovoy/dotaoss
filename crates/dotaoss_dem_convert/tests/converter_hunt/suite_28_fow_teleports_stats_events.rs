@@ -1,7 +1,7 @@
 //! converter RED-contract tests (`DC-288`..`DC-297`):
 //! FoW true-sight aura liveness, specialist-body teleports, illusion passive inheritance,
-//! post-fold Ebb and Flow speed, multiplicative channel move speed, base-damage percentage
-//! attack roll scaling, clone/double combat-log attacker resolution, and delayed team
+//! post-fold Ebb and Flow speed, channel move speed and additive Multishot slow, base-damage
+//! percentage attack roll scaling, clone/double combat-log attacker resolution, and delayed team
 //! showcase capture.
 
 use crate::support::*;
@@ -428,14 +428,12 @@ fn morphling_ebb_and_flow_move_speed_scales_with_slows_in_fold() {
     );
 }
 
-/// DC-294: `dotaoss_world` multiplies `UnitView::move_speed` by `ChannelPolicy::move_speed_pct`
-/// post-fold during active channels (`1%` for Snapfire Mortimer Kisses, `65%` for Drow Ranger
-/// Multishot). The converter omits `modifier_snapfire_mortimer_kisses` speed scaling entirely
-/// (leaving 300 MS instead of 3 MS) and models `modifier_drow_ranger_multishot` as an additive
-/// `-35%` slow bypassed by Haste/unslowable instead of multiplying speed by `65%`.
+/// Snapfire Mortimer Kisses is a true channel (`duration: 5.5s`, `ChannelPolicy::move_speed_pct: 1`),
+/// so `dotaoss_sim` multiplies post-fold move speed by `1%` (`300 -> 3.0 MS`). Drow Ranger
+/// Multishot has `duration: 0` (non-channeling) and applies `-35%` additively inside `MoveFold`
+/// (`fold.rs`), so Haste Rune's 550 MS floor still holds Hasted Multishot at `550.0 MS`.
 #[test]
-#[ignore = "pv3 RED: converter omits ChannelPolicy::move_speed_pct for Snapfire Mortimer Kisses (1%) and models Drow Multishot as an additive slow bypassed by Haste"]
-fn snapfire_mortimer_kisses_and_drow_multishot_apply_multiplicative_channel_speed() {
+fn snapfire_mortimer_kisses_scales_channel_speed_and_drow_multishot_slows_additively() {
     // Part A: Snapfire Mortimer Kisses (`ChannelPolicy::move_speed_pct == 1`).
     let run_snapfire = |channeling: bool| {
         let mut demo = SyntheticDemo::new(HERO_SNAPFIRE, HERO_AXE);
@@ -463,7 +461,7 @@ fn snapfire_mortimer_kisses_and_drow_multishot_apply_multiplicative_channel_spee
     );
     let snap_chan = run_snapfire(true);
 
-    // Part B: Drow Ranger Multishot (`ChannelPolicy::move_speed_pct == 65`) under Haste Rune.
+    // Part B: Drow Ranger Multishot applies additive -35% inside MoveFold before Haste's 550 floor.
     let run_drow = |hasted: bool, channeling: bool| {
         let mut demo = SyntheticDemo::new(HERO_DROW_RANGER, HERO_AXE);
         demo.rad_hero.move_speed = 310;
@@ -502,8 +500,8 @@ fn snapfire_mortimer_kisses_and_drow_multishot_apply_multiplicative_channel_spee
     let drow_hasted_chan = run_drow(true, true);
     assert_eq!(
         (snap_chan, drow_hasted_chan),
-        (Fixed::from_int(3), Fixed::from_ratio(550 * 65, 100)),
-        "Snapfire Mortimer Kisses (1% = 3.0) and Hasted Drow Multishot (65% = 357.5) must apply multiplicative ChannelPolicy::move_speed_pct: got snapfire={snap_chan:?}, drow={drow_hasted_chan:?}"
+        (Fixed::from_int(3), Fixed::from_int(550)),
+        "Snapfire Mortimer Kisses multiplies post-fold speed by 1% (3.0) while Drow Multishot applies additive -35% before Haste's 550 floor: got snapfire={snap_chan:?}, drow={drow_hasted_chan:?}"
     );
 }
 

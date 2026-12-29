@@ -77,6 +77,10 @@ pub(crate) struct StatModifier<'a> {
     pub charged: Option<u32>,
     /// Whether its wearer faces away from Axe, for a Battle Hunger.
     pub faces_away: bool,
+    /// Whether a Dead in the Water victim is currently beyond chain length from an enemy anchor.
+    pub anchor_dragging: bool,
+    /// Distance in world units to Lich for Sinister Gaze hypnotic walk speed.
+    pub sinister_gaze_dist: Option<i32>,
     /// The levels of the caster's Quas, Wex and Exort, for what Invoker lays.
     pub orb_levels: Option<[u8; 3]>,
 }
@@ -93,6 +97,15 @@ const HAND_LISTED: &[&str] = &[
     "modifier_naga_siren_eelskin",
     "modifier_death_prophet_spirit_siphon",
     "modifier_death_prophet_spirit_siphon_slow",
+    "modifier_death_prophet_exorcism",
+    "modifier_storm_spirit_electric_rave",
+    "modifier_legion_commander_moment_of_courage_lifesteal",
+    "modifier_dominated",
+    "modifier_tidehunter_dead_in_the_water",
+    "modifier_snapfire_mortimer_kisses",
+    "modifier_lich_sinister_gaze",
+    "modifier_largo_song_speed_burst_slowres",
+    "modifier_warlock_golem_permanent_immolation",
     "modifier_invisible",
     "modifier_chen_zealot_creep",
     "modifier_bloodseeker_thirst",
@@ -367,6 +380,8 @@ fn effect_named(name: &str, by_itself: bool, by_foe: bool) -> Option<EffectId> {
         // Dota lays one modifier on friend and foe alike, and it slows the foe alone.
         "modifier_shadow_demon_purge_slow" if !by_foe => return None,
         "modifier_pugna_decrepify" if !by_foe => "modifier_pugna_decrepify_ally",
+        // Source 2 applies modifier_bex_eldritch_grasp on enemy victims too; latch carries the slow.
+        "modifier_bex_eldritch_grasp" if by_foe => "modifier_bex_eldritch_grasp_latch",
         // Whoever faces Medusa wears both, and is slowed by one of them.
         "modifier_medusa_stone_gaze_facing" => return None,
         "modifier_medusa_stone_gaze_slow" => "modifier_medusa_stone_gaze_facing",
@@ -1197,6 +1212,7 @@ impl ActiveStats {
             enchantress::data::ENCHANTRESS_ENCHANT_V as ENCHANT,
             hoodwink::data::HOODWINK_HUNTERS_BOOMERANG_V as BOOMERANG,
             largo::data::LARGO_SONG_DOUBLE_TIME_V as DOUBLE_TIME,
+            lich::data::LICH_SINISTER_GAZE_V as SINISTER_GAZE,
             life_stealer::data::LIFE_STEALER_OPEN_WOUNDS_V as OPEN_WOUNDS,
             lina::data::LINA_FIERY_SOUL_V as FIERY_SOUL,
             lion::data::LION_MANA_DRAIN_V as MANA_DRAIN,
@@ -1213,13 +1229,16 @@ impl ActiveStats {
             shadow_fiend::data::NEVERMORE_DARK_LORD_V as DARK_LORD,
             shadow_shaman::data::SHADOW_SHAMAN_VOODOO_V as SHAMAN_VOODOO,
             slark::data::SLARK_SHADOW_DANCE_V as SHADOW_DANCE,
+            storm_spirit::data::STORM_SPIRIT_OVERLOAD_V as OVERLOAD,
             templar_assassin::data::TEMPLAR_ASSASSIN_REFRACTION_V as REFRACTION,
+            tidehunter::data::TIDEHUNTER_DEAD_IN_THE_WATER_V as DEAD_IN_THE_WATER,
             treant::data::TREANT_OVERGROWTH_V as OVERGROWTH,
             troll_warlord::data::{
                 TROLL_WARLORD_BERSERKERS_RAGE_V as BERSERKERS_RAGE,
                 TROLL_WARLORD_SWITCH_STANCE_V as SWITCH_STANCE,
             },
             venomancer::data::VENOMANCER_NOXIOUS_PLAGUE_V as NOXIOUS_PLAGUE,
+            warlock::data::WARLOCK_RAIN_OF_CHAOS_V as RAIN_OF_CHAOS,
             windrunner::data::WINDRUNNER_FOCUSFIRE_V as FOCUS_FIRE,
         };
         let rank = |id| {
@@ -1279,7 +1298,7 @@ impl ActiveStats {
                 let span = THIRST.min_bonus_pct.first().int() - THIRST.max_bonus_pct.first().int();
                 let pace = i64::from(max) * i64::from(modifier.stacks) / (10 * i64::from(span));
                 delta.move_speed_bp = pace.clamp(0, i64::from(i16::MAX)) as i32;
-                self.unbounded |= delta.move_speed_bp > 0;
+                self.unbounded = true;
             }
             "modifier_necronomicon_archer_aura" => {
                 delta = dotaoss_core::necronomicon_archer_aura(
@@ -1371,6 +1390,12 @@ impl ActiveStats {
                 };
                 let allied = modifier.name.ends_with("_buff");
                 let (amount, rate) = if allied {
+                    if item == ItemId::DISPERSER {
+                        let slow_resist = dotaoss_core::item_def(ItemId::DISPERSER)
+                            .map_or(0, |def| def.value_int("slow_resist"))
+                            .clamp(0, 99);
+                        self.slow_resist = resist_both(self.slow_resist, slow_resist * 100);
+                    }
                     (spec.ally_speed_pct, spec.ally_rate)
                 } else if context.debuff_immune {
                     return;
@@ -1423,6 +1448,89 @@ impl ActiveStats {
             "modifier_death_prophet_spirit_siphon_slow" => {
                 delta.attack_speed =
                     -value(&SPIRIT_SIPHON.attack_slow, AbilityId::SPIRIT_SIPHON).trunc() as i16;
+            }
+            "modifier_death_prophet_exorcism" => {
+                if dotaoss_core::heroes::death_prophet::numbers::EXORCISM_UNSLOWABLE_VALUE
+                    .talented(rank(AbilityId::EXORCISM), grown)
+                    .int()
+                    > 0
+                {
+                    self.unslowable = true;
+                }
+            }
+            "modifier_storm_spirit_electric_rave" if modifier.stacks > 0 => {
+                delta.attack_speed = OVERLOAD
+                    .shard_attack_speed_bonus
+                    .value
+                    .talented(0, |key| key == "special_bonus_shard")
+                    .int() as i16;
+            }
+            "modifier_legion_commander_moment_of_courage_lifesteal" => {
+                delta.attack_speed = 1_000;
+            }
+            "modifier_dominated" => {
+                let item = match modifier.inflictor {
+                    Some(dotaoss_proto::Inflictor::Item(ItemId::HELM_OF_THE_OVERLORD)) => {
+                        ItemId::HELM_OF_THE_OVERLORD
+                    }
+                    _ => ItemId::HELM_OF_THE_DOMINATOR,
+                };
+                if let Some(def) = dotaoss_core::item_def(item) {
+                    self.add_armor(Fixed::from_int(def.value_int("creep_bonus_armor")));
+                }
+            }
+            "modifier_tidehunter_dead_in_the_water"
+                if !context.debuff_immune && modifier.anchor_dragging =>
+            {
+                let cap = DEAD_IN_THE_WATER.max_movement_speed.first().int();
+                self.most_pace = Some(self.most_pace.map_or(cap, |had| had.min(cap)));
+            }
+            "modifier_snapfire_mortimer_kisses" => {
+                let pct = dotaoss_core::ability_def(AbilityId::MORTIMER_KISSES)
+                    .map_or(1, |def| def.channel.move_speed_pct);
+                if pct > 0 {
+                    self.pace_share = Some(self.pace_share.map_or(pct, |had| had.min(pct)));
+                }
+            }
+            "modifier_lich_sinister_gaze" if !context.debuff_immune => {
+                if let Some(dist) = modifier.sinister_gaze_dist {
+                    let dur = modifier
+                        .ticks_total
+                        .unwrap_or_else(|| {
+                            value(&SINISTER_GAZE.channel_duration, AbilityId::SINISTER_GAZE)
+                                .secs()
+                                .ticks()
+                        })
+                        .max(1);
+                    let dest_pct =
+                        value(&SINISTER_GAZE.destination, AbilityId::SINISTER_GAZE).int();
+                    let speed = ((i64::from(dist)
+                        * i64::from(dest_pct)
+                        * i64::from(rules::TICKS_PER_SECOND))
+                        / (100 * i64::from(dur)))
+                    .clamp(0, i64::from(i16::MAX)) as i32;
+                    self.move_rule = self.move_rule.and(
+                        dotaoss_core::MoveRule::absolute(speed)
+                            .and(dotaoss_core::MoveRule::limit(speed)),
+                    );
+                }
+            }
+            "modifier_largo_song_speed_burst_slowres" => {
+                let slow_resist = value(
+                    &DOUBLE_TIME.slow_resistance,
+                    AbilityId::LARGO_SONG_DOUBLE_TIME,
+                )
+                .int()
+                .clamp(0, 99);
+                self.slow_resist = resist_both(self.slow_resist, slow_resist * 100);
+            }
+            "modifier_warlock_golem_permanent_immolation" => {
+                let slow_resist = RAIN_OF_CHAOS
+                    .bonus_slow_resistance
+                    .first()
+                    .int()
+                    .clamp(0, 99);
+                self.slow_resist = resist_both(self.slow_resist, slow_resist * 100);
             }
             // Its table holds whole percents, and a talent makes this one a fraction.
             "modifier_largo_song_speed_burst" => {
@@ -1490,7 +1598,10 @@ impl ActiveStats {
                 let evasion = Odds::parts(parts.min(i64::from(Odds::WHOLE)) as u32);
                 self.evasion = self.evasion.or(evasion);
             }
-            "modifier_rune_haste" | "modifier_centaur_stampede" => {
+            "modifier_rune_haste" => {
+                self.floor = self.floor.max(dotaoss_core::HASTE_RUNE_SPEED);
+            }
+            "modifier_centaur_stampede" => {
                 self.floor = self.floor.max(dotaoss_core::HASTE_RUNE_SPEED);
                 self.unslowable = true;
             }
@@ -1593,6 +1704,8 @@ impl ActiveStats {
                 self.floor = self
                     .floor
                     .max(value(&SHAPESHIFT.speed, AbilityId::SHAPESHIFT).trunc());
+                self.unslowable = true;
+                self.unbounded = true;
                 if context.is_night {
                     self.vision +=
                         value(&SHAPESHIFT.bonus_night_vision, AbilityId::SHAPESHIFT).trunc();
@@ -1602,6 +1715,8 @@ impl ActiveStats {
                 self.floor = self
                     .floor
                     .max(value(&SHAPESHIFT.speed, AbilityId::SHAPESHIFT).trunc());
+                self.unslowable = true;
+                self.unbounded = true;
             }
             "modifier_path_movespeed" => {
                 self.stream = Fixed::from_ratio(modifier.told_pace.unwrap_or(0), 100);
@@ -1612,8 +1727,11 @@ impl ActiveStats {
                 self.pace_override = modifier.told_pace.map(|told| told / 100);
             }
             "modifier_silver_edge_debuff" if !context.debuff_immune => {
-                self.most_pace = dotaoss_core::item_def(ItemId::SILVER_EDGE)
-                    .map(|edge| edge.value_int("max_movement_speed"));
+                if let Some(cap) = dotaoss_core::item_def(ItemId::SILVER_EDGE)
+                    .map(|edge| edge.value_int("max_movement_speed"))
+                {
+                    self.most_pace = Some(self.most_pace.map_or(cap, |had| had.min(cap)));
+                }
             }
             "modifier_alchemist_corrosive_weaponry_debuff" if !context.debuff_immune => {
                 let slow_milli = value(&CORROSION.slow_per_stack, AbilityId::CORROSIVE_WEAPONRY).0;
@@ -1748,9 +1866,14 @@ impl ActiveStats {
                     self.add_armor(Fixed::from_int(armor));
                 }
             }
-            "modifier_underlord_portal_buff"
-            | "modifier_kunkka_ghost_ship_damage_absorb"
-            | "modifier_spirit_breaker_bull_rush_intrinsic" => {
+            "modifier_spirit_breaker_bull_rush_intrinsic" => {
+                let pace = modifier.told_pace.unwrap_or(0);
+                delta.move_speed_bp = pace;
+                if pace > 0 {
+                    self.unbounded = true;
+                }
+            }
+            "modifier_underlord_portal_buff" | "modifier_kunkka_ghost_ship_damage_absorb" => {
                 delta.move_speed_bp = modifier.told_pace.unwrap_or(0);
             }
             _ => return,
@@ -2028,6 +2151,8 @@ mod tests {
                 effectiveness: self.of(&[None, Some(0), Some(100_000)]),
                 charged: self.of(&[None, Some(MOST as u32)]),
                 faces_away: self.of(&[false, true]),
+                anchor_dragging: self.of(&[false, true]),
+                sinister_gaze_dist: self.of(&[None, Some(0), Some(500), Some(MOST)]),
                 orb_levels: self.of(&[None, Some([0; 3]), Some([255; 3])]),
             }
         }

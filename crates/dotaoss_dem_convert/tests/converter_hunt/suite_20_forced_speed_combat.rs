@@ -330,7 +330,6 @@ fn roshan_grab_and_throw_projects_forced_held_and_airborne_views() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: scripted_modifiers sets unbounded on modifier_bloodseeker_thirst only when delta.move_speed_bp > 0, capping Bloodseeker at 550 when enemies are full HP"]
 fn bloodseeker_thirst_lifts_move_speed_cap_even_at_zero_stacks() {
     let mut demo = SyntheticDemo::new(HERO_BLOODSEEKER, HERO_AXE);
     demo.rad_hero.move_speed = 300;
@@ -424,7 +423,6 @@ fn centaur_horsepower_respects_550_move_speed_cap() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: scripted_modifiers applies only decaying haste for modifier_disperser_movespeed_buff and omits its 40% slow_resist"]
 fn disperser_ally_suppress_buff_applies_forty_percent_slow_resistance() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
     demo.rad_hero.move_speed = 300;

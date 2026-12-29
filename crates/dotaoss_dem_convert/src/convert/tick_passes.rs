@@ -18,11 +18,22 @@ use crate::attack_damage::AttackDamage;
 use crate::derived_stats::Mark;
 use crate::ground_effects::Spot;
 use crate::kit::ChannelInProgress;
-use crate::modifiers::{IllusionOrigin, UnitModifierFlags};
+use crate::modifiers::{IllusionOrigin, LiveModifier, UnitModifierFlags};
 use dotaoss_proto::{
     AbilityView, Angle, CastRates, EffectView, ItemView, MatchClock, ObjectiveKind, OwnPlayerView,
     OwnUnitView, UnitUpgrades,
 };
+
+/// Stable identity of one active `modifier_lich_sinister_gaze` application for latching its
+/// cast-time caster-to-victim distance across ticks.
+fn sinister_gaze_key(modifier: &LiveModifier) -> (u32, i32, i32, u32) {
+    (
+        modifier.parent_handle,
+        modifier.mod_index,
+        modifier.serial_num,
+        modifier.creation_time.to_bits(),
+    )
+}
 
 /// Whether a unit of this kind is told as nobody's, though someone planted it: a ward or a banner
 /// obeys no one.
@@ -178,6 +189,7 @@ pub(super) struct CollectedEntities<'a> {
     visible_handle_set: FxHashMap<u32, EntityId>,
     standing_barracks: [u8; 2],
     power_cogs: Vec<(u32, Vec2)>,
+    tidehunter_anchors: Vec<(u32, Option<u32>, Team, Vec2)>,
     seats: SeatTickState,
 }
 
@@ -735,6 +747,7 @@ impl Converter {
 
         let mut standing_barracks = [0u8; 2];
         let mut power_cogs = Vec::new();
+        let mut tidehunter_anchors = Vec::new();
         for &(ent, (sx, sy), _, _, max_hp) in &candidate_units {
             let Some(layout) = self.layouts.get(&ent.class_id()) else {
                 continue;
@@ -771,6 +784,26 @@ impl Converter {
                     power_cogs.push((cog_owner, source2_to_vec2(sx, sy)));
                 }
             }
+            if npc_name == Some("npc_dota_unit_tidehunter_anchor") {
+                let anchor_owner = owner_hero_body(&self.layouts, env.entities, ent, layout)
+                    .map(|owner| owner.handle().raw())
+                    .or_else(|| {
+                        [layout.owner_npc.as_ref(), layout.owner_entity.as_ref()]
+                            .into_iter()
+                            .flatten()
+                            .find_map(|path| {
+                                ent.handle_at(path)
+                                    .filter(|handle| handle.is_valid())
+                                    .map(Handle::raw)
+                            })
+                    });
+                tidehunter_anchors.push((
+                    ent.handle().raw(),
+                    anchor_owner,
+                    team,
+                    source2_to_vec2(sx, sy),
+                ));
+            }
         }
 
         self.read_dead_seat_kits(env, &courier_by_handle, &visible_handle_set, &mut seats);
@@ -789,6 +822,7 @@ impl Converter {
             visible_handle_set,
             standing_barracks,
             power_cogs,
+            tidehunter_anchors,
             seats,
         }
     }
@@ -1065,6 +1099,7 @@ impl Converter {
         };
 
         self.observe_casters(env, collected);
+        self.observe_sinister_gaze(env, &candidate_units);
         for candidate in candidate_units {
             if built.units.len() >= MAX_VIEW_UNITS {
                 break;
@@ -1137,6 +1172,50 @@ impl Converter {
                     shard: flags.upgrades.shard,
                 },
             );
+        }
+    }
+
+    /// Latches the initial caster-to-victim distance for each active `modifier_lich_sinister_gaze`
+    /// instance when it is first seen and drops entries once the modifier expires or is removed.
+    fn observe_sinister_gaze(
+        &mut self,
+        env: &SnapshotEnv<'_>,
+        candidate_units: &[CandidateUnit<'_>],
+    ) {
+        let now_secs = env.clock.now_secs;
+        let mut active_keys = Vec::new();
+        for &(ent, (sx, sy), _, _, _) in candidate_units {
+            let victim_pos = source2_to_vec2(sx, sy);
+            for modifier in self.modifiers.for_entity(ent.index(), ent.handle().raw()) {
+                if self.modifiers.modifier_name(modifier, env.tables)
+                    != Some("modifier_lich_sinister_gaze")
+                    || !self.modifiers.takes_effect(modifier, now_secs)
+                {
+                    continue;
+                }
+                let key = sinister_gaze_key(modifier);
+                active_keys.push(key);
+                if !self.sinister_gaze_dist.contains_key(&key)
+                    && let Some(caster_raw) = modifier.caster_handle
+                    && let Some(((cx, cy), _)) = projectile_body_position(
+                        env.entities,
+                        &self.layouts,
+                        Handle::from_raw(caster_raw),
+                    )
+                {
+                    let lich_pos = source2_to_vec2(cx, cy);
+                    let dist = dotaoss_core::isqrt64(victim_pos.distance_squared(lich_pos)) >> 16;
+                    if let Ok(dist) = i32::try_from(dist) {
+                        self.sinister_gaze_dist.insert(key, dist);
+                    }
+                }
+            }
+        }
+        if active_keys.is_empty() {
+            self.sinister_gaze_dist.clear();
+        } else {
+            self.sinister_gaze_dist
+                .retain(|key, _| active_keys.contains(key));
         }
     }
 
@@ -2882,6 +2961,56 @@ impl Converter {
                                     source2_to_vec2(x, y),
                                 )
                             }),
+                    anchor_dragging: name == "modifier_tidehunter_dead_in_the_water" && {
+                        // Allow a small boundary tolerance because dragging clamps the anchor onto
+                        // the chain radius (350u) at the end of each tick.
+                        let chain = rules::units(
+                            dotaoss_core::heroes::tidehunter::data::TIDEHUNTER_DEAD_IN_THE_WATER_V
+                                .chain_length
+                                .first()
+                                .int(),
+                        ) - Fixed::from_ratio(1, 2);
+                        let (at, _) = stance;
+                        let anchor = modifier
+                            .custom_entity_handle
+                            .and_then(|custom| {
+                                collected
+                                    .tidehunter_anchors
+                                    .iter()
+                                    .find(|&&(handle, _, _, _)| handle == custom)
+                            })
+                            .or_else(|| {
+                                let caster = modifier.caster_handle?;
+                                collected
+                                    .tidehunter_anchors
+                                    .iter()
+                                    .filter(|&&(_, owner, anchor_team, _)| {
+                                        anchor_team != team && owner == Some(caster)
+                                    })
+                                    .min_by_key(|&&(_, _, _, anchor_pos)| {
+                                        at.distance_squared(anchor_pos)
+                                    })
+                            })
+                            .or_else(|| {
+                                collected
+                                    .tidehunter_anchors
+                                    .iter()
+                                    .filter(|&&(_, owner, anchor_team, _)| {
+                                        anchor_team != team && owner.is_none()
+                                    })
+                                    .min_by_key(|&&(_, _, _, anchor_pos)| {
+                                        at.distance_squared(anchor_pos)
+                                    })
+                            });
+                        anchor.is_some_and(|&(_, _, _, anchor_pos)| !at.within(anchor_pos, chain))
+                    },
+                    sinister_gaze_dist: (name == "modifier_lich_sinister_gaze")
+                        .then(|| {
+                            self.sinister_gaze_dist
+                                .get(&sinister_gaze_key(modifier))
+                                .copied()
+                        })
+                        .flatten(),
                     caster_ability_rank,
                     caster_team_is_enemy: modifier
                         .caster_handle

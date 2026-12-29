@@ -2,7 +2,7 @@
 //! single-candidate combat-log death validation, Corrosive Weaponry damage cut,
 //! Silver Edge debuff immunity & Super Bloom precedence, Meepo Geomancy Break,
 //! fractional pace slow StatusFlags::SLOWED, illusion Enchanter's Bauble amplification,
-//! upgraded Roshan's Banner pip health, and Primal Beast Trample unslowable.
+//! upgraded Roshan's Banner pip health, and Primal Beast Colossal Trample slow resistance.
 
 use crate::support::{
     AbilitySpec, CLS_CREEP_LANE, DOTA_UM_COMBAT_LOG_BULK_DATA, DeltaEnt, ExtraTick, HERO_ALCHEMIST,
@@ -646,77 +646,94 @@ fn upgraded_roshans_banner_uses_level_scaled_pip_health() {
     );
 }
 
-/// DC-377: `derived_stats/scripted_modifiers.rs` omits Primal Beast's Trample unslowable talent
-/// (`special_bonus_unique_primal_beast_trample_unslowable`), applying enemy movement slows while
-/// Trample is active despite `dotaoss_world/src/game/systems/primal_beast.rs:216` granting
-/// `ModFlags::UNSLOWABLE`.
+/// Live Dota (`dotaoss_scenarios/tests/heroes/primal_beast/stats_colossal.rs`) and
+/// `NPC_DOTA_HERO_PRIMAL_BEAST.talents` confirm that
+/// `special_bonus_unique_primal_beast_trample_unslowable` is a retired talent absent from Primal
+/// Beast's talent tree; Trample is not unslowable, and the real L25R talent
+/// `special_bonus_unique_primal_beast_colossal_trample` doubles Colossal slow resistance during
+/// Trample instead.
 #[test]
-#[ignore = "pv3 RED: DC-377 Primal Beast Trample unslowable talent fails to grant slow immunity"]
-fn primal_beast_trample_unslowable_talent_blocks_enemy_slows() {
-    let mut demo = SyntheticDemo::new(HERO_PRIMAL_BEAST, HERO_SNIPER);
-    demo.rad_hero.move_speed = 305;
-    let rad_h = Handle::new(demo.rad_hero.idx, 1).raw();
-    let dire_h = Handle::new(demo.dire_hero.idx, 1).raw();
+fn primal_beast_trample_retired_unslowable_talent_inactive_while_colossal_trample_doubles_slow_resist()
+ {
+    let run = |talent_key: &'static str, with_colossal: bool| -> (Fixed, Fixed) {
+        let mut demo = SyntheticDemo::new(HERO_PRIMAL_BEAST, HERO_SNIPER);
+        demo.rad_hero.move_speed = 305;
+        demo.rad_hero.hp = 4000;
+        demo.rad_hero.max_hp = 4000;
+        let rad_h = Handle::new(demo.rad_hero.idx, 1).raw();
+        let dire_h = Handle::new(demo.dire_hero.idx, 1).raw();
 
-    let trample_ab = demo.give_rad_ability(40, "primal_beast_trample", 4);
-    demo.give_rad_hidden_ability(
-        41,
+        let trample_ab = demo.give_rad_ability(40, "primal_beast_trample", 4);
+        if with_colossal {
+            demo.give_rad_hidden_ability(43, "primal_beast_colossal", 1);
+        }
+        demo.give_rad_hidden_ability(41, talent_key, 1);
+        let shrapnel_ab = demo.give_dire_ability(42, "sniper_shrapnel", 4);
+
+        let shrapnel_mod = demo.add_modifier_name("modifier_sniper_shrapnel_slow");
+        let trample_mod = demo.add_modifier_name("modifier_primal_beast_trample");
+
+        let mut slow = ModSpec::new(rad_h, 0, shrapnel_mod);
+        slow.ability_level = 4;
+        slow.caster_handle = Some(dire_h);
+        slow.ability_handle = Some(shrapnel_ab);
+        let slow_blob = slow.encode();
+        demo.modifiers.push(slow);
+
+        let mut trample = ModSpec::new(rad_h, 1, trample_mod);
+        trample.ability_level = 4;
+        trample.caster_handle = Some(rad_h);
+        trample.ability_handle = Some(trample_ab);
+        let trample_blob = trample.encode();
+
+        demo.extra_ticks.push(ExtraTick {
+            server_tick: 3002,
+            ops: Vec::new(),
+            msgs: vec![(
+                SVC_UPDATE_STRING_TABLE,
+                update_string_table(
+                    ST_ACTIVE_MODIFIERS,
+                    &[(0, "0", Some(&slow_blob)), (1, "1", Some(&trample_blob))],
+                ),
+            )],
+        });
+
+        let decoded = convert_and_validate(demo.build());
+        let rad_id = EntityId::new(10, 1);
+        let before = decoded.snapshots[0]
+            .units
+            .iter()
+            .find(|u| u.id == rad_id)
+            .expect("Primal Beast tick 0")
+            .move_speed;
+        let after = decoded.snapshots[1]
+            .units
+            .iter()
+            .find(|u| u.id == rad_id)
+            .expect("Primal Beast tick 1")
+            .move_speed;
+        (before, after)
+    };
+
+    // Retired talent key is absent from Primal Beast's talent tree and does not grant slow immunity.
+    let (retired_before, retired_after) = run(
         "special_bonus_unique_primal_beast_trample_unslowable",
-        1,
+        false,
     );
-    let shrapnel_ab = demo.give_dire_ability(42, "sniper_shrapnel", 4);
-
-    let shrapnel_mod = demo.add_modifier_name("modifier_sniper_shrapnel_slow");
-    let trample_mod = demo.add_modifier_name("modifier_primal_beast_trample");
-
-    let mut slow = ModSpec::new(rad_h, 0, shrapnel_mod);
-    slow.ability_level = 4;
-    slow.caster_handle = Some(dire_h);
-    slow.ability_handle = Some(shrapnel_ab);
-    let slow_blob = slow.encode();
-    demo.modifiers.push(slow);
-
-    let mut trample = ModSpec::new(rad_h, 1, trample_mod);
-    trample.ability_level = 4;
-    trample.caster_handle = Some(rad_h);
-    trample.ability_handle = Some(trample_ab);
-    let trample_blob = trample.encode();
-
-    // Tick 3002: Primal Beast activates Trample while standing in Sniper's Shrapnel slow.
-    demo.extra_ticks.push(ExtraTick {
-        server_tick: 3002,
-        ops: Vec::new(),
-        msgs: vec![(
-            SVC_UPDATE_STRING_TABLE,
-            update_string_table(
-                ST_ACTIVE_MODIFIERS,
-                &[(0, "0", Some(&slow_blob)), (1, "1", Some(&trample_blob))],
-            ),
-        )],
-    });
-
-    let decoded = convert_and_validate(demo.build());
-    let rad_id = EntityId::new(10, 1);
-
-    let slowed = decoded.snapshots[0]
-        .units
-        .iter()
-        .find(|u| u.id == rad_id)
-        .expect("Primal Beast tick 0");
     assert!(
-        slowed.move_speed < Fixed::from_int(305),
-        "sanity: without Trample, Shrapnel must slow Primal Beast below 305 MS (got {})",
-        slowed.move_speed
+        retired_before < Fixed::from_int(305),
+        "sanity: Shrapnel slows Primal Beast below 305 MS (got {retired_before})"
+    );
+    assert_eq!(
+        retired_after, retired_before,
+        "retired trample_unslowable talent is not in Primal Beast's talent tree and leaves Trample slowed"
     );
 
-    let trampling = decoded.snapshots[1]
-        .units
-        .iter()
-        .find(|u| u.id == rad_id)
-        .expect("Primal Beast tick 1");
-    assert_eq!(
-        trampling.move_speed,
-        Fixed::from_int(305),
-        "Trample with special_bonus_unique_primal_beast_trample_unslowable must block Shrapnel slow and preserve 305 MS"
+    // Real L25R Colossal Trample doubles Colossal's slow resistance during Trample.
+    let (colossal_before, colossal_after) =
+        run("special_bonus_unique_primal_beast_colossal_trample", true);
+    assert!(
+        colossal_after > colossal_before && colossal_after < Fixed::from_int(305),
+        "real L25R colossal_trample talent must double Colossal slow resistance during Trample (before={colossal_before}, after={colossal_after})"
     );
 }

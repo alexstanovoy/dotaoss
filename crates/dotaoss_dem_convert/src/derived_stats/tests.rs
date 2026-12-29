@@ -1247,12 +1247,26 @@ fn bull_rush_hastens_by_what_its_intrinsic_modifier_tells_in_all() {
         ..StatModifier::default()
     };
     let one = rush("modifier_spirit_breaker_bull_rush", None);
+    let idle = rush("modifier_spirit_breaker_bull_rush_intrinsic", Some(0));
     let all = rush("modifier_spirit_breaker_bull_rush_intrinsic", Some(600));
+    let fast = rush("modifier_spirit_breaker_bull_rush_intrinsic", Some(10_000));
     let speed = |modifiers: &[StatModifier<'_>]| {
         compute_derived_stats(stat_inputs(HeroId::AXE.into()), modifiers).move_speed
     };
     assert_eq!(speed(&[one, one]), Fixed::from_int(325));
     assert_eq!(speed(&[all, one, one]), Fixed::from_int(325).scale_pct(106));
+
+    // Idle Bull Rush intrinsic (0% bonus) must not lift the 550 MS cap; active Bull Rush does.
+    let mut boosted = stat_inputs(HeroId::AXE.into());
+    boosted.base_ms_s2 = 600;
+    assert_eq!(
+        compute_derived_stats(boosted, &[idle]).move_speed,
+        Fixed::from_int(550)
+    );
+    assert_eq!(
+        compute_derived_stats(stat_inputs(HeroId::AXE.into()), &[fast]).move_speed,
+        Fixed::from_int(650)
+    );
 }
 
 #[test]

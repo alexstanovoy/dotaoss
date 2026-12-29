@@ -628,7 +628,6 @@ fn slark_shadow_dance_passive_regen_suppressed_under_break() {
 }
 
 #[test]
-#[ignore = "pv3 RED: derived_stats omits modifier_tidehunter_dead_in_the_water anchor drag 100 MS cap when dragging npc_dota_unit_tidehunter_anchor beyond 350 units"]
 fn tidehunter_dead_in_the_water_anchor_drag_caps_move_speed_at_100() {
     let mut demo = SyntheticDemo::new(HERO_AXE, HERO_TIDEHUNTER);
     demo.rad_hero.move_speed = 315;
@@ -674,6 +673,163 @@ fn tidehunter_dead_in_the_water_anchor_drag_caps_move_speed_at_100() {
         axe.move_speed,
         Fixed::from_int(100),
         "dragging Dead in the Water anchor beyond 350u must clamp victim move_speed to 100"
+    );
+}
+
+#[test]
+fn tidehunter_dead_in_the_water_respects_debuff_immunity() {
+    let mut demo = SyntheticDemo::new(HERO_AXE, HERO_TIDEHUNTER);
+    demo.rad_hero.move_speed = 315;
+    demo.rad_hero.pos = (400.0, 0.0);
+    demo.rad_hero.state64 = S2_DEBUFF_IMMUNE;
+    demo.dire_hero.pos = (800.0, 0.0);
+
+    let anchor_uname = demo.add_unit_name("npc_dota_unit_tidehunter_anchor");
+    let mut anchor = NpcSpec::new(25, CLS_SUMMON, TEAM_DIRE, (0.0, 0.0));
+    anchor.hp = 4;
+    anchor.max_hp = 4;
+    anchor.owner_handle = Handle::new(11, 1).raw();
+    anchor.unit_name_idx = Some(anchor_uname);
+    demo.npcs.push(anchor);
+
+    let rad_h = Handle::new(10, 1).raw();
+    let dire_h = Handle::new(11, 1).raw();
+    let mod_id = demo.add_modifier_name("modifier_tidehunter_dead_in_the_water");
+    let mut leash = ModSpec::new(rad_h, 1, mod_id);
+    leash.creation_time = 99.0;
+    leash.duration = 10.0;
+    leash.caster_handle = Some(dire_h);
+    demo.modifiers.push(leash);
+
+    let decoded = convert_and_validate(demo.build());
+    let axe = decoded
+        .snapshots
+        .last()
+        .expect("snapshot")
+        .units
+        .iter()
+        .find(|u| u.team == Team::Radiant && u.kind == UnitKind::Hero)
+        .expect("sanity: radiant Axe present");
+    assert_eq!(
+        axe.move_speed,
+        Fixed::from_int(315),
+        "debuff-immune Axe 400u from Tidehunter's anchor must stay at 315 MS, not 100 MS"
+    );
+}
+
+#[test]
+fn tidehunter_dead_in_the_water_drag_boundary_and_caster_anchor_matching() {
+    // 1. Boundary: 349u is uncapped (315 MS); 350u (end-of-tick clamped tether boundary) and 400u
+    // are both capped at 100 MS.
+    let speed_at_distance = |dist_x: f32| -> Fixed {
+        let mut demo = SyntheticDemo::new(HERO_AXE, HERO_TIDEHUNTER);
+        demo.rad_hero.move_speed = 315;
+        demo.rad_hero.pos = (dist_x, 0.0);
+        demo.dire_hero.pos = (800.0, 0.0);
+
+        let dire_h = Handle::new(11, 1).raw();
+        let anchor_uname = demo.add_unit_name("npc_dota_unit_tidehunter_anchor");
+        let mut anchor = NpcSpec::new(25, CLS_SUMMON, TEAM_DIRE, (0.0, 0.0));
+        anchor.hp = 4;
+        anchor.max_hp = 4;
+        anchor.owner_handle = dire_h;
+        anchor.unit_name_idx = Some(anchor_uname);
+        demo.npcs.push(anchor);
+
+        let rad_h = Handle::new(10, 1).raw();
+        let mod_id = demo.add_modifier_name("modifier_tidehunter_dead_in_the_water");
+        let mut leash = ModSpec::new(rad_h, 1, mod_id);
+        leash.creation_time = 99.0;
+        leash.duration = 10.0;
+        leash.caster_handle = Some(dire_h);
+        demo.modifiers.push(leash);
+
+        convert_and_validate(demo.build())
+            .snapshots
+            .last()
+            .expect("snapshot")
+            .units
+            .iter()
+            .find(|u| u.team == Team::Radiant && u.kind == UnitKind::Hero)
+            .expect("radiant Axe")
+            .move_speed
+    };
+
+    assert_eq!(
+        speed_at_distance(349.0),
+        Fixed::from_int(315),
+        "349u from anchor is inside the 350u tether and must stay uncapped at 315 MS"
+    );
+    assert_eq!(
+        speed_at_distance(350.0),
+        Fixed::from_int(100),
+        "350u clamped tether boundary must trigger the 100 MS drag cap"
+    );
+    assert_eq!(
+        speed_at_distance(400.0),
+        Fixed::from_int(100),
+        "400u beyond tether must trigger the 100 MS drag cap"
+    );
+
+    // 2. Owner matching: Tidehunter owns a far anchor (400u) while a second Dire caster owns a
+    // close anchor (50u). Each leash must read its own caster's anchor rather than the nearest.
+    let speed_with_caster = |leashed_by_tide: bool| -> Fixed {
+        let mut demo = SyntheticDemo::new(HERO_AXE, HERO_TIDEHUNTER);
+        demo.rad_hero.move_speed = 315;
+        demo.rad_hero.pos = (400.0, 0.0);
+        demo.dire_hero.pos = (800.0, 0.0);
+
+        let rubick_cls = demo.register_hero_class(HERO_RUBICK);
+        let mut rubick = HeroSpec::new(12, rubick_cls, TEAM_DIRE, 6);
+        rubick.pos = (850.0, 0.0);
+        demo.extra_heroes.push(rubick);
+
+        let rad_h = Handle::new(10, 1).raw();
+        let tide_h = Handle::new(11, 1).raw();
+        let rubick_h = Handle::new(12, 1).raw();
+        let anchor_uname = demo.add_unit_name("npc_dota_unit_tidehunter_anchor");
+
+        let mut tide_anchor = NpcSpec::new(25, CLS_SUMMON, TEAM_DIRE, (0.0, 0.0));
+        tide_anchor.hp = 4;
+        tide_anchor.max_hp = 4;
+        tide_anchor.owner_handle = tide_h;
+        tide_anchor.unit_name_idx = Some(anchor_uname);
+        demo.npcs.push(tide_anchor);
+
+        let mut rubick_anchor = NpcSpec::new(26, CLS_SUMMON, TEAM_DIRE, (350.0, 0.0));
+        rubick_anchor.hp = 4;
+        rubick_anchor.max_hp = 4;
+        rubick_anchor.owner_handle = rubick_h;
+        rubick_anchor.unit_name_idx = Some(anchor_uname);
+        demo.npcs.push(rubick_anchor);
+
+        let mod_id = demo.add_modifier_name("modifier_tidehunter_dead_in_the_water");
+        let mut leash = ModSpec::new(rad_h, 1, mod_id);
+        leash.creation_time = 99.0;
+        leash.duration = 10.0;
+        leash.caster_handle = Some(if leashed_by_tide { tide_h } else { rubick_h });
+        demo.modifiers.push(leash);
+
+        convert_and_validate(demo.build())
+            .snapshots
+            .last()
+            .expect("snapshot")
+            .units
+            .iter()
+            .find(|u| u.team == Team::Radiant && u.kind == UnitKind::Hero)
+            .expect("radiant Axe")
+            .move_speed
+    };
+
+    assert_eq!(
+        speed_with_caster(true),
+        Fixed::from_int(100),
+        "Tidehunter's leash must read Tidehunter's own anchor at 400u despite Rubick's closer anchor at 50u"
+    );
+    assert_eq!(
+        speed_with_caster(false),
+        Fixed::from_int(315),
+        "Rubick's leash must read Rubick's own anchor at 50u and stay uncapped at 315 MS"
     );
 }
 

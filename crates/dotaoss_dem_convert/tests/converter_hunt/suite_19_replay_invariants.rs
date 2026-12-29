@@ -19,7 +19,6 @@ use dotaoss_proto::{
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: derived_stats omits Helm of the Dominator (+4) and Helm of the Overlord (+7) creep_bonus_armor for modifier_dominated"]
 fn helm_of_the_dominator_and_overlord_add_creep_bonus_armor() {
     let mut demo = SyntheticDemo::new(HERO_SVEN, HERO_AXE);
     let dom_item = demo.give_rad_item(30, 0, "item_helm_of_the_dominator");

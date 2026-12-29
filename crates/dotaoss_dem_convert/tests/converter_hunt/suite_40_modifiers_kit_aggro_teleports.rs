@@ -130,7 +130,6 @@ fn allied_oracle_fates_edict_is_held_off_by_debuff_immunity() {
 /// `derived_stats/scripted_modifiers.rs:1254` shares the `"modifier_centaur_stampede"` arm for
 /// `"modifier_rune_haste"` and sets `self.unslowable = true`, completely ignoring enemy slows.
 #[test]
-#[ignore = "pv3 RED: scripted_modifiers sets unslowable=true on modifier_rune_haste, ignoring enemy percentage slows above the 550 MS haste floor on unbounded-speed heroes"]
 fn haste_rune_does_not_block_slows_above_haste_floor_on_unbounded_hero() {
     let build_ms = |with_enemy_slow: bool| {
         let mut demo = SyntheticDemo::new(HERO_BLOODSEEKER, HERO_VENOMANCER);

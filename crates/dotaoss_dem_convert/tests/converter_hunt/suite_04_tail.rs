@@ -109,7 +109,6 @@ fn bex_cosmic_horror_shared_armor_and_magic_resist() {
 /// DC-038: Live Source 2 applies `modifier_bex_eldritch_grasp` (not `modifier_bex_eldritch_grasp_latch`)
 /// on enemy victims of Eldritch Grasp, so the converter drops the entire 25..40% move-speed slow.
 #[test]
-#[ignore = "pv3 RED: enemy modifier_bex_eldritch_grasp omits Eldritch Grasp move speed slow"]
 fn bex_eldritch_grasp_enemy_debuff_applies_slow() {
     let mut demo = SyntheticDemo::new(HERO_BEX, HERO_ANTIMAGE);
     demo.dire_hero.move_speed = 310;

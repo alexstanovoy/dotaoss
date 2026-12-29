@@ -139,7 +139,6 @@ fn void_spirit_dissimilate_hides_body_and_redacts_enemy_sight() {
 /// `speed = dist * destination% / channel_duration` (e.g. `500 * 46% / 2.0s = 115 MS` at
 /// rank 4), overriding base speed and Haste. The converter leaves the victim at `315` / `550 MS`.
 #[test]
-#[ignore = "pv3 RED: derived_stats omits modifier_lich_sinister_gaze forced hypnotic walk speed override"]
 fn lich_sinister_gaze_forces_hypnotic_walk_speed_over_haste() {
     let mut demo = SyntheticDemo::new(HERO_AXE, HERO_LICH);
     demo.rad_hero.pos = (0.0, 0.0);
@@ -173,11 +172,136 @@ fn lich_sinister_gaze_forces_hypnotic_walk_speed_over_haste() {
             .any(|e| e.id == EffectId::LICH_SINISTER_GAZE && e.caster == Some(lich.id)),
         "sanity: LICH_SINISTER_GAZE must be active on Axe with Lich as caster"
     );
-    assert!(
-        axe.move_speed <= Fixed::from_int(130),
-        "rank-4 Sinister Gaze at 500u must force hypnotic walk speed (~115 MS) even over Haste, got {}",
+    assert_eq!(
+        axe.move_speed,
+        Fixed::from_int(125),
+        "rank-4 Sinister Gaze at 500u must force exact hypnotic walk speed (500 * 50% / 2.0s = 125 MS) even over Haste, got {}",
         axe.move_speed
     );
+}
+
+#[test]
+fn lich_sinister_gaze_latches_initial_pull_speed_across_ticks_and_status_resist() {
+    let move_axe = |x: f32| -> DeltaEnt {
+        let (cx, cy, vx, vy) = s2_pos(x, 0.0);
+        DeltaEnt::Update(
+            10,
+            vec![
+                (&[0, 0], Val::U32(cx)),
+                (&[0, 1], Val::U32(cy)),
+                (&[0, 2], Val::F32(vx)),
+                (&[0, 3], Val::F32(vy)),
+            ],
+        )
+    };
+
+    // Rank 4 Sinister Gaze cast from 400u (destination = 50%, duration = 2.0s -> 100 MS exact).
+    // Pull speed must stay fixed at 100 MS even as Axe walks closer (360u, 280u, 210u) and wears Haste.
+    let mut demo = SyntheticDemo::new(HERO_AXE, HERO_LICH);
+    demo.rad_hero.pos = (0.0, 0.0);
+    demo.dire_hero.pos = (400.0, 0.0);
+    let rad_h = Handle::new(demo.rad_hero.idx, 1).raw();
+    let dire_h = Handle::new(demo.dire_hero.idx, 1).raw();
+    let gaze_ab = demo.give_dire_ability(30, "lich_sinister_gaze", 4);
+    let gaze_name = demo.add_modifier_name("modifier_lich_sinister_gaze");
+    let haste_name = demo.add_modifier_name("modifier_rune_haste");
+
+    let mut gm = ModSpec::new(rad_h, 0, gaze_name);
+    gm.caster_handle = Some(dire_h);
+    gm.ability_handle = Some(gaze_ab);
+    gm.ability_level = 4;
+    gm.creation_time = 100.0;
+    gm.duration = 2.0;
+    demo.modifiers.push(gm);
+
+    let mut hm = ModSpec::new(rad_h, 1, haste_name);
+    hm.caster_handle = Some(rad_h);
+    demo.modifiers.push(hm);
+
+    // +0.4s (360u), +1.2s (280u), +1.9s (210u) from base_server_tick 3000 (100.0s).
+    for (server_tick, axe_x) in [(3012, 40.0), (3036, 120.0), (3057, 190.0)] {
+        demo.extra_ticks.push(ExtraTick {
+            server_tick,
+            ops: vec![move_axe(axe_x)],
+            msgs: Vec::new(),
+        });
+    }
+
+    let decoded = convert_and_validate(demo.build());
+    assert!(
+        decoded.snapshots.len() >= 4,
+        "sanity: expected at least 4 snapshots at 0.0s, 0.4s, 1.2s, and 1.9s, got {}",
+        decoded.snapshots.len()
+    );
+    for ((label, expected_dist), snap) in [
+        ("0.0s (400u)", 400),
+        ("0.4s (360u)", 360),
+        ("1.2s (280u)", 280),
+        ("1.9s (210u)", 210),
+    ]
+    .into_iter()
+    .zip(&decoded.snapshots[..4])
+    {
+        let axe = find_hero(snap, Team::Radiant);
+        let lich = find_hero(snap, Team::Dire);
+        assert_eq!(
+            lich.pos.x - axe.pos.x,
+            Fixed::from_int(expected_dist),
+            "sanity: Lich-to-Axe distance at {label} must equal {expected_dist}u, got {}",
+            lich.pos.x - axe.pos.x
+        );
+        assert_eq!(
+            axe.move_speed,
+            Fixed::from_int(100),
+            "Sinister Gaze cast from 400u must hold exact 100 MS at {label}, got {}",
+            axe.move_speed
+        );
+    }
+
+    // Status Resistance shortening duration to 1.0s doubles pull speed (400 * 50% / 1.0s = 200 MS)
+    // and likewise remains latched as Axe walks toward Lich.
+    let mut sr_demo = SyntheticDemo::new(HERO_AXE, HERO_LICH);
+    sr_demo.rad_hero.pos = (0.0, 0.0);
+    sr_demo.dire_hero.pos = (400.0, 0.0);
+    let rad_h = Handle::new(sr_demo.rad_hero.idx, 1).raw();
+    let dire_h = Handle::new(sr_demo.dire_hero.idx, 1).raw();
+    let gaze_ab = sr_demo.give_dire_ability(30, "lich_sinister_gaze", 4);
+    let gaze_name = sr_demo.add_modifier_name("modifier_lich_sinister_gaze");
+
+    let mut gm = ModSpec::new(rad_h, 0, gaze_name);
+    gm.caster_handle = Some(dire_h);
+    gm.ability_handle = Some(gaze_ab);
+    gm.ability_level = 4;
+    gm.creation_time = 100.0;
+    gm.duration = 1.0;
+    sr_demo.modifiers.push(gm);
+    sr_demo.extra_ticks.push(ExtraTick {
+        server_tick: 3015,
+        ops: vec![move_axe(100.0)],
+        msgs: Vec::new(),
+    });
+
+    let sr_decoded = convert_and_validate(sr_demo.build());
+    assert!(sr_decoded.snapshots.len() >= 2);
+    for ((label, expected_dist), snap) in [("0.0s (400u)", 400), ("0.5s (300u)", 300)]
+        .into_iter()
+        .zip(&sr_decoded.snapshots[..2])
+    {
+        let axe = find_hero(snap, Team::Radiant);
+        let lich = find_hero(snap, Team::Dire);
+        assert_eq!(
+            lich.pos.x - axe.pos.x,
+            Fixed::from_int(expected_dist),
+            "sanity: SR Lich-to-Axe distance at {label} must equal {expected_dist}u, got {}",
+            lich.pos.x - axe.pos.x
+        );
+        assert_eq!(
+            axe.move_speed,
+            Fixed::from_int(200),
+            "Status-Resistance-shortened 1.0s Sinister Gaze must hold exact 200 MS at {label}, got {}",
+            axe.move_speed
+        );
+    }
 }
 
 /// DC-311: `ActiveStats::add_buff` (`derived_stats.rs:370`) computes fading item slows via

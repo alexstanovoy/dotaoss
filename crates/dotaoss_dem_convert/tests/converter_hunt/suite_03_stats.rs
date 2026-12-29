@@ -276,7 +276,6 @@ fn ceremonial_robe_aura_dormant_curio_potency_scales_resistance_debuffs() {
 /// `DC-030`: Storm Spirit's Aghanim's Shard active (`modifier_storm_spirit_electric_rave`) grants
 /// `+40` attack speed while stacks remain, which `dotaoss_dem_convert` completely omits.
 #[test]
-#[ignore = "pv3 RED: Storm Spirit Electric Rave Shard attack speed bonus missing in derived_stats"]
 fn storm_spirit_electric_rave_adds_shard_attack_speed_bonus() {
     let run = |with_rave: bool| -> Fixed {
         let mut demo = SyntheticDemo::new(HERO_STORM_SPIRIT, HERO_ANTIMAGE);
@@ -320,7 +319,6 @@ fn storm_spirit_electric_rave_adds_shard_attack_speed_bonus() {
 /// (`modifier_legion_commander_moment_of_courage_lifesteal`) grants `+1000` attack speed
 /// (clamped to `700`), which `dotaoss_dem_convert` completely omits.
 #[test]
-#[ignore = "pv3 RED: Legion Commander Moment of Courage lifesteal +1000 AS missing in derived_stats"]
 fn legion_commander_moment_of_courage_lifesteal_grants_bonus_attack_speed() {
     let mut demo = SyntheticDemo::new(HERO_LEGION_COMMANDER, HERO_ANTIMAGE);
     demo.rad_hero.agility = 25.0;

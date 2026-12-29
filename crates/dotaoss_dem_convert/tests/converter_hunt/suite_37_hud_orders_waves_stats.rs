@@ -342,7 +342,6 @@ fn early_wave_creep_spawned_on_two_tick_hltv_step_receives_creep_haste() {
 /// `derived_stats` omits this slow resistance completely, applying 100% of enemy slows instead
 /// of resisting 70% at rank 1.
 #[test]
-#[ignore = "pv3 RED: derived_stats omits +70/75/80% slow resistance from modifier_largo_song_speed_burst_slowres"]
 fn largo_double_time_slowres_reduces_enemy_movement_slow() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_ANTIMAGE);
     let rad_h = Handle::new(10, 1).raw();
@@ -410,7 +409,6 @@ fn largo_double_time_slowres_reduces_enemy_movement_slow() {
 /// wearing `EffectId::WARLOCK_GOLEM_IMMOLATION` (`modifier_warlock_golem_permanent_immolation`).
 /// `derived_stats` omits this slow resistance, leaving Warlock Golems taking 100% of enemy slows.
 #[test]
-#[ignore = "pv3 RED: derived_stats omits +60% slow resistance from modifier_warlock_golem_permanent_immolation"]
 fn warlock_golem_permanent_immolation_grants_60_pct_slow_resistance() {
     let mut demo = SyntheticDemo::new(HERO_WARLOCK, HERO_CRYSTAL_MAIDEN);
     let golem_cls = demo.register_npc_class("CDOTA_BaseNPC_Warlock_Golem");

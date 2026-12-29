@@ -2181,6 +2181,9 @@ struct Converter {
     /// What was found out this tick of the casters that are no seat's own hero: summons, creeps,
     /// towers and second bodies, each of which lays its modifiers on many.
     other_casters: RefCell<FxHashMap<u32, Option<CasterFacts>>>,
+    /// Latched cast-time caster-to-victim distance (whole units) per active Sinister Gaze
+    /// modifier instance so pull speed stays constant while the victim walks toward Lich.
+    sinister_gaze_dist: BTreeMap<(u32, i32, i32, u32), i32>,
     // Follows each Invoker's orbs until the numbered Scepter option it chose shows (the replay has
     // no order for it): see `upgrade_choice`.
     scepter_choices: FxHashMap<SlotId, ScepterChoiceWatch>,
@@ -2338,6 +2341,7 @@ impl Converter {
             prev_talents: FxHashMap::default(),
             caster_facts: FxHashMap::default(),
             other_casters: RefCell::default(),
+            sinister_gaze_dist: BTreeMap::new(),
             scepter_choices: FxHashMap::default(),
             prev_ability_layout: FxHashMap::default(),
             kit_history: KitHistory::default(),
