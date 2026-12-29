@@ -448,7 +448,6 @@ const	crates/dotaoss_core/src/heroes/slark/numbers.rs	SHADOW_DANCE_ACTIVATION_DE
 const	crates/dotaoss_core/src/heroes/slark/numbers.rs	SHADOW_DANCE_NEUTRAL_DISABLE_TICKS
 const	crates/dotaoss_core/src/heroes/snapfire/definition.rs	EFFECTS
 const	crates/dotaoss_core/src/heroes/snapfire/definition.rs	MORTIMER_KISSES
-const	crates/dotaoss_core/src/heroes/snapfire/definition.rs	SCATTERBLAST
 const	crates/dotaoss_core/src/heroes/snapfire/mod.rs	COOKIE_GLOB_TRAVEL_MS
 const	crates/dotaoss_core/src/heroes/snapfire/mod.rs	MAX_SHRED_STACKS
 const	crates/dotaoss_core/src/heroes/snapfire/mod.rs	SCATTERBLAST_KNOCKBACK

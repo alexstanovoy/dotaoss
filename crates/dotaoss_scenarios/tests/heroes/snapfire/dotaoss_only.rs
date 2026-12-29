@@ -24,7 +24,6 @@ fn told_rows(
 }
 
 #[test]
-#[ignore = "pv3 RED: Lil' Shredder's buff is told without the shots that are left in it (live: count 5; dotaoss: none)"]
 fn lil_shredder_counts_the_shots_it_has_left() {
     // Live, `modifier_snapfire_lil_shredder_buff` as it is cast: GetStackCount 5, GetDuration
     // 6.0. dotaoss tells the length and no count.
@@ -68,7 +67,6 @@ fn firesnap_cookie_hop_is_told_as_a_flight() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Scatterblast and Firesnap Cookie told reach omit KV range / Aether Lens bonus (live Scatterblast=800 bare/1000 Aether, Cookie=850 Aether; dotaoss Scatterblast=Some(0), Cookie=Some(650))"]
 fn scatterblast_and_cookie_tell_their_cast_range() {
     // Live Dota 7029: Scatterblast GetEffectiveCastRange is 800 bare (1000 with Aether Lens),
     // Firesnap Cookie is 650 bare (850 with Aether Lens).
@@ -132,7 +130,6 @@ fn spit_out_victim_flight_is_told_as_forced_motion() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Mortimer Kisses magma globs are not projected in WorldView.projectiles during flight and emit no EventKind::Landed on impact (dotaoss: 0 projectiles, 0 Landed events, while magma GroundZoneView spawns)"]
 fn snapfire_mortimer_kisses_projects_in_flight_globs_and_tells_landed_impact() {
     use dotaoss_proto::{EventKind, Inflictor, Team};
     use dotaoss_scenarios::helpers::fountain;

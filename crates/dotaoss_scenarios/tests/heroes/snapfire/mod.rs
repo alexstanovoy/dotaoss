@@ -1499,7 +1499,6 @@ fn snapfire_mortimer_kisses_kaya_backpack_mid_channel() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Mortimer Kisses retargeting turns at 75 deg/s in live Dota 7029 (east=271, west=0 at 1.5s), whereas dotaoss snaps aim 180 deg instantly (SOFT east=271, west=234)"]
 fn snapfire_mortimer_kisses_retarget_turns_at_75_deg_per_sec() {
     // KV (`snapfire_mortimer_kisses`): `turn_rate = 75` deg/s while channeling (turning 180 deg takes
     // ~2.4s). Aiming east (+900) and immediately retargeting 180 deg west (-900) must NOT land
@@ -1529,7 +1528,6 @@ fn snapfire_mortimer_kisses_retarget_turns_at_75_deg_per_sec() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Scatterblast applies modifier_snapfire_scatterblast_slow dormant under BKB in live Dota 7029 (has_effect=true, move_speed=315), whereas dotaoss skips applying it entirely (SOFT has_effect=false)"]
 fn snapfire_scatterblast_applies_dormant_slow_through_bkb() {
     // Control: non-BKB target takes full Scatterblast slow; BKB target blocks slow while immune
     // yet test whether live 7029 applies `modifier_snapfire_scatterblast_slow` dormant under BKB.

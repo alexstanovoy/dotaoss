@@ -98,6 +98,7 @@ pub struct MagmaGlob {
     pub move_slow_pct: i16,
     pub passenger: Option<Entity>,
     pub from_spit: bool,
+    pub missile: Option<Entity>,
 }
 
 /// Active Mortimer Kisses channeled barrage state.
@@ -106,6 +107,8 @@ pub struct MortimerChannel {
     pub caster: Entity,
     pub team: Team,
     pub target_pos: Vec2,
+    pub desired_pos: Option<Vec2>,
+    pub turn_step_brads: u16,
     pub level: u8,
     pub globs_left: u8,
     pub period: Period,

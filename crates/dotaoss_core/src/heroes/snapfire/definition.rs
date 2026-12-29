@@ -10,7 +10,7 @@ pub const SCATTERBLAST: AbilityDef = ability_from_data(
         AbilityId::SCATTERBLAST,
         &data::SNAPFIRE_SCATTERBLAST,
     )
-    .with_range(0);
+    .with_behavior_flags(crate::Behavior::OVERSHOOT);
 pub const FIRESNAP_COOKIE: AbilityDef = ability_from_data(
     AbilityId::FIRESNAP_COOKIE,
     &data::SNAPFIRE_FIRESNAP_COOKIE,
@@ -76,8 +76,8 @@ const EFFECTS: &[EffectDef] = &[
     EffectDef {
     dispellable: true,
     ..buff(EffectId::SNAPFIRE_LIL_SHREDDER_BUFF.0, "modifier_snapfire_lil_shredder_buff", crate::EffectPolicy {
-    stack: crate::StackPolicy::Replace,
-    count: crate::Count::None,
+    stack: crate::StackPolicy::Multiple,
+    count: crate::Count::Rows,
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,

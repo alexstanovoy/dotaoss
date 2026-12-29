@@ -469,7 +469,6 @@ fn force_staff_cancels_pangolier_shield_crash_impact() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Force Staff does not interrupt Snapfire Firesnap Cookie hop or fire its impact at the interrupted spot (live 7029: drops Z immediately, pushes 600u, deals Cookie impact at interrupt spot and 0 at far destination)"]
 fn force_staff_interrupts_firesnap_cookie_and_triggers_impact_at_interrupt_spot() {
     let (mut s, [snapfire, lion, mid_dummy, far_dummy]) = TestServer::arena([
         Seat::rad(HeroId::SNAPFIRE)

@@ -9,7 +9,7 @@ use dotaoss_core::heroes::snapfire::{
 };
 use dotaoss_core::{
     Laying, ModFlags, ModifierKind as Mk, PeriodicStats, clamp_to_map, facing_towards, isqrt64,
-    move_towards, percent_to_bp, point_ahead, rules, ticks_of_ms,
+    move_towards, percent_to_bp, point_ahead, rules, ticks_of_ms, turn_towards,
 };
 use dotaoss_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, UnitKind,
@@ -19,10 +19,10 @@ use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::systems::cadence::period_of;
 use dotaoss_sim::game::systems::snapfire::{LobTravel, MORTIMER_KISSES_TRAVEL, SPIT_CREEP_TRAVEL};
 use dotaoss_sim::game::{
-    CastCx, CastOrigin, CastResult, CookieHop, GobbleBelly, GroundZone, LilShredderState,
-    MAX_COOKIE_HOPS, MAX_GOBBLES, MAX_KISSES_CHANNELS, MAX_MAGMA_GLOBS, MAX_SCATTERBLASTS,
-    MAX_SHREDDERS, MagmaGlob, MortimerChannel, RemovalReason, ScatterblastFront, WENT_OFF, World,
-    push_bounded, retain_growing_state, retain_state,
+    CastCx, CastOrigin, CastResult, CookieHop, GobbleBelly, GroundWave, GroundZone,
+    LilShredderState, MAX_COOKIE_HOPS, MAX_GOBBLES, MAX_KISSES_CHANNELS, MAX_MAGMA_GLOBS,
+    MAX_SCATTERBLASTS, MAX_SHREDDERS, MagmaGlob, MortimerChannel, RemovalReason, ScatterblastFront,
+    WENT_OFF, WavePayload, WaveShape, World, push_bounded, retain_growing_state, retain_state,
 };
 
 #[dotaoss_derive::kit(SnapfireKit)]
@@ -134,11 +134,11 @@ impl World {
             let dmg = dmg + self.boomstick_bonus_damage(caster, v, dmg);
             self.magic_hit(caster, Ab::SCATTERBLAST, v, dmg);
 
-            if self.alive(v) && !self.is_debuff_immune(v) {
+            if self.alive(v) {
                 self.slow_with_scatterblast(caster, v, level, point_blank);
                 self.ensure_stats(v);
 
-                if point_blank && talent_kb_ticks > 0 {
+                if !self.is_debuff_immune(v) && point_blank && talent_kb_ticks > 0 {
                     // The closer the harder, and the longer: the speed is the same.
                     let gap = isqrt64(at.distance_squared(from));
                     let (left, whole) = (i64::from(pb_range.raw) - gap, i64::from(pb_range.raw));
@@ -352,13 +352,33 @@ impl World {
             .lv_int(caster, &LIL_SHREDDER_V.extra_targets, level)
             .clamp(0, 8) as u8;
 
+        self.remove_effect(
+            caster,
+            RemovalReason::Replaced,
+            Ef::SNAPFIRE_LIL_SHREDDER_BUFF,
+        );
+        let buff_delta = self
+            .laid_stat(Ef::SNAPFIRE_LIL_SHREDDER_BUFF, caster, level)
+            .delta;
         self.lay_stat_mod(
             caster,
-            self.laid_mod(Ef::SNAPFIRE_LIL_SHREDDER_BUFF, caster, level),
+            Mk::stat_mod_stackable(Ef::SNAPFIRE_LIL_SHREDDER_BUFF, buff_delta, ModFlags::NONE),
             caster,
             Ab::LIL_SHREDDER,
             dur,
         );
+        if attacks > 1 {
+            self.lay_mod(
+                caster,
+                Mk::Counter {
+                    effect: Ef::SNAPFIRE_LIL_SHREDDER_BUFF,
+                    count: u32::from(attacks - 1),
+                },
+                caster,
+                Ab::LIL_SHREDDER,
+                dur,
+            );
+        }
 
         self.snapfire.shredders.retain(|s| s.owner != caster);
         push_bounded(
@@ -400,12 +420,40 @@ impl World {
             st.base_damage + (i64::from(raw_attack_damage) * i64::from(st.damage_pct) / 100) as i32;
         // The last shot still has the range of the buff: `end_spent_lil_shredder` takes it off.
         self.snapfire.shredders[idx].attacks_left -= 1;
+        let left = self.snapfire.shredders[idx].attacks_left;
+        self.sync_lil_shredder_counter(attacker, left);
         Some((
             dmg.max(1),
             st.armor_tenths,
             st.armor_ticks,
             st.extra_targets,
         ))
+    }
+
+    fn sync_lil_shredder_counter(&mut self, owner: Entity, left: u8) {
+        if left >= 2 {
+            if let Some(mods) = self.modifiers.get_mut(owner) {
+                for held in mods.iter_mut() {
+                    if let Mk::Counter {
+                        effect: Ef::SNAPFIRE_LIL_SHREDDER_BUFF,
+                        count,
+                    } = &mut held.kind
+                    {
+                        *count = u32::from(left - 1);
+                    }
+                }
+            }
+        } else if left == 1 {
+            self.remove_modifiers_where(owner, RemovalReason::Consumed, |held| {
+                matches!(
+                    held.kind,
+                    Mk::Counter {
+                        effect: Ef::SNAPFIRE_LIL_SHREDDER_BUFF,
+                        ..
+                    }
+                )
+            });
+        }
     }
 
     /// Fires L20 Lil' Shredder extra-target projectiles, and ends the buff with its last shot.
@@ -592,7 +640,7 @@ impl World {
             from_spit: true,
             ..self.magma_glob(caster, (side, to), self.kisses_rank(caster))
         };
-        self.push_magma_glob(glob);
+        self.push_magma_glob(glob, Some(from));
         WENT_OFF
     }
 
@@ -633,10 +681,18 @@ impl World {
 
         self.show_mortimer_channel(caster, dur_ticks);
 
+        let turn_rate_deg = self
+            .lv_int(caster, &MORTIMER_KISSES_V.turn_rate, level)
+            .max(1);
+        let turn_step_brads = ((i64::from(turn_rate_deg) * 65_536)
+            / (360 * i64::from(rules::TICKS_PER_SECOND)))
+        .clamp(1, i64::from(u16::MAX)) as u16;
         let chan = MortimerChannel {
             caster,
             team: side,
             target_pos: aim,
+            desired_pos: None,
+            turn_step_brads,
             level: level as u8,
             globs_left: count.saturating_sub(1),
             period: period_of(interval),
@@ -734,7 +790,7 @@ impl World {
             ticks_left: travel_ticks,
             ..self.magma_glob(chan.caster, (chan.team, chan.target_pos), level)
         };
-        self.push_magma_glob(glob);
+        self.push_magma_glob(glob, Some(from));
     }
 
     fn kisses_rank(&self, caster: Entity) -> usize {
@@ -776,6 +832,7 @@ impl World {
             move_slow_pct: self.magma_burn_slow(owner, level),
             passenger: None,
             from_spit: false,
+            missile: None,
         }
     }
 
@@ -784,12 +841,50 @@ impl World {
             .max(1)
     }
 
-    fn push_magma_glob(&mut self, glob: MagmaGlob) {
+    fn push_magma_glob(&mut self, mut glob: MagmaGlob, from: Option<Vec2>) {
         if self.snapfire.globs.len() >= MAX_MAGMA_GLOBS {
             let evicted = self.snapfire.globs.remove(0);
+            if let Some(missile) = evicted.missile
+                && self.entities.contains(missile)
+            {
+                self.discard(missile);
+            }
             if let Some(passenger) = evicted.passenger {
                 self.release_gobble_unit(passenger, evicted.target_pos);
             }
+        }
+        if let Some(origin) = from
+            && origin != glob.target_pos
+            && glob.ticks_left > 0
+        {
+            let ability = if glob.from_spit {
+                Ab::SPIT_CREEP
+            } else {
+                Ab::MORTIMER_KISSES
+            };
+            let dist = Fixed {
+                raw: isqrt64((glob.target_pos - origin).length_squared()) as i32,
+            }
+            .to_int();
+            let speed = (i64::from(dist) * i64::from(rules::TICKS_PER_SECOND)
+                / i64::from(glob.ticks_left.max(1)))
+            .max(1) as i32;
+            let mut wave = GroundWave::new(
+                glob.owner,
+                origin,
+                (0, 0),
+                0,
+                speed,
+                WaveShape::TravelOnly,
+                WavePayload::Travel(ability),
+            );
+            wave.destination = Some(glob.target_pos);
+            wave.launch_at = self.tick;
+            glob.missile = Some(self.spawn_ground_wave(
+                facing_towards(origin, glob.target_pos),
+                glob.team,
+                wave,
+            ));
         }
         self.snapfire.globs.push(glob);
     }
@@ -814,9 +909,14 @@ impl World {
 
     fn retarget_mortimer_channels(&mut self) {
         for index in 0..self.snapfire.channels.len() {
-            let (caster, min_r, max_r) = {
+            let (caster, min_r, max_r, turn_step) = {
                 let chan = self.snapfire.channels[index];
-                (chan.caster, chan.min_range, chan.max_range)
+                (
+                    chan.caster,
+                    chan.min_range,
+                    chan.max_range,
+                    chan.turn_step_brads,
+                )
             };
             let Some(from) = self.pos(caster) else {
                 continue;
@@ -837,16 +937,36 @@ impl World {
                 } else {
                     raw_to
                 });
-                self.snapfire.channels[index].target_pos = aim;
-                if aim != from
-                    && let Some(tr) = self.transform.get_mut(caster)
-                {
-                    tr.facing = facing_towards(from, aim);
-                }
+                self.snapfire.channels[index].desired_pos = Some(aim);
                 if let Some(orders) = self.orders.get_mut(caster) {
                     orders.current = dotaoss_sim::game::UnitOrder::Stand;
                 }
                 self.forget_walk(caster);
+            }
+            let Some(goal) = self.snapfire.channels[index].desired_pos else {
+                continue;
+            };
+            if goal == from {
+                self.snapfire.channels[index].target_pos = goal;
+                self.snapfire.channels[index].desired_pos = None;
+                continue;
+            }
+            let current_facing = self.facing_of(caster);
+            let goal_facing = facing_towards(from, goal);
+            let next_facing = turn_towards(current_facing, goal_facing, turn_step);
+            if let Some(tr) = self.transform.get_mut(caster) {
+                tr.facing = next_facing;
+            }
+            if next_facing == goal_facing {
+                self.snapfire.channels[index].target_pos = goal;
+                self.snapfire.channels[index].desired_pos = None;
+            } else {
+                let dist = Fixed {
+                    raw: isqrt64((goal - from).length_squared()) as i32,
+                }
+                .clamp(min_r, max_r);
+                self.snapfire.channels[index].target_pos =
+                    clamp_to_map(point_ahead(from, next_facing, dist));
             }
         }
     }
@@ -866,6 +986,13 @@ impl World {
     fn advance_cookie_hop(&mut self, hop: &mut CookieHop) -> bool {
         if !self.alive(hop.jumper) {
             self.clear_cookie_hop_stun(hop.caster, hop.jumper);
+            return false;
+        }
+        if self.has_forced_motion(hop.jumper) {
+            self.clear_cookie_hop_stun(hop.caster, hop.jumper);
+            if let Some(at) = self.pos(hop.jumper) {
+                self.apply_cookie_impact(hop, at);
+            }
             return false;
         }
         hop.elapsed_ticks = hop.elapsed_ticks.saturating_add(1);
@@ -894,39 +1021,43 @@ impl World {
             if let Some(t) = self.transform.get_mut(hop.jumper) {
                 t.step_to(land_pos);
             }
-            let victims = self.enemy_area_targets(
-                hop.caster,
-                land_pos,
-                dotaoss_sim::game::Radius::aoe(hop.impact_radius),
-                true,
-            );
-            for v in victims {
-                let impact_dmg = hop.impact_damage
-                    + self.boomstick_bonus_damage(hop.caster, v, hop.impact_damage);
-                self.push_late_spell_hit(
-                    hop.origin,
-                    Some(hop.caster),
-                    Ab::FIRESNAP_COOKIE,
-                    v,
-                    impact_dmg,
-                    Dk::Magical,
-                );
-                if self.alive(v) {
-                    self.lay_stat_mod(
-                        v,
-                        Mk::Stunned,
-                        hop.caster,
-                        Ab::FIRESNAP_COOKIE,
-                        hop.stun_ticks,
-                    );
-                }
-            }
-            if hop.shard_glob {
-                self.trigger_cookie_shard_glob(hop, land_pos);
-            }
+            self.apply_cookie_impact(hop, land_pos);
             return false;
         }
         true
+    }
+
+    fn apply_cookie_impact(&mut self, hop: &CookieHop, land_pos: Vec2) {
+        let victims = self.enemy_area_targets(
+            hop.caster,
+            land_pos,
+            dotaoss_sim::game::Radius::aoe(hop.impact_radius),
+            true,
+        );
+        for v in victims {
+            let impact_dmg =
+                hop.impact_damage + self.boomstick_bonus_damage(hop.caster, v, hop.impact_damage);
+            self.push_late_spell_hit(
+                hop.origin,
+                Some(hop.caster),
+                Ab::FIRESNAP_COOKIE,
+                v,
+                impact_dmg,
+                Dk::Magical,
+            );
+            if self.alive(v) {
+                self.lay_stat_mod(
+                    v,
+                    Mk::Stunned,
+                    hop.caster,
+                    Ab::FIRESNAP_COOKIE,
+                    hop.stun_ticks,
+                );
+            }
+        }
+        if hop.shard_glob {
+            self.trigger_cookie_shard_glob(hop, land_pos);
+        }
     }
 
     fn trigger_cookie_shard_glob(&mut self, hop: &CookieHop, land_pos: Vec2) {
@@ -940,7 +1071,7 @@ impl World {
             ticks_left: ticks_of_ms(COOKIE_GLOB_TRAVEL_MS) as u16,
             ..self.magma_glob(hop.caster, (hop.team, land_pos), rank)
         };
-        self.push_magma_glob(glob);
+        self.push_magma_glob(glob, None);
     }
 
     fn tick_snapfire_gobbles(&mut self) {
@@ -1030,6 +1161,18 @@ impl World {
         } else {
             Ab::MORTIMER_KISSES
         };
+        if let Some(missile) = g.missile {
+            self.emit_point_projectile_landed(
+                missile,
+                Inflictor::Ability(ability),
+                g.owner,
+                g.target_pos,
+                g.team,
+            );
+            if self.entities.contains(missile) {
+                self.discard(missile);
+            }
+        }
         let victims = self.enemy_area_targets(
             g.owner,
             g.target_pos,
@@ -1046,6 +1189,10 @@ impl World {
                 self.lay_stat_mod(v, Mk::Stunned, g.owner, ability, g.stun_ticks);
             }
         }
+        self.spawn_magma_burn_zone(g);
+    }
+
+    fn spawn_magma_burn_zone(&mut self, g: MagmaGlob) {
         let pulse_dmg = (i64::from(g.burn_dps) * i64::from(g.burn_interval)
             / i64::from(rules::TICKS_PER_SECOND))
         .max(1) as i32;
@@ -1116,12 +1263,16 @@ impl World {
             self.release_gobble(&g);
         }
         let mut glob_passengers = Vec::new();
+        let mut glob_missiles = Vec::new();
         self.snapfire.globs.retain_mut(|g| {
             if g.passenger == Some(entity) {
                 glob_passengers.push((entity, g.target_pos));
                 g.passenger = None;
             }
             if full && g.owner == entity {
+                if let Some(missile) = g.missile.take() {
+                    glob_missiles.push(missile);
+                }
                 if let Some(p) = g.passenger.take() {
                     glob_passengers.push((p, g.target_pos));
                 }
@@ -1130,6 +1281,11 @@ impl World {
                 true
             }
         });
+        for missile in glob_missiles {
+            if self.entities.contains(missile) {
+                self.discard(missile);
+            }
+        }
         for (p, at) in glob_passengers {
             self.release_gobble_unit(p, at);
         }
