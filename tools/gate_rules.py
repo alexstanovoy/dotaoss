@@ -369,6 +369,30 @@ def browser(change: Changed) -> bool:
             or any(map(is_for_browser, change.gates)) or any(map(for_browser, change.tokens)))
 
 
+def reads_imported_tables(change: Changed) -> bool:
+    """Whether a changed production item reads the imported data tables checked by `wiring_all_tables`."""
+    if not source(change):
+        return False
+    for _, owner, _, was, now in change.items:
+        if TABLE_WIRING_READ.match(owner):
+            return True
+        for item in (was, now):
+            if any(TABLE_WIRING_READ.match(token) for token in item.whole):
+                return True
+            if any(token in NEUTRAL_TABLE_MACROS and after == "!" for token, after in zip(item.whole, item.whole[1:])):
+                return True
+    return False
+
+
+def affects_attack_form(change: Changed) -> bool:
+    """Whether a production change touches attack-form, carried-strike, or melee/ranged item dispatch."""
+    if not source(change):
+        return False
+    if re.fullmatch(ATTACK_FORM, change.path):
+        return True
+    return any(ITEM_FORM_TOKENS.match(token) for *_, was, now in change.items for item in (was, now) for token in item.whole)
+
+
 def lists(change: Changed) -> bool:
     return change.lists
 
@@ -449,6 +473,33 @@ VIEWS = ("crates/dotaoss_proto/src/view.rs", "crates/dotaoss_proto/src/event.rs"
 VIEW_READERS = ("dotaoss_bot_sdk", "dotaoss_lua", "dotaoss_world")
 WHOLE_VIEWS = {"UnitView", "WorldView"}  # every reader names those that hold all others
 
+# Production sources and inventory files scanned by `import_items::wiring_all_tables`.
+TABLE_WIRING_SOURCES = r"crates/(?:dotaoss_(?:sim|world|server|client_sdk|core|data|bridge|bot|bot_sdk|lua|dem_convert)|kits/\w+)/src/.*\.rs"
+TABLE_WIRING_INVENTORY = r"crates/dotaoss_data/src/(?:values|items|neutral_data|heroes/.*)\.rs|tools/import_items/unwired_tables\.txt"
+TABLE_WIRING_READ = re.compile(
+    r"^(?:dotaoss_data|ItemData|ItemLimits|StockData|HeroData|AbilityData|AbilityValue|NeutralUnitData|ItemDef|Laying"
+    r"|ITEMS|ITEM_DEFS|PLAIN|UNIT_ROWS|CAST_ROWS|SHARED_TALENT_ROWS|IMPORTED_ROWS"
+    r"|item_def(?:_by_key|_by_id|_in)?|item_in_use|any_item|sold|hero_data|ability_data|primary_damage_value"
+    r"|value_int|value_ticks|curio_value(?:_bp)?|curio_scaled|neutral_value|neutral_ticks"
+    r"|ITEM_[A-Z0-9_]+|NPC_DOTA_(?:HERO|NEUTRAL)_[A-Z0-9_]+|[A-Z][A-Z0-9_]+_V)$"
+)
+NEUTRAL_TABLE_MACROS = frozenset(("ab", "passive_ab", "uncast_ab", "cast_ab", "allies_aura"))
+
+# Shared combat pipeline (attacks, damage, strikes, projectiles, aggro, and illusions) tested black-box in `test:combat`.
+COMBAT_PIPELINE = r"crates/dotaoss_(?:core/src/unit_kind|sim/src/game/(?:components/hit|systems/(?:actions|fight|hitting|hooks|illusion|missile|spell_strike|strike|target)))\.rs"
+
+# Shared attack-form and carried-strike/block dispatch, read black-box by item and hero scenarios using form-split combat items.
+ATTACK_FORM = r"crates/dotaoss_(?:core/src/unit_kind|sim/src/game/(?:components/stats|systems/(?:hitting|strike|stats/(?:mod|fold))))\.rs"
+ITEM_FORM_DISPATCH = r"crates/dotaoss_core/src/(?:item|data/item_mechanics)\.rs"
+ITEM_FORM_TOKENS = re.compile(r"^(?:AttackForm|Strike|ActiveBlock|carried_strikes|carried_by|ranged|melee_range|ranged_range|damage_block|ranged_penalty)$")
+FORM_SPLIT_ITEMS = (
+    r"\b(?:BATTLE_FURY|SKULL_BASHER|ABYSSAL_BLADE|ECHO_SABRE|HARPOON|QUELLING_BLADE"
+    r"|DRAGON_LANCE|HURRICANE_PIKE|STOUT_SHIELD|VANGUARD|CRIMSON_GUARD|SPECIALISTS_ARRAY)\b"
+    r"|item_(?:bfury|basher|abyssal_blade|echo_sabre|harpoon|quelling_blade"
+    r"|dragon_lance|hurricane_pike|stout_shield|vanguard|crimson_guard|specialists_array)"
+)
+HERO_TARGETS = tuple(f"dotaoss_scenarios test:{path.stem}" for path in sorted((ROOT / "crates/dotaoss_scenarios/tests/_targets").glob("heroes_k*.rs")))
+
 TESTS = (
     # Every pinned match, and what else a match is held against.
     On(PLAYED, source, "dotaoss_world test:coverage_determinism"),
@@ -462,15 +513,24 @@ TESTS = (
     # Its codemods hold these sources, tests too, to the form that they once gave them.
     On(r"crates/(?:dotaoss_core/src/(?:effect|heroes/\w+/definition)|dotaoss_(?:sim|world)/src/(?!.*/project/).*|kits/.*)\.rs", code, "tools/test_seam_codemods.py"),
     On(r"crates/dotaoss_data/(?:data/unit_facing\.tsv|src/facing_policy_data\.rs)|tools/generate_unit_facing\.py", code, "tools/test_unit_facing.py"),
-    # The importer pins the functions that read a value by a name they compute.
+    # The importer pins the functions that read a value by a name they compute, and enforces shrink-only wiring across all imported tables.
     On(r"crates/dotaoss_(?:sim/src/game/systems/applied|core/src/(?:ability|hero_data|talent)|data/src/values)\.rs", code, "import_items bin:import_items wiring::"),
+    On(TABLE_WIRING_INVENTORY, code, "import_items bin:import_items wiring_all_tables::"),
+    On(TABLE_WIRING_SOURCES, reads_imported_tables, "import_items bin:import_items wiring_all_tables::"),
     # The proofs draw every order and cheat by the tags of the wire.
     On(r"crates/dotaoss_proto/registry/wire\.txt|crates/dotaoss_\w+/src/(?:.*/)?\w*proofs\.rs", code, "tools/test_kani_gate.py WireTagTableTest"),
     On(r"Cargo\.(?:toml|lock)", code, "tools/test_panic_audit.py"),
     # What a view may tell, and to whom.
     On(PROJECTION + r"|crates/dotaoss_core/src/(?:contextual_swap|disclosure|order_rules|visibility|projection/.*)\.rs", source, "dotaoss_scenarios test:contracts"),
+    # What a body holds from its spawn on is shown to both sides.
+    On(r"crates/dotaoss_(?:core/src/unit|sim/src/game/systems/spawn)\.rs", source, "dotaoss_scenarios test:contracts"),
     # A client refuses what the server would, by a copy of its rules and by the view that it has.
     On(PROJECTION + r"|crates/dotaoss_(?:core/src/admission|sim/src/game/admission/).*", source, "dotaoss_world lib game::tests::candidate_legality::"),
+    # Shared combat pipeline sources are checked black-box by the combat scenario suite.
+    On(COMBAT_PIPELINE, source, "dotaoss_scenarios test:combat"),
+    # Attack-form and carried-strike/block dispatch affects item and hero scenarios using form-split combat items.
+    On(ATTACK_FORM + "|" + ITEM_FORM_DISPATCH, affects_attack_form, "dotaoss_scenarios test:items", FORM_SPLIT_ITEMS),
+    *(On(ATTACK_FORM + "|" + ITEM_FORM_DISPATCH, affects_attack_form, target, FORM_SPLIT_ITEMS) for target in HERO_TARGETS),
     # The server writes a replay of a whole match, and these read it back.
     On(r"crates/dotaoss_replay/src/meta.*", source, "dotaoss_server test:match_lifecycle", r"dotaoss_replay|replay_records"),
 )

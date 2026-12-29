@@ -119,6 +119,18 @@ MISSES = (
      "dotaoss_server test:match_lifecycle solo::metadata_keeps_the_seated_player_name_for_a_standalone_replay",
      "dotaoss_server test:match_lifecycle team_leave::a_match_runs_on_for_a_teammate_after_a_seat_leaves_for_good",
      "dotaoss_server test:match_lifecycle nxm::", "dotaoss_server test:match_lifecycle permanent_leave::"),
+    ("a refactored table read dropped a credited item key from the shrink-only baseline",
+     edited(f"{SIM}/systems/hitting.rs", "let (def, amount) = ready(&neutral.artifact, remaining)?;",
+            "let (def, amount) = ready(&neutral.artifact, remaining)?; let _ = amount;"),
+     "import_items bin:import_items wiring_all_tables::unwired_tables_stay_within_shrink_only_baseline"),
+    ("a combat pipeline edit broke a black-box combat scenario", touched(f"{SIM}/systems/hitting.rs"),
+     "dotaoss_scenarios test:combat attacks::spirit_bear_receives_hero_defense_class_against_piercing_ranged_creep"),
+    ("an attack-form dispatch edit broke a hero melee item strike scenario", touched(f"{SIM}/systems/strike.rs"),
+     "dotaoss_scenarios test:heroes_k05 lion::finger_punch_turns_lion_melee_for_battle_fury_cleave",
+     "dotaoss_scenarios test:items catalog::basher::basher_vengeful_spirit_uses_melee_25pct_bash_rate",
+     "dotaoss_scenarios test:items catalog::stout_shield::stout_shield_blocks_ranged_carrier_physical_attacks_by_8_at_50pct_and_ignores_spells"),
+    ("a spawned body's ability book broke a view-privacy contract", touched(f"{CORE}/unit.rs"),
+     "dotaoss_scenarios test:contracts view_privacy::infest_enemy_creep_privacy_and_replay_parity"),
 )
 
 
@@ -177,6 +189,52 @@ class Misses(unittest.TestCase):
         found = tests(choose(Changed(path, change.old, change.new, ((line, line),))), pending=True)
         self.assertTrue(any(name.endswith(f"::{row['test_fn']}") for name in found))
         self.assertFalse(gate_targets.is_place(change, "crates/dotaoss_proto/registry/ids.txt:1"))
+
+    def test_table_wiring_combat_and_attack_form_rules_generalize_to_unseen_changes(self):
+        # Seam 1: unseen production table reads across other crates and inventory files select wiring_all_tables::.
+        wiring_test = "import_items bin:import_items wiring_all_tables::unwired_tables_stay_within_shrink_only_baseline"
+        for change in (
+            edited(f"{CORE}/item_stats.rs", "let level = laying.item_level();", "let level = laying.item_level(); let _ = level;"),
+            edited(f"{SIM}/systems/item_runtime/neutral.rs", "let Some(def) = item_def(item) else {", "let Some(def) = item_def(item) else { let _ = item;"),
+            touched("crates/dotaoss_data/src/items.rs"),
+            touched("tools/import_items/unwired_tables.txt"),
+        ):
+            with self.subTest(wiring=change.path):
+                self.assertIn(wiring_test, tests(choose(change)))
+        self.assertNotIn(wiring_test, tests(choose(touched(f"{SIM}/systems/walk.rs"))))
+        self.assertNotIn(wiring_test, tests(choose(touched(KIT))))
+
+        # Seam 2: unseen combat-pipeline files select black-box combat scenarios.
+        for path in (f"{SIM}/components/hit.rs", f"{SIM}/systems/missile.rs", f"{SIM}/systems/fight.rs", f"{SIM}/systems/spell_strike.rs"):
+            with self.subTest(combat=path):
+                found = tests(choose(touched(path)))
+                self.assertTrue(any(name.startswith("dotaoss_scenarios test:combat attack_flight::") for name in found))
+                self.assertTrue(any(name.startswith("dotaoss_scenarios test:combat attack_procs::") for name in found))
+
+        # Seam 3: unseen attack-form / carried-strike changes select form-split hero scenarios across other targets while staying targeted.
+        for change in (
+            touched(f"{CORE}/unit_kind.rs"),
+            touched(f"{SIM}/systems/stats/mod.rs"),
+            edited(f"{CORE}/item.rs", "def.carried_by(ranged).strikes", "def.carried_by(!ranged).strikes"),
+        ):
+            with self.subTest(form=change.path):
+                choice = choose(change)
+                found = tests(choice)
+                self.assertIn("dotaoss_scenarios test:heroes_k10 vengefulspirit::stats_retribution::vengeful_spirit_crimson_guard_active_takes_ranged_penalty", found)
+                self.assertTrue(any(name.startswith("dotaoss_scenarios test:heroes_k03 faceless_void::time_lock::") for name in found))
+                self.assertTrue(any(name.startswith("dotaoss_scenarios test:heroes_k08 spirit_breaker::bash_pocket_nether::") for name in found))
+                self.assertTrue(any(name.startswith("dotaoss_scenarios test:heroes_k09 sven::cleave_warcry::") for name in found))
+                hero_count = sum(len(names) for place, names in choice.tests.items() if place.target.startswith("test:heroes_k"))
+                self.assertLess(hero_count, 600)
+        # Unrelated math in item.rs does not pull in the hero form-split targets.
+        unrelated_item = edited(f"{CORE}/item.rs", "let combined = nominal - through;", "let combined = nominal - through; let _ = combined;")
+        self.assertFalse([name for name in tests(choose(unrelated_item)) if "test:heroes_k" in name])
+
+        # Seam 4: spawn-time body initialization also selects view-privacy contracts.
+        self.assertIn(
+            "dotaoss_scenarios test:contracts view_privacy::infest_enemy_creep_privacy_and_replay_parity",
+            tests(choose(touched(f"{SIM}/systems/spawn.rs"))),
+        )
 
 
 class Precision(unittest.TestCase):
