@@ -441,7 +441,6 @@ fn overlapping_hexes_use_minimum_base_move_speed_and_respect_debuff_immunity() {
 /// per `dotaoss_world` `batrider.rs:408`) while omitting `modifier_rattletrap_jetpack` (which
 /// DOES grant `ModFlags::FLYING_VISION` per `rattletrap.rs:413`).
 #[test]
-#[ignore = "pv3 RED: modifiers.rs falsely maps modifier_batrider_firefly to ModFlagTag::FlyingVision while omitting modifier_rattletrap_jetpack"]
 fn batrider_firefly_and_clockwerk_jetpack_project_exact_flying_vision_status() {
     // Part A: Batrider in Firefly (FLYING_FOR_PATHING, no FORCED_FLYING_VISION) must NOT get FLYING_VISION.
     let bat_flying_vision = {

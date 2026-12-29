@@ -481,7 +481,6 @@ fn displaced_cancelled_nearby_teleport_does_not_report_landed_true() {
 /// `StatusFlags::ETHEREAL` and ethereal `StatusFlags::DISARMED` clear even while Source 2 sets
 /// `ATTACK_IMMUNE`.
 #[test]
-#[ignore = "pv3 RED: ModFlagTag::Ethereal and compute_unit_status_bits omit modifier_item_crellas_crozier_active, dropping StatusFlags::ETHEREAL and DISARMED during Crella's Crozier active"]
 fn crellas_crozier_active_sets_ethereal_and_disarmed_status_flags() {
     let build_status = |mod_name: &'static str, item_key: &'static str| {
         let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_LINA);

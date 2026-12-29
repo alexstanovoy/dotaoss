@@ -320,7 +320,6 @@ fn attack_projectile_on_fogged_loot_does_not_leak_target_audience() {
 // marks it `with_caster_sight(200, true)` (`true_sight_target = true`). An invisible enemy
 // locked by Sniper's Assassinate is wrongly hidden (`seen_by.radiant = false`).
 #[test]
-#[ignore = "pv3 RED: is_reveal_modifier omits true_sight_target modifier_sniper_assassinate"]
 fn sniper_assassinate_reveals_invisible_enemy() {
     let mut demo = SyntheticDemo::new(HERO_SNIPER, HERO_RIKI);
     demo.rad_hero.pos = (0.0, 0.0);
@@ -343,11 +342,11 @@ fn sniper_assassinate_reveals_invisible_enemy() {
     );
 }
 
-// DC-067: `is_reveal_modifier` omits `modifier_grimstroke_ink_trail_debuff`, which grants
-// True Sight reveal to the caster's team in `dotaoss_world`.
+// DC-067 (refuted by live Dota and `dotaoss_sim` `grimstroke/definition.rs:119`):
+// `modifier_grimstroke_ink_trail_debuff` does NOT grant True Sight reveal, so an invisible
+// enemy afflicted by Ink Trail must stay hidden from Grimstroke's team.
 #[test]
-#[ignore = "pv3 RED: is_reveal_modifier omits modifier_grimstroke_ink_trail_debuff"]
-fn grimstroke_ink_trail_reveals_invisible_enemy() {
+fn grimstroke_ink_trail_does_not_reveal_invisible_enemy() {
     let mut demo = SyntheticDemo::new(HERO_GRIMSTROKE, HERO_RIKI);
     demo.rad_hero.pos = (0.0, 0.0);
     demo.dire_hero.pos = (400.0, 0.0);
@@ -359,13 +358,29 @@ fn grimstroke_ink_trail_reveals_invisible_enemy() {
     demo.modifiers.push(m);
 
     let decoded = convert_and_validate(demo.build());
+    let riki = decoded.snapshots[0]
+        .units
+        .iter()
+        .find(|u| u.hero == Some(HeroId::RIKI))
+        .expect("sanity: Riki must exist in the omniscient snapshot");
+    assert_ne!(
+        riki.statuses.bits & StatusFlags::INVISIBLE,
+        0,
+        "sanity: Riki must be invisible"
+    );
+    assert!(
+        riki.effects
+            .iter()
+            .any(|e| e.id == dotaoss_proto::EffectId::INK_TRAIL_DEBUFF),
+        "sanity: Riki must carry Ink Trail debuff"
+    );
     let seen = decoded.rad_views[0]
         .units
         .iter()
         .any(|u| u.hero == Some(HeroId::RIKI));
     assert!(
-        seen,
-        "invisible Dire Riki afflicted by Radiant modifier_grimstroke_ink_trail_debuff must be revealed to Radiant"
+        !seen,
+        "invisible Dire Riki afflicted by Radiant modifier_grimstroke_ink_trail_debuff must NOT be revealed to Radiant"
     );
 }
 

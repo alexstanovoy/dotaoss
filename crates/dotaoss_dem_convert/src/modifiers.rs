@@ -391,6 +391,7 @@ impl CachedModClass {
             "modifier_item_forcestaff_active"
             | "modifier_forcestaff_active"
             | "modifier_item_hurricane_pike_active"
+            | "modifier_item_hurricane_pike_active_alternate"
             | "modifier_item_force_boots_active" => ModFlagTag::ForcedPush,
             // From tree to tree, and down from one.
             "modifier_monkey_king_bounce_leap" | "modifier_monkey_king_arc_to_ground" => {
@@ -398,6 +399,13 @@ impl CachedModClass {
             }
             "modifier_monkey_king_bounce_spring" => {
                 ModFlagTag::ForcedAirborne(AbilityId::PRIMAL_SPRING)
+            }
+            "modifier_monkey_king_boundless_strike_shard_movement" => {
+                ModFlagTag::ForcedAirborne(AbilityId::BOUNDLESS_STRIKE)
+            }
+            "modifier_marci_lunge_arc" => ModFlagTag::ForcedAirborne(AbilityId::MARCI_REBOUND),
+            "modifier_crystal_maiden_crystal_clone" => {
+                ModFlagTag::ForcedAirborne(AbilityId::CRYSTAL_CLONE)
             }
             "modifier_flamebreak_knockback" | "modifier_batrider_flamebreak_knockback" => {
                 ModFlagTag::ForcedAirborne(AbilityId::FLAMEBREAK)
@@ -430,7 +438,7 @@ impl CachedModClass {
             | "modifier_invisible_truesight_immune" => ModFlagTag::TruesightImmune,
             "modifier_largo_amphibian_rhapsody_self" => ModFlagTag::LargoRhapsody,
             "modifier_night_stalker_darkness"
-            | "modifier_batrider_firefly"
+            | "modifier_rattletrap_jetpack"
             | "modifier_winter_wyvern_arctic_burn_flight" => ModFlagTag::FlyingVision,
             "modifier_kez_ravens_veil_blind" => ModFlagTag::RavensVeilBlind,
             "modifier_bane_nightmare" => ModFlagTag::NightmareBlind,
@@ -462,7 +470,6 @@ impl CachedModClass {
             "modifier_phantom_assassin_blur_revealed" => ModFlagTag::PaBlurRevealed,
             "modifier_morphling_waveform"
             | "modifier_shadow_demon_disruption"
-            | "modifier_void_spirit_dissimilate_phase"
             | "modifier_obsidian_destroyer_astral_imprisonment_prison"
             | "modifier_puck_phase_shift"
             | "modifier_phoenix_supernova_hiding"
@@ -478,6 +485,7 @@ impl CachedModClass {
             | "modifier_storm_spirit_ball_lightning" => ModFlagTag::BanishNodrawExempt,
             "modifier_ghost_state"
             | "modifier_item_ethereal_blade_ethereal"
+            | "modifier_item_crellas_crozier_active"
             | "modifier_pugna_decrepify"
             | "modifier_pugna_decrepify_ally"
             | "modifier_necrolyte_ghost_shroud_active"
@@ -2239,6 +2247,7 @@ fn is_truesight_aura_modifier(name: &str) -> bool {
         "modifier_truesight"
             | "modifier_truesight_all"
             | "modifier_truesight_aura"
+            | "modifier_item_ward_true_sight"
             | "modifier_gem_active_truesight"
             | "modifier_tower_truesight_aura"
             | "modifier_crystal_ball_truesight_aura"
@@ -2247,8 +2256,15 @@ fn is_truesight_aura_modifier(name: &str) -> bool {
     )
 }
 
-/// Side-bound reveal / true-sight modifier names verified on Dota 7.42a replays.
+/// Side-bound reveal / true-sight modifier names, plus every registered `true_sight_target` effect.
 fn is_reveal_modifier(name: &str) -> bool {
+    if catalogue()
+        .effect_by_key(name)
+        .and_then(dotaoss_core::effect_def)
+        .is_some_and(|def| def.true_sight_target)
+    {
+        return true;
+    }
     matches!(
         name,
         "modifier_truesight"
@@ -2258,9 +2274,11 @@ fn is_reveal_modifier(name: &str) -> bool {
             | "modifier_truesight_aura"
             | "modifier_item_dustofappearance"
             | "modifier_item_dustofappearance_thinker"
+            | "modifier_item_essence_distiller_damage"
             | "modifier_item_ward_true_sight"
             | "modifier_slardar_amplify_damage"
             | "modifier_bounty_hunter_track"
+            | "modifier_earth_spirit_petrify_enemy"
             | "modifier_gem_active_truesight"
             | "modifier_tower_truesight_aura"
             | "modifier_fountain_truesight_aura"
@@ -2309,8 +2327,10 @@ pub(crate) fn is_slow_modifier_name(name: &str) -> bool {
         && !name.contains("slow_immun")
         && !matches!(
             name,
-            // A fire that burns slowly, and two that slow no more than the arm.
-            "modifier_enchantress_untouchable_slow"
+            // A fire that burns slowly, a pure DoT, and modifiers that slow only attack speed.
+            "modifier_death_prophet_spirit_siphon_slow"
+                | "modifier_enchantress_untouchable_slow"
+                | "modifier_item_orb_of_venom_slow"
                 | "modifier_lina_slow_burn"
                 | "modifier_tusk_tag_team_attack_slow"
         ))

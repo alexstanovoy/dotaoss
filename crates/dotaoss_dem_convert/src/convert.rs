@@ -6332,6 +6332,7 @@ fn compute_unit_status_bits(
             matches!(
                 e.id,
                 EffectId::GHOST_FORM
+                    | EffectId::CRELLAS_CROZIER_ACTIVE
                     | EffectId::NECROPHOS_GHOST_SHROUD
                     | EffectId::PUGNA_DECREPIFY
                     | EffectId::PUGNA_DECREPIFY_ALLY
@@ -6375,8 +6376,17 @@ fn compute_unit_status_bits(
     if mod_flags.has_slow || derived_slowed {
         status_bits |= StatusFlags::SLOWED;
     }
-    if (effects.iter()).any(|effect| crate::catalogue::wears_health_down(effect.id)) {
+    if (effects.iter()).any(|effect| {
+        crate::catalogue::wears_health_down(effect.id)
+            || effect.id == EffectId::ESSENCE_DISTILLER_DAMAGE
+    }) {
         status_bits |= StatusFlags::DOT;
+    }
+    if effects
+        .iter()
+        .any(|effect| effect.id == EffectId::DISSIMILATE_PHASE)
+    {
+        status_bits |= StatusFlags::HIDDEN_BODY;
     }
     let _ = has_cast;
     if has_channel {

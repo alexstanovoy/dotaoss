@@ -211,7 +211,6 @@ fn debuff_immune_hero_suppresses_non_piercing_dot_and_slowed_status_flags() {
 }
 
 #[test]
-#[ignore = "pv3 RED: modifiers::is_slow_modifier_name matches .contains(\"slow\") without excluding non-movement-slow modifiers modifier_item_orb_of_venom_slow and modifier_death_prophet_spirit_siphon_slow, falsely setting StatusFlags::SLOWED"]
 fn non_movement_slow_modifiers_do_not_set_slowed_status_flag() {
     let mut demo = SyntheticDemo::new(HERO_DEATH_PROPHET, HERO_AXE);
     demo.rad_hero.move_speed = 310;

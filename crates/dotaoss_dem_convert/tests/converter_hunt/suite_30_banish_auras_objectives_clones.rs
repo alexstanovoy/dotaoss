@@ -94,7 +94,6 @@ fn ringmaster_escape_act_box_remains_visible_to_enemies() {
 /// Void Spirit projects `HIDDEN_BODY = false` and `seen_by.enemy = true`, leaking his live
 /// position/portal choice into the enemy team's `SideProjector` view.
 #[test]
-#[ignore = "pv3 RED: BanishNodrawExempt includes modifier_void_spirit_dissimilate_phase and tick_passes omits State::HIDDEN_BODY, leaking Void Spirit Dissimilate position into enemy WorldView"]
 fn void_spirit_dissimilate_hides_body_and_redacts_enemy_sight() {
     let mut demo = SyntheticDemo::new(HERO_VOID_SPIRIT, HERO_LINA);
     demo.rad_hero.pos = (-200.0, 200.0);

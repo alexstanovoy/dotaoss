@@ -105,7 +105,6 @@ fn grimstroke_dark_portrait_illusion_projects_as_public_illusion_to_enemies() {
 /// `ModFlagTag::ForcedPush` (`modifiers.rs:388`) omits `modifier_item_hurricane_pike_active_alternate`,
 /// pushed enemy heroes project `UnitView::forced == None` instead of `ForcedPhase::Pushed`.
 #[test]
-#[ignore = "pv3 RED: ModFlagTag::ForcedPush omits modifier_item_hurricane_pike_active_alternate, leaving pushed enemy UnitView::forced as None"]
 fn hurricane_pike_enemy_push_modifier_emits_forced_view() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_LION);
     demo.rad_hero.pos = (-100.0, 0.0);

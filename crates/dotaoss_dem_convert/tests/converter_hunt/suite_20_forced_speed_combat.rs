@@ -104,7 +104,6 @@ fn resummoned_spirit_bear_second_death_not_dropped_by_stale_fallen_set() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: modifiers omits modifier_marci_lunge_arc from ModFlagTag::ForcedAirborne, leaving UnitView::forced=None during Marci Rebound"]
 fn marci_rebound_lunge_arc_projects_forced_airborne_view() {
     let mut demo = SyntheticDemo::new(HERO_MARCI, HERO_AXE);
     demo.rad_hero.state64 = S2_STUNNED;
@@ -149,7 +148,6 @@ fn marci_rebound_lunge_arc_projects_forced_airborne_view() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: modifiers omits modifier_crystal_maiden_crystal_clone from ModFlagTag::ForcedAirborne, leaving UnitView::forced=None during Crystal Clone hop"]
 fn crystal_maiden_crystal_clone_hop_projects_forced_airborne_view() {
     let mut demo = SyntheticDemo::new(HERO_CRYSTAL_MAIDEN, HERO_AXE);
     let clone_ab = demo.give_rad_ability(30, "crystal_maiden_crystal_clone", 1);
@@ -193,7 +191,6 @@ fn crystal_maiden_crystal_clone_hop_projects_forced_airborne_view() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: modifiers omits modifier_monkey_king_boundless_strike_shard_movement from ModFlagTag::ForcedAirborne, leaving UnitView::forced=None"]
 fn monkey_king_shard_boundless_strike_projects_forced_airborne_view() {
     let mut demo = SyntheticDemo::new(HERO_MONKEY_KING, HERO_AXE);
     demo.rad_hero.state64 = S2_STUNNED;

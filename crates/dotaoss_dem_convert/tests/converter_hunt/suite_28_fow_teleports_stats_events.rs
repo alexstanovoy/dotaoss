@@ -25,7 +25,6 @@ fn find_hero(view: &WorldView, team: Team) -> &UnitView {
 /// aura entry (`aura = true`) lingers on an invisible enemy hero, `requires_alive` evaluates
 /// `false` and the dead Sentry Ward corpse leaks the invisible enemy into Radiant's view.
 #[test]
-#[ignore = "pv3 RED: is_truesight_aura_modifier omits modifier_item_ward_true_sight so a destroyed Sentry Ward leaks an invisible enemy hero"]
 fn destroyed_sentry_ward_true_sight_aura_does_not_reveal_invisible_enemy() {
     let run = |sentry_life_state: i32| {
         let mut demo = SyntheticDemo::new(HERO_LINA, HERO_RIKI);

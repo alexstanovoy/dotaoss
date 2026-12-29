@@ -76,7 +76,6 @@ fn encode_combat_log_summon_kills_hero(
 /// enemy to the caster's team and set `StatusFlags::DOT`, matching
 /// `ModifierKind::SoulDamage { true_sight_and_vision: true }` in `dotaoss_core`.
 #[test]
-#[ignore = "pv3 RED: is_reveal_modifier and wears_health_down omit modifier_item_essence_distiller_damage"]
 fn essence_distiller_reveals_invisible_enemy_and_sets_dot_status() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_RIKI);
     demo.rad_hero.pos = (0.0, 0.0);
@@ -121,7 +120,6 @@ fn essence_distiller_reveals_invisible_enemy_and_sets_dot_status() {
 /// sets `ModFlags::REVEALED` in `dotaoss_world`, revealing an invisible enemy to the
 /// caster's team.
 #[test]
-#[ignore = "pv3 RED: is_reveal_modifier omits modifier_earth_spirit_petrify_enemy"]
 fn earth_spirit_enemy_enchant_remnant_reveals_invisible_target() {
     let mut demo = SyntheticDemo::new(HERO_EARTH_SPIRIT, HERO_RIKI);
     demo.rad_hero.pos = (0.0, 0.0);
