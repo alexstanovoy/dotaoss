@@ -312,7 +312,6 @@ fn lina_slow_burn_with_flame_cloak_single_amped() {
 /// Live Dota 7029: Lina's L25L talent (`150%` guaranteed crit on Slow-Burning targets) still
 /// crits after the target activates Black King Bar.
 #[test]
-#[ignore = "pv3 RED: Lina L25L Slow Burn 150% crit is suppressed by debuff immunity in strike.rs (live act 186 crit dmg through BKB; dotaoss SOFT 125 plain hit)"]
 fn lina_l25l_slow_burn_crit_pierces_bkb() {
     let (mut s, [lina, foe]) = TestServer::arena([
         Seat::rad(HeroId::LINA)

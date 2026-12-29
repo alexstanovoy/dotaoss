@@ -481,7 +481,6 @@ fn dotaoss_bug_sticky_snare_can_be_placed_without_a_web() {
 /// The bonus is magical: live 7029 adds the same 8.7 at 3 and at 33 armor, 12 through Lion's
 /// resistance.
 #[test]
-#[ignore = "pv3 RED: Incapacitating Bite's bonus damage goes through armor, live through magic resistance: a hit of Sven on Lion at 33 armor grows from 22..23 to 31..32 live, to 26..27 in dotaoss"]
 fn incapacitating_bites_bonus_damage_is_magical() {
     let (mut s, [b, ally, foe]) = TestServer::arena([
         Seat::rad(HeroId::BROODMOTHER)

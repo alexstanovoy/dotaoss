@@ -838,6 +838,7 @@ fn act_value(act: Act, key: &str, level: u8) -> Option<Dec> {
             damage,
             afflicts,
             ms,
+            ..
         } => match key {
             "lines" => Some(integer(i32::from(lines))),
             "speed" => Some(integer(speed)),

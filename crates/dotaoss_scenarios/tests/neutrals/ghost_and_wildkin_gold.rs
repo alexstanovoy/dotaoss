@@ -92,12 +92,9 @@ fn ghost_stats_piercing_frost_attack_bkb_dispel_and_break() {
     s.observe(lion).move_speed.assert_eq(Fixed::from_int(290));
 }
 
-/// Live Dota 7029: when Doom Devours a Ghost, he steals `ghost_frost_attack` and his attacks apply
-/// `modifier_ghost_frost_attack_slow` (`-25%` MS slow -> `217.5` on Lion). In `dotaoss`,
-/// `World::sources` (`strike.rs:1004`) gates `Spell::Strike` neutral passives behind
-/// `self.neutral.get(entity).is_some()`, so stolen neutral on-hit passives never proc on Doom.
+/// When Doom Devours a Ghost, he steals `ghost_frost_attack` and his attacks apply
+/// `modifier_ghost_frost_attack_slow` (`-25%` MS slow -> `217.5` on Lion).
 #[test]
-#[ignore = "pv3 RED: strike.rs sources() gates neutral Spell::Strike passives on self.neutral.get(entity).is_some(), so Doom's Devour-stolen ghost_frost_attack never procs on hit: live applies modifier_ghost_frost_attack_slow (true, 217.5 MS), dotaoss does not (false, 290 MS)"]
 fn ghost_doom_devour_stolen_frost_attack_slows_on_hit() {
     let (mut s, [doom, lion]) = TestServer::arena([
         Seat::rad(HeroId::DOOM_BRINGER)
@@ -192,6 +189,39 @@ fn enraged_wildkin_gold_definition_and_toughness_aura_break_parity() {
     s.hero(hero).control(wildkin, ControlKind::Break, 3.s());
     s.advance(700.ms());
     s.observe(wildkin).armor.assert_eq(Fixed::from_int(4));
+}
+
+/// Doom's Manta illusions do not apply devoured neutral strike passives (`ghost_frost_attack`),
+/// whereas Doom's real body does.
+#[test]
+fn doom_manta_illusions_do_not_apply_devoured_frost_attack() {
+    let (mut s, [doom, lion]) = TestServer::arena([
+        Seat::rad(HeroId::DOOM_BRINGER)
+            .level(12)
+            .learn(Ab::DEVOUR, 4)
+            .item("item_manta"),
+        Seat::dire(HeroId::LION)
+            .level(1)
+            .east(250)
+            .items(["item_heart"]),
+    ])
+    .passive()
+    .build();
+    let ghost = s.spawn_demo_neutral_at(doom, NeutralKind::Ghost, arena_east(350));
+    s.unit(ghost).stop();
+    s.advance(100.ms());
+    s.hero(doom).at(arena_east(200)).hold();
+    s.hero(doom).cast_on(Ab::DEVOUR, ghost).until_cast();
+    s.advance(200.ms());
+    s.hero(doom).use_item("item_manta").until_cast();
+    s.advance(250.ms());
+    let image = s.illusion(doom, 0);
+    s.hero(doom).at(arena_east(-1500)).hold();
+    s.unit(image).attack(lion).until_hit_on(lion);
+    s.advance(100.ms());
+    s.observe(lion)
+        .has_effect(effect("modifier_ghost_frost_attack_slow"))
+        .assert_false();
 }
 
 /// Stock Dota 7029 tooltips for `modifier_ghost_frost_attack_slow` (`-25%` MS, `-25` AS at rank 1)

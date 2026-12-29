@@ -447,6 +447,25 @@ impl World {
     }
 
     fn hit_with_spell_wave(&mut self, unit: Entity, wave: &GroundWave, spell: WaveSpell) {
+        if spell.knockup_ticks > 0
+            && let Some((modifier, duration)) = spell.modifier
+        {
+            let land_at = self.tick.saturating_add(u32::from(spell.knockup_ticks));
+            let spike_mod = ModifierKind::SpikeStun {
+                effect: modifier.kind.effect_id(),
+                damage: spell.damage,
+                land_at,
+            };
+            self.apply_ability_mod(
+                unit,
+                spike_mod,
+                Some(wave.owner),
+                spell.ability,
+                (duration > 0).then_some(duration),
+            );
+            self.ensure_stats(unit);
+            return;
+        }
         if spell.damage > 0 {
             let mut hit = Hit::spell_damage(
                 Some(wave.owner),

@@ -1335,6 +1335,17 @@ pub fn replaces_instance(
         (ModifierKind::EarthSpikeStun { damage, .. }, ModifierKind::EarthSpikeStun { .. }) => {
             return damage == 0;
         }
+        // Keep unlanded spike knock-ups independent so overlapping waves both deal damage.
+        (
+            ModifierKind::SpikeStun {
+                effect: old_effect,
+                damage,
+                ..
+            },
+            ModifierKind::SpikeStun { effect, .. },
+        ) if old_effect == effect => {
+            return damage == 0;
+        }
         (
             ModifierKind::GlaivesTransfer {
                 partner: old_partner,

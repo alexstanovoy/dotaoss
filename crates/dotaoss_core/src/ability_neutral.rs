@@ -587,6 +587,12 @@ pub enum Act {
         damage: FourLevels,
         afflicts: Afflicts,
         ms: FourLevels,
+        /// Whether AoE bonuses widen travel length as well as width.
+        widens_length: bool,
+        /// Knock-up air time in milliseconds before landing damage fires (`0` = deal damage on contact).
+        knockup_ms: i32,
+        /// Dedicated modifier effect for this spike's stun (`None` uses the default control effect).
+        effect: Option<EffectId>,
     },
     /// A widening wave that damages each enemy once as it travels.
     Shockwave {
@@ -2047,6 +2053,9 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
                     damage: D.lv("damage"),
                     afflicts: Afflicts::Stun,
                     ms: D.lv_ms("duration"),
+                    widens_length: true,
+                    knockup_ms: 500,
+                    effect: Some(EffectId(1051)),
                 }, When::Think(CastRule {
                     among: Among::Held,
                     needs: &[Need::Crowd {
@@ -2067,6 +2076,9 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
                     damage: D.lv("damage"),
                     afflicts: Afflicts::Stun,
                     ms: D.lv_ms("duration"),
+                    widens_length: true,
+                    knockup_ms: 500,
+                    effect: Some(EffectId(1051)),
                 }, When::Think(CastRule {
                     among: Among::Held,
                     needs: &[Need::Crowd {
@@ -2093,6 +2105,9 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
                 damage: D.lv("damage"),
                 afflicts: Afflicts::Stun,
                 ms: D.lv_ms("duration"),
+                widens_length: true,
+                knockup_ms: 500,
+                effect: Some(EffectId(1051)),
             },
             when: When::Think(CastRule {
                 among: Among::Held,
@@ -2576,6 +2591,9 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
             damage: D.lv("base_damage"),
             afflicts: Afflicts::Break,
             ms: D.lv_ms("break_duration"),
+            widens_length: false,
+            knockup_ms: 0,
+            effect: None,
         },
         When::Think(CastRule::on_held(&[Mark::InCastRange]))
     ),

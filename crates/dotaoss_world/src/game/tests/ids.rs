@@ -188,6 +188,11 @@ fn every_modifier() -> Vec<ModifierKind> {
             damage: 80,
             land_at: 15,
         },
+        ModifierKind::SpikeStun {
+            effect: dotaoss_proto::EffectId(1051),
+            damage: 120,
+            land_at: 15,
+        },
         ModifierKind::ManaDrain {
             move_pct: 20,
             ally: false,
@@ -1501,6 +1506,7 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::Counter { .. }
             | ModifierKind::Hexed { .. }
             | ModifierKind::EarthSpikeStun { .. }
+            | ModifierKind::SpikeStun { .. }
             | ModifierKind::ManaDrain { .. }
             | ModifierKind::ManaDrainImmunity { .. }
             | ModifierKind::FingerOfDeathDelay { .. }
@@ -2003,6 +2009,7 @@ fn shown_effect(kind: &ModifierKind) -> (u16, String) {
                 .to_owned(),
         ),
         ModifierKind::BonusArmor { effect, .. }
+        | ModifierKind::SpikeStun { effect, .. }
         | ModifierKind::StatBuff { effect, .. }
         | ModifierKind::Barrier { effect, .. }
         | ModifierKind::Counter { effect, .. }

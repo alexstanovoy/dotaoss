@@ -1308,6 +1308,13 @@ macro_rules! with_modifier_kinds {
                 stun_ticks: u16,
                 eidolon_spawns: u8,
             },
+            277 =>
+            /// Knock-up spike stun whose damage lands independently of forced motion at `land_at`.
+            SpikeStun {
+                effect: EffectId,
+                damage: i32,
+                land_at: u32,
+            },
         }
     };
 }
@@ -1735,6 +1742,7 @@ impl ModifierKind {
             },
             ModifierKind::Ethereal { .. } => EffectId::GHOST_FORM,
             ModifierKind::EarthSpikeStun { .. } => EffectId::LION_IMPALE,
+            ModifierKind::SpikeStun { effect, .. } => effect,
             ModifierKind::ManaDrain { .. } => EffectId::LION_MANA_DRAIN,
             ModifierKind::ManaDrainImmunity { .. } => EffectId::LION_MANA_DRAIN_IMMUNITY,
             ModifierKind::FingerOfDeathDelay { .. } => EffectId::LION_FINGER_OF_DEATH,
@@ -1910,6 +1918,7 @@ impl ModifierKind {
                 None => false,
             },
             ModifierKind::EarthSpikeStun { damage, .. }
+            | ModifierKind::SpikeStun { damage, .. }
             | ModifierKind::RavageStun { damage, .. } => damage > 0,
             ModifierKind::MeteorBurn { .. }
             | ModifierKind::StarforgeFrostfireBurn { .. }
@@ -2094,6 +2103,7 @@ impl ModifierKind {
             ModifierKind::Control { control, .. } => StateRow::always(State::of_control(control)),
             ModifierKind::DelayedSpell { .. }
             | ModifierKind::Cyclone { .. }
+            | ModifierKind::SpikeStun { .. }
             | ModifierKind::RavageStun { .. }
             | ModifierKind::StormboltHide
             | ModifierKind::VoodooSwitcheroo
@@ -2529,6 +2539,7 @@ pub const fn spell_effect(ability: NeutralAbility) -> Option<EffectId> {
             Act::Pulses { effect, .. }
             | Act::Leap { effect, .. }
             | Act::Ricochet { effect, .. } => Some(effect),
+            Act::Spikes { effect, .. } => effect,
             _ => None,
         },
         _ => None,
@@ -2983,6 +2994,7 @@ impl ModifierKind {
             | Self::Taunted { .. }
             | Self::Cyclone { .. }
             | Self::EarthSpikeStun { .. }
+            | Self::SpikeStun { .. }
             | Self::RavageStun { .. }
             | Self::PounceLeash { .. }
             | Self::LastWord { .. } => ModifierForm::Control,

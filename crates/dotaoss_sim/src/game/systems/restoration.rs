@@ -273,6 +273,25 @@ impl World {
         {
             return Fixed::ZERO;
         }
+        let mana_amp_pct: i32 = if matches!(route, ManaRestore::Ordinary) {
+            self.modifiers.get(target).map_or(0, |mods| {
+                mods.active()
+                    .map(|held| match held.kind {
+                        ModifierKind::GhostShroud { heal_bonus_pct, .. } => {
+                            i32::from(heal_bonus_pct)
+                        }
+                        _ => 0,
+                    })
+                    .sum()
+            })
+        } else {
+            0
+        };
+        let amount = if mana_amp_pct != 0 {
+            amount.scale_pct(100_i32.saturating_add(mana_amp_pct).max(0))
+        } else {
+            amount
+        };
         let (Some(stats), Some(pool)) = (self.stats.get(target), self.mana.get_mut(target)) else {
             return Fixed::ZERO;
         };

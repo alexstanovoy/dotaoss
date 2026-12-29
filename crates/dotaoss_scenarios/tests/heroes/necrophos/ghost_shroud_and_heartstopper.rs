@@ -418,7 +418,6 @@ fn heartstopper_aura_lingers_half_second_after_leaving_range() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Ghost Shroud does not amplify instant mana restoration from Arcane Boots (live: 389; dotaoss: 276)"]
 fn ghost_shroud_amplifies_arcane_boots_mana_restoration() {
     // Live Dota 7029: R4 Ghost Shroud (+75% restoration amp) amplifies Arcane Boots
     // (+150 -> +262.5 mana: 125 -> 387.5).

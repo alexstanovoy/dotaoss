@@ -1174,7 +1174,6 @@ fn dark_ascension_ranks_forced_night_damage_flying_talents_dispel_and_death_aegi
 }
 
 #[test]
-#[ignore = "pv3 RED: Midnight Feast passive attack heal uses IllusionReaction::RealBody so Manta illusions do not heal on hit (live act hp_delta 26; dotaoss 2)"]
 fn midnight_feast_passive_heal_works_for_manta_illusions() {
     // Midnight Feast's passive on-hit attack heal (+24 HP at R4 on hero attacks) also heals
     // Night Stalker's Manta illusions when they land attacks on an enemy hero.

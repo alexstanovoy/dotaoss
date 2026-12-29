@@ -412,6 +412,14 @@ impl World {
                     DamageKind::Magical,
                 );
             }
+            ModifierKind::SpikeStun { damage, .. }
+                if reason == RemovalReason::Dispelled
+                    && damage > 0
+                    && !self.is_spell_blocked(unit, false)
+                    && let Some(dotaoss_proto::Inflictor::Ability(ability)) = removed.inflictor =>
+            {
+                self.push_spell_hit(removed.source, ability, unit, damage, DamageKind::Magical);
+            }
             ModifierKind::RavageStun { damage, .. }
                 if reason == RemovalReason::Dispelled
                     && damage > 0
@@ -1865,6 +1873,38 @@ impl World {
         }
     }
 
+    /// Deals a spike knock-up's delayed landing damage once its air time completes.
+    fn land_spike_stun_damage(
+        &mut self,
+        victim: Entity,
+        source: Option<Entity>,
+        effect: EffectId,
+        ability: AbilityId,
+        damage: i32,
+        land_at: u32,
+    ) {
+        if let Some(on_it) = self.modifiers.get_mut(victim) {
+            for held in on_it.iter_mut() {
+                if let ModifierKind::SpikeStun {
+                    effect: e,
+                    damage: ref mut pending,
+                    land_at: l,
+                } = held.kind
+                    && e == effect
+                    && held.source == source
+                    && l == land_at
+                    && *pending > 0
+                {
+                    *pending = 0;
+                    break;
+                }
+            }
+        }
+        if !self.is_spell_blocked(victim, false) {
+            self.push_spell_hit(source, ability, victim, damage, DamageKind::Magical);
+        }
+    }
+
     /// Does every modifier's work for the tick: what burns takes health on
     /// the beat, a Blood Grenade's debuff on every whole second of its own,
     /// and the rot puts its burn and slow on everything standing in it.
@@ -1914,6 +1954,24 @@ impl World {
                             && (self.tick >= land_at || modifier.ticks_left == Some(1)) =>
                     {
                         self.land_earth_spike_damage(entity, modifier.source, damage, land_at);
+                    }
+                    ModifierKind::SpikeStun {
+                        effect,
+                        damage,
+                        land_at,
+                    } if damage > 0
+                        && (self.tick >= land_at || modifier.ticks_left == Some(1))
+                        && let Some(dotaoss_proto::Inflictor::Ability(ability)) =
+                            modifier.inflictor =>
+                    {
+                        self.land_spike_stun_damage(
+                            entity,
+                            modifier.source,
+                            effect,
+                            ability,
+                            damage,
+                            land_at,
+                        );
                     }
                     ModifierKind::RavageStun { damage, land_at }
                         if damage > 0

@@ -1096,7 +1096,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_states(StateRow::always(State::ROOTED)),
     buff(
         51,
         "modifier_frogmen_riverborn_aura_bonus",
@@ -3563,7 +3564,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             beat: TickSchedule::AfterInterval,
         },
     ),
-    debuff(
+    strong_debuff(
         1051,
         "modifier_frogmen_arm_of_the_deep_stun",
         EffectPolicy {
@@ -3576,7 +3577,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_states(StateRow::always(State::STUNNED)),
     buff(
         1052,
         "modifier_dawnbreaker_luminosity",

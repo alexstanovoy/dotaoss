@@ -165,7 +165,6 @@ pub struct SwingCrits {
 #[derive(Clone, Copy)]
 enum IllusionReaction {
     Any,
-    RealBody,
     Disruption,
 }
 
@@ -194,7 +193,7 @@ const MENACE: AttackReactionPolicy = AttackReactionPolicy {
     ..WITCHCRAFT
 };
 const FEAST: AttackReactionPolicy = AttackReactionPolicy {
-    images: IllusionReaction::RealBody,
+    images: IllusionReaction::Any,
     passive: Some(AbilityId::MIDNIGHT_FEAST),
     ..WITCHCRAFT
 };
@@ -692,9 +691,8 @@ impl World {
             base_damage += self.bonus_attack_damage_against(spec.attacker, spec.target);
         }
         if !soldier {
-            base_damage = base_damage
-                .saturating_add(self.incapacitating_bite_damage(spec.attacker, spec.target))
-                .saturating_add(self.feast_bonus_damage(spec.attacker, spec.target));
+            base_damage =
+                base_damage.saturating_add(self.feast_bonus_damage(spec.attacker, spec.target));
         }
         if let Some(exact) = spec.fixed_damage_override {
             let exact = exact
@@ -985,14 +983,18 @@ impl World {
             .map(|summon| summon.ability)
     }
 
+    fn is_hero_or_spirit_bear(&self, entity: Entity) -> bool {
+        self.kind.get(entity) == Some(&UnitKind::Hero) || self.is_real_hero(entity)
+    }
+
     /// The strikes a unit holds, by place: its own passives (a neutral's, unless Break stops it), then
     /// those of the items it carries ([`carried_strikes`]), a ranged attacker's as an item gives
     /// them to one, and an illusion's only those it goes through ([`Strike::by_illusions`]) that no
     /// item waits after.
     fn sources(&self, entity: Entity) -> SourceList {
         let mut sources = SourceList::new();
-        // Keep the neutral-body gate intact until the dedicated Doom Devour parity pass lifts it.
-        if self.neutral.contains(entity)
+        let illusion = self.wears_illusion(entity);
+        if !illusion
             && self.knows_neutral_matching(entity, |ability| {
                 matches!(ability.spell(), Spell::Strike(_))
             })
@@ -1015,11 +1017,10 @@ impl World {
                 }
             }
         }
-        let ranged = self
-            .stats
-            .get(entity)
-            .is_some_and(|stats| stats.projectile_speed.is_some());
-        let illusion = self.wears_illusion(entity);
+        let ranged = self.stats.get(entity).is_some_and(|stats| {
+            stats.is_ranged(dotaoss_core::AttackForm::Missile)
+                && stats.is_ranged(dotaoss_core::AttackForm::Counted)
+        });
         // Build 6997: the standard kits of Faceless Void, Slardar and Spirit
         // Breaker never bash with an item, whatever their passive's rank.
         let excludes_item_bash = self.cannot_proc_item_bash(entity);
@@ -1409,12 +1410,8 @@ impl World {
         if foes
             && self.carried_level(attacker, AbilityId::SLOW_BURN) > 0
             && self.modifiers.get(on).is_some_and(|m| {
-                let immune = crate::game::has_debuff_immunity(m);
-                m.active().any(|h| {
-                    h.kind.effect_id() == Ef::LINA_SLOW_BURN
-                        && h.source == Some(attacker)
-                        && !crate::game::modifier_suppressed_by_immunity(h, immune)
-                })
+                m.active()
+                    .any(|h| h.kind.effect_id() == Ef::LINA_SLOW_BURN && h.source == Some(attacker))
             })
         {
             let mult = self.lv_int(attacker, &SLOW_BURN_V.target_crit_multiplier, 0);
@@ -1876,7 +1873,6 @@ impl World {
         }
         match policy.images {
             IllusionReaction::Any => true,
-            IllusionReaction::RealBody => !self.wears_illusion(by),
             IllusionReaction::Disruption => {
                 !self.wears_illusion(by)
                     || matches!(
@@ -2400,7 +2396,7 @@ impl World {
             end_radius,
             distance,
         };
-        let pct = if self.kind.get(blow.target) == Some(&UnitKind::Hero) {
+        let pct = if self.is_hero_or_spirit_bear(blow.target) {
             hero_pct
         } else {
             creep_pct
@@ -2473,7 +2469,7 @@ impl World {
             && !target_def.structure
             && target_def.target_class != dotaoss_core::TargetClass::Ward
             && self.living_unit(by))
-        .then_some(if target == UnitKind::Hero {
+        .then_some(if self.is_considered_hero(on) {
             100
         } else {
             rules::LIFESTEAL_CREEP_PCT
@@ -2553,7 +2549,7 @@ impl World {
             return;
         }
         self.return_ice_armor(attacker, victim);
-        let from_hero = self.kind.get(attacker) == Some(&UnitKind::Hero);
+        let from_hero = self.is_hero_or_spirit_bear(attacker);
         let mut seen = [ItemId(0); rules::INVENTORY_SLOTS + 1];
         let mut seen_len = 0usize;
         for (_, item) in self.carried_slots(victim) {
@@ -2716,10 +2712,14 @@ impl World {
             } else {
                 rules::SPELL_LIFESTEAL_CREEP_PCT
             };
-            let lost = blow.health_lost.min(blow.target_hp_before);
+            let basis = if blow.fatal {
+                blow.mitigated
+            } else {
+                dotaoss_core::Damage::fixed(blow.health_lost.min(blow.target_hp_before))
+            };
             super::restoration::lifesteal(
                 by,
-                dotaoss_core::Damage::fixed(lost)
+                basis
                     .ratio(total * i64::from(creep_pct), scale * 10_000)
                     .health(),
                 &self.stats,
@@ -2753,7 +2753,7 @@ impl World {
             Strike::Lay {
                 hero_ms, other_ms, ..
             } => {
-                let hero = self.kind.get(given.on) == Some(&UnitKind::Hero);
+                let hero = self.is_hero_or_spirit_bear(given.on);
                 self.lay_debuff(given, ticks_of_ms(if hero { hero_ms } else { other_ms }));
             }
             Strike::Petrify { below_pct, ms, .. } => self.petrify(
@@ -2905,27 +2905,23 @@ impl World {
     /// roots the target and burns it. An instant strike samples at release.
     fn petrify(&mut self, given: Proc, below_pct: i32, ms: i32, at_windup: Option<bool>) {
         let hurt = at_windup.unwrap_or_else(|| self.below_petrify_threshold(given.by, below_pct));
-        if !hurt || !self.cooled_down(given) {
+        if !hurt || self.silenced(given.by) || !self.cooled_down(given) {
             return;
         }
         self.start_cooldown(given);
         let base = ticks_of_ms(ms);
-        let ticks = resisted_ticks(&self.stats, given.on, ModifierKind::Rooted, base);
+        let probe = ModifierKind::Spell {
+            ability: given.ability,
+            level: given.level,
+            amount: 0,
+        };
+        let ticks = resisted_ticks(&self.stats, given.on, probe, base);
         let burn = ModifierKind::Spell {
             ability: given.ability,
             level: given.level,
             amount: ticks as u16,
         };
         if self.modifiers.contains(given.on) {
-            self.modifiers.put_raw(
-                given.on,
-                Modifier::new(
-                    ModifierKind::Rooted,
-                    Some(given.by),
-                    given.inflictor(),
-                    Some(ticks),
-                ),
-            );
             self.modifiers.put_raw(
                 given.on,
                 Modifier::new(burn, Some(given.by), given.inflictor(), Some(ticks)),

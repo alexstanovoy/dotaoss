@@ -97,6 +97,8 @@ pub struct WaveSpell {
     pub modifier: Option<(dotaoss_core::DeltaModifier, u32)>,
     pub level: u8,
     pub scepter: bool,
+    #[state_hash(ext = 1, default = 0)]
+    pub knockup_ticks: u16,
 }
 
 impl WaveSpell {
@@ -108,6 +110,7 @@ impl WaveSpell {
             modifier: None,
             level: 0,
             scepter: false,
+            knockup_ticks: 0,
         }
     }
 }

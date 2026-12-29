@@ -222,7 +222,6 @@ fn chipped_vest_bkb_attacker_takes_zero_return_and_keeps_blink_ready() {
 /// Live Dota 7.42a (`build 7029`): Chipped Vest treats Lone Druid's Spirit Bear
 /// (`ConsideredHero = 1`) as a hero (40 damage return, not 20 creep return).
 #[test]
-#[ignore = "pv3 RED: Chipped Vest returns creep damage (20) instead of hero damage (40) to Spirit Bear (ConsideredHero=1): 10 hits live 7029 deal 379/345 (2/2 stability runs, with 50% innate 16-block; real-hero control 34==34), dotaoss 220"]
 fn chipped_vest_returns_hero_damage_to_spirit_bear() {
     let (mut s, [lion, druid, lina]) = TestServer::arena([
         Seat::rad(HeroId::LION)

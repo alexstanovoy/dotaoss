@@ -288,6 +288,9 @@ impl World {
             damage,
             afflicts,
             ms,
+            widens_length,
+            knockup_ms,
+            effect,
         } = act
         else {
             return false;
@@ -316,12 +319,7 @@ impl World {
                 self.devour_ability_radius(cast.caster, cast.inflictor(), width),
             )
             .to_int();
-        let length = if matches!(
-            cast.ability,
-            NeutralAbility::ArmOfTheDeep
-                | NeutralAbility::TendrilsOfTheDeep
-                | NeutralAbility::CongregationsOfTheDeep
-        ) {
+        let length = if widens_length {
             self.ability_reach(
                 cast.caster,
                 cast.ability.id(),
@@ -333,9 +331,14 @@ impl World {
         };
         let group = (lines > 1).then(|| self.new_wave_hit_set());
         let mut spell = WaveSpell::magical(cast.ability.id(), at_level(&damage, cast.level));
+        spell.level = cast.level;
+        spell.knockup_ticks = ticks_of_ms(knockup_ms) as u16;
         spell.modifier = Some((
             match afflicts {
-                Afflicts::Stun => ModifierKind::Stunned.into(),
+                Afflicts::Stun => match effect {
+                    Some(effect) => ModifierKind::state(effect, dotaoss_core::ModFlags::STUNNED),
+                    None => ModifierKind::Stunned.into(),
+                },
                 Afflicts::Break => ModifierKind::Broken.into(),
             },
             ticks_of_ms(at_level(&ms, cast.level)),

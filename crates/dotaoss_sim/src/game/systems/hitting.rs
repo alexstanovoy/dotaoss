@@ -1807,6 +1807,30 @@ impl HitCx<'_> {
                 target: Some(blow.target),
             });
         }
+        // Incapacitating Bite bonus damage is dealt as a separate unamplified magical attack hit.
+        if blow.attack
+            && !blow.removal
+            && foe
+            && !matches!(blow.effect, HitEffect::WukongSoldier { .. })
+            && let Some(src) = blow.source
+            && !self.illusion.contains(src)
+        {
+            let bite_dmg =
+                super::broodmother::incapacitating_bite_bonus(modifiers, src, blow.target);
+            if bite_dmg > 0 {
+                hits.push_back(
+                    Hit::attack_bonus(
+                        blow.source,
+                        dotaoss_core::Credit::Attack,
+                        blow.target,
+                        bite_dmg,
+                        DamageKind::Magical,
+                        rules::NOMINAL_BP,
+                    )
+                    .unamplified(),
+                );
+            }
+        }
         self.queue_target_attack_proc(blow, stat);
     }
 

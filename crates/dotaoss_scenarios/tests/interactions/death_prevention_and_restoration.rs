@@ -283,7 +283,6 @@ fn skills_edges_culling_blade_executes_through_false_promise() {
 /// Spell lifesteal heals from the full post-mitigation spell damage even when the blow overkills a
 /// low-HP target, matching the heal against an identical full-HP target.
 #[test]
-#[ignore = "pv3 RED: spell lifesteal caps to target_hp_before on overkill; live hp 605 (control 605), ours SOFT 517"]
 fn spell_lifesteal_heals_from_full_post_mitigation_damage_on_overkill() {
     let (mut s, [lion, full_target, low_target]) = TestServer::arena([
         Seat::rad(HeroId::LION)

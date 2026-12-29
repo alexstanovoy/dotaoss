@@ -238,23 +238,6 @@ impl World {
                     <= i64::from(rules::units(web.radius).raw).pow(2)
         })
     }
-    pub fn incapacitating_bite_damage(&self, by: Entity, on: Entity) -> i32 {
-        if self.wears_illusion(by) || !self.foes(by, on) {
-            return 0;
-        }
-        self.modifiers
-            .get(on)
-            .and_then(|mods| {
-                let immune = crate::game::has_debuff_immunity(mods);
-                mods.active()
-                    .find(|held| {
-                        held.kind.effect_id() == EffectId::INCAPACITATING_BITE
-                            && !crate::game::modifier_suppressed_by_immunity(held, immune)
-                    })
-                    .and_then(|held| self.modifiers.cached_radius(held))
-            })
-            .unwrap_or(0)
-    }
     /// Visits every Sticky Snare root sight without heap allocations.
     pub fn visit_sticky_snare_sights(
         &self,
@@ -300,4 +283,26 @@ impl World {
         }
         false
     }
+}
+
+pub fn incapacitating_bite_bonus(
+    modifiers: &crate::game::ModifierTable,
+    by: Entity,
+    on: Entity,
+) -> i32 {
+    if modifiers.get(by).is_some_and(super::econ::wears_illusion) {
+        return 0;
+    }
+    modifiers
+        .get(on)
+        .and_then(|mods| {
+            let immune = crate::game::has_debuff_immunity(mods);
+            mods.active()
+                .find(|held| {
+                    held.kind.effect_id() == EffectId::INCAPACITATING_BITE
+                        && !crate::game::modifier_suppressed_by_immunity(held, immune)
+                })
+                .and_then(|held| modifiers.cached_radius(held))
+        })
+        .unwrap_or(0)
 }

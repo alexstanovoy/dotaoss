@@ -1421,8 +1421,12 @@ impl World {
             + i64::from(hp) * i64::from(pct) / i64::from(rules::NOMINAL_BP))
         .clamp(0, i32::MAX.into()) as i32;
         let hit = Hit {
-            effect: HitEffect::Stun {
-                ticks: landing.stun,
+            effect: if landing.stun > 0 {
+                HitEffect::Stun {
+                    ticks: landing.stun,
+                }
+            } else {
+                HitEffect::None
             },
             ..Hit::spell_damage(
                 Some(push.source),

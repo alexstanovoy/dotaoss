@@ -2798,7 +2798,6 @@ impl World {
             + self.creep_bonus_damage(attacker, on, stats)
             + self.bonus_attack_damage_against(attacker, on)
             + self.keen_scope_bonus(attacker, on)
-            + self.incapacitating_bite_damage(attacker, on)
             + self.feast_bonus_damage(attacker, on);
         if stats.projectile_speed.is_some() {
             self.trigger_double_trouble(attacker, on);

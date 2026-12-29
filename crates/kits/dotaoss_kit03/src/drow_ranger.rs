@@ -451,6 +451,7 @@ impl World {
                 modifier: None,
                 level: ch.frost_level,
                 scepter: ch.scepter,
+                knockup_ticks: 0,
             };
             let arrow = self.spawn_spell_wave(
                 ch.caster,

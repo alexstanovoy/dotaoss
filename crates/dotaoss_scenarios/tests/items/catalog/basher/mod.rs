@@ -375,7 +375,6 @@ fn basher_break_mute_illusion_duplicate_cd_and_backpack() {
 /// refreshed between hits), melee 25% yields ~55 procs (3sigma binomial lower bound 36 procs)
 /// versus ranged 10% ~22 procs (3sigma binomial upper bound 35 procs).
 #[test]
-#[ignore = "pv3 RED: Vengeful Spirit uses ranged 10% Skull Basher rate instead of melee 25%: live 220-hit dmg act=19788..19970, Rust 17161"]
 fn basher_vengeful_spirit_uses_melee_25pct_bash_rate() {
     // L1 Vengeful Spirit (AGI 23, base avg dmg 54 -> +30 Basher = 84) vs L1 Lina (ranged, 3.5 armor
     // -> 0.82645 physical multiplier, zero melee damage block):

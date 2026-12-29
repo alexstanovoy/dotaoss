@@ -3218,7 +3218,6 @@ fn big_thunder_lizard_slam_deals_reduced_magic_damage_through_bkb() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Grown Frog Tendrils of the Deep applies modifier_frogmen_arm_of_the_deep_stun in live Dota 7029 (has_effect=true), whereas dotaoss applies generic modifier_stunned (SOFT has_effect=false)"]
 fn grown_frog_tendrils_of_the_deep_applies_arm_of_the_deep_stun_modifier() {
     use dotaoss_core::{NeutralAbility, NeutralKind};
     use dotaoss_proto::{EffectId, HeroId};
@@ -3257,7 +3256,6 @@ fn grown_frog_tendrils_of_the_deep_applies_arm_of_the_deep_stun_modifier() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Grown Frog Tendrils of the Deep delays its 120 magic damage until knockup landing in live Dota 7029 (mid-knockup damage_taken=0, landing=88), whereas dotaoss deals it immediately on contact (SOFT mid-knockup damage_taken=88)"]
 fn grown_frog_tendrils_of_the_deep_delays_damage_until_knockup_lands() {
     use dotaoss_core::{NeutralAbility, NeutralKind};
     use dotaoss_proto::HeroId;
@@ -3284,7 +3282,7 @@ fn grown_frog_tendrils_of_the_deep_delays_damage_until_knockup_lands() {
         .cast_on(NeutralAbility::TendrilsOfTheDeep.id(), arena_east(300))
         .until_cast_within(1.5.s());
     // 350ms after cast (180u / 725 u/s = 248ms -> already stunned, mid-knockup!):
-    // live holds the 120 magic damage until ~0.5s landing; dotaoss deals it on contact.
+    // the 120 magic damage is held until ~0.5s landing.
     s.advance(350.ms());
     s.observe(axe).stunned.assert_true();
     s.observe_damage_since(m0, axe).assert_eq(0);
@@ -3293,6 +3291,184 @@ fn grown_frog_tendrils_of_the_deep_delays_damage_until_knockup_lands() {
         "Tendrils L1 120 magic lands after knockup: 120 * 0.7275 = 87.3",
         86..=89,
     ));
+}
+
+#[test]
+fn grown_frog_tendrils_of_the_deep_lands_damage_even_if_force_staffed_in_midair() {
+    use dotaoss_core::{NeutralAbility, NeutralKind};
+    use dotaoss_proto::{HeroId, ItemId};
+    use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+
+    let (mut s, [sven, axe, ally]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .at(ARENA_WEST)
+            .item("item_helm_of_the_dominator"),
+        Seat::dire(HeroId::AXE)
+            .at(arena_east(300))
+            .item("item_heart"),
+        Seat::dire(HeroId::LION)
+            .at(arena_east(700))
+            .item(ItemId::FORCE_STAFF),
+    ])
+    .passive()
+    .build();
+    let frog = s.spawn_demo_neutral_at(sven, NeutralKind::GrownFrog, arena_east(120));
+    s.advance(33.ms());
+    s.hero(sven)
+        .use_item_on("item_helm_of_the_dominator", frog)
+        .until_cast();
+    s.advance(100.ms());
+    let mark = s.checkpoint();
+    s.unit(frog)
+        .cast_on(NeutralAbility::TendrilsOfTheDeep.id(), arena_east(300))
+        .until_cast_within(1.5.s());
+    s.advance(300.ms());
+    s.observe(axe).stunned.assert_true();
+    s.hero(ally)
+        .use_item_on(ItemId::FORCE_STAFF, axe)
+        .until_cast();
+    s.advance(2.s());
+    s.observe_damage_since(mark, axe).assert_in(Interval::data(
+        "Tendrils L1 120 magic still lands after mid-air Force Staff: 120 * 0.7275 = 87.3",
+        86..=89,
+    ));
+}
+
+#[test]
+fn overlapping_grown_frog_tendrils_waves_both_deal_landing_damage() {
+    use dotaoss_core::{NeutralAbility, NeutralKind};
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+
+    let (mut s, [sven, ursa, axe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .at(ARENA_WEST)
+            .item("item_helm_of_the_dominator"),
+        Seat::rad(HeroId::URSA)
+            .east(-100)
+            .item("item_helm_of_the_dominator"),
+        Seat::dire(HeroId::AXE)
+            .at(arena_east(300))
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+    let first = s.spawn_demo_neutral_at(sven, NeutralKind::GrownFrog, arena_east(120));
+    s.advance(33.ms());
+    s.hero(sven)
+        .use_item_on("item_helm_of_the_dominator", first)
+        .until_cast();
+    let second = s.spawn_demo_neutral_at(ursa, NeutralKind::GrownFrog, arena_east(480));
+    s.advance(33.ms());
+    s.hero(ursa).at(arena_east(600));
+    s.hero(ursa)
+        .use_item_on("item_helm_of_the_dominator", second)
+        .until_cast();
+    s.hero(ursa).at(arena_east(-300)).hold();
+    s.advance(100.ms());
+    let mark = s.checkpoint();
+    s.unit(first)
+        .cast_on(NeutralAbility::TendrilsOfTheDeep.id(), arena_east(300))
+        .until_cast_within(1.5.s());
+    s.unit(second)
+        .cast_on(NeutralAbility::TendrilsOfTheDeep.id(), arena_east(300))
+        .until_cast_within(1.5.s());
+    s.advance(2.s());
+    s.observe_damage_since(mark, axe).assert_in(Interval::data(
+        "Two overlapping Tendrils L1 waves each deal 120 * 0.7275 = 87.3 (174.6 total)",
+        172..=178,
+    ));
+}
+
+#[test]
+fn grown_frog_tendrils_of_the_deep_handles_bkb_dispels_and_invulnerability() {
+    use dotaoss_core::{NeutralAbility, NeutralKind};
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+
+    let setup = || {
+        let (mut s, [sven, axe]) = TestServer::arena([
+            Seat::rad(HeroId::SVEN)
+                .at(ARENA_WEST)
+                .level(3)
+                .item("item_helm_of_the_dominator"),
+            Seat::dire(HeroId::AXE)
+                .at(arena_east(300))
+                .level(3)
+                .item("item_heart")
+                .item("item_black_king_bar"),
+        ])
+        .passive()
+        .build();
+        let frog = s.spawn_demo_neutral_at(sven, NeutralKind::GrownFrog, arena_east(120));
+        s.advance(33.ms());
+        s.hero(sven)
+            .use_item_on("item_helm_of_the_dominator", frog)
+            .until_cast();
+        s.advance(100.ms());
+        (s, axe, frog)
+    };
+
+    // Debuff immunity at contact: no stun, reduced magical damage once.
+    {
+        let (mut s, axe, frog) = setup();
+        s.activate_bkb(axe);
+        let mark = s.checkpoint();
+        s.unit(frog)
+            .cast_on(NeutralAbility::TendrilsOfTheDeep.id(), arena_east(300))
+            .until_cast_within(1.5.s());
+        s.advance(300.ms());
+        s.observe(axe).stunned.assert_false();
+        s.advance(2.s());
+        s.observe_damage_since(mark, axe).assert_in(Interval::data(
+            "Tendrils L1 120 magic vs BKB Axe = 35",
+            34..=36,
+        ));
+    }
+
+    // Mid-air strong dispel ends the stun and delivers the pending damage at once;
+    // mid-air basic dispel leaves the strong-dispellable stun active and keeps damage delayed until landing.
+    for strong in [true, false] {
+        let (mut s, axe, frog) = setup();
+        let mark = s.checkpoint();
+        s.unit(frog)
+            .cast_on(NeutralAbility::TendrilsOfTheDeep.id(), arena_east(300))
+            .until_cast_within(1.5.s());
+        s.advance(300.ms());
+        s.observe_damage_since(mark, axe).assert_eq(0);
+        s.dispel(axe, strong, false);
+        s.advance(67.ms());
+        s.observe(axe).stunned.assert_eq(!strong);
+        if strong {
+            s.observe_damage_since(mark, axe).assert_in(Interval::data(
+                "Tendrils L1 pending damage delivered immediately on strong dispel",
+                86..=89,
+            ));
+        } else {
+            s.observe_damage_since(mark, axe).assert_eq(0);
+        }
+        s.advance(2.s());
+        s.observe_damage_since(mark, axe).assert_in(Interval::data(
+            "Tendrils L1 delivers landing damage exactly once",
+            86..=89,
+        ));
+    }
+
+    // Invulnerable at landing: no damage during invulnerability and none after it ends.
+    {
+        let (mut s, axe, frog) = setup();
+        let mark = s.checkpoint();
+        s.unit(frog)
+            .cast_on(NeutralAbility::TendrilsOfTheDeep.id(), arena_east(300))
+            .until_cast_within(1.5.s());
+        s.advance(300.ms());
+        s.hero(axe).invulnerable(true);
+        s.advance(700.ms());
+        s.observe_damage_since(mark, axe).assert_eq(0);
+        s.hero(axe).invulnerable(false);
+        s.advance(2.s());
+        s.observe_damage_since(mark, axe).assert_eq(0);
+    }
 }
 
 #[test]
@@ -3396,7 +3572,6 @@ fn neutral_creep_stat_modifiers_tell_their_numbers() {
 /// Silenced, attacking does NOT proc Petrify (`rooted=false`, `cd=0.00`); once Silence wears off,
 /// attacking procs Petrify and roots the target.
 #[test]
-#[ignore = "pv3 RED: Silenced Prowler Shaman still procs autocast Petrify on attack: live 7029 silenced rooted=false (unsilenced control rooted=true), dotaoss rooted=true"]
 fn prowler_shaman_silenced_does_not_proc_petrify() {
     let (mut s, [foe, dire]) = TestServer::arena([
         Seat::rad(HeroId::LINA).item("item_heart").passive(),
@@ -3468,7 +3643,6 @@ fn prowler_shaman_petrify_autocast_off_does_not_proc() {
 /// Live Dota 7.42a (`build 7029`): Prowler Shaman's Petrify lays ONLY its own debuff
 /// (`modifier_spawnlord_master_freeze_root`), NOT an extra generic `modifier_rooted` beside it.
 #[test]
-#[ignore = "pv3 RED: Prowler Shaman Petrify lays an extra generic modifier_rooted beside modifier_spawnlord_master_freeze_root: live 7029 has_effect(ROOTED)=false, dotaoss true"]
 fn prowler_shaman_petrify_lays_only_its_own_root_modifier() {
     let (mut s, [foe, dire]) = TestServer::arena([
         Seat::rad(HeroId::LINA).item("item_heart").passive(),

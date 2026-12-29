@@ -521,10 +521,9 @@ fn give_bear_item(
     s.unit(bear).at(saved).hold();
 }
 
-/// Parity contract (code audit): Battle Fury cleave off Spirit Bear deals 60% hero-tier cleave (same as off a hero),
-/// not 40% creep-tier cleave (`strike.rs:2408` checks `UnitKind::Hero` instead of `is_real_hero`).
+/// Battle Fury cleave off Spirit Bear deals 60% hero-tier cleave (same as off a hero), not 40%
+/// creep-tier cleave.
 #[test]
-#[ignore = "pv3 RED: R4-006 Battle Fury cleave off Spirit Bear uses 40% creep tier instead of 60% hero tier (strike.rs:2408)"]
 fn battle_fury_cleave_off_spirit_bear_uses_hero_tier_60_percent() {
     let (mut s, [sven, ld, bys]) = TestServer::arena([
         Seat::rad(HeroId::SVEN)
@@ -575,17 +574,16 @@ fn battle_fury_cleave_off_spirit_bear_uses_hero_tier_60_percent() {
         .total();
     assert!(cleave_creep > 0, "control: cleave off creep must land");
 
-    // Expected parity: 60% hero cleave / 40% creep cleave = ~1.45x (dotaoss uses 40% for both -> ~0.96x).
+    // 60% hero cleave / 40% creep cleave = ~1.45x.
     assert!(
         cleave_bear * 100 >= cleave_creep * 135,
         "Battle Fury cleave off Spirit Bear must use 60% hero tier (~1.45x creep), got bear={cleave_bear} vs creep={cleave_creep}"
     );
 }
 
-/// Parity contract (code audit): attack lifesteal off Spirit Bear and Warlock Golem heals at 100% hero rate (25% with
-/// Satanic), not 60% creep penalty (15%) (`strike.rs:2479` checks `UnitKind::Hero`).
+/// Attack lifesteal off Spirit Bear and Warlock Golem heals at 100% hero rate (25% with Satanic),
+/// not 60% creep penalty (15%).
 #[test]
-#[ignore = "pv3 RED: R4-007 attack lifesteal off Spirit Bear and Warlock Golem uses 60% creep rate instead of 100% hero rate (strike.rs:2479)"]
 fn attack_lifesteal_off_spirit_bear_and_warlock_golem_uses_hero_rate() {
     use dotaoss_proto::ControlKind;
     use dotaoss_testkit::arena_offset;
@@ -655,10 +653,9 @@ fn attack_lifesteal_off_spirit_bear_and_warlock_golem_uses_hero_rate() {
     );
 }
 
-/// Parity contract (code audit): Gnoll Assassin Envenomed Weapon lasts 2.0s (hero duration) on Spirit Bear, not 20.0s
-/// creep duration (`strike.rs:2755` checks `UnitKind::Hero`).
+/// Gnoll Assassin Envenomed Weapon lasts 2.0s (hero duration) on Spirit Bear, not 20.0s creep
+/// duration.
 #[test]
-#[ignore = "pv3 RED: R4-008 Gnoll Assassin Envenomed Weapon lasts 20s creep duration instead of 2s hero duration on Spirit Bear (strike.rs:2755)"]
 fn gnoll_envenomed_weapon_lasts_hero_duration_2s_on_spirit_bear() {
     use dotaoss_core::NeutralKind;
     use dotaoss_proto::EffectId as Ef;

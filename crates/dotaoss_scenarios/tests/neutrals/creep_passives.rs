@@ -1770,7 +1770,6 @@ fn gnoll_envenomed_weapon_has_a_stat_row_for_its_regen_reduction() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Doom devouring an Odobenus Footman acquires odobenus_blight but never applies it on attack because strike::sources gates neutral strikes behind self.neutral.is_some() (live: -2 armor + debuff; dotaoss: 0 armor change)"]
 fn doom_devouring_odobenus_footman_applies_odobenus_blight_on_attack() {
     let (mut s, [doom, foe, ctrl_foe]) = TestServer::arena([
         Seat::rad(HeroId::DOOM_BRINGER)
