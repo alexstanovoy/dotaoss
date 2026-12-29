@@ -4,7 +4,6 @@
 use dotaoss_scenarios::helpers::prelude::*;
 
 #[test]
-#[ignore = "pv3 RED: modifier_void_spirit_dissimilate_phase reports 35 ticks instead of 1.1s: live 1.1s, Rust Some(1.166666667s)"]
 fn dissimilate_phase_duration_is_1_1_seconds_in_view() {
     // Live Dota 7029: `modifier_void_spirit_dissimilate_phase` reports `GetDuration() == 1.1` (33
     // ticks), not 35 ticks (`1167ms`).

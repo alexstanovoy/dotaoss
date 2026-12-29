@@ -161,7 +161,6 @@ fn void_spirit_resonant_pulse_scepter_vs_bkb_reduced_magic_and_no_silence() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Resonant Pulse expanding ring freezes at cast origin instead of following Void Spirit: live far_foe dmg=153, Rust 0"]
 fn resonant_pulse_ring_follows_void_spirit_after_blink() {
     // Live Dota 7029: Resonant Pulse's expanding ring stays centered on Void Spirit as he moves;
     // casting Resonant Pulse at ARENA_WEST and immediately Blinking 700u east moves the ring with
@@ -213,7 +212,6 @@ fn resonant_pulse_ring_follows_void_spirit_after_blink() {
 }
 
 #[test]
-#[ignore = "pv3 RED: recasting Scepter Resonant Pulse wipes existing barrier instead of adding +100: live hp_delta=0 (420 barrier), Rust 50 (reset to 100)"]
 fn resonant_pulse_recast_adds_to_existing_barrier_instead_of_resetting() {
     // Live Dota 7029: casting a 2nd Scepter Resonant Pulse hitting 0 heroes adds its base barrier
     // (+100 at R4) onto the remaining barrier from the 1st cast (hitting 2 heroes: 100 + 2*110 = 320,

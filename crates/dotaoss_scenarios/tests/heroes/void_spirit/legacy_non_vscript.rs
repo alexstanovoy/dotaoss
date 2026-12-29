@@ -209,7 +209,8 @@ fn void_spirit_dissimilate_steering_pulse_origin_quill_spray_astral_unseen_and_a
     assert!(s.view(vs).pos.within(east_portal, Fixed::from_int(16)));
     assert!(s.view(foe).is_rooted());
 
-    // Old Resonant Pulse keeps its origin and cannot credit the new cast's barrier; Quill Spray bypasses barrier.
+    // Resonant Pulse follows Void Spirit on relocation and recasting stacks base barrier (40 + 40 = 80);
+    // Quill Spray bypasses physical attack barrier.
     let (mut s2, [vs2, foe2]) = duel(
         me().level(12).learn(Ab::RESONANT_PULSE, 1).scepter(),
         pudge_at(420),
@@ -228,10 +229,10 @@ fn void_spirit_dissimilate_steering_pulse_origin_quill_spray_astral_unseen_and_a
         .damaged(foe2)
         .by(Ab::RESONANT_PULSE)
         .amounts();
-    assert_eq!(hits2, [44]);
+    assert_eq!(hits2, Vec::<i32>::new());
     assert_eq!(
         s2.view(vs2).barrier_remaining(Ef::RESONANT_PULSE_BARRIER),
-        40
+        80
     );
 
     let (mut sb, [vsb, bb]) = TestServer::arena([

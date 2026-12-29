@@ -131,7 +131,7 @@ impl World {
                 },
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::DISSIMILATE)),
-                Some(u32::from(phase_ticks) + 2),
+                Some(u32::from(phase_ticks)),
             ),
         );
 
@@ -168,6 +168,46 @@ impl World {
         let radius = self.lv_int(caster, &data.radius, idx);
         let speed = self.lv_int(caster, &data.speed, idx).max(300);
 
+        self.refresh_resonant_pulse_barrier(caster, base_absorb, buff_dur);
+
+        for wave in self
+            .void_spirit
+            .pulses
+            .iter_mut()
+            .filter(|wave| wave.caster == caster)
+        {
+            wave.barrier_open = false;
+            wave.returns.clear();
+        }
+        let mut wave = ResonantPulseWave {
+            caster,
+            origin,
+            level: idx as u8,
+            cur_radius: 0,
+            max_radius: radius,
+            speed_per_tick: (speed / rules::TICKS_PER_SECOND as i32).max(1),
+            hit: Vec::new(),
+            barrier_open: true,
+            returns: Vec::new(),
+        };
+        self.advance_pulse_wave(&mut wave, origin);
+        push_bounded(&mut self.void_spirit.pulses, MAX_RESONANT_PULSES, wave);
+        Some(adjust)
+    }
+
+    fn refresh_resonant_pulse_barrier(&mut self, caster: Entity, base_absorb: i32, buff_dur: u32) {
+        let existing_barrier = self.modifiers.get(caster).map_or(0, |mods| {
+            mods.active()
+                .filter_map(|held| match held.kind {
+                    ModifierKind::Barrier {
+                        effect: EffectId::RESONANT_PULSE_BARRIER,
+                        remaining,
+                        ..
+                    } => Some(remaining.max(0)),
+                    _ => None,
+                })
+                .sum()
+        });
         self.remove_effect(
             caster,
             RemovalReason::Replaced,
@@ -180,39 +220,13 @@ impl World {
                     effect: EffectId::RESONANT_PULSE_BARRIER,
                     dispel: CoreDispel::Basic,
                     kind: BarrierKind::PhysicalAttack,
-                    remaining: base_absorb,
+                    remaining: existing_barrier.saturating_add(base_absorb),
                 },
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::RESONANT_PULSE)),
                 Some(buff_dur),
             ),
         );
-
-        for wave in self
-            .void_spirit
-            .pulses
-            .iter_mut()
-            .filter(|wave| wave.caster == caster)
-        {
-            wave.barrier_open = false;
-            wave.returns.clear();
-        }
-        push_bounded(
-            &mut self.void_spirit.pulses,
-            MAX_RESONANT_PULSES,
-            ResonantPulseWave {
-                caster,
-                origin,
-                level: idx as u8,
-                cur_radius: 0,
-                max_radius: radius,
-                speed_per_tick: (speed / rules::TICKS_PER_SECOND as i32).max(1),
-                hit: Vec::new(),
-                barrier_open: true,
-                returns: Vec::new(),
-            },
-        );
-        Some(adjust)
     }
 
     fn astral_step_landing(&self, caster: Entity, start: Vec2, aim: Vec2, idx: usize) -> Vec2 {
@@ -748,7 +762,7 @@ impl World {
             };
             self.advance_pulse_returns(wave, caster_pos);
             if wave.cur_radius < wave.max_radius {
-                self.advance_pulse_wave(wave);
+                self.advance_pulse_wave(wave, caster_pos);
             }
             wave.cur_radius < wave.max_radius || !wave.returns.is_empty()
         });
@@ -784,7 +798,7 @@ impl World {
         }
     }
 
-    fn advance_pulse_wave(&mut self, wave: &mut ResonantPulseWave) {
+    fn advance_pulse_wave(&mut self, wave: &mut ResonantPulseWave, center: Vec2) {
         let caster = wave.caster;
         let lvl = usize::from(wave.level);
         let data = &VOID_SPIRIT_RESONANT_PULSE_V;
@@ -794,7 +808,7 @@ impl World {
         let silence = self.lv_ticks(caster, &data.silence_duration_scepter, lvl);
         for victim in self.enemy_area_targets(
             caster,
-            wave.origin,
+            center,
             dotaoss_sim::game::Radius::aoe(wave.cur_radius),
             true,
         ) {

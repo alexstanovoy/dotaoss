@@ -294,7 +294,6 @@ fn flamebreak_throws_a_hero_that_gust_is_pushing() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a latched beetle has a body that shoves its host; live stays 0 from (13548, 5000), ours is at SOFT (13424, 5000), (13304, 5000) and (13241, 5000)"]
 fn a_host_that_a_beetle_latches_on_to_stays_where_it_stands() {
     let swarm = "weaver_the_swarm";
     let (mut s, [weaver, axe]) = TestServer::arena([

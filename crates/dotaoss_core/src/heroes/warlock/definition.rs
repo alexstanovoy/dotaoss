@@ -94,7 +94,7 @@ const EFFECTS: &[EffectDef] = &[
     beat: crate::TickSchedule::AfterInterval,
 }),
     dispellable_debuff(EffectId::SHADOW_WORD.0, "modifier_warlock_shadow_word", crate::EffectPolicy {
-    stack: crate::StackPolicy::Replace,
+    stack: crate::StackPolicy::Multiple,
     count: crate::Count::None,
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,

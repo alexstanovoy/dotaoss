@@ -469,6 +469,9 @@ impl World {
         let dmg = WARLOCK_GOLEM_FLAMING_FISTS_V.damage.at(lvl.min(2)).int();
         let radius = WARLOCK_GOLEM_FLAMING_FISTS_V.radius.at(lvl.min(2)).int();
         for enemy in self.enemy_area_targets(by, at, dotaoss_sim::game::Radius::aoe(radius), true) {
+            if self.stats.get(enemy).is_some_and(|s| s.ethereal) {
+                continue;
+            }
             let mut hit = Hit::spell_damage(
                 Some(by),
                 dotaoss_core::Credit::Ability(AbilityId::CHAOTIC_OFFERING),
@@ -537,8 +540,7 @@ impl World {
         if ult_lvl > 0 && !self.wears_illusion(fallen) {
             let idx = usize::from(ult_lvl - 1);
             if self.lv_int(fallen, &WARLOCK_RAIN_OF_CHAOS_V.golem_on_death, idx) > 0 {
-                let scepter = self.has_scepter(fallen);
-                self.spawn_warlock_golem(fallen, idx, pos, scepter);
+                self.spawn_warlock_golem(fallen, idx, pos, false);
             }
         }
 

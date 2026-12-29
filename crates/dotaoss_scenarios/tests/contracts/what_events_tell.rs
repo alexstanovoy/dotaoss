@@ -264,7 +264,6 @@ fn a_bounce_of_moon_glaive_is_told_as_a_missile_that_names_it() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the beetles of The Swarm are in no view before they latch on (live draws all 12 as they fly out from Weaver; dotaoss: 0 missiles)"]
 fn the_beetles_of_the_swarm_are_missiles_until_they_latch_on() {
     let (mut s, [weaver, _foe]) = TestServer::arena([
         Seat::rad(HeroId::WEAVER)
@@ -289,6 +288,41 @@ fn the_beetles_of_the_swarm_are_missiles_until_they_latch_on() {
     s.advance(2.s());
     s.summoned(weaver, Ab::THE_SWARM, "npc_dota_weaver_swarm", 0);
     assert_eq!(in_flight, 12);
+}
+
+#[test]
+fn the_swarm_missed_beetles_end_their_flight_cleanly() {
+    let (mut s, [weaver, foe]) = TestServer::arena([
+        Seat::rad(HeroId::WEAVER)
+            .level(7)
+            .at(ARENA_WEST)
+            .learn(Ab::THE_SWARM, 4),
+        Seat::dire(HeroId::AXE).level(7).east(-1200),
+    ])
+    .passive()
+    .build();
+    let beetle = Some(Inflictor::Ability(Ab::THE_SWARM));
+    let flying = |s: &TestServer| {
+        s.view_of(weaver)
+            .projectiles
+            .iter()
+            .filter(|m| m.inflictor == beetle)
+            .count()
+    };
+
+    s.hero(weaver)
+        .cast_on(Ab::THE_SWARM, arena_east(1000))
+        .until_cast();
+    s.advance(500.ms());
+    assert_eq!(flying(&s), 12);
+
+    // Wait past the full Swarm travel span (3000u / 750u/s = 4.0s): every missed beetle finishes
+    // its linear flight cleanly with no lingering projectiles or debuffs.
+    s.advance(4.5.s());
+    assert_eq!(flying(&s), 0);
+    s.observe(foe)
+        .has_effect(dotaoss_proto::EffectId::WEAVER_SWARM_DEBUFF)
+        .assert_false();
 }
 
 #[test]

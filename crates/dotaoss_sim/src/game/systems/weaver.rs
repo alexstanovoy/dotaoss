@@ -4,7 +4,7 @@
 use std::collections::VecDeque;
 
 use dotaoss_core::rules;
-use dotaoss_proto::{Fixed, Vec2};
+use dotaoss_proto::{Fixed, Period, Vec2};
 
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::IdleState;
@@ -50,6 +50,7 @@ impl StateHash for HeroTimeHistory {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct SwarmBeetle {
     pub caster: Entity,
+    pub body: Option<Entity>,
     pub pos: Vec2,
     pub dest: Vec2,
     pub speed_per_tick: Fixed,
@@ -57,8 +58,9 @@ pub struct SwarmBeetle {
     pub host: Option<Entity>,
     pub summon: Option<Entity>,
     pub ticks_left: u16,
-    pub attack_cd: u16,
-    pub attack_interval: u16,
+    pub latched_at: u32,
+    pub attack_period: Period,
+    pub bites: u16,
     pub damage: i32,
     pub armor_tenths: i16,
     pub destroy_attacks: u16,

@@ -129,6 +129,7 @@ MULTIPLE_KEYS: frozenset[str] = frozenset(
         "modifier_vengefulspirit_wave_of_terror_buff",
         "modifier_void_spirit_astral_step_debuff",
         "modifier_warlock_fatal_bonds",
+        "modifier_warlock_shadow_word",
         "modifier_windrunner_tailwind_counter",
     }
 )
@@ -202,7 +203,6 @@ STACKS_KEYS: frozenset[str] = frozenset(
         "modifier_ursa_overpower",
         "modifier_visage_armor_reduction",
         "modifier_visage_gravekeepers_cloak",
-        "modifier_weaver_swarm_debuff",
     }
 )
 
@@ -428,6 +428,7 @@ ENDLESS_CLOCK_KEYS: frozenset[str] = frozenset(
         "modifier_visage_gravekeepers_cloak_aura",
         "modifier_voodoo_restoration_aura",
         "modifier_watch_tower_invulnerable",
+        "modifier_weaver_swarm_debuff",
         "modifier_winter_wyvern_eldwurms_edda",
         "modifier_wisp_tether",
         "modifier_wisp_tether_haste",
@@ -1267,7 +1268,6 @@ TIMED_CLOCK_KEYS: frozenset[str] = frozenset(
         "modifier_warlock_upheaval_ally",
         "modifier_warpine_raider_seed_shot_slow",
         "modifier_weaver_shukuchi",
-        "modifier_weaver_swarm_debuff",
         "modifier_weaver_threads_of_fate_established",
         "modifier_wind_waker",
         "modifier_windrunner_focusfire",

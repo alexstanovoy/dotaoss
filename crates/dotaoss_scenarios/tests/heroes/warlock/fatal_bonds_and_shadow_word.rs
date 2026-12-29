@@ -392,7 +392,6 @@ fn warlock_shadow_word_l10l_aoe_secondary_units_do_not_get_ms_modifier() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a Shadow Word cast again on its victim takes the place of the first, where in live Dota 7029 both run on: 2.2 s after the second cast live has dealt 136 and 153 in two runs (eight or nine beats of 17), dotaoss 85 (five)"]
 fn warlock_shadow_word_cast_again_on_its_victim_runs_beside_the_first() {
     let (mut s, [warlock, axe]) = TestServer::arena([
         Seat::rad(HeroId::WARLOCK)

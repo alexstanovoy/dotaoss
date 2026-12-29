@@ -439,7 +439,6 @@ fn warlock_golem_slow_resistance_reduces_rot_slow_by_60_percent() {
 }
 
 #[test]
-#[ignore = "pv3 RED: L25R death golem with Scepter spawns weakened; live 7029 attack_damage=200 (control max_hp=3000), dotaoss 160"]
 fn warlock_l25r_golem_on_death_with_scepter_spawns_full_strength_golem() {
     // Positive control: R3 death Golem has 3000 max HP.
     // Failing contract: dying with L25R (`golem_on_death`) while holding Aghanim's Scepter spawns
@@ -569,7 +568,6 @@ fn warlock_golem_flaming_fists_pure_aoe_ranks_bkb_and_break() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Warlock Golem Flaming Fists damages Ethereal splash bystanders (live 7029: 0 dmg to Ghost Scepter bystander in 300u splash while non-ethereal takes 60; dotaoss: deals 60 to Ethereal bystander)"]
 fn warlock_golem_flaming_fists_does_not_damage_ethereal_splash_targets() {
     // Live Dota 7.42a (build 7029): Flaming Fists deals 60 Pure damage to non-ethereal enemies
     // within 300u of the attacked primary target, and 0 damage to an Ethereal (Ghost Scepter)

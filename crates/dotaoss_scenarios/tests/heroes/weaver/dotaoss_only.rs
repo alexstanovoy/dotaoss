@@ -4,8 +4,6 @@
 use dotaoss_scenarios::helpers::prelude::*;
 
 #[test]
-#[ignore = "pv3 RED: the debuff of The Swarm tells a stack count and a timer: live stack count 0 and \
-            duration -1 (none), Rust 1 stack and 16 s"]
 fn the_swarm_debuff_row_has_neither_a_count_nor_a_timer() {
     let (mut s, [weaver, foe]) = arena_of([
         Seat::rad(Hero::WEAVER)

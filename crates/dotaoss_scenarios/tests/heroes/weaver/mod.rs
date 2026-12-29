@@ -634,8 +634,6 @@ fn swarmed_and_holding(facing_east: i32) -> (TestServer, SeatHandle, SeatHandle,
 /// A beetle rides its host without shoving it: a host told to hold stands on its spot for the whole
 /// ride.
 #[test]
-#[ignore = "pv3 RED: the beetle pushes its host along: after 3 s live at 13648 where he stood, \
-            Rust 13291"]
 fn weaver_the_swarm_beetle_does_not_push_a_host_that_holds_its_ground() {
     let (mut s, _w, foe, beetle) = swarmed_and_holding(900);
     s.advance(3.s());
@@ -649,7 +647,6 @@ fn weaver_the_swarm_beetle_does_not_push_a_host_that_holds_its_ground() {
 
 /// A latched beetle stands 64 units in front of its host, in the direction the host faces.
 #[test]
-#[ignore = "pv3 RED: the beetle stands where it caught its host: east live 13712, Rust 13624"]
 fn weaver_the_swarm_beetle_stands_64_units_in_front_of_its_host() {
     let (mut s, _w, foe, beetle) = swarmed_and_holding(900);
     s.advance(200.ms());
@@ -663,8 +660,6 @@ fn weaver_the_swarm_beetle_stands_64_units_in_front_of_its_host() {
 /// Rank 4 beetles bite every 0.75 seconds (`attack_rate`), which is 22.5 frames: a frame lost at
 /// every bite costs the host's attacker one bite in every 45. Fifteen seconds hold bites 0 to 20.
 #[test]
-#[ignore = "pv3 RED: a beetle bites every 23 ticks instead of every 0.75 s: armor after 15 s live \
-            -18.8333, Rust -17.8333"]
 fn weaver_the_swarm_rank_4_beetle_bites_21_times_in_15_seconds() {
     let (mut s, _w, foe, _beetle) = swarmed_and_holding(900);
     // Control: the first bite lands with the latch and the second within a frame of 0.75 seconds.
@@ -680,8 +675,6 @@ fn weaver_the_swarm_rank_4_beetle_bites_21_times_in_15_seconds() {
 
 /// The host may turn on its own beetle: a hero's five attacks destroy a rank 4 one.
 #[test]
-#[ignore = "pv3 RED: the host does not hurt its own beetle: still on him after five attacks live \
-            false, Rust true"]
 fn weaver_the_swarm_host_destroys_its_own_beetle_with_five_attacks() {
     // Face west toward Weaver so separation nudges the beetle behind the host.
     let (mut s, _w, foe, beetle) = swarmed_and_holding(0);
@@ -1504,7 +1497,6 @@ fn weaver_threads_of_fate_second_hit_renews_established_thread() {
 /// Live Dota 7029: when a Swarmed host turns invisible (Shadow Blade), the latched Swarm beetle
 /// immediately detaches and dies, clearing `WEAVER_SWARM_DEBUFF`.
 #[test]
-#[ignore = "pv3 RED: turning invisible detaches latched Swarm beetle immediately on live 7029 (act modifier_weaver_swarm_debuff=false); dotaoss SOFT keeps beetle attached (true)"]
 fn weaver_the_swarm_beetle_detaches_when_host_turns_invisible() {
     let (mut s, [w, foe]) = duel(
         me().level(7).learn(Ab::THE_SWARM, 4),
@@ -1671,7 +1663,6 @@ fn weaver_geminate_attack_autocast_procs_while_silenced() {
 /// Live Dota 7029: Geminate Attack's delayed bonus strike reports `weaver_geminate_attack` as
 /// its damage inflictor (while the main attack reports `__attack__`).
 #[test]
-#[ignore = "pv3 RED: Geminate Attack bonus strike reports weaver_geminate_attack inflictor on live 7029 (act damage_taken.weaver_geminate_attack=117); dotaoss SOFT attributes both strikes to __attack__ (got 0)"]
 fn weaver_geminate_attack_bonus_strike_reports_geminate_inflictor() {
     let (mut s, [w, foe]) = arena_facing([
         me().level(7)

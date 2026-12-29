@@ -4,13 +4,15 @@ use dotaoss_core::heroes::weaver::data::{
 };
 use dotaoss_core::heroes::weaver::data::{WEAVER_THE_SWARM, WEAVER_TIME_LAPSE_ALLY};
 use dotaoss_core::{
-    Dispel as CoreDispel, ItemPotency, Laying, Lv, ModFlags, ModifierKind as Mk, StatDelta,
-    clamp_to_map, move_towards, per_tick, point_along, rules,
+    ItemPotency, Laying, Lv, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, move_towards,
+    per_tick, point_ahead, point_along, rules,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, RelocationCause, Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, FlightEnd, Inflictor,
+    RelocationCause, Vec2,
 };
 use dotaoss_sim::engine::Entity;
+use dotaoss_sim::game::systems::cadence::{beats, period_of_ms};
 use dotaoss_sim::game::systems::weaver::{
     FateThread, GeminateStrike, HeroTimeHistory, MAX_GEMINATE_QUEUE, MAX_SHUKUCHI_CASTS,
     MAX_SHUKUCHI_HITS, MAX_SWARM_BEETLES, MAX_WEAVER_THREADS, ShukuchiCast, SwarmBeetle,
@@ -30,7 +32,7 @@ impl World {
         let idx = level.min(3);
         let data = &WEAVER_THE_SWARM;
         let range = data.cast_range[0];
-        let (from, to, _) = self.point_aimed(cast)?;
+        let (from, to, team) = self.point_aimed(cast)?;
         let facing = self
             .transform
             .get(caster)
@@ -38,7 +40,7 @@ impl World {
         let (x, y, facing) =
             dotaoss_sim::game::systems::ground_wave::unit_dir_milli(from, to, facing);
         let dest = if from == to {
-            dotaoss_core::point_ahead(from, facing, rules::units(range))
+            point_ahead(from, facing, rules::units(range))
         } else {
             point_along(from, to, rules::units(range))
         };
@@ -46,6 +48,7 @@ impl World {
             .lv_int(caster, &WEAVER_THE_SWARM_V.count, idx)
             .clamp(1, 24);
         let radius = self.lv_int(caster, &WEAVER_THE_SWARM_V.spawn_radius, idx);
+        let speed = self.lv_int(caster, &WEAVER_THE_SWARM_V.speed, idx).max(1);
         let beetle = self.swarm_beetle(caster, idx);
         for index in 0..count {
             let lateral = (index * 2 + 1 - count) * radius / count;
@@ -57,8 +60,18 @@ impl World {
                 let evicted = self.weaver.beetles.remove(0);
                 self.cleanup_swarm_beetle(evicted);
             }
+            let pos = clamp_to_map(from + offset);
+            let body = Some(self.launch_linear_flight(
+                caster,
+                Ab::THE_SWARM,
+                pos,
+                facing,
+                team,
+                Fixed::from_int(speed),
+            ));
             self.weaver.beetles.push(SwarmBeetle {
-                pos: clamp_to_map(from + offset),
+                body,
+                pos,
                 dest: clamp_to_map(dest + offset),
                 ..beetle
             });
@@ -71,6 +84,7 @@ impl World {
         let speed = self.lv_int(caster, &WEAVER_THE_SWARM_V.speed, idx).max(1);
         SwarmBeetle {
             caster,
+            body: None,
             pos: Vec2::ZERO,
             dest: Vec2::ZERO,
             speed_per_tick: per_tick(rules::units(speed)),
@@ -78,8 +92,11 @@ impl World {
             host: None,
             summon: None,
             ticks_left: ((data.cast_range[0] / speed + 2) as u32 * rules::TICKS_PER_SECOND) as u16,
-            attack_cd: 0,
-            attack_interval: self.lv_ticks(caster, &WEAVER_THE_SWARM_V.attack_rate, idx) as u16,
+            latched_at: 0,
+            attack_period: period_of_ms(
+                self.lv(caster, &WEAVER_THE_SWARM_V.attack_rate, idx).secs(),
+            ),
+            bites: 0,
             damage: self.lv_int(caster, &WEAVER_THE_SWARM_V.damage, idx),
             armor_tenths: -self
                 .laid_stat(Ef::WEAVER_SWARM_DEBUFF, caster, idx)
@@ -422,22 +439,34 @@ impl World {
         self.weaver.beetles = kept;
     }
 
+    fn latched_beetle_pos(&self, host: Entity, fallback: Vec2) -> Vec2 {
+        let Some(at) = self.pos(host) else {
+            return fallback;
+        };
+        clamp_to_map(point_ahead(
+            at,
+            self.facing_of(host),
+            rules::units(dotaoss_data::measured::WEAVER_SWARM_LATCH_OFFSET),
+        ))
+    }
+
     fn tick_latched_beetle(&mut self, beetle: &mut SwarmBeetle, host: Entity) -> bool {
         let Some(summon) = beetle.summon.filter(|&summon| self.alive(summon)) else {
             return false;
         };
-        if self.is_spell_blocked(host, true) {
+        if self.is_spell_blocked(host, true)
+            || self.stats.get(host).is_some_and(|stats| stats.hides)
+        {
             return false;
         }
-        if let Some(at) = self.pos(host)
-            && let Some(transform) = self.transform.get_mut(summon)
-        {
+        let at = self.latched_beetle_pos(host, beetle.pos);
+        if let Some(transform) = self.transform.get_mut(summon) {
             transform.step_to(at);
             beetle.pos = at;
         }
-        beetle.attack_cd = beetle.attack_cd.saturating_sub(1);
-        if beetle.attack_cd == 0 {
-            beetle.attack_cd = beetle.attack_interval;
+        let elapsed = self.tick.saturating_sub(beetle.latched_at);
+        if beats(elapsed, beetle.attack_period) {
+            beetle.bites = beetle.bites.saturating_add(1).min(255);
             self.push_spell_hit(
                 Some(beetle.caster),
                 Ab::THE_SWARM,
@@ -445,20 +474,19 @@ impl World {
                 beetle.damage,
                 Dk::Physical,
             );
-            self.add_modifier_stacks(
-                host,
-                Some(beetle.caster),
-                Some(Inflictor::Ability(Ab::THE_SWARM)),
+            let delta = Self::effect_stat(
                 Ef::WEAVER_SWARM_DEBUFF,
-                CoreDispel::No,
-                1,
-                255,
-                Self::effect_stat(
-                    Ef::WEAVER_SWARM_DEBUFF,
-                    &Laying::unbonused(0).with_kept(&[i32::from(beetle.armor_tenths)]),
-                )
-                .delta,
-                Some(u32::from(beetle.ticks_left).max(1)),
+                &Laying::unbonused(0)
+                    .with_stacks(beetle.bites)
+                    .with_kept(&[i32::from(beetle.armor_tenths)]),
+            )
+            .delta;
+            self.apply_ability_stat_mod(
+                host,
+                Mk::stat_mod(Ef::WEAVER_SWARM_DEBUFF, delta, ModFlags::UNDISPELLABLE),
+                Some(beetle.caster),
+                Ab::THE_SWARM,
+                None,
             );
         }
         true
@@ -471,6 +499,9 @@ impl World {
         pending: &[SwarmBeetle],
     ) -> bool {
         beetle.pos = move_towards(beetle.pos, beetle.dest, beetle.speed_per_tick);
+        if let Some(body) = beetle.body {
+            self.move_linear_flight(body, beetle.pos);
+        }
         let target = self
             .enemy_area_targets(
                 beetle.caster,
@@ -489,7 +520,10 @@ impl World {
         let Some(host) = target else {
             return beetle.pos != beetle.dest && beetle.ticks_left > 0;
         };
-        let at = self.pos(host).unwrap_or(beetle.pos);
+        if let Some(body) = beetle.body.take() {
+            self.finish_linear_flight(body, beetle.pos, Some(host), FlightEnd::Impact);
+        }
+        let at = self.latched_beetle_pos(host, beetle.pos);
         let summon = self.spawn_timed_summon(
             beetle.caster,
             Ab::THE_SWARM,
@@ -502,6 +536,7 @@ impl World {
         beetle.host = Some(host);
         beetle.summon = Some(summon);
         beetle.pos = at;
+        beetle.latched_at = self.tick;
         beetle.ticks_left = beetle.duration_ticks;
         self.tick_latched_beetle(beetle, host)
     }
@@ -509,6 +544,9 @@ impl World {
     /// Takes a beetle off the field. The script's `shard_cooldown_reduction` gives nothing back for
     /// it (Dota 7.42a, build 7029).
     fn cleanup_swarm_beetle(&mut self, b: SwarmBeetle) {
+        if let Some(body) = b.body {
+            self.finish_linear_flight(body, b.pos, None, FlightEnd::Expired);
+        }
         if let Some(summon) = b.summon
             && self.entities.contains(summon)
         {
@@ -615,7 +653,7 @@ impl World {
             ..InstantAttackSpec::with_procs(
                 strike.caster,
                 strike.target,
-                dotaoss_core::Credit::Attack,
+                dotaoss_core::Credit::Ability(Ab::GEMINATE_ATTACK),
             )
         });
     }

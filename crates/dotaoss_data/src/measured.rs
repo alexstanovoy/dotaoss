@@ -271,6 +271,12 @@ measured! {
     live = "crates/dotaoss_scenarios/tests/heroes/visage/familiars_satg.rs::visage_familiars_both_attack_a_nearby_enemy",
 }
 
+measured! {
+    /// Measured distance (units) ahead of its host's facing where a latched The Swarm beetle stands.
+    pub WEAVER_SWARM_LATCH_OFFSET: i32 = 64,
+    live = "crates/dotaoss_scenarios/tests/heroes/weaver/mod.rs::weaver_the_swarm_beetle_stands_64_units_in_front_of_its_host",
+}
+
 /// Compile-time parity check matching `turn_rate_brads(2.5) == turn_rate_brads(1.0)` (capped at 1.0).
 const _: () = {
     assert!(TURN_RATE_05_BRADS == 3495);

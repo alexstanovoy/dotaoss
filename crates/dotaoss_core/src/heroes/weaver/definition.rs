@@ -65,8 +65,8 @@ pub const ABILITIES: &[AbilityDef] = &[
 pub const EFFECTS: &[EffectDef] = &[
     debuff(EffectId::WEAVER_SWARM_DEBUFF.0, "modifier_weaver_swarm_debuff", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
-    count: crate::Count::Stacks { most: u16::MAX },
-    clock: crate::Clock::Timed,
+    count: crate::Count::None,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
