@@ -15,12 +15,10 @@ pub fn wraithfire_blast_dot(laying: &Laying<'_>) -> EffectStat {
     })
 }
 
-/// The attack speed and speed a Wraithfire Blast gives the skeletons it sends on its target.
-/// Dota's script holds neither number.
+/// The attack speed a Wraithfire Blast gives the skeletons it sends on its target.
 pub fn wraithfire_blast_skeleton_buff(_laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
         attack_speed: 25,
-        move_speed: 25,
         ..StatDelta::ZERO
     })
 }

@@ -67,18 +67,15 @@ pub fn sync_ability_levels(
         .iter()
         .find(|s| s.id == AbilityId::TIME_LAPSE)
         .copied();
-    let reality = u8::from(
-        book.slots
-            .iter()
-            .any(|s| matches!(s.id, AbilityId::SHADOW_STEP | AbilityId::HAUNT) && s.level > 0),
-    );
-    let realm = through_the_realm_level(book, ad, has_shard);
     let linked_rank = |parent| {
         book.slots
             .iter()
             .find(|slot| slot.id == parent)
             .map_or(0, |slot| slot.level)
     };
+    let reality =
+        linked_rank(AbilityId::SHADOW_STEP).max(u8::from(linked_rank(AbilityId::HAUNT) > 0));
+    let realm = through_the_realm_level(book, ad, has_shard);
     let fling = linked_rank(AbilityId::DIVIDED_WE_STAND);
     let cleanse = linked_rank(AbilityId::DEMONIC_PURGE);
     let native_companions = [

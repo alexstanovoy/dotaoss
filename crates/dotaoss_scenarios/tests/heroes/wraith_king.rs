@@ -1132,7 +1132,6 @@ fn bone_guard_skeleton_seeks_visible_enemy_beyond_base_acquisition_range() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Wraithfire Blast applies a fabricated +25 MS skeleton buff (live act 350; dotaoss 375)"]
 fn wraithfire_blast_does_not_boost_skeleton_movement_speed() {
     let (mut s, [wk, foe]) = TestServer::arena([
         me().level(25)
@@ -1222,7 +1221,6 @@ fn vampiric_spirit_lifesteal_keeps_half_percent_on_odd_levels() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Wraith Delay aura has no 0.5s linger after leaving 1200u (live act alive=true in Wraith Delay; dotaoss alive=false)"]
 fn scepter_wraith_delay_aura_lingers_half_second_beyond_1200() {
     let (mut s, [_wk, ally_linger, ally_far, foe]) = TestServer::arena([
         me().level(18).scepter().no_auto_attack(),
@@ -1262,7 +1260,6 @@ fn scepter_wraith_delay_aura_lingers_half_second_beyond_1200() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Reincarnation tells cast range 600 instead of 0 (live GetCastRange 0; dotaoss Some(600))"]
 fn reincarnation_tells_zero_cast_range() {
     let (s, [wk, _foe]) = TestServer::arena([
         me().level(18)

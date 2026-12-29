@@ -512,7 +512,6 @@ fn death_ward_scepter_no_lifesteal_matches_live_7029() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a walk ordered inside Voodoo Switcheroo is kept: 3 s after the cast live's Witch Doctor still stands where he cast it, dotaoss's is 260 units on"]
 fn a_walk_ordered_inside_voodoo_switcheroo_is_lost() {
     let (mut s, [doctor, _]) = TestServer::arena([
         Seat::rad(HeroId::WITCH_DOCTOR)

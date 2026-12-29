@@ -836,9 +836,33 @@ impl World {
     /// Per-tick Witch Doctor maintenance: delayed Cask bounces, Death Ward attacks, and Gris-Gris.
     #[inline(never)]
     pub fn tick_witch_doctor(&mut self) {
+        self.drop_switcheroo_walks();
         self.tick_cask_bounces();
         self.tick_death_wards();
         self.tick_grisgris();
+    }
+
+    fn drop_switcheroo_walks(&mut self) {
+        let mut casters = Vec::new();
+        for (_, ward) in self.death_ward_attack.iter() {
+            let caster = ward.caster;
+            let has_order = self.waiting.contains(caster)
+                || self.queue.contains(caster)
+                || self.orders.get(caster).is_some_and(|orders| {
+                    !matches!(
+                        orders.current,
+                        dotaoss_sim::game::UnitOrder::Idle
+                            | dotaoss_sim::game::UnitOrder::Stand
+                            | dotaoss_sim::game::UnitOrder::Hold
+                    )
+                });
+            if self.is_switcheroo_hidden(caster) && has_order && !casters.contains(&caster) {
+                casters.push(caster);
+            }
+        }
+        for caster in casters {
+            self.clear_displaced_orders(caster);
+        }
     }
 
     fn tick_cask_bounces(&mut self) {

@@ -144,25 +144,8 @@ impl World {
         primary: Option<Entity>,
     ) {
         self.light_up_bolt(caster, lvl, spot);
-        let aoe = self.lv_int(caster, &ZUUS_LIGHTNING_BOLT_V.aoe_radius, lvl);
-        let victims = if aoe > 0 {
-            let mut list =
-                self.enemy_area_targets(caster, spot, dotaoss_sim::game::Radius::aoe(aoe), true);
-            if let Some(p) = primary
-                && !list.contains(&p)
-            {
-                list.push(p);
-            }
-            list
-        } else {
-            self.area_targets_from(primary)
-        };
-        for v in victims {
-            if self.alive(v) && !self.is_spell_blocked(v, false) {
-                self.apply_static_field(caster, v);
-                let blow = self.stun_with_bolt(caster, lvl, v);
-                self.hits.push_back(blow);
-            }
+        if let Some(victim) = primary {
+            self.strike_bolt_victim(caster, lvl, victim);
         }
     }
 
@@ -198,6 +181,52 @@ impl World {
         )
     }
 
+    fn strike_bolt_victim(&mut self, caster: Entity, lvl: usize, victim: Entity) {
+        if self.alive(victim) && !self.is_spell_blocked(victim, false) {
+            self.apply_static_field(caster, victim);
+            let blow = self.stun_with_bolt(caster, lvl, victim);
+            self.hits.push_back(blow);
+        }
+    }
+
+    fn cast_ground_lightning_bolt(&mut self, caster: Entity, lvl: usize, spot: Vec2) {
+        let reflecting = self.is_reflecting_cast();
+        let aoe = self.lv_int(caster, &ZUUS_LIGHTNING_BOLT_V.aoe_radius, lvl);
+        if aoe > 0 {
+            self.light_up_bolt(caster, lvl, spot);
+            let victims =
+                self.enemy_area_targets(caster, spot, dotaoss_sim::game::Radius::aoe(aoe), true);
+            for victim in victims {
+                if self.resolve_unit_spell_target(
+                    caster,
+                    victim,
+                    AbilityId::LIGHTNING_BOLT,
+                    reflecting,
+                ) {
+                    self.strike_bolt_victim(caster, lvl, victim);
+                }
+            }
+            return;
+        }
+        let spread = self.lv_int(caster, &ZUUS_LIGHTNING_BOLT_V.spread_aoe, lvl);
+        let chosen = self
+            .enemy_area_targets(caster, spot, dotaoss_sim::game::Radius::aoe(spread), true)
+            .into_iter()
+            .min_by_key(|&e| {
+                let is_hero = self.kind.get(e) == Some(&UnitKind::Hero);
+                let d2 = self.pos(e).map_or(i64::MAX, |p| spot.distance_squared(p));
+                (!is_hero, d2)
+            });
+        let strike_pos = chosen.and_then(|e| self.pos(e)).unwrap_or(spot);
+        self.light_up_bolt(caster, lvl, strike_pos);
+        // Whom the bolt finds near the spot meets it as one it was aimed at.
+        if let Some(on) = chosen
+            && self.resolve_unit_spell_target(caster, on, AbilityId::LIGHTNING_BOLT, reflecting)
+        {
+            self.strike_bolt_victim(caster, lvl, on);
+        }
+    }
+
     /// W — Lightning Bolt: unit or ground-point target (`325` spread_aoe search), ministun, True Sight.
     pub fn cast_lightning_bolt(&mut self, cast: CastCx) -> CastResult {
         let (caster, lvl, target) = (cast.caster, cast.level, cast.target);
@@ -217,28 +246,7 @@ impl World {
             }
             Target::Pos(_) => {
                 let (_, spot, _) = self.point_aimed(cast)?;
-                let spread = self.lv_int(caster, &ZUUS_LIGHTNING_BOLT_V.spread_aoe, lvl);
-                let chosen = self
-                    .enemy_area_targets(caster, spot, dotaoss_sim::game::Radius::aoe(spread), true)
-                    .into_iter()
-                    .min_by_key(|&e| {
-                        let is_hero = self.kind.get(e) == Some(&UnitKind::Hero);
-                        let d2 = self.pos(e).map_or(i64::MAX, |p| spot.distance_squared(p));
-                        (!is_hero, d2)
-                    });
-                // Whom the bolt finds near the spot meets it as one it was aimed at.
-                if let Some(on) = chosen
-                    && !self.resolve_unit_spell_target(
-                        caster,
-                        on,
-                        AbilityId::LIGHTNING_BOLT,
-                        self.is_reflecting_cast(),
-                    )
-                {
-                    return WENT_OFF;
-                }
-                let strike_pos = chosen.and_then(|e| self.pos(e)).unwrap_or(spot);
-                self.strike_lightning_bolt(caster, lvl, strike_pos, chosen);
+                self.cast_ground_lightning_bolt(caster, lvl, spot);
                 WENT_OFF
             }
             Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => None,

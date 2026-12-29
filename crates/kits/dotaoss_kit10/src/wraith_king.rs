@@ -18,7 +18,9 @@ use dotaoss_proto::{
 use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::systems::cadence::period_of;
 use dotaoss_sim::game::systems::modifiers::ApplyCtx;
-use dotaoss_sim::game::systems::wraith_king::RisingGuard;
+use dotaoss_sim::game::systems::wraith_king::{
+    MAX_WRAITH_AURA_ENTRIES, RisingGuard, WraithAuraLinger,
+};
 use dotaoss_sim::game::{
     CastCx, CastResult, Dispel, DispelPower, Landed, Level, Modifier, ModifierAllegiance,
     ModifierExtra, Prefer, Radius, RemovalReason, StatBonus, UnitOrder, WENT_OFF, World, plain,
@@ -578,19 +580,32 @@ impl World {
             let (Some(at), Some(side)) = (self.pos(entity), self.team.get(entity).copied()) else {
                 return false;
             };
-            self.entities.iter().find(|&ally| {
-                ally != entity
-                    && self.alive(ally)
-                    && self.team.get(ally) == Some(&side)
-                    && !self.wears_illusion(ally)
-                    && self.carried_level(ally, Ab::VAMPIRIC_SPIRIT) > 0
-                    && self.has_scepter(ally)
-                    && {
-                        let r = self.lv_aoe(ally, &VAMPIRIC_SPIRIT_V.scepter_aura_radius, 0);
-                        self.pos(ally)
-                            .is_some_and(|p| p.within(at, rules::units(r)))
-                    }
-            })
+            self.entities
+                .iter()
+                .find(|&ally| {
+                    ally != entity
+                        && self.alive(ally)
+                        && self.team.get(ally) == Some(&side)
+                        && !self.wears_illusion(ally)
+                        && self.carried_level(ally, Ab::VAMPIRIC_SPIRIT) > 0
+                        && self.has_scepter(ally)
+                        && {
+                            let r = self.lv_aoe(ally, &VAMPIRIC_SPIRIT_V.scepter_aura_radius, 0);
+                            self.pos(ally)
+                                .is_some_and(|p| p.within(at, rules::units(r)))
+                        }
+                })
+                .or_else(|| {
+                    self.wraith_king
+                        .wraith_aura
+                        .iter()
+                        .find(|entry| {
+                            entry.ally == entity
+                                && entry.ticks_left > 0
+                                && self.entities.contains(entry.wk)
+                        })
+                        .map(|entry| entry.wk)
+                })
         };
         let Some(wk) = wk_source else {
             return false;
@@ -713,9 +728,73 @@ impl World {
         self.lay_hero_down(seat, delay);
     }
 
-    /// Per-tick Wraith King update: skeletons still to rise, skeleton 3.0s reincarnation timers and
-    /// idle target acquisition.
+    /// Maintains the 0.5s lingering Scepter Wraith Delay aura around allied heroes.
+    fn tick_wraith_delay_aura(&mut self) {
+        retain_state!(self.wraith_king.wraith_aura, |entry| {
+            entry.ticks_left = entry.ticks_left.saturating_sub(1);
+            entry.ticks_left > 0 && self.alive(entry.ally) && self.entities.contains(entry.wk)
+        });
+        let linger = (1 + rules::AURA_LINGER_TICKS) as u16;
+        let cap = MAX_WRAITH_AURA_ENTRIES;
+        let carriers: Vec<(Entity, Vec2, dotaoss_proto::Team, i32)> = self
+            .entities
+            .iter()
+            .filter_map(|wk| {
+                (self.alive(wk)
+                    && !self.wears_illusion(wk)
+                    && self.carried_level(wk, Ab::VAMPIRIC_SPIRIT) > 0
+                    && self.has_scepter(wk))
+                .then(|| {
+                    let at = self.pos(wk)?;
+                    let side = self.team.get(wk).copied()?;
+                    let radius = self.lv_aoe(wk, &VAMPIRIC_SPIRIT_V.scepter_aura_radius, 0);
+                    Some((wk, at, side, radius))
+                })
+                .flatten()
+            })
+            .collect();
+        for (wk, at, side, radius) in carriers {
+            let reach = rules::units(radius);
+            let allies: Vec<Entity> = self
+                .entities
+                .iter()
+                .filter(|&ally| {
+                    ally != wk
+                        && self.alive(ally)
+                        && self.team.get(ally) == Some(&side)
+                        && self.kind.get(ally) == Some(&UnitKind::Hero)
+                        && !self.wears_illusion(ally)
+                        && self.pos(ally).is_some_and(|p| p.within(at, reach))
+                })
+                .collect();
+            for ally in allies {
+                if let Some(entry) = self
+                    .wraith_king
+                    .wraith_aura
+                    .iter_mut()
+                    .find(|entry| entry.ally == ally)
+                {
+                    entry.wk = wk;
+                    entry.ticks_left = linger;
+                } else {
+                    push_bounded(
+                        &mut self.wraith_king.wraith_aura,
+                        cap,
+                        WraithAuraLinger {
+                            ally,
+                            wk,
+                            ticks_left: linger,
+                        },
+                    );
+                }
+            }
+        }
+    }
+
+    /// Per-tick Wraith King update: Scepter aura linger, skeletons still to rise, skeleton 3.0s
+    /// reincarnation timers and idle target acquisition.
     pub fn tick_wraith_king(&mut self) {
+        self.tick_wraith_delay_aura();
         self.raise_bone_guards();
         let summons: Vec<Entity> = self
             .timed_summons

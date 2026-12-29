@@ -41,10 +41,9 @@ pub const VAMPIRIC_SPIRIT: AbilityDef = ability_from_data(
     &data::SKELETON_KING_VAMPIRIC_SPIRIT,
 );
 pub const REINCARNATION: AbilityDef = ability_from_data(
-        AbilityId::REINCARNATION,
-        &data::SKELETON_KING_REINCARNATION,
-    )
-    .with_range(600);
+    AbilityId::REINCARNATION,
+    &data::SKELETON_KING_REINCARNATION,
+);
 const ABILITY_IDS: &[AbilityId] = &[
     AbilityId::WRAITHFIRE_BLAST,
     AbilityId::BONE_GUARD,

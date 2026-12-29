@@ -256,7 +256,6 @@ fn haunt_illusion_goes_with_the_enemy_it_haunts() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Reality stays at level 1 while the Shadow Step that grants it is ranked up (live: level 4; dotaoss: 1)"]
 fn reality_has_the_level_of_shadow_step() {
     // Stock data: `LinkedAbility` of Shadow Step is Reality.
     let (mut s, [spectre, _]) = TestServer::arena([

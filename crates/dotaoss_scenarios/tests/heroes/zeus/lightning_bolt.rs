@@ -309,7 +309,6 @@ fn lightning_bolt_cast_point_cancel_spends_no_mana_or_cooldown() {
 }
 
 #[test]
-#[ignore = "pv3 RED: L25R AoE Lightning Bolt snaps strike center onto one hero and misses a second hero 200u on the other side of the cast spot (live Dota 7029: dire_2=278; dotaoss SOFT: 0)"]
 fn lightning_bolt_l25_aoe_centers_on_cast_spot_without_snapping() {
     // Cast spot at arena_east(400): Axe at arena_east(600) (+200) and Sven at arena_east(200) (-200).
     // Both are within 325 of spot, but 400u apart (> 325 AoE if centered on one hero).
@@ -336,7 +335,6 @@ fn lightning_bolt_l25_aoe_centers_on_cast_spot_without_snapping() {
 }
 
 #[test]
-#[ignore = "pv3 RED: L25R AoE Lightning Bolt blocked by one hero's Linken's Sphere aborts the entire AoE instead of striking other heroes in range (live Dota 7029: dire_2=278; dotaoss SOFT: 0)"]
 fn lightning_bolt_l25_aoe_linkens_on_one_hero_still_strikes_other_hero() {
     // Cast spot at arena_east(450): Axe with Linken's at arena_east(550) (100u, nearest) and
     // Sven without Linken's at arena_east(250) (200u, inside 325 AoE).
@@ -368,7 +366,6 @@ fn lightning_bolt_l25_aoe_linkens_on_one_hero_still_strikes_other_hero() {
 }
 
 #[test]
-#[ignore = "pv3 RED: ground-cast Lightning Bolt blocked by Linken's Sphere skips True Sight (live Dota 7029: visible_to.rad_0=true; dotaoss SOFT: false)"]
 fn lightning_bolt_ground_cast_blocked_by_linkens_still_grants_true_sight() {
     let (mut s, [z, foe]) = TestServer::arena([
         me().level(10).learn(Ab::LIGHTNING_BOLT, 4),

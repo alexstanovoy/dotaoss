@@ -566,7 +566,6 @@ const	crates/dotaoss_core/src/heroes/witch_doctor/numbers.rs	VOODOO_SWITCHEROO_D
 const	crates/dotaoss_core/src/heroes/wraith_king/definition.rs	EFFECTS
 const	crates/dotaoss_core/src/heroes/wraith_king/definition.rs	MAX_RISING_GUARDS
 const	crates/dotaoss_core/src/heroes/wraith_king/definition.rs	MAX_SKELETONS_PER_OWNER
-const	crates/dotaoss_core/src/heroes/wraith_king/definition.rs	REINCARNATION
 const	crates/dotaoss_core/src/heroes/zeus/definition.rs	EFFECTS
 const	crates/dotaoss_core/src/heroes/zeus/definition.rs	HEAVENLY_JUMP_SHOCK_TICKS
 const	crates/dotaoss_core/src/heroes/zeus/definition.rs	NIMBUS

@@ -273,7 +273,8 @@ impl World {
             self,
             tick_wraith_king,
             !self.wraith_king.is_idle(),
-            self.has_timed_summon(Ab::BONE_GUARD)
+            self.has_timed_summon(Ab::BONE_GUARD);
+            Ability(Ab::VAMPIRIC_SPIRIT)
         );
         tick!(self, tick_juggernaut, ; Ability(Ab::BLADEFORM), Effect(Ef::BLADE_FURY), Effect(Ef::OMNISLASH));
         tick!(self, tick_phantom_assassin, !self.phantom_assassin.is_idle(); Ability(Ab::PHANTOM_STRIKE), Effect(Ef::BLUR_ACTIVE), Effect(Ef::BLURRED));

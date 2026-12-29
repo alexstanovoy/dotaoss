@@ -17,11 +17,23 @@ pub struct RisingGuard {
     pub wait: u16,
 }
 
+/// Bounded cap on allied heroes tracked for Wraith King's lingering Scepter Wraith Delay aura.
+pub const MAX_WRAITH_AURA_ENTRIES: usize = dotaoss_proto::game_limits::MAX_DRAFT_HEROES;
+
+/// One allied hero's lingering Scepter Wraith Delay aura record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct WraithAuraLinger {
+    pub ally: Entity,
+    pub wk: Entity,
+    pub ticks_left: u16,
+}
+
 /// Match-scoped Wraith King runtime state. Emits zero bytes to `StateHash` when empty.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0xcb)]
 pub struct WraithKingState {
     pub rising: Vec<RisingGuard>,
+    pub wraith_aura: Vec<WraithAuraLinger>,
 }
 
 impl World {
