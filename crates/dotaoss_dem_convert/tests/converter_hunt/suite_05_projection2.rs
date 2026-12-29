@@ -95,12 +95,11 @@ fn fallen_hero_kit_settles_neutral_artifact_mana_cost() {
 /// DC-050: An Ethereal deniable ally must emit `DenyEligibility::Only([muerta])` when an allied
 /// Muerta can attack Ethereal units (learned/active Pierce the Veil), rather than `None`.
 #[test]
-#[ignore = "pv3 RED: ethereal deniable ally emits None instead of DenyEligibility::Only([muerta])"]
 fn ethereal_deniable_ally_emits_only_muerta() {
     let mut demo = SyntheticDemo::new(HERO_MUERTA, HERO_ANTIMAGE);
     let rad_h = Handle::new(demo.rad_hero.idx, 1).raw();
     let veil_ab = demo.give_rad_ability(30, "muerta_pierce_the_veil", 1);
-    let veil_cls = demo.add_modifier_name("modifier_muerta_pierce_the_veil");
+    let veil_cls = demo.add_modifier_name("modifier_muerta_pierce_the_veil_buff");
     let mut m_veil = ModSpec::new(rad_h, 0, veil_cls);
     m_veil.caster_handle = Some(rad_h);
     m_veil.ability_handle = Some(veil_ab);
@@ -137,24 +136,24 @@ fn ethereal_deniable_ally_emits_only_muerta() {
     );
 }
 
-/// DC-051: An allied lane creep between 50% and 75% HP must emit
-/// `DenyEligibility::Only([lifestealer])` when an allied Lifestealer has learned Feast.
+/// DC-051 (refuted by live Dota and `dotaoss_data` `heroes/life_stealer/data.rs:109`,
+/// `dotaoss_scenarios/tests/heroes/life_stealer/mod.rs:582-591`): Lifestealer Feast's
+/// `creep_deny_percent` is 50 (not 75), so an allied lane creep at 60% HP (330/550) is NOT
+/// deniable by Lifestealer and must emit `None`.
 #[test]
-#[ignore = "pv3 RED: allied lane creep at 60% HP omits DenyEligibility::Only([lifestealer]) for Feast"]
-fn lifestealer_feast_enables_creep_deny_between_50_and_75_pct() {
+fn lifestealer_feast_does_not_enable_creep_deny_above_50_pct() {
     let mut demo = SyntheticDemo::new(HERO_LIFE_STEALER, HERO_ANTIMAGE);
     demo.give_rad_ability(30, "life_stealer_feast", 4);
 
     let creep_name = demo.add_unit_name("npc_dota_creep_goodguys_melee");
     let mut creep = NpcSpec::new(50, CLS_CREEP_LANE, TEAM_RADIANT, (150.0, 0.0));
-    creep.hp = 330; // 60% of 550: above standard 50% threshold, below Feast's 75%.
+    creep.hp = 330; // 60% of 550: above Feast's 50% creep_deny_percent threshold.
     creep.max_hp = 550;
     creep.unit_name_idx = Some(creep_name);
     demo.npcs.push(creep);
 
     let decoded = convert_and_validate(demo.build());
     let view = &decoded.snapshots[0];
-    let ls_id = find_hero(view, Team::Radiant).id;
     let creep_view = view
         .units
         .iter()
@@ -162,8 +161,8 @@ fn lifestealer_feast_enables_creep_deny_between_50_and_75_pct() {
         .expect("lane creep present");
     assert_eq!(
         creep_view.deny(),
-        Some(&DenyEligibility::Only(vec![ls_id])),
-        "60%-HP allied lane creep must emit DenyEligibility::Only([lifestealer]), got {:?}",
+        None,
+        "60%-HP allied lane creep must not be deniable when Feast creep_deny_percent is 50, got {:?}",
         creep_view.deny()
     );
 }
@@ -171,12 +170,11 @@ fn lifestealer_feast_enables_creep_deny_between_50_and_75_pct() {
 /// DC-052: A deniable allied Tower (<10% HP) must not emit `DenyEligibility::AnyAlly` while an
 /// allied Muerta is in Pierce the Veil (which forbids attacking structures).
 #[test]
-#[ignore = "pv3 RED: deniable allied tower emits AnyAlly even when Muerta wears Pierce the Veil"]
 fn deniable_tower_excludes_muerta_under_pierce_the_veil() {
     let mut demo = SyntheticDemo::new(HERO_MUERTA, HERO_ANTIMAGE);
     let rad_h = Handle::new(demo.rad_hero.idx, 1).raw();
     let veil_ab = demo.give_rad_ability(30, "muerta_pierce_the_veil", 1);
-    let veil_cls = demo.add_modifier_name("modifier_muerta_pierce_the_veil");
+    let veil_cls = demo.add_modifier_name("modifier_muerta_pierce_the_veil_buff");
     let mut m_veil = ModSpec::new(rad_h, 0, veil_cls);
     m_veil.caster_handle = Some(rad_h);
     m_veil.ability_handle = Some(veil_ab);

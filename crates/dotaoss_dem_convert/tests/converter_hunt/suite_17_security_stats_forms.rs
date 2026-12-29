@@ -556,7 +556,6 @@ fn dawnbreaker_break_of_dawn_adds_daytime_vision_bonus() {
 }
 
 #[test]
-#[ignore = "pv3 RED: compute_deny_eligibility omits Ringmaster Escape Act box suppression and marks boxed Shadow-Struck allies as AnyAlly deniable"]
 fn ringmaster_escape_act_boxed_ally_is_not_deniable() {
     let build_case = |boxed: bool| {
         let mut demo = SyntheticDemo::new(HERO_LINA, HERO_QUEEN_OF_PAIN);

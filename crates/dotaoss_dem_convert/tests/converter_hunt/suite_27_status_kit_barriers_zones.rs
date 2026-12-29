@@ -408,7 +408,6 @@ fn hidden_abilities_project_cast_ranges_and_alt_cast_targeting() {
 }
 
 #[test]
-#[ignore = "pv3 RED: projection::populate_control_hosts sets control_host for every unit carrying INFEST_EFFECT regardless of host kind, falsely marking an allied hero host as controlled by Lifestealer"]
 fn lifestealer_infesting_allied_hero_does_not_set_control_host() {
     let mut demo = SyntheticDemo::new(HERO_LIFE_STEALER, HERO_LINA);
     let ls_h = Handle::new(10, 1).raw();

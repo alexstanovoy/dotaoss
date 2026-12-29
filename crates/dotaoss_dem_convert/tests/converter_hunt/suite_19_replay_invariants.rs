@@ -449,7 +449,6 @@ fn modifier_signaled_passive_item_procs_emit_item_proc_events() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: GatheringTracker checks only item.id == lotus without verifying stack_limit or item.owner, falsely gathering for full-bag heroes"]
 fn lotus_pool_gathering_rejects_full_bag_with_maxed_or_foreign_lotus() {
     let run_case = |lotus_owner_pid: u32, lotus_charges: i32| {
         let mut demo = SyntheticDemo::new(HERO_SVEN, HERO_AXE);

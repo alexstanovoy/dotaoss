@@ -929,7 +929,6 @@ fn wave_and_scepter_base_cast_range_abilities_project_dynamic_range() {
 }
 
 #[test]
-#[ignore = "pv3 RED: projection::name_who_felled inspects only EventKind::ItemUsed and ignores EventKind::AbilityCast, leaving TreeFelled::by=None for Tiny Tree Grab"]
 fn tree_grab_ability_cast_attributes_tree_felled_by_caster() {
     let mut full_forest = [0u64; 40];
     for word in &mut full_forest[..37] {

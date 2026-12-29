@@ -503,7 +503,6 @@ fn combat_units_clear_resets_latest_tick_for_post_swap_standing_resolution() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: derive_unit_activity queries unit_definition without template, locking Spirit Bear activity.rate_bp at 10000"]
 fn spirit_bear_and_summon_activity_rate_scales_with_move_speed() {
     let mut demo = SyntheticDemo::new(HERO_LONE_DRUID, HERO_AXE);
     let bear_name = demo.add_unit_name("npc_dota_lone_druid_bear1");

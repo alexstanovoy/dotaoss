@@ -60,7 +60,6 @@ fn pause_snapshot_preserves_side_facts_enemy_bar_redaction() {
 // missing `BarRule::WithUpgrade(HeroUpgrade::Scepter)` abilities whose data rows do not carry
 // `granted_by_scepter` (such as Pugna's `OBLIVION_SAVANT`).
 #[test]
-#[ignore = "pv3 RED: opposing_ability_bar omits BarRule::WithUpgrade(Scepter) abilities"]
 fn opposing_ability_bar_hides_with_upgrade_bar_rule() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_PUGNA);
     demo.rad_hero.pos = (0.0, 0.0);
@@ -388,7 +387,6 @@ fn grimstroke_ink_trail_does_not_reveal_invisible_enemy() {
 // `unit.seen_by` without suppressing disguised Mischief (`MISCHIEF_TRANSFORM`), so
 // `SideProjector` delivers `EventKind::AbilityCast` to enemies and exposes Monkey King's disguise.
 #[test]
-#[ignore = "pv3 RED: AbilityCast SceneAudience leaks disguised Monkey King casts to enemies"]
 fn mischief_disguised_ability_cast_does_not_leak_to_enemy() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_MONKEY_KING);
     demo.rad_hero.pos = (0.0, 0.0);

@@ -237,7 +237,6 @@ fn monkey_king_shard_boundless_strike_projects_forced_airborne_view() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: modifiers and derive_forced_view omit modifier_roshan_grab and modifier_roshan_grab_thrown, never projecting ForcedPhase::Held or Airborne"]
 fn roshan_grab_and_throw_projects_forced_held_and_airborne_views() {
     let mut demo = SyntheticDemo::new(HERO_SVEN, HERO_AXE);
     demo.rad_hero.state64 = S2_STUNNED;

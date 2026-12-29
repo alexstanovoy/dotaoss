@@ -148,7 +148,6 @@ fn armor_power_ability_enables_chainmail_consumption_on_any_hero() {
 }
 
 #[test]
-#[ignore = "pv3 RED: team-owned TwinGate reports objective_ready=true even with only one live endpoint"]
 fn single_live_team_twin_gate_endpoint_is_not_ready() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_LINA);
     let mut gate = NpcSpec::new(25, CLS_TWIN_GATE, TEAM_RADIANT, (0.0, 0.0));
@@ -168,7 +167,6 @@ fn single_live_team_twin_gate_endpoint_is_not_ready() {
 }
 
 #[test]
-#[ignore = "pv3 RED: compute_deny_eligibility never emits DenyEligibility::Only for Clockwerk Power Cogs"]
 fn clockwerk_power_cog_reports_deny_only_for_its_owner() {
     let mut demo = SyntheticDemo::new(HERO_CLOCKWERK, HERO_LINA);
     let cog_unit_name = demo.add_unit_name("npc_dota_rattletrap_cog");

@@ -541,7 +541,6 @@ fn effect_intrinsic_controls_matches_core_states_without_stale_extra_bits() {
 // ============================================================================
 
 #[test]
-#[ignore = "pv3 RED: enrich_ability_cast_events searches only unit.abilities, leaving EventKind::AbilityCast::level None for abilities in unit.hidden_abilities"]
 fn hidden_ability_cast_enriches_level_from_hidden_abilities() {
     let mut demo = SyntheticDemo::new(HERO_KUNKKA, HERO_ANTIMAGE);
     demo.give_rad_ability(30, "kunkka_x_marks_the_spot", 4);

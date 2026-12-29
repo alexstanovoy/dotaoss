@@ -920,7 +920,6 @@ fn dark_seer_surge_alt_cast_toggle_without_shard_is_ignored() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: projection::name_who_felled matches any ground-aimed ItemUsed within 40u of a felled tree without checking item kind, falsely crediting Blink Dagger for TreeFelled::by"]
 fn non_tree_cutting_item_use_does_not_claim_tree_felled_attribution() {
     // All 2405 world trees standing initially (TRM bits 0..2405).
     let mut full_forest = [0u64; 40];

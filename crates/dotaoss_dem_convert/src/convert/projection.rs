@@ -2,14 +2,19 @@
 //! deny eligibility, objective readiness, standing-zone gathering, unit templates,
 //! summon attribution, action phases, derived animation activity, and spatial cast events.
 
-use dotaoss_core::{UnitIdentity, disclosure::own_side_ability_swap, rules};
+use dotaoss_core::{
+    BarRule, UnitIdentity,
+    disclosure::own_side_ability_swap,
+    rules,
+    visibility::{breaks_disguise, mischief_revealed_to},
+};
 #[cfg(feature = "viewer")]
 use dotaoss_proto::ActivityView;
 use dotaoss_proto::{
-    AbilityId, ActionPhase, Beat, DenyEligibility, EffectId, EffectView, EntityId, EventKind,
+    AbilityId, ActionPhase, Aim, Beat, DenyEligibility, EffectId, EffectView, EntityId, EventKind,
     Fixed, ForcedPhase, ForcedView, GatheringView, HeroId, Inflictor, ItemId, NeutralId,
-    ObjectiveReadiness, SceneAudience, SeenBy, StatusFlags, Team, Tick, Ticks, UnitActionView,
-    UnitKind, UnitTemplateId, UnitView, Vec2, WorldView,
+    ObjectiveReadiness, SceneAudience, SeenBy, SlotId, StatusFlags, Team, Tick, Ticks,
+    UnitActionView, UnitKind, UnitTemplateId, UnitView, Vec2, WorldView,
 };
 use rustc_hash::FxHashMap;
 
@@ -26,6 +31,20 @@ const ACT_DOTA_ATTACK2: i32 = 1504;
 const ACT_DOTA_CAST_ABILITY_1: i32 = 1510;
 const ACT_DOTA_CAST_ABILITY_6: i32 = 1515;
 
+fn is_private_bar_grant(id: AbilityId) -> bool {
+    dotaoss_core::ability_def(id).is_some_and(|def| {
+        def.granted_by_scepter
+            || def.granted_by_shard
+            || matches!(
+                def.bar,
+                BarRule::WithUpgrade(_)
+                    | BarRule::WhileEffectWithUpgrade(_, _)
+                    | BarRule::WhileCompanionReady
+                    | BarRule::InParentButton
+            )
+    })
+}
+
 /// The foreign HUD keeps native base buttons when allied buttons change to private actions.
 pub(super) fn opposing_ability_bar(unit: &UnitView) -> Option<Vec<AbilityId>> {
     let native = dotaoss_core::hero_def(unit.hero?)?.abilities;
@@ -34,9 +53,7 @@ pub(super) fn opposing_ability_bar(unit: &UnitView) -> Option<Vec<AbilityId>> {
         let base = own_side_ability_swap(id)
             .map(|(base, _)| base)
             .unwrap_or(id);
-        let private_grant = native.contains(&base)
-            && dotaoss_core::ability_def(base)
-                .is_some_and(|def| def.granted_by_scepter || def.granted_by_shard);
+        let private_grant = native.contains(&base) && is_private_bar_grant(base);
         (!private_grant).then_some(base)
     });
     (!shown.eq(opposing.clone())).then(|| opposing.collect())
@@ -59,7 +76,12 @@ pub(super) fn compute_deny_eligibility(
         | StatusFlags::OUT_OF_GAME
         | StatusFlags::UNTARGETABLE
         | StatusFlags::ETHEREAL;
-    if untargetable || (status_bits & blocked != 0) {
+    if untargetable
+        || (status_bits & blocked != 0)
+        || effects
+            .iter()
+            .any(|e| e.id == EffectId::RINGMASTER_ESCAPE_ACT)
+    {
         return None;
     }
     let hp_fixed = Fixed::from_int(hp);
@@ -254,11 +276,21 @@ impl GatheringTracker {
                 .find(|pool| pool.id == id && pool.lotuses > 0)
                 .map(|_| {
                     let lotus = dotaoss_core::lotus_item(lotus_tier);
+                    let stack_limit = dotaoss_core::item_def(lotus).map_or(0, |d| d.stack_limit);
                     standing_in(units, at, dotaoss_core::POOL_RADIUS, |hero| {
-                        let takes = |slot: &Option<dotaoss_proto::ItemView>| {
-                            slot.as_ref().is_none_or(|item| item.id == lotus)
-                        };
-                        hero.items.iter().any(takes)
+                        let owner = hero.owner.unwrap_or(SlotId::of::<0>());
+                        hero.items.iter().any(|slot| match slot {
+                            None => true,
+                            Some(item) => {
+                                let charges = item.charges.unwrap_or(1);
+                                item.id == lotus
+                                    && item.owner == owner
+                                    && !item.own.is_some_and(|own| own.selling)
+                                    && stack_limit > 0
+                                    && charges > 0
+                                    && charges < stack_limit
+                            }
+                        })
                     })
                 }),
             _ => None,
@@ -648,6 +680,61 @@ fn parabolic_arc_height(peak_units: i32, total_ticks: u32, left_ticks: u32) -> F
     Fixed { raw }
 }
 
+fn timed_arc_view(
+    ability: AbilityId,
+    peak: i32,
+    default_ticks: u32,
+    time: Option<dotaoss_proto::CooldownView>,
+) -> ForcedView {
+    let total = time
+        .map(|t| t.total.count())
+        .unwrap_or(default_ticks)
+        .max(1);
+    let left = time.map(|t| t.left.count()).unwrap_or(1).clamp(1, total);
+    ForcedView {
+        phase: ForcedPhase::Airborne,
+        height: parabolic_arc_height(peak, total, left),
+        inflictor: Some(Inflictor::Ability(ability)),
+    }
+}
+
+fn effect_forced_arc(held: &EffectView) -> Option<ForcedView> {
+    if let dotaoss_core::Spell::Cast {
+        act: dotaoss_core::Act::Grab(spec),
+        ..
+    } = dotaoss_core::NeutralAbility::GrabAndThrow.spell()
+    {
+        let grab_id = dotaoss_core::NeutralAbility::GrabAndThrow.id();
+        if held.id == spec.grabbed_effect {
+            return Some(ForcedView {
+                phase: ForcedPhase::Held,
+                height: Fixed::ZERO,
+                inflictor: Some(Inflictor::Ability(grab_id)),
+            });
+        }
+        if held.id == spec.thrown_effect {
+            return Some(timed_arc_view(grab_id, spec.height, spec.flight, held.time));
+        }
+    }
+    let (ability, peak, default_ticks) = match held.id {
+        EffectId::POUNCE => (AbilityId::POUNCE, dotaoss_core::POUNCE_FORCED_HEIGHT, 15),
+        EffectId::ENCHANT_TOTEM_LEAP => (
+            AbilityId::ENCHANT_TOTEM,
+            rules::ENCHANT_TOTEM_SCEPTER_HEIGHT,
+            24,
+        ),
+        EffectId::MARCI_DISPOSE_MOTION => (
+            AbilityId::MARCI_DISPOSE,
+            dotaoss_core::MARCI_FORCED_HEIGHT,
+            15,
+        ),
+        EffectId::TUSK_WALRUS_KICK_AIR => (AbilityId::WALRUS_KICK, 0, 15),
+        EffectId::BUNNY_HOP => (AbilityId::BUNNY_HOP, 0, 12),
+        _ => return None,
+    };
+    Some(timed_arc_view(ability, peak, default_ticks, held.time))
+}
+
 #[allow(
     clippy::float_arithmetic,
     reason = "computing remaining duration from Source 2 float modifier timestamps"
@@ -658,41 +745,8 @@ fn forced_arc_candidate(
     now_secs: f32,
     push_inflictor: Option<Inflictor>,
 ) -> Option<ForcedView> {
-    let effect_arc = effects.iter().find_map(|held| {
-        let (ability, peak, default_ticks) = match held.id {
-            EffectId::POUNCE => (AbilityId::POUNCE, dotaoss_core::POUNCE_FORCED_HEIGHT, 15),
-            EffectId::ENCHANT_TOTEM_LEAP => (
-                AbilityId::ENCHANT_TOTEM,
-                rules::ENCHANT_TOTEM_SCEPTER_HEIGHT,
-                24,
-            ),
-            EffectId::MARCI_DISPOSE_MOTION => (
-                AbilityId::MARCI_DISPOSE,
-                dotaoss_core::MARCI_FORCED_HEIGHT,
-                15,
-            ),
-            EffectId::TUSK_WALRUS_KICK_AIR => (AbilityId::WALRUS_KICK, 0, 15),
-            EffectId::BUNNY_HOP => (AbilityId::BUNNY_HOP, 0, 12),
-            _ => return None,
-        };
-        let total = held
-            .time
-            .map(|t| t.total.count())
-            .unwrap_or(default_ticks)
-            .max(1);
-        let left = held
-            .time
-            .map(|t| t.left.count())
-            .unwrap_or(1)
-            .clamp(1, total);
-        Some(ForcedView {
-            phase: ForcedPhase::Airborne,
-            height: parabolic_arc_height(peak, total, left),
-            inflictor: Some(Inflictor::Ability(ability)),
-        })
-    });
-    if effect_arc.is_some() {
-        return effect_arc;
+    if let Some(arc) = effects.iter().find_map(effect_forced_arc) {
+        return Some(arc);
     }
     let (ability, creation_time, duration) = if let Some(airborne) = mod_flags.forced_airborne {
         airborne
@@ -707,7 +761,6 @@ fn forced_arc_candidate(
     let Some(bounds) = dotaoss_core::forced_movement_bounds(ability, airborne, false) else {
         return Some(pushed_by(Inflictor::Ability(ability)));
     };
-    let peak = bounds.max_height;
     let dur_secs = if duration.is_finite() && duration > 0.0 {
         duration
     } else {
@@ -718,7 +771,7 @@ fn forced_arc_candidate(
     let left = secs_to_ticks(rem_secs).clamp(1, total);
     Some(ForcedView {
         phase: ForcedPhase::Airborne,
-        height: parabolic_arc_height(peak, total, left),
+        height: parabolic_arc_height(bounds.max_height, total, left),
         inflictor: Some(Inflictor::Ability(ability)),
     })
 }
@@ -789,11 +842,17 @@ pub(super) fn derive_forced_view(
     Some(forced)
 }
 
-/// Links each infested host unit (`EffectId::INFEST_EFFECT`) back to its rider's
-/// `UnitView::control_host` field (matching `dotaoss_server::World::control_host_of`).
+/// Links each controlled infested host (`EffectId::INFEST_EFFECT`) back to its rider's
+/// `UnitView::host` field and finalizes cross-unit projections (deny eligibility, objective
+/// readiness for team Twin Gates and active Outpost captures, and summon activity rates).
 pub(super) fn populate_control_hosts(units: &mut [UnitView]) {
     let mut rider_hosts: Vec<(EntityId, EntityId)> = Vec::new();
     for host in units.iter() {
+        let controlled_creep = !matches!(host.kind, UnitKind::Hero | UnitKind::CreepHero)
+            && (dotaoss_core::kind_def(host.kind).creep || host.kind == UnitKind::Summon);
+        if !controlled_creep {
+            continue;
+        }
         for effect in &host.effects {
             if effect.id == EffectId::INFEST_EFFECT
                 && let Some(rider) = effect.caster
@@ -807,6 +866,368 @@ pub(super) fn populate_control_hosts(units: &mut [UnitView]) {
         if let Some(unit) = units.iter_mut().find(|u| u.id == rider) {
             unit.host = Some(host_id);
         }
+    }
+    finalize_objective_readiness(units);
+    finalize_deny_eligibility(units);
+    #[cfg(feature = "viewer")]
+    finalize_summon_activity_rates(units);
+}
+
+fn finalize_objective_readiness(units: &mut [UnitView]) {
+    let mut team_gates = [0usize; 2];
+    let mut channelers: Vec<(Team, Vec2, Fixed)> = Vec::new();
+    for u in units.iter() {
+        if u.hp <= 0 {
+            continue;
+        }
+        if u.kind == UnitKind::TwinGate {
+            match u.team {
+                Team::Radiant => team_gates[0] += 1,
+                Team::Dire => team_gates[1] += 1,
+                _ => {}
+            }
+        }
+        if matches!(u.team, Team::Radiant | Team::Dire)
+            && u.action.is_some_and(|a| {
+                a.phase == ActionPhase::Channel
+                    && a.inflictor == Some(Inflictor::Ability(AbilityId::CAPTURE))
+            })
+        {
+            channelers.push((u.team, u.pos, u.collision));
+        }
+    }
+
+    let mut capturing_outposts: Vec<(EntityId, Team)> = Vec::new();
+    if !channelers.is_empty() {
+        let base_reach =
+            rules::units(dotaoss_core::CAPTURE_RANGE) + rules::units(rules::ATTACK_RANGE_LEEWAY);
+        for &(team, pos, hull) in &channelers {
+            let nearest = units
+                .iter()
+                .filter(|u| {
+                    u.kind == UnitKind::Outpost
+                        && u.hp > 0
+                        && u.team != team
+                        && u.pos.within(pos, base_reach + hull + u.collision)
+                })
+                .min_by_key(|u| super::dist_sq_vec2(u.pos, pos));
+            if let Some(outpost) = nearest {
+                capturing_outposts.push((outpost.id, team));
+            }
+        }
+    }
+
+    for u in units.iter_mut() {
+        if u.kind == UnitKind::TwinGate && matches!(u.team, Team::Radiant | Team::Dire) {
+            let side = usize::from(u.team == Team::Dire);
+            let ready = team_gates[side] >= 2;
+            u.objective_ready = Some(ObjectiveReadiness {
+                radiant: ready && u.team == Team::Radiant,
+                dire: ready && u.team == Team::Dire,
+            });
+        } else if u.kind == UnitKind::Outpost
+            && let Some(ready) = u.objective_ready.as_mut()
+        {
+            for &(outpost_id, capturer_team) in &capturing_outposts {
+                if outpost_id == u.id {
+                    if capturer_team == Team::Radiant {
+                        ready.dire = false;
+                    } else if capturer_team == Team::Dire {
+                        ready.radiant = false;
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct DenyIssuer {
+    id: EntityId,
+    slot: Option<SlotId>,
+    is_primary_hero: bool,
+    can_attack_ethereal: bool,
+    blocked_structures: bool,
+    feast_deny_pct: Option<i32>,
+}
+
+fn learned_ability_level(unit: &UnitView, id: AbilityId) -> u8 {
+    unit.abilities
+        .iter()
+        .chain(unit.hidden_abilities().iter())
+        .find(|ab| ab.id == id)
+        .and_then(|ab| ab.level)
+        .unwrap_or(0)
+}
+
+pub(super) fn unit_can_attack_ethereal(unit: &UnitView) -> bool {
+    if unit
+        .effects
+        .iter()
+        .any(|e| e.id == EffectId::PIERCE_THE_VEIL)
+    {
+        return true;
+    }
+    if unit.is_illusion || learned_ability_level(unit, AbilityId::PIERCE_THE_VEIL) == 0 {
+        return false;
+    }
+    let broken = unit.statuses.bits & StatusFlags::BROKEN != 0;
+    !broken || dotaoss_core::ability_def(AbilityId::PIERCE_THE_VEIL).is_none_or(|d| !d.breakable)
+}
+
+fn unit_feast_deny_pct(unit: &UnitView) -> Option<i32> {
+    if unit.is_illusion || unit.statuses.bits & StatusFlags::BROKEN != 0 {
+        return None;
+    }
+    let level = learned_ability_level(unit, AbilityId::FEAST);
+    if level == 0 {
+        return None;
+    }
+    let values = dotaoss_core::heroes::life_stealer::data::LIFE_STEALER_FEAST_V
+        .creep_deny_percent
+        .value
+        .levels;
+    let idx = usize::from(level - 1).min(values.len().saturating_sub(1));
+    values.get(idx).map(|v| v.int())
+}
+
+struct DenyTeamScan {
+    issuers: [Vec<DenyIssuer>; 2],
+    restricted_structures: [Vec<EntityId>; 2],
+    has_feast_above_base: [bool; 2],
+}
+
+fn scan_deny_issuers(units: &[UnitView]) -> DenyTeamScan {
+    let mut scan = DenyTeamScan {
+        issuers: [Vec::new(), Vec::new()],
+        restricted_structures: [Vec::new(), Vec::new()],
+        has_feast_above_base: [false; 2],
+    };
+    for u in units {
+        if u.hp <= 0 {
+            continue;
+        }
+        let side = match u.team {
+            Team::Radiant => 0,
+            Team::Dire => 1,
+            _ => continue,
+        };
+        let blocked_structures = u.effects.iter().any(|e| e.id == EffectId::PIERCE_THE_VEIL);
+        if blocked_structures {
+            scan.restricted_structures[side].push(u.id);
+        }
+        if u.kind != UnitKind::Courier && u.owner.is_some() {
+            let feast_deny_pct = unit_feast_deny_pct(u);
+            if feast_deny_pct.is_some_and(|pct| pct > rules::DENY_HP_PCT) {
+                scan.has_feast_above_base[side] = true;
+            }
+            scan.issuers[side].push(DenyIssuer {
+                id: u.id,
+                slot: u.owner,
+                is_primary_hero: u.kind == UnitKind::Hero && !u.is_illusion,
+                can_attack_ethereal: unit_can_attack_ethereal(u),
+                blocked_structures,
+                feast_deny_pct,
+            });
+        }
+    }
+    scan
+}
+
+fn resolve_special_deny(
+    u: &UnitView,
+    side: usize,
+    scan: &DenyTeamScan,
+) -> Option<Option<DenyEligibility>> {
+    const HARD_BLOCKED: u32 =
+        StatusFlags::INVULNERABLE | StatusFlags::OUT_OF_GAME | StatusFlags::UNTARGETABLE;
+    if u.hp <= 0
+        || u.max_hp <= 0
+        || u.statuses.bits & HARD_BLOCKED != 0
+        || u.effects
+            .iter()
+            .any(|e| e.id == EffectId::RINGMASTER_ESCAPE_ACT)
+    {
+        return None;
+    }
+    let is_power_cog = u.template.and_then(|id| id.key()) == Some("npc_dota_rattletrap_cog");
+    let is_ethereal = u.statuses.bits & StatusFlags::ETHEREAL != 0;
+    let is_structure = dotaoss_core::kind_def(u.kind).structure;
+    let structure_restricted = is_structure
+        && scan.restricted_structures[side]
+            .iter()
+            .any(|&ally| ally != u.id);
+    let is_lane_creep = dotaoss_core::kind_def(u.kind).lane_creep;
+    let base_deniable = if u.kind == UnitKind::Hero {
+        hero_deny_pct(u.statuses.bits, &u.effects)
+            .is_some_and(|pct| i64::from(u.hp) * 100 < i64::from(u.max_hp) * i64::from(pct))
+    } else {
+        dotaoss_core::deniable(u.kind, Fixed::from_int(u.hp), Fixed::from_int(u.max_hp))
+    };
+    if !is_ethereal && base_deniable && u.deny().is_none() {
+        return None;
+    }
+    let needs_only = (base_deniable && (is_ethereal || structure_restricted))
+        || is_power_cog
+        || (is_lane_creep && scan.has_feast_above_base[side]);
+    if !needs_only || (base_deniable && !is_ethereal && !structure_restricted) {
+        return None;
+    }
+    let cog_owner = is_power_cog.then(|| {
+        u.effects.iter().find_map(|e| e.caster).or_else(|| {
+            scan.issuers[side]
+                .iter()
+                .find(|issuer| issuer.is_primary_hero && issuer.slot == u.owner)
+                .map(|issuer| issuer.id)
+        })
+    });
+    let mut allowed: Vec<EntityId> = scan.issuers[side]
+        .iter()
+        .filter(|issuer| {
+            issuer.id != u.id
+                && (!is_ethereal || issuer.can_attack_ethereal)
+                && !(is_structure && issuer.blocked_structures)
+                && (base_deniable
+                    || cog_owner.flatten() == Some(issuer.id)
+                    || (is_lane_creep
+                        && issuer.feast_deny_pct.is_some_and(|pct| {
+                            i64::from(u.hp) * 100 < i64::from(u.max_hp) * i64::from(pct)
+                        })))
+        })
+        .map(|issuer| issuer.id)
+        .collect();
+    allowed.sort_unstable();
+    allowed.truncate(dotaoss_proto::limits::MAX_DENY_ISSUERS);
+    Some((!allowed.is_empty()).then_some(DenyEligibility::Only(allowed)))
+}
+
+fn finalize_deny_eligibility(units: &mut [UnitView]) {
+    let scan = scan_deny_issuers(units);
+    for u in units.iter_mut() {
+        let side = match u.team {
+            Team::Radiant => 0,
+            Team::Dire => 1,
+            _ => continue,
+        };
+        if let Some(updated) = resolve_special_deny(u, side, &scan)
+            && let Some(own) = u.own.as_mut()
+        {
+            own.deny = updated;
+        }
+    }
+}
+
+#[cfg(feature = "viewer")]
+fn finalize_summon_activity_rates(units: &mut [UnitView]) {
+    let map = dotaoss_core::map_of(dotaoss_core::DOTA_ID);
+    for unit in units.iter_mut() {
+        if unit.action.is_some() || unit.hero.is_some() || unit.template.is_none() {
+            continue;
+        }
+        let identity = UnitIdentity {
+            kind: unit.kind,
+            hero: unit.hero,
+            neutral: unit.neutral_creep,
+            team: unit.team,
+            pos: unit.pos,
+        };
+        if dotaoss_core::unit_definition(map, identity).is_some() {
+            continue;
+        }
+        let Some(body) = super::unit_bodies::body_of(unit.template, map, identity) else {
+            continue;
+        };
+        if body.def.move_speed <= 0 {
+            continue;
+        }
+        let derived = dotaoss_core::derive_activity(dotaoss_core::ActivityFacts {
+            move_speed: unit.move_speed,
+            base_move_speed: body.def.move_speed,
+            moving: false,
+            hasted: false,
+            flies: false,
+            move_speed_modifiers: &[],
+            action_phase: None,
+            attack_speed: unit.attack_speed,
+            cast_speed_pct: 0,
+            cast_time_reduction_pct: 0,
+        });
+        unit.activity.rate_bp = derived.rate_bp;
+    }
+}
+
+fn resolve_cast_actor<'a>(
+    view: &'a WorldView,
+    hero_entity_slot: &FxHashMap<EntityId, (dotaoss_proto::SlotId, Team)>,
+    caster: &mut EntityId,
+    ability: AbilityId,
+    audience: &mut Option<Box<SceneAudience>>,
+) -> Option<&'a UnitView> {
+    if let Some(live) = view.unit(*caster) {
+        return Some(live);
+    }
+    let &(slot, team) = hero_entity_slot.get(caster)?;
+    // Live Vengeance Illusion or casting clone acting while the primary hero body is absent.
+    let proxy = view
+        .units
+        .iter()
+        .find(|u| {
+            u.owner == Some(slot)
+                && u.team == team
+                && u.effects.iter().any(|e| e.id == EffectId::VENGEANCE_HYBRID)
+        })
+        .or_else(|| {
+            view.units.iter().find(|u| {
+                u.owner == Some(slot)
+                    && u.team == team
+                    && u.kind == UnitKind::Hero
+                    && u.is_illusion
+                    && u.abilities
+                        .iter()
+                        .chain(u.hidden_abilities().iter())
+                        .any(|ab| ab.id == ability)
+            })
+        });
+    if let Some(ill) = proxy {
+        *caster = ill.id;
+        return Some(ill);
+    }
+    if audience.is_none() {
+        let own = SeenBy {
+            radiant: team == Team::Radiant,
+            dire: team == Team::Dire,
+        };
+        *audience = Some(Box::new(SceneAudience {
+            event: own,
+            source: own,
+            target: own,
+            point: own,
+            level: own,
+        }));
+    }
+    None
+}
+
+fn cast_scene_audience(unit: &UnitView, view: &WorldView) -> SceneAudience {
+    let own = SeenBy {
+        radiant: unit.team == Team::Radiant,
+        dire: unit.team == Team::Dire,
+    };
+    let mut visible = unit.seen_by.unwrap_or(SeenBy {
+        radiant: true,
+        dire: true,
+    });
+    if unit.team == Team::Radiant && is_mischief_disguised_from(unit, Team::Dire, view) {
+        visible.dire = false;
+    } else if unit.team == Team::Dire && is_mischief_disguised_from(unit, Team::Radiant, view) {
+        visible.radiant = false;
+    }
+    SceneAudience {
+        event: visible,
+        source: visible,
+        target: own,
+        point: own,
+        level: own,
     }
 }
 
@@ -822,6 +1243,9 @@ pub(super) fn enrich_ability_cast_events(
     events: &mut [EventKind],
 ) {
     for ev in events.iter_mut() {
+        if recent_aims.only_switched_wards(ev) {
+            continue;
+        }
         if let EventKind::ItemUsed {
             caster: Some(user),
             item,
@@ -851,50 +1275,8 @@ pub(super) fn enrich_ability_cast_events(
         else {
             continue;
         };
-        let unit = if let Some(live) = view.unit(*caster) {
-            Some(live)
-        } else if let Some(&(slot, team)) = hero_entity_slot.get(caster) {
-            // Live Vengeance Illusion or casting clone acting while the primary hero body is absent.
-            let proxy = view
-                .units
-                .iter()
-                .find(|u| {
-                    u.owner == Some(slot)
-                        && u.team == team
-                        && u.effects.iter().any(|e| e.id == EffectId::VENGEANCE_HYBRID)
-                })
-                .or_else(|| {
-                    view.units.iter().find(|u| {
-                        u.owner == Some(slot)
-                            && u.team == team
-                            && u.kind == UnitKind::Hero
-                            && u.is_illusion
-                            && u.abilities.iter().any(|ab| ab.id == *ability)
-                    })
-                });
-            if let Some(ill) = proxy {
-                *caster = ill.id;
-                Some(ill)
-            } else {
-                if audience.is_none() {
-                    let own = SeenBy {
-                        radiant: team == Team::Radiant,
-                        dire: team == Team::Dire,
-                    };
-                    *audience = Some(Box::new(SceneAudience {
-                        event: own,
-                        source: own,
-                        target: own,
-                        point: own,
-                        level: own,
-                    }));
-                }
-                None
-            }
-        } else {
-            None
-        };
-        let Some(unit) = unit else {
+        let Some(unit) = resolve_cast_actor(view, hero_entity_slot, caster, *ability, audience)
+        else {
             continue;
         };
         if point.is_none() {
@@ -913,32 +1295,59 @@ pub(super) fn enrich_ability_cast_events(
             *level = unit
                 .abilities
                 .iter()
+                .chain(unit.hidden_abilities().iter())
                 .find(|ab| ab.id == *ability)
                 .and_then(|ab| ab.level)
                 .filter(|&lvl| lvl > 0);
         }
         if audience.is_none() {
-            let own = SeenBy {
-                radiant: unit.team == Team::Radiant,
-                dire: unit.team == Team::Dire,
-            };
-            let visible = unit.seen_by.unwrap_or(SeenBy {
-                radiant: true,
-                dire: true,
-            });
-            *audience = Some(Box::new(SceneAudience {
-                event: visible,
-                source: visible,
-                target: own,
-                point: own,
-                level: own,
-            }));
+            *audience = Some(Box::new(cast_scene_audience(unit, view)));
         }
     }
 }
 
-/// Names who brought a tree down with an item: a replay tells the trees that stand and no more. The
-/// use of an axe or a Tango is told at the tree, in the tick it falls.
+fn is_mischief_disguised_from(unit: &UnitView, viewer: Team, view: &WorldView) -> bool {
+    unit.team != viewer
+        && unit.effects.iter().any(|effect| match effect.id {
+            EffectId::WUKONGS_COMMAND_SOLDIER | EffectId::TRANSFIGURATION_HIDDEN => true,
+            EffectId::MISCHIEF_TRANSFORM => !mischief_revealed_to(unit.team, viewer, |radius| {
+                view.units.iter().any(|enemy| {
+                    enemy.team != unit.team
+                        && enemy.team != Team::Neutral
+                        && enemy.hp > 0
+                        && breaks_disguise(
+                            enemy.kind,
+                            (enemy.kind == UnitKind::Hero && !enemy.is_illusion)
+                                || (enemy.kind == UnitKind::CreepHero
+                                    && enemy
+                                        .abilities
+                                        .iter()
+                                        .any(|ab| ab.id == AbilityId::SPIRIT_BEAR_RETURN)),
+                            unit.pos,
+                            enemy.pos,
+                            radius,
+                        )
+                })
+            }),
+            _ => false,
+        })
+}
+
+fn item_fells_tree(item: ItemId) -> bool {
+    dotaoss_core::item_def(item).is_some_and(|def| {
+        def.aim == Some(Aim::Tree)
+            || matches!(def.effect, dotaoss_core::UseSpec::FellTree)
+            || def.target_types.has(dotaoss_core::UnitTargets::TREE)
+    })
+}
+
+fn ability_fells_tree(ability: AbilityId) -> bool {
+    matches!(ability, AbilityId::TINY_TREE_GRAB)
+}
+
+/// Names who brought a tree down with an item or tree-targeting ability: a replay tells the trees
+/// that stand and no more. The use of an axe, Tango, or Tree Grab is told at the tree, in the tick
+/// it falls.
 pub(super) fn name_who_felled(events: &mut [EventKind]) {
     let at_the_tree = Fixed::from_int(40);
     let uses: Vec<(EntityId, Vec2)> = events
@@ -946,10 +1355,17 @@ pub(super) fn name_who_felled(events: &mut [EventKind]) {
         .filter_map(|event| match event {
             EventKind::ItemUsed {
                 caster: Some(user),
+                item,
                 at: Some(at),
                 target: None,
+            } if item_fells_tree(*item) => Some((*user, *at)),
+            EventKind::AbilityCast {
+                caster,
+                ability,
+                point: Some(at),
+                target: None,
                 ..
-            } => Some((*user, *at)),
+            } if ability_fells_tree(*ability) => Some((*caster, *at)),
             _ => None,
         })
         .collect();
@@ -1392,8 +1808,7 @@ mod tests {
                 .iter()
                 .find(|h| h.abilities.contains(&row.primary))
                 .expect("every InsteadOf primary belongs to a hero");
-            let primary_is_grant = dotaoss_core::ability_def(row.primary)
-                .is_some_and(|def| def.granted_by_scepter || def.granted_by_shard);
+            let primary_is_grant = is_private_bar_grant(row.primary);
             let with_sub = hero_with(owner.id, &[row.sub]);
             let opposing = opposing_ability_bar(&with_sub);
             if primary_is_grant {

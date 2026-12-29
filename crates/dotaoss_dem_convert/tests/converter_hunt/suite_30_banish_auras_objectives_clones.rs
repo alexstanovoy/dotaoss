@@ -418,7 +418,6 @@ fn broken_aura_source_suppresses_breakable_hero_auras_on_other_units() {
 /// Radiant is actively channeling capture on a Neutral Outpost, Dire's readiness must be `false`
 /// (`capturing.is_none_or(|held| held == side)`).
 #[test]
-#[ignore = "pv3 RED: compute_objective_ready ignores active Outpost capture channels, keeping opposing team objective_ready true while a Neutral Outpost is being captured"]
 fn outpost_being_captured_marks_opposing_team_objective_ready_false() {
     let run = |radiant_capturing: bool| -> ObjectiveReadiness {
         let mut demo = SyntheticDemo::new(HERO_AXE, HERO_LINA);
