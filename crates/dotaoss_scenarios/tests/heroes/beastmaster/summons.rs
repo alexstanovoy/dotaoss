@@ -1000,7 +1000,9 @@ fn summon_raptor_ignores_player_move_orders() {
 
     // Control: Boar obeys move order east(700).
     s.unit(boar).move_to(arena_east(700));
-    s.unit(raptor).move_to(arena_east(700));
+    s.unit(raptor)
+        .try_move_to(arena_east(700))
+        .expect_rejected(dotaoss_proto::RejectReason::NotYourUnit);
     s.advance(2.5.s());
     s.observe_unit(boar).pos.assert_within(
         arena_east(700),

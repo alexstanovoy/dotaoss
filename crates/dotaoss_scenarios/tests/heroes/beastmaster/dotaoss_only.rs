@@ -110,7 +110,6 @@ fn wild_axes_and_primal_roar_told_reach_includes_aether_lens() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Beastmaster's Thunderhide is projected as UnitKind::Summon instead of UnitKind::CreepHero (live: IsConsideredHero=true; dotaoss: Summon)"]
 fn thunderhide_is_projected_as_creep_hero() {
     // Live Dota 7029 (`IsConsideredHero() == true`): Thunderhide is a Creep-Hero like Spirit Bear
     // and Warlock Golem, not a generic Summon.

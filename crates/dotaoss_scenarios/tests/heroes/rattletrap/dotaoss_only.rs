@@ -151,8 +151,6 @@ fn rattletrap_jetpack_keeps_a_tracker_row_when_toggled_off() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Power Cogs accept player orders instead of rejecting as uncontrollable \
-            summons: Order::Move returns Ok instead of RejectReason::NotYourUnit"]
 fn rattletrap_power_cog_rejects_player_orders() {
     let (mut s, [clockwerk, _]) = duel(
         Seat::rad(Hero::RATTLETRAP)

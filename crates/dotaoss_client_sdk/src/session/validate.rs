@@ -161,7 +161,7 @@ fn enemy_unit_leaks(unit: &dotaoss_proto::UnitView) -> bool {
         || unit.neutral.is_some_and(|slot| slot.own.is_some())
         || unit.abilities.iter().any(|ability| {
             ability.own.is_some()
-                || ability.level.is_some()
+                || ability.level != dotaoss_core::public_ability_level(unit.look, ability.id)
                 || (ability.on && !dotaoss_core::is_public_ability_toggle(ability.id))
         })
         || unit

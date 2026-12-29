@@ -1863,7 +1863,7 @@ fn legality_parity_returning_astral_spirit_and_pudge_swallow_hide() {
     s.hero(et)
         .cast_on(Ab::ANCESTRAL_SPIRIT, offset(MID, 500, 0));
     let sp = s.wait_spawn(et, "Astral Spirit", |u| {
-        u.owner == Some(SlotId::of::<1>()) && u.kind == Uk::Summon
+        u.owner == Some(SlotId::of::<1>()) && u.kind == Uk::CreepHero
     });
     s.hero(et).cast(Ab::RETURN_SPIRIT).until_cast();
     let mv = Order::Move {
@@ -2311,7 +2311,48 @@ fn illusion_keeps_upgrades_hero_held_at_creation_when_hero_enters_fog() {
 fn withheld_enemy_cast_rate_stays_nominal_in_live_and_replay_views() {
     use dotaoss_proto::{ActionPhase, ActivityView};
 
-    // 1. Ogre Magi with Scepter: Fireblast has faster cast speed, which must not leak to foes.
+    // 1. Withheld item CastPoint (Blood Grenade with Yasha and Kaya cast speed): neither the
+    //    item inflictor nor the elevated cast-speed rate may leak to foes in live or replay views.
+    let (mut s, [caster, foe]) = TestServer::arena([
+        Seat::rad(HeroId::OGRE_MAGI)
+            .level(18)
+            .item(ItemId::YASHA_AND_KAYA)
+            .item(ItemId::BLOOD_GRENADE),
+        Seat::dire(HeroId::SVEN).east(350).level(18),
+    ])
+    .day()
+    .with_replay_parity()
+    .passive()
+    .build();
+    s.advance(200.ms());
+    let mark = s.checkpoint();
+    s.hero(caster)
+        .use_item_on(ItemId::BLOOD_GRENADE, arena_east(350));
+    s.wait_until(2.s(), "caster enters CastPoint for Blood Grenade", |s| {
+        s.view(caster).action.map(|a| a.phase) == Some(ActionPhase::CastPoint)
+    });
+    let own = s.view(caster);
+    let seen = s.seen_hero(foe, caster);
+    assert!(
+        own.activity.rate_bp > ActivityView::NOMINAL_RATE_BP,
+        "own Yasha and Kaya item cast rate must remain elevated, got {}",
+        own.activity.rate_bp
+    );
+    assert_eq!(
+        seen.action.and_then(|a| a.inflictor),
+        None,
+        "enemy must not see withheld item cast inflictor"
+    );
+    assert_eq!(
+        seen.activity.rate_bp,
+        ActivityView::NOMINAL_RATE_BP,
+        "enemy must see nominal cast rate when item inflictor is withheld"
+    );
+    s.advance(500.ms());
+    s.assert_all_replay_parity_since(mark);
+
+    // 2. Ogre Magi with Scepter: Fireblast discloses the ability inflictor during CastPoint,
+    //    while the faster cast speed must remain nominal to foes in live and replay views.
     let (mut s, [ogre, foe]) = TestServer::arena([
         Seat::rad(HeroId::OGRE_MAGI)
             .level(18)
@@ -2338,18 +2379,19 @@ fn withheld_enemy_cast_rate_stays_nominal_in_live_and_replay_views() {
     );
     assert_eq!(
         seen.action.and_then(|a| a.inflictor),
-        None,
-        "enemy must not see cast inflictor"
+        Some(Inflictor::Ability(Ab::FIREBLAST)),
+        "visible enemy ability CastPoint discloses the ability being wound up"
     );
     assert_eq!(
         seen.activity.rate_bp,
         ActivityView::NOMINAL_RATE_BP,
-        "enemy must see nominal cast rate when inflictor is withheld"
+        "enemy must see nominal cast rate on Ogre Scepter Fireblast"
     );
     s.advance(500.ms());
     s.assert_all_replay_parity_since(mark);
 
-    // 2. Rubick casting stolen Shadowraze: stolen cast-point override must not leak to foes.
+    // 3. Rubick casting stolen Shadowraze: stolen cast-point override must not leak to foes,
+    //    while the stolen ability inflictor is disclosed during CastPoint with replay parity.
     let (mut s, [rubick, sf]) = TestServer::arena([
         Seat::rad(HeroId::RUBICK)
             .level(18)
@@ -2389,13 +2431,13 @@ fn withheld_enemy_cast_rate_stays_nominal_in_live_and_replay_views() {
     );
     assert_eq!(
         seen.action.and_then(|a| a.inflictor),
-        None,
-        "enemy must not see stolen cast inflictor"
+        Some(Inflictor::Ability(Ab::RAZE_NEAR)),
+        "visible enemy stolen ability CastPoint discloses the ability being wound up"
     );
     assert_eq!(
         seen.activity.rate_bp,
         ActivityView::NOMINAL_RATE_BP,
-        "enemy must see nominal cast rate for withheld stolen cast"
+        "enemy must see nominal cast rate on Rubick stolen Shadowraze"
     );
     s.advance(500.ms());
     s.assert_all_replay_parity_since(mark);

@@ -712,7 +712,7 @@ fn starforge_burn_starts_when_its_owners_hex_ends_during_an_allied_shackle() {
 }
 
 #[test]
-fn armlet_unholy_strength_shows_its_health_drain_in_the_owners_regeneration() {
+fn armlet_unholy_strength_leaves_health_drain_out_of_the_owners_regeneration() {
     let (mut s, [axe, _]) = TestServer::arena([
         Seat::rad(HeroId::AXE).item(ItemId::ARMLET),
         Seat::dire(HeroId::LINA).at(ARENA_EAST),
@@ -724,7 +724,7 @@ fn armlet_unholy_strength_shows_its_health_drain_in_the_owners_regeneration() {
         .until_effect(axe, EffectId::UNHOLY_STRENGTH);
     s.advance(0.8.s());
     let on = s.view(axe).hp_regen;
-    assert!(on < Fixed::ZERO, "off={off:?}, on={on:?}");
+    assert!(on > off, "off={off:?}, on={on:?}");
 }
 
 #[test]

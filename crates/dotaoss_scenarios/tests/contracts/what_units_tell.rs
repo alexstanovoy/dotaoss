@@ -26,7 +26,6 @@ fn level_told(s: &TestServer, viewer: SeatHandle, of: SeatHandle, ability: Ab) -
 }
 
 #[test]
-#[ignore = "pv3 RED: an enemy is not told how far Tiny has grown (live: another model at each rank of Grow, tiny_01 to tiny_04, on the unit that both sides get; dotaoss: level None at every rank)"]
 fn an_enemy_who_sees_tiny_is_told_how_far_he_has_grown() {
     let told = [1u8, 2, 3].map(|rank| {
         let (s, [tiny, foe]) = TestServer::arena([
@@ -46,7 +45,6 @@ fn an_enemy_who_sees_tiny_is_told_how_far_he_has_grown() {
 }
 
 #[test]
-#[ignore = "pv3 RED: an enemy is not told which dragon he sees (live: the dragon has another look at each rank, on the unit that both sides get; dotaoss: level None in the form)"]
 fn an_enemy_who_sees_the_dragon_is_told_its_rank_and_no_rank_before() {
     let told = [1u8, 2, 3].map(|rank| {
         let (mut s, [knight, foe]) = TestServer::arena([
@@ -66,6 +64,43 @@ fn an_enemy_who_sees_the_dragon_is_told_its_rank_and_no_rank_before() {
         ]
     });
     assert_eq!(told, [[None, Some(1)], [None, Some(2)], [None, Some(3)]]);
+}
+
+#[test]
+fn an_enemy_who_sees_a_scepter_dragon_is_told_rank_four_of_four() {
+    let (mut s, [knight, foe]) = TestServer::arena([
+        Seat::rad(HeroId::DRAGON_KNIGHT)
+            .level(25)
+            .learn(Ab::ELDER_DRAGON_FORM, 3),
+        Seat::dire(HeroId::AXE).east(500),
+    ])
+    .with_replay_parity()
+    .passive()
+    .build();
+    let mark = s.checkpoint();
+    s.hero(knight).scepter();
+    s.hero(knight).cast(Ab::ELDER_DRAGON_FORM).until_cast();
+    s.advance(500.ms());
+    let own = s
+        .view(knight)
+        .abilities
+        .iter()
+        .find(|ab| ab.id == Ab::ELDER_DRAGON_FORM)
+        .copied()
+        .expect("own Elder Dragon Form");
+    let enemy = seen_at(&s, foe, knight);
+    let told = enemy
+        .abilities
+        .iter()
+        .find(|ab| ab.id == Ab::ELDER_DRAGON_FORM)
+        .expect("enemy Elder Dragon Form");
+    assert_eq!((own.level, own.max_level), (Some(4), 4));
+    assert_eq!(
+        (told.level, told.max_level),
+        (Some(4), 4),
+        "Scepter dragon form rank must not be told as 4/3 to enemies"
+    );
+    s.assert_all_replay_parity_since(mark);
 }
 
 #[test]

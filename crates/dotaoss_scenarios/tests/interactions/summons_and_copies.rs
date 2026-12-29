@@ -229,7 +229,6 @@ fn a_morphling_in_the_form_of_earth_spirit_has_stone_caller() {
 }
 
 #[test]
-#[ignore = "pv3 RED: AI-only summons project owner control and accept player orders (live 7029: IsControllableByAnyPlayer=false or IsCommandRestricted=true/IsUnselectable=true; dotaoss: controllable_by=None and server accepts Move/Attack)"]
 fn ai_only_summons_project_no_player_control_and_refuse_orders() {
     use dotaoss_proto::{ItemId, NavTarget, RejectReason};
 

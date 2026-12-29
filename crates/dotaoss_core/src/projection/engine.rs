@@ -905,8 +905,9 @@ pub(super) fn project_view_inner_into(
             if let Some(neutral) = &mut u.neutral {
                 crate::redact_neutral_runtime(neutral);
             }
+            let look = u.look;
             for ab in &mut u.abilities {
-                crate::redact_enemy_ability(ab);
+                crate::redact_enemy_ability_for_look(ab, look);
             }
             for it in u.items.iter_mut().flatten().chain(&mut u.town_portal) {
                 it.own = None;

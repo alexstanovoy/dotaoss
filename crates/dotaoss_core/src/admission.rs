@@ -262,8 +262,10 @@ fn ally_supernova_target(
 }
 
 fn is_astral_spirit_candidate(body: &UnitView) -> bool {
-    matches!(body.kind, UnitKind::CreepNeutral | UnitKind::Summon)
-        && body.statuses.bits & StatusFlags::INVULNERABLE != 0
+    matches!(
+        body.kind,
+        UnitKind::CreepNeutral | UnitKind::Summon | UnitKind::CreepHero
+    ) && body.statuses.bits & StatusFlags::INVULNERABLE != 0
 }
 
 fn command_control(body: &UnitView, order: &Order) -> Verdict {

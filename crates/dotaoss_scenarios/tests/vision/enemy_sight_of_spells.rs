@@ -335,7 +335,6 @@ fn spell_known_in_the_wind_up(
 }
 
 #[test]
-#[ignore = "pv3 RED: an enemy who sees Dark Willow wind up Terrorize is not told which spell it is (live: the animation and the sound of that very spell play for both sides; dotaoss: no cast in the enemy's view)"]
 fn an_enemy_who_sees_dark_willow_is_told_that_she_winds_up_terrorize() {
     let known = spell_known_in_the_wind_up(
         || {
@@ -352,7 +351,6 @@ fn an_enemy_who_sees_dark_willow_is_told_that_she_winds_up_terrorize() {
 }
 
 #[test]
-#[ignore = "pv3 RED: an enemy who sees Pangolier wind up Rolling Thunder is not told which spell it is (live: the animation and the sound of that very spell play for both sides; dotaoss: no cast in the enemy's view)"]
 fn an_enemy_who_sees_pangolier_is_told_that_he_winds_up_rolling_thunder() {
     let known = spell_known_in_the_wind_up(
         || {
@@ -369,7 +367,6 @@ fn an_enemy_who_sees_pangolier_is_told_that_he_winds_up_rolling_thunder() {
 }
 
 #[test]
-#[ignore = "pv3 RED: an enemy who sees Ogre Magi wind up Bloodlust is not told which spell it is (live: the animation and the sound of that very spell play for both sides; dotaoss: no cast in the enemy's view)"]
 fn an_enemy_who_sees_ogre_magi_is_told_that_he_winds_up_bloodlust() {
     let known = spell_known_in_the_wind_up(
         || {

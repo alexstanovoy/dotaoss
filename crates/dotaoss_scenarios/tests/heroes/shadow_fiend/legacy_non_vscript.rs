@@ -122,7 +122,7 @@ fn raze_hits_exact_reach_projects_cast_view_and_pays_at_end_of_cast_point() {
         enemy_sf.action,
         Some(dotaoss_proto::UnitActionView {
             phase: ActionPhase::CastPoint,
-            inflictor: None,
+            inflictor: Some(dotaoss_proto::Inflictor::Ability(Ab::RAZE_NEAR)),
             ..
         })
     ));

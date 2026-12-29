@@ -208,7 +208,7 @@ pub use place::*;
 pub use progress::*;
 pub use protect::*;
 pub use purchase::*;
-pub use raised_units::RAISED_UNITS;
+pub use raised_units::{RAISED_UNITS, is_uncontrollable_summon};
 pub use rank::Rank;
 pub use rates::*;
 pub use regen::*;
@@ -289,12 +289,11 @@ pub fn enemy_action_leaks(
     action.is_some_and(|action| {
         action.inflictor.is_some()
             && match action.phase {
-                dotaoss_proto::ActionPhase::CastPoint
-                | dotaoss_proto::ActionPhase::CastBackswing => {
-                    unit_team != dotaoss_proto::Team::Neutral
-                }
-                dotaoss_proto::ActionPhase::Channel => {
+                dotaoss_proto::ActionPhase::CastPoint | dotaoss_proto::ActionPhase::Channel => {
                     matches!(action.inflictor, Some(dotaoss_proto::Inflictor::Item(_)))
+                }
+                dotaoss_proto::ActionPhase::CastBackswing => {
+                    unit_team != dotaoss_proto::Team::Neutral
                 }
                 dotaoss_proto::ActionPhase::AttackWindup
                 | dotaoss_proto::ActionPhase::AttackBackswing => true,
@@ -315,8 +314,9 @@ pub fn redact_enemy_action(
     }
 }
 
-/// Withhold both the private `inflictor` and spell-dependent `activity.rate_bp` on an opposing
-/// unit's active cast so enemies cannot infer the spell from cast-point speed overrides.
+/// Withhold both private `inflictor` values and spell-dependent `activity.rate_bp` on an opposing
+/// unit's active cast so enemies cannot infer hidden cast-speed modifiers (Scepter, Yasha and Kaya,
+/// or Spell Steal overrides) from `rate_bp`.
 pub fn redact_enemy_cast(unit: &mut dotaoss_proto::UnitView) {
     let casts = unit.action.is_some_and(|a| {
         matches!(
@@ -324,7 +324,7 @@ pub fn redact_enemy_cast(unit: &mut dotaoss_proto::UnitView) {
             dotaoss_proto::ActionPhase::CastPoint | dotaoss_proto::ActionPhase::CastBackswing
         )
     });
-    if casts && enemy_action_leaks(unit.team, unit.action) {
+    if casts && unit.team != dotaoss_proto::Team::Neutral {
         unit.activity.rate_bp = dotaoss_proto::ActivityView::NOMINAL_RATE_BP;
     }
     redact_enemy_action(unit.team, &mut unit.action);

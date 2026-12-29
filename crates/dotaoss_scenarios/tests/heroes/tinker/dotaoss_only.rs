@@ -44,8 +44,6 @@ fn tinker_shrink_ray_has_a_stat_row_for_its_health_reduction() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Deployed Turrets accept player orders instead of rejecting as uncontrollable \
-            summons: Order::Move returns Ok instead of RejectReason::NotYourUnit"]
 fn tinker_deployed_turret_rejects_player_orders() {
     let (mut s, [tinker, _foe]) = TestServer::arena([
         Seat::rad(HeroId::TINKER)

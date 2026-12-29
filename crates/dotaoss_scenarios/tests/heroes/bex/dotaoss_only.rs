@@ -215,7 +215,6 @@ fn bex_engorge_disgorge_launches_victims_into_the_air() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Bex Tendril is owner-controllable on wire; live 7029 IsControllableByAnyPlayer()==false (Some(0)), dotaoss controllable_by=None"]
 fn bex_tendril_is_uncontrollable() {
     // Live Dota 7029: `npc_dota_bex_tendril` reports `IsControllableByAnyPlayer() == false`.
     let (mut s, [bex, _axe]) = TestServer::arena([

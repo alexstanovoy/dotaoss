@@ -2,8 +2,7 @@
 
 use dotaoss_core::rules;
 use dotaoss_proto::{
-    Aim, CooldownView, Fixed, ItemId, ItemView, OwnNeutralView, Team, Ticks, UnitView,
-    WorkshopCastability,
+    Aim, CooldownView, ItemId, ItemView, OwnNeutralView, Team, Ticks, UnitView, WorkshopCastability,
 };
 
 use super::ability::AbilityProjectionMode;
@@ -70,22 +69,6 @@ impl World {
                 .map(|_| stack.active_charges()),
             seen_by: self.seen_by_sides(viewer, entity, false),
         })
-    }
-
-    pub fn unholy_strength_drain(&self, entity: Entity) -> Fixed {
-        self.modifiers
-            .get(entity)
-            .into_iter()
-            .flat_map(|modifiers| modifiers.active())
-            .find_map(|held| match held.kind {
-                dotaoss_core::ModifierKind::UnholyStrength { item, .. } => {
-                    dotaoss_core::item_def(item).map(|def| {
-                        Fixed::from_int(def.value_int("unholy_health_drain_per_second").max(0))
-                    })
-                }
-                _ => None,
-            })
-            .unwrap_or(Fixed::ZERO)
     }
 
     pub fn project_neutral(

@@ -31,8 +31,6 @@ fn armlet_tells_whether_it_is_switched_on() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the health regeneration told under Unholy Strength takes its 45 health per \
-            second of drain off: live 11.3 -> 13.8, Rust 11.3 -> -31.2"]
 fn armlet_drain_is_not_part_of_the_health_regeneration_told() {
     let (mut s, [sven, _]) = duel(
         Seat::rad(Hero::SVEN).level(10).item("item_armlet"),

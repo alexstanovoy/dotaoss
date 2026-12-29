@@ -129,17 +129,39 @@ pub fn ability_passive(id: AbilityId, upgrades: HeroUpgrades) -> bool {
     }
 }
 
-/// Public ability state shared by live views and projected spectator recordings.
-pub fn redact_enemy_ability(ability: &mut AbilityView) {
+/// Public ability rank encoded in a visible unit's `look` variant (Tiny Grow rank `1..=3`,
+/// Dragon Knight Elder Dragon Form rank `1..=4` while transformed; `None` otherwise).
+#[must_use]
+pub fn public_ability_level(unit_look: u8, ability: AbilityId) -> Option<u8> {
+    if unit_look == 0 {
+        return None;
+    }
+    match ability {
+        AbilityId::TINY_GROW | AbilityId::ELDER_DRAGON_FORM => Some(unit_look),
+        _ => None,
+    }
+}
+
+/// Public ability state shared by live views and projected spectator recordings, preserving any
+/// rank already visible from the unit's public `look` variant.
+pub fn redact_enemy_ability_for_look(ability: &mut AbilityView, unit_look: u8) {
     let upgrades = HeroUpgrades::default();
     if let Some(def) = crate::ability_def(ability.id) {
         ability.max_level = def.max_level;
     }
     ability.own = None;
-    ability.level = None;
+    ability.level = public_ability_level(unit_look, ability.id);
+    if let Some(level) = ability.level {
+        ability.max_level = ability.max_level.max(level);
+    }
     ability.aim = ability_aim(ability.id, upgrades);
     ability.passive = ability_passive(ability.id, upgrades);
     ability.on &= crate::is_public_ability_toggle(ability.id);
+}
+
+/// Public ability state shared by live views and projected spectator recordings.
+pub fn redact_enemy_ability(ability: &mut AbilityView) {
+    redact_enemy_ability_for_look(ability, 0);
 }
 
 /// Effective cast range of an ability given upgrades and whether the target is an ally.

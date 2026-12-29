@@ -72,3 +72,28 @@ pub static RAISED_UNITS: &[(&[UnitDef], Option<Inflictor>)] = &[
     (one(&crate::RADIGULL_EGG), by(NeutralAbility::Eggstremism.id())),
     (&crate::BANNERS, Some(Inflictor::Item(ItemId::ROSHANS_BANNER))),
 ];
+
+/// Whether a summoned unit is driven purely by AI or a fixed script and never accepts player
+/// orders (`IsControllableByAnyPlayer() == false` or `IsCommandRestricted() == true`).
+#[must_use]
+pub fn is_uncontrollable_summon(def: &UnitDef) -> bool {
+    matches!(
+        def.template,
+        crate::Template::Unit(
+            "npc_dota_bex_tendril"
+                | "npc_dota_rattletrap_cog"
+                | "npc_dota_tinker_turret1"
+                | "npc_dota_tinker_turret2"
+                | "npc_dota_tinker_turret3"
+                | "npc_dota_tinker_turret4"
+                | "npc_dota_unit_undying_zombie"
+                | "npc_dota_wraith_king_skeleton_warrior"
+                | "npc_dota_clinkz_skeleton_archer"
+                | "npc_dota_weaver_swarm"
+                | "npc_dota_grimstroke_ink_creature"
+                | "npc_dota_lich_ice_spire"
+                | "npc_dota_beastmaster_hawk"
+                | "npc_dota_warlock_minor_imp"
+        )
+    )
+}

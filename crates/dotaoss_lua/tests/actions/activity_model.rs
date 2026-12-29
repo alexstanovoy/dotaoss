@@ -205,9 +205,8 @@ fn observed_activity_tracks_real_idle_cast_and_attack_without_advancing_in_fog()
         let mut commands = [Vec::new(), Vec::new()];
         commands[actor].push(cast);
         step(&mut local, &mut sessions, &[&commands[0], &commands[1]]);
-        // Enemy cast view is redacted on the wire (1_r0_3): enemy observers see
-        // Activity::Cast { ability: None, slot: None } + Windup from action_phase,
-        // while the casting side sees slot + advancing cast cycle.
+        // Visible enemies disclose which ability they wind up during CastPoint, letting the
+        // client advance the nominal cast windup cycle from the ability's public cast point.
         let enemy_cast = sessions[observer]
             .entity(actor_id)
             .expect("seen actor")
@@ -217,12 +216,12 @@ fn observed_activity_tracks_real_idle_cast_and_attack_without_advancing_in_fog()
         assert!(matches!(
             enemy_cast.activity,
             Activity::Cast {
-                ability: None,
-                slot: None,
-            }
+                ability: Some(dotaoss_proto::AbilityId::RAZE_NEAR),
+                slot: Some(slot),
+            } if slot == AbilitySlot::of::<0>()
         ));
         assert_eq!(enemy_cast.phase, ActivityPhase::Windup);
-        assert!(enemy_cast.cycle.is_none());
+        assert!(enemy_cast.cycle.is_some());
         let own_cast = sessions[actor]
             .entity(seen_unit(&sessions[actor], actor))
             .expect("own actor")

@@ -26,6 +26,7 @@ impl World {
         let unit = self.of_wire(named).ok_or(RejectReason::NotYourUnit)?;
         (!self.is_scripted_illusion(unit)
             && !self.specialist_substituted(unit)
+            && !self.is_player_uncontrollable(unit)
             && (self.owner_seat_of(unit) == Some(slot)
                 || (self.cheats && self.demo_shared.contains(unit) && !seat.created)
                 || self.controlled_seat(slot, named).is_some()))

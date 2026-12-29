@@ -35,12 +35,10 @@ fn reader(side: Team, slot: SlotId, caster: usize) -> LuaTeam {
                 assert(caster and caster:GetCurrentActiveAbility()==nil)
             elseif phase==2 then
                 active=caster:GetCurrentActiveAbility()
+                assert(active and active:GetName()=='__KEY__')
+                assert(active==caster:GetAbilityByName('__KEY__'))
                 if caster==bot then
-                    assert(active and active:GetName()=='__KEY__')
-                    assert(active==caster:GetAbilityByName('__KEY__'))
                     assert(not pcall(bot.GetCurrentActiveAbility,active))
-                else
-                    assert(active==nil, 'enemy cast view is withheld on the wire')
                 end
             elseif phase==3 then
                 if caster==bot then assert(caster:GetCurrentActiveAbility()==nil)
@@ -169,14 +167,14 @@ fn current_active_ability_follows_real_casts_and_returns_nil_when_the_enemy_leav
                 .iter()
                 .any(|unit| unit.id == id)
         );
-        assert!(
+        assert_eq!(
             sessions[1 - caster]
                 .known(id)
                 .expect("remembered body")
                 .0
                 .action
-                .and_then(|action| action.inflictor)
-                .is_none()
+                .and_then(|action| action.inflictor),
+            Some(dotaoss_proto::Inflictor::Ability(AbilityId::RAZE_NEAR))
         );
         let orders = think(&mut readers, &sessions, true);
         for (index, batch) in orders.iter().enumerate() {
@@ -501,19 +499,22 @@ fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() 
         let slot = SlotId::new(observer as u8).expect("slot");
         let mut lua = crate::support::default_team(side, slot, HeroId::SHADOW_FIEND);
         lua.set_gc_stress(GcStress::Full);
+        let ult_key = dotaoss_core::ability_def(ultimate).expect("ultimate").key;
         let source = r#"
             local phase,enemy=0,nil
             function Think()
                 phase=phase+1
                 if phase==1 then
                     enemy=GetUnitList(UNIT_LIST_ENEMY_HEROES)[1]
-                    assert(enemy and enemy:GetCurrentActiveAbility()==nil, 'enemy cast view is withheld on the wire')
+                    local active=enemy and enemy:GetCurrentActiveAbility()
+                    assert(active and active:GetName()=='__ULT__', 'visible enemy ability cast point is disclosed on the wire')
                 else
                     assert(enemy:GetCurrentActiveAbility()==nil,'public death must override a retained cast')
                     GetBot():Action_MoveToLocation(Vector(phase,100,0))
                 end
             end
-        "#;
+        "#
+        .replace("__ULT__", ult_key);
         lua.add_script(
             slot,
             ScriptKind::Takeover,
@@ -558,12 +559,10 @@ fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() 
             .expect("last visible body")
             .0
             .clone();
-        assert!(
-            remembered
-                .action
-                .and_then(|action| action.inflictor)
-                .is_none(),
-            "enemy cast view is withheld on the wire"
+        assert_eq!(
+            remembered.action.and_then(|action| action.inflictor),
+            Some(dotaoss_proto::Inflictor::Ability(ultimate)),
+            "remembered last-visible snapshot retains the ability cast point"
         );
         assert!(
             sessions[observer]

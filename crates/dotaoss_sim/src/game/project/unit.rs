@@ -915,7 +915,7 @@ impl World {
             attack_damage: stats.shown_attack_damage,
             attack_damage_min: stats.damage,
             attack_damage_max: stats.damage + stats.damage_spread,
-            hp_regen: per_second_view(stats.hp_regen) - self.unholy_strength_drain(entity),
+            hp_regen: per_second_view(stats.hp_regen),
             mana_regen: per_second_view(stats.mana_regen),
             attack_range: stats.attack_range,
             attack_time: GameSpan::from_millis(dotaoss_core::attack_duration(
@@ -987,15 +987,7 @@ impl World {
             UnitKind::Ward if *definition == dotaoss_core::SENTRY_WARD => UnitKind::WardSentry,
             UnitKind::Ward if *definition != dotaoss_core::OBSERVER_WARD => UnitKind::WardCombat,
             UnitKind::CreepNeutral if self.neutral.get(entity).is_none() => {
-                use dotaoss_core::heroes::{brewmaster, lone_druid, visage, warlock};
-                if *definition == lone_druid::SPIRIT_BEAR_UNIT
-                    || visage::VISAGE_FAMILIAR_UNITS.contains(definition)
-                    || brewmaster::BREWLING_UNITS
-                        .iter()
-                        .any(|units| units.contains(definition))
-                    || warlock::WARLOCK_GOLEM_UNITS.contains(definition)
-                    || warlock::WARLOCK_GOLEM_SCEPTER_UNITS.contains(definition)
-                {
+                if definition.is_creep_hero() {
                     UnitKind::CreepHero
                 } else {
                     UnitKind::Summon
@@ -1003,6 +995,12 @@ impl World {
             }
             _ => kind,
         }
+    }
+
+    pub fn is_player_uncontrollable(&self, entity: Entity) -> bool {
+        self.def
+            .get(entity)
+            .is_some_and(|held| dotaoss_core::is_uncontrollable_summon(held.0))
     }
 
     /// Which seats drive a unit, as far as the viewer is told: those of the unit's side, and those
@@ -1013,6 +1011,9 @@ impl World {
         view: &UnitView,
         viewer: Option<Team>,
     ) -> Option<u16> {
+        if self.is_player_uncontrollable(entity) {
+            return Some(0);
+        }
         if self.cheats && self.demo_shared.contains(entity) {
             return Some(
                 self.seats
@@ -1229,5 +1230,8 @@ impl DenyScan {
 /// for sale, how long its items wait, and (for opposing-side units) its
 /// exact cast-point ability and countdown.
 fn keep_to_its_side(unit: &mut UnitView) {
-    unit.scrub_enemy_fields(dotaoss_core::redact_enemy_ability);
+    let look = unit.look;
+    unit.scrub_enemy_fields(|ability| {
+        dotaoss_core::redact_enemy_ability_for_look(ability, look);
+    });
 }
