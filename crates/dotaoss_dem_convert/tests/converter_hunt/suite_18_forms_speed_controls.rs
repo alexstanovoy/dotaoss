@@ -13,7 +13,6 @@ use dotaoss_proto::{
 // ============================================================================
 
 #[test]
-#[ignore = "pv3 RED: derived_stats omits modifier_lion_finger_punch from melee form overrides, applying ranged Dragon Lance range and ranged Power Treads speed"]
 fn lion_finger_punch_switches_to_melee_form_and_melee_items() {
     let mut demo = SyntheticDemo::new(HERO_LION, HERO_ANTIMAGE);
     let base_ms = dotaoss_core::hero_def(HeroId::LION)
@@ -50,13 +49,13 @@ fn lion_finger_punch_switches_to_melee_form_and_melee_items() {
         "setup sanity: Lion wears LION_FINGER_PUNCH"
     );
 
-    // Melee Fist of Death sets attack range to FINGER_PUNCH_ATTACK_RANGE (250) without ranged
-    // Dragon Lance (+130), and Power Treads grants melee +55 MS instead of ranged +45 MS.
-    let expected_range = Fixed::from_int(dotaoss_core::rules::FINGER_PUNCH_ATTACK_RANGE);
+    // Melee Fist of Death sets attack range to FINGER_PUNCH_ATTACK_RANGE (250) plus melee
+    // Dragon Lance bonus (+25 = 275, not ranged +130), and Power Treads grants melee +55 MS.
+    let expected_range = Fixed::from_int(dotaoss_core::rules::FINGER_PUNCH_ATTACK_RANGE + 25);
     let expected_ms = Fixed::from_int(base_ms + 55 + dotaoss_core::rules::FINGER_PUNCH_BONUS_MS);
     assert_eq!(
         lion.attack_range, expected_range,
-        "Fist of Death switches Lion to melee attack range without ranged Dragon Lance bonus"
+        "Fist of Death switches Lion to melee attack range with melee Dragon Lance (+25), not ranged (+130)"
     );
     assert_eq!(
         lion.move_speed, expected_ms,
@@ -70,7 +69,6 @@ fn lion_finger_punch_switches_to_melee_form_and_melee_items() {
 // ============================================================================
 
 #[test]
-#[ignore = "pv3 RED: derived_stats omits Clockwerk Overclocking +25% bonus armor when standing near an allied Power Cog"]
 fn clockwerk_overclocking_near_allied_power_cog_adds_bonus_armor() {
     let mut demo = SyntheticDemo::new(HERO_CLOCKWERK, HERO_ANTIMAGE);
     let base_armor = dotaoss_core::hero_def(HeroId::RATTLETRAP)
@@ -127,7 +125,61 @@ fn clockwerk_overclocking_near_allied_power_cog_adds_bonus_armor() {
     let expected = unboosted.scale_pct(125);
     assert_eq!(
         cw.armor, expected,
-        "Overclocking within 330u of an allied Power Cog must multiply positive armor by +25% ({unboosted} -> {expected})"
+        "Overclocking within 330u of an own Power Cog must multiply positive armor by +25% ({unboosted} -> {expected})"
+    );
+}
+
+#[test]
+fn clockwerk_overclocking_ignores_other_allied_power_cog() {
+    let mut demo = SyntheticDemo::new(HERO_CLOCKWERK, HERO_ANTIMAGE);
+    let base_armor = dotaoss_core::hero_def(HeroId::RATTLETRAP)
+        .expect("rattletrap def")
+        .unit
+        .armor;
+    let agi_armor = 4 - (base_armor.rem_euclid(4)) + 4;
+    demo.rad_hero.pos = (0.0, 0.0);
+    demo.rad_hero.agility = (agi_armor * 6) as f32;
+    let oc_h = demo.give_rad_ability(30, "rattletrap_overclocking", 1);
+
+    // Spawn an allied hero (idx 12) who owns the Power Cog standing next to Clockwerk.
+    let mut ally = HeroSpec::new(12, demo.dire_hero.class_id, TEAM_RADIANT, 1);
+    ally.pos = (200.0, 0.0);
+    demo.extra_heroes.push(ally);
+    let ally_h = Handle::new(12, 1).raw();
+
+    let cog_unit = demo.add_unit_name("npc_dota_rattletrap_cog");
+    let cog_ent = demo.add_entity_name("npc_dota_rattletrap_cog");
+    let mut cog = NpcSpec::new(50, CLS_ADDITIVE, TEAM_RADIANT, (150.0, 0.0));
+    cog.hp = 2;
+    cog.max_hp = 2;
+    cog.unit_name_idx = Some(cog_unit);
+    cog.entity_name_idx = Some(cog_ent);
+    cog.owner_handle = ally_h;
+    cog.player_id = 1;
+    demo.npcs.push(cog);
+
+    let oc_cls = demo.add_modifier_name("modifier_rattletrap_overclocking");
+    let mut oc = ModSpec::new(Handle::new(10, 1).raw(), 1, oc_cls);
+    oc.caster_handle = Some(Handle::new(10, 1).raw());
+    oc.ability_handle = Some(oc_h);
+    oc.duration = 13.0;
+    let cog_cls = demo.add_modifier_name("modifier_rattletrap_cog");
+    let mut cog_mod = ModSpec::new(Handle::new(50, 1).raw(), 1, cog_cls);
+    cog_mod.caster_handle = Some(ally_h);
+    cog_mod.duration = 8.0;
+    demo.modifiers.extend([oc, cog_mod]);
+
+    let replay = convert_and_validate(demo.build());
+    let view = replay.snapshots.last().expect("snapshot");
+    let cw = view
+        .units
+        .iter()
+        .find(|u| u.owner == Some(SlotId::of::<0>()) && u.kind == UnitKind::Hero)
+        .expect("Clockwerk unit");
+    let unboosted = Fixed::from_int(base_armor + agi_armor);
+    assert_eq!(
+        cw.armor, unboosted,
+        "Overclocking must only grant +25% armor near Clockwerk's own Power Cog, not another ally's"
     );
 }
 

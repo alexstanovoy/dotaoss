@@ -56,21 +56,31 @@ impl AttackDamage {
         let [least, most] = [least, most].map(i64::from);
         let outgoing_pct = i64::from(change.outgoing_pct).clamp(-100, MOST_GAIN_PCT);
         let average = least + (most - least) / 2;
-        let kept = |damage: i64| damage * (100 + outgoing_pct) / 100;
+        let kept = |damage: i64| damage.saturating_mul(100 + outgoing_pct) / 100;
+        let cut = share(average, outgoing_pct * 100);
         if let Some(told) = told_bonus {
-            let bonus = i64::from(told) + change.untold.on(average);
-            let hit = |roll| {
+            let bonus = i64::from(told).saturating_add(change.untold.on(average));
+            let shown = average.saturating_add(bonus);
+            let base_bp = i64::from(change.whole.base_bp);
+            let flat = bonus
+                .saturating_sub(cut)
+                .saturating_sub(share(average, base_bp));
+            let hit = |roll: i64| {
                 if is_illusion {
                     kept(roll)
                 } else {
-                    roll + bonus
+                    kept(
+                        roll.saturating_add(share(roll, base_bp))
+                            .saturating_add(flat),
+                    )
                 }
             };
-            return Self::between(average + bonus, hit(least), hit(most));
+            return Self::between(shown, hit(least), hit(most));
         }
-        let cut = share(average, outgoing_pct * 100);
-        let hit = |roll| kept(roll + change.whole.on(roll));
-        let shown = average + change.whole.on(average) + cut;
+        let hit = |roll: i64| kept(roll.saturating_add(change.whole.on(roll)));
+        let shown = average
+            .saturating_add(change.whole.on(average))
+            .saturating_add(cut);
         Self::between(shown, hit(least), hit(most))
     }
 
@@ -144,8 +154,22 @@ mod tests {
             ..DamageChange::default()
         };
         assert_eq!(told(None, change, false), [110, 91, 105]);
-        // An entity that tells its bonus tells it with the cut.
-        assert_eq!(told(Some(10), change, false), [110, 100, 120]);
+        // An entity that tells its bonus tells it with the cut on the average base damage,
+        // while each hit scales the base roll plus flat bonus by the outgoing percentage.
+        assert_eq!(told(Some(10), change, false), [110, 91, 105]);
+    }
+
+    #[test]
+    fn a_base_damage_percent_scales_each_roll_individually_when_bonus_is_told() {
+        let change = DamageChange {
+            whole: DamageGain {
+                points: 0,
+                base_bp: 19_000,
+            },
+            ..DamageChange::default()
+        };
+        let damage = AttackDamage::of((60, 100), Some(152), change, false);
+        assert_eq!([damage.shown, damage.least, damage.most], [232, 174, 290]);
     }
 
     #[test]

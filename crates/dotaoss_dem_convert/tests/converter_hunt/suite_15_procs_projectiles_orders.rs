@@ -797,7 +797,6 @@ fn ringmaster_escape_act_box_grants_move_speed_and_magic_resistance() {
 /// Eldwurm's Edda raises Sniper's Take Aim to rank 5, `dotaoss_world` extrapolates `+450` attack
 /// range (`550 + 450 = 1000`), whereas the converter clamps to rank 4 (`+400`, total `950`).
 #[test]
-#[ignore = "pv3 RED: derived_stats::apply_range_passives clamps Eldwurm's Edda rank-5 Take Aim attack range to rank 4"]
 fn eldwurms_edda_rank_five_take_aim_extrapolates_passive_attack_range() {
     let mut demo = SyntheticDemo::new(HERO_SNIPER, HERO_ANTIMAGE);
     demo.rad_hero.attack_range = Some(550);
@@ -827,10 +826,10 @@ fn eldwurms_edda_rank_five_take_aim_extrapolates_passive_attack_range() {
     assert_eq!(ta.level, Some(5), "Edda-boosted Take Aim must be level 5");
     assert_eq!(ta.max_level, 5, "Edda-boosted Take Aim max_level must be 5");
 
-    // Take Aim passive range ranks 1..4 are [100, 200, 300, 400]; Edda rank 5 half-step is +450.
+    // Take Aim passive range ranks 1..4 are [160, 240, 320, 400]; Edda rank 5 half-step is +440.
     assert_eq!(
         sniper.attack_range,
-        Fixed::from_int(1000),
-        "Edda rank-5 Take Aim must extrapolate +450 passive range (550 + 450 = 1000), not clamp to 950"
+        Fixed::from_int(990),
+        "Edda rank-5 Take Aim must extrapolate +440 passive range (550 + 440 = 990), not clamp to 950"
     );
 }

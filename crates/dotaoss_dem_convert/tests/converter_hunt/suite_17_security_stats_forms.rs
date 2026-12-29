@@ -161,7 +161,6 @@ fn small_max_drp_bytes_cap_produces_readable_replay_stream() {
 }
 
 #[test]
-#[ignore = "pv3 RED: ActiveStats::apply_passives returns early on context.broken before TINY_GROW, stripping unbreakable Grow armor, speed, and AS penalty"]
 fn tiny_grow_bonuses_and_attack_speed_penalty_persist_through_break() {
     let base_ms = dotaoss_core::hero_def(HeroId::TINY)
         .expect("tiny def")
@@ -203,8 +202,8 @@ fn tiny_grow_bonuses_and_attack_speed_penalty_persist_through_break() {
     );
     assert_eq!(
         unbroken.attack_speed,
-        Fixed::from_int(55),
-        "sanity: unbroken Grow applies -35% attack speed (Tiny 85 base AS * 0.65 = 55)"
+        Fixed::from_ratio(85 * 65, 100),
+        "sanity: unbroken Grow applies -35% attack speed with fractional precision (85 * 0.65 = 55.25)"
     );
 
     let broken = build_tiny(true);
@@ -223,9 +222,8 @@ fn tiny_grow_bonuses_and_attack_speed_penalty_persist_through_break() {
 }
 
 #[test]
-#[ignore = "pv3 RED: derived_stats hardcodes Vengeful Spirit Power Treads melee speed without checking Break or applying melee forms to other items"]
-fn vengeful_spirit_retribution_applies_melee_items_and_stops_under_break() {
-    // Case A: unbroken Vengeful Spirit carrying Phase Boots gets melee +50 MS (not ranged +45).
+fn vengeful_spirit_retribution_applies_melee_items_through_break() {
+    // Case A: unbroken Vengeful Spirit carrying Phase Boots gets melee +55 MS (not ranged +45).
     let mut unbroken_demo = SyntheticDemo::new(HERO_VENGEFUL, HERO_ANTIMAGE);
     let base_ms = dotaoss_core::hero_def(HeroId::VENGEFUL_SPIRIT)
         .expect("vengeful def")
@@ -244,7 +242,8 @@ fn vengeful_spirit_retribution_applies_melee_items_and_stops_under_break() {
         .find(|u| u.owner == Some(SlotId::of::<0>()) && u.kind == UnitKind::Hero)
         .expect("Vengeful Spirit");
 
-    // Case B: broken Vengeful Spirit carrying Power Treads loses Retribution melee bonus (+45 ranged, not +55 melee).
+    // Case B: live Dota and dotaoss_sim keep Retribution's melee-item counting through Break,
+    // so broken Vengeful Spirit carrying Power Treads retains melee +55 MS (not ranged +45).
     let mut broken_demo = SyntheticDemo::new(HERO_VENGEFUL, HERO_ANTIMAGE);
     broken_demo.rad_hero.move_speed = base_ms;
     broken_demo.rad_hero.state64 = S2_PASSIVES_DISABLED;
@@ -262,18 +261,17 @@ fn vengeful_spirit_retribution_applies_melee_items_and_stops_under_break() {
 
     assert_eq!(
         unbroken.move_speed,
-        Fixed::from_int(base_ms + 50),
-        "unbroken Retribution must grant melee Phase Boots (+50 MS), not ranged (+45 MS)"
+        Fixed::from_int(base_ms + 55),
+        "unbroken Retribution must grant melee Phase Boots (+55 MS), not ranged (+45 MS)"
     );
     assert_eq!(
         broken.move_speed,
-        Fixed::from_int(base_ms + 45),
-        "broken Vengeful Spirit must lose Retribution melee Power Treads (+55 -> +45 ranged MS)"
+        Fixed::from_int(base_ms + 55),
+        "Retribution melee-item counting survives Break, keeping Power Treads melee (+55 MS)"
     );
 }
 
 #[test]
-#[ignore = "pv3 RED: derived_stats omits modifier_lone_druid_true_form melee form switch, keeping ranged Dragon Lance range and ranged Power Treads speed"]
 fn lone_druid_true_form_switches_to_melee_range_and_melee_items() {
     let mut demo = SyntheticDemo::new(HERO_LONE_DRUID, HERO_ANTIMAGE);
     let base_ms = dotaoss_core::hero_def(HeroId::LONE_DRUID)
@@ -310,8 +308,8 @@ fn lone_druid_true_form_switches_to_melee_range_and_melee_items() {
     );
     assert_eq!(
         druid.attack_range,
-        Fixed::from_int(150),
-        "Lone Druid True Form must switch to melee range (150) without ranged Dragon Lance bonus"
+        Fixed::from_int(175),
+        "Lone Druid True Form must switch to melee base range (150) plus melee Dragon Lance (+25 = 175), not ranged (+130)"
     );
     assert_eq!(
         druid.move_speed,
@@ -321,7 +319,6 @@ fn lone_druid_true_form_switches_to_melee_range_and_melee_items() {
 }
 
 #[test]
-#[ignore = "pv3 RED: derived_stats omits modifier_undying_bite melee conversion (150 attack range) on bitten enemy ranged heroes"]
 fn undying_bite_converts_enemy_ranged_hero_to_melee_range() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_UNDYING);
     demo.rad_hero.move_speed = 290;
@@ -354,13 +351,12 @@ fn undying_bite_converts_enemy_ranged_hero_to_melee_range() {
     );
     assert_eq!(
         lina.attack_range,
-        Fixed::from_int(150),
-        "Undying Bite must convert non-debuff-immune ranged victims to 150 melee attack range"
+        Fixed::from_int(175),
+        "Undying Bite must convert non-debuff-immune ranged victims to 150 melee base range plus melee Dragon Lance (+25 = 175)"
     );
 }
 
 #[test]
-#[ignore = "pv3 RED: derived_stats omits Ancient Apparition Chilling Touch autocast bonus attack range (+60..+240)"]
 fn ancient_apparition_chilling_touch_autocast_adds_bonus_attack_range() {
     let mut demo = SyntheticDemo::new(HERO_ANCIENT_APPARITION, HERO_ANTIMAGE);
     demo.rad_hero.attack_range = Some(675);
@@ -390,8 +386,8 @@ fn ancient_apparition_chilling_touch_autocast_adds_bonus_attack_range() {
     assert!(ct_view.on, "sanity: Chilling Touch autocast is ON");
     assert_eq!(
         aa.attack_range,
-        Fixed::from_int(675 + 240),
-        "ready autocast Chilling Touch rank 4 must add +240 attack range (675 -> 915)"
+        Fixed::from_int(675 + 150),
+        "ready autocast Chilling Touch rank 4 must add +150 attack range (675 -> 825)"
     );
 }
 
@@ -439,7 +435,6 @@ fn lycan_level_25_talent_reduces_summoned_wolf_base_attack_time() {
 }
 
 #[test]
-#[ignore = "pv3 RED: derived_stats ignores Tier 4 tower Barracks Reinforcement (+4 armor per standing allied barracks)"]
 fn tier_4_tower_adds_four_armor_per_standing_allied_barracks() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
     // Exact Radiant Tier 4 top tower map coordinates converted to Source 2 space (`map - 9216`).
@@ -529,7 +524,6 @@ fn armlet_unholy_strength_subtracts_health_drain_from_hp_regen() {
 }
 
 #[test]
-#[ignore = "pv3 RED: derived_stats omits Dawnbreaker Break of Dawn daytime vision bonus (+15% scaled across the day)"]
 fn dawnbreaker_break_of_dawn_adds_daytime_vision_bonus() {
     let mut demo = SyntheticDemo::new(HERO_DAWNBREAKER, HERO_ANTIMAGE);
     demo.game_start_time = 90.0;

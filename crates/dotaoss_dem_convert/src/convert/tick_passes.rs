@@ -176,6 +176,8 @@ pub(super) struct CollectedEntities<'a> {
     candidate_units: Vec<CandidateUnit<'a>>,
     visible_unit_set: FxHashMap<u32, EntityId>,
     visible_handle_set: FxHashMap<u32, EntityId>,
+    standing_barracks: [u8; 2],
+    power_cogs: Vec<(u32, Vec2)>,
     seats: SeatTickState,
 }
 
@@ -731,6 +733,46 @@ impl Converter {
             MAX_VIEW_UNITS,
         );
 
+        let mut standing_barracks = [0u8; 2];
+        let mut power_cogs = Vec::new();
+        for &(ent, (sx, sy), _, _, max_hp) in &candidate_units {
+            let Some(layout) = self.layouts.get(&ent.class_id()) else {
+                continue;
+            };
+            let hp = read_i32(ent, layout.hp.as_ref()).unwrap_or(max_hp);
+            if hp <= 0 {
+                continue;
+            }
+            let team = handle_to_team
+                .get(&ent.handle().raw())
+                .copied()
+                .unwrap_or(Team::Neutral);
+            if layout.kind == ClassKind::Barracks && matches!(team, Team::Radiant | Team::Dire) {
+                let bucket = team_bucket(team);
+                standing_barracks[bucket] = standing_barracks[bucket].saturating_add(1);
+            }
+            let npc_name = unit_name_in(
+                ent,
+                layout.unit_name_st_idx.as_ref(),
+                layout.name_idx.as_ref(),
+                env.unit_names_table,
+                env.entity_names_table,
+            );
+            if npc_name == Some("npc_dota_rattletrap_cog") {
+                let cog_owner = owner_hero_body(&self.layouts, env.entities, ent, layout)
+                    .map(|owner| owner.handle().raw())
+                    .or_else(|| {
+                        [layout.owner_npc.as_ref(), layout.owner_entity.as_ref()]
+                            .into_iter()
+                            .flatten()
+                            .find_map(|path| ent.handle_at(path).map(|handle| handle.raw()))
+                    });
+                if let Some(cog_owner) = cog_owner {
+                    power_cogs.push((cog_owner, source2_to_vec2(sx, sy)));
+                }
+            }
+        }
+
         self.read_dead_seat_kits(env, &courier_by_handle, &visible_handle_set, &mut seats);
 
         CollectedEntities {
@@ -745,6 +787,8 @@ impl Converter {
             candidate_units,
             visible_unit_set,
             visible_handle_set,
+            standing_barracks,
+            power_cogs,
             seats,
         }
     }
@@ -2173,7 +2217,7 @@ impl Converter {
             slowed: derived_slowed,
             damage: damage_change,
             regen_gained,
-        } = compute_derived_stats(
+        } = crate::derived_stats::compute_derived_stats_with(
             StatInputs {
                 body,
                 level,
@@ -2221,6 +2265,29 @@ impl Converter {
                 },
             },
             &stat_modifiers,
+            crate::derived_stats::WorldStatFacts {
+                silenced: state64 & unit_state::SILENCED != 0,
+                standing_allied_barracks: if matches!(team, Team::Radiant | Team::Dire) {
+                    collected.standing_barracks[team_bucket(team)]
+                } else {
+                    0
+                },
+                near_own_cog: {
+                    let radius = rules::units(
+                        dotaoss_core::heroes::rattletrap::data::RATTLETRAP_OVERCLOCKING_V
+                            .cogs_radius
+                            .first()
+                            .int(),
+                    );
+                    collected.power_cogs.iter().any(|&(cog_owner, cog_pos)| {
+                        cog_owner == ent.handle().raw() && pos.within(cog_pos, radius)
+                    })
+                },
+                natural_day_share: {
+                    let natural = dotaoss_core::time_of_day(dotaoss_tick, env.schedule);
+                    (!natural.night).then_some((natural.ticks_left, rules::HALF_DAY_TICKS))
+                },
+            },
         );
         // Of a lane creep Dota networks what it mends by itself, whatever mends it besides.
         if creep_tier.is_some() {
@@ -2633,7 +2700,10 @@ impl Converter {
             .filter_map(|modifier| {
                 let name = self.modifiers.modifier_name(modifier, env.tables)?;
                 let change = self.modifiers.named_change(modifier, name);
-                if change.changes_nothing() || !self.modifiers.takes_effect(modifier, now_secs) {
+                let extra_stat_mod = crate::derived_stats::EXTRA_STAT_MODIFIERS.contains(&name);
+                if (change.changes_nothing() && !extra_stat_mod)
+                    || !self.modifiers.takes_effect(modifier, now_secs)
+                {
                     return None;
                 }
                 let inflictor = modifier

@@ -215,7 +215,6 @@ fn visage_stone_form_self_cast_alt_cast_switches_aim_to_point() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Vengeful Spirit Vengeance illusion clamps vision to 800 instead of preserving hero vision"]
 fn vengeful_spirit_vengeance_illusion_preserves_full_hero_vision() {
     let mut demo = SyntheticDemo::new(HERO_VENGEFUL, HERO_LINA);
     demo.rad_hero.life_state = 2; // main hero dead while Scepter Vengeance illusion is active

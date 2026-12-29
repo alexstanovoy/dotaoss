@@ -48,9 +48,7 @@ use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 use crate::catalogue::catalogue;
 use crate::chat::{SaidLine, Says, nearest_lane};
 use crate::combat_units::{CombatUnit, CombatUnits, UnitRole};
-use crate::derived_stats::{
-    CasterFacts, DerivedUnit, SourceStatFacts, StatInputs, StatModifier, compute_derived_stats,
-};
+use crate::derived_stats::{CasterFacts, DerivedUnit, SourceStatFacts, StatInputs, StatModifier};
 use crate::draft::Draft;
 use crate::events::{
     EventContext, RuneActivation, RunePickup, RuneReport, RuneReports, project_combat_log_batch,

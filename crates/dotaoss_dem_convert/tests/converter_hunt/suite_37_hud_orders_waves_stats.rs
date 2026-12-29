@@ -494,7 +494,6 @@ fn warlock_golem_permanent_immolation_grants_60_pct_slow_resistance() {
 /// `derived_stats.rs:1191` applies `carried.vision_reduce_pct` AFTER `standard_illusion_vision`,
 /// shrinking a standard illusion carrying Manic from `800` day vision down to `640`.
 #[test]
-#[ignore = "pv3 RED: derived_stats applies Manic vision_reduce_pct after standard_illusion_vision, shrinking illusion day vision from 800 to 640"]
 fn manic_enchantment_does_not_reduce_standard_illusion_vision_below_800() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_AXE);
     let rad_h = Handle::new(10, 1).raw();

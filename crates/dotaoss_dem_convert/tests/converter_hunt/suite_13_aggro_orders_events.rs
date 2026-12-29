@@ -922,7 +922,6 @@ fn non_tree_cutting_item_use_does_not_claim_tree_felled_attribution() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: AttackDamage::of skips outgoing_pct scaling on hit rolls when m_iDamageBonus is present on non-illusions, leaving bonus damage unreduced under Breathe Fire"]
 fn breathe_fire_outgoing_damage_reduction_scales_hero_bonus_damage_hits() {
     let mut demo = SyntheticDemo::new(HERO_SVEN, HERO_DRAGON_KNIGHT);
     // Base damage 100..100 + Divine Rapier (+350) under level-4 Breathe Fire (-32% outgoing):

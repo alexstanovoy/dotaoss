@@ -382,7 +382,6 @@ fn dust_of_appearance_does_not_slow_truesight_immune_slark() {
 /// but NOT Grow's bonus armor (`kept(wearer.illusion, armor)`). `derived_stats::apply_passives`
 /// adds `GROW.bonus_armor` unconditionally without checking `!self.illusion`.
 #[test]
-#[ignore = "pv3 RED: derived_stats::apply_passives adds TINY_GROW bonus_armor to Tiny illusions"]
 fn tiny_illusion_does_not_receive_grow_bonus_armor() {
     let run = |grow_level: i32| -> Fixed {
         let mut demo = SyntheticDemo::new(HERO_TINY, HERO_ANTIMAGE);
@@ -515,7 +514,6 @@ fn ceremonial_robe_negative_status_resistance_applies_and_reduces_sange_and_yash
 /// `ModFlags::ZERO_VISION`, reducing the trapped unit's `vision_radius` to `0`. `derived_stats.rs`
 /// omits `modifier_hoodwink_bushwhack_trap` from vision reduction, leaving `vision_radius` at `1800`.
 #[test]
-#[ignore = "pv3 RED: derived_stats omits ModFlags::ZERO_VISION for modifier_hoodwink_bushwhack_trap"]
 fn hoodwink_bushwhack_trap_sets_target_vision_radius_to_zero() {
     let mut demo = SyntheticDemo::new(HERO_HOODWINK, HERO_ANTIMAGE);
     demo.dire_hero.vision = Some((1800, 800));
@@ -553,7 +551,6 @@ fn hoodwink_bushwhack_trap_sets_target_vision_radius_to_zero() {
 /// reducing the nightmared unit's `vision_radius` to `0`. `derived_stats.rs` clamps Nightmare
 /// vision to `200` (`vision_int.min(200)`) instead of `0`.
 #[test]
-#[ignore = "pv3 RED: derived_stats clamps Bane Nightmare vision_radius to 200 instead of 0 (ModFlags::ZERO_VISION)"]
 fn bane_nightmare_sets_target_vision_radius_to_zero() {
     let mut demo = SyntheticDemo::new(HERO_BANE, HERO_ANTIMAGE);
     demo.dire_hero.vision = Some((1800, 800));

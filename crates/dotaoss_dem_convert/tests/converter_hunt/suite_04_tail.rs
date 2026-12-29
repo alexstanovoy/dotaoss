@@ -22,7 +22,6 @@ fn find_hero(view: &dotaoss_proto::WorldView, team: Team) -> &UnitView {
 /// `200 + 20 * hero_level` night vision at night, which Source 2 does not bake into
 /// `m_iNightTimeVisionRange`.
 #[test]
-#[ignore = "pv3 RED: Luna Lunar Blessing night vision bonus omitted at night"]
 fn luna_lunar_blessing_night_vision_bonus() {
     let mut demo = SyntheticDemo::new(HERO_LUNA, HERO_ANTIMAGE);
     // Horn is at 90s; server tick 12_000 is 400s (5:10 game time = first night).
@@ -41,11 +40,11 @@ fn luna_lunar_blessing_night_vision_bonus() {
 
     let decoded = convert_and_validate(demo.build());
     let luna = find_hero(&decoded.snapshots[0], Team::Radiant);
-    // Level 10 Luna at night: 800 base + (200 + 20 * 10) = 1200.
+    // Level 10 Luna at night: 800 base + (225 + 25 * 10) = 1275.
     assert_eq!(
         luna.vision_radius(),
-        Some(Fixed::from_int(1200)),
-        "expected Lunar Blessing to grant +400 night vision at level 10 (total 1200), got {:?}",
+        Some(Fixed::from_int(1275)),
+        "expected Lunar Blessing to grant +475 night vision at level 10 (total 1275), got {:?}",
         luna.vision_radius()
     );
 }

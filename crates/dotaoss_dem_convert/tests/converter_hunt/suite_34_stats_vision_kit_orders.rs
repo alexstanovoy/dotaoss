@@ -284,7 +284,6 @@ fn roshan_migration_speed_exceeds_move_speed_cap() {
 // ============================================================================
 
 #[test]
-#[ignore = "pv3 RED: derived_stats clamps every non-Spectre illusion to standard_illusion_vision (800/400), stripping full hero vision from Vengeance Illusion and Grimstroke Dark Portrait"]
 fn full_vision_illusions_preserve_hero_vision_radius() {
     let mut demo = SyntheticDemo::new(HERO_VENGEFUL, HERO_GRIMSTROKE);
     let mod_illu = demo.add_modifier_name("modifier_illusion");

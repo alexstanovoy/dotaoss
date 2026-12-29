@@ -19,7 +19,6 @@ use dotaoss_proto::{AbilityId, EventKind, Fixed, HeroId, ObjectiveKind, SlotId, 
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: derived_stats omits modifier_monkey_king_bounce_perch vision override (700 day / 500 night), keeping static 1800 m_iDayTimeVisionRange"]
 fn monkey_king_tree_dance_perch_lowers_vision_radius() {
     let mut demo = SyntheticDemo::new(HERO_MONKEY_KING, HERO_AXE);
     demo.rad_hero.vision = Some((1800, 800));

@@ -2976,3 +2976,91 @@ fn a11_largo_slowres_not_penalized_as_slow() {
         "Orb of Frost must set derived.slowed so StatusFlags::SLOWED is propagated"
     );
 }
+
+#[test]
+fn illusion_ignores_positive_and_negative_flat_armor_while_keeping_percentage_cuts() {
+    let platemail = dotaoss_core::item_by_key("item_platemail").expect("platemail");
+    let items = [Some(equipped_stat_item(platemail))];
+    let mut base_inputs = stat_inputs(HeroId::SVEN.into());
+    base_inputs.is_illusion = true;
+    base_inputs.base_armor_s2 = Some(6.0);
+    base_inputs.attributes.agility = Fixed::from_int(12); // +2.0 base armor -> 8.0 total base
+    let bare = compute_derived_stats(base_inputs, &[]);
+    assert_eq!(bare.armor, Fixed::from_int(8));
+
+    // Positive flat armor (Platemail +10) and negative flat armor (Desolator -6, Corrosive Haze -20)
+    // must all be suppressed on illusions, matching live Dota and dotaoss_sim.
+    let deso = StatModifier {
+        name: "modifier_desolator_buff",
+        inflictor: Some(dotaoss_proto::Inflictor::Item(ItemId::DESOLATOR)),
+        ..StatModifier::default()
+    };
+    let haze = StatModifier {
+        name: "modifier_slardar_amplify_damage",
+        level: 3,
+        ..StatModifier::default()
+    };
+    let mut flat_inputs = stat_inputs(HeroId::SVEN.into());
+    flat_inputs.is_illusion = true;
+    flat_inputs.base_armor_s2 = Some(6.0);
+    flat_inputs.attributes.agility = Fixed::from_int(12);
+    flat_inputs.items = &items;
+    let with_flat = compute_derived_stats(flat_inputs, &[deso, haze]);
+    assert_eq!(
+        with_flat.armor, bare.armor,
+        "illusion must suppress both positive and negative flat armor"
+    );
+
+    // Percentage armor cuts (Natural Order base armor cut, Metamorphic Mandible total_armor_pct)
+    // still apply to illusions.
+    let natural_order = StatModifier {
+        name: "modifier_elder_titan_natural_order_armor",
+        level: 4,
+        ..StatModifier::default()
+    };
+    let mut pct_inputs = stat_inputs(HeroId::SVEN.into());
+    pct_inputs.is_illusion = true;
+    pct_inputs.base_armor_s2 = Some(6.0);
+    pct_inputs.attributes.agility = Fixed::from_int(12);
+    let with_no = compute_derived_stats(pct_inputs, &[natural_order]);
+    assert!(
+        with_no.armor < bare.armor,
+        "illusion must still take percentage base armor reduction (bare={}, with_no={})",
+        bare.armor,
+        with_no.armor
+    );
+}
+
+#[test]
+fn vengeful_spirit_retribution_takes_melee_skadi_slow_through_break() {
+    let retribution = [AbilityView {
+        level: Some(1),
+        ..stub_ability(AbilityId::RETRIBUTION)
+    }];
+    let skadi = StatModifier {
+        name: "modifier_item_skadi_slow",
+        inflictor: Some(dotaoss_proto::Inflictor::Item(ItemId::SKADI)),
+        caster_team_is_enemy: true,
+        ..StatModifier::default()
+    };
+    let run = |hero: HeroId, abilities: &[AbilityView], broken: bool| {
+        let mut inputs = stat_inputs(hero.into());
+        inputs.is_ranged = true;
+        inputs.base_ms_s2 = 300;
+        inputs.abilities = abilities;
+        inputs.mod_flags.passives_disabled = broken;
+        compute_derived_stats(inputs, &[skadi]).move_speed
+    };
+
+    // Ranged hero without Retribution takes the -40% ranged Eye of Skadi slow (300 -> 180).
+    assert_eq!(run(HeroId::LINA, &[], false), Fixed::from_int(180));
+    // Vengeful Spirit with Retribution counts as melee for orb slows (-20% -> 240), unbroken or broken.
+    assert_eq!(
+        run(HeroId::VENGEFUL_SPIRIT, &retribution, false),
+        Fixed::from_int(240)
+    );
+    assert_eq!(
+        run(HeroId::VENGEFUL_SPIRIT, &retribution, true),
+        Fixed::from_int(240)
+    );
+}

@@ -13,7 +13,6 @@ fn unit_by_index(replay: &DecodedDemo, snap_idx: usize, ent_idx: u32) -> &dotaos
 }
 
 #[test]
-#[ignore = "pv3 RED: Tormentor armor ignores min_armor floor of zero"]
 fn tormentor_armor_respects_min_armor_floor_of_zero() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_LINA);
     let mut tormentor = NpcSpec::new(25, CLS_TORMENTOR, TEAM_NEUTRAL, (0.0, 0.0));
@@ -210,7 +209,6 @@ fn queen_of_pain_shadow_strike_buff_does_not_unconditionally_add_attack_speed() 
 }
 
 #[test]
-#[ignore = "pv3 RED: Troll Warlord Switch Stance armor is added after total_armor_pct instead of before"]
 fn troll_warlord_switch_stance_armor_scales_with_total_armor_pct() {
     let run = |with_mandible: bool| {
         let mut demo = SyntheticDemo::new(HERO_TROLL_WARLORD, HERO_LINA);

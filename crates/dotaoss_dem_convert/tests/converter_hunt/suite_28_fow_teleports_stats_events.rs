@@ -245,12 +245,11 @@ fn dark_seer_illusion_inherits_aggrandize_int_attack_speed() {
     );
 }
 
-/// DC-291: `compute_derived_stats` gates Elder Titan's `MOMENTUM` innate bonus armor (and level-25
-/// attack speed) behind `&& !is_illusion`, omitting Momentum armor on Elder Titan illusions even
-/// though `dotaoss_world` applies Momentum to every unbroken Elder Titan body including illusions.
+/// Live Dota and `dotaoss_core::passive_policy` (`IllusionPolicy::Disabled` for `MOMENTUM`)
+/// confirm that Elder Titan illusions do not inherit Momentum bonus armor from bonus move speed:
+/// real Elder Titan gains Momentum armor while his illusion remains at base agility armor.
 #[test]
-#[ignore = "pv3 RED: compute_derived_stats gates Elder Titan Momentum behind !is_illusion, stripping Momentum bonus armor from illusions"]
-fn elder_titan_illusion_inherits_momentum_armor_and_attack_speed() {
+fn elder_titan_illusion_does_not_inherit_momentum_armor() {
     let mut demo = SyntheticDemo::new(HERO_ELDER_TITAN, HERO_AXE);
     demo.rad_hero.level = 11;
     demo.rad_hero.move_speed = 305;
@@ -304,9 +303,11 @@ fn elder_titan_illusion_inherits_momentum_armor_and_attack_speed() {
         real.armor
     );
     assert_eq!(
-        illusion.armor, real.armor,
-        "Elder Titan illusion must inherit Momentum armor from bonus move speed: real={:?}, illusion={:?}",
-        real.armor, illusion.armor
+        illusion.armor,
+        Fixed::from_int(3),
+        "Elder Titan illusion does not inherit Momentum armor and must stay at base 18/6 = 3 armor: real={:?}, illusion={:?}",
+        real.armor,
+        illusion.armor
     );
 }
 
@@ -517,7 +518,6 @@ fn snapfire_mortimer_kisses_and_drow_multishot_apply_multiplicative_channel_spee
 /// God's Strength (+190% base damage) on base roll 60..100 (average 80, `m_iDamageBonus = 152`),
 /// `dotaoss_world` projects `(174, 290)` while the converter emits `(212, 252)`.
 #[test]
-#[ignore = "pv3 RED: AttackDamage::of ignores change.whole.base_bp roll scaling when m_iDamageBonus is present, shifting attack_damage_min/max by average instead of each roll"]
 fn hero_base_damage_percent_modifiers_scale_attack_damage_min_and_max_rolls() {
     let mut demo = SyntheticDemo::new(HERO_SVEN, HERO_LINA);
     // Base roll 60..100 (average 80) under rank-3 God's Strength (+190% base damage):

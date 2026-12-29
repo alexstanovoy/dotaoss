@@ -129,7 +129,6 @@ fn marci_unleash_flurry_exceeds_caps_for_both_attack_speed_and_attack_time() {
 /// such as Gleipnir (`item_gungir`, `+60` AoE -> `960`), matching `dotaoss_world`.
 /// `derived_stats.rs` hardcodes `if has_active_gem { 900 }`.
 #[test]
-#[ignore = "pv3 RED: Gem of True Sight radius ignores AoE bonus items in derived_stats"]
 fn gem_of_true_sight_radius_widens_with_aoe_bonus_items() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
     demo.give_rad_item(50, 0, "item_gem");
@@ -361,7 +360,6 @@ fn legion_commander_moment_of_courage_lifesteal_grants_bonus_attack_speed() {
 /// minimum attack range on affected non-debuff-immune targets (`post_derive_bex_stats`), whereas
 /// `dotaoss_dem_convert` only adds `+150` range (`150 + 150 = 300` on a melee hero).
 #[test]
-#[ignore = "pv3 RED: Bex Madness debuff 600 minimum attack range floor missing in derived_stats"]
 fn bex_madness_debuff_enforces_600_minimum_attack_range_on_melee_targets() {
     let mut demo = SyntheticDemo::new(HERO_BEX, HERO_ANTIMAGE);
     demo.dire_hero.attack_range = Some(150);
