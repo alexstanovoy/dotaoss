@@ -102,7 +102,6 @@ fn helm_of_the_dominator_and_overlord_add_creep_bonus_armor() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: modifiers::ground_zone_spec maps modifier_hoodwink_acorn_shot_tree_thinker to Fixed(0), emitting a spurious zero-radius GroundZoneView"]
 fn hoodwink_acorn_shot_tree_does_not_emit_zero_radius_ground_zone() {
     let mut demo = SyntheticDemo::new(HERO_HOODWINK, HERO_AXE);
     let acorn_ab = demo.give_rad_ability(30, "hoodwink_acorn_shot", 4);

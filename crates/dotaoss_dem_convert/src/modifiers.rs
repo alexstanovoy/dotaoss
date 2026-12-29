@@ -171,6 +171,12 @@ impl LiveModifier {
         if effect == EffectId::SHIELD_OF_THE_SCION_STACK {
             return Some(1);
         }
+        if effect == EffectId::MEAT_SHIELD {
+            return meat_shield_block(self.ability_level, None);
+        }
+        if effect == EffectId::RUNE_REGENERATION {
+            return Some(dotaoss_core::REGENERATION_PCT as u32);
+        }
         (self.stack_count > 0).then_some(self.stack_count as u32)
     }
 
@@ -256,7 +262,7 @@ impl LiveModifier {
             reason = "comparing Source 2 GameTime_t stamps"
         )]
         let latest_birth = now_secs + CLOCK_SLACK;
-        self.creation_time <= latest_birth || self.creation_time.is_nan()
+        self.creation_time.is_finite() && self.creation_time <= latest_birth
     }
 
     /// The ticks since it was laid.
@@ -303,13 +309,38 @@ fn lies_dormant(name: &str) -> bool {
 enum ZoneRadius {
     Fixed(i32),
     ByLevel(&'static dotaoss_core::Lv),
+    /// A Shard-unlocked radius whose base table holds 0 without the Shard bonus.
+    ShardByLevel(&'static dotaoss_core::Lv),
 }
 
 impl ZoneRadius {
     fn resolve(self, ability_level: i32) -> i32 {
-        match self {
-            Self::Fixed(radius) => radius,
-            Self::ByLevel(lv) => lv.at(ability_level.max(1) as usize - 1).trunc(),
+        self.resolve_with_caster(ability_level, None)
+    }
+
+    fn resolve_with_caster(self, ability_level: i32, caster: Option<(CasterFacts, i32)>) -> i32 {
+        let (lv, force_shard) = match self {
+            Self::Fixed(radius) => return radius,
+            Self::ByLevel(lv) => (lv, false),
+            Self::ShardByLevel(lv) => (lv, true),
+        };
+        let rank = usize::try_from(ability_level.max(1) - 1).unwrap_or(0);
+        let facts = caster.map(|(facts, _)| facts);
+        let thousandths = dotaoss_core::edda_value(lv.ranks(), rank, |r| {
+            let val = match facts {
+                Some(facts) => lv.held_at_hero_level(r, facts.level, |by| {
+                    facts.holds(by) || (force_shard && matches!(by, dotaoss_core::BonusRef::Shard))
+                }),
+                None if force_shard => lv.held(r, |by| matches!(by, dotaoss_core::BonusRef::Shard)),
+                None => lv.at(r),
+            };
+            i64::from(val.0)
+        });
+        let base = i32::try_from(thousandths / 1_000).unwrap_or(i32::MAX);
+        if lv.value.aoe {
+            dotaoss_core::widened(base, caster.map_or(0, |(_, aoe)| aoe))
+        } else {
+            base
         }
     }
 }
@@ -327,6 +358,7 @@ struct CachedModClass {
     ground_zone: Option<(AbilityId, ZoneRadius)>,
     tactical_thinker: bool,
     lies_dormant: bool,
+    never_hides: bool,
     is_a_lifetime: bool,
     shown: Shown,
     change: NamedChange,
@@ -516,6 +548,7 @@ impl CachedModClass {
             ground_zone: ground_zone_spec(name),
             tactical_thinker: is_tactical_thinker(name),
             lies_dormant: lies_dormant(name),
+            never_hides: name == "modifier_obsidian_destroyer_equilibrium_barrier",
             is_a_lifetime: effect_terms::is_a_lifetime(name),
             shown: effect_terms::shown(name),
             change: NamedChange::of(name),
@@ -529,6 +562,7 @@ impl CachedModClass {
 pub(crate) struct ModifierTracker {
     slots: Vec<Option<LiveModifier>>,
     by_parent: FxHashMap<u32, Vec<usize>>,
+    zone_by_serial: FxHashMap<u32, Vec<usize>>,
     class_cache: Vec<Option<CachedModClass>>,
 }
 
@@ -537,6 +571,7 @@ impl ModifierTracker {
         Self {
             slots: Vec::new(),
             by_parent: FxHashMap::default(),
+            zone_by_serial: FxHashMap::default(),
             class_cache: Vec::new(),
         }
     }
@@ -544,6 +579,7 @@ impl ModifierTracker {
     pub(crate) fn clear(&mut self) {
         self.slots.clear();
         self.by_parent.clear();
+        self.zone_by_serial.clear();
         self.class_cache.clear();
     }
 
@@ -589,16 +625,7 @@ impl ModifierTracker {
         index: usize,
     ) -> Option<(EffectId, LiveModifier)> {
         if table.name() == "ModifierNames" {
-            if index >= MAX_ACTIVE_MODIFIER_SLOTS {
-                return None;
-            }
-            if index >= self.class_cache.len() {
-                self.class_cache.resize(index + 1, None);
-            }
-            self.class_cache[index] = table
-                .get(index)
-                .and_then(|entry| std::str::from_utf8(entry.key).ok())
-                .map(CachedModClass::from_name);
+            self.observe_modifier_name(table, index);
             return None;
         }
         if table.name() != "ActiveModifiers" || index >= MAX_ACTIVE_MODIFIER_SLOTS {
@@ -611,101 +638,97 @@ impl ModifierTracker {
         };
         let entry = ModifierEntry::decode(bytes).ok()?;
         match entry.entry_type.unwrap_or(ModifierEntryType::ACTIVE) {
-            ModifierEntryType::ACTIVE => {
-                if entry.active == Some(false)
-                    && self
-                        .cached_class(entry.modifier_class)
-                        .is_some_and(|class| class.lies_dormant)
-                {
-                    self.remove_slot(index);
-                    return None;
-                }
-                let key = entry.key()?;
-                let parent_raw = key.parent_handle;
-                let parent_handle = Handle::from_raw(parent_raw);
-                if !parent_handle.is_valid() {
-                    self.remove_slot(index);
-                    return None;
-                }
-                let parent_index = parent_handle.index();
-                let prior = self.slots.get(index).and_then(Option::as_ref).copied();
-                let new_application = prior.is_none_or(|prior| {
-                    prior.parent_handle != parent_raw
-                        || prior.mod_index != key.index
-                        || prior.serial_num != key.serial_num
-                });
-                let creation_time = entry.creation_time.unwrap_or(0.0);
-                let armor = entry.armor.map(believed);
-                let peak_armor = match prior.filter(|prior| {
-                    !new_application && prior.creation_time.to_bits() == creation_time.to_bits()
-                }) {
-                    Some(prior) => match (prior.peak_armor, armor) {
-                        (Some(a), Some(b)) => Some(a.max(b)),
-                        (a, b) => a.or(b),
-                    },
-                    None => armor,
-                };
-                self.remove_slot(index);
-                if index >= self.slots.len() {
-                    self.slots.resize(index + 1, None);
-                }
-                let v_end = entry
-                    .v_end()
-                    .ok()
-                    .flatten()
-                    .and_then(|v| Some((f64::from(v.x?), f64::from(v.y?))))
-                    .filter(|&(x, y)| x.is_finite() && y.is_finite());
-                let live = LiveModifier {
-                    parent_index,
-                    parent_handle: parent_raw,
-                    mod_index: key.index,
-                    serial_num: key.serial_num,
-                    modifier_class: entry.modifier_class,
-                    ability_level: believed(entry.ability_level.unwrap_or(0)),
-                    stack_count: believed(entry.stack_count.unwrap_or(0)),
-                    damage: entry.damage.map(believed),
-                    armor,
-                    peak_armor,
-                    bonus_health: entry.bonus_health.map(believed),
-                    move_slow: entry.move_slow,
-                    activity: entry.activity.map(believed),
-                    movement_speed: entry.movement_speed.map(believed),
-                    creation_time,
-                    duration: entry.duration.unwrap_or(-1.0),
-                    channel_time: entry.channel_time.unwrap_or(0.0),
-                    caster_handle: entry.caster,
-                    aura_owner_handle: entry.aura_owner,
-                    aura: entry.aura == Some(true),
-                    ability_handle: entry.ability,
-                    custom_entity_handle: entry.custom_entity,
-                    v_end,
-                    subtle: entry.subtle.unwrap_or(false),
-                    fade: entry.subtle.and(entry.fade_time),
-                    fade_time: entry.fade_time,
-                    effectiveness: entry.effectiveness.unwrap_or(100.0),
-                };
-                self.slots[index] = Some(live);
-                self.by_parent.entry(parent_index).or_default().push(index);
-                if new_application {
-                    let effect = self.cached_class(live.modifier_class)?.effect?;
-                    return (!live.awaits_its_trigger(effect)).then_some((effect, live));
-                }
-            }
+            ModifierEntryType::ACTIVE => self.observe_active_modifier(index, &entry),
             ModifierEntryType::REMOVED => {
                 self.remove_slot(index);
+                None
             }
-            _ => {}
+            _ => None,
+        }
+    }
+
+    fn observe_modifier_name(&mut self, table: &Table, index: usize) {
+        if index >= MAX_ACTIVE_MODIFIER_SLOTS {
+            return;
+        }
+        if index >= self.class_cache.len() {
+            self.class_cache.resize(index + 1, None);
+        }
+        self.class_cache[index] = table
+            .get(index)
+            .and_then(|entry| std::str::from_utf8(entry.key).ok())
+            .map(CachedModClass::from_name);
+    }
+
+    fn observe_active_modifier(
+        &mut self,
+        index: usize,
+        entry: &ModifierEntry<'_>,
+    ) -> Option<(EffectId, LiveModifier)> {
+        let cached = self.cached_class(entry.modifier_class);
+        if entry.active == Some(false) && cached.is_some_and(|class| class.lies_dormant) {
+            self.remove_slot(index);
+            return None;
+        }
+        let key = entry.key()?;
+        let parent_handle = Handle::from_raw(key.parent_handle);
+        if !parent_handle.is_valid() {
+            self.remove_slot(index);
+            return None;
+        }
+        let prior = self.slots.get(index).and_then(Option::as_ref).copied();
+        let new_application = prior.is_none_or(|prior| {
+            prior.parent_handle != key.parent_handle
+                || prior.mod_index != key.index
+                || prior.serial_num != key.serial_num
+        });
+        let never_hides = cached.is_some_and(|class| class.never_hides);
+        let tracks_zone = cached.is_none_or(|class| class.ground_zone.is_some());
+        let live = build_live_modifier(
+            entry,
+            key.parent_handle,
+            parent_handle.index(),
+            key.index,
+            key.serial_num,
+            prior.filter(|_| !new_application),
+            never_hides,
+        );
+        self.remove_slot(index);
+        if index >= self.slots.len() {
+            self.slots.resize(index + 1, None);
+        }
+        self.slots[index] = Some(live);
+        self.by_parent
+            .entry(live.parent_index)
+            .or_default()
+            .push(index);
+        if tracks_zone {
+            self.zone_by_serial
+                .entry(zone_serial_id(live.serial_num))
+                .or_default()
+                .push(index);
+        }
+        if new_application {
+            let effect = self.cached_class(live.modifier_class)?.effect?;
+            return (!live.awaits_its_trigger(effect)).then_some((effect, live));
         }
         None
     }
 
     fn remove_slot(&mut self, index: usize) {
-        if let Some(prev) = self.slots.get_mut(index).and_then(Option::take)
-            && let Some(list) = self.by_parent.get_mut(&prev.parent_index)
-        {
-            list.retain(|&s| s != index);
-            if list.is_empty() {
-                self.by_parent.remove(&prev.parent_index);
+        if let Some(prev) = self.slots.get_mut(index).and_then(Option::take) {
+            if let Some(list) = self.by_parent.get_mut(&prev.parent_index) {
+                list.retain(|&s| s != index);
+                if list.is_empty() {
+                    self.by_parent.remove(&prev.parent_index);
+                }
+            }
+            let serial_id = zone_serial_id(prev.serial_num);
+            if let Some(list) = self.zone_by_serial.get_mut(&serial_id) {
+                list.retain(|&s| s != index);
+                if list.is_empty() {
+                    self.zone_by_serial.remove(&serial_id);
+                }
             }
         }
     }
@@ -894,7 +917,60 @@ impl ModifierTracker {
         let mut out = drawn;
         let mut seen = FxHashSet::default();
         let mut seen_pos = FxHashSet::default();
-        let mut candidates: Vec<(bool, &LiveModifier, AbilityId, i32, bool)> = Vec::new();
+        let candidates = self.collect_zone_candidates(now_secs, tables);
+
+        for (m, ability, radius, tactical, remaining_ticks) in candidates {
+            let Some(spot) = spot(m, ability, tactical) else {
+                continue;
+            };
+            let radius = spot.radius.unwrap_or(radius);
+            let team = m
+                .caster_handle
+                .and_then(&team_of_handle)
+                .or_else(|| m.aura_owner_handle.and_then(&team_of_handle))
+                .or_else(|| team_of_handle(m.parent_handle))
+                .unwrap_or(Team::Neutral);
+            if !seen.insert((m.parent_handle, ability, radius)) {
+                continue;
+            }
+            let center = spot.center;
+            // Deduplicate overlapping modifiers for the same `(ability, ability_handle, team)` at
+            // the same world location (quantized to 4 world units so distinct thinkers stay kept).
+            let pos_key = (
+                ability,
+                m.ability_handle,
+                team,
+                center.x.raw >> (Fixed::FRAC_BITS + 2),
+                center.y.raw >> (Fixed::FRAC_BITS + 2),
+            );
+            if !seen_pos.insert(pos_key)
+                || is_duplicate_chronosphere_zone(&out, ability, tactical, team, center)
+            {
+                continue;
+            }
+            let formation_ticks =
+                ground_zone_formation_ticks(ability, m.creation_time, now_secs, remaining_ticks);
+            out.push(GroundZoneView {
+                id: zone_serial_id(m.serial_num),
+                inflictor: Inflictor::Ability(ability),
+                team,
+                at: center,
+                shape: ZoneShape::Circle { radius },
+                host: None,
+                remaining: Ticks::new(remaining_ticks),
+                formation: Ticks::new(formation_ticks),
+            });
+        }
+        dotaoss_core::visibility::finalize_ground_zones(None, &mut out);
+        out
+    }
+
+    fn collect_zone_candidates<'a>(
+        &'a self,
+        now_secs: f32,
+        tables: &StringTables,
+    ) -> Vec<(&'a LiveModifier, AbilityId, i32, bool, u32)> {
+        let mut candidates = Vec::new();
         for m in self.slots.iter().flatten() {
             if !m.holds(now_secs) {
                 continue;
@@ -914,25 +990,6 @@ impl ModifierTracker {
                     };
                     (ability, zone_radius, is_tactical_thinker(name))
                 };
-            let radius = zone_radius.resolve(m.ability_level);
-            candidates.push((tactical, m, ability, radius, tactical));
-        }
-        // Emit primary ground thinkers before unit-attached tactical fallbacks (such as
-        // `modifier_faceless_void_chronosphere_selfbuff` / `_freeze`) so duplicates are dropped,
-        // and what tells its end before what merely adorns the same spot.
-        candidates.sort_by_key(|&(is_secondary, m, ..)| (is_secondary, told_secs(m).is_none()));
-
-        for (_, m, ability, radius, tactical) in candidates {
-            let Some(spot) = spot(m, ability, tactical) else {
-                continue;
-            };
-            let radius = spot.radius.unwrap_or(radius);
-            let team = m
-                .caster_handle
-                .and_then(&team_of_handle)
-                .or_else(|| m.aura_owner_handle.and_then(&team_of_handle))
-                .or_else(|| team_of_handle(m.parent_handle))
-                .unwrap_or(Team::Neutral);
             let remaining_ticks = told_secs(m).or_else(|| untold_zone_secs(ability)).map_or(
                 30,
                 |secs| {
@@ -946,53 +1003,20 @@ impl ModifierTracker {
             if remaining_ticks == 0 {
                 continue;
             }
-            if !seen.insert((m.parent_handle, ability, radius)) {
-                continue;
-            }
-            let center = spot.center;
-            // Deduplicate overlapping modifiers for the same `(ability, team)` at the same world
-            // location (quantized to 4 world units so closely placed distinct thinkers stay kept).
-            let pos_key = (
-                ability,
-                team,
-                center.x.raw >> (Fixed::FRAC_BITS + 2),
-                center.y.raw >> (Fixed::FRAC_BITS + 2),
-            );
-            if !seen_pos.insert(pos_key) {
-                continue;
-            }
-            // Secondary Chronosphere buff/freeze modifiers on units inside an active Chronosphere
-            // must not emit extra zones alongside the primary Chronosphere thinker.
-            if ability == AbilityId::CHRONOSPHERE
-                && tactical
-                && out.iter().any(|existing: &GroundZoneView| {
-                    let existing_radius = match existing.shape {
-                        ZoneShape::Circle { radius } => radius,
-                        ZoneShape::Ring { outer, .. } => outer,
-                        ZoneShape::Wall { half_width, .. } => half_width,
-                    };
-                    existing.inflictor == Inflictor::Ability(AbilityId::CHRONOSPHERE)
-                        && existing.team == team
-                        && center.within(existing.at, Fixed::from_int(existing_radius.max(500)))
-                })
-            {
-                continue;
-            }
-            let formation_ticks =
-                ground_zone_formation_ticks(ability, m.creation_time, now_secs, remaining_ticks);
-            out.push(GroundZoneView {
-                id: u32::try_from(m.serial_num).unwrap_or(0).max(1),
-                inflictor: Inflictor::Ability(ability),
-                team,
-                at: center,
-                shape: ZoneShape::Circle { radius },
-                host: None,
-                remaining: Ticks::new(remaining_ticks),
-                formation: Ticks::new(formation_ticks),
-            });
+            let radius = zone_radius.resolve(m.ability_level);
+            candidates.push((m, ability, radius, tactical, remaining_ticks));
         }
-        dotaoss_core::visibility::finalize_ground_zones(None, &mut out);
-        out
+        // Emit primary ground thinkers before unit-attached tactical fallbacks, timed thinkers
+        // before untimed adornments, and fresher recasts before expiring thinkers.
+        candidates.sort_by_key(|&(m, _, _, is_secondary, remaining)| {
+            (
+                is_secondary,
+                told_secs(m).is_none(),
+                std::cmp::Reverse(remaining),
+                std::cmp::Reverse(m.creation_time.to_bits()),
+            )
+        });
+        candidates
     }
 
     /// The levels of the Quas, Wex and Exort a unit has learned: each lies on it as a modifier.
@@ -1243,7 +1267,7 @@ impl ModifierTracker {
                 };
                 ordered.insert(
                     (life.id.0, m.mod_index, m.serial_num),
-                    (m.modifier_class, life),
+                    (m.modifier_class, m.aura, life),
                 );
                 if effect_opt.is_none() {
                     mapped += 1;
@@ -1309,13 +1333,13 @@ impl ModifierTracker {
                 let Some(id) = id else { continue };
                 ordered.insert(
                     (id.0, m.mod_index, m.serial_num),
-                    (m.modifier_class, EffectView { id, ..effect }),
+                    (m.modifier_class, m.aura, EffectView { id, ..effect }),
                 );
             }
         }
 
         let mut out = one_of_each_held_in_parts(ordered);
-        out.truncate(MAX_EFFECTS_PER_UNIT);
+        truncate_effects_fairly(&mut out, MAX_EFFECTS_PER_UNIT);
 
         // Ensure illusion bodies always carry `EffectId::ILLUSION` (even if the real modifier was
         // truncated past `MAX_EFFECTS_PER_UNIT`) so client validation distinguishes them from the
@@ -1335,7 +1359,290 @@ impl ModifierTracker {
             });
         }
 
+        // Grimstroke's Dark Portrait carries `modifier_illusion` without an ability handle
+        // alongside `modifier_grimstroke_scepter_buff`; stamp `AbilityId::DARK_PORTRAIT` so
+        // side projection discloses it as a public illusion.
+        if out.iter().any(|e| e.id == EffectId::DARK_PORTRAIT_BUFF) {
+            for illusion in out
+                .iter_mut()
+                .filter(|e| e.id == EffectId::ILLUSION && e.inflictor.is_none())
+            {
+                illusion.inflictor = Some(Inflictor::Ability(AbilityId::DARK_PORTRAIT));
+            }
+        }
+
         (out, mapped, unmapped)
+    }
+
+    /// Marks projected breakable aura effects with `stacks = Some(0)` whenever every active
+    /// source providing that aura on the unit is currently Broken (`StatusFlags::BROKEN`).
+    pub(crate) fn mark_broken_aura_effects(
+        &self,
+        units: &mut [dotaoss_proto::UnitView],
+        now_secs: f32,
+        tables: &StringTables,
+    ) {
+        let broken_units: FxHashSet<EntityId> = units
+            .iter()
+            .filter(|u| u.statuses.bits & StatusFlags::BROKEN != 0)
+            .map(|u| u.id)
+            .collect();
+        if broken_units.is_empty() {
+            return;
+        }
+        let unit_by_index: FxHashMap<u32, EntityId> =
+            units.iter().map(|u| (u.id.index(), u.id)).collect();
+        for unit in units.iter_mut() {
+            let parent_index = unit.id.index();
+            for effect in &mut unit.effects {
+                let Some(caster) = effect.caster else {
+                    continue;
+                };
+                if !broken_units.contains(&caster) {
+                    continue;
+                }
+                let Some(Inflictor::Ability(ability)) = effect.inflictor else {
+                    continue;
+                };
+                if !dotaoss_core::passive_policy::is_breakable(ability)
+                    || !self.has_active_aura_effect(
+                        parent_index,
+                        effect.id,
+                        effect.key,
+                        now_secs,
+                        tables,
+                    )
+                {
+                    continue;
+                }
+                if merges_across_casters(effect.id)
+                    && let Some(unbroken) = self.find_unbroken_aura_source(
+                        parent_index,
+                        effect.id,
+                        now_secs,
+                        tables,
+                        &unit_by_index,
+                        &broken_units,
+                    )
+                {
+                    effect.caster = Some(unbroken);
+                    continue;
+                }
+                effect.stacks = Some(0);
+            }
+        }
+    }
+
+    fn mapped_effect(&self, m: &LiveModifier, tables: &StringTables) -> Option<EffectId> {
+        self.cached_class(m.modifier_class)
+            .and_then(|c| match c.shown {
+                Shown::By(id) => Some(id),
+                _ => c.effect,
+            })
+            .or_else(|| {
+                m.name(tables)
+                    .and_then(|name| catalogue().effect_by_key(name))
+            })
+    }
+
+    fn has_active_aura_effect(
+        &self,
+        parent_index: u32,
+        effect_id: EffectId,
+        key: u32,
+        now_secs: f32,
+        tables: &StringTables,
+    ) -> bool {
+        let Some(slots) = self.by_parent.get(&parent_index) else {
+            return false;
+        };
+        slots.iter().any(|&slot_idx| {
+            let Some(m) = self.slots.get(slot_idx).and_then(Option::as_ref) else {
+                return false;
+            };
+            m.aura
+                && m.holds(now_secs)
+                && (m.serial_num.unsigned_abs() == key
+                    || self.mapped_effect(m, tables) == Some(effect_id))
+        })
+    }
+
+    fn find_unbroken_aura_source(
+        &self,
+        parent_index: u32,
+        effect_id: EffectId,
+        now_secs: f32,
+        tables: &StringTables,
+        unit_by_index: &FxHashMap<u32, EntityId>,
+        broken_units: &FxHashSet<EntityId>,
+    ) -> Option<EntityId> {
+        let slots = self.by_parent.get(&parent_index)?;
+        slots.iter().find_map(|&slot_idx| {
+            let m = self.slots.get(slot_idx).and_then(Option::as_ref)?;
+            if !m.aura || !m.holds(now_secs) || self.mapped_effect(m, tables) != Some(effect_id) {
+                return None;
+            }
+            let source_handle = Handle::from_raw(m.caster_handle.or(m.aura_owner_handle)?);
+            if !source_handle.is_valid() {
+                return None;
+            }
+            let entity_id = *unit_by_index.get(&source_handle.index())?;
+            (!broken_units.contains(&entity_id)).then_some(entity_id)
+        })
+    }
+
+    /// Updates projected `EffectId::MEAT_SHIELD` stacks with the caster's learned talents.
+    pub(crate) fn enrich_meat_shield_stacks(
+        &self,
+        units: &mut [dotaoss_proto::UnitView],
+        talents: &[dotaoss_proto::TalentView],
+        now_secs: f32,
+        tables: &StringTables,
+        fallback_caster: impl Fn(u32) -> Option<CasterFacts>,
+    ) {
+        let has_meat_shield = units
+            .iter()
+            .any(|u| u.effects.iter().any(|e| e.id == EffectId::MEAT_SHIELD));
+        if !has_meat_shield {
+            return;
+        }
+        let mut updates = Vec::new();
+        for (unit_pos, unit) in units.iter().enumerate() {
+            for (eff_pos, effect) in unit.effects.iter().enumerate() {
+                if effect.id != EffectId::MEAT_SHIELD {
+                    continue;
+                }
+                let Some(m) = self.find_live_effect_modifier(
+                    unit.id.index(),
+                    effect.id,
+                    effect.key,
+                    now_secs,
+                    tables,
+                ) else {
+                    continue;
+                };
+                let caster_raw = m.caster_handle.unwrap_or(m.parent_handle);
+                let caster = resolve_unit_caster_facts(units, talents, caster_raw)
+                    .or_else(|| fallback_caster(caster_raw));
+                updates.push((
+                    unit_pos,
+                    eff_pos,
+                    meat_shield_block(m.ability_level, caster),
+                ));
+            }
+        }
+        for (unit_pos, eff_pos, stacks) in updates {
+            units[unit_pos].effects[eff_pos].stacks = stacks;
+        }
+    }
+
+    fn find_live_effect_modifier(
+        &self,
+        parent_index: u32,
+        effect_id: EffectId,
+        key: u32,
+        now_secs: f32,
+        tables: &StringTables,
+    ) -> Option<&LiveModifier> {
+        let slots = self.by_parent.get(&parent_index)?;
+        let by_key = slots.iter().find_map(|&slot_idx| {
+            let m = self.slots.get(slot_idx).and_then(Option::as_ref)?;
+            (m.holds(now_secs) && m.serial_num.unsigned_abs() == key).then_some(m)
+        });
+        by_key.or_else(|| {
+            slots.iter().find_map(|&slot_idx| {
+                let m = self.slots.get(slot_idx).and_then(Option::as_ref)?;
+                (m.holds(now_secs) && self.mapped_effect(m, tables) == Some(effect_id)).then_some(m)
+            })
+        })
+    }
+
+    /// Refines thinker-backed ground zones with caster talents, upgrades, AoE items, and
+    /// ability-disambiguated thinker specs (such as Slardar's Corrosive Haze puddles).
+    pub(crate) fn enrich_ground_zones(
+        &self,
+        now_secs: f32,
+        tables: &StringTables,
+        resolve_inflictor: impl Fn(u32) -> Option<Inflictor>,
+        caster_info: impl Fn(u32) -> Option<(CasterFacts, i32)>,
+        team_of_handle: impl Fn(u32) -> Option<Team>,
+        zones: &mut Vec<GroundZoneView>,
+    ) {
+        if zones.is_empty() {
+            return;
+        }
+        let mut reordered = false;
+        for zone in zones.iter_mut() {
+            if zone.id >= 0x8000_0000 {
+                continue;
+            }
+            let Some((m, mut spec_ability, mut zone_radius)) =
+                self.find_zone_thinker(zone, now_secs, tables, &team_of_handle)
+            else {
+                continue;
+            };
+            let mut switched = false;
+            if spec_ability == AbilityId::SLITHEREEN_CRUSH
+                && m.ability_handle.and_then(&resolve_inflictor)
+                    == Some(Inflictor::Ability(AbilityId::CORROSIVE_HAZE))
+            {
+                spec_ability = AbilityId::CORROSIVE_HAZE;
+                zone_radius = ZoneRadius::ByLevel(
+                    &dotaoss_core::heroes::slardar::data::SLARDAR_AMPLIFY_DAMAGE_V.puddle_radius,
+                );
+                zone.inflictor = Inflictor::Ability(spec_ability);
+                switched = true;
+                reordered = true;
+            }
+            let base_radius = zone_radius.resolve(m.ability_level);
+            let current_radius = match zone.shape {
+                ZoneShape::Circle { radius } => Some(radius),
+                _ => None,
+            };
+            if switched || current_radius == Some(base_radius) {
+                let caster = m
+                    .caster_handle
+                    .or(m.aura_owner_handle)
+                    .and_then(&caster_info);
+                let upgraded = zone_radius.resolve_with_caster(m.ability_level, caster);
+                zone.shape = ZoneShape::Circle {
+                    radius: upgraded.max(0),
+                };
+            }
+        }
+        if reordered {
+            dotaoss_core::visibility::finalize_ground_zones(None, zones);
+        }
+    }
+
+    fn find_zone_thinker(
+        &self,
+        zone: &GroundZoneView,
+        now_secs: f32,
+        tables: &StringTables,
+        team_of_handle: &impl Fn(u32) -> Option<Team>,
+    ) -> Option<(&LiveModifier, AbilityId, ZoneRadius)> {
+        let slots = self.zone_by_serial.get(&zone.id)?;
+        slots.iter().find_map(|&slot_idx| {
+            let m = self.slots.get(slot_idx).and_then(Option::as_ref)?;
+            if !m.holds(now_secs) {
+                return None;
+            }
+            let (ability, radius) = self.cached_class(m.modifier_class).map_or_else(
+                || m.name(tables).and_then(ground_zone_spec),
+                |cached| cached.ground_zone,
+            )?;
+            if Inflictor::Ability(ability) != zone.inflictor {
+                return None;
+            }
+            let team = m
+                .caster_handle
+                .and_then(team_of_handle)
+                .or_else(|| m.aura_owner_handle.and_then(team_of_handle))
+                .or_else(|| team_of_handle(m.parent_handle))
+                .unwrap_or(Team::Neutral);
+            (team == zone.team).then_some((m, ability, radius))
+        })
     }
 
     /// Projects active Source 2 damage-absorption barrier modifiers onto `UnitView::barriers`
@@ -1401,6 +1708,137 @@ impl ModifierTracker {
                 }
         })
     }
+}
+
+fn build_live_modifier(
+    entry: &ModifierEntry<'_>,
+    parent_handle: u32,
+    parent_index: u32,
+    mod_index: i32,
+    serial_num: i32,
+    same_instance: Option<LiveModifier>,
+    never_hides: bool,
+) -> LiveModifier {
+    let creation_time = entry.creation_time.unwrap_or(0.0);
+    let armor = entry.armor.map(believed);
+    let peak_armor = match same_instance
+        .filter(|prior| prior.creation_time.to_bits() == creation_time.to_bits())
+    {
+        Some(prior) => match (prior.peak_armor, armor) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (a, b) => a.or(b),
+        },
+        None => armor,
+    };
+    let v_end = entry
+        .v_end()
+        .ok()
+        .flatten()
+        .and_then(|v| Some((f64::from(v.x?), f64::from(v.y?))))
+        .filter(|&(x, y)| x.is_finite() && y.is_finite());
+    LiveModifier {
+        parent_index,
+        parent_handle,
+        mod_index,
+        serial_num,
+        modifier_class: entry.modifier_class,
+        ability_level: believed(entry.ability_level.unwrap_or(0)),
+        stack_count: believed(entry.stack_count.unwrap_or(0)),
+        damage: entry.damage.map(believed),
+        armor,
+        peak_armor,
+        bonus_health: entry.bonus_health.map(believed),
+        move_slow: entry.move_slow,
+        activity: entry.activity.map(believed),
+        movement_speed: entry.movement_speed.map(believed),
+        creation_time,
+        duration: entry.duration.unwrap_or(-1.0),
+        channel_time: entry.channel_time.unwrap_or(0.0),
+        caster_handle: entry.caster,
+        aura_owner_handle: entry.aura_owner,
+        aura: entry.aura == Some(true),
+        ability_handle: entry.ability,
+        custom_entity_handle: entry.custom_entity,
+        v_end,
+        subtle: entry.subtle.unwrap_or(false),
+        fade: entry.subtle.and(entry.fade_time).filter(|_| !never_hides),
+        fade_time: entry.fade_time,
+        effectiveness: entry.effectiveness.unwrap_or(100.0),
+    }
+}
+
+#[inline]
+fn zone_serial_id(serial_num: i32) -> u32 {
+    u32::try_from(serial_num).unwrap_or(0).max(1)
+}
+
+fn is_duplicate_chronosphere_zone(
+    existing: &[GroundZoneView],
+    ability: AbilityId,
+    tactical: bool,
+    team: Team,
+    center: dotaoss_proto::Vec2,
+) -> bool {
+    ability == AbilityId::CHRONOSPHERE
+        && tactical
+        && existing.iter().any(|zone| {
+            let existing_radius = match zone.shape {
+                ZoneShape::Circle { radius } => radius,
+                ZoneShape::Ring { outer, .. } => outer,
+                ZoneShape::Wall { half_width, .. } => half_width,
+            };
+            zone.inflictor == Inflictor::Ability(AbilityId::CHRONOSPHERE)
+                && zone.team == team
+                && center.within(zone.at, Fixed::from_int(existing_radius.max(500)))
+        })
+}
+
+fn meat_shield_block(ability_level: i32, caster: Option<CasterFacts>) -> Option<u32> {
+    let lv = &dotaoss_core::heroes::pudge::data::PUDGE_FLESH_HEAP_V.damage_block;
+    let rank = usize::try_from(ability_level.max(1) - 1).unwrap_or(0);
+    let thousandths = dotaoss_core::edda_value(lv.ranks(), rank, |r| {
+        let val = match caster {
+            Some(facts) => lv.held_at_hero_level(r, facts.level, |by| facts.holds(by)),
+            None => lv.at(r),
+        };
+        i64::from(val.0)
+    });
+    u32::try_from(thousandths / 1_000).ok().filter(|&b| b > 0)
+}
+
+fn merges_across_casters(id: EffectId) -> bool {
+    !matches!(
+        dotaoss_core::effect_def(id).map(dotaoss_core::EffectDef::stack_policy),
+        Some(
+            dotaoss_core::StackPolicy::Multiple
+                | dotaoss_core::StackPolicy::PerSource
+                | dotaoss_core::StackPolicy::PerInflictor
+        )
+    )
+}
+
+fn resolve_unit_caster_facts(
+    units: &[dotaoss_proto::UnitView],
+    talents: &[dotaoss_proto::TalentView],
+    raw: u32,
+) -> Option<CasterFacts> {
+    let handle = Handle::from_raw(raw);
+    if !handle.is_valid() {
+        return None;
+    }
+    let unit = units.iter().find(|u| u.id.index() == handle.index())?;
+    let hero = unit.hero?;
+    let learned = unit
+        .owner
+        .and_then(|slot| talents.iter().find(|t| t.slot == slot).map(|t| t.learned))
+        .unwrap_or_default();
+    Some(CasterFacts {
+        hero,
+        talents: learned,
+        level: unit.level,
+        scepter: unit.upgrades.scepter,
+        shard: unit.upgrades.shard,
+    })
 }
 
 /// Populates [`EffectView::effective_controls`] for every projected effect on a unit, bounded
@@ -1892,6 +2330,11 @@ fn ground_zone_spec(name: &str) -> Option<(AbilityId, ZoneRadius)> {
             A::ARENA_OF_BLOOD,
             ByLevel(&h::mars::data::MARS_ARENA_OF_BLOOD_V.radius),
         ),
+        "modifier_mars_spear_shard_fire_trail" => (
+            A::MARS_SPEAR,
+            ZoneRadius::ShardByLevel(&h::mars::data::MARS_SPEAR_V.shard_trail_radius),
+        ),
+        "modifier_luna_eclipse" => (A::ECLIPSE, ByLevel(&h::luna::data::LUNA_ECLIPSE_V.radius)),
         "modifier_disruptor_static_storm_thinker" => (
             A::STATIC_STORM,
             ByLevel(&h::disruptor::data::DISRUPTOR_STATIC_STORM_V.radius),
@@ -1982,8 +2425,6 @@ fn ground_zone_spec(name: &str) -> Option<(AbilityId, ZoneRadius)> {
             A::AETHER_REMNANT,
             ByLevel(&h::void_spirit::data::VOID_SPIRIT_AETHER_REMNANT_V.remnant_watch_radius),
         ),
-        "modifer_hoodwink_acorn_shot_tree_thinker"
-        | "modifier_hoodwink_acorn_shot_tree_thinker" => (A::HOODWINK_ACORN_SHOT, Fixed(0)),
         "modifier_zuus_lightningbolt_vision_thinker" => (
             A::LIGHTNING_BOLT,
             ByLevel(&h::zeus::data::ZUUS_LIGHTNING_BOLT_V.true_sight_radius),
@@ -2126,32 +2567,74 @@ pub(crate) fn is_borne_by_its_giver(debuff: EffectId) -> bool {
     )
 }
 
-/// The effects a unit shows, each beside the name of the modifier it comes from, in the order of
-/// their ids, their places and their serial numbers.
-type NamedEffects = BTreeMap<(u16, i32, i32), (Option<i32>, EffectView)>;
+/// The effects a unit shows, each beside the name of the modifier it comes from and whether it is
+/// an aura, in the order of their ids, their places and their serial numbers.
+type NamedEffects = BTreeMap<(u16, i32, i32), (Option<i32>, bool, EffectView)>;
+
+/// Caps `effects` at `max_len` via round-robin across `EffectId` runs so a burst of duplicate
+/// instances of one effect never evicts unrelated higher-ID effects while preserving order.
+fn truncate_effects_fairly(effects: &mut Vec<EffectView>, max_len: usize) {
+    if effects.len() <= max_len {
+        return;
+    }
+    let mut runs: Vec<(usize, usize)> = Vec::new();
+    let mut idx = 0;
+    while idx < effects.len() {
+        let id = effects[idx].id;
+        let start = idx;
+        while idx < effects.len() && effects[idx].id == id {
+            idx += 1;
+        }
+        runs.push((start, idx));
+    }
+    let mut taken = vec![0usize; runs.len()];
+    let mut total = 0usize;
+    while total < max_len {
+        let mut progressed = false;
+        for (run_idx, &(start, end)) in runs.iter().enumerate() {
+            if total >= max_len {
+                break;
+            }
+            if taken[run_idx] < end - start {
+                taken[run_idx] += 1;
+                total += 1;
+                progressed = true;
+            }
+        }
+        if !progressed {
+            break;
+        }
+    }
+    let mut kept = Vec::with_capacity(total);
+    for (run_idx, &(start, _)) in runs.iter().enumerate() {
+        kept.extend_from_slice(&effects[start..start + taken[run_idx]]);
+    }
+    *effects = kept;
+}
 
 /// Dota holds some effects in parts, each a modifier of its own name: the effect and a counter of
-/// it, say, or its armor and its speed. DotaOSS lays one, so the parts of an effect that its own
-/// rule of stacking keeps to one become one, with the most stacks any of them tells and the time of
-/// the last to go. An effect that is one modifier in Dota too is left as it is, however many lie.
+/// it, say, or its armor and its speed. DotaOSS lays one, so the parts of an effect — or
+/// overlapping non-stacking aura instances — that its own rule of stacking keeps to one become
+/// one, with the most stacks any of them tells and the time of the last to go. Non-aura effects
+/// that are one modifier in Dota too are left as they are, however many lie.
 fn one_of_each_held_in_parts(effects: NamedEffects) -> Vec<EffectView> {
     let ids = effects.keys().map(|&(id, ..)| id);
     if ids.clone().zip(ids.skip(1)).all(|(one, next)| one != next) {
-        return effects.into_values().map(|(_, effect)| effect).collect();
+        return effects.into_values().map(|(_, _, effect)| effect).collect();
     }
     let effects: Vec<_> = effects.into_values().collect();
     let in_parts = |id: EffectId| {
-        let mut parts = effects.iter().filter(|(_, effect)| effect.id == id);
-        let first = parts.next().map(|(name, _)| name);
-        parts.any(|(name, _)| Some(name) != first)
+        let mut parts = effects.iter().filter(|(_, _, effect)| effect.id == id);
+        let first = parts.next().map(|(name, ..)| name);
+        parts.any(|(name, ..)| Some(name) != first)
     };
-    let mut kept: Vec<EffectView> = Vec::with_capacity(effects.len());
-    for (_, effect) in &effects {
-        let whole = kept
-            .iter_mut()
-            .find(|other| keeps_to_one(other, effect) && in_parts(effect.id));
-        let Some(whole) = whole else {
-            kept.push(*effect);
+    let mut kept: Vec<(bool, EffectView)> = Vec::with_capacity(effects.len());
+    for (_, is_aura, effect) in &effects {
+        let whole = kept.iter_mut().find(|(other_aura, other)| {
+            keeps_to_one(other, effect) && (in_parts(effect.id) || (*other_aura && *is_aura))
+        });
+        let Some((_, whole)) = whole else {
+            kept.push((*is_aura, *effect));
             continue;
         };
         whole.stacks = whole.stacks.max(effect.stacks);
@@ -2160,7 +2643,7 @@ fn one_of_each_held_in_parts(effects: NamedEffects) -> Vec<EffectView> {
             whole.time = effect.time;
         }
     }
-    kept
+    kept.into_iter().map(|(_, effect)| effect).collect()
 }
 
 /// Whether one of two instances of an effect would take the other's place.
@@ -2232,6 +2715,7 @@ fn is_tactical_thinker(name: &str) -> bool {
         "modifier_rattletrap_rocket_flare"
             | "modifier_keeper_of_the_light_illuminate"
             | "modifier_skywrath_mage_mystic_flare"
+            | "modifier_luna_eclipse"
             | "modifier_gem_active_truesight"
             | "modifier_faceless_void_chronosphere_freeze"
             | "modifier_faceless_void_chronosphere_selfbuff"

@@ -177,7 +177,6 @@ fn negative_reliable_gold_is_clamped_to_non_negative() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: LiveModifier::holds admits NaN creation_time modifiers as permanent active effects"]
 fn nan_creation_time_modifier_is_not_admitted_as_permanent_effect() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
     let mod_cls = demo.add_modifier_name("modifier_stunned");

@@ -609,7 +609,6 @@ fn kez_active_shodo_sai_parry_swaps_parry_cancel_onto_hud_slot_two() {
 /// `in_parts(effect.id)` (requiring distinct Source 2 `modifier_class` values), emitting duplicate
 /// `EffectView` rows whenever two sources apply the same non-stacking aura modifier class.
 #[test]
-#[ignore = "pv3 RED: one_of_each_held_in_parts gates keeps_to_one deduplication on distinct Source 2 modifier classes, emitting duplicate EffectView rows for overlapping StackPolicy::Replace auras"]
 fn overlapping_non_stacking_aura_instances_deduplicate_on_unit_effects() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_LINA);
     let ally1_cls = demo.register_hero_class(HERO_CRYSTAL_MAIDEN);

@@ -4748,10 +4748,58 @@ impl Converter {
         let mut collected = self.collect_entities(&env, &mut events);
         let mut built = self.build_units(&env, &mut collected, &mut events);
         let vis = self.compute_visibility(&env, &collected, &mut built, &mut events);
-        let output = self.step_combat_and_objectives(&env, collected, built, vis, events);
+        let mut output = self.step_combat_and_objectives(&env, collected, built, vis, events);
+        self.enrich_projected_modifiers(&env, &mut output.view);
         self.name_idx_paths = env.name_idx_paths;
         self.known_inflictors = env.known_inflictors;
         output
+    }
+
+    fn enrich_projected_modifiers(&self, env: &tick_passes::SnapshotEnv<'_>, view: &mut WorldView) {
+        let now_secs = env.clock.now_secs;
+        self.modifiers
+            .mark_broken_aura_effects(&mut view.units, now_secs, env.tables);
+        self.modifiers.enrich_meat_shield_stacks(
+            &mut view.units,
+            &view.talents,
+            now_secs,
+            env.tables,
+            |raw| self.caster_facts.get(&raw).copied(),
+        );
+        let units = &view.units;
+        let talents = &view.talents;
+        let players = &view.players;
+        let caster_info = |raw: u32| -> Option<(crate::derived_stats::CasterFacts, i32)> {
+            let handle = Handle::from_raw(raw);
+            if !handle.is_valid() {
+                return None;
+            }
+            if let Some(unit) = units.iter().find(|u| u.id.index() == handle.index()) {
+                let facts = unit_caster_facts(unit, talents)?;
+                return Some((facts, active_aoe_bonus(unit, players)));
+            }
+            self.caster_facts.get(&raw).copied().map(|facts| (facts, 0))
+        };
+        let team_of_handle = |raw: u32| -> Option<Team> {
+            let handle = Handle::from_raw(raw);
+            if !handle.is_valid() {
+                return None;
+            }
+            if let Some(unit) = units.iter().find(|u| u.id.index() == handle.index()) {
+                return Some(unit.team);
+            }
+            let ent = env.entities.by_handle(handle)?;
+            let layout = self.layouts.get(&ent.class_id())?;
+            read_i32(ent, layout.team.as_ref()).and_then(team_from_dota)
+        };
+        self.modifiers.enrich_ground_zones(
+            now_secs,
+            env.tables,
+            |raw| env.resolve_inflictor(raw),
+            caster_info,
+            team_of_handle,
+            &mut view.ground_zones,
+        );
     }
 
     fn project_forecasts(&self, entities: &Entities, now_secs: f32, view: &mut WorldView) {
@@ -6274,6 +6322,50 @@ fn default_true_sight(kind: ClassKind) -> i32 {
         ClassKind::Outpost => 700,
         _ => 0,
     }
+}
+
+fn unit_caster_facts(
+    unit: &UnitView,
+    talents: &[dotaoss_proto::TalentView],
+) -> Option<crate::derived_stats::CasterFacts> {
+    let hero = unit.hero?;
+    let learned = unit
+        .owner
+        .and_then(|slot| talents.iter().find(|t| t.slot == slot).map(|t| t.learned))
+        .unwrap_or_default();
+    Some(crate::derived_stats::CasterFacts {
+        hero,
+        talents: learned,
+        level: unit.level,
+        scepter: unit.upgrades.scepter,
+        shard: unit.upgrades.shard,
+    })
+}
+
+fn active_aoe_bonus(unit: &UnitView, players: &[dotaoss_proto::PlayerView]) -> i32 {
+    let items = unit
+        .items
+        .iter()
+        .take(dotaoss_core::rules::INVENTORY_SLOTS)
+        .flatten()
+        .filter(|item| {
+            item.mute_left().is_zero()
+                && !dotaoss_core::item_muted_by_owner(
+                    item.id,
+                    item.owner,
+                    unit.owner,
+                    Some(unit.team),
+                    |owner| players.iter().find(|p| p.slot == owner).map(|p| p.team),
+                )
+        })
+        .map(|item| item.id)
+        .chain(unit.neutral.iter().flat_map(|neutral| {
+            neutral
+                .artifact
+                .into_iter()
+                .chain(neutral.enchantment.map(|enc| enc.item))
+        }));
+    dotaoss_core::item_aoe_units(items)
 }
 
 /// Builds `StatusFlags` bits from Source 2 `m_nUnitState64`, modifier flags, projected effects,

@@ -546,7 +546,6 @@ fn sell_item_on_courier_with_empty_units_list_is_not_dropped() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Skywrath Shard stack burst truncates all higher-ID effects past MAX_EFFECTS_PER_UNIT"]
 fn skywrath_shard_stack_burst_does_not_evict_higher_id_effects() {
     let mut demo = SyntheticDemo::new(HERO_SKYWRATH_MAGE, HERO_LINA);
     let rad_h = Handle::new(10, 1).raw();

@@ -36,7 +36,6 @@ fn find_hero(view: &WorldView, team: Team) -> &UnitView {
 /// `EffectId::ILLUSION` and clears `is_illusion` on enemy views, disguising the visibly public
 /// Dark Portrait as a real hero.
 #[test]
-#[ignore = "pv3 RED: modifiers.rs projects Dark Portrait modifier_illusion with inflictor None, causing SideProjector to disguise the public illusion as a real enemy hero"]
 fn grimstroke_dark_portrait_illusion_projects_as_public_illusion_to_enemies() {
     let mut demo = SyntheticDemo::new(HERO_GRIMSTROKE, HERO_STORM_SPIRIT);
     demo.rad_hero.pos = (-200.0, 200.0);
@@ -294,7 +293,6 @@ fn chemical_rage_acts_as_bat_upper_bound_without_slowing_lower_bat() {
 /// (`PASSIVES_DISABLED`), affected units still carry the aura effect with `EffectView::stacks = Some(0)`.
 /// `modifiers.rs:1250` never inspects whether the aura source is Broken, projecting `stacks: None`.
 #[test]
-#[ignore = "pv3 RED: modifiers::project_effects omits broken-source check for breakable aura modifiers, leaving EffectView::stacks as None instead of Some(0)"]
 fn breakable_aura_modifier_projects_zero_stacks_when_source_is_broken() {
     let run = |cm_broken: bool| -> Option<u32> {
         let mut demo = SyntheticDemo::new(HERO_CRYSTAL_MAIDEN, HERO_LION);
@@ -342,6 +340,69 @@ fn breakable_aura_modifier_projects_zero_stacks_when_source_is_broken() {
         run(true),
         Some(0),
         "broken Crystal Maiden's Brilliance Aura must project EffectView::stacks == Some(0) on affected allies"
+    );
+}
+
+#[test]
+fn overlapping_breakable_aura_stays_active_while_one_source_is_unbroken() {
+    let run = |first_broken: bool, second_broken: bool| -> (usize, Option<u32>) {
+        let mut demo = SyntheticDemo::new(HERO_CRYSTAL_MAIDEN, HERO_LION);
+        let cm_h = Handle::new(demo.rad_hero.idx, 1).raw();
+        let aura_ab = demo.give_rad_ability(30, "crystal_maiden_brilliance_aura", 4);
+        if first_broken {
+            demo.rad_hero.state64 = S2_PASSIVES_DISABLED;
+        }
+
+        let rubick_cls = demo.register_hero_class(HERO_RUBICK);
+        let mut second = HeroSpec::new(34, rubick_cls, TEAM_RADIANT, 1);
+        second.pos = (-100.0, 0.0);
+        if second_broken {
+            second.state64 = S2_PASSIVES_DISABLED;
+        }
+        let second_h = Handle::new(second.idx, 1).raw();
+        demo.extra_heroes.push(second);
+
+        let lina_cls = demo.register_hero_class(HERO_LINA);
+        let mut ally = HeroSpec::new(35, lina_cls, TEAM_RADIANT, 2);
+        ally.pos = (-150.0, 0.0);
+        let ally_h = Handle::new(ally.idx, 1).raw();
+        demo.extra_heroes.push(ally);
+
+        let aura_mod_name =
+            demo.add_modifier_name("modifier_crystal_maiden_brilliance_aura_effect");
+        for (slot, source_h) in [(0, cm_h), (1, second_h)] {
+            let mut m = ModSpec::new(ally_h, slot, aura_mod_name);
+            m.caster_handle = Some(source_h);
+            m.aura_owner = Some(source_h);
+            m.ability_handle = Some(aura_ab);
+            m.ability_level = 4;
+            m.aura = true;
+            demo.modifiers.push(m);
+        }
+
+        let decoded = convert_and_validate(demo.build());
+        let ally_view = decoded.snapshots[0]
+            .units
+            .iter()
+            .find(|u| u.team == Team::Radiant && u.hero == Some(HeroId::LINA))
+            .expect("sanity: allied Lina must be present");
+        let auras: Vec<_> = ally_view
+            .effects
+            .iter()
+            .filter(|e| e.id == EffectId::BRILLIANCE_AURA_EFFECT)
+            .collect();
+        (auras.len(), auras[0].stacks)
+    };
+
+    assert_eq!(
+        run(true, false),
+        (1, None),
+        "when first Brilliance Aura source is broken and second is unbroken, deduplicated aura must remain active (stacks != Some(0))"
+    );
+    assert_eq!(
+        run(true, true),
+        (1, Some(0)),
+        "when all Brilliance Aura sources are broken, deduplicated aura must project stacks == Some(0)"
     );
 }
 

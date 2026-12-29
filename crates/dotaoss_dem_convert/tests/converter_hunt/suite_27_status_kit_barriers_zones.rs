@@ -591,7 +591,6 @@ fn razor_unstable_current_follows_ability_and_modifier_not_hero_identity() {
 }
 
 #[test]
-#[ignore = "pv3 RED: modifiers::ground_zone_spec omits modifier_mars_spear_shard_fire_trail and ground thinker modifier_luna_eclipse, dropping WorldView::ground_zones for Mars Shard fire trails and Luna Scepter ground Eclipse"]
 fn mars_spear_shard_fire_trail_and_luna_ground_eclipse_emit_ground_zones() {
     let mut demo = SyntheticDemo::new(HERO_MARS, HERO_LUNA);
     let rad_h = Handle::new(10, 1).raw();

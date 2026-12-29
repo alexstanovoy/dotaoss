@@ -114,7 +114,6 @@ fn twin_gate_warp_position_discontinuity_preserves_inflictor() {
 // ============================================================================
 
 #[test]
-#[ignore = "pv3 RED: ground_zone_spec hardcodes modifier_slardar_puddle_thinker to SLITHEREEN_CRUSH (325u), misattributing Corrosive Haze puddles and radius (100u)"]
 fn slardar_corrosive_haze_puddle_projects_corrosive_haze_and_haze_radius() {
     let mut demo = SyntheticDemo::new(HERO_SLARDAR, HERO_LINA);
     let haze_h = demo.give_rad_ability(30, "slardar_amplify_damage", 3);

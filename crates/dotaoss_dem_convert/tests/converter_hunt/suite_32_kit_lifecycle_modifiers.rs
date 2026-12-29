@@ -703,7 +703,6 @@ fn killed_tempest_double_emits_died_event_with_killer_and_bounty() {
 /// projects the active regen percentage (`REGENERATION_PCT == 6`). The converter leaves both
 /// `EffectView::stacks == None`.
 #[test]
-#[ignore = "pv3 RED: converter leaves EffectView::stacks=None on modifier_pudge_flesh_heap_block and modifier_rune_regen instead of Meat Shield block and Regen Rune percent"]
 fn pudge_meat_shield_and_regeneration_rune_effects_project_stacks() {
     let mut demo = SyntheticDemo::new(HERO_PUDGE, HERO_ANTIMAGE);
     let rad_h = Handle::new(demo.rad_hero.idx, 1).raw();
@@ -746,5 +745,47 @@ fn pudge_meat_shield_and_regeneration_rune_effects_project_stacks() {
         "Meat Shield level 4 and Regeneration Rune must project stacks (Some({expected_block}), Some({expected_regen})), got ({:?}, {:?})",
         meat_shield.stacks,
         rune_regen.stacks
+    );
+}
+
+#[test]
+fn pudge_meat_shield_stacks_scale_with_flesh_heap_talent() {
+    let run = |with_talent: bool| -> Option<u32> {
+        let mut demo = SyntheticDemo::new(HERO_PUDGE, HERO_ANTIMAGE);
+        demo.rad_hero.level = 25;
+        let rad_h = Handle::new(demo.rad_hero.idx, 1).raw();
+        let fh_ab = demo.give_rad_ability(30, "pudge_flesh_heap", 4);
+        if with_talent {
+            demo.give_rad_ability(31, "special_bonus_unique_pudge_1", 1);
+        }
+
+        let block_cls = demo.add_modifier_name("modifier_pudge_flesh_heap_block");
+        let mut m_block = ModSpec::new(rad_h, 0, block_cls);
+        m_block.caster_handle = Some(rad_h);
+        m_block.ability_handle = Some(fh_ab);
+        m_block.ability_level = 4;
+        m_block.creation_time = 98.0;
+        m_block.duration = 7.0;
+        demo.modifiers.push(m_block);
+
+        let decoded = convert_and_validate(demo.build());
+        let pudge = find_hero(&decoded.snapshots[0], Team::Radiant);
+        pudge
+            .effects
+            .iter()
+            .find(|e| e.id == EffectId::MEAT_SHIELD)
+            .expect("sanity: MEAT_SHIELD effect must project on Pudge")
+            .stacks
+    };
+
+    assert_eq!(
+        run(false),
+        Some(26),
+        "rank 4 Meat Shield without talent must project 26"
+    );
+    assert_eq!(
+        run(true),
+        Some(39),
+        "rank 4 Meat Shield with special_bonus_unique_pudge_1 (1.5x) must project 39"
     );
 }

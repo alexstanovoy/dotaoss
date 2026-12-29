@@ -106,7 +106,6 @@ fn muted_maelstrom_does_not_suppress_active_mjollnir_chain_item_proc() {
 /// `LiveModifier::hides == true` on completely visible heroes, causing Dust of Appearance to
 /// apply its invisibility-only slow (`scripted_modifiers.rs`).
 #[test]
-#[ignore = "pv3 RED: entry.subtle == Some(false) with fade_time sets hides=true and triggers Dust slow on visible hero"]
 fn non_subtle_modifier_with_fade_time_does_not_trigger_dust_invis_slow() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
     demo.rad_hero.move_speed = 300;
@@ -152,6 +151,54 @@ fn non_subtle_modifier_with_fade_time_does_not_trigger_dust_invis_slow() {
         "visible hero with subtle=Some(false) modifier must not be slowed by Dust of Appearance; got {:?}",
         lina.move_speed
     );
+}
+
+#[test]
+fn subtle_false_invisibility_modifiers_still_trigger_dust_invis_slow() {
+    // Wind Walk rank 1 grants +9% move speed -> +9% - 20% Dust = 267; Invisibility Rune -> 240.
+    for (mod_name, expected_speed) in [
+        ("modifier_bounty_hunter_wind_walk", 267),
+        ("modifier_rune_invis", 240),
+    ] {
+        let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
+        demo.rad_hero.move_speed = 300;
+        demo.rad_hero.state64 = 0;
+
+        let invis_cls = demo.add_modifier_name(mod_name);
+        let dust_cls = demo.add_modifier_name("modifier_item_dustofappearance");
+
+        let mut invis = ModSpec::new(Handle::new(10, 1).raw(), 0, invis_cls);
+        invis.subtle = Some(false);
+        invis.fade_time = Some(0.0);
+        invis.creation_time = 99.0;
+        invis.duration = 20.0;
+        demo.modifiers.push(invis);
+
+        let mut dust = ModSpec::new(Handle::new(10, 1).raw(), 1, dust_cls);
+        dust.caster_handle = Some(Handle::new(11, 1).raw());
+        dust.creation_time = 99.0;
+        dust.duration = 12.0;
+        demo.modifiers.push(dust);
+
+        let replay = convert_and_validate(demo.build());
+        let lina_id = replay.snapshots[0]
+            .player(SlotId::of::<0>())
+            .unwrap()
+            .unit
+            .unwrap();
+        let lina = replay.snapshots[0].unit(lina_id).unwrap();
+        assert_eq!(
+            lina.move_speed,
+            Fixed::from_int(expected_speed),
+            "{mod_name} with subtle=Some(false) and fade_time must still trigger Dust 20% slow; got {:?}",
+            lina.move_speed
+        );
+        assert_ne!(
+            lina.statuses.bits & StatusFlags::SLOWED,
+            0,
+            "{mod_name} under Dust must set StatusFlags::SLOWED"
+        );
+    }
 }
 
 /// `convert.rs` dispatches `LinearProjectile::Destroy` before `step_and_project` advances active

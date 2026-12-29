@@ -373,7 +373,6 @@ fn active_toggle_on_voodoo_restoration_reports_zero_mana_cost() {
 /// +60 Arena of Blood radius -> 610). `active_ground_zones` calls `ZoneRadius::resolve(level)`
 /// without caster talents or AoE bonus items.
 #[test]
-#[ignore = "pv3 RED: active_ground_zones ignores caster radius talents and AoE bonus items"]
 fn ground_zone_radius_scales_with_caster_aoe_item_and_talent() {
     let mut demo = SyntheticDemo::new(HERO_ENIGMA, HERO_MARS);
     demo.rad_hero.level = 20;
@@ -437,12 +436,54 @@ fn ground_zone_radius_scales_with_caster_aoe_item_and_talent() {
     );
 }
 
+#[test]
+fn backpack_aoe_item_does_not_widen_ground_zone_radius() {
+    let run = |slot: usize| -> i32 {
+        let mut demo = SyntheticDemo::new(HERO_ENIGMA, HERO_MARS);
+        demo.dire_hero.level = 18;
+        let arena_h = demo.give_dire_ability(42, "mars_arena_of_blood", 3);
+        demo.give_dire_item(43, slot, "item_shivas_guard");
+
+        demo.npcs
+            .push(NpcSpec::new(26, CLS_THINKER, TEAM_DIRE, (-400.0, -400.0)));
+        let arena_mod = demo.add_modifier_name("modifier_mars_arena_of_blood_thinker");
+        let mut arena_m = ModSpec::new(Handle::new(26, 1).raw(), 0, arena_mod);
+        arena_m.ability_level = 3;
+        arena_m.caster_handle = Some(Handle::new(11, 1).raw());
+        arena_m.ability_handle = Some(arena_h);
+        arena_m.duration = 5.5;
+        demo.modifiers.push(arena_m);
+
+        let out = convert_and_validate(demo.build());
+        let zone = out.snapshots[0]
+            .ground_zones
+            .iter()
+            .find(|z| z.inflictor == dotaoss_proto::Inflictor::Ability(AbilityId::ARENA_OF_BLOOD))
+            .expect("sanity: Arena of Blood GroundZoneView must project");
+        match zone.shape {
+            dotaoss_proto::ZoneShape::Circle { radius } => radius,
+            dotaoss_proto::ZoneShape::Ring { outer, .. } => outer,
+            dotaoss_proto::ZoneShape::Wall { half_width, .. } => half_width,
+        }
+    };
+
+    assert_eq!(
+        run(0),
+        610,
+        "active inventory Shiva's Guard must widen Arena of Blood to 610"
+    );
+    assert_eq!(
+        run(6),
+        550,
+        "backpack Shiva's Guard (slot 6) must not widen Arena of Blood past base radius 550"
+    );
+}
+
 /// Casting a second ground zone of the same ability at the same spot while an older cast
 /// is still expiring must not silently drop the fresher cast behind the older thinker.
 /// `active_ground_zones` deduplicates by `(ability, team, quantized_pos)` without sorting
 /// newest-first or distinguishing separate casts by `creation_time`.
 #[test]
-#[ignore = "pv3 RED: active_ground_zones seen_pos dedup drops newer recast thinker behind older expiring zone"]
 fn recast_ground_zone_at_same_spot_not_dropped_behind_older_thinker() {
     let mut demo = SyntheticDemo::new(HERO_SLARDAR, HERO_LINA);
     let crush_h = demo.give_rad_ability(40, "slardar_slithereen_crush", 4);
