@@ -5254,6 +5254,7 @@ impl Converter {
             env.tables,
             |raw| self.caster_facts.get(&raw).copied(),
         );
+        self.reconcile_unit_statuses(env, view);
         self.modifiers.refine_effective_controls(
             &mut view.units,
             &view.talents,
@@ -5297,8 +5298,51 @@ impl Converter {
         );
     }
 
+    fn reconcile_unit_statuses(&self, env: &tick_passes::SnapshotEnv<'_>, view: &mut WorldView) {
+        let ptv_breakable = dotaoss_core::passive_policy::is_breakable(AbilityId::PIERCE_THE_VEIL);
+
+        for unit in &mut view.units {
+            self.reconcile_pierce_the_veil_disarm(env, unit, ptv_breakable);
+        }
+    }
+
+    /// Learned Pierce the Veil lets non-illusion, non-broken heroes attack while ethereal
+    /// unless Source 2 explicitly set disarmed, hexed, or feared.
+    fn reconcile_pierce_the_veil_disarm(
+        &self,
+        env: &tick_passes::SnapshotEnv<'_>,
+        unit: &mut UnitView,
+        ptv_breakable: bool,
+    ) {
+        if (unit.statuses.bits & StatusFlags::ETHEREAL == 0)
+            || (unit.statuses.bits & StatusFlags::DISARMED == 0)
+            || unit.is_illusion
+            || (ptv_breakable && (unit.statuses.bits & StatusFlags::BROKEN != 0))
+            || !unit
+                .abilities
+                .iter()
+                .any(|a| a.id == AbilityId::PIERCE_THE_VEIL && a.level.is_some_and(|l| l > 0))
+        {
+            return;
+        }
+        let explicit_disarm = env
+            .entities
+            .get(unit.id.index())
+            .and_then(|ent| {
+                let layout = self.layouts.get(&ent.class_id())?;
+                layout.unit_state64.as_ref().and_then(|p| ent.u64(p))
+            })
+            .is_some_and(|s| {
+                s & (unit_state::DISARMED | unit_state::HEXED | unit_state::FEARED) != 0
+            });
+        if !explicit_disarm {
+            unit.statuses.bits &= !StatusFlags::DISARMED;
+        }
+    }
+
     fn apply_hostile_dot_statuses(&self, view: &mut WorldView) {
-        let unit_teams: Vec<(EntityId, Team)> = view.units.iter().map(|u| (u.id, u.team)).collect();
+        let unit_teams: FxHashMap<EntityId, Team> =
+            view.units.iter().map(|u| (u.id, u.team)).collect();
         for unit in &mut view.units {
             if unit.statuses.bits & StatusFlags::DOT != 0 {
                 continue;
@@ -5307,9 +5351,8 @@ impl Converter {
                 crate::catalogue::wears_health_down_when_hostile(effect.id)
                     && effect.caster.is_some_and(|caster| {
                         unit_teams
-                            .iter()
-                            .find(|&&(id, _)| id == caster)
-                            .is_some_and(|&(_, caster_team)| caster_team != unit.team)
+                            .get(&caster)
+                            .is_some_and(|&caster_team| caster_team != unit.team)
                     })
             });
             if has_hostile_dot {
@@ -6055,9 +6098,15 @@ impl Converter {
                 dire: true,
             };
         }
-        let hidden = !banish_nodraw_exempt
-            && (effects_bits & unit_state::EF_NODRAW != 0
-                || state64 & unit_state::OUT_OF_GAME != 0);
+        let raw_hidden =
+            effects_bits & unit_state::EF_NODRAW != 0 || state64 & unit_state::OUT_OF_GAME != 0;
+        let hidden = raw_hidden
+            && !banish_nodraw_exempt
+            && !self.modifiers.for_entity(ent_idx, ent_handle).any(|m| {
+                m.holds(now_secs)
+                    && self.modifiers.modifier_name(m, tables)
+                        == Some("modifier_ringmaster_the_box_buff")
+            });
         let invisible = state64 & unit_state::INVISIBLE != 0;
         let truesight_immune = state64 & unit_state::TRUESIGHT_IMMUNE != 0 || mod_truesight_immune;
         let needs_reveal = invisible
@@ -7100,6 +7149,38 @@ fn active_aoe_bonus(unit: &UnitView, players: &[dotaoss_proto::PlayerView]) -> i
     dotaoss_core::item_aoe_units(items)
 }
 
+fn effect_grants_invulnerable(id: EffectId) -> bool {
+    matches!(
+        id,
+        EffectId::CYCLONE | EffectId::INVOKER_TORNADO | EffectId::STORM_CYCLONE
+    ) || dotaoss_core::effect_def(id).is_some_and(|def| {
+        def.states
+            .at(dotaoss_core::Phase::Held)
+            .contains(dotaoss_core::State::INVULNERABLE)
+    })
+}
+
+fn effect_grants_invisible(id: EffectId) -> bool {
+    matches!(
+        id,
+        EffectId::RUNE_INVISIBILITY
+            | EffectId::SHADOW_BLADE_INVIS
+            | EffectId::SILVER_EDGE_INVIS
+            | EffectId::SHADOW_AMULET_FADE
+            | EffectId::GLIMMER_CAPE_FADE
+            | EffectId::WEAVER_SHUKUCHI
+            | EffectId::CLINKZ_WIND_WALK
+            | EffectId::BOUNTY_HUNTER_WIND_WALK
+            | EffectId::MOONLIGHT_SHADOW
+            | EffectId::WIND_WALK
+            | EffectId::NATURES_GUISE
+    ) || dotaoss_core::effect_def(id).is_some_and(|def| {
+        def.states
+            .at(dotaoss_core::Phase::Held)
+            .contains(dotaoss_core::State::INVISIBLE)
+    })
+}
+
 /// Builds `StatusFlags` bits from Source 2 `m_nUnitState64`, modifier flags, projected effects,
 /// derived slow state, and active cast/channel state.
 fn compute_unit_status_bits(
@@ -7112,7 +7193,10 @@ fn compute_unit_status_bits(
 ) -> u32 {
     let mut status_bits = 0;
     for (source, flag) in [
-        (unit_state::MUTED | unit_state::HEXED, StatusFlags::MUTED),
+        (
+            unit_state::MUTED | unit_state::HEXED | unit_state::FEARED,
+            StatusFlags::MUTED,
+        ),
         (unit_state::HEXED, StatusFlags::HEXED),
         (unit_state::PASSIVES_DISABLED, StatusFlags::BROKEN),
         (unit_state::TAUNTED, StatusFlags::TAUNTED),
@@ -7141,7 +7225,7 @@ fn compute_unit_status_bits(
     if state64 & unit_state::STUNNED != 0 {
         status_bits |= StatusFlags::STUNNED;
     }
-    if state64 & unit_state::SILENCED != 0 || state64 & unit_state::HEXED != 0 {
+    if state64 & (unit_state::SILENCED | unit_state::HEXED | unit_state::FEARED) != 0 {
         status_bits |= StatusFlags::SILENCED;
     }
     if state64 & unit_state::ROOTED != 0 {
@@ -7149,9 +7233,11 @@ fn compute_unit_status_bits(
     }
     // Source 2 sets `ATTACK_IMMUNE` for many non-ethereal states (PA Blur, Shadow Realm,
     // Guardian Angel, Cold Embrace, Watchers, Outposts, Fountain Spawn Invulnerability).
-    // Only set `StatusFlags::ETHEREAL` (and ethereal disarm) when an actual ethereal modifier
-    // is active alongside `ATTACK_IMMUNE`.
-    let has_ethereal_effect = mod_flags.is_ethereal
+    // Only set `StatusFlags::ETHEREAL` when an ethereal modifier is active alongside
+    // `ATTACK_IMMUNE`. Classic ghost/decrepify forms also disarm unless the wearer can attack
+    // while ethereal (Muerta Pierce the Veil); other `State::ETHEREAL` effects such as Centaur
+    // Cart, Riki Tricks of the Trade, and Meepo Dig defer to Source 2's own disarm bit.
+    let has_disarming_ethereal = mod_flags.is_ethereal
         || effects.iter().any(|e| {
             matches!(
                 e.id,
@@ -7160,10 +7246,20 @@ fn compute_unit_status_bits(
                     | EffectId::NECROPHOS_GHOST_SHROUD
                     | EffectId::PUGNA_DECREPIFY
                     | EffectId::PUGNA_DECREPIFY_ALLY
-                    | EffectId::PIERCE_THE_VEIL
-                    | EffectId::SPECTRAL_SLUG_ETHEREAL
                     | EffectId::NECROPHOS_DEATH_SEEKER_HIDE
             )
+        });
+    let has_ethereal_effect = has_disarming_ethereal
+        || effects.iter().any(|e| {
+            e.id != EffectId::FOUNTAIN_INVULNERABLE
+                && (matches!(
+                    e.id,
+                    EffectId::PIERCE_THE_VEIL | EffectId::SPECTRAL_SLUG_ETHEREAL
+                ) || dotaoss_core::effect_def(e.id).is_some_and(|def| {
+                    def.states
+                        .at(dotaoss_core::Phase::Held)
+                        .contains(dotaoss_core::State::ETHEREAL)
+                }))
         });
     let is_ethereal = state64 & unit_state::ATTACK_IMMUNE != 0 && has_ethereal_effect;
     if is_ethereal {
@@ -7177,13 +7273,28 @@ fn compute_unit_status_bits(
             EffectId::PIERCE_THE_VEIL | EffectId::SPECTRAL_SLUG_ETHEREAL
         )
     });
-    if state64 & (unit_state::DISARMED | unit_state::HEXED) != 0
-        || (is_ethereal && !attack_immune_can_attack)
+    let is_disarming_ethereal = state64 & unit_state::ATTACK_IMMUNE != 0 && has_disarming_ethereal;
+    if state64 & (unit_state::DISARMED | unit_state::HEXED | unit_state::FEARED) != 0
+        || (is_disarming_ethereal && !attack_immune_can_attack)
     {
         status_bits |= StatusFlags::DISARMED;
     }
     if state64 & unit_state::INVISIBLE != 0 {
-        status_bits |= StatusFlags::INVISIBLE;
+        // Concealment (such as Slark Shadow Dance) hides from sight via `State::CONCEALED`
+        // without setting `StatusFlags::INVISIBLE` unless an independent invisibility source is
+        // active.
+        let has_concealed = effects.iter().any(|e| {
+            dotaoss_core::effect_def(e.id).is_some_and(|def| {
+                def.states
+                    .at(dotaoss_core::Phase::Held)
+                    .contains(dotaoss_core::State::CONCEALED)
+            })
+        });
+        let has_invis_source =
+            mod_flags.windwalk_active || effects.iter().any(|e| effect_grants_invisible(e.id));
+        if !has_concealed || has_invis_source {
+            status_bits |= StatusFlags::INVISIBLE;
+        }
     }
     if state64 & (unit_state::MAGIC_IMMUNE | unit_state::DEBUFF_IMMUNE) != 0 {
         status_bits |= StatusFlags::MAGIC_IMMUNE;
@@ -7194,10 +7305,18 @@ fn compute_unit_status_bits(
     if state64 & unit_state::FEARED != 0 {
         status_bits |= StatusFlags::FEARED;
     }
-    if mod_flags.song_sleep && (status_bits & StatusFlags::INVULNERABLE != 0) {
+    let has_other_invuln = effects
+        .iter()
+        .any(|e| e.id != EffectId::SONG_OF_THE_SIREN && effect_grants_invulnerable(e.id));
+    if mod_flags.song_sleep
+        && (status_bits & StatusFlags::INVULNERABLE != 0)
+        && (status_bits & StatusFlags::OUT_OF_GAME == 0)
+        && !has_other_invuln
+    {
         status_bits |= StatusFlags::SONG_SLEEP_ONLY;
     }
-    if mod_flags.has_slow || derived_slowed {
+    let debuff_immune = state64 & (unit_state::DEBUFF_IMMUNE | unit_state::MAGIC_IMMUNE) != 0;
+    if derived_slowed || (!debuff_immune && mod_flags.has_slow) {
         status_bits |= StatusFlags::SLOWED;
     }
     if (effects.iter()).any(|effect| {

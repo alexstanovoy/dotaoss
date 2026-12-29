@@ -803,7 +803,6 @@ fn teleport_fallback_building_skips_non_teleportable_filler_for_tower() {
 /// `dotaoss_core::State::with_implied`), clearing them from both `UnitView::statuses` and the fear
 /// effect's `EffectView::effective_controls`.
 #[test]
-#[ignore = "pv3 RED: compute_unit_status_bits omits SILENCED|DISARMED|MUTED implied controls for unit_state::FEARED"]
 fn feared_unit_status_flags_imply_silenced_disarmed_and_muted() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
     demo.rad_hero.state64 = S2_FEARED;

@@ -154,7 +154,6 @@ fn train_ability_on_learn_group_sub_maps_to_primary_learnable_slot() {
 /// only checks active `EffectId::PIERCE_THE_VEIL | SPECTRAL_SLUG_ETHEREAL`, falsely setting
 /// `StatusFlags::DISARMED` on Muerta.
 #[test]
-#[ignore = "pv3 RED: compute_unit_status_bits disarms ethereal Muerta despite learned Pierce the Veil passive"]
 fn muerta_with_learned_pierce_the_veil_under_ghost_form_not_disarmed() {
     let mut demo = SyntheticDemo::new(HERO_MUERTA, HERO_AXE);
     demo.give_rad_ability(20, "muerta_pierce_the_veil", 1);
@@ -224,7 +223,6 @@ fn muerta_with_learned_pierce_the_veil_under_ghost_form_not_disarmed() {
 /// `StatusFlags::TRUESIGHT_IMMUNE`). Source 2 sets `unit_state::INVISIBLE | TRUESIGHT_IMMUNE`,
 /// and `compute_unit_status_bits` copies `StatusFlags::INVISIBLE` unconditionally.
 #[test]
-#[ignore = "pv3 RED: compute_unit_status_bits sets StatusFlags::INVISIBLE on concealed Slark Shadow Dance"]
 fn concealed_shadow_dance_without_invisibility_omits_invisible_status_flag() {
     let mut demo = SyntheticDemo::new(HERO_SLARK, HERO_ANTIMAGE);
     let sd_h = demo.give_rad_ability(20, "slark_shadow_dance", 1);

@@ -495,7 +495,6 @@ fn batrider_firefly_and_clockwerk_jetpack_project_exact_flying_vision_status() {
 /// `OUT_OF_GAME` Disruption/Phase Shift). In `dotaoss_world` `fold.rs:110`,
 /// `song_sleep_only = asleep && !now.invulnerable && !now.out_of_world`.
 #[test]
-#[ignore = "pv3 RED: compute_unit_status_bits unconditionally sets SONG_SLEEP_ONLY whenever song_sleep and INVULNERABLE coincide, ignoring Eul's Cyclone or OUT_OF_GAME banish"]
 fn naga_song_sleep_with_cyclone_or_banish_does_not_set_song_sleep_only() {
     let run = |with_cyclone: bool, with_out_of_game: bool| -> bool {
         let mut demo = SyntheticDemo::new(HERO_AXE, HERO_NAGA_SIREN);

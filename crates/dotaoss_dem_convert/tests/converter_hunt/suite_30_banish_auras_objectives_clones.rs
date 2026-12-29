@@ -35,7 +35,6 @@ fn find_hero(view: &WorldView, team: Team) -> &UnitView {
 /// sets `seen_by.enemy = false`, erasing the visible Escape Act box from the enemy's
 /// `WorldView` contrary to `dotaoss_core/src/heroes/ringmaster/definition.rs:45` (no `HIDDEN_BODY`).
 #[test]
-#[ignore = "pv3 RED: compute_unit_seen_by hides Ringmaster Escape Act (OUT_OF_GAME) because BanishNodrawExempt omits modifier_ringmaster_the_box_buff"]
 fn ringmaster_escape_act_box_remains_visible_to_enemies() {
     let run = |boxed: bool| -> (bool, bool, bool) {
         let mut demo = SyntheticDemo::new(HERO_RINGMASTER, HERO_LINA);

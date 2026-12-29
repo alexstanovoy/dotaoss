@@ -3282,3 +3282,31 @@ fn consumed_moon_shard_night_vision_does_not_stack_with_carried_moon_shard() {
         "muted carried Moon Shard does not block consumed Moon Shard night vision"
     );
 }
+
+#[test]
+fn debuff_immune_slowed_uses_speed_sum_and_never_panics_for_any_registered_effect() {
+    for def in &dotaoss_core::EFFECTS {
+        for enemy in [false, true] {
+            let mut inputs = stat_inputs(HeroId::ANTIMAGE.into());
+            inputs.source.debuff_immune = true;
+            inputs.mod_flags.has_slow = true;
+            let modifier = StatModifier {
+                name: def.key,
+                level: 1,
+                stacks: 1,
+                ticks_total: Some(120),
+                self_cast: !enemy,
+                caster_team_is_enemy: enemy,
+                ..StatModifier::default()
+            };
+            let _ = compute_derived_stats(inputs, &[modifier]);
+        }
+    }
+    let mut suppressed = stat_inputs(HeroId::ANTIMAGE.into());
+    suppressed.source.debuff_immune = true;
+    suppressed.mod_flags.has_slow = true;
+    assert!(
+        !compute_derived_stats(suppressed, &[]).slowed,
+        "debuff-immune unit with only mod_flags.has_slow and no speed-sum slow must not be slowed"
+    );
+}

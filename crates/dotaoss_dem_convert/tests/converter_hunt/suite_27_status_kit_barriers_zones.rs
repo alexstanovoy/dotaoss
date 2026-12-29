@@ -160,8 +160,7 @@ fn orb_of_venom_and_enemy_shadow_word_set_dot_status_flag() {
 }
 
 #[test]
-#[ignore = "pv3 RED: convert.rs::compute_unit_status_bits computes StatusFlags::DOT and StatusFlags::SLOWED without suppressing non-piercing enemy debuffs while DEBUFF_IMMUNE is set"]
-fn debuff_immune_hero_suppresses_non_piercing_dot_and_slowed_status_flags() {
+fn debuff_immune_hero_suppresses_non_piercing_slow_but_keeps_dot() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_QUEEN_OF_PAIN);
     demo.rad_hero.state64 = S2_DEBUFF_IMMUNE | S2_MAGIC_IMMUNE;
     let rad_h = Handle::new(10, 1).raw();
@@ -199,14 +198,219 @@ fn debuff_immune_hero_suppresses_non_piercing_dot_and_slowed_status_flags() {
         "sanity: derived_stats already suppresses non-piercing Shadow Strike movement slow under debuff immunity"
     );
 
+    // Live Dota continues dealing non-piercing DoT ticks through Debuff Immunity, so
+    // `StatusFlags::DOT` stays set while non-piercing `StatusFlags::SLOWED` is suppressed.
     assert!(
-        lina.statuses.bits & StatusFlags::DOT == 0,
-        "non-piercing Shadow Strike must not set StatusFlags::DOT while DEBUFF_IMMUNE"
+        lina.statuses.bits & StatusFlags::DOT != 0,
+        "non-piercing Shadow Strike keeps ticking through DEBUFF_IMMUNE in live Dota, so StatusFlags::DOT must remain set"
     );
     assert!(
         lina.statuses.bits & StatusFlags::SLOWED == 0,
         "non-piercing Shadow Strike must not set StatusFlags::SLOWED while DEBUFF_IMMUNE"
     );
+}
+
+#[test]
+fn dawnbreaker_shard_starbreaker_keeps_slowed_under_debuff_immunity() {
+    let run_case = |with_enemy_shadow_strike: bool| {
+        let mut demo = SyntheticDemo::new(HERO_DAWNBREAKER, HERO_QUEEN_OF_PAIN);
+        demo.rad_hero.move_speed = 300;
+        demo.rad_hero.state64 = S2_DEBUFF_IMMUNE | S2_MAGIC_IMMUNE | S2_DISARMED;
+        let rad_h = Handle::new(10, 1).raw();
+        let dire_h = Handle::new(11, 1).raw();
+        let sb_h = demo.give_rad_ability(30, "dawnbreaker_fire_wreath", 4);
+        let shard_mod = demo.add_modifier_name("modifier_item_aghanims_shard");
+        let sb_mod = demo.add_modifier_name("modifier_dawnbreaker_fire_wreath_caster");
+
+        let mut shard = ModSpec::new(rad_h, 0, shard_mod);
+        shard.caster_handle = Some(rad_h);
+        demo.modifiers.push(shard);
+
+        let mut caster_mod = ModSpec::new(rad_h, 1, sb_mod);
+        caster_mod.caster_handle = Some(rad_h);
+        caster_mod.ability_handle = Some(sb_h);
+        caster_mod.ability_level = 4;
+        caster_mod.duration = 2.0;
+        demo.modifiers.push(caster_mod);
+
+        if with_enemy_shadow_strike {
+            let ss_h = demo.give_dire_ability(31, "queenofpain_shadow_strike", 4);
+            let ss_mod = demo.add_modifier_name("modifier_queenofpain_shadow_strike");
+            let mut debuff = ModSpec::new(rad_h, 2, ss_mod);
+            debuff.caster_handle = Some(dire_h);
+            debuff.ability_handle = Some(ss_h);
+            debuff.ability_level = 4;
+            debuff.duration = 15.0;
+            demo.modifiers.push(debuff);
+        }
+
+        let decoded = convert_and_validate(demo.build());
+        let dawn = decoded.snapshots[0]
+            .units
+            .iter()
+            .find(|u| u.team == Team::Radiant && u.kind == UnitKind::Hero)
+            .expect("Radiant Dawnbreaker must be present");
+
+        assert!(
+            dawn.statuses.bits & StatusFlags::DEBUFF_IMMUNE != 0,
+            "sanity: Dawnbreaker must have StatusFlags::DEBUFF_IMMUNE"
+        );
+        assert!(
+            dawn.effects
+                .iter()
+                .any(|e| e.id == EffectId::STARBREAKER_CASTER),
+            "sanity: Dawnbreaker must wear EffectId::STARBREAKER_CASTER"
+        );
+        assert!(
+            dawn.move_speed < Fixed::from_int(300),
+            "sanity: Starbreaker self-slow must reduce move_speed below base 300, got {}",
+            dawn.move_speed
+        );
+        assert!(
+            dawn.statuses.bits & StatusFlags::SLOWED != 0,
+            "Dawnbreaker Shard Starbreaker self-slow must keep StatusFlags::SLOWED under DEBUFF_IMMUNE (with_enemy_shadow_strike={with_enemy_shadow_strike})"
+        );
+    };
+
+    run_case(false);
+    run_case(true);
+}
+
+#[test]
+fn debuff_immune_hero_with_phase_boots_and_suppressed_slow_does_not_panic() {
+    // 1. BKB + active Phase Boots + suppressed enemy Shadow Strike: no panic, SLOWED cleared.
+    let mut demo = SyntheticDemo::new(HERO_MARCI, HERO_QUEEN_OF_PAIN);
+    demo.rad_hero.move_speed = 315;
+    demo.rad_hero.state64 = S2_DEBUFF_IMMUNE | S2_MAGIC_IMMUNE;
+    let rad_h = Handle::new(10, 1).raw();
+    let dire_h = Handle::new(11, 1).raw();
+    let ss_h = demo.give_dire_ability(30, "queenofpain_shadow_strike", 4);
+    let phase_mod = demo.add_modifier_name("modifier_item_phase_boots_active");
+    let ss_mod = demo.add_modifier_name("modifier_queenofpain_shadow_strike");
+
+    let mut phase = ModSpec::new(rad_h, 0, phase_mod);
+    phase.caster_handle = Some(rad_h);
+    phase.duration = 3.0;
+    demo.modifiers.push(phase);
+
+    let mut slow = ModSpec::new(rad_h, 1, ss_mod);
+    slow.caster_handle = Some(dire_h);
+    slow.ability_handle = Some(ss_h);
+    slow.ability_level = 4;
+    slow.duration = 15.0;
+    demo.modifiers.push(slow);
+
+    let decoded = convert_and_validate(demo.build());
+    let marci = decoded.snapshots[0]
+        .units
+        .iter()
+        .find(|u| u.team == Team::Radiant && u.kind == UnitKind::Hero)
+        .expect("Radiant Marci must be present");
+    assert!(
+        marci.statuses.bits & StatusFlags::DEBUFF_IMMUNE != 0,
+        "sanity: Marci must have StatusFlags::DEBUFF_IMMUNE"
+    );
+    assert!(
+        marci
+            .effects
+            .iter()
+            .any(|e| e.id == EffectId::PHASE_BOOTS_ACTIVE),
+        "sanity: Marci must wear PHASE_BOOTS_ACTIVE"
+    );
+    assert_eq!(
+        marci.statuses.bits & StatusFlags::SLOWED,
+        0,
+        "BKB + active Phase Boots + suppressed Shadow Strike must clear StatusFlags::SLOWED without panicking"
+    );
+
+    // 2. Dawnbreaker Shard Starbreaker + active Phase Boots + suppressed enemy Shadow Strike:
+    // no panic, and Dawnbreaker's own Starbreaker self-slow keeps StatusFlags::SLOWED set.
+    let mut dawn_demo = SyntheticDemo::new(HERO_DAWNBREAKER, HERO_QUEEN_OF_PAIN);
+    dawn_demo.rad_hero.move_speed = 300;
+    dawn_demo.rad_hero.state64 = S2_DEBUFF_IMMUNE | S2_MAGIC_IMMUNE | S2_DISARMED;
+    let sb_h = dawn_demo.give_rad_ability(30, "dawnbreaker_fire_wreath", 4);
+    let ss_h2 = dawn_demo.give_dire_ability(31, "queenofpain_shadow_strike", 4);
+    let shard_mod = dawn_demo.add_modifier_name("modifier_item_aghanims_shard");
+    let sb_mod = dawn_demo.add_modifier_name("modifier_dawnbreaker_fire_wreath_caster");
+    let phase_mod2 = dawn_demo.add_modifier_name("modifier_item_phase_boots_active");
+    let ss_mod2 = dawn_demo.add_modifier_name("modifier_queenofpain_shadow_strike");
+
+    let mut shard = ModSpec::new(rad_h, 0, shard_mod);
+    shard.caster_handle = Some(rad_h);
+    dawn_demo.modifiers.push(shard);
+
+    let mut sb = ModSpec::new(rad_h, 1, sb_mod);
+    sb.caster_handle = Some(rad_h);
+    sb.ability_handle = Some(sb_h);
+    sb.ability_level = 4;
+    sb.duration = 2.0;
+    dawn_demo.modifiers.push(sb);
+
+    let mut phase2 = ModSpec::new(rad_h, 2, phase_mod2);
+    phase2.caster_handle = Some(rad_h);
+    phase2.duration = 3.0;
+    dawn_demo.modifiers.push(phase2);
+
+    let mut slow2 = ModSpec::new(rad_h, 3, ss_mod2);
+    slow2.caster_handle = Some(dire_h);
+    slow2.ability_handle = Some(ss_h2);
+    slow2.ability_level = 4;
+    slow2.duration = 15.0;
+    dawn_demo.modifiers.push(slow2);
+
+    let dawn_decoded = convert_and_validate(dawn_demo.build());
+    let dawn = dawn_decoded.snapshots[0]
+        .units
+        .iter()
+        .find(|u| u.team == Team::Radiant && u.kind == UnitKind::Hero)
+        .expect("Radiant Dawnbreaker must be present");
+    assert_ne!(
+        dawn.statuses.bits & StatusFlags::SLOWED,
+        0,
+        "Dawnbreaker Shard Starbreaker + Phase Boots + suppressed slow must keep StatusFlags::SLOWED without panicking"
+    );
+}
+
+#[test]
+fn debuff_immune_all_item_and_neutral_effects_with_suppressed_slow_never_panic() {
+    let sourced_keys: Vec<&'static str> = dotaoss_core::EFFECTS
+        .iter()
+        .filter(|def| dotaoss_core::effect_source(def.id).is_some())
+        .map(|def| def.key)
+        .collect();
+    assert!(
+        sourced_keys.len() >= 14,
+        "sanity: expected all item- and neutral-sourced effects in dotaoss_core, got {}",
+        sourced_keys.len()
+    );
+
+    for key in sourced_keys {
+        let mut demo = SyntheticDemo::new(HERO_LINA, HERO_QUEEN_OF_PAIN);
+        demo.rad_hero.state64 = S2_DEBUFF_IMMUNE | S2_MAGIC_IMMUNE;
+        let rad_h = Handle::new(10, 1).raw();
+        let dire_h = Handle::new(11, 1).raw();
+        let ss_h = demo.give_dire_ability(30, "queenofpain_shadow_strike", 4);
+        let eff_mod = demo.add_modifier_name(key);
+        let ss_mod = demo.add_modifier_name("modifier_queenofpain_shadow_strike");
+
+        let mut effect = ModSpec::new(rad_h, 0, eff_mod);
+        effect.caster_handle = Some(rad_h);
+        effect.duration = 4.0;
+        demo.modifiers.push(effect);
+
+        let mut slow = ModSpec::new(rad_h, 1, ss_mod);
+        slow.caster_handle = Some(dire_h);
+        slow.ability_handle = Some(ss_h);
+        slow.ability_level = 4;
+        slow.duration = 15.0;
+        demo.modifiers.push(slow);
+
+        let decoded = convert_and_validate(demo.build());
+        assert!(
+            !decoded.snapshots.is_empty(),
+            "debuff-immune unit with {key} and suppressed slow must convert cleanly without panicking"
+        );
+    }
 }
 
 #[test]

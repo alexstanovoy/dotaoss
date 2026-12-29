@@ -4,8 +4,9 @@
 use crate::support::{
     AbilitySpec, CLS_CREEP_LANE, CLS_SPIRIT_BEAR, CLS_TOWER, DOTA_UM_COMBAT_LOG_BULK_DATA,
     DOTA_UM_SPECTATOR_UNIT_ORDERS, DOTA_UM_TE_PROJECTILE, DeltaEnt, ExtraTick, HERO_ANTIMAGE,
-    HERO_BOUNTY_HUNTER, HERO_HUSKAR, HERO_LINA, HERO_LONE_DRUID, HERO_MEEPO, HERO_PHANTOM_ASSASSIN,
-    HERO_RUBICK, HERO_SNIPER, HERO_VIPER, HeroSpec, ModSpec, NpcSpec, S2_ATTACK_IMMUNE,
+    HERO_BOUNTY_HUNTER, HERO_CENTAUR, HERO_HUSKAR, HERO_LINA, HERO_LONE_DRUID, HERO_MEEPO,
+    HERO_PHANTOM_ASSASSIN, HERO_RIKI, HERO_RUBICK, HERO_SNIPER, HERO_VIPER, HeroSpec, ModSpec,
+    NpcSpec, S2_ATTACK_IMMUNE, S2_DISARMED, S2_INVULNERABLE, S2_OUT_OF_GAME, S2_ROOTED,
     ST_ACTIVE_MODIFIERS, SVC_UPDATE_STRING_TABLE, SyntheticDemo, TEAM_DIRE, TEAM_RADIANT, Val,
     convert_and_validate, encode_combat_log_attack_hit, encode_combat_log_bulk,
     encode_combat_log_death_ex, encode_combat_log_death_illusion, encode_combat_log_gold,
@@ -559,7 +560,6 @@ fn sniper_take_aim_sight_cone_withholds_rune_behind_sniper() {
 /// `State::ETHEREAL` effects such as Meepo Dig (`EffectId::MEEPO_PETRIFY`), clearing
 /// `StatusFlags::ETHEREAL` even when `unit_state::ATTACK_IMMUNE` is set on `m_nUnitState64`.
 #[test]
-#[ignore = "pv3 RED: compute_unit_status_bits omits MEEPO_PETRIFY from ethereal status check"]
 fn meepo_dig_petrify_sets_ethereal_status_flag() {
     let mut demo = SyntheticDemo::new(HERO_MEEPO, HERO_ANTIMAGE);
     // Source 2 state bits for Meepo Dig: ATTACK_IMMUNE | INVULNERABLE | STUNNED | ROOTED.
@@ -590,6 +590,96 @@ fn meepo_dig_petrify_sets_ethereal_status_flag() {
         meepo.statuses.bits & StatusFlags::ETHEREAL,
         0,
         "Meepo Dig (`State::ETHEREAL` in dotaoss_core) must project StatusFlags::ETHEREAL"
+    );
+}
+
+/// Non-ghost `State::ETHEREAL` effects such as Centaur Cart (`CENTAUR_CART`) and Riki Tricks of
+/// the Trade (`RIKI_TRICKS_OF_THE_TRADE_PHASE`) project `StatusFlags::ETHEREAL` while deferring
+/// `StatusFlags::DISARMED` to Source 2's own disarm bit instead of forcing a disarm.
+#[test]
+fn centaur_cart_and_riki_tricks_of_the_trade_preserve_demo_disarm_bit() {
+    // 1. Centaur Cart passenger can attack while inside the cart: ETHEREAL without DISARMED.
+    let mut cart_demo = SyntheticDemo::new(HERO_LINA, HERO_CENTAUR);
+    cart_demo.rad_hero.state64 = S2_ATTACK_IMMUNE | S2_INVULNERABLE | S2_ROOTED;
+    let mod_cart = cart_demo.add_modifier_name("modifier_centaur_cart");
+    cart_demo
+        .modifiers
+        .push(ModSpec::new(Handle::new(10, 1).raw(), 0, mod_cart));
+
+    let cart_decoded = convert_and_validate(cart_demo.build());
+    let passenger = cart_decoded.snapshots[0]
+        .units
+        .iter()
+        .find(|u| u.id.index() == 10)
+        .expect("Radiant passenger must be present");
+    assert!(
+        passenger
+            .effects
+            .iter()
+            .any(|e| e.id == EffectId::CENTAUR_CART),
+        "passenger must wear CENTAUR_CART"
+    );
+    assert_ne!(
+        passenger.statuses.bits & StatusFlags::ETHEREAL,
+        0,
+        "Centaur Cart passenger must project StatusFlags::ETHEREAL"
+    );
+    assert_eq!(
+        passenger.statuses.bits & StatusFlags::DISARMED,
+        0,
+        "Centaur Cart passenger must not be forced DISARMED when Source 2 clears S2_DISARMED"
+    );
+
+    // 2. Riki Tricks of the Trade with S2_DISARMED clear: ETHEREAL without DISARMED.
+    let mut riki_demo = SyntheticDemo::new(HERO_RIKI, HERO_ANTIMAGE);
+    riki_demo.rad_hero.state64 = S2_ATTACK_IMMUNE | S2_INVULNERABLE | S2_OUT_OF_GAME;
+    let mod_tricks = riki_demo.add_modifier_name("modifier_riki_tricks_of_the_trade_phase");
+    riki_demo
+        .modifiers
+        .push(ModSpec::new(Handle::new(10, 1).raw(), 0, mod_tricks));
+
+    let riki_decoded = convert_and_validate(riki_demo.build());
+    let riki = riki_decoded.snapshots[0]
+        .units
+        .iter()
+        .find(|u| u.id.index() == 10)
+        .expect("Radiant Riki must be present");
+    assert!(
+        riki.effects
+            .iter()
+            .any(|e| e.id == EffectId::RIKI_TRICKS_OF_THE_TRADE_PHASE),
+        "Riki must wear RIKI_TRICKS_OF_THE_TRADE_PHASE"
+    );
+    assert_ne!(
+        riki.statuses.bits & StatusFlags::ETHEREAL,
+        0,
+        "Riki Tricks of the Trade must project StatusFlags::ETHEREAL"
+    );
+    assert_eq!(
+        riki.statuses.bits & StatusFlags::DISARMED,
+        0,
+        "Riki Tricks of the Trade must not force DISARMED when Source 2 clears S2_DISARMED"
+    );
+
+    // 3. Riki Tricks of the Trade with explicit S2_DISARMED set: respects the demo's disarm bit.
+    let mut disarmed_demo = SyntheticDemo::new(HERO_RIKI, HERO_ANTIMAGE);
+    disarmed_demo.rad_hero.state64 =
+        S2_ATTACK_IMMUNE | S2_INVULNERABLE | S2_OUT_OF_GAME | S2_DISARMED;
+    let mod_tricks_d = disarmed_demo.add_modifier_name("modifier_riki_tricks_of_the_trade_phase");
+    disarmed_demo
+        .modifiers
+        .push(ModSpec::new(Handle::new(10, 1).raw(), 0, mod_tricks_d));
+
+    let disarmed_decoded = convert_and_validate(disarmed_demo.build());
+    let disarmed_riki = disarmed_decoded.snapshots[0]
+        .units
+        .iter()
+        .find(|u| u.id.index() == 10)
+        .expect("Radiant Riki must be present");
+    assert_ne!(
+        disarmed_riki.statuses.bits & StatusFlags::DISARMED,
+        0,
+        "Riki Tricks of the Trade must still project DISARMED when Source 2 sets S2_DISARMED"
     );
 }
 

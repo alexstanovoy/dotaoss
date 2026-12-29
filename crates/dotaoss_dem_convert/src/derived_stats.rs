@@ -1934,7 +1934,7 @@ pub(crate) fn compute_derived_stats_with(
         slowed: active.pace_slow.0 < 0
             || active.pace_slow_fraction < Fixed::ZERO
             || active.pace_flat.neg.0 < 0
-            || mod_flags.has_slow,
+            || (!source.debuff_immune && mod_flags.has_slow),
         damage: active.damage,
         regen_gained: (
             Fixed::from_ratio(active.regen.0, 100),
