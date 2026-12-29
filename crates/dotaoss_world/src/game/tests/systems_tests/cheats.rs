@@ -32,6 +32,7 @@ fn cheat(world: &mut World, cheat: Cheat) -> Vec<Event> {
 #[test]
 fn repeated_experience_grants_cannot_overflow_the_seat_total() {
     let (mut world, _) = world_with(true);
+    let max_xp = rules::XP_THRESHOLDS[usize::from(rules::HERO_MAX_LEVEL - 1)];
     world.seats[0].xp = i32::MAX - 5;
     world.seats[0].level = rules::HERO_MAX_LEVEL;
     cheat(
@@ -40,7 +41,7 @@ fn repeated_experience_grants_cannot_overflow_the_seat_total() {
             amount: dotaoss_proto::CheatExperience::of::<10>(),
         },
     );
-    assert_eq!(world.seats[0].xp, i32::MAX);
+    assert_eq!(world.seats[0].xp, max_xp);
 }
 
 #[test]

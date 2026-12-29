@@ -28,6 +28,8 @@ fn spread(def: &'static UnitDef, upgrades: u32, kills: i32) -> (i32, i32, i32, i
     let (mut low, mut high, mut sum, mut xp) = (i32::MAX, i32::MIN, 0, 0);
     for _ in 0..kills {
         world.seats[0].gold = 0;
+        world.seats[0].xp = 0;
+        world.seats[0].level = 1;
         let (gold, gained_xp) = one_kill(&mut world, def, upgrades);
         low = low.min(gold);
         high = high.max(gold);

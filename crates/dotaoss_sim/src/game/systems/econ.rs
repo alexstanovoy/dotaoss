@@ -614,11 +614,33 @@ impl World {
             .saturating_mul(
                 dotaoss_core::item_def(dotaoss_proto::ItemId::CHAINMAIL).map_or(550, |d| d.cost),
             );
+        let free_rapier_worth: i32 = [seat.unit, seat.courier]
+            .into_iter()
+            .flatten()
+            .filter_map(|unit| self.inventory.get(unit))
+            .chain(std::iter::once(&seat.stash))
+            .chain(self.inventory_role.iter().filter_map(|(unit, role)| {
+                (role.counts_in_net_worth()
+                    && self.owner.get(unit) == Some(&seat.slot)
+                    && seat.unit != Some(unit)
+                    && seat.courier != Some(unit))
+                .then(|| self.inventory.get(unit))
+                .flatten()
+            }))
+            .flat_map(|bag| bag.held())
+            .filter(|item| {
+                item.id == dotaoss_proto::ItemId::RAPIER
+                    && item.owner == dotaoss_proto::SlotId::UNOWNED
+            })
+            .fold(0i32, |worth, item| {
+                worth.saturating_add(item.wealth_value())
+            });
         let held = seat
             .gold
             .saturating_add(dotaoss_core::consumed_upgrade_value(seat.upgrades))
             .saturating_sub(gifted_scepter_discount)
-            .saturating_add(eaten_chainmail_worth);
+            .saturating_add(eaten_chainmail_worth)
+            .saturating_add(free_rapier_worth);
         let specialist_bags = self.inventory_role.iter().filter_map(|(unit, role)| {
             (role.counts_in_net_worth()
                 && self.team.get(unit) == Some(&seat.team)
@@ -1076,7 +1098,8 @@ impl World {
             return;
         }
         self.mark_changed();
-        self.seats[seat].xp = self.seats[seat].xp.saturating_add(amount);
+        let max_xp = rules::XP_THRESHOLDS[usize::from(rules::HERO_MAX_LEVEL - 1)];
+        self.seats[seat].xp = self.seats[seat].xp.saturating_add(amount).min(max_xp);
         while self.seats[seat].level < rules::HERO_MAX_LEVEL {
             let next = rules::XP_THRESHOLDS[usize::from(self.seats[seat].level)];
             if self.seats[seat].xp < next {
@@ -1200,27 +1223,52 @@ impl World {
         })
     }
 
-    /// Takes a risen hero's fountain invulnerability off once the
-    /// Rejuvenation Aura that provides it no longer holds on it: it walked
-    /// out of the fountain's reach and the aura's linger ran out.
+    /// Keeps a risen hero's fountain invulnerability active while standing in its own fountain
+    /// and lets it linger for [`rules::FOUNTAIN_HEAL_LINGER_TICKS`] once outside.
     pub fn lift_fountain_invulnerability(&mut self) {
         for index in 0..self.seats.len() {
             let Some(hero) = self.seats[index].unit else {
                 continue;
             };
-            let Some(on_it) = self.modifiers.get(hero) else {
-                continue;
-            };
-            let risen = on_it
-                .effective(&self.modifiers)
-                .any(|held| held.kind == ModifierKind::FountainInvulnerable);
-            let mended = on_it
-                .effective(&self.modifiers)
-                .any(|held| matches!(held.kind, ModifierKind::Fountain { .. }));
-            if risen && !mended {
-                self.take_modifier(hero, ModifierKind::FountainInvulnerable, Some(hero));
+            let in_fountain = self.in_own_fountain_aura(hero, self.seats[index].team);
+            let mut changed = false;
+            if let Some(on_it) = self.modifiers.get_mut_untracked(hero) {
+                for held in on_it.iter_mut() {
+                    if held.kind != ModifierKind::FountainInvulnerable {
+                        continue;
+                    }
+                    if in_fountain {
+                        if held.ticks_left.is_some() {
+                            held.ticks_left = crate::game::OptTicks::from_option(None);
+                            held.ticks_total = crate::game::OptTicks::from_option(None);
+                            changed = true;
+                        }
+                    } else if held.ticks_left.is_none() {
+                        let linger = crate::game::OptTicks::some(rules::FOUNTAIN_HEAL_LINGER_TICKS);
+                        held.ticks_left = linger;
+                        held.ticks_total = linger;
+                        changed = true;
+                    }
+                }
+            }
+            if changed {
+                self.modifiers.mark_changed(hero);
             }
         }
+    }
+
+    fn in_own_fountain_aura(&self, unit: Entity, side: Team) -> bool {
+        let Some(fountain) =
+            dotaoss_core::side_index(side).and_then(|index| self.map.fountains.get(index))
+        else {
+            return false;
+        };
+        self.pos(unit).is_some_and(|pos| {
+            pos.within(
+                *fountain,
+                rules::units(rules::fountain_heal_radius(side)) + self.area_bound(unit),
+            )
+        })
     }
 
     /// Whether an entity wears what makes a unit an illusion.

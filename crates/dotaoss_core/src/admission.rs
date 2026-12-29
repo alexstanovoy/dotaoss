@@ -1281,7 +1281,12 @@ impl<'a> Facts<'a> {
         if def.id == AbilityId::TRICKS_OF_THE_TRADE && mark.id == body.id {
             return Some(Verdict::Illegal(RejectReason::WrongTargetKind));
         }
-        if def.id == AbilityId::REACTIVE_TAZER && allied && readiness::spirit_bear(mark) {
+        if matches!(
+            def.id,
+            AbilityId::REACTIVE_TAZER | AbilityId::COURIER_TRANSFER_TO_OTHER
+        ) && allied
+            && readiness::spirit_bear(mark)
+        {
             return Some(ready.and(mana));
         }
         // The Scepter that lets Shackles take an ally lets it take a Serpent Ward as well.

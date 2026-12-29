@@ -957,7 +957,6 @@ const AUTODELIVER_ITSELF: &str = "DOTAOSS_COURIER_AUTODELIVER_ITSELF";
 /// all 367 items, laid on the stack each time. Optimised it takes 500 to 700 kB, where no other order
 /// of the courier takes 200; unoptimised 3 to 4 MB, and a match server on a usual stack of 2 MiB dies.
 #[test]
-#[ignore = "pv3 RED: switching the courier's auto-deliver on copies the whole item table to the stack: a stack of 500 kB carries every other courier order and overflows on this one, in every build"]
 fn courier_autodeliver_needs_no_stack_for_the_item_table() {
     const STACK: usize = 500_000;
     if std::env::var_os(AUTODELIVER_ITSELF).is_some() {

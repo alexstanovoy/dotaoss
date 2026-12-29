@@ -914,7 +914,6 @@ fn clockwerk_eaten_chainmail_preserves_net_worth() {
 }
 
 #[test]
-#[ignore = "pv3 RED: enemy carrying a dropped Divine Rapier gains no net worth or buyback cost; live 7029 adds +5600 NW (2893 -> 8496, BB 422 -> 853), dotaoss 1324 vs expected 6924"]
 fn enemy_carrying_dropped_divine_rapier_gains_rapier_net_worth_and_buyback_cost() {
     use dotaoss_core::buyback_cost;
     use dotaoss_testkit::ARENA_WEST;

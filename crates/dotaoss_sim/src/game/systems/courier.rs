@@ -283,7 +283,7 @@ impl World {
         };
         let ally = self.of_wire(id)?;
         if !self.alive(ally)
-            || self.kind.get(ally) != Some(&UnitKind::Hero)
+            || (self.kind.get(ally) != Some(&UnitKind::Hero) && !self.is_spirit_bear(ally))
             || self.team.get(ally) != Some(&self.seats[seat].team)
         {
             return None;
@@ -645,7 +645,7 @@ impl World {
     }
 
     fn incoming_completes_recipe(&self, bag: &Inventory, incoming: &ItemStack) -> bool {
-        for def in dotaoss_core::ITEMS {
+        for def in &dotaoss_core::ITEMS {
             for recipe in def.recipes() {
                 if !recipe.parts.contains(&incoming.id) {
                     continue;

@@ -310,7 +310,6 @@ fn an_immediate_item_used_on_oneself_leaves_a_channel_running() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the fountain mends one it keeps invulnerable; live act false, ours SOFT true"]
 fn a_hero_back_from_death_does_not_wear_the_aura_of_its_fountain_while_it_is_invulnerable() {
     let (mut s, [axe, sven, lina]) = TestServer::arena([
         Seat::rad(HeroId::AXE).east(0).facing(EAST).level(10),
@@ -335,7 +334,6 @@ fn a_hero_back_from_death_does_not_wear_the_aura_of_its_fountain_while_it_is_inv
 
 /// 66 600 experience make a hero level 30, and no kill adds to them.
 #[test]
-#[ignore = "pv3 RED: experience grows past the last level; live act 66600, ours SOFT 69029"]
 fn a_hero_at_the_last_level_earns_no_more_experience() {
     let (mut s, [axe, sven, lion]) = TestServer::arena([
         Seat::rad(HeroId::AXE).east(0).facing(EAST).level(30),

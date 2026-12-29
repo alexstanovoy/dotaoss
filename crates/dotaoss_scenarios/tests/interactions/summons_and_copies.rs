@@ -1071,7 +1071,6 @@ fn skypiercer_riposte_accelerates_cd_near_enemy_spirit_bear_and_golem() {
 /// Parity contract (code audit): Courier `transfer_items_to_other_player` delivers shareable items to an allied
 /// Spirit Bear (`courier.rs:286` checks `UnitKind::Hero`).
 #[test]
-#[ignore = "pv3 RED: R4-018 courier transfer-to-ally rejects allied Spirit Bear (courier.rs:286)"]
 fn courier_transfer_items_to_other_player_accepts_allied_spirit_bear() {
     use dotaoss_core::DOTA_ID;
     use dotaoss_proto::{ItemId, PutTarget};

@@ -456,6 +456,11 @@ impl World {
         target: Entity,
         kind: dotaoss_core::DeltaModifier,
     ) {
+        if matches!(kind.kind, ModifierKind::Fountain { .. })
+            && self.wears(target, ModifierKind::FountainInvulnerable)
+        {
+            return;
+        }
         if self.stands_in_any(target, source.yields_to) {
             return;
         }
