@@ -7,7 +7,6 @@ use dotaoss_testkit::{DurationExt, Seat, TestServer};
 use super::MEEPO_CLONE_KEY;
 
 #[test]
-#[ignore = "pv3 RED: Divided We Stand stays on the bar beside Fling: live [Earthbind, Poof, Ransack, Fling], dotaoss [Earthbind, Poof, Ransack, Divided We Stand, Fling]"]
 fn fling_takes_the_slot_of_divided_we_stand_while_carrying() {
     let (mut s, [meepo]) = TestServer::arena([Seat::rad(HeroId::MEEPO)
         .level(24)

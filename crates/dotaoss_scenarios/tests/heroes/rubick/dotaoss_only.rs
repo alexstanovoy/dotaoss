@@ -36,7 +36,6 @@ fn rubick_with_a_stolen_spell() -> (TestServer, SeatHandle) {
 
 /// Live holds `rubick_empty1` and `rubick_empty2` on the bar from the first level on.
 #[test]
-#[ignore = "pv3 RED: the two slots for stolen spells are told as not shown: live shows six slots, dotaoss four"]
 fn rubick_shows_both_empty_slots_before_he_steals() {
     let (mut s, [rubick, _]) = TestServer::arena([
         Seat::rad(HeroId::RUBICK),

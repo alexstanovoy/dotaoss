@@ -1265,7 +1265,10 @@ pub fn cheat_access(enabled: bool) -> Result<(), RejectReason> {
 ///
 /// Contextual `InsteadOf` replacements are swapped in place on the wire by
 /// [`crate::contextual_swap::BAR_SWAPS`], so every non-empty ability present on the bar is visible
-/// except hidden innates and the permanently hidden Focus Fire cancel marker.
+/// except hidden innates and the permanently hidden Focus Fire cancel marker. Callers with a full
+/// [`dotaoss_proto::UnitView`] should use [`unit_ability_visible`] or [`visible_abilities`] so
+/// hero-specific visible empty slots (`*_empty1`/`*_empty2` on Rubick, Doom, and Invoker) are
+/// distinguished from hidden spacers (`generic_hidden` on Kez).
 pub fn ability_visible(
     id: AbilityId,
     _has_scepter: bool,
@@ -1283,6 +1286,60 @@ pub fn ability_visible(
                 })
         }
     }
+}
+
+/// Whether a hero's script slot key is a visible empty-ability placeholder (`*_empty1`/`*_empty2`)
+/// rather than a hidden spacer such as `generic_hidden`.
+#[must_use]
+pub fn is_visible_empty_slot_key(key: &str) -> bool {
+    (key.ends_with("_empty1") || key.ends_with("_empty2"))
+        && crate::ability_data(key).is_some_and(|data| !data.behavior.has(Behavior::HIDDEN))
+}
+
+fn bar_hero_slots(unit: &dotaoss_proto::UnitView) -> Option<&'static [&'static str]> {
+    let hero_id = unit
+        .template
+        .and_then(|template| template.key())
+        .and_then(|key| {
+            crate::HEROES
+                .iter()
+                .find(|hero| hero.key == key)
+                .map(|hero| hero.id)
+        })
+        .or(unit.hero)?;
+    crate::hero_data(hero_id).map(|data| data.abilities)
+}
+
+/// Public HUD visibility of slot `slot` on `unit.abilities`.
+///
+/// Shares the exact empty-slot visibility rule across all clients (`dotaoss_lua`, bots, testkit):
+/// `AbilityId::EMPTY` is visible when the displayed hero's script seats a non-hidden empty
+/// placeholder (`*_empty1`/`*_empty2`, e.g. Rubick, Doom, Invoker) at that index, and hidden when
+/// it is a `generic_hidden` spacer (e.g. Kez).
+#[must_use]
+pub fn unit_ability_visible(unit: &dotaoss_proto::UnitView, slot: usize) -> bool {
+    let Some(ability) = unit.abilities.get(slot) else {
+        return false;
+    };
+    if ability.id == AbilityId::EMPTY {
+        return bar_hero_slots(unit)
+            .and_then(|slots| slots.get(slot))
+            .is_some_and(|key| is_visible_empty_slot_key(key));
+    }
+    ability_visible(ability.id, unit.upgrades.scepter, |ef| {
+        unit.effects.iter().any(|held| held.id == ef)
+    })
+}
+
+/// Visible HUD abilities on `unit.abilities` in bar order, using [`unit_ability_visible`].
+pub fn visible_abilities(
+    unit: &dotaoss_proto::UnitView,
+) -> impl Iterator<Item = &dotaoss_proto::AbilityView> {
+    unit.abilities
+        .iter()
+        .enumerate()
+        .filter(|&(slot, _)| unit_ability_visible(unit, slot))
+        .map(|(_, ability)| ability)
 }
 
 /// What an alternate press (double-tap or Alt+key) of an effective ability does, derived directly
@@ -1929,6 +1986,145 @@ mod tests {
         );
         let dagon = crate::item_def(ItemId::DAGON).expect("dagon");
         assert_eq!(item_alternate_action(dagon, dagon.aim), None);
+    }
+
+    #[test]
+    fn unit_ability_visible_distinguishes_empty_placeholders_from_hidden_spacers() {
+        let make_bar =
+            |hero: dotaoss_proto::HeroId, ids: &[AbilityId]| -> dotaoss_proto::UnitView {
+                let def = crate::hero_def(hero).expect("hero def");
+                dotaoss_proto::UnitView {
+                    activity: Default::default(),
+                    objective_ready: None,
+                    barriers: Vec::new(),
+                    id: EntityId::new(1, 1),
+                    kind: dotaoss_proto::UnitKind::Hero,
+                    team: Team::Radiant,
+                    pos: Vec2::ZERO,
+                    facing: dotaoss_proto::Angle::default(),
+                    hp: 500,
+                    max_hp: 500,
+                    mana: 500,
+                    max_mana: 500,
+                    move_speed: Fixed::from_int(300),
+                    attack_damage: 50,
+                    attack_damage_min: 50,
+                    attack_damage_max: 50,
+                    hp_regen: Fixed::ZERO,
+                    mana_regen: Fixed::ZERO,
+                    town_portal: None,
+                    neutral_creep: None,
+                    status_resist: Fixed::ZERO,
+                    evasion: Fixed::ZERO,
+                    hit_health: None,
+                    vision_grant: None,
+                    gathering: None,
+                    lit_for: None,
+                    forced: None,
+                    creep_tier: None,
+                    action: None,
+                    seen_by: None,
+                    attack_range: Fixed::from_int(500),
+                    attack_time: dotaoss_proto::GameSpan::from_millis(1700),
+                    attack_point: dotaoss_proto::GameSpan::from_millis(500),
+                    attack_speed: Fixed::from_int(100),
+                    armor: Fixed::from_int(2),
+                    magic_resist: Fixed::from_ratio(25, 100),
+                    collision: Fixed::from_int(27),
+                    bound: Fixed::from_int(24),
+                    statuses: StatusFlags::default(),
+                    attributes: dotaoss_proto::Attributes::ZERO,
+                    primary: None,
+                    hero: Some(hero),
+                    owner: Some(SlotId::of::<0>()),
+                    level: 1,
+                    abilities: ids
+                        .iter()
+                        .map(|&id| dotaoss_proto::AbilityView {
+                            id,
+                            level: Some(0),
+                            max_level: crate::ability_def(id).map_or(0, |d| d.max_level),
+                            aim: Aim::Own,
+                            passive: id == AbilityId::EMPTY,
+                            on: false,
+                            own: None,
+                        })
+                        .collect(),
+                    items: Vec::new(),
+                    effects: Vec::new(),
+                    is_illusion: false,
+                    neutral: None,
+                    host: None,
+                    look: 0,
+                    upgrades: dotaoss_proto::UnitUpgrades::default(),
+                    template: dotaoss_proto::UnitTemplateId::of_key(def.key),
+                    summoned_by: None,
+                    own: None,
+                }
+            };
+        let rubick = make_bar(
+            dotaoss_proto::HeroId::RUBICK,
+            &[
+                AbilityId::TELEKINESIS,
+                AbilityId::FADE_BOLT,
+                AbilityId::ARCANE_SUPREMACY,
+                AbilityId::EMPTY,
+                AbilityId::EMPTY,
+                AbilityId::SPELL_STEAL,
+            ],
+        );
+        assert_eq!(visible_abilities(&rubick).count(), 6);
+        assert!(unit_ability_visible(&rubick, 3) && unit_ability_visible(&rubick, 4));
+
+        let doom = make_bar(
+            dotaoss_proto::HeroId::DOOM_BRINGER,
+            &[
+                AbilityId::DEVOUR,
+                AbilityId::SCORCHED_EARTH,
+                AbilityId::INFERNAL_BLADE,
+                AbilityId::EMPTY,
+                AbilityId::EMPTY,
+                AbilityId::DOOM,
+            ],
+        );
+        assert_eq!(visible_abilities(&doom).count(), 6);
+        assert!(unit_ability_visible(&doom, 3) && unit_ability_visible(&doom, 4));
+
+        let kez = make_bar(
+            dotaoss_proto::HeroId::KEZ,
+            &[
+                AbilityId::ECHO_SLASH,
+                AbilityId::GRAPPLING_CLAW,
+                AbilityId::KAZURAI_KATANA,
+                AbilityId::SWITCH_DISCIPLINE,
+                AbilityId::EMPTY,
+                AbilityId::RAPTOR_DANCE,
+            ],
+        );
+        assert_eq!(visible_abilities(&kez).count(), 5);
+        assert!(!unit_ability_visible(&kez, 4));
+    }
+
+    #[test]
+    fn non_hidden_innates_outside_hero_ability_books_are_passive() {
+        for hero in &crate::HEROES {
+            let Some(innate_id) = hero.innate else {
+                continue;
+            };
+            if hero.abilities.contains(&innate_id) {
+                continue;
+            }
+            let def = crate::ability_def(innate_id).expect("innate ability def");
+            let hidden = crate::ability_data(def.key)
+                .map_or(def.hidden, |data| data.behavior.has(Behavior::HIDDEN));
+            if !hidden {
+                assert!(
+                    def.passive,
+                    "{} non-hidden innate {} outside HERO_DEF.abilities must be passive",
+                    hero.key, def.key
+                );
+            }
+        }
     }
 
     #[test]

@@ -92,8 +92,6 @@ fn work_horse_and_mount_effects_go_by_their_dota_names() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Double Edge and Mount told reach omit Aether Lens: live Dota 7029 reads \
-            375 and 400 (175 + 200 and 200 + 200), dotaoss reads 175 and 200"]
 fn double_edge_and_mount_reach_include_an_aether_lens() {
     let reach = |cent: Seat, ability: Ab| {
         let (s, [cent, _]) = duel(

@@ -71,7 +71,6 @@ fn viper_debuffs_tell_their_numbers() {
 /// Live Dota 7029: Viper's innate `viper_predator` sits before `viper_viper_strike` on the bar,
 /// and Scepter `viper_nose_dive` is hidden without Aghanim's Scepter.
 #[test]
-#[ignore = "pv3 RED: Viper's innate viper_predator is missing from his visible ability bar: live shows viper_predator before viper_viper_strike, dotaoss omits it"]
 fn viper_predator_stands_before_viper_strike_on_the_bar() {
     let (s, [viper, _]) =
         TestServer::arena([Seat::rad(HeroId::VIPER), Seat::dire(HeroId::LION).east(600)])

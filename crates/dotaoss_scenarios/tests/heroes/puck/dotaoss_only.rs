@@ -5,7 +5,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]
-#[ignore = "pv3 RED: Puckish is told after Dream Coil: live [Illusory Orb, Waning Rift, Phase Shift, Ethereal Jaunt, Puckish, Dream Coil], dotaoss swaps the last two"]
 fn puckish_sits_before_dream_coil() {
     let (s, [puck]) = TestServer::arena([Seat::rad(HeroId::PUCK).level(12)]).build();
     let hero = s.view(puck);

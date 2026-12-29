@@ -97,7 +97,7 @@ pub const SHADOW_STRIKE: AbilityDef = AbilityDef {
 ));
 
 /// Queen of Pain's Blink: `OVERSHOOT` means casting past max range blinks max range immediately
-/// without walking into range (`range: 0` for walk-in).
+/// without walking into range while keeping its per-rank cast range on the wire.
 pub const QOP_BLINK: AbilityDef = AbilityDef {
     id: AbilityId::QOP_BLINK,
     key: QUEENOFPAIN_BLINK.key,
@@ -107,12 +107,15 @@ pub const QOP_BLINK: AbilityDef = AbilityDef {
     passive: false,
     mana: &QOP_BLINK_MANA,
     cooldown: &QOP_BLINK_COOLDOWN,
-    range: 0,
+    range: super::numbers::QOP_BLINK_RANGE[0],
     point: QOP_BLINK_CAST_POINT_MS,
     pierces: Pierces::No,
     block: BlockTiming::Never,
     ..imported_facts(&QUEENOFPAIN_BLINK)
-};
+}
+.with_cast_range(CastRange::EddaLevels(
+    super::data::QUEENOFPAIN_BLINK.cast_range,
+));
 
 pub const SCREAM_OF_PAIN: AbilityDef = AbilityDef {
     id: AbilityId::SCREAM_OF_PAIN,

@@ -2226,9 +2226,7 @@ fn activate_freshly_bought_item(
             );
             for (i, ab) in ou.abilities.iter().enumerate() {
                 if !ab.passive
-                    && dotaoss_core::ability_visible(ab.id, ou.upgrades.scepter, |ef| {
-                        ou.effects.iter().any(|e| e.id == ef)
-                    })
+                    && dotaoss_core::unit_ability_visible(ou, i)
                     && ab.level.unwrap_or(0) > 0
                     && let Some(ord) = find_legal_cast_order(
                         d,
@@ -2544,9 +2542,7 @@ fn run_cast_drill(d: &mut MatchDriver<'_>, heroes: [HeroId; 10]) {
                     let ab_idx = (cursor[ci] + offset) % count;
                     let ab = &me.abilities[ab_idx];
                     if ab.passive
-                        || !dotaoss_core::ability_visible(ab.id, me.upgrades.scepter, |ef| {
-                            me.effects.iter().any(|e| e.id == ef)
-                        })
+                        || !dotaoss_core::unit_ability_visible(me, ab_idx)
                         || ab.level.unwrap_or(0) == 0
                         || ab.cooldown_left().count() > 0
                     {

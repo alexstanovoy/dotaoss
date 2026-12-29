@@ -627,11 +627,9 @@ impl World {
         if let Some(range) = self.ad_cast_range_override(id) {
             return range;
         }
-        self.ability_reach_from(
-            entity,
-            id,
-            self.ability_cast_range(entity, id, level, false),
-        )
+        let range = self.ability_cast_range(entity, id, level, false);
+        self.jakiro_orb_told_reach(entity, id, range)
+            .unwrap_or_else(|| self.ability_reach_from(entity, id, range))
     }
 
     /// The reach a unit's own side is told of item `id`, with no target named yet.

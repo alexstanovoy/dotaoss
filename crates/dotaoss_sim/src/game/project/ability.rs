@@ -148,7 +148,163 @@ pub struct AbilityHolder {
     learns: bool,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum NativeHudSlot {
+    Book(usize),
+    Innate(AbilityId),
+    Empty,
+}
+
 impl World {
+    /// A hero's non-hidden passive innate when it lives outside `book.slots` and therefore rides
+    /// directly onto the native HUD bar without altering `book.slots` indices.
+    pub fn native_bar_innate(
+        &self,
+        entity: Entity,
+        book: &crate::game::AbilityBook,
+    ) -> Option<AbilityId> {
+        if self.drafted_kits.enabled || book.explicit_hud().is_some() {
+            return None;
+        }
+        let id = self.hero_innate(entity)?;
+        (book.slots.iter().all(|held| held.id != id)
+            && dotaoss_core::ability_def(id).is_some_and(|def| {
+                def.passive
+                    && !dotaoss_core::ability_data(def.key).map_or(def.hidden, |data| {
+                        data.behavior.has(dotaoss_core::Behavior::HIDDEN)
+                    })
+            }))
+        .then_some(id)
+    }
+
+    fn kv_slot_position(
+        &self,
+        entity: Entity,
+        data: &dotaoss_core::HeroData,
+        held: &crate::game::AbilityState,
+    ) -> Option<usize> {
+        let id = self
+            .ability_turned_into(entity, held)
+            .map_or(held.id, |orig| orig.id);
+        let id = Self::souvenir_script_ability(id);
+        let key = dotaoss_core::ability_def(id)?.key;
+        data.abilities.iter().position(|slot| *slot == key)
+    }
+
+    fn native_empty_hud_slots(
+        &self,
+        entity: Entity,
+        book: &crate::game::AbilityBook,
+        slots: &[usize],
+        data: &dotaoss_core::HeroData,
+    ) -> Option<(
+        [NativeHudSlot; dotaoss_proto::game_limits::MAX_ABILITY_SLOTS],
+        usize,
+    )> {
+        if !data
+            .abilities
+            .iter()
+            .any(|key| dotaoss_core::is_visible_empty_slot_key(key))
+        {
+            return None;
+        }
+        let mut stolen = slots
+            .iter()
+            .copied()
+            .filter(|&i| dotaoss_core::NeutralAbility::of(book.slots[i].id).is_some());
+        let mut out = [NativeHudSlot::Empty; dotaoss_proto::game_limits::MAX_ABILITY_SLOTS];
+        let mut len = 0;
+        for &key in data
+            .abilities
+            .iter()
+            .take(dotaoss_proto::game_limits::MAX_ABILITY_SLOTS)
+        {
+            if dotaoss_core::is_visible_empty_slot_key(key) {
+                out[len] = stolen
+                    .next()
+                    .map_or(NativeHudSlot::Empty, NativeHudSlot::Book);
+                len += 1;
+            } else if let Some(found) = slots.iter().copied().find(|&i| {
+                let id = self
+                    .ability_turned_into(entity, &book.slots[i])
+                    .map_or(book.slots[i].id, |orig| orig.id);
+                dotaoss_core::ability_def(id).is_some_and(|def| def.key == key)
+            }) {
+                out[len] = NativeHudSlot::Book(found);
+                len += 1;
+            }
+        }
+        Some((out, len))
+    }
+
+    fn native_innate_hud_slots(
+        &self,
+        entity: Entity,
+        book: &crate::game::AbilityBook,
+        slots: &[usize],
+        data: Option<&dotaoss_core::HeroData>,
+    ) -> Option<(
+        [NativeHudSlot; dotaoss_proto::game_limits::MAX_ABILITY_SLOTS],
+        usize,
+    )> {
+        let innate_id = self.native_bar_innate(entity, book)?;
+        let cap = dotaoss_proto::game_limits::MAX_ABILITY_SLOTS;
+        let mut out = [NativeHudSlot::Empty; dotaoss_proto::game_limits::MAX_ABILITY_SLOTS];
+        let mut len = slots.len().min(cap);
+        for (dst, &index) in out.iter_mut().zip(slots.iter().take(len)) {
+            *dst = NativeHudSlot::Book(index);
+        }
+        if len < cap {
+            out[len] = NativeHudSlot::Innate(innate_id);
+            len += 1;
+            if let Some(data) = data {
+                let innate_key = dotaoss_core::ability_def(innate_id).map(|def| def.key);
+                let innate_pos = data
+                    .abilities
+                    .iter()
+                    .position(|slot| Some(*slot) == innate_key)
+                    .unwrap_or(usize::MAX);
+                out[..len].sort_by_key(|&entry| match entry {
+                    NativeHudSlot::Book(index) => self
+                        .kv_slot_position(entity, data, &book.slots[index])
+                        .unwrap_or(index),
+                    NativeHudSlot::Innate(_) => innate_pos,
+                    NativeHudSlot::Empty => usize::MAX,
+                });
+            }
+        }
+        Some((out, len))
+    }
+
+    /// Native HUD layout when a hero's bar carries explicit empty placeholders (`*_empty1`/`*_empty2`)
+    /// or projects a non-hidden passive innate beside `book.slots`.
+    fn native_hud_slots(
+        &self,
+        entity: Entity,
+        book: &crate::game::AbilityBook,
+        slots: &[usize],
+    ) -> Option<(
+        [NativeHudSlot; dotaoss_proto::game_limits::MAX_ABILITY_SLOTS],
+        usize,
+    )> {
+        if self.drafted_kits.enabled || book.explicit_hud().is_some() {
+            return None;
+        }
+        let data = self
+            .hero
+            .get(entity)
+            .and_then(|hero| dotaoss_core::hero_data(*hero));
+        data.and_then(|data| self.native_empty_hud_slots(entity, book, slots, data))
+            .or_else(|| self.native_innate_hud_slots(entity, book, slots, data))
+    }
+
+    fn native_bar_reordered(&self, entity: Entity, book: &crate::game::AbilityBook) -> bool {
+        let mut slots = Vec::new();
+        self.native_visible_ability_slots(entity, book, true, &mut slots);
+        self.native_hud_slots(entity, book, &slots).is_some()
+            || slots.iter().enumerate().any(|(pos, &index)| pos != index)
+    }
+
     /// The abilities the other side is told `entity` has, unless they are the `shown` ones.
     pub fn enemy_bar_unless_recycled(
         &self,
@@ -163,6 +319,21 @@ impl World {
             return None;
         }
         self.native_visible_ability_slots(entity, book, false, slots);
+        if let Some((entries, len)) = self.native_hud_slots(entity, book, slots) {
+            let empty = empty_ability_view().id;
+            let bar = entries[..len].iter().map(|&entry| match entry {
+                NativeHudSlot::Book(index) => book.slots[index].id,
+                NativeHudSlot::Innate(id) => id,
+                NativeHudSlot::Empty => empty,
+            });
+            if bar.clone().eq(shown.iter().map(|ability| ability.id)) {
+                return None;
+            }
+            let mut out = spare_bars.pop().unwrap_or_default();
+            out.clear();
+            out.extend(bar);
+            return Some(out);
+        }
         let bar = slots.iter().map(|&index| book.slots[index].id);
         if bar.clone().eq(shown.iter().map(|ability| ability.id)) {
             return None;
@@ -331,14 +502,52 @@ impl World {
             if hide_host_grant {
                 slots.retain(|&at| book.provenance(at) != crate::game::SlotProvenance::InfestHost);
             }
-            views.extend(slots.iter().enumerate().map(|(at, &index)| {
-                let ability = if own_side {
-                    self.contextual_ability(entity, book, index).1
-                } else {
-                    &book.slots[index]
-                };
-                project(at, (index, ability))
-            }));
+            if let Some((entries, len)) = self.native_hud_slots(entity, book, slots) {
+                views.extend(
+                    entries[..len]
+                        .iter()
+                        .enumerate()
+                        .map(|(at, &entry)| match entry {
+                            NativeHudSlot::Book(index) => {
+                                let ability = if own_side {
+                                    self.contextual_ability(entity, book, index).1
+                                } else {
+                                    &book.slots[index]
+                                };
+                                project(at, (index, ability))
+                            }
+                            NativeHudSlot::Innate(id) => {
+                                let held = crate::game::AbilityState {
+                                    id,
+                                    level: 1,
+                                    cooldown: 0,
+                                    auto_cast: false,
+                                };
+                                match mode {
+                                    AbilityProjectionMode::Own(holder) => {
+                                        let mut view =
+                                            self.project_held_ability(entity, book, &held, holder);
+                                        view.set_learnable(Some(false));
+                                        view
+                                    }
+                                    AbilityProjectionMode::Enemy => {
+                                        self.project_enemy_ability(entity, &held)
+                                    }
+                                }
+                            }
+                            NativeHudSlot::Empty => empty_ability_view(),
+                        }),
+                );
+            } else {
+                views.extend(slots.iter().enumerate().map(|(at, &index)| {
+                    let ability = if own_side {
+                        self.contextual_ability(entity, book, index).1
+                    } else {
+                        &book.slots[index]
+                    };
+                    project(at, (index, ability))
+                }));
+            }
         }
         ready
     }
@@ -373,7 +582,10 @@ impl World {
             .iter()
             .filter_map(|held| self.ability_turned_into(entity, held))
             .chain(innate)
-            .filter(|beside| book.slots.iter().all(|held| held.id != beside.id));
+            .filter(|beside| {
+                book.slots.iter().all(|held| held.id != beside.id)
+                    && shown.iter().all(|button| button.id != beside.id)
+            });
         let off_the_bar = book
             .slots
             .iter()
@@ -636,12 +848,34 @@ impl World {
                 [None; dotaoss_proto::game_limits::MAX_ABILITY_SLOTS];
             let mut bar: crate::game::HudSlots =
                 [None; dotaoss_proto::game_limits::MAX_ABILITY_SLOTS];
-            for ((owner_button, button), &index) in
-                owners.iter_mut().zip(bar.iter_mut()).zip(shown.iter())
-            {
-                *owner_button = u8::try_from(index).ok();
-                let displayed = self.contextual_ability(unit, book, index).0;
-                *button = u8::try_from(displayed).ok();
+            if let Some((entries, len)) = self.native_hud_slots(unit, book, &shown) {
+                let innate_sentinel = u8::try_from(book.slots.len()).ok();
+                for ((owner_button, button), &entry) in owners
+                    .iter_mut()
+                    .zip(bar.iter_mut())
+                    .zip(entries[..len].iter())
+                {
+                    match entry {
+                        NativeHudSlot::Book(index) => {
+                            *owner_button = u8::try_from(index).ok();
+                            let displayed = self.contextual_ability(unit, book, index).0;
+                            *button = u8::try_from(displayed).ok();
+                        }
+                        NativeHudSlot::Innate(_) => {
+                            *owner_button = innate_sentinel;
+                            *button = innate_sentinel;
+                        }
+                        NativeHudSlot::Empty => {}
+                    }
+                }
+            } else {
+                for ((owner_button, button), &index) in
+                    owners.iter_mut().zip(bar.iter_mut()).zip(shown.iter())
+                {
+                    *owner_button = u8::try_from(index).ok();
+                    let displayed = self.contextual_ability(unit, book, index).0;
+                    *button = u8::try_from(displayed).ok();
+                }
             }
             if book.shown_bar() != Some(&bar) || book.shown_owner_bar() != Some(&owners) {
                 moved.push((unit, owners, bar));
@@ -697,20 +931,14 @@ impl World {
                 }),
         );
         if !self.drafted_kits.enabled
-            && has_contextual_hud(book)
             && let Some(data) = self
                 .hero
                 .get(entity)
                 .and_then(|hero| dotaoss_core::hero_data(*hero))
         {
             shown.sort_by_key(|&index| {
-                let id = book.slots[index].id;
-                let id = Self::souvenir_script_ability(id);
-                let key = dotaoss_core::ability_def(id).map(|def| def.key);
-                data.abilities
-                    .iter()
-                    .position(|held| Some(*held) == key)
-                    .unwrap_or(usize::MAX)
+                self.kv_slot_position(entity, data, &book.slots[index])
+                    .unwrap_or(index)
             });
         }
         let ability = |index: usize| &book.slots[index];
@@ -874,6 +1102,7 @@ impl World {
         } else if self.drafted_kits.enabled
             || has_contextual_hud(book)
             || has_hidden_before_shown(book)
+            || self.native_bar_reordered(entity, book)
         {
             self.map_contextual_hud(entity, book, index, casting, to_book)?
         } else {
@@ -893,6 +1122,46 @@ impl World {
         to_book: bool,
     ) -> Option<usize> {
         let shown = self.visible_ability_slots(entity, book);
+        if let Some((entries, len)) = self.native_hud_slots(entity, book, &shown) {
+            let entries = &entries[..len];
+            return if to_book {
+                match *entries.get(index)? {
+                    NativeHudSlot::Book(book_idx) => {
+                        if casting {
+                            Some(self.contextual_ability(entity, book, book_idx).0)
+                        } else {
+                            Some(book_idx)
+                        }
+                    }
+                    NativeHudSlot::Innate(_) => Some(book.slots.len()),
+                    NativeHudSlot::Empty => None,
+                }
+            } else {
+                if index == book.slots.len() && self.native_bar_innate(entity, book).is_some() {
+                    return entries
+                        .iter()
+                        .position(|entry| matches!(entry, NativeHudSlot::Innate(_)));
+                }
+                if let Some(own) = entries
+                    .iter()
+                    .position(|entry| *entry == NativeHudSlot::Book(index))
+                {
+                    return Some(own);
+                }
+                if casting
+                    && let Some(active) = entries.iter().position(|entry| {
+                        matches!(
+                            *entry,
+                            NativeHudSlot::Book(at)
+                                if self.contextual_ability(entity, book, at).0 == index
+                        )
+                    })
+                {
+                    return Some(active);
+                }
+                None
+            };
+        }
         if to_book {
             let index = *shown.get(index)?;
             if casting {

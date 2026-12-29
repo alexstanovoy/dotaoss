@@ -11,7 +11,6 @@ fn bar(s: &TestServer, hero: SeatHandle) -> Vec<&'static str> {
 }
 
 #[test]
-#[ignore = "pv3 RED: Blink tells no reach: live 875 / 950 / 1025 / 1100, Rust 0 / 0 / 0 / 0"]
 fn blink_reach_is_its_distance_at_each_rank() {
     // Control: the reach of Mana Void is told.
     let reach = |ability: Ab, rank: u8| {
@@ -42,8 +41,6 @@ fn aether_lens_adds_200_to_the_reach_of_mana_void() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Persecutor is told as hidden: live antimage_persectur stands before \
-            antimage_mana_void, Rust leaves it out"]
 fn persecutor_stands_before_mana_void_on_the_bar() {
     let (s, [am, _]) = duel(Seat::rad(Hero::ANTIMAGE), dire(Hero::SVEN, 600));
     assert_eq!(

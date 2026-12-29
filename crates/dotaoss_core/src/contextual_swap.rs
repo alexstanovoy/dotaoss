@@ -150,6 +150,12 @@ pub const BAR_SWAPS: &[BarSwap] = {
             P::InsteadOf,
         ),
         swap(
+            A::DIVIDED_WE_STAND,
+            A::FLING_RELEASE,
+            W::Wears(E::FLING_CARRIER),
+            P::InsteadOf,
+        ),
+        swap(
             A::CATCHY_LICK,
             A::LARGO_SONG_FIGHT_SONG,
             W::CompanionReady,

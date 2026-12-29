@@ -85,7 +85,6 @@ fn mana_drain_is_told_with_its_length() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Lion ability bar omits non-hidden innate TO_HELL_AND_BACK at index 3 before FINGER_OF_DEATH (live 7029 shows 5 visible slots, dotaoss shows 4)"]
 fn lion_ability_bar_places_to_hell_and_back_before_finger_of_death() {
     let (s, [lion]) = TestServer::arena([Seat::rad(HeroId::LION).level(1)]).build();
     let bar: Vec<Ab> = s.view(lion).visible_abilities().map(|a| a.id).collect();

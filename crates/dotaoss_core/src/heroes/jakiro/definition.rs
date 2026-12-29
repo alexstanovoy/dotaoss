@@ -5,14 +5,17 @@ pub const LIQUID_ICE_DATA: &AbilityData = &data::JAKIRO_LIQUID_ICE;
 pub const DOUBLE_TROUBLE_DATA: &AbilityData = &data::JAKIRO_DOUBLE_TROUBLE;
 pub const MACROPYRE_DATA: &AbilityData = &data::JAKIRO_MACROPYRE;
 pub const JAKIRO: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_JAKIRO, 500);
-pub const DUAL_BREATH: AbilityDef = AbilityDef {
-    range: 0,
-    ..ability_from_data(AbilityId::DUAL_BREATH, &data::JAKIRO_DUAL_BREATH)
-};
-pub const ICE_PATH: AbilityDef = AbilityDef {
-    range: 0,
-    ..ability_from_data(AbilityId::ICE_PATH, &data::JAKIRO_ICE_PATH)
-};
+pub const DUAL_BREATH: AbilityDef = ability_from_data(
+        AbilityId::DUAL_BREATH,
+        &data::JAKIRO_DUAL_BREATH,
+    )
+    .with_cast_range(crate::CastRange::Value(
+        &data::JAKIRO_DUAL_BREATH_V.ability_cast_range,
+    ));
+pub const ICE_PATH: AbilityDef = ability_from_data(
+    AbilityId::ICE_PATH,
+    &data::JAKIRO_ICE_PATH,
+);
 pub const LIQUID_FIRE: AbilityDef = ability_from_data(
         AbilityId::LIQUID_FIRE,
         &data::JAKIRO_LIQUID_FIRE,
@@ -28,10 +31,10 @@ pub const DOUBLE_TROUBLE: AbilityDef = ability_from_data(
     AbilityId::DOUBLE_TROUBLE,
     &data::JAKIRO_DOUBLE_TROUBLE,
 );
-pub const MACROPYRE: AbilityDef = AbilityDef {
-    range: 0,
-    ..ability_from_data(AbilityId::MACROPYRE, &data::JAKIRO_MACROPYRE)
-};
+pub const MACROPYRE: AbilityDef = ability_from_data(
+    AbilityId::MACROPYRE,
+    &data::JAKIRO_MACROPYRE,
+);
 const ABILITY_IDS: &[AbilityId] = &[
     AbilityId::DUAL_BREATH,
     AbilityId::ICE_PATH,

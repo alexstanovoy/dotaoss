@@ -216,7 +216,7 @@ impl<'a> UnitSnap<'a> {
         pub try_ability_mana_cost / ability_mana_cost(self, ab: AbilityId) -> i32 : "mana cost of"
             => self.try_ability(ab).and_then(|a| a.mana_cost()),
         pub(crate) try_ability_range / ability_range(self, ab: AbilityId) -> i32 : "cast range of"
-            => self.try_ability(ab).and_then(|a| a.range()),
+            => self.raw.abilities.iter().chain(self.raw.hidden_abilities()).find(|r| r.id == ab).and_then(|a| a.range()),
     );
 
     #[must_use]
@@ -292,10 +292,7 @@ impl<'a> UnitSnap<'a> {
         })
     }
     pub fn visible_abilities(self) -> impl Iterator<Item = &'a AbilityView> {
-        self.raw
-            .abilities
-            .iter()
-            .filter(move |ab| self.ability_visible(ab))
+        dotaoss_core::visible_abilities(self.raw)
     }
 
     fn neutral_cd(&self, id: ItemId) -> Option<Ticks> {

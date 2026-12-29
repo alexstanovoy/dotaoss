@@ -7,7 +7,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]
-#[ignore = "pv3 RED: Doom's bar lacks the two slots Devour fills until it has filled them, where Dota shows them empty from the start (live act 6 slots; dotaoss 4 slots)"]
 fn doom_shows_two_empty_slots_before_he_devours() {
     // Dota 7029: devour, scorched earth, infernal blade, `doom_bringer_empty1`,
     // `doom_bringer_empty2`, doom, none of them hidden.

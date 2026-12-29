@@ -1178,7 +1178,6 @@ fn dual_breath_ice_reaches_750_units_within_13_ticks_of_the_cast() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Dual Breath casts immediately at 1800u without walking into its 850u cast range (live: walks east with ability_cd 0 at +0.6s; dotaoss: casts at x=0 with cd > 0)"]
 fn dual_breath_walks_into_850_cast_range_before_casting() {
     let (mut s, [jak, foe]) = TestServer::arena([
         Seat::rad(HeroId::JAKIRO)
@@ -1220,7 +1219,6 @@ fn dual_breath_walks_into_850_cast_range_before_casting() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Ice Path casts immediately at 1800u without walking into its 1100u cast range (live: walks east with ability_cd 0 at +0.8s; dotaoss: casts immediately)"]
 fn ice_path_walks_into_1100_cast_range_before_casting() {
     let (mut s, [jak, foe]) = TestServer::arena([
         Seat::rad(HeroId::JAKIRO)
@@ -1262,7 +1260,6 @@ fn ice_path_walks_into_1100_cast_range_before_casting() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Macropyre casts immediately at 1800u without walking into its 1400u cast range (live: walks east with ability_cd 0 at +0.8s; dotaoss: casts immediately)"]
 fn macropyre_walks_into_1400_cast_range_before_casting() {
     let (mut s, [jak, foe]) = TestServer::arena([
         Seat::rad(HeroId::JAKIRO)
@@ -1544,7 +1541,6 @@ mod dotaoss_only {
     use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
     #[test]
-    #[ignore = "pv3 RED: Jakiro's Dual Breath, Ice Path, and Macropyre report told reach 0 (live: 850/1100/1400 bare and 1900/1300/1600 with L25R + Aether Lens; dotaoss: 0/0/0)"]
     fn jakiro_point_spells_tell_their_cast_ranges_and_bonuses() {
         let (mut s, [jak, _]) = TestServer::arena([
             Seat::rad(HeroId::JAKIRO).level(25).skills(&[
@@ -1574,7 +1570,6 @@ mod dotaoss_only {
     }
 
     #[test]
-    #[ignore = "pv3 RED: Liquid Fire and Liquid Ice told reach ignores attack-range bonuses (live: 600 bare, 905 = 600 + 175 L15R + 130 Dragon Lance; Aether Lens adds 0; dotaoss: 600)"]
     fn jakiro_liquid_orbs_tell_their_attack_and_cast_range_bonuses() {
         // Liquid Ice is linked to Liquid Fire (`linked: "jakiro_liquid_fire"`), so learning
         // Liquid Fire to rank 4 levels both to rank 4 without a duplicate BadCheat upgrade.

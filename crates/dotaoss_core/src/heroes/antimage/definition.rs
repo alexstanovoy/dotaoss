@@ -9,7 +9,9 @@ pub const ANTIMAGE_BLINK: AbilityDef = ability_from_data(
         AbilityId::ANTIMAGE_BLINK,
         D_BLINK,
     )
-    .with_range(0);
+    .with_cast_range(crate::CastRange::Value(
+        &data::ANTIMAGE_BLINK_V.ability_cast_range,
+    ));
 pub const COUNTERSPELL: AbilityDef = ability_from_data(AbilityId::COUNTERSPELL, D_CS);
 pub const PERSECUTOR: AbilityDef = ability_from_data(AbilityId::PERSECUTOR, D_PER);
 pub const MANA_VOID: AbilityDef = ability_from_data(AbilityId::MANA_VOID, D_MV)

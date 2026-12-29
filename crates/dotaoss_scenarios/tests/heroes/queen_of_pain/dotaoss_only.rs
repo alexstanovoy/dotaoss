@@ -10,7 +10,6 @@ use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
 /// Resin, Dragon Blood or Galvanized, which the view tells as shown. Where the HUD then draws it, among
 /// the buttons or in the badge of the innate, is the client's business.
 #[test]
-#[ignore = "pv3 RED: Succubus is told as hidden: live's IsHidden is false for five slots, dotaoss shows the four without it"]
 fn succubus_is_not_told_as_a_hidden_slot() {
     let (mut s, [hero, _]) = TestServer::arena([
         Seat::rad(HeroId::QUEEN_OF_PAIN),
@@ -62,8 +61,6 @@ fn sonic_wave_push_is_told_as_forced() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Blink tells no reach: live Dota 7029 GetEffectiveCastRange reads \
-            1075 / 1150 / 1225 / 1300 (1500 with Aether Lens at R4), dotaoss reads 0 / 0 / 0 / 0"]
 fn blink_reach_is_its_distance_at_each_rank() {
     let reach = |ability: Ab, rank: u8| {
         let (s, [qop, _]) = TestServer::arena([

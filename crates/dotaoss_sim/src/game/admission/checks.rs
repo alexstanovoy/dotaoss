@@ -523,7 +523,11 @@ impl World {
             return Err(RejectReason::EmptySlot);
         };
         let Some(held) = book.slot(index) else {
-            return Err(RejectReason::EmptySlot);
+            return if index == book.slots.len() && self.native_bar_innate(unit, book).is_some() {
+                Err(RejectReason::CannotLearn)
+            } else {
+                Err(RejectReason::EmptySlot)
+            };
         };
         if held.id == dotaoss_proto::AbilityId::SONG_OF_THE_SIREN_CANCEL {
             return Err(RejectReason::CannotLearn);

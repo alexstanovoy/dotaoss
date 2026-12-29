@@ -514,7 +514,15 @@ mod tests {
 
     #[test]
     fn an_explicit_range_overrides_the_script_table() {
-        assert_eq!(crate::ability_cast_range(AbilityId::ANTIMAGE_BLINK, 4), 0);
+        let overridden =
+            ability_from_data(AbilityId::ICE_PATH, crate::heroes::jakiro::ICE_PATH_DATA)
+                .with_range(0);
+        assert_eq!(overridden.range, 0);
+        assert!(matches!(overridden.cast_range, CastRange::Base));
+        assert_eq!(
+            crate::ability_cast_range(AbilityId::ANTIMAGE_BLINK, 4),
+            1100
+        );
     }
 
     fn assert_ability_def_eq(a: &AbilityDef, b: &AbilityDef) {

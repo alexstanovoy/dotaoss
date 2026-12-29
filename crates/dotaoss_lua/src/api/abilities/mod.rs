@@ -527,7 +527,10 @@ fn ability_view(
             unit.is_some_and(|u| u.effects.iter().any(|ef| ef.id == effect))
         })
     };
-    if let Some(ability) = identity.active_position(book).and_then(|at| book.get(at)) {
+    if let Some((at, ability)) = identity
+        .active_position(book)
+        .and_then(|at| book.get(at).map(|ab| (at, ab)))
+    {
         let level = ability.level.unwrap_or(0);
         let learnable = if state.workshop_layout {
             workshop_ability_can_upgrade(
@@ -541,6 +544,10 @@ fn ability_view(
         } else {
             alive && ability.learnable() == Some(true)
         };
+        let shown = unit.map_or_else(
+            || ability_is_visible(ability.id),
+            |u| dotaoss_core::unit_ability_visible(u, at),
+        );
         return Some(View {
             key: definition.dota_key(),
             level,
@@ -556,7 +563,7 @@ fn ability_view(
             cooldown_left: observed.then_some(ability.cooldown_left().count()),
             charges: ability.charges(),
             charge_restore_left: ability.charge_restore_left().count(),
-            hidden: !ability_is_visible(ability.id),
+            hidden: !shown,
         });
     }
     if !hero_owns_ability(state, owner, id) {

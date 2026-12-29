@@ -414,6 +414,16 @@ impl World {
         }
         let book = self.abilities.get(entity)?;
         let index = usize::from(slot.index());
+        if index == book.slots.len()
+            && let Some(id) = self.native_bar_innate(entity, book)
+        {
+            return Some(crate::game::AbilityState {
+                id,
+                level: 1,
+                cooldown: 0,
+                auto_cast: false,
+            });
+        }
         book.slot(index)
             .filter(|_| book.is_entry_active(index))
             .copied()

@@ -9,7 +9,6 @@ use dotaoss_testkit::{DurationExt, Seat, TestServer};
 /// Resin, Dragon Blood or Galvanized, which the view tells as shown. Where the HUD then draws it, among
 /// the buttons or in the badge of the innate, is the client's business.
 #[test]
-#[ignore = "pv3 RED: Gris-Gris is told as hidden: live's IsHidden is false for five slots, dotaoss shows the four without it"]
 fn gris_gris_is_not_told_as_a_hidden_slot() {
     let (mut s, [hero, _]) = TestServer::arena([
         Seat::rad(HeroId::WITCH_DOCTOR),

@@ -189,7 +189,7 @@
 //! ([`UnitView::activity`]) are told to every viewer that sees it, distinguishing visual flight
 //! from ground unobstructed movement and expressing movement/attack/cast rates in basis points.
 //! On each ability slot, private legality ([`AbilityView::enabled`]) is told to its own side
-//! and full views alone, while bar visibility (`dotaoss_core::ability_visible`) and derived UI
+//! and full views alone, while bar visibility (`dotaoss_core::visible_abilities`) and derived UI
 //! actions (ability/item alternate actions and courier slot roles) are computed client-side via
 //! pure `dotaoss_core` helpers rather than carried on the wire.
 //! Workshop bot seats can also receive [`ServerMsg::WorkshopCastability`] immediately before

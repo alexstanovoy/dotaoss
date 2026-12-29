@@ -42,10 +42,17 @@ pub fn advance_along(pos: Vec2, dir: Vec2, dist: Fixed) -> Vec2 {
 
 impl World {
     pub fn jakiro_orb_reach(&self, caster: Entity, cast_range: i32) -> i32 {
+        let base_attack = self.def.get(caster).map_or(0, |held| held.0.attack_range);
         let attack_range = self
             .stats
             .get(caster)
-            .map_or(0, |stats| stats.attack_range.to_int());
-        self.reach_of(caster, cast_range).max(attack_range)
+            .map_or(base_attack, |stats| stats.attack_range.to_int());
+        let attack_bonus = attack_range.saturating_sub(base_attack).max(0);
+        cast_range.saturating_add(attack_bonus).max(attack_range)
+    }
+
+    pub fn jakiro_orb_told_reach(&self, caster: Entity, id: Ab, cast_range: i32) -> Option<i32> {
+        matches!(id, Ab::LIQUID_FIRE | Ab::LIQUID_ICE)
+            .then(|| self.jakiro_orb_reach(caster, cast_range))
     }
 }

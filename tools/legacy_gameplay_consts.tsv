@@ -78,7 +78,6 @@ const	crates/dotaoss_core/src/heroes/abyssal_underlord/numbers.rs	FIENDS_GATE_RO
 const	crates/dotaoss_core/src/heroes/abyssal_underlord/numbers.rs	PIT_ROOTS_ROOM
 const	crates/dotaoss_core/src/heroes/alchemist/definition.rs	EFFECTS
 const	crates/dotaoss_core/src/heroes/ancient_apparition/definition.rs	EFFECTS
-const	crates/dotaoss_core/src/heroes/antimage/definition.rs	ANTIMAGE_BLINK
 const	crates/dotaoss_core/src/heroes/antimage/definition.rs	EFFECTS
 const	crates/dotaoss_core/src/heroes/arc_warden/definition.rs	EFFECTS
 const	crates/dotaoss_core/src/heroes/arc_warden/definition.rs	RUNIC_INFUSION
@@ -238,10 +237,7 @@ const	crates/dotaoss_core/src/heroes/invoker/definition.rs	TORNADO
 const	crates/dotaoss_core/src/heroes/invoker/definition.rs	UPGRADE_OPTIONS
 const	crates/dotaoss_core/src/heroes/invoker/mod.rs	BLAST_PUSH_SPEED
 const	crates/dotaoss_core/src/heroes/invoker/mod.rs	MAX_BLAST_PUSH_TICKS
-const	crates/dotaoss_core/src/heroes/jakiro/definition.rs	DUAL_BREATH
 const	crates/dotaoss_core/src/heroes/jakiro/definition.rs	EFFECTS
-const	crates/dotaoss_core/src/heroes/jakiro/definition.rs	ICE_PATH
-const	crates/dotaoss_core/src/heroes/jakiro/definition.rs	MACROPYRE
 const	crates/dotaoss_core/src/heroes/juggernaut/definition.rs	EFFECTS
 const	crates/dotaoss_core/src/heroes/keeper_of_the_light/definition.rs	BRIGHT_SPEED
 const	crates/dotaoss_core/src/heroes/keeper_of_the_light/definition.rs	EFFECTS
@@ -350,7 +346,6 @@ const	crates/dotaoss_core/src/heroes/pudge/numbers.rs	ROT_LINGER_TICKS
 const	crates/dotaoss_core/src/heroes/pugna/definition.rs	EFFECTS
 const	crates/dotaoss_core/src/heroes/queen_of_pain/definition.rs	HERO
 const	crates/dotaoss_core/src/heroes/queen_of_pain/formulas.rs	SCALE
-const	crates/dotaoss_core/src/heroes/queen_of_pain/kit.rs	QOP_BLINK
 const	crates/dotaoss_core/src/heroes/queen_of_pain/kit.rs	SCREAM_OF_PAIN
 const	crates/dotaoss_core/src/heroes/queen_of_pain/numbers.rs	QOP_BLINK_CAST_POINT_MS
 const	crates/dotaoss_core/src/heroes/queen_of_pain/numbers.rs	SCREAM_OF_PAIN_CAST_POINT_MS

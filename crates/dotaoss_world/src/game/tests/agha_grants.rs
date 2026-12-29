@@ -125,7 +125,7 @@ fn check(game: &LocalDriver<2>, hero: Entity, stage: usize, failures: &mut Vec<S
             unreachable!()
         };
         assert_eq!(
-            world.abilities.get(hero).unwrap().slots[usize::from(slot.index())].id,
+            world.ability_in(hero, slot),
             ability.id,
             "{key} button {button}"
         );

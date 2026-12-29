@@ -24,8 +24,6 @@ fn life_break_reach_grows_by_250_with_the_scepter() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Blood Magic stands last on the bar: live huskar_blood_magic before \
-            huskar_life_break, Rust after it"]
 fn blood_magic_stands_before_life_break_on_the_bar() {
     let (s, [huskar, _]) = duel(Seat::rad(Hero::HUSKAR), dire(Hero::SVEN, 600));
     assert_eq!(

@@ -706,7 +706,13 @@ impl World {
 
     pub fn edda_permit(&self, hero: Entity, slot: usize) -> Result<EddaPermit, RejectReason> {
         let book = self.abilities.get(hero).ok_or(RejectReason::EmptySlot)?;
-        let skill = book.slot(slot).ok_or(RejectReason::EmptySlot)?;
+        let Some(skill) = book.slot(slot) else {
+            return if slot == book.slots.len() && self.native_bar_innate(hero, book).is_some() {
+                Err(RejectReason::NotCastable)
+            } else {
+                Err(RejectReason::EmptySlot)
+            };
+        };
         if !self.alive(hero)
             || !self.is_non_illusion_hero(hero)
             || !self.physical_inventory(hero)
