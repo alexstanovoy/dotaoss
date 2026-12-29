@@ -131,6 +131,17 @@ MISSES = (
      "dotaoss_scenarios test:items catalog::stout_shield::stout_shield_blocks_ranged_carrier_physical_attacks_by_8_at_50pct_and_ignores_spells"),
     ("a spawned body's ability book broke a view-privacy contract", touched(f"{CORE}/unit.rs"),
      "dotaoss_scenarios test:contracts view_privacy::infest_enemy_creep_privacy_and_replay_parity"),
+    ("a removed modifier-name alias broke a converter redteam fixture", touched("crates/dotaoss_bridge/src/names.rs"),
+     "dotaoss_dem_convert test:audit_redteam red_bug21_radigull_eggstremism_projects_to_silenced_effect",
+     "dotaoss_dem_convert test:converter_hunt suite_38_status_controls_orders_stats::"),
+    ("an illusion spawn-behavior change broke a Lua runtime_sandbox TestServer fixture", touched(f"{SIM}/systems/illusion.rs"),
+     "dotaoss_lua test:runtime_sandbox workshop_host::workshop_callbacks_name_summon_and_illusion_attackers_for_hero_damage"),
+    ("a new hero ability value read broke import_items wiring retired-value checks",
+     edited(f"{SIM}/systems/marci.rs", "let bat_ms = self.stats.get(unit).map_or(0, |s| s.attack_time);",
+            "let bat_ms = self.stats.get(unit).map_or(1, |s| s.attack_time);"),
+     "import_items bin:import_items wiring::no_value_is_unwired_beyond_the_baseline_and_the_baseline_only_shrinks"),
+    ("a new measured constant broke test_check_measured.py", touched("crates/dotaoss_data/src/measured.rs"),
+     "tools/test_check_measured.py"),
 )
 
 
@@ -235,6 +246,30 @@ class Misses(unittest.TestCase):
             "dotaoss_scenarios test:contracts view_privacy::infest_enemy_creep_privacy_and_replay_parity",
             tests(choose(touched(f"{SIM}/systems/spawn.rs"))),
         )
+
+        # Seam 5: effect-id registry changes also select converter modifier-name fixtures.
+        ids_found = tests(choose(touched("crates/dotaoss_proto/registry/ids.txt")))
+        self.assertIn("dotaoss_dem_convert test:audit_redteam red_bug21_radigull_eggstremism_projects_to_silenced_effect", ids_found)
+        self.assertTrue(any(name.startswith("dotaoss_dem_convert test:converter_hunt ") for name in ids_found))
+
+        # Seam 6: unseen combat-pipeline sources also select Lua runtime_sandbox TestServer fixtures.
+        self.assertIn(
+            "dotaoss_lua test:runtime_sandbox workshop_host::workshop_callbacks_name_summon_and_illusion_attackers_for_hero_damage",
+            tests(choose(touched(f"{SIM}/systems/actions.rs"))),
+        )
+
+        # Seam 7: unseen hero-value reads select wiring:: as well as wiring_all_tables::.
+        wiring_hero = "import_items bin:import_items wiring::no_value_is_unwired_beyond_the_baseline_and_the_baseline_only_shrinks"
+        self.assertIn(
+            wiring_hero,
+            tests(choose(edited("crates/kits/dotaoss_kit07/src/phoenix.rs", "let beam_len = PHOENIX_SUN_RAY.cast_range.first().copied().unwrap_or(1200);",
+                                "let beam_len = PHOENIX_SUN_RAY.cast_range.first().copied().unwrap_or(1201);"))),
+        )
+        self.assertNotIn(wiring_hero, tests(choose(touched(f"{SIM}/systems/walk.rs"))))
+
+        # Seam 8: other files holding `measured!` also select test_check_measured.py.
+        self.assertIn("tools/test_check_measured.py", tests(choose(touched("crates/dotaoss_data/src/engine_constants.rs"))))
+        self.assertNotIn("tools/test_check_measured.py", tests(choose(touched("crates/dotaoss_data/src/items.rs"))))
 
 
 class Precision(unittest.TestCase):

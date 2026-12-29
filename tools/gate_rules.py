@@ -513,10 +513,16 @@ TESTS = (
     # Its codemods hold these sources, tests too, to the form that they once gave them.
     On(r"crates/(?:dotaoss_core/src/(?:effect|heroes/\w+/definition)|dotaoss_(?:sim|world)/src/(?!.*/project/).*|kits/.*)\.rs", code, "tools/test_seam_codemods.py"),
     On(r"crates/dotaoss_data/(?:data/unit_facing\.tsv|src/facing_policy_data\.rs)|tools/generate_unit_facing\.py", code, "tools/test_unit_facing.py"),
+    On(r"crates/dotaoss_data/src/.*\.rs", holding(r"measured!"), "tools/test_check_measured.py"),
     # The importer pins the functions that read a value by a name they compute, and enforces shrink-only wiring across all imported tables.
     On(r"crates/dotaoss_(?:sim/src/game/systems/applied|core/src/(?:ability|hero_data|talent)|data/src/values)\.rs", code, "import_items bin:import_items wiring::"),
+    On(TABLE_WIRING_INVENTORY, code, "import_items bin:import_items wiring::"),
     On(TABLE_WIRING_INVENTORY, code, "import_items bin:import_items wiring_all_tables::"),
+    On(TABLE_WIRING_SOURCES, reads_imported_tables, "import_items bin:import_items wiring::"),
     On(TABLE_WIRING_SOURCES, reads_imported_tables, "import_items bin:import_items wiring_all_tables::"),
+    # Modifier name aliases and live effect registry entries are fed through converter integration tests.
+    On(r"crates/dotaoss_bridge/src/names\.rs|crates/dotaoss_proto/registry/ids\.txt", code, "dotaoss_dem_convert test:audit_redteam", r"add_modifier_name\("),
+    On(r"crates/dotaoss_bridge/src/names\.rs|crates/dotaoss_proto/registry/ids\.txt", code, "dotaoss_dem_convert test:converter_hunt", r"add_modifier_name\("),
     # The proofs draw every order and cheat by the tags of the wire.
     On(r"crates/dotaoss_proto/registry/wire\.txt|crates/dotaoss_\w+/src/(?:.*/)?\w*proofs\.rs", code, "tools/test_kani_gate.py WireTagTableTest"),
     On(r"Cargo\.(?:toml|lock)", code, "tools/test_panic_audit.py"),
@@ -526,8 +532,9 @@ TESTS = (
     On(r"crates/dotaoss_(?:core/src/unit|sim/src/game/systems/spawn)\.rs", source, "dotaoss_scenarios test:contracts"),
     # A client refuses what the server would, by a copy of its rules and by the view that it has.
     On(PROJECTION + r"|crates/dotaoss_(?:core/src/admission|sim/src/game/admission/).*", source, "dotaoss_world lib game::tests::candidate_legality::"),
-    # Shared combat pipeline sources are checked black-box by the combat scenario suite.
+    # Shared combat pipeline sources are checked black-box by the combat scenario suite and Lua runtime_sandbox TestServer fixtures.
     On(COMBAT_PIPELINE, source, "dotaoss_scenarios test:combat"),
+    On(COMBAT_PIPELINE, source, "dotaoss_lua test:runtime_sandbox", r"TestServer"),
     # Attack-form and carried-strike/block dispatch affects item and hero scenarios using form-split combat items.
     On(ATTACK_FORM + "|" + ITEM_FORM_DISPATCH, affects_attack_form, "dotaoss_scenarios test:items", FORM_SPLIT_ITEMS),
     *(On(ATTACK_FORM + "|" + ITEM_FORM_DISPATCH, affects_attack_form, target, FORM_SPLIT_ITEMS) for target in HERO_TARGETS),
