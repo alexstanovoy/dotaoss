@@ -38,7 +38,11 @@ fn project_events_for_team_with_sight(
         .filter(|pl| pl.team == team)
         .map(|pl| pl.slot)
         .collect();
-    let scoreboard_units = view.players.iter().filter_map(|pl| pl.unit).collect();
+    let scoreboard_units: BTreeMap<EntityId, Team> = view
+        .players
+        .iter()
+        .filter_map(|pl| pl.unit.map(|uid| (uid, pl.team)))
+        .collect();
     let ctx = EventProjectionCtx {
         team,
         team_slots: &team_slots,

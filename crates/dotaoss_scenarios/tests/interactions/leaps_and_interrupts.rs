@@ -932,7 +932,6 @@ fn nether_swap_and_glimpse_cancel_techies_blast_off_and_mirana_leap() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Perched Monkey King is visible to ground-level enemies without flying vision (live 7029: ground enemy standing next to the tree cannot see perched MK)"]
 fn monkey_king_perched_on_tree_is_hidden_from_ground_level_enemies() {
     let (mut s, [mk, foe]) = TestServer::arena([
         Seat::rad(HeroId::MONKEY_KING)

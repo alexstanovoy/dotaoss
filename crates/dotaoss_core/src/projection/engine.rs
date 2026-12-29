@@ -1361,7 +1361,11 @@ pub(super) fn project_view_inner_into(
         }
     }
 
-    let scoreboard_units: BTreeSet<EntityId> = src.players.iter().filter_map(|p| p.unit).collect();
+    let scoreboard_units: BTreeMap<EntityId, Team> = src
+        .players
+        .iter()
+        .filter_map(|p| p.unit.map(|uid| (uid, p.team)))
+        .collect();
 
     let mut skipped_level_up_runs = Vec::with_capacity(v.skipped_ticks.len());
     if !v.skipped_ticks.is_empty() {
@@ -1419,7 +1423,7 @@ pub(super) struct EventProjectionCtx<'a> {
     pub(super) prev_raw_units: Option<&'a BTreeMap<EntityId, RawUnitMeta>>,
     pub(super) projectiles: &'a [ProjectileView],
     pub(super) prev_projectiles: &'a [ProjectileView],
-    pub(super) scoreboard_units: &'a BTreeSet<EntityId>,
+    pub(super) scoreboard_units: &'a BTreeMap<EntityId, Team>,
     pub(super) disguise_bodies: &'a BTreeSet<EntityId>,
     pub(super) disguised_heroes: &'a BTreeSet<EntityId>,
     pub(super) visible_mischief_units: &'a BTreeSet<EntityId>,
@@ -1434,6 +1438,11 @@ impl EventProjectionCtx<'_> {
 
     fn is_own_unit(&self, id: EntityId) -> bool {
         self.raw_meta(id).is_some_and(|meta| meta.team == self.team)
+            || self.scoreboard_units.get(&id).copied() == Some(self.team)
+    }
+
+    fn dead_seated_hero(&self, id: EntityId) -> bool {
+        !self.raw_unit_meta.contains_key(&id) && self.scoreboard_units.contains_key(&id)
     }
 
     fn raw_meta(&self, id: EntityId) -> Option<RawUnitMeta> {
@@ -1516,7 +1525,7 @@ pub(super) fn project_events_inner(
                     *pose = None;
                 }
                 let raw = ctx.raw_meta(*unit);
-                let is_seated_hero = ctx.scoreboard_units.contains(unit);
+                let is_seated_hero = ctx.scoreboard_units.contains_key(unit);
                 let kind = raw
                     .map(|m| m.kind)
                     .or(is_seated_hero.then_some(UnitKind::Hero));
@@ -1531,7 +1540,7 @@ pub(super) fn project_events_inner(
                 } else {
                     let hide_dealer = killer.is_some_and(|k| {
                         let public_credit = announced.is_some_and(|def| def.killer_announced)
-                            && (ctx.scoreboard_units.contains(&k)
+                            && (ctx.scoreboard_units.contains_key(&k)
                                 || ctx.raw_meta(k).is_some_and(|meta| {
                                     meta.kind == UnitKind::Hero && !meta.is_illusion
                                 }));
@@ -1619,10 +1628,7 @@ pub(super) fn project_events_inner(
                 if !ctx.knows_unit_event(*target) {
                     false
                 } else {
-                    let dead_seated_hero = |s: EntityId| {
-                        !ctx.raw_unit_meta.contains_key(&s) && ctx.scoreboard_units.contains(&s)
-                    };
-                    if source.is_some_and(|s| !dead_seated_hero(s) && !ctx.was_visible(s)) {
+                    if source.is_some_and(|s| !ctx.dead_seated_hero(s) && !ctx.was_visible(s)) {
                         *source = None;
                         *inflictor = None;
                     }
@@ -1633,10 +1639,7 @@ pub(super) fn project_events_inner(
                 if !ctx.knows_unit_event(*target) {
                     false
                 } else {
-                    let dead_seated_hero = |s: EntityId| {
-                        !ctx.raw_unit_meta.contains_key(&s) && ctx.scoreboard_units.contains(&s)
-                    };
-                    if source.is_some_and(|s| !dead_seated_hero(s) && !ctx.was_visible(s)) {
+                    if source.is_some_and(|s| !ctx.dead_seated_hero(s) && !ctx.was_visible(s)) {
                         *source = None;
                     }
                     true
@@ -1736,7 +1739,9 @@ pub(super) fn project_events_inner(
                 if !own_sees_landing && !visible {
                     false
                 } else {
-                    if !own_cast && caster.is_some_and(|id| !ctx.identifies(id)) {
+                    if !own_cast
+                        && caster.is_some_and(|id| !ctx.dead_seated_hero(id) && !ctx.identifies(id))
+                    {
                         *caster = None;
                     }
                     if missile.is_some_and(|id| {

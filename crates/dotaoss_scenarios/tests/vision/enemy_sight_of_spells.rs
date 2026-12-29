@@ -97,21 +97,18 @@ fn told_of_an_empty_blast(
 }
 
 #[test]
-#[ignore = "pv3 RED: a Sun Strike that hits nobody is told to no enemy who sees the spot (live: both sides hear and see the blast; dotaoss: told 0 times)"]
 fn an_enemy_who_sees_the_spot_is_told_of_a_sun_strike_that_hits_nobody() {
     let told = told_of_an_empty_blast(invoker, Some([Ab::EXORT; 3]), Ab::SUN_STRIKE, 2.5.s());
     assert_eq!(told, [vec![SPOT], vec![]]);
 }
 
 #[test]
-#[ignore = "pv3 RED: an E.M.P. that hits nobody is told to no enemy who sees the spot (live: both sides hear and see the blast; dotaoss: told 0 times)"]
 fn an_enemy_who_sees_the_spot_is_told_of_an_emp_that_hits_nobody() {
     let told = told_of_an_empty_blast(invoker, Some([Ab::WEX; 3]), Ab::EMP, 4.s());
     assert_eq!(told, [vec![SPOT], vec![]]);
 }
 
 #[test]
-#[ignore = "pv3 RED: a Light Strike Array that hits nobody is told to no enemy who sees the spot (live: both sides hear and see the blast; dotaoss: told 0 times)"]
 fn an_enemy_who_sees_the_spot_is_told_of_a_light_strike_array_that_hits_nobody() {
     let lina = || {
         Seat::rad(HeroId::LINA)
@@ -124,7 +121,6 @@ fn an_enemy_who_sees_the_spot_is_told_of_a_light_strike_array_that_hits_nobody()
 }
 
 #[test]
-#[ignore = "pv3 RED: a Torrent that hits nobody is told to no enemy who sees the spot (live: both sides hear and see the water rise; dotaoss: told 0 times)"]
 fn an_enemy_who_sees_the_spot_is_told_of_a_torrent_that_hits_nobody() {
     let kunkka = || {
         Seat::rad(HeroId::KUNKKA)
@@ -137,7 +133,6 @@ fn an_enemy_who_sees_the_spot_is_told_of_a_torrent_that_hits_nobody() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a Split Earth that hits nobody is told to no enemy who sees the spot (live: both sides hear and see the ground break; dotaoss: told 0 times)"]
 fn an_enemy_who_sees_the_spot_is_told_of_a_split_earth_that_hits_nobody() {
     let leshrac = || {
         Seat::rad(HeroId::LESHRAC)
@@ -150,7 +145,6 @@ fn an_enemy_who_sees_the_spot_is_told_of_a_split_earth_that_hits_nobody() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a Nether Blast that hits nobody is told to no enemy who sees the spot (live: both sides hear and see the blast; dotaoss: told 0 times)"]
 fn an_enemy_who_sees_the_spot_is_told_of_a_nether_blast_that_hits_nobody() {
     let pugna = || {
         Seat::rad(HeroId::PUGNA)
@@ -163,7 +157,6 @@ fn an_enemy_who_sees_the_spot_is_told_of_a_nether_blast_that_hits_nobody() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a Ghostship that wrecks over empty ground is told to no enemy who sees the spot (live: both sides hear and see the wreck; dotaoss: told 0 times)"]
 fn an_enemy_who_sees_the_spot_is_told_of_a_ghostship_that_wrecks_over_nobody() {
     let kunkka = || {
         Seat::rad(HeroId::KUNKKA)

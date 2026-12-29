@@ -257,6 +257,11 @@ impl World {
                     kept.push(entry);
                     continue;
                 }
+                self.emit_spot_landed(
+                    dotaoss_proto::Inflictor::Ability(AbilityId::LIGHT_STRIKE_ARRAY),
+                    entry.caster,
+                    entry.center,
+                );
                 let widened = self
                     .ability_reach(entry.caster, AbilityId::LIGHT_STRIKE_ARRAY, entry.radius)
                     .to_int();

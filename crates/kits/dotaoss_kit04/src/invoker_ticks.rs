@@ -51,6 +51,11 @@ impl World {
     }
 
     fn land_sun_strike(&mut self, blast: &DelayedBlast) {
+        self.emit_spot_landed(
+            dotaoss_proto::Inflictor::Ability(Ab::SUN_STRIKE),
+            blast.owner,
+            blast.at,
+        );
         let victims =
             self.enemy_area_targets(blast.owner, blast.at, Radius::Widened(blast.radius), true);
         let caught = i32::try_from(victims.len()).unwrap_or(i32::MAX);
@@ -85,6 +90,11 @@ impl World {
     }
 
     fn land_emp(&mut self, blast: &DelayedBlast) {
+        self.emit_spot_landed(
+            dotaoss_proto::Inflictor::Ability(Ab::EMP),
+            blast.owner,
+            blast.at,
+        );
         let victims =
             self.enemy_area_targets(blast.owner, blast.at, Radius::Widened(blast.radius), false);
         let mut burned_total = Fixed::ZERO;

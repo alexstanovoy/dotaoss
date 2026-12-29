@@ -344,6 +344,25 @@ impl World {
         });
     }
 
+    pub fn emit_spot_landed(&mut self, inflictor: Inflictor, owner: Entity, at: Vec2) {
+        let side = self
+            .team
+            .get(owner)
+            .copied()
+            .unwrap_or(dotaoss_proto::Team::Neutral);
+        self.events.push(Event::Fact {
+            kind: EventKind::Landed {
+                inflictor,
+                caster: Some(wire_id(owner)),
+                at,
+                missile: None,
+            },
+            visible_to: self.who_sees_spot(at, side),
+            gold_hidden_from: None,
+            source_told_to: self.who_may_name(Some(owner)),
+        });
+    }
+
     /// Phase entry point for advancing in-flight tracking spell projectiles.
     pub fn step_tracking_phase(&mut self) {
         self.disjoint_newly_hidden();

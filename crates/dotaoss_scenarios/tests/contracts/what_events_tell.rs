@@ -546,7 +546,6 @@ fn landings(s: &TestServer, viewer: SeatHandle, since: Checkpoint, ability: Ab) 
 }
 
 #[test]
-#[ignore = "pv3 RED: no strike of a Cataclysm is told (live: cataclysm_count 2, each 90 to 180 from an enemy hero; dotaoss: the cast names no spot, and none of the strikes is told)"]
 fn a_cataclysm_tells_where_its_two_strikes_beside_each_enemy_hero_fall() {
     let (mut s, [invoker, west, east]) = TestServer::arena([
         Seat::rad(HeroId::INVOKER)
@@ -646,4 +645,89 @@ fn bounty_rune_pickup_emits_paid_gold_why_rune_for_every_allied_seat() {
         foe_paid.is_empty(),
         "opposing team must not receive allied bounty rune Paid events"
     );
+}
+
+#[test]
+fn delayed_blast_of_a_dead_caster_matches_live_and_replay_for_both_sides() {
+    let far_fog = Vec2::from_ints(2000, 14000);
+    for (enemy_near, caster_dies) in [(true, false), (true, true), (false, false), (false, true)] {
+        let spot = arena_east(600);
+        let enemy_at = if enemy_near {
+            arena_east(1350)
+        } else {
+            far_fog
+        };
+        let (mut s, [kunkka, foe]) = TestServer::arena([
+            Seat::rad(HeroId::KUNKKA)
+                .level(25)
+                .at(ARENA_WEST)
+                .learn(Ab::TORRENT, 4),
+            Seat::dire(HeroId::AXE).at(enemy_at),
+        ])
+        .with_fog()
+        .with_replay_parity()
+        .passive()
+        .build();
+        let mark = s.checkpoint();
+        s.hero(kunkka).cast_on(Ab::TORRENT, spot).until_cast();
+        if caster_dies {
+            s.hero(kunkka).suicide();
+        }
+        s.advance(3.s());
+        let is_torrent = |kind: &EventKind| {
+            matches!(
+                kind,
+                EventKind::Landed {
+                    inflictor: Inflictor::Ability(Ab::TORRENT),
+                    ..
+                }
+            )
+        };
+        let named = |kind: &EventKind| {
+            matches!(
+                kind,
+                EventKind::Landed {
+                    caster: Some(_),
+                    ..
+                }
+            )
+        };
+        for (viewer, team) in [(kunkka, Team::Radiant), (foe, Team::Dire)] {
+            let live: Vec<bool> = s
+                .events_for(viewer)
+                .since(mark)
+                .all()
+                .filter(|ev| is_torrent(&ev.kind))
+                .map(|ev| named(&ev.kind))
+                .collect();
+            let replay: Vec<bool> = s
+                .project_replay_events(team)
+                .iter()
+                .filter(|ev| is_torrent(&ev.kind))
+                .map(|ev| named(&ev.kind))
+                .collect();
+            assert_eq!(
+                live, replay,
+                "live vs replay Landed mismatch (enemy_near={enemy_near}, caster_dies={caster_dies}, {team:?})"
+            );
+            if team == Team::Radiant {
+                assert_eq!(
+                    live,
+                    vec![true],
+                    "caster's own side must receive named Landed even when dead"
+                );
+            } else if enemy_near {
+                assert_eq!(
+                    live,
+                    vec![caster_dies],
+                    "enemy seeing spot names dead seated caster and withholds fogged living caster"
+                );
+            } else {
+                assert!(
+                    live.is_empty(),
+                    "enemy not seeing spot must not receive fogged blast"
+                );
+            }
+        }
+    }
 }

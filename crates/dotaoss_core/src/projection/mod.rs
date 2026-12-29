@@ -806,10 +806,10 @@ impl SideProjector {
             &extra_sights,
         );
         let mut team_slots = BTreeSet::new();
-        let mut scoreboard_units = BTreeSet::new();
+        let mut scoreboard_units = BTreeMap::new();
         for &(slot, team, unit) in &last.players {
             if let Some(uid) = unit {
-                scoreboard_units.insert(uid);
+                scoreboard_units.insert(uid, team);
             }
             if team == self.team {
                 team_slots.insert(slot);

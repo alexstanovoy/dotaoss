@@ -124,6 +124,11 @@ impl World {
     }
 
     fn detonate_nether_blast(&mut self, blast: NetherBlastPending) {
+        self.emit_spot_landed(
+            dotaoss_proto::Inflictor::Ability(AbilityId::NETHER_BLAST),
+            blast.caster,
+            blast.center,
+        );
         let widened_r = self.ability_reach(blast.caster, AbilityId::NETHER_BLAST, blast.radius);
         // Magical damage hits BKB'd enemies in 7.42.
         let unit_targets = self.enemy_area_targets(

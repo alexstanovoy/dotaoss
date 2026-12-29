@@ -204,6 +204,9 @@ pub struct Stats {
     pub flies: bool,
     /// Whether flight removes terrain and tree occlusion from this unit’s line of sight.
     pub flying_vision: bool,
+    /// Whether this unit is perched atop a tree (Monkey King Tree Dance), requiring flying
+    /// vision or higher terrain elevation for enemies to see it.
+    pub tree_perched: bool,
     /// Unobstructed movement over cliffs, trees, and units WITHOUT flying vision (Giant's Ring).
     pub unobstructed_movement: bool,
     pub tree_walking: bool,

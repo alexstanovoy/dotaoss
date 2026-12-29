@@ -684,6 +684,11 @@ impl World {
     }
 
     fn erupt_torrent(&mut self, tor: &mut PendingTorrent) {
+        self.emit_spot_landed(
+            dotaoss_proto::Inflictor::Ability(AbilityId::TORRENT),
+            tor.owner,
+            tor.center,
+        );
         // 7.42 BKB: Magical damage hits BKB'd enemies; stun & slow respect BKB.
         let enemies = self.enemy_area_targets(
             tor.owner,
@@ -953,6 +958,11 @@ impl World {
     }
 
     fn crash_ghostship(&mut self, ship: &ActiveGhostship) {
+        self.emit_spot_landed(
+            dotaoss_proto::Inflictor::Ability(AbilityId::GHOSTSHIP),
+            ship.owner,
+            ship.crash_pos,
+        );
         // Crash at `crash_pos`: Magical damage hits BKB, stun respects BKB.
         let enemies = self.enemy_area_targets(
             ship.owner,

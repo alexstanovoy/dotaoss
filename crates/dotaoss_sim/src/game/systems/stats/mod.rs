@@ -586,6 +586,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
         self.now.damage_taken_bp = (rules::NOMINAL_BP + self.sums.incoming_damage_bp).max(0);
         self.apply_illusion_shares();
         if self.working.has(EffectId::TREE_DANCE_PERCH) {
+            self.now.tree_perched = true;
             let perch = &dotaoss_core::heroes::monkey_king::data::MONKEY_KING_TREE_DANCE_V;
             let radius = if self.cx.night {
                 perch.perched_night_vision
@@ -4006,6 +4007,7 @@ const BASE_STATS: Stats = Stats {
     neutral_ward_target: false,
     flies: false,
     flying_vision: false,
+    tree_perched: false,
     unobstructed_movement: false,
     tree_walking: false,
     forced_move_immune: false,

@@ -73,6 +73,7 @@ pub fn stats() -> Stats {
         flying_vision: false,
         unobstructed_movement: false,
         tree_walking: false,
+        tree_perched: false,
         forced_move_immune: false,
         phased: false,
         out_of_world: false,

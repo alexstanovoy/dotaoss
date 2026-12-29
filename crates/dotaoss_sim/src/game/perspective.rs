@@ -121,6 +121,12 @@ fn mask_disguised_events(events: &mut Vec<EventKind>, handles: &Handles, team: T
             }
             true
         }
+        EventKind::Landed { caster, .. } => {
+            if caster.is_some_and(|id| handles.is_disguise_body(team, id)) {
+                *caster = None;
+            }
+            true
+        }
         EventKind::Proc {
             carrier, target, ..
         } => {

@@ -184,6 +184,7 @@ struct Judged {
     /// How it hid as it was judged, for an audit to judge it alike later.
     hides: bool,
     true_sight_immune: bool,
+    perched: bool,
     target_reveal: Visibility,
     target_detected: Visibility,
 }
@@ -225,6 +226,8 @@ struct SightRow {
     linger_detected: Visibility,
     /// Whether it flies, and sees past height and trees as a flyer does.
     flying: bool,
+    /// Whether it is perched atop a tree, hidden from same-or-lower ground vision.
+    perched: bool,
     tier: u8,
     /// Which sides see it, as the table has it.
     seen: Option<Visibility>,
@@ -299,6 +302,34 @@ impl SightViewer {
             && dotaoss_core::pit_sight_clear(pits, self.from, at)
     }
 
+    fn reaches_row(
+        self,
+        at: Vec2,
+        tier: u8,
+        perched: bool,
+        pits: &[dotaoss_core::PitZone],
+    ) -> bool {
+        let height_ok = if perched {
+            self.flying || self.tier > tier
+        } else {
+            self.flying || dotaoss_core::height_permits_sight(self.from, self.tier, at, tier)
+        };
+        height_ok && self.reaches(at) && dotaoss_core::pit_sight_clear(pits, self.from, at)
+    }
+
+    fn sees_row_spot(
+        self,
+        team: Team,
+        row: &SightRow,
+        at: Vec2,
+        cx: (&[dotaoss_core::PitZone], &SightBlock),
+    ) -> bool {
+        let (pits, sight_block) = cx;
+        serves(self.side, team)
+            && self.reaches_row(at, row.tier, row.perched, pits)
+            && (self.flying || sight_block.clear(self.from, self.tier, at))
+    }
+
     /// Whether its ordinary sight serves a side at a spot of a tier, over an open line.
     fn sees_spot(
         self,
@@ -329,6 +360,7 @@ impl SightRow {
             && self.team == side
             && self.hides == stats.is_some_and(|stats| stats.hides)
             && self.true_sight_immune == stats.is_some_and(|stats| stats.true_sight_immune)
+            && self.perched == stats.is_some_and(|stats| stats.tree_perched)
             && self.target_reveal == stats.map_or(Visibility::NONE, |stats| stats.target_reveal)
             && self.target_detected == stats.map_or(Visibility::NONE, |stats| stats.target_detected)
     }
@@ -427,6 +459,7 @@ impl SightCx<'_> {
                 hides: stats.is_some_and(|s| s.hides),
                 true_sight_immune: stats.is_some_and(|s| s.true_sight_immune),
                 flying: stats.is_some_and(|s| s.flying_vision),
+                perched: stats.is_some_and(|s| s.tree_perched),
                 tier: at.map_or(0, |at| ground.tier(at)),
                 seen: visibility.get(entity).copied(),
                 grant: stats.and_then(|s| s.vision_grant),
@@ -648,7 +681,9 @@ impl SightScratch {
         }) {
             return true;
         }
-        let seen = self.reaches_where(team, at, row.tier, sight_block, keep);
+        let seen = self.viewers.iter().any(|viewer| {
+            keep(viewer) && viewer.sees_row_spot(team, row, at, (self.pits, sight_block))
+        });
         seen && (!row.hides || row.team.is_none() || row.detected_by(team, at, &self.true_viewers))
     }
 
@@ -713,11 +748,12 @@ impl SightScratch {
             let reach = i64::from(viewer.vision.raw).abs() + path;
             for index in self.spots.around(viewer.from, reach) {
                 let row = &mut self.rows[index as usize];
+                let (tier, perched) = (row.tier, row.perched);
                 let (Some(at), Some(seen)) = (row.at, row.seen.as_mut()) else {
                     continue;
                 };
                 if (seen.by(viewer.side) && seen.by(Team::Neutral))
-                    || !viewer.reaches_tier(at, row.tier, self.pits)
+                    || !viewer.reaches_row(at, tier, perched, self.pits)
                 {
                     continue;
                 }
@@ -810,7 +846,7 @@ impl SightScratch {
             reset_row(&mut fresh);
             if let (Some(at), Some(mut seen)) = (fresh.at, fresh.seen) {
                 for viewer in &self.viewers {
-                    if viewer.reaches_tier(at, fresh.tier, self.pits)
+                    if viewer.reaches_row(at, fresh.tier, fresh.perched, self.pits)
                         && (viewer.flying || block.clear(viewer.from, viewer.tier, at))
                     {
                         seen.add(viewer.side);
@@ -1137,7 +1173,7 @@ impl World {
                 continue;
             };
             if row.true_sight_immune
-                || !viewer.reaches_tier(row_at, row.tier, pits)
+                || !viewer.reaches_row(row_at, row.tier, row.perched, pits)
                 || !pass_block.clear(viewer.from, viewer.tier, row_at)
             {
                 continue;
@@ -1395,6 +1431,7 @@ impl World {
                         && judged.hides == stats.is_some_and(|stats| stats.hides)
                         && judged.true_sight_immune
                             == stats.is_some_and(|stats| stats.true_sight_immune)
+                        && judged.perched == stats.is_some_and(|stats| stats.tree_perched)
                         && judged.target_reveal
                             == stats.map_or(Visibility::NONE, |s| s.target_reveal)
                         && judged.target_detected
@@ -1449,6 +1486,7 @@ impl World {
             hides: stats.is_some_and(|stats| stats.hides),
             true_sight_immune: stats.is_some_and(|stats| stats.true_sight_immune),
             flying: stats.is_some_and(|stats| stats.flying_vision),
+            perched: stats.is_some_and(|stats| stats.tree_perched),
             tier: at.map_or(0, |at| self.ground.tier(at)),
             seen: None,
             grant: None,
@@ -1502,6 +1540,7 @@ impl World {
             seen: self.judge_row(&row),
             hides: row.hides,
             true_sight_immune: row.true_sight_immune,
+            perched: row.perched,
             target_reveal: row.target_reveal,
             target_detected: row.target_detected,
         });
