@@ -324,7 +324,6 @@ fn rubick_ability_draft_non_stolen_spell_omits_stolen_mana_reduction() {
 }
 
 #[test]
-#[ignore = "pv3 RED: kit.rs::read_hero_kit runs effective_targeting only on raw_visible and project_cast_ranges only on abilities, leaving UnitView::hidden_abilities with stale level-1 static range and un-updated alt-cast aim"]
 fn hidden_abilities_project_cast_ranges_and_alt_cast_targeting() {
     let mut demo = SyntheticDemo::new(HERO_KEZ, HERO_MORPHLING);
     // Radiant Kez in Katana stance carrying Aether Lens (+225 cast range) with hidden rank-4 Sai Talon Toss.
@@ -390,11 +389,16 @@ fn hidden_abilities_project_cast_ranges_and_alt_cast_targeting() {
         "sanity: alt-cast toggle state must be set on hidden Psionic Trap Spring"
     );
 
-    // Rank-4 Talon Toss base cast range is 950; with Aether Lens (+225), expected range is 1175.
+    // Rank-4 Talon Toss base cast range is 950 plus Aether Lens cast_range_bonus.
+    let aether_bonus = dotaoss_core::item_def(ItemId::AETHER_LENS)
+        .expect("Aether Lens def")
+        .carried
+        .cast_range_bonus;
+    let expected_talon_range = 950 + aether_bonus;
     assert_eq!(
         talon.range(),
-        Some(1175),
-        "hidden Talon Toss must run project_cast_ranges (950 rank-4 base + 225 Aether Lens = 1175)"
+        Some(expected_talon_range),
+        "hidden Talon Toss must run project_cast_ranges (950 rank-4 base + {aether_bonus} Aether Lens = {expected_talon_range})"
     );
     assert_eq!(
         spring_view.aim,

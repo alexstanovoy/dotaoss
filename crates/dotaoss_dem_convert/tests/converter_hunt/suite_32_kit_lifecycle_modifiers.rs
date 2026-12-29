@@ -433,7 +433,6 @@ fn used_item_keeps_half_sell_price_after_cooldown_expires() {
 /// `EffectId::BALL_LIGHTNING` for `BALL_LIGHTNING`. `kit.rs:1276` and `tick_passes.rs:2107` never
 /// consult active effects when computing `AbilityView::enabled`, leaving `enabled == Some(true)`.
 #[test]
-#[ignore = "pv3 RED: kit.rs and tick_passes.rs omit recast_blocking_effect and BALL_LIGHTNING checks when projecting AbilityView::enabled"]
 fn recast_blocking_effect_and_ball_lightning_disable_ability_enabled() {
     let run_scurry = |active: bool| -> Option<bool> {
         let mut demo = SyntheticDemo::new(HERO_HOODWINK, HERO_ANTIMAGE);
@@ -514,7 +513,6 @@ fn recast_blocking_effect_and_ball_lightning_disable_ability_enabled() {
 /// Bex issues `CAST_NO_TARGET`). `kit::read_hero_kit` leaves `BEX_SHRIEK.aim == Aim::Point`,
 /// causing `dotaoss_core::admission` to reject live `Target::None` casts as `WrongTargetKind`.
 #[test]
-#[ignore = "pv3 RED: kit::read_hero_kit keeps BEX_SHRIEK aim=Aim::Point during BEX_HOWLING_MASS instead of switching to Aim::Own"]
 fn bex_shriek_switches_aim_to_own_during_howling_mass() {
     let run = |howling: bool| -> Aim {
         let mut demo = SyntheticDemo::new(HERO_BEX, HERO_ANTIMAGE);

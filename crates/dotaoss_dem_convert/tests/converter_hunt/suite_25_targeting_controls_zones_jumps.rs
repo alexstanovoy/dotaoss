@@ -161,7 +161,6 @@ fn slardar_corrosive_haze_puddle_projects_corrosive_haze_and_haze_radius() {
 // ============================================================================
 
 #[test]
-#[ignore = "pv3 RED: project_cast_ranges omits !flags.is_illusion on Arcane Supremacy, inflating Rubick illusion spell cast ranges by +200"]
 fn rubick_illusion_does_not_inherit_arcane_supremacy_cast_range() {
     let mut demo = SyntheticDemo::new(HERO_RUBICK, HERO_LINA);
     let rubick_cls = demo.rad_hero.class_id;
@@ -230,7 +229,6 @@ fn rubick_illusion_does_not_inherit_arcane_supremacy_cast_range() {
 // ============================================================================
 
 #[test]
-#[ignore = "pv3 RED: project_cast_ranges omits Bane Enfeeble -30% cast-range reduction, leaving enfeebled hero AbilityView::range unreduced"]
 fn bane_enfeeble_reduces_target_ability_cast_range() {
     let run = |enfeebled: bool| {
         let mut demo = SyntheticDemo::new(HERO_LINA, HERO_BANE);

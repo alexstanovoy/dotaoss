@@ -4752,8 +4752,14 @@ impl Converter {
         let mut output = self.step_combat_and_objectives(&env, collected, built, vis, events);
         self.enrich_projected_modifiers(&env, &mut output.view);
         self.apply_hostile_dot_statuses(&mut output.view);
-        self.kit_history
-            .reconcile_unit_channels(env.clock.dotaoss_tick, &mut output.view);
+        self.kit_history.reconcile_tick_view(
+            &self.modifiers,
+            entities,
+            tables,
+            env.clock.dotaoss_tick,
+            env.clock.now_secs,
+            &mut output.view,
+        );
         self.name_idx_paths = env.name_idx_paths;
         self.known_inflictors = env.known_inflictors;
         output

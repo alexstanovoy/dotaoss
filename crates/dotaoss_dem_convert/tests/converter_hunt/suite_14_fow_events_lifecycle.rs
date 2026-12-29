@@ -364,7 +364,6 @@ fn illusion_death_in_combat_log_batch_does_not_steal_hero_kill_gold() {
 /// instead of `edda_value`, clamping Eldwurm's Edda rank-5 Arcane Supremacy cast range bonus to
 /// rank 4 (`+200`) instead of extrapolating to `+250`.
 #[test]
-#[ignore = "pv3 RED: project_cast_ranges clamps Edda rank-5 Arcane Supremacy bonus to +200 instead of +250"]
 fn eldwurms_edda_rank_five_arcane_supremacy_extrapolates_cast_range() {
     let mut demo = SyntheticDemo::new(HERO_RUBICK, HERO_ANTIMAGE);
     demo.give_rad_ability(40, "rubick_fade_bolt", 4);
@@ -389,6 +388,13 @@ fn eldwurms_edda_rank_five_arcane_supremacy_extrapolates_cast_range() {
         .expect("Fade Bolt must be present");
     assert_eq!(fade_bolt.level, Some(4));
 
+    let cr = &dotaoss_core::heroes::rubick::data::RUBICK_ARCANE_SUPREMACY_V.cast_range;
+    let edda_bonus = dotaoss_core::Dec::edda_at(cr.ranks(), 4, |r| cr.at(r)).trunc();
+    assert!(
+        edda_bonus > cr.at(3).int(),
+        "sanity: Edda rank-5 Arcane Supremacy bonus ({edda_bonus}) must exceed rank-4 ({})",
+        cr.at(3).int()
+    );
     let base_range = dotaoss_core::ability_cast_range(AbilityId::FADE_BOLT, 4);
     assert!(
         fade_bolt.range().unwrap_or(0) > base_range,
@@ -396,8 +402,8 @@ fn eldwurms_edda_rank_five_arcane_supremacy_extrapolates_cast_range() {
     );
     assert_eq!(
         fade_bolt.range(),
-        Some(base_range + 250),
-        "rank-5 Eldwurm's Edda Arcane Supremacy must extrapolate +250 cast range (base {base_range})"
+        Some(base_range + edda_bonus),
+        "rank-5 Eldwurm's Edda Arcane Supremacy must extrapolate +{edda_bonus} cast range (base {base_range})"
     );
 }
 

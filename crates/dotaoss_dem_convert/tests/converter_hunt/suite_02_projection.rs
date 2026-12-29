@@ -14,7 +14,6 @@ fn unit_by_index(replay: &DecodedDemo, snap_idx: usize, ent_idx: u32) -> &dotaos
 }
 
 #[test]
-#[ignore = "pv3 RED: project_cast_ranges omits Morphling Ebb and Flow strength cast range bonus"]
 fn morphling_ebb_and_flow_strength_adds_cast_range_bonus_to_abilities() {
     let run = |strength: f32| {
         let mut demo = SyntheticDemo::new(HERO_MORPHLING, HERO_LINA);
@@ -44,7 +43,6 @@ fn morphling_ebb_and_flow_strength_adds_cast_range_bonus_to_abilities() {
 }
 
 #[test]
-#[ignore = "pv3 RED: project_cast_ranges omits Helm of the Hivemind per-stack Stat::CastRangeBonus"]
 fn helm_of_the_hivemind_stacks_add_cast_range_bonus_to_abilities() {
     let run = |stacks: i32| {
         let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
@@ -81,6 +79,48 @@ fn helm_of_the_hivemind_stacks_add_cast_range_bonus_to_abilities() {
         160,
         "2 stacks of modifier_item_helm_of_the_hivemind must add +160 cast range beyond base \
          artifact range; base={base_helm_range}, two_stacks={two_stack_range}"
+    );
+}
+
+#[test]
+fn helm_of_the_hivemind_stacks_scale_with_dormant_curio_potency() {
+    let run = |stacks: i32| {
+        let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
+        demo.give_rad_ability(50, "lina_dragon_slave", 4);
+        let helm = demo.give_rad_item(60, 16, "item_helm_of_the_hivemind");
+        // Dormant Curio signals 130% neutral artifact potency via m_iLevel > 1.
+        demo.items.last_mut().unwrap().level = 2;
+
+        if stacks > 0 {
+            let rad_h = Handle::new(10, 1).raw();
+            let helm_mod = demo.add_modifier_name("modifier_item_helm_of_the_hivemind");
+            for i in 0..stacks {
+                let mut m = ModSpec::new(rad_h, i, helm_mod);
+                m.caster_handle = Some(rad_h);
+                m.ability_handle = Some(helm);
+                m.duration = -1.0;
+                demo.modifiers.push(m);
+            }
+        }
+
+        let replay = convert_and_validate(demo.build());
+        let unit = unit_by_index(&replay, 0, 10);
+        unit.abilities
+            .iter()
+            .find(|a| a.id == AbilityId::DRAGON_SLAVE)
+            .expect("Dragon Slave slot")
+            .range()
+            .expect("Dragon Slave range")
+    };
+
+    let base_helm_range = run(0);
+    let two_stack_range = run(2);
+    // At 130% Dormant Curio potency, each +80 stack scales to +104 (+208 for 2 stacks).
+    assert_eq!(
+        two_stack_range - base_helm_range,
+        208,
+        "2 stacks of Dormant Curio-boosted Helm of the Hivemind must add +208 cast range; \
+         base={base_helm_range}, two_stacks={two_stack_range}"
     );
 }
 
@@ -154,7 +194,6 @@ fn clockwerk_power_cog_reports_deny_only_for_its_owner() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Bristleback Scepter activation mana cost is missing when wire m_iManaCost is 0"]
 fn bristleback_scepter_activation_mana_cost_is_projected_when_wire_reports_zero() {
     let mut demo = SyntheticDemo::new(HERO_BRISTLEBACK, HERO_LINA);
     let bb_name = demo.add_entity_name("bristleback_bristleback");
@@ -187,7 +226,6 @@ fn bristleback_scepter_activation_mana_cost_is_projected_when_wire_reports_zero(
 }
 
 #[test]
-#[ignore = "pv3 RED: Visage STONE_FORM_SELF_CAST alt-cast does not switch aim to Aim::Point"]
 fn visage_stone_form_self_cast_alt_cast_switches_aim_to_point() {
     let mut demo = SyntheticDemo::new(HERO_VISAGE, HERO_LINA);
     let sf_name = demo.add_entity_name("visage_stone_form_self_cast");

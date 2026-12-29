@@ -328,7 +328,6 @@ fn ability_draft_meta_records_base_ability_not_end_sub_ability() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: project_cast_ranges omits Ability Draft AD_POOF_RANGE override for POOF"]
 fn ability_draft_poof_uses_drafted_cast_range_override() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_MEEPO);
     demo.game_mode = ABILITY_DRAFT_MODE;

@@ -6,8 +6,8 @@
 use crate::support::{
     AbilitySpec, CLS_CREEP_LANE, CLS_TOWER, DeltaEnt, ExtraTick, GroundItemSpec,
     HERO_ANCIENT_APPARITION, HERO_ANTIMAGE, HERO_BRISTLEBACK, HERO_DRAGON_KNIGHT,
-    HERO_LIFE_STEALER, HERO_MUERTA, HERO_OBSIDIAN_DESTROYER, HERO_TIDEHUNTER, HERO_VISAGE,
-    ItemSpec, ModSpec, NpcSpec, S2_ATTACK_IMMUNE, SyntheticDemo, TEAM_RADIANT, Val,
+    HERO_LIFE_STEALER, HERO_MORPHLING, HERO_MUERTA, HERO_OBSIDIAN_DESTROYER, HERO_TIDEHUNTER,
+    HERO_VISAGE, ItemSpec, ModSpec, NpcSpec, S2_ATTACK_IMMUNE, SyntheticDemo, TEAM_RADIANT, Val,
     convert_and_validate,
 };
 use dotadem::Handle;
@@ -236,7 +236,6 @@ fn empty_chargeable_ground_item_preserves_zero_charges() {
 /// DC-054: Dragon Knight's Elder Dragon Form adds `bonus_ability_cast_range` (`+350`) to
 /// non-attack abilities (such as Dragon Tail `150 -> 500` and Breathe Fire `1000 -> 1350`).
 #[test]
-#[ignore = "pv3 RED: Dragon Knight Elder Dragon Form bonus_ability_cast_range (+350) omitted from AbilityView.range"]
 fn dragon_knight_elder_dragon_form_extends_ability_cast_range() {
     let mut demo = SyntheticDemo::new(HERO_DRAGON_KNIGHT, HERO_ANTIMAGE);
     let rad_h = Handle::new(demo.rad_hero.idx, 1).raw();
@@ -265,43 +264,59 @@ fn dragon_knight_elder_dragon_form_extends_ability_cast_range() {
     );
 }
 
-/// DC-055: Aghanim's Scepter grants `scepter_ability_levels` (`+1` level and `+1` max_level) on
-/// Dragon Knight's Elder Dragon Form (`3/3 -> 4/4`), Brewmaster's Primal Split, and Invoker orbs.
+/// DC-055: Aghanim's Scepter raises `max_level` on Dragon Knight's Elder Dragon Form and
+/// Brewmaster's Primal Split (`base_max + 1 = 4`) while keeping Source 2's reported `m_iLevel`
+/// (which already includes the Scepter +1 rank) without double-counting, and computes `learnable`
+/// from `paid_level = level - scepter_bonus` so rank 2 paid (server level 3) stays learnable at
+/// hero level 18.
 #[test]
-#[ignore = "pv3 RED: Scepter scepter_ability_levels (+1 level and max_level) omitted on Elder Dragon Form"]
 fn dragon_knight_scepter_raises_elder_dragon_form_level_and_max_level() {
-    let mut demo = SyntheticDemo::new(HERO_DRAGON_KNIGHT, HERO_ANTIMAGE);
-    demo.rad_hero.level = 18;
-    let rad_h = Handle::new(demo.rad_hero.idx, 1).raw();
-    demo.give_rad_ability(30, "dragon_knight_elder_dragon_form", 3);
-    let scep_item = demo.give_rad_item(40, 0, "item_ultimate_scepter");
-    let scep_cls = demo.add_modifier_name("modifier_item_ultimate_scepter");
-    let mut m = ModSpec::new(rad_h, 0, scep_cls);
-    m.caster_handle = Some(rad_h);
-    m.ability_handle = Some(scep_item);
-    m.duration = -1.0;
-    demo.modifiers.push(m);
+    let run = |server_level: i32, with_scepter: bool| {
+        let mut demo = SyntheticDemo::new(HERO_DRAGON_KNIGHT, HERO_ANTIMAGE);
+        demo.rad_hero.level = 18;
+        demo.rad_hero.ability_points = 1;
+        let rad_h = Handle::new(demo.rad_hero.idx, 1).raw();
+        demo.give_rad_ability(30, "dragon_knight_elder_dragon_form", server_level);
+        if with_scepter {
+            let scep_item = demo.give_rad_item(40, 0, "item_ultimate_scepter");
+            let scep_cls = demo.add_modifier_name("modifier_item_ultimate_scepter");
+            let mut m = ModSpec::new(rad_h, 0, scep_cls);
+            m.caster_handle = Some(rad_h);
+            m.ability_handle = Some(scep_item);
+            m.duration = -1.0;
+            demo.modifiers.push(m);
+        }
 
-    let decoded = convert_and_validate(demo.build());
-    let dk = find_hero(&decoded.snapshots[0], Team::Radiant);
-    let edf = dk
-        .abilities
-        .iter()
-        .find(|a| a.id == AbilityId::ELDER_DRAGON_FORM)
-        .expect("elder dragon form present");
+        let decoded = convert_and_validate(demo.build());
+        let dk = find_hero(&decoded.snapshots[0], Team::Radiant);
+        let edf = dk
+            .abilities
+            .iter()
+            .find(|a| a.id == AbilityId::ELDER_DRAGON_FORM)
+            .expect("elder dragon form present");
+        (edf.level, edf.max_level, edf.learnable())
+    };
+
+    // Without Scepter: rank 3 of 3 is maxed (not learnable).
+    assert_eq!(run(3, false), (Some(3), 3, Some(false)));
+    // With Scepter and 3 paid ranks (server reports m_iLevel = 4): 4/4, not learnable.
     assert_eq!(
-        (edf.level, edf.max_level),
-        (Some(4), 4),
-        "Scepter should raise Elder Dragon Form from (3, 3) to (4, 4), got ({:?}, {})",
-        edf.level,
-        edf.max_level
+        run(4, true),
+        (Some(4), 4, Some(false)),
+        "Scepter with server level 4 (3 paid + 1 Scepter) must report (4, 4, learnable=false)"
+    );
+    // With Scepter and 2 paid ranks (server reports m_iLevel = 3): 3/4 (not double-counted to 4/4!)
+    // and still learnable at hero level 18.
+    assert_eq!(
+        run(3, true),
+        (Some(3), 4, Some(true)),
+        "Scepter with server level 3 (2 paid + 1 Scepter) must report (3, 4, learnable=true) without double-counting"
     );
 }
 
 /// DC-056: Outworld Destroyer's Arcane Orb cast range tracks the hero's live `attack_range`
 /// (including Dragon Lance `+140` attack range), not static base `450`.
 #[test]
-#[ignore = "pv3 RED: Outworld Destroyer Arcane Orb cast range ignores hero attack_range bonuses"]
 fn outworld_destroyer_arcane_orb_range_tracks_attack_range() {
     let mut demo = SyntheticDemo::new(HERO_OBSIDIAN_DESTROYER, HERO_ANTIMAGE);
     demo.rad_hero.attack_range = Some(450);
@@ -322,6 +337,75 @@ fn outworld_destroyer_arcane_orb_range_tracks_attack_range() {
         "Arcane Orb range should match OD's attack_range ({expected} with Dragon Lance), got {:?}",
         orb.range()
     );
+}
+
+#[test]
+fn dead_hero_kit_preserves_dynamic_attack_and_ebb_and_flow_cast_ranges() {
+    // 1. Dead Outworld Destroyer with Dragon Lance retains dynamic Arcane Orb range.
+    {
+        let mut demo = SyntheticDemo::new(HERO_OBSIDIAN_DESTROYER, HERO_ANTIMAGE);
+        demo.rad_hero.attack_range = Some(450);
+        demo.give_rad_ability(30, "obsidian_destroyer_arcane_orb", 4);
+        demo.give_rad_item(40, 0, "item_dragon_lance");
+        demo.extra_ticks.push(ExtraTick {
+            server_tick: 3030,
+            ops: vec![DeltaEnt::Update(
+                demo.rad_hero.idx,
+                vec![(&[5], Val::I32(2)), (&[6], Val::I32(0))],
+            )],
+            msgs: vec![],
+        });
+        let decoded = convert_and_validate(demo.build());
+        let alive_range = find_hero(&decoded.snapshots[0], Team::Radiant)
+            .abilities
+            .iter()
+            .find(|a| a.id == AbilityId::ARCANE_ORB)
+            .and_then(|a| a.range());
+        let dead_range = decoded.snapshots[1]
+            .players
+            .iter()
+            .find(|p| p.slot == dotaoss_proto::SlotId::of::<0>())
+            .and_then(|p| p.kit())
+            .and_then(|kit| kit.abilities.iter().find(|a| a.id == AbilityId::ARCANE_ORB))
+            .and_then(|a| a.range());
+        assert_eq!(
+            dead_range, alive_range,
+            "dead OD PlayerView::kit Arcane Orb range must match living range ({alive_range:?}), got {dead_range:?}"
+        );
+    }
+
+    // 2. Dead Morphling retains Ebb and Flow strength cast-range bonus on Waveform.
+    {
+        let mut demo = SyntheticDemo::new(HERO_MORPHLING, HERO_ANTIMAGE);
+        demo.rad_hero.strength = 100.0;
+        demo.give_rad_ability(30, "morphling_waveform", 4);
+        demo.give_rad_ability(31, "morphling_ebb_and_flow", 1);
+        demo.extra_ticks.push(ExtraTick {
+            server_tick: 3030,
+            ops: vec![DeltaEnt::Update(
+                demo.rad_hero.idx,
+                vec![(&[5], Val::I32(2)), (&[6], Val::I32(0))],
+            )],
+            msgs: vec![],
+        });
+        let decoded = convert_and_validate(demo.build());
+        let alive_range = find_hero(&decoded.snapshots[0], Team::Radiant)
+            .abilities
+            .iter()
+            .find(|a| a.id == AbilityId::WAVEFORM)
+            .and_then(|a| a.range());
+        let dead_range = decoded.snapshots[1]
+            .players
+            .iter()
+            .find(|p| p.slot == dotaoss_proto::SlotId::of::<0>())
+            .and_then(|p| p.kit())
+            .and_then(|kit| kit.abilities.iter().find(|a| a.id == AbilityId::WAVEFORM))
+            .and_then(|a| a.range());
+        assert_eq!(
+            dead_range, alive_range,
+            "dead Morphling PlayerView::kit Waveform range must retain Ebb and Flow bonus ({alive_range:?}), got {dead_range:?}"
+        );
+    }
 }
 
 /// DC-057: `opposing_ability_bar` omits `BarRule::WhileCompanionReady` sub-abilities (such as

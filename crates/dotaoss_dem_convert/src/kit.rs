@@ -12,10 +12,10 @@ use dotaoss_proto::limits::{
 };
 use dotaoss_proto::{
     AbilityId, AbilityView, ActionPhase, Attribute, BackpackView, Beat, CooldownView, Disassembly,
-    DispenserView, HeroId, HeroUpgrades, Inflictor, ItemId, ItemSlot, ItemView,
+    DispenserView, EffectId, HeroId, HeroUpgrades, Inflictor, ItemId, ItemSlot, ItemView,
     NeutralEnchantmentView, NeutralEquipmentView, OwnAbilityView, OwnItemView, OwnNeutralView,
     RuneKind, SlotId, StatusFlags, TalentSlot, TalentView, Talents, Tick, Ticks, UnitActionView,
-    UnitKind, WorldView,
+    UnitKind, UnitView, WorldView,
 };
 use rustc_hash::FxHashMap;
 
@@ -29,7 +29,7 @@ use crate::fields::{
     entity_name, entity_name_in, paths, read_bool, read_f32, read_i32, read_player_id, read_u32,
     secs_to_ticks, ticks_since,
 };
-use crate::modifiers::UnitModifierFlags;
+use crate::modifiers::{ModifierTracker, UnitModifierFlags};
 
 /// Cached field paths for an item entity class (`CDOTA_Item_*`).
 #[derive(Clone, Copy, Debug, Default)]
@@ -256,6 +256,9 @@ pub(crate) struct KitFieldCache {
     abilities: FxHashMap<u32, AbilityPaths>,
     ability_levels: RefCell<FxHashMap<u32, Option<FieldPath>>>,
     reincarnating: RefCell<FxHashMap<u32, Option<FieldPath>>>,
+    strength_total: RefCell<FxHashMap<u32, Option<FieldPath>>>,
+    agility_total: RefCell<FxHashMap<u32, Option<FieldPath>>>,
+    attack_range: RefCell<FxHashMap<u32, Option<FieldPath>>>,
 }
 
 impl KitFieldCache {
@@ -289,6 +292,33 @@ impl KitFieldCache {
             .entry(class)
             .or_insert_with(|| entities.path(class, "m_bReincarnating").ok());
         read_bool(hero, path.as_ref())
+    }
+
+    fn hero_strength_total(&self, entities: &Entities, hero: &Entity) -> Option<f32> {
+        let class = hero.class_id();
+        let mut paths_by_class = self.strength_total.borrow_mut();
+        let path = paths_by_class
+            .entry(class)
+            .or_insert_with(|| entities.path(class, "m_flStrengthTotal").ok());
+        read_f32(hero, path.as_ref())
+    }
+
+    fn hero_agility_total(&self, entities: &Entities, hero: &Entity) -> Option<f32> {
+        let class = hero.class_id();
+        let mut paths_by_class = self.agility_total.borrow_mut();
+        let path = paths_by_class
+            .entry(class)
+            .or_insert_with(|| entities.path(class, "m_flAgilityTotal").ok());
+        read_f32(hero, path.as_ref())
+    }
+
+    fn hero_attack_range(&self, entities: &Entities, hero: &Entity) -> Option<i32> {
+        let class = hero.class_id();
+        let mut paths_by_class = self.attack_range.borrow_mut();
+        let path = paths_by_class
+            .entry(class)
+            .or_insert_with(|| entities.path(class, "m_iAttackRange").ok());
+        read_i32(hero, path.as_ref())
     }
 }
 
@@ -485,6 +515,22 @@ pub(crate) struct KitHistory {
     courier_channels: FxHashMap<u32, ChannelInProgress>,
     /// Current-tick controllable-unit item channels (unit entity index -> slot/item/elapsed).
     unit_item_channels: FxHashMap<u32, (ItemSlot, ItemId, u32)>,
+    /// Current-tick boosted neutral artifact potency (entity index -> potency pct, only when != 100).
+    artifact_potency: FxHashMap<u32, i32>,
+    /// Current-tick fallen hero range metadata keyed by seat slot for `PlayerView::kit` parity.
+    dead_heroes: FxHashMap<SlotId, DeadHeroRangeState>,
+}
+
+/// Range metadata recorded while reading a dead hero's kit so `PlayerView::kit` gets the same
+/// cast-range reconciliations as living hero units.
+#[derive(Clone, Copy, Debug)]
+struct DeadHeroRangeState {
+    entity_idx: u32,
+    hero_id: HeroId,
+    broken: bool,
+    strength: i32,
+    attack_range: i32,
+    has_ebb_and_flow: bool,
 }
 
 /// Persistent per-item-entity refund-end and body-fall state.
@@ -527,9 +573,119 @@ impl KitHistory {
     pub(crate) fn begin_tick(&mut self) {
         self.courier_channels.clear();
         self.unit_item_channels.clear();
+        self.artifact_potency.clear();
+        self.dead_heroes.clear();
     }
 
-    pub(crate) fn reconcile_unit_channels(&self, dotaoss_tick: u32, view: &mut WorldView) {
+    pub(crate) fn reconcile_tick_view(
+        &self,
+        modifiers: &ModifierTracker,
+        entities: &Entities,
+        tables: &StringTables,
+        dotaoss_tick: u32,
+        now_secs: f32,
+        view: &mut WorldView,
+    ) {
+        self.reconcile_unit_channels(dotaoss_tick, view);
+        reconcile_visage_familiar_recall_cooldowns(view);
+        for unit in &mut view.units {
+            if unit.kind == UnitKind::Courier
+                || (unit.abilities.is_empty() && unit.hidden_abilities().is_empty())
+            {
+                continue;
+            }
+            let ent = entities.get(unit.id.index());
+            let potency = self
+                .artifact_potency
+                .get(&unit.id.index())
+                .copied()
+                .unwrap_or(100);
+            reconcile_unit_abilities(
+                unit,
+                ent,
+                potency,
+                self.drafted,
+                modifiers,
+                tables,
+                now_secs,
+            );
+        }
+        if !self.dead_heroes.is_empty() {
+            self.reconcile_dead_hero_kits(modifiers, entities, tables, now_secs, view);
+        }
+    }
+
+    fn reconcile_dead_hero_kits(
+        &self,
+        modifiers: &ModifierTracker,
+        entities: &Entities,
+        tables: &StringTables,
+        now_secs: f32,
+        view: &mut WorldView,
+    ) {
+        for player in &mut view.players {
+            let Some(meta) = self.dead_heroes.get(&player.slot).copied() else {
+                continue;
+            };
+            let Some(kit) = player.own.as_mut().and_then(|own| own.kit.as_mut()) else {
+                continue;
+            };
+            if kit.abilities.is_empty() {
+                continue;
+            }
+            let ent = entities.get(meta.entity_idx);
+            let potency = self
+                .artifact_potency
+                .get(&meta.entity_idx)
+                .copied()
+                .unwrap_or(100);
+            let ebb_bonus = if !meta.broken && meta.has_ebb_and_flow {
+                ebb_and_flow_cast_range_bonus(meta.strength)
+            } else {
+                0
+            };
+            let has_hivemind = kit
+                .neutral
+                .is_some_and(|n| n.artifact == Some(dotaoss_core::HELM_OF_THE_HIVEMIND));
+            let hivemind_bonus = if has_hivemind {
+                hivemind_cast_range_bonus(ent, potency, modifiers, tables, now_secs)
+            } else {
+                0
+            };
+            let edf_bonus = if (meta.hero_id == HeroId::DRAGON_KNIGHT
+                || kit
+                    .abilities
+                    .iter()
+                    .any(|a| a.id == AbilityId::ELDER_DRAGON_FORM))
+                && ent.is_some_and(|e| {
+                    modifiers.for_entity(e.index(), e.handle().raw()).any(|m| {
+                        m.holds(now_secs)
+                            && modifiers.modifier_name(m, tables)
+                                == Some("modifier_dragon_knight_dragon_form")
+                    })
+                }) {
+                dotaoss_core::heroes::dragon_knight::data::DRAGON_KNIGHT_ELDER_DRAGON_FORM_V
+                    .bonus_ability_cast_range
+                    .first()
+                    .int()
+            } else {
+                0
+            };
+            let range_adj = UnitCastRangeAdjustments {
+                flat_bonus: ebb_bonus + hivemind_bonus + edf_bonus,
+                enfeeble_cut_pct: 0,
+                warp_cut_pct: 0,
+            };
+            apply_ability_range_adjustments(
+                &mut kit.abilities,
+                meta.attack_range,
+                self.drafted,
+                range_adj,
+            );
+        }
+    }
+
+    fn reconcile_unit_channels(&self, dotaoss_tick: u32, view: &mut WorldView) {
         if self.courier_channels.is_empty() && self.unit_item_channels.is_empty() {
             return;
         }
@@ -1466,17 +1622,24 @@ pub(crate) fn read_hero_kit(
         let max_level_override = read_i32(ab_ent, ab_paths.max_level_override.as_ref())
             .filter(|&v| v > 0 && v <= i32::from(u8::MAX))
             .map(|v| v as u8);
-        let max_level = if edda_boosted {
+        let learn_max_level = if edda_boosted {
             base_max.saturating_add(1)
         } else if let Some(ov) = max_level_override {
             ov.max(base_max)
         } else {
             base_max
-        }
-        .max(level);
+        };
+        // Source 2 already includes Scepter's +1 bonus level in `m_iLevel` (e.g. Primal Split and
+        // Elder Dragon Form), so keep `level` as reported, raise only `max_level`, and evaluate
+        // learnability against `paid_level = level - scepter_levels`.
+        let scepter_levels = scepter_ability_bonus_levels(ab_id, mod_flags.scepter_active);
+        let paid_level = level.saturating_sub(scepter_levels);
+        let max_level = learn_max_level
+            .max(base_max.saturating_add(scepter_levels))
+            .max(level);
         let cooldown = ab_paths.cooldown.as_ref();
         let cooldown_left = history.ticks_left(ab_ent, Counted::Cooldown, cooldown, now_secs);
-        let mut mana_cost = read_i32(ab_ent, ab_paths.mana_cost.as_ref()).unwrap_or_else(|| {
+        let raw_mana_cost = read_i32(ab_ent, ab_paths.mana_cost.as_ref()).unwrap_or_else(|| {
             ab_def
                 .and_then(|d| {
                     let idx = usize::from(level.saturating_sub(1));
@@ -1491,14 +1654,13 @@ pub(crate) fn read_hero_kit(
         };
         let aim = dotaoss_core::ability_aim(ab_id, upgrades);
         let passive = dotaoss_core::ability_passive(ab_id, upgrades);
-        if ab_id == AbilityId::GRAVEKEEPERS_CLOAK && mod_flags.upgrades.shard && mana_cost == 0 {
-            mana_cost = 125;
-        }
+        let mana_cost = upgrade_activation_mana_cost(ab_id, level, upgrades, raw_mana_cost);
         let autocast_on = read_bool(ab_ent, ab_paths.autocast_state.as_ref()).unwrap_or(false);
-        ability_autocast.insert(ab_id, autocast_on);
+        let altcast_on = read_bool(ab_ent, ab_paths.altcast_state.as_ref()).unwrap_or(false);
+        ability_autocast.insert(ab_id, autocast_on || altcast_on);
         let on = read_bool(ab_ent, ab_paths.toggle_state.as_ref()).unwrap_or(false)
             || autocast_on
-            || read_bool(ab_ent, ab_paths.altcast_state.as_ref()).unwrap_or(false)
+            || altcast_on
             || runs_by_its_modifier(ab_id, mod_flags);
         let s2_activated = read_bool(ab_ent, ab_paths.activated.as_ref()).unwrap_or(true);
         let enabled = level > 0
@@ -1514,8 +1676,8 @@ pub(crate) fn read_hero_kit(
             history.ticks_left(ab_ent, Counted::ChargeRestore, restore, now_secs);
         let learnable = compute_ability_learnable(
             ab_id,
-            level,
-            max_level,
+            paid_level,
+            learn_max_level,
             hero_level,
             ability_points,
             can_learn_directly,
@@ -1601,18 +1763,37 @@ pub(crate) fn read_hero_kit(
         }
     }
 
-    // How a spell is aimed may hang on a talent, and Dota lists the talents last.
+    // Naga Siren's Ensnare reflects paired Reel In alt-cast / auto-cast state (`ensnare_reel_in_slot`).
+    if ability_autocast
+        .get(&AbilityId::REEL_IN_AD)
+        .copied()
+        .unwrap_or(false)
+    {
+        for (_, _, ab) in &mut raw_visible {
+            if ab.id == AbilityId::ENSNARE {
+                ab.on = true;
+            }
+        }
+        for ab in &mut held {
+            if ab.id == AbilityId::ENSNARE {
+                ab.on = true;
+            }
+        }
+    }
+
+    // How a spell is aimed may hang on a talent or alt-cast toggle, for both bar and hidden abilities.
     let aimed_by = HeroUpgrades {
         scepter_blessing: mod_flags.scepter_active,
         ..mod_flags.upgrades
     };
     for (_, _, ability) in &mut raw_visible {
-        if let Some(def) = dotaoss_core::ability_def(ability.id) {
-            ability.aim = dotaoss_core::effective_targeting(def, aimed_by, ability.on, |key| {
-                dotaoss_core::has_talent_key_of(hero_id, learned_talents, key)
-            })
-            .aim;
-        }
+        update_ability_targeting(ability, hero_id, aimed_by, learned_talents);
+    }
+    for ability in &mut held {
+        update_ability_targeting(ability, hero_id, aimed_by, learned_talents);
+    }
+    for (_, _, ability, _) in &mut hidden_sub_entities {
+        update_ability_targeting(ability, hero_id, aimed_by, learned_talents);
     }
 
     let primal_spring_channeling = active_channel
@@ -1658,7 +1839,6 @@ pub(crate) fn read_hero_kit(
         &replicated_entities,
         &stolen_entities,
     );
-    let _ = ability_autocast;
 
     // Read item slots 0..18:
     //   0..6   -> active inventory (6)
@@ -1824,6 +2004,11 @@ pub(crate) fn read_hero_kit(
             HERO_ITEM_SLOTS..15 => stash[slot_idx - HERO_ITEM_SLOTS] = Some(view),
             15 => town_portal = Some(view),
             16 => {
+                if !mod_flags.is_illusion && view.level > 1 {
+                    history
+                        .artifact_potency
+                        .insert(hero_entity.index(), crate::derived_stats::curio_potency());
+                }
                 artifact = Some(neutral_artifact_in(
                     view,
                     item_ent,
@@ -1853,22 +2038,67 @@ pub(crate) fn read_hero_kit(
         ..artifact
     });
 
-    let cast_range_bonus = carried_stats(
-        &items,
-        neutral,
-        false,
-        mod_flags.is_illusion,
-        mod_flags.bauble_rank,
-    )
-    .0
-    .cast_range_bonus;
+    let potency = history
+        .artifact_potency
+        .get(&hero_entity.index())
+        .copied()
+        .unwrap_or(100);
+    let cast_range_bonus = if is_alive {
+        // Living heroes receive Dormant Curio potency and foreign-item cast-range reconciliation
+        // relative to baseline `carried_stats` in Pass 3.
+        carried_stats(
+            &items,
+            neutral,
+            false,
+            mod_flags.is_illusion,
+            mod_flags.bauble_rank,
+        )
+        .0
+        .cast_range_bonus
+    } else {
+        let carried = crate::derived_stats::carried_stats_for_holder(
+            &items,
+            neutral,
+            false,
+            mod_flags.is_illusion,
+            mod_flags.bauble_rank,
+            Some(slot),
+            None,
+            &[None; dotaoss_proto::MAX_SEATS],
+            potency,
+        )
+        .0;
+        if can_learn_directly {
+            let state = dead_hero_range_state(
+                hero_entity,
+                hero_id,
+                mod_flags.passives_disabled,
+                &held,
+                talent_keys,
+                learned_talents,
+                carried.melee_range,
+                carried.ranged_range,
+                entities,
+                cache,
+            );
+            history.dead_heroes.insert(slot, state);
+        }
+        carried.cast_range_bonus
+    };
+    // The book of the live server has an entry for either the ability or its action.
+    held.retain(|ability| {
+        !ability_bar::relabels(ability.id) || abilities.iter().any(|it| it.id == ability.id)
+    });
+    let mut hidden_abilities = held_off_the_bar(&held, &abilities);
     project_cast_ranges(
         &mut abilities,
+        &mut hidden_abilities,
         talent_keys,
         learned_talents,
         hero_level,
         mod_flags,
         cast_range_bonus,
+        history.drafted,
     );
 
     let (may_learn, may_learn_attr) = compute_talent_eligibility(
@@ -1889,13 +2119,7 @@ pub(crate) fn read_hero_kit(
     };
 
     HeroKitSnapshot {
-        hidden_abilities: {
-            // The book of the live server has an entry for either the ability or its action.
-            held.retain(|ability| {
-                !ability_bar::relabels(ability.id) || abilities.iter().any(|it| it.id == ability.id)
-            });
-            held_off_the_bar(&held, &abilities)
-        },
+        hidden_abilities,
         abilities,
         items,
         stash,
@@ -2364,7 +2588,14 @@ pub(crate) fn read_controllable_unit_kit(
             match slot {
                 0..HERO_ITEM_SLOTS => items[slot] = Some(view),
                 15 => town_portal = Some(view),
-                16 => artifact = Some(neutral_artifact_in(view, entity, paths, entity_names)),
+                16 => {
+                    if view.level > 1 {
+                        history
+                            .artifact_potency
+                            .insert(unit_entity.index(), crate::derived_stats::curio_potency());
+                    }
+                    artifact = Some(neutral_artifact_in(view, entity, paths, entity_names));
+                }
                 17 => {
                     enchantment = Some(NeutralEnchantmentView {
                         item: view.id,
@@ -2383,17 +2614,20 @@ pub(crate) fn read_controllable_unit_kit(
     let cast_range_bonus = carried_stats(&items, neutral, false, false, 0)
         .0
         .cast_range_bonus;
+    let mut hidden_abilities = held_off_the_bar(&held, &abilities);
     project_cast_ranges(
         &mut abilities,
+        &mut hidden_abilities,
         None,
         Talents::default(),
         1,
         UnitModifierFlags::default(),
         cast_range_bonus,
+        history.drafted,
     );
 
     UnitKitSnapshot {
-        hidden_abilities: held_off_the_bar(&held, &abilities),
+        hidden_abilities,
         abilities,
         items,
         town_portal,
@@ -2410,13 +2644,19 @@ pub(crate) fn read_controllable_unit_kit(
     }
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "projects both visible and hidden ability cast ranges with talent, upgrade, and mode context"
+)]
 fn project_cast_ranges(
     abilities: &mut [AbilityView],
+    hidden_abilities: &mut [AbilityView],
     talent_keys: Option<&[&str; 8]>,
     talents: Talents,
     hero_level: u8,
     flags: UnitModifierFlags,
     item_bonus: i32,
+    drafted: bool,
 ) {
     let learned = |key: &str| {
         talent_keys.is_some_and(|keys| {
@@ -2438,46 +2678,638 @@ fn project_cast_ranges(
             _ => None,
         })
         .sum::<i32>();
-    let arcane_supremacy = abilities
-        .iter()
-        .find(|ability| ability.id == AbilityId::ARCANE_SUPREMACY)
-        .and_then(|ability| ability.level)
-        .filter(|&level| level > 0 && !flags.passives_disabled)
-        .map_or(0, |level| {
-            dotaoss_core::heroes::rubick::data::RUBICK_ARCANE_SUPREMACY_V
-                .cast_range
-                .at(usize::from(level - 1))
-                .int()
-        });
+    let arcane_supremacy = (!flags.is_illusion && !flags.passives_disabled)
+        .then(|| {
+            abilities
+                .iter()
+                .chain(hidden_abilities.iter())
+                .find(|ability| ability.id == AbilityId::ARCANE_SUPREMACY)
+                .and_then(|ability| ability.level)
+                .filter(|&level| level > 0)
+                .map(|level| {
+                    let cr =
+                        &dotaoss_core::heroes::rubick::data::RUBICK_ARCANE_SUPREMACY_V.cast_range;
+                    dotaoss_core::Dec::edda_at(cr.ranks(), usize::from(level - 1), |r| cr.at(r))
+                        .trunc()
+                })
+        })
+        .flatten()
+        .unwrap_or(0);
     let bonus = item_bonus + talent_bonus + arcane_supremacy;
     let upgrades = HeroUpgrades {
         scepter_blessing: flags.scepter_active,
         ..flags.upgrades
     };
-    for ability in abilities {
+    for ability in abilities.iter_mut().chain(hidden_abilities.iter_mut()) {
+        if drafted && ability.id == AbilityId::POOF {
+            ability.set_range(Some(dotaoss_core::AD_POOF_RANGE));
+            continue;
+        }
         let Some(def) = dotaoss_core::ability_def(ability.id) else {
             continue;
         };
         let level = ability.level.unwrap_or(1).max(1);
         let rank = usize::from(level - 1);
-        let base = match def.cast_range {
-            dotaoss_core::CastRange::Base => {
-                dotaoss_core::ability_range_for(ability.id, upgrades, false)
-            }
-            dotaoss_core::CastRange::Value(value) => {
-                let at_rank = |rank| {
-                    value.held_at_hero_level(rank, hero_level, |grant| match grant {
-                        dotaoss_core::BonusRef::Talent { key, .. } => learned(key),
-                        dotaoss_core::BonusRef::Scepter => upgrades.scepter_blessing,
-                        dotaoss_core::BonusRef::Shard => upgrades.shard,
-                        _ => false,
-                    })
-                };
-                dotaoss_core::Dec::edda_at(value.ranks(), rank, at_rank).trunc()
-            }
-            _ => dotaoss_core::ability_cast_range(ability.id, level),
+        let base = base_ability_cast_range(ability.id, def, rank, hero_level, upgrades, &learned);
+        let is_attack = dotaoss_core::ability_data(def.key)
+            .is_some_and(|data| data.behavior.has(dotaoss_core::Behavior::ATTACK));
+        let range = if is_attack {
+            base
+        } else {
+            dotaoss_core::lengthened_reach(base, bonus)
         };
-        ability.set_range(Some(dotaoss_core::lengthened_reach(base, bonus)));
+        ability.set_range(Some(range));
+    }
+}
+
+fn eval_talented_range(
+    value: &dotaoss_core::Lv,
+    rank: usize,
+    hero_level: u8,
+    upgrades: HeroUpgrades,
+    learned: &impl Fn(&str) -> bool,
+) -> i32 {
+    let at_rank = |r| {
+        value.held_at_hero_level(r, hero_level, |grant| match grant {
+            dotaoss_core::BonusRef::Talent { key, .. } => learned(key),
+            dotaoss_core::BonusRef::Scepter => upgrades.scepter_blessing,
+            dotaoss_core::BonusRef::Shard => upgrades.shard,
+            _ => false,
+        })
+    };
+    dotaoss_core::Dec::edda_at(value.ranks(), rank, at_rank).trunc()
+}
+
+fn base_ability_cast_range(
+    id: AbilityId,
+    def: &dotaoss_core::AbilityDef,
+    rank: usize,
+    hero_level: u8,
+    upgrades: HeroUpgrades,
+    learned: &impl Fn(&str) -> bool,
+) -> i32 {
+    use AbilityId as Ab;
+    use dotaoss_core::heroes as h;
+    if id == Ab::ENCHANT_TOTEM {
+        return if upgrades.scepter_blessing {
+            rules::ENCHANT_TOTEM_SCEPTER_DISTANCE
+        } else {
+            0
+        };
+    }
+    if id == Ab::LIFE_BREAK {
+        let bonus = eval_talented_range(
+            &h::huskar::data::HUSKAR_LIFE_BREAK_V.cast_range_bonus,
+            rank,
+            hero_level,
+            upgrades,
+            learned,
+        );
+        return def.range + bonus;
+    }
+    if id == Ab::TREE_DANCE {
+        return eval_talented_range(
+            &h::monkey_king::data::MONKEY_KING_TREE_DANCE_V.ground_jump_distance,
+            rank,
+            hero_level,
+            upgrades,
+            learned,
+        );
+    }
+    match def.cast_range {
+        dotaoss_core::CastRange::Value(value) => {
+            eval_talented_range(value, rank, hero_level, upgrades, learned)
+        }
+        dotaoss_core::CastRange::Levels(ranges) => ranges[rank.min(ranges.len() - 1)],
+        dotaoss_core::CastRange::EddaLevels(ranges) => {
+            dotaoss_core::ability_rank_value(ranges, rank)
+        }
+        dotaoss_core::CastRange::Base => {
+            if let Some(wave) = wave_ability_cast_range(id, rank, hero_level, upgrades, learned) {
+                return wave;
+            }
+            let base = dotaoss_core::ability_range_for(id, upgrades, false);
+            if rank == 4
+                && let Some(data) = dotaoss_core::ability_data(def.key)
+            {
+                let ranges = data.cast_range;
+                let read_range = |r: usize| {
+                    ranges
+                        .get(r)
+                        .or_else(|| ranges.last())
+                        .copied()
+                        .unwrap_or(0)
+                };
+                return base + dotaoss_core::ability_rank_value(ranges, rank) - read_range(3);
+            }
+            base
+        }
+    }
+}
+
+fn wave_ability_cast_range(
+    id: AbilityId,
+    rank: usize,
+    hero_level: u8,
+    upgrades: HeroUpgrades,
+    learned: &impl Fn(&str) -> bool,
+) -> Option<i32> {
+    use AbilityId as Ab;
+    use dotaoss_core::heroes as h;
+    let (value, eval_rank) = match id {
+        Ab::FIRE_REMNANT if upgrades.scepter_blessing => (
+            &h::ember_spirit::data::EMBER_SPIRIT_FIRE_REMNANT_V.scepter_range,
+            rank,
+        ),
+        Ab::ASTRAL_STEP => (
+            &h::void_spirit::data::VOID_SPIRIT_ASTRAL_STEP_V.max_travel_distance,
+            rank,
+        ),
+        Ab::SWASHBUCKLE => (
+            &h::pangolier::data::PANGOLIER_SWASHBUCKLE_V.dash_range,
+            rank,
+        ),
+        Ab::PRIMAL_ROAR => (
+            &h::beastmaster::data::BEASTMASTER_PRIMAL_ROAR_V.ability_cast_range,
+            rank,
+        ),
+        Ab::MUTUALLY_ASSURED_DESTRUCTION => (
+            &h::techies::data::TECHIES_MUTUALLY_ASSURED_DESTRUCTION_V.ability_cast_range,
+            0,
+        ),
+        _ => return None,
+    };
+    Some(eval_talented_range(
+        value, eval_rank, hero_level, upgrades, learned,
+    ))
+}
+
+fn scepter_ability_bonus_levels(id: AbilityId, scepter_active: bool) -> u8 {
+    if !scepter_active {
+        return 0;
+    }
+    let raw = match id {
+        AbilityId::ELDER_DRAGON_FORM => {
+            dotaoss_core::heroes::dragon_knight::data::DRAGON_KNIGHT_ELDER_DRAGON_FORM_V
+                .scepter_bonus_levels
+                .first()
+                .int()
+        }
+        AbilityId::PRIMAL_SPLIT => {
+            dotaoss_core::heroes::brewmaster::data::BREWMASTER_PRIMAL_SPLIT_V
+                .scepter_bonus_levels
+                .first()
+                .int()
+        }
+        _ => return 0,
+    };
+    u8::try_from(raw.max(0)).unwrap_or(0)
+}
+
+fn upgrade_activation_mana_cost(
+    id: AbilityId,
+    level: u8,
+    upgrades: HeroUpgrades,
+    current: i32,
+) -> i32 {
+    if current != 0 {
+        return current;
+    }
+    let rank = usize::from(level.max(1) - 1);
+    match id {
+        AbilityId::GRAVEKEEPERS_CLOAK if upgrades.shard => 125,
+        AbilityId::BRISTLEBACK if upgrades.scepter_blessing => {
+            dotaoss_core::heroes::bristleback::data::BRISTLEBACK_BRISTLEBACK_V
+                .activation_manacost
+                .at(rank)
+                .int()
+        }
+        AbilityId::DISPERSION if upgrades.shard => {
+            dotaoss_core::heroes::spectre::data::SPECTRE_DISPERSION_V
+                .activation_manacost
+                .at(rank)
+                .int()
+        }
+        _ => current,
+    }
+}
+
+fn update_ability_targeting(
+    ability: &mut AbilityView,
+    hero_id: HeroId,
+    aimed_by: HeroUpgrades,
+    learned_talents: Talents,
+) {
+    if let Some(def) = dotaoss_core::ability_def(ability.id) {
+        ability.aim = dotaoss_core::effective_targeting(def, aimed_by, ability.on, |key| {
+            dotaoss_core::has_talent_key_of(hero_id, learned_talents, key)
+        })
+        .aim;
+    }
+    if ability.id == AbilityId::STONE_FORM_SELF_CAST && ability.on {
+        ability.aim = dotaoss_proto::Aim::Point;
+    }
+}
+
+fn reconcile_visage_familiar_recall_cooldowns(view: &mut WorldView) {
+    let any_alt_cast = view.units.iter().any(|unit| {
+        unit.kind == UnitKind::Hero
+            && unit
+                .abilities
+                .iter()
+                .chain(unit.hidden_abilities())
+                .any(|ab| ab.id == AbilityId::SUMMON_FAMILIARS && ab.on)
+    });
+    if !any_alt_cast {
+        return;
+    }
+    let mut min_recall: FxHashMap<SlotId, u32> = FxHashMap::default();
+    for unit in &view.units {
+        let Some(owner) = unit.owner.filter(|_| unit.hp > 0) else {
+            continue;
+        };
+        let recall = unit
+            .abilities
+            .iter()
+            .chain(unit.hidden_abilities())
+            .find(|ab| ab.id == AbilityId::SUMMON_FAMILIARS_RECALL);
+        if let Some(ab) = recall {
+            let cd = ab.cooldown_left().count();
+            min_recall
+                .entry(owner)
+                .and_modify(|best| *best = (*best).min(cd))
+                .or_insert(cd);
+        }
+    }
+    for unit in &mut view.units {
+        if unit.kind != UnitKind::Hero {
+            continue;
+        }
+        let Some(owner) = unit.owner else {
+            continue;
+        };
+        let recall_cd = min_recall.get(&owner).copied().unwrap_or(0);
+        let hidden = unit.own.as_mut().map(|o| &mut o.hidden_abilities);
+        for ab in unit
+            .abilities
+            .iter_mut()
+            .chain(hidden.into_iter().flatten())
+        {
+            if ab.id == AbilityId::SUMMON_FAMILIARS && ab.on {
+                ab.set_cooldown_left(Ticks::new(recall_cd));
+            }
+        }
+    }
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "computes fallen hero strength and attack range from entity fields, carried items, and talents"
+)]
+fn dead_hero_range_state(
+    hero_entity: &Entity,
+    hero_id: HeroId,
+    broken: bool,
+    held: &[AbilityView],
+    talent_keys: Option<&[&str; 8]>,
+    learned_talents: Talents,
+    carried_melee_range: i32,
+    carried_ranged_range: i32,
+    entities: &Entities,
+    cache: &KitFieldCache,
+) -> DeadHeroRangeState {
+    let unit_def = dotaoss_core::hero_def(hero_id).map(|d| d.unit);
+    let strength = cache
+        .hero_strength_total(entities, hero_entity)
+        .filter(|s| s.is_finite() && *s >= 0.0)
+        .map_or_else(
+            || unit_def.map_or(0, |u| u.attributes.strength.to_int()),
+            |s| s as i32,
+        );
+    let agility = cache
+        .hero_agility_total(entities, hero_entity)
+        .filter(|a| a.is_finite() && *a >= 0.0)
+        .map_or_else(
+            || unit_def.map_or(0, |u| u.attributes.agility.to_int()),
+            |a| a as i32,
+        );
+    let base_range = cache
+        .hero_attack_range(entities, hero_entity)
+        .filter(|&r| r > 0)
+        .unwrap_or_else(|| unit_def.map_or(150, |u| u.attack_range));
+    let ranged = unit_def.is_some_and(|u| u.projectile_speed.is_some());
+    let carried_range = if ranged {
+        carried_ranged_range
+    } else {
+        carried_melee_range
+    };
+    let tal_range: i32 = talent_keys
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .filter(|&(idx, _)| {
+            u8::try_from(idx)
+                .ok()
+                .and_then(TalentSlot::new)
+                .is_some_and(|slot| learned_talents.has(slot))
+        })
+        .filter_map(|(_, key)| match dotaoss_core::stat_talent(key) {
+            Some(StatTalent::AttackRange(bonus)) => Some(bonus),
+            _ => None,
+        })
+        .sum();
+    let has_ebb_and_flow = held
+        .iter()
+        .any(|ab| ab.id == AbilityId::EBB_AND_FLOW && ab.level.unwrap_or(0) > 0);
+    let ebb_agi_range = if !broken && ranged && has_ebb_and_flow {
+        let per_agi = dotaoss_core::heroes::morphling::data::MORPHLING_EBB_AND_FLOW_V
+            .attack_range_per_agi
+            .first()
+            .int();
+        agility * per_agi / 100
+    } else {
+        0
+    };
+    DeadHeroRangeState {
+        entity_idx: hero_entity.index(),
+        hero_id,
+        broken,
+        strength,
+        attack_range: base_range + carried_range + tal_range + ebb_agi_range,
+        has_ebb_and_flow,
+    }
+}
+
+fn dynamic_attack_range_for(id: AbilityId, level: u8, attack_range: i32) -> Option<i32> {
+    use AbilityId as Ab;
+    let rank = usize::from(level.max(1) - 1);
+    match id {
+        Ab::ARCANE_ORB | Ab::GEMINATE_ATTACK | Ab::FROST_ARROWS | Ab::GLAIVES_OF_WISDOM => {
+            Some(attack_range)
+        }
+        Ab::SALTWATER_SHIV | Ab::TIDEBRINGER => {
+            Some(attack_range + rules::SALTWATER_SHIV_MELEE_BUFFER)
+        }
+        Ab::HAMMER_OF_PURITY => {
+            let bonus = dotaoss_core::heroes::omniknight::data::OMNIKNIGHT_HAMMER_OF_PURITY_V
+                .attack_range_bonus
+                .at(rank)
+                .int();
+            Some(attack_range + bonus)
+        }
+        _ => None,
+    }
+}
+
+#[derive(Clone, Copy)]
+struct UnitCastRangeAdjustments {
+    flat_bonus: i32,
+    enfeeble_cut_pct: i32,
+    warp_cut_pct: i32,
+}
+
+fn ebb_and_flow_cast_range_bonus(strength: i32) -> i32 {
+    let per_str = dotaoss_core::heroes::morphling::data::MORPHLING_EBB_AND_FLOW_V
+        .cast_range_per_str
+        .first()
+        .int();
+    strength * per_str / 100
+}
+
+fn hivemind_cast_range_bonus(
+    ent: Option<&Entity>,
+    artifact_potency: i32,
+    modifiers: &ModifierTracker,
+    tables: &StringTables,
+    now_secs: f32,
+) -> i32 {
+    let stacks: i32 = ent
+        .map(|e| {
+            modifiers
+                .for_entity(e.index(), e.handle().raw())
+                .filter(|m| {
+                    m.holds(now_secs)
+                        && modifiers.modifier_name(m, tables)
+                            == Some("modifier_item_helm_of_the_hivemind")
+                })
+                .map(|m| m.stack_count.max(1))
+                .sum()
+        })
+        .unwrap_or(0);
+    if stacks == 0 {
+        return 0;
+    }
+    let per_stack = dotaoss_core::item_def(dotaoss_core::HELM_OF_THE_HIVEMIND)
+        .map_or(0, |d| d.value_int("bonus_cast_range"));
+    let scaled_per_stack = per_stack.saturating_mul(artifact_potency) / 100;
+    stacks.saturating_mul(scaled_per_stack)
+}
+
+fn unit_has_ebb_and_flow(
+    unit: &UnitView,
+    ent: Option<&Entity>,
+    modifiers: &ModifierTracker,
+    tables: &StringTables,
+    now_secs: f32,
+) -> bool {
+    if unit.is_illusion {
+        return false;
+    }
+    let has_ability = unit
+        .abilities
+        .iter()
+        .chain(unit.hidden_abilities())
+        .any(|ab| ab.id == AbilityId::EBB_AND_FLOW && ab.level.unwrap_or(0) > 0);
+    if !has_ability && unit.hero != Some(HeroId::MORPHLING) {
+        return false;
+    }
+    let broken = unit.statuses.bits & StatusFlags::BROKEN != 0
+        || ent.is_some_and(|e| {
+            modifiers
+                .unit_flags(e.index(), e.handle().raw(), now_secs, tables)
+                .passives_disabled
+        });
+    if broken {
+        return false;
+    }
+    has_ability
+        || ent.is_some_and(|e| {
+            modifiers.for_entity(e.index(), e.handle().raw()).any(|m| {
+                m.holds(now_secs)
+                    && modifiers.modifier_name(m, tables) == Some("modifier_morphling_ebb_and_flow")
+            })
+        })
+}
+
+fn unit_cast_range_adjustments(
+    unit: &UnitView,
+    ent: Option<&Entity>,
+    artifact_potency: i32,
+    modifiers: &ModifierTracker,
+    tables: &StringTables,
+    now_secs: f32,
+) -> UnitCastRangeAdjustments {
+    let mut has_nyx_burrow = false;
+    let mut has_edf = false;
+    let mut has_enfeeble = false;
+    let mut has_warp = false;
+    let mut has_hivemind_effect = false;
+    for effect in &unit.effects {
+        match effect.id {
+            EffectId::NYX_BURROW => has_nyx_burrow = true,
+            EffectId::ELDER_DRAGON_FORM => has_edf = true,
+            EffectId::BANE_ENFEEBLE => has_enfeeble = true,
+            EffectId::TINKER_WARP_GRENADE => has_warp = true,
+            id if id == EffectId::HELM_OF_THE_HIVEMIND => has_hivemind_effect = true,
+            _ => {}
+        }
+    }
+    let nyx_burrow_bonus = if has_nyx_burrow {
+        dotaoss_core::heroes::nyx_assassin::data::NYX_ASSASSIN_BURROW_V
+            .cast_range
+            .first()
+            .int()
+    } else {
+        0
+    };
+    let ebb_and_flow_bonus = if unit_has_ebb_and_flow(unit, ent, modifiers, tables, now_secs) {
+        ebb_and_flow_cast_range_bonus(unit.attributes.strength.to_int())
+    } else {
+        0
+    };
+    let may_have_hivemind = !unit.is_illusion
+        && (has_hivemind_effect
+            || unit
+                .neutral
+                .is_some_and(|n| n.artifact == Some(dotaoss_core::HELM_OF_THE_HIVEMIND)));
+    let hivemind_bonus = if may_have_hivemind {
+        hivemind_cast_range_bonus(ent, artifact_potency, modifiers, tables, now_secs)
+    } else {
+        0
+    };
+    let edf_bonus = if has_edf {
+        dotaoss_core::heroes::dragon_knight::data::DRAGON_KNIGHT_ELDER_DRAGON_FORM_V
+            .bonus_ability_cast_range
+            .first()
+            .int()
+    } else {
+        0
+    };
+    let debuff_immune =
+        unit.statuses.bits & (StatusFlags::MAGIC_IMMUNE | StatusFlags::DEBUFF_IMMUNE) != 0;
+    let enfeeble_cut_pct = if has_enfeeble && !debuff_immune {
+        dotaoss_core::heroes::bane::data::BANE_ENFEEBLE_V
+            .cast_reduction
+            .first()
+            .int()
+            .clamp(0, 95)
+    } else {
+        0
+    };
+    let warp_cut_pct = if has_warp && !debuff_immune {
+        dotaoss_core::heroes::tinker::data::TINKER_WARP_GRENADE_V
+            .range_reduction
+            .first()
+            .int()
+            .clamp(0, 100)
+    } else {
+        0
+    };
+    UnitCastRangeAdjustments {
+        flat_bonus: nyx_burrow_bonus + ebb_and_flow_bonus + hivemind_bonus + edf_bonus,
+        enfeeble_cut_pct,
+        warp_cut_pct,
+    }
+}
+
+fn apply_ability_range_adjustments(
+    abilities: &mut [AbilityView],
+    attack_range: i32,
+    drafted: bool,
+    range_adj: UnitCastRangeAdjustments,
+) {
+    for ab in abilities {
+        if drafted && ab.id == AbilityId::POOF {
+            continue;
+        }
+        let is_attack = dotaoss_core::ability_def(ab.id)
+            .and_then(|d| dotaoss_core::ability_data(d.key))
+            .is_some_and(|data| data.behavior.has(dotaoss_core::Behavior::ATTACK));
+        if let Some(dyn_range) =
+            dynamic_attack_range_for(ab.id, ab.level.unwrap_or(1), attack_range)
+        {
+            ab.set_range(Some(dyn_range));
+        } else if is_attack {
+            if let Some(r) = ab.range() {
+                ab.set_range(Some(r.max(attack_range)));
+            }
+        } else if let Some(mut range) = ab.range()
+            && range > 0
+            && (range_adj.flat_bonus != 0
+                || range_adj.enfeeble_cut_pct > 0
+                || range_adj.warp_cut_pct > 0)
+        {
+            range = range.saturating_add(range_adj.flat_bonus);
+            if range_adj.enfeeble_cut_pct > 0 && range > 0 {
+                range =
+                    (i64::from(range) * i64::from(100 - range_adj.enfeeble_cut_pct) / 100) as i32;
+            }
+            if range_adj.warp_cut_pct > 0 && range > 0 {
+                range = (i64::from(range) * i64::from(100 - range_adj.warp_cut_pct) / 100) as i32;
+            }
+            ab.set_range(Some(range));
+        }
+    }
+}
+
+fn reconcile_unit_abilities(
+    unit: &mut UnitView,
+    ent: Option<&Entity>,
+    artifact_potency: i32,
+    drafted: bool,
+    modifiers: &ModifierTracker,
+    tables: &StringTables,
+    now_secs: f32,
+) {
+    let mut howling_mass = false;
+    let mut ball_lightning = false;
+    for effect in &unit.effects {
+        if effect.id == EffectId::BEX_HOWLING_MASS {
+            howling_mass = true;
+        } else if effect.id == EffectId::BALL_LIGHTNING {
+            ball_lightning = true;
+        }
+    }
+    let range_adj =
+        unit_cast_range_adjustments(unit, ent, artifact_potency, modifiers, tables, now_secs);
+    let attack_range = unit.attack_range.to_int();
+    let effects = &unit.effects;
+    if howling_mass || ball_lightning || !effects.is_empty() {
+        let hidden = unit.own.as_mut().map(|o| &mut o.hidden_abilities);
+        for ab in unit
+            .abilities
+            .iter_mut()
+            .chain(hidden.into_iter().flatten())
+        {
+            if howling_mass && ab.id == AbilityId::BEX_SHRIEK {
+                ab.aim = dotaoss_proto::Aim::Own;
+            }
+            let recast_blocked = (ab.id == AbilityId::BALL_LIGHTNING && ball_lightning)
+                || dotaoss_core::admission::recast_blocking_effect(ab.id)
+                    .is_some_and(|ef| effects.iter().any(|e| e.id == ef));
+            if recast_blocked {
+                ab.set_enabled(Some(false));
+            }
+        }
+    }
+    apply_ability_range_adjustments(&mut unit.abilities, attack_range, drafted, range_adj);
+    if let Some(own) = unit.own.as_mut() {
+        apply_ability_range_adjustments(
+            &mut own.hidden_abilities,
+            attack_range,
+            drafted,
+            range_adj,
+        );
     }
 }
 

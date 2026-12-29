@@ -158,7 +158,6 @@ fn hurricane_pike_enemy_push_modifier_emits_forced_view() {
 /// minimum `SUMMON_FAMILIARS_RECALL` cooldown across Visage's living Familiars (`0` when ready),
 /// whereas `kit.rs:1265` always projects raw `m_fCooldown`.
 #[test]
-#[ignore = "pv3 RED: read_hero_kit reports raw visage_summon_familiars m_fCooldown during alt-cast instead of minimum living Familiar recall cooldown"]
 fn visage_alt_cast_summon_familiars_projects_familiar_recall_cooldown() {
     let run = |alt_cast: bool| -> (bool, Ticks, bool) {
         let mut demo = SyntheticDemo::new(HERO_VISAGE, HERO_LINA);

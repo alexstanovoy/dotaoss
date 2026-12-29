@@ -292,7 +292,6 @@ fn nyx_assassin_vendetta_reduces_attack_point_by_animation_bonus() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Nyx Assassin Burrow misses +400 cast range bonus and 3x Scarab Metabolism speed"]
 fn nyx_assassin_burrow_adds_cast_range_bonus_and_multiplies_scarab_metabolism_speed() {
     let run = |burrowed: bool| {
         let mut demo = SyntheticDemo::new(HERO_NYX_ASSASSIN, HERO_LINA);
@@ -342,6 +341,59 @@ fn nyx_assassin_burrow_adds_cast_range_bonus_and_multiplies_scarab_metabolism_sp
         burrowed_ms > unburrowed_ms,
         "Nyx Burrow applies 3x scarab_metabolism_multiplier to move_speed \
          (unburrowed={unburrowed_ms:?}, burrowed={burrowed_ms:?})"
+    );
+}
+
+#[test]
+fn nyx_assassin_burrow_scarab_metabolism_scales_before_percentage_speed() {
+    let run = |burrowed: bool| {
+        let mut demo = SyntheticDemo::new(HERO_NYX_ASSASSIN, HERO_LINA);
+        demo.rad_hero.level = 14;
+        demo.rad_hero.move_speed = 310;
+        let burrow_ab = demo.give_rad_ability(51, "nyx_assassin_burrow", 1);
+        let scarab_ab = demo.give_rad_ability(52, "nyx_assassin_scarab_metabolism", 1);
+        let smoke_item = demo.give_rad_item(53, 0, "item_smoke_of_deceit");
+
+        let rad_h = Handle::new(10, 1).raw();
+        let scarab_mod = demo.add_modifier_name("modifier_nyx_assassin_scarab_metabolism");
+        let burrow_mod = demo.add_modifier_name("modifier_nyx_assassin_burrow");
+        let smoke_mod = demo.add_modifier_name("modifier_smoke_of_deceit");
+
+        let mut scarab = ModSpec::new(rad_h, 0, scarab_mod);
+        scarab.caster_handle = Some(rad_h);
+        scarab.ability_handle = Some(scarab_ab);
+        scarab.duration = -1.0;
+        demo.modifiers.push(scarab);
+
+        let mut smoke = ModSpec::new(rad_h, 1, smoke_mod);
+        smoke.caster_handle = Some(rad_h);
+        smoke.ability_handle = Some(smoke_item);
+        smoke.duration = 45.0;
+        demo.modifiers.push(smoke);
+
+        if burrowed {
+            let mut burrow = ModSpec::new(rad_h, 2, burrow_mod);
+            burrow.caster_handle = Some(rad_h);
+            burrow.ability_handle = Some(burrow_ab);
+            burrow.duration = -1.0;
+            demo.modifiers.push(burrow);
+        }
+
+        let replay = convert_and_validate(demo.build());
+        unit_by_index(&replay, 0, 10).move_speed
+    };
+
+    // Level 14 Nyx: base 310 + Scarab (5 + 14 = 19) = 329; under Smoke (+25%) = 411.25.
+    // Burrowed (3x Scarab = 57): (310 + 57) * 1.25 = 458.75 (not 411.25 + 38 = 449.25).
+    assert_eq!(
+        run(false),
+        Fixed::from_ratio(41125, 100),
+        "sanity: standing level 14 Nyx under Smoke must move at 411.25"
+    );
+    assert_eq!(
+        run(true),
+        Fixed::from_ratio(45875, 100),
+        "burrowed level 14 Nyx under Smoke must scale 3x Scarab flat speed by +25% to 458.75"
     );
 }
 

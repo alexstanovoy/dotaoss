@@ -170,7 +170,6 @@ fn nyx_assassin_burrow_grants_cooldown_reduction_cast_rate() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: kit::project_cast_ranges omits Tinker Warp Grenade percentage cast-range reduction"]
 fn tinker_warp_grenade_reduces_ability_cast_range() {
     let run = |warped: bool| {
         let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);

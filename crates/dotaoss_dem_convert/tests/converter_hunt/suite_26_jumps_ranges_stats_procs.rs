@@ -834,7 +834,6 @@ fn tidehunter_dead_in_the_water_drag_boundary_and_caster_anchor_matching() {
 }
 
 #[test]
-#[ignore = "pv3 RED: kit::project_cast_ranges evaluates CastRange::Base via static ability_range_for only, ignoring Swashbuckle dash_range scaling, Scepter Enchant Totem distance, and Scepter Fire Remnant range"]
 fn wave_and_scepter_base_cast_range_abilities_project_dynamic_range() {
     // 1. Pangolier Swashbuckle level 4: dash_range = [575, 650, 725, 800].
     let pango_range = {
@@ -920,7 +919,11 @@ fn wave_and_scepter_base_cast_range_abilities_project_dynamic_range() {
 
     assert_eq!(
         (pango_range, shaker_range, ember_range),
-        (Some(800), Some(900), Some(3000)),
+        (
+            Some(800),
+            Some(dotaoss_core::rules::ENCHANT_TOTEM_SCEPTER_DISTANCE),
+            Some(3000),
+        ),
         "Swashbuckle rank-4 dash_range, Scepter Enchant Totem leap distance, and Scepter Fire Remnant range must be projected"
     );
 }

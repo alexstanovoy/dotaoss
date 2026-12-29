@@ -674,6 +674,38 @@ impl ActiveStats {
                 self.buff_families.push((family, rank));
             }
         }
+        // Nyx Assassin's Burrow raises Scarab Metabolism's flat move-speed multiplier to 3x
+        // before percentage speed modifiers apply (matching `scarab_metabolism_multiplier`).
+        if !self.illusion
+            && !context.broken
+            && modifiers
+                .iter()
+                .any(|m| m.name == "modifier_nyx_assassin_burrow")
+            && modifiers
+                .iter()
+                .any(|m| m.name == "modifier_nyx_assassin_scarab_metabolism")
+        {
+            use dotaoss_core::heroes::nyx_assassin::data::{
+                NYX_ASSASSIN_BURROW_V as BURROW,
+                NYX_ASSASSIN_SCARAB_METABOLISM_V as SCARAB_METABOLISM,
+            };
+            let talent_mult = SCARAB_METABOLISM
+                .multiplier
+                .value
+                .talented(0, context.learned)
+                .trunc()
+                .max(1);
+            let burrow_mult = BURROW.scarab_metabolism_multiplier.first().int().max(1);
+            let extra_mult = burrow_mult.saturating_sub(talent_mult);
+            if extra_mult > 0 {
+                let base = at_hero_level(
+                    SCARAB_METABOLISM.bonus_movement_speed.value,
+                    context.level,
+                    context.learned,
+                ) / 1_000;
+                self.pace_flat += base * extra_mult;
+            }
+        }
     }
 
     pub(super) fn finish_laid(&mut self) {

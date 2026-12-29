@@ -530,7 +530,6 @@ fn vengeful_wave_of_terror_buff_adds_stolen_armor_without_move_speed() {
 // ============================================================================
 
 #[test]
-#[ignore = "pv3 RED: kit::read_hero_kit discards ability_autocast and omits REEL_IN_AD autocast propagation onto ENSNARE AbilityView::on"]
 fn naga_siren_ensnare_on_reflects_reel_in_ad_alt_cast_toggle() {
     let mut demo = SyntheticDemo::new(HERO_NAGA_SIREN, HERO_LINA);
     let _ensnare_h = demo.give_rad_ability(200, "naga_siren_ensnare", 1);
