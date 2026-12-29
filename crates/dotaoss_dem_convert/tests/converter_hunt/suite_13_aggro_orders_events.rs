@@ -1218,7 +1218,6 @@ fn same_tick_active_neutral_artifact_use_resolves_neutral_slot() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: prune_planted_tree_ids removes deleted CDOTA_TempTree handles without emitting EventKind::TreeFelled, diverging from dotaoss_world"]
 fn planted_temp_tree_disappearance_emits_tree_felled() {
     let mut demo = SyntheticDemo::new(HERO_SVEN, HERO_AXE);
     demo.rad_hero.pos = (0.0, 0.0);

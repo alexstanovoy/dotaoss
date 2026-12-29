@@ -86,7 +86,6 @@ fn ingest_both_seats(drp: Vec<u8>) -> Result<usize, String> {
 }
 
 #[test]
-#[ignore = "pv3 RED: non-finite primary hero position drops hero from WorldView::units and fails ClientSession::ingest with MissingOwnHero"]
 fn primary_hero_with_non_finite_position_preserves_client_session_validity() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
     demo.rad_hero.pos = (f32::NAN, 0.0);
@@ -105,7 +104,6 @@ fn primary_hero_with_non_finite_position_preserves_client_session_validity() {
 }
 
 #[test]
-#[ignore = "pv3 RED: candidate_units.truncate(MAX_VIEW_UNITS) evicts high-index primary heroes behind creeps and fails ClientSession::ingest with MissingOwnHero"]
 fn view_unit_truncation_prioritizes_primary_heroes_over_creeps() {
     let cap = dotaoss_proto::limits::MAX_VIEW_UNITS as u32;
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);

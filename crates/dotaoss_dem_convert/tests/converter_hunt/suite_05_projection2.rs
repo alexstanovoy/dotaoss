@@ -204,7 +204,6 @@ fn deniable_tower_excludes_muerta_under_pierce_the_veil() {
 /// DC-053: `LootView::charges` must preserve `Some(0)` for empty chargeable ground items (such as
 /// an empty Bottle or Magic Wand), matching `dotaoss_world::World::project_loot`.
 #[test]
-#[ignore = "pv3 RED: empty chargeable ground item drops LootView.charges from Some(0) to None"]
 fn empty_chargeable_ground_item_preserves_zero_charges() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_VISAGE);
     let bottle_name = demo.add_entity_name("item_bottle");
@@ -228,6 +227,65 @@ fn empty_chargeable_ground_item_preserves_zero_charges() {
         Some(0),
         "empty Bottle on the ground should report charges = Some(0), got {:?}",
         loot.charges
+    );
+}
+
+#[test]
+fn ground_single_use_consumables_report_one_charge_while_empty_wand_and_bottle_report_zero() {
+    let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_VISAGE);
+
+    let cases = [
+        (40u32, 50u32, "item_branches", (100.0, 100.0)),
+        (41u32, 51u32, "item_roshans_banner", (150.0, 100.0)),
+        (42u32, 52u32, "item_magic_wand", (200.0, 100.0)),
+        (43u32, 53u32, "item_bottle", (250.0, 100.0)),
+        (44u32, 54u32, "item_blink", (300.0, 100.0)),
+    ];
+    for (item_idx, ground_idx, name, pos) in cases {
+        let name_idx = demo.add_entity_name(name);
+        let mut item = ItemSpec::new(item_idx, name_idx, 0);
+        item.current_charges = 0;
+        demo.items.push(item);
+        demo.ground_items.push(GroundItemSpec {
+            idx: ground_idx,
+            pos,
+            item_handle: Handle::new(item_idx, 1).raw(),
+        });
+    }
+
+    let decoded = convert_and_validate(demo.build());
+    let loot = &decoded.snapshots[0].loot;
+    let charges_of = |id: ItemId| {
+        loot.iter()
+            .find(|l| l.item == id)
+            .unwrap_or_else(|| panic!("ground item {id:?} missing from loot"))
+            .charges
+    };
+
+    assert_eq!(
+        charges_of(ItemId::IRON_BRANCH),
+        Some(1),
+        "ground Iron Branch with m_iCurrentCharges=0 must report synthetic single charge Some(1)"
+    );
+    assert_eq!(
+        charges_of(ItemId::ROSHANS_BANNER),
+        Some(1),
+        "ground Roshan's Banner with m_iCurrentCharges=0 must report synthetic single charge Some(1)"
+    );
+    assert_eq!(
+        charges_of(ItemId::MAGIC_WAND),
+        Some(0),
+        "empty ground Magic Wand must report Some(0)"
+    );
+    assert_eq!(
+        charges_of(ItemId::BOTTLE),
+        Some(0),
+        "empty ground Bottle must report Some(0)"
+    );
+    assert_eq!(
+        charges_of(ItemId::BLINK_DAGGER),
+        None,
+        "non-chargeable ground Blink Dagger must report None"
     );
 }
 
@@ -440,7 +498,6 @@ fn opposing_ability_bar_redacts_companion_ready_sub_abilities_from_enemy_view() 
 /// holding `CDOTA_Item_Tidehunter_Fish`, whereas `dotaoss_world` projects it as a destructible
 /// `UnitKind::Ward` unit; the converter silently drops it from both `units` and `loot`.
 #[test]
-#[ignore = "pv3 RED: Tidehunter Leviathan's Catch CDOTA_Item_Tidehunter_Fish is silently dropped"]
 fn tidehunter_leviathans_catch_fish_projected_as_destructible_ward_unit() {
     let mut demo = SyntheticDemo::new(HERO_TIDEHUNTER, HERO_ANTIMAGE);
     let fish_name = demo.add_entity_name("item_tidehunter_fish");

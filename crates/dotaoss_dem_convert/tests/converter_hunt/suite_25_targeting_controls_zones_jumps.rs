@@ -444,7 +444,6 @@ fn untalented_cold_feet_does_not_claim_leashed_effective_controls() {
 // ============================================================================
 
 #[test]
-#[ignore = "pv3 RED: tick_passes calls orders.note_linear_cast only for primary heroes and omits clones, dropping ProjectileView::inflictor when a Tempest Double casts a linear spell from cast phase"]
 fn clone_casting_linear_projectile_preserves_inflictor_from_cast_phase() {
     let mut demo = SyntheticDemo::new(HERO_ARC_WARDEN, HERO_LINA);
     let aw_cls = demo.rad_hero.class_id;

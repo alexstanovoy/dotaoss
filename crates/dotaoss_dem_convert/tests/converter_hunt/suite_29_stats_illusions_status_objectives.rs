@@ -546,7 +546,6 @@ fn naga_song_sleep_with_cyclone_or_banish_does_not_set_song_sleep_only() {
 /// unconditionally whenever an Outpost or Watcher changes owning team, omitting the channeling
 /// hero `by: Some(hero_eid)` projected by `dotaoss_world` `objective.rs:154`.
 #[test]
-#[ignore = "pv3 RED: tick_passes hardcodes by=None on EventKind::Captured instead of attributing the hero channeling Outpost or Watcher capture"]
 fn outpost_capture_attributes_channeling_hero_on_captured_event() {
     let mut demo = SyntheticDemo::new(HERO_AXE, HERO_LINA);
     demo.rad_hero.pos = (200.0, 0.0);

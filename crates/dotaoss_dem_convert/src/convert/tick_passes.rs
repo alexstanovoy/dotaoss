@@ -568,12 +568,37 @@ impl Converter {
         }
 
         // Map primary hero entity handle -> SeatInfo, and courier entity handle -> SeatInfo.
+        // Validate that each claimed primary hero handle points to an actual Hero entity,
+        // prefer the seat whose roster hero matches the entity class, and never allow a
+        // corrupt aliased handle to overwrite an already-claimed seat's primary hero.
         let mut primary_hero_by_handle: FxHashMap<Handle, SeatInfo> = FxHashMap::default();
         let mut courier_by_handle: FxHashMap<Handle, SeatInfo> = FxHashMap::default();
-        for seat in &self.active_seats {
-            if let Some(h) = seat.hero_handle {
-                primary_hero_by_handle.insert(h, *seat);
+        for pass in [true, false] {
+            for seat in &self.active_seats {
+                let Some(h) = seat.hero_handle else {
+                    continue;
+                };
+                if primary_hero_by_handle.contains_key(&h) {
+                    continue;
+                }
+                let Some(ent) = env.entities.by_handle(h) else {
+                    continue;
+                };
+                let Some(layout) = self.layouts.get(&ent.class_id()) else {
+                    continue;
+                };
+                let matches_hero = match layout.kind {
+                    ClassKind::Hero(Some(cls_hero)) => !pass || cls_hero == seat.hero,
+                    ClassKind::Hero(None) => !pass,
+                    _ => false,
+                };
+                if matches_hero {
+                    primary_hero_by_handle.insert(h, *seat);
+                    handle_to_team.insert(h.raw(), seat.team);
+                }
             }
+        }
+        for seat in &self.active_seats {
             let (td_paths, td_ent) = match seat.team {
                 Team::Radiant => (&self.radiant_data, env.rad_ent),
                 Team::Dire => (&self.dire_data, env.dire_ent),
@@ -734,9 +759,86 @@ impl Converter {
         self.drawn_creeps
             .retain(|handle| live_creeps.contains(handle));
 
-        // Truncate candidate units to `MAX_VIEW_UNITS` BEFORE building the visible unit sets so
-        // modifier casters, teleports, and spirits never reference a truncated unit.
-        candidate_units.truncate(MAX_VIEW_UNITS);
+        // Deduplicate live owned couriers so each seat stands with at most one live courier,
+        // preferring the handle registered in team data when present.
+        let mut chosen_courier_for_seat: [Option<Handle>; dotaoss_proto::MAX_SEATS] =
+            [None; dotaoss_proto::MAX_SEATS];
+        for &(ent, ..) in &candidate_units {
+            if self
+                .layouts
+                .get(&ent.class_id())
+                .is_none_or(|l| l.kind != ClassKind::Courier)
+            {
+                continue;
+            }
+            if let Some(seat) = courier_by_handle.get(&ent.handle()) {
+                let slot_i = usize::from(seat.slot.index());
+                if slot_i < chosen_courier_for_seat.len()
+                    && chosen_courier_for_seat[slot_i].is_none()
+                {
+                    chosen_courier_for_seat[slot_i] = Some(ent.handle());
+                }
+            }
+        }
+        candidate_units.retain(|&(ent, ..)| {
+            let Some(slot) = self.courier_owner_slot(
+                ent,
+                &courier_by_handle,
+                &primary_hero_by_handle,
+                &handle_to_team,
+            ) else {
+                return true;
+            };
+            let handle = ent.handle();
+            let slot_i = usize::from(slot.index());
+            if slot_i >= chosen_courier_for_seat.len() {
+                return true;
+            }
+            match chosen_courier_for_seat[slot_i] {
+                None => {
+                    chosen_courier_for_seat[slot_i] = Some(handle);
+                    true
+                }
+                Some(chosen) => chosen == handle,
+            }
+        });
+
+        // Prioritize primary heroes, clones/couriers/Spirit Bear, structures/objectives, and
+        // wards/summons ahead of lane/neutral creeps before truncating to `MAX_VIEW_UNITS`.
+        if candidate_units.len() > MAX_VIEW_UNITS {
+            candidate_units.sort_by_key(|&(ent, ..)| {
+                let handle = ent.handle();
+                if primary_hero_by_handle.contains_key(&handle) {
+                    return 0u8;
+                }
+                match self.layouts.get(&ent.class_id()).map(|l| l.kind) {
+                    Some(ClassKind::Hero(_) | ClassKind::Courier | ClassKind::SpiritBear) => 1,
+                    Some(
+                        ClassKind::Ancient
+                        | ClassKind::Barracks
+                        | ClassKind::Tower
+                        | ClassKind::Fountain
+                        | ClassKind::Roshan
+                        | ClassKind::Tormentor
+                        | ClassKind::Outpost
+                        | ClassKind::Watcher
+                        | ClassKind::Shrine
+                        | ClassKind::LotusPool
+                        | ClassKind::TwinGate
+                        | ClassKind::Filler,
+                    ) => 2,
+                    Some(
+                        ClassKind::WardObserver
+                        | ClassKind::WardSentry
+                        | ClassKind::Banner
+                        | ClassKind::Summon
+                        | ClassKind::Additive,
+                    ) => 3,
+                    _ => 4,
+                }
+            });
+            candidate_units.truncate(MAX_VIEW_UNITS);
+        }
         let (visible_unit_set, visible_handle_set) = build_visible_unit_sets(
             candidate_units
                 .iter()
@@ -744,6 +846,8 @@ impl Converter {
             &live_unit_ids,
             MAX_VIEW_UNITS,
         );
+        let live_courier_seats = chosen_courier_for_seat
+            .map(|chosen| chosen.is_some_and(|h| visible_handle_set.contains_key(&h.raw())));
 
         let mut standing_barracks = [0u8; 2];
         let mut power_cogs = Vec::new();
@@ -806,7 +910,28 @@ impl Converter {
             }
         }
 
-        self.read_dead_seat_kits(env, &courier_by_handle, &visible_handle_set, &mut seats);
+        for side_idx in 0..2 {
+            if self.source_events.tick_memory.prev_standing_barracks[side_idx] > 0
+                && standing_barracks[side_idx] == 0
+            {
+                let winner_idx = 1 - side_idx;
+                if !self.mega_creeps_emitted[winner_idx] && events.len() < MAX_EVENTS_PER_BATCH {
+                    self.mega_creeps_emitted[winner_idx] = true;
+                    events.push(EventKind::MegaCreeps {
+                        team: SCAN_TEAMS[winner_idx],
+                    });
+                }
+            }
+        }
+        self.source_events.tick_memory.prev_standing_barracks = standing_barracks;
+
+        self.read_dead_seat_kits(
+            env,
+            &courier_by_handle,
+            &visible_handle_set,
+            &live_courier_seats,
+            &mut seats,
+        );
 
         CollectedEntities {
             active_entities,
@@ -827,11 +952,34 @@ impl Converter {
         }
     }
 
+    fn courier_owner_slot(
+        &self,
+        ent: &dotadem::Entity,
+        courier_by_handle: &FxHashMap<Handle, SeatInfo>,
+        primary_hero_by_handle: &FxHashMap<Handle, SeatInfo>,
+        handle_to_team: &FxHashMap<u32, Team>,
+    ) -> Option<SlotId> {
+        let layout = self.layouts.get(&ent.class_id())?;
+        if layout.kind != ClassKind::Courier {
+            return None;
+        }
+        let handle = ent.handle();
+        let team = handle_to_team
+            .get(&handle.raw())
+            .copied()
+            .unwrap_or(Team::Neutral);
+        courier_by_handle
+            .get(&handle)
+            .map(|s| s.slot)
+            .or_else(|| self.resolve_unit_owner(ent, layout, primary_hero_by_handle, team))
+    }
+
     fn read_dead_seat_kits(
         &mut self,
         env: &SnapshotEnv<'_>,
         courier_by_handle: &FxHashMap<Handle, SeatInfo>,
         visible_handle_set: &FxHashMap<u32, EntityId>,
+        live_courier_seats: &[bool; dotaoss_proto::MAX_SEATS],
         seats: &mut SeatTickState,
     ) {
         let now_secs = env.clock.now_secs;
@@ -856,9 +1004,16 @@ impl Converter {
                     .unwrap_or(1)
                     .clamp(1, 30) as u8;
                 seats.dead_hero_level.insert(seat.slot, hero_level);
-                let mod_flags =
+                let mut mod_flags =
                     self.modifiers
                         .unit_flags(h_idx, ent.handle().raw(), now_secs, env.tables);
+                if let Some(watch) = self.scepter_choices.get(&seat.slot) {
+                    mod_flags.upgrades.scepter_option = watch.option();
+                }
+                let raw_scepter_active = mod_flags.scepter_active;
+                if seat.hero == HeroId::INVOKER && mod_flags.upgrades.scepter_option == 0 {
+                    mod_flags.scepter_active = false;
+                }
                 let s2_reincarnating =
                     read_bool(ent, layout.reincarnating.as_ref()).unwrap_or(false);
                 let pen_secs = read_f32(ent, layout.respawn_penalty.as_ref()).unwrap_or(0.0);
@@ -867,9 +1022,6 @@ impl Converter {
                         .seat_respawn_penalty
                         .insert(seat.slot, secs_to_ticks(pen_secs));
                 }
-                seats
-                    .hero_upgrades
-                    .insert(seat.slot, (mod_flags.upgrades, mod_flags.scepter_active));
                 let died_at = self.hero_died_at_secs.get(&seat.slot).copied();
                 let mut kit_snap = read_hero_kit(
                     ent,
@@ -903,12 +1055,31 @@ impl Converter {
                         ab_pts,
                     ),
                     &mut kit_snap,
-                ) && let Some(order) = scepter_choice_order(option)
-                {
-                    self.orders.push_synthetic(seat.slot, order);
-                    self.stats.orders.total_messages += 1;
-                    self.stats.orders.record_mapped("CHOOSE_UPGRADE_SYNTH");
+                ) {
+                    mod_flags.upgrades.scepter_option = option;
+                    mod_flags.scepter_active = raw_scepter_active;
+                    refresh_abilities_after_scepter_choice(
+                        seat.hero,
+                        kit_snap.talents.learned,
+                        mod_flags,
+                        &mut kit_snap.abilities,
+                    );
+                    if let Some(order) = scepter_choice_order(option) {
+                        self.orders.push_synthetic(seat.slot, order);
+                        self.stats.orders.total_messages += 1;
+                        self.stats.orders.record_mapped("CHOOSE_UPGRADE_SYNTH");
+                    }
                 }
+                if awaits_numbered_scepter_choice(
+                    &kit_snap.abilities,
+                    &kit_snap.hidden_abilities,
+                    mod_flags.upgrades.scepter_option,
+                ) {
+                    mod_flags.scepter_active = false;
+                }
+                seats
+                    .hero_upgrades
+                    .insert(seat.slot, (mod_flags.upgrades, mod_flags.scepter_active));
                 for (ab_ent, ab_slot) in kit_snap.ability_entity_to_slot {
                     let Some(ab_slot) = AbilitySlot::new(ab_slot) else {
                         continue;
@@ -1041,7 +1212,12 @@ impl Converter {
             reason = "existing FxHashMap iteration; tracked for BTreeMap replacement"
         )]
         for (&c_handle, &seat) in courier_by_handle {
-            if visible_handle_set.contains_key(&c_handle.raw()) {
+            if visible_handle_set.contains_key(&c_handle.raw())
+                || live_courier_seats
+                    .get(usize::from(seat.slot.index()))
+                    .copied()
+                    .unwrap_or(false)
+            {
                 continue;
             }
             if let Some(ent) = env.entities.by_handle(c_handle)
@@ -1085,6 +1261,8 @@ impl Converter {
         let mut tethers = Tethers::default();
         let mut astral_spirits = Vec::new();
         let mut roshan_interrupts = None;
+        let mut pending_captures = Vec::new();
+        let mut capture_channelers = Vec::new();
         let mut built = BuiltUnits {
             units: Vec::new(),
             units_by_src_idx: FxHashMap::default(),
@@ -1109,6 +1287,8 @@ impl Converter {
                 collected,
                 candidate,
                 &mut current_alive_structures,
+                &mut pending_captures,
+                &mut capture_channelers,
                 events,
             ) else {
                 continue;
@@ -1132,7 +1312,10 @@ impl Converter {
             astral_spirits,
             roshan_interrupts,
             current_alive_structures,
+            pending_captures,
+            capture_channelers,
             &mut built,
+            events,
         );
         built
     }
@@ -1249,12 +1432,18 @@ impl Converter {
 
     /// Pass 2: classify one unit, update structure/summon indices, read its kit and modifier
     /// flags, compute `SeenBy`, and project active display effects.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "pass 2 gathers pending objective captures and channelers alongside unit state"
+    )]
     fn read_unit_kit_and_modifiers<'a>(
         &mut self,
         env: &SnapshotEnv<'a>,
         collected: &mut CollectedEntities<'a>,
         candidate: CandidateUnit<'a>,
         current_alive_structures: &mut BTreeSet<EntityId>,
+        pending_captures: &mut Vec<(EntityId, UnitKind, Team, Vec2)>,
+        capture_channelers: &mut Vec<(EntityId, Team, Vec2, UnitKind)>,
         events: &mut Vec<EventKind>,
     ) -> Option<UnitKitAndModifiers<'a>> {
         let (ent, (sx, sy), effects_bits, state64, max_hp) = candidate;
@@ -1508,13 +1697,8 @@ impl Converter {
             if let Some(prev) = prev_team
                 && prev != team
                 && matches!(team, Team::Radiant | Team::Dire)
-                && events.len() < MAX_EVENTS_PER_BATCH
             {
-                events.push(EventKind::Captured {
-                    unit: eid,
-                    team,
-                    by: None,
-                });
+                pending_captures.push((eid, unit_kind, team, pos));
             }
         }
 
@@ -1576,10 +1760,13 @@ impl Converter {
                     .seat_respawn_penalty
                     .insert(slot, secs_to_ticks(pen_secs));
             }
-            collected
-                .seats
-                .hero_upgrades
-                .insert(slot, (mod_flags.upgrades, mod_flags.scepter_active));
+            if let Some(watch) = self.scepter_choices.get(&slot) {
+                mod_flags.upgrades.scepter_option = watch.option();
+            }
+            let raw_scepter_active = mod_flags.scepter_active;
+            if hid == HeroId::INVOKER && mod_flags.upgrades.scepter_option == 0 {
+                mod_flags.scepter_active = false;
+            }
 
             // Emit LevelUp event if hero levelled up cleanly while alive.
             observe_hero_level(&mut self.prev_hero_level, slot, eid, level, true, events);
@@ -1616,12 +1803,32 @@ impl Converter {
                     ab_pts,
                 ),
                 &mut kit_snap,
-            ) && let Some(order) = scepter_choice_order(option)
-            {
-                self.orders.push_synthetic(slot, order);
-                self.stats.orders.total_messages += 1;
-                self.stats.orders.record_mapped("CHOOSE_UPGRADE_SYNTH");
+            ) {
+                mod_flags.upgrades.scepter_option = option;
+                mod_flags.scepter_active = raw_scepter_active;
+                refresh_abilities_after_scepter_choice(
+                    hid,
+                    kit_snap.talents.learned,
+                    mod_flags,
+                    &mut kit_snap.abilities,
+                );
+                if let Some(order) = scepter_choice_order(option) {
+                    self.orders.push_synthetic(slot, order);
+                    self.stats.orders.total_messages += 1;
+                    self.stats.orders.record_mapped("CHOOSE_UPGRADE_SYNTH");
+                }
             }
+            if awaits_numbered_scepter_choice(
+                &kit_snap.abilities,
+                &kit_snap.hidden_abilities,
+                mod_flags.upgrades.scepter_option,
+            ) {
+                mod_flags.scepter_active = false;
+            }
+            collected
+                .seats
+                .hero_upgrades
+                .insert(slot, (mod_flags.upgrades, mod_flags.scepter_active));
             for (ab_ent, ab_slot) in kit_snap.ability_entity_to_slot {
                 let Some(ab_slot) = AbilitySlot::new(ab_slot) else {
                     continue;
@@ -1697,6 +1904,12 @@ impl Converter {
             // Clone (Meepo / Tempest Double) or Illusion: read its snapshotted kit without
             // claiming skill-point learnability or mutating the primary hero's seat state.
             let kit_slot = owner_opt.unwrap_or(SlotId::of::<0>());
+            if let Some(watch) = owner_opt.and_then(|s| self.scepter_choices.get(&s)) {
+                mod_flags.upgrades.scepter_option = watch.option();
+            }
+            if hid == HeroId::INVOKER && mod_flags.upgrades.scepter_option == 0 {
+                mod_flags.scepter_active = false;
+            }
             let kit_snap = read_hero_kit(
                 ent,
                 hid,
@@ -1781,6 +1994,19 @@ impl Converter {
                         .iter()
                         .any(|a| dotaoss_core::fields_clone_bodies(a.id)));
             is_illusion_body = !is_clone_body;
+            if awaits_numbered_scepter_choice(
+                &abilities,
+                &hidden_abilities,
+                mod_flags.upgrades.scepter_option,
+            ) {
+                mod_flags.scepter_active = false;
+            }
+            if !is_illusion_body
+                && let Some(c) = cast
+                && let Some(ab) = c.ability
+            {
+                self.orders.note_linear_cast(eid, ab);
+            }
             // Cross-hero illusions on the creator's own team (Dark Seer Wall of Replica,
             // Shadow Demon Disruption, Grimstroke Dark Portrait) retain their `owner` so
             // player-perspective `OrderContext` accepts orders issued to them; only drop
@@ -1900,6 +2126,15 @@ impl Converter {
             cast = ukit.active_cast;
             channel = ukit.active_channel;
             hero_neutral_snap = self.switched_neutral(ukit.neutral, ent, env);
+        }
+
+        if unit_kind == UnitKind::Hero
+            && !is_illusion_body
+            && capture_channelers.len() < dotaoss_proto::MAX_SEATS * 8
+            && let Some(target_kind) =
+                active_objective_channel(ent, layout, env, &mut self.kit_cache)
+        {
+            capture_channelers.push((eid, team, pos, target_kind));
         }
 
         // Compute honest `SeenBy` from Source 2 `m_bNPCVisibleState` + reveal modifiers!
@@ -3076,7 +3311,10 @@ impl Converter {
         astral_spirits: Vec<(Handle, usize)>,
         roshan_interrupts: Option<RoshanMovement>,
         current_alive_structures: BTreeSet<EntityId>,
+        pending_captures: Vec<(EntityId, UnitKind, Team, Vec2)>,
+        capture_channelers: Vec<(EntityId, Team, Vec2, UnitKind)>,
         built: &mut BuiltUnits,
+        events: &mut Vec<EventKind>,
     ) {
         let dotaoss_tick = env.clock.dotaoss_tick;
         for &(caster, ally_index) in &tethers.links {
@@ -3135,6 +3373,25 @@ impl Converter {
             .copied()
             .collect();
         self.prev_alive_structures = current_alive_structures;
+
+        let capture_reach = Fixed::from_int(500);
+        for (unit, obj_kind, team, obj_pos) in pending_captures {
+            if events.len() >= MAX_EVENTS_PER_BATCH {
+                break;
+            }
+            let pick_from = |list: &[(EntityId, Team, Vec2, UnitKind)]| {
+                list.iter()
+                    .filter(|&&(_, h_team, h_pos, h_kind)| {
+                        h_team == team && h_kind == obj_kind && obj_pos.within(h_pos, capture_reach)
+                    })
+                    .min_by_key(|&&(id, _, h_pos, _)| (obj_pos.distance_squared(h_pos), id))
+                    .map(|&(id, ..)| id)
+            };
+            let by = pick_from(&capture_channelers)
+                .or_else(|| pick_from(&self.source_events.tick_memory.prev_capture_channelers));
+            events.push(EventKind::Captured { unit, team, by });
+        }
+        self.source_events.tick_memory.prev_capture_channelers = capture_channelers;
     }
 
     /// Pass 4: read world & planted trees, refresh shared `dotaoss_core::vision::SightCache`,
@@ -3160,6 +3417,7 @@ impl Converter {
         let mut planted_trees: Vec<PlantedTreeView> = Vec::new();
         let mut acorn_sites = None;
         let mut live_temp_tree_handles = FxHashSet::default();
+        let mut cur_planted_trees: BTreeMap<u32, Vec2> = BTreeMap::new();
         for &ent in &collected.active_entities {
             if planted_trees.len() >= MAX_PLANTED_TREES {
                 break;
@@ -3187,6 +3445,7 @@ impl Converter {
                 .any(|at| pos.within(*at, Fixed::from_ratio(1, 16)));
             let handle = ent.handle();
             live_temp_tree_handles.insert(handle.raw());
+            cur_planted_trees.insert(handle.raw(), pos);
             let tree_id = self.planted_tree_id(handle);
             planted_positions.push(pos);
             planted_trees.push(PlantedTreeView {
@@ -3199,6 +3458,12 @@ impl Converter {
                 },
             });
         }
+        for (&handle, &pos) in &self.source_events.tick_memory.prev_planted_trees {
+            if !cur_planted_trees.contains_key(&handle) && events.len() < MAX_EVENTS_PER_BATCH {
+                events.push(EventKind::TreeFelled { at: pos, by: None });
+            }
+        }
+        self.source_events.tick_memory.prev_planted_trees = cur_planted_trees;
         self.prune_planted_tree_ids(&live_temp_tree_handles);
 
         // Update shared `dotaoss_core::vision::SightCache` for this tick's exact forest.
@@ -3243,6 +3508,7 @@ impl Converter {
         let mut loot: Vec<LootView> = Vec::new();
         let mut loot_by_src_idx: FxHashMap<u32, EntityId> = FxHashMap::default();
         let mut runes: Vec<RuneView> = Vec::new();
+        let mut live_bounty_runes: BTreeMap<u32, u32> = BTreeMap::new();
         let mut public_ground = BTreeMap::new();
         for &ent in &collected.active_entities {
             let idx = ent.index();
@@ -3251,9 +3517,6 @@ impl Converter {
             };
             match layout.kind {
                 ClassKind::GroundItem => {
-                    if loot.len() >= MAX_SNAPSHOT_LOOT {
-                        continue;
-                    }
                     let Some(pos) = layout.pos.read_vec2(ent) else {
                         continue;
                     };
@@ -3271,14 +3534,49 @@ impl Converter {
                     let ip = self.kit_cache.item_paths(env.entities, item_ent.class_id());
                     let Some(item_id) = resolve_item_id(item_ent, ip, env.entities, env.tables)
                     else {
+                        let is_tidehunter_fish = env
+                            .entities
+                            .class_of(item_ent)
+                            .is_some_and(|c| c.name() == "CDOTA_Item_Tidehunter_Fish")
+                            || entity_name_in(
+                                item_ent,
+                                ip.name_idx.as_ref(),
+                                env.entity_names_table,
+                            ) == Some("item_tidehunter_fish");
+                        if is_tidehunter_fish && built.units.len() < MAX_VIEW_UNITS {
+                            let item_team = env
+                                .entities
+                                .path_in(item_ent, "m_iTeamNum")
+                                .ok()
+                                .and_then(|p| read_i32(item_ent, Some(&p)));
+                            let team = item_team
+                                .or_else(|| read_i32(ent, layout.team.as_ref()))
+                                .and_then(team_from_dota)
+                                .filter(|&t| matches!(t, Team::Radiant | Team::Dire))
+                                .or_else(|| {
+                                    self.active_seats
+                                        .iter()
+                                        .find(|s| s.hero == HeroId::TIDEHUNTER)
+                                        .map(|s| s.team)
+                                })
+                                .unwrap_or(Team::Neutral);
+                            let eid = self.entity_id(ent);
+                            let seen = point_seen(pos, &sight_block);
+                            built
+                                .units
+                                .push(tidehunter_fish_unit_view(eid, team, pos, seen));
+                        }
                         continue;
                     };
-                    if dotaoss_core::item_def(item_id).is_some_and(|d| d.public_loot) {
+                    if loot.len() >= MAX_SNAPSHOT_LOOT {
+                        continue;
+                    }
+                    let item_def = dotaoss_core::item_def(item_id);
+                    if item_def.is_some_and(|d| d.public_loot) {
                         public_ground.insert(item_h, item_id);
                     }
-                    let charges = read_i32(item_ent, ip.current_charges.as_ref())
-                        .filter(|&c| c > 0)
-                        .map(|c| c.min(i32::from(u8::MAX)) as u8);
+                    let raw_charges = read_i32(item_ent, ip.current_charges.as_ref()).unwrap_or(0);
+                    let charges = ground_item_charges(item_id, item_def, raw_charges);
                     let level = read_u32(item_ent, ip.level.as_ref())
                         .unwrap_or(1)
                         .clamp(1, u32::from(u8::MAX)) as u8;
@@ -3308,8 +3606,18 @@ impl Converter {
                     };
                     let eid = self.entity_id(ent);
                     let seen = point_seen(pos, &sight_block);
-                    let gold = (rune_kind == RuneKind::Bounty)
-                        .then(|| dotaoss_core::bounty_rune_gold(dotaoss_tick, env.schedule));
+                    let gold = (rune_kind == RuneKind::Bounty).then(|| {
+                        let raw = ent.handle().raw();
+                        let spawn_tick = self
+                            .source_events
+                            .tick_memory
+                            .bounty_rune_spawn_tick
+                            .get(&raw)
+                            .copied()
+                            .unwrap_or(dotaoss_tick);
+                        live_bounty_runes.insert(raw, spawn_tick);
+                        dotaoss_core::bounty_rune_gold(spawn_tick, env.schedule)
+                    });
                     let expires_at = dotaoss_core::rune_expires_at(
                         nearest_rune_spot_kind(env.map, pos),
                         dotaoss_tick,
@@ -3328,6 +3636,7 @@ impl Converter {
                 _ => {}
             }
         }
+        self.source_events.tick_memory.bounty_rune_spawn_tick = live_bounty_runes;
 
         // Sort all `EntityId`-keyed collections strictly ascending!
         built.units.sort_unstable_by_key(|u| u.id);
@@ -3716,9 +4025,11 @@ impl Converter {
                 let xp = read_i32(td, td_paths.total_earned_xp[ts].as_ref())
                     .unwrap_or(0)
                     .max(0);
+                let gold = rel.saturating_add(unrel).max(0);
                 let nw = read_i32(td, td_paths.net_worth[ts].as_ref())
                     .unwrap_or(0)
-                    .max(0);
+                    .max(0)
+                    .max(gold);
                 let lh = read_u32(td, td_paths.last_hits[ts].as_ref())
                     .unwrap_or(0)
                     .min(u32::from(u16::MAX)) as u16;
@@ -3731,7 +4042,7 @@ impl Converter {
                 let tdmg = read_f32(td, td_paths.tower_damage[ts].as_ref())
                     .map_or(0, |v| v.max(0.0) as i32);
                 (
-                    rel.saturating_add(unrel).max(0),
+                    gold,
                     xp,
                     lh,
                     dn,
@@ -3744,8 +4055,8 @@ impl Converter {
             });
 
             // Enforce exact dead/alive unit consistency with `view.units`!
-            let unit_eid = self.hero_entity_id.get(&seat.slot).copied();
-            let stands_in_view = unit_eid.is_some_and(|id| eid_to_u_idx.contains_key(&id));
+            let raw_unit_eid = self.hero_entity_id.get(&seat.slot).copied();
+            let stands_in_view = raw_unit_eid.is_some_and(|id| eid_to_u_idx.contains_key(&id));
             let respawn_left = if stands_in_view {
                 0
             } else if seats.hero_is_dead.get(&seat.slot).copied().unwrap_or(false) {
@@ -3758,6 +4069,22 @@ impl Converter {
                     .max(1)
             } else {
                 0
+            };
+            let has_primal_split_spirit = !stands_in_view
+                && respawn_left == 0
+                && units.iter().any(|body| {
+                    body.team == seat.team
+                        && body.owner == Some(seat.slot)
+                        && body.effects.iter().any(|effect| {
+                            effect.id == EffectId::TIMED_LIFE
+                                && effect.inflictor
+                                    == Some(Inflictor::Ability(AbilityId::PRIMAL_SPLIT))
+                        })
+                });
+            let unit_eid = if !stands_in_view && respawn_left == 0 && !has_primal_split_spirit {
+                None
+            } else {
+                raw_unit_eid
             };
             let kit = if respawn_left > 0 {
                 seats.dead_hero_kits.remove(&seat.slot).or_else(|| {
@@ -3798,11 +4125,18 @@ impl Converter {
                 dotaoss_tick.saturating_sub(deadline_to_ticks_left(now_secs, last_bb_time)),
             );
 
-            let (courier_bag, courier_respawn_left) =
+            let courier_stands = units.iter().any(|u| {
+                u.kind == UnitKind::Courier && u.team == seat.team && u.owner == Some(seat.slot)
+            });
+            let (courier_bag, courier_respawn_left) = if courier_stands {
+                let _ = seats.dead_courier_info.remove(&seat.slot);
+                (None, None)
+            } else {
                 match seats.dead_courier_info.remove(&seat.slot) {
                     Some((bag, ticks)) => (Some(bag), Some(ticks.max(1))),
                     None => (None, None),
-                };
+                }
+            };
             let backpack = seats.seat_backpack.remove(&seat.slot);
             let respawn_penalty = seats
                 .seat_respawn_penalty
@@ -3838,7 +4172,8 @@ impl Converter {
                     gold,
                     reliable_gold: td_ent
                         .and_then(|td| read_i32(td, td_paths.reliable_gold[ts].as_ref()))
-                        .unwrap_or(0),
+                        .unwrap_or(0)
+                        .max(0),
                     net_worth: current_net_worth,
                     creep_score: CreepScore { last_hits, denies },
                     buyback: BuybackView {
@@ -3876,6 +4211,168 @@ impl Converter {
     }
 }
 
+/// Checks whether a non-illusion hero is actively channeling `ability_capture` (Outpost)
+/// or `ability_lamp_use` (Watcher) on this tick.
+fn active_objective_channel(
+    ent: &Entity,
+    layout: &UnitClassLayout,
+    env: &SnapshotEnv<'_>,
+    kit_cache: &mut KitFieldCache,
+) -> Option<UnitKind> {
+    let now_secs = env.clock.now_secs;
+    for path in layout.ability_places(ent).iter().flatten() {
+        let Some(ab_handle) = ent.handle_at(path) else {
+            continue;
+        };
+        let Some(ab_ent) = env.entities.by_handle(ab_handle) else {
+            continue;
+        };
+        let paths = kit_cache.ability_paths(env.entities, ab_ent.class_id());
+        let Some(start) = read_f32(ab_ent, paths.channel_start.as_ref()) else {
+            continue;
+        };
+        if start <= 0.0 || now_secs < start {
+            continue;
+        }
+        let Some(key) = crate::kit::resolve_ability_key(ab_ent, paths, env.tables) else {
+            continue;
+        };
+        let (ability_id, target_kind) = match key {
+            "ability_capture" => (AbilityId::CAPTURE, UnitKind::Outpost),
+            "ability_lamp_use" => (AbilityId::LAMP_USE, UnitKind::Watcher),
+            _ => continue,
+        };
+        #[allow(
+            clippy::float_arithmetic,
+            reason = "computing elapsed objective channel ticks from Source 2 timestamps"
+        )]
+        let elapsed = secs_to_ticks(now_secs - start);
+        let longest = dotaoss_core::max_channel_ticks(ability_id);
+        if longest > 0 && elapsed <= longest.saturating_add(60) {
+            return Some(target_kind);
+        }
+    }
+    None
+}
+
+fn awaits_numbered_scepter_choice(
+    abilities: &[AbilityView],
+    hidden_abilities: &[AbilityView],
+    scepter_option: u8,
+) -> bool {
+    scepter_option == 0
+        && dotaoss_core::numbered_upgrade_options_among(
+            abilities.iter().chain(hidden_abilities).map(|a| a.id),
+        ) > 0
+}
+
+fn refresh_abilities_after_scepter_choice(
+    hero_id: HeroId,
+    learned_talents: Talents,
+    mod_flags: UnitModifierFlags,
+    abilities: &mut [AbilityView],
+) {
+    let upgrades = dotaoss_proto::HeroUpgrades {
+        scepter_blessing: mod_flags.scepter_active,
+        ..mod_flags.upgrades
+    };
+    let old_upgrades = dotaoss_proto::HeroUpgrades {
+        scepter_blessing: false,
+        scepter_option: 0,
+        ..mod_flags.upgrades
+    };
+    for ability in abilities {
+        let Some(def) = dotaoss_core::ability_def(ability.id) else {
+            continue;
+        };
+        ability.aim = dotaoss_core::effective_targeting(def, upgrades, ability.on, |key| {
+            dotaoss_core::has_talent_key_of(hero_id, learned_talents, key)
+        })
+        .aim;
+        if matches!(def.cast_range, dotaoss_core::CastRange::Base) {
+            let old_base = dotaoss_core::ability_range_for(ability.id, old_upgrades, false);
+            let new_base = dotaoss_core::ability_range_for(ability.id, upgrades, false);
+            if new_base != old_base {
+                let bonus = ability.range().unwrap_or(0).saturating_sub(old_base).max(0);
+                ability.set_range(Some(dotaoss_core::lengthened_reach(new_base, bonus)));
+            }
+        }
+    }
+}
+
+fn tidehunter_fish_unit_view(id: EntityId, team: Team, pos: Vec2, seen_by: SeenBy) -> UnitView {
+    let hull = Fixed::from_int(dotaoss_core::LEVIATHANS_CATCH_FISH.collision);
+    UnitView {
+        activity: dotaoss_proto::ActivityView::default(),
+        objective_ready: None,
+        barriers: Vec::new(),
+        id,
+        kind: UnitKind::Ward,
+        team,
+        pos,
+        facing: Angle::default(),
+        hp: 1,
+        max_hp: 1,
+        mana: 0,
+        max_mana: 0,
+        move_speed: Fixed::ZERO,
+        attack_damage: 0,
+        attack_damage_min: 0,
+        attack_damage_max: 0,
+        attack_range: Fixed::ZERO,
+        attack_time: GameSpan::from_millis(1700),
+        attack_point: GameSpan::from_millis(300),
+        attack_speed: Fixed::from_int(100),
+        armor: Fixed::ZERO,
+        magic_resist: Fixed::ZERO,
+        collision: hull,
+        bound: hull,
+        statuses: StatusFlags { bits: 0 },
+        attributes: dotaoss_proto::Attributes::default(),
+        primary: None,
+        hero: None,
+        owner: None,
+        level: 0,
+        abilities: Vec::new(),
+        items: Vec::new(),
+        effects: Vec::new(),
+        hp_regen: Fixed::ZERO,
+        mana_regen: Fixed::ZERO,
+        town_portal: None,
+        neutral_creep: None,
+        status_resist: Fixed::ZERO,
+        evasion: Fixed::ZERO,
+        seen_by: Some(seen_by),
+        hit_health: Some(Fixed::from_int(1)),
+        vision_grant: None,
+        gathering: None,
+        lit_for: None,
+        forced: None,
+        creep_tier: None,
+        action: None,
+        host: None,
+        look: 0,
+        upgrades: UnitUpgrades::default(),
+        is_illusion: false,
+        neutral: None,
+        template: None,
+        summoned_by: None,
+        own: Some(OwnUnitView {
+            vision_radius: Fixed::ZERO,
+            true_sight_radius: Fixed::ZERO,
+            queue: Vec::new(),
+            hidden_abilities: Vec::new(),
+            ability_layout_epoch: 0,
+            active_item: None,
+            controllable_by: None,
+            deny: None,
+            rates: CastRates::NOMINAL,
+            panel: None,
+            courier: None,
+        }),
+    }
+}
+
 /// The seat whose hero a body is: the one it copies, for an illusion belongs to whoever made it,
 /// and by its player where nobody plays that hero.
 fn seat_of_body(
@@ -3885,6 +4382,39 @@ fn seat_of_body(
 ) -> Option<&SeatInfo> {
     let copied = seats.iter().find(|seat| Some(seat.hero) == hero);
     copied.or_else(|| seats.iter().find(|seat| Some(seat.slot) == player))
+}
+
+fn ground_item_charges(
+    id: ItemId,
+    def: Option<&dotaoss_core::ItemDef>,
+    raw_charges: i32,
+) -> Option<u8> {
+    if let Some(def) = def {
+        let has_charges = def.tracks_charges()
+            || def.max_charges > 0
+            || def.stack_limit > 0
+            || id == ItemId::BOTTLE
+            || id == ItemId::WARD_DISPENSER
+            || raw_charges > 0;
+        if !has_charges {
+            return None;
+        }
+        let synthetic_single_charge = raw_charges == 0
+            && def.charges > 0
+            && def.max_charges == 0
+            && def.stack_limit == 0
+            && def.cast_charges == 0
+            && def.death_charge.is_none()
+            && id != ItemId::BOTTLE;
+        let count = if synthetic_single_charge {
+            def.charges
+        } else {
+            raw_charges.clamp(0, i32::from(u8::MAX)) as u8
+        };
+        Some(count)
+    } else {
+        (raw_charges > 0).then(|| raw_charges.min(i32::from(u8::MAX)) as u8)
+    }
 }
 
 #[cfg(test)]

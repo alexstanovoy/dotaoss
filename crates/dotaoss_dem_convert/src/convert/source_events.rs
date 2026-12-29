@@ -85,6 +85,18 @@ struct MissAlert {
 }
 
 #[derive(Default)]
+pub(super) struct TickPassMemory {
+    /// Previously visible planted `CDOTA_TempTree` handles -> positions, bounded by `MAX_PLANTED_TREES`.
+    pub(super) prev_planted_trees: BTreeMap<u32, Vec2>,
+    /// First-seen spawn tick per live Bounty Rune entity handle, bounded by `MAX_SNAPSHOT_RUNES`.
+    pub(super) bounty_rune_spawn_tick: BTreeMap<u32, u32>,
+    /// Non-illusion heroes actively channeling an objective capture on the prior tick.
+    pub(super) prev_capture_channelers: Vec<(EntityId, Team, Vec2, UnitKind)>,
+    /// Standing barracks count per side `[Radiant, Dire]` from the previous tick.
+    pub(super) prev_standing_barracks: [u8; 2],
+}
+
+#[derive(Default)]
 pub(super) struct SourceEvents {
     announcements: Vec<Announcement>,
     launches: Vec<AttackLaunch>,
@@ -98,6 +110,7 @@ pub(super) struct SourceEvents {
     gates: GateChannels,
     banners: BannerPlacements,
     public_loot: GroundPickups,
+    pub(super) tick_memory: TickPassMemory,
     aegis_taken: BTreeMap<SlotId, u32>,
 }
 

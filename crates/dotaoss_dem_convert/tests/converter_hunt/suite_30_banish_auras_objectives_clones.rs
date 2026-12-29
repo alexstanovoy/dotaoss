@@ -880,7 +880,6 @@ fn two_meepo_clones_taking_same_kind_runes_together_attribute_each_clone() {
 /// In `dotaoss_world` (`fight.rs:408-417`), destroying the last standing enemy barracks emits
 /// `EventKind::MegaCreeps { team: other_side(side) }` immediately on the barracks-destruction tick.
 #[test]
-#[ignore = "pv3 RED: tick_passes defers EventKind::MegaCreeps until a Mega creep spawns instead of emitting it immediately when the last enemy barracks falls"]
 fn destroying_last_enemy_barracks_emits_mega_creeps_immediately() {
     let mut demo = SyntheticDemo::new(HERO_AXE, HERO_LINA);
     let rax_ename = demo.add_entity_name("bad_rax_melee_mid");

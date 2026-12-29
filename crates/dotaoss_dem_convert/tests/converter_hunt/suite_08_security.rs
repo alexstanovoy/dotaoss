@@ -152,7 +152,6 @@ fn ground_zone_particle_radius_is_bounded_against_fow_bypass() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: PlayerView::reliable_gold passes negative m_iReliableGold unclamped"]
 fn negative_reliable_gold_is_clamped_to_non_negative() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
     demo.rad_reliable_gold = -5000;
@@ -203,7 +202,6 @@ fn nan_creation_time_modifier_is_not_admitted_as_permanent_effect() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: duplicate owned CDOTA_Unit_Courier entities emit AmbiguousOwnCourier rejected by ClientSession"]
 fn duplicate_owned_couriers_preserve_client_session_validity() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
     let rad_h = Handle::new(demo.rad_hero.idx, 1).raw();
@@ -231,7 +229,6 @@ fn duplicate_owned_couriers_preserve_client_session_validity() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: simultaneous live and dead courier for one seat sets courier_respawn_left while live courier stands"]
 fn live_and_dead_courier_for_same_seat_preserves_client_session_validity() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
     let rad_h = Handle::new(demo.rad_hero.idx, 1).raw();
@@ -265,7 +262,6 @@ fn live_and_dead_courier_for_same_seat_preserves_client_session_validity() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: primary hero uses raw m_iTeamNum without matching roster seat team, failing ClientSession InvalidOwnHero"]
 fn primary_hero_team_mismatch_preserves_client_session_validity() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
     // CDOTA_PlayerResource says player 0 is Radiant, while the hero entity's m_iTeamNum is Dire.
@@ -288,7 +284,6 @@ fn primary_hero_team_mismatch_preserves_client_session_validity() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: m_hSelectedHero referencing a non-hero entity emits non-Hero player.unit rejected by ClientSession"]
 fn selected_hero_handle_to_non_hero_preserves_client_session_validity() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
     let creep = NpcSpec::new(35, CLS_CREEP_LANE, TEAM_RADIANT, (100.0, 0.0));

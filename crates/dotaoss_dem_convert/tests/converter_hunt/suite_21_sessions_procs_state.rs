@@ -93,7 +93,6 @@ fn ingest_both_seats(drp: Vec<u8>) -> Result<usize, String> {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: deleting a living primary hero leaves PlayerView::unit set with respawn_left=0 and fails ClientSession::seat with MissingOwnHero"]
 fn deleted_alive_primary_hero_preserves_client_session_validity() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
     demo.extra_ticks.push(ExtraTick {
@@ -120,7 +119,6 @@ fn deleted_alive_primary_hero_preserves_client_session_validity() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: primary_hero_by_handle overwrites Radiant seat when Dire m_hSelectedHero aliases Radiant hero handle, failing ClientSession::seat with InvalidOwnHero"]
 fn aliased_selected_hero_handle_preserves_client_session_validity() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
     let rad_h = Handle::new(10, 1).raw();
@@ -734,7 +732,6 @@ fn mjollnir_static_charge_pre_mitigation_distinguishes_chain_bounces_allied_cree
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: tick_passes computes RuneView::gold from current dotaoss_tick instead of spawn tick, mutating untouched Bounty Rune gold across 4-minute intervals"]
 fn bounty_rune_gold_stays_locked_at_spawn_tick() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
     // Align server_tick 3000 (100.0s) with the exact 0:00 horn (dotaoss_tick 2700).

@@ -590,7 +590,6 @@ fn destroyed_ground_cheese_does_not_emit_item_destroyed_event() {
 /// (`upgrades.scepter_option > 0`), `PlayerView::scepter_active` must be `Some(false)`.
 /// `convert/tick_passes.rs:3282, 3345` emits `Some(true)` directly from `mod_flags.scepter_active`.
 #[test]
-#[ignore = "pv3 RED: build_players_and_slot_stats emits PlayerView::scepter_active = Some(true) for Invoker holding Aghanim's Scepter before choosing a numbered Scepter option (scepter_option == 0)"]
 fn invoker_scepter_active_is_false_before_scepter_option_is_chosen() {
     let mut demo = SyntheticDemo::new(HERO_INVOKER, HERO_LINA);
     demo.rad_hero.level = 12;

@@ -165,7 +165,6 @@ fn hoodwink_acorn_shot_tree_does_not_emit_zero_radius_ground_zone() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: tick_passes emits lagging m_iNetWorth=0 below carried gold=600 and under-prices BuybackView::cost"]
 fn lagging_net_worth_clamped_to_gold_for_net_worth_and_buyback_cost() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
     demo.rad_reliable_gold = 0;
@@ -205,7 +204,6 @@ fn lagging_net_worth_clamped_to_gold_for_net_worth_and_buyback_cost() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: tick_passes never feeds detected scepter_option into read_hero_kit, leaving Invoker Scepter Option-1 Ice Wall at Aim::Own and range 0"]
 fn invoker_scepter_option_one_updates_ice_wall_targeting_and_range() {
     let mut demo = SyntheticDemo::new(HERO_INVOKER, HERO_AXE);
     demo.rad_hero.level = 24;
