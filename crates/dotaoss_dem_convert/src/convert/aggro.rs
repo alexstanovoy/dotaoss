@@ -218,8 +218,20 @@ impl AggroTracker {
         }
     }
 
-    pub(super) fn target_of(&self, unit: EntityId) -> Option<EntityId> {
-        self.fights.get(&unit).map(|fight| fight.target)
+    pub(super) fn target_of(&self, view: &WorldView, unit: &UnitView) -> Option<EntityId> {
+        let target = self.fights.get(&unit.id)?.target;
+        let drawn_onto = self
+            .drawn
+            .get(&unit.id)
+            .is_some_and(|drawn| drawn.onto == target);
+        if drawn_onto
+            && !view
+                .unit(target)
+                .is_some_and(|prey| gap_to(unit, prey) <= FACED_GAP && in_reach(unit, prey))
+        {
+            return None;
+        }
+        Some(target)
     }
 
     fn note_early_creep(&mut self, clock: i32, id: EntityId) -> bool {
@@ -1205,6 +1217,60 @@ mod tests {
         assert!(
             tracker.unlocked_creeps.contains(&wave2_after),
             "wave-2 creep near its own T1 tower unlocks"
+        );
+    }
+
+    #[test]
+    fn drawn_target_of_requires_both_facing_and_melee_reach() {
+        let creep_id = EntityId::new(20, 0);
+        let rad_hero = HERO;
+        let dire_hero = AHEAD;
+
+        let make_view = |hero_x: i32, hero_y: i32| {
+            let mut creep = at(creep_id, Team::Dire, 5000, 5000);
+            creep.attack_range = Fixed::from_int(100);
+            creep.collision = Fixed::from_int(16);
+            creep.facing = facing_towards(creep.pos, Vec2::from_ints(5200, 5000));
+            let mut view = WorldView {
+                units: vec![
+                    hero(rad_hero, Team::Radiant, hero_x, hero_y),
+                    hero(dire_hero, Team::Dire, 5600, 5000),
+                    creep,
+                ],
+                ..WorldView::default()
+            };
+            view.clock.game = rules::FREE_AGGRO_AFTER_FIRST_WAVE as i32 + 100;
+            view
+        };
+
+        // 1. Drawn hero directly ahead (0 deg faced) but 400u away (outside melee reach): rejected.
+        let far_view = make_view(5400, 5000);
+        let mut tracker = AggroTracker::default();
+        order(&mut tracker, 100, &far_view, attack(dire_hero));
+        assert_eq!(
+            tracker.target_of(&far_view, far_view.unit(creep_id).unwrap()),
+            None,
+            "drawn hero 400u ahead outside melee reach must not be returned by target_of"
+        );
+
+        // 2. Drawn hero inside melee reach (100u) but ~80 deg off facing: rejected.
+        let side_view = make_view(5020, 5113);
+        let mut tracker = AggroTracker::default();
+        order(&mut tracker, 100, &side_view, attack(dire_hero));
+        assert_eq!(
+            tracker.target_of(&side_view, side_view.unit(creep_id).unwrap()),
+            None,
+            "drawn hero at 80 deg off facing must not be returned by target_of"
+        );
+
+        // 3. Drawn hero directly ahead (0 deg) and inside melee reach (100u): accepted.
+        let close_view = make_view(5100, 5000);
+        let mut tracker = AggroTracker::default();
+        order(&mut tracker, 100, &close_view, attack(dire_hero));
+        assert_eq!(
+            tracker.target_of(&close_view, close_view.unit(creep_id).unwrap()),
+            Some(rad_hero),
+            "drawn hero both faced and in melee reach must be returned by target_of"
         );
     }
 }

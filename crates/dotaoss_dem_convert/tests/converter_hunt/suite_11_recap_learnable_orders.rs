@@ -5,17 +5,20 @@
 //! `ClientSession`, and asserts a specific converter bug against live-server semantics.
 
 use crate::support::{
-    AbilitySpec, CLS_NPC_SHOP, CLS_ROSHAN, DOTA_UM_COMBAT_LOG_BULK_DATA,
-    DOTA_UM_SPECTATOR_UNIT_ORDERS, DeltaEnt, ExtraTick, HERO_ANTIMAGE, HERO_ARC_WARDEN, HERO_AXE,
-    HERO_INVOKER, HERO_LINA, HERO_MEEPO, HERO_PUCK, HeroSpec, ItemSpec, ModSpec, NpcSpec,
-    SyntheticDemo, TEAM_DIRE, TEAM_NEUTRAL, TEAM_RADIANT, Val, convert_and_validate,
-    encode_combat_log_bulk, encode_combat_log_damage_ex, encode_combat_log_death_ex,
-    encode_combat_log_item, encode_order_give_item,
+    AbilitySpec, CLS_NPC_SHOP, DOTA_UM_COMBAT_LOG_BULK_DATA, DOTA_UM_SPECTATOR_UNIT_ORDERS,
+    DeltaEnt, ExtraTick, HERO_ANTIMAGE, HERO_ARC_WARDEN, HERO_AXE, HERO_INVOKER, HERO_LINA,
+    HERO_PUCK, HeroSpec, ItemSpec, ModSpec, NpcSpec, SyntheticDemo, TEAM_RADIANT, Val,
+    convert_and_validate, encode_combat_log_bulk, encode_combat_log_item, encode_order_give_item,
+};
+#[cfg(feature = "viewer")]
+use crate::support::{
+    CLS_ROSHAN, HERO_MEEPO, TEAM_DIRE, TEAM_NEUTRAL, encode_combat_log_damage_ex,
+    encode_combat_log_death_ex,
 };
 use dotadem::Handle;
-use dotaoss_proto::{
-    AbilityId, EventKind, HeroId, ItemSlot, Order, RecapAttacker, RecordedOrder, SlotId, UnitKind,
-};
+use dotaoss_proto::{AbilityId, EventKind, HeroId, ItemSlot, Order, RecordedOrder, SlotId};
+#[cfg(feature = "viewer")]
+use dotaoss_proto::{RecapAttacker, UnitKind};
 
 const ABILITY_DRAFT_MODE: i32 = 18;
 
@@ -214,8 +217,8 @@ fn invoker_scepter_raised_orb_recomputes_learnable_at_eight_of_nine() {
 // DC-120: Meepo clone cascade DEATH preserves real DeathRecap
 // ---------------------------------------------------------------------------
 
+#[cfg(feature = "viewer")]
 #[test]
-#[ignore = "pv3 RED: RecapTracker processes Meepo meepo_divided_we_stand clone cascade DEATH and overwrites frozen_recap with killer=Meepo total=0"]
 fn meepo_clone_cascade_death_preserves_real_death_recap() {
     let mut demo = SyntheticDemo::new(HERO_MEEPO, HERO_LINA);
     demo.combat_log_names = vec![
@@ -303,8 +306,8 @@ fn meepo_clone_cascade_death_preserves_real_death_recap() {
 // DC-121: DeathRecap retains pre-buyback blows within RECAP_WINDOW_TICKS
 // ---------------------------------------------------------------------------
 
+#[cfg(feature = "viewer")]
 #[test]
-#[ignore = "pv3 RED: RecapTracker::observe_combat_entries calls ledger.blows.clear() on death, dropping pre-buyback blows within RECAP_WINDOW_TICKS"]
 fn death_recap_retains_pre_buyback_blows_within_window() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_LINA);
     demo.combat_log_names = vec![
@@ -445,8 +448,8 @@ fn death_recap_retains_pre_buyback_blows_within_window() {
 // DC-122: Skeleton Warrior neutral classified as CreepNeutral in DeathRecap
 // ---------------------------------------------------------------------------
 
+#[cfg(feature = "viewer")]
 #[test]
-#[ignore = "pv3 RED: recapped_unit checks name.contains(\"neutral\") before catalogue::neutral_by_key, misclassifying SkeletonWarrior as Summon"]
 fn recap_classifies_skeleton_warrior_neutral_as_creep_neutral() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_AXE);
     demo.combat_log_names = vec![
@@ -522,8 +525,8 @@ fn recap_classifies_skeleton_warrior_neutral_as_creep_neutral() {
 // DC-123: RecapKiller::level preserves non-hero killer's own unit level
 // ---------------------------------------------------------------------------
 
+#[cfg(feature = "viewer")]
 #[test]
-#[ignore = "pv3 RED: RecapTracker computes RecapKiller::level only from hero_levels[player], hardcoding 0 for non-player killers like Roshan"]
 fn recap_killer_level_reflects_non_hero_unit_level() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_AXE);
     let mut roshan = NpcSpec::new(20, CLS_ROSHAN, TEAM_NEUTRAL, (200.0, 0.0));

@@ -403,7 +403,6 @@ fn allied_truesight_observer_deward_credits_ward_bounty_to_died_event() {
 /// Aura) to `DamageKind::Physical`, reporting pure damage in `DeathRecap::physical` instead of
 /// `DeathRecap::pure`.
 #[test]
-#[ignore = "pv3 RED: RecapTracker classifies damage_type == 0 as DamageKind::Physical instead of DamageKind::Pure"]
 fn death_recap_classifies_damage_type_zero_as_pure_not_physical() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_NECROPHOS);
     demo.combat_log_names = vec![
@@ -480,7 +479,6 @@ fn death_recap_classifies_damage_type_zero_as_pure_not_physical() {
 /// without stripping the `_gold` suffix (unlike `tick_passes`), dropping `NeutralId` to `None`
 /// when a golden neutral creep (`npc_dota_neutral_*_gold`) damages or kills a hero.
 #[test]
-#[ignore = "pv3 RED: combat_state::recapped_unit does not strip _gold suffix on golden neutral creeps, reporting neutral=None in DeathRecap"]
 fn golden_neutral_creep_death_recap_preserves_neutral_id() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
     let normal_unit = demo.add_unit_name("npc_dota_neutral_centaur_khan");

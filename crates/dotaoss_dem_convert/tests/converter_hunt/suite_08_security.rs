@@ -62,7 +62,6 @@ fn pause_toggles_respect_max_ticks_budget() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: SeatDamageLedger::build_recap saturates total past i32::MAX, failing ClientSession validation"]
 fn death_recap_overflow_preserves_client_session_validity() {
     // 250 physical + 250 magical hits of 10,000,000 (MOST) in the recap window followed by death:
     // recap.physical + recap.magical overflows i32 while recap.total saturates to i32::MAX,

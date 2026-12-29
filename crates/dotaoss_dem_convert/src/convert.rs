@@ -3730,23 +3730,28 @@ impl Converter {
         events: &mut Vec<EventKind>,
     ) {
         self.recaps.attach_to_players(view);
-        let still_alive = |id: EntityId| {
+        let entity_fate = |id: EntityId| {
             let index = id.index() as usize;
             let Some(entity) = entities.get(id.index()) else {
-                return false;
+                return combat_state::EntityFate::Deleted;
             };
             if self.slot_serial.get(index).copied().flatten() != Some(entity.serial())
                 || self.slot_generation.get(index).copied() != Some(id.generation())
             {
-                return false;
+                return combat_state::EntityFate::Deleted;
             }
-            self.layouts.get(&entity.class_id()).is_some_and(|layout| {
+            let alive = self.layouts.get(&entity.class_id()).is_some_and(|layout| {
                 read_u32(entity, layout.life_state.as_ref()).unwrap_or_default() == 0
                     && read_i32(entity, layout.hp.as_ref()).is_none_or(|hp| hp > 0)
-            })
+            });
+            if alive {
+                combat_state::EntityFate::Alive
+            } else {
+                combat_state::EntityFate::Dead
+            }
         };
         self.lifecycle_jumps
-            .step(view, dt_secs, still_alive, events);
+            .step(view, dt_secs, entity_fate, events);
         let serials = &self.slot_serial;
         let generations = &self.slot_generation;
         let kits = &mut self.kit_cache;

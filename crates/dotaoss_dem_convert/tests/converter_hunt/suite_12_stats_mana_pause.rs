@@ -536,7 +536,6 @@ fn pause_freeze_boundary_roshan_death_preserves_boss_fell_and_lair() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: combat_state::nearest_melee_target ignores seen_by and invisibility, attributing a missed melee swing to an unseen invisible hero"]
 fn melee_attack_fallback_skips_unseen_invisible_enemy() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_RIKI);
     demo.rad_hero.pos = (0.0, 0.0);

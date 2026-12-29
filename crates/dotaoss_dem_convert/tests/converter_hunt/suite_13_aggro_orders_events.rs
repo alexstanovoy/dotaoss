@@ -12,9 +12,9 @@ use crate::support::{
     convert_and_validate, convert_and_validate_full, encode_chat_event, encode_combat_log_ability,
     encode_combat_log_bulk, encode_combat_log_death_ex, encode_combat_log_item,
     encode_order_attack_target, encode_order_cast_no_target, encode_order_cast_position_queued,
-    encode_order_cast_toggle_alt, encode_order_move_item, encode_order_patrol,
-    encode_order_sell_item, encode_string_tables_snapshot, encode_tracking_projectile, s2_pos,
-    try_convert_and_validate_with_opts,
+    encode_order_cast_toggle_alt, encode_order_move_item, encode_order_move_position,
+    encode_order_patrol, encode_order_sell_item, encode_string_tables_snapshot,
+    encode_tracking_projectile, s2_pos, try_convert_and_validate_with_opts,
 };
 use dotadem::Handle;
 use dotaoss_dem_convert::{ConvertOptions, DotaHighlightReceipt};
@@ -333,7 +333,6 @@ fn attack_order_on_ally_creep_preserves_active_enemy_creep_aggro_hold() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: MeatHookTetherTracker::advance_hooks steers returning empty Meat Hook toward Pudge's moved owner.pos instead of cast origin hook.from"]
 fn returning_empty_meat_hook_steers_toward_cast_origin_not_moved_pudge() {
     let mut demo = SyntheticDemo::new(HERO_PUDGE, HERO_AXE);
     demo.rad_hero.pos = (0.0, 0.0);
@@ -443,7 +442,6 @@ fn returning_empty_meat_hook_steers_toward_cast_origin_not_moved_pudge() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: RecentAimTracker::observe_orders ignores QueueMode::Append, letting a shift-queued CAST_POSITION overwrite the active cast's AbilityCast::point"]
 fn shift_queued_cast_position_does_not_overwrite_live_ability_cast_point() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
     demo.rad_hero.pos = (0.0, 0.0);
@@ -510,6 +508,409 @@ fn shift_queued_cast_position_does_not_overwrite_live_ability_cast_point() {
     assert_eq!(
         point, expected,
         "shift-queued CAST_POSITION must not overwrite the live cast's aim point {expected:?}"
+    );
+}
+
+#[test]
+fn shift_queued_second_cast_after_first_cast_uses_second_cast_point() {
+    let run = |queue_before_first_cast: bool| -> Vec<Vec2> {
+        let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
+        demo.rad_hero.pos = (0.0, 0.0);
+        demo.dire_hero.pos = (1000.0, 0.0);
+        demo.give_rad_ability(30, "lina_light_strike_array", 4);
+        demo.combat_log_names = vec![
+            "dota_unknown",
+            "npc_dota_hero_lina",
+            "lina_light_strike_array",
+        ];
+
+        let order1 = encode_order_cast_position_queued(5, 10, 30, 300.0, 0.0, false);
+        let order2 = encode_order_cast_position_queued(5, 10, 30, 900.0, 900.0, true);
+        let cast1 = encode_combat_log_bulk(&[encode_combat_log_ability(
+            1,
+            2,
+            TEAM_RADIANT as u32,
+            4,
+            100.13,
+        )]);
+        let cast2 = encode_combat_log_bulk(&[encode_combat_log_ability(
+            1,
+            2,
+            TEAM_RADIANT as u32,
+            4,
+            100.27,
+        )]);
+
+        if queue_before_first_cast {
+            demo.extra_ticks.push(ExtraTick {
+                server_tick: 3002,
+                ops: Vec::new(),
+                msgs: vec![
+                    (DOTA_UM_SPECTATOR_UNIT_ORDERS, order1),
+                    (DOTA_UM_SPECTATOR_UNIT_ORDERS, order2),
+                ],
+            });
+            demo.extra_ticks.push(ExtraTick {
+                server_tick: 3004,
+                ops: Vec::new(),
+                msgs: vec![(DOTA_UM_COMBAT_LOG_BULK_DATA, cast1)],
+            });
+            demo.extra_ticks.push(ExtraTick {
+                server_tick: 3008,
+                ops: Vec::new(),
+                msgs: vec![(DOTA_UM_COMBAT_LOG_BULK_DATA, cast2)],
+            });
+        } else {
+            demo.extra_ticks.push(ExtraTick {
+                server_tick: 3002,
+                ops: Vec::new(),
+                msgs: vec![(DOTA_UM_SPECTATOR_UNIT_ORDERS, order1)],
+            });
+            demo.extra_ticks.push(ExtraTick {
+                server_tick: 3004,
+                ops: Vec::new(),
+                msgs: vec![(DOTA_UM_COMBAT_LOG_BULK_DATA, cast1)],
+            });
+            demo.extra_ticks.push(ExtraTick {
+                server_tick: 3006,
+                ops: Vec::new(),
+                msgs: vec![(DOTA_UM_SPECTATOR_UNIT_ORDERS, order2)],
+            });
+            demo.extra_ticks.push(ExtraTick {
+                server_tick: 3008,
+                ops: Vec::new(),
+                msgs: vec![(DOTA_UM_COMBAT_LOG_BULK_DATA, cast2)],
+            });
+        }
+
+        let decoded = convert_and_validate(demo.build());
+        let origin = decoded.snapshots[0]
+            .units
+            .iter()
+            .find(|u| u.hero == Some(HeroId::LINA))
+            .expect("Lina")
+            .pos;
+        let pts: Vec<Vec2> = decoded
+            .events
+            .iter()
+            .flat_map(|(_, evs)| evs.iter())
+            .filter_map(|ev| match *ev {
+                EventKind::AbilityCast {
+                    ability: AbilityId::LIGHT_STRIKE_ARRAY,
+                    point: Some(pt),
+                    ..
+                } => Some(Vec2 {
+                    x: pt.x - origin.x,
+                    y: pt.y - origin.y,
+                }),
+                _ => None,
+            })
+            .collect();
+        pts
+    };
+
+    let expected = vec![Vec2::from_ints(300, 0), Vec2::from_ints(900, 900)];
+    assert_eq!(
+        run(false),
+        expected,
+        "shift-queued second cast after first cast finished must use (900, 900)"
+    );
+    assert_eq!(
+        run(true),
+        expected,
+        "shift-queued second cast queued during first cast windup must report (300, 0) then (900, 900)"
+    );
+
+    // Abandoned cast cleared by an unqueued move order (both unqueued-first and queued-first).
+    for initial_queued in [false, true] {
+        let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
+        demo.rad_hero.pos = (0.0, 0.0);
+        demo.dire_hero.pos = (1000.0, 0.0);
+        demo.give_rad_ability(30, "lina_light_strike_array", 4);
+        demo.combat_log_names = vec![
+            "dota_unknown",
+            "npc_dota_hero_lina",
+            "lina_light_strike_array",
+        ];
+        let cast_a = encode_order_cast_position_queued(5, 10, 30, 300.0, 0.0, initial_queued);
+        let walk_away = encode_order_move_position(5, &[10], -300.0, 0.0);
+        let cast_b = encode_order_cast_position_queued(5, 10, 30, 900.0, 900.0, true);
+        let cast_cl = encode_combat_log_bulk(&[encode_combat_log_ability(
+            1,
+            2,
+            TEAM_RADIANT as u32,
+            4,
+            100.27,
+        )]);
+        demo.extra_ticks.extend([
+            ExtraTick {
+                server_tick: 3002,
+                ops: Vec::new(),
+                msgs: vec![(DOTA_UM_SPECTATOR_UNIT_ORDERS, cast_a)],
+            },
+            ExtraTick {
+                server_tick: 3004,
+                ops: Vec::new(),
+                msgs: vec![(DOTA_UM_SPECTATOR_UNIT_ORDERS, walk_away)],
+            },
+            ExtraTick {
+                server_tick: 3006,
+                ops: Vec::new(),
+                msgs: vec![(DOTA_UM_SPECTATOR_UNIT_ORDERS, cast_b)],
+            },
+            ExtraTick {
+                server_tick: 3008,
+                ops: Vec::new(),
+                msgs: vec![(DOTA_UM_COMBAT_LOG_BULK_DATA, cast_cl)],
+            },
+        ]);
+        let decoded = convert_and_validate(demo.build());
+        let origin = decoded.snapshots[0]
+            .units
+            .iter()
+            .find(|u| u.hero == Some(HeroId::LINA))
+            .expect("Lina")
+            .pos;
+        let pts: Vec<Vec2> = decoded
+            .events
+            .iter()
+            .flat_map(|(_, evs)| evs.iter())
+            .filter_map(|ev| match *ev {
+                EventKind::AbilityCast {
+                    ability: AbilityId::LIGHT_STRIKE_ARRAY,
+                    point: Some(pt),
+                    ..
+                } => Some(Vec2 {
+                    x: pt.x - origin.x,
+                    y: pt.y - origin.y,
+                }),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            pts,
+            vec![Vec2::from_ints(900, 900)],
+            "unqueued move order must drop abandoned cast A (initial_queued={initial_queued}) so later shift-queued B reports (900, 900)"
+        );
+    }
+
+    // One order producing two cast lines (e.g. Ball Lightning / Bulwark) reuses last-used aim.
+    let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
+    demo.rad_hero.pos = (0.0, 0.0);
+    demo.dire_hero.pos = (1000.0, 0.0);
+    demo.give_rad_ability(30, "lina_light_strike_array", 4);
+    demo.combat_log_names = vec![
+        "dota_unknown",
+        "npc_dota_hero_lina",
+        "lina_light_strike_array",
+    ];
+    let order_a = encode_order_cast_position_queued(5, 10, 30, 300.0, 0.0, false);
+    let cast1 = encode_combat_log_bulk(&[encode_combat_log_ability(
+        1,
+        2,
+        TEAM_RADIANT as u32,
+        4,
+        100.13,
+    )]);
+    let cast2 = encode_combat_log_bulk(&[encode_combat_log_ability(
+        1,
+        2,
+        TEAM_RADIANT as u32,
+        4,
+        100.20,
+    )]);
+    demo.extra_ticks.extend([
+        ExtraTick {
+            server_tick: 3002,
+            ops: Vec::new(),
+            msgs: vec![(DOTA_UM_SPECTATOR_UNIT_ORDERS, order_a)],
+        },
+        ExtraTick {
+            server_tick: 3004,
+            ops: Vec::new(),
+            msgs: vec![(DOTA_UM_COMBAT_LOG_BULK_DATA, cast1)],
+        },
+        ExtraTick {
+            server_tick: 3006,
+            ops: Vec::new(),
+            msgs: vec![(DOTA_UM_COMBAT_LOG_BULK_DATA, cast2)],
+        },
+    ]);
+    let decoded = convert_and_validate(demo.build());
+    let origin = decoded.snapshots[0]
+        .units
+        .iter()
+        .find(|u| u.hero == Some(HeroId::LINA))
+        .expect("Lina")
+        .pos;
+    let pts: Vec<Vec2> = decoded
+        .events
+        .iter()
+        .flat_map(|(_, evs)| evs.iter())
+        .filter_map(|ev| match *ev {
+            EventKind::AbilityCast {
+                ability: AbilityId::LIGHT_STRIKE_ARRAY,
+                point: Some(pt),
+                ..
+            } => Some(Vec2 {
+                x: pt.x - origin.x,
+                y: pt.y - origin.y,
+            }),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        pts,
+        vec![Vec2::from_ints(300, 0), Vec2::from_ints(300, 0)],
+        "one order producing two cast lines must reuse last-used aim while fresh"
+    );
+
+    // Unqueued Move issued 6 ticks before a completing cast line preserves aim A.
+    let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
+    demo.rad_hero.pos = (0.0, 0.0);
+    demo.dire_hero.pos = (1000.0, 0.0);
+    demo.give_rad_ability(30, "lina_light_strike_array", 4);
+    demo.combat_log_names = vec![
+        "dota_unknown",
+        "npc_dota_hero_lina",
+        "lina_light_strike_array",
+    ];
+    let order_a = encode_order_cast_position_queued(5, 10, 30, 300.0, 0.0, false);
+    let move_mid = encode_order_move_position(5, &[10], -300.0, 0.0);
+    let cast_a = encode_combat_log_bulk(&[encode_combat_log_ability(
+        1,
+        2,
+        TEAM_RADIANT as u32,
+        4,
+        100.33,
+    )]);
+    demo.extra_ticks.extend([
+        ExtraTick {
+            server_tick: 3002,
+            ops: Vec::new(),
+            msgs: vec![(DOTA_UM_SPECTATOR_UNIT_ORDERS, order_a)],
+        },
+        ExtraTick {
+            server_tick: 3004,
+            ops: Vec::new(),
+            msgs: vec![(DOTA_UM_SPECTATOR_UNIT_ORDERS, move_mid)],
+        },
+        ExtraTick {
+            server_tick: 3010,
+            ops: Vec::new(),
+            msgs: vec![(DOTA_UM_COMBAT_LOG_BULK_DATA, cast_a)],
+        },
+    ]);
+    let decoded = convert_and_validate(demo.build());
+    let origin = decoded.snapshots[0]
+        .units
+        .iter()
+        .find(|u| u.hero == Some(HeroId::LINA))
+        .expect("Lina")
+        .pos;
+    let pts: Vec<Vec2> = decoded
+        .events
+        .iter()
+        .flat_map(|(_, evs)| evs.iter())
+        .filter_map(|ev| match *ev {
+            EventKind::AbilityCast {
+                ability: AbilityId::LIGHT_STRIKE_ARRAY,
+                point: Some(pt),
+                ..
+            } => Some(Vec2 {
+                x: pt.x - origin.x,
+                y: pt.y - origin.y,
+            }),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        pts,
+        vec![Vec2::from_ints(300, 0)],
+        "unqueued Move 6 ticks before completing cast line must preserve aim A"
+    );
+
+    // Cast A -> cast goes off -> Cast B -> unqueued Move 6 ticks before cast line -> reports A, B.
+    let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
+    demo.rad_hero.pos = (0.0, 0.0);
+    demo.dire_hero.pos = (1000.0, 0.0);
+    demo.give_rad_ability(30, "lina_light_strike_array", 4);
+    demo.combat_log_names = vec![
+        "dota_unknown",
+        "npc_dota_hero_lina",
+        "lina_light_strike_array",
+    ];
+    let order_a = encode_order_cast_position_queued(5, 10, 30, 300.0, 0.0, false);
+    let cast1 = encode_combat_log_bulk(&[encode_combat_log_ability(
+        1,
+        2,
+        TEAM_RADIANT as u32,
+        4,
+        100.13,
+    )]);
+    let order_b = encode_order_cast_position_queued(5, 10, 30, 900.0, 900.0, false);
+    let move_mid = encode_order_move_position(5, &[10], -300.0, 0.0);
+    let cast2 = encode_combat_log_bulk(&[encode_combat_log_ability(
+        1,
+        2,
+        TEAM_RADIANT as u32,
+        4,
+        100.47,
+    )]);
+    demo.extra_ticks.extend([
+        ExtraTick {
+            server_tick: 3002,
+            ops: Vec::new(),
+            msgs: vec![(DOTA_UM_SPECTATOR_UNIT_ORDERS, order_a)],
+        },
+        ExtraTick {
+            server_tick: 3004,
+            ops: Vec::new(),
+            msgs: vec![(DOTA_UM_COMBAT_LOG_BULK_DATA, cast1)],
+        },
+        ExtraTick {
+            server_tick: 3006,
+            ops: Vec::new(),
+            msgs: vec![(DOTA_UM_SPECTATOR_UNIT_ORDERS, order_b)],
+        },
+        ExtraTick {
+            server_tick: 3008,
+            ops: Vec::new(),
+            msgs: vec![(DOTA_UM_SPECTATOR_UNIT_ORDERS, move_mid)],
+        },
+        ExtraTick {
+            server_tick: 3014,
+            ops: Vec::new(),
+            msgs: vec![(DOTA_UM_COMBAT_LOG_BULK_DATA, cast2)],
+        },
+    ]);
+    let decoded = convert_and_validate(demo.build());
+    let origin = decoded.snapshots[0]
+        .units
+        .iter()
+        .find(|u| u.hero == Some(HeroId::LINA))
+        .expect("Lina")
+        .pos;
+    let pts: Vec<Vec2> = decoded
+        .events
+        .iter()
+        .flat_map(|(_, evs)| evs.iter())
+        .filter_map(|ev| match *ev {
+            EventKind::AbilityCast {
+                ability: AbilityId::LIGHT_STRIKE_ARRAY,
+                point: Some(pt),
+                ..
+            } => Some(Vec2 {
+                x: pt.x - origin.x,
+                y: pt.y - origin.y,
+            }),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        pts,
+        vec![Vec2::from_ints(300, 0), Vec2::from_ints(900, 900)],
+        "unqueued Move 6 ticks before second cast line must report superseded aim B, not prior last_used aim A"
     );
 }
 

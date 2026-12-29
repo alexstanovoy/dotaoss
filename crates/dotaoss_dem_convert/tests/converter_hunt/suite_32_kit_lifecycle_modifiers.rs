@@ -643,7 +643,6 @@ fn tethered_io_and_astral_spirit_activity_rate_uses_final_move_speed() {
 /// `UnitSpawned::source` to `None` even when `m_hOwnerEntity` and `modifier_item_buff_ward`
 /// identify the planter hero.
 #[test]
-#[ignore = "pv3 RED: tick_passes::is_nobodys clears ward unit.owner before LifecycleAndJumpTracker, wiping UnitSpawned::source to None"]
 fn planted_ward_unit_spawned_event_retains_planter_source() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
     let rad_h = Handle::new(demo.rad_hero.idx, 1).raw();
@@ -719,7 +718,6 @@ fn planted_ward_unit_spawned_event_retains_planter_source() {
 /// `LifecycleAndJumpTracker::step` emits `UnitDeathPose` whenever `reported_dead || prev.kind != UnitKind::Hero`,
 /// spuriously emitting `UnitDeathPose` on naturally expired wards deleted without death.
 #[test]
-#[ignore = "pv3 RED: LifecycleAndJumpTracker emits spurious UnitDeathPose for naturally expired non-hero wards without EventKind::Died"]
 fn expired_non_hero_unit_without_death_does_not_emit_unit_death_pose() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
     let rad_h = Handle::new(demo.rad_hero.idx, 1).raw();
@@ -778,7 +776,6 @@ fn expired_non_hero_unit_without_death_does_not_emit_unit_death_pose() {
 /// `if !prev.present { continue; }` when the unit reappears at a relocated position, dropping
 /// `EventKind::PositionDiscontinuity`.
 #[test]
-#[ignore = "pv3 RED: LifecycleAndJumpTracker skips jump detection when !prev.present, dropping PositionDiscontinuity after banished relocation"]
 fn relocated_unit_reappearing_after_hidden_tick_emits_position_discontinuity() {
     let run = |banish_middle_tick: bool| -> bool {
         let mut demo = SyntheticDemo::new(HERO_MEEPO, HERO_ANTIMAGE);
@@ -873,6 +870,147 @@ fn relocated_unit_reappearing_after_hidden_tick_emits_position_discontinuity() {
     assert!(
         run(true),
         "living unit reappearing 1500 units away after a banished/hidden tick must emit EventKind::PositionDiscontinuity"
+    );
+}
+
+#[test]
+fn simultaneous_killed_lane_creeps_both_emit_died_while_expired_timed_life_summon_does_not() {
+    let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
+    let creep_name = demo.add_unit_name("npc_dota_creep_badguys_melee");
+    let skel_name = demo.add_unit_name("npc_dota_wraith_king_skeleton_warrior");
+    let skel_mod_cls = demo.add_modifier_name("modifier_skeleton_king_bone_guard_summon");
+
+    let mut creep_a = NpcSpec::new(40, CLS_CREEP_LANE, TEAM_DIRE, (200.0, 0.0));
+    creep_a.hp = 14;
+    creep_a.max_hp = 550;
+    creep_a.unit_name_idx = Some(creep_name);
+    demo.npcs.push(creep_a);
+
+    let mut creep_b = NpcSpec::new(41, CLS_CREEP_LANE, TEAM_DIRE, (230.0, 0.0));
+    creep_b.hp = 28;
+    creep_b.max_hp = 550;
+    creep_b.unit_name_idx = Some(creep_name);
+    demo.npcs.push(creep_b);
+
+    let mut skeleton = NpcSpec::new(42, CLS_SUMMON, TEAM_DIRE, (300.0, 0.0));
+    skeleton.hp = 250;
+    skeleton.max_hp = 250;
+    skeleton.unit_name_idx = Some(skel_name);
+    demo.npcs.push(skeleton);
+
+    // Alive summon/web/filler deleted directly while m_lifeState == 0 (EntityFate::Deleted).
+    let mut alive_deleted = NpcSpec::new(43, CLS_SUMMON, TEAM_DIRE, (350.0, 0.0));
+    alive_deleted.hp = 100;
+    alive_deleted.max_hp = 250;
+    alive_deleted.unit_name_idx = Some(skel_name);
+    demo.npcs.push(alive_deleted);
+
+    let skel_h = Handle::new(42, 1).raw();
+    let mut life = ModSpec::new(skel_h, 0, skel_mod_cls);
+    // Base tick is 3000 (100.0s); modifier expires at 100.033s (1 tick left).
+    life.creation_time = 90.033;
+    life.duration = 10.0;
+    demo.modifiers.push(life);
+
+    // Tick 2: Both same-named lane creeps die simultaneously (EntityFate::Dead without
+    // disambiguated combat log), the timed-life skeleton expires (EntityFate::Dead with expired
+    // TIMED_LIFE), and entity 43 is deleted while alive (EntityFate::Deleted).
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: demo.base_server_tick + 2,
+        ops: vec![
+            DeltaEnt::Update(40, vec![(&[5], Val::I32(1)), (&[6], Val::I32(0))]),
+            DeltaEnt::Update(41, vec![(&[5], Val::I32(1)), (&[6], Val::I32(0))]),
+            DeltaEnt::Update(42, vec![(&[5], Val::I32(1)), (&[6], Val::I32(0))]),
+            DeltaEnt::Delete(43),
+        ],
+        msgs: Vec::new(),
+    });
+
+    let decoded = convert_and_validate(demo.build());
+    let died_indices: Vec<u32> = decoded
+        .events
+        .iter()
+        .flat_map(|(_, evs)| evs.iter())
+        .filter_map(|ev| match *ev {
+            EventKind::Died {
+                unit,
+                pose: Some(_),
+                ..
+            } => Some(unit.index()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        died_indices.contains(&40) && died_indices.contains(&41),
+        "both simultaneously killed same-kind lane creeps must emit Died with pose, got {died_indices:?}"
+    );
+    assert!(
+        !died_indices.contains(&42),
+        "naturally expired TIMED_LIFE summon must not emit Died even when m_lifeState transitions to 1, got {died_indices:?}"
+    );
+    assert!(
+        !died_indices.contains(&43),
+        "entity deleted while alive (EntityFate::Deleted) must not emit Died, got {died_indices:?}"
+    );
+}
+
+#[test]
+fn wukongs_command_soldier_reappearing_after_hidden_tick_does_not_emit_discontinuity() {
+    let mut demo = SyntheticDemo::new(HERO_MONKEY_KING, HERO_ANTIMAGE);
+    let mk_cls = demo.rad_hero.class_id;
+    let soldier_idx = 40u32;
+    let mut soldier = HeroSpec::new(soldier_idx, mk_cls, TEAM_RADIANT, 0);
+    soldier.pos = (-2000.0, -2000.0);
+    demo.extra_heroes.push(soldier);
+
+    let soldier_h = Handle::new(soldier_idx, 1).raw();
+    let mod_soldier = demo.add_modifier_name("modifier_monkey_king_fur_army_soldier");
+    let mut m_soldier = ModSpec::new(soldier_h, 0, mod_soldier);
+    m_soldier.caster_handle = Some(Handle::new(demo.rad_hero.idx, 1).raw());
+    m_soldier.creation_time = 99.0;
+    m_soldier.duration = -1.0;
+    demo.modifiers.push(m_soldier);
+
+    // Tick 2: Source 2 stashes the soldier (hidden/out-of-game).
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: demo.base_server_tick + 2,
+        ops: vec![DeltaEnt::Update(
+            soldier_idx,
+            vec![
+                (&[3], Val::U32(S2_EF_NODRAW)),
+                (
+                    &[4],
+                    Val::U64(S2_OUT_OF_GAME | S2_INVULNERABLE | S2_UNTARGETABLE),
+                ),
+            ],
+        )],
+        msgs: Vec::new(),
+    });
+    // Tick 3: Soldier is reused 6000u away.
+    let (cx, cy, vx, vy) = s2_pos(4000.0, 2000.0);
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: demo.base_server_tick + 4,
+        ops: vec![DeltaEnt::Update(
+            soldier_idx,
+            vec![
+                (&[0, 0], Val::U32(cx)),
+                (&[0, 1], Val::U32(cy)),
+                (&[0, 2], Val::F32(vx)),
+                (&[0, 3], Val::F32(vy)),
+                (&[3], Val::U32(0)),
+                (&[4], Val::U64(0)),
+            ],
+        )],
+        msgs: Vec::new(),
+    });
+
+    let decoded = convert_and_validate(demo.build());
+    let soldier_jump = decoded.events.iter().flat_map(|(_, evs)| evs.iter()).find(|ev| {
+        matches!(ev, EventKind::PositionDiscontinuity { entity, .. } if entity.index() == soldier_idx)
+    });
+    assert!(
+        soldier_jump.is_none(),
+        "reused Wukong's Command soldier must not emit PositionDiscontinuity after hidden tick, got {soldier_jump:?}"
     );
 }
 

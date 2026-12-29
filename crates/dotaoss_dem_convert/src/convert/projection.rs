@@ -1254,7 +1254,7 @@ pub(super) fn enrich_ability_cast_events(
         } = ev
             && at.is_none()
         {
-            let aim = recent_aims.lookup(view.tick.index(), *user, Inflictor::Item(*item));
+            let aim = recent_aims.take(view.tick.index(), *user, Inflictor::Item(*item));
             *target = target.or(aim.unit);
             *at = match *target {
                 Some(aimed) => view.unit(aimed).map(|unit| unit.pos),
@@ -1280,7 +1280,7 @@ pub(super) fn enrich_ability_cast_events(
             continue;
         };
         if point.is_none() {
-            let aim = recent_aims.lookup(view.tick.index(), *caster, Inflictor::Ability(*ability));
+            let aim = recent_aims.take(view.tick.index(), *caster, Inflictor::Ability(*ability));
             if target.is_none() {
                 *target = aim.unit.map(Box::new);
             }
@@ -1572,7 +1572,7 @@ mod tests {
         for before in [None, Some(&empty)] {
             let mut aims = RecentAimTracker::default();
             aims.observe_orders(1, (before, &view), std::slice::from_ref(&midas));
-            let aim = aims.lookup(1, user_id, Inflictor::Item(ItemId::HAND_OF_MIDAS));
+            let aim = aims.take(1, user_id, Inflictor::Item(ItemId::HAND_OF_MIDAS));
             assert_eq!(aim.unit, Some(creep_id));
         }
     }

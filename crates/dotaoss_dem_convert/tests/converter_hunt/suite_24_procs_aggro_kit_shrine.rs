@@ -6,9 +6,11 @@
 use crate::support::*;
 use dotadem::Handle;
 use dotaoss_proto::{
-    AbilityId, EffectId, EventKind, HeroId, Inflictor, ItemId, ObjectiveReadiness, Order,
-    RecapAttacker, RecordedOrder, SlotId, StatusFlags, Team, Ticks, UnitKind,
+    AbilityId, EffectId, EventKind, Inflictor, ItemId, ObjectiveReadiness, Order, RecordedOrder,
+    StatusFlags, Team, Ticks, UnitKind,
 };
+#[cfg(feature = "viewer")]
+use dotaoss_proto::{HeroId, RecapAttacker, SlotId};
 
 // ============================================================================
 // DC-248: Active Abyssal Blade cast (Overwhelm) applying modifier_bashed must
@@ -581,14 +583,61 @@ fn post_five_minute_drawn_lane_creep_projects_target_and_hold_before_swing() {
     );
 }
 
+#[test]
+fn in_progress_melee_creep_swing_attributes_to_faced_creep_not_newly_drawn_hero() {
+    let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_LINA);
+    // 6:00 game time (post-5:00 free aggro).
+    demo.base_server_tick = 13_500;
+    demo.game_start_time = 90.0;
+    // Radiant hero stands ~80 degrees off Dire creep's East facing, inside 500u aggro range.
+    demo.rad_hero.pos = (20.0, 113.0);
+    demo.dire_hero.pos = (600.0, 0.0);
+
+    // Dire melee creep at (0, 0) facing East (default yaw=0), directly facing Radiant creep at (100, 0).
+    let dire_creep_name = demo.add_unit_name("npc_dota_creep_badguys_melee");
+    let mut dire_creep = NpcSpec::new(50, CLS_CREEP_LANE, TEAM_DIRE, (0.0, 0.0));
+    dire_creep.unit_name_idx = Some(dire_creep_name);
+    demo.npcs.push(dire_creep);
+
+    let rad_creep_name = demo.add_unit_name("npc_dota_creep_goodguys_melee");
+    let mut rad_creep = NpcSpec::new(51, CLS_CREEP_LANE, TEAM_RADIANT, (100.0, 0.0));
+    rad_creep.unit_name_idx = Some(rad_creep_name);
+    demo.npcs.push(rad_creep);
+
+    // Tick 13502: Radiant hero issues ATTACK_TARGET on Dire hero (drawing Dire creep 50), while
+    // Dire creep 50 finishes its already-in-progress swing (m_flLastAttackTime advances).
+    let order = encode_order_attack_target(5, 10, 11);
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 13_502,
+        ops: vec![DeltaEnt::Update(50, vec![(&[10], Val::F32(450.067))])],
+        msgs: vec![(DOTA_UM_SPECTATOR_UNIT_ORDERS, order)],
+    });
+
+    let replay = convert_and_validate(demo.build());
+    let strike_target = replay
+        .events
+        .iter()
+        .flat_map(|(_, evs)| evs.iter())
+        .find_map(|ev| match *ev {
+            EventKind::AttackLaunched { attacker, target } if attacker.index() == 50 => target,
+            _ => None,
+        })
+        .expect("advancing m_flLastAttackTime must emit AttackLaunched");
+    assert_eq!(
+        strike_target.index(),
+        51,
+        "in-progress melee creep swing must attribute to faced enemy creep (51), not newly drawn hero at 80 deg (10)"
+    );
+}
+
 // ============================================================================
 // DC-255: RecapTracker maps Warlock Golem spells (`warlock_golem_flaming_fists`,
 //         `warlock_golem_permanent_immolation`) to `AbilityId::CHAOTIC_OFFERING`
 //         (`convert/combat_state.rs:594`).
 // ============================================================================
 
+#[cfg(feature = "viewer")]
 #[test]
-#[ignore = "pv3 RED: RecapTracker::observe_combat_entries omits summoning_spell remapping, dumping Warlock Golem burn/fists damage into RecapRow::attack instead of CHAOTIC_OFFERING"]
 fn death_recap_maps_warlock_golem_spells_to_chaotic_offering() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_WARLOCK);
     demo.combat_log_names = vec![
@@ -693,8 +742,8 @@ fn death_recap_maps_warlock_golem_spells_to_chaotic_offering() {
 //         has no attacker name (`convert/combat_state.rs:619`).
 // ============================================================================
 
+#[cfg(feature = "viewer")]
 #[test]
-#[ignore = "pv3 RED: RecapTracker sets frozen_recap = attacker_info.map(...), dropping Kit::recap to None when a hero death lacks an attacker name instead of falling back to the hero itself"]
 fn death_recap_falls_back_to_fallen_hero_when_killer_unknown() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_LINA);
     demo.rad_hero.level = 12;

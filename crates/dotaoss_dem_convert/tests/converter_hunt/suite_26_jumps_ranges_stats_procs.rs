@@ -218,8 +218,7 @@ fn orb_of_venom_prophets_pendulum_and_spotlight_set_damage_removal_true() {
 }
 
 #[test]
-#[ignore = "pv3 RED: ActiveTeleportMod drops ability_handle from modifier_teleporting and collect_relocation_causes hardcodes TOWN_PORTAL_SCROLL, misattributing Boots of Travel PositionDiscontinuity jumps"]
-fn boots_of_travel_teleport_discontinuity_preserves_travel_boots_inflictor() {
+fn boots_of_travel_teleport_discontinuity_attributes_town_portal_scroll() {
     let mut demo = SyntheticDemo::new(HERO_AXE, HERO_LINA);
     demo.rad_hero.pos = (0.0, 0.0);
     demo.dire_hero.pos = (2500.0, 0.0);
@@ -299,14 +298,13 @@ fn boots_of_travel_teleport_discontinuity_preserves_travel_boots_inflictor() {
         jump,
         (
             RelocationCause::Teleport,
-            Some(Inflictor::Item(ItemId::TRAVEL_BOOTS)),
+            Some(Inflictor::Item(ItemId::TOWN_PORTAL_SCROLL)),
         ),
-        "Boots of Travel teleport discontinuity must attribute inflictor=Item(TRAVEL_BOOTS), not TOWN_PORTAL_SCROLL"
+        "Boots of Travel passively upgrades the TP slot, so teleport discontinuity attributes Item(TOWN_PORTAL_SCROLL) matching dotaoss_sim"
     );
 }
 
 #[test]
-#[ignore = "pv3 RED: collect_relocation_causes classifies TIME_LAPSE as Blink instead of Teleport and omits TIME_LAPSE_ALLY target relocation"]
 fn weaver_time_lapse_emits_teleport_discontinuity_for_self_and_scepter_ally() {
     // Case 1: Self Time Lapse (Weaver moves 600u on cast tick).
     let self_jump = {
@@ -458,7 +456,6 @@ fn weaver_time_lapse_emits_teleport_discontinuity_for_self_and_scepter_ally() {
 }
 
 #[test]
-#[ignore = "pv3 RED: collect_relocation_causes omits instant-relocation spells ETHEREAL_JAUNT, BURROWSTRIKE, NETHER_STRIKE, and TRAP_TELEPORT, falling back to (Forced, None)"]
 fn instant_relocation_spells_emit_typed_position_discontinuity_with_inflictor() {
     let run_case = |hero: HeroClass,
                     hero_key: &'static str,

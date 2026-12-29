@@ -2,10 +2,12 @@
 //! and position discontinuities, hero death recaps, recent aims, and priority
 //! event batch clamping.
 
+use std::cell::RefCell;
 #[cfg(feature = "viewer")]
 use std::cmp::Reverse;
 #[cfg(feature = "viewer")]
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::BTreeSet;
+use std::collections::VecDeque;
 
 #[cfg(feature = "viewer")]
 use dotadem::CombatLogEntry;
@@ -17,9 +19,9 @@ use dotaoss_core::rules;
 use dotaoss_proto::game_limits::MAX_TETHERS;
 use dotaoss_proto::limits::MAX_EVENTS_PER_BATCH;
 use dotaoss_proto::{
-    AbilityId, AbilitySlot, Angle, DamageKind, EntityId, EventKind, Fixed, Inflictor, ItemId,
-    ItemSlot, Order, SeenBy, SlotOrder, Target, Team, TetherHead, TetherSpan, TetherView, UnitView,
-    Vec2, WorldView,
+    AbilityId, AbilitySlot, Angle, DamageKind, EffectId, EntityId, EventKind, Fixed, Inflictor,
+    ItemId, ItemSlot, Order, QueueMode, SeenBy, SlotOrder, StatusFlags, Target, Team, TetherHead,
+    TetherSpan, TetherView, UnitView, Vec2, WorldView,
 };
 #[cfg(feature = "viewer")]
 use dotaoss_proto::{
@@ -40,6 +42,10 @@ use crate::{catalogue::catalogue, fields::told_amount};
 
 /// How long an order may take to come to its cast: its unit walks into range first.
 const AIM_STALE_TICKS: u32 = 300;
+/// Maximum queued aim entries retained per `(unit, button)` pair.
+const MAX_QUEUED_AIMS: usize = 8;
+/// Facing tolerance used when choosing a faced melee strike target over side bystanders.
+const MELEE_FACED_GAP: u16 = dotaoss_core::degrees_to_brads(20);
 #[cfg(feature = "viewer")]
 const MAX_LEDGER_BLOWS: usize = 4_096;
 
@@ -99,7 +105,7 @@ impl MeleeAttackTracker {
                 .iter()
                 .find_map(|event| blow_of(event).filter(|&(source, _)| source == eid))
                 .map(|(_, target)| target)
-                .or_else(|| aggro.target_of(eid))
+                .or_else(|| aggro.target_of(view, unit))
                 .or_else(|| nearest_melee_target(view, unit));
             struck.push((eid, target, skipped_tick(lat)));
         }
@@ -183,27 +189,73 @@ fn blow_of(event: &EventKind) -> Option<(EntityId, EntityId)> {
     }
 }
 
+fn melee_targetable_by(attacker: &UnitView, other: &UnitView) -> bool {
+    if other.id == attacker.id || other.hp <= 0 || other.team == attacker.team {
+        return false;
+    }
+    if attacker.team == Team::Neutral {
+        if other.statuses.bits & StatusFlags::INVISIBLE != 0 {
+            return false;
+        }
+    } else if other.seen_by.is_some_and(|s| !s.by(attacker.team)) {
+        return false;
+    }
+    if other.statuses.bits
+        & (StatusFlags::INVULNERABLE | StatusFlags::OUT_OF_GAME | StatusFlags::UNTARGETABLE)
+        != 0
+    {
+        return false;
+    }
+    if other.statuses.bits & StatusFlags::ETHEREAL != 0
+        && !super::projection::unit_can_attack_ethereal(attacker)
+    {
+        return false;
+    }
+    !other
+        .effects
+        .iter()
+        .any(|e| e.id == EffectId::RINGMASTER_ESCAPE_ACT)
+}
+
 fn nearest_melee_target(view: &WorldView, attacker: &UnitView) -> Option<EntityId> {
     let reach = i64::from((attacker.attack_range.raw >> 16).saturating_add(200));
     let reach_sq = reach.saturating_mul(reach);
-    let mut best: Option<(i64, EntityId)> = None;
+    let mut best: Option<(bool, u16, i64, EntityId)> = None;
     for other in &view.units {
-        if other.id == attacker.id || other.hp <= 0 || other.team == attacker.team {
+        if !melee_targetable_by(attacker, other) {
             continue;
         }
         let dx = i64::from((other.pos.x.raw - attacker.pos.x.raw) >> 16);
         let dy = i64::from((other.pos.y.raw - attacker.pos.y.raw) >> 16);
         let d2 = dx.saturating_mul(dx).saturating_add(dy.saturating_mul(dy));
-        if d2 <= reach_sq && best.is_none_or(|(bd, _)| d2 < bd) {
-            best = Some((d2, other.id));
+        if d2 > reach_sq {
+            continue;
+        }
+        let gap = dotaoss_core::facing_gap(
+            attacker.facing,
+            dotaoss_core::facing_towards(attacker.pos, other.pos),
+        );
+        let faced = gap <= MELEE_FACED_GAP;
+        let key = (!faced, if faced { gap } else { 0 }, d2);
+        if best.is_none_or(|(nf, bg, bd, _)| key < (nf, bg, bd)) {
+            best = Some((key.0, key.1, key.2, other.id));
         }
     }
-    best.map(|(_, id)| id)
+    best.map(|(_, _, _, id)| id)
 }
 
 #[cfg(feature = "viewer")]
 mod viewer_trackers {
     use super::*;
+
+    /// Whether an entity that left `view.units` is still alive, transitioned to dead, or was
+    /// deleted from the entity table.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(crate) enum EntityFate {
+        Alive,
+        Dead,
+        Deleted,
+    }
 
     #[derive(Clone, Copy)]
     struct PrevUnit {
@@ -211,7 +263,182 @@ mod viewer_trackers {
         facing: Angle,
         seen_by: SeenBy,
         kind: UnitKind,
+        timed_life_left: Option<u32>,
+        wukong_soldier: bool,
         present: bool,
+        absent_secs: f64,
+    }
+
+    #[derive(Clone, Copy)]
+    struct RelocationHint {
+        cause: RelocationCause,
+        inflictor: Option<Inflictor>,
+        /// When true, only apply if actual displacement exceeds `jump_threshold` (handles
+        /// `Teleported { landed: false }` when a long TP lands > 800u from its building without
+        /// firing on small pushes during a cancelled TP).
+        requires_jump: bool,
+    }
+
+    fn unit_timed_life_left(unit: &UnitView) -> Option<u32> {
+        unit.effects
+            .iter()
+            .filter(|e| matches!(e.id, EffectId::TIMED_LIFE | EffectId::ILLUSION))
+            .filter_map(|e| e.time.map(|t| t.left.count()))
+            .min()
+    }
+
+    fn is_wukong_soldier(unit: &UnitView) -> bool {
+        unit.effects
+            .iter()
+            .any(|e| e.id == EffectId::WUKONGS_COMMAND_SOLDIER)
+    }
+
+    fn snapshot_prev_units(view: &WorldView) -> FxHashMap<EntityId, PrevUnit> {
+        let mut units = FxHashMap::with_capacity_and_hasher(view.units.len(), Default::default());
+        for u in &view.units {
+            units.insert(
+                u.id,
+                PrevUnit {
+                    pos: u.pos,
+                    facing: u.facing,
+                    seen_by: u.seen_by.unwrap_or(SeenBy {
+                        radiant: true,
+                        dire: true,
+                    }),
+                    kind: u.kind,
+                    timed_life_left: unit_timed_life_left(u),
+                    wukong_soldier: is_wukong_soldier(u),
+                    present: true,
+                    absent_secs: 0.0,
+                },
+            );
+        }
+        units
+    }
+
+    #[allow(
+        clippy::float_arithmetic,
+        reason = "computing unit displacement distance across tick delta for jump detection"
+    )]
+    fn detect_jump(
+        unit: &UnitView,
+        prev: PrevUnit,
+        dt_secs: f64,
+        explicit_causes: &FxHashMap<EntityId, RelocationHint>,
+    ) -> Option<EventKind> {
+        if !prev.present && (prev.wukong_soldier || is_wukong_soldier(unit)) {
+            return None;
+        }
+        let elapsed_secs = if prev.present {
+            dt_secs
+        } else {
+            prev.absent_secs + dt_secs
+        };
+        let jump_threshold = (2500.0 * elapsed_secs.max(0.033)).max(350.0);
+        let dx = f64::from(unit.pos.x.raw - prev.pos.x.raw) / 65536.0;
+        let dy = f64::from(unit.pos.y.raw - prev.pos.y.raw) / 65536.0;
+        let dist = dx.hypot(dy);
+        if let Some(&hint) = explicit_causes.get(&unit.id) {
+            let moved_enough = if hint.requires_jump {
+                dist > jump_threshold
+            } else {
+                dist >= 100.0
+            };
+            return moved_enough.then_some(EventKind::PositionDiscontinuity {
+                entity: unit.id,
+                from: Some(prev.pos),
+                to: Some(unit.pos),
+                cause: hint.cause,
+                inflictor: hint.inflictor,
+            });
+        }
+        if dist > jump_threshold {
+            let cause = if dist > 2000.0 {
+                RelocationCause::Teleport
+            } else {
+                RelocationCause::Forced
+            };
+            return Some(EventKind::PositionDiscontinuity {
+                entity: unit.id,
+                from: Some(prev.pos),
+                to: Some(unit.pos),
+                cause,
+                inflictor: None,
+            });
+        }
+        None
+    }
+
+    fn build_spawn_event(unit: &UnitView, view: &WorldView, events: &[EventKind]) -> EventKind {
+        let visible = unit.seen_by.unwrap_or(SeenBy {
+            radiant: true,
+            dire: true,
+        });
+        let event_seen = if unit.is_illusion {
+            SeenBy {
+                radiant: unit.team == Team::Radiant,
+                dire: unit.team == Team::Dire,
+            }
+        } else {
+            visible
+        };
+        let (source_unit, inflictor) = spawn_attribution(unit, view, events);
+        let source_seen = source_unit
+            .and_then(|id| view.unit(id))
+            .and_then(|u| u.seen_by)
+            .unwrap_or_default();
+        EventKind::UnitSpawned {
+            unit: unit.id,
+            kind: unit.kind,
+            hero: unit.hero,
+            source: source_unit.map(Box::new),
+            inflictor,
+            at: unit.pos,
+            facing: unit.facing,
+            audience: Some(SceneAudience {
+                event: event_seen,
+                source: source_seen,
+                ..SceneAudience::default()
+            }),
+        }
+    }
+
+    fn emit_death_poses(
+        mut death_poses: Vec<(EntityId, PrevUnit)>,
+        events: &mut [EventKind],
+        emitted: &mut Vec<EventKind>,
+    ) {
+        death_poses.sort_unstable_by_key(|&(unit, _)| unit);
+        for (unit, prev) in death_poses {
+            let pose = Some(DeathPose {
+                at: prev.pos,
+                facing: prev.facing,
+            });
+            let audience = Some(Box::new(SceneAudience {
+                event: prev.seen_by,
+                ..SceneAudience::default()
+            }));
+            if let Some(EventKind::Died {
+                pose: existing_pose,
+                audience: existing_audience,
+                ..
+            }) = events.iter_mut().find(
+                |ev| matches!(ev, EventKind::Died { unit: died_unit, .. } if *died_unit == unit),
+            ) {
+                *existing_pose = pose;
+                *existing_audience = audience;
+            } else {
+                emitted.push(EventKind::Died {
+                    unit,
+                    killer: None,
+                    denied: false,
+                    assists: 0,
+                    credited_hero: None,
+                    pose,
+                    audience,
+                });
+            }
+        }
     }
 
     /// Emits `PositionDiscontinuity`, `UnitSpawned`, `UnitRespawned`, and `Died.pose`
@@ -226,34 +453,66 @@ mod viewer_trackers {
     impl LifecycleAndJumpTracker {
         #[allow(
             clippy::float_arithmetic,
-            reason = "computing unit displacement distance across tick delta for jump detection"
+            reason = "computing elapsed ticks and absent duration for vanished entities"
         )]
+        fn collect_vanished_deaths(
+            &self,
+            dt_secs: f64,
+            entity_fate: &impl Fn(EntityId) -> EntityFate,
+            currently_dead_heroes: &FxHashSet<EntityId>,
+            died_ids: &BTreeSet<EntityId>,
+            next_units: &mut FxHashMap<EntityId, PrevUnit>,
+        ) -> Vec<(EntityId, PrevUnit)> {
+            let elapsed_ticks =
+                (dt_secs.max(0.0) * f64::from(rules::TICKS_PER_SECOND)).ceil() as u32;
+            let mut death_poses = Vec::new();
+            #[expect(
+                clippy::iter_over_hash_type,
+                reason = "existing FxHashMap iteration; tracked for BTreeMap replacement"
+            )]
+            for (&eid, &prev) in &self.prev_units {
+                if next_units.contains_key(&eid) {
+                    continue;
+                }
+                if currently_dead_heroes.contains(&eid) || died_ids.contains(&eid) {
+                    if prev.present {
+                        death_poses.push((eid, prev));
+                    }
+                    continue;
+                }
+                match entity_fate(eid) {
+                    EntityFate::Alive => {
+                        next_units.insert(
+                            eid,
+                            PrevUnit {
+                                present: false,
+                                absent_secs: prev.absent_secs + dt_secs.max(0.0),
+                                ..prev
+                            },
+                        );
+                    }
+                    EntityFate::Deleted => {}
+                    EntityFate::Dead => {
+                        let expired_timed_life = prev
+                            .timed_life_left
+                            .is_some_and(|left| left <= elapsed_ticks.saturating_add(6));
+                        if prev.present && prev.kind != UnitKind::Hero && !expired_timed_life {
+                            death_poses.push((eid, prev));
+                        }
+                    }
+                }
+            }
+            death_poses
+        }
+
         pub(crate) fn step(
             &mut self,
             view: &WorldView,
             dt_secs: f64,
-            still_alive: impl Fn(EntityId) -> bool,
+            entity_fate: impl Fn(EntityId) -> EntityFate,
             events: &mut Vec<EventKind>,
         ) {
-            let mut next_units: FxHashMap<EntityId, PrevUnit> =
-                FxHashMap::with_capacity_and_hasher(view.units.len(), Default::default());
-            for u in &view.units {
-                next_units.insert(
-                    u.id,
-                    PrevUnit {
-                        pos: u.pos,
-                        facing: u.facing,
-                        seen_by: u.seen_by.unwrap_or(SeenBy {
-                            radiant: true,
-                            dire: true,
-                        }),
-                        kind: u.kind,
-                        present: true,
-                    },
-                );
-            }
-
-            // Record dead seated heroes so their subsequent return emits `UnitRespawned`.
+            let mut next_units = snapshot_prev_units(view);
             let mut currently_dead_heroes: FxHashSet<EntityId> = FxHashSet::default();
             for player in &view.players {
                 if !player.respawn_left.is_zero()
@@ -272,46 +531,16 @@ mod viewer_trackers {
 
             let explicit_causes = collect_relocation_causes(view, events);
             let mut emitted = Vec::new();
-            let jump_threshold = (2500.0 * dt_secs.max(0.033)).max(350.0);
-
-            // 1. Jumps, spawns, and respawns for live units.
             for unit in &view.units {
-                let visible = unit.seen_by.unwrap_or(SeenBy {
-                    radiant: true,
-                    dire: true,
-                });
-                if let Some(prev) = self.prev_units.get(&unit.id) {
-                    if !prev.present {
-                        continue;
-                    }
-                    let dx = f64::from(unit.pos.x.raw - prev.pos.x.raw) / 65536.0;
-                    let dy = f64::from(unit.pos.y.raw - prev.pos.y.raw) / 65536.0;
-                    let dist = dx.hypot(dy);
-                    if let Some(&(cause, inflictor)) = explicit_causes.get(&unit.id) {
-                        if dist >= 100.0 {
-                            emitted.push(EventKind::PositionDiscontinuity {
-                                entity: unit.id,
-                                from: Some(prev.pos),
-                                to: Some(unit.pos),
-                                cause,
-                                inflictor,
-                            });
-                        }
-                    } else if dist > jump_threshold {
-                        let cause = if dist > 2000.0 {
-                            RelocationCause::Teleport
-                        } else {
-                            RelocationCause::Forced
-                        };
-                        emitted.push(EventKind::PositionDiscontinuity {
-                            entity: unit.id,
-                            from: Some(prev.pos),
-                            to: Some(unit.pos),
-                            cause,
-                            inflictor: None,
-                        });
+                if let Some(&prev) = self.prev_units.get(&unit.id) {
+                    if let Some(jump) = detect_jump(unit, prev, dt_secs, &explicit_causes) {
+                        emitted.push(jump);
                     }
                 } else if self.dead_heroes.remove(&unit.id) {
+                    let visible = unit.seen_by.unwrap_or(SeenBy {
+                        radiant: true,
+                        dire: true,
+                    });
                     emitted.push(EventKind::UnitRespawned {
                         unit: unit.id,
                         at: unit.pos,
@@ -322,43 +551,10 @@ mod viewer_trackers {
                         }),
                     });
                 } else {
-                    // Newly spawned unit (respecting illusion privacy matching `dotaoss_server`).
-                    let event_seen = if unit.is_illusion {
-                        SeenBy {
-                            radiant: unit.team == Team::Radiant,
-                            dire: unit.team == Team::Dire,
-                        }
-                    } else {
-                        visible
-                    };
-                    let source_unit = unit
-                        .summoned_by
-                        .and(unit.owner)
-                        .and_then(|slot| view.player(slot))
-                        .and_then(|p| p.unit)
-                        .filter(|&id| id != unit.id);
-                    let source_seen = source_unit
-                        .and_then(|id| view.unit(id))
-                        .and_then(|u| u.seen_by)
-                        .unwrap_or_default();
-                    emitted.push(EventKind::UnitSpawned {
-                        unit: unit.id,
-                        kind: unit.kind,
-                        hero: unit.hero,
-                        source: source_unit.map(Box::new),
-                        inflictor: unit.summoned_by,
-                        at: unit.pos,
-                        facing: unit.facing,
-                        audience: Some(SceneAudience {
-                            event: event_seen,
-                            source: source_seen,
-                            ..SceneAudience::default()
-                        }),
-                    });
+                    emitted.push(build_spawn_event(unit, view, events));
                 }
             }
 
-            // 2. Death poses for units that disappeared from `view.units`.
             let died_ids: BTreeSet<EntityId> = events
                 .iter()
                 .filter_map(|ev| match *ev {
@@ -368,59 +564,14 @@ mod viewer_trackers {
                     _ => None,
                 })
                 .collect();
-            let mut death_poses = Vec::new();
-            #[expect(
-                clippy::iter_over_hash_type,
-                reason = "existing FxHashMap iteration; tracked for BTreeMap replacement"
-            )]
-            for (&eid, &prev) in &self.prev_units {
-                if next_units.contains_key(&eid) {
-                    continue;
-                }
-                let reported_dead = currently_dead_heroes.contains(&eid) || died_ids.contains(&eid);
-                if !reported_dead && still_alive(eid) {
-                    next_units.insert(
-                        eid,
-                        PrevUnit {
-                            present: false,
-                            ..prev
-                        },
-                    );
-                } else if prev.present && (reported_dead || prev.kind != UnitKind::Hero) {
-                    death_poses.push((eid, prev));
-                }
-            }
-            death_poses.sort_unstable_by_key(|&(unit, _)| unit);
-            for (unit, prev) in death_poses {
-                let pose = Some(DeathPose {
-                    at: prev.pos,
-                    facing: prev.facing,
-                });
-                let audience = Some(Box::new(SceneAudience {
-                    event: prev.seen_by,
-                    ..SceneAudience::default()
-                }));
-                if let Some(EventKind::Died {
-                    pose: existing_pose,
-                    audience: existing_audience,
-                    ..
-                }) = events.iter_mut().find(
-                    |ev| matches!(ev, EventKind::Died { unit: died_unit, .. } if *died_unit == unit),
-                ) {
-                    *existing_pose = pose;
-                    *existing_audience = audience;
-                } else {
-                    emitted.push(EventKind::Died {
-                        unit,
-                        killer: None,
-                        denied: false,
-                        assists: 0,
-                        credited_hero: None,
-                        pose,
-                        audience,
-                    });
-                }
-            }
+            let death_poses = self.collect_vanished_deaths(
+                dt_secs,
+                &entity_fate,
+                &currently_dead_heroes,
+                &died_ids,
+                &mut next_units,
+            );
+            emit_death_poses(death_poses, events, &mut emitted);
 
             self.dead_heroes.extend(currently_dead_heroes);
             self.prev_units = next_units;
@@ -428,64 +579,176 @@ mod viewer_trackers {
         }
     }
 
+    fn spawn_attribution(
+        unit: &UnitView,
+        view: &WorldView,
+        events: &[EventKind],
+    ) -> (Option<EntityId>, Option<Inflictor>) {
+        let owner_hero = || {
+            unit.owner
+                .and_then(|slot| view.player(slot))
+                .and_then(|p| p.unit)
+                .filter(|&id| id != unit.id)
+        };
+        if let Some(inflictor) = unit.summoned_by {
+            let source = owner_hero()
+                .or_else(|| {
+                    unit.effects
+                        .iter()
+                        .find(|e| e.id == EffectId::TIMED_LIFE)
+                        .and_then(|e| e.caster)
+                        .filter(|&id| id != unit.id)
+                })
+                .or_else(|| ward_planter_from_events(unit, view, events));
+            return (source, Some(inflictor));
+        }
+        if unit.is_illusion {
+            let ill = unit.effects.iter().find(|e| e.id == EffectId::ILLUSION);
+            let inflictor = ill.and_then(|e| e.inflictor);
+            let source = ill
+                .and_then(|e| e.caster)
+                .filter(|&id| id != unit.id)
+                .or_else(owner_hero);
+            return (source, inflictor);
+        }
+        (None, None)
+    }
+
+    fn ward_planter_from_events(
+        unit: &UnitView,
+        view: &WorldView,
+        events: &[EventKind],
+    ) -> Option<EntityId> {
+        if !matches!(unit.kind, UnitKind::Ward | UnitKind::WardSentry) {
+            return None;
+        }
+        events.iter().find_map(|ev| match *ev {
+            EventKind::ItemUsed {
+                caster: Some(planter),
+                item: ItemId::OBSERVER_WARD | ItemId::SENTRY_WARD | ItemId::WARD_DISPENSER,
+                at: Some(spot),
+                ..
+            } if planter != unit.id && view.unit(planter).is_some_and(|u| u.team == unit.team) => {
+                let dx = i64::from((unit.pos.x.raw - spot.x.raw) >> 16);
+                let dy = i64::from((unit.pos.y.raw - spot.y.raw) >> 16);
+                (dx.saturating_mul(dx).saturating_add(dy.saturating_mul(dy)) <= 100 * 100)
+                    .then_some(planter)
+            }
+            _ => None,
+        })
+    }
+
+    fn explicit_hint(cause: RelocationCause, inflictor: Option<Inflictor>) -> RelocationHint {
+        RelocationHint {
+            cause,
+            inflictor,
+            requires_jump: false,
+        }
+    }
+
+    fn register_ability_relocation(
+        caster: EntityId,
+        ability: AbilityId,
+        target: Option<EntityId>,
+        map: &mut FxHashMap<EntityId, RelocationHint>,
+    ) {
+        let inflictor = Some(Inflictor::Ability(ability));
+        match ability {
+            AbilityId::ANTIMAGE_BLINK
+            | AbilityId::QOP_BLINK
+            | AbilityId::PHANTOM_STRIKE
+            | AbilityId::BLINK_STRIKE
+            | AbilityId::REALITY
+            | AbilityId::ASTRAL_STEP
+            | AbilityId::BURROWSTRIKE
+            | AbilityId::NETHER_STRIKE => {
+                map.insert(caster, explicit_hint(RelocationCause::Blink, inflictor));
+            }
+            AbilityId::TELEPORTATION
+            | AbilityId::WISP_RELOCATE
+            | AbilityId::DARK_PORTAL
+            | AbilityId::TIME_LAPSE
+            | AbilityId::ETHEREAL_JAUNT
+            | AbilityId::PSIONIC_PROJECTION => {
+                map.insert(caster, explicit_hint(RelocationCause::Teleport, inflictor));
+            }
+            AbilityId::TIME_LAPSE_ALLY => {
+                map.insert(
+                    target.unwrap_or(caster),
+                    explicit_hint(RelocationCause::Teleport, inflictor),
+                );
+            }
+            AbilityId::NETHER_SWAP => {
+                let hint = explicit_hint(RelocationCause::Swap, inflictor);
+                map.insert(caster, hint);
+                if let Some(swapped) = target {
+                    map.insert(swapped, hint);
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn collect_relocation_causes(
         view: &WorldView,
         events: &[EventKind],
-    ) -> FxHashMap<EntityId, (RelocationCause, Option<Inflictor>)> {
+    ) -> FxHashMap<EntityId, RelocationHint> {
         let mut map = FxHashMap::default();
         for ev in events {
-            match *ev {
-                EventKind::Teleported { slot, .. } => {
-                    if let Some(uid) = view.player(slot).and_then(|p| p.unit) {
-                        map.insert(
-                            uid,
-                            (
-                                RelocationCause::Teleport,
-                                Some(Inflictor::Item(ItemId::TOWN_PORTAL_SCROLL)),
-                            ),
-                        );
+            match ev {
+                EventKind::Teleported { slot, landed } => {
+                    if let Some(uid) = view.player(*slot).and_then(|p| p.unit) {
+                        let hint = RelocationHint {
+                            cause: RelocationCause::Teleport,
+                            inflictor: Some(Inflictor::Item(ItemId::TOWN_PORTAL_SCROLL)),
+                            requires_jump: !*landed,
+                        };
+                        if *landed {
+                            map.insert(uid, hint);
+                        } else {
+                            map.entry(uid).or_insert(hint);
+                        }
                     }
                 }
                 EventKind::GateWarped {
                     unit: Some(uid), ..
                 } => {
-                    map.insert(uid, (RelocationCause::Teleport, None));
+                    map.insert(
+                        *uid,
+                        explicit_hint(
+                            RelocationCause::Teleport,
+                            Some(Inflictor::Ability(AbilityId::TWIN_GATE_WARP)),
+                        ),
+                    );
                 }
                 EventKind::ItemUsed {
                     caster: Some(uid),
                     item,
                     ..
                 } if matches!(
-                    item,
+                    *item,
                     ItemId::BLINK_DAGGER
                         | ItemId::OVERWHELMING_BLINK
                         | ItemId::ARCANE_BLINK
                         | ItemId::SWIFT_BLINK
                 ) =>
                 {
-                    map.insert(uid, (RelocationCause::Blink, Some(Inflictor::Item(item))));
+                    map.insert(
+                        *uid,
+                        explicit_hint(RelocationCause::Blink, Some(Inflictor::Item(*item))),
+                    );
                 }
                 EventKind::AbilityCast {
-                    caster, ability, ..
-                } => {
-                    let cause = match ability {
-                        AbilityId::ANTIMAGE_BLINK
-                        | AbilityId::QOP_BLINK
-                        | AbilityId::PHANTOM_STRIKE
-                        | AbilityId::BLINK_STRIKE
-                        | AbilityId::TIME_LAPSE
-                        | AbilityId::REALITY
-                        | AbilityId::ASTRAL_STEP => Some(RelocationCause::Blink),
-                        AbilityId::TELEPORTATION
-                        | AbilityId::WISP_RELOCATE
-                        | AbilityId::DARK_PORTAL => Some(RelocationCause::Teleport),
-                        AbilityId::NETHER_SWAP => Some(RelocationCause::Swap),
-                        _ => None,
-                    };
-                    if let Some(c) = cause {
-                        map.insert(caster, (c, Some(Inflictor::Ability(ability))));
-                    }
-                }
+                    caster,
+                    ability,
+                    target,
+                    ..
+                } => register_ability_relocation(
+                    *caster,
+                    *ability,
+                    target.as_deref().copied(),
+                    &mut map,
+                ),
                 _ => {}
             }
         }
@@ -505,6 +768,7 @@ mod viewer_trackers {
     struct SeatDamageLedger {
         blows: VecDeque<LedgerBlow>,
         frozen_recap: Option<DeathRecap>,
+        pending_unit_killer_level: bool,
     }
 
     impl SeatDamageLedger {
@@ -538,16 +802,18 @@ mod viewer_trackers {
                 .iter()
                 .filter(|b| fell_at.saturating_sub(b.tick) <= RECAP_WINDOW_TICKS)
             {
-                match blow.kind {
-                    DamageKind::Physical => {
-                        recap.physical = recap.physical.saturating_add(blow.amount)
-                    }
-                    DamageKind::Magical => {
-                        recap.magical = recap.magical.saturating_add(blow.amount)
-                    }
-                    DamageKind::Pure => recap.pure = recap.pure.saturating_add(blow.amount),
+                // Cap added damage to remaining i32 headroom so `physical + magical + pure == total`
+                // and every row / entry sum stays strictly within `i32::MAX`.
+                let take = blow.amount.min(i32::MAX - recap.total);
+                if take <= 0 {
+                    continue;
                 }
-                recap.total = recap.total.saturating_add(blow.amount);
+                match blow.kind {
+                    DamageKind::Physical => recap.physical += take,
+                    DamageKind::Magical => recap.magical += take,
+                    DamageKind::Pure => recap.pure += take,
+                }
+                recap.total += take;
 
                 let idx = match sources.iter().position(|(a, _, _, _)| *a == blow.attacker) {
                     Some(i) => i,
@@ -557,20 +823,20 @@ mod viewer_trackers {
                     }
                 };
                 let (_, total, attack, entries) = &mut sources[idx];
-                *total = total.saturating_add(blow.amount);
+                *total += take;
                 match blow.inflictor {
                     Some(src @ (Inflictor::Ability(_) | Inflictor::Item(_))) => {
                         if let Some(entry) = entries.iter_mut().find(|e| e.source == src) {
-                            entry.damage = entry.damage.saturating_add(blow.amount);
+                            entry.damage += take;
                         } else {
                             entries.push(RecapEntry {
                                 source: src,
-                                damage: blow.amount,
+                                damage: take,
                             });
                         }
                     }
                     _ => {
-                        *attack = attack.saturating_add(blow.amount);
+                        *attack += take;
                     }
                 }
             }
@@ -596,14 +862,123 @@ mod viewer_trackers {
         }
     }
 
+    fn recap_summoning_spell(ability: &str) -> Option<&'static str> {
+        match ability {
+            "warlock_golem_flaming_fists" | "warlock_golem_permanent_immolation" => {
+                Some("warlock_rain_of_chaos")
+            }
+            "warlock_imp_explode" => Some("warlock_eldritch_summoning"),
+            _ => None,
+        }
+    }
+
+    fn unit_recap_attacker(unit: &UnitView) -> Option<RecapAttacker> {
+        if unit.kind == UnitKind::Hero {
+            return None;
+        }
+        let neutral = match unit.kind {
+            UnitKind::Roshan => Some(dotaoss_core::NeutralKind::Roshan.id()),
+            UnitKind::CreepNeutral => unit.neutral_creep,
+            _ => None,
+        };
+        Some(RecapAttacker::Unit {
+            kind: unit.kind,
+            neutral,
+            tier: unit.creep_tier,
+        })
+    }
+
     /// Tracks per-seat combat-log damage ledgers and produces spec-compliant `Kit::recap`
     /// entries for fallen heroes (matching `dotaoss_server::game::death_recap`).
     #[derive(Default)]
     pub(crate) struct RecapTracker {
         by_slot: FxHashMap<SlotId, SeatDamageLedger>,
+        unit_levels: FxHashMap<(RecapAttacker, Option<SlotId>), u8>,
+        unit_levels_any: FxHashMap<RecapAttacker, u8>,
     }
 
     impl RecapTracker {
+        fn resolve_unit_level(&self, attacker: RecapAttacker, owner: Option<SlotId>) -> u8 {
+            self.unit_levels
+                .get(&(attacker, owner))
+                .or_else(|| self.unit_levels.get(&(attacker, None)))
+                .or_else(|| self.unit_levels_any.get(&attacker))
+                .copied()
+                .unwrap_or_else(|| match attacker {
+                    RecapAttacker::Unit {
+                        neutral: Some(nid), ..
+                    } => dotaoss_core::NeutralKind::of(nid).map_or(0, |k| k.def().base_level),
+                    _ => 0,
+                })
+        }
+
+        fn record_damage_entry(
+            &mut self,
+            tick: u32,
+            target_slot: SlotId,
+            attacker: RecapAttacker,
+            entry: &CombatLogEntry<'_>,
+            names: &CombatLogNames<'_>,
+        ) {
+            let amount = told_amount(entry.value);
+            if amount <= 0 {
+                return;
+            }
+            let cat = catalogue();
+            let dmg_kind = match entry.damage_type.unwrap_or(1) {
+                2 => DamageKind::Magical,
+                0 | 4 => DamageKind::Pure,
+                _ => DamageKind::Physical,
+            };
+            let inflictor = names.get(entry.inflictor_name).and_then(|name| {
+                cat.item_by_key(name).map(Inflictor::Item).or_else(|| {
+                    cat.ability_by_key(recap_summoning_spell(name).unwrap_or(name))
+                        .map(Inflictor::Ability)
+                })
+            });
+            self.by_slot
+                .entry(target_slot)
+                .or_default()
+                .record(LedgerBlow {
+                    tick,
+                    attacker,
+                    inflictor,
+                    kind: dmg_kind,
+                    amount,
+                });
+        }
+
+        fn record_death_entry(
+            &mut self,
+            tick: u32,
+            target_slot: SlotId,
+            target_hero: HeroId,
+            attacker_info: Option<(RecapAttacker, Option<SlotId>)>,
+            hero_levels: &FxHashMap<SlotId, u8>,
+        ) {
+            let (attacker, player) =
+                attacker_info.unwrap_or((RecapAttacker::Hero(target_hero), Some(target_slot)));
+            let (level, pending_unit_level) = match attacker {
+                RecapAttacker::Hero(_) => (
+                    player
+                        .and_then(|slot| hero_levels.get(&slot).copied())
+                        .unwrap_or(0),
+                    false,
+                ),
+                RecapAttacker::Unit { .. } => (0, true),
+            };
+            let ledger = self.by_slot.entry(target_slot).or_default();
+            ledger.frozen_recap = Some(ledger.build_recap(
+                tick,
+                RecapKiller {
+                    attacker,
+                    player,
+                    level,
+                },
+            ));
+            ledger.pending_unit_killer_level = pending_unit_level;
+        }
+
         pub(crate) fn observe_combat_entries(
             &mut self,
             tick: u32,
@@ -612,13 +987,12 @@ mod viewer_trackers {
             hero_by_key: &FxHashMap<String, (SlotId, HeroId)>,
             hero_levels: &FxHashMap<SlotId, u8>,
         ) {
-            let cat = catalogue();
             for entry in entries {
                 let Some(kind) = entry.kind else {
                     continue;
                 };
                 let target_name = names.get(entry.target_name);
-                let Some((target_slot, _)) = target_name
+                let Some((target_slot, target_hero)) = target_name
                     .filter(|_| entry.is_target_illusion != Some(true))
                     .and_then(|n| hero_by_key.get(n).copied())
                 else {
@@ -633,53 +1007,25 @@ mod viewer_trackers {
                     entry.is_attacker_illusion == Some(true),
                     hero_by_key,
                 );
-
                 match kind.raw() {
                     combat_log::DAMAGE => {
-                        let amount = told_amount(entry.value);
-                        if amount <= 0 {
-                            continue;
+                        if let Some((attacker, _)) = attacker_info {
+                            self.record_damage_entry(tick, target_slot, attacker, entry, names);
                         }
-                        let Some((attacker, _)) = attacker_info else {
-                            continue;
-                        };
-                        let dmg_kind = match entry.damage_type.unwrap_or(1) {
-                            2 => DamageKind::Magical,
-                            4 => DamageKind::Pure,
-                            _ => DamageKind::Physical,
-                        };
-                        let inflictor = names.get(entry.inflictor_name).and_then(|name| {
-                            cat.item_by_key(name)
-                                .map(Inflictor::Item)
-                                .or_else(|| cat.ability_by_key(name).map(Inflictor::Ability))
-                        });
-                        self.by_slot
-                            .entry(target_slot)
-                            .or_default()
-                            .record(LedgerBlow {
-                                tick,
-                                attacker,
-                                inflictor,
-                                kind: dmg_kind,
-                                amount,
-                            });
                     }
                     combat_log::DEATH if entry.will_reincarnate != Some(true) => {
-                        let ledger = self.by_slot.entry(target_slot).or_default();
-                        ledger.frozen_recap = attacker_info.map(|(attacker, player)| {
-                            let level = player
-                                .and_then(|slot| hero_levels.get(&slot).copied())
-                                .unwrap_or(0);
-                            ledger.build_recap(
-                                tick,
-                                RecapKiller {
-                                    attacker,
-                                    player,
-                                    level,
-                                },
-                            )
-                        });
-                        ledger.blows.clear();
+                        if names.get(entry.inflictor_name) == Some("meepo_divided_we_stand")
+                            && attacker_name == target_name
+                        {
+                            continue;
+                        }
+                        self.record_death_entry(
+                            tick,
+                            target_slot,
+                            target_hero,
+                            attacker_info,
+                            hero_levels,
+                        );
                     }
                     _ => {}
                 }
@@ -688,8 +1034,31 @@ mod viewer_trackers {
 
         /// Attaches the last confirmed death recap while the seat's hero is dead.
         pub(crate) fn attach_to_players(&mut self, view: &mut WorldView) {
+            for unit in &view.units {
+                if let Some(attacker) = unit_recap_attacker(unit) {
+                    self.unit_levels.insert((attacker, unit.owner), unit.level);
+                    self.unit_levels_any.insert(attacker, unit.level);
+                }
+            }
             for player in &mut view.players {
+                let mut resolved_unit_level = None;
+                if let Some(ledger) = self.by_slot.get(&player.slot)
+                    && ledger.pending_unit_killer_level
+                    && let Some(recap) = ledger.frozen_recap.as_ref()
+                    && matches!(recap.killer.attacker, RecapAttacker::Unit { .. })
+                {
+                    resolved_unit_level =
+                        Some(self.resolve_unit_level(recap.killer.attacker, recap.killer.player));
+                }
                 let ledger = self.by_slot.entry(player.slot).or_default();
+                if ledger.pending_unit_killer_level {
+                    if let (Some(recap), Some(level)) =
+                        (ledger.frozen_recap.as_mut(), resolved_unit_level)
+                    {
+                        recap.killer.level = level;
+                    }
+                    ledger.pending_unit_killer_level = false;
+                }
                 if player.respawn_left.is_zero() {
                     ledger.frozen_recap = None;
                 }
@@ -742,6 +1111,8 @@ mod viewer_trackers {
         ]
         .iter()
         .any(|part| name.contains(part));
+        let base_key = name.strip_suffix("_gold").unwrap_or(name);
+        let neutral_id = catalogue().neutral_by_key(base_key);
         let kind = if of_a_wave {
             [
                 ("siege", UnitKind::CreepSiege),
@@ -759,7 +1130,7 @@ mod viewer_trackers {
             UnitKind::Roshan
         } else if name.contains("miniboss") {
             UnitKind::Tormentor
-        } else if name.contains("neutral") {
+        } else if neutral_id.is_some() || name.contains("neutral") {
             UnitKind::CreepNeutral
         } else {
             unit_bodies::kind_raised_as(name)
@@ -767,7 +1138,7 @@ mod viewer_trackers {
         RecapAttacker::Unit {
             kind,
             neutral: match kind {
-                UnitKind::CreepNeutral => catalogue().neutral_by_key(name),
+                UnitKind::CreepNeutral => neutral_id,
                 UnitKind::Roshan => Some(dotaoss_core::NeutralKind::Roshan.id()),
                 _ => None,
             },
@@ -834,7 +1205,7 @@ mod viewer_trackers {
 }
 
 #[cfg(feature = "viewer")]
-pub(super) use viewer_trackers::{LifecycleAndJumpTracker, RecapTracker};
+pub(super) use viewer_trackers::{EntityFate, LifecycleAndJumpTracker, RecapTracker};
 
 /// What an order aimed a spell or an item at.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -875,11 +1246,73 @@ fn item_button(unit: &UnitView, slot: ItemSlot) -> Option<Inflictor> {
     item.map(Inflictor::Item)
 }
 
-/// Remembers what each unit was last ordered to aim each of its abilities and items at, for a cast
+type AimQueue = VecDeque<(u32, Aim)>;
+
+#[derive(Default)]
+struct AimState {
+    queued: FxHashMap<(EntityId, Inflictor), AimQueue>,
+    /// Front queued aims replaced by an unqueued order, kept for `AIM_STALE_TICKS` so orders
+    /// issued while a cast is in flight do not strip the completing cast's aim.
+    superseded: FxHashMap<(EntityId, Inflictor), (u32, Aim)>,
+    last_used: FxHashMap<(EntityId, Inflictor), (u32, Aim)>,
+}
+
+fn replaces_action_queue(order: Order) -> bool {
+    match order {
+        Order::Move { .. }
+        | Order::MoveDirection { .. }
+        | Order::Attack { .. }
+        | Order::Patrol { .. }
+        | Order::Put { .. }
+        | Order::Take { .. } => true,
+        Order::Cast { target, .. } | Order::Use { target, .. } => target != Target::None,
+        _ => false,
+    }
+}
+
+fn purge_stale(queue: &mut AimQueue, tick: u32) {
+    while queue
+        .front()
+        .is_some_and(|&(ordered, _)| tick.saturating_sub(ordered) > AIM_STALE_TICKS)
+    {
+        queue.pop_front();
+    }
+}
+
+fn replace_pending_aims(state: &mut AimState, unit_id: EntityId, queue: QueueMode, tick: u32) {
+    match queue {
+        QueueMode::Now => {
+            let superseded = &mut state.superseded;
+            state.queued.retain(|&key, q| {
+                if key.0 != unit_id {
+                    return true;
+                }
+                purge_stale(q, tick);
+                if let Some((ordered, aim)) = q.front().copied() {
+                    superseded.insert(key, (ordered, aim));
+                }
+                false
+            });
+        }
+        QueueMode::ReplaceQueued => {
+            state.queued.retain(|&key, q| {
+                if key.0 == unit_id {
+                    purge_stale(q, tick);
+                    q.truncate(1);
+                    return !q.is_empty();
+                }
+                true
+            });
+        }
+        QueueMode::Append => {}
+    }
+}
+
+/// Remembers what each unit was ordered to aim each of its abilities and items at, for a cast
 /// or a use whose log leaves it out: Dota's names a creep by its kind alone.
 #[derive(Default)]
 pub(super) struct RecentAimTracker {
-    aimed: FxHashMap<(EntityId, Inflictor), (u32, Aim)>,
+    state: RefCell<AimState>,
     /// Who chose the other ward of a Ward Dispenser this tick.
     switched_wards: Vec<EntityId>,
 }
@@ -887,7 +1320,8 @@ pub(super) struct RecentAimTracker {
 impl RecentAimTracker {
     #[cfg(test)]
     pub(super) fn is_empty(&self) -> bool {
-        self.aimed.is_empty()
+        let state = self.state.borrow();
+        state.queued.is_empty() && state.superseded.is_empty() && state.last_used.is_empty()
     }
 
     /// Takes in the `orders` given since the view `before`. A slot is looked up as it was then:
@@ -900,39 +1334,87 @@ impl RecentAimTracker {
         orders: &[SlotOrder],
     ) {
         self.switched_wards.clear();
+        let mut state_ref = self.state.borrow_mut();
+        let state = &mut *state_ref;
         for slot_order in orders {
-            let dotaoss_proto::RecordedOrder::Unit { unit, order, .. } = slot_order.order else {
+            let dotaoss_proto::RecordedOrder::Unit { unit, order, queue } = slot_order.order else {
                 continue;
             };
             let actor = unit.or_else(|| view.player(slot_order.slot).and_then(|p| p.unit));
-            let as_it_was = |id| {
-                let earlier = before.and_then(|before| before.unit(id));
-                earlier.or_else(|| view.unit(id))
-            };
-            let Some(unit) = actor.and_then(as_it_was) else {
+            let Some(unit) = actor.and_then(|id| {
+                before
+                    .and_then(|before| before.unit(id))
+                    .or_else(|| view.unit(id))
+            }) else {
                 continue;
             };
+            if matches!(order, Order::SwitchWard { .. }) {
+                self.switched_wards.push(unit.id);
+                continue;
+            }
+            if replaces_action_queue(order) {
+                replace_pending_aims(state, unit.id, queue, tick);
+            }
             let (with, target) = match order {
                 Order::Cast { slot, target } => (ability_button(unit, slot), target),
                 Order::Use { slot, target } => (item_button(unit, slot), target),
-                Order::SwitchWard { .. } => {
-                    self.switched_wards.push(unit.id);
-                    continue;
-                }
                 _ => continue,
             };
             if let Some(with) = with {
-                self.aimed.insert((unit.id, with), (tick, target.into()));
+                let key = (unit.id, with);
+                let q = state.queued.entry(key).or_default();
+                purge_stale(q, tick);
+                match queue {
+                    QueueMode::Now => {
+                        state.superseded.remove(&key);
+                        q.clear();
+                        q.push_back((tick, target.into()));
+                    }
+                    QueueMode::Append | QueueMode::ReplaceQueued => {
+                        if q.len() < MAX_QUEUED_AIMS {
+                            q.push_back((tick, target.into()));
+                        }
+                    }
+                }
             }
         }
-        self.aimed
+        state.queued.retain(|_, q| {
+            purge_stale(q, tick);
+            !q.is_empty()
+        });
+        state
+            .superseded
+            .retain(|_, (t, _)| tick.saturating_sub(*t) <= AIM_STALE_TICKS);
+        state
+            .last_used
             .retain(|_, (t, _)| tick.saturating_sub(*t) <= AIM_STALE_TICKS);
     }
 
-    pub(super) fn lookup(&self, tick: u32, caster: EntityId, with: Inflictor) -> Aim {
-        self.aimed
-            .get(&(caster, with))
-            .filter(|(ordered, _)| tick.saturating_sub(*ordered) <= AIM_STALE_TICKS)
+    pub(super) fn take(&self, tick: u32, caster: EntityId, with: Inflictor) -> Aim {
+        let mut state = self.state.borrow_mut();
+        let key = (caster, with);
+        if let Some(q) = state.queued.get_mut(&key) {
+            purge_stale(q, tick);
+            let found = q.pop_front().map(|(_, aim)| aim);
+            if q.is_empty() {
+                state.queued.remove(&key);
+            }
+            if let Some(aim) = found {
+                state.superseded.remove(&key);
+                state.last_used.insert(key, (tick, aim));
+                return aim;
+            }
+        }
+        if let Some((ordered, aim)) = state.superseded.remove(&key)
+            && tick.saturating_sub(ordered) <= AIM_STALE_TICKS
+        {
+            state.last_used.insert(key, (tick, aim));
+            return aim;
+        }
+        state
+            .last_used
+            .get(&key)
+            .filter(|&&(used_at, _)| tick.saturating_sub(used_at) <= AIM_STALE_TICKS)
             .map_or(Aim::default(), |&(_, aim)| aim)
     }
 
@@ -1240,9 +1722,9 @@ impl MeatHookTetherTracker {
             if tick.saturating_sub(hook.start_tick) > MAX_HOOK_LIFETIME_TICKS {
                 return false;
             }
-            let Some(owner) = view.unit(hook.owner) else {
+            if view.unit(hook.owner).is_none() {
                 return false;
-            };
+            }
             if let Some(&(caught_eid, _)) = meat_hook_caught.iter().find(|&&(_, o)| o == hook.owner)
             {
                 let Some(victim) = view.unit(caught_eid) else {
@@ -1271,8 +1753,8 @@ impl MeatHookTetherTracker {
                 }
                 true
             } else {
-                hook.head = dotaoss_core::move_towards(hook.head, owner.pos, step);
-                hook.head != owner.pos
+                hook.head = dotaoss_core::move_towards(hook.head, hook.from, step);
+                hook.head != hook.from
             }
         });
     }
@@ -1593,11 +2075,23 @@ pub(super) mod tests {
 
         let mut tracker = LifecycleAndJumpTracker::default();
         let mut events = Vec::new();
-        tracker.step(&first, 1.0 / 30.0, |_| false, &mut events);
+        tracker.step(&first, 1.0 / 30.0, |_| EntityFate::Dead, &mut events);
         assert!(events.is_empty());
 
         let empty = WorldView::default();
-        tracker.step(&empty, 1.0 / 30.0, |_| false, &mut events);
+        events.extend(
+            ids.iter()
+                .copied()
+                .map(|unit| EventKind::StructureDestroyed {
+                    unit,
+                    team: Team::Radiant,
+                    kind: UnitKind::Tower,
+                    lane: None,
+                    tier: None,
+                    ranged: None,
+                }),
+        );
+        tracker.step(&empty, 1.0 / 30.0, |_| EntityFate::Dead, &mut events);
 
         let died: Vec<EntityId> = events
             .iter()
@@ -1613,5 +2107,35 @@ pub(super) mod tests {
         let mut expected = ids.to_vec();
         expected.sort_unstable();
         assert_eq!(died, expected);
+    }
+
+    #[test]
+    fn melee_targetable_skips_invisible_for_neutrals_and_ethereal_unless_pierce_the_veil() {
+        let mut neutral = minimal_unit(EntityId::new(1, 0));
+        neutral.kind = UnitKind::CreepNeutral;
+        neutral.team = Team::Neutral;
+        let mut invis = minimal_unit(EntityId::new(2, 0));
+        invis.team = Team::Radiant;
+        invis.statuses.bits = StatusFlags::INVISIBLE;
+        assert!(!melee_targetable_by(&neutral, &invis));
+
+        let mut melee_hero = minimal_unit(EntityId::new(3, 0));
+        melee_hero.kind = UnitKind::Hero;
+        melee_hero.team = Team::Radiant;
+        let mut ethereal = minimal_unit(EntityId::new(4, 0));
+        ethereal.team = Team::Dire;
+        ethereal.statuses.bits = StatusFlags::ETHEREAL;
+        assert!(!melee_targetable_by(&melee_hero, &ethereal));
+
+        melee_hero.effects.push(dotaoss_proto::EffectView {
+            id: EffectId::PIERCE_THE_VEIL,
+            key: 1,
+            time: None,
+            stacks: None,
+            caster: Some(melee_hero.id),
+            inflictor: Some(Inflictor::Ability(AbilityId::PIERCE_THE_VEIL)),
+            effective_controls: 0,
+        });
+        assert!(melee_targetable_by(&melee_hero, &ethereal));
     }
 }

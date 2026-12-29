@@ -14,9 +14,11 @@ use crate::support::{
 };
 use dotadem::Handle;
 use dotaoss_proto::{
-    AbilityId, Angle, EffectId, EventKind, FlightEnd, Inflictor, ItemId, Order, RecordedOrder,
-    RelocationCause, SlotId, StatusFlags, Team, UnitKind,
+    AbilityId, Angle, EffectId, EventKind, FlightEnd, Inflictor, Order, RecordedOrder,
+    RelocationCause, SlotId, StatusFlags,
 };
+#[cfg(feature = "viewer")]
+use dotaoss_proto::{ItemId, Team, UnitKind};
 
 /// `ActiveProjectile::advance` checks `!(scene.is_active)(handle)` when the target hero leaves
 /// `view.units`, but dead Source 2 hero entities remain active (`is_active() == true`), causing
@@ -632,7 +634,6 @@ fn huskar_zero_max_mana_twin_gate_warp_reports_zero_mana_cost() {
 /// of at least 100 units (e.g. being pushed 200u out of TP channel, well below `jump_threshold = 350`)
 /// fabricates a bogus `EventKind::PositionDiscontinuity { cause: Teleport, inflictor: TOWN_PORTAL_SCROLL }`.
 #[test]
-#[ignore = "pv3 RED: cancelled TP fabricates Teleport PositionDiscontinuity on non-teleport displacement"]
 fn cancelled_tp_does_not_fabricate_teleport_position_discontinuity() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
     demo.rad_hero.pos = (0.0, 0.0);
@@ -701,8 +702,8 @@ fn cancelled_tp_does_not_fabricate_teleport_position_discontinuity() {
 /// from `unit.summoned_by` (which is deliberately `None` for illusions), dropping `source` and
 /// `inflictor` on own-team illusion `UnitSpawned` events even though `modifiers.illusion_birth`
 /// already decoded the illusion's caster and origin inflictor.
+#[cfg(feature = "viewer")]
 #[test]
-#[ignore = "pv3 RED: illusion UnitSpawned omits source and origin inflictor from illusion_birth"]
 fn illusion_unit_spawned_preserves_source_and_origin_inflictor() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_LINA);
     let rad_cls = demo.rad_hero.class_id;
@@ -763,5 +764,74 @@ fn illusion_unit_spawned_preserves_source_and_origin_inflictor() {
         inflictor,
         Some(Inflictor::Item(ItemId::MANTA)),
         "illusion UnitSpawned must identify the spawning item/ability in inflictor"
+    );
+}
+
+#[cfg(feature = "viewer")]
+#[test]
+fn long_tp_with_landed_false_preserves_town_portal_scroll_inflictor() {
+    let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
+    demo.rad_hero.pos = (0.0, 0.0);
+
+    let mod_tp = demo.add_modifier_name("modifier_teleporting");
+    let mut tp = ModSpec::new(Handle::new(10, 1).raw(), 0, mod_tp);
+    // Landing target far (>800u) from the actual landing spot so diff_teleports emits landed=false
+    // while the hero still teleports 5000u across the map.
+    tp.v_end = Some((2000.0, 2000.0, 128.0));
+    tp.creation_time = 99.0;
+    tp.duration = 3.0;
+    demo.modifiers.push(tp);
+
+    let remove_tp = encode_modifier_removed(Handle::new(10, 1).raw(), 0, 1);
+    let (cx, cy, vx, vy) = s2_pos(5000.0, 0.0);
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3002,
+        ops: vec![DeltaEnt::Update(
+            10,
+            vec![
+                (&[0, 0], Val::U32(cx)),
+                (&[0, 1], Val::U32(cy)),
+                (&[0, 2], Val::F32(vx)),
+                (&[0, 3], Val::F32(vy)),
+            ],
+        )],
+        msgs: vec![(
+            SVC_UPDATE_STRING_TABLE,
+            update_string_table(ST_ACTIVE_MODIFIERS, &[(0, "0", Some(&remove_tp))]),
+        )],
+    });
+
+    let decoded = convert_and_validate(demo.build());
+    let (_, tick_events) = decoded
+        .events
+        .iter()
+        .find(|(_, evs)| {
+            evs.iter().any(|e| {
+                matches!(
+                    *e,
+                    EventKind::Teleported {
+                        slot,
+                        landed: false
+                    } if slot == SlotId::of::<0>()
+                )
+            })
+        })
+        .expect("sanity: >800u off-target landing emits Teleported { landed: false }");
+    let jump = tick_events.iter().find_map(|e| match *e {
+        EventKind::PositionDiscontinuity {
+            entity,
+            cause,
+            inflictor,
+            ..
+        } if entity.index() == 10 => Some((cause, inflictor)),
+        _ => None,
+    });
+    assert_eq!(
+        jump,
+        Some((
+            RelocationCause::Teleport,
+            Some(Inflictor::Item(ItemId::TOWN_PORTAL_SCROLL)),
+        )),
+        "long teleport (>jump_threshold) with Teleported {{ landed: false }} must retain TOWN_PORTAL_SCROLL inflictor"
     );
 }

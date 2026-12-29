@@ -6,17 +6,17 @@
 
 use crate::support::*;
 use dotadem::Handle;
-use dotaoss_proto::{
-    AbilityId, EffectId, EventKind, Inflictor, RelocationCause, StatusFlags, UnitKind,
-};
+#[cfg(feature = "viewer")]
+use dotaoss_proto::RelocationCause;
+use dotaoss_proto::{AbilityId, EffectId, EventKind, Inflictor, StatusFlags, UnitKind};
 
 // ============================================================================
 // DC-258: Twin Gate warp PositionDiscontinuity must carry
 //         inflictor=Some(Ability(TWIN_GATE_WARP)) (`convert/combat_state.rs:424`).
 // ============================================================================
 
+#[cfg(feature = "viewer")]
 #[test]
-#[ignore = "pv3 RED: collect_relocation_causes sets inflictor=None on EventKind::GateWarped, dropping TWIN_GATE_WARP inflictor from PositionDiscontinuity"]
 fn twin_gate_warp_position_discontinuity_preserves_inflictor() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_LINA);
     demo.rad_hero.pos = (900.0, 0.0);
@@ -544,8 +544,8 @@ fn non_finite_linear_projectile_origin_is_rejected_without_phantom_missile() {
 //         (`convert/combat_state.rs:440`).
 // ============================================================================
 
+#[cfg(feature = "viewer")]
 #[test]
-#[ignore = "pv3 RED: collect_relocation_causes registers only the caster of Nether Swap and omits its swapped target, emitting RelocationCause::Forced with inflictor=None on the swapped unit"]
 fn nether_swap_target_receives_swap_position_discontinuity() {
     let mut demo = SyntheticDemo::new(HERO_VENGEFUL, HERO_LINA);
     demo.rad_hero.pos = (0.0, 0.0);

@@ -246,7 +246,7 @@ fn missing_kill_evidence_does_not_invent_a_self_kill_recap() {
 
 #[cfg(feature = "viewer")]
 #[test]
-fn the_next_death_recap_excludes_damage_from_the_previous_life() {
+fn the_next_death_recap_retains_prior_life_damage_within_the_window() {
     let mut demo = SyntheticMatch::new(CLS_HERO_ANTIMAGE, CLS_HERO_LINA);
     let attacker = demo.add_combat_log_name("npc_dota_hero_lina");
     let target = demo.add_combat_log_name("npc_dota_hero_antimage");
@@ -286,7 +286,7 @@ fn the_next_death_recap_excludes_damage_from_the_previous_life() {
         .recap
         .as_ref()
         .unwrap();
-    assert_eq!(recap.total, 70);
+    assert_eq!(recap.total, 110);
 }
 
 #[test]
