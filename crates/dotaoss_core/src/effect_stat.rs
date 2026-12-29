@@ -721,7 +721,9 @@ pub const fn effect_source(effect: EffectId) -> Option<EffectSource> {
         EffectId::CADUCEUS_SLOW | EffectId::CADUCEUS_HASTE => EffectSource::Item(ItemId::CADUCEUS),
         EffectId::PHYLACTERY_SLOW => EffectSource::Item(ItemId::PHYLACTERY),
         EffectId::HARPY_TAKE_OFF => EffectSource::Neutral(NeutralAbility::TakeOff),
-        EffectId::OGRE_MAGI_FROST_ARMOR_SLOW => EffectSource::Neutral(NeutralAbility::IceArmor),
+        EffectId::OGRE_MAGI_FROST_ARMOR | EffectId::OGRE_MAGI_FROST_ARMOR_SLOW => {
+            EffectSource::Neutral(NeutralAbility::IceArmor)
+        }
         _ => return None,
     })
 }

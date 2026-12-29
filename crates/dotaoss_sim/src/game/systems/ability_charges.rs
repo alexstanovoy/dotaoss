@@ -153,6 +153,15 @@ impl World {
         if ability.level == 0 {
             return (0, 0);
         }
+        if ability.id == A::LAUNCH_FIRE_SPIRIT {
+            let charges = self
+                .phoenix
+                .spirits
+                .iter()
+                .find(|s| s.caster == unit)
+                .map_or(0, |s| s.charges);
+            return (charges, 0);
+        }
         self.effective_charges(unit, ability.id).unwrap_or_default()
     }
 
@@ -311,6 +320,7 @@ impl World {
     }
 
     pub fn tick_ability_charges(&mut self) {
+        self.adopt_cooldown_into_charges();
         let mut slots: AbilityCharges = std::mem::take(&mut self.death_prophet.charges);
         slots.retain_mut(|slot| {
             let Some(pool) = self.charge_pool(slot.owner, slot.ability) else {
@@ -325,6 +335,58 @@ impl World {
         self.death_prophet.charges = slots;
         for key in STARTS_EMPTY.into_iter().chain(GROWS_EMPTY) {
             self.open_kept_slots(key);
+        }
+    }
+
+    /// When an ability gains a multi-charge pool while cooling down (e.g. acquiring a Shard or
+    /// Scepter while on regular cooldown), converts that cooldown into one spent charge so the
+    /// remaining charges are ready immediately.
+    fn adopt_cooldown_into_charges(&mut self) {
+        loop {
+            let mut found = None;
+            'scan: for unit in self.entities.iter() {
+                let Some(book) = self.abilities.get(unit) else {
+                    continue;
+                };
+                for (index, held) in book.slots.iter().enumerate() {
+                    if held.cooldown == 0 {
+                        continue;
+                    }
+                    let Some(pool) = self.charge_pool(unit, held.id) else {
+                        continue;
+                    };
+                    if pool.key != held.id
+                        || pool.capacity <= 1
+                        || starts_empty(pool.key)
+                        || self.charge_slot(unit, pool.key).is_some()
+                    {
+                        continue;
+                    }
+                    found = Some((
+                        unit,
+                        index,
+                        AbilityChargeSlot {
+                            owner: unit,
+                            ability: pool.key,
+                            charges: pool.capacity - 1,
+                            max_charges: pool.capacity,
+                            recharge_left: held.cooldown.min(pool.period).max(1),
+                        },
+                    ));
+                    break 'scan;
+                }
+            }
+            let Some((unit, index, slot)) = found else {
+                break;
+            };
+            self.death_prophet.charges.push(slot);
+            if let Some(held) = self
+                .abilities
+                .get_mut(unit)
+                .and_then(|book| book.slots.get_mut(index))
+            {
+                held.cooldown = 0;
+            }
         }
     }
 

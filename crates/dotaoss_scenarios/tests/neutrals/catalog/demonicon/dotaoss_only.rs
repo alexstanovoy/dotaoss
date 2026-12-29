@@ -10,7 +10,6 @@ use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
 /// Live Dota 7029: Demonic Archer's Purge applies `modifier_necronomicon_archer_purge`, not
 /// `modifier_satyr_trickster_purge`.
 #[test]
-#[ignore = "pv3 RED: Demonic Archer Purge reuses NeutralAbility::Purge modifier key (live modifier_necronomicon_archer_purge; dotaoss modifier_satyr_trickster_purge)"]
 fn demonicon_archer_purge_is_told_under_its_own_modifier_name() {
     let (mut s, [lion, foe]) = TestServer::arena([
         Seat::rad(HeroId::LION).neutral(4, "item_demonicon", None),

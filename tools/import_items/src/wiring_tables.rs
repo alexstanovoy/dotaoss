@@ -49,6 +49,8 @@ pub(super) const RETIRED_VALUES: &[&str] = &[
     // beetles nor returns the Swarm's cooldown.
     "WEAVER_GEMINATE_ATTACK_V.shard_beetle_search_range",
     "WEAVER_THE_SWARM_V.shard_cooldown_reduction",
+    // Live Dota 7.42a summons 4 Fire Spirits, not this stale 5.
+    "PHOENIX_FIRE_SPIRITS_V.spirit_count",
     // Live Dota 7.42a (build 7029) turns the Spirits in 1.85 s and more, not in these 5 s.
     "WISP_SPIRITS_V.revolution_time",
     // Zero in 7.42a: only the replay converter reads it, as the cap of a recorded barrier.

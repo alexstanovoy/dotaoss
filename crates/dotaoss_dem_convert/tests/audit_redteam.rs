@@ -2789,8 +2789,10 @@ fn red_bug21_radigull_eggstremism_projects_to_silenced_effect() {
     let silenced = abaddon
         .effects
         .iter()
-        .find(|e| e.id == EffectId::SILENCED)
-        .expect("modifier_radigull_eggstremism_slow must project as EffectId::SILENCED");
+        .find(|e| e.id == EffectId::RADIGULL_EGGSTREMISM_SLOW)
+        .expect(
+            "modifier_radigull_eggstremism_slow must project as EffectId::RADIGULL_EGGSTREMISM_SLOW",
+        );
     assert_eq!(
         silenced.effective_controls,
         StatusFlags::SILENCED,

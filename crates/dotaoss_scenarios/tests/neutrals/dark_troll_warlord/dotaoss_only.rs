@@ -17,7 +17,6 @@ fn hill_troll_rally_has_a_stat_row_for_its_two_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Rank-2 Raise Dead Skeleton Warriors have 275 max HP on live 7029 (neutral_upgrade stays rank 1); dotaoss SOFT double-scales neutral_upgrade +60 and skeleton_health +25 (got 335)"]
 fn dark_troll_warlord_raise_dead_at_15_min_skeleton_hp_is_275() {
     // Live Dota 7029 (`neutral_upgrade` rank 2 at 15:00): rank-2 `dark_troll_warlord_raise_dead`
     // spawns Skeleton Warriors with `275` max HP (`skeleton_health = 275`; `neutral_upgrade` on

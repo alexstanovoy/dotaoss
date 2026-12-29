@@ -1,7 +1,7 @@
 //! Every effect the server hands out is shown under its registered id.
 
 use dotaoss_core::{ModifierKind, NEUTRAL_ABILITIES, effect_def, spell_effect};
-use dotaoss_proto::{DamageKind, EffectId, Fixed, IdSpace, Period, RegisteredId, registered};
+use dotaoss_proto::{EffectId, Fixed, IdSpace, Period, RegisteredId, registered};
 
 /// One modifier of every kind. A kind added to the enum fails to compile in
 /// the match below until it is listed here as well.
@@ -114,11 +114,6 @@ fn every_modifier() -> Vec<ModifierKind> {
         ModifierKind::Inspired {
             hp_per_second: 0,
             magic_resist_pct: 0,
-        },
-        ModifierKind::Burning {
-            amount: 0,
-            kind: DamageKind::Pure,
-            lethal: false,
         },
         ModifierKind::Shadowraze {
             stacks: 1,
@@ -1473,7 +1468,6 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::ArmorBroken { .. }
             | ModifierKind::Guarded { .. }
             | ModifierKind::Inspired { .. }
-            | ModifierKind::Burning { .. }
             | ModifierKind::Shadowraze { .. }
             | ModifierKind::Rot { .. }
             | ModifierKind::Rotting { .. }
@@ -1706,7 +1700,6 @@ const MODIFIER_KEYS: &[(&str, &str)] = &[
     ("Clarity", "modifier_clarity_potion"),
     ("Fountain", "modifier_fountain_aura_buff"),
     ("Stunned", "modifier_stunned"),
-    ("Burning", "modifier_ice_shaman_incendiary_bomb"),
     ("Shielded", "modifier_courier_shield"),
     ("Phased", "modifier_phased"),
     ("FleshHeap", "modifier_pudge_innate_graft_flesh"),
@@ -2066,6 +2059,27 @@ fn shown_neutral_effects(shown: &mut Vec<(u16, String)>) {
         {
             ids.push(EffectId::HARPY_TAKE_OFF);
         }
+        if let dotaoss_core::Spell::Cast {
+            act: dotaoss_core::Act::IceArmor { .. },
+            ..
+        } = *entry.ability.spell()
+        {
+            ids.push(EffectId::OGRE_MAGI_FROST_ARMOR);
+        }
+        if let dotaoss_core::Spell::Cast {
+            act: dotaoss_core::Act::Eggs(_),
+            ..
+        } = *entry.ability.spell()
+        {
+            ids.push(EffectId::RADIGULL_EGGSTREMISM_SLOW);
+        }
+        if let dotaoss_core::Spell::Cast {
+            act: dotaoss_core::Act::Burn { .. },
+            ..
+        } = *entry.ability.spell()
+        {
+            ids.push(EffectId::ICE_SHAMAN_INCENDIARY_BOMB);
+        }
         if let Some(policy) = dotaoss_core::migration_of(entry.ability) {
             ids.extend([
                 policy.effect,
@@ -2102,6 +2116,10 @@ fn every_effect_is_shown_under_its_registered_id() {
         let kind = aura.modifier.modifier(1, |_| false, 0);
         shown_effect(&kind.kind)
     }));
+    shown.push((
+        EffectId::NECRONOMICON_ARCHER_PURGE.0,
+        "modifier_necronomicon_archer_purge".to_string(),
+    ));
     let registry: Vec<RegisteredId> = registered(IdSpace::Effect).collect();
     for (id, name) in &shown {
         let def = effect_def(EffectId(*id))

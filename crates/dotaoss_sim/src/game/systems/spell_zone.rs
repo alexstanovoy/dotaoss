@@ -291,6 +291,26 @@ impl World {
         }
 
         if let Some(mut mod_kind) = zone.modifier {
+            if let ModifierKind::Mending {
+                effect,
+                per_tick: fresh_rate,
+                ..
+            } = mod_kind.kind
+                && self.modifiers.get(unit).is_some_and(|on_it| {
+                    on_it.active().any(|held| {
+                        matches!(
+                            held.kind,
+                            ModifierKind::Mending {
+                                effect: held_effect,
+                                per_tick: held_rate,
+                                ..
+                            } if held_effect == effect && held_rate > fresh_rate
+                        )
+                    })
+                })
+            {
+                return;
+            }
             if let ModifierKind::Periodic { ref mut since, .. } = mod_kind.kind {
                 *since = self.tick;
             }

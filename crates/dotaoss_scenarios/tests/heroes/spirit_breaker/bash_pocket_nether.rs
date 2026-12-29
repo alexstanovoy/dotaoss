@@ -918,7 +918,6 @@ fn planar_pocket_on_bkb_and_linkens_spirit_breaker_absorbs_redirected_hex() {
 /// Coil on that hero redirects onto Spirit Breaker as hostile damage, while enemy Abaddon's
 /// Aphotic Shield spends its cooldown without shielding either hero.
 #[test]
-#[ignore = "pv3 RED: Planar Pocket on enemy hero rejects redirected enemy ally-only Aphotic Shield without spending cooldown (live act 6.50s CD spent; dotaoss SOFT 0ns)"]
 fn planar_pocket_on_enemy_redirects_mist_coil_and_absorbs_aphotic_shield_cd() {
     let (mut s, [sb, d_aba, d_axe]) = TestServer::arena([
         Seat::rad(HeroId::SPIRIT_BREAKER).level(12).shard(),

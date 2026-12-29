@@ -1908,14 +1908,10 @@ impl World {
         }
     }
 
-    /// Does every modifier's work for the tick: what burns takes health on
-    /// the beat, a Blood Grenade's debuff on every whole second of its own,
-    /// and the rot puts its burn and slow on everything standing in it.
-    /// Their time runs down in [`World::tick_gear`].
-    ///
-    /// A burn that is not lethal stops one short of the last point.
+    /// Does every modifier's work for the tick: periodic debuffs and auras beat
+    /// on their own cadence, and the rot puts its burn and slow on everything
+    /// standing in it. Their time runs down in [`World::tick_gear`].
     pub fn tick_modifiers(&mut self) {
-        let on_beat = beats(self.tick, period_of(rules::BURN_PERIOD_TICKS));
         let entities = self.take_entity_snapshot();
         // One buffer for every entity this tick: `active()` borrows the
         // modifier table while the effects below edit other tables.
@@ -2130,32 +2126,6 @@ impl World {
                                     }
                                 }
                             }
-                        }
-                    }
-                    ModifierKind::Burning {
-                        amount,
-                        kind,
-                        lethal,
-                    } => {
-                        if !on_beat || amount <= 0 {
-                            continue;
-                        }
-                        if lethal && self.alive(entity) {
-                            self.push_hit(
-                                modifier.source,
-                                entity,
-                                amount,
-                                kind,
-                                modifier.inflictor,
-                            );
-                        } else if !lethal && self.above_last_point(entity) {
-                            self.push_sparing(
-                                modifier.source,
-                                entity,
-                                amount,
-                                kind,
-                                modifier.inflictor,
-                            );
                         }
                     }
                     ModifierKind::Rot { level, since } => self.rot(entity, level, since),

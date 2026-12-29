@@ -1321,6 +1321,8 @@ impl World {
             self.break_vendetta(entity);
         }
         if def.behavior.has(dotaoss_core::Behavior::UNIT_TARGET) {
+            let commit = self.cast_commit(entity, dotaoss_proto::AbilityId::EMPTY, target);
+            self.on_targeted_by_spell_cold_blooded(commit);
             self.with_soulbind_copy(entity, target, |world, partner| {
                 world.use_effect(entity, slot, (stack.id, def), partner);
             });

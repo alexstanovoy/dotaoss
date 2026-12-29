@@ -627,9 +627,8 @@ pub enum Act {
         distance: i32,
         speed: i32,
     },
-    /// Takes the target's buffs off and slows it for `ms`, the slow falling from `start_pct` by
-    /// `start_pct / rate` each second (`rate` is the script's `purge_rate`: the seconds it takes
-    /// to fall away).
+    /// Takes the target's buffs off and slows it for `ms`, the slow falling from `start_pct` in
+    /// `rate` equal steps over `ms` (`ms / rate` per step, e.g. 0.8 s per step over 4 s).
     Purge {
         start_pct: i32,
         rate: i32,

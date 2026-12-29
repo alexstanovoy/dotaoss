@@ -440,7 +440,6 @@ fn magic_stick_ignores_enemy_item_casts() {
 /// when a visible enemy hero casts a spell within 1200u; `dotaoss` only checks `is_non_illusion_hero`,
 /// leaving Spirit Bear at 0 charges.
 #[test]
-#[ignore = "pv3 RED: Magic Stick carried by Lone Druid's Spirit Bear gains 0 charges in dotaoss: live grants 1 charge on a nearby enemy spell cast"]
 fn magic_stick_on_spirit_bear_gains_charges_from_nearby_enemy_casts() {
     let (mut s, [druid, foe]) = arena_passive([
         Seat::rad(Hero::LONE_DRUID).level(7),

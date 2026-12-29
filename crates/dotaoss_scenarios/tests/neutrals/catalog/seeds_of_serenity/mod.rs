@@ -149,7 +149,6 @@ fn seeds_of_serenity_dormant_curio_mends_by_three_point_nine_and_thirty_two_and_
 /// When two overlapping Seeds of Serenity zones come from casters with different HP regeneration,
 /// allies keep the stronger zone's healing rate instead of being downgraded by the later weaker zone.
 #[test]
-#[ignore = "pv3 RED: a weaker overlapping Seeds of Serenity zone overwrites a stronger earlier zone (live: 200 HP over 4s; dotaoss: 76 HP)"]
 fn seeds_of_serenity_stronger_zone_is_not_overwritten_by_weaker_overlapping_zone() {
     let (mut s, [es_hi, es_lo, ally]) = TestServer::arena([
         Seat::rad(HeroId::EARTHSHAKER)

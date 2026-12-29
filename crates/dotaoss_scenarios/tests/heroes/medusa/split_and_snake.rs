@@ -465,7 +465,6 @@ fn split_shot_side_arrow_is_the_damage_of_the_ability() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Aghanim's Shard Cold Blooded ignores single-target enemy items like Dagon (live act ability_cd=10.80s, damage_taken=63; dotaoss 0.0000s, 0)"]
 fn cold_blooded_triggers_on_single_target_item_dagon() {
     // Live Dota 7029: Aghanim's Shard Cold Blooded triggers when targeted by a single-target ITEM
     // (e.g. Dagon), putting Cold Blooded on 12s CD and firing a Mystic Snake back at the caster!

@@ -58,7 +58,6 @@ fn arcane_orb_tells_the_mana_its_next_cast_takes() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Essence Flux restores mana before spending the spell's cost, clamping at full mana (live Dota 7029: 7/7 procs on full-mana Objurgation finish at max_mana=2118; dotaoss: 0/30 finish at max_mana=1607)"]
 fn essence_flux_restores_mana_after_spending_the_spells_cost() {
     // Live Dota 7029 (20 full-mana Objurgation casts, max_mp 2118): Essence Flux procs AFTER
     // spending the 175 mana cost, so 7/7 procs finish at full mana (2118).

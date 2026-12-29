@@ -183,7 +183,7 @@ impl World {
         let Some(on) = self.foe_aimed_at(cast, target) else {
             return false;
         };
-        if !self.spell_reaches(cast.ability.id(), on) {
+        if !self.spell_reaches(cast.ability.id(), on) || self.is_debuff_immune(on) {
             return true;
         }
         let intel = self
@@ -227,7 +227,7 @@ impl World {
         let bonus = dotaoss_proto::Fixed::from_int(at_level(&armor, cast.level));
         let kind = ModifierKind::BonusArmor {
             armor: bonus,
-            effect: EffectId(13),
+            effect: EffectId::OGRE_MAGI_FROST_ARMOR,
         };
         self.put_modifier(
             on,
@@ -293,85 +293,81 @@ impl World {
             ability: neutral,
             level,
         };
-        let (modifier, ms) = match act {
-            Act::Bolt {
-                hero_damage,
-                other_damage,
-                root,
-                ms,
-                ..
-            } => {
-                let damage = if self.is_hero(on) {
-                    hero_damage
-                } else {
-                    other_damage
-                };
-                self.magic_hit(proj.owner, ability, on, damage);
-                (
-                    if root {
-                        ModifierKind::Rooted
-                    } else {
-                        ModifierKind::Stunned
-                    },
-                    ms,
-                )
-            }
+        match act {
+            Act::Bolt { .. } => self.apply_neutral_bolt(cast, ability, on, act),
             Act::Ricochet {
                 bounces, delay_ms, ..
-            } => {
-                self.start_ricochet(
-                    cast,
-                    on,
-                    proj.last_pos,
-                    side,
-                    at_level(&bounces, level),
-                    delay_ms,
-                );
-                return;
-            }
-            Act::Burn {
-                dps,
-                ms,
-                building_pct,
-                ..
-            } => {
-                let mut dps = at_level(&dps, level);
-                if self
-                    .kind
-                    .get(on)
-                    .is_some_and(|&kind| dotaoss_core::kind_def(kind).structure)
-                {
-                    dps = dps * building_pct / 100;
-                }
-                if dps <= 0 {
-                    return;
-                }
-                let amount =
-                    (dps * rules::BURN_PERIOD_TICKS as i32 / rules::TICKS_PER_SECOND as i32).max(1);
-                (
-                    ModifierKind::Burning {
-                        amount,
-                        kind: DamageKind::Magical,
-                        lethal: true,
-                    },
-                    ms,
-                )
-            }
-            Act::Vex { ms, .. } => (
-                ModifierKind::Control {
-                    control: dotaoss_core::Control::Silence,
-                    effect: EffectId::FEL_BEAST_HAUNT,
-                },
-                ms,
+            } => self.start_ricochet(
+                cast,
+                on,
+                proj.last_pos,
+                side,
+                at_level(&bounces, level),
+                delay_ms,
             ),
-            _ => return,
+            Act::Burn { .. } => self.apply_neutral_burn(cast, on, act),
+            Act::Vex { ms, .. } if ms > 0 => self.put_modifier(
+                on,
+                Modifier::new(
+                    ModifierKind::Control {
+                        control: dotaoss_core::Control::Silence,
+                        effect: EffectId::FEL_BEAST_HAUNT,
+                    },
+                    Some(proj.owner),
+                    cast.inflictor(),
+                    Some(ticks_of_ms(ms)),
+                ),
+            ),
+            _ => {}
+        }
+    }
+
+    fn apply_neutral_bolt(
+        &mut self,
+        cast: Cast,
+        ability: dotaoss_proto::AbilityId,
+        on: Entity,
+        act: Act,
+    ) {
+        let Act::Bolt {
+            hero_damage,
+            other_damage,
+            root,
+            ms,
+            ..
+        } = act
+        else {
+            return;
         };
-        if ms > 0 {
+        let damage = if self.is_hero(on) {
+            hero_damage
+        } else {
+            other_damage
+        };
+        self.magic_hit(cast.caster, ability, on, damage);
+        if ms <= 0 {
+            return;
+        }
+        if root {
+            self.put_stat_modifier(
+                on,
+                Modifier::from_delta(
+                    ModifierKind::stat_mod(
+                        EffectId::ROOTED,
+                        dotaoss_core::StatDelta::ZERO,
+                        dotaoss_core::ModFlags::ROOTED.and(dotaoss_core::ModFlags::REVEALED),
+                    ),
+                    Some(cast.caster),
+                    cast.inflictor(),
+                    Some(ticks_of_ms(ms)),
+                ),
+            );
+        } else {
             self.put_modifier(
                 on,
                 Modifier::new(
-                    modifier,
-                    Some(proj.owner),
+                    ModifierKind::Stunned,
+                    Some(cast.caster),
                     cast.inflictor(),
                     Some(ticks_of_ms(ms)),
                 ),
@@ -379,7 +375,62 @@ impl World {
         }
     }
 
-    fn neutral_take_off(&mut self, cast: Cast) -> bool {
+    fn apply_neutral_burn(&mut self, cast: Cast, on: Entity, act: Act) {
+        let Act::Burn {
+            dps,
+            ms,
+            building_pct,
+            ..
+        } = act
+        else {
+            return;
+        };
+        let dps = at_level(&dps, cast.level);
+        if dps <= 0 || ms <= 0 {
+            return;
+        }
+        let is_structure = self
+            .kind
+            .get(on)
+            .is_some_and(|&kind| dotaoss_core::kind_def(kind).structure);
+        let beat_damage = if is_structure {
+            if building_pct <= 0 {
+                return;
+            }
+            dotaoss_core::Damage::whole(dps).ratio(i64::from(building_pct), 200)
+        } else {
+            dotaoss_core::Damage::whole(dps).ratio(1, 2)
+        };
+        let (whole, fraction) = Modifier::split_damage_amount(beat_damage);
+        let period = super::cadence::period_of(rules::TICKS_PER_SECOND / 2);
+        self.put_stat_modifier(
+            on,
+            Modifier::from_delta(
+                ModifierKind::periodic(
+                    EffectId::ICE_SHAMAN_INCENDIARY_BOMB,
+                    period,
+                    whole,
+                    DamageKind::Magical,
+                    false,
+                    true,
+                    self.tick,
+                    dotaoss_core::PeriodicStats::ZERO,
+                    dotaoss_core::ModFlags::NONE,
+                ),
+                Some(cast.caster),
+                cast.inflictor(),
+                Some(ticks_of_ms(ms)),
+            )
+            .with_damage_fraction(fraction),
+        );
+    }
+
+    pub fn cast_neutral_take_off(&mut self, caster: Entity, level: u8) -> CastResult {
+        let cast = Cast {
+            caster,
+            ability: NeutralAbility::TakeOff,
+            level,
+        };
         let active = |held: &Modifier| held.inflictor == cast.inflictor();
         if self.remove_modifiers_where(cast.caster, crate::game::RemovalReason::Removed, active)
             == 0
@@ -407,8 +458,15 @@ impl World {
                 )
                 .with_allegiance(crate::game::ModifierAllegiance::Friendly),
             );
+            Some(crate::game::CooldownAdjust::Skip)
+        } else {
+            WENT_OFF
         }
-        true
+    }
+
+    fn neutral_take_off(&mut self, cast: Cast) -> bool {
+        self.cast_neutral_take_off(cast.caster, cast.level)
+            .is_some()
     }
 
     fn lay_radigull_eggs(&mut self, cast: Cast, eggs: Eggs, target: Target) -> bool {
@@ -489,7 +547,7 @@ impl World {
                 Modifier::new(
                     ModifierKind::Control {
                         control: dotaoss_core::Control::Silence,
-                        effect: EffectId::SILENCED,
+                        effect: EffectId::RADIGULL_EGGSTREMISM_SLOW,
                     },
                     source,
                     inflictor,
@@ -567,11 +625,12 @@ impl World {
         let Some(at) = self.pos(cast.caster) else {
             return false;
         };
-        let reach = rules::units(self.devour_ability_radius(
+        let base_radius = self.devour_ability_radius(
             cast.caster,
             cast.inflictor(),
             at_level(&radius, cast.level),
-        ));
+        );
+        let reach = self.ability_reach(cast.caster, cast.ability.id(), base_radius);
         for foe in self.foes_within(cast.caster, at, reach) {
             if !self.spell_reaches(cast.ability.id(), foe) {
                 continue;
@@ -582,6 +641,7 @@ impl World {
                 Then::Stun => self.stun_for(cast, foe, ms),
                 Then::Wear { .. } => {
                     self.wear(cast, foe, ms, 0);
+                    self.ensure_stats(foe);
                 }
             }
             let damage = at_level(&damage, cast.level);
@@ -636,8 +696,8 @@ impl World {
         self.wear(cast, on, ms, u16::try_from(start_pct).unwrap_or(0))
     }
 
-    /// Book of the Dead Demonic Archer Purge (build 6997: basic enemy dispel + 100% decaying slow
-    /// over 5s; does not pierce debuff immunity).
+    /// Book of the Dead Demonic Archer Purge: basic enemy dispel + 100% decaying slow over 4s
+    /// (5 equal decay steps); does not pierce debuff immunity.
     pub fn cast_necronomicon_archer_purge(&mut self, cast: CastCx) -> CastResult {
         let (caster, target) = (cast.caster, cast.target);
         let aimed = self.validate_unit_cast(
@@ -650,18 +710,22 @@ impl World {
         if !self.spell_reaches(dotaoss_core::NECRONOMICON_ARCHER_PURGE, aimed.target) {
             return WENT_OFF;
         }
+        let duration_ms = dotaoss_core::NECRONOMICON_ARCHER_PURGE_MS;
         self.dispel_enemy(aimed.target);
-        self.put_modifier(
+        let purge_delta = self
+            .laid_stat(EffectId::NECRONOMICON_ARCHER_PURGE, caster, 0)
+            .delta;
+        self.put_stat_modifier(
             aimed.target,
-            Modifier::new(
-                ModifierKind::Spell {
-                    ability: NeutralAbility::Purge,
-                    level: 1,
-                    amount: 100,
-                },
+            Modifier::from_delta(
+                ModifierKind::stat_mod(
+                    EffectId::NECRONOMICON_ARCHER_PURGE,
+                    purge_delta,
+                    dotaoss_core::ModFlags::NONE,
+                ),
                 Some(caster),
                 Some(Inflictor::Ability(dotaoss_core::NECRONOMICON_ARCHER_PURGE)),
-                Some(ticks_of_ms(5000)),
+                Some(ticks_of_ms(duration_ms)),
             ),
         );
         WENT_OFF

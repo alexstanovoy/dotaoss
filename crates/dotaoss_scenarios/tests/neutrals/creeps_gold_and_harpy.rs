@@ -145,7 +145,6 @@ fn harpy_scout_base_stats_and_piercing_damage_against_hero_and_creep() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Harpy Scout Take Off starts its 10s cooldown on toggle ON instead of toggle OFF (live 7029 ability_cd=0 at +0.3s, dotaoss ability_cd=9.70s)"]
 fn harpy_scout_take_off_activates_immediately_without_cooldown() {
     let (mut s, [hero, _foe]) = TestServer::arena([
         Seat::rad(HeroId::SVEN).item("item_helm_of_the_dominator"),
@@ -179,7 +178,6 @@ fn harpy_scout_take_off_activates_immediately_without_cooldown() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Harpy Scout Take Off toggle OFF is blocked by the toggle-on cooldown (live 7029 disarmed=false and ability_cd=9.70s after toggle OFF, dotaoss disarmed=true and ability_cd=7.87s)"]
 fn harpy_scout_take_off_lands_and_starts_ten_second_cooldown_on_toggle_off() {
     let (mut s, [hero, _foe]) = TestServer::arena([
         Seat::rad(HeroId::SVEN).item("item_helm_of_the_dominator"),

@@ -2982,3 +2982,6 @@ ability 937 live necronomicon_warrior_last_will
 ability 938 live creep_irresolute
 ability 939 live flagbearer_creep_aura_effect
 ability 940 live creep_siege
+effect 1112 live modifier_necronomicon_archer_purge
+effect 1113 live modifier_ogre_magi_frost_armor
+effect 1114 live modifier_radigull_eggstremism_slow

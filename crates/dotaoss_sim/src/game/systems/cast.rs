@@ -369,6 +369,9 @@ impl World {
         target: Target,
     ) -> Option<crate::game::CooldownAdjust> {
         if let Some(spell) = NeutralAbility::of(ability) {
+            if spell == NeutralAbility::TakeOff {
+                return self.cast_neutral_take_off(entity, level);
+            }
             let cast = if spell == NeutralAbility::Slam {
                 self.cast_thunderhide_slam(entity, target)
                     .unwrap_or_else(|| self.cast_spell(entity, spell, level, target))

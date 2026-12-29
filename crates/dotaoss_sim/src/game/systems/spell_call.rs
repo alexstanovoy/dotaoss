@@ -2,8 +2,8 @@
 //! up, a target carried off.
 
 use dotaoss_core::{
-    Act, ModifierKind, NeutralAbility, NeutralKind, at_level, clamp_to_map, jungle_upgrades,
-    point_ahead, point_along, rules, ticks_of_ms,
+    Act, ModifierKind, NeutralAbility, NeutralKind, at_level, clamp_to_map, point_ahead,
+    point_along, rules, ticks_of_ms,
 };
 use dotaoss_proto::{Angle, Inflictor, Target};
 
@@ -48,18 +48,14 @@ impl World {
             let Some(at) = self.place_body(LandingBody::of_def(kind.def(), side), desired) else {
                 continue;
             };
-            let unit = self.spawn_neutral_home(
-                kind,
-                at,
-                home.and_then(|h| h.camp),
-                jungle_upgrades(self.clock(), self.schedule()),
-            );
+            let unit = self.spawn_neutral_home(kind, at, home.and_then(|h| h.camp), 0);
             self.bind_summon_owner(unit, side, home, owner, foe);
+            let base_avg_damage = kind.def().damage + kind.def().damage_spread / 2;
             self.stat_bonus.insert(
                 unit,
                 StatBonus {
                     max_hp: at_level(&hp, cast.level) - kind.def().max_hp,
-                    damage: at_level(&damage, cast.level) - kind.def().damage,
+                    damage: at_level(&damage, cast.level) - base_avg_damage,
                     ..Default::default()
                 },
             );

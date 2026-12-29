@@ -1,7 +1,7 @@
 //! What a neutral's spells leave running: chains leaping on, a gust carrying
 //! its target, a slow wearing off.
 
-use dotaoss_core::{Act, ModifierKind, NeutralAbility, Spell, move_towards, per_tick, rules};
+use dotaoss_core::{Act, ModifierKind, NeutralAbility, Spell, move_towards, per_tick};
 use dotaoss_proto::DamageKind;
 
 use crate::game::{Chain, World};
@@ -441,51 +441,106 @@ impl World {
         }
     }
 
-    /// Lets every purge's slow fall: from its start by a fifth of it for
-    /// every second that has gone, so that the last second holds a fifth.
+    /// Lets every purge's slow fall in `rate` equal steps over its full duration.
     pub fn tick_purges(&mut self) {
         let entities = self.take_entity_snapshot();
         for on in entities.iter().copied() {
-            let Some(on_it) = self.modifiers.get_mut_untracked(on) else {
-                continue;
-            };
-            let mut changed = false;
-            for held in on_it.iter_mut() {
-                let (
-                    ModifierKind::Spell {
-                        ability, amount, ..
-                    },
-                    Some(left),
-                ) = (&mut held.kind, held.ticks_left.get())
-                else {
-                    continue;
-                };
-                let Spell::Cast {
-                    act:
-                        Act::Purge {
-                            start_pct,
-                            rate,
-                            ms,
-                        },
-                    ..
-                } = *ability.spell()
-                else {
-                    continue;
-                };
-                if left == 0 || *ability != NeutralAbility::Purge {
-                    continue;
-                }
-                let seconds_left = (left - 1) / rules::TICKS_PER_SECOND + 1;
-                let seconds_in = (ms as u32).div_ceil(1000).saturating_sub(seconds_left);
-                let fallen = start_pct as u32 * seconds_in / rate as u32;
-                let next = (start_pct as u32).saturating_sub(fallen) as u16;
-                changed |= *amount != next;
-                *amount = next;
-            }
-            if changed {
-                self.modifiers.mark_changed(on);
+            if self.tick_neutral_purges_on(on) {
+                self.tick_archer_purge_on(on);
             }
         }
         self.recycle_entity_snapshot(entities);
+    }
+
+    fn tick_neutral_purges_on(&mut self, on: Entity) -> bool {
+        let Some(on_it) = self.modifiers.get_mut_untracked(on) else {
+            return false;
+        };
+        let mut has_archer_purge = false;
+        let mut changed = false;
+        for held in on_it.iter_mut() {
+            if held.cached_effect == dotaoss_proto::EffectId::NECRONOMICON_ARCHER_PURGE {
+                has_archer_purge = true;
+                continue;
+            }
+            let (
+                ModifierKind::Spell {
+                    ability, amount, ..
+                },
+                Some(left),
+            ) = (&mut held.kind, held.ticks_left.get())
+            else {
+                continue;
+            };
+            let Spell::Cast {
+                act:
+                    Act::Purge {
+                        start_pct,
+                        rate,
+                        ms,
+                    },
+                ..
+            } = *ability.spell()
+            else {
+                continue;
+            };
+            if left == 0 || *ability != NeutralAbility::Purge {
+                continue;
+            }
+            let next = Self::purge_step_slow(held.ticks_total.get(), left, ms, start_pct, rate);
+            changed |= *amount != next;
+            *amount = next;
+        }
+        if changed {
+            self.modifiers.mark_changed(on);
+        }
+        has_archer_purge
+    }
+
+    fn tick_archer_purge_on(&mut self, on: Entity) {
+        let archer_ms = dotaoss_core::NECRONOMICON_ARCHER_PURGE_MS;
+        let archer_steps = dotaoss_core::NECRONOMICON_ARCHER_PURGE_DECAY_STEPS;
+        let archer_start = dotaoss_core::NECRONOMICON_ARCHER_PURGE_START_PCT;
+        let mut archer_changed = false;
+        self.modifiers.edit_matching_with_delta(
+            on,
+            |held| held.cached_effect == dotaoss_proto::EffectId::NECRONOMICON_ARCHER_PURGE,
+            |held, _, delta| {
+                let Some(left) = held.ticks_left.get().filter(|&left| left > 0) else {
+                    return;
+                };
+                let slow_pct = Self::purge_step_slow(
+                    held.ticks_total.get(),
+                    left,
+                    archer_ms,
+                    archer_start,
+                    archer_steps as i32,
+                ) as i16;
+                let next_bp = dotaoss_core::percent_to_bp(-slow_pct);
+                if delta.move_speed_bp != next_bp {
+                    delta.move_speed_bp = next_bp;
+                    archer_changed = true;
+                }
+            },
+        );
+        if archer_changed {
+            self.modifiers.mark_changed(on);
+        }
+    }
+
+    fn purge_step_slow(
+        ticks_total: Option<u32>,
+        left: u32,
+        ms: i32,
+        start_pct: i32,
+        rate: i32,
+    ) -> u16 {
+        let total = ticks_total
+            .unwrap_or_else(|| dotaoss_core::ticks_of_ms(ms))
+            .max(1);
+        let elapsed = total.saturating_sub(left);
+        let steps = rate.max(1) as u32;
+        let fallen = (elapsed * steps / total).min(steps);
+        (start_pct as u32 * (steps - fallen) / steps) as u16
     }
 }

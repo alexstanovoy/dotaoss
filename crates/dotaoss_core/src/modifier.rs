@@ -451,13 +451,6 @@ macro_rules! with_modifier_kinds {
                 hp_pct: i32,
                 mana_pct: i32,
             },
-            6 =>
-            /// Losing health over time to whoever put it on.
-            Burning {
-                amount: i32,
-                kind: DamageKind,
-                lethal: bool,
-            },
             10 =>
             /// Wears less armor, and keeps less magic out, for standing near a dark presence.
             ArmorBroken {
@@ -1711,7 +1704,6 @@ impl ModifierKind {
             ModifierKind::Mending { effect, .. } | ModifierKind::Clarity { effect, .. } => effect,
             ModifierKind::Fountain { .. } => EffectId::FOUNTAIN,
             ModifierKind::Haste { .. } => EffectId::HASTENED,
-            ModifierKind::Burning { .. } => EffectId::ICE_SHAMAN_INCENDIARY_BOMB,
             ModifierKind::FountainDamage { .. } => EffectId::FOUNTAIN_DAMAGE,
             ModifierKind::ArmorBroken { .. } => EffectId::ARMOR_BROKEN,
             ModifierKind::Guarded { .. } => EffectId::GUARDED,
@@ -1932,7 +1924,6 @@ impl ModifierKind {
             | ModifierKind::Taunted { .. }
             | ModifierKind::SonicWaveDamage { .. }
             | ModifierKind::SonicWaveKnockback { .. }
-            | ModifierKind::Burning { .. }
             | ModifierKind::Rot { .. }
             | ModifierKind::Rotting { .. }
             | ModifierKind::HeartstopperAura { .. }
@@ -2225,8 +2216,7 @@ impl ModifierKind {
             | ModifierKind::EchoSabreSlow { .. } => StatusFlags::SLOWED,
             ModifierKind::OverwhelmingBlink { .. } => StatusFlags::SLOWED | StatusFlags::DOT,
             ModifierKind::Shadowraze { slow_pct, .. } if slow_pct > 0 => StatusFlags::SLOWED,
-            ModifierKind::Burning { .. }
-            | ModifierKind::Dismembered { .. }
+            ModifierKind::Dismembered { .. }
             | ModifierKind::Rot { .. }
             | ModifierKind::SoulDamage { .. } => StatusFlags::DOT,
             ModifierKind::Rotting { .. }
@@ -2938,7 +2928,6 @@ impl ModifierKind {
             | Self::Mending { .. }
             | Self::Clarity { .. }
             | Self::Fountain { .. }
-            | Self::Burning { .. }
             | Self::Rot { .. }
             | Self::Rotting { .. }
             | Self::BloodGrenade { .. }

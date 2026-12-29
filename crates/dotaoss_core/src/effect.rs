@@ -3983,7 +3983,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             breaks: BreakPolicy::GateTrigger,
             resist: Resist::Scaled,
             immunity: ImmunityPolicy::AsInflictor,
-            beat: TickSchedule::AfterInterval,
+            beat: TickSchedule::ImmediateAndFinal,
         },
     ),
     shared_control(
@@ -4059,6 +4059,51 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             },
         )
     },
+    dispellable_debuff(
+        1112,
+        "modifier_necronomicon_archer_purge",
+        EffectPolicy {
+            stack: StackPolicy::Replace,
+            count: Count::None,
+            clock: Clock::Timed,
+            illusions: Inherit::No,
+            breaks: BreakPolicy::GateTrigger,
+            resist: Resist::Scaled,
+            immunity: ImmunityPolicy::AsInflictor,
+            beat: TickSchedule::AfterInterval,
+        },
+    )
+    .with_stat(crate::neutral_stats::necronomicon_archer_purge),
+    fleeting(
+        1113,
+        "modifier_ogre_magi_frost_armor",
+        EffectPolicy {
+            stack: StackPolicy::Replace,
+            count: Count::None,
+            clock: Clock::Timed,
+            illusions: Inherit::No,
+            breaks: BreakPolicy::GateTrigger,
+            resist: Resist::Scaled,
+            immunity: ImmunityPolicy::AsInflictor,
+            beat: TickSchedule::AfterInterval,
+        },
+    )
+    .with_stat(crate::neutral_stats::ogre_frost_armor),
+    dispellable_debuff(
+        1114,
+        "modifier_radigull_eggstremism_slow",
+        EffectPolicy {
+            stack: StackPolicy::Replace,
+            count: Count::None,
+            clock: Clock::Timed,
+            illusions: Inherit::No,
+            breaks: BreakPolicy::GateTrigger,
+            resist: Resist::Scaled,
+            immunity: ImmunityPolicy::AsInflictor,
+            beat: TickSchedule::AfterInterval,
+        },
+    )
+    .with_states(StateRow::always(State::SILENCED)),
 ];
 
 const fn hero_effect_count() -> usize {

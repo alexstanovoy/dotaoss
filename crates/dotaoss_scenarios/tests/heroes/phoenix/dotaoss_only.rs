@@ -32,7 +32,6 @@ fn stop_takes_sun_rays_slot_while_it_burns() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the Launch button tells no charges: live 4 after the cast, dotaoss 0"]
 fn launch_fire_spirit_counts_the_spirits_left() {
     let (mut s, [phoenix]) = TestServer::arena([Seat::rad(HeroId::PHOENIX)
         .level(12)

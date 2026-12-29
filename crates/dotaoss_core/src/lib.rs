@@ -98,6 +98,10 @@ mod neutral_crafting;
 pub use dotaoss_data::neutral_data;
 pub use dotaoss_data::neutral_item_data;
 mod neutral_stats;
+pub use dotaoss_data::measured::{
+    NECRONOMICON_ARCHER_PURGE_DECAY_STEPS, NECRONOMICON_ARCHER_PURGE_MS,
+    NECRONOMICON_ARCHER_PURGE_START_PCT,
+};
 pub use neutral_crafting::*;
 pub use neutral_item_data::NEUTRAL_CRAFTING;
 mod objective;

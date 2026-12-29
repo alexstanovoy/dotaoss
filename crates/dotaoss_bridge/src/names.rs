@@ -335,7 +335,6 @@ pub const EFFECT_KEY_ALIASES: &[(&str, &str)] = &[
         "modifier_furbolg_enrage_attack_speed_on_death",
         "modifier_furbolg_enrage_attack_speed",
     ),
-    ("modifier_radigull_eggstremism_slow", "modifier_silence"),
     (
         "modifier_brewmaster_fear",
         "modifier_nevermore_requiem_fear",

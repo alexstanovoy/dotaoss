@@ -359,7 +359,6 @@ fn shadow_poison_wave_travel_distance_extends_with_aether_lens() {
 }
 
 #[test]
-#[ignore = "pv3 RED: acquiring Scepter while Demonic Purge is on regular CD grants 1 ready charge with 0s CD on live 7029 (act charges=1, cd=0s); dotaoss SOFT reports charges=2, cd=57.767s"]
 fn scepter_demonic_purge_acquired_on_cooldown_grants_one_ready_charge() {
     // Live Dota 7029: casting Demonic Purge (60s CD), waiting 2s, then acquiring Aghanim's
     // Scepter immediately grants 1 ready charge (0s cooldown) while recharging the 2nd charge.

@@ -108,11 +108,18 @@ impl World {
         if counts_as_cast && let Some(reflection) = shield.reflection {
             self.reflect_ability(entity, ability.id, ability.level, target, reflection);
         }
+        let mut absorbed = false;
         let adjust = if blocked {
             self.go_on_past_block(entity, ability.id, target, redirected);
             self.spend_blocked_cast(entity, ability)
+        } else if let Some(adj) = self.apply_redirectable_cast(entity, ability, target, redirected)
+        {
+            Some(adj)
+        } else if redirected {
+            absorbed = true;
+            self.spend_blocked_cast(entity, ability)
         } else {
-            self.apply_redirectable_cast(entity, ability, target, redirected)
+            None
         };
         self.return_cast_mana(entity, set_aside);
         let Some(cooldown_adjust) = adjust else {
@@ -122,6 +129,7 @@ impl World {
         // (Dota 7.42a: the Fiend's Grip a Lotus Orb sends back stuns Bane, and his own grip
         // releases its victim after one pulse while the wearer's copy holds on).
         if !blocked
+            && !absorbed
             && self.channel_held(entity)
             && self.ability_channel_duration(entity, ability, target) > 0
             && let Some(hooks) = crate::game::ability_hooks(ability.id)
@@ -143,12 +151,13 @@ impl World {
         self.record_warp_payment(entity, ability.id, paid);
         self.on_visible_cast(entity, ability.id, def);
         self.queue_morph_echoes(entity, at, ability.id, target);
-        if !blocked {
+        if !blocked && !absorbed {
             self.finish_successful_slot_cast(entity, ability.id, target);
         }
         if counts_as_cast {
             self.on_ability_cast_warpath(entity, ability.id);
             if !blocked
+                && !absorbed
                 && def.block != dotaoss_core::BlockTiming::Impact
                 && let Some(on) = committed.unit
             {
@@ -156,11 +165,13 @@ impl World {
             }
             self.maybe_duplicate_soulbind_ability(entity, ability.id, ability.level, target);
         }
-        if !blocked && ability.id == AbilityId::REINCARNATION {
+        if !blocked && !absorbed && ability.id == AbilityId::REINCARNATION {
             self.finish_wk_reincarnation_cast(entity, usize::from(ability.level.saturating_sub(1)));
         }
         if blocked {
             CastOutcome::Blocked
+        } else if absorbed {
+            CastOutcome::Applied
         } else {
             self.encore_repeat(entity, ability.id, target);
             CastOutcome::Applied

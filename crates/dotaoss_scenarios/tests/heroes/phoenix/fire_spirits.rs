@@ -56,8 +56,8 @@ fn fire_spirits_ranks_1_to_4_hp_cost_charges_burn_timeline_refresh_as_slow_l15r_
         s.hero(phoenix)
             .cast_on(Ab::LAUNCH_FIRE_SPIRIT, arena_east(500))
             .until_effect(foe, Ef::FIRE_SPIRIT_BURN);
-        // Launch remaining 4 spirits away (0-CD sub-ability -> short advance between casts) so FIRE_SPIRITS returns.
-        for _ in 0..4 {
+        // Launch remaining 3 spirits away (0-CD sub-ability -> short advance between casts) so FIRE_SPIRITS returns.
+        for _ in 0..3 {
             s.hero(phoenix)
                 .cast_on(Ab::LAUNCH_FIRE_SPIRIT, arena_east(-400));
             s.advance(100.ms());
@@ -114,8 +114,8 @@ fn fire_spirits_ranks_1_to_4_hp_cost_charges_burn_timeline_refresh_as_slow_l15r_
     s.observe(foe)
         .has_effect(Ef::FIRE_SPIRIT_BURN)
         .assert_false();
-    // Spend remaining 3 charges from the L15R timeline block so FIRE_SPIRITS returns to its slot.
-    for _ in 0..3 {
+    // Spend remaining 2 charges from the L15R timeline block so FIRE_SPIRITS returns to its slot.
+    for _ in 0..2 {
         s.hero(phoenix)
             .cast_on(Ab::LAUNCH_FIRE_SPIRIT, arena_east(-400));
         s.advance(100.ms());
@@ -175,8 +175,8 @@ fn fire_spirits_ranks_1_to_4_hp_cost_charges_burn_timeline_refresh_as_slow_l15r_
             114..=120,
         ));
     s.wait_status_end(foe, dotaoss_proto::StatusFlags::DEBUFF_IMMUNE);
-    // Spend remaining 3 Fire Spirit charges so FIRE_SPIRITS returns to its slot.
-    for _ in 0..3 {
+    // Spend remaining 2 Fire Spirit charges so FIRE_SPIRITS returns to its slot.
+    for _ in 0..2 {
         s.hero(phoenix)
             .cast_on(Ab::LAUNCH_FIRE_SPIRIT, arena_east(-400));
         s.advance(100.ms());
@@ -351,8 +351,8 @@ fn fire_spirits_silenced_cast_rejected() {
         .cast(Ab::FIRE_SPIRITS)
         .until_effect(phoenix, Ef::FIRE_SPIRIT_COUNT);
     s.advance(100.ms());
-    // Launch all five spirits away so Fire Spirits itself is back on the bar.
-    for _ in 0..5 {
+    // Launch all four spirits away so Fire Spirits itself is back on the bar.
+    for _ in 0..4 {
         s.hero(phoenix)
             .cast_on(Ab::LAUNCH_FIRE_SPIRIT, arena_east(-400));
         s.advance(100.ms());
@@ -375,7 +375,6 @@ fn fire_spirits_silenced_cast_rejected() {
 /// The KV counts 5 spirits. Live 7029 lets Phoenix launch 4: the fourth launch ends the spirits and
 /// brings Fire Spirits back.
 #[test]
-#[ignore = "pv3 RED: Fire Spirits hands out one launch too many: after 4 launches live has none left, dotaoss a fifth"]
 fn fire_spirits_are_spent_after_four_launches() {
     let (mut s, [phoenix]) = TestServer::arena([Seat::rad(HeroId::PHOENIX)
         .level(15)

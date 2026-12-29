@@ -121,7 +121,6 @@ fn dark_troll_warlord_stats_raise_dead_and_hill_troll_rally_on_allies() {
 /// Live Dota 7029: Rank-1 Raise Dead Skeleton Warriors have `11..13` base attack damage (`12` avg)
 /// plus `3 * 2 = 6` Hill Troll Rally damage = **`18`** average attack damage (NOT `19`).
 #[test]
-#[ignore = "pv3 RED: Rank-1 Raise Dead Skeleton Warrior avg attack damage is 18 (12 base + 6 Rally) on live 7029 (act attack_damage=18); dotaoss SOFT adds bogus +1 damage (got 19)"]
 fn dark_troll_warlord_skeleton_warrior_attack_damage_is_18_with_rally() {
     let (mut s, [doom, _foe]) = TestServer::arena([
         Seat::rad(HeroId::DOOM_BRINGER)

@@ -198,7 +198,6 @@ fn satyr_soulstealer_mana_burn_damage_partial_mana_linkens_and_lotus() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Satyr Soulstealer Mana Burn burns mana and deals damage through Debuff Immunity (BKB) because neutral_mana_burn skips spell_immune check (live act damage_taken=0, mana=250; dotaoss 12, 211)"]
 fn satyr_soulstealer_mana_burn_does_not_burn_bkb_target() {
     // Live Dota 7029: Satyr Soulstealer Mana Burn does NOT pierce Debuff Immunity (BKB):
     // casting on a BKB target is blocked (0 mana burned, 0 damage), while casting on a non-BKB

@@ -3671,7 +3671,6 @@ fn prowler_shaman_petrify_lays_only_its_own_root_modifier() {
 /// ONLY base armor by 50% (preserving bonus Platemail armor) BEFORE dealing its 200 Physical
 /// damage, and respects Debuff Immunity (BKB).
 #[test]
-#[ignore = "pv3 RED: Desecrate applies physical damage before recomputing -50% base armor shred (spell.rs:593 omits ensure_stats): live 7029 deals 165 on Platemail Lina (BKB control 232==232, armor 13.5->11.75==11.75), dotaoss deals 155"]
 fn prowler_shaman_desecrate_base_armor_order_bonus_armor_and_bkb() {
     let (mut s, [doom, foe, bkb_foe]) = TestServer::arena([
         Seat::rad(HeroId::DOOM_BRINGER)
@@ -3894,7 +3893,6 @@ fn ogre_seal_flop_slow_has_a_stat_row_for_its_100_percent_slow() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Ogre Frostmage Ice Armor is undispellable in dotaoss because it uses EffectId(13): live Basic Dispel removes the +4 armor buff (armor returns to 10.0, dotaoss SOFT stays 14.0)"]
 fn ogre_frostmage_ice_armor_is_removed_by_basic_dispel() {
     // Live Dota 7.42a (`build 7029`): Ogre Frostmage (`npc_dota_neutral_ogre_magi`) Ice Armor
     // (`ogre_magi_frost_armor`, L1) grants +4 armor for 45 s and is removed by a Basic Dispel.
@@ -3932,7 +3930,6 @@ fn ogre_frostmage_ice_armor_is_removed_by_basic_dispel() {
 /// Live Dota 7.42a (`build 7029`): Ogre Frostmage Ice Armor lays `modifier_ogre_magi_frost_armor`
 /// (+4/+5/+6/+8 armor, 45 s), not `modifier_tower_armor_bonus`, and carries an `effect_stat` row.
 #[test]
-#[ignore = "pv3 RED: Ogre Frostmage Ice Armor lays modifier_tower_armor_bonus with no effect_stat row: live lays modifier_ogre_magi_frost_armor (+4 armor, 45 s)"]
 fn ogre_frostmage_ice_armor_uses_its_dota_modifier_name_and_stat_row() {
     let (mut s, [axe, _foe]) = TestServer::arena([
         Seat::rad(HeroId::AXE)
@@ -3966,10 +3963,13 @@ fn ogre_frostmage_ice_armor_uses_its_dota_modifier_name_and_stat_row() {
         keys.contains(&"modifier_ogre_magi_frost_armor"),
         "expected modifier_ogre_magi_frost_armor, got {keys:?}"
     );
+    let laying = dotaoss_core::Laying::unbonused(0).with_neutral(NeutralAbility::IceArmor, 1);
+    let stat = dotaoss_core::effect_stat(EffectId::OGRE_MAGI_FROST_ARMOR, &laying)
+        .expect("Ice Armor must expose an effect_stat row");
+    assert_eq!(stat.delta.armor_tenths, 40);
 }
 
 #[test]
-#[ignore = "pv3 RED: Satyr Banisher Purge slow decays every 1.0 s instead of 0.8 s (4.0 s / 5 steps): live MS at t=0.9/1.7/2.5/3.5 s is 113.4/163.8/214.2/264.6, dotaoss SOFT is 100.0/113.4/163.8/214.2"]
 fn satyr_banisher_purge_slow_decays_every_0_8s() {
     // Live Dota 7.42a (`build 7029`): Satyr Banisher (`npc_dota_neutral_satyr_trickster`) Purge
     // (`satyr_trickster_purge`) lasts 4.0 s with `purge_rate = 5` -> decays every 0.8 s by 16%:
@@ -4406,7 +4406,6 @@ fn controlled_radigull_can_unit_target_an_enemy_hero_with_eggstremism() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Radigull Eggstremism egg explosion lays generic modifier_silence instead of Dota's modifier_radigull_eggstremism_slow"]
 fn radigull_eggstremism_silence_goes_by_its_dota_modifier_name() {
     // Live Dota 7029: exploding Radigull eggs apply `modifier_radigull_eggstremism_slow` (2.0s
     // silence), not the generic `modifier_silence`.
@@ -4481,7 +4480,6 @@ fn ice_shaman_incendiary_bomb_is_basic_dispellable() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Ice Shaman Incendiary Bomb ticks 80x0.1s instead of 17x0.5s (425 raw), skewing total Magical damage via per-tick rounding: live 306, dotaoss 316"]
 fn ice_shaman_incendiary_bomb_ticks_17_times_for_425_raw_magical() {
     // Live Dota 7029: Level-1 Incendiary Bomb (`burn_damage = 50`) ticks on impact and every 0.5s
     // across 8.0s (17 ticks x 25 = 425 raw Magical -> 425 * 0.715 = ~304 on 28.5%-MR L1 Lina).
@@ -4526,7 +4524,6 @@ fn ice_shaman_incendiary_bomb_ticks_17_times_for_425_raw_magical() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Ice Shaman Incendiary Bomb double-truncates 25% tower burn per 0.1s tick: live 119, dotaoss 79"]
 fn ice_shaman_incendiary_bomb_deals_full_25pct_burn_damage_to_towers() {
     // Live Dota 7029: Level-1 Incendiary Bomb (`burn_damage = 50`, `building_damage_pct = 25`)
     // deals 17 half-second ticks to a Tier-1 Tower (119 total Magical damage; vs dotaoss 79).
@@ -4687,7 +4684,6 @@ fn ice_shaman_incendiary_bomb_linkens_lotus_and_bkb() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Dark Troll Ensnare lays plain Rooted without True Sight so ensnared enemy can turn invisible with Shadow Blade: status.invisible live false (true after Ensnare ends), dotaoss true"]
 fn dark_troll_ensnare_reveals_and_prevents_invisibility() {
     let (mut s, [chen, lina]) = TestServer::arena([
         Seat::rad(HeroId::CHEN)
@@ -5206,7 +5202,6 @@ fn fel_beast_vex_is_blocked_by_linkens_sphere() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Devoured Giant Wolf Intimidate ignores Gleipnir AoE bonus; live 7029 hits 340u (control 180u=true), dotaoss false"]
 fn devoured_giant_wolf_intimidate_radius_scales_with_gleipnir() {
     // KV `giant_wolf_intimidate`: `radius = 300`, `affected_by_aoe_increase = 1` (+60 Gleipnir =
     // 360). Positive control: foe inside base 300u (180u) gets `modifier_giant_wolf_intimidate`.

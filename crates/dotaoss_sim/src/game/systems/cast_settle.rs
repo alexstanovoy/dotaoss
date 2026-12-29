@@ -97,7 +97,9 @@ impl World {
         }
         self.on_ability_cast_weaver(entity, ability);
         // A toggle charges no Magic Stick (Liquipedia, *Magic Stick*).
-        if def.is_some_and(|def| def.procs_magic_stick) && self.counts_as_cast(entity, ability) {
+        let procs_on_cast =
+            def.is_some_and(|def| def.procs_magic_stick) && self.counts_as_cast(entity, ability);
+        if procs_on_cast {
             self.charge_nearby_items(commit);
             self.on_targeted_by_spell_storm_surge(commit);
             self.on_ability_cast_legion_commander(entity, ability);
@@ -105,7 +107,6 @@ impl World {
             self.on_ability_cast_windrunner(entity, ability);
             self.on_ability_cast_overload(entity, ability);
             self.extend_arcane_curse_on_cast(entity);
-            self.on_spell_cast_equilibrium(entity, ability);
             self.on_ability_cast_marci(entity, ability);
         }
         let (paid_in_blood, paid) = if let Some(already_paid) = bill.pre_paid_mana {
@@ -121,6 +122,9 @@ impl World {
             }
             (false, spent)
         };
+        if procs_on_cast {
+            self.on_spell_cast_equilibrium(entity, ability);
+        }
         let is_attack_ability = def
             .and_then(|def| dotaoss_core::ability_data(def.key))
             .is_some_and(|data| data.behavior.has(dotaoss_core::Behavior::ATTACK));
@@ -217,7 +221,7 @@ impl World {
                     commit.was_seen_by(other_side)
                 }
             };
-            if other_side == side || !self.is_non_illusion_hero(other) || !sees() {
+            if other_side == side || !self.is_real_hero(other) || !sees() {
                 continue;
             }
             let Some(from) = self.pos(other) else {

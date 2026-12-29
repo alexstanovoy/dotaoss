@@ -249,7 +249,6 @@ fn demonicon_warriors_mana_break_stops_under_break() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the Purge of a Demonic Archer lasts 5 s, a Satyr's, where Dota gives it 4 (live: 290; dotaoss: 197.2)"]
 fn demonicon_archer_purge_lasts_four_seconds() {
     // Stock `necronomicon_archer_purge`: purge_rate 5, duration 4. Live
     // `modifier_necronomicon_archer_purge` ends 4.0 s after the cast, and the slow with it.

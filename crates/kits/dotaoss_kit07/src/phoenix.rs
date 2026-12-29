@@ -140,7 +140,7 @@ impl World {
         }
     }
 
-    /// W — Fire Spirits: summons 5 launchable spirits at a % current HP cost.
+    /// W — Fire Spirits: summons 4 launchable spirits at a % current HP cost.
     pub fn cast_fire_spirits(&mut self, cast: CastCx) -> CastResult {
         let (u, lvl) = (cast.caster, cast.level);
         if self.is_phoenix_in_supernova(u) {
@@ -153,7 +153,7 @@ impl World {
             (self.lv(u, &d.hp_cost_perc, lvl).0, PERCENT_MILLI as i32),
             true,
         );
-        let count = self.lv_int(u, &d.spirit_count, lvl).clamp(1, 10) as u8;
+        let count = dotaoss_data::measured::PHOENIX_FIRE_SPIRIT_COUNT;
         let dur = self.lv_ticks(u, &d.spirit_duration, lvl).max(1) as u16;
         self.end_fire_spirits(u, RemovalReason::Replaced);
         if self.phoenix.spirits.len() >= MAX_PHOENIX_SPIRIT_BUFFS {

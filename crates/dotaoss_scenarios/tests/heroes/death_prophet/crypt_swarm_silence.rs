@@ -468,7 +468,6 @@ fn silence_dispel_bkb_status_resist_tp_channel_and_caster_death_in_flight() {
 }
 
 #[test]
-#[ignore = "pv3 RED: acquiring Shard while Crypt Swarm is on regular CD grants 1 ready charge with 0s CD on live 7029 (act charges=1, cd=0s); dotaoss SOFT reports charges=2, cd=4.867s"]
 fn crypt_swarm_shard_acquired_on_cooldown_grants_one_ready_charge() {
     // Live Dota 7029: casting Crypt Swarm (R4 7s CD), waiting 2s (5s CD left), then acquiring
     // Aghanim's Shard immediately grants 1 ready charge (0s cooldown, castable at once) while

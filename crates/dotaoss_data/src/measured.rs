@@ -230,6 +230,29 @@ measured! {
     live = "crates/dotaoss_scenarios/tests/interactions/leaps_and_interrupts.rs::mirana_leap_techies_blast_off_and_shield_crash_report_airborne_heights",
 }
 
+measured! {
+    /// Number of Fire Spirits summoned by Phoenix (`spirit_count` in VPK is stale at 5; live hands out 4).
+    pub PHOENIX_FIRE_SPIRIT_COUNT: u8 = 4,
+    live = "crates/dotaoss_scenarios/tests/heroes/phoenix/fire_spirits.rs::fire_spirits_are_spent_after_four_launches",
+}
+
+measured! {
+    /// Duration of Book of the Dead's Demonic Archer Purge slow in milliseconds.
+    pub NECRONOMICON_ARCHER_PURGE_MS: i32 = 4000,
+    live = "crates/dotaoss_scenarios/tests/neutrals/catalog/demonicon/mod.rs::demonicon_archer_purge_lasts_four_seconds",
+}
+
+measured! {
+    /// Equal decay step count over Book of the Dead's Demonic Archer Purge slow duration.
+    pub NECRONOMICON_ARCHER_PURGE_DECAY_STEPS: u32 = 5,
+    live = "crates/dotaoss_scenarios/tests/neutrals/catalog/demonicon/mod.rs::demonicon_archer_purge_lasts_four_seconds",
+}
+
+measured! {
+    /// Initial movement-speed slow percent of Book of the Dead's Demonic Archer Purge.
+    pub NECRONOMICON_ARCHER_PURGE_START_PCT: i32 = 100,
+    live = "crates/dotaoss_scenarios/tests/neutrals/catalog/demonicon/mod.rs::demonicon_archer_purge_lasts_four_seconds",
+}
 /// Compile-time parity check matching `turn_rate_brads(2.5) == turn_rate_brads(1.0)` (capped at 1.0).
 const _: () = {
     assert!(TURN_RATE_05_BRADS == 3495);
