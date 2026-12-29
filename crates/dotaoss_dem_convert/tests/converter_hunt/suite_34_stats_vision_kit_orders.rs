@@ -53,7 +53,6 @@ fn find_hero(snapshots: &[WorldView], tick_idx: usize, hero: HeroId) -> &UnitVie
 // ============================================================================
 
 #[test]
-#[ignore = "pv3 RED: scripted_modifiers guards Riki Cloak and Dagger bonus move speed on context.unseen instead of faded, stripping move speed under enemy True Sight"]
 fn riki_cloak_and_dagger_keeps_bonus_move_speed_when_revealed_by_truesight() {
     let mut demo = SyntheticDemo::new(HERO_RIKI, HERO_LINA);
     demo.rad_hero.move_speed = 315;
@@ -358,7 +357,6 @@ fn full_vision_illusions_preserve_hero_vision_radius() {
 // ============================================================================
 
 #[test]
-#[ignore = "pv3 RED: scripted_modifiers overwrites self.base_range with tooltip_attack_range on modifier_terrorblade_metamorphosis instead of adding bonus_range to base attack range"]
 fn metamorphosis_adds_bonus_attack_range_without_overwriting_ranged_base() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
     demo.rad_hero.attack_range = Some(670);
@@ -473,7 +471,6 @@ fn teleportation_shield_and_reactive_armor_bomb_barriers_preserve_ability_inflic
 // ============================================================================
 
 #[test]
-#[ignore = "pv3 RED: scripted_modifiers routes modifier_vengefulspirit_wave_of_terror_buff into delta.move_speed_bp and never reads LiveModifier::armor"]
 fn vengeful_wave_of_terror_buff_adds_stolen_armor_without_move_speed() {
     let mut demo = SyntheticDemo::new(HERO_VENGEFUL, HERO_LINA);
     demo.rad_hero.move_speed = 295;

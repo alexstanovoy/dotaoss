@@ -240,7 +240,6 @@ fn enchanters_bauble_dormant_curio_potency_scales_enchantment_growth() {
 /// resistance debuffs by Dormant Curio artifact potency (`130%`, `-10% -> -13%`) when crafted with
 /// Dormant Curio. `scripted_modifiers.rs` passes `modifier.stacks` (`0`) instead of `130`.
 #[test]
-#[ignore = "pv3 RED: Ceremonial Robe aura ignores Dormant Curio artifact potency in scripted_modifiers"]
 fn ceremonial_robe_aura_dormant_curio_potency_scales_resistance_debuffs() {
     let enemy_mr = |curio_level: i32| -> Fixed {
         let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
@@ -394,7 +393,6 @@ fn bex_madness_debuff_enforces_600_minimum_attack_range_on_melee_targets() {
 /// resistance in `dotaoss_core::heroes::pangolier::stats::gyroshell`, but `HAND_LISTED` in
 /// `scripted_modifiers.rs` shadows its stat table and only overrides `settled_pace`.
 #[test]
-#[ignore = "pv3 RED: modifier_pangolier_gyroshell in HAND_LISTED drops +80% magic resistance"]
 fn pangolier_rolling_thunder_grants_80_pct_magic_resistance() {
     let mut demo = SyntheticDemo::new(HERO_PANGOLIER, HERO_LINA);
     demo.rad_hero.intelligence = 0.0;

@@ -834,7 +834,6 @@ fn multi_unit_selection_hero_ability_cast_does_not_fabricate_order_on_courier() 
 /// That shadows `dotaoss_core::heroes::ringmaster::stats::escape_act`, which grants
 /// `move_speed_bp: [0, 8, 16, 24]%` and `magic_resist_pct: [50, 60, 70, 80]%` to the boxed ally.
 #[test]
-#[ignore = "pv3 RED: HAND_LISTED modifier_ringmaster_the_box_buff shadows escape_act move speed and magic resistance"]
 fn ringmaster_escape_act_box_grants_move_speed_and_magic_resistance() {
     let run = |with_box: bool| -> (Fixed, Fixed) {
         let mut demo = SyntheticDemo::new(HERO_RINGMASTER, HERO_ANTIMAGE);

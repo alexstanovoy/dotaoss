@@ -69,6 +69,8 @@ pub(crate) struct StatModifier<'a> {
     /// The change of speed the modifier itself tells: in basis points, or in hundredths of a unit
     /// for the river's.
     pub told_pace: Option<i32>,
+    /// The flat armor value the modifier itself reports (e.g. Wave of Terror stolen armor).
+    pub told_armor: Option<i32>,
     /// How much of its own numbers it works with, in basis points, unless all of them.
     pub effectiveness: Option<i32>,
     /// The ticks the trap that laid it had charged for.
@@ -88,7 +90,6 @@ const TOLD_BY_NO_ENTITY: [EffectId; 1] = [EffectId::JINGU_MASTERY_BUFF];
 /// effect of its own to name.
 const HAND_LISTED: &[&str] = &[
     "modifier_muerta_dead_shot_fear",
-    "modifier_ringmaster_the_box_buff",
     "modifier_naga_siren_eelskin",
     "modifier_death_prophet_spirit_siphon",
     "modifier_death_prophet_spirit_siphon_slow",
@@ -114,7 +115,6 @@ const HAND_LISTED: &[&str] = &[
     "modifier_drow_ranger_multishot",
     "modifier_treant_super_bloom",
     "modifier_phoenix_sun_ray",
-    "modifier_pangolier_gyroshell",
     "modifier_primal_beast_onslaught_movement_adjustable",
     "modifier_razor_plasma_field_slow",
     "modifier_venomancer_noxious_plague_secondary",
@@ -148,7 +148,6 @@ const HAND_LISTED: &[&str] = &[
     "modifier_slark_shadow_dance_passive_regen",
     "modifier_nyx_assassin_scarab_metabolism",
     "modifier_death_prophet_witchcraft",
-    "modifier_terrorblade_metamorphosis",
     "modifier_tower_armor_bonus",
     "modifier_tower_aura_bonus",
     "modifier_flagbearer_creep_aura_effect",
@@ -740,10 +739,20 @@ impl ActiveStats {
             }
             match choice {
                 CataloguedModifier::Item(item, index) => {
+                    let amount = if dotaoss_core::potency_scaled_buff(item) {
+                        if modifier.level > 1 || modifier.caster_ability_rank.is_some_and(|r| r > 1)
+                        {
+                            super::curio_potency()
+                        } else {
+                            100
+                        }
+                    } else {
+                        modifier.stacks.min(i16::MAX as u32) as i32
+                    };
                     let kind = ModifierKind::ItemBuff {
                         item,
                         index,
-                        amount: modifier.stacks.min(i16::MAX as u32) as i32,
+                        amount,
                         since: 0,
                     };
                     let template = dotaoss_core::item_modifier(kind)
@@ -810,11 +819,14 @@ impl ActiveStats {
                 CataloguedModifier::Active(item) => {
                     use dotaoss_core::UseSpec;
                     let speed = dotaoss_core::item_def(item).map_or(0, |def| match def.effect {
-                        // Glimmer Cape's speed is flat, and comes once its wearer has faded.
+                        // Glimmer Cape's speed is flat, and comes only once the initial fade has
+                        // completed and while the wearer remains invisible/faded.
                         UseSpec::Invisibility(spec)
                             if spec.effect == EffectId::GLIMMER_CAPE_FADE =>
                         {
-                            if modifier.elapsed >= spec.fade_ticks {
+                            if modifier.elapsed >= spec.fade_ticks
+                                && (context.hides || context.faded)
+                            {
                                 self.pace_flat += spec.move_pct;
                             }
                             0
@@ -914,22 +926,35 @@ impl ActiveStats {
                 .and_then(|orb| invoker::ORBS.iter().position(|&other| other == orb))
                 .zip(modifier.orb_levels)
                 .map_or(at, |(orb, levels)| usize::from(levels[orb].max(1) - 1));
-            value.held_at_hero_level(at, grants.level, |grantor| match grantor {
-                dotaoss_core::BonusRef::Talent { key, .. } => grants.learned(key),
-                dotaoss_core::BonusRef::Scepter => grants.scepter,
-                dotaoss_core::BonusRef::Shard => grants.shard,
-                _ => false,
+            dotaoss_core::Dec::edda_at(value.value.ranks(), at, |rank| {
+                value.held_at_hero_level(rank, grants.level, |grantor| match grantor {
+                    dotaoss_core::BonusRef::Talent { key, .. } => grants.learned(key),
+                    dotaoss_core::BonusRef::Scepter => grants.scepter,
+                    dotaoss_core::BonusRef::Shard => grants.shard,
+                    _ => false,
+                })
             })
         };
         let mut laying = dotaoss_core::Laying::new(usize::from(rank.max(1) - 1), &values)
             .with_stacks(modifier.stacks.clamp(1, u32::from(u16::MAX)) as u16)
             .with_on_caster(modifier.self_cast)
             .with_caster_level(i32::from(grants.level))
+            .with_wearer_mana(context.mana.0, context.mana.1)
             .with_age(modifier.elapsed, modifier.ticks_total.unwrap_or(0));
         match effect {
             // It slows by the health its wearer misses.
             EffectId::CHAKRAM_DEBUFF => {
                 laying = laying.with_stacks(context.missing_health_pct);
+            }
+            // Source 2 leaves Swarm's stack count at zero; beetles bite on latch and every interval.
+            EffectId::WEAVER_SWARM_DEBUFF if modifier.stacks == 0 => {
+                let interval = laying
+                    .value(&dotaoss_core::heroes::weaver::data::WEAVER_THE_SWARM_V.attack_rate)
+                    .secs()
+                    .ticks()
+                    .max(1);
+                let bites = 1 + modifier.elapsed / interval;
+                laying = laying.with_stacks(bites.min(u32::from(u16::MAX)) as u16);
             }
             EffectId::PSIONIC_TRAP_SLOW => {
                 let full =
@@ -961,7 +986,10 @@ impl ActiveStats {
         // A stack count of none is of an effect that does not stack, or of one waiting for its
         // first stack.
         if modifier.stacks == 0
-            && !matches!(effect, EffectId::CLINKZ_STRAFE | EffectId::CHAKRAM_DEBUFF)
+            && !matches!(
+                effect,
+                EffectId::CLINKZ_STRAFE | EffectId::CHAKRAM_DEBUFF | EffectId::WEAVER_SWARM_DEBUFF
+            )
             && !is_an_orb(effect)
             && row.stack_policy() != StackPolicy::Multiple
             && stat != table(&laying.with_stacks(2))
@@ -972,8 +1000,33 @@ impl ActiveStats {
             // Its table gives one stack's worth beside what is left of all of them.
             EffectId::TAILWIND => stat.delta.move_speed_bp = 0,
             EffectId::MOONLIGHT_SHADOW if !context.faded => stat.delta.move_speed_bp = 0,
-            // Of Berserker's Sabatons an illusion gets no speed.
-            EffectId::UNHOLY_STRENGTH if self.illusion => stat.delta.move_speed_bp = 0,
+            // Armlet ramps bonus armor over its initial 0.6s; Sabatons scales slow resist by HP%.
+            EffectId::UNHOLY_STRENGTH => {
+                let item = match modifier.inflictor {
+                    Some(dotaoss_proto::Inflictor::Item(item)) => item,
+                    _ if modifier.name == "modifier_item_berserkers_sabatons_active" => {
+                        ItemId::BERSERKERS_SABATONS
+                    }
+                    _ => ItemId::ARMLET,
+                };
+                stat.armor = dotaoss_core::unholy_strength_bonus_armor(
+                    item,
+                    modifier.elapsed.min(u32::from(u8::MAX)) as u8,
+                );
+                if item == ItemId::BERSERKERS_SABATONS && stat.slow_resist_bp > 0 {
+                    let (hp, max_hp) = context.health;
+                    let frac = if max_hp > Fixed::ZERO {
+                        hp.max(Fixed::ZERO).min(max_hp) / max_hp.max(Fixed::ONE)
+                    } else {
+                        Fixed::ONE
+                    };
+                    stat.slow_resist_bp = (Fixed::from_int(stat.slow_resist_bp) * frac).to_int();
+                }
+                // Of Berserker's Sabatons an illusion gets no speed.
+                if self.illusion {
+                    stat.delta.move_speed_bp = 0;
+                }
+            }
             // Its table gives the first step.
             EffectId::OPEN_WOUNDS => {
                 use dotaoss_core::heroes::life_stealer::data::LIFE_STEALER_OPEN_WOUNDS_V as WOUNDS;
@@ -1061,10 +1114,14 @@ impl ActiveStats {
     ) {
         use dotaoss_core::heroes::{
             alchemist::data::ALCHEMIST_CHEMICAL_RAGE_V as CHEMICAL_RAGE,
-            broodmother::data::BROODMOTHER_SPIN_WEB_V as SPIN_WEB,
+            broodmother::data::{
+                BROODMOTHER_INSATIABLE_HUNGER_V as INSATIABLE_HUNGER,
+                BROODMOTHER_SPIN_WEB_V as SPIN_WEB,
+            },
             lycan::data::LYCAN_SUMMON_WOLVES_HIGHTAIL_V as HIGHTAIL,
             phantom_lancer::data::PHANTOM_LANCER_PHANTOM_EDGE_V as PHANTOM_RUSH,
             snapfire::data::SNAPFIRE_LIL_SHREDDER_V as LIL_SHREDDER,
+            terrorblade::data::TERRORBLADE_METAMORPHOSIS_V as METAMORPHOSIS,
             tinker::data::TINKER_WARP_GRENADE_V as WARP_GRENADE,
             weaver::data::WEAVER_SHUKUCHI_V as SHUKUCHI,
         };
@@ -1078,6 +1135,8 @@ impl ActiveStats {
                 self.unslowable = true;
                 self.floor = self.floor.max(laying.int(&SHUKUCHI.min_movespeed_override));
             }
+            EffectId::RINGMASTER_ESCAPE_ACT => self.unslowable = true,
+            EffectId::GYROSHELL => self.settled_pace = Some(Fixed::from_ratio(1, 1_000)),
             EffectId::PHANTOM_RUSH_BOOST => {
                 self.pace_override = Some(laying.int(&PHANTOM_RUSH.bonus_speed));
             }
@@ -1094,10 +1153,21 @@ impl ActiveStats {
                 self.range_cut_pct = laying.int(&WARP_GRENADE.range_reduction).clamp(0, 100);
             }
             EffectId::CHEMICAL_RAGE => {
-                self.bat = Some(laying.value(&CHEMICAL_RAGE.base_attack_time).secs().0);
+                let cap = laying.value(&CHEMICAL_RAGE.base_attack_time).secs().0;
+                self.bat_upper_bound = Some(self.bat_upper_bound.map_or(cap, |had| had.min(cap)));
+            }
+            EffectId::INSATIABLE_HUNGER => {
+                let cut = laying.value(&INSATIABLE_HUNGER.bat_bonus).0.max(0) as u32;
+                self.bat_hunger_cut = self.bat_hunger_cut.saturating_add(cut);
+            }
+            EffectId::METAMORPHOSIS => {
+                let bat = laying.value(&METAMORPHOSIS.base_attack_time).0 as u32;
+                if bat > 0 {
+                    self.bat_override = Some(bat);
+                }
             }
             EffectId::SNAPFIRE_LIL_SHREDDER_BUFF => {
-                self.bat = Some(laying.value(&LIL_SHREDDER.base_attack_time).secs().0);
+                self.bat_override = Some(laying.value(&LIL_SHREDDER.base_attack_time).secs().0);
             }
             EffectId::LONE_DRUID_TRUE_FORM if !context.launches_missile => {
                 self.range_cap = Some(150);
@@ -1144,7 +1214,6 @@ impl ActiveStats {
             shadow_shaman::data::SHADOW_SHAMAN_VOODOO_V as SHAMAN_VOODOO,
             slark::data::SLARK_SHADOW_DANCE_V as SHADOW_DANCE,
             templar_assassin::data::TEMPLAR_ASSASSIN_REFRACTION_V as REFRACTION,
-            terrorblade::data::TERRORBLADE_METAMORPHOSIS_V as METAMORPHOSIS,
             treant::data::TREANT_OVERGROWTH_V as OVERGROWTH,
             troll_warlord::data::{
                 TROLL_WARLORD_BERSERKERS_RAGE_V as BERSERKERS_RAGE,
@@ -1177,7 +1246,6 @@ impl ActiveStats {
         match modifier.name {
             "modifier_invisible"
                 if modifier.self_cast
-                    && context.unseen
                     && !context.broken
                     && !self.cloak_speed
                     && modifier.inflictor
@@ -1381,17 +1449,6 @@ impl ActiveStats {
             "modifier_death_prophet_witchcraft" if !context.broken => {
                 delta.move_speed_bp = hero_level_value(&WITCHCRAFT.movement_speed_pct) / 10;
             }
-            "modifier_terrorblade_metamorphosis" => {
-                self.base_range = Some(
-                    value(
-                        &METAMORPHOSIS.tooltip_attack_range,
-                        AbilityId::METAMORPHOSIS,
-                    )
-                    .trunc(),
-                );
-                self.bat =
-                    Some(value(&METAMORPHOSIS.base_attack_time, AbilityId::METAMORPHOSIS).0 as u32);
-            }
             "modifier_tower_armor_bonus" | "modifier_tower_aura_bonus" => {
                 let tier = modifier
                     .source_tower_tier
@@ -1422,7 +1479,7 @@ impl ActiveStats {
             "modifier_fountain_aura_buff" if context.kind == UnitKind::Courier => {
                 self.floor = self.floor.max(rules::COURIER_FOUNTAIN_SPEED)
             }
-            "modifier_muerta_dead_shot_fear" | "modifier_ringmaster_the_box_buff" => {
+            "modifier_muerta_dead_shot_fear" => {
                 self.unslowable = true;
             }
             // It counts her and those of her illusions that are near.
@@ -1457,11 +1514,21 @@ impl ActiveStats {
                 self.uncapped_attack_speed = true;
             }
             "modifier_troll_warlord_switch_stance" if context.troll_melee_stance => {
-                self.bat = Some(SWITCH_STANCE.base_attack_time.first().secs().0);
-                self.base_range = Some(
+                self.bat_override = Some(SWITCH_STANCE.base_attack_time.first().secs().0);
+                let cut = Fixed::from_int(SWITCH_STANCE.bonus_range.first().int());
+                let fallback = Fixed::from_int(
                     dotaoss_core::heroes::troll_warlord::data::NPC_DOTA_HERO_TROLL_WARLORD
-                        .attack_range
-                        - SWITCH_STANCE.bonus_range.first().int(),
+                        .attack_range,
+                );
+                let start = if context.base_range > Fixed::ZERO {
+                    context.base_range
+                } else {
+                    fallback
+                };
+                self.base_range = Some(
+                    (start - cut)
+                        .max(Fixed::from_int(super::MELEE_FORM_BASE_RANGE))
+                        .to_int(),
                 );
             }
             "modifier_troll_warlord_berserkers_rage"
@@ -1494,8 +1561,7 @@ impl ActiveStats {
             }
             // Each carries its hero along at a speed of its own.
             "modifier_phoenix_sun_ray" => self.settled_pace = Some(Fixed::ZERO),
-            "modifier_pangolier_gyroshell"
-            | "modifier_primal_beast_onslaught_movement_adjustable" => {
+            "modifier_primal_beast_onslaught_movement_adjustable" => {
                 self.settled_pace = Some(Fixed::from_ratio(1, 1_000));
             }
             "modifier_enchantress_enchant_intrinsic_aura" => {
@@ -1550,13 +1616,23 @@ impl ActiveStats {
                     .map(|edge| edge.value_int("max_movement_speed"));
             }
             "modifier_alchemist_corrosive_weaponry_debuff" if !context.debuff_immune => {
-                let each = value(&CORROSION.slow_per_stack, AbilityId::CORROSIVE_WEAPONRY).0 / 10;
-                let slow = i64::from(each) * i64::from(modifier.stacks);
-                delta.move_speed_bp = -(slow.clamp(0, i64::from(rules::NOMINAL_BP)) as i32);
+                let slow_milli = value(&CORROSION.slow_per_stack, AbilityId::CORROSIVE_WEAPONRY).0;
+                let slow_pct = (i64::from(slow_milli) * i64::from(modifier.stacks) / 1_000)
+                    .clamp(0, 100) as i32;
+                delta.move_speed_bp = -(slow_pct * 100);
+                let dmg_milli = value(
+                    &CORROSION.attack_dmg_per_stack,
+                    AbilityId::CORROSIVE_WEAPONRY,
+                )
+                .0;
+                let dmg_pct = (i64::from(dmg_milli) * i64::from(modifier.stacks) / 1_000)
+                    .clamp(0, 100) as i32;
+                delta.damage_bp = -(dmg_pct * 100);
             }
             "modifier_item_meteor_hammer_burn" if !context.debuff_immune => {
-                let Some(dotaoss_proto::Inflictor::Item(item)) = modifier.inflictor else {
-                    return;
+                let item = match modifier.inflictor {
+                    Some(dotaoss_proto::Inflictor::Item(item)) => item,
+                    _ => ItemId::METEOR_HAMMER,
                 };
                 let slow = dotaoss_core::item_def(item).map_or(0, |def| def.value_int("burn_slow"));
                 delta.move_speed_bp = -slow * 100;
@@ -1622,7 +1698,21 @@ impl ActiveStats {
                     Some(dotaoss_proto::Inflictor::Ability(AbilityId::GHOST_SHROUD)) => {
                         Some(GHOST_SHROUD.bonus_damage.first().int())
                     }
-                    _ => None,
+                    _ => match modifier.name {
+                        "modifier_ghost_state" => {
+                            dotaoss_core::item_by_key("item_ghost").and_then(of_item)
+                        }
+                        "modifier_item_ethereal_blade_ethereal" => {
+                            dotaoss_core::item_by_key("item_ethereal_blade").and_then(of_item)
+                        }
+                        "modifier_item_crellas_crozier_active" => {
+                            dotaoss_core::item_by_key("item_crellas_crozier").and_then(of_item)
+                        }
+                        "modifier_necrolyte_ghost_shroud_active" => {
+                            Some(GHOST_SHROUD.bonus_damage.first().int())
+                        }
+                        _ => None,
+                    },
                 };
                 self.ethereal_pct = self.ethereal_pct.max(-taken.unwrap_or(0));
             }
@@ -1653,8 +1743,12 @@ impl ActiveStats {
             "modifier_meepo_geomancy" if !context.broken => {
                 delta.move_speed_bp = modifier.told_pace.unwrap_or(0);
             }
+            "modifier_vengefulspirit_wave_of_terror_buff" => {
+                if let Some(armor) = modifier.told_armor {
+                    self.add_armor(Fixed::from_int(armor));
+                }
+            }
             "modifier_underlord_portal_buff"
-            | "modifier_vengefulspirit_wave_of_terror_buff"
             | "modifier_kunkka_ghost_ship_damage_absorb"
             | "modifier_spirit_breaker_bull_rush_intrinsic" => {
                 delta.move_speed_bp = modifier.told_pace.unwrap_or(0);
@@ -1930,6 +2024,7 @@ mod tests {
                 caster_team_is_enemy: self.of(&[false, true]),
                 brew_stance: self.of(&[None, Some(1), Some(MOST), Some(-MOST)]),
                 told_pace: self.of(&[None, Some(100_000), Some(-100_000)]),
+                told_armor: self.of(&[None, Some(6), Some(-6), Some(MOST)]),
                 effectiveness: self.of(&[None, Some(0), Some(100_000)]),
                 charged: self.of(&[None, Some(MOST as u32)]),
                 faces_away: self.of(&[false, true]),
@@ -2038,10 +2133,10 @@ mod tests {
                         mod_flags: UnitModifierFlags::default(),
                         source: SourceStatFacts {
                             current_mana: picks.fixed(),
+                            max_mana: picks.fixed(),
                             health: (picks.fixed(), picks.fixed()),
                             debuff_immune: picks.of(&[false, false, true]),
                             hides: picks.of(&[false, true]),
-                            unseen: picks.of(&[false, true]),
                             in_water: picks.of(&[false, true]),
                             roshan_stops: picks.of(&[None, Some(255)]),
                         },

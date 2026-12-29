@@ -238,7 +238,6 @@ fn visage_alt_cast_summon_familiars_projects_familiar_recall_cooldown() {
 /// `scripted_modifiers.rs:952` sets `self.bat = Some(1200)` unconditionally, overwriting the
 /// faster `1.0s` BAT up to `1.2s`.
 #[test]
-#[ignore = "pv3 RED: scripted_modifiers unconditionally overwrites self.bat on Chemical Rage instead of acting as a BAT upper bound"]
 fn chemical_rage_acts_as_bat_upper_bound_without_slowing_lower_bat() {
     let run = |hero: HeroClass, with_shredder: bool, with_chem_rage: bool| -> u32 {
         let mut demo = SyntheticDemo::new(hero, HERO_LINA);
@@ -353,7 +352,6 @@ fn breakable_aura_modifier_projects_zero_stacks_when_source_is_broken() {
 /// HP but only `10%` at 25% HP. `scripted_modifiers.rs:854` applies the unscaled `40%` slow
 /// resistance regardless of carrier HP.
 #[test]
-#[ignore = "pv3 RED: scripted_modifiers applies unscaled 40% Berserker's Sabatons active slow resistance without scaling by carrier hp/max_hp"]
 fn berserkers_sabatons_active_slow_resistance_scales_with_carrier_health_fraction() {
     let run = |hp: i32, with_sabatons_active: bool| -> Fixed {
         let mut demo = SyntheticDemo::new(HERO_LINA, HERO_CRYSTAL_MAIDEN);

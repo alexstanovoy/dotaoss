@@ -267,7 +267,6 @@ fn concealed_shadow_dance_without_invisibility_omits_invisible_status_flag() {
 /// populates `laying.wearer_mana`, so an enemy at 10% mana carrying `modifier_antimage_persectur_slow`
 /// without a Source 2 `damage` override receives 0% slow instead of Persecutor's mana-scaled slow.
 #[test]
-#[ignore = "pv3 RED: add_tabled omits Laying::with_wearer_mana, dropping Anti-Mage Persecutor slow"]
 fn antimage_persecutor_slow_uses_wearer_mana_fraction() {
     let build_case = |mana: f32| {
         let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_AXE);
@@ -463,7 +462,6 @@ fn allied_shard_savage_roar_does_not_claim_feared_effective_controls() {
 /// (or the item entity was dropped/sold after cast), Meteor Hammer's `-15%` burn slow disappears
 /// completely instead of falling back to `ItemId::METEOR_HAMMER`.
 #[test]
-#[ignore = "pv3 RED: modifier_item_meteor_hammer_burn drops -15% burn slow when ability_handle is absent"]
 fn meteor_hammer_burn_fallback_applies_slow_when_inflictor_unresolved() {
     let build_case = |with_ability_handle: bool| {
         let mut demo = SyntheticDemo::new(HERO_LION, HERO_AXE);
@@ -609,7 +607,6 @@ fn slardar_puddle_thinker_zone_activates_polliwog_charm_water_speed() {
 /// visible). `scripted_modifiers.rs` gates Glimmer Cape's `+20` flat speed solely on
 /// `modifier.elapsed >= spec.fade_ticks`, keeping `+20` MS active while re-fading visibly.
 #[test]
-#[ignore = "pv3 RED: CataloguedModifier::Active Glimmer Cape checks elapsed >= fade_ticks instead of faded/invisible state"]
 fn glimmer_cape_refading_without_invisibility_omits_flat_move_speed() {
     let build_case = |invisible: bool| {
         let mut demo = SyntheticDemo::new(HERO_LION, HERO_AXE);

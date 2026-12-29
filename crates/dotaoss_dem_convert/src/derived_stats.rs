@@ -379,6 +379,7 @@ struct ModifierContext<'a> {
     counts_as_melee: bool,
     /// Whether Troll Warlord's Switch Stance is active in melee stance.
     troll_melee_stance: bool,
+    base_range: Fixed,
     kind: UnitKind,
     level: u8,
     is_night: bool,
@@ -391,8 +392,9 @@ struct ModifierContext<'a> {
     hides: bool,
     /// Whether something that makes it invisible once it has faded has done so, revealed or not.
     faded: bool,
-    unseen: bool,
     in_water: bool,
+    health: (Fixed, Fixed),
+    mana: (Fixed, Fixed),
     missing_health_pct: u16,
     out_of_mana: bool,
     learned: &'a dyn Fn(&str) -> bool,
@@ -509,7 +511,9 @@ struct ActiveStats {
     stream: Fixed,
     base_range: Option<i32>,
     range_cap: Option<i32>,
-    bat: Option<u32>,
+    bat_override: Option<u32>,
+    bat_upper_bound: Option<u32>,
+    bat_hunger_cut: u32,
     unslowable: bool,
     unbounded: bool,
     uncapped_attack_speed: bool,
@@ -969,13 +973,12 @@ pub(crate) struct StatInputs<'a> {
 #[derive(Default)]
 pub(crate) struct SourceStatFacts {
     pub current_mana: Fixed,
+    pub max_mana: Fixed,
     /// The health it holds, and its most.
     pub health: (Fixed, Fixed),
     pub debuff_immune: bool,
     /// Whether it is invisible, revealed or not.
     pub hides: bool,
-    /// Whether it is invisible and nothing reveals it.
-    pub unseen: bool,
     pub in_water: bool,
     pub roshan_stops: Option<u8>,
 }
@@ -1162,6 +1165,7 @@ pub(crate) fn compute_derived_stats_with(
         launches_missile: ranged,
         counts_as_melee,
         troll_melee_stance,
+        base_range,
         kind,
         level,
         is_night,
@@ -1173,8 +1177,9 @@ pub(crate) fn compute_derived_stats_with(
         overclocked: worn.has(Mark::Overclocking),
         hides: source.hides,
         faded: worn.has(Mark::Invisible),
-        unseen: source.unseen,
         in_water: source.in_water,
+        health: source.health,
+        mana: (source.current_mana, source.max_mana),
         missing_health_pct: missing_health_pct(source.health),
         out_of_mana: source.current_mana <= Fixed::ZERO,
         learned: &learned,
@@ -1563,7 +1568,11 @@ pub(crate) fn compute_derived_stats_with(
         bat_ms
     };
     let kept_pct = (100 - carried.bat_reduce_pct).clamp(1, 200) as u32;
-    let mut bat_ms = active.bat.unwrap_or(bat_ms).min(MOST as u32) * kept_pct / 100;
+    let mut bat_ms = active.bat_override.unwrap_or(bat_ms);
+    if let Some(cap) = active.bat_upper_bound {
+        bat_ms = bat_ms.min(cap);
+    }
+    bat_ms = bat_ms.min(MOST as u32) * kept_pct / 100;
     let lycan_wolf_cuts = modifiers
         .iter()
         .filter(|m| m.name == "modifier_lycan_summon_wolves_health")
@@ -1581,6 +1590,9 @@ pub(crate) fn compute_derived_stats_with(
         .count();
     for _ in 0..lycan_wolf_cuts {
         bat_ms = (bat_ms * 75 / 100).max(100);
+    }
+    if active.bat_hunger_cut > 0 {
+        bat_ms = bat_ms.saturating_sub(active.bat_hunger_cut).max(100);
     }
     let mut base_pt_ms = unit_def.map_or(350, |u| u.attack_point);
     if modifiers

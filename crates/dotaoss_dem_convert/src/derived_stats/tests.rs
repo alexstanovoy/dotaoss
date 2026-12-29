@@ -551,6 +551,16 @@ fn corrosive_weaponry_slows_by_a_share_a_stack() {
         ..StatModifier::default()
     });
     assert_eq!(slowed.move_speed, Fixed::from_int(325).scale_pct(70));
+
+    // Rank 1 (2.5% per stack) at 7 stacks truncates to whole percent (17%, not 17.5%) matching dotaoss_sim.
+    let rank1_cap = under_an_enemys(StatModifier {
+        name: "modifier_alchemist_corrosive_weaponry_debuff",
+        level: 1,
+        stacks: 7,
+        ..StatModifier::default()
+    });
+    assert_eq!(rank1_cap.move_speed, Fixed::from_int(325).scale_pct(83));
+    assert_eq!(rank1_cap.damage.whole.base_bp, -1_700);
 }
 
 #[test]
@@ -1355,7 +1365,7 @@ fn glimmer_cape_adds_its_flat_speed_once_faded() {
     else {
         panic!("the cape hides its target");
     };
-    let speed = |elapsed| {
+    let speed = |elapsed, hides| {
         let glimmer = StatModifier {
             name: "modifier_item_glimmer_cape_fade",
             level: 1,
@@ -1363,10 +1373,31 @@ fn glimmer_cape_adds_its_flat_speed_once_faded() {
             elapsed,
             ..StatModifier::default()
         };
-        speed_under(glimmer, SourceStatFacts::default())
+        speed_under(
+            glimmer,
+            SourceStatFacts {
+                hides,
+                ..SourceStatFacts::default()
+            },
+        )
     };
-    assert_eq!(speed(0), Fixed::from_int(325));
-    assert_eq!(speed(spec.fade_ticks), Fixed::from_int(345));
+    assert_eq!(speed(0, false), Fixed::from_int(325));
+    assert_eq!(
+        speed(0, true),
+        Fixed::from_int(325),
+        "already-invisible wearer must not gain +20 MS at elapsed = 0 before Glimmer fade completes"
+    );
+    assert_eq!(
+        speed(3, true),
+        Fixed::from_int(325),
+        "already-invisible wearer must not gain +20 MS at 0.1s before Glimmer fade completes"
+    );
+    assert_eq!(
+        speed(spec.fade_ticks, false),
+        Fixed::from_int(325),
+        "visible wearer re-fading after breaking Glimmer invisibility must not keep +20 MS"
+    );
+    assert_eq!(speed(spec.fade_ticks, true), Fixed::from_int(345));
 }
 
 #[test]
@@ -1649,18 +1680,17 @@ fn moonlight_shadow_speeds_up_who_has_faded_revealed_or_not() {
 }
 
 #[test]
-fn cloak_and_dagger_speeds_up_only_who_is_unseen() {
-    let speed = |hero: HeroId, unseen, modifier| {
+fn cloak_and_dagger_keeps_bonus_move_speed_when_revealed() {
+    let speed = |hero: HeroId, hides, modifiers: &[StatModifier<'_>]| {
         let inputs = StatInputs {
             talents: Some(Talents { bits: 1 }),
             source: SourceStatFacts {
-                hides: true,
-                unseen,
+                hides,
                 ..SourceStatFacts::default()
             },
             ..stat_inputs(hero.into())
         };
-        compute_derived_stats(inputs, &[modifier]).move_speed
+        compute_derived_stats(inputs, modifiers).move_speed
     };
     let base = Fixed::from_int(325);
     let cloak = StatModifier {
@@ -1669,8 +1699,9 @@ fn cloak_and_dagger_speeds_up_only_who_is_unseen() {
         )),
         ..worn_by_itself("modifier_invisible", 1, 0)
     };
-    assert_eq!(speed(HeroId::RIKI, true, cloak), base.scale_pct(110));
-    assert_eq!(speed(HeroId::RIKI, false, cloak), base);
+    assert_eq!(speed(HeroId::RIKI, true, &[cloak]), base.scale_pct(110));
+    assert_eq!(speed(HeroId::RIKI, false, &[cloak]), base.scale_pct(110));
+    assert_eq!(speed(HeroId::RIKI, false, &[]), base);
 }
 
 #[test]
@@ -2448,7 +2479,7 @@ fn source_disperser_buff_reaches_the_speed_cap_at_application() {
 fn cloak_speed_requires_rikis_own_invisibility_and_applies_once() {
     let inputs = || StatInputs {
         source: SourceStatFacts {
-            unseen: true,
+            hides: true,
             ..SourceStatFacts::default()
         },
         talents: Some(Talents { bits: 1 }),

@@ -57,7 +57,6 @@ fn monkey_king_tree_dance_perch_lowers_vision_radius() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: scripted_modifiers::add_tabled evaluates Lv::held_at_hero_level without dotaoss_core::edda_value, clamping 129 rank-5 EffectStats to rank 4"]
 fn eldwurms_edda_rank_five_effect_stat_scales_beyond_rank_four() {
     let run = |warcry_level: i32| {
         let mut demo = SyntheticDemo::new(HERO_SVEN, HERO_AXE);

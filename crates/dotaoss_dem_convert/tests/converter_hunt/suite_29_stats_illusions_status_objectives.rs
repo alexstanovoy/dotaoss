@@ -245,7 +245,6 @@ fn templar_assassin_illusion_does_not_gain_refraction_untold_damage() {
 /// clamped to `150` (`dotaoss_world` `stats/mod.rs:2715`). In Ability Draft, Lina (base range
 /// `670`) toggled into melee Switch Stance must have `320` attack range, not `150`.
 #[test]
-#[ignore = "pv3 RED: modifier_troll_warlord_switch_stance hardcodes Troll Warlord's 500-350=150 range instead of (wearer_base_range - 350).max(150) in Ability Draft"]
 fn ability_draft_switch_stance_melee_subtracts_bonus_range_from_wearer_base_range() {
     let run = |melee_stance: bool| -> Fixed {
         let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);

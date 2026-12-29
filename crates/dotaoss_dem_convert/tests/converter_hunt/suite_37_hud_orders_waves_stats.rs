@@ -557,7 +557,6 @@ fn manic_enchantment_does_not_reduce_standard_illusion_vision_below_800() {
 /// (e.g. item moved/dropped/sold or omitted handle), `modifier.inflictor` is `None` and the
 /// `-30%` / `-20%` ethereal magic vulnerability is dropped completely.
 #[test]
-#[ignore = "pv3 RED: scripted_modifiers drops ethereal magic resist penalty on modifier_ghost_state and modifier_necrolyte_ghost_shroud_active when ability_handle is absent"]
 fn ethereal_modifiers_without_ability_handle_apply_magic_resist_penalty() {
     let mut demo = SyntheticDemo::new(HERO_NECROPHOS, HERO_NECROPHOS);
     let rad_h = Handle::new(10, 1).raw();

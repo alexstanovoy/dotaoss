@@ -2300,10 +2300,10 @@ impl Converter {
                 mod_flags,
                 source: SourceStatFacts {
                     current_mana: base.mana_fixed,
+                    max_mana: Fixed::from_int(base.max_mana),
                     health: (Fixed::from_int(hp), Fixed::from_int(max_hp)),
                     debuff_immune: state64 & (unit_state::DEBUFF_IMMUNE | unit_state::MAGIC_IMMUNE)
                         != 0,
-                    unseen: state64 & unit_state::INVISIBLE != 0,
                     hides: state64 & unit_state::INVISIBLE != 0
                         || self
                             .modifiers
@@ -2864,6 +2864,7 @@ impl Converter {
                         self.modifiers
                             .pace_of_the_charge(modifier, name, env.tables)
                     }),
+                    told_armor: modifier.armor,
                     effectiveness: modifier.told_effectiveness(),
                     charged: modifier.charged_ticks(name),
                     faces_away: name == "modifier_axe_battle_hunger"

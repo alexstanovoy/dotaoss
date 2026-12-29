@@ -424,7 +424,6 @@ fn death_prophet_exorcism_level_25_talent_grants_unslowable() {
 // ============================================================================
 
 #[test]
-#[ignore = "pv3 RED: item_stats::unholy_strength hardcodes UNHOLY_RAMP_TICKS, granting +4 Armlet bonus armor immediately during the initial 0.6s ramp"]
 fn armlet_unholy_strength_omits_bonus_armor_during_initial_ramp() {
     let mut demo = SyntheticDemo::new(HERO_MARS, HERO_ANTIMAGE);
     let base_armor = dotaoss_core::hero_def(HeroId::MARS)

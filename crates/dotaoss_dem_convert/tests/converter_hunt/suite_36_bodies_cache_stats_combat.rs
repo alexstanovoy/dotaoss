@@ -209,7 +209,6 @@ fn combat_units_single_candidate_death_does_not_kill_living_full_hp_creep() {
 /// only `slow_per_stack` to `delta.move_speed_bp` and completely omits `attack_dmg_per_stack`
 /// from `delta.damage_bp`, leaving affected creeps at full unmodified attack damage.
 #[test]
-#[ignore = "pv3 RED: DC-370 modifier_alchemist_corrosive_weaponry_debuff omits attack_dmg_per_stack damage reduction"]
 fn alchemist_corrosive_weaponry_reduces_creep_attack_damage() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_ALCHEMIST);
     let cw_ab = demo.give_dire_ability(40, "alchemist_corrosive_weaponry", 4);

@@ -129,7 +129,6 @@ fn viper_own_nethertoxin_aura_does_not_slow_vipers_attack_speed() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Broodmother Insatiable Hunger level-25 talent BAT reduction is missing"]
 fn broodmother_insatiable_hunger_level_25_talent_reduces_base_attack_time() {
     let mut demo = SyntheticDemo::new(HERO_BROODMOTHER, HERO_LINA);
     demo.rad_hero.level = 25;

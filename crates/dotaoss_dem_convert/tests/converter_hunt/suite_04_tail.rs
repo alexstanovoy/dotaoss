@@ -253,7 +253,6 @@ fn drum_and_boots_of_bearing_auras_do_not_stack() {
 /// bite immediately on latch and every `attack_rate` seconds, so rejecting `stacks == 0` drops
 /// 100% of Swarm armor reduction.
 #[test]
-#[ignore = "pv3 RED: modifier_weaver_swarm_debuff drops all armor reduction when stack_count is 0"]
 fn weaver_swarm_debuff_applies_armor_reduction_without_stack_count() {
     let build_demo = |with_swarm: bool| {
         let mut demo = SyntheticDemo::new(HERO_WEAVER, HERO_ANTIMAGE);
