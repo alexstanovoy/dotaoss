@@ -164,12 +164,17 @@ impl RunesDue {
 /// its water comes at 4:00 alone.
 pub fn runes_due(clock: u32, schedule: impl Into<MatchSchedule>, opening: bool) -> RunesDue {
     let schedule = schedule.into();
-    RunesDue {
-        opening_bounty: opening
-            && matches!(
+    let opening_bounty = opening
+        && if schedule.horn().index() == 0 && OPENING_BOUNTY_AFTER_HORN == 0 {
+            clock == 1
+        } else {
+            matches!(
                 schedule.horn().index().checked_add(OPENING_BOUNTY_AFTER_HORN),
                 Some(first) if clock == first
-            ),
+            )
+        };
+    RunesDue {
+        opening_bounty,
         jungle_bounty: bounty_runes(schedule.tick_rate())
             .firing_at(clock, schedule)
             .is_some(),

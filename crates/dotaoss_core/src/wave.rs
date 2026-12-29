@@ -35,6 +35,9 @@ impl WavePlan {
 #[inline]
 pub fn wave_at(tick: u32, schedule: impl Into<MatchSchedule>) -> Option<u32> {
     let schedule = schedule.into();
+    if schedule.horn().index() == 0 && tick == 1 {
+        return Some(1);
+    }
     latest_wave(tick, schedule).filter(|_| {
         (tick - schedule.horn().index()).is_multiple_of(schedule.ticks(rules::WAVE_PERIOD))
     })

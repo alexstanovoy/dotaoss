@@ -525,24 +525,82 @@ impl World {
         }
     }
 
+    fn modifier_clock_paused(
+        held: &crate::game::Modifier,
+        pause_dilation: bool,
+        disrupted: bool,
+    ) -> bool {
+        paid_by_regeneration(held.kind)
+            || (pause_dilation
+                && matches!(
+                    held.kind.effect_id(),
+                    EffectId::TIME_DILATION_SLOW | EffectId::TIME_DILATION_SELFBUFF
+                ))
+            || (disrupted
+                && held
+                    .flags
+                    .has(crate::game::ModifierFlags::PAUSES_WHILE_DISRUPTED))
+    }
+
+    fn note_post_walk_disable_expiry(
+        &mut self,
+        entity: Entity,
+        pause_dilation: bool,
+        disrupted: bool,
+    ) {
+        let Some(on_it) = self.modifiers.get(entity) else {
+            return;
+        };
+        let cache = on_it.state_cache();
+        if !cache
+            .held
+            .intersects(dotaoss_core::State::STUNNED | dotaoss_core::State::ROOTED)
+        {
+            return;
+        }
+        let (mut expired_stun, mut expired_root) = (false, false);
+        for held in on_it.working(cache.debuff_immune) {
+            if held.ticks_left != Some(1)
+                || !held
+                    .flags
+                    .has(crate::game::ModifierFlags::APPLIED_AFTER_WALK)
+                || Self::modifier_clock_paused(held, pause_dilation, disrupted)
+            {
+                continue;
+            }
+            let states = held.held_states();
+            if states.contains(dotaoss_core::State::STUNNED)
+                && !matches!(
+                    held.kind,
+                    ModifierKind::Cyclone { movable_speed, .. } if movable_speed > 0
+                )
+            {
+                expired_stun = true;
+            }
+            if states.contains(dotaoss_core::State::ROOTED) {
+                expired_root = true;
+            }
+        }
+        if expired_stun || expired_root {
+            match self
+                .walk_hold_on_expiry
+                .binary_search_by_key(&entity, |&(e, _)| e)
+            {
+                Ok(idx) => self.walk_hold_on_expiry[idx].1 |= expired_stun,
+                Err(idx) => self.walk_hold_on_expiry.insert(idx, (entity, expired_stun)),
+            }
+        }
+    }
+
     fn tick_modifier_clocks(&mut self, entity: Entity, expired: &mut GearExpirations) {
         let mut lapsed = false;
         let pause_dilation = self.time_dilation_paused(entity);
         let disrupted = self.has_effect(entity, EffectId::SHADOW_DEMON_DISRUPTION);
+        self.note_post_walk_disable_expiry(entity, pause_dilation, disrupted);
         let (mut stats_changed, mut has_expired) = (false, false);
         if let Some(on_it) = self.modifiers.get_mut_untracked(entity) {
             for held in on_it.iter_mut() {
-                if paid_by_regeneration(held.kind)
-                    || (pause_dilation
-                        && matches!(
-                            held.kind.effect_id(),
-                            EffectId::TIME_DILATION_SLOW | EffectId::TIME_DILATION_SELFBUFF
-                        ))
-                    || (disrupted
-                        && held
-                            .flags
-                            .has(crate::game::ModifierFlags::PAUSES_WHILE_DISRUPTED))
-                {
+                if Self::modifier_clock_paused(held, pause_dilation, disrupted) {
                     continue;
                 }
                 held.ticks_left = crate::game::OptTicks::from_option(

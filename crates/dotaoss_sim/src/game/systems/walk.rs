@@ -289,6 +289,7 @@ impl World {
         self.judge_before_the_walk();
         self.lay_bodies();
         self.bodies.walked_at = Some(self.tick);
+        self.modifiers.set_walked_this_tick(true);
         let mut scratch = std::mem::take(&mut self.local_scratch);
         let entities = self.take_entity_snapshot();
         for entity in entities.iter().copied() {
@@ -493,6 +494,22 @@ impl World {
         self.ordinary_walk_goal(entity)
     }
 
+    fn walk_held_stunned(&self, entity: Entity) -> bool {
+        self.held_cannot_walk(entity)
+            || self
+                .walk_hold_on_expiry
+                .binary_search_by_key(&entity, |&(e, _)| e)
+                .is_ok_and(|idx| self.walk_hold_on_expiry[idx].1)
+    }
+
+    fn walk_held_rooted(&self, entity: Entity) -> bool {
+        self.rooted(entity)
+            || self
+                .walk_hold_on_expiry
+                .binary_search_by_key(&entity, |&(e, _)| e)
+                .is_ok()
+    }
+
     fn ordinary_walk_goal(&self, entity: Entity) -> Goal {
         if self.is_sleight_of_fisting(entity) {
             let aim = self
@@ -503,7 +520,7 @@ impl World {
                 .and_then(|pending| self.cast_spot(entity, pending));
             return aim.map_or(Goal::Stand, Goal::Face);
         }
-        if self.held_cannot_walk(entity)
+        if self.walk_held_stunned(entity)
             || self.armageddon_owns_movement(entity)
             || self.is_swallowed(entity)
             || self.is_charging_of_darkness(entity)
@@ -534,7 +551,7 @@ impl World {
             return self.flees_from(entity).map_or(Goal::Stand, Goal::Flee);
         }
         if let Some(pos) = self.mesmerized_destination(entity) {
-            return if self.rooted(entity) {
+            return if self.walk_held_rooted(entity) {
                 Goal::Face(pos)
             } else {
                 Goal::Walk(pos, rules::units(24))
@@ -545,13 +562,13 @@ impl World {
             .or_else(|| self.duel_opponent(entity))
         {
             return match self.pos(taunter) {
-                Some(pos) if self.rooted(entity) => Goal::Face(pos),
+                Some(pos) if self.walk_held_rooted(entity) => Goal::Face(pos),
                 Some(pos) => Goal::Walk(pos, self.attack_reach(entity, taunter, pos)),
                 None => Goal::Stand,
             };
         }
         if let Some(pos) = self.fetch_destination(entity) {
-            return if self.rooted(entity) {
+            return if self.walk_held_rooted(entity) {
                 Goal::Face(pos)
             } else {
                 Goal::Walk(pos, rules::units(150))
@@ -600,7 +617,7 @@ impl World {
 
     fn walk_before_standing_order(&self, entity: Entity) -> Option<Goal> {
         let set_on = || self.target_of(entity).and_then(|on| self.pos(on));
-        if self.rooted(entity) {
+        if self.walk_held_rooted(entity) {
             // A root stops the walk, not the turn: a cast it was ordered to
             // make comes first between actions, as it would unrooted.
             let aim = self

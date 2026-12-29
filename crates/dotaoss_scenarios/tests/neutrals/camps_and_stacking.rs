@@ -1076,7 +1076,6 @@ fn a_camp_struck_from_smoke_runs_and_never_answers() {
 
 /// Live 7029: the whole camp runs straight on for 3 s, some 800 to 900 units, before it turns.
 #[test]
-#[ignore = "pv3 RED: a camp struck from Smoke of Deceit runs 400 units instead of 3 s: 2.5 s after the blow live every creep still gains distance from its place, dotaoss has them walking back"]
 fn a_camp_struck_from_smoke_runs_for_three_seconds() {
     let (mut s, _, creeps, homes) = camp_struck_from_smoke();
     let still_running = |s: &mut TestServer| {
@@ -1093,7 +1092,6 @@ fn a_camp_struck_from_smoke_runs_for_three_seconds() {
 
 /// Live 7029: they turn after 3 s and 6.3 s after the blow each is back within a unit of its spot.
 #[test]
-#[ignore = "pv3 RED: a camp that ran does not come all the way home: live every creep is back within a unit of its spot, dotaoss leaves them 91 units off"]
 fn a_camp_that_ran_comes_all_the_way_home() {
     let (mut s, _, creeps, homes) = camp_struck_from_smoke();
     let two_units = Fixed::from_int(2);
@@ -1112,7 +1110,6 @@ fn a_camp_that_ran_comes_all_the_way_home() {
 /// Live 7029: the camp holds its place while he is gone and every creep of it is back at him within
 /// 0.5 s; after 3 s each has hit him.
 #[test]
-#[ignore = "pv3 RED: a camp runs from a Riki who struck it out of Tricks of the Trade: in the 3 s after he breaks it off live every creep hits him, dotaoss none"]
 fn a_camp_fights_on_when_riki_breaks_off_tricks_of_the_trade() {
     let (mut s, [riki, _]) = all_vision_world([
         Seat::rad(HeroId::RIKI)
@@ -1532,4 +1529,183 @@ fn clockwerk_power_cogs_allow_a_flooded_camp_to_spawn() {
     s.hero(clock).at(camp.pos + Vec2::from_ints(0, -800));
     s.spawn_neutrals();
     assert!(has_cog(&s) && !s.camp_neutrals(clock, camp).is_empty());
+}
+
+#[test]
+fn stacked_returning_wave_settles_and_aggros_when_home_spot_is_occupied() {
+    let cases = [
+        (pt(4192, 9120), pt(0, -140), pt(5300, 7700)),
+        (pt(13568, 9264), pt(-140, 0), pt(12100, 9264)),
+    ];
+    for (camp_pos, approach_offset, pull_to) in cases {
+        let camp = CAMPS
+            .iter()
+            .find(|c| c.kind == CampKind::Ancient && !c.flooded && c.pos == camp_pos)
+            .expect("dry ancient camp");
+        let (mut s, [axe]) = all_vision_world([Seat::rad(HeroId::AXE)
+            .level(20)
+            .items(["item_heart", "item_travel_boots"])
+            .passive()]);
+        s.spawn_neutrals();
+
+        assert!(
+            !camp_beasts_full(&s, camp).is_empty(),
+            "initial wave spawned at {camp_pos:?}"
+        );
+
+        // Pull wave 1 out of the spawn box so wave 2 spawns on top of wave 1's home spots.
+        s.hero(axe).at(camp.pos + approach_offset);
+        let wave1_ids = s.camp_neutrals(axe, camp);
+        let pulled = wave1_ids[0];
+        s.hero(axe).attack(pulled).until_hit_within(2.s());
+        s.hero(axe).move_to(pull_to);
+        s.wait_until(8.s(), "wave 1 exits spawn box", |s| {
+            camp_beasts_full(s, camp).is_empty() && !camp.spawn_box.contains(s.view(axe).pos)
+        });
+        s.spawn_neutrals();
+        let wave2_count = camp_beasts_full(&s, camp).len();
+        assert!(wave2_count > 0, "stacked wave 2 spawned at {camp_pos:?}");
+
+        // Step away and let wave 1 walk back, meet wave 2 occupying its home spots, and settle.
+        s.hero(axe).at(pt(2000, 2000)).stop();
+        s.advance(20.s());
+        assert!(
+            camp_beasts_full(&s, camp).len() >= wave1_ids.len() + wave2_count,
+            "both waves returned inside the camp box at {camp_pos:?}"
+        );
+
+        // Before any blow wakes the camp, every stacked creep must have exited `returning`.
+        let still_returning: Vec<_> = s
+            .full_view()
+            .aggro
+            .iter()
+            .filter(|a| a.returning)
+            .map(|a| a.unit)
+            .collect();
+        assert!(
+            still_returning.is_empty(),
+            "no creep at {camp_pos:?} may stay stuck in returning after settling: {still_returning:?}"
+        );
+
+        // Strike a wave-1 creep directly and verify it fights back immediately.
+        s.hero(axe).at(camp.pos + approach_offset).stop();
+        let target_pos = s.view_of(axe).unit(pulled).expect("wave 1 creep").pos;
+        s.hero(axe).at(target_pos + approach_offset).stop();
+        let mark = s.checkpoint();
+        s.hero(axe)
+            .damage_on(pulled, 10, dotaoss_proto::DamageKind::Pure);
+        s.advance(2.5.s());
+        let retaliated = s.events_for(axe).since(mark).damaged(axe).iter().any(|ev| {
+            matches!(
+                ev.kind,
+                dotaoss_proto::EventKind::Damaged {
+                    source: Some(src),
+                    ..
+                } if wave1_ids.contains(&src)
+            )
+        });
+        assert!(
+            retaliated,
+            "stacked wave-1 creep at {camp_pos:?} must attack back when struck"
+        );
+    }
+}
+
+#[test]
+fn returning_neutral_netted_mid_retreat_finishes_walking_home() {
+    let (mut s, [naga, _]) = all_vision_world([
+        Seat::rad(HeroId::NAGA_SIREN)
+            .level(7)
+            .learn(AbilityId::ENSNARE, 4)
+            .item(item("item_smoke_of_deceit"))
+            .passive(),
+        Seat::dire(HeroId::SVEN),
+    ]);
+    let camp = safe_lane_small_camp();
+    s.spawn_neutrals();
+    s.hero(naga).at(camp.pos + pt(450, 0));
+    s.advance(100.ms());
+
+    let of_camp = |u: &UnitView| u.team == Team::Neutral && camp.spawn_box.contains(u.pos);
+    let target = s.find_units(naga, of_camp)[0];
+    let target_home = s.unit_view(target).pos;
+    let target_full_id = s
+        .full_view()
+        .units
+        .iter()
+        .find(|u| of_camp(u) && u.pos == target_home)
+        .expect("target in spectator view")
+        .id;
+
+    // Strike from Smoke so the camp flees past guard distance and then walks back home.
+    s.hero(naga)
+        .use_item(item("item_smoke_of_deceit"))
+        .until_effect(naga, EffectId::RUNE_DISGUISE);
+    s.hero(naga).hit(target, 10, DamageKind::Pure);
+
+    // Wait until the creep is returning and enters guard distance (~320..395u from home).
+    let inner = Fixed::from_int(320);
+    let outer = Fixed::from_int(395);
+    s.wait_until(
+        10.s(),
+        "returning creep reaches ~385u from home spot",
+        |s| {
+            let full = s.full_view();
+            let returning = full
+                .aggro
+                .iter()
+                .any(|a| a.unit == target_full_id && a.returning);
+            let Some(at) = full
+                .units
+                .iter()
+                .find(|u| u.id == target_full_id)
+                .map(|u| u.pos)
+            else {
+                return false;
+            };
+            returning && at.within(target_home, outer) && !at.within(target_home, inner)
+        },
+    );
+
+    // Root the returning creep with damage-free Ensnare (>1s root) while inside guard distance.
+    let net_pos = s
+        .full_view()
+        .units
+        .iter()
+        .find(|u| u.id == target_full_id)
+        .expect("returning creep in spectator view")
+        .pos;
+    s.hero(naga).at(net_pos + pt(250, 0)).stop();
+    s.hero(naga)
+        .cast_on(AbilityId::ENSNARE, target)
+        .until_cast();
+    s.wait_until(2.s(), "returning creep is rooted by Ensnare", |s| {
+        s.full_view()
+            .units
+            .iter()
+            .find(|u| u.id == target_full_id)
+            .is_some_and(|u| u.statuses.bits & StatusFlags::ROOTED != 0)
+    });
+
+    // Leave the camp alone so the creep resumes its walk home once Ensnare expires.
+    s.hero(naga).at(pt(2000, 2000)).stop();
+    s.advance(20.s());
+
+    let final_pos = s
+        .full_view()
+        .units
+        .iter()
+        .find(|u| u.id == target_full_id)
+        .expect("netted creep survives")
+        .pos;
+    let still_returning = s
+        .full_view()
+        .aggro
+        .iter()
+        .any(|a| a.unit == target_full_id && a.returning);
+    assert!(!still_returning, "creep finished returning home");
+    assert!(
+        final_pos.within(target_home, Fixed::from_int(2)),
+        "returning creep netted at {net_pos:?} must finish walking home to {target_home:?}, stopped at {final_pos:?}"
+    );
 }

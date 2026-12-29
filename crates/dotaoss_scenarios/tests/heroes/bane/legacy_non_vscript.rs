@@ -178,7 +178,7 @@ fn bane_nightmare_disables_target_vision() {
     s.hero(b)
         .cast_on(Ab::NIGHTMARE, axe)
         .until_effect(axe, Ef::BANE_NIGHTMARE)
-        .move_to(arena_east(-200));
+        .move_to(arena_east(-250));
     s.advance(1.9.s());
     s.expect_effect(axe, Ef::BANE_NIGHTMARE);
     assert_eq!(s.view(axe).vision_radius(), Some(Fixed::ZERO));

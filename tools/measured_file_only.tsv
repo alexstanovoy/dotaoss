@@ -295,7 +295,6 @@ crates/dotaoss_data/src/rules_data.rs	STREAK_XP_FROM	crates/dotaoss_scenarios/te
 crates/dotaoss_data/src/rules_data.rs	STRENGTH_PER_HP_REGEN	crates/dotaoss_scenarios/tests/combat/modifiers_and_stats.rs
 crates/dotaoss_data/src/rules_data.rs	STRIKE_COUNTER	crates/dotaoss_scenarios/tests/neutrals/creep_casts.rs
 crates/dotaoss_data/src/rules_data.rs	STRIKE_REVEAL	crates/dotaoss_scenarios/tests/vision/enemy_sight_of_spells.rs
-crates/dotaoss_data/src/rules_data.rs	STRIKE_REVEAL_RADIUS	crates/dotaoss_scenarios/tests/vision/enemy_sight_of_spells.rs
 crates/dotaoss_data/src/rules_data.rs	SUPER_FLAGBEARER_XP	crates/dotaoss_scenarios/tests/lanes/creeps_and_waves.rs
 crates/dotaoss_data/src/rules_data.rs	SUPER_MELEE_UPGRADE_DAMAGE	crates/dotaoss_scenarios/tests/lanes/creeps_and_waves.rs
 crates/dotaoss_data/src/rules_data.rs	SUPER_MELEE_UPGRADE_GOLD_HALVES	crates/dotaoss_scenarios/tests/lanes/creeps_and_waves.rs

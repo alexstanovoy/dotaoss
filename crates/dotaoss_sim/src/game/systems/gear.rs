@@ -2236,7 +2236,7 @@ impl World {
         let bought_clock = stack
             .bought_tick
             .saturating_add(self.clock_shift.game.count());
-        bought_clock < grace && self.clock() <= grace
+        bought_clock < grace && self.clock() <= grace.saturating_add(rules::SELL_REFUND_TICKS)
     }
 
     /// Whether a marked stack may still be sold on reaching the shop: an initially sellable

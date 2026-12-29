@@ -1748,7 +1748,6 @@ fn roshan_respawn_prediction_survives_replay_for_oracles_team_only() {
 /// Riki strikes Roshan out of Tricks of the Trade, breaks it off with an attack order and fights on.
 /// Live 7029: Roshan keeps his place and his target and hits Riki once a second from 0.45 s on.
 #[test]
-#[ignore = "pv3 RED: Roshan runs from a Riki who struck him out of Tricks of the Trade: in the 3 s after Riki breaks it off live hits him 3 times, dotaoss 0"]
 fn roshan_fights_on_when_riki_breaks_off_tricks_of_the_trade() {
     let (mut s, [riki, _]) = roshan_match_with([
         Seat::rad(HeroId::RIKI)

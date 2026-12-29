@@ -134,7 +134,6 @@ fn roshan_strikes_back(hides: bool) -> bool {
 /// Trade at tick 45 and orders an attack; by tick 60 `GetAttackTarget` is Riki, whose health falls
 /// from 1800 to 1771 by tick 66.
 #[test]
-#[ignore = "pv3 RED: a beast that fled from one unseen does not answer it once it is seen; live strikes it 21 ticks after, ours not within 2 s"]
 fn roshan_strikes_an_attacker_that_comes_out_of_hiding() {
     assert!(roshan_strikes_back(false), "he strikes one he has seen");
     assert!(roshan_strikes_back(true), "he strikes one that hid");
@@ -195,4 +194,73 @@ fn a_telekinetically_lifted_hero_is_told_as_airborne() {
         told_airborne(HeroId::RUBICK, Ok("rubick_telekinesis")),
         airborne
     );
+}
+
+#[test]
+fn stuns_and_roots_hold_for_exact_told_ticks_for_pre_and_post_movement_disables() {
+    use dotaoss_proto::AbilityId as Ab;
+
+    let cases = [
+        // Post-movement disables (applied after walk in tracking/actions phases).
+        ("storm_bolt", HeroId::SVEN, Ab::STORM_BOLT, true),
+        ("frostbite", HeroId::CRYSTAL_MAIDEN, Ab::FROSTBITE, true),
+        ("fissure", HeroId::EARTHSHAKER, Ab::FISSURE, false),
+        // Pre-movement disables (applied during Phase::Effects before walk).
+        ("earth_spike", HeroId::LION, Ab::EARTH_SPIKE, false),
+        ("ravage", HeroId::TIDEHUNTER, Ab::RAVAGE, false),
+        ("ice_path", HeroId::JAKIRO, Ab::ICE_PATH, false),
+    ];
+
+    for (name, hero, ability, on_unit) in cases {
+        let (mut s, [caster, foe]) = TestServer::arena([
+            Seat::rad(hero).level(25).max_abilities(),
+            Seat::dire(HeroId::AXE).east(300).level(25),
+        ])
+        .passive()
+        .build();
+        s.hero(foe).move_to(arena_east(2500));
+        s.advance(200.ms());
+        let aim = s.view(foe).pos;
+        let tried = if on_unit {
+            s.hero(caster).try_cast_on(ability, foe)
+        } else {
+            s.hero(caster).try_cast_on(ability, aim)
+        };
+        if !tried.is_accepted() {
+            assert!(
+                s.hero(caster).try_cast(ability).is_accepted(),
+                "{name} cast accepted"
+            );
+        }
+
+        let tick = std::time::Duration::from_nanos(33_333_334);
+        let (mut before, mut told, mut still) = (s.view(foe).pos, None, 0u32);
+        for _ in 0..150 {
+            s.advance(tick);
+            let v = s.view(foe);
+            let disabled = v.is_stunned() || v.is_rooted();
+            let stood = v.pos == before;
+            before = v.pos;
+            if told.is_none() && disabled {
+                told = v
+                    .effects
+                    .iter()
+                    .filter(|e| e.effective_controls != 0)
+                    .filter_map(|e| e.time.map(|t| t.left.count()))
+                    .max();
+            }
+            if told.is_some() {
+                if stood {
+                    still += 1;
+                } else if !disabled {
+                    break;
+                }
+            }
+        }
+        let expected = told.unwrap_or_else(|| panic!("{name} must apply a timed stun/root"));
+        assert_eq!(
+            still, expected,
+            "{name} must hold movement for exactly its told {expected} ticks, stood {still}"
+        );
+    }
 }

@@ -362,9 +362,26 @@ impl World {
             } else {
                 self.camp_all_home(entity, home.camp)
             };
-            if let Some(order) =
-                self.neutral_retreat_order(&mut ai, policy, at, home.home, camp_home_ready)
+            let held = self.rooted(entity) || self.held_cannot_walk(entity);
+            if ai.going_home
+                && held
+                && let Some(motion) = self.motion.get_mut(entity)
             {
+                motion.still = 0;
+            }
+            let settled_near_home = !held
+                && self
+                    .motion
+                    .get(entity)
+                    .is_some_and(|motion| motion.still >= rules::TICKS_PER_SECOND);
+            if let Some(order) = self.neutral_retreat_order(
+                &mut ai,
+                policy,
+                at,
+                home.home,
+                camp_home_ready,
+                settled_near_home,
+            ) {
                 self.set_order(entity, order);
                 if let (Some(counts), Some(slot)) = (&mut camp_not_home, camp_slot) {
                     let now_not_home = self.beast_not_home(entity, &ai, home.home, policy);
@@ -485,12 +502,16 @@ impl World {
         at: Vec2,
         home: Vec2,
         camp_home_ready: bool,
+        settled_near_home: bool,
     ) -> Option<UnitOrder> {
         let back = rules::units(policy.back);
+        let guard = rules::units(policy.guard);
         ai.reaggro_block = ai.reaggro_block.saturating_sub(1);
         if ai.going_home {
             ai.awake = false;
-            if at.within(home, back) {
+            if at.within(home, dotaoss_proto::Fixed::ONE)
+                || (at.within(home, guard) && settled_near_home)
+            {
                 ai.going_home = false;
                 if camp_home_ready {
                     ai.leash_left = policy.window;
@@ -501,7 +522,7 @@ impl World {
             }
             return Some(UnitOrder::Move { pos: home });
         }
-        if at.within(home, rules::units(policy.guard)) {
+        if at.within(home, guard) {
             if camp_home_ready {
                 ai.leash_left = policy.window;
             }
@@ -594,7 +615,10 @@ impl World {
                 .neutral
                 .get(blow.target)
                 .map_or(&dotaoss_core::JUNGLE_HOME, |kind| kind.neutral().home);
-            let hidden_attacker = self.stats.get(by).is_some_and(|s| s.hides)
+            let hidden_attacker = self
+                .stats
+                .get(by)
+                .is_some_and(|s| s.hides && !s.out_of_world)
                 || self.modifiers.get(by).is_some_and(|mods| {
                     mods.active()
                         .any(|m| matches!(m.kind, dotaoss_core::ModifierKind::SmokeOfDeceit { .. }))
@@ -621,9 +645,10 @@ impl World {
                 let Some(mut ai) = self.neutral_ai.get(beast).copied() else {
                     continue;
                 };
-                if ai.reaggro_block > 0 || ai.fleeing.is_some() || !self.alive(beast) {
+                if ai.reaggro_block > 0 || !self.alive(beast) {
                     continue;
                 }
+                ai.fleeing = None;
                 if ai.going_home || ai.leash_left == 0 {
                     ai.going_home = false;
                     ai.leash_left = self
@@ -680,7 +705,8 @@ impl World {
             return;
         }
         let away = super::cast_helpers::unit_dir_or_facing(attacker, at, self.facing_of(creep));
-        let destination = dotaoss_core::clamp_to_map(at + away * rules::units(policy.guard));
+        let destination =
+            dotaoss_core::clamp_to_map(at + away * rules::units(policy.damage_aggro_range));
         ai.fleeing = Some((destination, self.tick.saturating_add(policy.short_window)));
         ai.roused_by = None;
         ai.awake = false;

@@ -1269,11 +1269,11 @@ fn flagbearer_break_disables_inspiration_aura_regen() {
 /// skips because `self.tick += 1` runs before `spawn_waves()` (`core/src/wave.rs:36`), causing the
 /// first creep wave to be missed completely until 0:30.
 #[test]
-#[ignore = "pv3 RED: R4-094 First creep wave is missed at the horn when pregame_ticks == 0 (core/src/wave.rs:36)"]
 fn first_creep_wave_spawns_at_horn_when_pregame_ticks_is_zero() {
     let (mut s, [rad, _]) = TestServer::builder()
         .map(DOTA_ID)
         .all_vision(true)
+        .with_spectator()
         .rule(|r| r.pregame_ticks = dotaoss_proto::Ticks::ZERO)
         .seats(sf_pair())
         .build();
@@ -1282,5 +1282,10 @@ fn first_creep_wave_spawns_at_horn_when_pregame_ticks_is_zero() {
     assert_eq!(
         total, 24,
         "first creep wave (24 lane creeps across 3 lanes) must spawn at the horn when pregame_ticks == 0, got {total}"
+    );
+    let runes = s.full_view().runes.len();
+    assert_eq!(
+        runes, 4,
+        "opening bounty runes (4) must spawn at the horn when pregame_ticks == 0, got {runes}"
     );
 }

@@ -1428,7 +1428,6 @@ fn travel_boots_tier_1_cannot_teleport_to_allied_warlock_golem() {
 /// as an allied RealHero and auto-awards Madstone instead of dropping a ground bundle
 /// (`neutral_crafting.rs:180` checks `self.is_hero(unit)`).
 #[test]
-#[ignore = "pv3 RED: R4-027 Spirit Bear clearing a neutral camp fails to auto-award Madstone because neutral_crafting.rs:180 checks is_hero"]
 fn spirit_bear_auto_awards_and_contests_madstone_on_camp_clear() {
     use dotaoss_core::{DOTA_ID, map_of};
     use dotaoss_proto::{Fixed, Target};

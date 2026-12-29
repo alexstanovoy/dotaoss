@@ -130,11 +130,14 @@ impl World {
             .filter(|&index| {
                 let seat = &self.seats[index];
                 seat.team == side
-                    && seat.unit.is_some_and(|hero| {
-                        self.alive(hero)
-                            && !self.is_out_of_world(hero)
+                    && self.entities.iter().any(|unit| {
+                        self.kind.get(unit) == Some(&UnitKind::Hero)
+                            && self.illusion.get(unit).is_none()
+                            && self.owner.get(unit) == Some(&seat.slot)
+                            && self.alive(unit)
+                            && !self.is_out_of_world(unit)
                             && self
-                                .pos(hero)
+                                .pos(unit)
                                 .is_some_and(|pos| pos.within(at, zone.radius))
                     })
             })

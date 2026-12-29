@@ -343,7 +343,6 @@ fn a_host_that_an_ink_creature_latches_on_to_stays_where_it_stands() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a root ends a tick early; live is 0 from (13697.5, 5000), ours a step ahead at SOFT (13708, 5000)"]
 fn a_rooted_hero_walks_on_from_the_tick_its_root_ends() {
     let (mut s, [lion, axe]) = TestServer::arena([
         Seat::rad(HeroId::LION)

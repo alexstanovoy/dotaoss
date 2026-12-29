@@ -271,7 +271,7 @@ fn sell_price_pregame_30s_posthorn_10s_odd_halving_and_enemy_redaction() {
         s.view(hero).try_item(ItemId::BOOTS).unwrap().sell_price(),
         Some(500)
     );
-    s.advance(29.s());
+    s.advance(39.s());
     assert_eq!(
         s.view(hero).try_item(ItemId::BOOTS).unwrap().sell_price(),
         Some(500)

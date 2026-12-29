@@ -24,7 +24,6 @@ fn paid<const N: usize>(bought: u64, sold: [f64; N]) -> [Option<i32>; N] {
 }
 
 #[test]
-#[ignore = "pv3 RED: what the first 30 s bought loses its full price at the 30th second (live act: 450 paid at 9, 11, 20 and 38 s and 225 at 41 s; dotaoss 225 from 30 s on)"]
 fn what_the_first_seconds_bought_sells_in_full_until_the_fortieth() {
     // Live 7029 counts what was bought before the 30th second as bought then, and gives the
     // usual ten seconds from there: `sold - max(bought, 30) <= 10`.

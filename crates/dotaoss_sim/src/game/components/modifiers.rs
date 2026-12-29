@@ -174,6 +174,8 @@ impl ModifierFlags {
     pub const INDEPENDENT_STACK: Self = Self(1 << 17);
     /// Grants a 550 movement speed haste floor while active.
     pub const HASTED: Self = Self(1 << 18);
+    /// Applied after this tick's movement pass, so walk resumption holds on its expiry tick.
+    pub const APPLIED_AFTER_WALK: Self = Self(1 << 19);
     pub const FRIENDLY: u32 = 1 << 9;
     pub const HOSTILE: u32 = 1 << 10;
     pub const ALLEGIANCE_MASK: u32 = Self::FRIENDLY | Self::HOSTILE;
@@ -2440,6 +2442,8 @@ pub struct ModifierTable {
     next_instance_id: u32,
     /// Monotonic non-zero pool identifier counter.
     next_pool_id: u32,
+    /// Whether this tick's movement pass has already run (`Phase::Movement`).
+    walked_this_tick: bool,
 }
 
 impl std::ops::Deref for ModifierTable {
@@ -2460,7 +2464,13 @@ impl ModifierTable {
             pools: Vec::new(),
             next_instance_id: 0,
             next_pool_id: 0,
+            walked_this_tick: false,
         }
+    }
+
+    /// Marks whether this tick's movement pass has already run.
+    pub fn set_walked_this_tick(&mut self, walked: bool) {
+        self.walked_this_tick = walked;
     }
 
     /// Mutable access to an entity's modifiers, always invalidating its derived state cache.
@@ -3374,6 +3384,12 @@ impl ModifierTable {
         replaced: &mut Vec<Modifier>,
     ) -> Option<Modifier> {
         let row = self.rows.get_mut(target)?;
+        if self.walked_this_tick {
+            input
+                .modifier
+                .flags
+                .set(ModifierFlags::APPLIED_AFTER_WALK, true);
+        }
         input.modifier.extra = None;
         if input.extra.barrier_maximum == 0 {
             input.extra.barrier_maximum =

@@ -216,7 +216,8 @@ pub struct HomeDef {
     /// How far around it a blow on it wakes the others of a camp.
     pub aggro_spread: i32,
     /// How far from its spot it may stand before its aggro window starts
-    /// running down: the guard distance.
+    /// running down: the guard distance (also the radius within which a
+    /// stationary unheld returning creep settles when its exact spot is blocked).
     pub guard: i32,
     /// Ticks it may spend beyond its guard distance before it walks home.
     pub window: u32,
@@ -224,7 +225,7 @@ pub struct HomeDef {
     pub short_window: u32,
     /// Ticks after a leash break in which nothing wakes it.
     pub reaggro_block: u32,
-    /// Being this close to its spot ends its walk home.
+    /// Distance within which a fleeing creep turns back toward home.
     pub back: i32,
     /// Whether it sleeps by night: nothing coming near wakes it then
     /// (Liquipedia, *Time of Day*: a neutral's aggro range is 0 by night).

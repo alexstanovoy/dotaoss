@@ -871,6 +871,9 @@ world_tables! {
         pub jungle_spots: @lazy Spots<Entity>;
         /// A landing stays still until the damage phase applies its damage-first disable.
         pub landing_hold:Vec<Entity>=Vec::new();
+        /// Entities whose stun (`true`) or root (`false`) expired naturally in Upkeep this tick:
+        /// final held tick takes no walking step, cleared at the end of `step_movement`.
+        pub walk_hold_on_expiry: Vec<(Entity, bool)> = Vec::new();
         /// Units a forced motion moved this tick, kept in order: no body eases one of them apart
         /// from the bodies it came to, so a motion ends on the spot its data names.
         pub forced_steps: Vec<Entity> = Vec::new();
@@ -2228,6 +2231,8 @@ impl World {
         // tick takes them up or down the slots by a coin.
         self.backwards = self.rng.global(Purpose::TickOrder).below(2) == 1;
         let _profile = self.scope(Phase::Tick);
+        self.walk_hold_on_expiry.clear();
+        self.modifiers.set_walked_this_tick(false);
         self.timed(Phase::Upkeep, |world| world.step_upkeep(events));
         self.timed(Phase::Effects, World::step_effects);
         self.timed(Phase::Stats, World::refresh_stats);
@@ -2635,6 +2640,7 @@ impl World {
         self.anchor_supernova_passengers();
         self.constrain_lasso_positions();
         self.constrain_fetch_positions();
+        self.walk_hold_on_expiry.clear();
     }
 
     /// Attack orders tended, pools regenerated, actions run, missiles flown; what they told of goes into the tick's events.

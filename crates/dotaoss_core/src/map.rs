@@ -66,6 +66,8 @@ pub struct MapDef {
     pub name: &'static str,
     /// Fountain centres, Radiant first.
     pub fountains: [Vec2; 2],
+    /// Authored fountain facings and elevations, Radiant first.
+    pub fountain_poses: [BuildingPose; 2],
     /// Where each side's couriers stand up and wait, Radiant first: the
     /// map's courier spawns. Absent, where the heroes do
     /// ([`courier_home_pos`](crate::courier_home_pos)).
@@ -77,15 +79,25 @@ pub struct MapDef {
     pub secret_shops: &'static [crate::ShopZone],
     /// Ancient positions, Radiant first. Absent for a side that has none.
     pub ancients: [Option<Vec2>; 2],
+    /// Authored Ancient facings and elevations, Radiant first.
+    pub ancient_poses: [Option<BuildingPose>; 2],
     /// Radiant towers as lane, tier and position.
     pub radiant_towers: &'static [(u8, u8, Vec2)],
+    /// Radiant tower facings and elevations, matching [`Self::radiant_towers`].
+    pub radiant_tower_poses: &'static [BuildingPose],
     /// Dire towers as lane, tier and position.
     pub dire_towers: &'static [(u8, u8, Vec2)],
+    /// Dire tower facings and elevations, matching [`Self::dire_towers`].
+    pub dire_tower_poses: &'static [BuildingPose],
     /// Barracks as lane, whether ranged, and position; Radiant first. Empty
     /// for a map that runs none.
     pub barracks: [&'static [(u8, bool, Vec2)]; 2],
+    /// Barracks facings and elevations, matching [`Self::barracks`].
+    pub barracks_poses: [&'static [BuildingPose]; 2],
     /// Filler statue positions; Radiant first. Empty for a map that has none.
     pub fillers: [&'static [Vec2]; 2],
+    /// Filler statue facings and elevations, matching [`Self::fillers`].
+    pub filler_poses: [&'static [BuildingPose]; 2],
     /// Which structures wait on which, and how (the map's base structure DAG).
     pub protection: &'static [Protection],
     /// Where waves appear, by team then lane.
@@ -195,6 +207,10 @@ const DOTA: MapDef = MapDef {
     id: DOTA_ID,
     name: "dota",
     fountains: [rules::RADIANT_FOUNTAIN_POS, rules::DIRE_FOUNTAIN_POS],
+    fountain_poses: [
+        crate::map_data::RADIANT_FOUNTAIN_POSE,
+        crate::map_data::DIRE_FOUNTAIN_POSE,
+    ],
     courier_spots: Some([rules::RADIANT_COURIER_SPOTS, rules::DIRE_COURIER_SPOTS]),
     home_shops: crate::DOTA_HOME_SHOPS,
     secret_shops: &crate::DOTA_SECRET_SHOPS,
@@ -202,10 +218,24 @@ const DOTA: MapDef = MapDef {
         Some(rules::RADIANT_ANCIENT_POS),
         Some(rules::DIRE_ANCIENT_POS),
     ],
+    ancient_poses: [
+        Some(crate::map_data::RADIANT_ANCIENT_POSE),
+        Some(crate::map_data::DIRE_ANCIENT_POSE),
+    ],
     radiant_towers: &rules::RADIANT_TOWERS,
+    radiant_tower_poses: &crate::map_data::RADIANT_TOWER_POSES,
     dire_towers: &rules::DIRE_TOWERS,
+    dire_tower_poses: &crate::map_data::DIRE_TOWER_POSES,
     barracks: [&rules::RADIANT_BARRACKS, &rules::DIRE_BARRACKS],
+    barracks_poses: [
+        &crate::map_data::RADIANT_BARRACKS_POSES,
+        &crate::map_data::DIRE_BARRACKS_POSES,
+    ],
     fillers: [&rules::RADIANT_FILLERS, &rules::DIRE_FILLERS],
+    filler_poses: [
+        &crate::map_data::RADIANT_FILLER_POSES,
+        &crate::map_data::DIRE_FILLER_POSES,
+    ],
     protection: &crate::DOTA_PROTECTION,
     creep_spawns: [rules::RADIANT_CREEP_SPAWNS, rules::DIRE_CREEP_SPAWNS],
     lanes: 3,
@@ -245,16 +275,25 @@ const DEMO: MapDef = MapDef {
         rules::DEMO_RADIANT_FOUNTAIN_POS,
         rules::DEMO_DIRE_FOUNTAIN_POS,
     ],
+    fountain_poses: [
+        crate::map_data::DEMO_RADIANT_FOUNTAIN_POSE,
+        crate::map_data::DEMO_DIRE_FOUNTAIN_POSE,
+    ],
     courier_spots: Some([
         rules::DEMO_RADIANT_COURIER_SPOTS,
         rules::DEMO_DIRE_COURIER_SPOTS,
     ]),
     home_shops: crate::DEMO_HOME_SHOPS,
     ancients: [None, None],
+    ancient_poses: [None, None],
     radiant_towers: &rules::DEMO_RADIANT_TOWERS,
+    radiant_tower_poses: &crate::map_data::DEMO_RADIANT_TOWER_POSES,
     dire_towers: &rules::DEMO_DIRE_TOWERS,
+    dire_tower_poses: &crate::map_data::DEMO_DIRE_TOWER_POSES,
     barracks: [&[], &[]],
+    barracks_poses: [&[], &[]],
     fillers: [&[], &[]],
+    filler_poses: [&[], &[]],
     protection: &[],
     creep_spawns: [
         [rules::DEMO_RADIANT_CREEP_SPAWN; 3],

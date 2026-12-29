@@ -805,6 +805,11 @@ impl World {
         place: Place,
     ) -> Entity {
         let entity = self.spawn_body(def, team, pos);
+        if let Some(facing) = self.building_facing(team, pos, place)
+            && let Some(tr) = self.transform.get_mut(entity)
+        {
+            tr.facing = facing;
+        }
         self.give_hull(entity, def);
         self.give_action(entity);
         self.give_backdoor(entity);
@@ -821,6 +826,35 @@ impl World {
             }
         }
         entity
+    }
+
+    fn building_facing(&self, team: Team, pos: Vec2, place: Place) -> Option<dotaoss_proto::Angle> {
+        let side = dotaoss_core::side_index(team)?;
+        match place {
+            Place::Fountain => Some(self.map.fountain_poses[side].facing),
+            Place::Ancient => self.map.ancient_poses[side].map(|pose| pose.facing),
+            Place::Tower { .. } => {
+                let (rows, poses) = if side == 0 {
+                    (self.map.radiant_towers, self.map.radiant_tower_poses)
+                } else {
+                    (self.map.dire_towers, self.map.dire_tower_poses)
+                };
+                rows.iter()
+                    .position(|&(_, _, at)| at == pos)
+                    .and_then(|idx| poses.get(idx))
+                    .map(|pose| pose.facing)
+            }
+            Place::Barracks { .. } => self.map.barracks[side]
+                .iter()
+                .position(|&(_, _, at)| at == pos)
+                .and_then(|idx| self.map.barracks_poses[side].get(idx))
+                .map(|pose| pose.facing),
+            Place::Filler => self.map.fillers[side]
+                .iter()
+                .position(|&at| at == pos)
+                .and_then(|idx| self.map.filler_poses[side].get(idx))
+                .map(|pose| pose.facing),
+        }
     }
 
     /// Puts one of the map's objectives up: a building that stands where it

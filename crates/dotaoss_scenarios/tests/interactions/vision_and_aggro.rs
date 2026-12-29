@@ -8,7 +8,6 @@ use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
 /// An ally standing 185 units from Sniper is revealed to the struck enemy, while an ally 230 units
 /// away stays hidden.
 #[test]
-#[ignore = "pv3 RED: attack-from-fog reveal radius is 150 u instead of 200 u; live ally at 185 u visible true, ours SOFT false"]
 fn attacking_from_fog_reveals_allies_within_200_units() {
     let (mut s, [sniper, ally_near, ally_far, foe]) = TestServer::arena([
         Seat::rad(HeroId::SNIPER)
@@ -52,7 +51,6 @@ fn attacking_from_fog_reveals_allies_within_200_units() {
 
 /// Casting a unit-targeted item from fog reveals the same 200-unit circle around the caster.
 #[test]
-#[ignore = "pv3 RED: cast-from-fog reveal radius is 150 u instead of 200 u; live ally at 185 u visible true, ours SOFT false"]
 fn casting_unit_target_item_from_fog_reveals_allies_within_200_units() {
     let (mut s, [sniper, ally_near, ally_far, foe]) = TestServer::arena([
         Seat::rad(HeroId::SNIPER)

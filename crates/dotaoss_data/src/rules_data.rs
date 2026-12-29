@@ -1298,9 +1298,10 @@ measured! {
     live = "crates/dotaoss_scenarios/tests/combat/illusions_and_aggro.rs",
 }
 measured! {
-    /// Radius of fog reveal around an attacker or spellcaster striking an enemy (150 u).
-    pub STRIKE_REVEAL_RADIUS: i32 = 150,
-    live = "crates/dotaoss_scenarios/tests/vision/enemy_sight_of_spells.rs",
+    /// Radius of fog reveal around an attacker or spellcaster striking an enemy
+    /// (bounded to `[185, 230)` u by the live scenario; nominal 200 u).
+    pub STRIKE_REVEAL_RADIUS: i32 = 200,
+    live = "crates/dotaoss_scenarios/tests/interactions/vision_and_aggro.rs::attacking_from_fog_reveals_allies_within_200_units",
 }
 measured! {
     /// Duration of attack/cast fog reveal (2 s).

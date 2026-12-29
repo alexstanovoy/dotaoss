@@ -329,7 +329,7 @@ fn bottle_buy_drink_cooldown_refresh_break_ally_350_fountain_and_courier() {
     assert!(s.view(hero).has_item(ItemId::BOTTLE));
     assert_eq!(s.view(hero).item_charges(ItemId::BOTTLE), 0);
 
-    // Courier does not refill Bottle; fountain & fountain linger do.
+    // Courier does not refill Bottle; fountain refills while inside it, not during aura linger outside.
     let hpos = s.view(hero).pos;
     s.unit(cour).at(offset(hpos, -60, 0));
     s.hero(hero).put_item(ItemId::BOTTLE, cour);
@@ -350,9 +350,8 @@ fn bottle_buy_drink_cooldown_refresh_break_ally_350_fountain_and_courier() {
         .use_item(ItemId::BOTTLE)
         .until_cast();
     assert_eq!(s.view(hero).item_charges(ItemId::BOTTLE), 2);
-    s.wait_until(2.5.s(), "fountain linger refills Bottle", |s| {
-        s.view(hero).item_charges(ItemId::BOTTLE) == 3
-    });
+    s.advance(2.5.s());
+    assert_eq!(s.view(hero).item_charges(ItemId::BOTTLE), 2);
 }
 
 #[test]
@@ -1356,7 +1355,6 @@ fn dotaoss_bug_infused_raindrop_blocks_magical_damage_before_resistance() {
 /// Live Dota 7.42a (build 7029): Bottle refills while standing inside the fountain, but does NOT
 /// refill during the 3 s `modifier_fountain_aura_buff` linger after leaving the fountain.
 #[test]
-#[ignore = "pv3 RED: Bottle refills outside the fountain during modifier_fountain_aura_buff linger; live 7029 act 2 charges, dotaoss SOFT 3"]
 fn bottle_does_not_refill_during_fountain_aura_linger_outside_fountain() {
     use dotaoss_testkit::effect;
 

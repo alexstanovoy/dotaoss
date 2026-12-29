@@ -182,7 +182,7 @@ impl World {
         let enemy = super::fight::other_side(team);
         let mut ally_near = false;
         for unit in self.entities.iter() {
-            if !self.alive(unit) || !self.is_hero(unit) {
+            if !self.alive(unit) || !self.is_real_hero(unit) {
                 continue;
             }
             let (Some(pos), Some(side)) = (self.pos(unit), self.team.get(unit).copied()) else {
@@ -474,6 +474,7 @@ impl World {
         }
         self.invalidate_curio_carriers(slot);
         self.ensure_stats(hero);
+        self.neutral_crafting.seats[seat_idx].offer = None;
         self.ensure_neutral_offers();
     }
 

@@ -1280,7 +1280,6 @@ fn shrine_empty_rewinds_at_1x_while_contested_rewinds_at_2x_and_swap_continues_m
 }
 
 #[test]
-#[ignore = "pv3 RED: Meepo clone capturing a Shrine of Wisdom grants Meepo 0 Shrine XP; live 7029 meepo_dxp=205 (200 shrine + 5 passive), dotaoss got 2 passive only"]
 fn meepo_clone_capturing_shrine_of_wisdom_grants_xp_to_meepo() {
     // Live Dota 7.42a (build 7029): a Meepo clone standing alone inside a ready 7:00 Shrine of
     // Wisdom (with main Meepo and lower-XP ally Sven back at fountain) captures the Shrine and

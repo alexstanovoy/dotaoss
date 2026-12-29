@@ -594,7 +594,11 @@ impl World {
     }
 
     fn tick_bottles_of(&mut self, hero: Entity, beat: bool) {
-        let fountain = beat && self.has_effect(hero, dotaoss_proto::EffectId::FOUNTAIN);
+        let fountain = beat
+            && self
+                .team
+                .get(hero)
+                .is_some_and(|&side| self.in_own_fountain(hero, side));
         for slot in 0..dotaoss_core::rules::INVENTORY_SLOTS {
             let Some(stack) = self.held_in_bag(hero, slot) else {
                 continue;

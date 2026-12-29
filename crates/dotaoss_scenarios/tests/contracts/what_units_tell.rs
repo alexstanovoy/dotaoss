@@ -181,7 +181,10 @@ const BUILDINGS: [(i32, i32, f64); 36] = [
     (-6592, -3408, 90.0),
     (-5392, -5192, 45.0),
     (-5712, -4864, 45.0),
-    (6269, -2240, 79.2),
+    // `dota_badguys_tower1_bot` (`[2699:27962:4]`) has authored `angles = [0, 90, 0]` in
+    // `dota.vpk`, matching `tower2_bot` and `tower3_bot`; live replays and `unit_facing.tsv`
+    // confirm towers never turn and this tower stays at `90.0` all match.
+    (6269, -2240, 90.0),
     (832, 848, 45.0),
     (-5275, 6036, 30.0),
     (6400, 384, 90.0),
@@ -212,7 +215,6 @@ const BUILDINGS: [(i32, i32, f64); 36] = [
 const MIDDLE: i32 = 9216;
 
 #[test]
-#[ignore = "pv3 RED: 30 of the 36 towers, barracks and Ancients face another way than on the map (live: the towers of the middle lane at 45 degrees, those of the top lane at 90, the Radiant Ancient at 345; dotaoss: every building faces along X)"]
 fn every_building_faces_the_way_it_stands_on_the_map() {
     let (s, [viewer, _]) = TestServer::builder()
         .no_creeps()
