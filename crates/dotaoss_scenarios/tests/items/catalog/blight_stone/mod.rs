@@ -261,7 +261,6 @@ fn blight_stone_does_not_stack_armor_reduction_with_orb_of_corrosion() {
 /// Live Dota 7029: attacking a deniable allied lane creep while holding Blight Stone does NOT
 /// apply `modifier_blight_stone_buff` or reduce the allied creep's armor.
 #[test]
-#[ignore = "pv3 RED: Blight Stone sets Affects::Everything, applying -2 armor to allied creeps on deny attacks (live act modifier=false armor=2; dotaoss SOFT modifier=true armor=0)"]
 fn blight_stone_does_not_reduce_allied_creep_armor_on_deny_attack() {
     let (mut s, [pudge, _foe]) = arena_facing([
         Seat::rad(Hero::PUDGE)

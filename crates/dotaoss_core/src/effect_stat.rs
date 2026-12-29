@@ -732,9 +732,12 @@ pub const fn effect_source(effect: EffectId) -> Option<EffectSource> {
 pub type StatTable = fn(&Laying<'_>) -> EffectStat;
 
 /// How `effect`, laid as `laying` says, changes its wearer's stats; `None` for an effect without
-/// a stat table.
+/// a stat table or matching item template.
 pub fn effect_stat(effect: EffectId, laying: &Laying<'_>) -> Option<EffectStat> {
-    effect_def(effect)?.stat.map(|table| table(laying))
+    let def = effect_def(effect)?;
+    def.stat
+        .map(|table| table(laying))
+        .or_else(|| crate::item_stats::item_template_stat(effect, laying))
 }
 
 /// The agility an effect gives the unit that laid it on itself as a share of the agility that unit

@@ -793,8 +793,8 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             slow_pct: 0,
             ranged_slow_pct: 0,
             restoration_cut_pct: 0,
-            // Liquipedia, Orb of Blight: it affects "Allied units", "Buildings", "Ward-type units".
-            affects: Affects::Everything,
+            // Affects enemy units and buildings, excluding allies and wards.
+            affects: Affects::EnemyUnitsAndBuildings,
             pierces_immunity: pierces_immunity(&ITEM_BLIGHT_STONE),
             by_illusions: true,
             armor_uses_potency: ITEM_BLIGHT_STONE.potent("corruption_armor"),
@@ -1666,6 +1666,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             grants: &[0],
             self_grants: &[1],
             reaches: Reach::PlayerCombatants,
+            widens_radius: false,
             ..AreaSupport::recovery(int(&ITEM_ASH_LEGION_SHIELD, "block_radius"), 0, 0)
         }),
         ..neutral_from(&ITEM_ASH_LEGION_SHIELD)
@@ -2157,7 +2158,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             slow_pct: -int(&ITEM_ORB_OF_CORROSION, "slow_melee"),
             ranged_slow_pct: -int(&ITEM_ORB_OF_CORROSION, "slow_ranged"),
             restoration_cut_pct: int(&ITEM_ORB_OF_CORROSION, "heal_reduction"),
-            affects: Affects::EnemyUnits,
+            affects: Affects::EnemyUnitsAndBuildings,
             pierces_immunity: true,
             by_illusions: true,
             armor_uses_potency: ITEM_ORB_OF_CORROSION.potent("corruption_armor"),
@@ -2237,6 +2238,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         },
         modifiers: &[ItemModifier {
             ticks: ticks(&ITEM_BLADE_MAIL, "duration"),
+            requires_active_item: true,
             ..stat_buff(
                 EffectId::BLADE_MAIL_REFLECT,
                 Stat::DamageReturnPct,
@@ -2408,11 +2410,14 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ..CRIMSON_GUARD
         }),
         modifiers: &[
-            stat_buff(
-                EffectId::BUCKLER_EFFECT,
-                Stat::Armor,
-                int(&ITEM_CRIMSON_GUARD, "bonus_aoe_armor"),
-            ),
+            ItemModifier {
+                priority: 1,
+                ..stat_buff(
+                    EffectId::BUCKLER_EFFECT,
+                    Stat::Armor,
+                    int(&ITEM_CRIMSON_GUARD, "bonus_aoe_armor"),
+                )
+            },
             ItemModifier {
                 ticks: ticks(&ITEM_CRIMSON_GUARD, "duration"),
                 basic_dispel: true,
@@ -2831,7 +2836,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             effect: EffectId::DESOLATOR_CORRUPTION,
             ticks: ticks(&ITEM_DESOLATOR, "corruption_duration"),
             armor: armor_taken(&ITEM_DESOLATOR, "corruption_armor"),
-            affects: Affects::Everything,
+            affects: Affects::EnemyUnitsAndBuildings,
             pierces_immunity: pierces_immunity(&ITEM_DESOLATOR),
             by_illusions: true,
             armor_uses_potency: ITEM_DESOLATOR.potent("corruption_armor"),
@@ -2857,7 +2862,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             physical_dps: true,
             spell_amp_debuff_pct: int(&ITEM_MAGE_SLAYER, "spell_amp_debuff"),
             spell_amp_debuff_uses_potency: ITEM_MAGE_SLAYER.potent("spell_amp_debuff"),
-            affects: Affects::EnemyUnitsNoRoshan,
+            affects: Affects::EnemyUnits,
             pierces_immunity: false,
             by_illusions: true,
             ..OnAttack::PLAIN

@@ -207,7 +207,6 @@ fn ash_legion_shield_ordered_mid_tp_scroll_does_not_cancel_tp() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Gleipnir widens Ash Legion Shield's 800u block_radius to 875u (live act 85 damage on ally at 850u; dotaoss 0)"]
 fn ash_legion_shield_radius_is_not_widened_by_gleipnir() {
     // Live Dota 7.42a (build 7029): `block_radius = 800` is NOT affected by AoE bonuses (Gleipnir +75).
     // Control: near_ally at 600u receives the 180 physical barrier; far_ally at 850u does NOT even

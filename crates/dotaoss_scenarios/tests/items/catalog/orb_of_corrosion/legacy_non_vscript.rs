@@ -66,7 +66,6 @@ fn orb_of_corrosion_implicit_recipe_lock_disassemble_and_sellback() {
 /// (`12.0 -> 10.0`) when attacking an enemy Tier 1 tower (verified directly via `PerformAttack` on
 /// `dota_badguys_tower1_mid`). `dotaoss` uses `Affects::EnemyUnits` and leaves tower armor at `12.0`.
 #[test]
-#[ignore = "pv3 RED: Orb of Corrosion fails to apply its -2 armor debuff to enemy towers: live armor 10.0 (12.0 - 2.0), dotaoss 12.0"]
 fn orb_of_corrosion_reduces_enemy_tower_armor() {
     use dotaoss_proto::{EffectId as Ef, Fixed, Team, Vec2};
     use dotaoss_testkit::{Seat, arena_east};

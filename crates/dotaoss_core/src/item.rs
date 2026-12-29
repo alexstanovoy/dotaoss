@@ -1379,6 +1379,8 @@ impl ItemPotency {
 pub enum Affects {
     /// Whatever is struck: allies, buildings, wards and couriers too.
     Everything,
+    /// Enemy units and enemy buildings, excluding allies, wards, banners and couriers.
+    EnemyUnitsAndBuildings,
     /// Enemy units alone: no ally, building, ward or courier.
     EnemyUnits,
     /// Enemy units excluding Roshan, buildings, wards and couriers.
@@ -1392,6 +1394,18 @@ impl Affects {
         use dotaoss_proto::UnitKind;
         match self {
             Self::Everything => true,
+            Self::EnemyUnitsAndBuildings => {
+                foe && kind.is_some_and(|kind| {
+                    !matches!(
+                        kind,
+                        UnitKind::Ward
+                            | UnitKind::WardSentry
+                            | UnitKind::WardCombat
+                            | UnitKind::Banner
+                            | UnitKind::Courier
+                    )
+                })
+            }
             Self::EnemyUnits => {
                 foe && kind.is_some_and(|kind| {
                     !crate::kind_def(kind).structure

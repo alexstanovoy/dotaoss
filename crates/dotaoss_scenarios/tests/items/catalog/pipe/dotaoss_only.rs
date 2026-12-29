@@ -6,8 +6,6 @@ use dotaoss_scenarios::helpers::prelude::*;
 use dotaoss_testkit::item;
 
 #[test]
-#[ignore = "pv3 RED: the magic resistance of Insight Aura has no stat row for its tooltip: live \
-            +8%, Rust None"]
 fn insight_aura_tells_its_8_percent_magic_resistance() {
     let laying = Laying::unbonused(0).with_item(item("item_pipe"), 1, 0);
     let resistance = effect_stat(Ef::PIPE_AURA, &laying)

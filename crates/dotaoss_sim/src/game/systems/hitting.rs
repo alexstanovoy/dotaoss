@@ -3603,11 +3603,11 @@ fn lay(
             .expect("target modifier entry guarded above")
             .active()
             .find_map(|held| match held.kind {
-                ModifierKind::Laid {
-                    item: had,
-                    since,
-                    potency,
-                } if had == item => Some((since, potency, held.source)),
+                ModifierKind::Laid { since, potency, .. }
+                    if crate::game::laid_replaces(held.kind.effect_id(), laid.effect) =>
+                {
+                    Some((since, potency, held.source))
+                }
                 _ => None,
             });
         let (potency, source) = merge_item_potency(

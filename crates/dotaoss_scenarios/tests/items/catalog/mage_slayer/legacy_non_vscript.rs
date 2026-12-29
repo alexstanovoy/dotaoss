@@ -79,7 +79,6 @@ fn mage_slayer_shop_cost_combine_lock_and_disassemble_grace() {
 /// (verified directly via `PerformAttack` on `npc_dota_roshan`). `dotaoss` uses
 /// `Affects::EnemyUnitsNoRoshan` and omits the debuff on Roshan.
 #[test]
-#[ignore = "pv3 RED: Mage Slayer fails to apply its debuff to Roshan: live has modifier_item_mage_slayer_debuff (true), dotaoss false"]
 fn mage_slayer_applies_debuff_to_roshan() {
     use dotaoss_proto::{EffectId as Ef, Vec2};
     use dotaoss_testkit::{Seat, arena_east};

@@ -1293,6 +1293,21 @@ pub fn stack_policy(kind: ModifierKind, effect: dotaoss_proto::EffectId) -> Stac
     row.map_or(StackPolicy::Replace, |row| row.stack)
 }
 
+/// Whether two laid item modifiers share one buff slot and replace each other instead of stacking.
+pub fn laid_replaces(had: dotaoss_proto::EffectId, incoming: dotaoss_proto::EffectId) -> bool {
+    had == incoming
+        || matches!(
+            (had, incoming),
+            (
+                dotaoss_proto::EffectId::DEVASTATOR_SLOW,
+                dotaoss_proto::EffectId::WITCH_BLADE_SLOW
+            ) | (
+                dotaoss_proto::EffectId::WITCH_BLADE_SLOW,
+                dotaoss_proto::EffectId::DEVASTATOR_SLOW
+            )
+        )
+}
+
 /// Whether putting `fresh` on takes `held` off, driven by declarative [`StackPolicy`]
 /// plus a small set of identity predicates where multiple variants or keys share a kind.
 pub fn replaces_instance(
@@ -1386,11 +1401,10 @@ pub fn replaces_instance(
             ModifierKind::AuraEmitter { ability: had, .. },
             ModifierKind::AuraEmitter { ability, .. },
         ) => return had == ability,
-        (ModifierKind::Laid { item: had, .. }, ModifierKind::Laid { item, .. })
-        | (
-            ModifierKind::LaidMagicResist { item: had, .. },
-            ModifierKind::LaidMagicResist { item, .. },
-        ) => return had == item,
+        (ModifierKind::Laid { .. }, ModifierKind::Laid { .. })
+        | (ModifierKind::LaidMagicResist { .. }, ModifierKind::LaidMagicResist { .. }) => {
+            return laid_replaces(held.effect_id(), effect);
+        }
         (ModifierKind::Spell { ability: had, .. }, ModifierKind::Spell { ability, .. }) => {
             spell_effect(had) == spell_effect(ability)
         }

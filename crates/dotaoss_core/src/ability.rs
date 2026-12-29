@@ -1152,6 +1152,8 @@ impl AbilityDef {
     pub const fn dota_key(&self) -> &'static str {
         if crate::item_data::str_eq(self.key, "bota_odobenus_snowball_shot") {
             "warpine_raider_seed_shot"
+        } else if crate::item_data::str_eq(self.key, "bota_kobold_steal_weapon") {
+            "kobold_disarm"
         } else {
             self.key
         }

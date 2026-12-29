@@ -26,7 +26,6 @@ fn kobold_tunneler_gold_base_stats_and_gold_upgrade_presence() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Golden Kobold Tunneler slot-0 ability key does not match Dota 7029: live \"kobold_disarm\", dotaoss \"bota_kobold_steal_weapon\""]
 fn kobold_tunneler_gold_ability_slot_zero_has_the_key_of_dota() {
     // Live Dota 7029 `GetAbilityByIndex(0):GetAbilityName()` on `npc_dota_neutral_kobold_tunneler_gold`:
     // `"kobold_disarm"` (followed by `"neutral_upgrade"` and `"neutral_gold_upgrade_ability"`).

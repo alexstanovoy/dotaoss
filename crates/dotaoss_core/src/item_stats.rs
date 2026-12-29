@@ -2,12 +2,12 @@
 //! lays with a stat change. Each reads the numbers of the item's row ([`crate::ItemDef`]) at the
 //! item's level.
 
-use dotaoss_proto::{Attribute, Fixed, ItemId};
+use dotaoss_proto::{Attribute, EffectId, Fixed, ItemId};
 
 use crate::effect_stat::{effect_forms, faded};
 use crate::{
-    BlinkLand, EffectStat, Laying, StatDelta, UNHOLY_RAMP_TICKS, UseSpec, percent_to_bp,
-    unholy_strength_bonus_armor,
+    BlinkLand, Buff, EffectStat, ItemModifier, Laying, OnAttack, Stat, StatDelta,
+    UNHOLY_RAMP_TICKS, UseSpec, percent_to_bp, stat_points, unholy_strength_bonus_armor,
 };
 
 effect_forms! {
@@ -213,6 +213,118 @@ pub fn unholy_strength(laying: &Laying<'_>) -> EffectStat {
         slow_resist_bp: item.value_int("unholy_bonus_slow_resistance") * 100,
         ..EffectStat::ZERO
     }
+}
+
+/// Derives an [`EffectStat`] from the item's declarative modifier or on-attack template when no
+/// dedicated hand-written stat table is registered on the effect definition.
+pub(crate) fn item_template_stat(effect: EffectId, laying: &Laying<'_>) -> Option<EffectStat> {
+    let item = laying.any_item()?;
+    if !matches!(
+        (item.key, effect),
+        ("item_blight_stone", EffectId::CORRUPTION)
+            | ("item_buckler", EffectId::BUCKLER_EFFECT)
+            | ("item_desolator", EffectId::DESOLATOR_CORRUPTION)
+            | ("item_mask_of_madness", EffectId::MASK_OF_MADNESS_BERSERK)
+            | ("item_mekansm", EffectId::MEKANSM_AURA)
+            | ("item_pipe", EffectId::PIPE_AURA)
+            | ("item_ring_of_basilius", EffectId::RING_OF_BASILIUS_AURA)
+    ) {
+        return None;
+    }
+    if let Some(template) = item.modifiers.iter().find(|m| m.effect == effect) {
+        return modifier_template_stat(template, laying.item_level());
+    }
+    item.on_attack
+        .and_then(|attack| on_attack_template_stat(attack, effect))
+}
+
+fn modifier_template_stat(template: &ItemModifier, level: usize) -> Option<EffectStat> {
+    let mut stat = template.delta.map_or(EffectStat::ZERO, EffectStat::of);
+    fold_item_buff(&mut stat, &template.buff, level.clamp(1, 4) as u8);
+    (stat != EffectStat::ZERO).then_some(stat)
+}
+
+fn fold_item_buff(stat: &mut EffectStat, buff: &Buff, level: u8) {
+    let bp_per_pct = percent_to_bp(1);
+    let get = |kind| buff.get(kind, level);
+    let armor = get(Stat::Armor);
+    if armor != 0 {
+        stat.armor += Fixed::from_int(armor);
+    }
+    stat.delta.attack_speed = stat
+        .delta
+        .attack_speed
+        .saturating_add(stat_points(get(Stat::AttackSpeed)));
+    stat.delta.attack_range = stat
+        .delta
+        .attack_range
+        .saturating_add(stat_points(get(Stat::AttackRange)));
+    stat.delta.move_speed = stat
+        .delta
+        .move_speed
+        .saturating_add(stat_points(get(Stat::MoveFlat)));
+    stat.delta.move_speed_bp = stat
+        .delta
+        .move_speed_bp
+        .saturating_add(percent_to_bp(stat_points(get(Stat::MovePct))));
+    stat.delta.hp_regen_hundredths = stat
+        .delta
+        .hp_regen_hundredths
+        .saturating_add(get(Stat::HpRegen).saturating_mul(10));
+    stat.delta.mana_regen_hundredths = stat
+        .delta
+        .mana_regen_hundredths
+        .saturating_add(stat_points(get(Stat::ManaRegen)));
+    stat.delta.magic_resist_pct = stat
+        .delta
+        .magic_resist_pct
+        .saturating_add(stat_points(get(Stat::MagicResistPct)));
+    stat.delta.damage = stat
+        .delta
+        .damage
+        .saturating_add(stat_points(get(Stat::Damage)));
+    stat.delta.damage_bp = stat
+        .delta
+        .damage_bp
+        .saturating_add(get(Stat::DamagePct).saturating_mul(bp_per_pct));
+    stat.delta.status_resist_pct = stat
+        .delta
+        .status_resist_pct
+        .saturating_add(stat_points(get(Stat::StatusResistPct)));
+    stat.delta.evasion_pct = stat
+        .delta
+        .evasion_pct
+        .saturating_add(stat_points(get(Stat::EvasionPct)));
+    stat.slow_resist_bp = stat
+        .slow_resist_bp
+        .saturating_add(get(Stat::SlowResistPct).saturating_mul(bp_per_pct));
+    stat.restoration_cut_bp = stat
+        .restoration_cut_bp
+        .saturating_add((-get(Stat::RestorationCutPct)).saturating_mul(bp_per_pct));
+}
+
+fn on_attack_template_stat(attack: OnAttack, effect: EffectId) -> Option<EffectStat> {
+    let bp_per_pct = percent_to_bp(1);
+    if attack.effect == effect {
+        let stat = EffectStat {
+            delta: StatDelta {
+                move_speed_bp: percent_to_bp(-stat_points(attack.slow_pct)),
+                attack_speed: -stat_points(attack.attack_slow),
+                ..StatDelta::ZERO
+            },
+            armor: -attack.armor,
+            restoration_cut_bp: -attack.restoration_cut_pct.saturating_mul(bp_per_pct),
+            ..EffectStat::ZERO
+        };
+        return (stat != EffectStat::ZERO).then_some(stat);
+    }
+    if attack.magic_resist_cut_effect == Some(effect) && attack.magic_resist_cut_pct != 0 {
+        return Some(EffectStat::of(StatDelta {
+            magic_resist_pct: -stat_points(attack.magic_resist_cut_pct),
+            ..StatDelta::ZERO
+        }));
+    }
+    None
 }
 
 #[cfg(test)]

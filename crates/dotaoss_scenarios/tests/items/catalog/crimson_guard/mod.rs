@@ -307,7 +307,6 @@ fn crimson_guard_nostack_lockout_ends_a_second_before_the_cooldown() {
 /// overwritten by a weaker Buckler (+1 armor aura) carried at the same time — allied L1 Lina
 /// stays at 5.5 armor (3.5 + 2.0) rather than dropping to 4.5 (3.5 + 1.0).
 #[test]
-#[ignore = "pv3 RED: Crimson Guard +2 armor aura shares EffectId::BUCKLER_EFFECT with Buckler +1 without max-strength ordering (live Dota 7029 allied Lina armor with both equipped: 5.5; dotaoss: 4.5)"]
 fn crimson_guard_aura_is_not_overwritten_by_weaker_buckler_aura() {
     let (mut s, [carrier, ally, _foe]) = TestServer::arena([
         Seat::rad(HeroId::LION).item("item_crimson_guard"),

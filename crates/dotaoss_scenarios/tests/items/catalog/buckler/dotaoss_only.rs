@@ -6,8 +6,6 @@ use dotaoss_scenarios::helpers::prelude::*;
 use dotaoss_testkit::item;
 
 #[test]
-#[ignore = "pv3 RED: the armor of Buckler's aura has no stat row for its tooltip: live 1 armor, \
-            Rust None"]
 fn buckler_aura_tells_its_1_armor() {
     let laying = Laying::unbonused(0).with_item(item("item_buckler"), 1, 0);
     let armor = effect_stat(Ef::BUCKLER_EFFECT, &laying)

@@ -248,7 +248,6 @@ fn blade_mail_active_vs_bkb_attacker_and_backpack_cd() {
 }
 
 #[test]
-#[ignore = "pv3 RED: dropping or backpacking Blade Mail mid-buff keeps reflecting active damage (live act 0 reflected; dotaoss 170)"]
 fn blade_mail_active_stops_reflecting_when_dropped_or_backpacked() {
     let (mut s, [axe_kept, axe_drop, axe_bp, lion]) = TestServer::arena([
         Seat::rad(HeroId::AXE)

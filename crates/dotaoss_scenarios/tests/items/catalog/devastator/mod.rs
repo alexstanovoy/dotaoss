@@ -321,7 +321,6 @@ fn devastator_bkb_basic_dispel_break_mute_and_manta_illusion() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Parasma and Witch Blade share one poison DoT in live Dota 7029 (single attack + 4s DoT total=288), whereas dotaoss stacks both separate DoTs (SOFT damage_taken=511)"]
 fn devastator_and_witch_blade_both_proc_on_same_attack() {
     // Holding BOTH Parasma (7s CD, 0.85*INT DoT, -15% MR) and Witch Blade (9s CD, 0.75*INT DoT):
     // one attack triggers BOTH items' cooldowns independently. Check whether their DoTs stack or
