@@ -1305,7 +1305,6 @@ mod dotaoss_only;
 mod legacy_non_vscript;
 
 #[test]
-#[ignore = "pv3 RED: the draw of a Powershot scales the time of its slow, which live Dota 7029 keeps whole (3 s): 2.4 s after an arrow drawn for half a second live still slows (true), dotaoss does not (false)"]
 fn windrunner_powershot_slows_for_its_whole_time_however_short_the_draw() {
     // KV: `slow_duration` 3; the draw scales the damage and the slow, not its time.
     let (mut s, [wr, sven]) = arena_passive([
@@ -1332,7 +1331,6 @@ fn windrunner_powershot_slows_for_its_whole_time_however_short_the_draw() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the first arrow of Focus Fire leaves without a draw, in live Dota 7029 it draws its 2-tick attack point: at 450 units it lands 11 ticks after cast in dotaoss (74 taken by tick 12 / 400ms) and on tick 13 live (0 at tick 12 / 400ms)"]
 fn windrunner_focusfire_draws_its_first_arrow() {
     let (mut s, [wr, foe]) = duel(
         me().level(18).learn(Ab::FOCUSFIRE, 3),
@@ -1357,8 +1355,6 @@ fn windrunner_focusfire_draws_its_first_arrow() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Focus Fire L25L cooldown reduction fires on lane creep kills too instead of \
-            hero kills alone: CD after creep kill live 28.6s, Rust 12.5s"]
 fn windrunner_focusfire_l25l_does_not_reduce_cooldown_on_creep_kill() {
     // Live Dota 7029: L25L (`special_bonus_unique_windranger_2`, -18s Focus Fire CD on kill)
     // triggers ONLY on hero kills, NOT on lane creep kills.
@@ -1397,8 +1393,6 @@ fn windrunner_focusfire_l25l_does_not_reduce_cooldown_on_creep_kill() {
 }
 
 #[test]
-#[ignore = "pv3 RED: issuing a Stop order during Focus Fire fails to pause auto-attacks: \
-            damage over 1.0s after Stop live 0, Rust 353"]
 fn windrunner_focusfire_pauses_on_stop_order() {
     // Live Dota 7029: issuing a Stop order while Focus Fire is active pauses auto-firing.
     let (mut s, [wr, foe]) = duel(
@@ -1428,8 +1422,98 @@ fn windrunner_focusfire_pauses_on_stop_order() {
 }
 
 #[test]
-#[ignore = "pv3 RED: becoming invisible under Shadow Blade fails to pause Focus Fire \
-            auto-attacks: damage over 1.0s while invisible live 0, Rust 429"]
+fn windrunner_focusfire_pauses_on_hold_and_resumes_on_move() {
+    let (mut s, [wr, foe]) = duel(
+        me().level(18).learn(Ab::FOCUSFIRE, 3),
+        Seat::dire(Hero::PUDGE).east(450).items([Item::HEART; 4]),
+    );
+    s.advance(100.ms());
+
+    s.hero(wr)
+        .cast_on(Ab::FOCUSFIRE, foe)
+        .until_effect(wr, Ef::FOCUSFIRE);
+    s.wait_for_damage_on(wr, foe, 2.s());
+
+    // Hold pauses Focus Fire just like Stop.
+    s.hero(wr).hold();
+    s.advance(0.4.s());
+    let m_hold = s.checkpoint();
+    s.advance(1.0.s());
+    s.observe(wr).has_effect(Ef::FOCUSFIRE).assert_true();
+    s.observe_damage_since(m_hold, foe).assert_eq(0);
+
+    // Issuing a Move order unpauses Focus Fire.
+    let m_resume = s.checkpoint();
+    s.hero(wr).move_to(arena_east(50));
+    s.advance(1.2.s());
+    s.observe(wr).has_effect(Ef::FOCUSFIRE).assert_true();
+    s.observe_damage_since(m_resume, foe)
+        .assert_in(Interval::data("Focus Fire resumes after Move", 100..=2000));
+}
+
+#[test]
+fn windrunner_focusfire_keeps_firing_after_manta_glimpse_and_item_drop() {
+    let (mut s, [wr, foe, disruptor]) = arena_passive([
+        me().level(18)
+            .learn(Ab::FOCUSFIRE, 3)
+            .items(["item_manta", "item_branches"]),
+        Seat::dire(Hero::PUDGE).east(450).items([Item::HEART; 4]),
+        Seat::dire(Hero::DISRUPTOR)
+            .east(550)
+            .level(18)
+            .learn(Ab::GLIMPSE, 4),
+    ]);
+    s.advance(100.ms());
+
+    s.hero(wr)
+        .cast_on(Ab::FOCUSFIRE, foe)
+        .until_effect(wr, Ef::FOCUSFIRE);
+    s.wait_for_damage_on(wr, foe, 2.s());
+
+    // 1. Dropping an item sets UnitOrder::Stand internally, but must NOT pause Focus Fire.
+    s.hero(wr).drop_item("item_branches", ARENA_WEST);
+    s.advance(0.5.s());
+    let m_drop = s.checkpoint();
+    s.advance(1.5.s());
+    s.observe(wr).has_effect(Ef::FOCUSFIRE).assert_true();
+    s.observe_damage_since(m_drop, foe)
+        .assert_in(Interval::data(
+            "Focus Fire keeps firing after dropping an item",
+            100..=3000,
+        ));
+
+    // 2. Disruptor Glimpse sets UnitOrder::Stand on arrival, but must NOT pause Focus Fire.
+    s.hero(wr).move_to(arena_east(120));
+    s.advance(0.6.s());
+    s.hero(disruptor).cast_on(Ab::GLIMPSE, wr).until_cast();
+    s.advance(2.2.s());
+    let m_glimpse = s.checkpoint();
+    s.advance(1.5.s());
+    s.observe(wr).has_effect(Ef::FOCUSFIRE).assert_true();
+    s.observe_damage_since(m_glimpse, foe)
+        .assert_in(Interval::data(
+            "Focus Fire keeps firing after Disruptor Glimpse",
+            100..=3000,
+        ));
+
+    // 3. Manta Style sets UnitOrder::Stand internally, but must NOT pause Focus Fire.
+    s.hero(wr).refresh_hero(true, true);
+    s.hero(wr)
+        .cast_on(Ab::FOCUSFIRE, foe)
+        .until_effect(wr, Ef::FOCUSFIRE);
+    s.hero(wr).use_item("item_manta").until_cast();
+    s.advance(0.7.s());
+    let m_manta = s.checkpoint();
+    s.advance(1.5.s());
+    s.observe(wr).has_effect(Ef::FOCUSFIRE).assert_true();
+    s.observe_damage_since(m_manta, foe)
+        .assert_in(Interval::data(
+            "Focus Fire keeps firing after Manta Style",
+            100..=3000,
+        ));
+}
+
+#[test]
 fn windrunner_focusfire_pauses_while_invisible() {
     // Live Dota 7029: becoming invisible (Shadow Blade) pauses Focus Fire auto-attacks so
     // Windranger remains invisible rather than immediately breaking stealth.

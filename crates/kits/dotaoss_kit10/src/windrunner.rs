@@ -331,7 +331,7 @@ impl World {
                     .move_speed_pct(),
             ) * charge
                 / 100) as i32,
-            slow_ticks: scale(i64::from(ticks(&shot.slow_duration))) as u32,
+            slow_ticks: ticks(&shot.slow_duration),
             execute_pct,
             hits: 0,
             struck: Vec::new(),
@@ -418,11 +418,21 @@ impl World {
             let oldest = self.windrunner.focus_fires.remove(0);
             self.remove_focus_fire_effect(oldest.caster, RemovalReason::Teardown);
         }
+        let bonus_as = self.lv_int(caster, &WINDRUNNER_FOCUSFIRE_V.bonus_attack_speed, lvl);
+        let eff_as = self.stats.get(caster).map_or(100, |st| {
+            (st.attack_speed.to_int() + bonus_as).clamp(20, 700)
+        });
+        let point_ms = self.def.get(caster).map_or(400, |d| d.0.attack_point);
+        let draw_parts =
+            (u64::from(point_ms) * u64::from(rules::TICKS_PER_SECOND) * 100 * TICK_PARTS
+                / (1000 * u64::from(eff_as.unsigned_abs())))
+            .max(TICK_PARTS);
         self.windrunner.focus_fires.push(FocusFireState {
             caster,
             target: uc.target,
             level: lvl as u8,
-            next_attack_at: u64::from(self.tick) * TICK_PARTS,
+            next_attack_at: u64::from(self.tick + 1) * TICK_PARTS + draw_parts,
+            paused: false,
         });
         self.ensure_stats(caster);
         WENT_OFF
@@ -509,6 +519,7 @@ impl World {
                 true
             }
         });
+        let hero_kill = self.is_hero(fallen);
         for (caster, lvl) in ended {
             self.remove_focus_fire_effect(caster, RemovalReason::Teardown);
             let cd_red = self.lv_ticks(
@@ -516,7 +527,8 @@ impl World {
                 &WINDRUNNER_FOCUSFIRE_V.cooldown_reduction_per_kill,
                 lvl,
             );
-            if cd_red > 0
+            if hero_kill
+                && cd_red > 0
                 && let Some(book) = self.abilities.get_mut(caster)
             {
                 for slot in &mut book.slots {
@@ -744,6 +756,7 @@ impl World {
 
     fn can_focus_fire_at(&self, caster: Entity, target: Entity) -> bool {
         self.can_see_of(caster, target)
+            && !self.stats.get(caster).is_some_and(|stats| stats.hides)
             && !self.held(caster)
             && !self.disarmed(caster)
             && !self.hexed(caster)
@@ -778,7 +791,8 @@ impl World {
                 continue;
             }
             let now = u64::from(self.tick) * TICK_PARTS;
-            if now >= ff.next_attack_at
+            if !ff.paused
+                && now >= ff.next_attack_at
                 && self.can_focus_fire_at(ff.caster, ff.target)
                 && let Some(st) = self.stats.get(ff.caster).copied()
             {

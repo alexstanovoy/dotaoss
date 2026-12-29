@@ -367,7 +367,6 @@ fn spirits_scepter_first_creep_touch_lands_within_a_quarter_second() {
 }
 
 #[test]
-#[ignore = "pv3 RED: once a Scepter cast has set all the Spirits off, those that come after touch a creep once too few: in 4.5 s a Manta illusion on their path takes 420 live on Dota 7029 (6 touches of 70, in each of 4 runs), 350 in dotaoss (5)"]
 fn spirits_scepter_touch_an_illusion_six_times_after_going_off() {
     let (mut s, [io, druid]) = TestServer::arena([
         Seat::rad(HeroId::WISP)

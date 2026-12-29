@@ -6,9 +6,10 @@ use dotaoss_core::{ModFlags, ModifierKind, StatDelta, per_tick, rules};
 use dotaoss_proto::{AbilityId, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
 use dotaoss_sim::game::systems::cast_helpers::dist_units;
 use dotaoss_sim::game::systems::wisp::{
-    MAX_SPIRIT_CREEP_TOUCHES, MAX_WISP_RELOCATES, MAX_WISP_SPIRITS, MAX_WISP_TETHERS,
-    RelocateState, SPIRIT_CREEP_TOUCH_COOLDOWN, SpiritOrbit, SpiritParticle, SpiritTouch,
-    TETHER_LATCH_STOP_DIST, TetherLink, point_to_segment_dist_sq, tether_share,
+    MAX_SPIRIT_CREEP_TOUCHES, MAX_TETHER_BEAM_TOUCHES, MAX_WISP_RELOCATES, MAX_WISP_SPIRITS,
+    MAX_WISP_TETHERS, RelocateState, SPIRIT_CREEP_TOUCH_COOLDOWN, SpiritOrbit, SpiritParticle,
+    SpiritTouch, TETHER_LATCH_STOP_DIST, TetherBeamTouch, TetherLink, point_to_segment_dist_sq,
+    tether_share,
 };
 use dotaoss_sim::game::{
     Candidates, CastCx, CastResult, Entity, InstantAttackSpec, Landed, Modifier, ModifierRuntime,
@@ -119,7 +120,7 @@ impl World {
                 .def
                 .get(caster)
                 .map_or(Fixed::ZERO, |def| Fixed::from_int(def.0.move_speed)),
-            last_beam_dmg_tick: 0,
+            beam_touches: Vec::new(),
         });
         if let Some(pool) = self.mana.get_mut(caster) {
             pool.tether_restoration = Some(Fixed::ZERO);
@@ -202,10 +203,10 @@ impl World {
             let wisps = std::mem::take(&mut orbit.wisps);
             self.explode_all_spirits(&orbit, &wisps);
             if passive {
-                orbit.spawn_accum = 0;
-                orbit.pending_spawns = 0;
-                orbit.scepter_passive = true;
-                self.wisp.spirits.push(orbit);
+                let mut fresh = SpiritOrbit::starting(caster, (index + 1) as u8, orbit.radius);
+                fresh.scepter_passive = true;
+                fresh.direction = orbit.direction;
+                self.wisp.spirits.push(fresh);
             }
         } else if passive {
             self.ensure_scepter_spirit_orbit(caster, (index + 1) as u8);
@@ -434,13 +435,17 @@ impl World {
         }
         self.wisp.tether_attacking = true;
         for (caster, lvl_idx) in linked {
-            if !self.alive(caster) || self.wears_illusion(caster) {
+            if !self.alive(caster) || self.wears_illusion(caster) || self.disarmed(caster) {
                 continue;
             }
             let pct = self.lv_int(caster, &WISP_TETHER_V.tether_attack_damage_pct, lvl_idx);
             if pct > 0 {
                 self.perform_instant_attack(InstantAttackSpec {
                     damage_scale_bp: (pct as u16).saturating_mul(100),
+                    projectile_speed: self
+                        .stats
+                        .get(caster)
+                        .and_then(|stats| stats.projectile_speed),
                     ..InstantAttackSpec::with_procs(
                         caster,
                         target,
@@ -464,15 +469,22 @@ impl World {
     }
 
     fn tick_wisp_tethers(&mut self, candidates: &Candidates) {
-        for index in (0..self.wisp.tethers.len()).rev() {
-            let mut link = self.wisp.tethers[index];
+        let mut links = std::mem::take(&mut self.wisp.tethers);
+        let mut broken = Vec::new();
+        let mut kept = Vec::with_capacity(links.len());
+        for mut link in links.drain(..) {
             if self.step_tether_link_motion(&mut link) {
-                self.transfer_tether_restoration(link);
+                self.transfer_tether_restoration(&link);
                 self.apply_tether_beam_collision(&mut link, candidates);
-                self.wisp.tethers[index] = link;
+                kept.push(link);
             } else {
-                self.break_wisp_tether(link.caster);
+                broken.push(link);
             }
+        }
+        self.wisp.tethers = kept;
+        for link in broken {
+            self.wisp.tethers.push(link.clone());
+            self.break_wisp_tether(link.caster);
         }
     }
 
@@ -495,7 +507,7 @@ impl World {
         dist_units(c_pos, a_pos) <= break_r
     }
 
-    fn transfer_tether_restoration(&mut self, link: TetherLink) {
+    fn transfer_tether_restoration(&mut self, link: &TetherLink) {
         let level = usize::from(link.level.saturating_sub(1)).min(3);
         let health = self
             .modifiers
@@ -555,11 +567,8 @@ impl World {
         let rate = self
             .lv_ticks(link.caster, &WISP_TETHER_V.tick_rate, level)
             .max(1);
-        let beat = if self.tick.saturating_sub(link.last_beam_dmg_tick) >= rate {
-            (i64::from(dps) * i64::from(rate) / i64::from(rules::TICKS_PER_SECOND)) as i32
-        } else {
-            0
-        };
+        let beat = (i64::from(dps) * i64::from(rate) / i64::from(rules::TICKS_PER_SECOND)) as i32;
+        let mut touching = Vec::new();
         for enemy in enemies {
             let hull = i64::from(self.hull.get(enemy).map_or(24, |h| h.bound.to_int()).max(1));
             if !self
@@ -568,10 +577,25 @@ impl World {
             {
                 continue;
             }
+            touching.push(enemy);
             self.slow_tether_beam_enemy(link.caster, enemy, slow, slow_ticks);
-            if beat > 0 {
-                link.last_beam_dmg_tick = self.tick;
-                self.magic_hit(link.caster, AbilityId::WISP_TETHER, enemy, beat);
+        }
+        link.beam_touches
+            .retain(|touch| touching.contains(&touch.victim));
+        if beat <= 0 {
+            return;
+        }
+        for enemy in touching {
+            if let Some(touch) = link.beam_touches.iter_mut().find(|t| t.victim == enemy) {
+                if self.tick >= touch.next_tick {
+                    touch.next_tick = self.tick.saturating_add(rate);
+                    self.magic_hit(link.caster, AbilityId::WISP_TETHER, enemy, beat);
+                }
+            } else if link.beam_touches.len() < MAX_TETHER_BEAM_TOUCHES {
+                link.beam_touches.push(TetherBeamTouch {
+                    victim: enemy,
+                    next_tick: self.tick.saturating_add(rate),
+                });
             }
         }
     }
@@ -808,7 +832,7 @@ impl World {
             return true;
         }
         if relocate.phase != 0 {
-            self.wisp_teleport_pair(caster, relocate.origin);
+            self.wisp_teleport_pair(caster, relocate.origin, true);
             return false;
         }
         if self.silenced(caster) || self.rooted(caster) {
@@ -817,7 +841,7 @@ impl World {
         let Some(origin) = self.pos(caster) else {
             return false;
         };
-        if !self.wisp_teleport_pair(caster, relocate.dest) {
+        if !self.wisp_teleport_pair(caster, relocate.dest, false) {
             return false;
         }
         relocate.origin = origin;
@@ -837,9 +861,10 @@ impl World {
         true
     }
 
-    /// Takes Io and whom he is tethered to away. No leash holds either, nor a Duel his ally.
-    fn wisp_teleport_pair(&mut self, caster: Entity, destination: Vec2) -> bool {
-        if self.in_duel(caster) {
+    /// Takes Io and whom he is tethered to away. No leash holds either, nor a Duel his ally,
+    /// and a Duel does not hold Io on the return leg.
+    fn wisp_teleport_pair(&mut self, caster: Entity, destination: Vec2, returning: bool) -> bool {
+        if !returning && self.in_duel(caster) {
             return false;
         }
         use dotaoss_sim::game::systems::teleport::TeleportKind;

@@ -293,7 +293,7 @@ impl World {
             dotaoss_sim::game::Radius::aoe(split_r),
             true,
         ) {
-            if enemy == proj.target {
+            if enemy == proj.target || !self.shows(source_team, enemy) {
                 continue;
             }
             let last_pos = self.pos(enemy).unwrap_or(proj.last_pos);
@@ -509,25 +509,82 @@ impl World {
             .collect();
 
         self.extend_winters_curse(cursed, caster, idx, &allies);
+        let clock = self.winters_curse_clock(cursed);
+        self.clear_stale_curse_taunts(cursed, &allies);
         for ally in allies {
-            let already = self.taunted_by(ally) == Some(cursed);
-            if !already {
-                self.cancel_action(ally);
-                self.order_cast_off(ally);
-            }
-            self.apply_modifier(
-                dotaoss_sim::game::systems::modifiers::ApplyCtx::fixed(ally),
-                Modifier::from_delta(
-                    ModifierKind::stat_mod(EffectId::WINTERS_CURSE_TAUNT, taunt, ModFlags::TAUNTED),
-                    Some(cursed),
-                    Some(Inflictor::Ability(AbilityId::WINTERS_CURSE)),
-                    Some(3),
-                ),
+            self.apply_curse_taunt(ally, cursed, taunt, clock);
+        }
+    }
+
+    fn winters_curse_clock(&self, cursed: Entity) -> (u32, u32) {
+        self.modifiers
+            .get(cursed)
+            .and_then(|mods| {
+                mods.active()
+                    .find(|h| h.kind.effect_id() == EffectId::WINTERS_CURSE_AURA)
+                    .map(|h| {
+                        let raw_left = h.ticks_left.unwrap_or(1).max(1);
+                        let total = h.ticks_total.unwrap_or(raw_left).max(raw_left);
+                        let left = raw_left.max(3).min(total);
+                        (left, total)
+                    })
+            })
+            .unwrap_or((1, 1))
+    }
+
+    fn apply_curse_taunt(
+        &mut self,
+        ally: Entity,
+        cursed: Entity,
+        taunt: dotaoss_core::StatDelta,
+        (left, total): (u32, u32),
+    ) {
+        if self.taunted_by(ally) != Some(cursed) {
+            self.cancel_action(ally);
+            self.order_cast_off(ally);
+        }
+        self.apply_modifier(
+            dotaoss_sim::game::systems::modifiers::ApplyCtx::fixed(ally),
+            Modifier::from_delta(
+                ModifierKind::stat_mod(EffectId::WINTERS_CURSE_TAUNT, taunt, ModFlags::TAUNTED),
+                Some(cursed),
+                Some(Inflictor::Ability(AbilityId::WINTERS_CURSE)),
+                Some(left),
+            ),
+        );
+        self.modifiers.edit_matching(
+            ally,
+            |h| h.kind.effect_id() == EffectId::WINTERS_CURSE_TAUNT && h.source == Some(cursed),
+            |h, _| {
+                h.ticks_total = dotaoss_sim::game::OptTicks::some(total);
+            },
+        );
+        if self.target_of(ally) != Some(cursed) {
+            self.set_target(ally, cursed);
+        }
+        self.ensure_stats(ally);
+    }
+
+    fn clear_stale_curse_taunts(&mut self, cursed: Entity, keep: &[Entity]) {
+        let stale: Vec<Entity> = self
+            .entities
+            .iter()
+            .filter(|&u| {
+                !keep.contains(&u)
+                    && self.modifiers.get(u).is_some_and(|m| {
+                        m.active().any(|h| {
+                            h.kind.effect_id() == EffectId::WINTERS_CURSE_TAUNT
+                                && h.source == Some(cursed)
+                        })
+                    })
+            })
+            .collect();
+        for unit in stale {
+            self.remove_stat_modifiers_where(
+                unit,
+                dotaoss_sim::game::RemovalReason::Expired,
+                |h| h.kind.effect_id() == EffectId::WINTERS_CURSE_TAUNT && h.source == Some(cursed),
             );
-            if self.target_of(ally) != Some(cursed) {
-                self.set_target(ally, cursed);
-            }
-            self.ensure_stats(ally);
         }
     }
 

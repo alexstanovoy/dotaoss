@@ -28,9 +28,8 @@ fn cold_embrace_told_reach_grows_with_its_rank() {
 
 /// Live Dota 7.42a (`GetDuration()`): `modifier_winter_wyvern_winters_curse` on a taunted enemy
 /// ally reports the full curse duration (3.5s with 1 nearby enemy hero), matching the primary's
-/// aura duration; dotaoss lays a 3-tick (0.1s) refreshed aura modifier.
+/// aura duration.
 #[test]
-#[ignore = "pv3 RED: Winter's Curse taunt tells a 0.1s (3-tick) duration instead of the full 3.5s curse duration (live: 3500ms; dotaoss: 100ms)"]
 fn winters_curse_taunt_tells_the_full_curse_duration() {
     use dotaoss_proto::EffectId as Ef;
 

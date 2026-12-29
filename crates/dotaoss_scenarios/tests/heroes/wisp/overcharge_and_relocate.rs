@@ -476,7 +476,6 @@ fn relocate_rooted_cast_brief_silence_death_cancel_and_manta_banish() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Relocate return is canceled when Io is in Legion Commander Duel (live Dota 7029 act pos_dist=373.28 from origin, dotaoss SOFT 2000 stuck at dest)"]
 fn wisp_relocate_return_teleports_io_back_during_legion_commander_duel() {
     let (mut s, [io, lc]) = TestServer::arena([
         Seat::rad(HeroId::WISP)

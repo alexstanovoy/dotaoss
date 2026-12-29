@@ -77,6 +77,9 @@ pub struct FocusFireState {
     /// When she shoots next, in [`TICK_PARTS`]: her attacks fall between ticks, and what one is
     /// late by the next is not.
     pub next_attack_at: u64,
+    /// Paused strictly by an explicit player Stop or Hold order, and cleared by any subsequent
+    /// non-Stop/Hold player order or a fresh Focus Fire cast.
+    pub paused: bool,
 }
 
 /// Match-scoped Windranger runtime state; contributes zero bytes to `StateHash` when empty.
@@ -119,6 +122,14 @@ pub fn in_shackle_cone(
 }
 
 impl World {
+    pub fn set_focus_fire_paused(&mut self, caster: Entity, paused: bool) {
+        for ff in &mut self.windrunner.focus_fires {
+            if ff.caster == caster {
+                ff.paused = paused;
+            }
+        }
+    }
+
     pub fn focus_fire_replaces_swing(&self, caster: Entity, target: Entity) -> bool {
         self.windrunner
             .focus_fires

@@ -604,7 +604,6 @@ fn arctic_burn_lowers_attack_point_to_point_one_seconds() {
 
 /// Splinter Blast does not shatter secondary projectiles onto invisible enemies without True Sight.
 #[test]
-#[ignore = "pv3 RED: Splinter Blast shatters onto invisible secondary enemies without True Sight (live: 0 dmg, slow=false; dotaoss: 229 dmg, slow=true)"]
 fn splinter_blast_does_not_shatter_onto_invisible_secondary_enemies() {
     let (mut s, [hero, primary, sec_vis, sec_invis]) = TestServer::arena([
         ww().level(7).learn(Ab::SPLINTER_BLAST, 4),

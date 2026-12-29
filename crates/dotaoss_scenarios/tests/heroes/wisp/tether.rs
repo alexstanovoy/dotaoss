@@ -351,7 +351,6 @@ fn tether_l25r_ally_attack_triggers_io_50pct_instant_attack() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the beam of Tether burns by a beat of its own, in live Dota 7029 by one that starts as it touches: 0.3 s after Pudge steps into it live has dealt 0, dotaoss 48"]
 fn tether_beam_burns_half_a_second_after_it_touches() {
     // Shard: 60 Magical every half a second on whom the beam touches.
     let (mut s, [io, sven, pudge]) = TestServer::arena([
@@ -389,7 +388,61 @@ fn tether_beam_burns_half_a_second_after_it_touches() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Io L25R Tether attack fires even while Io is Disarmed by Heaven's Halberd (live Dota 7029 act damage_taken=47 ally-only, dotaoss SOFT 223)"]
+fn tether_beam_burn_timer_restarts_after_enemy_leaves_and_reenters() {
+    let (mut s, [io, sven, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::WISP)
+            .level(15)
+            .learn(Ab::WISP_TETHER, 4)
+            .shard(),
+        Seat::rad(HeroId::SVEN).east(240),
+        Seat::dire(HeroId::PUDGE)
+            .east(1200)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(io).cast_on(Ab::WISP_TETHER, sven);
+    s.advance(150.ms());
+
+    // First touch starts the 0.5s burn timer; leave the beam before it fires.
+    let first = s.checkpoint();
+    s.hero(pudge).at(arena_east(120)).hold();
+    s.advance(300.ms());
+    s.observe(pudge)
+        .has_effect(Ef::WISP_TETHER_SLOW)
+        .assert_true();
+    s.observe_damage_since(first, pudge)
+        .by_ability(Ab::WISP_TETHER)
+        .assert_eq(0);
+
+    // Stay off the beam past when the original 0.5s timer would have expired.
+    s.hero(pudge).at(arena_east(1200)).hold();
+    s.advance(400.ms());
+    s.observe_damage_since(first, pudge)
+        .by_ability(Ab::WISP_TETHER)
+        .assert_eq(0);
+
+    // Re-enter the beam: burn timer must restart from 0.5s rather than firing immediately.
+    let reentered = s.checkpoint();
+    s.hero(pudge).at(arena_east(120)).hold();
+    s.advance(300.ms());
+    s.observe(pudge)
+        .has_effect(Ef::WISP_TETHER_SLOW)
+        .assert_true();
+    s.observe_damage_since(reentered, pudge)
+        .by_ability(Ab::WISP_TETHER)
+        .assert_eq(0);
+
+    // Control: once the fresh 0.5s timer elapses, one beat of 48 lands.
+    s.advance(300.ms());
+    s.observe_damage_since(reentered, pudge)
+        .by_ability(Ab::WISP_TETHER)
+        .assert_eq(48);
+}
+
+#[test]
 fn wisp_l25r_tether_attack_does_not_fire_while_io_is_disarmed() {
     let (mut s, [io, ally, lion]) = TestServer::arena([
         Seat::rad(HeroId::WISP)
@@ -442,7 +495,6 @@ fn wisp_l25r_tether_attack_does_not_fire_while_io_is_disarmed() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Io L25R Tether attack hits instantaneously instead of launching a 1200 u/s projectile (0.30s from 820u: live Dota 7029 act damage_taken=57, dotaoss SOFT 274)"]
 fn wisp_l25r_tether_attack_travels_as_ranged_projectile_not_instant() {
     let (mut s, [io, ally, lion]) = TestServer::arena([
         Seat::rad(HeroId::WISP)

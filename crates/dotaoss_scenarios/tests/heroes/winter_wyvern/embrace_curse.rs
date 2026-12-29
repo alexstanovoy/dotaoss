@@ -513,3 +513,64 @@ fn cold_embrace_shard_damage_buff_is_undispellable() {
         121..=126,
     ));
 }
+
+#[test]
+fn winters_curse_taunt_ends_early_when_ally_leaves_radius_or_cursed_dies() {
+    let (mut s, [hero, primary, taunted]) = TestServer::arena([
+        ww().level(18)
+            .learn(Ab::WINTERS_CURSE, 3)
+            .items(["item_dagon_5", "item_energy_booster"]),
+        lina_at(450).item("item_vitality_booster"),
+        Seat::dire(HeroId::SVEN).at(arena_offset(570, 0)),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // 1. Moving the taunted ally out of the 525u curse radius ends its taunt early while the
+    //    primary curse aura continues running.
+    s.hero(hero)
+        .cast_on(Ab::WINTERS_CURSE, primary)
+        .until_cast();
+    s.advance(200.ms());
+    s.observe(primary)
+        .has_effect(Ef::WINTERS_CURSE_AURA)
+        .assert_true();
+    s.observe(taunted)
+        .has_effect(Ef::WINTERS_CURSE_TAUNT)
+        .assert_true();
+
+    s.hero(taunted).at(arena_east(1200));
+    s.advance(200.ms());
+    s.observe(primary)
+        .has_effect(Ef::WINTERS_CURSE_AURA)
+        .assert_true();
+    s.observe(taunted)
+        .has_effect(Ef::WINTERS_CURSE_TAUNT)
+        .assert_false();
+
+    // 2. Killing the cursed primary mid-curse ends the taunt immediately on a taunted ally.
+    s.advance(4.0.s());
+    s.hero(hero).refresh_hero(true, true);
+    s.hero(primary).at(arena_east(450)).set_pools(100, 100);
+    s.hero(taunted).at(arena_east(570));
+    s.advance(100.ms());
+
+    s.hero(hero)
+        .cast_on(Ab::WINTERS_CURSE, primary)
+        .until_cast();
+    s.advance(200.ms());
+    s.observe(taunted)
+        .has_effect(Ef::WINTERS_CURSE_TAUNT)
+        .assert_true();
+
+    s.set_hp(primary, 100);
+    s.hero(hero)
+        .use_item_on("item_dagon_5", primary)
+        .until_cast();
+    s.advance(200.ms());
+    s.observe(primary).alive.assert_false();
+    s.observe(taunted)
+        .has_effect(Ef::WINTERS_CURSE_TAUNT)
+        .assert_false();
+}

@@ -223,6 +223,7 @@ impl World {
                 return;
             }
             if self.is_repeating_manual_orb(unit, slot, target) {
+                self.set_focus_fire_paused(unit, false);
                 self.order_cast(unit, pending);
                 return;
             }
@@ -252,6 +253,7 @@ impl World {
             self.wait_in_turn(seat, giver, unit, order, seq);
             return;
         }
+        self.set_focus_fire_paused(unit, order.halts());
         // Learning, talents, the bag, the shop, and immediate casts interrupt
         // nothing the body is doing.
         if let Some(cast) = self.immediate_cast(unit, &order) {

@@ -17,6 +17,7 @@ pub const MAX_WISP_RELOCATES: usize = dotaoss_proto::game_limits::MAX_RELOCATE_W
 pub const TETHER_LATCH_STOP_DIST: i32 = 300;
 pub const SPIRIT_CREEP_TOUCH_COOLDOWN: u32 = 15;
 pub const MAX_SPIRIT_CREEP_TOUCHES: usize = 64;
+pub const MAX_TETHER_BEAM_TOUCHES: usize = MAX_SPIRIT_CREEP_TOUCHES;
 
 pub fn point_to_segment_dist_sq(p: Vec2, a: Vec2, b: Vec2) -> i64 {
     let (ax, ay) = (i64::from(a.x.to_int()), i64::from(a.y.to_int()));
@@ -40,15 +41,22 @@ pub fn point_to_segment_dist_sq(p: Vec2, a: Vec2, b: Vec2) -> i64 {
     (cross * cross) / ab_sq
 }
 
-/// Active Tether link between `caster` (Io) and `ally`.
+/// Per-target Shard Tether beam burn cadence tracker.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct TetherBeamTouch {
+    pub victim: Entity,
+    pub next_tick: u32,
+}
+
+/// Active Tether link between `caster` (Io) and `ally`.
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct TetherLink {
     pub caster: Entity,
     pub ally: Entity,
     pub level: u8,
     pub latching: bool,
     pub base_speed: Fixed,
-    pub last_beam_dmg_tick: u32,
+    pub beam_touches: Vec<TetherBeamTouch>,
 }
 
 /// Single orbiting Spirit particle.
