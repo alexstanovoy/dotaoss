@@ -545,7 +545,6 @@ fn cast_toggle_auto_on_passive_or_targeted_item_is_ignored() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: ManaCosts::settle caches payer.rate only while alive, keeping stale Arcane Rune -30% mana discount on PlayerView::kit after death"]
 fn dead_hero_kit_does_not_keep_stale_pre_death_arcane_rune_mana_rate() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
     demo.give_rad_ability(50, "lina_dragon_slave", 1);

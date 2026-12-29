@@ -12,19 +12,14 @@ use dotaoss_core::{
     upgrade_option,
 };
 use dotaoss_proto::{
-    AbilityId, AbilityView, EffectId, HeroId, HeroUpgrades, ItemId, ItemView, PlayerView, SlotId,
-    Talents, UnitView, WorldView,
+    AbilityId, AbilityView, EffectId, EntityId, HeroId, HeroUpgrades, ItemId, ItemView,
+    NeutralEquipmentView, PlayerView, SlotId, Talents, UnitView, WorldView,
 };
 use rustc_hash::FxHashMap;
 use std::sync::LazyLock;
 
 /// Abilities whose cost stands under another name than the usual, and where.
-const COSTS_ELSEWHERE: [(AbilityId, AbilityId, &str); 6] = [
-    (
-        AbilityId::TIME_LAPSE_ALLY,
-        AbilityId::TIME_LAPSE,
-        "AbilityManaCost",
-    ),
+const COSTS_ELSEWHERE: [(AbilityId, AbilityId, &str); 5] = [
     (AbilityId::OVERLOAD, AbilityId::OVERLOAD, "shard_manacost"),
     (
         AbilityId::GRAVEKEEPERS_CLOAK,
@@ -48,15 +43,6 @@ const COSTS_ELSEWHERE: [(AbilityId, AbilityId, &str); 6] = [
     ),
 ];
 
-/// All that can make a passive castable.
-const EVERY_UPGRADE: HeroUpgrades = HeroUpgrades {
-    shard: true,
-    scepter_blessing: true,
-    moon_shard: true,
-    scepter_option: 0,
-    shard_option: 0,
-};
-
 /// What a Croak of Genius takes off a cost, in basis points.
 const CROAK_CUT_BP: i32 = dotaoss_core::heroes::largo::data::LARGO_CROAK_OF_GENIUS_V
     .mana_cost_reduction
@@ -73,11 +59,37 @@ static COST_ROWS: LazyLock<Vec<Option<&'static AbilityValue>>> = LazyLock::new(|
             let elsewhere = COSTS_ELSEWHERE.iter().find(|(id, ..)| *id == ability);
             match elsewhere {
                 Some(&(_, owner, key)) => row(owner, key),
-                None => row(ability, "AbilityManaCost"),
+                None => row(ability, "AbilityManaCost").or_else(|| row(ability, "AbilityManacost")),
             }
         })
         .collect()
 });
+
+/// Extra per-tick Source 2 facts that `WorldView` alone does not carry.
+#[derive(Default)]
+pub(super) struct TickManaContext {
+    /// Whether `stolen` comes from authoritative Source 2 `m_bIsStolen` flags.
+    pub(super) has_source_stolen: bool,
+    /// Stolen abilities per unit (`m_bIsStolen == true`).
+    pub(super) stolen: FxHashMap<EntityId, Vec<AbilityId>>,
+    /// Neutral artifact Dormant Curio potency per standing unit (when != 100).
+    pub(super) neutral_potency: FxHashMap<EntityId, i32>,
+    /// Current mana cost rate in basis points for dead heroes (excluding dispelled buffs).
+    pub(super) dead_rates: FxHashMap<SlotId, i32>,
+    /// Neutral artifact Dormant Curio potency per dead hero seat (when != 100).
+    pub(super) dead_neutral_potency: FxHashMap<SlotId, i32>,
+}
+
+impl TickManaContext {
+    fn stolen_for(&self, unit_id: EntityId) -> Option<&[AbilityId]> {
+        self.has_source_stolen
+            .then(|| self.stolen.get(&unit_id).map_or(&[][..], Vec::as_slice))
+    }
+
+    fn potency_for(&self, unit_id: EntityId) -> i32 {
+        self.neutral_potency.get(&unit_id).copied().unwrap_or(100)
+    }
+}
 
 /// What of a hero bears on the costs of its spells.
 struct Payer {
@@ -89,6 +101,8 @@ struct Payer {
     /// What Rubick had stolen before he learned to cast stolen spells for less: those he pays in
     /// full until he loses them.
     dear: Vec<AbilityId>,
+    /// Abilities currently marked stolen on Rubick when he last stood.
+    stolen: Vec<AbilityId>,
 }
 
 impl Default for Payer {
@@ -99,48 +113,68 @@ impl Default for Payer {
             upgrades: HeroUpgrades::default(),
             rate: NOMINAL_BP,
             dear: Vec::new(),
+            stolen: Vec::new(),
         }
     }
 }
 
 impl Payer {
-    fn holds(&self, key: &str) -> bool {
+    fn effective_upgrades(&self, unit: Option<&UnitView>) -> HeroUpgrades {
+        let Some(unit) = unit else {
+            return self.upgrades;
+        };
+        HeroUpgrades {
+            scepter_blessing: self.upgrades.scepter_blessing || unit.upgrades.scepter,
+            shard: self.upgrades.shard || unit.upgrades.shard,
+            ..self.upgrades
+        }
+    }
+
+    fn holds(&self, key: &str, upgrades: HeroUpgrades) -> bool {
         let chose = |option: u8, chosen: u8| option == 0 || option == chosen;
         if let Some(option) = upgrade_option(key, SCEPTER_BONUS) {
-            return self.upgrades.scepter_blessing && chose(option, self.upgrades.scepter_option);
+            return upgrades.scepter_blessing && chose(option, upgrades.scepter_option);
         }
         if let Some(option) = upgrade_option(key, SHARD_BONUS) {
-            return self.upgrades.shard && chose(option, self.upgrades.shard_option);
+            return upgrades.shard && chose(option, upgrades.shard_option);
         }
         self.hero
             .is_some_and(|hero| has_talent_key_of(hero, self.talents, key))
     }
 
     /// The number an ability has under `key` at a rank, in thousandths. Zero when it has none.
-    fn thousandths(&self, ability: AbilityId, key: &str, rank: u8) -> i64 {
+    fn thousandths(&self, ability: AbilityId, key: &str, rank: u8, upgrades: HeroUpgrades) -> i64 {
         let row = ability_def(ability).and_then(|def| ability_data(def.key)?.find(key));
         row.map_or(0, |value| {
             let rank = usize::from(rank.saturating_sub(1));
-            i64::from(value.talented(rank, |key| self.holds(key)).0)
+            i64::from(value.talented(rank, |key| self.holds(key, upgrades)).0)
         })
     }
 
     /// What a stolen spell costs Rubick less, in thousandths of a percent.
-    fn stolen_discount(&self) -> i64 {
-        self.thousandths(AbilityId::SPELL_STEAL, "stolen_mana_reduction", 1)
+    fn stolen_discount(&self, upgrades: HeroUpgrades) -> i64 {
+        self.thousandths(AbilityId::SPELL_STEAL, "stolen_mana_reduction", 1, upgrades)
     }
 
-    fn stands(&mut self, unit: &UnitView) {
-        self.rate = rate_of(unit);
+    fn stands(&mut self, unit: &UnitView, ctx: &TickManaContext) {
+        let upgrades = self.effective_upgrades(Some(unit));
+        self.rate = rate_of(unit, upgrades, ctx.potency_for(unit.id));
         if self.hero != Some(HeroId::RUBICK) {
             return;
         }
-        let learned = self.stolen_discount() > 0;
+        let learned = self.stolen_discount(upgrades) > 0;
+        let stolen_set = ctx.stolen_for(unit.id);
         let held = unit.abilities.iter().chain(unit.hidden_abilities());
-        let stolen = held.map(|held| held.id).filter(|&held| is_stolen(held));
+        let stolen: Vec<AbilityId> = held
+            .map(|held| held.id)
+            .filter(|&held| is_stolen_on(held, stolen_set))
+            .collect();
         self.dear = stolen
+            .iter()
+            .copied()
             .filter(|spell| !learned || self.dear.contains(spell))
             .collect();
+        self.stolen = stolen;
     }
 }
 
@@ -156,7 +190,12 @@ impl ManaCosts {
         self.payers.is_empty()
     }
 
+    #[cfg(test)]
     pub(super) fn settle(&mut self, view: &mut WorldView) {
+        self.settle_in_tick(view, &TickManaContext::default());
+    }
+
+    pub(super) fn settle_in_tick(&mut self, view: &mut WorldView, ctx: &TickManaContext) {
         for player in &view.players {
             let payer = self.payers.entry(player.slot).or_default();
             let talents = view.talents.iter().find(|held| held.slot == player.slot);
@@ -167,41 +206,97 @@ impl ManaCosts {
         let nobody = Payer::default();
         for unit in &mut view.units {
             if unit.hero.is_none() {
-                settle_unit(unit, &nobody);
+                settle_unit(unit, &nobody, ctx);
                 continue;
             }
             let seat = seat_of(&view.players, unit);
             let payer = seat.and_then(|seat| self.payers.get_mut(&seat.slot));
             if let Some(payer) = payer {
                 if seat.is_some_and(|seat| seat.unit == Some(unit.id)) {
-                    payer.stands(unit);
+                    payer.stands(unit, ctx);
                 }
-                settle_unit(unit, payer);
+                settle_unit(unit, payer, ctx);
             } else {
-                settle_unit(unit, &nobody);
+                settle_unit(unit, &nobody, ctx);
             }
         }
         for player in &mut view.players {
-            let payer = self.payers.get(&player.slot).unwrap_or(&nobody);
+            let player_slot = player.slot;
+            let payer = self.payers.get(&player_slot).unwrap_or(&nobody);
+            let dead_rate = ctx.dead_rates.get(&player_slot).copied();
+            let dead_potency = ctx
+                .dead_neutral_potency
+                .get(&player_slot)
+                .copied()
+                .unwrap_or(100);
+            let (dead_upgrades, effective_rate) = if let Some(kit) = player.kit() {
+                let has_scepter_item = kit
+                    .items
+                    .iter()
+                    .take(dotaoss_proto::limits::INVENTORY_SLOTS)
+                    .flatten()
+                    .any(|item| {
+                        item.id == dotaoss_core::SCEPTER_ITEM && item.mute_left().is_zero()
+                    });
+                let upgrades = HeroUpgrades {
+                    scepter_blessing: payer.upgrades.scepter_blessing || has_scepter_item,
+                    ..payer.upgrades
+                };
+                let rate = match dead_rate {
+                    Some(base_rate) => cut_rate(
+                        base_rate,
+                        harmonizer_cut_of(
+                            kit.neutral,
+                            &kit.abilities,
+                            false,
+                            upgrades,
+                            dead_potency,
+                        ),
+                    ),
+                    None => payer.rate,
+                };
+                (upgrades, rate)
+            } else {
+                (payer.upgrades, dead_rate.unwrap_or(payer.rate))
+            };
             if let Some(stash) = player.stash_mut() {
                 for item in stash.iter_mut().flatten() {
-                    settle_item(item, payer.rate);
+                    settle_item(item, effective_rate);
                 }
             }
             if let Some(bag) = player.courier_bag_mut() {
                 for item in bag.iter_mut().flatten() {
-                    settle_item(item, payer.rate);
+                    settle_item(item, effective_rate);
                 }
             }
             if let Some(kit) = player.kit_mut() {
+                let upgrades = dead_upgrades;
+                let rate = effective_rate;
                 let mana = (0, kit.max_mana);
+                let time_lapse_level = carried_time_lapse_level(kit.abilities.iter());
+                let stolen_set = ctx.has_source_stolen.then_some(payer.stolen.as_slice());
                 for ability in &mut kit.abilities {
-                    settle_ability(ability, payer, payer.rate, 0, mana);
+                    settle_ability(
+                        ability,
+                        payer,
+                        upgrades,
+                        rate,
+                        0,
+                        mana,
+                        time_lapse_level,
+                        stolen_set,
+                    );
                 }
                 let items = kit.items.iter_mut().flatten();
                 items
                     .chain(&mut kit.town_portal)
-                    .for_each(|item| settle_item(item, payer.rate));
+                    .for_each(|item| settle_item(item, rate));
+                if let Some(neutral) = &mut kit.neutral
+                    && let Some(artifact) = neutral.artifact
+                    && let Some(cost) = neutral.mana_cost()
+                {
+                    neutral.set_mana_cost(Some(item_cost(artifact, cost, rate)));
+                }
             }
         }
     }
@@ -230,19 +325,49 @@ fn may_pay(unit: &UnitView) -> bool {
             .is_some_and(|neutral| neutral.mana_cost().is_some())
 }
 
-fn settle_unit(unit: &mut UnitView, payer: &Payer) {
+fn carried_time_lapse_level<'a>(abilities: impl Iterator<Item = &'a AbilityView>) -> u8 {
+    abilities
+        .filter(|ability| ability.id == AbilityId::TIME_LAPSE)
+        .filter_map(|ability| ability.level)
+        .max()
+        .unwrap_or(0)
+}
+
+fn settle_unit(unit: &mut UnitView, payer: &Payer, ctx: &TickManaContext) {
     if !may_pay(unit) {
         return;
     }
-    let rate = rate_of(unit);
+    let upgrades = payer.effective_upgrades(Some(unit));
+    let rate = rate_of(unit, upgrades, ctx.potency_for(unit.id));
     let songs = effect_stacks(unit, EffectId::LARGO_GROOVIN);
     let mana = (unit.mana, unit.max_mana);
+    let time_lapse_level =
+        carried_time_lapse_level(unit.abilities.iter().chain(unit.hidden_abilities()));
+    let stolen_set = ctx.stolen_for(unit.id);
     for ability in &mut unit.abilities {
-        settle_ability(ability, payer, rate, songs, mana);
+        settle_ability(
+            ability,
+            payer,
+            upgrades,
+            rate,
+            songs,
+            mana,
+            time_lapse_level,
+            stolen_set,
+        );
     }
     if let Some(hidden) = unit.hidden_abilities_mut() {
         for ability in hidden {
-            settle_ability(ability, payer, rate, songs, mana);
+            settle_ability(
+                ability,
+                payer,
+                upgrades,
+                rate,
+                songs,
+                mana,
+                time_lapse_level,
+                stolen_set,
+            );
         }
     }
     let items = unit.items.iter_mut().flatten();
@@ -267,9 +392,18 @@ fn effect_stacks(unit: &UnitView, effect: EffectId) -> i32 {
 
 /// What a unit pays of a cost, in basis points: its own rate, and what is counted at the cast
 /// alone: a Harmonizer it wears and a Croak of Genius it is under.
-fn rate_of(unit: &UnitView) -> i32 {
+fn rate_of(unit: &UnitView, upgrades: HeroUpgrades, potency: i32) -> i32 {
     let mut rate = unit.cast_rates().map_or(NOMINAL_BP, |(_, mana)| mana);
-    rate = cut_rate(rate, harmonizer_cut(unit));
+    rate = cut_rate(
+        rate,
+        harmonizer_cut_of(
+            unit.neutral,
+            &unit.abilities,
+            unit.is_illusion,
+            upgrades,
+            potency,
+        ),
+    );
     if unit
         .effects
         .iter()
@@ -280,28 +414,66 @@ fn rate_of(unit: &UnitView) -> i32 {
     rate
 }
 
+fn harmonizer_ability_cools(ability: AbilityId, level: u8, upgrades: HeroUpgrades) -> bool {
+    if ability == AbilityId::ARCTIC_BURN && upgrades.scepter_blessing {
+        return false;
+    }
+    if ability == AbilityId::BRISTLEBACK && !upgrades.scepter_blessing {
+        return false;
+    }
+    if matches!(
+        ability,
+        AbilityId::OVERLOAD | AbilityId::DISPERSION | AbilityId::GRAVEKEEPERS_CLOAK
+    ) && !upgrades.shard
+    {
+        return false;
+    }
+    let cd_ticks = ability_def(ability)
+        .and_then(|def| ability_data(def.key))
+        .and_then(|data| data.find("AbilityCooldown"))
+        .map(|value| {
+            let idx = usize::from(level.max(1) - 1);
+            let dec = value.talented(idx, |key| {
+                (key == SCEPTER_BONUS && upgrades.scepter_blessing)
+                    || (key == SHARD_BONUS && upgrades.shard)
+            });
+            if dec.0 > 0 { dec.secs().ticks() } else { 0 }
+        })
+        .unwrap_or_else(|| ability_cooldown(ability, level));
+    cd_ticks > 0 || ability_charge_spec(ability).is_some()
+}
+
 /// What a Harmonizer takes off a cost, in basis points: a share for each spell that is ready.
-fn harmonizer_cut(unit: &UnitView) -> i32 {
-    let worn = unit
-        .neutral
+fn harmonizer_cut_of(
+    neutral: Option<NeutralEquipmentView>,
+    abilities: &[AbilityView],
+    is_illusion: bool,
+    upgrades: HeroUpgrades,
+    potency: i32,
+) -> i32 {
+    let worn = neutral
         .and_then(|neutral| neutral.artifact)
         .and_then(item_def)
         .filter(|item| item.key == "item_harmonizer")
-        .filter(|item| !unit.is_illusion || item.works_on_illusions);
+        .filter(|item| !is_illusion || item.works_on_illusions);
     let Some(harmonizer) = worn else {
         return 0;
     };
-    let ready = unit.abilities.iter().filter(|ability| {
+    let ready = abilities.iter().filter(|ability| {
         let level = ability.level.unwrap_or(0);
         let active = ability_def(ability.id).is_some_and(|def| !def.passive);
-        let cools =
-            ability_cooldown(ability.id, level) > 0 || ability_charge_spec(ability.id).is_some();
+        let cools = harmonizer_ability_cools(ability.id, level, upgrades);
         let cooling =
             ability.cooldown_left().count() > 0 || ability.charge_restore_left().count() > 0;
         level > 0 && active && cools && !cooling
     });
     let ready = i32::try_from(ready.count()).unwrap_or(0);
-    (harmonizer.value_int("manacost_reduction") * 100 * ready).min(NOMINAL_BP)
+    let per_ready = harmonizer.curio_value(
+        "manacost_reduction",
+        harmonizer.value_int("manacost_reduction") * 100,
+        if is_illusion { 100 } else { potency },
+    );
+    (per_ready * ready).clamp(0, NOMINAL_BP)
 }
 
 fn settle_item(item: &mut ItemView, rate: i32) {
@@ -315,41 +487,90 @@ fn item_cost(item: ItemId, told: i32, rate: i32) -> i32 {
     }
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "passing per-unit ability settlement context directly without an intermediate wrapper struct"
+)]
 fn settle_ability(
     ability: &mut AbilityView,
     payer: &Payer,
+    upgrades: HeroUpgrades,
     rate: i32,
     songs: i32,
     mana: (i32, i32),
+    time_lapse_level: u8,
+    stolen_set: Option<&[AbilityId]>,
 ) {
     let (Some(told), Some(level)) = (ability.mana_cost(), ability.level) else {
         return;
     };
+    if ability.id == AbilityId::SUMMON_FAMILIARS && ability.on {
+        ability.set_mana_cost(Some(0));
+        return;
+    }
+    if ability.on
+        && (ability_def(ability.id).is_some_and(dotaoss_core::AbilityDef::toggle)
+            || (ability.id == AbilityId::ARCTIC_BURN && upgrades.scepter_blessing))
+    {
+        ability.set_mana_cost(Some(0));
+        return;
+    }
     // Dota prices nothing before it is learned, where the live server tells what its first level
     // costs. One that is off, or paid for in health, costs nothing whatever its table says.
-    let unpriced = level == 0 && !ability_passive(ability.id, EVERY_UPGRADE);
+    let unpriced = level == 0 && !ability_passive(ability.id, upgrades);
     if told <= 0 && !unpriced {
         return;
     }
-    if let Some(cost) = own_cost(ability.id, level, payer, songs, mana) {
+    if let Some(cost) = own_cost(
+        ability.id,
+        level,
+        payer,
+        upgrades,
+        songs,
+        mana,
+        time_lapse_level,
+        stolen_set,
+    ) {
         ability.set_mana_cost(Some(cost_after(cost, rate)));
     }
 }
 
 /// What an ability costs before any rate, when its table tells.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "passing per-unit ability pricing context directly without an intermediate wrapper struct"
+)]
 fn own_cost(
     ability: AbilityId,
     level: u8,
     payer: &Payer,
+    upgrades: HeroUpgrades,
     songs: i32,
     mana: (i32, i32),
+    time_lapse_level: u8,
+    stolen_set: Option<&[AbilityId]>,
 ) -> Option<i32> {
+    let (ability, level) = if ability == AbilityId::TIME_LAPSE_ALLY {
+        (AbilityId::TIME_LAPSE, time_lapse_level.max(level))
+    } else {
+        (ability, level)
+    };
+    if ability == AbilityId::BRISTLEBACK && !upgrades.scepter_blessing {
+        return Some(0);
+    }
+    if matches!(
+        ability,
+        AbilityId::OVERLOAD | AbilityId::DISPERSION | AbilityId::GRAVEKEEPERS_CLOAK
+    ) && !upgrades.shard
+    {
+        return Some(0);
+    }
     let share_of = |amount: i32, key: &str| {
-        let share = i64::from(amount) * payer.thousandths(ability, key, level);
+        let share = i64::from(amount) * payer.thousandths(ability, key, level, upgrades);
         i32::try_from(share / 100_000).unwrap_or(i32::MAX)
     };
     if ability == AbilityId::BALL_LIGHTNING {
-        let base = payer.thousandths(ability, "ball_lightning_initial_mana_base", level);
+        let base = payer.thousandths(ability, "ball_lightning_initial_mana_base", level, upgrades);
         let share = share_of(mana.1, "ball_lightning_initial_mana_percentage");
         return Some(i32::try_from(base / 1000).ok()? + share);
     }
@@ -357,33 +578,39 @@ fn own_cost(
         return Some(share_of(mana.0, "scepter_mana"));
     }
     let def = ability_def(ability)?;
+    if mana.1 <= 0 && def.free_without_mana {
+        return Some(0);
+    }
     let level = level.min(def.max_level);
     let row = COST_ROWS.get(usize::from(ability.0)).copied().flatten();
     let rank = usize::from(level.saturating_sub(1));
     let cost = row.map_or_else(
         || ability_mana_cost(ability, level),
-        |row| row.talented(rank, |key| payer.holds(key)).trunc(),
+        |row| row.talented(rank, |key| payer.holds(key, upgrades)).trunc(),
     );
     if cost <= 0 {
-        return None;
+        return (row.is_some() || !def.mana.is_empty()).then_some(0);
     }
     let mut spared = 0;
     let steals = payer.hero == Some(HeroId::RUBICK);
-    if steals && is_stolen(ability) && !payer.dear.contains(&ability) {
+    if steals && is_stolen_on(ability, stolen_set) && !payer.dear.contains(&ability) {
         let whole = i64::from(ability_mana_cost(ability, level));
-        spared += whole * payer.stolen_discount() / 100_000;
+        spared += whole * payer.stolen_discount(upgrades) / 100_000;
     }
     if songs > 0 {
-        let each = payer.thousandths(ability, "song_cost_reduction_per_stack", level);
+        let each = payer.thousandths(ability, "song_cost_reduction_per_stack", level, upgrades);
         spared += each * i64::from(songs) / 1000;
     }
     Some((cost - i32::try_from(spared).unwrap_or(cost)).max(0))
 }
 
 /// Whether Rubick got a spell from somebody else.
-fn is_stolen(ability: AbilityId) -> bool {
-    dotaoss_core::hero_def(HeroId::RUBICK)
-        .is_some_and(|rubick| !rubick.abilities.contains(&ability))
+fn is_stolen_on(ability: AbilityId, stolen_set: Option<&[AbilityId]>) -> bool {
+    match stolen_set {
+        Some(stolen) => stolen.contains(&ability),
+        None => dotaoss_core::hero_def(HeroId::RUBICK)
+            .is_some_and(|rubick| !rubick.abilities.contains(&ability)),
+    }
 }
 
 #[cfg(test)]
@@ -594,5 +821,91 @@ mod tests {
         costs.settle(&mut fallen);
         let kit = fallen.players[0].kit().expect("the kit is told");
         assert_eq!(kit.abilities[0].mana_cost(), Some(75));
+    }
+
+    #[test]
+    fn dead_hero_harmonizer_discounts_bag_stash_and_courier_equally() {
+        let bkb_id = dotaoss_core::item_by_key("item_black_king_bar").expect("bkb");
+        let bkb_base = item_def(bkb_id).expect("bkb def").mana_cost;
+        let make_bkb = || {
+            let mut item = equipped_stat_item(bkb_id);
+            item.set_mana_cost(bkb_base);
+            item
+        };
+        let harmonizer = NeutralEquipmentView {
+            artifact: Some(dotaoss_core::item_by_key("item_harmonizer").expect("harmonizer")),
+            enchantment: None,
+            own: Some(dotaoss_proto::OwnNeutralView::default()),
+        };
+        let remnant = spell(AbilityId::STATIC_REMNANT, 4, 100);
+        let mut fallen = view_of(HeroId::STORM_SPIRIT, Vec::new());
+        fallen.units.clear();
+        fallen.players[0].set_kit(Some(Kit {
+            abilities: vec![remnant],
+            items: vec![Some(make_bkb())],
+            town_portal: None,
+            sellable_slots: 0,
+            reincarnating: false,
+            neutral: Some(harmonizer),
+            max_hp: 1,
+            max_mana: 1,
+            recap: None,
+        }));
+        fallen.players[0].set_stash(Some(vec![Some(make_bkb())]));
+        fallen.players[0].set_courier_bag(Some(vec![Some(make_bkb())]));
+
+        let mut ctx = TickManaContext::default();
+        ctx.dead_rates.insert(seat(), NOMINAL_BP);
+        ManaCosts::default().settle_in_tick(&mut fallen, &ctx);
+
+        let expected = cost_after(bkb_base, NOMINAL_BP - 700);
+        let bag_cost = fallen.players[0].kit().unwrap().items[0]
+            .unwrap()
+            .mana_cost();
+        let stash_cost = fallen.players[0].stash().unwrap()[0].unwrap().mana_cost();
+        let courier_cost = fallen.players[0].courier_bag().unwrap()[0]
+            .unwrap()
+            .mana_cost();
+        assert_eq!(bag_cost, expected, "dead bag BKB gets Harmonizer cut");
+        assert_eq!(
+            stash_cost, expected,
+            "dead stash BKB must receive the same Harmonizer cut as bag"
+        );
+        assert_eq!(
+            courier_cost, expected,
+            "dead courier bag BKB must receive the same Harmonizer cut as bag"
+        );
+    }
+
+    #[test]
+    fn harmonizer_ignores_scepter_zero_cooldown_chilling_touch() {
+        let cold_feet_cost = ability_mana_cost(AbilityId::COLD_FEET, 4);
+        let spells = vec![
+            spell(AbilityId::COLD_FEET, 4, cold_feet_cost),
+            spell(AbilityId::CHILLING_TOUCH, 4, 30),
+        ];
+        let harmonizer = NeutralEquipmentView {
+            artifact: Some(dotaoss_core::item_by_key("item_harmonizer").expect("harmonizer")),
+            enchantment: None,
+            own: Some(dotaoss_proto::OwnNeutralView::default()),
+        };
+
+        let mut without_scepter = view_of(HeroId::ANCIENT_APPARITION, spells.clone());
+        without_scepter.units[0].neutral = Some(harmonizer);
+        let two_ready = settled(&mut without_scepter)[0];
+        assert_eq!(two_ready, cost_after(cold_feet_cost, NOMINAL_BP - 1_400));
+
+        let mut with_scepter = view_of(HeroId::ANCIENT_APPARITION, spells);
+        with_scepter.units[0].neutral = Some(harmonizer);
+        with_scepter.players[0].set_upgrades(Some(HeroUpgrades {
+            scepter_blessing: true,
+            ..HeroUpgrades::default()
+        }));
+        let one_ready = settled(&mut with_scepter)[0];
+        assert_eq!(
+            one_ready,
+            cost_after(cold_feet_cost, NOMINAL_BP - 700),
+            "Scepter Chilling Touch has 0 cooldown and must not count as a ready Harmonizer spell"
+        );
     }
 }

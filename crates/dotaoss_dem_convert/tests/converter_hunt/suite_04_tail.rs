@@ -320,11 +320,10 @@ fn caster_facts_talents_apply_on_same_tick_without_one_tick_lag() {
     );
 }
 
-/// DC-044: `harmonizer_cut` iterates all `unit.abilities` without checking `ability.visible`,
-/// counting hidden sub-abilities (such as `alchemist_unstable_concoction` while brewing) as ready
-/// spells and over-discounting mana costs.
+/// Contextual bar swaps move `alchemist_unstable_concoction` off `UnitView::abilities` into
+/// `hidden_abilities` while brewing (replaced by 0-cooldown `alchemist_unstable_concoction_throw`),
+/// so Harmonizer counts only the visible ready cooling ability (`alchemist_acid_spray`).
 #[test]
-#[ignore = "pv3 RED: Harmonizer counts hidden (!ability.visible) abilities toward mana cost reduction"]
 fn harmonizer_ignores_hidden_abilities_in_ready_count() {
     let mut demo = SyntheticDemo::new(HERO_ALCHEMIST, HERO_ANTIMAGE);
     let rad_h = Handle::new(demo.rad_hero.idx, 1).raw();
@@ -333,8 +332,9 @@ fn harmonizer_ignores_hidden_abilities_in_ready_count() {
     demo.give_rad_ability(32, "alchemist_unstable_concoction_throw", 1);
     demo.give_rad_item(40, 16, "item_harmonizer");
 
-    // While UNSTABLE_CONCOCTION_BREW is active, `alchemist_unstable_concoction` is hidden
-    // (`visible == false`), leaving only 1 visible ready cooling spell (`alchemist_acid_spray`).
+    // While UNSTABLE_CONCOCTION_BREW is active, `alchemist_unstable_concoction` is swapped off
+    // the visible bar by `alchemist_unstable_concoction_throw` (0 cooldown), leaving only 1
+    // visible ready cooling spell (`alchemist_acid_spray`).
     let brew_cls = demo.add_modifier_name("modifier_alchemist_unstable_concoction");
     let mut m = ModSpec::new(rad_h, 0, brew_cls);
     m.caster_handle = Some(rad_h);
@@ -344,17 +344,15 @@ fn harmonizer_ignores_hidden_abilities_in_ready_count() {
 
     let decoded = convert_and_validate(demo.build());
     let alch = find_hero(&decoded.snapshots[0], Team::Radiant);
-    let conc = alch
-        .abilities
-        .iter()
-        .find(|a| a.id == AbilityId::UNSTABLE_CONCOCTION)
-        .expect("unstable concoction present");
     assert!(
-        !dotaoss_core::ability_visible(conc.id, alch.upgrades.scepter, |ef| alch
-            .effects
+        alch.abilities
             .iter()
-            .any(|e| e.id == ef)),
-        "sanity: alchemist_unstable_concoction must be hidden while brewing"
+            .all(|a| a.id != AbilityId::UNSTABLE_CONCOCTION)
+            && alch
+                .abilities
+                .iter()
+                .any(|a| a.id == AbilityId::UNSTABLE_CONCOCTION_THROW),
+        "sanity: alchemist_unstable_concoction must be swapped off the bar by Throw while brewing"
     );
     let acid = alch
         .abilities

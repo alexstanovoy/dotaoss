@@ -24,7 +24,6 @@ fn find_hero(view: &dotaoss_proto::WorldView, team: Team) -> &UnitView {
 /// `mana_costs::settle_ability` using `EVERY_UPGRADE` and ungated `activation_manacost = [125]`,
 /// assigning `125` mana to an unlearned passive when the hero has no Scepter.
 #[test]
-#[ignore = "pv3 RED: unlearned Bristleback passive without Scepter gets priced with 125 activation mana cost"]
 fn unlearned_bristleback_without_scepter_has_zero_mana_cost() {
     let mut demo = SyntheticDemo::new(HERO_BRISTLEBACK, HERO_ANTIMAGE);
     let name_idx = demo.add_entity_name("bristleback_bristleback");
@@ -51,7 +50,6 @@ fn unlearned_bristleback_without_scepter_has_zero_mana_cost() {
 /// DC-049: `ManaCosts::settle` settles `kit.abilities`, `kit.items`, and `kit.town_portal` on a
 /// fallen hero's `PlayerView::kit`, but omits `kit.neutral.mana_cost`.
 #[test]
-#[ignore = "pv3 RED: ManaCosts::settle omits PlayerView.kit.neutral.mana_cost on fallen heroes"]
 fn fallen_hero_kit_settles_neutral_artifact_mana_cost() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_VISAGE);
     demo.give_rad_item(40, 0, "item_kaya_and_sange");

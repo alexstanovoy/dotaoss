@@ -23,6 +23,13 @@ pub(crate) use scripted_modifiers::{CasterFacts, Mark, NamedChange, StatModifier
 
 const DIVINE_REGALIA: ItemId = ItemId(214);
 
+/// The percentage potency an artifact works at once Dormant Curio boosts it.
+pub(crate) fn curio_potency() -> i32 {
+    100 + dotaoss_core::item_by_key("item_dormant_curio")
+        .and_then(dotaoss_core::item_def)
+        .map_or(30, |def| def.value_int("item_potency"))
+}
+
 pub(crate) fn carried_stats(
     items: &[Option<ItemView>],
     neutral: Option<NeutralEquipmentView>,

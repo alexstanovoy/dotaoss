@@ -150,7 +150,6 @@ fn gem_of_true_sight_radius_widens_with_aoe_bonus_items() {
 /// Dormant Curio artifact potency (`+30%`, `7% -> 9.1%` per ready spell) when crafted at level 2.
 /// `mana_costs.rs::harmonizer_cut` ignores artifact potency.
 #[test]
-#[ignore = "pv3 RED: Harmonizer mana cost reduction ignores Dormant Curio artifact potency"]
 fn harmonizer_dormant_curio_potency_increases_mana_cost_reduction() {
     let laguna_cost = |curio_level: i32| -> i32 {
         let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);

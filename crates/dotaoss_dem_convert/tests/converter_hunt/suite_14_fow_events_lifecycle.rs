@@ -595,7 +595,6 @@ fn meepo_dig_petrify_sets_ethereal_status_flag() {
 /// `ManaCosts::settle` never checks `def.free_without_mana` when `unit.max_mana <= 0`, leaving
 /// Huskar's replicated `TWIN_GATE_WARP` at `Some(75)` instead of `Some(0)`.
 #[test]
-#[ignore = "pv3 RED: ManaCosts::settle omits free_without_mana check for zero-mana Huskar Twin Gate Warp"]
 fn huskar_zero_max_mana_twin_gate_warp_reports_zero_mana_cost() {
     let mut demo = SyntheticDemo::new(HERO_HUSKAR, HERO_ANTIMAGE);
     demo.rad_hero.mana = (0.0, 0.0);

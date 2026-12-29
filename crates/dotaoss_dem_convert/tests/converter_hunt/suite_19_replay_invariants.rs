@@ -296,7 +296,6 @@ fn invoker_scepter_option_one_updates_ice_wall_targeting_and_range() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: mana_costs fails to resolve TIME_LAPSE_ALLY cost from TIME_LAPSE's table and learned rank, leaving stale rank-1 mana_cost"]
 fn weaver_scepter_time_lapse_ally_inherits_time_lapse_mana_cost() {
     let mut demo = SyntheticDemo::new(HERO_WEAVER, HERO_AXE);
     let scepter = demo.give_rad_item(40, 0, "item_ultimate_scepter");

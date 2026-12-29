@@ -115,7 +115,6 @@ fn hero_attack_windup_facing_enemy_observer_ward_sets_aggro_target_and_swing() {
 /// `convert/mana_costs.rs:356` (`own_cost`) returns `None` whenever `cost <= 0`, causing
 /// `settle_ability` to skip overwriting a stale non-zero Source 2 `m_iManaCost` (e.g. `75`).
 #[test]
-#[ignore = "pv3 RED: mana_costs::own_cost returns None when cost <= 0, leaving stale non-zero Source 2 m_iManaCost on zero-cost abilities like rank-3 Weaver Time Lapse"]
 fn rank_three_weaver_time_lapse_clears_stale_nonzero_source2_mana_cost() {
     let mut demo = SyntheticDemo::new(HERO_WEAVER, HERO_LINA);
     demo.rad_hero.level = 18;

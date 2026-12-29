@@ -220,7 +220,6 @@ fn tinker_warp_grenade_reduces_ability_cast_range() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: mana_costs::COST_ROWS looks up \"AbilityManaCost\" instead of Troll Warlord's \"AbilityManacost\", leaving stale 50-mana cost unreduced with Scepter"]
 fn troll_warlord_scepter_whirling_axes_applies_mana_cost_reduction() {
     let mut demo = SyntheticDemo::new(HERO_TROLL_WARLORD, HERO_AXE);
     let name_idx = demo.add_entity_name("troll_warlord_whirling_axes_ranged");
@@ -265,7 +264,6 @@ fn troll_warlord_scepter_whirling_axes_applies_mana_cost_reduction() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: mana_costs::settle_ability ignores alt-cast on SUMMON_FAMILIARS, reporting 150 mana instead of 0"]
 fn visage_alt_cast_summon_familiars_reports_zero_mana_cost() {
     let mut demo = SyntheticDemo::new(HERO_VISAGE, HERO_AXE);
     let fam_name = demo.add_entity_name("visage_summon_familiars");
@@ -304,7 +302,6 @@ fn visage_alt_cast_summon_familiars_reports_zero_mana_cost() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: mana_costs::harmonizer_cut calls static ability_cooldown without Scepter check, falsely counting 0-cooldown Scepter Arctic Burn"]
 fn harmonizer_ignores_zero_cooldown_scepter_arctic_burn() {
     let mut demo = SyntheticDemo::new(HERO_WINTER_WYVERN, HERO_AXE);
     // Only Arctic Burn (0 cd with Scepter) and Splinter Blast (6s cd, 105 mana) are learned.

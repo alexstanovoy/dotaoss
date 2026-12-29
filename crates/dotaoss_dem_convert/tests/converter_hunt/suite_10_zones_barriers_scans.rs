@@ -342,7 +342,6 @@ fn underlord_fiends_gate_warp_emits_gate_warped_event() {
 /// (`dotaoss_world` returns 0 whenever `on == true`), even though Source 2 keeps `m_iManaCost`
 /// set to the activation cost (e.g. 25 for level-1 Voodoo Restoration).
 #[test]
-#[ignore = "pv3 RED: mana_costs::settle_ability reports activation mana_cost while Voodoo Restoration is toggled ON"]
 fn active_toggle_on_voodoo_restoration_reports_zero_mana_cost() {
     let mut demo = SyntheticDemo::new(HERO_WITCH_DOCTOR, HERO_LINA);
     let name_idx = demo.add_entity_name("witch_doctor_voodoo_restoration");

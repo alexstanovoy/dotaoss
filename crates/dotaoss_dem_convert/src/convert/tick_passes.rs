@@ -125,6 +125,8 @@ impl<'a> SnapshotEnv<'a> {
 pub(super) struct SeatTickState {
     dead_hero_kits: FxHashMap<SlotId, Kit>,
     dead_hero_level: FxHashMap<SlotId, u8>,
+    dead_hero_mana_rate: FxHashMap<SlotId, i32>,
+    dead_neutral_potency: FxHashMap<SlotId, i32>,
     hero_talents: BTreeMap<SlotId, dotaoss_proto::TalentView>,
     hero_upgrades: FxHashMap<SlotId, (dotaoss_proto::HeroUpgrades, bool)>,
     hero_is_dead: FxHashMap<SlotId, bool>,
@@ -211,6 +213,8 @@ struct UnitKitAndModifiers<'a> {
     active_item: Option<ItemSlot>,
     item_channel_elapsed: Option<u32>,
     hero_neutral_snap: Option<NeutralEquipmentView>,
+    neutral_potency: i32,
+    stolen_abilities: Vec<AbilityId>,
     hero_learned_talents: Option<Talents>,
     seen_by: SeenBy,
     effects: Vec<EffectView>,
@@ -225,6 +229,8 @@ pub(super) struct BuiltUnits {
     tower_targets: FxHashMap<EntityId, EntityId>,
     last_attack_times: FxHashMap<EntityId, f32>,
     meat_hook_caught: Vec<(EntityId, EntityId)>,
+    stolen_abilities: FxHashMap<EntityId, Vec<AbilityId>>,
+    neutral_potency: FxHashMap<EntityId, i32>,
     /// Whether anyone channels a warp through a Twin Gate.
     gates_are_in_use: bool,
 }
@@ -253,6 +259,64 @@ fn has_active_modifier(
         .any(|modifier| {
             modifiers.modifier_name(modifier, tables) == Some(name) && modifier.holds(now_secs)
         })
+}
+
+fn neutral_artifact_potency(
+    ent: &Entity,
+    item_paths_by_slot: &[Option<FieldPath>],
+    entities: &Entities,
+    kit_cache: &mut KitFieldCache,
+    is_illusion: bool,
+) -> i32 {
+    if is_illusion {
+        return 100;
+    }
+    let Some(handle) = item_paths_by_slot
+        .get(dotaoss_proto::NEUTRAL_SLOT)
+        .and_then(|p| read_u32(ent, p.as_ref()))
+        .map(Handle::from_raw)
+        .filter(|h| h.is_valid())
+    else {
+        return 100;
+    };
+    let Some(item_ent) = entities.by_handle(handle) else {
+        return 100;
+    };
+    let paths = kit_cache.item_paths(entities, item_ent.class_id());
+    if read_u32(item_ent, paths.level.as_ref()).unwrap_or(1) > 1 {
+        crate::derived_stats::curio_potency()
+    } else {
+        100
+    }
+}
+
+fn stolen_abilities_of(
+    ent: &Entity,
+    ability_places: &[Option<FieldPath>],
+    entities: &Entities,
+    tables: &StringTables,
+    kit_cache: &mut KitFieldCache,
+) -> Vec<AbilityId> {
+    let mut stolen = Vec::new();
+    for path in ability_places.iter().flatten() {
+        let Some(handle) = read_u32(ent, Some(path))
+            .map(Handle::from_raw)
+            .filter(|h| h.is_valid())
+        else {
+            continue;
+        };
+        let Some(ab_ent) = entities.by_handle(handle) else {
+            continue;
+        };
+        let paths = kit_cache.ability_paths(entities, ab_ent.class_id());
+        if read_bool(ab_ent, paths.stolen.as_ref()).unwrap_or(false)
+            && let Some(key) = crate::kit::resolve_ability_key(ab_ent, paths, tables)
+            && let Some(id) = catalogue().ability_by_key(key)
+        {
+            stolen.push(id);
+        }
+    }
+    stolen
 }
 
 /// Whether a seat's hero lies dead: its body tells, and the respawn time on the scoreboard, a frame
@@ -808,6 +872,60 @@ impl Converter {
                 if let Some(ns) = neutral {
                     seats.seat_current_neutral.insert(seat.slot, ns);
                 }
+                let dead_potency = neutral_artifact_potency(
+                    ent,
+                    &layout.items,
+                    env.entities,
+                    &mut self.kit_cache,
+                    false,
+                );
+                if dead_potency != 100 {
+                    seats.dead_neutral_potency.insert(seat.slot, dead_potency);
+                }
+                let dead_rate = {
+                    let (carried, _, _) = crate::derived_stats::carried_stats(
+                        &kit_snap.items,
+                        neutral,
+                        false,
+                        false,
+                        mod_flags.bauble_rank,
+                    );
+                    let mut mana_cut_bp = carried.mana_cost_cut_bp;
+                    if let Some(keys) = dotaoss_core::hero_talent_keys(seat.hero) {
+                        let tal_mana_cut_pct: i32 = keys
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(idx, &key)| {
+                                let slot = u8::try_from(idx).ok().and_then(TalentSlot::new)?;
+                                kit_snap.talents.learned.has(slot).then_some(key)
+                            })
+                            .filter_map(|key| match dotaoss_core::stat_talent(key) {
+                                Some(dotaoss_core::StatTalent::ManaReduction(v)) => Some(v),
+                                _ => None,
+                            })
+                            .sum();
+                        if tal_mana_cut_pct > 0 {
+                            mana_cut_bp =
+                                dotaoss_core::diminishing_both(mana_cut_bp, tal_mana_cut_pct * 100);
+                        }
+                    }
+                    if has_active_modifier(
+                        &self.modifiers,
+                        ent,
+                        "modifier_rune_arcane",
+                        now_secs,
+                        env.tables,
+                    ) {
+                        mana_cut_bp = dotaoss_core::diminishing_both(
+                            mana_cut_bp,
+                            dotaoss_core::ARCANE_MANA_CUT_BP,
+                        );
+                    }
+                    rules::NOMINAL_BP
+                        .saturating_sub(mana_cut_bp)
+                        .clamp(2_500, 40_000)
+                };
+                seats.dead_hero_mana_rate.insert(seat.slot, dead_rate);
                 seats.dead_hero_kits.insert(
                     seat.slot,
                     Kit {
@@ -884,6 +1002,8 @@ impl Converter {
             tower_targets: FxHashMap::default(),
             last_attack_times: FxHashMap::default(),
             meat_hook_caught: Vec::new(),
+            stolen_abilities: FxHashMap::default(),
+            neutral_potency: FxHashMap::default(),
             gates_are_in_use: false,
         };
 
@@ -1307,6 +1427,8 @@ impl Converter {
         let mut active_item = None;
         let mut item_channel_elapsed = None;
         let mut hero_neutral_snap: Option<NeutralEquipmentView> = None;
+        let mut neutral_potency = 100i32;
+        let mut stolen_abilities = Vec::new();
         let mut hero_learned_talents: Option<Talents> = None;
 
         if is_primary_hero && let (Some(slot), Some(hid)) = (owner_opt, hero_opt) {
@@ -1414,6 +1536,22 @@ impl Converter {
             hero_neutral_snap = self.switched_neutral(kit_snap.neutral, ent, env);
             if let Some(ns) = hero_neutral_snap {
                 collected.seats.seat_current_neutral.insert(slot, ns);
+                neutral_potency = neutral_artifact_potency(
+                    ent,
+                    &layout.items,
+                    env.entities,
+                    &mut self.kit_cache,
+                    false,
+                );
+            }
+            if hid == HeroId::RUBICK {
+                stolen_abilities = stolen_abilities_of(
+                    ent,
+                    layout.ability_places(ent),
+                    env.entities,
+                    env.tables,
+                    &mut self.kit_cache,
+                );
             }
             hero_learned_talents = Some(kit_snap.talents.learned);
             collected.seats.hero_talents.insert(slot, kit_snap.talents);
@@ -1478,6 +1616,24 @@ impl Converter {
             active_item = kit_snap.active_item;
             item_channel_elapsed = kit_snap.active_item_channel_elapsed;
             hero_neutral_snap = self.switched_neutral(kit_snap.neutral, ent, env);
+            if hero_neutral_snap.is_some() {
+                neutral_potency = neutral_artifact_potency(
+                    ent,
+                    &layout.items,
+                    env.entities,
+                    &mut self.kit_cache,
+                    is_illusion_body,
+                );
+            }
+            if hid == HeroId::RUBICK {
+                stolen_abilities = stolen_abilities_of(
+                    ent,
+                    layout.ability_places(ent),
+                    env.entities,
+                    env.tables,
+                    &mut self.kit_cache,
+                );
+            }
             hero_learned_talents = Some(kit_snap.talents.learned);
 
             let is_clone_body = (hero_is_clone_flag || mod_flags.is_clone_modifier)
@@ -1739,6 +1895,8 @@ impl Converter {
             active_item,
             item_channel_elapsed,
             hero_neutral_snap,
+            neutral_potency,
+            stolen_abilities,
             hero_learned_talents,
             seen_by,
             effects,
@@ -1791,10 +1949,19 @@ impl Converter {
             active_item,
             item_channel_elapsed,
             hero_neutral_snap,
+            neutral_potency,
+            stolen_abilities,
             mut hero_learned_talents,
             seen_by,
             mut effects,
         } = kit_mod;
+
+        if !stolen_abilities.is_empty() {
+            built.stolen_abilities.insert(eid, stolen_abilities);
+        }
+        if neutral_potency != 100 {
+            built.neutral_potency.insert(eid, neutral_potency);
+        }
 
         let Some(layout) = self.layouts.get(&ent.class_id()) else {
             return;
@@ -3168,6 +3335,13 @@ impl Converter {
             last_attack_times: built.last_attack_times,
             meat_hook_caught: built.meat_hook_caught,
             team_vision_sources: vis.team_vision_sources,
+            mana_context: mana_costs::TickManaContext {
+                has_source_stolen: true,
+                stolen: built.stolen_abilities,
+                neutral_potency: built.neutral_potency,
+                dead_rates: collected.seats.dead_hero_mana_rate,
+                dead_neutral_potency: collected.seats.dead_neutral_potency,
+            },
         }
     }
 

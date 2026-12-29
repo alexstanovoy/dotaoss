@@ -276,7 +276,6 @@ fn non_movement_slow_modifiers_do_not_set_slowed_status_flag() {
 }
 
 #[test]
-#[ignore = "pv3 RED: convert/mana_costs.rs treats any non-Rubick ability on Rubick as stolen without checking m_bIsStolen or SPELL_STEAL, falsely applying the -40% stolen-spell mana talent to drafted Ability Draft spells"]
 fn rubick_ability_draft_non_stolen_spell_omits_stolen_mana_reduction() {
     let mut demo = SyntheticDemo::new(HERO_RUBICK, HERO_AXE);
     demo.game_mode = 18; // DOTA_GAMEMODE_ABILITY_DRAFT

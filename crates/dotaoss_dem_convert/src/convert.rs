@@ -1950,6 +1950,7 @@ struct TickBuildOutput {
     last_attack_times: FxHashMap<EntityId, f32>,
     meat_hook_caught: Vec<(EntityId, EntityId)>,
     team_vision_sources: [Vec<PointSight>; 2],
+    mana_context: mana_costs::TickManaContext,
 }
 
 struct SnapshotClock {
@@ -3312,6 +3313,7 @@ impl Converter {
             last_attack_times,
             meat_hook_caught,
             team_vision_sources,
+            mana_context,
         } = self.build_tick_state(
             SnapshotClock {
                 dotaoss_tick,
@@ -3325,7 +3327,7 @@ impl Converter {
             gr_ent,
         );
         view.scans = self.step_scans(effective_tick, gr_ent, &view);
-        self.mana_costs.settle(&mut view);
+        self.mana_costs.settle_in_tick(&mut view, &mana_context);
         let mut tick_orders = self.orders.drain_tick();
         let buffered = self
             .pregame_buffer
