@@ -11,7 +11,7 @@
 [discord-badge]: https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdiscord.com%2Fapi%2Finvites%2FCDdYvJMAsA%3Fwith_counts%3Dtrue&query=%24.approximate_member_count&label=discord&suffix=%20total&logo=discord&logoColor=white&color=5865F2
 [discord-url]: https://discord.gg/CDdYvJMAsA
 
-[**Play in Browser!**](https://play.dotaoss.com) | [Discord](https://discord.gg/CDdYvJMAsA)
+[Discord](https://discord.gg/CDdYvJMAsA)
 
 _Currently in alpha._
 
