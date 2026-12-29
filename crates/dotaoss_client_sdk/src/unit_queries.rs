@@ -52,7 +52,20 @@ pub fn unspent_points(
             spent = spent.saturating_add(u16::from(ability.level.unwrap_or(0)));
         }
     }
+    let bonus = if abilities
+        .iter()
+        .take(dotaoss_proto::limits::MAX_ABILITY_SLOTS)
+        .any(|ability| ability.id == dotaoss_proto::AbilityId::INVOKE)
+    {
+        dotaoss_core::INVOKE_BONUS_ABILITY_POINT_LEVELS
+            .iter()
+            .filter(|&&at| level >= at)
+            .count() as u16
+    } else {
+        0
+    };
     u16::from(level)
+        .saturating_add(bonus)
         .saturating_sub(spent)
         .min(u16::from(u8::MAX)) as u8
 }

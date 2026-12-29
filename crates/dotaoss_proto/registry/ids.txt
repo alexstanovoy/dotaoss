@@ -2985,3 +2985,4 @@ ability 940 live creep_siege
 effect 1112 live modifier_necronomicon_archer_purge
 effect 1113 live modifier_ogre_magi_frost_armor
 effect 1114 live modifier_radigull_eggstremism_slow
+unit 337 live npc_dota_hero_target_dummy

@@ -545,7 +545,6 @@ fn buyer_quote_matches_availability_with_zero_allocs() {
 /// 21 at L18, 33 at L30); `dotaoss_client::unspent_points` (`unit_queries.rs:23`) omits these bonus
 /// points and undercounts Invoker's unspent points by up to 3.
 #[test]
-#[ignore = "pv3 RED: R4-043 dotaoss_client::unspent_points omits Invoker +1 bonus ability points at levels 6/12/18 (dotaoss_client/src/unit_queries.rs:23)"]
 fn invoker_unspent_points_account_for_free_invoke_at_levels_6_12_18() {
     use dotaoss_proto::{
         AbilityId, AbilityView, Aim, HeroId, OwnAbilityView, TalentView, Talents, Team, UnitKind,

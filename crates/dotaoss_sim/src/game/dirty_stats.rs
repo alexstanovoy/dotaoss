@@ -715,10 +715,7 @@ impl World {
     fn stat_context<'a>(&'a mut self, only: Option<&'a [Entity]>) -> StatsCx<'a> {
         self.sync_active_heroes();
         let night = self.time_of_day().night;
-        let natural = dotaoss_core::time_of_day(
-            self.clock().saturating_add(self.clock_shift.day.count()),
-            self.schedule(),
-        );
+        let natural = dotaoss_core::time_of_day(self.day_clock(), self.schedule());
         let natural_day_share =
             (!natural.night).then_some((natural.ticks_left, dotaoss_core::rules::HALF_DAY_TICKS));
         StatsCx {

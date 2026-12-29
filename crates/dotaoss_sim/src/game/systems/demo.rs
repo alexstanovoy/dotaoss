@@ -41,6 +41,20 @@ impl World {
         self.settle();
     }
 
+    /// Restores every Hero Demo target dummy to full health on the tick after taking damage.
+    pub fn reset_target_dummies(&mut self) {
+        for entity in self.entities.iter() {
+            if self.kind.get(entity) != Some(&UnitKind::TargetDummy) {
+                continue;
+            }
+            if let (Some(stat), Some(pool)) = (self.stats.get(entity), self.health.get_mut(entity))
+                && pool.hp < stat.max_hp
+            {
+                pool.hp = stat.max_hp;
+            }
+        }
+    }
+
     pub fn demo_change_hero(&mut self, giver: usize, hero: HeroId) {
         let old = self.seats[giver].clone();
         let (slot, team) = (old.slot, old.team);
@@ -118,6 +132,9 @@ impl World {
             for entity in owned {
                 self.team.insert(entity, next);
             }
+            self.settle();
+            self.refresh_hero(new, true, true);
+            return;
         } else {
             self.team.insert(unit, next);
         }

@@ -1985,6 +1985,7 @@ impl World {
         let mut world = World::new(kits);
         world.map = map;
         world.rules = rules;
+        world.creeps_halted = rules.preset == dotaoss_proto::RulePreset::HeroDemo;
         world.glyphs = [Glyph::fresh(world.schedule()); 2];
         world.terrain = terrain;
         world.clearance = Box::new(crate::game::Clearance::of_map(map));
@@ -2282,6 +2283,7 @@ impl World {
     /// Waves, camps, the Shrines, cooldowns, item builds, gold, shop stock,
     /// respawns, couriers, item errands, sales and what runs out.
     fn step_upkeep(&mut self, events: &mut Vec<crate::game::Event>) {
+        self.reset_target_dummies();
         self.spawn_waves();
         self.fill_camps();
         self.tick_lairs();
@@ -2354,12 +2356,19 @@ impl World {
         dotaoss_core::active_base_blockers(self.map, &self.rules)
     }
 
+    /// Tick driving the day/night cycle; frozen at the horn in Hero Demo unless shifted by cheat.
+    pub fn day_clock(&self) -> u32 {
+        let base = if self.rules.preset == dotaoss_proto::RulePreset::HeroDemo {
+            self.schedule().horn
+        } else {
+            self.clock()
+        };
+        base.saturating_add(self.clock_shift.day.count())
+    }
+
     /// The time of day now, moved on by the night toggle or active Eclipse temporary night.
     pub fn time_of_day(&self) -> dotaoss_core::TimeOfDay {
-        let mut tod = dotaoss_core::time_of_day(
-            self.clock().saturating_add(self.clock_shift.day.count()),
-            self.schedule(),
-        );
+        let mut tod = dotaoss_core::time_of_day(self.day_clock(), self.schedule());
         if let Some(override_) = self.time_of_day_override() {
             tod.night = override_ == dotaoss_proto::TimeOfDayOverride::Night;
         }

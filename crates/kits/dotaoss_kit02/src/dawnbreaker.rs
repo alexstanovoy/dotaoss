@@ -1056,10 +1056,7 @@ impl World {
             .solar_days
             .iter()
             .any(|day| day.owner == unit && day.until > self.tick);
-        let natural = dotaoss_core::time_of_day(
-            self.clock().saturating_add(self.clock_shift.day.count()),
-            self.schedule(),
-        );
+        let natural = dotaoss_core::time_of_day(self.day_clock(), self.schedule());
         if own_day || natural.night {
             return Some((1, 1));
         }

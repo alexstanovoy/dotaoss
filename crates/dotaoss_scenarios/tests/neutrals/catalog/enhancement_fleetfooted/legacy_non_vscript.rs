@@ -26,10 +26,17 @@ fn enhancement_fleetfooted_tier4_level1_and_recraft_falls_back_to_boots_ms() {
     .passive()
     .build();
 
+    // Advance through Tier 1-4 crafts before equipping Fleetfooted so the next offer is a Tier 4 recraft.
+    s.set_game_time(3900);
+    s.hero(rad).madstone(100);
+    for _ in 0..4 {
+        s.hero(rad).craft_neutral(0, 0);
+    }
+    s.hero(rad)
+        .equip_neutral(4, "item_flicker", Some(fleet), false);
     assert_eq!(s.view(rad).move_speed, fx(405));
 
     // Recrafting away from Fleetfooted drops MS to base 290 + Boots 45 = 335!
-    s.set_game_time(3900);
     s.hero(rad).madstone(100);
     let (_, _, enchs) = s.session(rad).my_neutral_offer().expect("T4 offer");
     let pick = enchs.iter().position(|e| e.item != fleet).unwrap();

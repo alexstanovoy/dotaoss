@@ -402,7 +402,7 @@ pub const fn solo_mid_rules(map: &MapDef) -> MatchRules {
 
 /// Dota's Hero Demo (`dota_addons/hero_demo`) rules layered on top of a map:
 /// every objective the map holds, no pregame (`SetPreGameTime(0)`),
-/// fixed 4s respawn (`SetFixedRespawnTime(4)`) where the hero fell, free
+/// fixed 4s respawn (`SetFixedRespawnTime(4)`) at the side's player start, free
 /// universal shop (`SetUseUniversalShopMode(true)`) with every shop in range everywhere
 /// (`dota_easybuy 1`), player-start spawns, and cheats required.
 pub const fn hero_demo_rules(map: &MapDef) -> MatchRules {
@@ -424,7 +424,7 @@ pub const fn hero_demo_rules(map: &MapDef) -> MatchRules {
         simultaneous_end: false,
         default_hero: None,
         fixed_respawn_ticks: Some(Ticks::new(rules::dota_ticks(rules::DEMO_RESPAWN))),
-        respawn_where_fell: true,
+        respawn_where_fell: false,
         use_hero_starts: true,
         needs_cheats: true,
         // The addon's `SendToServerConsole("dota_easybuy 1")`.

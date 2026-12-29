@@ -472,11 +472,6 @@ impl World {
                 dotaoss_core::item_def(DORMANT_CURIO).map_or(30, |d| d.value_int("item_potency"));
             self.neutral_items_rt.curio_boost.push((slot, bonus));
         }
-        if let Some(t) = tier {
-            let nc = &mut self.neutral_crafting.seats[seat_idx];
-            nc.crafted_tier = nc.crafted_tier.max(t);
-            nc.offer = None;
-        }
         self.invalidate_curio_carriers(slot);
         self.ensure_stats(hero);
         self.ensure_neutral_offers();

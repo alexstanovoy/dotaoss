@@ -641,10 +641,16 @@ fn crafting_starts_new_neutral_artifact_off_cooldown() {
 #[test]
 fn recrafting_replaces_broken_regalia_but_an_enchantment_swap_does_not() {
     let (mut s, [rad, _dire]) = sf_neutral_at(4, "item_divine_regalia", 350);
+    s.set_game_time(3900);
+    s.hero(rad).madstone(100);
+    for _ in 0..4 {
+        s.hero(rad).craft_neutral(0, 0);
+    }
+    s.hero(rad)
+        .equip_neutral(4, "item_divine_regalia", None, false);
     s.hero(rad).suicide();
     s.hero(rad).respawn().at(ARENA_WEST).stop();
 
-    s.set_game_time(3900);
     s.hero(rad).madstone(100);
     let regalia_id = item("item_divine_regalia");
     let (_, arts, _) = s.session(rad).my_neutral_offer().expect("T4 recraft offer");
@@ -1740,6 +1746,17 @@ fn recrafting_tier_4_keeping_disgraced_regalia_keeps_new_enchantment_active() {
         false,
         350,
     );
+    s.set_game_time(3900);
+    s.hero(rad).madstone(100);
+    for _ in 0..4 {
+        s.hero(rad).craft_neutral(0, 0);
+    }
+    s.hero(rad).equip_neutral(
+        4,
+        "item_divine_regalia",
+        Some(item("item_enhancement_evolved")),
+        false,
+    );
     let base_agi = s.view(dire).attributes.agility;
     assert_eq!(
         s.view(rad).attributes.agility - base_agi,
@@ -1764,7 +1781,6 @@ fn recrafting_tier_4_keeping_disgraced_regalia_keeps_new_enchantment_active() {
     );
 
     // 2. Recraft Tier 4 keeping Disgraced Regalia + a fresh Tier 4 Enchantment.
-    s.set_game_time(3900);
     s.hero(rad).madstone(100);
     let regalia_id = item("item_divine_regalia");
     let (_, arts, enchs) = s.session(rad).my_neutral_offer().expect("T4 recraft offer");
@@ -1830,6 +1846,7 @@ fn recrafting_tier_4_keeping_disgraced_regalia_keeps_new_enchantment_active() {
     // 4. Subsequent death does NOT disable the recrafted Tier 4 enchantment.
     s.hero(rad).suicide();
     s.hero(rad).respawn().at(ARENA_WEST).stop();
+    s.advance(3.5.s());
     let after_second_death = (
         s.view(rad).attributes,
         s.view(rad).max_hp,

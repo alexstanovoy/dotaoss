@@ -14,7 +14,7 @@ impl World {
         let horn = self.schedule().horn;
         let game = (i64::from(self.clock()) - i64::from(horn))
             .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
-        let day = self.clock().saturating_add(self.clock_shift.day.count());
+        let day = self.day_clock();
         MatchClock {
             game,
             paused: self.pause.is_some(),

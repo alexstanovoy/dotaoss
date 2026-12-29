@@ -8,8 +8,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
 
 #[test]
-#[ignore = "pv3 RED: the Madstone button of Hero Demo does nothing: OnGiveMadstoneButtonPressed \
-            calls AddItemByName( \"item_madstone_bundle\" ), Rust has no cheat for it"]
 fn hero_demo_madstone_button_gives_madstone() {
     let (s, [sven]) = TestServer::builder()
         .map(DEMO_ID)

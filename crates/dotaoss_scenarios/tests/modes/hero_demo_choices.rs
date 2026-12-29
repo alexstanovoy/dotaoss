@@ -45,7 +45,6 @@ fn upgraded_by(hero: HeroId, event: &str, item: &str) -> bool {
 }
 
 #[test]
-#[ignore = "pv3 RED: the demo's Scepter and Shard buttons give Invoker the upgrades before he has chosen (live: both items wait in his bag under modifier_item_aghanims_*_wait_for_upgrade_selected and HasScepter is false; dotaoss: both at once)"]
 fn the_demos_aghanim_buttons_leave_invoker_his_choice() {
     let buttons = [
         ("ScepterHero", "item_ultimate_scepter_2"),

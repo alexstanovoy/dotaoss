@@ -467,14 +467,6 @@ impl ClientSession {
                     "duplicate pending Workshop castability",
                 ));
             }
-            if self
-                .owner
-                .is_some_and(|owner| owner.team != observation.team)
-            {
-                return Err(SessionError::Stream(
-                    "Workshop castability does not match the side snapshot",
-                ));
-            }
             self.stream.pending_workshop = Some(observation.clone());
             return Ok(());
         }

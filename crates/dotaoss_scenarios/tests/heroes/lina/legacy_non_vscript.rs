@@ -7,7 +7,7 @@ use dotaoss_testkit::DurationExt;
 #[test]
 fn lina_reset_hero_cancels_pending_light_strike_array() {
     let (mut s, [lina, foe]) = arena_facing([
-        rad(HeroId::LINA, 18, &[(Ab::LIGHT_STRIKE_ARRAY, 4)]).held(),
+        rad(HeroId::LINA, 18, &[(Ab::LIGHT_STRIKE_ARRAY, 4)]).passive(),
         dire(HeroId::PUDGE, 400, 10, &[]).passive(),
     ]);
     let foe_pos = s.view(foe).pos;

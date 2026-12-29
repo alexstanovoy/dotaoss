@@ -174,21 +174,26 @@ pub fn hero_demo_cheats(effect: &AddonEffect<'_>, state: &DemoState) -> Vec<Chea
         return vec![Cheat::DemoSwapTeam];
     }
     if effect.calls("UpgradeAbility") && effect.calls("HeroLevelUp") {
-        return vec![
+        let mut cheats = vec![
             Cheat::Levels {
                 count: dotaoss_core::rules::HERO_MAX_LEVEL,
             },
             Cheat::MaxAbilities,
         ];
+        if effect.calls("AddItemByName") {
+            push_demo_added_items(effect, &mut cheats);
+        }
+        return cheats;
     }
     if effect.calls("HeroLevelUp") {
         return vec![Cheat::Levels { count: 1 }];
     }
-    if effect.calls("AddItemByName") && effect.says("item_ultimate_scepter_2") {
-        return vec![Cheat::ToggleUpgrade { scepter: true }];
-    }
-    if effect.calls("AddItemByName") && effect.says("item_aghanims_shard") {
-        return vec![Cheat::ToggleUpgrade { scepter: false }];
+    if effect.calls("AddItemByName") {
+        let mut cheats = Vec::new();
+        push_demo_added_items(effect, &mut cheats);
+        if !cheats.is_empty() {
+            return cheats;
+        }
     }
     if effect.calls("ReplaceHeroWithNoTransfer") {
         return vec![Cheat::ResetHero];
@@ -227,6 +232,26 @@ pub fn hero_demo_cheats(effect: &AddonEffect<'_>, state: &DemoState) -> Vec<Chea
         })
         .into_iter()
         .collect()
+}
+
+/// Pushes any Hero Demo item cheats (`AddItemByName`) named by `effect`.
+fn push_demo_added_items(effect: &AddonEffect<'_>, cheats: &mut Vec<Cheat>) {
+    if effect.says("item_ultimate_scepter_2")
+        && let Some(item) = dotaoss_core::item_by_key("item_ultimate_scepter_2")
+    {
+        cheats.push(Cheat::Item { item });
+    }
+    if effect.says("item_aghanims_shard") {
+        cheats.push(Cheat::Item {
+            item: dotaoss_core::SHARD_ITEM,
+        });
+    }
+    if effect.says("item_madstone_bundle") {
+        let primary = dotaoss_core::camp_madstone_award(dotaoss_core::CampKind::Small).primary;
+        if let Some(amount) = dotaoss_proto::CheatMadstone::new(u16::from(primary)) {
+            cheats.push(Cheat::Madstone { amount });
+        }
+    }
 }
 
 /// The demo unit Dota's name of a unit is: a lane creep of a tier, or a neutral the demo offers.

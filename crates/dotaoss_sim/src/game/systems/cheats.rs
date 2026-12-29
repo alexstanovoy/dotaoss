@@ -189,7 +189,7 @@ impl World {
                 let team = self.cheat_side(giver, enemy);
                 let body =
                     LandingBody::of_def(hero_def(hero).map_or(&HERO, |hero| hero.unit), team);
-                if let Some(at) = self.open_landing_as(body, at) {
+                if let Some(at) = self.open_landing_among_bodies(body, at) {
                     self.create_hero(hero, team, at);
                 }
             }
@@ -642,7 +642,7 @@ impl World {
                 };
                 let body =
                     LandingBody::of_def(hero_def(*hero).map_or(&HERO, |hero| hero.unit), side);
-                self.open_landing_as(body, *at)
+                self.open_landing_among_bodies(body, *at)
                     .ok_or(RejectReason::ClosedGround)?;
             }
             Cheat::CreateCreeps { at, .. } => {
@@ -900,7 +900,7 @@ impl World {
     }
 
     /// A hero's spells and items made ready and its pools filled, as asked.
-    fn refresh_hero(&mut self, hero: Entity, spells: bool, health: bool) {
+    pub(crate) fn refresh_hero(&mut self, hero: Entity, spells: bool, health: bool) {
         if health {
             self.fill_pools(hero);
         }
@@ -917,6 +917,33 @@ impl World {
     /// the bag has no room. Told of as a purchase.
     pub fn hand_out(&mut self, seat: usize, item: ItemId, events: &mut Vec<Event>) {
         let owner = self.seats[seat].slot;
+        if let Some(grant) = dotaoss_core::item_def(item)
+            .and_then(|def| def.permanent)
+            .filter(|grant| {
+                matches!(
+                    grant.on,
+                    dotaoss_core::UpgradeOn::Purchase | dotaoss_core::UpgradeOn::Assemble
+                )
+            })
+        {
+            if grant.upgrade.held(self.seats[seat].upgrades) {
+                return;
+            }
+            if let Some(unit) = self.seats[seat].unit
+                && self.numbered_upgrade_options_of(unit) == 0
+                && self.grant_upgrade_on(unit, grant.upgrade)
+            {
+                self.sync_shard_abilities();
+                self.settle();
+                events.push(Event::Fact {
+                    kind: EventKind::ItemBought { slot: owner, item },
+                    visible_to: EventVisibility::OneTeam(self.seats[seat].team),
+                    gold_hidden_from: None,
+                    source_told_to: EventVisibility::Everyone,
+                });
+                return;
+            }
+        }
         // An item no shop sells (a lotus, Cheese) comes as it does from a
         // drop: the cheat hands out anything the catalog knows.
         let Some(stack) = ItemStack::bought(item, owner, self.tick).or_else(|| {
@@ -1099,9 +1126,9 @@ impl World {
         self.abilities.insert(unit, book);
     }
 
-    /// Demo Hero's Reset Hero: the seat's hero starts over at its fountain,
-    /// at level one with the starting gold, nothing carried or stashed and
-    /// nothing learned.
+    /// Demo Hero's Reset Hero: the seat's hero starts over where it stands
+    /// (or at its fountain when absent), at level one with the starting gold,
+    /// nothing carried or stashed and nothing learned.
     fn reset_hero(&mut self, seat: usize) {
         let (slot, team, hero) = (
             self.seats[seat].slot,
@@ -1110,7 +1137,10 @@ impl World {
         );
         let def = hero_def(hero).map_or(&HERO, |def| def.unit);
         let body = crate::game::LandingBody::of_def(def, team);
-        let aim = fountain_landing_aim(self.map, team);
+        let aim = self.seats[seat]
+            .unit
+            .and_then(|u| self.pos(u))
+            .unwrap_or_else(|| fountain_landing_aim(self.map, team));
         let Some(at) = self.open_landing_as(body, aim) else {
             return;
         };
@@ -1176,6 +1206,7 @@ impl World {
         fresh.unit = old.unit;
         fresh.created = old.created;
         fresh.invulnerable = old.invulnerable;
+        fresh.no_auto_attack = old.no_auto_attack;
         fresh.courier = old.courier;
         fresh.courier_left = old.courier_left;
         fresh.kills = old.kills;

@@ -647,7 +647,12 @@ fn hero_demo_addon_buttons_in_the_addons_own_words_drive_the_demo_rules() {
         words(&["item_madstone_bundle"]),
     );
     let madstone = addon("GiveMadstoneButtonPressed", &calls, &strings, &none, None);
-    assert_eq!(hero_demo_cheats(&madstone, &state(&s)), []);
+    assert_eq!(
+        hero_demo_cheats(&madstone, &state(&s)),
+        [Cheat::Madstone {
+            amount: dotaoss_proto::CheatMadstone::of::<2>()
+        }]
+    );
 
     // SpawnEnemy() sends the picker's hero id and facet; the handler creates it on the other side.
     let calls = words(&["DebugCreateHeroWithVariant", "GetHeroUnitNameByID"]);
@@ -761,7 +766,6 @@ fn demo_sven_with_neutral_items() -> (TestServer, dotaoss_testkit::SeatHandle) {
 }
 
 #[test]
-#[ignore = "pv3 RED: heroes of the demo rise where they fell, where Dota's rise at their side's start (live act (7104, 10560) and (7168, 10624); dotaoss (9032, 9079), (9122, 9024) and (9039, 9024))"]
 fn hero_demo_heroes_rise_at_their_sides_start() {
     // Dota 7029, whichever way a hero was made and wherever it fell: 4.1 s later the player's own
     // stood at `info_player_start_goodguys`, an ally beside it, an enemy at
@@ -802,7 +806,6 @@ fn hero_demo_heroes_rise_at_their_sides_start() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a hero made in the demo appears inside the player's, where Dota puts it 58 units away (live act 58 units; dotaoss 16 and 8 units)"]
 fn hero_demo_makes_heroes_clear_of_the_players() {
     // Dota 7029, `FindClearSpaceForUnit( hEnemy, hPlayerHero:GetAbsOrigin(), false )`: two enemies
     // and an ally made one after another stood 58 units from the player's hero, each in its own
@@ -826,7 +829,6 @@ fn hero_demo_makes_heroes_clear_of_the_players() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Swap Team keeps the cooldowns, where Dota's hero comes back with all of them ready (live act 0 s; dotaoss 35.93 s)"]
 fn hero_demo_swap_team_readies_the_heros_spells() {
     // Dota 7029: a cooldown of 30 s before `DebugChangeTeam`, 0 after it.
     let (mut s, hero, at) = demo_sven(300, 0);
@@ -848,7 +850,6 @@ fn hero_demo_swap_team_readies_the_heros_spells() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Reset Hero sends the hero to its fountain, where Dota's starts over where it stands (live act where it stood; dotaoss (6808, 7320))"]
 fn hero_demo_reset_hero_starts_over_where_it_stands() {
     // Dota 7029, `ReplaceHeroWithNoTransfer( ..., -1, 0 )`: level 1 with nothing but its scroll, at
     // (700, -300) as before.
@@ -865,7 +866,6 @@ fn hero_demo_reset_hero_starts_over_where_it_stands() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the target dummy keeps its wounds, where Dota's is whole again on the next tick (live act 5620; dotaoss 4620)"]
 fn hero_demo_target_dummy_is_whole_again_on_the_next_tick() {
     // Dota 7029: 5620 -> 4620 under 1000 pure damage and 5620 a tick later; five blows of 1500 in
     // one tick leave it at 2810, half its health, and a tick later it is whole as well.
@@ -884,7 +884,6 @@ fn hero_demo_target_dummy_is_whole_again_on_the_next_tick() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the demo starts with lane creeps marching, where Dota's has none until its button is pressed (live act 0; dotaoss 8 and 5)"]
 fn hero_demo_starts_without_lane_creeps() {
     // Dota 7029: not one `npc_dota_creep_lane` from the start to 24 s into the demo.
     let spot = rules::DEMO_LANE_CORNERS[1];
@@ -903,7 +902,6 @@ fn hero_demo_starts_without_lane_creeps() {
 }
 
 #[test]
-#[ignore = "pv3 RED: night falls in the demo, where Dota's addon stops the day (live act time of day 0.251 throughout; dotaoss vision down from 1800 to 800)"]
 fn hero_demo_stops_the_day() {
     // Dota 7029, `SetDaynightCycleDisabled( true )`: `GetTimeOfDay` read 0.251 at the start and
     // 0.251 ten seconds later, where a running day reads 0.268. Here night falls after 5 minutes.
@@ -933,7 +931,6 @@ fn press(
 }
 
 #[test]
-#[ignore = "pv3 RED: a second press of the demo's Aghanim buttons takes the upgrade away, where Dota's leaves it (live act both kept; dotaoss both gone)"]
 fn hero_demo_aghanim_buttons_only_give() {
     // Dota 7029: `OnScepterHero` and `OnShardHero` add their item once the hero lacks its
     // modifier; `HasScepter()` and the shard's modifier stayed true after a second press.
@@ -966,7 +963,6 @@ fn hero_demo_aghanim_buttons_only_give() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the demo's Ultra Max gives neither Aghanim upgrade, where Dota's gives both (live act both; dotaoss neither)"]
 fn hero_demo_ultra_max_gives_both_aghanim_upgrades() {
     // Dota 7029, `OnUltraMaxLevelButtonPressed`: `HeroMaxLevel`, then the Shard and Aghanim's
     // Blessing unless the hero has them.
@@ -1043,7 +1039,6 @@ fn hero_demo_xp_gain_button_stops_experience() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the demo's Madstone button does nothing, where Dota's gives the hero a bundle (live act a bundle opened; dotaoss 0 Madstone)"]
 fn hero_demo_madstone_button_gives_a_bundle() {
     // Dota 7029, `OnGiveMadstoneButtonPressed`: an `item_madstone_bundle`, which is not in the bag
     // afterwards but opened as it is picked up, for its `madstone_primary` of 2.
@@ -1063,7 +1058,6 @@ fn hero_demo_madstone_button_gives_a_bundle() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a session that is told what its new enemies can cast right after Swap Team breaks off, where Dota's goes on (live act goes on; dotaoss refused: Workshop castability does not match the side snapshot)"]
 fn hero_demo_swap_team_goes_on_when_the_new_sides_castability_comes_first() {
     // What a side's visible enemies can cast is told ahead of the tick it belongs to, so the first
     // word after Swap Team speaks of the new side while the session still knows the old one. Dota
@@ -1088,7 +1082,6 @@ fn hero_demo_swap_team_goes_on_when_the_new_sides_castability_comes_first() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the target dummy is a unit without a name, so nobody can tell its model (live act npc_dota_hero_target_dummy; dotaoss None)"]
 fn hero_demo_target_dummy_tells_what_unit_it_is() {
     // Dota 7029: `npc_dota_hero_target_dummy`, whose script names the model, the scale and the hull.
     let (mut s, hero, at) = demo_sven(300, 0);
@@ -1101,7 +1094,6 @@ fn hero_demo_target_dummy_tells_what_unit_it_is() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a neutral item taken from the demo's shop counts as crafted, where Dota's Madstone counter goes on as before (live act tier and offer as before; dotaoss tier 1 crafted, the offer moved to tier 2)"]
 fn hero_demo_neutral_item_from_the_shop_is_not_a_craft() {
     let (mut s, hero) = demo_sven_with_neutral_items();
     s.hero(hero).madstone(2);
@@ -1255,4 +1247,26 @@ fn full_map_hero_demo_spawns_all_map_objectives_while_demo_map_spawns_only_rosha
     small.set_game_time(15 * 60 - 1);
     small.advance(2.s());
     assert_eq!(count_alive(&small, UnitKind::Tormentor), 0);
+}
+
+#[test]
+fn hero_demo_dawnbreaker_keeps_daytime_damage_under_frozen_day() {
+    let at = offset(rules::DEMO_LANE_CORNERS[1], 300, 0);
+    let (mut s, [hero]) = hero_demo([Seat::rad(HeroId::DAWNBREAKER).at(at)]).build();
+    s.hero(hero).level(20);
+    s.advance(100.ms());
+
+    let opening = s.view(hero).attack_damage_min;
+    assert_eq!(
+        opening, 152,
+        "Dawnbreaker opens with full Break of Dawn bonus"
+    );
+    for _ in 0..6 {
+        s.advance(60.s());
+        assert_eq!(
+            s.view(hero).attack_damage_min,
+            opening,
+            "frozen Hero Demo day must keep Break of Dawn bonus constant"
+        );
+    }
 }

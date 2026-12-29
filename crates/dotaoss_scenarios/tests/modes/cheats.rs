@@ -258,10 +258,7 @@ fn cheat_gold_levels_item_wtf_refresh_and_reset_hero() {
         (1, 0, rules::STARTING_GOLD)
     );
     assert!(!s.view(hero).has_item(ItemId::BUTTERFLY));
-    assert!(s.view(hero).pos.within(
-        fountain_landing_aim(map_of(DEMO_ID), Team::Radiant),
-        rules::units(400)
-    ));
+    assert_eq!(s.view(hero).pos, demo_mid);
 }
 
 #[test]

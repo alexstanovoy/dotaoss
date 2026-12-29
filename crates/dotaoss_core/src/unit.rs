@@ -1294,6 +1294,7 @@ pub const NECRONOMICON_ARCHER: UnitDef = crate::unit_data::NECRONOMICON_ARCHER_3
 /// Hero Demo's target dummy (`npc_dota_hero_target_dummy` over `npc_dota_hero_base`).
 pub const TARGET_DUMMY: UnitDef = crate::unit_data::TARGET_DUMMY_DEF
     .with_kind(UnitKind::TargetDummy)
+    .with_template(crate::Template::Unit("npc_dota_hero_target_dummy"))
     .with_attack_backswing(HERO.attack_backswing)
     .with_bounty_xp(HERO.bounty_xp);
 

@@ -105,7 +105,8 @@ fn elder_titan_earth_splitter_reset_hero_teardown() {
     let (mut s, [et, foe]) = TestServer::arena([
         Seat::rad(HeroId::ELDER_TITAN)
             .level(18)
-            .learn(Ab::EARTH_SPLITTER, 3),
+            .learn(Ab::EARTH_SPLITTER, 3)
+            .passive(),
         Seat::dire(HeroId::PUDGE).offset(500, 180).passive(),
     ])
     .build();
