@@ -489,7 +489,6 @@ fn outpost_being_captured_marks_opposing_team_objective_ready_false() {
 /// (`def.spell_immune == true`) omit `FLYING_MOVEMENT | FLYING_VISION` and `MAGIC_IMMUNE`
 /// whenever Source 2 `m_nUnitState64` does not redundantly network those bits.
 #[test]
-#[ignore = "pv3 RED: unit_bodies::settle gates def.flies and def.spell_immune behind is_a_thing(def), dropping FLYING_MOVEMENT/FLYING_VISION on Visage Familiar and MAGIC_IMMUNE on Undying Zombie"]
 fn mobile_units_inherit_unit_def_flies_and_spell_immune_statuses() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
     let fam_cls = demo.register_npc_class("CDOTA_Unit_VisageFamiliar");
@@ -567,6 +566,66 @@ fn mobile_units_inherit_unit_def_flies_and_spell_immune_statuses() {
         "mobile units must inherit def.flies and def.spell_immune (familiar_bits={:#x}, zombie_bits={:#x})",
         fam_u.statuses.bits,
         zom_u.statuses.bits
+    );
+}
+
+#[test]
+fn visage_familiar_in_stone_form_does_not_inherit_flying_statuses() {
+    let mut demo = SyntheticDemo::new(HERO_VISAGE, HERO_AXE);
+    let fam_cls = demo.register_npc_class("CDOTA_Unit_VisageFamiliar");
+    let fam_name = demo.add_unit_name("npc_dota_visage_familiar1");
+    let stone_form_mod = demo.add_modifier_name("modifier_visage_summon_familiars_stone_form_buff");
+
+    let mut flying_fam = NpcSpec::new(50, fam_cls, TEAM_RADIANT, (100.0, 0.0));
+    flying_fam.unit_name_idx = Some(fam_name);
+    flying_fam.hp = 500;
+    flying_fam.max_hp = 500;
+    demo.npcs.push(flying_fam);
+
+    let mut stone_fam = NpcSpec::new(51, fam_cls, TEAM_RADIANT, (200.0, 0.0));
+    stone_fam.unit_name_idx = Some(fam_name);
+    stone_fam.hp = 500;
+    stone_fam.max_hp = 500;
+    demo.npcs.push(stone_fam);
+
+    let stone_h = Handle::new(51, 1).raw();
+    let mut m = ModSpec::new(stone_h, 0, stone_form_mod);
+    m.caster_handle = Some(stone_h);
+    m.duration = 6.0;
+    m.creation_time = 99.0;
+    demo.modifiers.push(m);
+
+    let decoded = convert_and_validate(demo.build());
+    let snap = &decoded.snapshots[0];
+    let flying_u = snap
+        .units
+        .iter()
+        .find(|u| u.id.index() == 50)
+        .expect("flying Visage Familiar present");
+    let stone_u = snap
+        .units
+        .iter()
+        .find(|u| u.id.index() == 51)
+        .expect("Stone Form Visage Familiar present");
+
+    let flying_bits = StatusFlags::FLYING_MOVEMENT | StatusFlags::FLYING_VISION;
+    assert_eq!(
+        flying_u.statuses.bits & flying_bits,
+        flying_bits,
+        "airborne Visage Familiar must keep FLYING_MOVEMENT | FLYING_VISION"
+    );
+    assert!(
+        stone_u
+            .effects
+            .iter()
+            .any(|e| e.id == EffectId::FAMILIAR_STONE_FORM),
+        "sanity: grounded Familiar must wear FAMILIAR_STONE_FORM"
+    );
+    assert_eq!(
+        stone_u.statuses.bits & flying_bits,
+        0,
+        "Visage Familiar in Stone Form must not inherit FLYING_MOVEMENT or FLYING_VISION (bits={:#x})",
+        stone_u.statuses.bits
     );
 }
 

@@ -8,10 +8,10 @@ use std::sync::OnceLock;
 
 use dotaoss_core::rules::Schedule;
 use dotaoss_core::{AuraModifier, MapDef, TwinGateDef, UnitDef, UnitIdentity};
-use dotaoss_proto::limits::{MAX_EFFECTS_PER_UNIT, MAX_HIDDEN_ABILITIES};
+use dotaoss_proto::limits::{INVENTORY_SLOTS, MAX_EFFECTS_PER_UNIT, MAX_HIDDEN_ABILITIES};
 use dotaoss_proto::{
-    AbilityId, EffectId, EffectView, Fixed, GameSpan, Inflictor, StatusFlags, Team, UnitKind,
-    UnitTemplateId, UnitView,
+    AbilityId, EffectId, EffectView, Fixed, GameSpan, Inflictor, ItemId, StatusFlags, Team,
+    UnitKind, UnitTemplateId, UnitView,
 };
 use rustc_hash::FxHashMap;
 
@@ -134,11 +134,21 @@ pub(super) fn body_of(
 /// The kind the live server tells a raised unit of this name as.
 #[cfg(feature = "viewer")]
 pub(super) fn kind_raised_as(name: &str) -> UnitKind {
+    use dotaoss_core::heroes::{brewmaster, lone_druid, visage, warlock};
     let body = resolve_npc_template_key(name).and_then(|id| catalogue().get(&id));
     match body.map(|body| body.def) {
         Some(def) if def.kind == UnitKind::Ward => UnitKind::WardCombat,
-        // The server has the Ancestral Spirit for no such creep, though Dota does.
-        Some(def) if def.creep_hero && !name.contains("ancestral_spirit") => UnitKind::CreepHero,
+        Some(def)
+            if *def == lone_druid::SPIRIT_BEAR_UNIT
+                || visage::VISAGE_FAMILIAR_UNITS.contains(def)
+                || brewmaster::BREWLING_UNITS
+                    .iter()
+                    .any(|units| units.contains(def))
+                || warlock::WARLOCK_GOLEM_UNITS.contains(def)
+                || warlock::WARLOCK_GOLEM_SCEPTER_UNITS.contains(def) =>
+        {
+            UnitKind::CreepHero
+        }
         _ => UnitKind::Summon,
     }
 }
@@ -147,6 +157,7 @@ pub(super) fn kind_raised_as(name: &str) -> UnitKind {
 fn levels(unit: &UnitView) -> bool {
     matches!(unit.kind, UnitKind::Hero | UnitKind::Courier)
         || unit.summoned_by == by(AbilityId::SPIRIT_BEAR)
+        || unit.summoned_by == by(dotaoss_core::NeutralAbility::Eggstremism.id())
 }
 
 /// The states Dota keeps on a ward or a building for good, as its way to have spells and other
@@ -195,7 +206,12 @@ pub(super) fn armor_by_the_clock(
 
 /// Puts what a unit is by itself over what Dota networks of it.
 pub(super) fn settle(unit: &mut UnitView, body: Body) {
-    let def = body.def;
+    let def = if unit.kind == UnitKind::Banner {
+        let idx = usize::from(unit.level.saturating_sub(1)).min(dotaoss_core::BANNERS.len() - 1);
+        &dotaoss_core::BANNERS[idx]
+    } else {
+        body.def
+    };
     unit.summoned_by = unit
         .summoned_by
         .or(body.raised_by)
@@ -232,12 +248,17 @@ pub(super) fn settle(unit: &mut UnitView, body: Body) {
         if unit.summoned_by == by(AbilityId::PLAGUE_WARD) {
             unit.statuses.bits |= StatusFlags::MAGIC_IMMUNE | StatusFlags::DEBUFF_IMMUNE;
         }
-        if def.spell_immune {
-            unit.statuses.bits |= StatusFlags::MAGIC_IMMUNE;
-        }
-        if def.flies {
-            unit.statuses.bits |= StatusFlags::FLYING_MOVEMENT | StatusFlags::FLYING_VISION;
-        }
+    }
+    if def.spell_immune {
+        unit.statuses.bits |= StatusFlags::MAGIC_IMMUNE;
+    }
+    if def.flies
+        && !unit
+            .effects
+            .iter()
+            .any(|worn| worn.id == EffectId::FAMILIAR_STONE_FORM)
+    {
+        unit.statuses.bits |= StatusFlags::FLYING_MOVEMENT | StatusFlags::FLYING_VISION;
     }
     // What no blow can hurt has a health for the form of it, and Dota's form is another.
     if def.max_hp == 1 {
@@ -252,7 +273,20 @@ pub(super) fn settle(unit: &mut UnitView, body: Body) {
     unit.collision = Fixed::from_int(def.collision);
     unit.bound = Fixed::from_int(def.bound);
     if unit.kind != UnitKind::Hero {
-        unit.set_true_sight_radius(Some(Fixed::from_int(def.true_sight)));
+        let intrinsic_true_sight = Fixed::from_int(def.true_sight);
+        let carries_active_gem = unit
+            .items
+            .iter()
+            .take(INVENTORY_SLOTS)
+            .flatten()
+            .any(|item| item.id == ItemId::GEM_OF_TRUE_SIGHT && item.mute_left().is_zero());
+        let true_sight = if carries_active_gem {
+            unit.true_sight_radius()
+                .map_or(intrinsic_true_sight, |cur| cur.max(intrinsic_true_sight))
+        } else {
+            intrinsic_true_sight
+        };
+        unit.set_true_sight_radius(Some(true_sight));
         unit.hit_health = def.hit_count.map(|_| Fixed::from_int(unit.hp));
         if def.move_speed == 0 {
             unit.move_speed = Fixed::ZERO;

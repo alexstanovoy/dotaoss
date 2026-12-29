@@ -20,7 +20,6 @@ use dotaoss_proto::{AbilityId, EntityId, EventKind, Fixed, StatusFlags, UnitKind
 /// holds remaining charges (`cooldown_left == 0`, `charge_restore_left > 0`), `name_who_cast`
 /// leaves `EventKind::AbilityCast::caster` on the primary hero instead of the Double.
 #[test]
-#[ignore = "pv3 RED: DC-368 bodies::cooling ignores charge_restore_left on clone charge-based ability casts"]
 fn clone_charge_based_ability_cast_attributes_clone_via_charge_restore_left() {
     let mut demo = SyntheticDemo::new(HERO_ARC_WARDEN, HERO_ANTIMAGE);
     let primary_ab_idx = 40;
@@ -45,6 +44,12 @@ fn clone_charge_based_ability_cast_attributes_clone_via_charge_restore_left() {
     double.is_clone = true;
     double.abilities.push(Handle::new(clone_ab_idx, 1).raw());
     demo.extra_heroes.push(double);
+
+    // Mark entity 12 with the Tempest Double modifier so converter classifies it as a
+    // non-illusion clone (matching live Source 2 and `dotaoss_core::admission::readiness::clone_body`).
+    let td_mod = demo.add_modifier_name("modifier_arc_warden_tempest_double");
+    demo.modifiers
+        .push(ModSpec::new(Handle::new(12, 1).raw(), 0, td_mod));
 
     demo.combat_log_names = vec!["", "npc_dota_hero_arc_warden", "sniper_shrapnel"];
     let cast_entry = encode_combat_log_ability(1, 2, TEAM_RADIANT as u32, 1, 100.07);
@@ -585,7 +590,6 @@ fn enchanters_bauble_amplifies_neutral_enchantment_on_illusions() {
 /// (`40`, 10 pips). Upgraded Level-2 Roshan's Banners with percentage-scaled HP (`m_iMaxHealth = 100`)
 /// are clamped down to `24` instead of `32`.
 #[test]
-#[ignore = "pv3 RED: DC-376 unit_bodies clamps upgraded Level-2 Roshan's Banner pip health to Level-1 (24 instead of 32)"]
 fn upgraded_roshans_banner_uses_level_scaled_pip_health() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_SNIPER);
     let banner_cls = demo.register_npc_class("CDOTA_Unit_Roshans_Banner");

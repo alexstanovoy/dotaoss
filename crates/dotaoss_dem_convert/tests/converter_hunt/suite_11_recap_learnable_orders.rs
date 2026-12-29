@@ -607,7 +607,6 @@ fn recap_killer_level_reflects_non_hero_unit_level() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: bodies::cooling checks body.items and body.town_portal but omits body.neutral, misattributing Tempest Double neutral casts to main Arc Warden"]
 fn tempest_double_active_neutral_item_cast_credits_double() {
     let mut demo = SyntheticDemo::new(HERO_ARC_WARDEN, HERO_AXE);
     let arc_cls = demo.rad_hero.class_id;

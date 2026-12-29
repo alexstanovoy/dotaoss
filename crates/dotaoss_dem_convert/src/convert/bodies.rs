@@ -96,21 +96,31 @@ pub(super) fn name_who_cast(view: &WorldView, events: &mut [EventKind]) {
 
 fn cooling(body: &UnitView, with: Inflictor) -> Option<u32> {
     let left = match with {
-        Inflictor::Ability(ability) => body
-            .abilities
-            .iter()
-            .chain(body.hidden_abilities())
-            .find(|held| held.id == ability)?
-            .cooldown_left()
-            .count(),
+        Inflictor::Ability(ability) => {
+            let held = body
+                .abilities
+                .iter()
+                .chain(body.hidden_abilities())
+                .find(|held| held.id == ability)?;
+            let cd = held.cooldown_left().count();
+            if cd > 0 {
+                cd
+            } else {
+                held.charge_restore_left().count()
+            }
+        }
         Inflictor::Item(item) => body
             .items
             .iter()
             .flatten()
             .chain(&body.town_portal)
-            .find(|held| held.id == item)?
-            .cooldown_left()
-            .count(),
+            .find(|held| held.id == item)
+            .map(|held| held.cooldown_left().count())
+            .or_else(|| {
+                body.neutral
+                    .filter(|n| n.artifact == Some(item))
+                    .map(|n| n.cooldown_left().count())
+            })?,
         Inflictor::MapRule(_) => return None,
     };
     (left > 0).then_some(left)
@@ -238,5 +248,68 @@ mod tests {
         }];
         name_who_cast(&view, &mut events);
         assert!(matches!(events, [EventKind::AbilityCast { caster, .. }] if caster == named));
+    }
+
+    #[test]
+    fn a_charge_based_cast_uses_charge_restore_left_when_cooldown_is_zero() {
+        let (mut view, [hero, clone, _]) = meepos();
+        let primary_ab = crate::kit::tests::stub_ability(AbilityId::SHRAPNEL);
+        let mut clone_ab = crate::kit::tests::stub_ability(AbilityId::SHRAPNEL);
+        if let Some(own) = clone_ab.own.as_mut() {
+            own.charge_restore = Some(dotaoss_proto::CooldownView {
+                left: Ticks::new(900),
+                total: Ticks::new(900),
+            });
+        }
+        view.units[0].abilities.push(primary_ab);
+        view.units[1].abilities.push(clone_ab);
+        let mut events = [EventKind::AbilityCast {
+            caster: hero,
+            ability: AbilityId::SHRAPNEL,
+            point: None,
+            aim_end: None,
+            target: None,
+            facing: None,
+            level: None,
+            audience: None,
+        }];
+        name_who_cast(&view, &mut events);
+        assert!(matches!(events, [EventKind::AbilityCast { caster, .. }] if caster == clone));
+    }
+
+    #[test]
+    fn a_neutral_artifact_cast_attributes_the_body_whose_neutral_is_cooling() {
+        let (mut view, [hero, clone, _]) = meepos();
+        let item = dotaoss_core::item_by_key("item_kobold_cup").expect("kobold cup");
+        view.units[0].neutral = Some(dotaoss_proto::NeutralEquipmentView {
+            artifact: Some(item),
+            enchantment: None,
+            own: Some(dotaoss_proto::OwnNeutralView {
+                cooldown: None,
+                ..Default::default()
+            }),
+        });
+        view.units[1].neutral = Some(dotaoss_proto::NeutralEquipmentView {
+            artifact: Some(item),
+            enchantment: None,
+            own: Some(dotaoss_proto::OwnNeutralView {
+                cooldown: Some(dotaoss_proto::CooldownView {
+                    left: Ticks::new(600),
+                    total: Ticks::new(600),
+                }),
+                ..Default::default()
+            }),
+        });
+        let mut events = [EventKind::ItemUsed {
+            caster: Some(hero),
+            item,
+            at: Some(Vec2::ZERO),
+            target: None,
+        }];
+        name_who_cast(&view, &mut events);
+        assert!(
+            matches!(events, [EventKind::ItemUsed { caster: Some(c), .. }] if c == clone),
+            "expected neutral cast to attribute cooling clone"
+        );
     }
 }

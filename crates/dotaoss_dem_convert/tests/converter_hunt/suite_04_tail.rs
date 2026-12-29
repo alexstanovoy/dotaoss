@@ -371,7 +371,6 @@ fn harmonizer_ignores_hidden_abilities_in_ready_count() {
 /// DC-045: `unit_bodies::settle` unconditionally overwrites `true_sight_radius` with
 /// `def.true_sight` for every non-hero unit, wiping Spirit Bear's Gem of True Sight back to 0.
 #[test]
-#[ignore = "pv3 RED: unit_bodies::settle wipes Spirit Bear Gem of True Sight radius back to 0"]
 fn spirit_bear_carrying_gem_preserves_true_sight_radius() {
     let mut demo = SyntheticDemo::new(HERO_LONE_DRUID, HERO_ANTIMAGE);
     let rad_h = Handle::new(demo.rad_hero.idx, 1).raw();
@@ -399,6 +398,99 @@ fn spirit_bear_carrying_gem_preserves_true_sight_radius() {
         Some(Fixed::from_int(900)),
         "Spirit Bear carrying Gem of True Sight should have 900 true sight radius, got {:?}",
         bear_view.true_sight_radius()
+    );
+}
+
+#[test]
+fn ancient_and_outpost_without_gem_have_zero_true_sight_while_tower_and_gem_bear_keep_theirs() {
+    let mut demo = SyntheticDemo::new(HERO_LONE_DRUID, HERO_ANTIMAGE);
+    let rad_h = Handle::new(demo.rad_hero.idx, 1).raw();
+    let fort_cls = demo.register_npc_class("CDOTA_BaseNPC_Fort");
+    let gem_name = demo.add_entity_name("item_gem");
+    demo.items
+        .push(crate::support::ItemSpec::new(40, gem_name, 0));
+    let gem_h = Handle::new(40, 1).raw();
+
+    let bear_name = demo.add_unit_name("npc_dota_lone_druid_bear1");
+    let mut bear = NpcSpec::new(50, CLS_SPIRIT_BEAR, TEAM_RADIANT, (120.0, 120.0));
+    bear.owner_handle = rad_h;
+    bear.player_id = 0;
+    bear.unit_name_idx = Some(bear_name);
+    bear.items.push((0, gem_h));
+    demo.npcs.push(bear);
+
+    let mut ancient = NpcSpec::new(51, fort_cls, TEAM_RADIANT, (-5800.0, -5300.0));
+    ancient.hp = 4500;
+    ancient.max_hp = 4500;
+    demo.npcs.push(ancient);
+
+    let mut outpost = NpcSpec::new(
+        52,
+        crate::support::CLS_OUTPOST,
+        TEAM_RADIANT,
+        (-2000.0, -2000.0),
+    );
+    outpost.hp = 100;
+    outpost.max_hp = 100;
+    demo.npcs.push(outpost);
+
+    let tower_name = demo.add_unit_name("npc_dota_goodguys_tower1_mid");
+    let mut tower = NpcSpec::new(
+        53,
+        crate::support::CLS_TOWER,
+        TEAM_RADIANT,
+        (-1500.0, -1400.0),
+    );
+    tower.unit_name_idx = Some(tower_name);
+    tower.hp = 1800;
+    tower.max_hp = 1800;
+    demo.npcs.push(tower);
+
+    let decoded = convert_and_validate(demo.build());
+    let snap = &decoded.snapshots[0];
+    let bear_view = snap
+        .units
+        .iter()
+        .find(|u| u.id.index() == 50)
+        .expect("Spirit Bear present");
+    let ancient_view = snap
+        .units
+        .iter()
+        .find(|u| u.id.index() == 51)
+        .expect("Radiant Ancient present");
+    let outpost_view = snap
+        .units
+        .iter()
+        .find(|u| u.id.index() == 52)
+        .expect("Radiant Outpost present");
+    let tower_view = snap
+        .units
+        .iter()
+        .find(|u| u.id.index() == 53)
+        .expect("Radiant Tower present");
+
+    assert_eq!(
+        bear_view.true_sight_radius(),
+        Some(Fixed::from_int(900)),
+        "Gem-carrying Spirit Bear must keep 900 True Sight"
+    );
+    assert_eq!(
+        ancient_view.true_sight_radius(),
+        Some(Fixed::ZERO),
+        "Ancient without Gem must have 0 True Sight, got {:?}",
+        ancient_view.true_sight_radius()
+    );
+    assert_eq!(
+        outpost_view.true_sight_radius(),
+        Some(Fixed::ZERO),
+        "Outpost without Gem must have 0 True Sight, got {:?}",
+        outpost_view.true_sight_radius()
+    );
+    assert_eq!(
+        tower_view.true_sight_radius(),
+        Some(Fixed::from_int(dotaoss_core::tower_def(1).true_sight)),
+        "Tower must preserve its intrinsic UnitDef True Sight, got {:?}",
+        tower_view.true_sight_radius()
     );
 }
 

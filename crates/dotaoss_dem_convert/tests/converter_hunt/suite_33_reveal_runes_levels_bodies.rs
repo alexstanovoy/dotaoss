@@ -413,7 +413,6 @@ fn tower_aura_bonus_resolves_tier_from_aura_owner_handle() {
 /// `UnitKind::Summon` on live units and in `dotaoss_world`, so its `DeathRecap` attacker
 /// kind must also be `UnitKind::Summon` rather than `UnitKind::CreepHero`.
 #[test]
-#[ignore = "pv3 RED: unit_bodies::kind_raised_as maps npc_dota_beastmaster_thunderhide to CreepHero instead of Summon"]
 fn beastmaster_thunderhide_death_recap_reports_summon_kind() {
     let mut demo = SyntheticDemo::new(HERO_BEASTMASTER, HERO_LINA);
     demo.rad_hero.pos = (0.0, 0.0);
@@ -517,7 +516,6 @@ fn beastmaster_thunderhide_death_recap_reports_summon_kind() {
 /// `dotaoss_world`, so `unit_bodies::settle` must preserve its `m_iCurrentLevel`
 /// instead of zeroing it to `RADIGULL_EGG_DEF.base_level` (`0`).
 #[test]
-#[ignore = "pv3 RED: unit_bodies::settle overwrites npc_dota_radigull_egg level with base_level 0"]
 fn radigull_egg_preserves_current_level_through_unit_bodies_settle() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_RIKI);
     demo.rad_hero.pos = (0.0, 0.0);
