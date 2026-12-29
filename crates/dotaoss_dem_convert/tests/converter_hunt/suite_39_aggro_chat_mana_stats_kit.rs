@@ -428,7 +428,6 @@ fn od_equilibrium_mana_move_speed_is_unaffected_by_percentage_slow() {
 /// (`hidden_sub_ability_parent`) omits all three, shifting the Ability Draft HUD bar when the
 /// parent is hidden and the sub-ability becomes active.
 #[test]
-#[ignore = "pv3 RED: kit::hidden_sub_ability_parent omits SPIT_CREEP, TIME_WALK_REVERSE, and JETPACK_TOGGLE, shifting the Ability Draft ability bar instead of swapping onto the parent slot"]
 fn ability_draft_spit_creep_swaps_onto_gobble_up_parent_slot() {
     let mut demo = SyntheticDemo::new(HERO_SNAPFIRE, HERO_LINA);
     demo.game_mode = 18; // DOTA_GAMEMODE_ABILITY_DRAFT

@@ -13,7 +13,6 @@ use dotaoss_proto::{AbilityId, EffectId, Fixed, Order, RecordedOrder, Team};
 /// `ICARUS_DIVE_STOP` is never swapped onto the parent HUD button and its entity is never bound
 /// in `bar.places`, dropping `Order::Cast` issued on the sub-ability.
 #[test]
-#[ignore = "pv3 RED: layout_shift_hud skips non-Morph contextual sub-abilities, breaking HUD swap and Order::Cast"]
 fn shift_hud_swaps_and_maps_active_contextual_sub_ability() {
     let mut demo = SyntheticDemo::new(HERO_LION, HERO_ANTIMAGE);
     demo.game_mode = 18; // Ability Draft
@@ -83,7 +82,6 @@ fn shift_hud_swaps_and_maps_active_contextual_sub_ability() {
 /// `INVOKE`, `layout_invoker_hud` reserves slots `1..=5` as `EMPTY`, appends only two drafted
 /// spells at slots `6..=7`, and truncates the third drafted spell (`MAX_ABILITY_SLOTS = 8`).
 #[test]
-#[ignore = "pv3 RED: layout_hero_abilities_with_context runs layout_invoker_hud for Invoker orbs without Invoke, truncating drafted spells"]
 fn ability_draft_invoker_orb_without_invoke_preserves_drafted_abilities() {
     let mut demo = SyntheticDemo::new(HERO_INVOKER, HERO_ANTIMAGE);
     demo.game_mode = 18; // Ability Draft
@@ -121,7 +119,6 @@ fn ability_draft_invoker_orb_without_invoke_preserves_drafted_abilities() {
 /// `hidden_sub_entities`, dropping an active relabeling sub-ability (`ICARUS_DIVE_STOP`) from
 /// Invoker's HUD completely.
 #[test]
-#[ignore = "pv3 RED: layout_invoker_hud ignores active contextual sub-abilities and never swaps them onto the parent slot"]
 fn invoker_hud_swaps_active_contextual_sub_ability_onto_parent_slot() {
     let mut demo = SyntheticDemo::new(HERO_INVOKER, HERO_ANTIMAGE);
     demo.game_mode = 18; // Ability Draft
@@ -160,7 +157,6 @@ fn invoker_hud_swaps_active_contextual_sub_ability_onto_parent_slot() {
 /// and casts Icarus Dive (`ICARUS_DIVE` hidden, `ICARUS_DIVE_STOP` visible), `layout_morphed_hud`
 /// appends `ICARUS_DIVE_STOP` after `FIRE_SPIRITS` and `SUN_RAY` at slot 2, scrambling slots 0..=2.
 #[test]
-#[ignore = "pv3 RED: layout_morphed_hud misplaces active relabeling sub-ability ICARUS_DIVE_STOP to slot 2, scrambling morphed basic slots"]
 fn morphed_phoenix_keeps_icarus_dive_stop_at_slot_zero() {
     let mut demo = SyntheticDemo::new(HERO_MORPHLING, HERO_PHOENIX);
     // Morphling's own hidden abilities + active Morph Replicate toggle + copied Phoenix basic spells
@@ -212,7 +208,6 @@ fn morphed_phoenix_keeps_icarus_dive_stop_at_slot_zero() {
 /// `expected_order` contains Rubick's drafted abilities, so ALL THREE drafted non-Rubick basic
 /// spells are dropped, leaving `[EMPTY; 5]` + `SPELL_STEAL` and dropping all their `Order::Cast`s.
 #[test]
-#[ignore = "pv3 RED: layout_rubick_hud drops all drafted basic spells in Ability Draft when Rubick holds SPELL_STEAL"]
 fn ability_draft_rubick_with_spell_steal_preserves_all_three_drafted_spells() {
     let mut demo = SyntheticDemo::new(HERO_RUBICK, HERO_ANTIMAGE);
     demo.game_mode = 18; // Ability Draft

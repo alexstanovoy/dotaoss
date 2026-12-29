@@ -65,7 +65,6 @@ fn give_item_onto_shopkeeper_emits_sell_order() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: kit::is_non_learnable_sub_or_extra omits 27 linked sub-abilities such as puck_ethereal_jaunt, reporting learnable=Some(true)"]
 fn linked_sub_abilities_report_learnable_false_with_unspent_points() {
     let mut demo = SyntheticDemo::new(HERO_PUCK, HERO_AXE);
     demo.rad_hero.level = 6;
@@ -112,7 +111,6 @@ fn linked_sub_abilities_report_learnable_false_with_unspent_points() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: compute_ability_learnable compares raw hero_level instead of ability_points_at(hero_level) for Invoker orbs"]
 fn invoker_orbs_use_ability_points_floor_for_learnable() {
     let mut demo = SyntheticDemo::new(HERO_INVOKER, HERO_AXE);
     demo.rad_hero.level = 6;
@@ -699,7 +697,6 @@ fn tempest_double_active_neutral_item_cast_credits_double() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: layout_hero_abilities_with_context only matches Largo songs to Catchy Lick/Frogstomp/Croak, failing to replace slots 0..3 in Ability Draft"]
 fn ability_draft_amphibian_rhapsody_replaces_first_three_slots() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
     demo.game_mode = ABILITY_DRAFT_MODE;
@@ -755,7 +752,6 @@ fn ability_draft_amphibian_rhapsody_replaces_first_three_slots() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: layout_hero_abilities_with_context requires SWITCH_STANCE.on to swap WHIRLING_AXES_MELEE, ignoring alt-cast in Ability Draft"]
 fn ability_draft_whirling_axes_altcast_swaps_to_melee_without_switch_stance() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
     demo.game_mode = ABILITY_DRAFT_MODE;

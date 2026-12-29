@@ -549,7 +549,6 @@ fn crellas_crozier_active_sets_ethereal_and_disarmed_status_flags() {
 /// `layout_kez_hud`, which searches only `raw_visible`, so slot 2 never swaps to
 /// `SHODO_SAI_PARRY_CANCEL`.
 #[test]
-#[ignore = "pv3 RED: read_hero_kit routes SHODO_SAI_PARRY_CANCEL into hidden_sub_entities while layout_kez_hud only searches raw_visible, never swapping Parry Cancel onto Kez HUD slot 2"]
 fn kez_active_shodo_sai_parry_swaps_parry_cancel_onto_hud_slot_two() {
     let mut demo = SyntheticDemo::new(HERO_KEZ, HERO_LINA);
 

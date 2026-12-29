@@ -54,6 +54,7 @@ impl ScepterChoiceWatch {
             return;
         }
         let raised = ORBS[usize::from(self.option - 1)];
+        let has_invoke = abilities.iter().any(|view| view.id == AbilityId::INVOKE);
         let Some(view) = abilities.iter_mut().find(|view| view.id == raised) else {
             return;
         };
@@ -61,13 +62,14 @@ impl ScepterChoiceWatch {
             dotaoss_core::ability_def(raised).map_or(view.max_level, |def| def.max_level);
         let level = view.level.unwrap_or_default();
         view.max_level = kind_maximum.saturating_add(1).max(level);
-        view.set_learnable(Some(crate::kit::compute_ability_learnable(
+        view.set_learnable(Some(crate::kit::compute_ability_learnable_with_invoke(
             raised,
             level,
             view.max_level,
             hero_level,
             ability_points,
             can_learn_directly,
+            has_invoke,
         )));
     }
 

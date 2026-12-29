@@ -236,7 +236,6 @@ fn infused_raindrops_and_dandelion_amulet_magic_block_emit_item_proc() {
 // ============================================================================
 
 #[test]
-#[ignore = "pv3 RED: read_hero_kit calls compute_ability_learnable without excluding m_bStolen and m_bReplicated borrowed abilities, reporting learnable=Some(true) when ability_points > 0"]
 fn rubick_stolen_and_morphling_morphed_abilities_report_learnable_false() {
     let mut demo = SyntheticDemo::new(HERO_RUBICK, HERO_MORPHLING);
     demo.rad_hero.level = 10;
