@@ -373,13 +373,26 @@ fn monkey_king_mischief_disguise_hides_hero_identity_and_items() {
     ])
     .build();
     s.hero(mk).cast(Ab::MISCHIEF).until_cast();
-    let disguised = s
-        .view_of(dire)
-        .units()
-        .find(|u| u.team == Team::Radiant && u.pos.within(ARENA_WEST, Fixed::from_int(80)))
-        .expect("disguised MK visible");
+    let at = s.view(mk).pos;
+    let dire_view = s.view_of(dire);
     assert!(
-        disguised.hero != Some(HeroId::MONKEY_KING) && disguised.items.iter().all(Option::is_none)
+        dire_view
+            .units()
+            .all(|u| u.hero != Some(HeroId::MONKEY_KING)
+                && !u
+                    .items
+                    .iter()
+                    .flatten()
+                    .any(|item| item.id == ItemId::RAPIER)
+                && !u.pos.within(ARENA_WEST, Fixed::from_int(80))),
+        "open-ground Mischief must withhold Monkey King's hero identity, items, and unit body"
+    );
+    assert!(
+        dire_view
+            .planted_trees
+            .iter()
+            .any(|t| t.pos == at && t.kind == dotaoss_proto::TreeKind::Ordinary),
+        "open-ground Mischief must project an ordinary planted tree at Monkey King's position"
     );
 }
 

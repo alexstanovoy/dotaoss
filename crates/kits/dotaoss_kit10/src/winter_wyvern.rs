@@ -232,13 +232,7 @@ impl World {
         else {
             return;
         };
-        self.emit_projectile_landed(
-            missile,
-            Inflictor::Ability(AbilityId::SPLINTER_BLAST),
-            proj.owner,
-            proj.target,
-            proj.last_pos,
-        );
+        self.emit_projectile_landed(missile, &proj, proj.last_pos);
         if blockable && self.block_splinter_blast(proj, reflected, source_team) {
             return;
         }

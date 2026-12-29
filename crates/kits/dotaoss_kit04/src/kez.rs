@@ -331,13 +331,7 @@ impl World {
             return;
         };
         let side = self.team.get(missile).copied().unwrap_or(Team::Neutral);
-        self.emit_projectile_landed(
-            missile,
-            dotaoss_proto::Inflictor::Ability(ab),
-            caster,
-            target,
-            proj.last_pos,
-        );
+        self.emit_projectile_landed(missile, &proj, proj.last_pos);
         if self.team.get(target) == Some(&side)
             || self.is_spell_blocked(target, false)
             || self.check_ability_spell_shield(caster, target, ab, level + 1, side, reflected)

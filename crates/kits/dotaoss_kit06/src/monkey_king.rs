@@ -111,6 +111,9 @@ impl World {
     }
 
     pub fn end_mischief(&mut self, unit: Entity) {
+        self.monkey_king
+            .mischief_forms
+            .retain(|form| form.unit != unit);
         if !self.is_mischief_active(unit) {
             return;
         }
@@ -139,6 +142,9 @@ impl World {
         self.monkey_king
             .scepter_timers
             .retain(|t| t.owner != entity);
+        self.monkey_king
+            .mischief_forms
+            .retain(|form| form.unit != entity);
         self.monkey_king
             .boundless_jingu_waivers
             .retain(|w| w.caster != entity);
@@ -598,6 +604,18 @@ impl World {
             AbilityId::MISCHIEF,
             None,
         );
+        let creep = self.near_lane_creep_form(caster);
+        self.monkey_king
+            .mischief_forms
+            .retain(|form| form.unit != caster);
+        self.monkey_king
+            .mischief_forms
+            .push(dotaoss_sim::game::MischiefForm {
+                unit: caster,
+                as_creep: creep.is_some(),
+                settled: false,
+                creep,
+            });
         WENT_OFF
     }
 
@@ -1160,9 +1178,26 @@ impl World {
             && self.monkey_king.arenas.is_empty()
             && self.monkey_king.scepter_soldiers.is_empty()
             && self.monkey_king.scepter_timers.is_empty()
+            && self.monkey_king.mischief_forms.is_empty()
             && !has_scepter_wukong
         {
             return;
+        }
+        if !self.monkey_king.mischief_forms.is_empty() {
+            let mut forms = std::mem::take(&mut self.monkey_king.mischief_forms);
+            forms.retain_mut(|form| {
+                if !self.alive(form.unit) || !self.is_mischief_active(form.unit) {
+                    return false;
+                }
+                if !form.settled {
+                    let creep = self.near_lane_creep_form(form.unit);
+                    form.as_creep = creep.is_some();
+                    form.creep = creep;
+                    form.settled = true;
+                }
+                true
+            });
+            self.monkey_king.mischief_forms = forms;
         }
         self.tick_mk_perches();
         let interrupted_tree: Vec<Entity> = self

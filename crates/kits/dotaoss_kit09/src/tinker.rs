@@ -228,13 +228,7 @@ impl World {
         if !self.resolve_unit_spell_target(owner, target, Ab::WARP_GRENADE, true) {
             return;
         }
-        self.emit_projectile_landed(
-            missile,
-            Inflictor::Ability(Ab::WARP_GRENADE),
-            owner,
-            target,
-            last_pos,
-        );
+        self.emit_projectile_landed(missile, &projectile, last_pos);
         self.magic_hit(owner, Ab::WARP_GRENADE, target, warp.damage);
         if !self.blocks_instant_effect(target, false)
             && !self.is_spell_blocked(target, false)

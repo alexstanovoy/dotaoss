@@ -335,7 +335,7 @@ impl Sight<'_> {
     #[inline]
     pub fn sees_unit(&self, team: Team, id: EntityId) -> bool {
         self.0
-            .is_some_and(|world| world.of_wire(id).is_some_and(|e| world.shows(team, e)))
+            .is_some_and(|world| world.of_wire(id).is_some_and(|e| world.shows_unit(team, e)))
     }
 }
 

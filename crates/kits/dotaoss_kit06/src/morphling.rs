@@ -199,9 +199,11 @@ impl World {
         if !self.is_primary_hero(uc.target) {
             return None;
         }
-        let (Some(shape), Some(def)) =
-            (self.stats.get(uc.target).copied(), self.def.get(uc.target))
-        else {
+        let (Some(shape), Some(def), Some(&target_hero)) = (
+            self.stats.get(uc.target).copied(),
+            self.def.get(uc.target),
+            self.hero.get(uc.target),
+        ) else {
             return None;
         };
         let base_range = Fixed::from_int(def.0.attack_range);
@@ -249,6 +251,7 @@ impl World {
         let expires_at = self.tick + duration;
         self.morphling.forms.push(MorphForm {
             owner: caster,
+            target_hero,
             expires_at,
             worn: true,
             own_hud,

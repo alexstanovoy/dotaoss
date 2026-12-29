@@ -139,6 +139,15 @@ pub struct BoundlessJinguWaiver {
     pub remaining: u16,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct MischiefForm {
+    pub unit: Entity,
+    pub as_creep: bool,
+    pub settled: bool,
+    #[state_hash(skip = "projection-only disguise sheet metadata")]
+    pub creep: Option<dotaoss_core::visibility::MischiefCreepForm>,
+}
+
 /// Match-scoped Monkey King runtime state. Emits zero bytes to `StateHash` when empty.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x3c)]
@@ -150,6 +159,7 @@ pub struct MonkeyKingState {
     pub scepter_soldiers: Vec<ScepterSoldier>,
     pub scepter_timers: Vec<ScepterTimer>,
     pub boundless_jingu_waivers: Vec<BoundlessJinguWaiver>,
+    pub mischief_forms: Vec<MischiefForm>,
 }
 
 /// Sends the soldiers of one ring off, one a tick after those already on their way, to places that
@@ -224,6 +234,86 @@ impl World {
     pub fn is_mischief_active(&self, unit: Entity) -> bool {
         self.has_effect(unit, EffectId::MISCHIEF_TRANSFORM)
     }
+    pub fn near_lane_creep_form(
+        &self,
+        unit: Entity,
+    ) -> Option<dotaoss_core::visibility::MischiefCreepForm> {
+        let at = self.pos(unit)?;
+        let my_team = self.team.get(unit).copied();
+        let radius = dotaoss_core::visibility::mischief_creep_mimic_radius();
+        let near_any_lane_creep = self.entities.iter().any(|other| {
+            self.alive(other)
+                && self
+                    .kind
+                    .get(other)
+                    .is_some_and(|&kind| dotaoss_core::kind_def(kind).lane_creep)
+                && self.pos(other).is_some_and(|pos| pos.within(at, radius))
+        });
+        if !near_any_lane_creep {
+            return None;
+        }
+        // Mischief always draws an allied melee lane creep, so copy tier and upgrades only from
+        // the nearest living allied melee or flagbearer creep (falling back to the nearest one
+        // anywhere on the map when hiding beside a ranged or enemy creep).
+        let best = self
+            .entities
+            .iter()
+            .filter(|&other| {
+                self.alive(other)
+                    && self.team.get(other).copied() == my_team
+                    && matches!(
+                        self.kind.get(other).copied(),
+                        Some(
+                            dotaoss_proto::UnitKind::CreepMelee
+                                | dotaoss_proto::UnitKind::CreepFlagbearer
+                        )
+                    )
+            })
+            .min_by_key(|&other| {
+                let dist = self
+                    .pos(other)
+                    .map_or(i64::MAX, |pos| pos.distance_squared(at));
+                (dist, crate::game::wire_id(other))
+            });
+        let Some(best) = best else {
+            return Some(dotaoss_core::visibility::MischiefCreepForm {
+                tier: dotaoss_proto::CreepTier::Normal,
+                upgrades: dotaoss_core::lane_creep_upgrade_steps(
+                    self.project_match_clock().game,
+                    Some(self.schedule().into()),
+                ),
+            });
+        };
+        let tier = self
+            .creep_tier_shown(best)
+            .unwrap_or(dotaoss_proto::CreepTier::Normal);
+        let upgrades = if tier == dotaoss_proto::CreepTier::Mega {
+            0
+        } else {
+            self.upgrades
+                .get(best)
+                .map_or(0, |u| u.0)
+                .min(rules::WAVE_UPGRADE_CAP)
+        };
+        Some(dotaoss_core::visibility::MischiefCreepForm { tier, upgrades })
+    }
+    pub fn mischief_is_creep(&self, unit: Entity) -> bool {
+        self.monkey_king
+            .mischief_forms
+            .iter()
+            .find(|form| form.unit == unit)
+            .is_some_and(|form| form.as_creep)
+    }
+    pub fn mischief_creep_form(
+        &self,
+        unit: Entity,
+    ) -> Option<dotaoss_core::visibility::MischiefCreepForm> {
+        self.monkey_king
+            .mischief_forms
+            .iter()
+            .find(|form| form.unit == unit && form.as_creep)
+            .and_then(|form| form.creep)
+    }
     pub fn mischief_disguises(&self, viewer: Option<Team>, unit: Entity) -> bool {
         let (Some(viewer), Some(side)) = (viewer, self.team.get(unit).copied()) else {
             return false;
@@ -242,6 +332,22 @@ impl World {
                 self.enemy_breaks_disguise(side, at, radius)
             })
         })
+    }
+
+    /// Whether `unit` is disguised from `viewer` as a non-unit (open-ground Mischief tree
+    /// or Transfiguration hidden inside Wukong's Command), so `viewer` carries no unit entry
+    /// for it, learns no unit-targeted events about it, and cannot target it by unit ID.
+    pub fn mischief_hides_unit(&self, viewer: Option<Team>, unit: Entity) -> bool {
+        self.mischief_disguises(viewer, unit) && !self.mischief_is_creep(unit)
+    }
+
+    /// Whether `team` sees `entity` as an open-ground Mischief planted tree right now.
+    pub fn open_mischief_tree_disguise(&self, team: Team, entity: Entity) -> bool {
+        self.entities.contains(entity)
+            && self.snapshot_revealed(entity)
+            && self.shows(team, entity)
+            && self.mischief_hides_unit(Some(team), entity)
+            && self.is_mischief_active(entity)
     }
     pub fn tree_dance_target(&self, caster: Entity, target: Target) -> Option<(Vec2, Option<u32>)> {
         let Target::Pos(at) = target else {

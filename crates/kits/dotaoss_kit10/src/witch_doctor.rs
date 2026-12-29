@@ -145,13 +145,7 @@ impl World {
             return;
         };
         let ab = AbilityId::PARALYZING_CASK;
-        self.emit_projectile_landed(
-            missile,
-            Inflictor::Ability(ab),
-            proj.owner,
-            proj.target,
-            proj.last_pos,
-        );
+        self.emit_projectile_landed(missile, &proj, proj.last_pos);
         if primary
             && self.check_ability_spell_shield(
                 proj.owner,
@@ -520,13 +514,7 @@ impl World {
             return;
         };
         let ab = AbilityId::MALEDICT;
-        self.emit_projectile_landed(
-            missile,
-            Inflictor::Ability(ab),
-            proj.owner,
-            proj.target,
-            proj.last_pos,
-        );
+        self.emit_projectile_landed(missile, &proj, proj.last_pos);
         if self.alive(proj.target) && !self.is_spell_blocked(proj.target, false) {
             self.magic_hit(proj.owner, ab, proj.target, damage);
         }
@@ -669,13 +657,7 @@ impl World {
             return;
         };
         let ab = AbilityId::DEATH_WARD;
-        self.emit_projectile_landed(
-            missile,
-            Inflictor::Ability(ab),
-            proj.owner,
-            proj.target,
-            proj.last_pos,
-        );
+        self.emit_projectile_landed(missile, &proj, proj.last_pos);
         if !self.alive(proj.target)
             || self
                 .stats

@@ -285,3 +285,325 @@ pub struct FortunesEndImpact {
     pub reflected: bool,
     pub source_team: Team,
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use dotaoss_core::visibility::inflictor_hides_fogged_target;
+    use dotaoss_proto::{AbilityId, DamageKind, Inflictor, ItemId, Period, Team};
+
+    use super::{FortunesEndImpact, PointSpell, TrackingPayload};
+    use crate::engine::Specimen;
+    use crate::game::{Entity, GushPayload, ShurikenFlight, SpiderlingPayload, WarpFlare};
+
+    fn spell_hit(ability: AbilityId, blockable: bool) -> TrackingPayload {
+        TrackingPayload::SpellHit {
+            ability,
+            damage: 0,
+            damage_kind: DamageKind::Magical,
+            stun_ticks: 0,
+            modifier: None,
+            modifier_ticks: 0,
+            aoe_radius: 0,
+            pierces_bkb: false,
+            blockable,
+            reflected: false,
+            source_team: Team::Radiant,
+            lance_summon: None,
+        }
+    }
+
+    fn item_effect(item: ItemId, blockable: bool) -> TrackingPayload {
+        TrackingPayload::ItemEffect {
+            item,
+            source_team: Team::Radiant,
+            blockable,
+            reflected: false,
+        }
+    }
+
+    #[test]
+    fn inflictor_hides_fogged_target_matches_tracking_payload_variants() {
+        // Every variant is matched exhaustively (no wildcard) so new TrackingPayload variants
+        // must be explicitly audited against `dotaoss_core::visibility::inflictor_hides_fogged_target`.
+        let check = |payload: TrackingPayload| {
+            let live = payload.hides_fogged_target();
+            let core = inflictor_hides_fogged_target(payload.inflictor());
+            match payload {
+                // Static variants: live `TrackingPayload::hides_fogged_target()` and core
+                // `inflictor_hides_fogged_target()` must agree identically.
+                TrackingPayload::StormBolt { .. }
+                | TrackingPayload::QopDagger { .. }
+                | TrackingPayload::ScreamBolt { .. }
+                | TrackingPayload::MaledictSpread { .. }
+                | TrackingPayload::DeathWardShot { .. }
+                | TrackingPayload::EchoSlam { .. }
+                | TrackingPayload::DeathPulse { .. }
+                | TrackingPayload::Assassinate { .. }
+                | TrackingPayload::ConcussiveGrenade { .. }
+                | TrackingPayload::Gush(_)
+                | TrackingPayload::DeadInTheWater { .. }
+                | TrackingPayload::ViperStrike { .. }
+                | TrackingPayload::Spiderlings(_)
+                | TrackingPayload::WarpFlare(_)
+                | TrackingPayload::FortunesEnd(_)
+                | TrackingPayload::Neutral { .. }
+                | TrackingPayload::GrapplingClaw { .. }
+                | TrackingPayload::Point { .. }
+                | TrackingPayload::Cookie { .. }
+                | TrackingPayload::Shuriken(_) => {
+                    assert_eq!(
+                        live, core,
+                        "drift between TrackingPayload::hides_fogged_target ({live}) and \
+                         inflictor_hides_fogged_target ({core}) for {payload:?}"
+                    );
+                }
+                // Dynamically split by primary/secondary or blockable/ally flags (governed in
+                // replay by same-tick ProjectileEnded audience): static core lookup stays false.
+                TrackingPayload::ParalyzingCask { primary, .. } => {
+                    assert_eq!(live, !primary);
+                    assert!(!core);
+                }
+                TrackingPayload::SplinterBlast { blockable, .. } => {
+                    assert_eq!(live, !blockable);
+                    assert!(!core);
+                }
+                TrackingPayload::PlagueSpread => {
+                    assert!(live);
+                    assert!(!core);
+                }
+                TrackingPayload::SpellHit {
+                    ability, blockable, ..
+                } => {
+                    assert_eq!(live, !blockable || ability == AbilityId::ENSNARE);
+                }
+                TrackingPayload::ItemEffect {
+                    item, blockable, ..
+                } => {
+                    assert_eq!(live, !blockable || item == ItemId::HARPOON);
+                }
+            }
+        };
+
+        let static_hiding_payloads = [
+            TrackingPayload::ScreamBolt {
+                damage: 0,
+                reflect_to_self: false,
+            },
+            TrackingPayload::MaledictSpread { damage: 0 },
+            TrackingPayload::DeathWardShot {
+                damage: 0,
+                scepter_lifesteal_pct: 0,
+                bounce_radius: 0,
+                hit_count: 0,
+                hit: [Entity::low(); 8],
+            },
+            TrackingPayload::EchoSlam { damage: 0 },
+            TrackingPayload::DeathPulse {
+                damage: 0,
+                heal: 0,
+                ally: false,
+            },
+            TrackingPayload::ConcussiveGrenade {
+                damage: 0,
+                radius: 0,
+                kb_dist: 0,
+                source_team: Team::Radiant,
+            },
+            TrackingPayload::GrapplingClaw {
+                level: 0,
+                reflected: false,
+            },
+            TrackingPayload::Cookie {
+                level: 0,
+                team: Team::Radiant,
+                shard: false,
+            },
+            TrackingPayload::Shuriken(ShurikenFlight::low()),
+        ];
+
+        let static_non_hiding_payloads = [
+            TrackingPayload::StormBolt {
+                damage: 0,
+                stun_ticks: 0,
+                aoe: 0,
+                scepter: false,
+                carrying_sven: false,
+                level: 0,
+                reflected: false,
+            },
+            TrackingPayload::QopDagger {
+                initial_damage: 0,
+                dot_damage: 0,
+                slow_pct: 0,
+                duration_ticks: 0,
+                period: Period::low(),
+                primary: true,
+                scepter_scream: false,
+                source_team: Team::Radiant,
+                level: 0,
+                reflected: false,
+            },
+            TrackingPayload::Assassinate {
+                bonus_damage: 0,
+                attack_damage: 0,
+                stun_ticks: 0,
+                source_team: Team::Radiant,
+            },
+            TrackingPayload::Gush(GushPayload::low()),
+            TrackingPayload::DeadInTheWater { duration_ticks: 0 },
+            TrackingPayload::ViperStrike {
+                dps: 0,
+                move_slow_pct: 0,
+                attack_slow: 0,
+                duration_ticks: 0,
+                source_team: Team::Radiant,
+            },
+            TrackingPayload::Spiderlings(SpiderlingPayload::low()),
+            TrackingPayload::WarpFlare(WarpFlare::low()),
+            TrackingPayload::FortunesEnd(FortunesEndImpact::low()),
+            TrackingPayload::Point {
+                spell: PointSpell::Flamebreak { level: 0 },
+                launched_at: 0,
+            },
+            TrackingPayload::Point {
+                spell: PointSpell::Silence {
+                    radius: 0,
+                    duration: 0,
+                },
+                launched_at: 0,
+            },
+        ];
+
+        for payload in static_hiding_payloads {
+            assert!(payload.hides_fogged_target());
+            check(payload);
+        }
+        for payload in static_non_hiding_payloads {
+            assert!(!payload.hides_fogged_target());
+            check(payload);
+        }
+        for primary in [true, false] {
+            check(TrackingPayload::ParalyzingCask {
+                bounces_left: 0,
+                bounce_index: 0,
+                base_damage: 0,
+                bounce_bonus_damage: 0,
+                stun_ticks: 0,
+                bounce_range: 0,
+                bounce_delay_ticks: 0,
+                source_team: Team::Radiant,
+                primary,
+                level: 0,
+                reflected: false,
+            });
+        }
+        for blockable in [true, false] {
+            check(TrackingPayload::SplinterBlast {
+                level: 0,
+                source_team: Team::Radiant,
+                blockable,
+                reflected: false,
+            });
+        }
+        check(TrackingPayload::PlagueSpread);
+
+        // Every neutral ability uses `TrackingPayload::Neutral` and always hides fogged targets.
+        for entry in dotaoss_core::NEUTRAL_ABILITIES {
+            check(TrackingPayload::Neutral {
+                ability: entry.def.id,
+                level: 0,
+                reflected: false,
+            });
+        }
+
+        // `SpellHit` abilities that always hide fogged targets: `ENSNARE` (even when blockable)
+        // and the spells always launched with `blockable: false`.
+        let always_unblockable_spell_hits = [
+            AbilityId::FIRE_SHIELD,
+            AbilityId::STRONGMAN_TONIC,
+            AbilityId::CONCUSSIVE_SHOT,
+            AbilityId::SOUL_ASSUMPTION,
+            AbilityId::POISON_TOUCH,
+            AbilityId::BERSERK_POTION,
+            AbilityId::LIQUID_COURAGE,
+            AbilityId::SPARK_WRAITH,
+        ];
+        check(spell_hit(AbilityId::ENSNARE, true));
+        assert!(inflictor_hides_fogged_target(Inflictor::Ability(
+            AbilityId::ENSNARE
+        )));
+        for ab in always_unblockable_spell_hits {
+            let payload = spell_hit(ab, false);
+            check(payload);
+            assert!(
+                inflictor_hides_fogged_target(payload.inflictor()),
+                "always-unblockable SpellHit {ab:?} must be listed in inflictor_hides_fogged_target"
+            );
+        }
+        for ab in [
+            AbilityId::MAGIC_MISSILE,
+            AbilityId::ARCANE_BOLT,
+            AbilityId::NOXIOUS_PLAGUE,
+            AbilityId::MIST_COIL,
+            AbilityId::CHAIN_FROST,
+            AbilityId::IGNITE,
+            AbilityId::STIFLING_DAGGER,
+            AbilityId::SPIRIT_LANCE,
+            AbilityId::MARTYRDOM,
+        ] {
+            let payload = spell_hit(ab, true);
+            check(payload);
+            assert!(
+                !inflictor_hides_fogged_target(payload.inflictor()),
+                "primary blockable SpellHit {ab:?} must not be statically hidden"
+            );
+        }
+
+        // `ItemEffect`: `HARPOON` hides even when blockable; neutral items launch with
+        // `blockable: false`; regular blockable items stay visible.
+        check(item_effect(ItemId::HARPOON, true));
+        assert!(inflictor_hides_fogged_target(Inflictor::Item(
+            ItemId::HARPOON
+        )));
+
+        // Reverse check across the full ability & item registries so `inflictor_hides_fogged_target`
+        // cannot accumulate stale or unmatched arms either.
+        let mut expected_hidden_abilities: BTreeSet<AbilityId> = static_hiding_payloads
+            .into_iter()
+            .filter_map(|p| match p.inflictor() {
+                Inflictor::Ability(ab) => Some(ab),
+                _ => None,
+            })
+            .collect();
+        expected_hidden_abilities.insert(AbilityId::ENSNARE);
+        expected_hidden_abilities.extend(always_unblockable_spell_hits);
+        expected_hidden_abilities.extend(dotaoss_core::NEUTRAL_ABILITIES.iter().map(|e| e.def.id));
+
+        let actual_hidden_abilities: BTreeSet<AbilityId> = (0..dotaoss_core::ABILITY_COUNT)
+            .map(|raw| AbilityId(u16::try_from(raw).expect("ability id fits u16")))
+            .filter(|&ab| inflictor_hides_fogged_target(Inflictor::Ability(ab)))
+            .collect();
+        assert_eq!(actual_hidden_abilities, expected_hidden_abilities);
+
+        let mut expected_hidden_items = BTreeSet::from([ItemId::HARPOON]);
+        for raw in 0..dotaoss_core::ITEM_COUNT {
+            let item = ItemId(u16::try_from(raw).expect("item id fits u16"));
+            if dotaoss_core::is_neutral_item(item) {
+                let payload = item_effect(item, false);
+                check(payload);
+                expected_hidden_items.insert(item);
+            } else if item != ItemId::HARPOON {
+                let payload = item_effect(item, true);
+                check(payload);
+                assert!(!inflictor_hides_fogged_target(payload.inflictor()));
+            }
+        }
+        let actual_hidden_items: BTreeSet<ItemId> = (0..dotaoss_core::ITEM_COUNT)
+            .map(|raw| ItemId(u16::try_from(raw).expect("item id fits u16")))
+            .filter(|&item| inflictor_hides_fogged_target(Inflictor::Item(item)))
+            .collect();
+        assert_eq!(actual_hidden_items, expected_hidden_items);
+    }
+}

@@ -651,8 +651,7 @@ impl World {
             ..
         } = flights.remove(at);
         let victim = proj.target;
-        let with = proj.payload.inflictor();
-        self.emit_projectile_landed(missile, with, proj.owner, victim, proj.last_pos);
+        self.emit_projectile_landed(missile, &proj, proj.last_pos);
         let gone = |stats: &dotaoss_sim::game::Stats| stats.invulnerable || stats.out_of_world;
         if !self.alive(victim) || self.stats.get(victim).is_some_and(gone) {
             return;

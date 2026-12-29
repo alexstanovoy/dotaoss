@@ -178,7 +178,7 @@ impl World {
         named: dotaoss_proto::EntityId,
     ) -> Result<Entity, RejectReason> {
         let entity = self.of_wire(named).ok_or(RejectReason::UnknownTarget)?;
-        if !self.shows(seat.team, entity) {
+        if !self.shows_unit(seat.team, entity) {
             return Err(RejectReason::UnknownTarget);
         }
         Ok(entity)

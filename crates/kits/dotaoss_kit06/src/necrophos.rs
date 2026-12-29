@@ -64,13 +64,7 @@ impl World {
             return;
         };
         let (ab, t) = (Ab::DEATH_PULSE, proj.target);
-        self.emit_projectile_landed(
-            missile,
-            Inflictor::Ability(ab),
-            proj.owner,
-            t,
-            proj.last_pos,
-        );
+        self.emit_projectile_landed(missile, &proj, proj.last_pos);
         if !self.alive(t) || self.stats.get(t).is_some_and(|s| s.invulnerable) {
             return;
         }

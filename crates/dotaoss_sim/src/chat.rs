@@ -190,7 +190,7 @@ impl SeatRates {
         let mut visible = true;
         recorded.visit_ids(&mut |unit| {
             visible &= world.of_wire(*unit).is_some_and(|entity| {
-                world.shows(team, entity) || world.team.get(entity) == Some(&team)
+                world.shows_unit(team, entity) || world.team.get(entity) == Some(&team)
             });
         });
         if !visible {

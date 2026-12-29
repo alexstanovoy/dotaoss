@@ -72,6 +72,18 @@ pub struct KnownForest {
     /// order it first saw them.
     pub planted: Vec<Vec2>,
     pub planted_states: Vec<KnownPlantedTree>,
+    /// Stable viewer-local IDs for open-ground Mischief tree disguises currently in sight,
+    /// allocated from `next_planted_id`. Never included in `planted` (gameplay queries) or
+    /// `StateHash`, and cleared immediately when sight of the disguised hero is lost.
+    #[state_hash(skip = "viewer-local projection state never affects gameplay")]
+    pub mischief_trees: Vec<(dotaoss_proto::EntityId, u32)>,
+}
+
+impl KnownForest {
+    /// Next viewer-local planted-tree ID that will be allocated for this side.
+    pub fn next_planted_id(&self) -> u32 {
+        self.next_planted_id
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
@@ -125,6 +137,9 @@ impl Forest {
             for tree in &mut known.planted_states {
                 tree.view.id += delta;
             }
+            for (_, id) in &mut known.mischief_trees {
+                *id += delta;
+            }
         }
     }
 
@@ -172,6 +187,33 @@ impl Forest {
         known
             .planted
             .extend(known.planted_states.iter().map(|tree| tree.view.pos));
+    }
+
+    /// Updates stable viewer-local IDs for open-ground Mischief tree disguises currently seen by
+    /// `team`, allocating from `next_planted_id` so planting a real tree never shifts a fake tree's
+    /// ID. Because a disguised hero is a living unit rather than a remembered map tree, losing
+    /// sight drops the entry immediately and re-spotting him after fog assigns a fresh tree ID.
+    pub fn learn_mischief_trees(&mut self, team: Team, visible_ids: &[dotaoss_proto::EntityId]) {
+        let Some(side) = dotaoss_core::side_index(team) else {
+            return;
+        };
+        let known = &mut self.known[side];
+        known
+            .mischief_trees
+            .retain(|(entity, _)| visible_ids.contains(entity));
+        for &entity in visible_ids {
+            if !known
+                .mischief_trees
+                .iter()
+                .any(|(known_id, _)| *known_id == entity)
+            {
+                let id = known.next_planted_id;
+                known.next_planted_id = id
+                    .checked_add(1)
+                    .expect("viewer planted tree IDs exhausted");
+                known.mischief_trees.push((entity, id));
+            }
+        }
     }
 
     /// Standing rooted trees in a square; the caller checks its precise shape.

@@ -132,6 +132,9 @@ impl World {
             let Some(entity) = self.of_wire(unit.id) else {
                 continue;
             };
+            if self.mischief_disguises(viewer, entity) {
+                continue;
+            }
             if unit
                 .action
                 .is_some_and(|action| action.phase == dotaoss_proto::ActionPhase::Channel)
@@ -279,6 +282,7 @@ impl World {
         self.entities.contains(entity)
             && self.snapshot_revealed(entity)
             && (self.viewer_sees(viewer, entity) || self.own_to(viewer, entity))
+            && !self.mischief_hides_unit(viewer, entity)
             && self.kind.contains(entity)
             && (self.transform.contains(entity) || self.specialist_substituted(entity))
             && self.stats.contains(entity)

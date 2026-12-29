@@ -359,6 +359,7 @@ also_paths = [
     "crates/dotaoss_sim/src/engine/tests.rs",
     "crates/dotaoss_sim/src/game/clearance.rs",
     "crates/dotaoss_sim/src/game/components/abilities.rs",
+    "crates/dotaoss_sim/src/game/components/tracking.rs",
     "crates/dotaoss_sim/src/game/ground.rs",
     "crates/dotaoss_sim/src/game/hash.rs",
     "crates/dotaoss_sim/src/game/path.rs",

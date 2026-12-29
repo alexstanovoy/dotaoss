@@ -115,6 +115,7 @@ fn a_morph_past_the_form_cap_changes_nothing() {
     fx.step(1);
     let form = crate::game::MorphForm {
         owner: fx.foe,
+        target_hero: HeroId::SVEN,
         expires_at: u32::MAX,
         worn: false,
         own_hud: [None; MAX_ABILITY_SLOTS],

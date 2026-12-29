@@ -207,6 +207,43 @@ mod ability_roster_tests {
         assert_eq!(mischief.learnable(), Some(false));
     }
 
+    #[test]
+    fn open_ground_mischief_unifies_view_event_and_order_target_visibility() {
+        let mut fixture = HeroTestFixture::new(HeroId::MONKEY_KING, 500);
+        grow(&mut fixture);
+        let mk = fixture.hero;
+        let dire_seat = fixture
+            .world
+            .seats
+            .iter()
+            .find(|seat| seat.team == Team::Dire)
+            .cloned()
+            .expect("Dire seat");
+        assert!(fixture.world.shows(Team::Dire, mk));
+        assert!(fixture.world.shows_unit(Team::Dire, mk));
+        assert!(fixture.world.carried(Some(Team::Dire), mk));
+        assert!(fixture.world.sees_now(Team::Dire, mk));
+        assert_eq!(
+            fixture.world.seen_by(&dire_seat, crate::game::wire_id(mk)),
+            Ok(mk)
+        );
+
+        press(&mut fixture, AbilityId::MISCHIEF);
+        assert!(fixture.world.is_mischief_active(mk));
+        assert!(!fixture.world.mischief_is_creep(mk));
+        assert!(
+            fixture.world.shows(Team::Dire, mk),
+            "enemy still has optical sight of the spot"
+        );
+        assert!(!fixture.world.shows_unit(Team::Dire, mk));
+        assert!(!fixture.world.carried(Some(Team::Dire), mk));
+        assert!(!fixture.world.sees_now(Team::Dire, mk));
+        assert_eq!(
+            fixture.world.seen_by(&dire_seat, crate::game::wire_id(mk)),
+            Err(dotaoss_proto::RejectReason::UnknownTarget)
+        );
+    }
+
     /// Phoenix, Pangolier and Bex hold an ability and its action in one entry of their book.
     #[test]
     fn an_ability_whose_entry_is_its_action_for_now_is_hidden_with_its_cooldown_running() {

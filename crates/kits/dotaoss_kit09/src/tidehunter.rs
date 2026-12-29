@@ -101,8 +101,7 @@ impl World {
             return;
         }
         let at = self.pos(p.target).unwrap_or(p.last_pos);
-        let inf = Inflictor::Ability(Ab::GUSH);
-        self.emit_projectile_landed(missile, inf, p.owner, p.target, at);
+        self.emit_projectile_landed(missile, &p, at);
         let source_team = self.team.get(missile).copied().unwrap_or(Team::Neutral);
         if self.is_spell_blocked(p.target, false)
             || self.resolve_projectile_spell_shield(
@@ -386,7 +385,7 @@ impl World {
         }
         let at = self.pos(v).unwrap_or(p.last_pos);
         let inf = Inflictor::Ability(Ab::DEAD_IN_THE_WATER);
-        self.emit_projectile_landed(missile, inf, p.owner, v, at);
+        self.emit_projectile_landed(missile, &p, at);
         let source_team = self.team.get(missile).copied().unwrap_or(Team::Neutral);
         if self.is_spell_blocked(v, false)
             || self.resolve_projectile_spell_shield(

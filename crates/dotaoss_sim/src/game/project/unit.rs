@@ -130,7 +130,7 @@ impl World {
                 && self
                     .team
                     .get(entity)
-                    .is_some_and(|&side| self.shows(side, other))
+                    .is_some_and(|&side| self.shows_unit(side, other))
         })
     }
 
@@ -478,6 +478,54 @@ impl World {
         self.model_team.get(entity).copied().unwrap_or(view_team)
     }
 
+    /// Flagbearer Inspiration Aura that a real allied melee lane creep standing at `pos` would
+    /// receive on this tick.
+    fn mischief_flagbearer_aura(
+        &self,
+        viewer: Option<Team>,
+        team: Team,
+        pos: dotaoss_proto::Vec2,
+    ) -> Option<dotaoss_core::visibility::MischiefFlagbearerAura> {
+        let creep_bound = Fixed::from_int(rules::MELEE_CREEP_BOUND);
+        let magic_resist_pct =
+            dotaoss_core::flagbearer_aura_magic_resist_pct(self.project_match_clock().game);
+        let mut chosen: Option<dotaoss_core::visibility::MischiefFlagbearerAura> = None;
+        for carrier in self.entities.iter() {
+            if self.kind.get(carrier) != Some(&UnitKind::CreepFlagbearer)
+                || self.team.get(carrier) != Some(&team)
+                || !self.can_emit_aura(carrier)
+            {
+                continue;
+            }
+            let reach = self.resolve_radius(
+                carrier,
+                crate::game::Radius::aoe(rules::FLAGBEARER_AURA_RADIUS),
+            );
+            if !self
+                .pos(carrier)
+                .is_some_and(|from| from.within(pos, reach + creep_bound))
+            {
+                continue;
+            }
+            let broken = self
+                .modifiers
+                .get(carrier)
+                .is_some_and(crate::game::has_break);
+            let candidate = dotaoss_core::visibility::MischiefFlagbearerAura {
+                caster: self.carried(viewer, carrier).then(|| wire_id(carrier)),
+                broken,
+                magic_resist_pct,
+            };
+            // Match `tick_auras` + `Modifiers::outranks`: an unbroken carrier outranks a broken
+            // one, and among equal-rank carriers in entity order the later carrier replaces the
+            // earlier one.
+            if !broken || chosen.is_none_or(|prev| prev.broken) {
+                chosen = Some(candidate);
+            }
+        }
+        chosen
+    }
+
     /// One unit, or nothing when the entity is not one.
     fn project_unit(
         &self,
@@ -497,13 +545,30 @@ impl World {
             .or_else(|| self.substitute_sheet_transform(entity))?;
         let kind = *self.kind.get(entity)?;
         if self.mischief_disguises(viewer, entity) {
+            if self.mischief_hides_unit(viewer, entity) {
+                return None;
+            }
             let team = self.team.get(entity).copied().unwrap_or(Team::Neutral);
+            let form = self.mischief_creep_form(entity).unwrap_or_else(|| {
+                let upgrades = dotaoss_core::lane_creep_upgrade_steps(
+                    self.project_match_clock().game,
+                    Some(self.schedule().into()),
+                );
+                dotaoss_core::visibility::MischiefCreepForm {
+                    tier: CreepTier::Normal,
+                    upgrades,
+                }
+            });
+            let flagbearer_aura = self.mischief_flagbearer_aura(viewer, team, transform.pos);
             return Some((
-                dotaoss_core::visibility::mischief_disguise(
+                dotaoss_core::visibility::mischief_creep_disguise(
                     wire_id(entity),
                     transform.pos,
                     transform.facing,
                     team,
+                    form,
+                    self.walk_unfinished(entity),
+                    flagbearer_aura,
                 ),
                 WorkshopCastability::default(),
             ));
@@ -528,7 +593,12 @@ impl World {
         view.summoned_by = self.summoned_by.get(entity).copied();
         let def = self.def.get(entity);
         let model_side = self.model_side(entity, kind, view.team);
-        view.template = def.and_then(|def| def.template(self.map, model_side, transform.pos));
+        view.template = self
+            .morphed_hero(entity)
+            .or_else(|| self.illusion.get(entity).and_then(|ill| ill.snapshot_hero))
+            .and_then(dotaoss_core::hero_def)
+            .and_then(|hero| dotaoss_proto::UnitTemplateId::of_key(hero.key))
+            .or_else(|| def.and_then(|def| def.template(self.map, model_side, transform.pos)));
         view.set_vision_radius(Some(world_transform.map_or(Fixed::ZERO, |_| {
             dotaoss_core::pit_vision(
                 stats.vision,

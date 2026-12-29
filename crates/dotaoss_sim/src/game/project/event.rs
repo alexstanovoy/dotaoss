@@ -154,9 +154,48 @@ impl World {
         down.clear();
         planted.clear();
         if let Some(team) = viewer {
-            if let Some(known) = self.trees.known(team) {
+            let known = self.trees.known(team);
+            if let Some(known) = known {
                 down.extend_from_slice(&known.down);
                 planted.extend(known.planted_states.iter().map(|tree| tree.view));
+            }
+            // Open-ground Mischief tree disguises reuse the viewer's monotonic `next_planted_id`
+            // counter (recorded by `Forest::learn_mischief_trees`) so planting a real tree never
+            // shifts the fake tree's ID. Because a disguised hero is a living unit rather than a
+            // remembered map tree, losing sight drops the entry immediately and re-spotting him
+            // after fog assigns a fresh tree ID.
+            let mut mischief_trees = [(
+                dotaoss_proto::EntityId::new(0, 0),
+                dotaoss_proto::Vec2::ZERO,
+            ); 16];
+            let mut count = 0usize;
+            for (entity, _) in self.hero.iter() {
+                let Some(slot) = mischief_trees.get_mut(count) else {
+                    break;
+                };
+                if self.open_mischief_tree_disguise(team, entity)
+                    && let Some(pos) = self.pos(entity)
+                {
+                    *slot = (wire_id(entity), pos);
+                    count += 1;
+                }
+            }
+            if let Some(entries) = mischief_trees.get_mut(..count) {
+                let mut fallback_next = known.map_or(0, |k| k.next_planted_id());
+                dotaoss_core::visibility::merge_mischief_trees(planted, entries, |entity| {
+                    known
+                        .and_then(|k| {
+                            k.mischief_trees
+                                .iter()
+                                .find(|(known_id, _)| *known_id == entity)
+                                .map(|&(_, id)| id)
+                        })
+                        .unwrap_or_else(|| {
+                            let id = fallback_next;
+                            fallback_next = id.saturating_add(1);
+                            id
+                        })
+                });
             }
         } else {
             down.extend(self.trees.felled());

@@ -290,13 +290,7 @@ impl World {
         if !self.alive(proj.target) || self.is_spell_blocked(proj.target, false) {
             return;
         }
-        self.emit_projectile_landed(
-            missile,
-            Inflictor::Ability(AbilityId::ECHO_SLAM),
-            proj.owner,
-            proj.target,
-            proj.last_pos,
-        );
+        self.emit_projectile_landed(missile, &proj, proj.last_pos);
         self.es_hit(proj.owner, AbilityId::ECHO_SLAM, proj.target, damage);
     }
 

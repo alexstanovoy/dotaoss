@@ -1193,11 +1193,25 @@ pub fn tower_def(tier: u8) -> &'static UnitDef {
 /// The definition of a lane creep kind. Absent for every other kind.
 #[inline]
 pub const fn lane_creep_def(kind: UnitKind) -> Option<&'static UnitDef> {
-    match kind {
-        UnitKind::CreepMelee => Some(&MELEE_CREEP),
-        UnitKind::CreepFlagbearer => Some(&FLAGBEARER_CREEP),
-        UnitKind::CreepRanged => Some(&RANGED_CREEP),
-        UnitKind::CreepSiege => Some(&SIEGE_CREEP),
+    lane_creep_def_for_tier(kind, CreepTier::Normal)
+}
+
+/// The definition of a lane creep kind at a specific [`CreepTier`]. Absent for every other kind.
+#[inline]
+pub const fn lane_creep_def_for_tier(kind: UnitKind, tier: CreepTier) -> Option<&'static UnitDef> {
+    match (kind, tier) {
+        (UnitKind::CreepMelee, CreepTier::Normal) => Some(&MELEE_CREEP),
+        (UnitKind::CreepMelee, CreepTier::Super) => Some(&SUPER_MELEE_CREEP),
+        (UnitKind::CreepMelee, CreepTier::Mega) => Some(&MEGA_MELEE_CREEP),
+        (UnitKind::CreepFlagbearer, CreepTier::Normal) => Some(&FLAGBEARER_CREEP),
+        (UnitKind::CreepFlagbearer, CreepTier::Super) => Some(&SUPER_FLAGBEARER_CREEP),
+        (UnitKind::CreepFlagbearer, CreepTier::Mega) => Some(&MEGA_FLAGBEARER_CREEP),
+        (UnitKind::CreepRanged, CreepTier::Normal) => Some(&RANGED_CREEP),
+        (UnitKind::CreepRanged, CreepTier::Super) => Some(&SUPER_RANGED_CREEP),
+        (UnitKind::CreepRanged, CreepTier::Mega) => Some(&MEGA_RANGED_CREEP),
+        (UnitKind::CreepSiege, CreepTier::Normal) => Some(&SIEGE_CREEP),
+        (UnitKind::CreepSiege, CreepTier::Super) => Some(&SUPER_SIEGE_CREEP),
+        (UnitKind::CreepSiege, CreepTier::Mega) => Some(&MEGA_SIEGE_CREEP),
         _ => None,
     }
 }

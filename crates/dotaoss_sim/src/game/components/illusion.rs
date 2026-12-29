@@ -40,6 +40,10 @@ pub struct Illusion {
     /// disguise parity when the real hero enters fog (projection-only, never hashed).
     #[state_hash(skip = "projection-only illusion upgrade disguise")]
     pub snapshot_shard: bool,
+    /// Copied hero form worn by the template hero at illusion creation (e.g. a morphed Morphling)
+    /// so `UnitView::template` stays consistent when the real hero enters fog (projection-only).
+    #[state_hash(skip = "projection-only illusion form disguise")]
+    pub snapshot_hero: Option<dotaoss_proto::HeroId>,
 }
 
 impl Illusion {

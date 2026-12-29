@@ -49,6 +49,7 @@ pub fn stand_in_illusion(world: &mut World, hero: Entity, at: Vec2) -> Entity {
             full_vision: false,
             snapshot_scepter: false,
             snapshot_shard: false,
+            snapshot_hero: None,
         },
     );
     world.put_modifier(

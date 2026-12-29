@@ -130,3 +130,14 @@ pub fn lay_morph_form(
 pub fn own_mod(effect: Ef) -> dotaoss_core::DeltaModifier {
     ModifierKind::state(effect, ModFlags::NONE)
 }
+
+impl crate::game::World {
+    /// The hero whose form `entity` currently wears under Morph, if worn.
+    pub fn morphed_hero(&self, entity: crate::engine::Entity) -> Option<dotaoss_proto::HeroId> {
+        self.morphling
+            .forms
+            .iter()
+            .find(|form| form.owner == entity && form.worn)
+            .map(|form| form.target_hero)
+    }
+}

@@ -104,7 +104,6 @@ fn an_enemy_who_sees_a_scepter_dragon_is_told_rank_four_of_four() {
 }
 
 #[test]
-#[ignore = "pv3 RED: an enemy Monkey King who hides in the open is told as a lane creep (live: he wears the model of a creep only beside one, and that of a tree elsewhere; dotaoss: CreepMelee in both)"]
 fn mischief_looks_like_a_lane_creep_only_beside_one() {
     let looks = |creep: bool| {
         let (mut s, [monkey, foe]) = TestServer::arena([
@@ -119,12 +118,83 @@ fn mischief_looks_like_a_lane_creep_only_beside_one() {
         }
         s.hero(monkey).cast(Ab::MISCHIEF).until_cast();
         s.advance(1.s());
-        // Control: the disguise is on, and names no hero.
-        let seen = seen_at(&s, foe, monkey);
-        assert_eq!(seen.hero, None);
-        seen.kind == UnitKind::CreepMelee
+        let at = s.view(monkey).pos;
+        let view = s.view_of(foe);
+        if let Some(seen) = view.units.iter().find(|unit| unit.pos == at) {
+            // Control: the disguise is on, and names no hero.
+            assert_eq!(seen.hero, None);
+            seen.kind == UnitKind::CreepMelee
+        } else {
+            // In the open, Monkey King is omitted from enemy units and shown as a tree.
+            assert!(
+                view.units
+                    .iter()
+                    .all(|u| u.hero != Some(HeroId::MONKEY_KING)),
+                "disguised Monkey King must not appear as a hero in enemy units"
+            );
+            assert!(
+                view.planted_trees
+                    .iter()
+                    .any(|t| t.pos == at && t.kind == dotaoss_proto::TreeKind::Ordinary),
+                "open-ground Mischief must emit an ordinary planted tree at Monkey King's spot"
+            );
+            false
+        }
     };
     assert_eq!([looks(true), looks(false)], [true, false]);
+}
+
+#[test]
+fn mischief_open_ground_disguise_emits_a_planted_tree_and_clears_on_untransform() {
+    let (mut s, [monkey, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MONKEY_KING).level(10),
+        Seat::dire(HeroId::AXE).east(900),
+    ])
+    .with_replay_parity()
+    .passive()
+    .build();
+    let mark = s.checkpoint();
+    s.hero(monkey).cast(Ab::MISCHIEF).until_cast();
+    s.advance(1.s());
+    let at = s.view(monkey).pos;
+    let disguised_view = s.view_of(foe);
+    assert!(
+        disguised_view
+            .units
+            .iter()
+            .all(|u| u.pos != at && u.hero != Some(HeroId::MONKEY_KING)),
+        "open-ground Mischief must omit Monkey King from enemy units"
+    );
+    assert_eq!(
+        disguised_view.planted_trees,
+        vec![dotaoss_proto::PlantedTreeView {
+            id: 0,
+            pos: at,
+            kind: dotaoss_proto::TreeKind::Ordinary,
+        }],
+        "open-ground Mischief must appear as an ordinary planted tree"
+    );
+
+    // Leaving Mischief restores the hero unit and removes the disguise tree.
+    let slot = s.view(monkey).ability_slot(Ab::UNTRANSFORM);
+    s.hero(monkey).order(dotaoss_proto::Order::Cast {
+        slot,
+        target: dotaoss_proto::Target::None,
+    });
+    s.advance(500.ms());
+    let revealed = s.view_of(foe);
+    assert!(
+        revealed
+            .units
+            .iter()
+            .any(|u| u.hero == Some(HeroId::MONKEY_KING) && u.pos == at),
+        "leaving Mischief must restore Monkey King to enemy units"
+    );
+    assert!(
+        revealed.planted_trees.is_empty(),
+        "leaving Mischief must remove the disguise tree"
+    );
+    s.assert_all_replay_parity_since(mark);
 }
 
 #[test]
@@ -370,7 +440,6 @@ fn whoever_a_debuff_slows_is_told_to_be_slowed() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Morphling under Morph keeps npc_dota_hero_morphling template instead of projecting the copied hero template (live 7029: model swaps immediately to models/heroes/axe/axe.vmdl; dotaoss project.rs:1275 reads Morphling's static Def)"]
 fn morphling_morph_projects_target_hero_template_for_model_swap() {
     use dotaoss_proto::UnitTemplateId;
 

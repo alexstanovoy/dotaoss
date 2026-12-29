@@ -2511,6 +2511,25 @@ impl World {
                 lifted || sight.sees_cell(team, cell, ground, sight_block)
             });
         }
+        for team in [Team::Radiant, Team::Dire] {
+            let mut mischief_ids = [dotaoss_proto::EntityId::new(0, 0); 16];
+            let mut count = 0usize;
+            for (entity, _) in self.hero.iter() {
+                let Some(slot) = mischief_ids.get_mut(count) else {
+                    break;
+                };
+                if self.open_mischief_tree_disguise(team, entity) {
+                    *slot = crate::game::wire_id(entity);
+                    count += 1;
+                }
+            }
+            if let Some(ids) = mischief_ids.get_mut(..count) {
+                if ids.len() > 1 {
+                    ids.sort_unstable();
+                }
+                self.trees.learn_mischief_trees(team, ids);
+            }
+        }
         self.note_sightings();
         self.note_lair_sightings();
         self.note_pool_sightings();

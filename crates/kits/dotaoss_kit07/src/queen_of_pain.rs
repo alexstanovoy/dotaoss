@@ -110,13 +110,7 @@ impl World {
             return;
         };
         let ab = AbilityId::SHADOW_STRIKE;
-        self.emit_projectile_landed(
-            missile,
-            Inflictor::Ability(ab),
-            proj.owner,
-            proj.target,
-            proj.last_pos,
-        );
+        self.emit_projectile_landed(missile, &proj, proj.last_pos);
         if self.is_spell_blocked(proj.target, false) {
             return;
         }
@@ -305,7 +299,7 @@ impl World {
         };
         let ab = AbilityId::SCREAM_OF_PAIN;
         let with = Inflictor::Ability(ab);
-        self.emit_projectile_landed(missile, with, proj.owner, proj.target, proj.last_pos);
+        self.emit_projectile_landed(missile, &proj, proj.last_pos);
         if self.is_spell_blocked(proj.target, false) {
             return;
         }

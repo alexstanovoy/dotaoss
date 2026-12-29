@@ -145,7 +145,7 @@ impl World {
         let home = self.pos(hook.owner)?;
         let own = self.own_to(Some(viewer), entity);
         let source = self.carried(Some(viewer), hook.owner);
-        let sees_head = own || self.shows(viewer, entity);
+        let sees_head = own || self.shows_unit(viewer, entity);
         let head = sees_head.then(|| TetherHead {
             cast_direction: dotaoss_core::facing_towards(hook.from, hook.aim),
             speed: hook.speed,

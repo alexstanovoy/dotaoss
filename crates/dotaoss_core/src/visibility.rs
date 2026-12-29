@@ -1,9 +1,11 @@
 //! Disclosure rules shared by live views and replay projection.
 
+use std::collections::BTreeMap;
+
 use dotaoss_proto::{
-    AbilityId, Angle, EffectId, EntityId, Fixed, GameSpan, GroundZoneView, HeroId, Inflictor,
-    ItemId, LaterFact, LaterFactAudience, PortalView, Team, Ticks, UnitKind, UnitUpgrades,
-    UnitView, Vec2, WorldView, ZoneShape,
+    AbilityId, Angle, CooldownView, CreepTier, EffectId, EffectView, EntityId, Fixed, GameSpan,
+    GroundZoneView, HeroId, Inflictor, ItemId, LaterFact, LaterFactAudience, PortalView, Team,
+    Ticks, UnitKind, UnitUpgrades, UnitView, Vec2, WorldView, ZoneShape,
 };
 
 use crate::{Behavior, item_def};
@@ -477,16 +479,144 @@ pub fn breaks_disguise(kind: UnitKind, real_hero: bool, at: Vec2, pos: Vec2, ran
     (real_hero || kind == UnitKind::Fountain) && pos.within(at, range)
 }
 
-/// The public lane creep sheet shown while an enemy's Mischief disguise holds.
-pub fn mischief_disguise(id: EntityId, pos: Vec2, facing: Angle, team: Team) -> UnitView {
-    let def = crate::lane_creep_def(UnitKind::CreepMelee).expect("melee lane creep");
+/// Radius within which Monkey King's Mischief mimics a nearby lane creep instead of an open-ground
+/// disguise.
+///
+/// Valve's `monkey_king_mischief` KV exports only `reveal_radius` (200) and no separate
+/// creep-mimic search radius, so the mimic radius is assumed equal to `reveal_radius` until
+/// measured directly in live Dota.
+#[must_use]
+pub fn mischief_creep_mimic_radius() -> Fixed {
+    let radius = crate::heroes::monkey_king::data::MONKEY_KING_MISCHIEF_V.reveal_radius;
+    Fixed::from_int(radius.first().int())
+}
+
+/// Captured creep tier and combat upgrade count frozen when Monkey King disguises beside a lane
+/// creep, kept constant until the disguise ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MischiefCreepForm {
+    pub tier: CreepTier,
+    pub upgrades: u32,
+}
+
+/// Flagbearer Inspiration Aura active at a disguised creep's spot, matching what a real allied
+/// melee lane creep standing at that position receives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MischiefFlagbearerAura {
+    /// Visible Flagbearer emitting the aura, or `None` when the carrier is in fog.
+    pub caster: Option<EntityId>,
+    /// Whether the Flagbearer is Broken (shows the aura icon with 0 stacks and grants no stats).
+    pub broken: bool,
+    /// Wave-scaled magic resistance percentage granted by the aura (`4%` per 7:30, capped).
+    pub magic_resist_pct: i32,
+}
+
+/// The public melee lane-creep sheet shown while an enemy's Mischief disguise holds beside a lane
+/// creep, matching the captured creep's tier and wave upgrades, movement activity, Flagbearer
+/// Inspiration Aura, level, passive ability book, timings, and template.
+pub fn mischief_creep_disguise(
+    id: EntityId,
+    pos: Vec2,
+    facing: Angle,
+    team: Team,
+    form: MischiefCreepForm,
+    moving: bool,
+    flagbearer_aura: Option<MischiefFlagbearerAura>,
+) -> UnitView {
+    let def =
+        crate::lane_creep_def_for_tier(UnitKind::CreepMelee, form.tier).expect("melee lane creep");
+    let steps = form.upgrades.min(crate::rules::WAVE_UPGRADE_CAP) as i32;
+    let rate = dotaoss_proto::TickRate::DOTA;
     let per_second = |per_tick: Fixed| Fixed {
-        raw: per_tick
-            .raw
-            .saturating_mul(i32::from(dotaoss_proto::TickRate::DOTA.per_second())),
+        raw: per_tick.raw.saturating_mul(i32::from(rate.per_second())),
     };
+    let max_hp = def
+        .max_hp
+        .saturating_add(def.per_upgrade.hp.saturating_mul(steps));
+    let max_mana = def
+        .max_mana
+        .saturating_add(def.per_upgrade.mana.saturating_mul(steps));
+    let dmg_min = def
+        .damage
+        .saturating_add(def.per_upgrade.damage.saturating_mul(steps));
+    let dmg_max = dmg_min.saturating_add(def.damage_spread);
+    let attack_speed = Fixed::from_int(
+        def.attack_speed
+            .saturating_add(def.per_upgrade.attack_speed.saturating_mul(steps)),
+    );
+    let move_speed = Fixed::from_int(
+        def.move_speed
+            .saturating_add(def.per_upgrade.move_speed.saturating_mul(steps)),
+    );
+    let armor = Fixed::from_ratio(
+        def.armor
+            .saturating_mul(2)
+            .saturating_add(def.per_upgrade.armor_halves.saturating_mul(steps)),
+        2,
+    );
+    let mut hp_regen_per_tick = def.hp_regen;
+    let mut magic_resist = crate::MagicResist::basis_points(def.magic_resist_pct * 100);
+    let mut effects = Vec::new();
+    if let Some(aura) = flagbearer_aura {
+        effects.push(EffectView {
+            id: EffectId::INSPIRED,
+            key: 0x8000_0000 | u32::from(EffectId::INSPIRED.0),
+            time: Some(CooldownView {
+                left: Ticks::new(crate::rules::AURA_LINGER_TICKS),
+                total: Ticks::new(crate::rules::AURA_LINGER_TICKS),
+            }),
+            stacks: aura.broken.then_some(0),
+            caster: aura.caster,
+            inflictor: None,
+            effective_controls: 0,
+        });
+        if !aura.broken {
+            hp_regen_per_tick += Fixed::from_ratio(
+                crate::rules::FLAGBEARER_AURA_REGEN,
+                100 * i32::from(rate.per_second()),
+            );
+            if aura.magic_resist_pct != 0 {
+                let resist_bp = (aura.magic_resist_pct * crate::rules::NOMINAL_BP / 100)
+                    .clamp(crate::rules::MIN_MAGIC_RESIST_BP, crate::rules::NOMINAL_BP);
+                magic_resist = magic_resist.both(crate::MagicResist::basis_points(resist_bp));
+            }
+        }
+    }
+    let attributes = def.attributes + def.per_upgrade.attributes.over(steps);
+    let min_as = Fixed::from_int(crate::rules::MIN_ATTACK_SPEED);
+    let max_as = Fixed::from_int(crate::rules::MAX_ATTACK_SPEED);
+    let activity = crate::derive_activity(crate::ActivityFacts {
+        move_speed,
+        base_move_speed: def.move_speed,
+        moving,
+        hasted: false,
+        flies: false,
+        move_speed_modifiers: crate::move_speed_activity_modifiers(None, def.kind),
+        action_phase: None,
+        attack_speed: attack_speed.clamp(min_as, max_as),
+        cast_speed_pct: 0,
+        cast_time_reduction_pct: 0,
+    });
+    let template = crate::template_key(def, team).and_then(dotaoss_proto::UnitTemplateId::of_key);
+    let abilities = def
+        .abilities
+        .iter()
+        .map(|&ab_id| {
+            let mut view = dotaoss_proto::AbilityView {
+                id: ab_id,
+                level: None,
+                max_level: 0,
+                aim: dotaoss_proto::Aim::Own,
+                passive: false,
+                on: false,
+                own: None,
+            };
+            crate::redact_enemy_ability_for_look(&mut view, 0);
+            view
+        })
+        .collect();
     UnitView {
-        activity: Default::default(),
+        activity,
         objective_ready: None,
         barriers: Vec::new(),
         id,
@@ -494,33 +624,37 @@ pub fn mischief_disguise(id: EntityId, pos: Vec2, facing: Angle, team: Team) -> 
         team,
         pos,
         facing,
-        hp: def.max_hp,
-        max_hp: def.max_hp,
-        mana: def.max_mana,
-        max_mana: def.max_mana,
-        move_speed: Fixed::from_int(def.move_speed),
-        attack_damage: def.damage + def.damage_spread / 2,
-        attack_damage_min: def.damage,
-        attack_damage_max: def.damage + def.damage_spread,
-        hp_regen: per_second(def.hp_regen),
+        hp: max_hp,
+        max_hp,
+        mana: max_mana,
+        max_mana,
+        move_speed,
+        attack_damage: (dmg_min + dmg_max) / 2,
+        attack_damage_min: dmg_min,
+        attack_damage_max: dmg_max,
+        hp_regen: per_second(hp_regen_per_tick),
         mana_regen: per_second(def.mana_regen),
         attack_range: Fixed::from_int(def.attack_range),
-        attack_time: GameSpan::from_millis(def.attack_time),
-        attack_point: GameSpan::from_millis(def.attack_point),
-        attack_speed: Fixed::from_int(def.attack_speed),
-        armor: Fixed::from_int(def.armor),
-        magic_resist: Fixed::from_ratio(def.magic_resist_pct, 100),
+        attack_time: GameSpan::from_millis(crate::attack_duration(def.attack_time, attack_speed)),
+        attack_point: GameSpan::from_millis(crate::attack_duration(def.attack_point, attack_speed)),
+        attack_speed,
+        armor,
+        magic_resist: magic_resist.shown(),
         status_resist: Fixed::ZERO,
         evasion: Fixed::ZERO,
-        hit_health: None,
+        hit_health: def.hit_count.map(|_| Fixed::from_int(max_hp)),
         collision: Fixed::from_int(def.collision),
         bound: Fixed::from_int(def.bound),
         statuses: Default::default(),
-        attributes: def.attributes,
+        attributes,
         primary: def.primary,
         hero: None,
         owner: None,
-        level: 0,
+        level: if def.base_level > 1 {
+            def.base_level
+        } else {
+            0
+        },
         lit_for: None,
         creep_tier: def.tier,
         neutral_creep: None,
@@ -530,17 +664,110 @@ pub fn mischief_disguise(id: EntityId, pos: Vec2, facing: Angle, team: Team) -> 
         forced: None,
         action: None,
         town_portal: None,
-        abilities: Vec::new(),
+        abilities,
         items: Vec::new(),
-        effects: Vec::new(),
+        effects,
         is_illusion: false,
         neutral: None,
         host: None,
         look: 0,
         upgrades: UnitUpgrades::default(),
-        template: crate::template_key(def, team).and_then(dotaoss_proto::UnitTemplateId::of_key),
+        template,
         summoned_by: None,
         own: None,
+    }
+}
+
+/// Shared merge helper that orders visible open-ground Mischief tree disguises by entity ID,
+/// resolves each disguise's viewer-local planted-tree ID via `id_for`, skips duplicates and entries
+/// past `MAX_PLANTED_TREES`, and keeps `planted` sorted by ID.
+pub fn merge_mischief_trees(
+    planted: &mut Vec<dotaoss_proto::PlantedTreeView>,
+    visible_disguises: &mut [(EntityId, Vec2)],
+    mut id_for: impl FnMut(EntityId) -> u32,
+) {
+    if visible_disguises.is_empty() {
+        return;
+    }
+    if visible_disguises.len() > 1 {
+        visible_disguises.sort_unstable_by_key(|(entity, _)| *entity);
+    }
+    let mut added = false;
+    for &(entity, pos) in visible_disguises.iter() {
+        let id = id_for(entity);
+        if planted.len() >= dotaoss_proto::limits::MAX_PLANTED_TREES
+            || planted.iter().any(|tree| tree.pos == pos)
+        {
+            continue;
+        }
+        planted.push(dotaoss_proto::PlantedTreeView {
+            id,
+            pos,
+            kind: dotaoss_proto::TreeKind::Ordinary,
+        });
+        added = true;
+    }
+    if added {
+        planted.sort_unstable_by_key(|tree| tree.id);
+    }
+}
+
+/// Updates stable viewer-local IDs for open-ground Mischief tree disguises from the viewer's
+/// shared `next_planted_id` counter, then merges them into `planted` sorted by ID.
+///
+/// Unlike real planted trees (which stay remembered in fog until their spot is seen empty again),
+/// a disguised hero is a living unit and vanishes from `planted_trees` immediately on losing
+/// sight, so re-spotting him after fog assigns a fresh tree ID.
+pub fn project_mischief_trees(
+    known: &mut BTreeMap<EntityId, u32>,
+    next_id: &mut u32,
+    planted: &mut Vec<dotaoss_proto::PlantedTreeView>,
+    visible_disguises: &mut [(EntityId, Vec2)],
+) {
+    known.retain(|entity, _| visible_disguises.iter().any(|(id, _)| id == entity));
+    merge_mischief_trees(planted, visible_disguises, |entity| {
+        *known.entry(entity).or_insert_with(|| {
+            let id = *next_id;
+            *next_id = id.saturating_add(1);
+            id
+        })
+    });
+}
+
+/// Whether a unit-targeted homing spell or item projectile always withholds its flight and
+/// landing from the caster's team when the target is in fog, invisible, or hidden by disguise.
+///
+/// Mirrors the statically fog-hiding arms of `TrackingPayload::hides_fogged_target()`; dynamic
+/// secondary, bounce, and ally flights are additionally governed by `ProjectileEnded`'s audience
+/// and `ProjectileView::seen_by`.
+#[must_use]
+pub fn inflictor_hides_fogged_target(inflictor: Inflictor) -> bool {
+    match inflictor {
+        Inflictor::Ability(ab) => {
+            matches!(
+                ab,
+                AbilityId::DEATH_PULSE
+                    | AbilityId::SCREAM_OF_PAIN
+                    | AbilityId::ECHO_SLAM
+                    | AbilityId::MALEDICT
+                    | AbilityId::DEATH_WARD
+                    | AbilityId::GRAPPLING_CLAW
+                    | AbilityId::ENSNARE
+                    | AbilityId::CONCUSSIVE_GRENADE
+                    | AbilityId::FIRESNAP_COOKIE
+                    | AbilityId::SHURIKEN_TOSS
+                    | AbilityId::FIRE_SHIELD
+                    | AbilityId::STRONGMAN_TONIC
+                    | AbilityId::CONCUSSIVE_SHOT
+                    | AbilityId::SOUL_ASSUMPTION
+                    | AbilityId::POISON_TOUCH
+                    | AbilityId::BERSERK_POTION
+                    | AbilityId::LIQUID_COURAGE
+                    | AbilityId::SPARK_WRAITH
+            ) || crate::NeutralAbility::of(ab).is_some()
+        }
+        Inflictor::Item(item) => item == ItemId::HARPOON || crate::is_neutral_item(item),
+        Inflictor::MapRule(_) => false,
     }
 }
 

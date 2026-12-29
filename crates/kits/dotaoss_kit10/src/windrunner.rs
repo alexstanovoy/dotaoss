@@ -7,8 +7,8 @@ use dotaoss_core::{
     segment_distance_squared,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, FlightEnd, Inflictor, Target, Team,
-    UnitKind, Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, FlightEnd, Target, Team, UnitKind,
+    Vec2,
 };
 use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::systems::ground_wave::{offset_by_milli, unit_dir_milli};
@@ -68,8 +68,7 @@ impl World {
             return;
         };
         let entry = self.windrunner.shackles.remove(index);
-        let with = Inflictor::Ability(Ab::SHACKLESHOT);
-        self.emit_projectile_landed(missile, with, proj.owner, proj.target, proj.last_pos);
+        self.emit_projectile_landed(missile, &proj, proj.last_pos);
 
         let target = proj.target;
         if !self.alive(target)

@@ -298,28 +298,27 @@ impl World {
         true
     }
 
-    /// Emits `EventKind::Landed` with fog/invis privacy: only teams that can see `target`
-    /// receive the event, and `source_told_to` is gated by [`World::who_may_name`].
-    pub fn emit_projectile_landed(
-        &mut self,
-        missile: Entity,
-        inflictor: Inflictor,
-        owner: Entity,
-        target: Entity,
-        at: Vec2,
-    ) {
-        let visible_to = self.who_may_know(target, None);
+    /// Emits `EventKind::Landed` with fog/invis privacy: the caster's side (unless the missile
+    /// hides fogged targets) and teams that can see `proj.target` receive the event, and
+    /// `source_told_to` is gated by [`World::who_may_name`].
+    pub fn emit_projectile_landed(&mut self, missile: Entity, proj: &TrackingProjectile, at: Vec2) {
+        let party = if proj.payload.hides_fogged_target() {
+            None
+        } else {
+            self.team.get(proj.owner).copied()
+        };
+        let visible_to = self.who_may_know(proj.target, party);
         if visible_to != EventVisibility::Nobody {
             self.events.push(Event::Fact {
                 kind: EventKind::Landed {
-                    inflictor,
-                    caster: Some(wire_id(owner)),
+                    inflictor: proj.payload.inflictor(),
+                    caster: Some(wire_id(proj.owner)),
                     at,
                     missile: Some(wire_id(missile)),
                 },
                 visible_to,
                 gold_hidden_from: None,
-                source_told_to: self.who_may_name(Some(owner)),
+                source_told_to: self.who_may_name(Some(proj.owner)),
             });
         }
     }
@@ -784,7 +783,7 @@ impl World {
             .get(missile)
             .copied()
             .unwrap_or(0);
-        self.emit_projectile_landed(missile, with, proj.owner, proj.target, proj.last_pos);
+        self.emit_projectile_landed(missile, &proj, proj.last_pos);
         self.on_skywrath_projectile_impact(proj.owner, ability, proj.last_pos);
 
         let excluded = if ability == dotaoss_proto::AbilityId::ENSNARE {

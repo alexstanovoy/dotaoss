@@ -459,7 +459,7 @@ impl World {
         };
         let ab = AbilityId::CHAIN_FROST;
         let at = self.pos(proj.target).unwrap_or(proj.last_pos);
-        self.emit_projectile_landed(missile, Inflictor::Ability(ab), proj.owner, proj.target, at);
+        self.emit_projectile_landed(missile, &proj, at);
         let lvl_u8 = self.carried_level(proj.owner, ab).max(1);
         let lvl = usize::from(lvl_u8 - 1);
         let vis_rad = self.lv_int(proj.owner, &LICH_CHAIN_FROST_V.vision_radius, lvl);

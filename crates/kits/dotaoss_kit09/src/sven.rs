@@ -211,7 +211,7 @@ impl World {
         };
         let with = Inflictor::Ability(AbilityId::STORM_BOLT);
         let side = self.team.get(bolt_entity).copied().unwrap_or(Team::Neutral);
-        self.emit_projectile_landed(bolt_entity, with, proj.owner, proj.target, proj.last_pos);
+        self.emit_projectile_landed(bolt_entity, &proj, proj.last_pos);
 
         let sven_landing = if carrying_sven {
             let sven_bound = self

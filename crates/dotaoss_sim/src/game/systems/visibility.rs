@@ -1345,6 +1345,15 @@ impl World {
         self.shows_in(team, entity, self.fog_lifted())
     }
 
+    /// Whether `team`'s view shows `entity` as a unit (optically visible and not hidden
+    /// behind a non-unit disguise such as open-ground Mischief or Transfiguration).
+    ///
+    /// Unified visibility predicate shared by unit projection ([`World::carried`]), event
+    /// audience ([`World::sees_now`]), and order target admission ([`World::seen_by`]).
+    pub fn shows_unit(&self, team: Team, entity: Entity) -> bool {
+        self.shows(team, entity) && !self.mischief_hides_unit(Some(team), entity)
+    }
+
     /// [`World::shows`] with the match's end lifting the fog or not.
     fn shows_in(&self, team: Team, entity: Entity, lifted: bool) -> bool {
         let side = self.team.get(entity).copied();
@@ -1598,14 +1607,14 @@ impl World {
     }
 
     /// Whether a side sees a unit as something befalls it: what its view
-    /// would show of it now, see [`World::shows`]. A unit gone from the
+    /// would show of it now, see [`World::shows_unit`]. A unit gone from the
     /// world is known to its own side alone.
     pub fn sees_now(&self, team: Team, entity: Entity) -> bool {
         self.snapshot_revealed(entity)
             && dotaoss_core::disclosure::knows_unit_event(
                 team,
                 self.team.get(entity).copied(),
-                self.team.get(entity) != Some(&team) && self.shows(team, entity),
+                self.team.get(entity) != Some(&team) && self.shows_unit(team, entity),
             )
     }
 

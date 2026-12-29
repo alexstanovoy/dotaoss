@@ -106,6 +106,7 @@ struct ProjectorSnapshot {
     known_felled: BTreeSet<u32>,
     known_planted: BTreeMap<u32, PlantedTreeView>,
     planted_raw_to_local: BTreeMap<u32, u32>,
+    mischief_tree_ids: BTreeMap<EntityId, u32>,
     next_planted_id: u32,
     effect_keys: crate::disclosure::EffectKeyMap,
     zone_keys: crate::disclosure::ZoneKeyMap,
@@ -123,6 +124,7 @@ struct ProjectorSnapshot {
     curr_order_objects: BTreeSet<EntityId>,
     prev_teleports: Vec<TeleportView>,
     curr_visible_mischief_units: BTreeSet<EntityId>,
+    mischief_forms: BTreeMap<EntityId, Option<crate::visibility::MischiefCreepForm>>,
     curr_visible_disguise_illusions: BTreeMap<EntityId, Vec<EntityId>>,
     curr_disguise_bodies: BTreeSet<EntityId>,
     curr_disguised_heroes: BTreeSet<EntityId>,
@@ -158,6 +160,7 @@ impl ProjectorState {
                 known_felled: BTreeSet::new(),
                 known_planted: BTreeMap::new(),
                 planted_raw_to_local: BTreeMap::new(),
+                mischief_tree_ids: BTreeMap::new(),
                 next_planted_id: 0,
                 effect_keys: crate::disclosure::EffectKeyMap::default(),
                 zone_keys: crate::disclosure::ZoneKeyMap::default(),
@@ -175,6 +178,7 @@ impl ProjectorState {
                 curr_order_objects: BTreeSet::new(),
                 prev_teleports: Vec::new(),
                 curr_visible_mischief_units: BTreeSet::new(),
+                mischief_forms: BTreeMap::new(),
                 curr_visible_disguise_illusions: BTreeMap::new(),
                 curr_disguise_bodies: BTreeSet::new(),
                 curr_disguised_heroes: BTreeSet::new(),
@@ -266,6 +270,7 @@ pub struct SideProjector {
     known_felled: BTreeSet<u32>,
     known_planted: BTreeMap<u32, PlantedTreeView>,
     planted_raw_to_local: BTreeMap<u32, u32>,
+    mischief_tree_ids: BTreeMap<EntityId, u32>,
     next_planted_id: u32,
     effect_keys: crate::disclosure::EffectKeyMap,
     zone_keys: crate::disclosure::ZoneKeyMap,
@@ -284,6 +289,7 @@ pub struct SideProjector {
     curr_order_objects: BTreeSet<EntityId>,
     prev_teleports: Vec<TeleportView>,
     curr_visible_mischief_units: BTreeSet<EntityId>,
+    mischief_forms: BTreeMap<EntityId, Option<crate::visibility::MischiefCreepForm>>,
     curr_visible_disguise_illusions: BTreeMap<EntityId, Vec<EntityId>>,
     curr_disguise_bodies: BTreeSet<EntityId>,
     curr_disguised_heroes: BTreeSet<EntityId>,
@@ -318,6 +324,7 @@ impl SideProjector {
             projector.known_felled = snap.known_felled.clone();
             projector.known_planted = snap.known_planted.clone();
             projector.planted_raw_to_local = snap.planted_raw_to_local.clone();
+            projector.mischief_tree_ids = snap.mischief_tree_ids.clone();
             projector.next_planted_id = snap.next_planted_id;
             projector.effect_keys = snap.effect_keys.clone();
             projector.zone_keys = snap.zone_keys.clone();
@@ -335,6 +342,7 @@ impl SideProjector {
             projector.curr_order_objects = snap.curr_order_objects.clone();
             projector.prev_teleports = snap.prev_teleports.clone();
             projector.curr_visible_mischief_units = snap.curr_visible_mischief_units.clone();
+            projector.mischief_forms = snap.mischief_forms.clone();
             projector.curr_visible_disguise_illusions =
                 snap.curr_visible_disguise_illusions.clone();
             projector.curr_disguise_bodies = snap.curr_disguise_bodies.clone();
@@ -362,6 +370,7 @@ impl SideProjector {
                 known_felled: self.known_felled.clone(),
                 known_planted: self.known_planted.clone(),
                 planted_raw_to_local: self.planted_raw_to_local.clone(),
+                mischief_tree_ids: self.mischief_tree_ids.clone(),
                 next_planted_id: self.next_planted_id,
                 effect_keys: self.effect_keys.clone(),
                 zone_keys: self.zone_keys.clone(),
@@ -379,6 +388,7 @@ impl SideProjector {
                 curr_order_objects: self.curr_order_objects.clone(),
                 prev_teleports: self.prev_teleports.clone(),
                 curr_visible_mischief_units: self.curr_visible_mischief_units.clone(),
+                mischief_forms: self.mischief_forms.clone(),
                 curr_visible_disguise_illusions: self.curr_visible_disguise_illusions.clone(),
                 curr_disguise_bodies: self.curr_disguise_bodies.clone(),
                 curr_disguised_heroes: self.curr_disguised_heroes.clone(),
@@ -419,6 +429,7 @@ impl SideProjector {
             known_felled: BTreeSet::new(),
             known_planted: BTreeMap::new(),
             planted_raw_to_local: BTreeMap::new(),
+            mischief_tree_ids: BTreeMap::new(),
             next_planted_id: 0,
             effect_keys: crate::disclosure::EffectKeyMap::default(),
             zone_keys: crate::disclosure::ZoneKeyMap::default(),
@@ -436,6 +447,7 @@ impl SideProjector {
             curr_order_objects: BTreeSet::new(),
             prev_teleports: Vec::new(),
             curr_visible_mischief_units: BTreeSet::new(),
+            mischief_forms: BTreeMap::new(),
             curr_visible_disguise_illusions: BTreeMap::new(),
             curr_disguise_bodies: BTreeSet::new(),
             curr_disguised_heroes: BTreeSet::new(),
@@ -586,8 +598,9 @@ impl SideProjector {
                 mischief: meta.raw_mischief_slots.contains(&slot),
             });
         }
-        self.handles
-            .unmask(&disguises, |id| meta.visible_units.contains(&id));
+        self.handles.unmask(&disguises, |id| {
+            meta.visible_units.contains(&id) || meta.open_mischief_units.contains(&id)
+        });
     }
 
     /// Project a fogless spectator [`WorldView`] into this team's stateful, geometrically exact,
@@ -659,11 +672,13 @@ impl SideProjector {
             known_felled: &mut self.known_felled,
             known_planted: &mut self.known_planted,
             planted_raw_to_local: &mut self.planted_raw_to_local,
+            mischief_tree_ids: &mut self.mischief_tree_ids,
             next_planted_id: &mut self.next_planted_id,
             effect_keys: &mut self.effect_keys,
             zone_keys: &mut self.zone_keys,
             known_pools: &mut self.known_pools,
             known_effect_caster_teams: &mut self.known_effect_caster_teams,
+            mischief_forms: &mut self.mischief_forms,
             extra_sights: &extra_sights,
             prev_clock_game: self.last_raw.as_ref().map(|previous| previous.clock_game),
             prev_raw_units: &self.curr_raw_units,

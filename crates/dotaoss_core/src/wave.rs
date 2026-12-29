@@ -70,6 +70,31 @@ pub fn wave_upgrades(wave: u32) -> u32 {
     (wave - 1) / rules::WAVE_UPGRADE_PERIOD
 }
 
+/// Combat upgrade steps carried by lane creeps at signed match-clock tick `game_ticks`
+/// (relative to the horn), matching [`latest_wave`] and [`wave_upgrades`] capped at
+/// [`rules::WAVE_UPGRADE_CAP`].
+pub fn lane_creep_upgrade_steps(game_ticks: i32, schedule: Option<MatchSchedule>) -> u32 {
+    if game_ticks < 0 {
+        return 0;
+    }
+    let period = schedule.map_or(rules::WAVE_PERIOD_TICKS, |s| s.ticks(rules::WAVE_PERIOD));
+    let wave = (game_ticks as u32) / period.max(1) + 1;
+    wave_upgrades(wave).min(rules::WAVE_UPGRADE_CAP)
+}
+
+/// Magic resistance percentage granted by a Flagbearer creep's Inspiration Aura at signed
+/// match-clock tick `game_ticks` (relative to the horn): `+4%` per 7:30 interval, capped at
+/// [`rules::FLAGBEARER_AURA_MAGIC_RESIST_CAP`].
+#[must_use]
+pub fn flagbearer_aura_magic_resist_pct(game_ticks: i32) -> i32 {
+    if game_ticks < 0 {
+        return 0;
+    }
+    let period = rules::WAVE_UPGRADE_PERIOD * rules::WAVE_PERIOD_TICKS;
+    let steps = ((game_ticks as u32) / period).min(rules::FLAGBEARER_AURA_MAGIC_RESIST_CAP);
+    rules::FLAGBEARER_AURA_MAGIC_RESIST_PCT * (steps as i32)
+}
+
 /// What the given wave is made of.
 pub fn wave_plan(wave: u32) -> WavePlan {
     let seconds = (wave - 1).saturating_mul(rules::WAVE_PERIOD_SECONDS);

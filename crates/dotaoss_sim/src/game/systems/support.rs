@@ -392,7 +392,7 @@ impl World {
         }
         let ally = self.team.get(target).copied() == Some(source_team);
         let at = self.pos(target).unwrap_or(proj.last_pos);
-        self.emit_projectile_landed(missile, Inflictor::Item(item), proj.owner, target, at);
+        self.emit_projectile_landed(missile, &proj, at);
         if blockable && !ally {
             let blocked = if reflected {
                 // Reflected projectiles never trigger Lotus Orb again, preventing infinite ping-pong,

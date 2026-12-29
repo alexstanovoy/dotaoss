@@ -4,8 +4,7 @@ use dotaoss_core::{
     clamp_to_map, facing_towards, headshot_knockback_distance, point_ahead, rules as r,
 };
 use dotaoss_proto::{
-    AbilityId as A, Angle, DamageKind as D, EffectId as E, Fixed, Inflictor, Target, Team,
-    UnitKind, Vec2,
+    AbilityId as A, Angle, DamageKind as D, EffectId as E, Fixed, Target, Team, UnitKind, Vec2,
 };
 use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::specialist::AttackPrd;
@@ -352,7 +351,7 @@ impl World {
         };
         let (o, t, src) = (p.owner, p.target, (p.owner, A::ASSASSINATE));
         self.clear_assassinate_mark(o, t);
-        self.emit_projectile_landed(m, Inflictor::Ability(A::ASSASSINATE), o, t, p.last_pos);
+        self.emit_projectile_landed(m, &p, p.last_pos);
         if !self.alive(t)
             || self.is_spell_blocked(t, false)
             || self.resolve_projectile_spell_shield(m, o, t, A::ASSASSINATE, source_team, false)

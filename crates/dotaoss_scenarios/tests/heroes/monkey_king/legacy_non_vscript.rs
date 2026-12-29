@@ -142,6 +142,7 @@ fn mischief_projects_disguise_conceals_identity_and_hides_replay_aggro() {
         450,
     );
     s.hero(mk).talent(TalentSlot::of::<0>());
+    let _creep = s.spawn_wave_creep_at(mk, false, ARENA_WEST + Vec2::from_ints(0, 80));
 
     let before = s.view_of(foe);
     let founding_id = before
@@ -173,7 +174,11 @@ fn mischief_projects_disguise_conceals_identity_and_hides_replay_aggro() {
     let disguised = s.view_of(foe);
     let unit = disguised
         .units()
-        .find(|u| u.team == Team::Radiant && u.kind == UnitKind::CreepMelee)
+        .find(|u| {
+            u.team == Team::Radiant
+                && u.kind == UnitKind::CreepMelee
+                && u.pos.within(ARENA_WEST, Fixed::from_int(40))
+        })
         .expect("disguised MK projected as melee creep");
     assert_ne!(unit.id, founding_id, "Mischief allocates alias EntityId");
     assert!(disguised.players[0].unit.is_none());

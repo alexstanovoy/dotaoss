@@ -275,13 +275,7 @@ impl World {
             return;
         };
         let ab = AbilityId::VIPER_STRIKE;
-        self.emit_projectile_landed(
-            missile,
-            Inflictor::Ability(ab),
-            p.owner,
-            p.target,
-            p.last_pos,
-        );
+        self.emit_projectile_landed(missile, &p, p.last_pos);
         if !self.alive(p.target)
             || self.is_spell_blocked(p.target, true)
             || self.resolve_projectile_spell_shield(

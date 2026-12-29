@@ -2308,6 +2308,1650 @@ fn illusion_keeps_upgrades_hero_held_at_creation_when_hero_enters_fog() {
 }
 
 #[test]
+fn morphed_morphling_illusion_keeps_copied_hero_template_in_fog_and_replay() {
+    let axe_template = dotaoss_proto::UnitTemplateId::of_key("npc_dota_hero_axe");
+    assert!(axe_template.is_some());
+    let (mut s, [morph, axe]) = TestServer::arena([
+        Seat::rad(HeroId::MORPHLING)
+            .level(18)
+            .learn(Ab::MORPH, 3)
+            .item(ItemId::MANTA),
+        Seat::dire(HeroId::AXE).east(400).level(18),
+    ])
+    .with_fog()
+    .with_replay_parity()
+    .passive()
+    .build();
+    let mark = s.checkpoint();
+    s.hero(morph).cast_on(Ab::MORPH, axe).until_cast();
+    s.advance(300.ms());
+    s.spawn_manta_illusions(morph);
+    let seen_templates = |s: &TestServer| {
+        s.view_of(axe)
+            .as_view()
+            .units
+            .iter()
+            .filter(|u| u.team == Team::Radiant && u.kind == Uk::Hero)
+            .map(|u| u.template)
+            .collect::<Vec<_>>()
+    };
+    let with_hero = seen_templates(&s);
+    assert_eq!(with_hero.len(), 3);
+    assert!(
+        with_hero.iter().all(|&t| t == axe_template),
+        "morphed Morphling and Manta illusions must share the copied hero template while visible: {with_hero:?}"
+    );
+    s.hero(morph).at(FAR_FOG);
+    s.advance(300.ms());
+    let in_fog = seen_templates(&s);
+    assert_eq!(in_fog.len(), 2);
+    assert!(
+        in_fog.iter().all(|&t| t == axe_template),
+        "morphed Morphling illusions must keep the copied hero template when the real hero enters fog: {in_fog:?}"
+    );
+    s.assert_all_replay_parity_since(mark);
+}
+
+#[test]
+fn mischief_beside_creep_matches_a_real_lane_creep_sheet_in_live_and_replay() {
+    // Minute 0:00 (wave 1, 0 upgrades) and minute 10:30 (wave 22, 1 upgrade after 7:30,
+    // even wave without a Flagbearer aura so plain melee lane creeps carry no aura buff).
+    for (seconds, expected_hp, expected_dmg) in [(0u32, 550, 21), (630u32, 562, 22)] {
+        for walking in [false, true] {
+            // For the standing case, place passive Dire Axe 400u east so a Radiant melee creep
+            // stops beside him (MOVING unset) while MK stands 160u east (inside 200u mimic radius
+            // of the creep and outside 200u reveal radius of Axe).
+            // For the walking case, place Axe 900u east so real melee creeps march (`MOVING` set)
+            // while MK walks (`MOVING` set).
+            let (mk_spot, creep_spawn, foe_spot) = if walking {
+                (ARENA_WEST, offset(ARENA_WEST, 60, 60), arena_east(900))
+            } else {
+                (arena_east(160), arena_east(260), arena_east(400))
+            };
+            let (mut s, [mk, foe]) = TestServer::arena([
+                Seat::rad(HeroId::MONKEY_KING).at(mk_spot).level(10),
+                Seat::dire(HeroId::AXE).at(foe_spot).level(18),
+            ])
+            .with_replay_parity()
+            .passive()
+            .build();
+            if seconds > 0 {
+                s.set_game_time(seconds);
+                s.advance(200.ms());
+            }
+            s.create_creeps(mk, false, creep_spawn);
+            if !walking {
+                s.wait_until(
+                    3.s(),
+                    "a real melee lane creep stops in range of passive Axe",
+                    |s| {
+                        s.view_of(foe).units.iter().any(|u| {
+                            u.kind == Uk::CreepMelee
+                                && u.team == Team::Radiant
+                                && (u.activity.modifiers.bits & ActivityFlags::MOVING) == 0
+                        })
+                    },
+                );
+                let creep_pos = s
+                    .view_of(foe)
+                    .units
+                    .iter()
+                    .find(|u| {
+                        u.kind == Uk::CreepMelee
+                            && u.team == Team::Radiant
+                            && (u.activity.modifiers.bits & ActivityFlags::MOVING) == 0
+                    })
+                    .expect("stationary real melee lane creep present")
+                    .pos;
+                s.hero(mk).at(offset(creep_pos, -140, 0)).hold();
+                s.advance(100.ms());
+            } else {
+                s.advance(100.ms());
+            }
+            let mark = s.checkpoint();
+            s.hero(mk).cast(Ab::MISCHIEF).until_cast();
+            if walking {
+                s.hero(mk).move_to(offset(mk_spot, 0, 700));
+            }
+            s.advance(500.ms());
+            let at = s.view(mk).pos;
+            let enemy_view = s.view_of(foe);
+            let mut creeps = enemy_view
+                .units
+                .iter()
+                .filter(|u| u.kind == Uk::CreepMelee && u.team == Team::Radiant)
+                .cloned();
+            let (fake, real): (Vec<_>, Vec<_>) = creeps.by_ref().partition(|u| u.pos == at);
+            let mut fake = fake
+                .into_iter()
+                .next()
+                .expect("creep-disguised Monkey King visible");
+            let mut real = real
+                .into_iter()
+                .find(|u| ((u.activity.modifiers.bits & ActivityFlags::MOVING) != 0) == walking)
+                .unwrap_or_else(|| {
+                    panic!(
+                        "t={seconds}s walking={walking}: no real melee lane creep matching walking state"
+                    )
+                });
+            assert_eq!(
+                (fake.activity.modifiers.bits & ActivityFlags::MOVING) != 0,
+                walking,
+                "t={seconds}s walking={walking}: Mischief creep MOVING flag must match MK movement"
+            );
+            assert_eq!(fake.max_hp, expected_hp);
+            assert_eq!(fake.attack_damage, expected_dmg);
+            assert_eq!(fake.action, None);
+            // Normalize only identity, placement, and facing — never overwrite `activity`.
+            // In the standing case the real creep is stationary because it is swinging at passive
+            // Axe (attack_point + attack_backswing fills the cycle), so clear only its live swing
+            // action while keeping `activity` untouched.
+            fake.id = real.id;
+            fake.pos = real.pos;
+            fake.facing = real.facing;
+            if !walking {
+                real.action = None;
+            }
+            assert_eq!(
+                fake, real,
+                "t={seconds}s walking={walking}: Mischief beside a lane creep must match every field of a real melee lane creep sheet including activity and wave upgrades"
+            );
+            assert!(
+                enemy_view.planted_trees.is_empty(),
+                "creep-disguised Mischief must not emit an open-ground tree"
+            );
+            s.assert_all_replay_parity_since(mark);
+        }
+    }
+}
+
+#[test]
+fn mischief_open_ground_tree_does_not_provoke_enemy_hero_aggro_in_live_and_replay() {
+    let run = |real_tree: bool| {
+        let (mut s, [rad, drow, _axe]) = TestServer::arena([
+            Seat::rad(if real_tree {
+                HeroId::LION
+            } else {
+                HeroId::MONKEY_KING
+            })
+            .at(ARENA_WEST)
+            .level(10)
+            .item(ItemId::IRON_BRANCH),
+            Seat::dire(HeroId::DROW_RANGER)
+                .at(offset(ARENA_WEST, 550, 0))
+                .level(18),
+            Seat::dire(HeroId::AXE)
+                .at(offset(ARENA_WEST, -300, 0))
+                .level(18),
+        ])
+        .day()
+        .with_fog()
+        .with_replay_parity()
+        .passive()
+        .build();
+        s.advance(100.ms());
+        let mark = s.checkpoint();
+        if real_tree {
+            s.hero(rad)
+                .use_item_on(ItemId::IRON_BRANCH, ARENA_WEST)
+                .until_cast();
+            s.hero(rad).at(FAR_FOG);
+            s.advance(300.ms());
+        } else {
+            s.hero(rad).cast(Ab::MISCHIEF).until_cast();
+            s.advance(300.ms());
+        }
+
+        let dire_view = s.view_of(drow).as_view();
+        assert_eq!(
+            dire_view.planted_trees.len(),
+            1,
+            "real_tree={real_tree}: Dire must see one planted tree at ARENA_WEST"
+        );
+        assert!(
+            dire_view.units.iter().all(|u| {
+                u.hero != Some(HeroId::MONKEY_KING)
+                    && !u.pos.within(ARENA_WEST, Fixed::from_int(250))
+            }),
+            "real_tree={real_tree}: Dire must carry no unit at ARENA_WEST"
+        );
+        assert!(
+            !dire_view.aggro.iter().any(|entry| entry.aggressive),
+            "real_tree={real_tree}: neither Drow (550u) nor Axe (300u) may report aggressive=true beside a tree: {:?}",
+            dire_view.aggro
+        );
+        s.assert_all_replay_parity_since(mark);
+
+        if !real_tree {
+            // Control: untransforming immediately provokes Drow Ranger (550u < 625 + 150).
+            let mark_reveal = s.checkpoint();
+            s.hero(rad).cast(Ab::UNTRANSFORM).until_cast();
+            s.advance(200.ms());
+            let drow_id = s.view(drow).id;
+            assert!(
+                s.view_of(drow)
+                    .as_view()
+                    .aggro
+                    .iter()
+                    .any(|entry| entry.unit == drow_id && entry.aggressive),
+                "control: revealing Monkey King at 550u must provoke Drow Ranger"
+            );
+            s.assert_all_replay_parity_since(mark_reveal);
+        }
+    };
+    run(false);
+    run(true);
+}
+
+#[test]
+fn mischief_beside_flagbearer_super_mega_and_across_upgrade_boundary() {
+    use dotaoss_proto::{CreepSide, CreepTier};
+
+    let assert_matches_real_melee = |s: &TestServer,
+                                     mk: SeatHandle,
+                                     foe: SeatHandle,
+                                     expected_tier: CreepTier,
+                                     expected_hp: i32,
+                                     expected_dmg: i32,
+                                     expect_inspired: bool,
+                                     walking: bool,
+                                     label: &str| {
+        let at = s.view(mk).pos;
+        let enemy_view = s.view_of(foe);
+        let (fake, real): (Vec<_>, Vec<_>) = enemy_view
+            .units
+            .iter()
+            .filter(|u| u.kind == Uk::CreepMelee && u.team == Team::Radiant)
+            .cloned()
+            .partition(|u| u.pos == at);
+        let mut fake = fake
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| panic!("{label}: creep-disguised Monkey King must be visible"));
+        let mut real = real
+            .into_iter()
+            .filter(|u| {
+                u.creep_tier == Some(expected_tier)
+                    && ((u.activity.modifiers.bits & ActivityFlags::MOVING) != 0) == walking
+            })
+            .min_by_key(|u| u.pos.distance_squared(at))
+            .unwrap_or_else(|| {
+                panic!("{label}: real {expected_tier:?} melee creep (walking={walking}) must exist")
+            });
+        assert_eq!(fake.creep_tier, Some(expected_tier), "{label}: tier");
+        assert_eq!(fake.max_hp, expected_hp, "{label}: max_hp");
+        assert_eq!(fake.attack_damage, expected_dmg, "{label}: attack_damage");
+        assert_eq!(
+            (fake.activity.modifiers.bits & ActivityFlags::MOVING) != 0,
+            walking,
+            "{label}: MOVING flag"
+        );
+        assert_eq!(
+            fake.effects.iter().any(|e| e.id == Ef::INSPIRED),
+            expect_inspired,
+            "{label}: Flagbearer Inspiration Aura presence"
+        );
+        // Normalize only identity, placement, facing, live damage/action, and per-unit effect key;
+        // never overwrite `activity`.
+        fake.id = real.id;
+        fake.pos = real.pos;
+        fake.facing = real.facing;
+        real.action = None;
+        real.hp = real.max_hp;
+        if let (Some(fe), Some(re)) = (fake.effects.first_mut(), real.effects.first()) {
+            fe.key = re.key;
+        }
+        assert_eq!(
+            fake, real,
+            "{label}: Mischief disguise must match every field of the nearby real melee creep"
+        );
+    };
+
+    // 1. Minute 8 (480s) & Minute 16 (960s) with Flagbearer Inspiration Aura active.
+    for (seconds, expected_hp, expected_dmg, expected_mr_bp) in
+        [(480u32, 562, 22, 400), (960u32, 574, 23, 800)]
+    {
+        let (mut s, [mk, foe]) = TestServer::arena([
+            Seat::rad(HeroId::MONKEY_KING).level(10),
+            Seat::dire(HeroId::AXE).level(18),
+        ])
+        .at_game_time(seconds)
+        .with_replay_parity()
+        .passive()
+        .build();
+        s.spawn_creeps();
+        s.advance(100.ms());
+        let fb_pos = s
+            .view_of(foe)
+            .units
+            .iter()
+            .find(|u| u.kind == Uk::CreepFlagbearer && u.team == Team::Radiant)
+            .expect("Flagbearer spawns on even-minute wave")
+            .pos;
+        let melee_pos = s
+            .view_of(foe)
+            .units
+            .iter()
+            .filter(|u| u.kind == Uk::CreepMelee && u.team == Team::Radiant)
+            .min_by_key(|u| u.pos.distance_squared(fb_pos))
+            .expect("Radiant melee creep beside Flagbearer")
+            .pos;
+        s.hero(mk).at(offset(melee_pos, -80, 0)).hold();
+        s.hero(foe).at(offset(melee_pos, 450, 0)).hold();
+        s.advance(100.ms());
+
+        let mark = s.checkpoint();
+        s.hero(mk).cast(Ab::MISCHIEF).until_cast();
+        s.hero(mk).move_to(offset(melee_pos, 250, 250));
+        s.advance(200.ms());
+        assert_matches_real_melee(
+            &s,
+            mk,
+            foe,
+            CreepTier::Normal,
+            expected_hp,
+            expected_dmg,
+            true,
+            true,
+            &format!("t={seconds}s flagbearer"),
+        );
+        let at = s.view(mk).pos;
+        let mk_view = s
+            .view_of(foe)
+            .units
+            .iter()
+            .find(|u| u.pos == at)
+            .cloned()
+            .expect("disguised MK");
+        assert_eq!(
+            mk_view.magic_resist,
+            dotaoss_core::MagicResist::basis_points(expected_mr_bp).shown(),
+            "t={seconds}s: Flagbearer aura magic resist must match real creeps"
+        );
+        s.assert_all_replay_parity_since(mark);
+    }
+
+    // 2. Super creeps (enemy mid melee barracks fallen: 700/45) and Mega creeps (all Dire
+    //    barracks fallen: 1270/105).
+    {
+        let (mut s, [mk, foe]) = TestServer::arena([
+            Seat::rad(HeroId::MONKEY_KING).level(10),
+            Seat::dire(HeroId::AXE).level(18),
+        ])
+        .immortal_structures(false)
+        .at_game_time(0)
+        .with_replay_parity()
+        .passive()
+        .build();
+        for tier in 1..=3 {
+            let t = s.tower(mk, Team::Dire, rules::LANE_MID, tier);
+            s.hero(mk).destroy(t);
+        }
+        let mid_melee_rax = s.barracks(mk, Team::Dire, rules::LANE_MID, false);
+        s.hero(mk).destroy(mid_melee_rax);
+        s.kill_creeps(CreepSide::All);
+        s.spawn_creeps();
+        s.advance(100.ms());
+
+        let super_pos = s
+            .view_of(foe)
+            .units
+            .iter()
+            .find(|u| {
+                u.kind == Uk::CreepMelee
+                    && u.team == Team::Radiant
+                    && u.creep_tier == Some(CreepTier::Super)
+            })
+            .expect("Super Radiant melee creep spawned in mid lane")
+            .pos;
+        s.hero(mk).at(offset(super_pos, -80, 0)).hold();
+        s.hero(foe).at(offset(super_pos, 450, 0)).hold();
+        s.advance(100.ms());
+        let mark_super = s.checkpoint();
+        s.hero(mk).cast(Ab::MISCHIEF).until_cast();
+        s.hero(mk).move_to(offset(super_pos, 250, 250));
+        s.advance(200.ms());
+        assert_matches_real_melee(
+            &s,
+            mk,
+            foe,
+            CreepTier::Super,
+            700,
+            45,
+            false,
+            true,
+            "super melee lane",
+        );
+        s.assert_all_replay_parity_since(mark_super);
+
+        s.hero(mk).cast(Ab::UNTRANSFORM).until_cast();
+        s.hero(mk).refresh();
+        s.advance(100.ms());
+        for lane in [rules::LANE_TOP, rules::LANE_MID, rules::LANE_BOT] {
+            for tier in 1..=3 {
+                if let Some(t) = s.try_tower(mk, Team::Dire, lane, tier) {
+                    s.hero(mk).destroy(t);
+                }
+            }
+            for ranged in [false, true] {
+                if let Some(rax) = s.try_barracks(mk, Team::Dire, lane, ranged) {
+                    s.hero(mk).destroy(rax);
+                }
+            }
+        }
+        s.kill_creeps(CreepSide::All);
+        s.spawn_creeps();
+        s.advance(100.ms());
+        let mega_pos = s
+            .view_of(foe)
+            .units
+            .iter()
+            .find(|u| {
+                u.kind == Uk::CreepMelee
+                    && u.team == Team::Radiant
+                    && u.creep_tier == Some(CreepTier::Mega)
+                    && u.effects.is_empty()
+            })
+            .expect("Mega Radiant melee creep spawned")
+            .pos;
+        s.hero(mk).at(offset(mega_pos, -80, 0)).hold();
+        s.hero(foe).at(offset(mega_pos, 450, 0)).hold();
+        s.advance(100.ms());
+        let mark_mega = s.checkpoint();
+        s.hero(mk).cast(Ab::MISCHIEF).until_cast();
+        s.hero(mk).move_to(offset(mega_pos, 250, 250));
+        s.advance(200.ms());
+        assert_matches_real_melee(
+            &s,
+            mk,
+            foe,
+            CreepTier::Mega,
+            1270,
+            105,
+            false,
+            true,
+            "mega melee lane",
+        );
+        s.assert_all_replay_parity_since(mark_mega);
+    }
+
+    // 3. Cast Mischief at 7:27 (447s) beside the 7:00 wave (550/21) and hold past 7:30 (450s):
+    //    MK must keep 550/21 matching the 7:00 wave beside him instead of jumping to 562/22.
+    {
+        let rad_mid_t2 = map_of(DOTA_ID)
+            .radiant_towers
+            .iter()
+            .find(|&&(lane, tier, _)| lane == rules::LANE_MID && tier == 2)
+            .expect("Radiant mid tier-2 tower")
+            .2;
+        let wave_spot = offset(rad_mid_t2, 200, 200);
+        let (mut s, [mk, foe]) = TestServer::arena([
+            Seat::rad(HeroId::MONKEY_KING).at(wave_spot).level(10),
+            Seat::dire(HeroId::AXE)
+                .at(offset(wave_spot, 900, -400))
+                .level(18),
+        ])
+        .at_game_time(420)
+        .with_replay_parity()
+        .passive()
+        .build();
+        s.create_creeps(mk, false, offset(wave_spot, 80, 80));
+        s.advance(100.ms());
+        s.set_game_time(447);
+        s.advance(100.ms());
+
+        let creep_pos = s
+            .view_of(foe)
+            .units
+            .iter()
+            .find(|u| u.kind == Uk::CreepMelee && u.team == Team::Radiant)
+            .expect("7:00 wave Radiant melee creep")
+            .pos;
+        s.hero(mk).at(offset(creep_pos, -80, -80)).hold();
+        s.hero(foe).at(offset(creep_pos, 900, -400)).hold();
+        s.advance(100.ms());
+
+        let mark = s.checkpoint();
+        s.hero(mk).cast(Ab::MISCHIEF).until_cast();
+        s.hero(mk).move_to(offset(creep_pos, 1800, 1800));
+        s.advance(200.ms());
+        assert_matches_real_melee(
+            &s,
+            mk,
+            foe,
+            CreepTier::Normal,
+            550,
+            21,
+            true,
+            true,
+            "7:27 before boundary",
+        );
+
+        // Advance past 7:30 (450s) while holding Mischief.
+        s.advance(4.s());
+        assert!(
+            s.view_of(foe).as_view().clock.game > 450 * rules::TICKS_PER_SECOND as i32,
+            "game clock must have crossed 7:30"
+        );
+        assert_matches_real_melee(
+            &s,
+            mk,
+            foe,
+            CreepTier::Normal,
+            550,
+            21,
+            true,
+            true,
+            "7:31 after boundary",
+        );
+        let at_731 = s.view(mk).pos;
+        let mk_731 = s
+            .view_of(foe)
+            .units
+            .iter()
+            .find(|u| u.pos == at_731)
+            .cloned()
+            .expect("disguised MK at 7:31");
+        assert_eq!(
+            mk_731.magic_resist,
+            dotaoss_core::MagicResist::basis_points(400).shown(),
+            "7:31: Flagbearer aura magic resist must tick to 4% while wave HP/damage stays 550/21"
+        );
+        s.assert_all_replay_parity_since(mark);
+    }
+}
+
+#[test]
+fn mischief_open_ground_landed_event_parity_for_enemy_storm_bolt_and_allied_mist_coil() {
+    fn normalize_event(mut ev: EventKind) -> EventKind {
+        ev.visit_ids(&mut |id| *id = EntityId::new(0, 0));
+        ev
+    }
+
+    // 1. Enemy Sven Storm Bolt cast before MK hides: MK hides as an open-ground tree while the
+    //    bolt is in flight, and Dire still receives its own Storm Bolt Landed in both live and
+    //    replay views when the bolt arrives.
+    {
+        let (mut s, [mk, sven]) = TestServer::arena([
+            Seat::rad(HeroId::MONKEY_KING).at(ARENA_WEST).level(10),
+            Seat::dire(HeroId::SVEN)
+                .at(offset(ARENA_WEST, 550, 0))
+                .level(18)
+                .learn(Ab::STORM_BOLT, 1),
+        ])
+        .day()
+        .with_fog()
+        .with_replay_parity()
+        .passive()
+        .build();
+        s.advance(100.ms());
+        s.hero(sven).cast_on(Ab::STORM_BOLT, mk).until_cast();
+        let mark = s.checkpoint();
+        s.hero(mk).cast(Ab::MISCHIEF).until_cast();
+        s.advance(100.ms());
+        assert!(
+            s.view_of(sven).as_view().units.iter().all(|u| {
+                u.hero != Some(HeroId::MONKEY_KING)
+                    && !u.pos.within(ARENA_WEST, Fixed::from_int(250))
+            }) && s.view_of(sven).as_view().planted_trees.len() == 1,
+            "MK must be hidden as an open-ground tree while Storm Bolt is in flight"
+        );
+        s.advance(1500.ms());
+        let live_events: Vec<_> = s
+            .events_for(sven)
+            .since(mark)
+            .all()
+            .map(|ev| (ev.time, normalize_event(ev.kind.clone())))
+            .collect();
+        let replay_events: Vec<_> = s
+            .project_replay_events(Team::Dire)
+            .into_iter()
+            .filter(|ev| ev.time > mark.time())
+            .map(|ev| (ev.time, normalize_event(ev.kind)))
+            .collect();
+        assert_eq!(
+            live_events, replay_events,
+            "Dire live and replay events must match for Storm Bolt landing on disguised MK"
+        );
+        let dire_landed = live_events
+            .iter()
+            .filter(|(_, kind)| {
+                matches!(
+                    kind,
+                    EventKind::Landed {
+                        inflictor: Inflictor::Ability(Ab::STORM_BOLT),
+                        ..
+                    }
+                )
+            })
+            .count();
+        assert_eq!(
+            dire_landed, 1,
+            "Dire must receive its own Storm Bolt Landed event in live and replay"
+        );
+        s.assert_all_replay_parity_since(mark);
+    }
+
+    // 2. Allied Abaddon Mist Coil landing on open-ground tree-disguised MK:
+    //    Radiant receives Landed while Dire receives zero Landed events in both live and replay.
+    {
+        let (mut s, [mk, abaddon, axe]) = TestServer::arena([
+            Seat::rad(HeroId::MONKEY_KING).at(ARENA_WEST).level(10),
+            Seat::rad(HeroId::ABADDON)
+                .at(offset(ARENA_WEST, -350, 0))
+                .level(18)
+                .learn(Ab::MIST_COIL, 4),
+            Seat::dire(HeroId::AXE)
+                .at(offset(ARENA_WEST, 450, 0))
+                .level(18),
+        ])
+        .day()
+        .with_fog()
+        .with_replay_parity()
+        .passive()
+        .build();
+        s.advance(100.ms());
+        s.hero(mk).cast(Ab::MISCHIEF).until_cast();
+        s.advance(300.ms());
+
+        let mark = s.checkpoint();
+        s.hero(abaddon).cast_on(Ab::MIST_COIL, mk).until_cast();
+        s.wait_until(2.s(), "allied Mist Coil lands on disguised MK", |s| {
+            s.events_for(abaddon).since(mark).all().any(|ev| {
+                matches!(
+                    ev.kind,
+                    EventKind::Landed {
+                        inflictor: Inflictor::Ability(Ab::MIST_COIL),
+                        ..
+                    }
+                )
+            })
+        });
+        s.advance(100.ms());
+
+        let live_events: Vec<_> = s
+            .events_for(axe)
+            .since(mark)
+            .all()
+            .map(|ev| (ev.time, normalize_event(ev.kind.clone())))
+            .collect();
+        let replay_events: Vec<_> = s
+            .project_replay_events(Team::Dire)
+            .into_iter()
+            .filter(|ev| ev.time > mark.time())
+            .map(|ev| (ev.time, normalize_event(ev.kind)))
+            .collect();
+        assert_eq!(
+            live_events, replay_events,
+            "Dire live and replay events must match for allied Mist Coil on disguised MK"
+        );
+        let dire_landed: Vec<_> = live_events
+            .iter()
+            .filter(|(_, kind)| matches!(kind, EventKind::Landed { .. }))
+            .collect();
+        assert!(
+            dire_landed.is_empty(),
+            "Dire must not receive allied Mist Coil Landed on tree-disguised MK: {dire_landed:?}"
+        );
+        s.assert_all_replay_parity_since(mark);
+    }
+}
+
+#[test]
+fn qop_scream_of_pain_fogged_invisible_target_landed_event_parity() {
+    fn normalize_event(mut ev: EventKind) -> EventKind {
+        ev.visit_ids(&mut |id| *id = EntityId::new(0, 0));
+        ev
+    }
+
+    let count_scream_landed = |events: &[(Duration, EventKind)]| {
+        events
+            .iter()
+            .filter(|(_, kind)| {
+                matches!(
+                    kind,
+                    EventKind::Landed {
+                        inflictor: Inflictor::Ability(Ab::SCREAM_OF_PAIN),
+                        ..
+                    }
+                )
+            })
+            .count()
+    };
+
+    // 1. Invisible enemy in fog: QoP receives zero Scream of Pain projectiles or Landed events in
+    //    both live and replay views, while Dire receives the Landed event in both live and replay.
+    {
+        let (mut s, [qop, foe]) = TestServer::arena([
+            Seat::rad(HeroId::QUEEN_OF_PAIN)
+                .level(20)
+                .learn(Ab::SCREAM_OF_PAIN, 4),
+            Seat::dire(HeroId::PUDGE).east(400),
+        ])
+        .with_fog()
+        .day()
+        .with_replay_parity()
+        .passive()
+        .build();
+        s.grant_rune(foe, RuneKind::Invisibility);
+        s.wait_status(foe, Sf::INVISIBLE);
+        s.hero(foe).at(arena_east(400));
+        s.advance(50.ms());
+        assert!(!s.can_see(qop, foe));
+
+        let mark = s.checkpoint();
+        let hp0 = s.view(foe).hp;
+        s.hero(qop).cast(Ab::SCREAM_OF_PAIN).until_cast();
+        assert!(s.view_of(qop).projectiles.is_empty());
+        s.advance(800.ms());
+        assert!(hp0 - s.view(foe).hp >= 200);
+
+        let rad_live: Vec<_> = s
+            .events_for(qop)
+            .since(mark)
+            .all()
+            .map(|ev| (ev.time, normalize_event(ev.kind.clone())))
+            .collect();
+        let rad_replay: Vec<_> = s
+            .project_replay_events(Team::Radiant)
+            .into_iter()
+            .filter(|ev| ev.time > mark.time())
+            .map(|ev| (ev.time, normalize_event(ev.kind)))
+            .collect();
+        assert_eq!(
+            rad_live, rad_replay,
+            "Radiant live and replay events must match for Scream hitting invisible enemy"
+        );
+        assert_eq!(
+            count_scream_landed(&rad_live),
+            0,
+            "Radiant must not receive Scream of Pain Landed for invisible enemy in live or replay"
+        );
+
+        let dire_live: Vec<_> = s
+            .events_for(foe)
+            .since(mark)
+            .all()
+            .map(|ev| (ev.time, normalize_event(ev.kind.clone())))
+            .collect();
+        let dire_replay: Vec<_> = s
+            .project_replay_events(Team::Dire)
+            .into_iter()
+            .filter(|ev| ev.time > mark.time())
+            .map(|ev| (ev.time, normalize_event(ev.kind)))
+            .collect();
+        assert_eq!(
+            dire_live, dire_replay,
+            "Dire live and replay events must match for Scream hitting invisible enemy"
+        );
+        assert_eq!(
+            count_scream_landed(&dire_live),
+            1,
+            "Dire must receive Scream of Pain Landed in both live and replay"
+        );
+        s.assert_all_replay_parity_since(mark);
+    }
+
+    // 2. Visible enemy control: both sides receive Scream of Pain Landed in live and replay.
+    {
+        let (mut s, [qop, foe]) = TestServer::arena([
+            Seat::rad(HeroId::QUEEN_OF_PAIN)
+                .level(20)
+                .learn(Ab::SCREAM_OF_PAIN, 4),
+            Seat::dire(HeroId::PUDGE).east(400),
+        ])
+        .with_fog()
+        .day()
+        .with_replay_parity()
+        .passive()
+        .build();
+        s.advance(50.ms());
+        assert!(s.can_see(qop, foe));
+
+        let mark = s.checkpoint();
+        s.hero(qop).cast(Ab::SCREAM_OF_PAIN).until_cast();
+        s.advance(800.ms());
+
+        let rad_live: Vec<_> = s
+            .events_for(qop)
+            .since(mark)
+            .all()
+            .map(|ev| (ev.time, normalize_event(ev.kind.clone())))
+            .collect();
+        let rad_replay: Vec<_> = s
+            .project_replay_events(Team::Radiant)
+            .into_iter()
+            .filter(|ev| ev.time > mark.time())
+            .map(|ev| (ev.time, normalize_event(ev.kind)))
+            .collect();
+        assert_eq!(rad_live, rad_replay);
+        assert_eq!(
+            count_scream_landed(&rad_live),
+            1,
+            "Radiant must receive Scream of Pain Landed for visible enemy in live and replay"
+        );
+
+        let dire_live: Vec<_> = s
+            .events_for(foe)
+            .since(mark)
+            .all()
+            .map(|ev| (ev.time, normalize_event(ev.kind.clone())))
+            .collect();
+        let dire_replay: Vec<_> = s
+            .project_replay_events(Team::Dire)
+            .into_iter()
+            .filter(|ev| ev.time > mark.time())
+            .map(|ev| (ev.time, normalize_event(ev.kind)))
+            .collect();
+        assert_eq!(dire_live, dire_replay);
+        assert_eq!(count_scream_landed(&dire_live), 1);
+        s.assert_all_replay_parity_since(mark);
+    }
+}
+
+#[test]
+fn shuriken_toss_fogged_target_landed_event_parity() {
+    fn normalize_event(mut ev: EventKind) -> EventKind {
+        ev.visit_ids(&mut |id| *id = EntityId::new(0, 0));
+        ev
+    }
+
+    let count_shuriken_landed = |events: &[(Duration, EventKind)]| {
+        events
+            .iter()
+            .filter(|(_, kind)| {
+                matches!(
+                    kind,
+                    EventKind::Landed {
+                        inflictor: Inflictor::Ability(Ab::SHURIKEN_TOSS),
+                        ..
+                    }
+                )
+            })
+            .count()
+    };
+
+    // 1. Bounty Hunter throws Shuriken Toss at a visible enemy and loses sight during flight:
+    //    `land_shuriken` removes the missile from `self.tracking` before announcing impact, yet
+    //    Bounty Hunter's side must still receive 0 `Landed` events in both live and replay while
+    //    Dire receives 1 in both live and replay with exact event parity on both sides.
+    {
+        let (mut s, [bh, foe]) = TestServer::arena([
+            Seat::rad(HeroId::BOUNTY_HUNTER)
+                .level(20)
+                .learn(Ab::SHURIKEN_TOSS, 4),
+            Seat::dire(HeroId::PUDGE).east(400),
+        ])
+        .with_fog()
+        .day()
+        .with_replay_parity()
+        .passive()
+        .build();
+        s.advance(50.ms());
+        assert!(s.can_see(bh, foe));
+
+        let mark = s.checkpoint();
+        let hp0 = s.view(foe).hp;
+        s.hero(bh).cast_on(Ab::SHURIKEN_TOSS, foe).until_cast();
+        s.hero(bh).at(FAR_FOG);
+        s.advance(100.ms());
+        assert!(
+            !s.can_see(bh, foe),
+            "Bounty Hunter must lose sight of the target while Shuriken Toss is still in flight"
+        );
+        assert_eq!(
+            s.view(foe).hp,
+            hp0,
+            "Shuriken Toss must still be in flight after Bounty Hunter loses sight"
+        );
+        s.advance(600.ms());
+        assert!(
+            hp0 - s.view(foe).hp >= 200,
+            "Shuriken Toss must still hit the fogged enemy (hp0={hp0}, now={})",
+            s.view(foe).hp
+        );
+
+        let rad_live: Vec<_> = s
+            .events_for(bh)
+            .since(mark)
+            .all()
+            .map(|ev| (ev.time, normalize_event(ev.kind.clone())))
+            .collect();
+        let rad_replay: Vec<_> = s
+            .project_replay_events(Team::Radiant)
+            .into_iter()
+            .filter(|ev| ev.time > mark.time())
+            .map(|ev| (ev.time, normalize_event(ev.kind)))
+            .collect();
+        assert_eq!(
+            rad_live, rad_replay,
+            "Radiant live and replay events must match for Shuriken Toss landing in fog"
+        );
+        assert_eq!(
+            count_shuriken_landed(&rad_live),
+            0,
+            "Radiant must not receive Shuriken Toss Landed for a fogged enemy in live or replay"
+        );
+
+        let dire_live: Vec<_> = s
+            .events_for(foe)
+            .since(mark)
+            .all()
+            .map(|ev| (ev.time, normalize_event(ev.kind.clone())))
+            .collect();
+        let dire_replay: Vec<_> = s
+            .project_replay_events(Team::Dire)
+            .into_iter()
+            .filter(|ev| ev.time > mark.time())
+            .map(|ev| (ev.time, normalize_event(ev.kind)))
+            .collect();
+        assert_eq!(
+            dire_live, dire_replay,
+            "Dire live and replay events must match for Shuriken Toss landing in fog"
+        );
+        assert_eq!(
+            count_shuriken_landed(&dire_live),
+            1,
+            "Dire must receive Shuriken Toss Landed in both live and replay"
+        );
+        s.assert_all_replay_parity_since(mark);
+    }
+
+    // 2. Visible enemy control: both sides receive Shuriken Toss Landed in live and replay.
+    {
+        let (mut s, [bh, foe]) = TestServer::arena([
+            Seat::rad(HeroId::BOUNTY_HUNTER)
+                .level(20)
+                .learn(Ab::SHURIKEN_TOSS, 4),
+            Seat::dire(HeroId::PUDGE).east(400),
+        ])
+        .with_fog()
+        .day()
+        .with_replay_parity()
+        .passive()
+        .build();
+        s.advance(50.ms());
+        assert!(s.can_see(bh, foe));
+
+        let mark = s.checkpoint();
+        s.hero(bh).cast_on(Ab::SHURIKEN_TOSS, foe).until_cast();
+        s.advance(700.ms());
+
+        let rad_live: Vec<_> = s
+            .events_for(bh)
+            .since(mark)
+            .all()
+            .map(|ev| (ev.time, normalize_event(ev.kind.clone())))
+            .collect();
+        let rad_replay: Vec<_> = s
+            .project_replay_events(Team::Radiant)
+            .into_iter()
+            .filter(|ev| ev.time > mark.time())
+            .map(|ev| (ev.time, normalize_event(ev.kind)))
+            .collect();
+        assert_eq!(rad_live, rad_replay);
+        assert_eq!(
+            count_shuriken_landed(&rad_live),
+            1,
+            "Radiant must receive Shuriken Toss Landed for visible enemy in live and replay"
+        );
+
+        let dire_live: Vec<_> = s
+            .events_for(foe)
+            .since(mark)
+            .all()
+            .map(|ev| (ev.time, normalize_event(ev.kind.clone())))
+            .collect();
+        let dire_replay: Vec<_> = s
+            .project_replay_events(Team::Dire)
+            .into_iter()
+            .filter(|ev| ev.time > mark.time())
+            .map(|ev| (ev.time, normalize_event(ev.kind)))
+            .collect();
+        assert_eq!(dire_live, dire_replay);
+        assert_eq!(count_shuriken_landed(&dire_live), 1);
+        s.assert_all_replay_parity_since(mark);
+    }
+}
+
+#[test]
+fn mischief_beside_ranged_creep_copies_allied_melee_tier_and_two_flagbearers_match_real_caster() {
+    use dotaoss_proto::{CreepSide, CreepTier};
+
+    // 1. One enemy barracks down in mid lane, MK hides nearest to a mid ranged creep:
+    //    - Melee barracks only down -> Super melee disguise (700/45), matching real mid melee creeps.
+    //    - Ranged barracks only down -> Normal melee disguise (550/21), matching real mid melee creeps.
+    for (ranged_down, expected_tier, expected_hp, expected_dmg) in [
+        (false, CreepTier::Super, 700, 45),
+        (true, CreepTier::Normal, 550, 21),
+    ] {
+        let (mut s, [mk, foe]) = TestServer::arena([
+            Seat::rad(HeroId::MONKEY_KING).level(10),
+            Seat::dire(HeroId::AXE).level(18),
+        ])
+        .immortal_structures(false)
+        .at_game_time(0)
+        .with_replay_parity()
+        .passive()
+        .build();
+        for tier in 1..=3 {
+            let t = s.tower(mk, Team::Dire, rules::LANE_MID, tier);
+            s.hero(mk).destroy(t);
+        }
+        let rax = s.barracks(mk, Team::Dire, rules::LANE_MID, ranged_down);
+        s.hero(mk).destroy(rax);
+        s.kill_creeps(CreepSide::All);
+        s.spawn_creeps();
+        s.advance(100.ms());
+
+        let ranged_pos = s
+            .view_of(foe)
+            .units
+            .iter()
+            .filter(|u| u.team == Team::Radiant && u.kind == Uk::CreepRanged)
+            .min_by_key(|u| (u.pos.x.to_int() - u.pos.y.to_int()).abs())
+            .expect("Radiant mid ranged creep")
+            .pos;
+        s.hero(mk).at(ranged_pos).hold();
+        s.hero(foe).at(offset(ranged_pos, 700, -500)).hold();
+        s.advance(100.ms());
+
+        let mark = s.checkpoint();
+        s.hero(mk).cast(Ab::MISCHIEF).until_cast();
+        s.advance(200.ms());
+        let at = s.view(mk).pos;
+        let enemy_view = s.view_of(foe);
+        let fake = enemy_view
+            .units
+            .iter()
+            .find(|u| u.kind == Uk::CreepMelee && u.team == Team::Radiant && u.pos == at)
+            .cloned()
+            .expect("creep-disguised MK beside ranged creep");
+        let real_melee = enemy_view
+            .units
+            .iter()
+            .filter(|u| u.kind == Uk::CreepMelee && u.team == Team::Radiant && u.pos != at)
+            .min_by_key(|u| u.pos.distance_squared(at))
+            .cloned()
+            .expect("real mid Radiant melee creep");
+        assert_eq!(fake.creep_tier, Some(expected_tier));
+        assert_eq!(
+            (fake.max_hp, fake.attack_damage),
+            (expected_hp, expected_dmg)
+        );
+        assert_eq!(
+            (fake.creep_tier, fake.max_hp, fake.attack_damage),
+            (
+                real_melee.creep_tier,
+                real_melee.max_hp,
+                real_melee.attack_damage
+            ),
+            "ranged_down={ranged_down}: disguise beside ranged creep must match real allied melee creeps"
+        );
+        s.assert_all_replay_parity_since(mark);
+    }
+
+    // 2. Enemy super melee creep only within mimic radius (Radiant barracks down, Dire barracks
+    //    intact): disguise still copies allied Radiant Normal melee creeps (550/21), never enemy.
+    {
+        let (mut s, [mk, foe]) = TestServer::arena([
+            Seat::rad(HeroId::MONKEY_KING).level(10),
+            Seat::dire(HeroId::AXE).level(18),
+        ])
+        .immortal_structures(false)
+        .at_game_time(0)
+        .with_replay_parity()
+        .passive()
+        .build();
+        for tier in 1..=3 {
+            let rad_t = s.tower(foe, Team::Radiant, rules::LANE_MID, tier);
+            s.hero(foe).destroy(rad_t);
+            let dire_t = s.tower(mk, Team::Dire, rules::LANE_MID, tier);
+            s.hero(mk).destroy(dire_t);
+        }
+        let rax = s.barracks(foe, Team::Radiant, rules::LANE_MID, false);
+        s.hero(foe).destroy(rax);
+        s.kill_creeps(CreepSide::All);
+        s.spawn_creeps();
+        s.advance(100.ms());
+
+        let enemy_super_pos = s
+            .view_of(foe)
+            .units
+            .iter()
+            .find(|u| {
+                u.team == Team::Dire
+                    && u.kind == Uk::CreepMelee
+                    && u.creep_tier == Some(CreepTier::Super)
+            })
+            .expect("Dire Super melee creep")
+            .pos;
+        s.hero(mk).at(offset(enemy_super_pos, -140, 0)).hold();
+        s.hero(foe).at(offset(enemy_super_pos, 700, -500)).hold();
+        s.advance(100.ms());
+        let mark = s.checkpoint();
+        s.hero(mk).cast(Ab::MISCHIEF).until_cast();
+        s.advance(100.ms());
+        let at = s.view(mk).pos;
+        let fake = s
+            .view_of(foe)
+            .units
+            .iter()
+            .find(|u| u.kind == Uk::CreepMelee && u.team == Team::Radiant && u.pos == at)
+            .cloned()
+            .expect("MK disguised beside enemy Super melee creep");
+        assert_eq!(fake.creep_tier, Some(CreepTier::Normal));
+        assert_eq!((fake.max_hp, fake.attack_damage), (550, 21));
+        s.assert_all_replay_parity_since(mark);
+    }
+
+    // 3. Two allied Flagbearers in reach (simultaneous and staggered by 2s):
+    //    MK's disguise must name the exact same INSPIRED caster as all real melee creeps in both
+    //    live and replay views.
+    for gap_ms in [0u64, 2000] {
+        let (mut s, [mk, foe]) = TestServer::arena([
+            Seat::rad(HeroId::MONKEY_KING).level(10),
+            Seat::dire(HeroId::AXE).at(arena_east(2500)).level(25),
+        ])
+        .with_replay_parity()
+        .passive()
+        .build();
+        s.set_game_time(1800);
+        s.advance(200.ms());
+        s.create_creeps(mk, false, offset(ARENA_WEST, 60, 60));
+        if gap_ms > 0 {
+            s.advance(Duration::from_millis(gap_ms));
+        }
+        s.create_creeps(mk, false, offset(ARENA_WEST, 60, -60));
+        s.advance(700.ms());
+
+        let first_melee_pos = s
+            .view_of(foe)
+            .units
+            .iter()
+            .find(|u| u.kind == Uk::CreepMelee && u.team == Team::Radiant)
+            .expect("Radiant melee creep")
+            .pos;
+        s.hero(mk).at(offset(first_melee_pos, -60, -60)).hold();
+        s.advance(100.ms());
+        let mark = s.checkpoint();
+        s.hero(mk).cast(Ab::MISCHIEF).until_cast();
+        s.advance(200.ms());
+
+        let at = s.view(mk).pos;
+        let enemy_view = s.view_of(foe);
+        let flagbearers: Vec<_> = enemy_view
+            .units
+            .iter()
+            .filter(|u| u.kind == Uk::CreepFlagbearer && u.team == Team::Radiant)
+            .collect();
+        assert_eq!(
+            flagbearers.len(),
+            2,
+            "gap_ms={gap_ms}: two allied Flagbearers must be present"
+        );
+        let inspired_caster = |u: &dotaoss_proto::UnitView| {
+            u.effects
+                .iter()
+                .find(|e| e.id == Ef::INSPIRED)
+                .and_then(|e| e.caster)
+        };
+        let fake = enemy_view
+            .units
+            .iter()
+            .find(|u| u.kind == Uk::CreepMelee && u.team == Team::Radiant && u.pos == at)
+            .expect("disguised MK beside two Flagbearers");
+        let fake_caster = inspired_caster(fake);
+        assert!(
+            fake_caster.is_some(),
+            "gap_ms={gap_ms}: disguised MK must carry visible Flagbearer INSPIRED caster"
+        );
+        let real_melees: Vec<_> = enemy_view
+            .units
+            .iter()
+            .filter(|u| u.kind == Uk::CreepMelee && u.team == Team::Radiant && u.pos != at)
+            .collect();
+        assert!(!real_melees.is_empty());
+        for real in &real_melees {
+            assert_eq!(
+                fake_caster,
+                inspired_caster(real),
+                "gap_ms={gap_ms}: disguised MK INSPIRED caster must match every real melee creep"
+            );
+        }
+        s.assert_all_replay_parity_since(mark);
+    }
+}
+
+#[test]
+fn mischief_open_ground_hides_unit_from_events_and_rejects_targeted_orders_in_live_and_replay() {
+    fn normalize_event(mut ev: EventKind) -> EventKind {
+        ev.visit_ids(&mut |id| *id = EntityId::new(0, 0));
+        ev
+    }
+
+    fn event_ids(ev: &EventKind) -> Vec<EntityId> {
+        let mut copy = ev.clone();
+        let mut out = Vec::new();
+        copy.visit_ids(&mut |id| out.push(*id));
+        out
+    }
+
+    #[derive(Clone, Copy)]
+    enum AllyAction {
+        Purification,
+        HolyLocket,
+        ForceStaff,
+        HealingSalve,
+    }
+
+    for action in [
+        AllyAction::Purification,
+        AllyAction::HolyLocket,
+        AllyAction::ForceStaff,
+        AllyAction::HealingSalve,
+    ] {
+        let ally_seat = match action {
+            AllyAction::Purification => Seat::rad(HeroId::OMNIKNIGHT)
+                .offset(0, 200)
+                .level(18)
+                .learn(Ab::PURIFICATION, 1),
+            AllyAction::HolyLocket => Seat::rad(HeroId::LION)
+                .offset(0, 200)
+                .level(18)
+                .item(ItemId::HOLY_LOCKET),
+            AllyAction::ForceStaff => Seat::rad(HeroId::LION)
+                .offset(0, 200)
+                .level(18)
+                .item(ItemId::FORCE_STAFF),
+            AllyAction::HealingSalve => Seat::rad(HeroId::LION)
+                .offset(0, 200)
+                .level(18)
+                .item(ItemId::HEALING_SALVE),
+        };
+        let (mut s, [mk, foe, ally]) = TestServer::arena([
+            Seat::rad(HeroId::MONKEY_KING).level(18),
+            Seat::dire(HeroId::AXE).east(500).level(18),
+            ally_seat,
+        ])
+        .with_replay_parity()
+        .passive()
+        .build();
+        s.set_hp(mk, 600);
+        s.advance(100.ms());
+        let pre_mischief_handle = s
+            .entity_of(foe, mk)
+            .expect("enemy sees Monkey King before Mischief");
+        if matches!(action, AllyAction::HealingSalve) {
+            s.hero(ally)
+                .use_item_on(ItemId::HEALING_SALVE, mk)
+                .until_cast();
+        }
+        s.hero(mk).cast(Ab::MISCHIEF).until_cast();
+        s.advance(500.ms());
+        let mark = s.checkpoint();
+        match action {
+            AllyAction::Purification => {
+                s.hero(ally).cast_on(Ab::PURIFICATION, mk).until_cast();
+            }
+            AllyAction::HolyLocket => {
+                s.hero(ally)
+                    .use_item_on(ItemId::HOLY_LOCKET, mk)
+                    .until_cast();
+            }
+            AllyAction::ForceStaff => {
+                s.hero(ally)
+                    .use_item_on(ItemId::FORCE_STAFF, mk)
+                    .until_cast();
+            }
+            AllyAction::HealingSalve => {}
+        }
+        s.advance(1.s());
+
+        assert!(
+            s.view(mk).has_effect(Ef::MISCHIEF_TRANSFORM),
+            "Monkey King stays disguised under allied support"
+        );
+        let foe_view = s.view_of(foe);
+        let mut known_ids: Vec<EntityId> = foe_view
+            .units
+            .iter()
+            .map(|u| u.id)
+            .chain(foe_view.players.iter().filter_map(|p| p.unit))
+            .chain(foe_view.loot.iter().map(|l| l.id))
+            .chain(foe_view.runes.iter().map(|r| r.id))
+            .collect();
+        known_ids.sort_unstable();
+        known_ids.dedup();
+
+        let live_events: Vec<(Duration, EventKind)> = s
+            .events_for(foe)
+            .since(mark)
+            .all()
+            .map(|e| (e.time, e.kind.clone()))
+            .collect();
+        for (_, ev) in &live_events {
+            assert!(
+                !matches!(ev, EventKind::Healed { .. }),
+                "enemy must not receive Healed for open-ground Mischief hero: {ev:?}"
+            );
+            if let EventKind::ItemUsed { at, target, .. } = ev {
+                assert_eq!(
+                    *at, None,
+                    "ItemUsed on hidden Mischief hero must redact spot"
+                );
+                assert_eq!(
+                    *target, None,
+                    "ItemUsed on hidden Mischief hero must redact target"
+                );
+            }
+            for id in event_ids(ev) {
+                assert!(
+                    known_ids.contains(&id),
+                    "enemy event leaked untold entity ID {id:?}: {ev:?}"
+                );
+            }
+        }
+
+        // Live and replay events since `mark` must match identically (not just views).
+        let live_norm: Vec<(Duration, EventKind)> = live_events
+            .iter()
+            .map(|(t, ev)| (*t, normalize_event(ev.clone())))
+            .collect();
+        let replay_norm: Vec<(Duration, EventKind)> = s
+            .project_replay_events(Team::Dire)
+            .into_iter()
+            .filter(|e| e.time > mark.time())
+            .map(|e| (e.time, normalize_event(e.kind)))
+            .collect();
+        assert_eq!(
+            replay_norm, live_norm,
+            "live and replay enemy events must match identically for open-ground Mischief"
+        );
+
+        // Pre-Mischief handle and every untold side handle in 0..200 must be rejected by both
+        // client SDK and authoritative server admission without touching MK's HP or disguise.
+        let hp_before = s.view(mk).hp;
+        for candidate in core::iter::once(pre_mischief_handle).chain(
+            (0..200u32)
+                .map(|idx| EntityId::new(idx, 0))
+                .filter(|id| !known_ids.contains(id)),
+        ) {
+            let attack = Order::Attack {
+                target: dotaoss_proto::AttackTarget::Unit(candidate),
+            };
+            let (client_verdict, server_verdict) =
+                s.order_parity(foe, None, attack, dotaoss_proto::QueueMode::Now);
+            assert_eq!(
+                server_verdict,
+                Err(Rj::UnknownTarget),
+                "server must reject untold handle {candidate:?}"
+            );
+            assert_eq!(client_verdict, Ok(Verdict::Illegal(Rj::UnknownTarget)));
+        }
+        assert!(
+            !s.hero(foe)
+                .try_order(Order::Attack {
+                    target: dotaoss_proto::AttackTarget::Unit(pre_mischief_handle),
+                })
+                .is_accepted(),
+            "server must reject enemy attack order naming pre-Mischief handle"
+        );
+        s.advance(1.s());
+        assert!(
+            s.view(mk).hp >= hp_before,
+            "rejected attack orders must not damage disguised Monkey King"
+        );
+        assert!(
+            s.view(mk).has_effect(Ef::MISCHIEF_TRANSFORM),
+            "rejected attack orders must not break Mischief"
+        );
+        s.assert_all_replay_parity_since(mark);
+    }
+}
+
+#[test]
+fn mischief_open_ground_tree_keeps_stable_id_when_real_trees_are_planted() {
+    let (mut s, [mk, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MONKEY_KING).level(10),
+        Seat::dire(HeroId::AXE).east(700).item(ItemId::IRON_BRANCH),
+    ])
+    .with_replay_parity()
+    .passive()
+    .build();
+    let mark = s.checkpoint();
+    s.hero(mk).cast(Ab::MISCHIEF).until_cast();
+    s.advance(300.ms());
+    let mk_pos_before = s.view(mk).pos;
+    let fake_before = s
+        .view_of(foe)
+        .planted_trees
+        .iter()
+        .find(|t| t.pos == mk_pos_before)
+        .copied()
+        .expect("open-ground Mischief fake tree visible");
+    assert_eq!(fake_before.id, 0);
+
+    // Planting a real Iron Branch tree must allocate the next ID (1) and leave MK's fake tree ID at 0.
+    let branch_spot = arena_east(600);
+    s.hero(foe)
+        .use_item_on(ItemId::IRON_BRANCH, branch_spot)
+        .until_cast();
+    s.advance(300.ms());
+    let trees_after = &s.view_of(foe).planted_trees;
+    let fake_after = trees_after
+        .iter()
+        .find(|t| t.pos == mk_pos_before)
+        .copied()
+        .expect("Mischief fake tree still visible after real tree planted");
+    let real_tree = trees_after
+        .iter()
+        .find(|t| t.pos != mk_pos_before)
+        .copied()
+        .expect("real Iron Branch tree visible");
+    assert_eq!(
+        fake_after.id, fake_before.id,
+        "planting a real Iron Branch tree must not shift Monkey King's disguise tree ID"
+    );
+    assert_eq!(real_tree.id, fake_before.id + 1);
+
+    // Moving while disguised keeps the same stable ID.
+    s.hero(mk).move_to(offset(ARENA_WEST, 0, 350));
+    s.advance(400.ms());
+    let moved_pos = s.view(mk).pos;
+    assert_ne!(moved_pos, mk_pos_before);
+    let fake_moved = s
+        .view_of(foe)
+        .planted_trees
+        .iter()
+        .find(|t| t.pos == moved_pos)
+        .copied()
+        .expect("moving Mischief fake tree visible at new spot");
+    assert_eq!(fake_moved.id, fake_before.id);
+    s.assert_all_replay_parity_since(mark);
+}
+
+#[test]
+fn mischief_open_ground_tree_vanishes_in_fog_unlike_real_planted_trees() {
+    let (mut s, [mk, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MONKEY_KING).level(10),
+        Seat::dire(HeroId::AXE).east(700),
+    ])
+    .with_fog()
+    .with_replay_parity()
+    .passive()
+    .build();
+    let real_spot = offset(ARENA_WEST, 0, 300);
+    s.plant_tree(mk, real_spot);
+    let mark = s.checkpoint();
+    s.hero(mk).cast(Ab::MISCHIEF).until_cast();
+    s.advance(500.ms());
+    let mk_spot = s.view(mk).pos;
+    assert!(
+        s.view_of(foe)
+            .planted_trees
+            .iter()
+            .any(|t| t.pos == real_spot),
+        "real planted tree visible in sight"
+    );
+    assert!(
+        s.view_of(foe)
+            .planted_trees
+            .iter()
+            .any(|t| t.pos == mk_spot),
+        "Mischief fake tree visible in sight"
+    );
+
+    // Losing sight remembers the real planted tree in KnownForest but immediately drops the
+    // disguised hero's fake tree in both live and replay views.
+    s.hero(foe).at(FAR_FOG).hold();
+    s.advance(500.ms());
+    let fogged_trees = &s.view_of(foe).planted_trees;
+    assert!(
+        fogged_trees.iter().any(|t| t.pos == real_spot),
+        "real planted tree remains remembered in fog"
+    );
+    assert!(
+        fogged_trees.iter().all(|t| t.pos != mk_spot),
+        "open-ground Mischief fake tree must vanish immediately when the enemy loses sight"
+    );
+    s.assert_all_replay_parity_since(mark);
+}
+
+#[test]
+fn monkey_king_transfiguration_hides_hero_without_tree_or_unit_leak_in_live_and_replay() {
+    fn normalize_event(mut ev: EventKind) -> EventKind {
+        ev.visit_ids(&mut |id| *id = EntityId::new(0, 0));
+        ev
+    }
+
+    let (mut s, [mk, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MONKEY_KING)
+            .level(25)
+            .learn(Ab::WUKONGS_COMMAND, 3),
+        Seat::dire(HeroId::AXE).east(900),
+    ])
+    .with_replay_parity()
+    .passive()
+    .build();
+    s.hero(mk)
+        .cast_on(Ab::WUKONGS_COMMAND, arena_east(100))
+        .until_cast();
+    s.wait_ready(mk, Ab::TRANSFIGURATION);
+    let mark = s.checkpoint();
+    s.hero(mk)
+        .cast_on(Ab::TRANSFIGURATION, arena_east(300))
+        .until_cast();
+    s.advance(100.ms());
+    assert!(
+        s.view(mk).has_effect(Ef::TRANSFIGURATION_HIDDEN),
+        "Monkey King must be hidden by Transfiguration"
+    );
+    let mk_pos = s.view(mk).pos;
+    let enemy_view = s.view_of(foe);
+    assert!(
+        enemy_view
+            .units
+            .iter()
+            .all(|u| u.hero != Some(HeroId::MONKEY_KING) && u.pos != mk_pos),
+        "Transfiguration must omit Monkey King from enemy units (no hero or fake creep at his spot)"
+    );
+    assert!(
+        enemy_view.planted_trees.is_empty(),
+        "Transfiguration must not emit an open-ground Mischief planted tree"
+    );
+    s.advance(500.ms());
+    s.assert_all_replay_parity_since(mark);
+    let live_events: Vec<(Duration, EventKind)> = s
+        .events_for(foe)
+        .since(mark)
+        .all()
+        .map(|e| (e.time, normalize_event(e.kind.clone())))
+        .collect();
+    let replay_events: Vec<(Duration, EventKind)> = s
+        .project_replay_events(Team::Dire)
+        .into_iter()
+        .filter(|e| e.time > mark.time())
+        .map(|e| (e.time, normalize_event(e.kind)))
+        .collect();
+    assert_eq!(
+        replay_events, live_events,
+        "live and replay enemy events must match during Transfiguration"
+    );
+}
+
+#[test]
+fn mischief_open_ground_tree_matches_a_real_planted_tree_and_reappears_on_reveal() {
+    let (mut s, [mk, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MONKEY_KING)
+            .level(10)
+            .item(ItemId::IRON_BRANCH),
+        Seat::dire(HeroId::AXE).east(500),
+    ])
+    .with_fog()
+    .with_replay_parity()
+    .passive()
+    .build();
+    let mark = s.checkpoint();
+    let branch_spot = offset(ARENA_WEST, 0, 140);
+    s.hero(mk)
+        .use_item_on(ItemId::IRON_BRANCH, branch_spot)
+        .until_cast();
+    s.advance(200.ms());
+    s.hero(mk).cast(Ab::MISCHIEF).until_cast();
+    s.advance(300.ms());
+
+    let at = s.view(mk).pos;
+    let disguised_view = s.view_of(foe);
+    assert!(
+        disguised_view
+            .units
+            .iter()
+            .all(|u| u.pos != at && u.hero != Some(HeroId::MONKEY_KING)),
+        "open-ground Mischief must omit Monkey King from enemy units"
+    );
+    let real_tree = disguised_view
+        .planted_trees
+        .iter()
+        .find(|t| t.pos == branch_spot)
+        .copied()
+        .expect("real Iron Branch planted tree visible");
+    let fake_tree = disguised_view
+        .planted_trees
+        .iter()
+        .find(|t| t.pos == at)
+        .copied()
+        .expect("open-ground Mischief tree visible");
+    assert_eq!(fake_tree.kind, real_tree.kind);
+    assert_eq!(
+        fake_tree.id,
+        real_tree.id + 1,
+        "disguise tree ID must follow sequential planted-tree IDs without a distinctive sentinel"
+    );
+
+    // Walking within reveal radius restores Monkey King's real hero unit and removes the tree.
+    s.hero(foe).at(arena_east(160)).hold();
+    s.advance(200.ms());
+    let revealed = s.view_of(foe);
+    assert!(
+        revealed
+            .units
+            .iter()
+            .any(|u| u.hero == Some(HeroId::MONKEY_KING) && u.pos == at),
+        "enemy hero within reveal radius must reveal Monkey King"
+    );
+    assert!(
+        revealed.planted_trees.iter().all(|t| t.pos != at),
+        "revealing Monkey King must remove the disguise tree while keeping the real tree"
+    );
+    assert!(
+        revealed.planted_trees.iter().any(|t| t.pos == branch_spot),
+        "real Iron Branch tree must remain intact after Mischief reveal"
+    );
+    s.assert_all_replay_parity_since(mark);
+}
+
+#[test]
 fn withheld_enemy_cast_rate_stays_nominal_in_live_and_replay_views() {
     use dotaoss_proto::{ActionPhase, ActivityView};
 

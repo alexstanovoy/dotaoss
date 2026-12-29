@@ -113,13 +113,7 @@ impl World {
         } else {
             proj.last_pos
         };
-        self.emit_projectile_landed(
-            missile,
-            Inflictor::Ability(ability),
-            proj.owner,
-            proj.target,
-            impact_pos,
-        );
+        self.emit_projectile_landed(missile, &proj, impact_pos);
         // A bolt that a spell block stops spares those around its target too.
         if self.alive(proj.target)
             && !self.is_out_of_world(proj.target)

@@ -311,13 +311,7 @@ impl World {
         };
         let on = proj.target;
         let side = self.team.get(missile).copied().unwrap_or(Team::Neutral);
-        self.emit_projectile_landed(
-            missile,
-            Inflictor::Ability(ability),
-            proj.owner,
-            on,
-            proj.last_pos,
-        );
+        self.emit_projectile_landed(missile, &proj, proj.last_pos);
         if self.team.get(on) == Some(&side)
             || !self.spell_can_hit(ability, on)
             || (neutral.entry().def.block == dotaoss_core::BlockTiming::Impact

@@ -1307,10 +1307,18 @@ fn project_closes_smoke_blur_mischief_neutral_active_nonhero_died_tp_pools_and_n
         rad.unit(smoked_id).is_none(),
         "Smoke of Deceit must be hidden"
     );
-    let mk_view = rad.unit(mk_id).expect("disguised MK visible");
+    assert!(
+        rad.unit(mk_id).is_none(),
+        "open-ground Mischief must omit MK from enemy units"
+    );
     assert_eq!(
-        mk_view.hero, None,
-        "Mischief must disguise MK hero identity"
+        rad.planted_trees,
+        vec![PlantedTreeView {
+            id: 0,
+            pos: view.unit(mk_id).unwrap().pos,
+            kind: dotaoss_proto::TreeKind::Ordinary,
+        }],
+        "open-ground Mischief must project an ordinary planted tree"
     );
     assert_eq!(
         rad.player(SlotId::of::<7>()).unwrap().unit,
@@ -3489,10 +3497,55 @@ fn a14_mischief_disguise_uses_melee_lane_creep_template() {
         inflictor: None,
         effective_controls: 0,
     }];
+    let mut creep_nearby = test_hero(
+        EntityId::new(3, 1),
+        Team::Dire,
+        SlotId::of::<6>(),
+        HeroId::AXE,
+        SeenBy {
+            radiant: true,
+            dire: true,
+        },
+    );
+    creep_nearby.kind = UnitKind::CreepMelee;
+    creep_nearby.creep_tier = Some(dotaoss_proto::CreepTier::Normal);
+    creep_nearby.hp = 550;
+    creep_nearby.max_hp = 550;
+    creep_nearby.hero = None;
+    creep_nearby.owner = None;
+    creep_nearby.pos = mk.pos + Vec2::from_ints(60, 0);
+
+    // Without a lane creep nearby, Mischief does not pose as a lane creep.
+    let raw_open = WorldView {
+        tick: Tick::new(100),
+        viewer: None,
+        units: vec![own.clone(), mk.clone()],
+        players: vec![
+            test_player(SlotId::of::<0>(), Team::Radiant, HeroId::PUDGE, own_id),
+            test_player(SlotId::of::<5>(), Team::Dire, HeroId::MONKEY_KING, mk_id),
+        ],
+        ..Default::default()
+    };
+    let rad_open = project_view_for_team(&raw_open, Team::Radiant, None);
+    assert!(
+        rad_open.unit(mk_id).is_none(),
+        "open-ground Mischief must omit the hero from enemy units"
+    );
+    assert_eq!(
+        rad_open.planted_trees,
+        vec![PlantedTreeView {
+            id: 0,
+            pos: mk.pos,
+            kind: dotaoss_proto::TreeKind::Ordinary,
+        }],
+        "open-ground Mischief must appear to enemies as an ordinary planted tree"
+    );
+
+    // Beside a lane creep, Mischief wears the full melee lane creep sheet (level, abilities, template).
     let raw = WorldView {
         tick: Tick::new(100),
         viewer: None,
-        units: vec![own, mk],
+        units: vec![own, mk, creep_nearby],
         players: vec![
             test_player(SlotId::of::<0>(), Team::Radiant, HeroId::PUDGE, own_id),
             test_player(SlotId::of::<5>(), Team::Dire, HeroId::MONKEY_KING, mk_id),
@@ -3508,6 +3561,12 @@ fn a14_mischief_disguise_uses_melee_lane_creep_template() {
         dotaoss_proto::UnitTemplateId::of_key("npc_dota_creep_badguys_melee"),
         "a Dire hero poses as a Dire creep"
     );
+    assert_eq!(mk_v.level, creep.base_level);
+    assert_eq!(mk_v.abilities.len(), creep.abilities.len());
+    assert_eq!(mk_v.abilities[0].id, AbilityId::CREEP_IRRESOLUTE);
+    assert_eq!(mk_v.abilities[0].level, None);
+    assert_eq!(mk_v.abilities[0].max_level, 1);
+    assert!(mk_v.abilities[0].passive);
     assert_eq!(mk_v.hp, creep.max_hp);
     assert_eq!(mk_v.max_hp, creep.max_hp);
     assert_eq!(mk_v.move_speed, Fixed::from_int(creep.move_speed));
@@ -3515,6 +3574,605 @@ fn a14_mischief_disguise_uses_melee_lane_creep_template() {
     assert_eq!(mk_v.attack_damage_min, creep.damage);
     assert_eq!(mk_v.attack_damage_max, creep.damage + creep.damage_spread);
     assert_eq!(mk_v.hero, None);
+    assert!(rad.planted_trees.is_empty());
+}
+
+#[test]
+fn mischief_creep_disguise_scales_with_match_clock_and_tracks_moving_activity() {
+    let own_id = EntityId::new(1, 1);
+    let mk_id = EntityId::new(2, 1);
+    let creep_id = EntityId::new(3, 1);
+    let both = SeenBy {
+        radiant: true,
+        dire: true,
+    };
+    let mut own = test_hero(
+        own_id,
+        Team::Radiant,
+        SlotId::of::<0>(),
+        HeroId::PUDGE,
+        both,
+    );
+    own.pos = Vec2::from_ints(7000, 7000);
+    let mut mk = test_hero(
+        mk_id,
+        Team::Dire,
+        SlotId::of::<5>(),
+        HeroId::MONKEY_KING,
+        both,
+    );
+    mk.pos = Vec2::from_ints(7500, 7000);
+    mk.effects = vec![EffectView {
+        id: EffectId::MISCHIEF_TRANSFORM,
+        key: 1,
+        time: None,
+        stacks: None,
+        caster: Some(mk_id),
+        inflictor: None,
+        effective_controls: 0,
+    }];
+    let mut creep_nearby = test_hero(creep_id, Team::Dire, SlotId::of::<6>(), HeroId::AXE, both);
+    creep_nearby.kind = UnitKind::CreepMelee;
+    creep_nearby.creep_tier = Some(dotaoss_proto::CreepTier::Normal);
+    creep_nearby.hero = None;
+    creep_nearby.owner = None;
+    creep_nearby.pos = mk.pos + Vec2::from_ints(60, 0);
+
+    for (minutes, moving, expected_hp, expected_dmg) in [
+        (0i32, false, 550, 21),
+        (8, true, 562, 22),
+        (16, false, 574, 23),
+        (30, true, 598, 25),
+        (45, false, 622, 27),
+    ] {
+        let mut mk_tick = mk.clone();
+        mk_tick.activity.modifiers.bits = if moving {
+            dotaoss_proto::ActivityFlags::MOVING
+        } else {
+            0
+        };
+        let mut creep_tick = creep_nearby.clone();
+        creep_tick.hp = expected_hp;
+        creep_tick.max_hp = expected_hp;
+        let mut raw = WorldView {
+            tick: Tick::new(100),
+            viewer: None,
+            units: vec![own.clone(), mk_tick, creep_tick],
+            players: vec![
+                test_player(SlotId::of::<0>(), Team::Radiant, HeroId::PUDGE, own_id),
+                test_player(SlotId::of::<5>(), Team::Dire, HeroId::MONKEY_KING, mk_id),
+            ],
+            ..Default::default()
+        };
+        raw.clock.game = minutes * 60 * crate::rules::TICKS_PER_SECOND as i32;
+        let rad = project_view_for_team(&raw, Team::Radiant, None);
+        let mk_v = rad.unit(mk_id).expect("creep-disguised MK visible");
+        assert_eq!(mk_v.hp, expected_hp);
+        assert_eq!(mk_v.max_hp, expected_hp);
+        assert_eq!(mk_v.attack_damage, expected_dmg);
+        assert_eq!(
+            (mk_v.activity.modifiers.bits & dotaoss_proto::ActivityFlags::MOVING) != 0,
+            moving
+        );
+        assert_eq!(
+            mk_v.activity.rate_bp,
+            dotaoss_proto::ActivityView::NOMINAL_RATE_BP
+        );
+    }
+
+    // Stateful projector freezes captured tier & upgrades at cast start across the 7:30 boundary
+    // and applies Flagbearer Inspiration Aura dynamically from an allied Flagbearer within 700u.
+    let fb_id = EntityId::new(4, 1);
+    let mut fb = test_hero(fb_id, Team::Dire, SlotId::of::<7>(), HeroId::AXE, both);
+    fb.kind = UnitKind::CreepFlagbearer;
+    fb.creep_tier = Some(dotaoss_proto::CreepTier::Normal);
+    fb.hero = None;
+    fb.owner = None;
+    fb.hp = 550;
+    fb.max_hp = 550;
+    fb.pos = mk.pos + Vec2::from_ints(120, 0);
+
+    let mut creep_700 = creep_nearby.clone();
+    creep_700.hp = 550;
+    creep_700.max_hp = 550;
+
+    let mut proj = SideProjector::for_replay(Team::Radiant);
+    let mut raw_727 = WorldView {
+        tick: Tick::new(200),
+        viewer: None,
+        units: vec![own.clone(), mk.clone(), creep_700.clone(), fb.clone()],
+        players: vec![
+            test_player(SlotId::of::<0>(), Team::Radiant, HeroId::PUDGE, own_id),
+            test_player(SlotId::of::<5>(), Team::Dire, HeroId::MONKEY_KING, mk_id),
+        ],
+        ..Default::default()
+    };
+    raw_727.clock.game = 447 * crate::rules::TICKS_PER_SECOND as i32;
+    let v_727 = proj.project_view(&raw_727);
+    let mk_727 = v_727
+        .units
+        .iter()
+        .find(|u| u.pos == mk.pos)
+        .expect("MK disguised beside 7:00 wave");
+    assert_eq!((mk_727.max_hp, mk_727.attack_damage), (550, 21));
+    assert_eq!(mk_727.effects.len(), 1);
+    assert_eq!(mk_727.effects[0].id, EffectId::INSPIRED);
+    assert_eq!(mk_727.magic_resist, Fixed::ZERO);
+
+    // Advance past 7:30: captured wave stats stay 550/21, while Flagbearer aura MR ticks to 4%.
+    let mut raw_731 = raw_727.clone();
+    raw_731.tick = Tick::new(201);
+    raw_731.clock.game = 451 * crate::rules::TICKS_PER_SECOND as i32;
+    let v_731 = proj.project_view(&raw_731);
+    let mk_731 = v_731
+        .units
+        .iter()
+        .find(|u| u.pos == mk.pos)
+        .expect("MK remains disguised past 7:30");
+    assert_eq!((mk_731.max_hp, mk_731.attack_damage), (550, 21));
+    assert_eq!(mk_731.effects.len(), 1);
+    assert_eq!(mk_731.effects[0].id, EffectId::INSPIRED);
+    assert_eq!(
+        mk_731.magic_resist,
+        crate::MagicResist::basis_points(400).shown()
+    );
+
+    // Hiding beside an allied ranged creep or an enemy super creep copies the nearest allied
+    // melee/flagbearer creep, and when two unbroken allied Flagbearers are in reach the later one
+    // in entity order wins (matching aura application order).
+    let ranged_id = EntityId::new(10, 1);
+    let mut ranged = test_hero(ranged_id, Team::Dire, SlotId::of::<8>(), HeroId::AXE, both);
+    ranged.kind = UnitKind::CreepRanged;
+    ranged.creep_tier = Some(dotaoss_proto::CreepTier::Super);
+    ranged.hero = None;
+    ranged.owner = None;
+    ranged.hp = 475;
+    ranged.max_hp = 475;
+    ranged.pos = mk.pos + Vec2::from_ints(40, 0);
+
+    let enemy_super_id = EntityId::new(11, 1);
+    let mut enemy_super = test_hero(
+        enemy_super_id,
+        Team::Radiant,
+        SlotId::of::<9>(),
+        HeroId::AXE,
+        both,
+    );
+    enemy_super.kind = UnitKind::CreepMelee;
+    enemy_super.creep_tier = Some(dotaoss_proto::CreepTier::Super);
+    enemy_super.hero = None;
+    enemy_super.owner = None;
+    enemy_super.hp = 700;
+    enemy_super.max_hp = 700;
+    enemy_super.pos = mk.pos + Vec2::from_ints(30, 0);
+
+    let mut distant_allied_melee = creep_nearby.clone();
+    distant_allied_melee.creep_tier = Some(dotaoss_proto::CreepTier::Normal);
+    distant_allied_melee.hp = 550;
+    distant_allied_melee.max_hp = 550;
+    distant_allied_melee.pos = mk.pos + Vec2::from_ints(600, 0);
+
+    let fb2_id = EntityId::new(12, 1);
+    let mut fb2 = fb.clone();
+    fb2.id = fb2_id;
+    fb2.pos = mk.pos + Vec2::from_ints(180, 0);
+
+    let raw_tie = WorldView {
+        tick: Tick::new(300),
+        viewer: None,
+        units: vec![
+            own,
+            mk.clone(),
+            ranged,
+            enemy_super,
+            distant_allied_melee,
+            fb,
+            fb2,
+        ],
+        players: vec![
+            test_player(SlotId::of::<0>(), Team::Radiant, HeroId::PUDGE, own_id),
+            test_player(SlotId::of::<5>(), Team::Dire, HeroId::MONKEY_KING, mk_id),
+        ],
+        ..Default::default()
+    };
+    let rad_tie = project_view_for_team(&raw_tie, Team::Radiant, None);
+    let mk_tie = rad_tie.unit(mk_id).expect("disguised MK visible");
+    assert_eq!(mk_tie.creep_tier, Some(dotaoss_proto::CreepTier::Normal));
+    assert_eq!((mk_tie.max_hp, mk_tie.attack_damage), (550, 21));
+    assert_eq!(mk_tie.effects.len(), 1);
+    assert_eq!(mk_tie.effects[0].id, EffectId::INSPIRED);
+    assert_eq!(
+        mk_tie.effects[0].caster,
+        Some(fb2_id),
+        "later unbroken Flagbearer in entity order must be named as INSPIRED caster"
+    );
+}
+
+#[test]
+fn landed_unit_projectile_withholds_hidden_target_and_keeps_own_cast() {
+    let own_id = EntityId::new(1, 1);
+    let ally_id = EntityId::new(2, 1);
+    let mk_id = EntityId::new(3, 1);
+    let both = SeenBy {
+        radiant: true,
+        dire: true,
+    };
+    let mut own = test_hero(own_id, Team::Radiant, SlotId::of::<0>(), HeroId::SVEN, both);
+    own.pos = Vec2::from_ints(7000, 7000);
+    let mut ally = test_hero(
+        ally_id,
+        Team::Dire,
+        SlotId::of::<5>(),
+        HeroId::ABADDON,
+        both,
+    );
+    ally.pos = Vec2::from_ints(7300, 7000);
+    let mut mk = test_hero(
+        mk_id,
+        Team::Dire,
+        SlotId::of::<6>(),
+        HeroId::MONKEY_KING,
+        both,
+    );
+    mk.pos = Vec2::from_ints(7500, 7000);
+    mk.effects = vec![EffectView {
+        id: EffectId::MISCHIEF_TRANSFORM,
+        key: 1,
+        time: None,
+        stacks: None,
+        caster: Some(mk_id),
+        inflictor: None,
+        effective_controls: 0,
+    }];
+
+    let coil_id = EntityId::new(20, 1);
+    let bolt_id = EntityId::new(21, 1);
+    let mut raw = WorldView {
+        tick: Tick::new(10),
+        viewer: None,
+        units: vec![own, ally, mk.clone()],
+        projectiles: vec![
+            ProjectileView {
+                id: coil_id,
+                pos: Vec2::from_ints(7400, 7000),
+                facing: Angle::default(),
+                team: Team::Dire,
+                source: Some(ally_id),
+                target: Some(mk_id),
+                inflictor: Some(Inflictor::Ability(AbilityId::MIST_COIL)),
+                seen_by: Some(both),
+                model: None,
+                disjointable: true,
+                homing: true,
+            },
+            ProjectileView {
+                id: bolt_id,
+                pos: Vec2::from_ints(7400, 7000),
+                facing: Angle::default(),
+                team: Team::Radiant,
+                source: Some(own_id),
+                target: Some(mk_id),
+                inflictor: Some(Inflictor::Ability(AbilityId::STORM_BOLT)),
+                seen_by: Some(both),
+                model: None,
+                disjointable: true,
+                homing: true,
+            },
+        ],
+        players: vec![
+            test_player(SlotId::of::<0>(), Team::Radiant, HeroId::SVEN, own_id),
+            test_player(SlotId::of::<5>(), Team::Dire, HeroId::ABADDON, ally_id),
+            test_player(SlotId::of::<6>(), Team::Dire, HeroId::MONKEY_KING, mk_id),
+        ],
+        ..Default::default()
+    };
+
+    let mut proj = SideProjector::for_replay(Team::Radiant);
+    assert_eq!(proj.project_view(&raw).planted_trees.len(), 1);
+    raw.tick = Tick::new(11);
+    raw.projectiles.clear();
+    assert!(proj.project_view(&raw).projectiles.is_empty());
+
+    let out = proj.project_events(&[
+        EventKind::Landed {
+            inflictor: Inflictor::Ability(AbilityId::MIST_COIL),
+            caster: Some(ally_id),
+            at: mk.pos,
+            missile: Some(coil_id),
+        },
+        EventKind::Landed {
+            inflictor: Inflictor::Ability(AbilityId::STORM_BOLT),
+            caster: Some(own_id),
+            at: mk.pos,
+            missile: Some(bolt_id),
+        },
+    ]);
+    assert_eq!(out.len(), 1);
+    assert!(matches!(
+        out[0],
+        EventKind::Landed {
+            inflictor: Inflictor::Ability(AbilityId::STORM_BOLT),
+            ..
+        }
+    ));
+}
+
+#[test]
+fn landed_hides_fogged_target_withholds_own_cast_on_hidden_enemy_and_keeps_visible() {
+    use dotaoss_proto::{FlightEnd, SceneAudience};
+
+    let qop_id = EntityId::new(1, 1);
+    let hidden_foe_id = EntityId::new(2, 1);
+    let visible_foe_id = EntityId::new(3, 1);
+    let both = SeenBy {
+        radiant: true,
+        dire: true,
+    };
+    let dire_only = SeenBy {
+        radiant: false,
+        dire: true,
+    };
+    let mut qop = test_hero(
+        qop_id,
+        Team::Radiant,
+        SlotId::of::<0>(),
+        HeroId::QUEEN_OF_PAIN,
+        both,
+    );
+    qop.pos = Vec2::from_ints(7000, 7000);
+    let mut hidden_foe = test_hero(
+        hidden_foe_id,
+        Team::Dire,
+        SlotId::of::<5>(),
+        HeroId::PUDGE,
+        dire_only,
+    );
+    hidden_foe.pos = Vec2::from_ints(7400, 7000);
+    let mut visible_foe = test_hero(
+        visible_foe_id,
+        Team::Dire,
+        SlotId::of::<6>(),
+        HeroId::AXE,
+        both,
+    );
+    visible_foe.pos = Vec2::from_ints(7300, 7000);
+
+    let scream_hidden = EntityId::new(30, 1);
+    let scream_stale = EntityId::new(31, 1);
+    let cask_bounce = EntityId::new(32, 1);
+    let scream_visible = EntityId::new(33, 1);
+    let shot = |id, target, inflictor, seen_by| ProjectileView {
+        id,
+        pos: Vec2::from_ints(7200, 7000),
+        facing: Angle::default(),
+        team: Team::Radiant,
+        source: Some(qop_id),
+        target: Some(target),
+        inflictor: Some(Inflictor::Ability(inflictor)),
+        seen_by: Some(seen_by),
+        model: None,
+        disjointable: false,
+        homing: true,
+    };
+    let mut raw = WorldView {
+        tick: Tick::new(10),
+        viewer: None,
+        units: vec![qop, hidden_foe.clone(), visible_foe.clone()],
+        projectiles: vec![
+            shot(
+                scream_hidden,
+                hidden_foe_id,
+                AbilityId::SCREAM_OF_PAIN,
+                dire_only,
+            ),
+            // Target was visible on tick 10 (stale seen_by = both) and hid on impact tick 11.
+            shot(scream_stale, hidden_foe_id, AbilityId::SCREAM_OF_PAIN, both),
+            // Dynamic bounce with stale seen_by = both, governed by ProjectileEnded audience.
+            shot(cask_bounce, hidden_foe_id, AbilityId::PARALYZING_CASK, both),
+            shot(
+                scream_visible,
+                visible_foe_id,
+                AbilityId::SCREAM_OF_PAIN,
+                both,
+            ),
+        ],
+        players: vec![
+            test_player(
+                SlotId::of::<0>(),
+                Team::Radiant,
+                HeroId::QUEEN_OF_PAIN,
+                qop_id,
+            ),
+            test_player(SlotId::of::<5>(), Team::Dire, HeroId::PUDGE, hidden_foe_id),
+            test_player(SlotId::of::<6>(), Team::Dire, HeroId::AXE, visible_foe_id),
+        ],
+        ..Default::default()
+    };
+
+    let mut rad = SideProjector::for_replay(Team::Radiant);
+    let mut dire = SideProjector::for_replay(Team::Dire);
+    assert_eq!(rad.project_view(&raw).projectiles.len(), 3);
+    assert_eq!(dire.project_view(&raw).projectiles.len(), 4);
+    raw.tick = Tick::new(11);
+    raw.projectiles.clear();
+    assert!(rad.project_view(&raw).projectiles.is_empty());
+    assert!(dire.project_view(&raw).projectiles.is_empty());
+
+    let batch = [
+        EventKind::ProjectileEnded {
+            missile: cask_bounce,
+            team: Team::Radiant,
+            at: hidden_foe.pos,
+            target: Some(hidden_foe_id),
+            reason: FlightEnd::Impact,
+            audience: Some(SceneAudience {
+                event: dire_only,
+                point: dire_only,
+                source: both,
+                target: dire_only,
+                level: SeenBy::default(),
+            }),
+        },
+        EventKind::Landed {
+            inflictor: Inflictor::Ability(AbilityId::SCREAM_OF_PAIN),
+            caster: Some(qop_id),
+            at: hidden_foe.pos,
+            missile: Some(scream_hidden),
+        },
+        EventKind::Landed {
+            inflictor: Inflictor::Ability(AbilityId::SCREAM_OF_PAIN),
+            caster: Some(qop_id),
+            at: hidden_foe.pos,
+            missile: Some(scream_stale),
+        },
+        EventKind::Landed {
+            inflictor: Inflictor::Ability(AbilityId::PARALYZING_CASK),
+            caster: Some(qop_id),
+            at: hidden_foe.pos,
+            missile: Some(cask_bounce),
+        },
+        EventKind::Landed {
+            inflictor: Inflictor::Ability(AbilityId::SCREAM_OF_PAIN),
+            caster: Some(qop_id),
+            at: visible_foe.pos,
+            missile: Some(scream_visible),
+        },
+    ];
+
+    let rad_landed: Vec<_> = rad
+        .project_events(&batch)
+        .into_iter()
+        .filter(|ev| matches!(ev, EventKind::Landed { .. }))
+        .collect();
+    assert_eq!(rad_landed.len(), 1);
+    assert!(matches!(
+        rad_landed[0],
+        EventKind::Landed {
+            inflictor: Inflictor::Ability(AbilityId::SCREAM_OF_PAIN),
+            at,
+            ..
+        } if at == visible_foe.pos
+    ));
+
+    let dire_landed: Vec<_> = dire
+        .project_events(&batch)
+        .into_iter()
+        .filter(|ev| matches!(ev, EventKind::Landed { .. }))
+        .collect();
+    assert_eq!(dire_landed.len(), 4);
+}
+
+#[test]
+fn mischief_open_ground_stateful_projector_keeps_stable_tree_id_and_withholds_unit_events() {
+    let own_id = EntityId::new(1, 1);
+    let ally_id = EntityId::new(2, 1);
+    let mk_id = EntityId::new(3, 1);
+    let both = SeenBy {
+        radiant: true,
+        dire: true,
+    };
+    let mut own = test_hero(
+        own_id,
+        Team::Radiant,
+        SlotId::of::<0>(),
+        HeroId::PUDGE,
+        both,
+    );
+    own.pos = Vec2::from_ints(7000, 7000);
+    let mut ally = test_hero(ally_id, Team::Dire, SlotId::of::<5>(), HeroId::LION, both);
+    ally.pos = Vec2::from_ints(7350, 7000);
+    let mut mk = test_hero(
+        mk_id,
+        Team::Dire,
+        SlotId::of::<6>(),
+        HeroId::MONKEY_KING,
+        both,
+    );
+    mk.pos = Vec2::from_ints(7500, 7000);
+    mk.effects = vec![EffectView {
+        id: EffectId::MISCHIEF_TRANSFORM,
+        key: 1,
+        time: None,
+        stacks: None,
+        caster: Some(mk_id),
+        inflictor: None,
+        effective_controls: 0,
+    }];
+
+    let mut proj = SideProjector::for_replay(Team::Radiant);
+    let raw1 = WorldView {
+        tick: Tick::new(10),
+        viewer: None,
+        units: vec![own.clone(), ally.clone(), mk.clone()],
+        players: vec![
+            test_player(SlotId::of::<0>(), Team::Radiant, HeroId::PUDGE, own_id),
+            test_player(SlotId::of::<5>(), Team::Dire, HeroId::LION, ally_id),
+            test_player(SlotId::of::<6>(), Team::Dire, HeroId::MONKEY_KING, mk_id),
+        ],
+        ..Default::default()
+    };
+    let v1 = proj.project_view(&raw1);
+    assert!(v1.units.iter().all(|u| u.pos != mk.pos));
+    assert_eq!(
+        v1.planted_trees,
+        vec![PlantedTreeView {
+            id: 0,
+            pos: mk.pos,
+            kind: dotaoss_proto::TreeKind::Ordinary,
+        }]
+    );
+
+    // Events targeting the open-ground hidden hero must withhold Healed and redact ItemUsed.
+    let evs = proj.project_events(&[
+        EventKind::Healed {
+            source: Some(ally_id),
+            target: mk_id,
+            amount: 90,
+            mana: 0,
+            inflictor: Some(Inflictor::Ability(AbilityId::PURIFICATION)),
+        },
+        EventKind::ItemUsed {
+            caster: Some(ally_id),
+            item: ItemId::FORCE_STAFF,
+            at: Some(mk.pos),
+            target: Some(mk_id),
+        },
+    ]);
+    assert_eq!(
+        evs,
+        vec![EventKind::ItemUsed {
+            caster: proj.remapped_id(ally_id),
+            item: ItemId::FORCE_STAFF,
+            at: None,
+            target: None,
+        }]
+    );
+
+    // Planting a real tree on the next tick must allocate id 1 while MK's fake tree stays id 0.
+    let real_spot = Vec2::from_ints(7200, 7000);
+    let mut raw2 = raw1.clone();
+    raw2.tick = Tick::new(11);
+    raw2.planted_trees.push(PlantedTreeView {
+        id: 0,
+        pos: real_spot,
+        kind: dotaoss_proto::TreeKind::Ordinary,
+    });
+    let v2 = proj.project_view(&raw2);
+    assert_eq!(
+        v2.planted_trees,
+        vec![
+            PlantedTreeView {
+                id: 0,
+                pos: mk.pos,
+                kind: dotaoss_proto::TreeKind::Ordinary,
+            },
+            PlantedTreeView {
+                id: 1,
+                pos: real_spot,
+                kind: dotaoss_proto::TreeKind::Ordinary,
+            },
+        ]
+    );
 }
 
 #[test]

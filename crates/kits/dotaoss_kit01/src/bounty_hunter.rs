@@ -7,9 +7,7 @@ use dotaoss_core::heroes::bounty_hunter::data::{
 use dotaoss_core::{
     Control, ModFlags, ModifierKind as Mk, StatDelta, kind_def, percent_to_bp, rank::Rank, rules,
 };
-use dotaoss_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Vec2,
-};
+use dotaoss_proto::{AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Target, Vec2};
 use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::systems::bounty_hunter::FADED_FLAGS;
 use dotaoss_sim::game::{
@@ -614,13 +612,7 @@ impl World {
                 self.apply_jinada_hit(projectile.owner, target, jinada.index());
             }
         }
-        self.emit_projectile_landed(
-            missile,
-            Inflictor::Ability(Ab::SHURIKEN_TOSS),
-            projectile.owner,
-            target,
-            projectile.last_pos,
-        );
+        self.emit_projectile_landed(missile, &projectile, projectile.last_pos);
         if f.bounces_left == 0 || f.bounce_aoe <= 0 {
             return;
         }

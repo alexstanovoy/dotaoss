@@ -247,13 +247,7 @@ impl World {
         {
             return;
         }
-        self.emit_projectile_landed(
-            missile,
-            Inflictor::Ability(Ab::FIRESNAP_COOKIE),
-            projectile.owner,
-            jumper,
-            projectile.last_pos,
-        );
+        self.emit_projectile_landed(missile, &projectile, projectile.last_pos);
         self.start_cookie_hop(
             projectile.owner,
             jumper,

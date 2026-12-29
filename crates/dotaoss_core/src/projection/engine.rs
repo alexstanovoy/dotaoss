@@ -15,14 +15,16 @@ use crate::disclosure::{
     wear_sheet, wearer_only_stun, wearer_statuses, worn_attack_phase,
 };
 use crate::visibility::{
-    breaks_disguise, finalize_ground_zones, item_used_visibility, jump_visibility,
-    mischief_disguise, mischief_revealed_to, project_ground_zones_into, redact_item_used,
-    redact_jump, team_knows_prognosticate, teleport_visible_to,
+    MischiefCreepForm, MischiefFlagbearerAura, breaks_disguise, finalize_ground_zones,
+    inflictor_hides_fogged_target, item_used_visibility, jump_visibility, merge_mischief_trees,
+    mischief_creep_disguise, mischief_creep_mimic_radius, mischief_revealed_to,
+    project_ground_zones_into, project_mischief_trees, redact_item_used, redact_jump,
+    team_knows_prognosticate, teleport_visible_to,
 };
 use dotaoss_proto::{
-    AbilityId, AbilityView, ActivityFlags, Aim, Audience, Body, EffectId, EntityId, EventKind,
-    Fixed, Heard, PlantedTreeView, PoolView, ProjectileView, SeenBy, SideFacts, SlotId, Speaker,
-    Team, TeleportView, Tick, Ticks, UnitKind, UnitView, Vec2, WorldView,
+    AbilityId, AbilityView, ActivityFlags, Aim, Audience, Body, CreepTier, EffectId, EntityId,
+    EventKind, Fixed, Heard, PlantedTreeView, PoolView, ProjectileView, SeenBy, SideFacts, SlotId,
+    Speaker, StatusFlags, Team, TeleportView, Tick, Ticks, UnitKind, UnitView, Vec2, WorldView,
 };
 
 use crate::match_info::MatchGeometry;
@@ -321,11 +323,13 @@ pub(super) struct StatefulMemory<'a> {
     pub(super) known_felled: &'a mut BTreeSet<u32>,
     pub(super) known_planted: &'a mut BTreeMap<u32, PlantedTreeView>,
     pub(super) planted_raw_to_local: &'a mut BTreeMap<u32, u32>,
+    pub(super) mischief_tree_ids: &'a mut BTreeMap<EntityId, u32>,
     pub(super) next_planted_id: &'a mut u32,
     pub(super) effect_keys: &'a mut EffectKeyMap,
     pub(super) zone_keys: &'a mut ZoneKeyMap,
     pub(super) known_pools: &'a mut BTreeMap<EntityId, PoolView>,
     pub(super) known_effect_caster_teams: &'a mut BTreeMap<(EntityId, EffectId), Team>,
+    pub(super) mischief_forms: &'a mut BTreeMap<EntityId, Option<MischiefCreepForm>>,
     pub(super) extra_sights: &'a [ExtraSight],
     pub(super) prev_clock_game: Option<i32>,
     pub(super) prev_raw_units: &'a BTreeMap<EntityId, RawUnitMeta>,
@@ -338,6 +342,7 @@ pub(super) struct StatefulMemory<'a> {
 pub(super) struct ProjectedMeta {
     pub(super) raw_unit_meta: BTreeMap<EntityId, RawUnitMeta>,
     pub(super) visible_units: BTreeSet<EntityId>,
+    pub(super) open_mischief_units: BTreeSet<EntityId>,
     pub(super) raw_disguise_groups: BTreeMap<SlotId, BTreeSet<EntityId>>,
     pub(super) raw_mischief_slots: BTreeSet<SlotId>,
     pub(super) visible_mischief_units: BTreeSet<EntityId>,
@@ -583,7 +588,7 @@ pub(super) fn project_view_inner_into(
     let oracle = SightOracle::from_view(src, team, precomputed, sight, extra_sights);
     let UnitVisibility {
         raw_unit_meta,
-        visible_units,
+        mut visible_units,
         real_enemy_slots,
         disguise_bodies,
         disguised_heroes,
@@ -595,11 +600,105 @@ pub(super) fn project_view_inner_into(
         visible_disguise_illusions,
     } = unit_visibility(src, team, facts);
 
+    let mimic_radius = mischief_creep_mimic_radius();
+    let near_lane_creep = |u: &UnitView| -> Option<MischiefCreepForm> {
+        let near_any_lane_creep = src.units.iter().any(|other| {
+            crate::kind_def(other.kind).lane_creep
+                && other.hp > 0
+                && other.pos.within(u.pos, mimic_radius)
+        });
+        if !near_any_lane_creep {
+            return None;
+        }
+        // Mischief always draws an allied melee lane creep, so copy tier and upgrades only from
+        // the nearest living allied melee or flagbearer creep (falling back to the nearest one
+        // anywhere on the map when hiding beside a ranged or enemy creep).
+        let best = src
+            .units
+            .iter()
+            .filter(|other| {
+                other.team == u.team
+                    && other.hp > 0
+                    && matches!(other.kind, UnitKind::CreepMelee | UnitKind::CreepFlagbearer)
+            })
+            .min_by_key(|other| (other.pos.distance_squared(u.pos), other.id));
+        let Some(best) = best else {
+            return Some(MischiefCreepForm {
+                tier: CreepTier::Normal,
+                upgrades: crate::lane_creep_upgrade_steps(src.clock.game, oracle.schedule()),
+            });
+        };
+        let tier = best.creep_tier.unwrap_or(CreepTier::Normal);
+        let upgrades = if tier == CreepTier::Mega {
+            0
+        } else {
+            crate::lane_creep_def_for_tier(best.kind, tier)
+                .filter(|def| def.per_upgrade.hp > 0)
+                .map_or_else(
+                    || crate::lane_creep_upgrade_steps(src.clock.game, oracle.schedule()),
+                    |def| ((best.max_hp - def.max_hp).max(0) / def.per_upgrade.hp) as u32,
+                )
+                .min(crate::rules::WAVE_UPGRADE_CAP)
+        };
+        Some(MischiefCreepForm { tier, upgrades })
+    };
+    if let Some(mem) = state.as_mut() {
+        let mut active_mischief = BTreeSet::new();
+        for u in &src.units {
+            if u.effects
+                .iter()
+                .any(|e| e.id == EffectId::MISCHIEF_TRANSFORM)
+            {
+                active_mischief.insert(u.id);
+                mem.mischief_forms
+                    .entry(u.id)
+                    .or_insert_with(|| near_lane_creep(u));
+            }
+        }
+        mem.mischief_forms
+            .retain(|id, _| active_mischief.contains(id));
+    }
+    let mut open_mischief_units: BTreeSet<EntityId> = BTreeSet::new();
+    let mut mischief_creep_forms: BTreeMap<EntityId, MischiefCreepForm> = BTreeMap::new();
+    let mut mischief_trees: Vec<(EntityId, Vec2)> = Vec::new();
+    for u in &src.units {
+        if !visible_mischief_units.contains(&u.id) {
+            continue;
+        }
+        let has_transform = u
+            .effects
+            .iter()
+            .any(|e| e.id == EffectId::MISCHIEF_TRANSFORM);
+        let creep_form = if has_transform {
+            state.as_ref().map_or_else(
+                || near_lane_creep(u),
+                |mem| mem.mischief_forms.get(&u.id).copied().flatten(),
+            )
+        } else {
+            None
+        };
+        if let Some(form) = creep_form {
+            mischief_creep_forms.insert(u.id, form);
+        } else {
+            open_mischief_units.insert(u.id);
+            if has_transform {
+                mischief_trees.push((u.id, u.pos));
+            }
+        }
+    }
+    // Unified unit-visibility predicate: heroes disguised as non-units (open-ground Mischief
+    // tree or Transfiguration hidden inside Wukong's Command) are removed from `visible_units`
+    // so view projection, event projection, and order remapping all agree with live `shows_unit`.
+    for id in &open_mischief_units {
+        visible_units.remove(id);
+    }
+    let shown_unit = |id: EntityId| visible_units.contains(&id);
+
     out.tick = src.tick;
     out.viewer = Some(team);
     {
         let mut written = 0usize;
-        for unit in src.units.iter().filter(|u| visible_units.contains(&u.id)) {
+        for unit in src.units.iter().filter(|u| shown_unit(u.id)) {
             if let Some(dst) = out.units.get_mut(written) {
                 dst.clone_from(unit);
             } else {
@@ -697,11 +796,11 @@ pub(super) fn project_view_inner_into(
             Some(team),
             portal,
             |at| oracle.sees_point(at),
-            |id| visible_units.contains(&id),
+            shown_unit,
         ) {
             let mut portal = *portal;
             for endpoint in &mut portal.endpoints {
-                if endpoint.is_some_and(|id| !visible_units.contains(&id)) {
+                if endpoint.is_some_and(|id| !shown_unit(id)) {
                     *endpoint = None;
                 }
             }
@@ -717,7 +816,7 @@ pub(super) fn project_view_inner_into(
         &src.later,
         &mut out.later,
         |at| oracle.sees_point(at),
-        |id| visible_units.contains(&id),
+        |id| visible_units.contains(&id) && !visible_mischief_units.contains(&id),
     );
     let watchers_awake = src.clock.game >= crate::OBJECTIVES_OPEN_AFTER_HORN as i32;
     let v = out;
@@ -784,9 +883,50 @@ pub(super) fn project_view_inner_into(
             .retain(|key, _| active_keys.contains(key));
     }
 
+    let fallback_creep_upgrades =
+        crate::lane_creep_upgrade_steps(src.clock.game, oracle.schedule());
+    let flagbearer_reach =
+        Fixed::from_int(crate::rules::FLAGBEARER_AURA_RADIUS + crate::rules::MELEE_CREEP_BOUND);
+    let flagbearer_mr_pct = crate::flagbearer_aura_magic_resist_pct(src.clock.game);
     for u in &mut v.units {
         if visible_mischief_units.contains(&u.id) {
-            *u = mischief_disguise(u.id, u.pos, u.facing, u.team);
+            let moving = (u.activity.modifiers.bits & ActivityFlags::MOVING) != 0;
+            let form = mischief_creep_forms
+                .get(&u.id)
+                .copied()
+                .unwrap_or(MischiefCreepForm {
+                    tier: CreepTier::Normal,
+                    upgrades: fallback_creep_upgrades,
+                });
+            let mut flagbearer_aura: Option<MischiefFlagbearerAura> = None;
+            for other in &src.units {
+                if other.kind != UnitKind::CreepFlagbearer
+                    || other.team != u.team
+                    || other.hp <= 0
+                    || (other.statuses.bits & StatusFlags::OUT_OF_GAME) != 0
+                    || !other.pos.within(u.pos, flagbearer_reach)
+                {
+                    continue;
+                }
+                let broken = (other.statuses.bits & StatusFlags::BROKEN) != 0;
+                let candidate = MischiefFlagbearerAura {
+                    caster: shown_unit(other.id).then_some(other.id),
+                    broken,
+                    magic_resist_pct: flagbearer_mr_pct,
+                };
+                if !broken || flagbearer_aura.is_none_or(|prev| prev.broken) {
+                    flagbearer_aura = Some(candidate);
+                }
+            }
+            *u = mischief_creep_disguise(
+                u.id,
+                u.pos,
+                u.facing,
+                u.team,
+                form,
+                moving,
+                flagbearer_aura,
+            );
             continue;
         }
         // Use the visible hero's sheet before redacting private fields. In fog, keep the
@@ -834,7 +974,7 @@ pub(super) fn project_view_inner_into(
             .iter()
             .any(|effect| matches!(effect.id, EffectId::INFEST | EffectId::INFEST_EFFECT));
         if u.host
-            .is_some_and(|host| !visible_units.contains(&host) || (u.team != team && infested))
+            .is_some_and(|host| !shown_unit(host) || (u.team != team && infested))
         {
             u.host = None;
         }
@@ -890,7 +1030,7 @@ pub(super) fn project_view_inner_into(
         }
         for e in &mut u.effects {
             if let Some(c) = e.caster {
-                let keep = visible_units.contains(&c)
+                let keep = shown_unit(c)
                     && (e.id != EffectId::NAGA_EELSKIN
                         || raw_unit_meta.get(&c).is_some_and(|meta| meta.team == team));
                 if !keep {
@@ -917,7 +1057,7 @@ pub(super) fn project_view_inner_into(
                 redact_fogged_objective(u, team, watchers_awake);
             }
         } else {
-            u.retain_deny_issuers(|id| visible_units.contains(&id));
+            u.retain_deny_issuers(shown_unit);
         }
         // A barrier is told with the effect that shows it, and one no effect shows to its own
         // side alone.
@@ -956,12 +1096,12 @@ pub(super) fn project_view_inner_into(
     for p in &mut v.projectiles {
         p.seen_by = None;
         if let Some(s) = p.source
-            && !visible_units.contains(&s)
+            && !shown_unit(s)
         {
             p.source = None;
         }
         if let Some(t) = p.target
-            && !visible_units.contains(&t)
+            && !shown_unit(t)
             && !(p.inflictor.is_none() && visible_objects.contains(&t))
         {
             p.target = None;
@@ -977,7 +1117,7 @@ pub(super) fn project_view_inner_into(
         let (u_team, u_kind) = (user.team, user.kind);
         let own = u_team == team;
         let raw_target = entry.target;
-        if raw_target.is_some_and(|t| !visible_units.contains(&t)) {
+        if raw_target.is_some_and(|t| !shown_unit(t)) {
             entry.chasing = false;
         }
         if !own {
@@ -992,7 +1132,7 @@ pub(super) fn project_view_inner_into(
         }
         if entry
             .target
-            .is_some_and(|t| !visible_units.contains(&t) && !visible_objects.contains(&t))
+            .is_some_and(|t| !shown_unit(t) && !visible_objects.contains(&t))
         {
             entry.target = None;
         }
@@ -1000,9 +1140,10 @@ pub(super) fn project_view_inner_into(
             entry.held_for = None;
             entry.engaged = false;
         }
-        if entry.swing.is_some_and(|s| {
-            !visible_units.contains(&s.target) && !visible_objects.contains(&s.target)
-        }) {
+        if entry
+            .swing
+            .is_some_and(|s| !shown_unit(s.target) && !visible_objects.contains(&s.target))
+        {
             entry.swing = None;
         }
         let quiet = entry.target.is_none()
@@ -1047,6 +1188,16 @@ pub(super) fn project_view_inner_into(
             &src.planted_trees,
             |p| oracle.sees_point(p),
         );
+        // Open-ground Mischief tree disguises share the viewer's monotonic `next_planted_id`
+        // counter so planting a real tree never shifts the fake tree's ID. Because a disguised
+        // hero is a living unit rather than a remembered map tree, losing sight drops the entry
+        // immediately and re-spotting him after fog assigns a fresh tree ID.
+        project_mischief_trees(
+            mem.mischief_tree_ids,
+            mem.next_planted_id,
+            &mut v.planted_trees,
+            &mut mischief_trees,
+        );
     } else {
         let trees = oracle.static_trees();
         v.felled_trees.retain(|&ti| {
@@ -1062,6 +1213,12 @@ pub(super) fn project_view_inner_into(
         for (idx, st) in v.planted_trees.iter_mut().enumerate() {
             st.id = idx as u32;
         }
+        let mut next_id = v.planted_trees.len() as u32;
+        merge_mischief_trees(&mut v.planted_trees, &mut mischief_trees, |_| {
+            let id = next_id;
+            next_id = id.saturating_add(1);
+            id
+        });
     }
     let schedule = oracle.schedule();
     let horn = schedule.map_or(0, |schedule| schedule.horn().index());
@@ -1181,7 +1338,7 @@ pub(super) fn project_view_inner_into(
 
     v.teleports.retain(|tp| {
         teleport_visible_to(team, tp.team, || {
-            visible_units.contains(&tp.building) && oracle.sees_action_point(tp.destination)
+            shown_unit(tp.building) && oracle.sees_action_point(tp.destination)
         })
     });
 
@@ -1191,7 +1348,7 @@ pub(super) fn project_view_inner_into(
             zone,
             team,
             |at, radius| oracle.sees_circle(at, radius),
-            |host| visible_units.contains(&host),
+            shown_unit,
             &mut v.ground_zones,
         );
     }
@@ -1238,6 +1395,7 @@ pub(super) fn project_view_inner_into(
     ProjectedMeta {
         raw_unit_meta,
         visible_units,
+        open_mischief_units,
         raw_disguise_groups,
         raw_mischief_slots,
         visible_mischief_units,
@@ -1535,23 +1693,47 @@ pub(super) fn project_events_inner(
                 visibility.deliver
             }
             EventKind::Landed {
+                inflictor,
                 caster,
                 at,
                 missile,
-                ..
             } => {
                 let flights = || ctx.projectiles.iter().chain(ctx.prev_projectiles);
-                let visible_target = missile.is_some_and(|id| {
-                    flights()
-                        .find(|p| p.id == id)
-                        .and_then(|p| p.target)
-                        .is_some_and(|target| {
-                            ctx.identifies(target)
-                                && ctx.raw_unit_meta.get(&target).is_some_and(|u| u.pos == *at)
-                        })
+                let flight = missile.and_then(|id| flights().find(|p| p.id == id));
+                let ended = missile.and_then(|id| {
+                    events.iter().find_map(|other| match other {
+                        EventKind::ProjectileEnded {
+                            missile: ended_id,
+                            target,
+                            audience,
+                            ..
+                        } if *ended_id == id => {
+                            Some((*target, audience.as_ref().map(|aud| aud.event.by(ctx.team))))
+                        }
+                        _ => None,
+                    })
                 });
+                let unit_target = flight
+                    .and_then(|p| p.target)
+                    .or_else(|| ended.and_then(|(target, _)| target));
                 let own_cast = caster.is_some_and(|id| ctx.is_own_unit(id));
-                if !own_cast && !visible_target && !ctx.sees_point(*at) {
+                let visible = match unit_target {
+                    Some(target) => ctx.knows_unit_event(target),
+                    None => ctx.sees_point(*at),
+                };
+                let own_sees_landing = own_cast
+                    && match ended.and_then(|(_, seen)| seen) {
+                        Some(seen) => seen,
+                        None => match unit_target {
+                            None => true,
+                            Some(_) => {
+                                flight
+                                    .is_none_or(|p| p.seen_by.is_none_or(|seen| seen.by(ctx.team)))
+                                    && !inflictor_hides_fogged_target(*inflictor)
+                            }
+                        },
+                    };
+                if !own_sees_landing && !visible {
                     false
                 } else {
                     if !own_cast && caster.is_some_and(|id| !ctx.identifies(id)) {

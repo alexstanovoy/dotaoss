@@ -63,6 +63,7 @@ pub const MAX_MORPH_CHARGE_HISTORY: usize = 64;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct MorphForm {
     pub owner: Entity,
+    pub target_hero: dotaoss_proto::HeroId,
     pub expires_at: u32,
     pub worn: bool,
     /// The body's own HUD before Morph, with Morph at its slot.
