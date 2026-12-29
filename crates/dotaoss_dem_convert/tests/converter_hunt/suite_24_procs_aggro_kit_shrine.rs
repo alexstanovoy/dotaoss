@@ -6,11 +6,11 @@
 use crate::support::*;
 use dotadem::Handle;
 use dotaoss_proto::{
-    AbilityId, EffectId, EventKind, Inflictor, ItemId, ObjectiveReadiness, Order, RecordedOrder,
-    StatusFlags, Team, Ticks, UnitKind,
+    AbilityId, EffectId, EventKind, ObjectiveReadiness, Order, RecordedOrder, StatusFlags, Team,
+    Ticks, UnitKind,
 };
 #[cfg(feature = "viewer")]
-use dotaoss_proto::{HeroId, RecapAttacker, SlotId};
+use dotaoss_proto::{HeroId, Inflictor, ItemId, RecapAttacker, SlotId};
 
 // ============================================================================
 // DC-248: Active Abyssal Blade cast (Overwhelm) applying modifier_bashed must
@@ -19,7 +19,7 @@ use dotaoss_proto::{HeroId, RecapAttacker, SlotId};
 // ============================================================================
 
 #[test]
-#[ignore = "pv3 RED: item_procs::modifier_proc emits a false passive ItemProc alongside ItemUsed when active Abyssal Blade Overwhelm applies modifier_bashed"]
+#[cfg(feature = "viewer")]
 fn active_abyssal_blade_cast_does_not_emit_false_item_proc() {
     let abyssal = dotaoss_core::item_by_key("item_abyssal_blade").expect("abyssal id");
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_LINA);
@@ -116,7 +116,7 @@ fn active_abyssal_blade_cast_does_not_emit_false_item_proc() {
 // ============================================================================
 
 #[test]
-#[ignore = "pv3 RED: ItemProcs omits passive MagicBlock charge-drop and cooldown detection, dropping EventKind::ItemProc for Infused Raindrops and Dandelion Amulet"]
+#[cfg(feature = "viewer")]
 fn infused_raindrops_and_dandelion_amulet_magic_block_emit_item_proc() {
     let dandelion = dotaoss_core::item_by_key("item_dandelion_amulet").expect("dandelion id");
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_LINA);

@@ -53,10 +53,41 @@ impl Converter {
         }
         if let Some(capture) = self.showcase.as_mut() {
             let showcase = &mut capture.showcase;
-            if game_state != DOTA_STATE_TEAM_SHOWCASE
-                && showcase.end_demo_tick == showcase.start_demo_tick
-            {
+            if showcase.end_demo_tick != showcase.start_demo_tick {
+                return;
+            }
+            if game_state != DOTA_STATE_TEAM_SHOWCASE {
                 showcase.end_demo_tick = demo_tick;
+                return;
+            }
+            for (slot, team) in [2u8, 3u8].into_iter().enumerate() {
+                if showcase.scenes[slot].is_none() {
+                    showcase.scenes[slot] = scene(entities, rules, team);
+                }
+            }
+            let need_players = showcase.players.is_empty();
+            let need_wearables = capture.wearables.is_empty();
+            if need_players || need_wearables {
+                let resource = self
+                    .player_resource
+                    .handle
+                    .and_then(|handle| entities.by_handle(handle));
+                if let Some((resource, roster)) = resource.zip(self.read_roster(entities))
+                    && let Some(capture) = self.showcase.as_mut()
+                {
+                    if need_players {
+                        capture.showcase.players = roster
+                            .iter()
+                            .map(|seat| showcase_player(entities, resource, seat))
+                            .collect();
+                    }
+                    if need_wearables {
+                        capture.wearables = roster
+                            .iter()
+                            .flat_map(|seat| equipped(entities, resource, tables, seat))
+                            .collect();
+                    }
+                }
             }
             return;
         }

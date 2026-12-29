@@ -3,9 +3,11 @@
 
 use crate::support::*;
 use dotadem::Handle;
+#[cfg(feature = "viewer")]
+use dotaoss_proto::EffectId;
 use dotaoss_proto::{
-    AbilityId, DamageKind, EffectId, EventKind, Inflictor, ItemId, ItemSlot, NavTarget, Order,
-    RecordedOrder, SeatOrder, SlotId, StashSlot, Target, Team,
+    AbilityId, DamageKind, EventKind, Inflictor, ItemId, ItemSlot, NavTarget, Order, RecordedOrder,
+    SeatOrder, SlotId, StashSlot, Target, Team,
 };
 
 #[test]
@@ -561,55 +563,81 @@ fn interact_order_on_non_unit_shop_falls_back_to_entity_pos() {
 }
 
 #[test]
-#[ignore = "pv3 RED: diff_public_ground only checks hero_handle, dropping ItemTaken when Spirit Bear picks up Roshan loot"]
-fn spirit_bear_public_roshan_loot_pickup_emits_item_taken() {
-    let mut demo = SyntheticDemo::new(HERO_LONE_DRUID, HERO_LINA);
-    let cheese_name = demo.add_entity_name("item_cheese");
-    demo.items.push(ItemSpec::new(60, cheese_name, u32::MAX));
-    let cheese_h = Handle::new(60, 1).raw();
-    demo.ground_items.push(GroundItemSpec {
-        idx: 40,
-        pos: (-6400.0, -6400.0),
-        item_handle: cheese_h,
-    });
+fn spirit_bear_public_loot_gem_pickup_emits_item_taken() {
+    let run = |item_key: &'static str| {
+        let mut demo = SyntheticDemo::new(HERO_LONE_DRUID, HERO_LINA);
+        let item_name = demo.add_entity_name(item_key);
+        demo.items.push(ItemSpec::new(60, item_name, u32::MAX));
+        let item_h = Handle::new(60, 1).raw();
+        demo.ground_items.push(GroundItemSpec {
+            idx: 40,
+            pos: (-6400.0, -6400.0),
+            item_handle: item_h,
+        });
 
-    let bear_name = demo.add_unit_name("npc_dota_lone_druid_bear1");
-    let mut bear = NpcSpec::new(25, CLS_SPIRIT_BEAR, TEAM_RADIANT, (-6400.0, -6400.0));
-    bear.unit_name_idx = Some(bear_name);
-    bear.owner_handle = Handle::new(10, 1).raw();
-    bear.player_id = 0;
-    demo.npcs.push(bear);
+        let bear_name = demo.add_unit_name("npc_dota_lone_druid_bear1");
+        let mut bear = NpcSpec::new(25, CLS_SPIRIT_BEAR, TEAM_RADIANT, (-6400.0, -6400.0));
+        bear.unit_name_idx = Some(bear_name);
+        bear.owner_handle = Handle::new(10, 1).raw();
+        bear.player_id = 0;
+        demo.npcs.push(bear);
 
-    // Tick 3002: Cheese leaves the ground and enters Spirit Bear's `m_hItems[0]` (`&[15, 0]`).
-    demo.extra_ticks.push(ExtraTick {
-        server_tick: 3002,
-        ops: vec![
-            DeltaEnt::Delete(40),
-            DeltaEnt::Update(25, vec![(&[15, 0], Val::U32(cheese_h))]),
-        ],
-        msgs: vec![],
-    });
+        // Tick 3002: loot leaves the ground and enters Spirit Bear's `m_hItems[0]` (`&[15, 0]`).
+        demo.extra_ticks.push(ExtraTick {
+            server_tick: 3002,
+            ops: vec![
+                DeltaEnt::Delete(40),
+                DeltaEnt::Update(25, vec![(&[15, 0], Val::U32(item_h))]),
+            ],
+            msgs: vec![],
+        });
 
-    let replay = convert_and_validate(demo.build());
+        convert_and_validate(demo.build())
+    };
+
+    // Gem of True Sight (`public_loot = true`, `InventoryCarrier`) picked up by Spirit Bear emits ItemTaken.
+    let gem_replay = run("item_gem");
     assert!(
-        replay.snapshots[0]
+        gem_replay.snapshots[0]
             .loot
             .iter()
-            .any(|l| l.item == ItemId::CHEESE),
-        "sanity: tick 0 must show Cheese on ground"
+            .any(|l| l.item == ItemId::GEM_OF_TRUE_SIGHT),
+        "sanity: tick 0 must show Gem of True Sight on ground"
     );
-    let bear_after = replay.snapshots[1]
+    let bear_gem = gem_replay.snapshots[1]
         .units
         .iter()
         .find(|u| u.id.index() == 25)
         .expect("Spirit Bear on tick 1");
     assert!(
-        bear_after.items[0]
+        bear_gem.items[0]
             .as_ref()
-            .is_some_and(|i| i.id == ItemId::CHEESE),
-        "sanity: tick 1 Spirit Bear slot 0 must hold Cheese"
+            .is_some_and(|i| i.id == ItemId::GEM_OF_TRUE_SIGHT),
+        "sanity: tick 1 Spirit Bear slot 0 must hold Gem of True Sight"
     );
-    let taken = replay
+    let gem_taken = gem_replay
+        .events
+        .iter()
+        .flat_map(|(_, evs)| evs.iter())
+        .any(|ev| {
+            matches!(
+                ev,
+                EventKind::ItemTaken {
+                    item: ItemId::GEM_OF_TRUE_SIGHT,
+                    by,
+                    team: Team::Radiant,
+                } if *by == SlotId::of::<0>()
+            )
+        });
+    assert!(
+        gem_taken,
+        "Spirit Bear picking up public_loot Gem of True Sight must emit EventKind::ItemTaken; events={:?}",
+        gem_replay.events
+    );
+
+    // Cheese (`public_loot = false` in dotaoss_core/dotaoss_sim) does not emit public ItemTaken.
+    let cheese_replay = run("item_cheese");
+    let cheese_taken = cheese_replay
         .events
         .iter()
         .flat_map(|(_, evs)| evs.iter())
@@ -618,20 +646,113 @@ fn spirit_bear_public_roshan_loot_pickup_emits_item_taken() {
                 ev,
                 EventKind::ItemTaken {
                     item: ItemId::CHEESE,
-                    by,
-                    team: Team::Radiant,
-                } if *by == SlotId::of::<0>()
+                    ..
+                }
             )
         });
     assert!(
-        taken,
-        "Spirit Bear picking up public Roshan loot (Cheese) must emit EventKind::ItemTaken; events={:?}",
-        replay.events
+        !cheese_taken,
+        "non-public_loot Cheese must not emit EventKind::ItemTaken; events={:?}",
+        cheese_replay.events
     );
 }
 
 #[test]
-#[ignore = "pv3 RED: ItemProcs::project tracks Linken's Sphere state only for UnitKind::Hero, dropping procs on Spirit Bear"]
+fn courier_public_loot_gem_pickup_decodes_zigzag_player_id_for_radiant_and_dire() {
+    let run = |player_id: u32,
+               team: i32,
+               team_slot: i32,
+               expected_slot: SlotId,
+               expected_team: Team| {
+        let mut demo = SyntheticDemo::new(HERO_LONE_DRUID, HERO_LINA);
+        let extra_cls = demo.register_hero_class(HERO_AXE);
+        let mut extra_hero = HeroSpec::new(12, extra_cls, team, player_id);
+        extra_hero.pos = (-6400.0, -6400.0);
+        let extra_hero_h = Handle::new(12, 1).raw();
+        demo.extra_heroes.push(extra_hero);
+
+        let pid_u16 = player_id as u16;
+        demo.extra_pr_fields.extend([
+            (vec![0, pid_u16, 0], Val::I32(team)),
+            (vec![0, pid_u16, 1], Val::I32(2)),
+            (vec![1, pid_u16, 0], Val::I32(HERO_AXE.valve_id)),
+            (vec![1, pid_u16, 1], Val::U32(extra_hero_h)),
+            (vec![1, pid_u16, 2], Val::I32(team_slot)),
+            (vec![1, pid_u16, 3], Val::I32(1)),
+            (vec![1, pid_u16, 4], Val::I32(0)),
+        ]);
+        // Also populate Radiant player 4 (team_slot=4) so an undecoded zigzag read
+        // of player_id=2 (raw 4) would visibly misattribute to SlotId(4) instead of SlotId(2).
+        if player_id == 2 {
+            let decoy_cls = demo.register_hero_class(HERO_ANTIMAGE);
+            let mut decoy = HeroSpec::new(13, decoy_cls, TEAM_RADIANT, 4);
+            decoy.pos = (-5000.0, -5000.0);
+            let decoy_h = Handle::new(13, 1).raw();
+            demo.extra_heroes.push(decoy);
+            demo.extra_pr_fields.extend([
+                (vec![0, 4, 0], Val::I32(TEAM_RADIANT)),
+                (vec![0, 4, 1], Val::I32(2)),
+                (vec![1, 4, 0], Val::I32(HERO_ANTIMAGE.valve_id)),
+                (vec![1, 4, 1], Val::U32(decoy_h)),
+                (vec![1, 4, 2], Val::I32(4)),
+                (vec![1, 4, 3], Val::I32(1)),
+                (vec![1, 4, 4], Val::I32(0)),
+            ]);
+        }
+
+        let gem_name = demo.add_entity_name("item_gem");
+        demo.items.push(ItemSpec::new(60, gem_name, u32::MAX));
+        let gem_h = Handle::new(60, 1).raw();
+        demo.ground_items.push(GroundItemSpec {
+            idx: 40,
+            pos: (-6400.0, -6400.0),
+            item_handle: gem_h,
+        });
+
+        // Courier leaves m_hOwnerEntity invalid (like real couriers owned by PlayerController),
+        // relying on zigzag-encoded `m_nPlayerOwnerID` (`player_id << 1`).
+        let mut courier = NpcSpec::new(25, CLS_COURIER, team, (-6400.0, -6400.0));
+        courier.owner_handle = 0x00FF_FFFF;
+        courier.player_id = player_id;
+        demo.npcs.push(courier);
+
+        demo.extra_ticks.push(ExtraTick {
+            server_tick: 3002,
+            ops: vec![
+                DeltaEnt::Delete(40),
+                DeltaEnt::Update(25, vec![(&[15, 0], Val::U32(gem_h))]),
+            ],
+            msgs: vec![],
+        });
+
+        let replay = convert_and_validate(demo.build());
+        let taken: Vec<_> = replay
+            .events
+            .iter()
+            .flat_map(|(_, evs)| evs.iter())
+            .filter_map(|ev| match *ev {
+                EventKind::ItemTaken {
+                    item: ItemId::GEM_OF_TRUE_SIGHT,
+                    by,
+                    team,
+                } => Some((by, team)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            taken,
+            vec![(expected_slot, expected_team)],
+            "courier owned by player_id={player_id} must attribute ItemTaken to ({expected_slot:?}, {expected_team:?}), got {taken:?}"
+        );
+    };
+
+    // Player 2 (Radiant team_slot 2 -> SlotId(2)) and Player 6 (Dire team_slot 1 -> SlotId(6)).
+    run(2, TEAM_RADIANT, 2, SlotId::of::<2>(), Team::Radiant);
+    run(6, TEAM_DIRE, 1, SlotId::of::<6>(), Team::Dire);
+}
+
+#[test]
+#[cfg(feature = "viewer")]
 fn transferred_linkens_sphere_proc_on_spirit_bear_emits_item_proc() {
     let mut demo = SyntheticDemo::new(HERO_LONE_DRUID, HERO_LINA);
     let bear_name = demo.add_unit_name("npc_dota_lone_druid_bear1");

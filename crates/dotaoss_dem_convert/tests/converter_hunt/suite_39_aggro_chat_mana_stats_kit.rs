@@ -242,7 +242,6 @@ fn pre_match_chat_messages_do_not_leak_onto_first_playable_tick() {
 /// owned non-primary unit positions but hardcodes `EventKind::RuneDenied::unit` to the seat's
 /// primary hero (`p.unit`), even when the hero is thousands of units away.
 #[test]
-#[ignore = "pv3 RED: source_events::project_objective_chats hardcodes EventKind::RuneDenied::unit to the primary hero p.unit instead of the owned unit (Spirit Bear) that denied the rune"]
 fn spirit_bear_rune_denial_attributes_rune_denied_to_spirit_bear() {
     let mut demo = SyntheticDemo::new(HERO_LONE_DRUID, HERO_LINA);
     // Primary Lone Druid stands far away at (-4000, -4000); Spirit Bear stands right on the rune.
@@ -501,12 +500,16 @@ fn ability_draft_spit_creep_swaps_onto_gobble_up_parent_slot() {
 // ============================================================================
 
 /// `dotaoss_world/src/game/systems/fight.rs:475-491` emits `EventKind::ItemDestroyed` whenever any
-/// `public_loot` item (`Aegis`, `Cheese`, `Refresher Shard`, `Roshan's Banner`) is destroyed on the
-/// ground. `convert/source_events.rs:509` (`GroundPickups::step`) only emits `ItemDestroyed` for
-/// `DENIED_AEGIS`, silently dropping destroyed ground `Cheese` after 3 ticks.
+/// `ItemId::CHEESE` has `public_loot == false` in `dotaoss_core` (`item_mechanics.rs:706-714`),
+/// `dotaoss_sim` (`fight.rs:470` only emits `ItemDestroyed` when `def.public_loot`), and
+/// `dotaoss_core::projection::engine` (`engine.rs:1663` filters `ItemDestroyed` by `def.public_loot`).
+/// Destroying ground Cheese must NOT emit a public `EventKind::ItemDestroyed`.
 #[test]
-#[ignore = "pv3 RED: GroundPickups::step silently expires destroyed ground public_loot items like Cheese after 3 ticks without emitting EventKind::ItemDestroyed"]
-fn destroyed_ground_cheese_emits_item_destroyed_event() {
+fn destroyed_ground_cheese_does_not_emit_item_destroyed_event() {
+    assert!(
+        dotaoss_core::item_def(ItemId::CHEESE).is_some_and(|def| !def.public_loot),
+        "ItemId::CHEESE has public_loot=false in dotaoss_core"
+    );
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_LINA);
     let cheese_item_idx = 60u32;
     let cheese_phys_idx = 61u32;
@@ -567,14 +570,14 @@ fn destroyed_ground_cheese_emits_item_destroyed_event() {
         "sanity control: destroyed Cheese must not emit ItemTaken"
     );
     assert!(
-        all_events.iter().any(|e| matches!(
+        !all_events.iter().any(|e| matches!(
             e,
             EventKind::ItemDestroyed {
                 item: ItemId::CHEESE,
                 ..
             }
         )),
-        "destroying ground Cheese must emit EventKind::ItemDestroyed {{ item: ItemId::CHEESE, .. }}, got {all_events:?}"
+        "destroying non-public_loot ground Cheese must not emit EventKind::ItemDestroyed, got {all_events:?}"
     );
 }
 

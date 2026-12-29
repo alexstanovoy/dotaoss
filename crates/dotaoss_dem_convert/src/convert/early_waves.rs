@@ -56,8 +56,9 @@ impl EarlyWaves {
             return;
         }
         let due = wave_spawn_tick(wave, schedule);
-        // A replay is read every other tick, and one that turns up later is of no wave.
-        let of_the_wave = tick - due <= 1;
+        // HLTV broadcast snapshots step by up to BROADCAST_TICKS (2–3 ticks); a creep
+        // first observed later than that is not of this wave.
+        let of_the_wave = tick.saturating_sub(due) <= super::BROADCAST_TICKS;
         let start = Start {
             tick: due,
             pace: of_the_wave.then(|| pace_of(map, team, at)).flatten(),
@@ -67,7 +68,7 @@ impl EarlyWaves {
     }
 
     /// The effect a creep walks out under, for as long as it does.
-    pub(super) fn pace(&self, creep: u32, tick: u32, wearer: EntityId) -> Option<EffectView> {
+    pub(super) fn pace(&self, creep: u32, tick: u32, _wearer: EntityId) -> Option<EffectView> {
         let start = self.starts.get(&creep)?;
         let left = (start.tick + rules::EARLY_CREEP_SPEED_TICKS).checked_sub(tick)?;
         let id = start.pace.filter(|_| left > 0)?;
@@ -79,7 +80,7 @@ impl EarlyWaves {
                 total: Ticks::new(rules::EARLY_CREEP_SPEED_TICKS),
             }),
             stacks: None,
-            caster: Some(wearer),
+            caster: None,
             inflictor: None,
             effective_controls: 0,
         })

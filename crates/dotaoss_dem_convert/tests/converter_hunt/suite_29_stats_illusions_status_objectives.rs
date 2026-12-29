@@ -288,7 +288,6 @@ fn ability_draft_switch_stance_melee_subtracts_bonus_range_from_wearer_base_rang
 /// a Shrine of Wisdom and claims it while the primary Meepo hero stands across the map,
 /// `nearby_shrine(view, primary_pos)` returns `None` and `EventKind::ShrineActivated` is dropped.
 #[test]
-#[ignore = "pv3 RED: project_objective_chats only checks primary hero position in WisdomClaim::sample, dropping EventKind::ShrineActivated when a Meepo clone claims a Shrine of Wisdom"]
 fn meepo_clone_claiming_shrine_of_wisdom_emits_shrine_activated() {
     let mut demo = SyntheticDemo::new(HERO_MEEPO, HERO_LINA);
     demo.base_server_tick = 15_600;

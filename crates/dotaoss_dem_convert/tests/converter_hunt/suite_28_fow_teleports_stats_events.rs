@@ -647,7 +647,6 @@ fn tempest_double_and_meepo_clone_damage_and_kills_attribute_clone_entity() {
 /// have not yet replicated, and then returns early on every subsequent showcase tick without
 /// backfilling empty scenes or players.
 #[test]
-#[ignore = "pv3 RED: observe_showcase locks self.showcase on the first DOTA_STATE_TEAM_SHOWCASE tick and ignores scenes that replicate on later showcase ticks"]
 fn team_showcase_populates_when_roster_or_scenes_arrive_after_first_tick() {
     let run = |delayed_scenes: bool| {
         let mut demo = SyntheticDemo::new(HERO_AXE, HERO_LINA);

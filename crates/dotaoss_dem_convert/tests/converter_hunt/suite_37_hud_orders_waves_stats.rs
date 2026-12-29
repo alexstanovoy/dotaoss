@@ -271,7 +271,6 @@ fn ability_draft_rubick_with_spell_steal_preserves_all_three_drafted_spells() {
 /// safe-lane creep whose creation is first sampled at `due + 2` loses `EffectId::CREEP_HASTE`
 /// even though it spawned right at the wave spawner.
 #[test]
-#[ignore = "pv3 RED: EarlyWaves::observe requires tick - due <= 1, dropping CREEP_HASTE on 2-3 tick HLTV steps"]
 fn early_wave_creep_spawned_on_two_tick_hltv_step_receives_creep_haste() {
     let map = dotaoss_core::map_of(dotaoss_core::DOTA_ID);
     let schedule = dotaoss_core::rules::Schedule::of(dotaoss_core::rules::DOTA_PREGAME_TICKS);

@@ -6,12 +6,15 @@
 use crate::support::{
     CLS_CREEP_NEUTRAL, CLS_LOTUS_POOL, CLS_TEMP_TREE, CLS_THINKER, DeltaEnt, ExtraTick, HERO_AXE,
     HERO_HOODWINK, HERO_INVOKER, HERO_LINA, HERO_SVEN, HERO_WEAVER, ItemSpec, ModSpec, NpcSpec,
-    ST_ACTIVE_MODIFIERS, SVC_UPDATE_STRING_TABLE, SyntheticDemo, TEAM_NEUTRAL, TEAM_RADIANT, Val,
-    convert_and_validate, s2_pos, update_string_table,
+    SyntheticDemo, TEAM_NEUTRAL, TEAM_RADIANT, Val, convert_and_validate, s2_pos,
 };
+#[cfg(feature = "viewer")]
+use crate::support::{ST_ACTIVE_MODIFIERS, SVC_UPDATE_STRING_TABLE, update_string_table};
 use dotadem::Handle;
+#[cfg(feature = "viewer")]
+use dotaoss_proto::EventKind;
 use dotaoss_proto::{
-    AbilityId, Aim, EffectId, EventKind, Fixed, HeroId, HeroUpgrades, ItemId, SlotId, TreeKind,
+    AbilityId, Aim, EffectId, Fixed, HeroId, HeroUpgrades, ItemId, SlotId, TreeKind,
 };
 
 // ---------------------------------------------------------------------------
@@ -347,7 +350,7 @@ fn weaver_scepter_time_lapse_ally_inherits_time_lapse_mana_cost() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: ItemProcs::observe_modifier only tracks BASHED and AEON_DISK_BUFF, dropping Starforge and Stormcrafter passive ItemProc events"]
+#[cfg(feature = "viewer")]
 fn modifier_signaled_passive_item_procs_emit_item_proc_events() {
     let mut demo = SyntheticDemo::new(HERO_SVEN, HERO_AXE);
     let starforge = demo.give_rad_item(30, 0, "item_starforge");

@@ -10,9 +10,11 @@ use dotadem::Handle;
 use dotaoss_client_sdk::{ClientSession, MatchStatic, SessionOptions};
 use dotaoss_core::projection::SideProjector;
 use dotaoss_dem_convert::{ConvertOptions, convert_reader_buffered};
+#[cfg(feature = "viewer")]
+use dotaoss_proto::Inflictor;
 use dotaoss_proto::{
-    AbilityId, Aim, EffectId, EventKind, FrameReader, Inflictor, ItemId, ItemSlot, Order,
-    RecordedOrder, ReplayRecord, RuneKind, ServerMsg, SlotId, Target, Team,
+    AbilityId, Aim, EffectId, EventKind, FrameReader, ItemId, ItemSlot, Order, RecordedOrder,
+    ReplayRecord, RuneKind, ServerMsg, SlotId, Target, Team,
 };
 use dotaoss_replay::reader::UnpackedReplay;
 
@@ -146,7 +148,7 @@ fn aliased_selected_hero_handle_preserves_client_session_validity() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: ItemProcs omits combat-log-signaled passive item procs for Conjurer's Catalyst and Mjollnir Static Charge"]
+#[cfg(feature = "viewer")]
 fn combat_log_signaled_passive_item_procs_emit_item_proc_events() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
     let mjollnir_h = demo.give_rad_item(60, 0, "item_mjollnir");
@@ -181,6 +183,19 @@ fn combat_log_signaled_passive_item_procs_emit_item_proc_events() {
         TEAM_DIRE as u32,
         100.066_67,
     );
+    let am_hit_lina = encode_combat_log_damage_ex(
+        2,
+        1,
+        None,
+        65,
+        1,
+        true,
+        true,
+        false,
+        TEAM_DIRE as u32,
+        TEAM_RADIANT as u32,
+        100.066_67,
+    );
     let mjol_dmg = encode_combat_log_damage_ex(
         1,
         2,
@@ -199,6 +214,7 @@ fn combat_log_signaled_passive_item_procs_emit_item_proc_events() {
         ops: vec![],
         msgs: vec![
             (DOTA_UM_COMBAT_LOG_DATA_HLTV, cat_dmg),
+            (DOTA_UM_COMBAT_LOG_DATA_HLTV, am_hit_lina),
             (DOTA_UM_COMBAT_LOG_DATA_HLTV, mjol_dmg),
         ],
     });
@@ -266,6 +282,451 @@ fn combat_log_signaled_passive_item_procs_emit_item_proc_events() {
         }),
         "Mjollnir Static Charge zap must emit EventKind::Proc; got {procs:?}"
     );
+}
+
+#[test]
+#[cfg(feature = "viewer")]
+fn mjollnir_chain_lightning_bounce_does_not_emit_static_charge_while_real_static_charge_does() {
+    let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
+    demo.rad_hero.pos = (0.0, 0.0);
+    demo.dire_hero.pos = (150.0, 0.0);
+
+    let rad_mjol = demo.give_rad_item(60, 0, "item_mjollnir");
+    let dire_mjol = demo.give_dire_item(61, 0, "item_mjollnir");
+
+    let rad_h = Handle::new(10, 1);
+    let dire_h = Handle::new(11, 1);
+    let static_mod = demo.add_modifier_name("modifier_item_mjollnir_static");
+
+    // Both Lina and Anti-Mage wear Static Charge during the fight.
+    let mut rad_static = ModSpec::new(rad_h.raw(), 0, static_mod);
+    rad_static.creation_time = 99.0;
+    rad_static.duration = 15.0;
+    rad_static.caster_handle = Some(rad_h.raw());
+    rad_static.ability_handle = Some(rad_mjol);
+    demo.modifiers.push(rad_static);
+
+    let mut dire_static = ModSpec::new(dire_h.raw(), 1, static_mod);
+    dire_static.creation_time = 99.0;
+    dire_static.duration = 15.0;
+    dire_static.caster_handle = Some(dire_h.raw());
+    dire_static.ability_handle = Some(dire_mjol);
+    demo.modifiers.push(dire_static);
+
+    demo.combat_log_names = vec![
+        "",
+        "npc_dota_hero_lina",
+        "npc_dota_hero_antimage",
+        "item_mjollnir",
+    ];
+
+    // Tick 3002: Lina triggers Mjollnir Chain Lightning against Anti-Mage.
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3002,
+        ops: vec![],
+        msgs: vec![
+            (
+                DOTA_UM_PARTICLE_MANAGER,
+                encode_particle_create_for_modifiers(
+                    80,
+                    "particles/items_fx/chain_lightning.vpcf",
+                    rad_h.raw(),
+                ),
+            ),
+            (
+                DOTA_UM_PARTICLE_MANAGER,
+                encode_particle_update_transform(80, 0, 0.0, 0.0, 128.0),
+            ),
+            (
+                DOTA_UM_PARTICLE_MANAGER,
+                encode_particle_update_ent(80, 1, dire_h.raw()),
+            ),
+        ],
+    });
+
+    // Tick 3010 (~0.25s later):
+    // 1) Lina's Chain Lightning bounces onto Anti-Mage (180 dmg): must NOT emit a Static Charge proc.
+    // 2) Lina attacks Anti-Mage (60 physical dmg) and Anti-Mage's real Static Charge zaps Lina (225 dmg): MUST emit a Static Charge proc.
+    let lina_chain_bounce = encode_combat_log_damage_ex(
+        1,
+        2,
+        Some(3),
+        180,
+        2,
+        true,
+        true,
+        false,
+        TEAM_RADIANT as u32,
+        TEAM_DIRE as u32,
+        100.333_33,
+    );
+    let lina_hit_am = encode_combat_log_damage_ex(
+        1,
+        2,
+        None,
+        60,
+        1,
+        true,
+        true,
+        false,
+        TEAM_RADIANT as u32,
+        TEAM_DIRE as u32,
+        100.333_33,
+    );
+    let am_static_zap = encode_combat_log_damage_ex(
+        2,
+        1,
+        Some(3),
+        225,
+        2,
+        true,
+        true,
+        false,
+        TEAM_DIRE as u32,
+        TEAM_RADIANT as u32,
+        100.333_33,
+    );
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3010,
+        ops: vec![],
+        msgs: vec![
+            (DOTA_UM_COMBAT_LOG_DATA_HLTV, lina_chain_bounce),
+            (DOTA_UM_COMBAT_LOG_DATA_HLTV, lina_hit_am),
+            (DOTA_UM_COMBAT_LOG_DATA_HLTV, am_static_zap),
+        ],
+    });
+
+    let out = convert_and_validate(demo.build());
+    let lina_id = out.snapshots[0]
+        .player(SlotId::of::<0>())
+        .expect("radiant player")
+        .unit
+        .expect("lina entity");
+    let am_id = out.snapshots[0]
+        .player(SlotId::of::<5>())
+        .expect("dire player")
+        .unit
+        .expect("am entity");
+
+    let mjollnir_procs: Vec<(
+        u32,
+        Option<dotaoss_proto::EntityId>,
+        Option<dotaoss_proto::EntityId>,
+    )> = out
+        .events
+        .iter()
+        .flat_map(|(tick, evs)| {
+            evs.iter().filter_map(move |e| match *e {
+                EventKind::Proc {
+                    inflictor: Inflictor::Item(ItemId::MJOLLNIR),
+                    carrier,
+                    target,
+                } => Some((*tick, carrier, target)),
+                _ => None,
+            })
+        })
+        .collect();
+
+    let lina_procs: Vec<_> = mjollnir_procs
+        .iter()
+        .filter(|&&(_, carrier, _)| carrier == Some(lina_id))
+        .copied()
+        .collect();
+    assert_eq!(
+        lina_procs.len(),
+        1,
+        "Lina must emit exactly 1 Mjollnir Proc (initial Chain Lightning) and zero false Static Charge procs on the 0.25s bounce; all procs={mjollnir_procs:?}"
+    );
+    assert!(
+        mjollnir_procs
+            .iter()
+            .any(|&(_, carrier, target)| carrier == Some(am_id) && target == Some(lina_id)),
+        "Anti-Mage's real Static Charge reaction after Lina's hit must emit EventKind::Proc; all procs={mjollnir_procs:?}"
+    );
+}
+
+#[test]
+#[cfg(feature = "viewer")]
+fn mjollnir_static_charge_pre_mitigation_distinguishes_chain_bounces_allied_creep_and_prefers_attacker()
+ {
+    // Case A: Lina launches Chain Lightning at tick 3002 (window active for ~93 ticks), then at
+    // tick 3010:
+    //  - Lina's Chain Lightning bounce deals 135 post-25%-MR damage (180 pre-MR) to Anti-Mage
+    //    even after Anti-Mage hits Lina -> must NOT emit a false Static Charge proc.
+    //  - At tick 3020 (still within Lina's 93-tick Chain Lightning window!), Static Charge on Lina
+    //    zaps a Dire creep first and Anti-Mage second (both 169 post-25%-MR = 225 pre-MR), where
+    //    Anti-Mage hit Lina -> MUST emit Static Charge AND prefer Anti-Mage as target!
+    {
+        let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
+        demo.rad_hero.pos = (0.0, 0.0);
+        demo.dire_hero.pos = (200.0, 0.0);
+        demo.rad_hero.intelligence = 0.0;
+        demo.dire_hero.intelligence = 0.0;
+        let rad_h = Handle::new(demo.rad_hero.idx, 1);
+        let dire_h = Handle::new(demo.dire_hero.idx, 1);
+        let mj_h = demo.give_rad_item(40, 0, "item_mjollnir");
+
+        // Dire lane creep beside Anti-Mage with 0% MR (225 pre-MR = 225 post-MR).
+        let mut dire_creep = NpcSpec::new(25, CLS_CREEP_LANE, TEAM_DIRE, (180.0, 50.0));
+        dire_creep.unit_name_idx = Some(demo.add_unit_name("npc_dota_creep_badguys_melee"));
+        dire_creep.entity_name_idx = Some(demo.add_entity_name("npc_dota_creep_badguys_melee"));
+        demo.npcs.push(dire_creep);
+
+        let static_mod = demo.add_modifier_name("modifier_item_mjollnir_static");
+        let mut m = ModSpec::new(rad_h.raw(), 0, static_mod);
+        m.caster_handle = Some(rad_h.raw());
+        m.ability_handle = Some(mj_h);
+        m.duration = 15.0;
+        m.creation_time = 99.0;
+        demo.modifiers.push(m);
+
+        demo.combat_log_names = vec![
+            "",
+            "npc_dota_hero_lina",
+            "npc_dota_hero_antimage",
+            "item_mjollnir",
+            "npc_dota_creep_badguys_melee",
+        ];
+
+        // Tick 3002: Lina triggers Chain Lightning on Anti-Mage.
+        demo.extra_ticks.push(ExtraTick {
+            server_tick: 3002,
+            ops: vec![],
+            msgs: vec![
+                (
+                    DOTA_UM_PARTICLE_MANAGER,
+                    encode_particle_create(
+                        80,
+                        "particles/items_fx/chain_lightning.vpcf",
+                        rad_h.raw(),
+                    ),
+                ),
+                (
+                    DOTA_UM_PARTICLE_MANAGER,
+                    encode_particle_update_transform(80, 0, 0.0, 0.0, 0.0),
+                ),
+                (
+                    DOTA_UM_PARTICLE_MANAGER,
+                    encode_particle_update_ent(80, 1, dire_h.raw()),
+                ),
+            ],
+        });
+
+        // Tick 3010: Anti-Mage hits Lina, and Lina's Chain Lightning bounces (135 post-25%-MR = 180 pre-MR).
+        // Must NOT emit a false Static Charge proc even though Anti-Mage just hit Lina.
+        let am_hit_lina = encode_combat_log_damage_ex(
+            2,
+            1,
+            None,
+            60,
+            1,
+            true,
+            true,
+            false,
+            TEAM_DIRE as u32,
+            TEAM_RADIANT as u32,
+            100.333_33,
+        );
+        let chain_bounce = encode_combat_log_damage_ex(
+            1,
+            2,
+            Some(3),
+            135,
+            2,
+            true,
+            true,
+            false,
+            TEAM_RADIANT as u32,
+            TEAM_DIRE as u32,
+            100.333_33,
+        );
+        demo.extra_ticks.push(ExtraTick {
+            server_tick: 3010,
+            ops: vec![],
+            msgs: vec![
+                (DOTA_UM_COMBAT_LOG_DATA_HLTV, am_hit_lina),
+                (DOTA_UM_COMBAT_LOG_DATA_HLTV, chain_bounce),
+            ],
+        });
+
+        // Tick 3020 (still within Lina's 93-tick Chain Lightning window): Anti-Mage hits Lina,
+        // and Lina's Static Charge zaps Dire creep first (225 raw / 0% MR) and Anti-Mage second
+        // (169 post-25%-MR = 225 pre-MR). Must emit Static Charge preferring Anti-Mage as target!
+        let am_hit_lina_2 = encode_combat_log_damage_ex(
+            2,
+            1,
+            None,
+            60,
+            1,
+            true,
+            true,
+            false,
+            TEAM_DIRE as u32,
+            TEAM_RADIANT as u32,
+            100.666_67,
+        );
+        let zap_creep = encode_combat_log_damage_ex(
+            1,
+            4,
+            Some(3),
+            225,
+            2,
+            true,
+            false,
+            false,
+            TEAM_RADIANT as u32,
+            TEAM_DIRE as u32,
+            100.666_67,
+        );
+        let zap_am = encode_combat_log_damage_ex(
+            1,
+            2,
+            Some(3),
+            169,
+            2,
+            true,
+            true,
+            false,
+            TEAM_RADIANT as u32,
+            TEAM_DIRE as u32,
+            100.666_67,
+        );
+        demo.extra_ticks.push(ExtraTick {
+            server_tick: 3020,
+            ops: vec![],
+            msgs: vec![
+                (DOTA_UM_COMBAT_LOG_DATA_HLTV, am_hit_lina_2),
+                (DOTA_UM_COMBAT_LOG_DATA_HLTV, zap_creep),
+                (DOTA_UM_COMBAT_LOG_DATA_HLTV, zap_am),
+            ],
+        });
+
+        let out = convert_and_validate(demo.build());
+        let lina_id = out.snapshots[0]
+            .player(SlotId::of::<0>())
+            .expect("radiant player")
+            .unit
+            .expect("lina");
+        let am_id = out.snapshots[0]
+            .player(SlotId::of::<5>())
+            .expect("dire player")
+            .unit
+            .expect("am");
+        let procs: Vec<(
+            u32,
+            Option<dotaoss_proto::EntityId>,
+            Option<dotaoss_proto::EntityId>,
+        )> = out
+            .events
+            .iter()
+            .flat_map(|(tick, evs)| {
+                evs.iter().filter_map(move |e| match *e {
+                    EventKind::Proc {
+                        inflictor: Inflictor::Item(ItemId::MJOLLNIR),
+                        carrier,
+                        target,
+                    } => Some((*tick, carrier, target)),
+                    _ => None,
+                })
+            })
+            .collect();
+
+        assert!(
+            !procs.iter().any(|&(t, _, _)| t == 3010),
+            "180-damage Chain Lightning bounce at tick 3010 must not emit a Static Charge proc; procs={procs:?}"
+        );
+        assert_eq!(
+            procs
+                .iter()
+                .filter(|&&(t, c, _)| t == 3020 && c == Some(lina_id))
+                .copied()
+                .collect::<Vec<_>>(),
+            vec![(3020, Some(lina_id), Some(am_id))],
+            "Static Charge during active Chain Lightning window must emit and prefer the attacker (Anti-Mage) over an earlier zapped creep; procs={procs:?}"
+        );
+    }
+
+    // Case B: Static Charge placed on an allied lane creep with NO combat-log hit recorded on
+    // the creep must still emit from its 225 pre-mitigation damage (169 post-25%-MR on AM).
+    {
+        let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
+        demo.rad_hero.pos = (0.0, 0.0);
+        demo.dire_hero.pos = (200.0, 0.0);
+        demo.dire_hero.intelligence = 0.0;
+        let rad_h = Handle::new(demo.rad_hero.idx, 1);
+        let mj_h = demo.give_rad_item(40, 0, "item_mjollnir");
+
+        let mut rad_creep = NpcSpec::new(26, CLS_CREEP_LANE, TEAM_RADIANT, (150.0, 0.0));
+        rad_creep.unit_name_idx = Some(demo.add_unit_name("npc_dota_creep_goodguys_melee"));
+        rad_creep.entity_name_idx = Some(demo.add_entity_name("npc_dota_creep_goodguys_melee"));
+        demo.npcs.push(rad_creep);
+        let creep_h = Handle::new(26, 1);
+
+        let static_mod = demo.add_modifier_name("modifier_item_mjollnir_static");
+        let mut m = ModSpec::new(creep_h.raw(), 0, static_mod);
+        m.caster_handle = Some(rad_h.raw());
+        m.ability_handle = Some(mj_h);
+        m.duration = 15.0;
+        m.creation_time = 99.0;
+        demo.modifiers.push(m);
+
+        demo.combat_log_names = vec![
+            "",
+            "npc_dota_hero_lina",
+            "npc_dota_hero_antimage",
+            "item_mjollnir",
+        ];
+        // No hit on rad_creep precedes this 225 pre-MR (169 post-25%-MR) zap from Lina's Static Charge.
+        let zap_am = encode_combat_log_damage_ex(
+            1,
+            2,
+            Some(3),
+            169,
+            2,
+            true,
+            true,
+            false,
+            TEAM_RADIANT as u32,
+            TEAM_DIRE as u32,
+            100.1,
+        );
+        demo.extra_ticks.push(ExtraTick {
+            server_tick: 3003,
+            ops: vec![],
+            msgs: vec![(DOTA_UM_COMBAT_LOG_DATA_HLTV, zap_am)],
+        });
+
+        let out = convert_and_validate(demo.build());
+        let am_id = out.snapshots[0]
+            .player(SlotId::of::<5>())
+            .expect("dire player")
+            .unit
+            .expect("am");
+        let creep_id = out.snapshots[0]
+            .units
+            .iter()
+            .find(|u| u.id.index() == 26)
+            .expect("radiant creep")
+            .id;
+        let procs: Vec<_> = out
+            .events
+            .iter()
+            .flat_map(|(_, evs)| evs.iter())
+            .filter_map(|e| match *e {
+                EventKind::Proc {
+                    inflictor: Inflictor::Item(ItemId::MJOLLNIR),
+                    carrier,
+                    target,
+                } => Some((carrier, target)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            procs,
+            vec![(Some(creep_id), Some(am_id))],
+            "Static Charge on allied creep with no recorded hit must still emit from 225 pre-MR damage; procs={procs:?}"
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -631,7 +1092,7 @@ fn dead_hero_kit_does_not_keep_stale_pre_death_arcane_rune_mana_rate() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: ItemProcs::carried_critical_item hardcodes ItemId::DAEDALUS and omits unambiguous Crystalys critical strike ItemProc events"]
+#[cfg(feature = "viewer")]
 fn crystalys_unambiguous_critical_hit_emits_item_proc() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
     demo.give_rad_item(60, 0, "item_lesser_crit");

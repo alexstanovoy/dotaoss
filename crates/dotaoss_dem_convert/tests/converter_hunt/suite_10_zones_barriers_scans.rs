@@ -267,7 +267,6 @@ fn spent_marci_bodyguard_barrier_drops_barrier_beside_effect() {
 /// must emit `EventKind::GateWarped`. `GateChannels` only recognizes neutral Twin Gates
 /// and `modifier_twin_gate_warp_channel`.
 #[test]
-#[ignore = "pv3 RED: GateChannels ignores Underlord Fiend's Gate portals and warp channel modifier"]
 fn underlord_fiends_gate_warp_emits_gate_warped_event() {
     let mut demo = SyntheticDemo::new(HERO_UNDERLORD, HERO_LINA);
     demo.rad_hero.level = 18;
@@ -332,6 +331,135 @@ fn underlord_fiends_gate_warp_emits_gate_warped_event() {
     assert!(
         has_warped,
         "completing Fiend's Gate warp channel must emit EventKind::GateWarped"
+    );
+}
+
+#[test]
+fn underlord_fiends_gate_uses_dark_portal_level_when_warp_modifier_reports_level_one() {
+    for (dark_portal_level, complete_tick) in [(2i32, 3098u32), (3i32, 3090u32)] {
+        let mut demo = SyntheticDemo::new(HERO_UNDERLORD, HERO_LINA);
+        demo.rad_hero.level = 18;
+        demo.rad_hero.pos = (-2000.0, -2000.0);
+        demo.give_rad_ability(35, "abyssal_underlord_dark_portal", dark_portal_level);
+
+        let portal_name = demo.add_unit_name("npc_dota_unit_underlord_portal");
+        let mut gate_a = NpcSpec::new(25, CLS_UNDERLORD_PORTAL, TEAM_RADIANT, (-2000.0, -2000.0));
+        gate_a.unit_name_idx = Some(portal_name);
+        let mut gate_b = NpcSpec::new(26, CLS_UNDERLORD_PORTAL, TEAM_RADIANT, (2000.0, 2000.0));
+        gate_b.unit_name_idx = Some(portal_name);
+        demo.npcs.push(gate_a);
+        demo.npcs.push(gate_b);
+
+        // Live Source 2 always networks `ability_level = 1` on the portal warp ability/modifier
+        // regardless of Dark Portal rank (levels 1/2/3 channel for 3.5s/3.25s/3.0s).
+        let warp_name_idx = demo.add_entity_name("abyssal_underlord_portal_warp");
+        let mut warp_ab = AbilitySpec::new(40, warp_name_idx, 1);
+        warp_ab.class_id = CLS_UNDERLORD_PORTAL_WARP;
+        demo.abilities.push(warp_ab);
+        let warp_ab_h = Handle::new(40, 1).raw();
+
+        let mod_idx = demo.add_modifier_name("modifier_underlord_portal_warp_channel");
+        let rad_h = Handle::new(10, 1).raw();
+        let mut chan = ModSpec::new(rad_h, 0, mod_idx);
+        chan.ability_level = 1;
+        chan.creation_time = 100.0;
+        chan.duration = -1.0;
+        chan.caster_handle = Some(rad_h);
+        chan.ability_handle = Some(warp_ab_h);
+        demo.modifiers.push(chan);
+
+        demo.extra_ticks.push(ExtraTick {
+            server_tick: complete_tick - 2,
+            ops: vec![],
+            msgs: vec![],
+        });
+        let removed = encode_modifier_removed(rad_h, 0, 1);
+        demo.extra_ticks.push(ExtraTick {
+            server_tick: complete_tick,
+            ops: vec![DeltaEnt::Update(10, s2_move_fields(2000.0, 1860.0))],
+            msgs: vec![(
+                SVC_UPDATE_STRING_TABLE,
+                update_string_table(ST_ACTIVE_MODIFIERS, &[(0, "0", Some(&removed))]),
+            )],
+        });
+
+        let out = convert_and_validate(demo.build());
+        let has_warped = out
+            .events
+            .iter()
+            .flat_map(|(_, evs)| evs.iter())
+            .any(|ev| matches!(ev, EventKind::GateWarped { unit: Some(_), .. }));
+        assert!(
+            has_warped,
+            "Fiend's Gate at Dark Portal level {dark_portal_level} (warp modifier level 1) must emit EventKind::GateWarped at tick {complete_tick}"
+        );
+    }
+}
+
+#[test]
+fn underlord_fiends_gate_keeps_starting_channel_duration_when_dark_portal_levels_up_mid_channel() {
+    let mut demo = SyntheticDemo::new(HERO_UNDERLORD, HERO_LINA);
+    demo.rad_hero.level = 11;
+    demo.rad_hero.pos = (-2000.0, -2000.0);
+    // Start channeling at Dark Portal level 1 (3.5s = 105 ticks).
+    demo.give_rad_ability(35, "abyssal_underlord_dark_portal", 1);
+
+    let portal_name = demo.add_unit_name("npc_dota_unit_underlord_portal");
+    let mut gate_a = NpcSpec::new(25, CLS_UNDERLORD_PORTAL, TEAM_RADIANT, (-2000.0, -2000.0));
+    gate_a.unit_name_idx = Some(portal_name);
+    let mut gate_b = NpcSpec::new(26, CLS_UNDERLORD_PORTAL, TEAM_RADIANT, (2000.0, 2000.0));
+    gate_b.unit_name_idx = Some(portal_name);
+    demo.npcs.push(gate_a);
+    demo.npcs.push(gate_b);
+
+    let warp_name_idx = demo.add_entity_name("abyssal_underlord_portal_warp");
+    let mut warp_ab = AbilitySpec::new(40, warp_name_idx, 1);
+    warp_ab.class_id = CLS_UNDERLORD_PORTAL_WARP;
+    demo.abilities.push(warp_ab);
+    let warp_ab_h = Handle::new(40, 1).raw();
+
+    let mod_idx = demo.add_modifier_name("modifier_underlord_portal_warp_channel");
+    let rad_h = Handle::new(10, 1).raw();
+    let mut chan = ModSpec::new(rad_h, 0, mod_idx);
+    chan.ability_level = 1;
+    chan.creation_time = 100.0;
+    chan.duration = -1.0;
+    chan.caster_handle = Some(rad_h);
+    chan.ability_handle = Some(warp_ab_h);
+    demo.modifiers.push(chan);
+
+    // Mid-channel at tick 3050: Underlord levels Dark Portal from 1 -> 2 (3.25s = 98 ticks).
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3050,
+        ops: vec![DeltaEnt::Update(35, vec![(&[1], Val::I32(2))])],
+        msgs: vec![],
+    });
+    // Still channeling at tick 3103 (past level-2's 3098, 2 ticks before level-1's 3105).
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3103,
+        ops: vec![],
+        msgs: vec![],
+    });
+    // Completes at tick 3105 (3.5s = 105 ticks from start) and arrives at gate B.
+    let removed = encode_modifier_removed(rad_h, 0, 1);
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3105,
+        ops: vec![DeltaEnt::Update(10, s2_move_fields(2000.0, 1860.0))],
+        msgs: vec![(
+            SVC_UPDATE_STRING_TABLE,
+            update_string_table(ST_ACTIVE_MODIFIERS, &[(0, "0", Some(&removed))]),
+        )],
+    });
+
+    let out = convert_and_validate(demo.build());
+    let has_warped = out
+        .events
+        .iter()
+        .flat_map(|(_, evs)| evs.iter())
+        .any(|ev| matches!(ev, EventKind::GateWarped { unit: Some(_), .. }));
+    assert!(
+        has_warped,
+        "Dark Portal channel started at level 1 and leveled to 2 mid-channel must still emit EventKind::GateWarped after the level-1 duration (105 ticks)"
     );
 }
 

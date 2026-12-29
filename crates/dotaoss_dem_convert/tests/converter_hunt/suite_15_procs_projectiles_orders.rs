@@ -6,9 +6,11 @@
 
 use crate::support::*;
 use dotadem::Handle;
+#[cfg(feature = "viewer")]
+use dotaoss_proto::ItemId;
 use dotaoss_proto::{
-    AbilityId, ActionPhase, EffectId, EventKind, Fixed, FlightEnd, ItemId, Order, RecordedOrder,
-    SlotId, StatusFlags, Team,
+    AbilityId, ActionPhase, EffectId, EventKind, Fixed, FlightEnd, Order, RecordedOrder, SlotId,
+    StatusFlags, Team,
 };
 
 /// `ChainLink::proc_event` omits `.filter(|item| item.mute_left.is_zero())`, unlike
@@ -17,7 +19,7 @@ use dotaoss_proto::{
 /// Maelstrom makes `chain_items.all(|id| id == item)` false and drops the genuine
 /// `EventKind::ItemProc { item: MJOLLNIR }`.
 #[test]
-#[ignore = "pv3 RED: ChainLink::proc_event ignores mute_left so muted Maelstrom suppresses active Mjollnir ItemProc"]
+#[cfg(feature = "viewer")]
 fn muted_maelstrom_does_not_suppress_active_mjollnir_chain_item_proc() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
     demo.rad_hero.pos = (0.0, 0.0);

@@ -6,13 +6,13 @@ use dotadem::Handle;
 use dotadem::kinds::particle_messages;
 use dotadem::message::particles::ParticleManager;
 use dotadem::message::sound::SoundEventStart;
-use dotaoss_core::{Strike, item_def, rules, segment_distance_below};
+use dotaoss_core::{NeutralAbility, Spell, Strike, item_def, rules, segment_distance_below};
 use dotaoss_proto::limits::MAX_EVENTS_PER_BATCH;
 use dotaoss_proto::{
-    DamageKind, EffectId, EntityId, EventKind, Fixed, Inflictor, ItemId, UnitKind, UnitView, Vec2,
-    WorldView,
+    AbilityId, DamageKind, EffectId, EntityId, EventKind, Fixed, Inflictor, ItemId, UnitKind,
+    UnitView, Vec2, WorldView,
 };
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::BROADCAST_TICKS;
 use crate::fields::source2_to_vec2;
@@ -26,6 +26,32 @@ static ITEM_CRITICAL_SOUND: LazyLock<u32> =
     LazyLock::new(|| dotadem::name_hash::soundevent_hash("DOTA_Item.Daedelus.Crit"));
 static ITEM_CHAIN_PARTICLE: LazyLock<u64> =
     LazyLock::new(|| dotadem::name_hash::resource_id("particles/items_fx/chain_lightning.vpcf"));
+static CONJURERS_CATALYST: LazyLock<Option<ItemId>> =
+    LazyLock::new(|| dotaoss_core::item_by_key("item_conjurers_catalyst"));
+
+const MAX_RECENT_DAMAGE_TAKEN: usize = 1_024;
+
+fn mjollnir_chain_window_ticks() -> u32 {
+    let bounce_ticks = item_def(ItemId::MJOLLNIR)
+        .and_then(|def| {
+            def.carried.strikes.iter().find_map(|strike| match *strike {
+                Strike::Chain {
+                    strikes, delay_ms, ..
+                } => {
+                    let total_ms =
+                        u32::from(strikes).saturating_mul(u32::try_from(delay_ms).unwrap_or(0));
+                    Some(
+                        total_ms
+                            .saturating_mul(rules::TICKS_PER_SECOND)
+                            .div_ceil(1_000),
+                    )
+                }
+                _ => None,
+            })
+        })
+        .unwrap_or(90);
+    bounce_ticks.saturating_add(BROADCAST_TICKS)
+}
 
 struct ChainLink {
     index: u32,
@@ -75,6 +101,7 @@ impl ChainLink {
             .iter()
             .take(rules::INVENTORY_SLOTS)
             .flatten()
+            .filter(|item| item.mute_left().is_zero())
             .map(|item| item.id)
             .filter(|&id| {
                 item_def(id).is_some_and(|def| {
@@ -133,20 +160,94 @@ impl SphereState {
                 .any(|effect| effect.id == EffectId::SPHERE_TARGET),
             ..Self::default()
         };
+        if !unit.is_illusion && matches!(unit.kind, UnitKind::Hero | UnitKind::CreepHero) {
+            for item in unit
+                .items
+                .iter()
+                .take(rules::INVENTORY_SLOTS)
+                .flatten()
+                .filter(|item| item.id == ItemId::LINKENS_SPHERE)
+            {
+                if !item.cooldown_left().is_zero() {
+                    state.cooling += 1;
+                } else if item.mute_left().is_zero() {
+                    state.ready += 1;
+                }
+            }
+        }
+        state
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct MagicBlockItemState {
+    id: ItemId,
+    ready: u8,
+    cooling: u8,
+    count: u8,
+    min_charges: Option<u8>,
+}
+
+impl MagicBlockItemState {
+    const fn empty(id: ItemId) -> Self {
+        Self {
+            id,
+            ready: 0,
+            cooling: 0,
+            count: 0,
+            min_charges: None,
+        }
+    }
+}
+
+#[derive(Clone, Default, PartialEq, Eq)]
+struct MagicBlockState {
+    inventory: Vec<MagicBlockItemState>,
+    neutral: Option<(ItemId, bool)>,
+}
+
+impl MagicBlockState {
+    fn read(unit: &UnitView) -> Self {
+        if unit.is_illusion {
+            return Self::default();
+        }
+        let mut inventory: Vec<MagicBlockItemState> = Vec::new();
         for item in unit
             .items
             .iter()
             .take(rules::INVENTORY_SLOTS)
             .flatten()
-            .filter(|item| item.id == ItemId::LINKENS_SPHERE)
+            .filter(|item| {
+                item.mute_left().is_zero()
+                    && item_def(item.id).is_some_and(|def| def.magic_block.is_some())
+            })
         {
-            if !item.cooldown_left().is_zero() {
-                state.cooling += 1;
-            } else if item.mute_left().is_zero() {
-                state.ready += 1;
+            let entry = if let Some(existing) = inventory.iter_mut().find(|e| e.id == item.id) {
+                existing
+            } else {
+                inventory.push(MagicBlockItemState::empty(item.id));
+                inventory.last_mut().expect("pushed entry")
+            };
+            entry.count = entry.count.saturating_add(1);
+            if item.cooldown_left().is_zero() {
+                entry.ready = entry.ready.saturating_add(1);
+            } else {
+                entry.cooling = entry.cooling.saturating_add(1);
+            }
+            if let Some(ch) = item.charges {
+                entry.min_charges = Some(entry.min_charges.map_or(ch, |cur| cur.min(ch)));
             }
         }
-        state
+        let neutral = unit.neutral.and_then(|n| {
+            let id = n.artifact?;
+            item_def(id)?.magic_block?;
+            Some((id, n.cooldown_left().is_zero()))
+        });
+        Self { inventory, neutral }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.inventory.is_empty() && self.neutral.is_none()
     }
 }
 
@@ -154,6 +255,9 @@ impl SphereState {
 pub(super) struct ItemProcs {
     blocks: Vec<BlockCue>,
     spheres: FxHashMap<EntityId, SphereState>,
+    magic_blocks: FxHashMap<EntityId, MagicBlockState>,
+    mjollnir_chains: FxHashMap<EntityId, u32>,
+    recent_damage_taken: FxHashMap<(EntityId, EntityId), u32>,
     chains: Vec<ChainLink>,
     modifiers: Vec<(EffectId, LiveModifier)>,
     critical_cues: Vec<CriticalCue>,
@@ -257,8 +361,13 @@ impl ItemProcs {
     }
 
     pub(super) fn observe_modifier(&mut self, effect: EffectId, modifier: LiveModifier) {
-        if matches!(effect, EffectId::BASHED | EffectId::AEON_DISK_BUFF)
-            && self.modifiers.len() < MAX_EVENTS_PER_BATCH
+        if matches!(
+            effect,
+            EffectId::BASHED
+                | EffectId::AEON_DISK_BUFF
+                | EffectId::STARFORGE_FROSTFIRE_BURN
+                | EffectId::STORMCRAFTER_SLOW
+        ) && self.modifiers.len() < MAX_EVENTS_PER_BATCH
         {
             self.modifiers.push((effect, modifier));
         }
@@ -295,6 +404,8 @@ impl ItemProcs {
         self.modifiers.clear();
         self.critical_cues.clear();
         self.critical_hits.clear();
+        self.mjollnir_chains.clear();
+        self.recent_damage_taken.clear();
     }
 
     pub(super) fn project(
@@ -303,6 +414,59 @@ impl ItemProcs {
         sample_ticks: u32,
         resolve: impl Fn(Handle) -> Option<EntityId>,
         mut resolve_item: impl FnMut(Handle) -> Option<ItemId>,
+        events: &mut Vec<EventKind>,
+    ) {
+        let prior_len = events.len();
+        let tick = view.tick.index();
+        self.project_linkens_blocks(view, &resolve, events);
+        let chain_window = mjollnir_chain_window_ticks();
+        self.mjollnir_chains
+            .retain(|_, started| tick.saturating_sub(*started) <= chain_window);
+        for chain in self.chains.drain(..) {
+            if let Some(event) = chain.proc_event(view, sample_ticks, &resolve, events) {
+                if let EventKind::Proc {
+                    inflictor: Inflictor::Item(ItemId::MJOLLNIR),
+                    carrier: Some(carrier),
+                    ..
+                } = event
+                {
+                    self.mjollnir_chains.insert(carrier, tick);
+                }
+                events.push(event);
+            }
+        }
+        let mut stormcrafter_emitted = FxHashSet::default();
+        let modifiers = std::mem::take(&mut self.modifiers);
+        let active_item_uses = collect_active_item_uses(&modifiers, &events[..prior_len]);
+        for (effect, modifier) in modifiers {
+            if let Some(event) = modifier_proc(
+                effect,
+                modifier,
+                view,
+                &active_item_uses,
+                &resolve,
+                &mut resolve_item,
+            ) {
+                if let EventKind::Proc {
+                    inflictor: Inflictor::Item(ItemId::STORMCRAFTER),
+                    carrier: Some(carrier),
+                    ..
+                } = event
+                    && !stormcrafter_emitted.insert(carrier)
+                {
+                    continue;
+                }
+                events.push(event);
+            }
+        }
+        self.project_combat_log_procs(view, prior_len, events);
+        self.project_magic_blocks(view, prior_len, events);
+    }
+
+    fn project_linkens_blocks(
+        &mut self,
+        view: &WorldView,
+        resolve: &impl Fn(Handle) -> Option<EntityId>,
         events: &mut Vec<EventKind>,
     ) {
         let spheres = &mut self.spheres;
@@ -352,22 +516,145 @@ impl ItemProcs {
         });
         self.spheres.clear();
         self.spheres.extend(view.units.iter().filter_map(|unit| {
-            if unit.kind != UnitKind::Hero {
-                return None;
-            }
             let sphere = SphereState::read(unit);
             (sphere != SphereState::default()).then_some((unit.id, sphere))
         }));
-        for chain in self.chains.drain(..) {
-            if let Some(event) = chain.proc_event(view, sample_ticks, &resolve, events) {
-                events.push(event);
+    }
+
+    fn project_combat_log_procs(
+        &mut self,
+        view: &WorldView,
+        prior_len: usize,
+        events: &mut Vec<EventKind>,
+    ) {
+        let tick = view.tick.index();
+        self.recent_damage_taken
+            .retain(|_, hit_tick| tick.saturating_sub(*hit_tick) <= BROADCAST_TICKS);
+        for event in &events[..prior_len] {
+            if let EventKind::Damaged {
+                source: Some(attacker),
+                target: victim,
+                amount,
+                removal: false,
+                ..
+            } = *event
+                && amount > 0
+                && attacker != victim
+                && (self.recent_damage_taken.len() < MAX_RECENT_DAMAGE_TAKEN
+                    || self.recent_damage_taken.contains_key(&(victim, attacker)))
+            {
+                self.recent_damage_taken.insert((victim, attacker), tick);
             }
         }
-        for (effect, modifier) in self.modifiers.drain(..) {
-            if let Some(event) = modifier_proc(effect, modifier, &resolve, &mut resolve_item) {
-                events.push(event);
+        let catalyst = *CONJURERS_CATALYST;
+        let mut catalyst_seen = FxHashSet::default();
+        let mut static_charges: Vec<(EntityId, EntityId, bool)> = Vec::new();
+        let mut emitted = Vec::new();
+        for event in &events[..prior_len] {
+            let EventKind::Damaged {
+                source: Some(source),
+                target,
+                kind: DamageKind::Magical,
+                inflictor: Some(Inflictor::Item(item)),
+                removal: false,
+                amount,
+                ..
+            } = *event
+            else {
+                continue;
+            };
+            if Some(item) == catalyst
+                && !view.unit(source).is_some_and(|u| u.is_illusion)
+                && catalyst_seen.insert((source, target))
+            {
+                emitted.push(EventKind::Proc {
+                    inflictor: Inflictor::Item(item),
+                    carrier: Some(source),
+                    target: Some(target),
+                });
+            } else if item == ItemId::MJOLLNIR
+                && let Some(holder) = match static_charge_size(view, target, amount) {
+                    Some(true) => {
+                        static_charge_wearer(view, source, target, &self.recent_damage_taken)
+                    }
+                    Some(false) => None,
+                    None if self.mjollnir_chains.contains_key(&source) => None,
+                    None => static_charge_holder(view, source, target, &self.recent_damage_taken),
+                }
+            {
+                let hit_wearer = self.recent_damage_taken.contains_key(&(holder, target));
+                if let Some(entry) = static_charges.iter_mut().find(|(h, ..)| *h == holder) {
+                    if !entry.2 && hit_wearer {
+                        entry.1 = target;
+                        entry.2 = true;
+                    }
+                } else {
+                    static_charges.push((holder, target, hit_wearer));
+                }
             }
         }
+        for (holder, target, _) in static_charges {
+            emitted.push(EventKind::Proc {
+                inflictor: Inflictor::Item(ItemId::MJOLLNIR),
+                carrier: Some(holder),
+                target: Some(target),
+            });
+        }
+        events.extend(emitted);
+    }
+
+    fn project_magic_blocks(
+        &mut self,
+        view: &WorldView,
+        prior_len: usize,
+        events: &mut Vec<EventKind>,
+    ) {
+        let mut emitted = Vec::new();
+        if !self.magic_blocks.is_empty() {
+            for unit in &view.units {
+                let Some(before) = self.magic_blocks.get(&unit.id) else {
+                    continue;
+                };
+                let after = MagicBlockState::read(unit);
+                let (saw_magic, attacker) = magic_damage_info(&events[..prior_len], unit.id);
+                for prev in &before.inventory {
+                    let cur = after
+                        .inventory
+                        .iter()
+                        .find(|e| e.id == prev.id)
+                        .copied()
+                        .unwrap_or_else(|| MagicBlockItemState::empty(prev.id));
+                    let cooled = prev.ready > cur.ready && cur.cooling > prev.cooling;
+                    let spent_last = prev.ready > 0
+                        && prev.min_charges == Some(1)
+                        && cur.count < prev.count
+                        && saw_magic;
+                    if cooled || spent_last {
+                        emitted.push(EventKind::Proc {
+                            inflictor: Inflictor::Item(prev.id),
+                            carrier: Some(unit.id),
+                            target: attacker,
+                        });
+                    }
+                }
+                if let Some((id, true)) = before.neutral
+                    && after.neutral == Some((id, false))
+                {
+                    emitted.push(EventKind::Proc {
+                        inflictor: Inflictor::Item(id),
+                        carrier: Some(unit.id),
+                        target: attacker,
+                    });
+                }
+            }
+        }
+        events.extend(emitted);
+        self.magic_blocks.clear();
+        self.magic_blocks
+            .extend(view.units.iter().filter_map(|unit| {
+                let state = MagicBlockState::read(unit);
+                (!state.is_empty()).then_some((unit.id, state))
+            }));
     }
 
     pub(super) fn project_criticals(
@@ -380,6 +667,7 @@ impl ItemProcs {
         let view_tick = view.tick.index();
         let recent = |tick| view_tick.saturating_sub(tick) <= BROADCAST_TICKS;
         self.critical_hits.retain(|hit| recent(hit.tick));
+        let mut direct_procs = Vec::new();
         for &event in attack_events {
             let EventKind::Damaged {
                 source: Some(carrier),
@@ -392,17 +680,35 @@ impl ItemProcs {
             else {
                 continue;
             };
-            if let Some(item) = view.unit(carrier).and_then(carried_critical_item) {
-                self.critical_hits.push(CriticalHit {
-                    carrier,
-                    target,
-                    item,
-                    tick: view_tick,
-                    event,
-                    marked_critical: critical,
+            let Some(carrier_unit) = view.unit(carrier) else {
+                continue;
+            };
+            let Some(item) = carried_critical_item(carrier_unit) else {
+                continue;
+            };
+            if item == ItemId::DAEDALUS {
+                if self.critical_hits.len() < MAX_EVENTS_PER_BATCH {
+                    self.critical_hits.push(CriticalHit {
+                        carrier,
+                        target,
+                        item,
+                        tick: view_tick,
+                        event,
+                        marked_critical: critical,
+                    });
+                }
+            } else if item == ItemId::CRYSTALYS
+                && critical
+                && !has_non_item_physical_crit(carrier_unit)
+            {
+                direct_procs.push(EventKind::Proc {
+                    inflictor: Inflictor::Item(ItemId::CRYSTALYS),
+                    carrier: Some(carrier),
+                    target: Some(target),
                 });
             }
         }
+        events.extend(direct_procs);
         self.critical_cues.retain_mut(|cue| {
             if !recent(*cue.observed_at.get_or_insert(view_tick)) {
                 return false;
@@ -442,9 +748,36 @@ impl ItemProcs {
     }
 }
 
+fn collect_active_item_uses(
+    modifiers: &[(EffectId, LiveModifier)],
+    prior_events: &[EventKind],
+) -> FxHashSet<(EntityId, ItemId, Option<EntityId>)> {
+    let mut uses = FxHashSet::default();
+    if !modifiers
+        .iter()
+        .any(|&(effect, _)| effect == EffectId::BASHED)
+    {
+        return uses;
+    }
+    for event in prior_events {
+        if let EventKind::ItemUsed {
+            caster: Some(caster),
+            item,
+            target,
+            ..
+        } = *event
+        {
+            uses.insert((caster, item, target));
+        }
+    }
+    uses
+}
+
 fn modifier_proc(
     effect: EffectId,
     modifier: LiveModifier,
+    view: &WorldView,
+    active_item_uses: &FxHashSet<(EntityId, ItemId, Option<EntityId>)>,
     resolve: &impl Fn(Handle) -> Option<EntityId>,
     resolve_item: &mut impl FnMut(Handle) -> Option<ItemId>,
 ) -> Option<EventKind> {
@@ -462,12 +795,30 @@ fn modifier_proc(
                 )
             }) =>
         {
-            (
-                resolve(Handle::from_raw(modifier.caster_handle?))?,
-                Some(target),
-            )
+            let carrier = resolve(Handle::from_raw(modifier.caster_handle?))?;
+            // Active Abyssal Blade (Overwhelm) also applies modifier_bashed on the cast tick.
+            if active_item_uses.contains(&(carrier, item, Some(target)))
+                || active_item_uses.contains(&(carrier, item, None))
+            {
+                return None;
+            }
+            (carrier, Some(target))
         }
         EffectId::AEON_DISK_BUFF if item == ItemId::AEON_DISK => (target, None),
+        EffectId::STARFORGE_FROSTFIRE_BURN if item == ItemId::STARFORGE => {
+            let carrier = resolve(Handle::from_raw(modifier.caster_handle?))?;
+            if view.unit(carrier).is_some_and(|u| u.is_illusion) {
+                return None;
+            }
+            (carrier, Some(target))
+        }
+        EffectId::STORMCRAFTER_SLOW if item == ItemId::STORMCRAFTER => {
+            let carrier = resolve(Handle::from_raw(modifier.caster_handle?))?;
+            if view.unit(carrier).is_some_and(|u| u.is_illusion) {
+                return None;
+            }
+            (carrier, None)
+        }
         _ => return None,
     };
     Some(EventKind::Proc {
@@ -477,7 +828,164 @@ fn modifier_proc(
     })
 }
 
+fn static_charge_size(view: &WorldView, target: EntityId, amount: impl Into<i64>) -> Option<bool> {
+    let one = i64::from(Fixed::ONE.raw);
+    let taken = one - i64::from(view.unit(target)?.magic_resist.raw);
+    let whole = (taken > 0).then(|| (amount.into() * one + taken / 2) / taken)?;
+    let def = item_def(ItemId::MJOLLNIR)?;
+    let near = |key: &str| (whole - i64::from(def.value_int(key))).abs() <= 3;
+    if near("static_damage") {
+        Some(true)
+    } else {
+        near("chain_damage").then_some(false)
+    }
+}
+
+fn static_charge_wearer(
+    view: &WorldView,
+    source: EntityId,
+    target: EntityId,
+    recent_damage_taken: &FxHashMap<(EntityId, EntityId), u32>,
+) -> Option<EntityId> {
+    let hostile =
+        |u: &UnitView| u.id != target && view.unit(target).is_none_or(|t| t.team != u.team);
+    let mut first: Option<EntityId> = None;
+    let mut count = 0usize;
+    let mut hit_first: Option<EntityId> = None;
+    let mut hit_count = 0usize;
+    for u in &view.units {
+        if hostile(u)
+            && u.effects.iter().any(|e| {
+                e.id == EffectId::MJOLLNIR_STATIC && (u.id == source || e.caster == Some(source))
+            })
+        {
+            count += 1;
+            if first.is_none() {
+                first = Some(u.id);
+            }
+            if recent_damage_taken.contains_key(&(u.id, target)) {
+                hit_count += 1;
+                if hit_first.is_none() {
+                    hit_first = Some(u.id);
+                }
+            }
+        }
+    }
+    if count == 1 {
+        first
+    } else if hit_count == 1 {
+        hit_first
+    } else {
+        None
+    }
+}
+
+fn static_charge_holder(
+    view: &WorldView,
+    source: EntityId,
+    target: EntityId,
+    recent_damage_taken: &FxHashMap<(EntityId, EntityId), u32>,
+) -> Option<EntityId> {
+    let qualifies = |unit: &UnitView| {
+        unit.id != target
+            && view
+                .unit(target)
+                .is_none_or(|attacker| attacker.team != unit.team)
+            && recent_damage_taken.contains_key(&(unit.id, target))
+    };
+    if let Some(unit) = view.unit(source)
+        && unit
+            .effects
+            .iter()
+            .any(|e| e.id == EffectId::MJOLLNIR_STATIC)
+        && qualifies(unit)
+    {
+        return Some(source);
+    }
+    let mut holders = view.units.iter().filter(|u| {
+        u.id != source
+            && u.effects
+                .iter()
+                .any(|e| e.id == EffectId::MJOLLNIR_STATIC && e.caster == Some(source))
+            && qualifies(u)
+    });
+    let first = holders.next()?;
+    holders.next().is_none().then_some(first.id)
+}
+
+fn magic_damage_info(events: &[EventKind], victim: EntityId) -> (bool, Option<EntityId>) {
+    let mut saw = false;
+    let mut attacker: Option<EntityId> = None;
+    let mut ambiguous = false;
+    for event in events {
+        if let EventKind::Damaged {
+            source,
+            target,
+            kind: DamageKind::Magical,
+            removal: false,
+            ..
+        } = *event
+            && target == victim
+        {
+            saw = true;
+            if let Some(src) = source {
+                match attacker {
+                    None => attacker = Some(src),
+                    Some(prev) if prev != src => ambiguous = true,
+                    Some(_) => {}
+                }
+            }
+        }
+    }
+    (saw, (!ambiguous).then_some(attacker).flatten())
+}
+
+fn has_non_item_physical_crit(unit: &UnitView) -> bool {
+    let has_crit_ability = unit.abilities.iter().any(|ab| {
+        ab.level.is_some_and(|lvl| lvl > 0)
+            && (matches!(
+                ab.id,
+                AbilityId::MORTAL_STRIKE
+                    | AbilityId::BLADE_DANCE
+                    | AbilityId::DRUNKEN_BRAWLER
+                    | AbilityId::MOMENT_OF_COURAGE
+                    | AbilityId::COUP_DE_GRACE
+                    | AbilityId::CHAOS_STRIKE
+                    | AbilityId::LUMINOSITY
+                    | AbilityId::SLOW_BURN
+                    | AbilityId::WALRUS_PUNCH
+                    | AbilityId::GODS_REBUKE
+                    | AbilityId::BOUNDLESS_STRIKE
+            ) || matches!(
+                NeutralAbility::of(ab.id).map(NeutralAbility::spell),
+                Some(Spell::Strike(Strike::Crit { magic: false, .. }))
+            ))
+    });
+    if has_crit_ability {
+        return true;
+    }
+    unit.effects.iter().any(|e| {
+        matches!(
+            e.id,
+            EffectId::SHAPESHIFT
+                | EffectId::SHAPESHIFT_SPEED
+                | EffectId::MARK_OF_DEATH
+                | EffectId::MOMENT_OF_COURAGE_LIFESTEAL
+                | EffectId::LUMINOSITY_BUFF
+                | EffectId::SILVER_EDGE_INVIS
+        )
+    })
+}
+
 fn carried_critical_item(unit: &UnitView) -> Option<ItemId> {
+    let is_physical_crit = |id: ItemId| {
+        item_def(id).is_some_and(|def| {
+            def.carried
+                .strikes
+                .iter()
+                .any(|strike| matches!(strike, Strike::Crit { magic: false, .. }))
+        })
+    };
     let mut crits = unit
         .items
         .iter()
@@ -485,14 +993,9 @@ fn carried_critical_item(unit: &UnitView) -> Option<ItemId> {
         .flatten()
         .filter(|item| item.mute_left().is_zero())
         .map(|item| item.id)
-        .filter(|&id| {
-            item_def(id).is_some_and(|def| {
-                def.carried
-                    .strikes
-                    .iter()
-                    .any(|strike| matches!(strike, Strike::Crit { magic: false, .. }))
-            })
-        });
+        .chain(unit.neutral.and_then(|n| n.artifact))
+        .filter(|&id| is_physical_crit(id));
     let item = crits.next()?;
-    (item == ItemId::DAEDALUS && crits.all(|other| other == item)).then_some(item)
+    (matches!(item, ItemId::DAEDALUS | ItemId::CRYSTALYS) && crits.all(|other| other == item))
+        .then_some(item)
 }

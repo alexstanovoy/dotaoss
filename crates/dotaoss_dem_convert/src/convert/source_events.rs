@@ -249,7 +249,22 @@ impl Converter {
                 .handle
                 .and_then(|h| entities.by_handle(h))
                 .and_then(|e| read_i32(e, data.wisdom_shrines_taken[seat.team_slot].as_ref()));
-            state.wisdom[usize::from(seat.slot.index())].sample(view, hero_position(player), count);
+            let mut claimants = Vec::new();
+            if let Some(primary) = hero_position(player) {
+                claimants.push(primary);
+            }
+            for body in view.units.iter().filter(|body| {
+                body.owner == Some(seat.slot)
+                    && body.kind == UnitKind::Hero
+                    && !body.is_illusion
+                    && Some(body.id) != player.unit
+            }) {
+                if claimants.len() >= WisdomClaim::MAX_HERO_BODIES {
+                    break;
+                }
+                claimants.push((body.id, body.pos));
+            }
+            state.wisdom[usize::from(seat.slot.index())].sample(view, &claimants, count);
         }
         state.banners.observe(view);
         state
@@ -273,21 +288,39 @@ impl Converter {
                     time,
                 } => {
                     if let Some(p) = player(pid)
-                        && let Some(unit) = p.unit
-                        && denied_runes.insert((unit, kind, time))
+                        && let Some(primary) = p.unit
+                        && denied_runes.insert((primary, kind, time))
                     {
-                        // The seat can deny a rune with a controlled unit even when its hero
-                        // is dead. Its primary hero still identifies the seat on the wire.
-                        let origins = hero_position(p).map(|(_, at)| at).into_iter().chain(
-                            view.units
-                                .iter()
-                                .filter(|body| body.id != unit && body.owner == Some(p.slot))
-                                .map(|body| body.pos),
-                        );
+                        let mut live_deniers: Vec<(EntityId, Vec2)> = Vec::new();
+                        if let Some(body) = view.unit(primary) {
+                            live_deniers.push((body.id, body.pos));
+                        }
+                        for body in view.units.iter().filter(|body| {
+                            body.id != primary
+                                && body.owner == Some(p.slot)
+                                && !matches!(
+                                    body.kind,
+                                    UnitKind::Courier
+                                        | UnitKind::Ward
+                                        | UnitKind::Banner
+                                        | UnitKind::Shrine
+                                        | UnitKind::TwinGate
+                                )
+                        }) {
+                            live_deniers.push((body.id, body.pos));
+                        }
+                        let origins = hero_position(p)
+                            .map(|(_, at)| at)
+                            .into_iter()
+                            .chain(live_deniers.iter().map(|&(_, at)| at));
                         if let Some(at) = rune_denial_site(kind, origins, &mut state.removed_runes)
                         {
+                            let denier = live_deniers
+                                .iter()
+                                .min_by_key(|&&(id, pos)| (dist_sq_vec2(pos, at), id != primary))
+                                .map_or(primary, |&(id, _)| id);
                             events.push(EventKind::RuneDenied {
-                                unit,
+                                unit: denier,
                                 kind,
                                 at,
                                 team: p.team,
@@ -361,25 +394,88 @@ impl Converter {
         entities: &Entities,
         events: &mut Vec<EventKind>,
     ) {
-        self.source_events.public_loot.step(
+        self.source_events
+            .public_loot
+            .record_disappeared(tick, current);
+        if !self.source_events.public_loot.has_pending() {
+            return;
+        }
+        let mut holders: FxHashMap<Handle, (SlotId, Team)> = FxHashMap::default();
+        for seat in &self.active_seats {
+            let Some(hero) = seat
+                .hero_handle
+                .and_then(|h| entities.by_handle(h))
+                .filter(|e| e.is_active())
+            else {
+                continue;
+            };
+            let Some(layout) = self.layouts.get(&hero.class_id()) else {
+                continue;
+            };
+            for path in layout.items.iter().take(dotaoss_core::BAG_SLOTS).flatten() {
+                if let Some(handle) = hero.handle_at(path) {
+                    holders.insert(handle, (seat.slot, seat.team));
+                }
+            }
+        }
+        for entity in entities.iter().filter(|e| e.is_active()) {
+            let Some(layout) = self.layouts.get(&entity.class_id()) else {
+                continue;
+            };
+            if layout.items.is_empty()
+                || read_bool(entity, layout.is_phantom.as_ref()) == Some(true)
+            {
+                continue;
+            }
+            let Some(owner) = self.owner_seat_for_bag_carrier(entity, layout) else {
+                continue;
+            };
+            for path in layout.items.iter().take(dotaoss_core::BAG_SLOTS).flatten() {
+                if let Some(handle) = entity.handle_at(path) {
+                    holders.entry(handle).or_insert(owner);
+                }
+            }
+        }
+        self.source_events.public_loot.resolve_pending(
             tick,
-            current,
-            |handle| {
-                self.active_seats.iter().find_map(|seat| {
-                    let hero = entities
-                        .by_handle(seat.hero_handle?)
-                        .filter(|e| e.is_active())?;
-                    let paths = &self.layouts.get(&hero.class_id())?.items;
-                    paths
-                        .iter()
-                        .take(dotaoss_core::BAG_SLOTS)
-                        .flatten()
-                        .any(|p| hero.handle_at(p) == Some(handle))
-                        .then_some((seat.slot, seat.team))
-                })
-            },
+            |handle| holders.get(&handle).copied(),
             events,
         );
+    }
+
+    fn owner_seat_for_bag_carrier(
+        &self,
+        entity: &Entity,
+        layout: &UnitClassLayout,
+    ) -> Option<(SlotId, Team)> {
+        if let Some(seat) = self
+            .active_seats
+            .iter()
+            .find(|s| s.hero_handle == Some(entity.handle()))
+        {
+            return Some((seat.slot, seat.team));
+        }
+        let by_owner_handle = layout
+            .owner_entity
+            .as_ref()
+            .and_then(|p| entity.handle_at(p))
+            .or_else(|| layout.owner_npc.as_ref().and_then(|p| entity.handle_at(p)))
+            .and_then(|owner_h| {
+                self.active_seats
+                    .iter()
+                    .find(|s| s.hero_handle == Some(owner_h))
+                    .map(|s| (s.slot, s.team))
+            });
+        if by_owner_handle.is_some() {
+            return by_owner_handle;
+        }
+        let pid = read_player_id(entity, layout.hero_player_id.as_ref())
+            .or_else(|| read_player_id(entity, layout.player_owner.as_ref()))?;
+        let slot = *self.player_id_to_slot.get(&pid)?;
+        self.active_seats
+            .iter()
+            .find(|s| s.slot == slot)
+            .map(|s| (s.slot, s.team))
     }
 }
 
@@ -464,16 +560,22 @@ fn nearby_shrine(view: &WorldView, hero: Vec2) -> Option<EntityId> {
 #[derive(Default)]
 struct WisdomClaim {
     count: Option<i32>,
-    previous: Option<(u32, EntityId, Vec2)>,
+    previous: Vec<(u32, EntityId, Vec2)>,
     award: Option<(u32, EntityId, EntityId)>,
     chat: Option<(u32, i32)>,
 }
 
 impl WisdomClaim {
-    fn sample(&mut self, view: &WorldView, hero: Option<(EntityId, Vec2)>, count: Option<i32>) {
+    const MAX_HERO_BODIES: usize = 8;
+
+    fn sample(&mut self, view: &WorldView, heroes: &[(EntityId, Vec2)], count: Option<i32>) {
         let vt = view.tick.index();
-        let current = hero.map(|(id, at)| (vt, id, at));
-        let previous = std::mem::replace(&mut self.previous, current);
+        let current: Vec<(u32, EntityId, Vec2)> = heroes
+            .iter()
+            .take(Self::MAX_HERO_BODIES)
+            .map(|&(id, at)| (vt, id, at))
+            .collect();
+        let previous = std::mem::replace(&mut self.previous, current.clone());
         let old_count = std::mem::replace(&mut self.count, count);
         if !old_count
             .and_then(|n| n.checked_add(1))
@@ -484,8 +586,9 @@ impl WisdomClaim {
         let within_sample = |t| vt.saturating_sub(t) <= BROADCAST_TICKS;
         self.award = current
             .into_iter()
-            .chain(previous.filter(|(tick, id, _)| {
-                within_sample(*tick) && hero.is_none_or(|(current, _)| current == *id)
+            .chain(previous.into_iter().filter(|(tick, id, _)| {
+                within_sample(*tick)
+                    && (heroes.is_empty() || heroes.iter().any(|(cur_id, _)| cur_id == id))
             }))
             .find_map(|(_, id, at)| Some((vt, id, nearby_shrine(view, at)?)));
     }
@@ -514,20 +617,27 @@ struct GroundPickups {
 }
 
 impl GroundPickups {
-    fn step(
-        &mut self,
-        tick: u32,
-        current: BTreeMap<Handle, ItemId>,
-        carrier: impl Fn(Handle) -> Option<(SlotId, Team)>,
-        events: &mut Vec<EventKind>,
-    ) {
+    fn record_disappeared(&mut self, tick: u32, current: BTreeMap<Handle, ItemId>) {
         for (handle, item) in std::mem::replace(&mut self.ground, current) {
             if !self.ground.contains_key(&handle)
+                && self.gone.len() < MAX_EVENTS_PER_BATCH
                 && dotaoss_core::item_def(item).is_some_and(|d| d.public_loot)
             {
                 self.gone.insert(handle, (tick, item));
             }
         }
+    }
+
+    fn has_pending(&self) -> bool {
+        !self.gone.is_empty()
+    }
+
+    fn resolve_pending(
+        &mut self,
+        tick: u32,
+        carrier: impl Fn(Handle) -> Option<(SlotId, Team)>,
+        events: &mut Vec<EventKind>,
+    ) {
         self.gone.retain(|&handle, &mut (removed, item)| {
             if self.ground.contains_key(&handle) || tick.saturating_sub(removed) > 3 {
                 false
@@ -538,6 +648,18 @@ impl GroundPickups {
                 true
             }
         });
+    }
+
+    #[cfg(test)]
+    fn step(
+        &mut self,
+        tick: u32,
+        current: BTreeMap<Handle, ItemId>,
+        carrier: impl Fn(Handle) -> Option<(SlotId, Team)>,
+        events: &mut Vec<EventKind>,
+    ) {
+        self.record_disappeared(tick, current);
+        self.resolve_pending(tick, carrier, events);
     }
 }
 
@@ -598,11 +720,18 @@ struct GateChannels {
     active: Vec<GateChannel>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GateWarpKind {
+    TwinGate,
+    FiendsGate { channel_ticks: u32 },
+}
+
 struct GateChannel {
     actor: EntityId,
     at: Vec2,
     started: f32,
     ability: Handle,
+    kind: GateWarpKind,
 }
 
 impl GateChannels {
@@ -620,24 +749,53 @@ impl GateChannels {
             let Some(parent) = entities.get(body.id.index()).map(Entity::handle) else {
                 continue;
             };
-            if let Some((modifier, ability)) = modifiers
+            if let Some((modifier, ability, kind)) = modifiers
                 .for_entity(parent.index(), parent.raw())
                 .find_map(|m| {
                     let ability = Handle::from_raw(m.ability_handle?);
-                    (m.caster_handle == Some(parent.raw())
-                        && modifiers.modifier_name(m, tables)
-                            == Some("modifier_twin_gate_warp_channel")
-                        && m.creation_time.is_finite()
-                        && entities.class_of(entities.by_handle(ability)?)?.name()
-                            == "CDOTA_Ability_Twin_Gate_Portal_Warp")
-                        .then_some((m, ability))
+                    if m.caster_handle != Some(parent.raw()) || !m.creation_time.is_finite() {
+                        return None;
+                    }
+                    let mod_name = modifiers.modifier_name(m, tables)?;
+                    let ab_cls = entities.class_of(entities.by_handle(ability)?)?.name();
+                    let kind = match (mod_name, ab_cls) {
+                        ("modifier_twin_gate_warp_channel", "CDOTA_Ability_Twin_Gate_Portal_Warp") => {
+                            GateWarpKind::TwinGate
+                        }
+                        (
+                            "modifier_underlord_portal_warp_channel",
+                            "CDOTA_Ability_AbyssalUnderlord_Portal_Warp",
+                        ) => {
+                            let portal_level =
+                                dark_portal_level_for_team(view, body.team).unwrap_or(m.ability_level);
+                            let idx = usize::try_from(portal_level.max(1) - 1).unwrap_or(0);
+                            let channel_ticks = dotaoss_core::heroes::abyssal_underlord::data::ABYSSAL_UNDERLORD_DARK_PORTAL_V
+                                .warp_channel_duration
+                                .at(idx)
+                                .secs()
+                                .ticks();
+                            GateWarpKind::FiendsGate { channel_ticks }
+                        }
+                        _ => return None,
+                    };
+                    Some((m, ability, kind))
                 })
             {
+                let kind = self
+                    .active
+                    .iter()
+                    .find(|live| {
+                        live.actor == body.id
+                            && live.ability == ability
+                            && live.started.to_bits() == modifier.creation_time.to_bits()
+                    })
+                    .map_or(kind, |live| live.kind);
                 active.push(GateChannel {
                     actor: body.id,
                     at: body.pos,
                     started: modifier.creation_time,
                     ability,
+                    kind,
                 });
             }
         }
@@ -664,27 +822,72 @@ impl GateChannels {
     }
 }
 
+fn dark_portal_level_for_team(view: &WorldView, team: Team) -> Option<i32> {
+    let from_live = view
+        .units
+        .iter()
+        .filter(|u| u.team == team && !u.is_illusion)
+        .find_map(|u| {
+            u.abilities
+                .iter()
+                .chain(u.hidden_abilities())
+                .find(|a| a.id == AbilityId::DARK_PORTAL)
+                .and_then(|a| a.level)
+                .filter(|&lvl| lvl > 0)
+        });
+    let level = from_live.or_else(|| {
+        view.players
+            .iter()
+            .filter(|p| p.team == team)
+            .find_map(|p| {
+                p.kit()?
+                    .abilities
+                    .iter()
+                    .find(|a| a.id == AbilityId::DARK_PORTAL)
+                    .and_then(|a| a.level)
+                    .filter(|&lvl| lvl > 0)
+            })
+    })?;
+    Some(i32::from(level))
+}
+
 impl GateChannel {
     fn arrival(&self, view: &WorldView, now: f32, elapsed: u32) -> Option<EventKind> {
+        let expected_ticks = match self.kind {
+            GateWarpKind::TwinGate => dotaoss_core::WARP_CHANNEL_TICKS,
+            GateWarpKind::FiendsGate { channel_ticks } => channel_ticks,
+        };
         // One HLTV broadcast spans up to three simulation ticks.
         if !(1..=3).contains(&elapsed)
             || secs_to_ticks(crate::fields::delta_secs(now, Some(self.started)) as f32)
-                .abs_diff(dotaoss_core::WARP_CHANNEL_TICKS)
+                .abs_diff(expected_ticks)
                 > elapsed
         {
             return None;
         }
         let unit = view.unit(self.actor).filter(|u| u.hp > 0)?;
-        // Underlord's portals are gates too, of his side.
+        let gate_team = match self.kind {
+            GateWarpKind::TwinGate => Team::Neutral,
+            GateWarpKind::FiendsGate { .. } if unit.team != Team::Neutral => unit.team,
+            GateWarpKind::FiendsGate { .. } => return None,
+        };
         let mut gates = view
             .units
             .iter()
-            .filter(|u| u.kind == UnitKind::TwinGate && u.team == Team::Neutral);
+            .filter(|u| u.kind == UnitKind::TwinGate && u.team == gate_team);
         let (first, second) = (gates.next()?, gates.next()?);
         if gates.next().is_some() {
             return None;
         }
-        let reach = Fixed::from_int(dotaoss_core::WARP_STOP_DISTANCE);
+        let reach_units = match self.kind {
+            GateWarpKind::TwinGate => dotaoss_core::WARP_STOP_DISTANCE,
+            GateWarpKind::FiendsGate { .. } => {
+                dotaoss_core::heroes::abyssal_underlord::data::ABYSSAL_UNDERLORD_PORTAL_WARP
+                    .cast_range[0]
+                    .max(dotaoss_core::WARP_STOP_DISTANCE)
+            }
+        };
+        let reach = Fixed::from_int(reach_units);
         let (from, to) = match (
             self.at.within(first.pos, reach),
             self.at.within(second.pos, reach),
@@ -693,18 +896,24 @@ impl GateChannel {
             (false, true) => (second, first),
             _ => return None,
         };
-        let exit = to.pos + Vec2::from_ints(0, -dotaoss_core::WARP_EXIT_SOUTH);
+        let south_exit = to.pos + Vec2::from_ints(0, -dotaoss_core::WARP_EXIT_SOUTH);
         // Landings use the bounded clear-space search, and another sampled tick may
         // already include movement from the exit.
-        let displacement = rules::SCROLL_LANDING_RINGS * rules::SCROLL_LANDING_STEP
-            + rules::MAX_MOVE_SPEED * elapsed as i32 / rules::TICKS_PER_SECOND as i32;
-        unit.pos
-            .within(exit, Fixed::from_int(displacement))
-            .then_some(EventKind::GateWarped {
-                from: from.id,
-                to: to.id,
-                unit: Some(self.actor),
-            })
+        let displacement = Fixed::from_int(
+            rules::SCROLL_LANDING_RINGS * rules::SCROLL_LANDING_STEP
+                + rules::MAX_MOVE_SPEED * elapsed as i32 / rules::TICKS_PER_SECOND as i32,
+        );
+        let landed = match self.kind {
+            GateWarpKind::TwinGate => unit.pos.within(south_exit, displacement),
+            GateWarpKind::FiendsGate { .. } => {
+                unit.pos.within(to.pos, displacement) || unit.pos.within(south_exit, displacement)
+            }
+        };
+        landed.then_some(EventKind::GateWarped {
+            from: from.id,
+            to: to.id,
+            unit: Some(self.actor),
+        })
     }
 }
 
@@ -824,6 +1033,7 @@ mod tests {
             at: origin + Vec2::from_ints(0, -100),
             started: 40.0,
             ability: Handle::new(23, 1),
+            kind: GateWarpKind::TwinGate,
         };
         assert_eq!(
             channel.arrival(&view, 44.0, 2),
@@ -861,6 +1071,7 @@ mod tests {
             at: origin + Vec2::from_ints(0, -100),
             started: 40.0,
             ability: Handle::new(23, 1),
+            kind: GateWarpKind::TwinGate,
         };
         assert!(matches!(
             channel.arrival(&view, 44.0, 2),
@@ -1036,9 +1247,9 @@ mod tests {
         for (announcement, emits) in [(100, true), (102, true), (105, false)] {
             let mut claim = WisdomClaim::default();
             view.tick = Tick::new(99);
-            claim.sample(&view, Some((id(13), at)), Some(1));
+            claim.sample(&view, &[(id(13), at)], Some(1));
             view.tick = Tick::new(101);
-            claim.sample(&view, Some((id(13), at + Vec2::from_ints(500, 0))), Some(2));
+            claim.sample(&view, &[(id(13), at + Vec2::from_ints(500, 0))], Some(2));
             claim.chat = Some((announcement, 400));
             let tick = 101.max(announcement);
             assert_eq!(

@@ -143,7 +143,6 @@ fn lane_creep_aura_buffs_add_hp_and_mana_regeneration() {
 /// `"modifier_creep_haste"` and `"modifier_creep_slow"`. However, `EarlyWaves::pace` synthesizes
 /// `EffectView` with `caster: Some(wearer)`.
 #[test]
-#[ignore = "pv3 RED: EarlyWaves::pace sets caster=Some(wearer) instead of None on CREEP_HASTE/CREEP_SLOW"]
 fn early_wave_creep_haste_and_slow_report_caster_none() {
     let map = dotaoss_core::map_of(dotaoss_core::DOTA_ID);
     let schedule = dotaoss_core::rules::Schedule::of(dotaoss_core::rules::DOTA_PREGAME_TICKS);
