@@ -76,6 +76,7 @@ const CLS_HERO_TREANT: u32 = 24;
 const CLS_HERO_TROLL: u32 = 25;
 const CLS_HERO_AXE: u32 = 26;
 const CLS_HERO_TINY: u32 = 27;
+const CLS_HERO_SHADOW_SHAMAN: u32 = 28;
 
 // Source 2 `modifierstate` bits (verified against Dota 7.42a).
 const S2_ROOTED: u64 = 1 << 0;
@@ -643,6 +644,7 @@ fn build_schema() -> (Vec<u8>, Vec<u8>) {
         (CLS_HERO_TROLL, "CDOTA_Unit_Hero_TrollWarlord"),
         (CLS_HERO_AXE, "CDOTA_Unit_Hero_Axe"),
         (CLS_HERO_TINY, "CDOTA_Unit_Hero_Tiny"),
+        (CLS_HERO_SHADOW_SHAMAN, "CDOTA_Unit_Hero_ShadowShaman"),
     ];
 
     for &(cid, cname) in classes {
@@ -2808,9 +2810,12 @@ fn red_bug21_radigull_eggstremism_projects_to_silenced_effect() {
 /// - `COLD_EMBRACE`, `MEEPO_PETRIFY`, `JETPACK` missed their `dotaoss_server` control bits.
 #[test]
 fn red_bug22_round3_control_effects_chronosphere_roar_remnant_hex_break_prowler() {
-    let mut m = SyntheticMatch::new(CLS_HERO_ABADDON, CLS_HERO_WINDRUNNER);
+    let mut m = SyntheticMatch::new(CLS_HERO_ABADDON, CLS_HERO_SHADOW_SHAMAN);
     let rad_h = Handle::new(10, 1).raw();
     let dire_h = Handle::new(11, 1).raw();
+    let ss_break_talent = m.add_entity_name("special_bonus_unique_shadow_shaman_7");
+    m.abilities.push((20, ss_break_talent, 1, 0, true));
+    m.dire_hero.abilities.push(Handle::new(20, 1).raw());
 
     // Abaddon (NOT debuff-immune): Roshan Roar fear + disarm, Aether Remnant pull,
     // Shadow Shaman Hex WITH Break, Prowler Freeze Root, Cold Embrace, Meepo Dig, Jetpack.
@@ -2875,8 +2880,8 @@ fn red_bug22_round3_control_effects_chronosphere_roar_remnant_hex_break_prowler(
     let wr = view
         .units
         .iter()
-        .find(|u| u.hero == Some(HeroId::WINDRUNNER))
-        .expect("Windrunner must exist");
+        .find(|u| u.hero == Some(HeroId::SHADOW_SHAMAN))
+        .expect("Shadow Shaman must exist");
 
     let ctrl_of = |unit: &dotaoss_proto::UnitView, key: &str| {
         unit.effects
@@ -3176,7 +3181,7 @@ fn red_bug25_leshrac_nihilism_ethereal_and_final_control_effects() {
     );
     assert_eq!(
         ctrl_of("modifier_ringmaster_the_box_buff"),
-        StatusFlags::ROOTED | StatusFlags::SILENCED | StatusFlags::DISARMED | StatusFlags::MUTED
+        StatusFlags::SILENCED | StatusFlags::DISARMED | StatusFlags::MUTED
     );
 }
 

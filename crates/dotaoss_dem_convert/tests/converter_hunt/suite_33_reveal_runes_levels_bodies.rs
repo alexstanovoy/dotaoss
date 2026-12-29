@@ -557,7 +557,6 @@ fn radigull_egg_preserves_current_level_through_unit_bodies_settle() {
 /// also rooted by a BKB-piercing root (Overgrowth), `ENSNARE` must report
 /// `effective_controls == 0` while `OVERGROWTH` reports `StatusFlags::ROOTED`.
 #[test]
-#[ignore = "pv3 RED: effect_pierces_debuff_immunity unconditionally hardcodes EffectId::ENSNARE as BKB-piercing"]
 fn non_scepter_naga_ensnare_suppressed_by_debuff_immunity_in_effective_controls() {
     let mut demo = SyntheticDemo::new(HERO_NAGA_SIREN, HERO_LINA);
     demo.rad_hero.pos = (0.0, 0.0);

@@ -189,7 +189,6 @@ fn clockwerk_overclocking_ignores_other_allied_power_cog() {
 // ============================================================================
 
 #[test]
-#[ignore = "pv3 RED: effect_pierces_debuff_immunity omits carried Strike::Bash items, zeroing EffectView::effective_controls on a BKB-piercing Skull Basher stun"]
 fn skull_basher_bash_sets_stunned_effective_controls_through_debuff_immunity() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_LINA);
     let basher_h = demo.give_rad_item(40, 0, "item_basher");
@@ -471,7 +470,6 @@ fn armlet_unholy_strength_omits_bonus_armor_during_initial_ramp() {
 // ============================================================================
 
 #[test]
-#[ignore = "pv3 RED: modifiers::effect_intrinsic_controls adds stale hardcoded control bits beyond core EffectDef::states (DISARMED on Huskar Inner Fire, ROOTED on Ringmaster Escape Act, STUNNED on Lone Druid True Form)"]
 fn effect_intrinsic_controls_matches_core_states_without_stale_extra_bits() {
     let mut demo = SyntheticDemo::new(HERO_LONE_DRUID, HERO_HUSKAR);
     // Co-occurring controls from other effects expose stale intrinsic bits on each effect.

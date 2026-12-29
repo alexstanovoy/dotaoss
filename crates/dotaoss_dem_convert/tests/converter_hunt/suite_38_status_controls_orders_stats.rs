@@ -327,7 +327,6 @@ fn antimage_persecutor_slow_uses_wearer_mana_fraction() {
 /// hardcodes `EffectId::NECROPHOS_REAPERS_SCYTHE`, attributing `StatusFlags::STUNNED` to a
 /// dormant Reaper's Scythe debuff when a Debuff Immune target is stunned by a piercing source.
 #[test]
-#[ignore = "pv3 RED: effect_pierces_debuff_immunity hardcodes non-piercing NECROPHOS_REAPERS_SCYTHE"]
 fn non_piercing_reapers_scythe_suppressed_by_debuff_immunity_in_effective_controls() {
     let mut demo = SyntheticDemo::new(HERO_NECROPHOS, HERO_AXE);
     let scythe_h = demo.give_rad_ability(20, "necrolyte_reapers_scythe", 1);
@@ -387,7 +386,6 @@ fn non_piercing_reapers_scythe_suppressed_by_debuff_immunity_in_effective_contro
 /// caster allegiance and unconditionally maps `LONE_DRUID_SAVAGE_ROAR_FEAR` to fear control bits,
 /// attributing `FEARED` controls to the friendly Shard buff whenever the unit is feared by an enemy.
 #[test]
-#[ignore = "pv3 RED: populate_effective_controls attributes FEARED controls to friendly Shard Savage Roar haste buff"]
 fn allied_shard_savage_roar_does_not_claim_feared_effective_controls() {
     let mut demo = SyntheticDemo::new(HERO_LONE_DRUID, HERO_LION);
     demo.rad_hero.move_speed = 300;

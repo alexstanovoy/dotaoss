@@ -4766,6 +4766,13 @@ impl Converter {
             env.tables,
             |raw| self.caster_facts.get(&raw).copied(),
         );
+        self.modifiers.refine_effective_controls(
+            &mut view.units,
+            &view.talents,
+            now_secs,
+            env.tables,
+            |raw| self.caster_facts.get(&raw).copied(),
+        );
         let units = &view.units;
         let talents = &view.talents;
         let players = &view.players;

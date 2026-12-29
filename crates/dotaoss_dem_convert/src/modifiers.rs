@@ -59,6 +59,7 @@ pub(crate) struct LiveModifier {
     pub custom_entity_handle: Option<u32>,
     pub v_end: Option<(f64, f64)>,
     pub subtle: bool,
+    pub has_scepter: bool,
     /// How long the unit takes to fade, for a modifier that hides it.
     pub fade: Option<f32>,
     /// The field of a fade's time, in which others tell a change of speed.
@@ -1691,6 +1692,63 @@ impl ModifierTracker {
         out
     }
 
+    /// Recomputes `EffectView::effective_controls` with live caster facts, team allegiance, and
+    /// modifier Scepter flags so upgrade-gated and dynamic-allegiance controls match simulation.
+    pub(crate) fn refine_effective_controls(
+        &self,
+        units: &mut [dotaoss_proto::UnitView],
+        talents: &[dotaoss_proto::TalentView],
+        now_secs: f32,
+        tables: &StringTables,
+        fallback_caster: impl Fn(u32) -> Option<CasterFacts>,
+    ) {
+        let caster_table: FxHashMap<EntityId, (Team, Option<CasterFacts>)> = units
+            .iter()
+            .map(|u| {
+                let facts = u.hero.map(|hero| {
+                    let learned = u
+                        .owner
+                        .and_then(|slot| talents.iter().find(|t| t.slot == slot).map(|t| t.learned))
+                        .unwrap_or_default();
+                    CasterFacts {
+                        hero,
+                        talents: learned,
+                        level: u.level,
+                        scepter: u.upgrades.scepter,
+                        shard: u.upgrades.shard,
+                    }
+                });
+                (u.id, (u.team, facts))
+            })
+            .collect();
+
+        for unit in units.iter_mut() {
+            let unit_idx = unit.id.index();
+            let unit_team = unit.team;
+            let status_bits = unit.statuses.bits;
+            populate_effective_controls_with_context(&mut unit.effects, status_bits, |effect| {
+                let matched = self
+                    .find_live_effect_modifier(unit_idx, effect.id, effect.key, now_secs, tables);
+                let modifier_has_scepter = matched.is_some_and(|m| m.has_scepter);
+                let (caster, same_team) =
+                    match effect.caster.and_then(|id| caster_table.get(&id).copied()) {
+                        Some((caster_team, facts)) => (facts, caster_team == unit_team),
+                        None => (
+                            matched
+                                .and_then(|m| m.caster_handle)
+                                .and_then(&fallback_caster),
+                            false,
+                        ),
+                    };
+                ControlContext {
+                    caster,
+                    modifier_has_scepter,
+                    same_team,
+                }
+            });
+        }
+    }
+
     /// Whether the entity currently carries `modifier_monkey_king_fur_army_soldier_hidden`.
     pub(crate) fn has_mk_hidden_soldier(
         &self,
@@ -1761,6 +1819,7 @@ fn build_live_modifier(
         custom_entity_handle: entry.custom_entity,
         v_end,
         subtle: entry.subtle.unwrap_or(false),
+        has_scepter: entry.has_scepter.unwrap_or(false),
         fade: entry.subtle.and(entry.fade_time).filter(|_| !never_hides),
         fade_time: entry.fade_time,
         effectiveness: entry.effectiveness.unwrap_or(100.0),
@@ -1841,9 +1900,49 @@ fn resolve_unit_caster_facts(
     })
 }
 
+/// Caster and allegiance context used when projecting `EffectView::effective_controls`.
+#[derive(Clone, Copy, Default)]
+struct ControlContext {
+    caster: Option<CasterFacts>,
+    modifier_has_scepter: bool,
+    same_team: bool,
+}
+
+fn effect_uses_caster_allegiance(id: EffectId, def: Option<&dotaoss_core::EffectDef>) -> bool {
+    def.is_some_and(|d| d.dynamic_allegiance)
+        || matches!(
+            id,
+            EffectId::BANE_NIGHTMARE
+                | EffectId::BANE_NIGHTMARE_INVULN
+                | EffectId::SHADOW_DEMON_DISRUPTION
+                | EffectId::SHADOW_DEMON_DISSEMINATE
+                | EffectId::ASTRAL_IMPRISONMENT_PRISON
+                | EffectId::X_MARKS_THE_SPOT
+                | EffectId::TINY_TOSS
+        )
+}
+
+fn effect_is_hostile(id: EffectId, def: Option<&dotaoss_core::EffectDef>, same_team: bool) -> bool {
+    if effect_uses_caster_allegiance(id, def) {
+        !same_team
+    } else {
+        def.is_some_and(|d| d.harmful)
+    }
+}
+
 /// Populates [`EffectView::effective_controls`] for every projected effect on a unit, bounded
 /// strictly by the unit's live post-immunity `StatusFlags::CONTROLS` bits (`dotaoss_proto::contract`).
 pub(crate) fn populate_effective_controls(effects: &mut [EffectView], unit_status_bits: u32) {
+    populate_effective_controls_with_context(effects, unit_status_bits, |_| {
+        ControlContext::default()
+    });
+}
+
+fn populate_effective_controls_with_context(
+    effects: &mut [EffectView],
+    unit_status_bits: u32,
+    context_of: impl Fn(&EffectView) -> ControlContext,
+) {
     let active_controls = unit_status_bits & StatusFlags::CONTROLS;
     if active_controls == 0 {
         for effect in effects {
@@ -1853,15 +1952,17 @@ pub(crate) fn populate_effective_controls(effects: &mut [EffectView], unit_statu
     }
     let debuff_immune = unit_status_bits & StatusFlags::DEBUFF_IMMUNE != 0;
     for effect in effects {
-        let intrinsic = effect_intrinsic_controls(effect.id, debuff_immune);
+        let ctx = context_of(effect);
+        let intrinsic = effect_intrinsic_controls(effect.id, debuff_immune, ctx);
         if intrinsic == 0 {
             effect.effective_controls = 0;
             continue;
         }
-        let suppressed = debuff_immune
-            && dotaoss_core::effect_def(effect.id).is_some_and(|def| def.harmful)
-            && !effect_pierces_debuff_immunity(effect.id, effect.inflictor);
-        effect.effective_controls = if suppressed {
+        let def = dotaoss_core::effect_def(effect.id);
+        let held_off = def.is_some_and(|d| d.immunity == dotaoss_core::ImmunityPolicy::HeldOff)
+            || (effect_is_hostile(effect.id, def, ctx.same_team)
+                && !effect_pierces_debuff_immunity(effect.id, effect.inflictor, ctx));
+        effect.effective_controls = if debuff_immune && held_off {
             0
         } else {
             intrinsic & active_controls
@@ -1869,22 +1970,65 @@ pub(crate) fn populate_effective_controls(effects: &mut [EffectView], unit_statu
     }
 }
 
-fn effect_pierces_debuff_immunity(id: EffectId, inflictor: Option<Inflictor>) -> bool {
+fn effect_pierces_debuff_immunity(
+    id: EffectId,
+    inflictor: Option<Inflictor>,
+    ctx: ControlContext,
+) -> bool {
+    match dotaoss_core::effect_def(id).map(|def| def.immunity) {
+        Some(dotaoss_core::ImmunityPolicy::Pierces) => return true,
+        Some(
+            dotaoss_core::ImmunityPolicy::HeldOff | dotaoss_core::ImmunityPolicy::StatesHeldOff,
+        ) => return false,
+        Some(dotaoss_core::ImmunityPolicy::AsInflictor) | None => {}
+    }
+    if id == EffectId::ENSNARE {
+        return ctx.modifier_has_scepter
+            || ctx.caster.is_some_and(|caster| {
+                dotaoss_core::heroes::naga_siren::data::NAGA_SIREN_ENSNARE_V
+                    .can_target_magic_immune
+                    .held(0, |by| caster.holds(by))
+                    .0
+                    > 0
+            });
+    }
     if let Some(Inflictor::Ability(ab)) = inflictor
         && dotaoss_core::ability_def(ab).is_some_and(|d| d.pierces != dotaoss_core::Pierces::No)
     {
         return true;
     }
     if let Some(Inflictor::Item(item)) = inflictor
-        && dotaoss_core::item_def(item).is_some_and(|d| {
-            d.modifiers
-                .iter()
-                .any(|m| m.effect == id && m.pierces_immunity)
-                || d.on_attack.is_some_and(|l| l.pierces_immunity)
-        })
+        && item_pierces_debuff_immunity(item, id)
     {
         return true;
     }
+    is_always_piercing_effect(id)
+}
+
+fn item_pierces_debuff_immunity(item: dotaoss_proto::ItemId, id: EffectId) -> bool {
+    dotaoss_core::item_def(item).is_some_and(|d| {
+        d.modifiers
+            .iter()
+            .any(|m| m.effect == id && m.pierces_immunity)
+            || d.on_attack.is_some_and(|l| l.pierces_immunity)
+            || matches!(
+                d.effect,
+                dotaoss_core::UseSpec::TargetEffect(dotaoss_core::TargetEffectSpec {
+                    pierces_immunity: true,
+                    ..
+                }) | dotaoss_core::UseSpec::AreaEffect(dotaoss_core::AreaEffectSpec {
+                    pierces_immunity: true,
+                    ..
+                })
+            )
+            || d.carried
+                .strikes
+                .iter()
+                .any(|s| matches!(s, dotaoss_core::Strike::Bash { .. }))
+    })
+}
+
+fn is_always_piercing_effect(id: EffectId) -> bool {
     matches!(
         id,
         EffectId::DOOM
@@ -1894,20 +2038,17 @@ fn effect_pierces_debuff_immunity(id: EffectId, inflictor: Option<Inflictor>) ->
             | EffectId::NYX_VENDETTA_BREAK
             | EffectId::VIPER_STRIKE_SLOW
             | EffectId::WINTERS_CURSE_AURA
-            | EffectId::WINTERS_CURSE_TAUNT
             | EffectId::CHRONOSPHERE_FREEZE
             | EffectId::ENIGMA_BLACK_HOLE
             | EffectId::BANE_FIENDS_GRIP
             | EffectId::DISMEMBERED
             | EffectId::FLAMING_LASSO
             | EffectId::MAGNATAUR_RP_STUN
-            | EffectId::NECROPHOS_REAPERS_SCYTHE
             | EffectId::PULVERIZE_TARGET
             | EffectId::ABYSSAL_BLADE_STUN
             | EffectId::HOOKSHOT
             | EffectId::SOULBIND
             | EffectId::OVERGROWTH
-            | EffectId::ENSNARE
             | EffectId::TUSK_WALRUS_PUNCH_AIR
             | EffectId::TUSK_WALRUS_KICK_AIR
             | EffectId::GREATER_BASH_KNOCKBACK
@@ -1917,7 +2058,7 @@ fn effect_pierces_debuff_immunity(id: EffectId, inflictor: Option<Inflictor>) ->
     )
 }
 
-fn effect_intrinsic_controls(id: EffectId, debuff_immune: bool) -> u32 {
+fn effect_intrinsic_controls(id: EffectId, debuff_immune: bool, ctx: ControlContext) -> u32 {
     use StatusFlags as F;
     use dotaoss_core::ModFlags;
     const HEX_BITS: u32 = F::HEXED | F::SILENCED | F::DISARMED | F::MUTED;
@@ -2022,7 +2163,7 @@ fn effect_intrinsic_controls(id: EffectId, debuff_immune: bool) -> u32 {
         EffectId::LICH_SINISTER_GAZE => F::STUNNED | FEAR_BITS,
         EffectId::HOOK_FOLLOWTHROUGH => F::STUNNED | F::ROOTED | F::DISARMED | F::MUTED,
         EffectId::HOOKSHOT => F::STUNNED | F::SILENCED | F::DISARMED,
-        EffectId::RINGMASTER_ESCAPE_ACT => F::ROOTED | F::SILENCED | F::DISARMED | F::MUTED,
+        EffectId::RINGMASTER_ESCAPE_ACT => F::SILENCED | F::DISARMED | F::MUTED,
         EffectId::FLING_CARRIED | EffectId::FLING_CARRIER => F::STUNNED | F::DISARMED,
         EffectId::TELEKINESIS => F::STUNNED | F::ROOTED | F::DISARMED,
         EffectId::VISAGE_STONE_FORM | EffectId::FAMILIAR_STONE_FORM => F::STUNNED | F::DISARMED,
@@ -2030,7 +2171,7 @@ fn effect_intrinsic_controls(id: EffectId, debuff_immune: bool) -> u32 {
         EffectId::CYCLONE | EffectId::WIND_WAKER | EffectId::STORM_CYCLONE => {
             F::STUNNED | F::SILENCED | F::DISARMED | F::MUTED
         }
-        EffectId::DOOM => F::SILENCED | F::MUTED | F::BROKEN,
+        EffectId::DOOM => F::SILENCED,
         EffectId::DUEL => F::TAUNTED | F::SILENCED | F::MUTED | F::LEASHED,
         EffectId::RINGMASTER_WHEEL_MESMERIZE => F::TAUNTED | F::SILENCED | F::DISARMED | F::MUTED,
         EffectId::SILENCED
@@ -2083,7 +2224,6 @@ fn effect_intrinsic_controls(id: EffectId, debuff_immune: bool) -> u32 {
         | EffectId::HEAVENS_HALBERD_DEBUFF
         | EffectId::SKYPIERCER_DEBUFF
         | EffectId::DEAFENING_BLAST_DISARM
-        | EffectId::HUSKAR_INNER_FIRE_DISARM
         | EffectId::REACTIVE_TAZER_DISARMED
         | EffectId::CHAKRAM_DISARM
         | EffectId::LUCKY_SHOT
@@ -2111,18 +2251,16 @@ fn effect_intrinsic_controls(id: EffectId, debuff_immune: bool) -> u32 {
         | EffectId::RINGMASTER_UNICYCLE
         | EffectId::ARMAGEDDON_CHARGE => F::DISARMED,
         EffectId::MUTED => F::MUTED,
-        EffectId::LION_VOODOO | EffectId::FOWL_PLAY_CHICKEN | EffectId::POISON_TOUCH_HEX => {
-            HEX_BITS
-        }
-        // Shadow Shaman's level-15 talent (`special_bonus_unique_shadow_shaman_7`) adds Break to Hex.
-        EffectId::SHADOW_SHAMAN_VOODOO => HEX_BITS | F::BROKEN,
+        EffectId::LION_VOODOO
+        | EffectId::SHADOW_SHAMAN_VOODOO
+        | EffectId::FOWL_PLAY_CHICKEN
+        | EffectId::POISON_TOUCH_HEX => HEX_BITS,
         EffectId::BROKEN
         | EffectId::HOODWINK_SHARPSHOOTER_DEBUFF
         | EffectId::NYX_VENDETTA_BREAK
         | EffectId::UPROAR_BREAK
         | EffectId::VIPER_NETHERTOXIN
-        | EffectId::VIPER_STRIKE_SLOW
-        | EffectId::SHADOW_DEMON_PURGE_SLOW => F::BROKEN,
+        | EffectId::VIPER_STRIKE_SLOW => F::BROKEN,
         EffectId::FEARED
         | EffectId::DARK_WILLOW_FEAR
         | EffectId::DEAD_SHOT_FEAR
@@ -2130,8 +2268,7 @@ fn effect_intrinsic_controls(id: EffectId, debuff_immune: bool) -> u32 {
         | EffectId::LONE_DRUID_SAVAGE_ROAR_FEAR
         | EffectId::RINGMASTER_WHIP_FEAR
         | EffectId::TERROR_WAVE_FEAR => FEAR_BITS,
-        EffectId::COLD_FEET
-        | EffectId::DREAM_COIL
+        EffectId::DREAM_COIL
         | EffectId::POUNCE_LEASH
         | EffectId::TIDEHUNTER_DEAD_IN_THE_WATER
         | EffectId::SOULBIND => F::LEASHED,
@@ -2146,7 +2283,6 @@ fn effect_intrinsic_controls(id: EffectId, debuff_immune: bool) -> u32 {
             "modifier_spawnlord_master_freeze_root" => F::ROOTED | F::DISARMED,
             "modifier_ember_spirit_searing_chains" => F::ROOTED,
             "modifier_hoodwink_bushwhack_trap"
-            | "modifier_lone_druid_true_form"
             | "modifier_viper_nose_dive"
             | "modifier_roshan_grab"
             | "modifier_roshan_grab_thrown"
@@ -2155,7 +2291,7 @@ fn effect_intrinsic_controls(id: EffectId, debuff_immune: bool) -> u32 {
             | "modifier_earth_spirit_petrify"
             | "modifier_earth_spirit_petrify_enemy" => F::STUNNED,
             "modifier_hexxed" => HEX_BITS,
-            "modifier_disruptor_static_storm" => F::SILENCED | F::MUTED,
+            "modifier_disruptor_static_storm" => F::SILENCED,
             "modifier_oracle_fates_edict"
             | "modifier_juggernaut_blade_fury"
             | "modifier_pangolier_gyroshell"
@@ -2225,6 +2361,66 @@ fn effect_intrinsic_controls(id: EffectId, debuff_immune: bool) -> u32 {
                 bits |= F::STUNNED | F::SILENCED | F::DISARMED | F::MUTED;
             }
         }
+    }
+    apply_conditional_controls(id, bits, ctx)
+}
+
+#[inline]
+fn set_control_flag(bits: &mut u32, flag: u32, enabled: bool) {
+    if enabled {
+        *bits |= flag;
+    } else {
+        *bits &= !flag;
+    }
+}
+
+/// Applies caster-upgrade, talent, and allegiance rules to `EffectView::effective_controls` so
+/// speculative bits from `projected_order_controls` are granted only when earned.
+fn apply_conditional_controls(id: EffectId, mut bits: u32, ctx: ControlContext) -> u32 {
+    use StatusFlags as F;
+    let has_scepter = ctx.modifier_has_scepter || ctx.caster.is_some_and(|caster| caster.scepter);
+    let caster_holds = |lv: &dotaoss_core::Lv| {
+        ctx.caster
+            .is_some_and(|c| lv.held(0, |by| c.holds(by)).0 > 0)
+    };
+    match id {
+        EffectId::SHADOW_SHAMAN_VOODOO => {
+            let breaks = ctx.caster.is_some_and(|c| {
+                dotaoss_core::has_talent_key_of(
+                    c.hero,
+                    c.talents,
+                    "special_bonus_unique_shadow_shaman_7",
+                )
+            });
+            set_control_flag(&mut bits, F::BROKEN, breaks);
+        }
+        EffectId::STATIC_STORM => set_control_flag(&mut bits, F::MUTED, has_scepter),
+        EffectId::DOOM => {
+            let data = &dotaoss_core::heroes::doom_bringer::data::DOOM_BRINGER_DOOM_V;
+            bits |= F::SILENCED;
+            set_control_flag(&mut bits, F::MUTED, caster_holds(&data.does_mute));
+            set_control_flag(
+                &mut bits,
+                F::BROKEN,
+                has_scepter || caster_holds(&data.does_break),
+            );
+        }
+        EffectId::SHADOW_DEMON_PURGE_SLOW => set_control_flag(&mut bits, F::BROKEN, has_scepter),
+        EffectId::ENSNARE => {
+            let data = &dotaoss_core::heroes::naga_siren::data::NAGA_SIREN_ENSNARE_V;
+            set_control_flag(
+                &mut bits,
+                F::BROKEN,
+                has_scepter || caster_holds(&data.does_break),
+            );
+        }
+        EffectId::COLD_FEET => {
+            let data =
+                &dotaoss_core::heroes::ancient_apparition::data::ANCIENT_APPARITION_COLD_FEET_V;
+            set_control_flag(&mut bits, F::LEASHED, caster_holds(&data.leash));
+        }
+        EffectId::LONE_DRUID_SAVAGE_ROAR_FEAR if ctx.same_team => return 0,
+        _ => {}
     }
     bits & F::CONTROLS
 }
@@ -2886,6 +3082,7 @@ mod tests {
             custom_entity_handle: None,
             v_end: None,
             subtle: false,
+            has_scepter: false,
             fade: None,
             fade_time: None,
             effectiveness: 100.0,
@@ -3797,6 +3994,81 @@ mod tests {
             .find(|e| e.id == EffectId::SHADOW_DANCE)
             .expect("depth shroud aura effect must persist past 0.5s linger");
         assert_eq!(shroud.time, linger);
+    }
+
+    #[test]
+    fn same_team_debuff_immunity_exemption_matches_allegiance_policy() {
+        let make = |id: EffectId| EffectView {
+            effective_controls: 0,
+            id,
+            key: 1,
+            time: None,
+            stacks: None,
+            caster: None,
+            inflictor: None,
+        };
+        let run = |id: EffectId, bits: u32, same_team: bool| -> u32 {
+            let mut effects = [make(id)];
+            populate_effective_controls_with_context(&mut effects, bits, |_| ControlContext {
+                caster: None,
+                modifier_has_scepter: false,
+                same_team,
+            });
+            effects[0].effective_controls
+        };
+
+        // Non-dynamic harmful debuffs remain held off by Debuff Immunity even if same_team is set.
+        assert_eq!(
+            run(
+                EffectId::FROSTBITE,
+                StatusFlags::DEBUFF_IMMUNE | StatusFlags::ROOTED,
+                true
+            ),
+            0
+        );
+        // Dynamic-allegiance Cyclone and explicit-allegiance Nightmare bypass Debuff Immunity on
+        // allies/self, while enemy applications remain held off.
+        assert_eq!(
+            run(
+                EffectId::CYCLONE,
+                StatusFlags::DEBUFF_IMMUNE | StatusFlags::STUNNED,
+                true
+            ),
+            StatusFlags::STUNNED
+        );
+        assert_eq!(
+            run(
+                EffectId::CYCLONE,
+                StatusFlags::DEBUFF_IMMUNE | StatusFlags::STUNNED,
+                false
+            ),
+            0
+        );
+        assert_eq!(
+            run(
+                EffectId::BANE_NIGHTMARE,
+                StatusFlags::DEBUFF_IMMUNE | StatusFlags::STUNNED,
+                true
+            ),
+            StatusFlags::STUNNED
+        );
+        assert_eq!(
+            run(
+                EffectId::BANE_NIGHTMARE,
+                StatusFlags::DEBUFF_IMMUNE | StatusFlags::STUNNED,
+                false
+            ),
+            0
+        );
+        // Allied Shard Savage Roar never claims FEARED effective controls.
+        assert_eq!(
+            run(
+                EffectId::LONE_DRUID_SAVAGE_ROAR_FEAR,
+                StatusFlags::FEARED,
+                true
+            ),
+            0
+        );
     }
 
     #[test]

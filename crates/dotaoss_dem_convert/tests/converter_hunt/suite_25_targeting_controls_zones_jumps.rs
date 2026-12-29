@@ -281,7 +281,6 @@ fn bane_enfeeble_reduces_target_ability_cast_range() {
 // ============================================================================
 
 #[test]
-#[ignore = "pv3 RED: effect_intrinsic_controls unconditionally maps modifier_disruptor_static_storm to SILENCED | MUTED, claiming MUTED without Aghanim's Scepter"]
 fn unupgraded_static_storm_does_not_claim_muted_effective_controls() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_DISRUPTOR);
     let storm_h = demo.give_dire_ability(30, "disruptor_static_storm", 1);
@@ -332,7 +331,6 @@ fn unupgraded_static_storm_does_not_claim_muted_effective_controls() {
 // ============================================================================
 
 #[test]
-#[ignore = "pv3 RED: effect_intrinsic_controls unconditionally assigns SILENCED|MUTED|BROKEN to DOOM and BROKEN to SHADOW_DEMON_PURGE_SLOW even without Scepter or mute talent"]
 fn unupgraded_doom_and_demonic_purge_do_not_claim_unearned_mute_or_break() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_DOOM);
     let doom_h = demo.give_dire_ability(30, "doom_bringer_doom", 1);
@@ -404,7 +402,6 @@ fn unupgraded_doom_and_demonic_purge_do_not_claim_unearned_mute_or_break() {
 // ============================================================================
 
 #[test]
-#[ignore = "pv3 RED: effect_intrinsic_controls unconditionally maps EffectId::COLD_FEET to StatusFlags::LEASHED even without the level-20 leash talent"]
 fn untalented_cold_feet_does_not_claim_leashed_effective_controls() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_ANCIENT_APPARITION);
     let cf_h = demo.give_dire_ability(30, "ancient_apparition_cold_feet", 4);

@@ -412,6 +412,7 @@ pub(crate) mod tests {
         custom_entity_handle: None,
         v_end: None,
         subtle: false,
+        has_scepter: false,
         fade: None,
         fade_time: None,
         effectiveness: 100.0,

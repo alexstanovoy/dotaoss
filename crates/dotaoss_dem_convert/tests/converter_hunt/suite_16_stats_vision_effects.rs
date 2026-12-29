@@ -190,7 +190,6 @@ fn early_wave_creep_haste_and_slow_report_caster_none() {
 /// `ability_def.pierces` before `EffectDef::immunity` and also hardcodes `WINTERS_CURSE_TAUNT`
 /// as piercing, falsely setting `effective_controls = TAUNTED` on a debuff-immune hero.
 #[test]
-#[ignore = "pv3 RED: effect_pierces_debuff_immunity ignores ImmunityPolicy::HeldOff and hardcodes WINTERS_CURSE_TAUNT"]
 fn winters_curse_taunt_held_off_by_debuff_immunity_in_effective_controls() {
     let mut demo = SyntheticDemo::new(HERO_WINTER_WYVERN, HERO_ANTIMAGE);
     // Dire hero is debuff-immune (BKB) AND currently taunted by a real piercing taunt (Axe Call),

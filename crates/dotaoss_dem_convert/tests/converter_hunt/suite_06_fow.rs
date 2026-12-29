@@ -462,7 +462,6 @@ fn silencer_last_word_projects_enemy_vision_grant() {
 // `StatusFlags::BROKEN` in `EffectView::effective_controls` even when a level-1 Shadow Shaman
 // has not learned the level-15 break talent (`special_bonus_unique_shadow_shaman_7`).
 #[test]
-#[ignore = "pv3 RED: Shadow Shaman Hex effective_controls unconditionally sets BROKEN without talent"]
 fn shadow_shaman_hex_without_talent_does_not_set_broken() {
     const S2_HEXED: u64 = 1 << 6;
     let mut demo = SyntheticDemo::new(HERO_SHADOW_SHAMAN, HERO_LINA);
