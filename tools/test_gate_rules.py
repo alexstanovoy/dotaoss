@@ -17,6 +17,7 @@ import gate_manifests  # noqa: E402
 import gate_rules  # noqa: E402
 import gate_steps  # noqa: E402
 import gate_targets  # noqa: E402
+import red_ledger  # noqa: E402
 import test_groups  # noqa: E402
 from gate_rules import Changed  # noqa: E402
 
@@ -143,6 +144,29 @@ class Misses(unittest.TestCase):
         change = touched(f"{CORE}/heroes/luna/definition.rs")
         self.assertTrue(gate_targets.is_place(change, KIT))
         self.assertFalse(gate_targets.is_place(change, "crates/kits/dotaoss_kit05/src/lycan.rs:9"))
+
+    def test_a_contract_is_run_when_its_hero_or_its_own_file_changes(self):
+        """Morph took on what its target wears from birth, and a contract of Morphling began to pass whose place is in the kit of Axe."""
+        met, system, file = "morph_copies_axes_one_man_army", f"{SIM}/systems/morphling.rs", f"{SCENARIOS}/heroes/morphling/shift_and_morph.rs"
+        opened, count = re.subn(rf"(?m)^(\S+\thero:morphling\t{file}:\d+\t{met}\t.*\t)CLOSED\t\w+\t", r"\1OPEN\t\t", gate_targets.LEDGER.read_text())
+        self.assertEqual(count, 1)
+        rows = [row for row in csv.DictReader(opened.splitlines(), delimiter="\t", quoting=csv.QUOTE_NONE) if row["status"] == "OPEN"]
+        with tempfile.TemporaryDirectory() as directory:
+            ledger = Path(directory, "red_ledger.tsv")
+            ledger.write_text(opened)
+            with mock.patch.object(gate_targets, "LEDGER", ledger):
+                kit, ticks, scenarios, other, luna = ({name.rpartition("::")[2] for names in choose(touched(path)).pending.values() for name in names} for path in (
+                    "crates/kits/dotaoss_kit06/src/morphling.rs", "crates/kits/dotaoss_kit06/src/morphling_ticks.rs", file, f"{SCENARIOS}/heroes/morphling/dotaoss_only.rs", KIT))
+                of_system = {name.rpartition("::")[2] for names in choose(touched(system)).pending.values() for name in names}
+        self.assertEqual(of_system, {row["test_fn"] for row in rows if row["unit"] == "hero:morphling"})
+        self.assertEqual(scenarios, {row["test_fn"] for row in rows if row["file:line"].startswith(f"{file}:")})
+        self.assertIn(met, of_system & scenarios & kit & ticks)
+        self.assertNotIn(met, other | luna)
+
+    def test_every_kit_says_whose_contracts_it_may_meet(self):
+        heroes = set().union(*red_ledger.KIT_HEROES.values())
+        kits = {path.stem for path in (test_groups.ROOT / "crates/kits").glob("*/src/*.rs")} - {"lib"}
+        self.assertEqual({red_ledger.HERO_COMPANION_FILES.get(kit, kit) for kit in kits}, heroes)
 
     def test_a_place_in_the_ledger_may_be_in_another_file_than_a_source(self):
         with open(gate_targets.LEDGER, newline="") as ledger:

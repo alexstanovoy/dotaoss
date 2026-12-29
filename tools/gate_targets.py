@@ -20,7 +20,8 @@ By what changed in it (tools/gate_rules.py reads that):
   - a part of the projection: the tests, across the wire, that read a view which it writes;
   - an item that a proof builds on, by way of others in its file too: the proofs of that crate;
   - a file that is gone: the tests in the files that name its path;
-  - the lines around the place where the ledger has a pending parity contract open: that contract, which has to fail still;
+  - what the ledger has a pending parity contract open under, which is its test file, the kit or the system of its hero, or the lines
+    around its place in the sources: that contract, which has to fail still;
   - a file of a rule in gate_rules.TESTS: the tests that the rule names;
   - no more than comments: no test.
 Only the test targets that hold one of them are built. What takes minutes (MARATHONS, and the Python tests that build Rust) runs
@@ -44,6 +45,7 @@ import tempfile
 sys.dont_write_bytecode = True
 import gate_manifests  # noqa: E402
 import gate_rules  # noqa: E402
+import red_ledger  # noqa: E402
 import test_groups  # noqa: E402
 from gate_rules import Changed  # noqa: E402
 from test_groups import ROOT, UNITTEST, Build, Crate, Failure, Group, Invocation, Listed, Router, Selector  # noqa: E402
@@ -340,15 +342,18 @@ class Chooser:
                 raise Failure(f"tools/gate_rules.py has a rule for the tests `{rule.runs}`, and there are none: name them as they are called now")
 
     def still_pending(self) -> None:
-        """The pending contracts whose place in the sources, as the ledger has it, changed: one that passes now has to be un-ignored."""
-        changed = list(filter(gate_rules.source, self.changes))
+        """The pending contracts that the change may have met: whose test file changed, or the hero or the place in the sources that the
+        ledger has them under. One that passes now has to be un-ignored."""
+        changed = [change for change in self.changes if change.code]
+        sources = list(filter(gate_rules.source, changed))
         if not changed:
             return
         with open(LEDGER, newline="") as ledger:
             rows = [row for row in csv.DictReader(ledger, delimiter="\t", quoting=csv.QUOTE_NONE) if row["status"] == "OPEN"]
         for row in rows:
-            source = next((change.path for change in changed if is_place(change, row["engine_site"])), None)
             file, _, _ = row["file:line"].rpartition(":")
+            source = next((change.path for change in changed if change.path == file), None) or next(
+                (change.path for change in sources if is_place(change, row["engine_site"]) or is_hero(change, row["unit"])), None)
             crate = self.router.crate_of(file)
             if source is None or crate is None:
                 continue
@@ -493,6 +498,13 @@ def is_place(change: Changed, site: str) -> bool:
         if path != change.path and (change.path.startswith(path.removesuffix(".rs") + "/") or (hero and hero == hero_of(path))):
             return True
     return False
+
+
+def is_hero(change: Changed, unit: str) -> bool:
+    """Whether a change is in the kit or the system of the hero that the ledger has a contract under. The place it names may be in the
+    kit of another: what a hero copies is written where it is copied from."""
+    found = re.fullmatch(r"crates/(?:kits/\w+/src|dotaoss_sim/src/game/systems)/(\w+)\.rs", change.path)
+    return found is not None and unit == f"hero:{red_ledger.HERO_COMPANION_FILES.get(found[1], found[1])}"
 
 
 def hero_of(path: str) -> str | None:
