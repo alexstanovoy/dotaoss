@@ -7,8 +7,6 @@ use dotaoss_scenarios::helpers::prelude::*;
 use dotaoss_testkit::item;
 
 #[test]
-#[ignore = "pv3 RED: Clarity's told reach leaves out the holder's cast range bonuses: live 450 \
-            with an Aether Lens, Rust 250"]
 fn clarity_reach_includes_an_aether_lens() {
     let (mut s, [lina, _]) = duel(
         Seat::rad(Hero::LINA).item("item_clarity"),

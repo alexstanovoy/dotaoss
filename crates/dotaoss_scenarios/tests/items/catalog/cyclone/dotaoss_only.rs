@@ -28,8 +28,6 @@ fn reach_told(item: &'static str, lens: bool) -> i32 {
 }
 
 #[test]
-#[ignore = "pv3 RED: the reach told of an item leaves out the cast range of its owner's other \
-            items: with Aether Lens Eul's Scepter live 750, Rust 550, and so for every aimed item"]
 fn aether_lens_adds_200_to_the_reach_of_every_aimed_item() {
     // Control: without the lens each reaches 200 less.
     for (item, reach) in REACH_WITH_AETHER_LENS {

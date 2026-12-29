@@ -5,7 +5,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, item};
 
 #[test]
-#[ignore = "pv3 RED: Essence Distiller told cast range omits Aether Lens (+200): live 1050, Rust 850"]
 fn essence_distiller_told_reach_includes_aether_lens() {
     // Live Dota 7029 (`GetEffectiveCastRange`): Essence Distiller bare cast range is 850 and grows
     // to 1050 with Aether Lens (+200).

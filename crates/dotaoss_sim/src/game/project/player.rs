@@ -223,17 +223,22 @@ impl World {
             items: bag.map_or_else(Vec::new, |bag| {
                 let mut items = item_views(bag, mana_rate, clocks, self.tick);
                 self.price_sales(bag, &mut items);
+                for item in items.iter_mut().flatten() {
+                    item.set_range(Some(self.told_item_reach(hero, item.id)));
+                }
                 items
             }),
-            town_portal: bag
-                .and_then(|bag| bag.town_portal.flatten())
-                .map(|stack| self.priced_item_view(&stack, mana_rate, clocks)),
+            town_portal: bag.and_then(|bag| bag.town_portal.flatten()).map(|stack| {
+                let mut view = self.priced_item_view(&stack, mana_rate, clocks);
+                view.set_range(Some(self.told_item_reach(hero, view.id)));
+                view
+            }),
             sellable_slots: (0..crate::game::BAG_SLOTS + seat.stash.slots.len())
                 .chain(core::iter::once(rules::TOWN_PORTAL_SLOT))
                 .filter(|at| self.sale_while_down(seat, *at).is_ok())
                 .fold(0u32, |mask, at| mask | (1u32 << at)),
             reincarnating: seat.reincarnating_at.is_some(),
-            neutral: self.project_neutral(hero),
+            neutral: self.project_neutral(hero, true),
             max_hp: self
                 .stats
                 .get(hero)

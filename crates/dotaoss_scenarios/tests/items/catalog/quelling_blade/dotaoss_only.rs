@@ -5,7 +5,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]
-#[ignore = "pv3 RED: Quelling Blade's told item reach omits cast range bonuses: live 550 with an Aether Lens, dotaoss 350"]
 fn quelling_blade_reach_includes_an_aether_lens() {
     // Live Dota 7029 `GetEffectiveCastRange`: 350 base, 550 with Aether Lens.
     let (mut s, [lion]) = TestServer::arena([Seat::rad(HeroId::LION).item("item_quelling_blade")])

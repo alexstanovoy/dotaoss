@@ -8,7 +8,6 @@ use dotaoss_testkit::{Seat, TestServer, item};
 /// Live Dota 7.42a (`build 7029`): Tier-1 Keen-Eyed (`+100` cast range) raises Blink Dagger's
 /// `GetEffectiveCastRange` from `1200` to `1300`.
 #[test]
-#[ignore = "pv3 RED: Keen-Eyed cast range bonus is omitted from told item reach: live Blink Dagger reports 1300 with Tier-1 Keen-Eyed, dotaoss reports 1200"]
 fn keen_eyed_cast_range_bonus_appears_in_told_reach() {
     let (s, [bare, keen]) = TestServer::arena([
         Seat::rad(HeroId::LION).item("item_blink"),

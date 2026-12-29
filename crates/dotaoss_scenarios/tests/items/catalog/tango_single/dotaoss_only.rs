@@ -6,7 +6,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]
-#[ignore = "pv3 RED: Tango (Shared) told reach leaves out an Aether Lens (live: 165 -> 365; dotaoss: 165 -> 165)"]
 fn tango_single_reach_includes_an_aether_lens() {
     let (mut s, [lion]) =
         TestServer::arena([Seat::rad(HeroId::LION).item("item_tango_single")]).build();

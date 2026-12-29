@@ -522,7 +522,6 @@ fn nothl_projection_leash_draws_harder_by_one_and_a_half_for_every_unit() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a soul goes out without its body's Moon Shard, where Dota's takes it along and attacks with its 140 speed (live act 524..530 damage; dotaoss 348)"]
 fn nothl_projection_soul_attacks_with_the_speed_of_its_moon_shard() {
     // Dota 7029: the soul carries `modifier_item_moon_shard` and strikes every 1.7 / 3.15 s, six
     // times in the three seconds that begin with a hit. Here it strikes every 1.7 / 1.75 s, four

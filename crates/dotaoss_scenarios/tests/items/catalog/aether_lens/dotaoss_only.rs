@@ -26,7 +26,6 @@ fn told_reach(lens: bool) -> (i32, Option<i32>) {
 }
 
 #[test]
-#[ignore = "pv3 RED: the reach told of an item leaves out the bonuses of its owner: Force Staff reaches 750 on live with an Aether Lens, dotaoss tells 550"]
 fn the_reach_of_an_item_is_told_with_the_lens() {
     assert_eq!(told_reach(false).0, 550);
     assert_eq!(told_reach(true).0, 750);

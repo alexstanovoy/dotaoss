@@ -6,7 +6,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]
-#[ignore = "pv3 RED: Forager's Health told reach leaves out an Aether Lens (live: 250 -> 450; dotaoss: 250 -> 250)"]
 fn foragers_health_reach_includes_an_aether_lens() {
     let (mut s, [lion]) =
         TestServer::arena([Seat::rad(HeroId::LION).item("item_foragers_health")]).build();

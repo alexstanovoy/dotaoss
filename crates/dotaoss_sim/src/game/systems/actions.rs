@@ -634,6 +634,17 @@ impl World {
         )
     }
 
+    /// The reach a unit's own side is told of item `id`, with no target named yet.
+    pub fn told_item_reach(&self, entity: Entity, id: dotaoss_proto::ItemId) -> i32 {
+        let Some(def) = dotaoss_core::item_def(id) else {
+            return 0;
+        };
+        if def.cast_range <= 0 || def.effect.ignores_cast_range_bonus() {
+            return def.cast_range;
+        }
+        self.reach_of(entity, def.cast_range)
+    }
+
     /// The range of a pending cast, bonuses included. Zero for casts that never walk.
     fn pending_cast_range(&self, entity: Entity, pending: PendingCast) -> i32 {
         if let PendingCast::Ability { slot, target } = pending

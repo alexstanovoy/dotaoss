@@ -55,6 +55,17 @@ pub fn item_view(
     clocks: &[(ItemId, u32)],
     now: u32,
 ) -> ItemView {
+    item_view_with_range(stack, mana_rate_bp, clocks, now, None)
+}
+
+/// Like [`item_view`], reporting `range` when the holder's effective reach is known (own side).
+pub fn item_view_with_range(
+    stack: &ItemStack,
+    mana_rate_bp: i32,
+    clocks: &[(ItemId, u32)],
+    now: u32,
+    range: Option<i32>,
+) -> ItemView {
     let def = item_def(stack.id);
     let waits_as = def.and_then(|def| def.wait_key).unwrap_or(stack.id);
     let owed = clocks
@@ -91,7 +102,7 @@ pub fn item_view(
             mana_cost: def.map_or(0, |def| {
                 crate::game::cost_after(def.mana_cost, mana_rate_bp)
             }),
-            range: Some(def.map_or(0, |def| def.cast_range)),
+            range: Some(range.unwrap_or_else(|| def.map_or(0, |def| def.cast_range))),
             recharge_left: Ticks::new(u32::from(stack.recharge_left)),
             selling: stack.for_sale,
             locked: stack.locked,

@@ -8,7 +8,6 @@ use dotaoss_testkit::{Seat, TestServer};
 
 /// Live counts the damage that Soul Stealer has gathered on the item.
 #[test]
-#[ignore = "pv3 RED: a Desolator tells no charges: live reads 2 after a kill, dotaoss none"]
 fn desolator_shows_what_it_has_stolen_as_charges() {
     let (mut s, [lion, foe]) = TestServer::arena([
         Seat::rad(HeroId::LION).item("item_desolator"),

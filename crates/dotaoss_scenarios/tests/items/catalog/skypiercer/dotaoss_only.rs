@@ -7,7 +7,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]
-#[ignore = "pv3 RED: item_view reports bare KV cast range without holder cast-range bonuses such as Aether Lens (live Dota 7029 GetEffectiveCastRange 700; dotaoss 500)"]
 fn skypiercer_reach_includes_an_aether_lens() {
     // Live Dota 7029: bare Skypiercer cast range is 500; carrying Aether Lens (+200) raises
     // `GetEffectiveCastRange` to 700.

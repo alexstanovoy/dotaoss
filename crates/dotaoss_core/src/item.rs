@@ -88,6 +88,10 @@ pub struct Carried {
     /// percent change of it. An item and what is built of it count once, the
     /// best of them ([`lineage`]): Dota's Yasha-based items.
     pub move_speed_pct: i32,
+    /// Fractional movement speed basis points beyond [`Carried::move_speed_pct`] (0..100 for
+    /// positive bonuses), preserving amplified enchantment fractions such as Enchanter's Bauble +
+    /// Nimble (+8.8% -> `move_speed_pct: 8`, `move_speed_bp: 80`).
+    pub move_speed_bp: i32,
     /// Slow resistance, in basis points of [`rules::NOMINAL_BP`]: the share of every slow of the
     /// carrier's pace kept off. Lineages stack as resistances do, each keeping off its share of
     /// what the others let through; an item and what is built of it count once ([`lineage`]):
@@ -306,6 +310,7 @@ pub(crate) const NOTHING: Carried = Carried {
     spell_lifesteal_pct: 0,
     aoe_bonus: 0,
     move_speed_pct: 0,
+    move_speed_bp: 0,
     slow_resist_bp: 0,
     restoration_amp_bp: 0,
     outgoing_heal_amp_bp: 0,
@@ -1419,10 +1424,27 @@ pub enum AllyUse {
 
 pub use dotaoss_data::{DisassembleRule, ItemShareability};
 
+impl Carried {
+    /// Total percentage movement speed bonus in basis points (`move_speed_pct * 100 + move_speed_bp`).
+    pub fn total_move_speed_bp(&self) -> i32 {
+        let bp_per_pct = crate::percent_to_bp(1);
+        self.move_speed_pct * bp_per_pct + self.move_speed_bp
+    }
+
+    fn set_total_move_speed_bp(&mut self, value: i32) {
+        let bp_per_pct = crate::percent_to_bp(1);
+        self.move_speed_pct = value / bp_per_pct;
+        self.move_speed_bp = value % bp_per_pct;
+    }
+}
+
 impl ItemDef {
     /// Whether this stack's current charges are shown and checked before use.
     pub const fn tracks_charges(&self) -> bool {
-        self.charges > 0 || self.cast_charges > 0 || self.death_charge.is_some()
+        self.charges > 0
+            || self.cast_charges > 0
+            || self.death_charge.is_some()
+            || self.carried.kill_stack_cap > 0
     }
 
     /// Whether a stack is gone from its slot with its last charge, rather than wait there to be
@@ -1486,11 +1508,16 @@ impl ItemDef {
 
     /// Whether a Tempest Double's bag gets a copy of it: never for what the script keeps from
     /// the double, nor for what would spill or hand over a real item or upgrade from a copy (a
-    /// drop on death, a permanent upgrade, a reincarnation).
+    /// drop on death, an immediate-upgrade item, a reincarnation). Consumable permanent-upgrade
+    /// items that are `tempest_clonable` (Moon Shard) are carried for their stats while active use
+    /// refuses non-physical copies.
     pub fn copyable_by_double(&self) -> bool {
         self.tempest_clonable
             && !self.drops_on_death
-            && self.permanent.is_none()
+            && !matches!(
+                self.permanent.map(|grant| grant.on),
+                Some(crate::UpgradeOn::Purchase | crate::UpgradeOn::Assemble)
+            )
             && self.reincarnation.is_none()
             && !matches!(
                 self.id,
@@ -2160,6 +2187,7 @@ pub fn amplify_enchantment(c: Carried, mult: i32) -> Carried {
             f
         }
     };
+    let move_speed_total_bp = scale_pos(c.total_move_speed_bp());
     Carried {
         attributes: dotaoss_proto::Attributes {
             strength: scale_fixed(c.attributes.strength),
@@ -2168,7 +2196,8 @@ pub fn amplify_enchantment(c: Carried, mult: i32) -> Carried {
         },
         move_speed: scale_pos(c.move_speed),
         flat_move_speed: scale_pos(c.flat_move_speed),
-        move_speed_pct: scale_pos(c.move_speed_pct),
+        move_speed_pct: move_speed_total_bp / 100,
+        move_speed_bp: move_speed_total_bp % 100,
         damage: scale_pos(c.damage),
         base_damage_pct: scale_pos(c.base_damage_pct),
         attack_speed: scale_pos(c.attack_speed),
@@ -2401,8 +2430,8 @@ const fn add(first: i32, second: i32) -> i32 {
 /// Every carried stat whose sources do not all stack, and how its sources combine.
 pub(crate) const STACKING_STATS: [StackingStat; 19] = [
     StackingStat {
-        get: |carried| carried.move_speed_pct,
-        set: |carried, value| carried.move_speed_pct = value,
+        get: Carried::total_move_speed_bp,
+        set: Carried::set_total_move_speed_bp,
         stack: add,
         groups: &[],
         by: By::Lineage,
@@ -2624,8 +2653,19 @@ impl UseSpec {
     }
 
     /// Whether this use's cast range is fixed (not lengthened by cast range bonuses such as Aether Lens).
+    /// Observer/Sentry Wards and Ward Dispenser have fixed placement range; Roshan's Banner takes
+    /// cast range bonuses.
     pub const fn ignores_cast_range_bonus(self) -> bool {
-        matches!(self, Self::Ward { .. } | Self::Dispense)
+        match self {
+            Self::Dispense => true,
+            Self::Ward {
+                units: [first, ..], ..
+            } => matches!(
+                first.kind(),
+                dotaoss_proto::UnitKind::Ward | dotaoss_proto::UnitKind::WardSentry
+            ),
+            _ => false,
+        }
     }
 
     /// Map exclusions are independent of range, terrain and current inventory.

@@ -6,7 +6,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]
-#[ignore = "pv3 RED: the reach told of Dagon leaves out the cast range it lends itself: live Dota 7029 tells 700, 730, 760, 790, 820 by tier, dotaoss 640 at each"]
 fn the_reach_told_of_dagon_holds_its_own_cast_range_bonus() {
     // KV: `AbilityCastRange` 640 and `cast_range_bonus` 60 90 120 150 180, which it lends itself.
     let mut told = Vec::new();

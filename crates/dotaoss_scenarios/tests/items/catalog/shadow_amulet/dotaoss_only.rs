@@ -16,7 +16,6 @@ fn shadow_amulet_fade_has_a_stat_row_for_its_slow() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Shadow Amulet ItemView.range omits Aether Lens +200 (live: 800; dotaoss: 600)"]
 fn shadow_amulet_told_reach_includes_aether_lens() {
     // Live Dota 7029 (`GetEffectiveCastRange`): Shadow Amulet is 600 bare and 800 with Aether Lens.
     let (mut s, [lion, _]) = TestServer::arena([

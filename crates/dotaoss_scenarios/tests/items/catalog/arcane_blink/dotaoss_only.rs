@@ -8,7 +8,6 @@ use dotaoss_testkit::{DurationExt, Seat, TestServer};
 /// Live Dota 7.42a (`build 7029`): `GetEffectiveCastRange` for `item_arcane_blink` grows from
 /// 1400 to 1600 with an Aether Lens (`+200` cast range).
 #[test]
-#[ignore = "pv3 RED: item_view omits holder cast range bonus on Arcane Blink: live 7029 1400 -> 1600 with Aether Lens, dotaoss 1400"]
 fn arcane_blink_reach_includes_an_aether_lens() {
     let (mut s, [lion]) =
         TestServer::arena([Seat::rad(HeroId::LION).item("item_arcane_blink")]).build();

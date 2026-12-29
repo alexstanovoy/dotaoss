@@ -28,7 +28,6 @@ fn glimmer_cape_shows_no_count_beside_its_barrier() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Glimmer Cape's told item reach omits cast range bonuses: live 800 with an Aether Lens, dotaoss 600"]
 fn glimmer_cape_reach_includes_an_aether_lens() {
     // Live Dota 7029 `GetEffectiveCastRange`: 600 base, 800 with Aether Lens.
     let (mut s, [lion]) = TestServer::arena([Seat::rad(HeroId::LION).item("item_glimmer_cape")])

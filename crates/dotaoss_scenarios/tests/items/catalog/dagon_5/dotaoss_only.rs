@@ -21,7 +21,6 @@ fn told_reach(item: &str) -> i32 {
 }
 
 #[test]
-#[ignore = "pv3 RED: the told reach of an item leaves out the cast range its owner's items add (live: 760 and 820; dotaoss: 640 and 640)"]
 fn dagon_told_reach_includes_its_own_cast_range() {
     // Stock data: AbilityCastRange 640, and cast_range_bonus 120 of a Dagon 3 and 180 of a Dagon 5
     // to whoever carries it. Live they reach 760 and 820. dotaoss casts them that far and tells

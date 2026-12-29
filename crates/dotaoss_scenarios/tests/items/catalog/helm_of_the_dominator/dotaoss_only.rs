@@ -8,7 +8,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, item};
 
 #[test]
-#[ignore = "pv3 RED: Helm of the Dominator told reach omits Aether Lens cast range bonus (live 7029: 900; dotaoss: 700)"]
 fn helm_of_the_dominator_reach_includes_an_aether_lens() {
     let (mut s, [mars]) =
         TestServer::arena([Seat::rad(HeroId::MARS).item("item_helm_of_the_dominator")]).build();

@@ -6,7 +6,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]
-#[ignore = "pv3 RED: Bloodslinger's told reach leaves out an Aether Lens (live: 1200 -> 1400; dotaoss: 1200 -> 1200)"]
 fn bloodslinger_reach_includes_an_aether_lens() {
     let (mut s, [lion]) =
         TestServer::arena([Seat::rad(HeroId::LION).item("item_bloodslinger")]).build();

@@ -89,7 +89,6 @@ fn caduceus_shows_the_wait_before_its_next_heal_of_an_ally() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Caduceus ItemView.range omits Aether Lens +200 (live: 750; dotaoss: 550)"]
 fn caduceus_told_reach_includes_aether_lens() {
     // Live Dota 7029 (`GetEffectiveCastRange`): Caduceus bare cast range is 550 (ally) / 850 (enemy),
     // and with Aether Lens (+200) becomes 750 / 1050.

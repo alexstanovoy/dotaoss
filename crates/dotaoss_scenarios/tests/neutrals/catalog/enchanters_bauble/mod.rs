@@ -104,8 +104,6 @@ fn enchanters_bauble_manta_illusion_inherits_amplified_enchantment_stats() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Enchanter's Bauble integer-truncates Nimble +8% MS * 1.10 to 8% instead of \
-            8.8%: Lion MS live 315.52, Rust 313.20"]
 fn enchanters_bauble_nimble_keeps_fractional_move_speed_percent() {
     // Live Dota 7029: Tier 3 Enchanter's Bauble (+10%) with Tier 3 Nimble (+8% MS -> +8.8% MS)
     // raises Lion's 290 base MS to 290 * 1.088 = 315.52 MS (not integer-truncated 8% -> 313.2 MS).

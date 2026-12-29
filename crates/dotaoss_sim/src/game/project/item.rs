@@ -66,7 +66,7 @@ impl World {
             pos: at.pos,
             item: stack.id,
             charges: def
-                .filter(|def| def.charges > 0 || def.cast_charges > 0 || def.death_charge.is_some())
+                .filter(|def| def.tracks_charges())
                 .map(|_| stack.active_charges()),
             seen_by: self.seen_by_sides(viewer, entity, false),
         })
@@ -88,7 +88,11 @@ impl World {
             .unwrap_or(Fixed::ZERO)
     }
 
-    pub fn project_neutral(&self, entity: Entity) -> Option<dotaoss_proto::NeutralEquipmentView> {
+    pub fn project_neutral(
+        &self,
+        entity: Entity,
+        own_side: bool,
+    ) -> Option<dotaoss_proto::NeutralEquipmentView> {
         let slot = self.inventory.get(entity)?.neutral?;
         let artifact = slot.artifact_id();
         let def = artifact.and_then(dotaoss_core::item_def);
@@ -109,7 +113,13 @@ impl World {
             own: Some(OwnNeutralView {
                 cooldown,
                 mana_cost: artifact.map_or(0, |id| self.item_mana_cost(entity, id)),
-                range: artifact.map(|_| def.map_or(0, |d| d.cast_range)),
+                range: artifact.map(|id| {
+                    if own_side {
+                        self.told_item_reach(entity, id)
+                    } else {
+                        def.map_or(0, |d| d.cast_range)
+                    }
+                }),
                 on,
                 crafted_tier: (slot.tier > 0).then_some(slot.tier),
             }),
@@ -173,7 +183,7 @@ impl World {
                 .get(entity)
                 .map_or(0, crate::game::AbilityBook::layout_epoch),
         );
-        view.neutral = self.project_neutral(entity);
+        view.neutral = self.project_neutral(entity, own_side);
         view.items.clear();
         if let Some(bag) = self.inventory.get(entity) {
             refill_items(&mut view.items, bag, mana_rate, clocks, self.tick);
@@ -188,11 +198,14 @@ impl World {
                 self.price_sales(bag, &mut view.items);
                 for item in view.items.iter_mut().flatten() {
                     item.aim = self.item_aim(entity, item.id);
+                    item.set_range(Some(self.told_item_reach(entity, item.id)));
                 }
             }
             view.town_portal = bag.town_portal.flatten().map(|stack| {
                 if own_side {
-                    self.priced_item_view(&stack, mana_rate, clocks)
+                    let mut view = self.priced_item_view(&stack, mana_rate, clocks);
+                    view.set_range(Some(self.told_item_reach(entity, view.id)));
+                    view
                 } else {
                     item_view(&stack, mana_rate, clocks, self.tick)
                 }

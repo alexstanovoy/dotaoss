@@ -5,7 +5,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]
-#[ignore = "pv3 RED: Dagon 4 GetCastRange includes its own +150 cast range bonus on live 7029 (790); dotaoss ItemView.range reports bare KV range (640)"]
 fn dagon_4_told_reach_includes_its_own_cast_range_bonus() {
     // Live Dota 7029 (`GetEffectiveCastRange`): Dagon 4 (base 640 + its own +150 cast_range_bonus)
     // reports reach 790 while carried alone.

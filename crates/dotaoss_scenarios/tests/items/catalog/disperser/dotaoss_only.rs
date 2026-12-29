@@ -7,7 +7,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, effect};
 
 #[test]
-#[ignore = "pv3 RED: the holder's cast range bonus is missing from the told reach: live 800 with an Aether Lens, dotaoss 600"]
 fn disperser_reach_includes_an_aether_lens() {
     let (mut s, [lion]) =
         TestServer::arena([Seat::rad(HeroId::LION).item("item_disperser")]).build();

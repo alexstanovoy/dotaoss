@@ -5,7 +5,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{Seat, TestServer};
 
 #[test]
-#[ignore = "pv3 RED: an item's told reach leaves out what the owner's other items add, where Dota's counts it (live act 1000; dotaoss 800)"]
 fn scythe_of_vyse_tells_its_reach_with_aether_lens() {
     // Dota 7029: `GetEffectiveCastRange` 800, and 1000 with the 200 of an Aether Lens, from where
     // a target 950 units away is hexed in both games.

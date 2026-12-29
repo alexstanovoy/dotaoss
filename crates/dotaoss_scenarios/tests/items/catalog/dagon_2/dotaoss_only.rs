@@ -7,7 +7,6 @@ use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 /// The nuke reaches 640 and the item adds 90 to every cast of its owner, its own as well.
 #[test]
-#[ignore = "pv3 RED: the reach told of Dagon 2 leaves out the 90 it adds itself: live reaches 730, dotaoss tells 640"]
 fn dagon_2_tells_its_reach_with_its_own_bonus() {
     let (mut s, [sven, _]) = TestServer::arena([
         Seat::rad(HeroId::SVEN)

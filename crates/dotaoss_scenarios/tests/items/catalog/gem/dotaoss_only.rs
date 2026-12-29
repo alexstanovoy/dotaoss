@@ -6,7 +6,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]
-#[ignore = "pv3 RED: the holder's cast range bonus is missing from Gem of True Sight's told reach: live 500 with an Aether Lens, dotaoss 300"]
 fn gem_scan_reach_includes_an_aether_lens() {
     let (mut s, [lion]) = TestServer::arena([Seat::rad(HeroId::LION).item("item_gem")]).build();
     let reach = |s: &TestServer| s.view(lion).item("item_gem").range().unwrap();

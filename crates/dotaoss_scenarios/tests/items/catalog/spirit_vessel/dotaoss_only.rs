@@ -7,7 +7,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, effect};
 
 #[test]
-#[ignore = "pv3 RED: the holder's cast range bonus is missing from the told reach: live 950 with an Aether Lens, dotaoss 750"]
 fn spirit_vessel_reach_includes_an_aether_lens() {
     let (mut s, [lion]) =
         TestServer::arena([Seat::rad(HeroId::LION).item("item_spirit_vessel")]).build();

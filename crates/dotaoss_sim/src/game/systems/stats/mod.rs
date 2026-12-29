@@ -1255,7 +1255,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
     fn apply_modifier_combat_stats(&mut self) {
         let wearer = self.intermediate.wearer;
         if let Some(carried) = &self.carried {
-            self.sums.pace.change(carried.move_speed_pct);
+            self.sums.pace.change_bp(carried.total_move_speed_bp());
         }
         add_modifiers(
             &mut self.now,

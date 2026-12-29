@@ -6,8 +6,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, ability};
 
 #[test]
-#[ignore = "pv3 RED: Starforge's told reach leaves out Aether Lens: live Dota 7029 reads 800 \
-            (600 + 200), dotaoss reads 600"]
 fn starforge_reach_includes_an_aether_lens() {
     let (mut s, [lion]) =
         TestServer::arena([Seat::rad(HeroId::LION).item("item_starforge")]).build();
