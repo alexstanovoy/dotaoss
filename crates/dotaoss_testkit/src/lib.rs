@@ -19,6 +19,8 @@ mod interval;
 mod neutral;
 mod observe;
 mod replay;
+#[cfg(feature = "parity")]
+mod replay_dump;
 mod server;
 mod shop;
 mod view;
@@ -51,6 +53,8 @@ pub use observe::{
     ObservedItem,
 };
 pub use replay::without_handles;
+#[cfg(feature = "parity")]
+pub use replay_dump::{DUMP_REPLAY_DIR_ENV, dump_replay_dir};
 pub use server::{CooldownTarget, IntoCooldownTarget, TestServer};
 pub use view::{
     AttackLaunchQuery, CastQuery, CausalEvent, DamageQuery, DeathQuery, DeliveredEvent,

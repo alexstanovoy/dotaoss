@@ -230,6 +230,8 @@ pub struct TestServer {
     pub(crate) match_over: Option<(Team, MatchStats)>,
     pub(crate) history: Vec<Vec<WorldView>>,
     pub(crate) recorded_tape: Vec<ReplayRecord>,
+    #[cfg(feature = "parity")]
+    pub(crate) replay_dumper: Option<crate::replay_dump::ReplayDumper>,
     pub(crate) recorder: Option<Rc<RefCell<ScenarioRecorder>>>,
     pub(crate) suppress_depth: Rc<Cell<u32>>,
     /// Whether each seat's player has Dota's "Teleports Require Hold/Stop to Cancel" on.
@@ -245,10 +247,20 @@ impl Drop for TestServer {
         if let Some(first) = failures.first()
             && !std::thread::panicking()
         {
+            #[cfg(feature = "parity")]
+            {
+                self.replay_dumper = None;
+            }
             panic!(
                 "dotaoss_testkit: {} soft assertion failures, the first at {first}",
                 failures.len()
             );
+        }
+        #[cfg(feature = "parity")]
+        if !std::thread::panicking()
+            && let Err(err) = self.dump_replay()
+        {
+            panic!("dotaoss_testkit: failed to dump .drp replay: {err}");
         }
     }
 }
@@ -295,8 +307,17 @@ impl TestServer {
         delays: &[OrderDelay],
         recorded: bool,
         with_spectator: bool,
+        #[cfg(feature = "parity")] dump_replay_dir: Option<std::path::PathBuf>,
     ) -> (Self, Vec<SeatHandle>) {
-        let (local, opening) = match (ability_draft, recorded || with_spectator) {
+        #[cfg(feature = "parity")]
+        let effective_dump_dir = dump_replay_dir
+            .or_else(|| crate::replay_dump::dump_replay_dir().map(std::path::Path::to_path_buf));
+        #[cfg(feature = "parity")]
+        let record_tape = recorded || with_spectator || effective_dump_dir.is_some();
+        #[cfg(not(feature = "parity"))]
+        let record_tape = recorded || with_spectator;
+
+        let (local, opening) = match (ability_draft, record_tape) {
             (Some(kits), true) => {
                 LocalMatch::new_ability_draft_recorded_with(kit_calls, cfg, kits, delays)
             }
@@ -345,6 +366,11 @@ impl TestServer {
         let n = seats.len();
         let geometry =
             dotaoss_core::match_info::MatchGeometry::new(&info).expect("valid match info geometry");
+        #[cfg(feature = "parity")]
+        let replay_dumper = effective_dump_dir.map(|dir| {
+            crate::replay_dump::ReplayDumper::new(dir, &match_start)
+                .expect("dotaoss_testkit: failed to initialize replay dumper")
+        });
         let mut server = Self {
             local,
             info: *info,
@@ -362,6 +388,8 @@ impl TestServer {
             match_over: None,
             history: vec![Vec::new(); n],
             recorded_tape: Vec::new(),
+            #[cfg(feature = "parity")]
+            replay_dumper,
             recorder: None,
             suppress_depth: Rc::new(Cell::new(0)),
             teleport_requires_halt: vec![true; n],
@@ -2742,19 +2770,7 @@ impl TestServer {
                 self.sessions[seat].ingest(msg, &format!("ClientSession[{seat}]"));
             }
         }
-        if record_history || self.spectator.is_some() {
-            let records = self.local.take_records();
-            if let Some(spec) = &mut self.spectator {
-                for r in &records {
-                    if let ReplayRecord::Msg(msg) = r {
-                        spec.ingest(msg.clone(), "spectator");
-                    }
-                }
-            }
-            if record_history {
-                self.recorded_tape.extend(records);
-            }
-        }
+        self.drain_local_records();
         let n = self.seats.len();
         for viewer in 0..n {
             let view = self.raw_view(viewer);
@@ -2772,6 +2788,37 @@ impl TestServer {
             }
         }
         rejected
+    }
+
+    pub(crate) fn drain_local_records(&mut self) {
+        #[cfg(feature = "parity")]
+        let dumping = self.replay_dumper.is_some();
+        #[cfg(not(feature = "parity"))]
+        let dumping = false;
+
+        if !self.recorded && !dumping && self.spectator.is_none() {
+            return;
+        }
+        let records = self.local.take_records();
+        if records.is_empty() {
+            return;
+        }
+        if let Some(spec) = &mut self.spectator {
+            for r in &records {
+                if let ReplayRecord::Msg(msg) = r {
+                    spec.ingest(msg.clone(), "spectator");
+                }
+            }
+        }
+        #[cfg(feature = "parity")]
+        if let Some(dumper) = &mut self.replay_dumper {
+            for r in &records {
+                dumper.record(r);
+            }
+        }
+        if self.recorded {
+            self.recorded_tape.extend(records);
+        }
     }
 
     #[must_use]

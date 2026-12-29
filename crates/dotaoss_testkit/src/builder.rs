@@ -1,5 +1,7 @@
 //! Declarative scenario, seat, and match-configuration builders for [`TestServer`].
 
+#[cfg(feature = "parity")]
+use std::path::PathBuf;
 use std::time::Duration;
 
 use dotaoss_core::{Catalogue, DOTA_ID, rules_for, rules_for_rate};
@@ -452,6 +454,8 @@ pub struct ScenarioBuilder {
     immortal_structures: bool,
     recorded: bool,
     spectator: bool,
+    #[cfg(feature = "parity")]
+    dump_replay_dir: Option<PathBuf>,
     clear_fountain_linger: bool,
     seat_delays: Vec<(usize, SeatDelay)>,
     spawn_modifiers: Vec<SpawnModifier>,
@@ -523,6 +527,8 @@ impl ScenarioBuilder {
             immortal_structures: true,
             recorded: false,
             spectator: false,
+            #[cfg(feature = "parity")]
+            dump_replay_dir: None,
             clear_fountain_linger: true,
             seat_delays: Vec::new(),
             spawn_modifiers: Vec::new(),
@@ -586,6 +592,16 @@ impl ScenarioBuilder {
             no_auto_attack => no_auto_attack_all = true,
         ],
     );
+
+    /// Overrides [`crate::DUMP_REPLAY_DIR_ENV`] for this scenario, writing its deterministic
+    /// spectator `.drp` replay into `dir` on normal [`TestServer`] drop (or explicit
+    /// [`TestServer::dump_replay`]).
+    #[cfg(feature = "parity")]
+    #[must_use]
+    pub fn dump_replay_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.dump_replay_dir = Some(dir.into());
+        self
+    }
 
     #[must_use]
     pub fn rule(mut self, edit: impl FnOnce(&mut MatchRules) + 'static) -> Self {
@@ -749,6 +765,8 @@ impl ScenarioBuilder {
             &delays,
             self.recorded,
             self.spectator,
+            #[cfg(feature = "parity")]
+            self.dump_replay_dir,
         );
         for (i, spec) in seats.iter().enumerate() {
             if spec.is_no_auto_attack() || self.passive_all || self.no_auto_attack_all {
@@ -986,6 +1004,13 @@ impl<const N: usize> SeatedBuilder<N> {
         no_auto_attack(),
     );
 
+    #[cfg(feature = "parity")]
+    #[must_use]
+    pub fn dump_replay_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.builder = self.builder.dump_replay_dir(dir);
+        self
+    }
+
     #[must_use]
     pub fn rule(mut self, edit: impl FnOnce(&mut MatchRules) + 'static) -> Self {
         self.builder = self.builder.rule(edit);
@@ -1014,6 +1039,13 @@ pub struct DynSeatedBuilder {
 }
 
 impl DynSeatedBuilder {
+    #[cfg(feature = "parity")]
+    #[must_use]
+    pub fn dump_replay_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.builder = self.builder.dump_replay_dir(dir);
+        self
+    }
+
     #[must_use]
     pub fn expect_dota_bug(mut self, id: impl Into<String>, reason: impl Into<String>) -> Self {
         self.builder = self.builder.expect_dota_bug(id, reason);

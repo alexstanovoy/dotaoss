@@ -6,6 +6,8 @@ use std::fmt::Debug;
 #[cfg(feature = "parity")]
 use std::io::Read as _;
 #[cfg(feature = "parity")]
+use std::path::PathBuf;
+#[cfg(feature = "parity")]
 use std::time::Duration;
 
 #[cfg(feature = "parity")]
@@ -117,7 +119,7 @@ impl TestServer {
     #[track_caller]
     pub fn replay_bytes(&mut self) -> Vec<u8> {
         self.require_recorded("replay export");
-        self.recorded_tape.extend(self.local.take_records());
+        self.drain_local_records();
         let mut writer = ReplayWriter::buffered(None, false).expect("open buffered replay");
         writer.record(&ReplayRecord::Msg(self.match_start.clone()));
         for record in &self.recorded_tape {
@@ -126,6 +128,23 @@ impl TestServer {
         let (stats, buffers) = writer.finish_buffered();
         assert!(!stats.truncated, "dotaoss_testkit: replay buffer truncated");
         buffers.expect("buffered replay bytes").replay
+    }
+
+    /// Explicitly finalizes and atomically writes the configured replay dump (from
+    /// [`crate::DUMP_REPLAY_DIR_ENV`] or [`crate::ScenarioBuilder::dump_replay_dir`]) to disk,
+    /// returning the written `.drp` path.
+    ///
+    /// Returns `Ok(None)` when replay dumping is not enabled for this server or has already been
+    /// dumped. Consuming the pending dumper here prevents a duplicate dump on [`Drop`].
+    pub fn dump_replay(&mut self) -> std::io::Result<Option<PathBuf>> {
+        if self.replay_dumper.is_none() {
+            return Ok(None);
+        }
+        self.drain_local_records();
+        let Some(dumper) = self.replay_dumper.take() else {
+            return Ok(None);
+        };
+        dumper.finish_and_write().map(Some)
     }
 
     /// Round-trips [`Self::replay_bytes`] through [`UnpackedReplay`] + [`FrameReader`] and returns
@@ -179,7 +198,7 @@ impl TestServer {
         teams: &[Team],
     ) -> Vec<(Team, BTreeMap<Tick, WorldView>)> {
         self.require_recorded("replay parity");
-        self.recorded_tape.extend(self.local.take_records());
+        self.drain_local_records();
         let start_rec = ReplayRecord::Msg(self.match_start.clone());
         let mut projectors: Vec<(Team, SideProjector, BTreeMap<Tick, WorldView>)> = teams
             .iter()
