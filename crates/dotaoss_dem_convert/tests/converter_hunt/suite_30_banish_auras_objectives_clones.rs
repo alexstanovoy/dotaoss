@@ -244,7 +244,6 @@ fn linear_fade_item_slow_preserves_fractional_percentage_until_expiry() {
 /// (`modifier_nevermore_presence`) on nearby enemies even while the lingering aura modifier
 /// stays present.
 #[test]
-#[ignore = "pv3 RED: derived_stats never checks whether a breakable aura modifier's source hero is Broken, keeping Shadow Fiend Presence armor reduction active while SF is Broken"]
 fn broken_aura_source_suppresses_breakable_hero_auras_on_other_units() {
     let run = |with_presence: bool, sf_broken: bool| -> Fixed {
         let mut demo = SyntheticDemo::new(HERO_AXE, HERO_SHADOW_FIEND);

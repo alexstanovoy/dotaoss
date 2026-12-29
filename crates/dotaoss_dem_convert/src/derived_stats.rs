@@ -474,6 +474,17 @@ struct ActiveStats {
     enemy_as_slow: Fixed,
     /// Total enemy-inflicted percentage attack-speed reduction (e.g. Eye of Skadi) for slow-resisting units.
     enemy_as_pct_slow: i32,
+    /// Strongest on-attack item armor cut (Desolator, Blight Stone, Orb of Corrosion, etc.).
+    laid_blight_armor: Fixed,
+    /// Strongest on-attack item movement slow in basis points (Eye of Skadi, Orb of Corrosion, etc.).
+    laid_move_slow_bp: i32,
+    /// Strongest on-attack item percentage attack slow (Eye of Skadi).
+    laid_attack_slow_pct: i32,
+    laid_attack_slow_is_enemy: bool,
+    /// Strongest simultaneous Razor Plasma Field slow percentage across expanding/contracting rings.
+    plasma_field_slow_pct: i32,
+    /// Highest active `(priority, item_id, modifier_index)` per item `buff_family`.
+    buff_families: Vec<(EffectId, (i32, u16, u8))>,
     beastmaster_speed: bool,
     cloak_speed: bool,
     slow_resist: i32,
@@ -1169,6 +1180,7 @@ pub(crate) fn compute_derived_stats_with(
         learned: &learned,
         ability_rank: &ability_rank,
     };
+    active.record_buff_families(modifiers, &context);
     for modifier in modifiers {
         let counts = match modifier.mark() {
             // It outlives the Vendetta it quickens.
@@ -1247,6 +1259,7 @@ pub(crate) fn compute_derived_stats_with(
             }
         }
     }
+    active.finish_laid();
     if !worn.has(Mark::UnstableCurrent)
         && !mod_flags.passives_disabled
         && ability_rank(AbilityId::UNSTABLE_CURRENT) > 0

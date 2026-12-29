@@ -423,7 +423,6 @@ fn pangolier_rolling_thunder_grants_80_pct_magic_resistance() {
 /// (`effective_blight_armor_cut` takes `max = 6`), whereas `scripted_modifiers.rs` subtracts every
 /// `CataloguedModifier::Hit` armor reduction additively (`-8`).
 #[test]
-#[ignore = "pv3 RED: Blight Stone and Desolator armor debuffs stack additively instead of taking max"]
 fn blight_stone_and_desolator_armor_debuffs_do_not_stack() {
     let armor_under = |with_blight: bool| -> Fixed {
         let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
@@ -462,7 +461,6 @@ fn blight_stone_and_desolator_armor_debuffs_do_not_stack() {
 /// `-12%/-16%/-20%` MR per mine) stack independently in Dota 2, whereas `scripted_modifiers.rs`
 /// deduplicates `PROXIMITY_MINE_BURN` via `alone = true` and drops the 2nd+ mine's MR reduction.
 #[test]
-#[ignore = "pv3 RED: multiple Techies Proximity Mine burn debuffs fail to stack magic resist reduction"]
 fn multiple_techies_proximity_mine_burn_debuffs_stack_magic_resist_reduction() {
     let enemy_mr = |mine_count: i32| -> Fixed {
         let mut demo = SyntheticDemo::new(HERO_TECHIES, HERO_ANTIMAGE);

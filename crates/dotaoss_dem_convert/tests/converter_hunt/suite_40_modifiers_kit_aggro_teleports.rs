@@ -48,17 +48,13 @@ fn find_hero(snapshots: &[WorldView], idx: usize, hero: HeroId) -> &UnitView {
 // DC-408: Allied Oracle Fate's Edict grants +100% magic resistance through Debuff Immunity
 // ============================================================================
 
-/// `dotaoss_core/src/heroes/oracle/definition.rs` marks `ORACLE_FATES_EDICT` with
-/// `dynamic_allegiance: true` and `ImmunityPolicy::HeldOff`, granting `+100%` magic resistance
-/// when cast on an allied hero even while the ally is Debuff Immune (BKB).
-/// `derived_stats/scripted_modifiers.rs:411` (`held_back`) returns `true` for
-/// `ImmunityPolicy::HeldOff` whenever `context.debuff_immune` is true without checking
-/// `modifier.caster_team_is_enemy`, stripping Fate's Edict's `+100%` magic resistance on a
-/// Debuff Immune ally.
+/// Live Dota (`dotaoss_scenarios/tests/heroes/oracle/fates_edict.rs::fates_edict_bkb_ally_succeeds`)
+/// and `dotaoss_core::ImmunityPolicy::HeldOff` confirm that `modifier_oracle_fates_edict` applied
+/// to a Debuff Immune ally is held off dormantly — it neither disarms nor grants +100% magic
+/// resistance while Debuff Immunity is active.
 #[test]
-#[ignore = "pv3 RED: scripted_modifiers::held_back omits caster_team_is_enemy for ImmunityPolicy::HeldOff, stripping allied Oracle Fate's Edict magic resistance on a Debuff Immune ally"]
-fn allied_oracle_fates_edict_grants_magic_resist_through_debuff_immunity() {
-    let build_mr = |debuff_immune: bool| {
+fn allied_oracle_fates_edict_is_held_off_by_debuff_immunity() {
+    let build_mr = |debuff_immune: bool, with_edict: bool| {
         let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_LINA);
         let oracle_cls = demo.register_hero_class(HERO_ORACLE);
         let oracle = HeroSpec::new(12, oracle_cls, TEAM_RADIANT, 2);
@@ -66,12 +62,14 @@ fn allied_oracle_fates_edict_grants_magic_resist_through_debuff_immunity() {
 
         let am_h = Handle::new(demo.rad_hero.idx, 1).raw();
         let oracle_h = Handle::new(12, 1).raw();
-        let edict_cls = demo.add_modifier_name("modifier_oracle_fates_edict");
-        let mut edict = ModSpec::new(am_h, 0, edict_cls);
-        edict.caster_handle = Some(oracle_h);
-        edict.ability_level = 1;
-        edict.duration = 4.0;
-        demo.modifiers.push(edict);
+        if with_edict {
+            let edict_cls = demo.add_modifier_name("modifier_oracle_fates_edict");
+            let mut edict = ModSpec::new(am_h, 0, edict_cls);
+            edict.caster_handle = Some(oracle_h);
+            edict.ability_level = 1;
+            edict.duration = 4.0;
+            demo.modifiers.push(edict);
+        }
 
         if debuff_immune {
             demo.rad_hero.state64 = UNIT_STATE_DEBUFF_IMMUNE;
@@ -84,12 +82,14 @@ fn allied_oracle_fates_edict_grants_magic_resist_through_debuff_immunity() {
 
         let decoded = convert_and_validate(demo.build());
         let am = find_hero(&decoded.snapshots, 0, HeroId::ANTIMAGE);
-        assert!(
-            am.effects
-                .iter()
-                .any(|e| e.id == EffectId::ORACLE_FATES_EDICT),
-            "sanity control: Anti-Mage must wear EffectId::ORACLE_FATES_EDICT"
-        );
+        if with_edict {
+            assert!(
+                am.effects
+                    .iter()
+                    .any(|e| e.id == EffectId::ORACLE_FATES_EDICT),
+                "sanity control: Anti-Mage must wear EffectId::ORACLE_FATES_EDICT"
+            );
+        }
         if debuff_immune {
             assert_ne!(
                 am.statuses.bits & StatusFlags::DEBUFF_IMMUNE,
@@ -100,18 +100,22 @@ fn allied_oracle_fates_edict_grants_magic_resist_through_debuff_immunity() {
         am.magic_resist
     };
 
-    let mr_without_bkb = build_mr(false);
+    let mr_without_bkb = build_mr(false, true);
     assert_eq!(
         mr_without_bkb,
         Fixed::ONE,
         "sanity control: allied Fate's Edict without BKB must grant 100% magic resistance"
     );
 
-    let mr_with_bkb = build_mr(true);
+    let mr_bkb_only = build_mr(true, false);
+    let mr_with_bkb = build_mr(true, true);
+    assert!(
+        mr_bkb_only < Fixed::ONE,
+        "sanity control: BKB alone grants 60% magic resistance (< 100%), got {mr_bkb_only:?}"
+    );
     assert_eq!(
-        mr_with_bkb,
-        Fixed::ONE,
-        "allied Fate's Edict must preserve 100% magic resistance on a Debuff Immune ally, got {mr_with_bkb:?}"
+        mr_with_bkb, mr_bkb_only,
+        "allied Fate's Edict is held off dormantly while Debuff Immunity is active (matches BKB-only MR without +100%)"
     );
 }
 

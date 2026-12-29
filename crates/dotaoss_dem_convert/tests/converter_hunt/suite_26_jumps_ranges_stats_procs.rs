@@ -571,7 +571,6 @@ fn instant_relocation_spells_emit_typed_position_discontinuity_with_inflictor() 
 }
 
 #[test]
-#[ignore = "pv3 RED: scripted_modifiers arm modifier_slark_shadow_dance_passive_regen omits !context.broken, keeping Barracuda passive move speed active while Slark is Broken"]
 fn slark_shadow_dance_passive_regen_suppressed_under_break() {
     let run = |broken: bool| -> (Fixed, u32) {
         let mut demo = SyntheticDemo::new(HERO_SLARK, HERO_AXE);

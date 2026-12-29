@@ -21,7 +21,6 @@ use dotaoss_proto::{EffectId, Fixed, SlotId, StatusFlags, Team, UnitKind};
 /// `stat.armor`, whereas `ActiveStats::add_stat` adds both `stat.delta` and `stat.armor`,
 /// subtracting `(stacks + 1)` strikes of armor reduction instead of `stacks`.
 #[test]
-#[ignore = "pv3 RED: ActiveStats::add_stat double-counts Invoker Melting Strike delta.armor_tenths and stat.armor"]
 fn invoker_melting_strike_does_not_double_count_armor_reduction() {
     let run = |stacks: i32| -> Fixed {
         let mut demo = SyntheticDemo::new(HERO_INVOKER, HERO_ANTIMAGE);
@@ -263,7 +262,6 @@ fn winters_curse_taunt_held_off_by_debuff_immunity_in_effective_controls() {
 /// applies `PUGNA_DECREPIFY` directly via `add_delta` (`self.magic_resist`) instead of routing it
 /// through `self.ethereal_pct`, multiplicatively stacking Decrepify (-40%) with Ethereal Blade (-30%).
 #[test]
-#[ignore = "pv3 RED: PUGNA_DECREPIFY applies magic_resist_pct via add_delta and stacks with Ethereal Blade instead of maxing via ethereal_pct"]
 fn pugna_decrepify_and_ethereal_blade_magic_resist_do_not_stack() {
     let run = |with_eblade: bool| -> Fixed {
         let mut demo = SyntheticDemo::new(HERO_PUGNA, HERO_ANTIMAGE);

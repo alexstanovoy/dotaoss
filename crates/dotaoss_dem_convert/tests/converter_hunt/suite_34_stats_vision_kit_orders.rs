@@ -124,7 +124,6 @@ fn riki_cloak_and_dagger_keeps_bonus_move_speed_when_revealed_by_truesight() {
 // ============================================================================
 
 #[test]
-#[ignore = "pv3 RED: scripted_modifiers hand-listed enemy slows (hunters_mark, plasma_field_slow, noxious_plague_secondary) omit !context.debuff_immune"]
 fn hand_listed_non_piercing_enemy_slows_suppressed_by_debuff_immunity() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_HOODWINK);
     demo.rad_hero.move_speed = 300;

@@ -60,6 +60,9 @@ pub(crate) struct StatModifier<'a> {
     pub laid_by_summon: bool,
     pub tether_caster: Option<dotaoss_proto::EntityId>,
     pub self_cast: bool,
+    pub aura: bool,
+    /// Whether the aura/caster entity currently has `PASSIVES_DISABLED` (Break).
+    pub caster_broken: bool,
     pub caster_ability_rank: Option<u8>,
     pub caster_team_is_enemy: bool,
     pub brew_stance: Option<i32>,
@@ -89,7 +92,6 @@ const HAND_LISTED: &[&str] = &[
     "modifier_naga_siren_eelskin",
     "modifier_death_prophet_spirit_siphon",
     "modifier_death_prophet_spirit_siphon_slow",
-    "modifier_queenofpain_shadow_strike_buff",
     "modifier_invisible",
     "modifier_chen_zealot_creep",
     "modifier_bloodseeker_thirst",
@@ -357,6 +359,8 @@ fn effect_named(name: &str, by_itself: bool, by_foe: bool) -> Option<EffectId> {
     let name = match name {
         // Dota burns the enemies Scorched Earth reaches with the modifier that hastens Doom.
         "modifier_doom_bringer_scorched_earth_effect" if !by_itself => return None,
+        // Viper's Scepter Nethertoxin aura stays on Viper to ramp Corrosive Skin without slowing him.
+        "modifier_viper_nethertoxin" if by_itself => return None,
         "modifier_spectre_spectral_dagger_in_path" if by_itself => {
             "modifier_spectre_spectral_dagger_haste"
         }
@@ -405,6 +409,16 @@ fn held_back(
     context: &ModifierContext<'_>,
 ) -> bool {
     if context.broken && row.break_policy == BreakPolicy::SuppressEffect {
+        return true;
+    }
+    if modifier.aura
+        && modifier.caster_broken
+        && matches!(
+            modifier.inflictor,
+            Some(dotaoss_proto::Inflictor::Ability(ability))
+                if dotaoss_core::passive_policy::is_breakable(ability)
+        )
+    {
         return true;
     }
     context.debuff_immune
@@ -570,7 +584,105 @@ fn in_known_form<'a>(
     })
 }
 
+fn resolve_catalogued(
+    candidates: &[CataloguedModifier],
+    modifier: &StatModifier<'_>,
+) -> CataloguedModifier {
+    let source_item = match modifier.inflictor {
+        Some(dotaoss_proto::Inflictor::Item(item)) => Some(item),
+        _ => None,
+    };
+    let source_ability = match modifier.inflictor {
+        Some(dotaoss_proto::Inflictor::Ability(ability)) => NeutralAbility::of(ability),
+        _ => None,
+    };
+    let mut fitting = candidates
+        .iter()
+        .filter(|candidate| candidate.is_for(modifier.self_cast));
+    *fitting
+        .clone()
+        .find(|candidate| match candidate {
+            CataloguedModifier::Item(item, _)
+            | CataloguedModifier::Hit(item)
+            | CataloguedModifier::MagicCut(item)
+            | CataloguedModifier::Active(item) => source_item == Some(*item),
+            CataloguedModifier::Neutral(ability) => source_ability == Some(*ability),
+        })
+        .or_else(|| fitting.next())
+        .or_else(|| candidates.first())
+        .expect("catalogued modifier has a source")
+}
+
 impl ActiveStats {
+    fn set_pace_base(&mut self, speed: i32) {
+        self.pace_base = Some(self.pace_base.map_or(speed, |had| had.min(speed)));
+    }
+
+    pub(super) fn record_buff_families(
+        &mut self,
+        modifiers: &[StatModifier<'_>],
+        context: &ModifierContext<'_>,
+    ) {
+        for modifier in modifiers {
+            let change = modifier.change();
+            let [on_itself, on_a_friend, on_a_foe] = change.effects;
+            let effect = if modifier.self_cast {
+                on_itself
+            } else if modifier.caster_team_is_enemy {
+                on_a_foe
+            } else {
+                on_a_friend
+            };
+            let Some(effect) = effect.filter(|_| modifier.stacks >= change.least_stacks) else {
+                continue;
+            };
+            let Some(candidates) = stat_modifier_catalogue().get(&effect) else {
+                continue;
+            };
+            let choice = resolve_catalogued(candidates, modifier);
+            if context.debuff_immune && modifier.caster_team_is_enemy && !choice.pierces_immunity()
+            {
+                continue;
+            }
+            let CataloguedModifier::Item(item, index) = choice else {
+                continue;
+            };
+            let template = &dotaoss_core::ITEMS[usize::from(item.0)].modifiers[usize::from(index)];
+            let Some(family) = template.buff_family else {
+                continue;
+            };
+            let rank = (template.priority, item.0, index);
+            if let Some((_, best)) = self.buff_families.iter_mut().find(|(f, _)| *f == family) {
+                if rank > *best {
+                    *best = rank;
+                }
+            } else {
+                self.buff_families.push((family, rank));
+            }
+        }
+    }
+
+    pub(super) fn finish_laid(&mut self) {
+        if self.laid_blight_armor > Fixed::ZERO {
+            self.add_armor(-self.laid_blight_armor);
+        }
+        if self.laid_move_slow_bp > 0 {
+            self.pace_slow += -self.laid_move_slow_bp;
+        }
+        if self.laid_attack_slow_pct > 0 {
+            if self.laid_attack_slow_is_enemy {
+                self.enemy_as_pct_slow = self
+                    .enemy_as_pct_slow
+                    .saturating_add(self.laid_attack_slow_pct);
+            } else {
+                self.attack_speed_pct -= self.laid_attack_slow_pct;
+            }
+        }
+        if self.plasma_field_slow_pct > 0 {
+            self.pace_slow += -(self.plasma_field_slow_pct * 100);
+        }
+    }
+
     pub(super) fn add_modifier(
         &mut self,
         modifier: StatModifier<'_>,
@@ -612,36 +724,16 @@ impl ActiveStats {
                 // Dota lays one for each blow, where DotaOSS counts the blows.
                 && row.id != EffectId::TOMBSTONE_ZOMBIE_DEATHLUST
                 // The druid and his bear roar together, and each hastens whom it frightens.
-                && row.id != EffectId::LONE_DRUID_SAVAGE_ROAR_FEAR;
+                && row.id != EffectId::LONE_DRUID_SAVAGE_ROAR_FEAR
+                // Each Proximity Mine applies an independent magic-resistance debuff.
+                && row.id != EffectId::PROXIMITY_MINE_BURN;
             if alone && self.applied.contains(&row.id) {
                 return;
             }
             self.applied.push(row.id);
         }
         if let Some(candidates) = by_effect {
-            let source_item = match modifier.inflictor {
-                Some(dotaoss_proto::Inflictor::Item(item)) => Some(item),
-                _ => None,
-            };
-            let source_ability = match modifier.inflictor {
-                Some(dotaoss_proto::Inflictor::Ability(ability)) => NeutralAbility::of(ability),
-                _ => None,
-            };
-            let mut fitting = candidates
-                .iter()
-                .filter(|candidate| candidate.is_for(modifier.self_cast));
-            let choice = fitting
-                .clone()
-                .find(|candidate| match candidate {
-                    CataloguedModifier::Item(item, _)
-                    | CataloguedModifier::Hit(item)
-                    | CataloguedModifier::MagicCut(item)
-                    | CataloguedModifier::Active(item) => source_item == Some(*item),
-                    CataloguedModifier::Neutral(ability) => source_ability == Some(*ability),
-                })
-                .or_else(|| fitting.next())
-                .or_else(|| candidates.first());
-            let choice = *choice.expect("catalogued modifier has a source");
+            let choice = resolve_catalogued(candidates, &modifier);
             if context.debuff_immune && modifier.caster_team_is_enemy && !choice.pierces_immunity()
             {
                 return;
@@ -656,6 +748,13 @@ impl ActiveStats {
                     };
                     let template = dotaoss_core::item_modifier(kind)
                         .expect("catalogued item modifier has a template");
+                    if let Some(family) = template.buff_family
+                        && self.buff_families.iter().any(|&(f, best)| {
+                            f == family && best > (template.priority, item.0, index)
+                        })
+                    {
+                        return;
+                    }
                     let timing = modifier.ticks_left.zip(modifier.ticks_total);
                     self.unslowable |= template.flags.has(ModFlags::UNSLOWABLE)
                         || timing.is_some_and(|(left, total)| {
@@ -663,7 +762,7 @@ impl ActiveStats {
                         });
                     self.unbounded |= template.flags.has(ModFlags::UNBOUNDED_SPEED);
                     if let Some(speed) = template.hex_movespeed {
-                        self.pace_base = Some(speed);
+                        self.set_pace_base(speed);
                     }
                     if let Some(delta) = template.delta {
                         self.add_delta(delta);
@@ -682,19 +781,22 @@ impl ActiveStats {
                         .and_then(|def| def.on_attack)
                         .expect("catalogued attack debuff");
                     let potency = modifier.potency();
-                    self.add_armor(-hit.armor.mul_ratio(
+                    let armor = hit.armor.mul_ratio(
                         i32::from(potency.for_value(hit.armor_uses_potency).basis_points()),
                         rules::NOMINAL_BP,
-                    ));
+                    );
+                    self.laid_blight_armor = self.laid_blight_armor.max(armor.max(Fixed::ZERO));
+                    let slow_bp = hit.slow_bp_at(!context.counts_as_melee, potency);
+                    self.laid_move_slow_bp = self
+                        .laid_move_slow_bp
+                        .max(slow_bp.clamp(0, rules::NOMINAL_BP));
                     let attack_slow = hit.attack_slow_at(!context.counts_as_melee, potency);
-                    // Eye of Skadi alone takes a share of the attack speed.
-                    let share = item == ItemId::SKADI;
-                    self.attack_speed_pct -= if share { attack_slow } else { 0 };
-                    self.add_delta(StatDelta {
-                        move_speed_bp: -hit.slow_bp_at(!context.counts_as_melee, potency),
-                        attack_speed: if share { 0 } else { -attack_slow as i16 },
-                        ..StatDelta::ZERO
-                    });
+                    if attack_slow > self.laid_attack_slow_pct {
+                        self.laid_attack_slow_pct = attack_slow;
+                        self.laid_attack_slow_is_enemy = modifier.caster_team_is_enemy;
+                    } else if attack_slow > 0 && attack_slow == self.laid_attack_slow_pct {
+                        self.laid_attack_slow_is_enemy |= modifier.caster_team_is_enemy;
+                    }
                 }
                 CataloguedModifier::MagicCut(item) => {
                     let hit = dotaoss_core::item_def(item)
@@ -742,6 +844,20 @@ impl ActiveStats {
                     });
                 }
                 CataloguedModifier::Neutral(ability) => {
+                    let breakable = match *ability.spell() {
+                        dotaoss_core::Spell::Aura(spec) => spec.breakable,
+                        dotaoss_core::Spell::Storm { breakable, .. }
+                        | dotaoss_core::Spell::Block { breakable, .. } => breakable,
+                        dotaoss_core::Spell::Intrinsic { aura, .. } => {
+                            aura.is_some_and(|a| a.breakable)
+                        }
+                        _ => dotaoss_core::passive_policy::is_breakable(ability.id()),
+                    };
+                    if breakable
+                        && (modifier.caster_broken || (modifier.self_cast && context.broken))
+                    {
+                        return;
+                    }
                     if let Some(buff) = dotaoss_core::spell_buff(ability) {
                         self.add_buff(buff, modifier.level.max(1), hero, None);
                     }
@@ -885,6 +1001,11 @@ impl ActiveStats {
                 let added = modifier.told_pace.unwrap_or(0);
                 stat.delta.move_speed_bp = stat.delta.move_speed_bp.saturating_add(added);
             }
+            EffectId::PUGNA_DECREPIFY => {
+                let amp = -i32::from(stat.delta.magic_resist_pct);
+                self.ethereal_pct = self.ethereal_pct.max(amp);
+                stat.delta.magic_resist_pct = 0;
+            }
             EffectId::BRISTLEBACK_VISCOUS_NASAL_GOO => {
                 use dotaoss_core::heroes::bristleback::data::BRISTLEBACK_VISCOUS_NASAL_GOO_V as GOO;
                 let slow = laying.int(&GOO.base_move_slow) * 100;
@@ -908,7 +1029,15 @@ impl ActiveStats {
     }
 
     fn add_stat(&mut self, stat: dotaoss_core::EffectStat) {
-        self.add_delta(stat.delta);
+        let delta = if stat.armor != Fixed::ZERO {
+            StatDelta {
+                armor_tenths: 0,
+                ..stat.delta
+            }
+        } else {
+            stat.delta
+        };
+        self.add_delta(delta);
         self.attack_speed_fraction += stat.attack_speed;
         self.slow_resist = resist_both(self.slow_resist, stat.slow_resist_bp);
         self.add_armor(if self.illusion {
@@ -1007,7 +1136,6 @@ impl ActiveStats {
             necrophos::data::NECROLYTE_GHOST_SHROUD_V as GHOST_SHROUD,
             night_stalker::data::NIGHT_STALKER_HUNTER_IN_THE_NIGHT_V as HUNTER_IN_THE_NIGHT,
             nyx_assassin::data::NYX_ASSASSIN_SCARAB_METABOLISM_V as SCARAB_METABOLISM,
-            queen_of_pain::data::QUEENOFPAIN_SHADOW_STRIKE_V as SHADOW_STRIKE,
             razor::data::{
                 RAZOR_EYE_OF_THE_STORM_V as EYE, RAZOR_UNSTABLE_CURRENT_V as UNSTABLE_CURRENT,
             },
@@ -1106,6 +1234,9 @@ impl ActiveStats {
             }
             // On Slark himself, what it has stolen.
             "modifier_slark_saltwater_shiv_effect" => {
+                if !modifier.self_cast && context.debuff_immune {
+                    return;
+                }
                 let level = usize::from(modifier.level.max(1) - 1);
                 let steals = rules::SALTWATER_SHIV_MS_STEAL;
                 let stolen = steals[level.min(steals.len() - 1)];
@@ -1138,11 +1269,11 @@ impl ActiveStats {
                     })
                     .unwrap_or(0);
             }
-            "modifier_elder_titan_natural_order_armor" => {
+            "modifier_elder_titan_natural_order_armor" if !modifier.caster_broken => {
                 let cut = value(&NATURAL_ORDER.armor_reduction_pct, AbilityId::NATURAL_ORDER).int();
                 self.base_armor_cut = self.base_armor_cut.max(Sum(cut));
             }
-            "modifier_elder_titan_natural_order_magic_resistance" => {
+            "modifier_elder_titan_natural_order_magic_resistance" if !modifier.caster_broken => {
                 self.base_magic_resist_cut = self.base_magic_resist_cut.max(
                     value(
                         &NATURAL_ORDER.magic_resistance_pct,
@@ -1225,10 +1356,6 @@ impl ActiveStats {
                 delta.attack_speed =
                     -value(&SPIRIT_SIPHON.attack_slow, AbilityId::SPIRIT_SIPHON).trunc() as i16;
             }
-            "modifier_queenofpain_shadow_strike_buff" => {
-                delta.attack_speed =
-                    value(&SHADOW_STRIKE.attack_speed, AbilityId::SHADOW_STRIKE).trunc() as i16;
-            }
             // Its table holds whole percents, and a talent makes this one a fraction.
             "modifier_largo_song_speed_burst" => {
                 delta.move_speed_bp = value(
@@ -1237,7 +1364,7 @@ impl ActiveStats {
                 )
                 .0 / 10;
             }
-            "modifier_slark_shadow_dance_passive_regen" => {
+            "modifier_slark_shadow_dance_passive_regen" if !context.broken => {
                 delta.move_speed_bp =
                     value(&SHADOW_DANCE.bonus_movement_speed, AbilityId::SHADOW_DANCE).0 / 10;
             }
@@ -1347,7 +1474,9 @@ impl ActiveStats {
                 .trunc() as i16;
             }
             // Dota leaves it out of the bonus the entity tells.
-            "modifier_templar_assassin_refraction_damage" if modifier.stacks > 0 => {
+            "modifier_templar_assassin_refraction_damage"
+                if !self.illusion && modifier.stacks > 0 =>
+            {
                 let gained = value(&REFRACTION.bonus_damage, AbilityId::REFRACTION).trunc();
                 self.damage.whole.add(gained, 0);
                 self.damage.untold.add(gained, 0);
@@ -1375,7 +1504,7 @@ impl ActiveStats {
                 delta.armor_tenths =
                     (value(&ENCHANT.bonus_armor, AbilityId::ENCHANT).trunc() * 10) as i16;
             }
-            "modifier_hoodwink_hunters_mark" => {
+            "modifier_hoodwink_hunters_mark" if !context.debuff_immune => {
                 let slow = value(&BOOMERANG.slow_pct, AbilityId::HOODWINK_HUNTERS_BOOMERANG);
                 delta.move_speed_bp = slow.trunc() * -100;
             }
@@ -1383,11 +1512,13 @@ impl ActiveStats {
                 delta.move_speed_bp =
                     value(&MULTISHOT.multishot_movespeed, AbilityId::MULTISHOT).trunc() * -100;
             }
-            "modifier_razor_plasma_field_slow" => {
-                // How much it slows is what its ring told as it struck.
-                delta.move_speed_bp = modifier.stacks.min(100) as i32 * -100;
+            "modifier_razor_plasma_field_slow" if !context.debuff_immune => {
+                // Expanding and contracting rings do not stack; keep the strongest slow.
+                self.plasma_field_slow_pct = self
+                    .plasma_field_slow_pct
+                    .max(modifier.stacks.min(100) as i32);
             }
-            "modifier_venomancer_noxious_plague_secondary" => {
+            "modifier_venomancer_noxious_plague_secondary" if !context.debuff_immune => {
                 let slow = value(&NOXIOUS_PLAGUE.movement_slow, AbilityId::NOXIOUS_PLAGUE);
                 delta.move_speed_bp = slow.trunc() * -100;
             }
@@ -1414,7 +1545,7 @@ impl ActiveStats {
             | "modifier_chaos_knight_armageddon_formation" => {
                 self.pace_override = modifier.told_pace.map(|told| told / 100);
             }
-            "modifier_silver_edge_debuff" => {
+            "modifier_silver_edge_debuff" if !context.debuff_immune => {
                 self.most_pace = dotaoss_core::item_def(ItemId::SILVER_EDGE)
                     .map(|edge| edge.value_int("max_movement_speed"));
             }
@@ -1423,7 +1554,7 @@ impl ActiveStats {
                 let slow = i64::from(each) * i64::from(modifier.stacks);
                 delta.move_speed_bp = -(slow.clamp(0, i64::from(rules::NOMINAL_BP)) as i32);
             }
-            "modifier_item_meteor_hammer_burn" => {
+            "modifier_item_meteor_hammer_burn" if !context.debuff_immune => {
                 let Some(dotaoss_proto::Inflictor::Item(item)) = modifier.inflictor else {
                     return;
                 };
@@ -1466,8 +1597,8 @@ impl ActiveStats {
                 delta.attack_speed = gained.int() as i16;
             }
             // The hex of a Poison Touch. No script holds the number.
-            "modifier_hexxed" => self.pace_base = Some(100),
-            "modifier_nevermore_presence" => {
+            "modifier_hexxed" if !context.debuff_immune => self.set_pace_base(100),
+            "modifier_nevermore_presence" if !modifier.caster_broken => {
                 let cut = |stat| value(stat, AbilityId::PRESENCE);
                 let armor = cut(&DARK_LORD.presence_armor_reduction).0;
                 self.add_armor(Fixed::from_ratio(armor, 1_000));
@@ -1495,7 +1626,7 @@ impl ActiveStats {
                 };
                 self.ethereal_pct = self.ethereal_pct.max(-taken.unwrap_or(0));
             }
-            "modifier_riki_smoke_screen" => {
+            "modifier_riki_smoke_screen" if !context.debuff_immune => {
                 let armor = hero_level_value(&SMOKE.armor_reduction);
                 self.add_armor(-Fixed::from_ratio(armor, 1_000));
             }
@@ -1507,20 +1638,23 @@ impl ActiveStats {
             "modifier_underlord_portal_warp_channel" => self.pace_share = Some(25),
             "modifier_kez_ravens_veil_blind" => self.ravens_blind = true,
             "modifier_bane_nightmare" => self.nightmare = true,
-            "modifier_lion_voodoo" => {
-                self.pace_base = Some(dotaoss_core::heroes::lion::numbers::HEX_MOVESPEED);
+            "modifier_lion_voodoo" if !context.debuff_immune => {
+                self.set_pace_base(dotaoss_core::heroes::lion::numbers::HEX_MOVESPEED);
             }
-            "modifier_shadow_shaman_voodoo" => {
-                self.pace_base =
-                    Some(value(&SHAMAN_VOODOO.movespeed, AbilityId::SHADOW_SHAMAN_VOODOO).trunc());
+            "modifier_shadow_shaman_voodoo" if !context.debuff_immune => {
+                self.set_pace_base(
+                    value(&SHAMAN_VOODOO.movespeed, AbilityId::SHADOW_SHAMAN_VOODOO).trunc(),
+                );
             }
             "modifier_item_polliwog_charm_buff" if context.in_water => {
                 delta.move_speed_bp = dotaoss_core::item_def(ItemId::POLLIWOG_CHARM)
                     .map_or(0, |charm| charm.value_int("water_movespeed") * 100);
             }
+            "modifier_meepo_geomancy" if !context.broken => {
+                delta.move_speed_bp = modifier.told_pace.unwrap_or(0);
+            }
             "modifier_underlord_portal_buff"
             | "modifier_vengefulspirit_wave_of_terror_buff"
-            | "modifier_meepo_geomancy"
             | "modifier_kunkka_ghost_ship_damage_absorb"
             | "modifier_spirit_breaker_bull_rush_intrinsic" => {
                 delta.move_speed_bp = modifier.told_pace.unwrap_or(0);
@@ -1790,6 +1924,8 @@ mod tests {
                 laid_by_summon: self.of(&[false, true]),
                 tether_caster: None,
                 self_cast: self.of(&[false, true]),
+                aura: self.of(&[false, true]),
+                caster_broken: self.of(&[false, true]),
                 caster_ability_rank: self.of(&[None, Some(0), Some(255)]),
                 caster_team_is_enemy: self.of(&[false, true]),
                 brew_stance: self.of(&[None, Some(1), Some(MOST), Some(-MOST)]),

@@ -2154,7 +2154,7 @@ fn a_siphon_of_a_death_prophet_with_a_scepter_steals_attack_speed() {
 }
 
 #[test]
-fn a_shadow_strike_hastens_the_attacks_of_a_queen_with_the_talent() {
+fn shadow_strike_tracker_buff_does_not_unconditionally_add_attack_speed() {
     let queen = |talents| CasterFacts {
         hero: HeroId::QUEEN_OF_PAIN,
         talents,
@@ -2165,7 +2165,7 @@ fn a_shadow_strike_hastens_the_attacks_of_a_queen_with_the_talent() {
     let buff = "modifier_queenofpain_shadow_strike_buff";
     let talent = "special_bonus_unique_queen_of_pain_1";
     let talents = talent_named(HeroId::QUEEN_OF_PAIN, talent);
-    assert_eq!(attack_speed_gained(buff, queen(talents)), 35);
+    assert_eq!(attack_speed_gained(buff, queen(talents)), 0);
     assert_eq!(attack_speed_gained(buff, queen(Talents::default())), 0);
 }
 

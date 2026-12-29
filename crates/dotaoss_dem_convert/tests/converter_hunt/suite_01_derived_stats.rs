@@ -47,7 +47,6 @@ fn tormentor_armor_respects_min_armor_floor_of_zero() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Riki Smoke Screen Shard armor reduction ignores debuff immunity"]
 fn riki_smoke_screen_shard_armor_reduction_is_blocked_by_debuff_immunity() {
     let run = |with_smoke: bool| {
         let mut demo = SyntheticDemo::new(HERO_RIKI, HERO_LINA);
@@ -93,7 +92,6 @@ fn riki_smoke_screen_shard_armor_reduction_is_blocked_by_debuff_immunity() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Viper self-applied Nethertoxin aura slows Viper's own attack speed"]
 fn viper_own_nethertoxin_aura_does_not_slow_vipers_attack_speed() {
     let run = |with_self_toxin: bool| {
         let mut demo = SyntheticDemo::new(HERO_VIPER, HERO_LINA);
@@ -169,7 +167,6 @@ fn broodmother_insatiable_hunger_level_25_talent_reduces_base_attack_time() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Queen of Pain permanent shadow_strike_buff unconditionally adds +35 attack speed"]
 fn queen_of_pain_shadow_strike_buff_does_not_unconditionally_add_attack_speed() {
     let run = |with_buff: bool| {
         let mut demo = SyntheticDemo::new(HERO_QUEEN_OF_PAIN, HERO_LINA);

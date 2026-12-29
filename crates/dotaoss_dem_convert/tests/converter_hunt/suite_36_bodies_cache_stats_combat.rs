@@ -269,10 +269,9 @@ fn alchemist_corrosive_weaponry_reduces_creep_attack_damage() {
 /// unconditionally without checking `!context.debuff_immune`, even though Silver Edge Break is
 /// suppressed by Debuff Immunity in `dotaoss_world`.
 #[test]
-#[ignore = "pv3 RED: DC-371 modifier_silver_edge_debuff omits !context.debuff_immune and caps BKB hero at 200 MS"]
 fn silver_edge_move_speed_cap_suppressed_by_debuff_immunity() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_SNIPER);
-    demo.rad_hero.move_speed = 310;
+    demo.rad_hero.move_speed = 315;
     let rad_h = Handle::new(demo.rad_hero.idx, 1).raw();
     let dire_h = Handle::new(demo.dire_hero.idx, 1).raw();
     let se_item = demo.give_dire_item(40, 0, "item_silver_edge");
@@ -332,8 +331,8 @@ fn silver_edge_move_speed_cap_suppressed_by_debuff_immunity() {
     );
     assert_eq!(
         after.move_speed,
-        Fixed::from_int(310),
-        "Debuff Immunity must suppress Silver Edge's 200 MS cap and restore 310 MS"
+        Fixed::from_int(315),
+        "Debuff Immunity must suppress Silver Edge's 200 MS cap and restore Anti-Mage's 315 MS"
     );
 }
 
@@ -408,7 +407,6 @@ fn silver_edge_cap_applies_after_treant_super_bloom_settled_speed() {
 /// checking `!context.broken`, keeping Geomancy's passive move speed active while Meepo is Broken
 /// (in `dotaoss_world/src/game/systems/stats/speed.rs:50`, Geomancy is gated on `!wearer.broken`).
 #[test]
-#[ignore = "pv3 RED: DC-373 modifier_meepo_geomancy omits !context.broken guard"]
 fn meepo_geomancy_move_speed_suppressed_under_break() {
     let mut demo = SyntheticDemo::new(HERO_MEEPO, HERO_SNIPER);
     demo.rad_hero.move_speed = 330;

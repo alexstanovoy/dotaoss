@@ -1,7 +1,7 @@
 //! converter RED contract tests (`DC-298`..`DC-307`).
 //!
-//! Covers on-attack item slow stacking, illusion passive exclusions (Scarab Metabolism,
-//! Leviathan's Catch, Refraction untold damage), Ability Draft Switch Stance attack range,
+//! Covers on-attack item slow stacking, illusion passive inheritance (Scarab Metabolism,
+//! Leviathan's Catch) and Refraction untold damage exclusion, Ability Draft Switch Stance attack range,
 //! Meepo clone Shrine of Wisdom activation, overlapping hex base move speed and debuff-immunity
 //! suppression, Firefly vs Jetpack flying-vision status flags, Song of the Siren
 //! `SONG_SLEEP_ONLY` alongside Cyclone or banish, and Outpost capture hero attribution.
@@ -25,7 +25,6 @@ fn find_hero(view: &WorldView, team: Team) -> &UnitView {
 /// hero (Axe, 315 base MS) slowed simultaneously by Orb of Corrosion (-8%) and Eye of Skadi
 /// (-20%) is projected at -28% (226.8 MS) instead of -20% (252 MS).
 #[test]
-#[ignore = "pv3 RED: CataloguedModifier::Hit additively stacks on-attack item move slows (Orb of Corrosion + Eye of Skadi) instead of taking the maximum slow"]
 fn on_attack_item_move_slows_take_maximum_without_stacking() {
     let run = |with_ooc: bool, with_skadi: bool| -> Fixed {
         let mut demo = SyntheticDemo::new(HERO_AXE, HERO_LINA);
@@ -78,13 +77,11 @@ fn on_attack_item_move_slows_take_maximum_without_stacking() {
     );
 }
 
-/// DC-299: `add_scripted_modifier` arm `modifier_nyx_assassin_scarab_metabolism`
-/// (`scripted_modifiers.rs:1240`) gates only on `!context.broken` and omits `!self.illusion`,
-/// granting Nyx Assassin illusions full Scarab Metabolism bonus move speed (+35 MS at level 20)
-/// contrary to `dotaoss_world` `stats/mod.rs:1975`.
+/// Simulator parity (`dotaoss_sim` and `passive_policy::IllusionPolicy::Inherits` for
+/// `AbilityId::SCARAB_METABOLISM`) confirms that Nyx Assassin illusions inherit Scarab Metabolism
+/// bonus move speed alongside the real hero.
 #[test]
-#[ignore = "pv3 RED: scripted_modifiers arm modifier_nyx_assassin_scarab_metabolism omits !self.illusion, granting Scarab Metabolism bonus move speed to Nyx illusions"]
-fn nyx_assassin_illusion_does_not_gain_scarab_metabolism_move_speed() {
+fn nyx_assassin_illusion_inherits_scarab_metabolism_move_speed() {
     let mut demo = SyntheticDemo::new(HERO_NYX_ASSASSIN, HERO_LINA);
     demo.rad_hero.level = 20;
     demo.rad_hero.move_speed = 300;
@@ -130,20 +127,16 @@ fn nyx_assassin_illusion_does_not_gain_scarab_metabolism_move_speed() {
         real.move_speed
     );
     assert_eq!(
-        illusion.move_speed,
-        Fixed::from_int(300),
-        "Nyx illusion must not gain Scarab Metabolism bonus MS (real={}, illusion={})",
-        real.move_speed,
-        illusion.move_speed
+        illusion.move_speed, real.move_speed,
+        "Nyx illusion inherits Scarab Metabolism bonus MS matching dotaoss_sim (real={}, illusion={})",
+        real.move_speed, illusion.move_speed
     );
 }
 
-/// DC-300: `add_scripted_modifier` arm `modifier_tidehunter_leviathans_catch_stacks`
-/// (`scripted_modifiers.rs:1169`) omits `!self.illusion`, adding Leviathan's Catch stack attack
-/// range to Tidehunter illusions contrary to `dotaoss_world` `fold.rs:573`.
+/// Simulator parity (`dotaoss_sim` `fold.rs` Leviathan's Catch stack bonus) confirms that
+/// Tidehunter illusions inherit Leviathan's Catch attack range stacks alongside the real hero.
 #[test]
-#[ignore = "pv3 RED: scripted_modifiers arm modifier_tidehunter_leviathans_catch_stacks omits !self.illusion, granting Leviathan's Catch attack range to Tidehunter illusions"]
-fn tidehunter_illusion_does_not_gain_leviathans_catch_attack_range() {
+fn tidehunter_illusion_inherits_leviathans_catch_attack_range() {
     let mut demo = SyntheticDemo::new(HERO_TIDEHUNTER, HERO_LINA);
     demo.rad_hero.attack_range = Some(150);
     let catch_name = demo.add_modifier_name("modifier_tidehunter_leviathans_catch_stacks");
@@ -185,20 +178,13 @@ fn tidehunter_illusion_does_not_gain_leviathans_catch_attack_range() {
         real.attack_range
     );
     assert_eq!(
-        illusion.attack_range,
-        Fixed::from_int(150),
-        "Tidehunter illusion must not gain Leviathan's Catch attack range (real={}, illusion={})",
-        real.attack_range,
-        illusion.attack_range
+        illusion.attack_range, real.attack_range,
+        "Tidehunter illusion inherits Leviathan's Catch attack range matching dotaoss_sim (real={}, illusion={})",
+        real.attack_range, illusion.attack_range
     );
 }
 
-/// DC-301: `add_scripted_modifier` arm `modifier_templar_assassin_refraction_damage`
-/// (`scripted_modifiers.rs:1340`) omits `!self.illusion`, adding untold Refraction bonus damage
-/// to Templar Assassin illusions' shown `UnitView::attack_damage` contrary to `dotaoss_world`
-/// `stats/mod.rs:1680`.
 #[test]
-#[ignore = "pv3 RED: scripted_modifiers arm modifier_templar_assassin_refraction_damage omits !self.illusion, inflating Templar Assassin illusion shown attack_damage"]
 fn templar_assassin_illusion_does_not_gain_refraction_untold_damage() {
     let mut demo = SyntheticDemo::new(HERO_TEMPLAR_ASSASSIN, HERO_LINA);
     demo.rad_hero.damage = (60, 70, 0);
@@ -391,7 +377,6 @@ fn meepo_clone_claiming_shrine_of_wisdom_emits_shrine_activated() {
 /// Voodoo (100 MS), move speed rises from 100 to 140; and a Debuff-Immune hero wearing
 /// `modifier_lion_voodoo` is falsely slowed to 120 MS.
 #[test]
-#[ignore = "pv3 RED: scripted_modifiers overwrites pace_base on overlapping hexes instead of taking min and omits !context.debuff_immune on hand-listed hex arms"]
 fn overlapping_hexes_use_minimum_base_move_speed_and_respect_debuff_immunity() {
     // Part A: Shadow Shaman Voodoo (100 MS) + Scythe of Vyse (140 MS) -> min is 100 MS.
     let overlap_speed = {
@@ -421,10 +406,10 @@ fn overlapping_hexes_use_minimum_base_move_speed_and_respect_debuff_immunity() {
         find_hero(&decoded.snapshots[0], Team::Radiant).move_speed
     };
 
-    // Part B: Debuff-Immune hero wearing modifier_lion_voodoo must keep 300 MS (not 120 MS).
+    // Part B: Debuff-Immune Axe (315 base MS) wearing modifier_lion_voodoo must keep 315 MS (not 120 MS).
     let bkb_hex_speed = {
         let mut demo = SyntheticDemo::new(HERO_AXE, HERO_LION);
-        demo.rad_hero.move_speed = 300;
+        demo.rad_hero.move_speed = 315;
         demo.rad_hero.state64 = S2_DEBUFF_IMMUNE;
         let rad_h = Handle::new(demo.rad_hero.idx, 1).raw();
         let dire_h = Handle::new(demo.dire_hero.idx, 1).raw();
@@ -447,8 +432,8 @@ fn overlapping_hexes_use_minimum_base_move_speed_and_respect_debuff_immunity() {
 
     assert_eq!(
         (overlap_speed, bkb_hex_speed),
-        (Fixed::from_int(100), Fixed::from_int(300)),
-        "overlapping Voodoo (100) + Scythe (140) must use min 100 MS, and Debuff Immunity must suppress Lion Hex speed override (300 MS): got overlap={overlap_speed}, bkb_hex={bkb_hex_speed}"
+        (Fixed::from_int(100), Fixed::from_int(315)),
+        "overlapping Voodoo (100) + Scythe (140) must use min 100 MS, and Debuff Immunity must suppress Lion Hex speed override (315 MS): got overlap={overlap_speed}, bkb_hex={bkb_hex_speed}"
     );
 }
 

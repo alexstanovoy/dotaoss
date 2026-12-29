@@ -405,7 +405,6 @@ fn berserkers_sabatons_active_slow_resistance_scales_with_carrier_health_fractio
 /// (`modifier_slark_saltwater_shiv_effect` enemy branch) omits `!context.debuff_immune`, slowing
 /// Debuff Immune targets.
 #[test]
-#[ignore = "pv3 RED: scripted_modifiers omits !context.debuff_immune on enemy modifier_slark_saltwater_shiv_effect"]
 fn saltwater_shiv_slow_is_suppressed_by_debuff_immunity() {
     let run = |with_shiv: bool, debuff_immune: bool| -> Fixed {
         let mut demo = SyntheticDemo::new(HERO_LINA, HERO_SLARK);

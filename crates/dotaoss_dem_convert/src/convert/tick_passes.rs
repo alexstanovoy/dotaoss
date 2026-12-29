@@ -2894,6 +2894,16 @@ impl Converter {
                     ticks_total: timing.map(|(_, total)| total),
                     inflictor,
                     self_cast: modifier.caster_handle == Some(ent.handle().raw()),
+                    aura: modifier.aura,
+                    caster_broken: modifier
+                        .aura_owner_handle
+                        .or(modifier.caster_handle)
+                        .and_then(|source| env.entities.by_handle(Handle::from_raw(source)))
+                        .and_then(|source| {
+                            let layout = self.layouts.get(&source.class_id())?;
+                            layout.unit_state64.as_ref().and_then(|p| source.u64(p))
+                        })
+                        .is_some_and(|bits| bits & unit_state::PASSIVES_DISABLED != 0),
                     tether_caster: (change.mark == Some(Mark::TetherHaste))
                         .then(|| {
                             collected

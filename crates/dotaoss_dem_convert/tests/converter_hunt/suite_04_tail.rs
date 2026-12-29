@@ -135,7 +135,6 @@ fn bex_eldritch_grasp_enemy_debuff_applies_slow() {
 /// DC-039: Self-cast breakable neutral auras (e.g., Devoured `mudgolem_cloak_aura` /
 /// `modifier_mudgolem_cloak_aura_bonus`) must be suppressed when the bearer is Broken.
 #[test]
-#[ignore = "pv3 RED: breakable self-cast neutral aura modifier_mudgolem_cloak_aura_bonus ignores Break"]
 fn breakable_neutral_cloak_aura_suppressed_under_break() {
     let mut demo = SyntheticDemo::new(HERO_DOOM, HERO_ANTIMAGE);
     demo.rad_hero.intelligence = 0.0;
@@ -211,7 +210,6 @@ fn viper_scepter_corrosive_skin_nethertoxin_mr_ramp() {
 /// DC-041: Drum of Endurance and Boots of Bearing belong to the same `buff_family` where Boots of
 /// Bearing outranks Drum; their move speed auras must not stack.
 #[test]
-#[ignore = "pv3 RED: item buff_family priority omitted so Drum and Boots of Bearing auras stack"]
 fn drum_and_boots_of_bearing_auras_do_not_stack() {
     let run = |with_drum: bool| {
         let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_LUNA);
@@ -412,7 +410,6 @@ fn spirit_bear_carrying_gem_preserves_true_sight_radius() {
 /// `modifier_riki_smoke_screen`) omit `!context.debuff_immune` and erroneously slow Debuff-Immune
 /// targets.
 #[test]
-#[ignore = "pv3 RED: hand-listed non-piercing enemy debuffs bypass context.debuff_immune"]
 fn scripted_non_piercing_debuffs_suppressed_by_debuff_immunity() {
     let run = |with_debuffs: bool| {
         let mut demo = SyntheticDemo::new(HERO_RAZOR, HERO_ANTIMAGE);
@@ -459,7 +456,6 @@ fn scripted_non_piercing_debuffs_suppressed_by_debuff_immunity() {
 /// catalogued item entry nor `row.stat`, so it bypasses `self.applied` deduplication and sums both
 /// slows (`-10% + -40% = -50%`) instead of applying only the single strongest slow (`-40%`).
 #[test]
-#[ignore = "pv3 RED: duplicate modifier_razor_plasma_field_slow double-stacks both ring slows"]
 fn duplicate_razor_plasma_field_slow_does_not_stack_both_rings() {
     let run = |with_first_ring: bool| {
         let mut demo = SyntheticDemo::new(HERO_RAZOR, HERO_ANTIMAGE);
