@@ -199,7 +199,6 @@ fn drinking_buddies_rejects_self_cast() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Drinking Buddies uses untimed PushPhase::Ground so an ally walking away stays stuck fighting the pull (live 7029 pos_dist=40.7 from east(750), dotaoss pos=(13498.8,4998.1) dist=499)"]
 fn drinking_buddies_pull_ends_after_its_duration_when_ally_walks_away() {
     // At 270u separation (> 250u min_distance), Drinking Buddies pulls for 0.2s (~87u each)
     // and then releases the ally to walk freely at +30% MS (Sven 325 -> 422.5 u/s).

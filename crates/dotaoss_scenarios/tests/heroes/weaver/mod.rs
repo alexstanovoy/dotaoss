@@ -1566,7 +1566,6 @@ fn weaver_threads_of_fate_ignores_item_damage_like_dagon() {
 /// Live Dota 7029: activating an item (Phase Boots or Dagon) during Shukuchi immediately breaks
 /// Shukuchi invisibility and ends `WEAVER_SHUKUCHI`.
 #[test]
-#[ignore = "pv3 RED: activating items (Phase Boots, Dagon) breaks Shukuchi invisibility on live 7029 (act invisible=false, modifier_weaver_shukuchi=false); dotaoss SOFT keeps Shukuchi active (true, true)"]
 fn weaver_shukuchi_breaks_when_using_items() {
     let (mut s, [w, foe]) = duel(
         me().level(7)

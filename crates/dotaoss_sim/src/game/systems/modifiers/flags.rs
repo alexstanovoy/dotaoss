@@ -285,10 +285,23 @@ impl World {
         })
     }
 
+    pub fn demo_shared_auto_attack_disabled(&self, entity: Entity) -> bool {
+        if !self.demo_shared.contains(entity) {
+            return false;
+        }
+        match self.owner.get(entity) {
+            None => true,
+            Some(&slot) => self
+                .seats
+                .iter()
+                .any(|seat| seat.slot == slot && seat.no_auto_attack),
+        }
+    }
+
     /// Whether an entity wears what keeps it from taking anybody on of its
     /// own accord ([`ModifierKind::disables_auto_attack`]).
     pub fn auto_attack_disabled(&self, entity: Entity) -> bool {
-        self.demo_shared.contains(entity)
+        self.demo_shared_auto_attack_disabled(entity)
             || self.seat_auto_attack_disabled(entity)
             || self
                 .modifiers

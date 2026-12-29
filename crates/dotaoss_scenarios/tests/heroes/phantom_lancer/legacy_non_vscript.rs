@@ -157,7 +157,10 @@ fn phantom_lancer_scepter_phantom_rush_illusions_do_not_spawn_juxtapose() {
 fn juxtapose_l20l_reduces_decoy_damage_taken_from_600_to_530_pct() {
     // Non-VScript-replayable due to live Dota 7029's off-map `modifier_phantom_lancer_juxtapose_cache` pool.
     let (mut s, [pl, foe]) = arena([
-        pl().level(20).learn(Ab::JUXTAPOSE, 1).shard(),
+        pl().level(20)
+            .learn(Ab::JUXTAPOSE, 1)
+            .shard()
+            .no_auto_attack(),
         Seat::dire(HeroId::PUDGE)
             .east(250)
             .level(15)

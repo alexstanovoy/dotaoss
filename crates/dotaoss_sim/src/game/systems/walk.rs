@@ -339,11 +339,12 @@ impl World {
     }
 
     /// Whether a push has hold of an entity's body: it turns as it was told, but takes no step of
-    /// its own until the push ends (Dota 7.42a, build 7029).
+    /// its own until the push ends.
     fn displaced(&self, entity: Entity) -> bool {
         self.push
             .get(entity)
             .is_some_and(|push| push.kind == crate::game::PushKind::Displace)
+            || self.forced_steps.binary_search(&entity).is_ok()
     }
 
     /// Standing with nothing to walk to, an entity finishes coming round to the heading it was last

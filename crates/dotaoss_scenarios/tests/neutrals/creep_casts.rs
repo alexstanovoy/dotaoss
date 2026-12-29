@@ -1092,6 +1092,7 @@ fn radigull_eggs_explode_after_75_ticks_and_only_while_intact() {
     s.unit(gull)
         .cast_on(NeutralAbility::Eggstremism.id(), spot)
         .until_cast();
+    s.unit(gull).stop();
     s.advance(1.5.s());
     s.events_for(rad).since(mark).damaged(dire).assert_none();
     s.wait_for_damage_on(rad, dire, 2.s());
@@ -1868,6 +1869,7 @@ fn frog_spike_damage_arrives_after_the_activation_tick() {
     ] {
         let (mut s, [axe, pudge]) =
             TestServer::arena([Seat::rad(HeroId::AXE), Seat::dire(HeroId::PUDGE).east(360)])
+                .passive()
                 .build();
         let frog_pos = arena_east(230);
         let frog = dominate_demo(&mut s, pudge, kind, frog_pos, false);
@@ -4416,6 +4418,7 @@ fn radigull_eggstremism_silence_goes_by_its_dota_modifier_name() {
     s.unit(gull)
         .cast_on(NeutralAbility::Eggstremism.id(), spot)
         .until_cast();
+    s.unit(gull).stop();
     s.wait_for_damage_on(rad, dire, 3.5.s());
     s.advance(100.ms());
 

@@ -79,10 +79,7 @@ fn spell_block_absorbs_one_of_simultaneous_zero_damage_bolts_at_impact_even_if_t
         activations += blocks;
     }
     assert_eq!(activations, 1);
-    assert!(
-        world.wears(boss, ModifierKind::Rooted),
-        "the other bolt still roots"
-    );
+    assert!(world.rooted(boss), "the other bolt still roots");
     // A non-targeted spell hit does not consume another ready block.
     let slot = roshan_spell_block_slot(&world, boss);
     world.abilities.get_mut(boss).expect("book").slots[slot].cooldown = 0;

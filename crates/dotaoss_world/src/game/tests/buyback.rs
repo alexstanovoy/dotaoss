@@ -108,6 +108,7 @@ fn detach_body_clears_waiting_orders_and_prd_is_generational() {
         seq: 99,
         giver: None,
         layout_epoch: 0,
+        resumed: false,
         order: crate::game::ResolvedOrder::Move {
             target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(5000, 5000)),
         },

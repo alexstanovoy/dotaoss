@@ -266,24 +266,6 @@ fn is_astral_spirit_candidate(body: &UnitView) -> bool {
         && body.statuses.bits & StatusFlags::INVULNERABLE != 0
 }
 
-fn may_ignore_taunt(body: &UnitView, order: &Order) -> bool {
-    let &Order::Cast { slot, .. } = order else {
-        return false;
-    };
-    body.abilities
-        .get(usize::from(slot.index()))
-        .is_some_and(|ab| {
-            crate::ability_def(ab.id).is_some_and(|def| def.cast_while_stunned)
-                || matches!(
-                    ab.id,
-                    AbilityId::OVERWHELMING_ODDS
-                        | AbilityId::URSA_ENRAGE
-                        | AbilityId::REFRACTION
-                        | AbilityId::BATTLE_TRANCE
-                )
-        })
-}
-
 fn command_control(body: &UnitView, order: &Order) -> Verdict {
     if matches!(
         order,
@@ -320,10 +302,9 @@ fn command_control(body: &UnitView, order: &Order) -> Verdict {
             verdict = verdict.and(Verdict::Unknown(UnknownReason::HiddenState));
         }
     }
-    // The server checks taunt in `check_body_command` before every order, with narrow exceptions
-    // for casts that can ignore disable/taunt (`Overwhelming Odds` in Duel, `cast_while_stunned`,
-    // Scepter Enrage, Shard Refraction, L25 Battle Trance).
-    if !may_ignore_taunt(body, order) {
+    // A cast or item use ordered under a taunt waits for the taunt to end, just as under a stun.
+    // Every other body command is refused immediately.
+    if !matches!(order, Order::Cast { .. } | Order::Use { .. }) {
         let taunt = |taunted| ActionControl {
             taunted,
             ..ActionControl::default()

@@ -1194,7 +1194,6 @@ fn gods_rebuke_knockback_ends_at_duration_when_victim_walks_against_it() {
 /// walking away must end cleanly at 0.25s and NEVER trap the hero in a permanent forced-motion
 /// state that cancels subsequent casts.
 #[test]
-#[ignore = "pv3 RED: secondary Spear of Mars knockback has no duration cap when victim walks away, blocking casts: live Earth Spike 210, dotaoss 0"]
 fn spear_of_mars_secondary_knockback_ends_when_walking_and_allows_casting() {
     let (mut s, [mars, _first, second]) = TestServer::arena([
         Seat::rad(HeroId::MARS)

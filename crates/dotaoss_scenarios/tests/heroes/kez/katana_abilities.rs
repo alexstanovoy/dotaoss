@@ -611,7 +611,6 @@ fn raptor_dance_ranks_windup_invuln_dispel_l10l_l15l_gleipnir_bkb_lifesteal_and_
 /// The claw crosses 900 units at 3000 a second and Kez follows at 1800. Live 7029 slows the target
 /// when the claw bites (0.27 s after the cast), not when Kez arrives (0.7 s).
 #[test]
-#[ignore = "pv3 RED: Grappling Claw slows its target only when Kez arrives: 0.4 s after the cast live has it at 100 move speed, dotaoss at 290"]
 fn grappling_claw_slows_its_target_when_the_claw_bites() {
     let (mut s, [kez, foe]) = TestServer::arena([
         Seat::rad(HeroId::KEZ)

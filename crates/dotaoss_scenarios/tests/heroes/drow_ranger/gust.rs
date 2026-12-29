@@ -204,7 +204,6 @@ fn drow_does_not_resume_her_attack_order_after_gust() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Gust interpolates the time of its push between 0.4 and 0.9 s, 0.68 s at 400 units, where live Dota 7029 pushes at 500 units a second (250 units in 0.5 s): 0.6 s after the cast live has Lina at rest at east(650), dotaoss still at east(611)"]
 fn gust_push_of_a_target_400_away_is_over_in_half_a_second() {
     // KV: `knockback_distance_max` 450, `knockback_duration` 0.9 at R4. The push covers
     // 450 * (1 - 400/900) = 250 units, and takes the same share of 0.9 s: 500 units a second.
@@ -240,7 +239,6 @@ fn gust_push_of_a_target_400_away_is_over_in_half_a_second() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a push over the ground ends where it is aimed and not when its time is up, and its target walks against it all along: 1.5 s after Gust live Dota 7029 has a Lina who walks against it back at (390, 45), dotaoss still at (520, 101)"]
 fn gust_push_holds_a_walking_target_and_lets_go_on_time() {
     let (mut s, [drow, lina, walker]) = TestServer::arena([
         Seat::rad(HeroId::DROW_RANGER).level(12).learn(Ab::GUST, 4),
@@ -272,7 +270,6 @@ fn gust_push_holds_a_walking_target_and_lets_go_on_time() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the push of Gust breaks a teleport, which in live Dota 7029 goes through: 3 s after it began Lina is home live, in dotaoss still at east(649)"]
 fn gust_push_does_not_break_a_teleport() {
     let (mut s, [drow, lina]) = TestServer::arena([
         Seat::rad(HeroId::DROW_RANGER).level(12).learn(Ab::GUST, 4),

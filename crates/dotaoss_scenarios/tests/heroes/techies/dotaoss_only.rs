@@ -21,7 +21,6 @@ fn detonate_takes_the_tazers_slot_while_it_runs() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the told reach of the Minefield Sign is that of its KV: live 150, dotaoss 10"]
 fn minefield_sign_tells_its_150_reach() {
     let (s, [tech]) = arena_of([me().level(12).learn(Ab::STICKY_BOMB, 1).scepter()]);
     assert_eq!(s.view(tech).ability(Ab::STICKY_BOMB).range(), Some(1000));

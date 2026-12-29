@@ -32,6 +32,8 @@ pub use crate::heroes::tidehunter::numbers::*;
 pub use crate::heroes::viper::numbers::*;
 pub use crate::heroes::witch_doctor::numbers::*;
 
+pub use dotaoss_data::measured::MIN_AIMED_CAST_RANGE;
+
 // Protocol bounds re-exported under `rules::NAME`.
 pub use dotaoss_proto::game_limits::{
     BACKPACK_SLOTS, INVENTORY_SLOTS, MAX_EFFECTS_PER_UNIT, MAX_MODIFIERS_PER_UNIT, MAX_ORDER_DELAY,

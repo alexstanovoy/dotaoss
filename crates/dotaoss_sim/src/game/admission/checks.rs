@@ -489,12 +489,7 @@ impl World {
     fn check_body_command(&self, unit: Entity, order: &ResolvedOrder) -> Result<(), RejectReason> {
         let ignores_taunt = matches!(
             order,
-            ResolvedOrder::Cast { slot, .. }
-                if {
-                    let id = self.ability_in(unit, *slot);
-                    self.can_cast_overwhelming_odds_in_duel(unit, id)
-                        || self.cast_ignores_disable(unit, id)
-                }
+            ResolvedOrder::Cast { .. } | ResolvedOrder::Use { .. }
         );
         let consume_in_infest = matches!(
             order,

@@ -68,7 +68,7 @@ impl World {
                 untargetable: Some(
                     self.is_untargetable(on)
                         && !self.can_target_disrupted(def.id, on)
-                        && (def.id != AbilityId::ENSNARE || self.ensnare_excludes_target(on)),
+                        && !self.ensnare_targets_sleeping(def.id, on),
                 ),
                 debuff_immune: Some(self.is_debuff_immune(on)),
                 magic_immune: Some(self.magic_immune(on)),
@@ -112,7 +112,7 @@ impl World {
             untargetable: Some(
                 self.is_untargetable(on)
                     && !self.can_target_disrupted(def.id, on)
-                    && (def.id != AbilityId::ENSNARE || self.ensnare_excludes_target(on)),
+                    && !self.ensnare_targets_sleeping(def.id, on),
             ),
             debuff_immune: Some(self.is_debuff_immune(on)),
             magic_immune: Some(self.magic_immune(on)),
@@ -251,8 +251,7 @@ impl World {
                 } else {
                     self.cast_wait(entity, ability, def)
                 },
-                feared: (self.feared(entity) && !ignores_disable)
-                    || (self.command_locked(entity) && !oo_in_duel && !ignores_disable),
+                feared: self.feared(entity) && !ignores_disable,
                 hexed: self.hexed(entity),
                 rooted: self.rooted(entity) || self.leashed(entity),
                 muted: self.muted(entity),

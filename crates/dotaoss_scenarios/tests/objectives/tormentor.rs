@@ -670,8 +670,10 @@ fn reflect_excludes_invulnerable_doubles_illusions_and_ignores_blade_mail() {
             .learn(AbilityId::ASSASSINATE, 1),
         Seat::dire(HeroId::LION),
     ]);
-    let ill = s.spawn_manta_illusions(sven)[0];
-    s.unit(ill).at(NW + pt(250, -250));
+    let ills = s.spawn_manta_illusions(sven);
+    let ill = ills[0];
+    s.unit(ills[0]).at(NW + pt(250, -250)).hold();
+    s.unit(ills[1]).at(NW + pt(2000, 2000)).hold();
     s.hero(sven)
         .use_item("item_blade_mail")
         .until_cast_within(1.s());

@@ -143,7 +143,6 @@ pub(super) const RETIRED_VALUES: &[&str] = &[
     "MARCI_COMPANION_RUN_V.scepter_heal",
     "MARCI_GRAPPLE_V.pull_angle",
     "MARCI_GRAPPLE_V.pull_offset",
-    "MARCI_UNLEASH_V.recovery_fixed_attack_rate",
     "MARCI_UNLEASH_V.shard_push_length",
     "MEDUSA_MANA_SHIELD_V.aspd_increase_smoothness",
     "MEDUSA_MYSTIC_SNAKE_V.movement_slow",

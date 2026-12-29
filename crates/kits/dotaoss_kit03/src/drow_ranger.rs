@@ -702,11 +702,11 @@ impl World {
         // Knockback scales inversely with distance from cast origin.
         let distance = isqrt64(at.distance_squared(wave.origin)) >> Fixed::FRAC_BITS;
         let length = i64::from(wave.max_distance.max(1));
-        let factor_bp = (length - distance.min(length)) * 10_000 / length;
-        let kb_dist = (i64::from(gust.kb_dist_max) * factor_bp / 10_000).max(50) as i32;
-        let kb_ticks = gust.kb_ticks_min
-            + (u64::from(gust.kb_ticks_max.saturating_sub(gust.kb_ticks_min)) * factor_bp as u64
-                / 10_000) as u32;
+        let remaining = length - distance.min(length);
+        let kb_dist = (i64::from(gust.kb_dist_max) * remaining / length).max(50) as i32;
+        let kb_ticks = ((u64::from(gust.kb_ticks_max) * remaining as u64 + (length as u64 / 2))
+            / length as u64)
+            .max(u64::from(gust.kb_ticks_min)) as u32;
         self.push_unit_away(
             wave.owner,
             victim,

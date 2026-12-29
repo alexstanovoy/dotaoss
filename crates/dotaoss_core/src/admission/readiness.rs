@@ -498,7 +498,7 @@ pub(super) fn ability_blocked_and_mana(
             illusion: illusion(unit) && !has_effect(unit, EffectId::VENGEANCE_HYBRID),
             level: ability.level.unwrap_or(0),
             cooldown: ability.cooldown_left().count(),
-            feared: (control.feared && !disable_exempt) || (control.taunted && !oo_in_duel),
+            feared: control.feared && !disable_exempt,
             hexed: control.hexed,
             rooted: control.rooted || control.leashed,
             muted: control.muted,
@@ -517,7 +517,6 @@ pub(super) fn ability_blocked_and_mana(
         blocked = blocked.and(Verdict::Unknown(UnknownReason::RootState));
     }
     if (!def.cast_while_stunned && !disable_exempt && possible_control(unit, ModFlags::FEARED))
-        || possible_control(unit, ModFlags::TAUNTED)
         || (silence_hidden && !def.cast_while_silenced())
     {
         blocked = blocked.and(Verdict::Unknown(UnknownReason::HiddenState));
@@ -605,14 +604,15 @@ pub(super) fn item_stages(
     (pre, mana, ctrl)
 }
 
-/// What bars the use of an item, but for a stun.
-const ITEM_CONTROLS: ModFlags = ModFlags::MUTED.and(ModFlags::FEARED).and(ModFlags::TAUNTED);
+/// What bars the use of an item, but for a stun or a taunt.
+const ITEM_CONTROLS: ModFlags = ModFlags::MUTED.and(ModFlags::FEARED);
 
-/// The observed controls that refuse an order the moment it is given. A stun is none of them: it
-/// holds the order until it ends ([`dispose`](crate::dispose)).
+/// The observed controls that refuse an order the moment it is given. Neither a stun nor a taunt
+/// is one of them: both hold the order until they end ([`dispose`](crate::dispose)).
 pub(super) fn refusing_control(unit: &UnitView) -> ActionControl {
     ActionControl {
         held: false,
+        taunted: false,
         ..observed_control(unit)
     }
 }
@@ -624,7 +624,7 @@ pub(super) fn possible_control(unit: &UnitView, flags: ModFlags) -> bool {
         .any(|effect| (projected_order_controls(effect.id).0 & flags.0) != 0)
 }
 
-/// Whether the unit's controls let it use an item, now or once a stun is over.
+/// Whether the unit's controls let it use an item, now or once a stun or taunt is over.
 pub(super) fn item_use_control(unit: &UnitView) -> Verdict {
     if !refusing_control(unit).allows(Act::Item) {
         return Verdict::Illegal(RejectReason::Disabled);
@@ -632,12 +632,15 @@ pub(super) fn item_use_control(unit: &UnitView) -> Verdict {
     possible_control_verdict(unit, ITEM_CONTROLS)
 }
 
-/// As [`item_use_control`], for what is done to an item at once and no stun can hold back.
+/// As [`item_use_control`], for what is done to an item at once and neither stun nor taunt can hold back.
 pub(super) fn item_handling_control(unit: &UnitView) -> Verdict {
     if !observed_control(unit).allows(Act::Item) {
         return Verdict::Illegal(RejectReason::Disabled);
     }
-    possible_control_verdict(unit, ITEM_CONTROLS.and(ModFlags::STUNNED))
+    possible_control_verdict(
+        unit,
+        ITEM_CONTROLS.and(ModFlags::STUNNED).and(ModFlags::TAUNTED),
+    )
 }
 
 fn possible_control_verdict(unit: &UnitView, flags: ModFlags) -> Verdict {

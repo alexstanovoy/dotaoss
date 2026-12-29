@@ -493,7 +493,6 @@ fn culling_blade_executes_through_ready_aeon_disk_without_triggering_it() {
 /// `walk.rs:638`, reading target step displacement rather than `Motion.delta`): Culling Blade
 /// starts from 193u on a standing target, 247u at 200 MS, 309u at 280 MS, and 342u at 330 MS.
 #[test]
-#[ignore = "pv3 RED: a cast ignores runner_lead reach for a fleeing target (actions.rs:651 & walk.rs:638): 1.9 s into the chase live's Axe has cast Culling Blade (502 mana left), dotaoss's is still running (651)"]
 fn culling_blade_begins_from_further_off_a_target_who_runs_away() {
     let (mut s, [axe, pudge]) = TestServer::arena([
         Seat::rad(HeroId::AXE)

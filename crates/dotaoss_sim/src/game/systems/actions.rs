@@ -41,6 +41,13 @@ pub enum ChannelEnd {
     Completed,
 }
 
+#[derive(Clone, Copy)]
+struct CastInterrupt {
+    before: bool,
+    during: bool,
+    resume_on_stun: bool,
+}
+
 /// What one swing deals, rolled when it lands.
 #[derive(Clone)]
 pub struct Swing {
@@ -233,7 +240,9 @@ impl World {
         let PendingCast::Ability { slot, .. } = pending else {
             return false;
         };
-        ability_def(self.ability_in(entity, slot)).is_some_and(|def| def.ignores_cast_angle())
+        let id = self.ability_in(entity, slot);
+        self.phoenix_ignores_cast_angle(entity, id)
+            || ability_def(id).is_some_and(|def| def.ignores_cast_angle())
     }
 
     /// Where a cast is aimed, if it is aimed anywhere at all.
@@ -546,8 +555,8 @@ impl World {
     }
 
     /// How far a pending cast reaches: its range and, at a unit, the hulls it is measured past
-    /// ([`World::cast_hulls`]), so that what is in reach is cast at from where the caster stands.
-    /// Zero for casts that never walk.
+    /// ([`World::cast_hulls`]), plus the runner-lead bonus against a fleeing target, so that what
+    /// is in reach is cast at from where the caster stands. Zero for casts that never walk.
     pub fn cast_reach(&self, entity: Entity, pending: PendingCast) -> i32 {
         let range = self.pending_cast_range(entity, pending);
         match self.unit_aimed_at(pending.target()) {
@@ -557,17 +566,44 @@ impl World {
                     takes_bonus: false,
                     buffer: rules::CAST_RANGE_MOTION_BUFFER,
                 };
-                // Fleeing-target chase lead stays 0 here until chase-reach behaviour flips on.
-                dotaoss_core::cast_reach_with_lead(row, 0, self.cast_hulls(entity, pending, on), 0)
-                    .map_or(range, |reach| reach.begins.to_int())
+                let fleeing_speed = self.fleeing_target_speed(entity, on);
+                dotaoss_core::cast_reach_with_lead(
+                    row,
+                    0,
+                    self.cast_hulls(entity, pending, on),
+                    fleeing_speed,
+                )
+                .map_or(range, |reach| reach.begins.to_int())
             }
             _ => range,
         }
     }
 
-    /// How far a cast of `id` goes whose own range is `range`. An attack modifier rides a swing
-    /// and reaches wherever the swing does; every other cast takes what its caster adds or loses.
+    fn fleeing_target_speed(&self, caster: Entity, on: Entity) -> i32 {
+        let (Some(from), Some(at), Some(motion)) =
+            (self.pos(caster), self.pos(on), self.motion.get(on))
+        else {
+            return 0;
+        };
+        if !dotaoss_core::away(motion.delta, at - from) {
+            return 0;
+        }
+        let step_raw = dotaoss_core::isqrt64(motion.delta.length_squared());
+        ((step_raw * i64::from(rules::TICKS_PER_SECOND)) >> Fixed::FRAC_BITS) as i32
+    }
+
+    /// How far a cast of `id` goes whose own range is `range`. Attack modifiers and attack-range
+    /// spells reach wherever the swing does without taking cast-range bonuses; every other cast
+    /// takes what its caster adds or loses.
     fn ability_reach_from(&self, entity: Entity, id: dotaoss_proto::AbilityId, range: i32) -> i32 {
+        let range = if range > 0 {
+            range.max(rules::MIN_AIMED_CAST_RANGE)
+        } else {
+            range
+        };
+        if Self::windrunner_ignores_cast_range_bonus(id) {
+            return range;
+        }
         let swings = ability_def(id)
             .and_then(|def| dotaoss_core::ability_data(def.key))
             .is_some_and(|data| data.behavior.has(Behavior::ATTACK));
@@ -1081,8 +1117,11 @@ impl World {
                 &mut action,
                 (PendingCast::Ability { slot, target }, phase),
                 gain,
-                interrupted || control.held || control.silenced,
-                interrupted,
+                CastInterrupt {
+                    before: interrupted || control.held || control.silenced,
+                    during: interrupted,
+                    resume_on_stun: false,
+                },
             );
             if !broken {
                 self.advance_cast_phases(entity, &mut action);
@@ -1120,51 +1159,24 @@ impl World {
                 phase,
                 slot,
                 target,
-            } => {
-                let ab_id = self.ability_in(entity, slot);
-                let cast_gain = if !took && ab_id == AbilityId::TIDEBRINGER {
-                    gain
-                } else {
-                    cast_gain
-                };
-                let oo_in_duel = self.can_cast_overwhelming_odds_in_duel(entity, ab_id);
-                let silenced = !oo_in_duel && self.cast_silence_blocks(entity, ab_id);
-                let mut channel_ctrl = control;
-                channel_ctrl.held = self.channel_held(entity);
-                channel_ctrl.silenced = !oo_in_duel && self.channel_silence_blocks(entity, ab_id);
-                if oo_in_duel {
-                    channel_ctrl.taunted = false;
-                }
-                let interrupt_channel = if ability_def(ab_id).is_some_and(|def| def.root_disables())
-                {
-                    channel_ctrl.interrupts_movement_ability_channel()
-                } else {
-                    channel_ctrl.interrupts_ability_channel()
-                };
-                self.carry_cast_on(
-                    entity,
-                    &mut action,
-                    (PendingCast::Ability { slot, target }, phase),
-                    cast_gain,
-                    held || interrupt_channel || silenced,
-                    interrupt_channel,
-                )
-            }
+            } => self.carry_ability_action(
+                entity,
+                &mut action,
+                (PendingCast::Ability { slot, target }, phase),
+                (took, gain, cast_gain),
+                (control, held),
+            ),
             ActionState::UseItem {
                 phase,
                 slot,
                 target,
-            } => {
-                let interrupt = self.channel_interrupted(entity);
-                self.carry_cast_on(
-                    entity,
-                    &mut action,
-                    (PendingCast::Item { slot, target }, phase),
-                    cast_gain,
-                    held || interrupt,
-                    interrupt,
-                )
-            }
+            } => self.carry_item_action(
+                entity,
+                &mut action,
+                (PendingCast::Item { slot, target }, phase),
+                cast_gain,
+                (control, held),
+            ),
         };
         if !broken {
             self.come_due(entity, &mut action, &stats, carry, held);
@@ -1180,6 +1192,96 @@ impl World {
         }
         self.action.insert(entity, action);
         self.release_waiting(entity);
+    }
+
+    fn carry_ability_action(
+        &mut self,
+        entity: Entity,
+        action: &mut Action,
+        (what, phase): (PendingCast, ActionPhase),
+        (took, attack_gain, base_cast_gain): (bool, u32, u32),
+        (control, held): (dotaoss_core::control::ActionControl, bool),
+    ) -> bool {
+        let PendingCast::Ability { slot, .. } = what else {
+            return false;
+        };
+        let ab_id = self.ability_in(entity, slot);
+        let cast_gain = if !took
+            && (ab_id == AbilityId::TIDEBRINGER || Self::undying_uses_attack_point_cast(ab_id))
+        {
+            attack_gain
+        } else {
+            base_cast_gain
+        };
+        let oo_in_duel = self.can_cast_overwhelming_odds_in_duel(entity, ab_id);
+        let silenced = !oo_in_duel && self.cast_silence_blocks(entity, ab_id);
+        let mut channel_ctrl = control;
+        channel_ctrl.held = self.channel_held(entity);
+        channel_ctrl.silenced = !oo_in_duel && self.channel_silence_blocks(entity, ab_id);
+        if oo_in_duel {
+            channel_ctrl.taunted = false;
+        }
+        let root_disables = ability_def(ab_id).is_some_and(|def| def.root_disables());
+        let interrupt_channel = if root_disables {
+            channel_ctrl.interrupts_movement_ability_channel()
+        } else {
+            channel_ctrl.interrupts_ability_channel()
+        };
+        let root_blocked = root_disables && (control.rooted || control.leashed);
+        let resume_on_stun = control.held
+            && !control.dead
+            && !control.feared
+            && !control.taunted
+            && !control.hexed
+            && !silenced
+            && !root_blocked;
+        self.carry_cast_on(
+            entity,
+            action,
+            (what, phase),
+            cast_gain,
+            CastInterrupt {
+                before: held || interrupt_channel || silenced,
+                during: interrupt_channel,
+                resume_on_stun,
+            },
+        )
+    }
+
+    fn carry_item_action(
+        &mut self,
+        entity: Entity,
+        action: &mut Action,
+        (what, phase): (PendingCast, ActionPhase),
+        cast_gain: u32,
+        (control, held): (dotaoss_core::control::ActionControl, bool),
+    ) -> bool {
+        let PendingCast::Item { slot, .. } = what else {
+            return false;
+        };
+        let interrupt = self.channel_interrupted(entity);
+        let root_blocked = self
+            .active_item_def(entity, usize::from(slot.index()))
+            .is_some_and(|def| def.behavior.has(Behavior::ROOT_DISABLES))
+            && (control.rooted || control.leashed);
+        let resume_on_stun = control.held
+            && !control.dead
+            && !control.feared
+            && !control.taunted
+            && !control.hexed
+            && !control.muted
+            && !root_blocked;
+        self.carry_cast_on(
+            entity,
+            action,
+            (what, phase),
+            cast_gain,
+            CastInterrupt {
+                before: held || interrupt,
+                during: interrupt,
+                resume_on_stun,
+            },
+        )
     }
 
     fn attack_gain_against(&self, entity: Entity, stats: &Stats) -> u32 {
@@ -1201,6 +1303,23 @@ impl World {
             entity,
             stats.attack_speed + dotaoss_proto::Fixed::from_int(bonus_as),
         )
+    }
+
+    pub fn current_attack_gain(&self, unit: Entity) -> u32 {
+        self.stats
+            .get(unit)
+            .map_or(0, |stats| self.attack_gain_against(unit, stats))
+    }
+
+    pub fn rescale_attack_cooldown(&mut self, unit: Entity, gain_before: u32) {
+        if gain_before == 0 {
+            return;
+        }
+        let gain_after = self.current_attack_gain(unit);
+        if let Some(action) = self.action.get_mut(unit) {
+            action.attack_cooldown = (u64::from(action.attack_cooldown) * u64::from(gain_after)
+                / u64::from(gain_before)) as u32;
+        }
     }
 
     fn pike_attack_speed_bonus(&self, attacker: Entity, target: Entity) -> i32 {
@@ -1260,11 +1379,8 @@ impl World {
     }
 
     fn unit_attack_gain(&self, unit: Entity, speed: dotaoss_proto::Fixed) -> u32 {
-        if self.has_effect(unit, dotaoss_proto::EffectId::MARCI_UNLEASH_FLURRY) {
-            dotaoss_core::attack_gain_uncapped(speed)
-        } else {
-            attack_gain(speed)
-        }
+        self.marci_attack_gain(unit, speed)
+            .unwrap_or_else(|| attack_gain(speed))
     }
 
     /// Carries a swing one tick on, or breaks it off before it lands when
@@ -1335,12 +1451,11 @@ impl World {
         action: &mut Action,
         (what, phase): (PendingCast, ActionPhase),
         cast_gain: u32,
-        before_interrupt: bool,
-        during_interrupt: bool,
+        interrupt: CastInterrupt,
     ) -> bool {
         let phase = match phase {
             ActionPhase::Before { progress } => {
-                if before_interrupt {
+                if interrupt.before {
                     if let PendingCast::Ability { slot, target } = what {
                         let ability = self.ability_in(entity, slot);
                         if ability == dotaoss_proto::AbilityId::ASSASSINATE
@@ -1353,6 +1468,9 @@ impl World {
                         }
                     }
                     action.state = ActionState::Ready;
+                    if interrupt.resume_on_stun && self.pending_cast(entity).is_none() {
+                        self.resume_cast_after_stun(entity, what);
+                    }
                     return true;
                 }
                 ActionPhase::Before {
@@ -1360,7 +1478,7 @@ impl World {
                 }
             }
             ActionPhase::During { progress } => {
-                let during_interrupt = during_interrupt || self.channel_held(entity);
+                let during_interrupt = interrupt.during || self.channel_held(entity);
                 if during_interrupt || !self.call_during(entity, what) {
                     self.finish_channel(entity, what, ChannelEnd::Interrupted);
                     // Some channels lose their target modifier in upkeep on the final tick.
@@ -1380,6 +1498,28 @@ impl World {
         };
         action.state = cast_state(what, phase);
         false
+    }
+
+    fn resume_cast_after_stun(&mut self, entity: Entity, what: PendingCast) {
+        if self.waiting.get(entity).is_some_and(|w| !w.is_empty()) {
+            return;
+        }
+        let order = match what {
+            PendingCast::Ability { slot, target } => {
+                crate::game::ResolvedOrder::Cast { slot, target }
+            }
+            PendingCast::Item { slot, target } => crate::game::ResolvedOrder::Use { slot, target },
+        };
+        let queued = crate::game::Queued {
+            order,
+            seq: 0,
+            giver: None,
+            layout_epoch: self.ability_order_epoch(entity, &order),
+            resumed: true,
+        };
+        let mut waiting = self.waiting.remove(entity).unwrap_or_default();
+        waiting.push(queued);
+        self.waiting.insert(entity, waiting);
     }
 
     fn advance_cast_phases(&mut self, entity: Entity, action: &mut Action) {
@@ -1435,7 +1575,6 @@ impl World {
                         && !self
                             .pending_cast(entity)
                             .is_some_and(|pending| self.is_tidebringer_cast(entity, pending))
-                        && !self.unleash_recovering(entity)
                         && !held
                         && !self.disarmed(entity)
                         && !self.dash_bars_swings(entity)
@@ -1555,7 +1694,6 @@ impl World {
         if action.attack_cooldown > 0
             || self.disarmed(entity)
             || self.command_locked(entity)
-            || self.unleash_recovering(entity)
             || self.dash_bars_swings(entity)
             || self.cast_out_of_reach(entity)
             || !self.faces(entity, self.cast_spot(entity, pending))
@@ -2159,6 +2297,7 @@ impl World {
                 },
                 PendingCast::Item { .. } => {
                     self.break_silent_as_the_grave(entity);
+                    self.on_item_used_weaver(entity);
                     self.reveal(entity, false);
                 }
             }
@@ -2397,7 +2536,13 @@ impl World {
 
     /// How long a cast holds the body. Absent when the slot holds nothing.
     fn timing_of(&self, entity: Entity, what: PendingCast) -> Option<Timing> {
-        if self.is_tidebringer_cast(entity, what) {
+        if self.is_tidebringer_cast(entity, what)
+            || matches!(
+                what,
+                PendingCast::Ability { slot, .. }
+                    if Self::undying_uses_attack_point_cast(self.ability_in(entity, slot))
+            )
+        {
             return Some(Timing {
                 point: self.stats.get(entity)?.attack_point,
                 backswing: 0,

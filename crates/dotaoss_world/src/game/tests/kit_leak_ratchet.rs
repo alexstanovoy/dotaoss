@@ -25,7 +25,7 @@ const CEILINGS: [(&str, usize, usize); 30] = [
     ("project/player.rs", 0, 0),
     ("project/unit.rs", 2, 0),
     ("project/zone.rs", 0, 0),
-    ("systems/actions.rs", 53, 6),
+    ("systems/actions.rs", 53, 5),
     ("systems/cast.rs", 6, 0),
     ("systems/cast_admission.rs", 19, 0),
     ("systems/cast_resolve.rs", 4, 0),

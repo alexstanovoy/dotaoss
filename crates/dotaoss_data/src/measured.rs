@@ -253,6 +253,12 @@ measured! {
     pub NECRONOMICON_ARCHER_PURGE_START_PCT: i32 = 100,
     live = "crates/dotaoss_scenarios/tests/neutrals/catalog/demonicon/mod.rs::demonicon_archer_purge_lasts_four_seconds",
 }
+
+measured! {
+    /// Minimum effective cast range for any aimed ability with positive script cast range.
+    pub MIN_AIMED_CAST_RANGE: i32 = 150,
+    live = "crates/dotaoss_scenarios/tests/heroes/techies/dotaoss_only.rs::minefield_sign_tells_its_150_reach",
+}
 /// Compile-time parity check matching `turn_rate_brads(2.5) == turn_rate_brads(1.0)` (capped at 1.0).
 const _: () = {
     assert!(TURN_RATE_05_BRADS == 3495);

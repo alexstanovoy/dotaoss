@@ -46,12 +46,13 @@ impl World {
         }
     }
 
-    /// The controls that refuse `unit` an order the moment it is given. A stun is none of them:
-    /// it holds the order until it ends.
+    /// The controls that refuse `unit` an order the moment it is given. Neither a stun nor a
+    /// taunt is one of them: both hold the order until they end.
     #[must_use]
     pub fn order_control(&self, unit: Entity) -> ActionControl {
         ActionControl {
             held: false,
+            taunted: false,
             ..self.action_control(unit)
         }
     }

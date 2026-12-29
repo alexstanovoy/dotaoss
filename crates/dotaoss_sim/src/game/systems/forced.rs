@@ -286,7 +286,7 @@ impl World {
         let mut push = self
             .push_from(source, Inflictor::Ability(ability), [vpos, aim], speed)
             .with_clock(self.tick, duration_ticks);
-        if ability == dotaoss_proto::AbilityId::GODS_REBUKE {
+        if ability != dotaoss_proto::AbilityId::POWER_COGS {
             push.kind = PushKind::Displace;
         }
         self.start_forced_motion(victim, push);
@@ -613,6 +613,12 @@ impl World {
                     .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32,
             },
         });
+        if push.lasts > 0 && push.speed.raw > 0 {
+            push.speed = Fixed {
+                raw: (i64::from(push.speed.raw) * keep_resist / nom * keep_nullifier / 100)
+                    .clamp(1, i64::from(i32::MAX)) as i32,
+            };
+        }
     }
 
     /// Starts forced movement through one checked priority gate: orthogonal horizontal and

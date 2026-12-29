@@ -326,7 +326,6 @@ fn dotaoss_bug_glacier_waits_for_its_cast_point() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the push of Glacier breaks a teleport, which in live Dota 7029 goes through: 3 s after it began Lina is home live, in dotaoss still at east(375)"]
 fn glacier_push_does_not_break_a_teleport() {
     let (mut s, [drow, lina]) = TestServer::arena([
         Seat::rad(HeroId::DROW_RANGER).level(12).shard(),

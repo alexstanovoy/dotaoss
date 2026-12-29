@@ -523,7 +523,6 @@ fn struck_and_walking_away() -> (TestServer, [SeatHandle; 2]) {
 }
 
 #[test]
-#[ignore = "pv3 RED: a target that walks out of Adaptive Strike's push is dragged against every step, where Dota's push is over (live act -300; dotaoss 55)"]
 fn adaptive_strikes_push_lets_go_of_a_target_that_walks_away() {
     // Dota 7029: the push is over after 3 ticks, long before the stun, and he walks the 884 units
     // back at his own speed. Here the push goes on until he stands where it aimed: after three
@@ -540,7 +539,6 @@ fn adaptive_strikes_push_lets_go_of_a_target_that_walks_away() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a target that walks out of Adaptive Strike's push cannot cast for seconds, where Dota's can (live act charging; dotaoss not charging)"]
 fn adaptive_strikes_push_does_not_break_the_casts_of_a_target_that_walked_away() {
     // Dota 7029: a second after the stun he charges. Here the push that still drags him breaks off
     // every spell that has a cast point.

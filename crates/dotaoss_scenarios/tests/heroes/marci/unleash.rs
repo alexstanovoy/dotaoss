@@ -366,7 +366,6 @@ fn marci_unleash_l25r_does_not_extend_on_untouched_dagon_kill() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Unleash recovery blocks attacks instead of attacking at recovery_fixed_attack_rate 2.0 (live act 74 attack damage during recovery; dotaoss 0)"]
 fn marci_unleash_recovery_allows_slow_attack_at_fixed_rate() {
     // Live Dota 7.42a (build 7029): after the 5th flurry strike starts
     // `modifier_marci_unleash_flurry_cooldown`, Marci still delivers an attack at

@@ -765,7 +765,6 @@ fn attacking_allied_observer_ward_does_not_deaggro_tower() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Wall of Replica, Dark Portrait, and Manta illusions spawn in UnitOrder::Stand instead of attacking (live 7029: all three immediately attack nearby/replicated enemies)"]
 fn wall_of_replica_dark_portrait_and_manta_illusions_attack_on_spawn() {
     // 1. Dark Seer Wall of Replica illusion immediately attacks the replicated enemy hero.
     {
@@ -852,7 +851,6 @@ fn wall_of_replica_dark_portrait_and_manta_illusions_attack_on_spawn() {
 }
 
 #[test]
-#[ignore = "pv3 RED: dominated neutral creep stands idle beside a visible enemy hero (live 7029: Helm of the Dominator Centaur Khan auto-attacks Axe 220u away; dotaoss: dominate_unit sets UnitOrder::Stand)"]
 fn helm_of_the_dominator_creep_auto_attacks_nearby_enemy_without_orders() {
     use dotaoss_core::NeutralKind;
 

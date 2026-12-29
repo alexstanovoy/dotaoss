@@ -349,7 +349,10 @@ impl World {
                     continue;
                 };
                 for (index, held) in book.slots.iter().enumerate() {
-                    if held.cooldown == 0 {
+                    if held.cooldown == 0
+                        || dotaoss_core::ability_def(held.id)
+                            .is_some_and(|def| def.granted_by_scepter || def.granted_by_shard)
+                    {
                         continue;
                     }
                     let Some(pool) = self.charge_pool(unit, held.id) else {

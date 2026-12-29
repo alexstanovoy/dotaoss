@@ -457,7 +457,6 @@ fn undying_bite_reduces_monkey_king_melee_attack_range_to_150() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Undying Bite cast range (400) is wrongly extended by Aether Lens (+200): live cd=0.0s at 500u +350ms, Rust 17.866666667s"]
 fn undying_bite_cast_range_is_not_extended_by_aether_lens() {
     // Live Dota 7029: Undying Bite's cast range is 400 (150 melee + 250 bonus_attack_range) and
     // is NOT extended by Aether Lens (+200). Ordered at a foe 500u away, Undying walks ~100u first.

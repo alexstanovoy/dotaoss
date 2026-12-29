@@ -423,7 +423,9 @@ fn mkb_rune_illusion_pierces_at_forty_percent_potency() {
     .build();
 
     let dummy = s.spawn_demo_dummy_at(striker, arena_offset(120, -120));
-    let ill = s.spawn_rune_illusions(striker)[0];
+    let ills = s.spawn_rune_illusions(striker);
+    let ill = ills[0];
+    s.unit(ills[1]).at(arena_offset(-400, 0)).hold();
     s.unit(ill).at(arena_offset(120, -40));
     boost_attack_speed(&mut s, striker, ill);
     s.unit(ill).attack(dummy);

@@ -70,6 +70,7 @@ impl World {
         overlays.extend(
             self.demo_shared
                 .iter()
+                .filter(|&(unit, _)| self.demo_shared_auto_attack_disabled(unit))
                 .map(|(unit, _)| unit)
                 .chain(
                     self.seats

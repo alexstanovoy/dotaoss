@@ -60,6 +60,10 @@ impl World {
                 )
         })
     }
+
+    pub fn ensnare_targets_sleeping(&self, ability: AbilityId, target: Entity) -> bool {
+        ability == AbilityId::ENSNARE && !self.ensnare_excludes_target(target)
+    }
     pub fn ensnare_reel_in_slot(&self, caster: Entity, slot: usize) -> Option<usize> {
         let book = self.abilities.get(caster)?;
         if book.slots.get(slot)?.id != AbilityId::ENSNARE {

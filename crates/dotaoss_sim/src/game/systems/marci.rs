@@ -36,4 +36,28 @@ impl World {
             .iter()
             .any(|state| state.unit == unit && state.cd_until > self.tick)
     }
+
+    pub fn marci_attack_gain(&self, unit: Entity, speed: dotaoss_proto::Fixed) -> Option<u32> {
+        if self.has_effect(unit, dotaoss_proto::EffectId::MARCI_UNLEASH_FLURRY) {
+            return Some(dotaoss_core::attack_gain_uncapped(speed));
+        }
+        if !self.unleash_recovering(unit) {
+            return None;
+        }
+        let bat_ms = self.stats.get(unit).map_or(0, |s| s.attack_time);
+        let fixed_ms = dotaoss_core::heroes::marci::data::MARCI_UNLEASH_V
+            .recovery_fixed_attack_rate
+            .first()
+            .secs()
+            .0;
+        if bat_ms > 0 && fixed_ms > 0 {
+            let effective = dotaoss_proto::Fixed::from_ratio(
+                (bat_ms as i32).saturating_mul(dotaoss_core::rules::BASE_ATTACK_SPEED),
+                fixed_ms as i32,
+            );
+            Some(dotaoss_core::attack_gain_uncapped(effective))
+        } else {
+            None
+        }
+    }
 }

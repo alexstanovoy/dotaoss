@@ -877,7 +877,6 @@ fn forged_spirits_leave_invoker_where_he_stands() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Deafening Blast breaks off a Town Portal, which its disarm and push do not (live: 139.9 units from the fountain; dotaoss: 10730)"]
 fn deafening_blast_does_not_break_off_a_town_portal() {
     // Live a Lion blasted 0.6 s into the 3 s of his Town Portal Scroll is pushed, disarmed and
     // home on time. dotaoss ends the channel with the blow.
@@ -904,7 +903,6 @@ fn deafening_blast_does_not_break_off_a_town_portal() {
 }
 
 #[test]
-#[ignore = "pv3 RED: who walks into Deafening Blast walks on through it and is not thrown back (live: more than 450 units from Invoker; dotaoss: 227)"]
 fn deafening_blast_throws_back_who_walks_into_it() {
     let (mut s, [inv, walker, standing]) = TestServer::arena([
         Seat::rad(HeroId::INVOKER)

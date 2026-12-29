@@ -251,7 +251,6 @@ fn disseminate_ranks_share_hp_loss_primary_and_secondary_bkb_dispel_l20r_and_dis
 }
 
 #[test]
-#[ignore = "pv3 RED: a caster runs after a fleeing target instead of applying runner_lead reach at actions.rs:651 & walk.rs:638 (live: caster at (13248, 5000); dotaoss: (13431.7, 4998.6))"]
 fn disseminate_is_cast_at_once_at_a_target_running_away_990_units_off() {
     // Rank 4 reaches 925 units and a hull. Live applies the shared `runner_lead` reach law
     // (implemented at both `actions.rs:651` and `walk.rs:638`, computing target velocity from

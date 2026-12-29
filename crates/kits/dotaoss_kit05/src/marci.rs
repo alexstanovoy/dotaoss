@@ -384,11 +384,13 @@ impl World {
             .lv_ticks(unit, &MARCI_UNLEASH_V.time_between_flurries, lvl)
             .max(1);
         let cd_until = self.tick.saturating_add(cd_ticks);
+        let gain_before = self.current_attack_gain(unit);
         self.remove_effect(unit, RemovalReason::Replaced, Ef::MARCI_UNLEASH_FLURRY);
         let cd_mod = Mk::Marker {
             effect: Ef::MARCI_UNLEASH_FLURRY_CD,
         };
         self.lay_stat_mod(unit, cd_mod, unit, Ab::MARCI_UNLEASH, cd_ticks);
+        self.rescale_attack_cooldown(unit, gain_before);
         cd_until
     }
 

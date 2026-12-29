@@ -133,7 +133,6 @@ fn power_treads_troll_melee_vs_ranged_ms_and_duplicate_stat_stacking() {
 /// Meepo clone's Power Treads to INT too (both drop `max_hp` 1060 -> 860 and raise `max_mana`
 /// 399 -> 519).
 #[test]
-#[ignore = "pv3 RED: toggling main Meepo Power Treads STR->INT does not sync clone attribute mode (live Dota 7029 clone max_hp/max_mana: 860/519; dotaoss: 1060/399)"]
 fn power_treads_toggle_syncs_attribute_mode_to_meepo_clones() {
     let (mut s, [meepo, _foe]) = arena_passive([
         Seat::rad(Hero::MEEPO)

@@ -864,15 +864,17 @@ impl World {
             let interval = self
                 .lv_ticks(state.caster, &PHOENIX_SUN_RAY_V.tick_interval, state.lvl)
                 .max(1);
-            let (ray, fire_beat) = {
+            let (ray, fire_beat, expired) = {
                 let r = &mut self.phoenix.rays[i];
-                r.elapsed = r.elapsed.saturating_add(1);
-                r.tick_acc = r.tick_acc.saturating_add(1);
                 let fire = u32::from(r.tick_acc) >= interval;
+                let beat_ray = *r;
                 if fire {
-                    r.tick_acc = 0;
+                    r.tick_acc = 1;
+                } else {
+                    r.tick_acc = r.tick_acc.saturating_add(1);
                 }
-                (*r, fire)
+                r.elapsed = r.elapsed.saturating_add(1);
+                (beat_ray, fire, r.elapsed >= r.total)
             };
             let in_nova = self.is_phoenix_in_supernova(ray.caster);
             if !self.alive(ray.caster)
@@ -891,7 +893,7 @@ impl World {
                 cur.facing = cur_facing;
                 self.pulse_sun_ray_beam(cur, in_nova, interval);
             }
-            if ray.elapsed >= ray.total {
+            if expired {
                 finished.push(ray.caster);
             }
         }

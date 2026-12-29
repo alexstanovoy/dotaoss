@@ -116,6 +116,9 @@ pub struct Queued {
     /// gave it.
     pub giver: Option<SlotId>,
     pub layout_epoch: u32,
+    /// True when re-queued internally from a stun-interrupted cast windup rather than a new
+    /// player command, so a later re-check failure drops silently without a duplicate refusal.
+    pub resumed: bool,
 }
 
 /// The orders a unit takes up one after another once it is done with the one
@@ -228,6 +231,9 @@ impl StateHash for Queued {
         if self.layout_epoch != 0 {
             fnv.u8(0x7d);
             self.layout_epoch.state_hash(fnv);
+        }
+        if self.resumed {
+            fnv.u8(0x7e);
         }
     }
 }

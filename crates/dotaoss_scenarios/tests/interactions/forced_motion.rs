@@ -67,7 +67,6 @@ fn gust_on_a_walker(to: Vec2, facing: Vec2) -> (TestServer, SeatHandle) {
 }
 
 #[test]
-#[ignore = "pv3 RED: a push has no end in time and its target walks through it; live is 4.504 or 6.234 from (13788, 5000), ours at SOFT (13548.6, 5000)"]
 fn a_push_carries_a_target_that_walks_against_it_as_far_as_one_that_stands() {
     let (mut s, axe) = gust_on_a_walker(arena_east(80), WEST);
     s.advance(700.ms());
@@ -81,7 +80,6 @@ fn a_push_carries_a_target_that_walks_against_it_as_far_as_one_that_stands() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the walk of a pushed target adds to the push; live is 6.015 from (13828, 5000), ours at SOFT (13903, 5000)"]
 fn a_push_carries_a_target_that_walks_along_no_faster_than_one_that_stands() {
     let (mut s, axe) = gust_on_a_walker(arena_east(1500), EAST);
     s.advance(300.ms());
@@ -95,7 +93,6 @@ fn a_push_carries_a_target_that_walks_along_no_faster_than_one_that_stands() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the time of the push is drawn between its least and its most and not cut at its least; live is 0.5 from (13697, 5000), ours at SOFT (13690.33, 5000)"]
 fn gust_pushes_for_the_share_of_its_duration_that_it_pushes_of_its_distance() {
     let (mut s, [drow, axe]) = TestServer::arena([drow(), victim(EAST)]).passive().build();
     gust(&mut s, drow, axe);
@@ -404,7 +401,6 @@ fn a_hero_that_a_push_carries_can_swing_during_gust() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a push cuts every cast point; live casts (cooldown act 6.6), ours never does (SOFT 0)"]
 fn a_hero_that_a_push_carries_casts_all_the_same() {
     let (stun, blast) = ("lina_light_strike_array", "invoker_deafening_blast");
     let (mut s, [invoker, lina]) = TestServer::arena([

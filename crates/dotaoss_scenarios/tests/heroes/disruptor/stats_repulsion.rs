@@ -383,7 +383,6 @@ fn disruptor_electromagnetic_repulsion_carries_its_victim_fifty_past_its_radius(
 }
 
 #[test]
-#[ignore = "pv3 RED: the push of Electromagnetic Repulsion breaks a teleport, which in live Dota 7029 goes through: 3 s after it began Lina is home live, in dotaoss still at east(400)"]
 fn disruptor_electromagnetic_repulsion_does_not_break_a_teleport() {
     let (mut s, [disr, lina]) = TestServer::arena([
         Seat::rad(HeroId::DISRUPTOR).level(12).item(ItemId::HEART),

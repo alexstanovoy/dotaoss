@@ -76,6 +76,7 @@ impl World {
             seq,
             giver: (giver != slot).then_some(giver),
             layout_epoch: self.ability_order_epoch(unit, order),
+            resumed: false,
         };
         let room = match self.queue.get_mut(unit) {
             Some(queue) => queue.push(queued),
@@ -110,6 +111,7 @@ impl World {
             seq,
             giver: (giver != slot).then_some(giver),
             layout_epoch: self.ability_order_epoch(unit, order),
+            resumed: false,
         };
         match self.queue.get_mut(unit) {
             Some(queue) => queue.replace_with(queued),
@@ -132,7 +134,9 @@ impl World {
         next: Queued,
         events: &mut Vec<Event>,
     ) {
-        if let Err(reason) = self.admit_queued(unit, slot, &next, events) {
+        if let Err(reason) = self.admit_queued(unit, slot, &next, events)
+            && !next.resumed
+        {
             self.refused.push(RefusedOrder {
                 slot: next.giver.unwrap_or(slot),
                 seq: next.seq,

@@ -895,9 +895,6 @@ fn glaives_of_wisdom_steals_int_from_an_already_debuff_immune_enemy() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Last Word does not trigger when a channeled spell is cancelled early: live \
-            Dota 7029 silences Lion immediately upon stopping Mana Drain (silenced=true), dotaoss \
-            leaves silenced=false"]
 fn last_word_triggers_when_a_channeled_spell_is_cancelled_early() {
     // Channeled spell (Lion Mana Drain): Last Word waits while the channel runs (control: still
     // unsilenced 0.5s in), then triggers immediately when the channel is stopped early.
@@ -928,6 +925,45 @@ fn last_word_triggers_when_a_channeled_spell_is_cancelled_early() {
     s.hero(chan).stop();
     s.advance(200.ms());
     s.observe(chan).silenced.assert_true();
+}
+
+#[test]
+fn last_word_does_not_trigger_when_disruption_cancels_a_channel() {
+    // Banishing/displacing a channeling victim with Shadow Demon Disruption cancels the channel
+    // via forced displacement, not a player Stop/Hold order, so Last Word must stay unpopped
+    // instead of prematurely silencing the victim.
+    let (mut s, [sil, lion, demon]) = TestServer::arena([
+        Seat::rad(HeroId::SILENCER)
+            .level(12)
+            .learn(Ab::LAST_WORD, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(350)
+            .level(6)
+            .learn(Ab::MANA_DRAIN, 1)
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+        Seat::rad(HeroId::SHADOW_DEMON)
+            .offset(350, 300)
+            .level(12)
+            .learn(Ab::DISRUPTION, 4)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.advance(100.ms());
+
+    s.hero(sil).cast_on(Ab::LAST_WORD, lion).until_cast();
+    s.advance(200.ms());
+    s.hero(lion).cast_on(Ab::MANA_DRAIN, sil).until_cast();
+    s.advance(300.ms());
+    s.hero(demon).cast_on(Ab::DISRUPTION, lion).until_cast();
+    s.advance(100.ms());
+
+    s.observe(lion).has_effect(Ef::LAST_WORD).assert_true();
+    s.observe(lion).silenced.assert_false();
 }
 
 #[test]

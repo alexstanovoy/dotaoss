@@ -161,6 +161,7 @@ fn a_full_queue_turns_an_order_away_and_an_empty_one_gives_none() {
         seq,
         giver: None,
         layout_epoch: 0,
+        resumed: false,
     };
     for seq in 0..rules::MAX_QUEUED_ORDERS as u32 {
         assert!(queue.push(queued(seq)));

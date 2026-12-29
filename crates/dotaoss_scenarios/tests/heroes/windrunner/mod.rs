@@ -1462,8 +1462,6 @@ fn windrunner_focusfire_pauses_while_invisible() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Focus Fire cast range scales with Aether Lens instead of staying at attack \
-            range (600u): at 750u has_effect live false (walks east), Rust true (stays at ARENA_WEST)"]
 fn windrunner_focusfire_cast_range_does_not_scale_with_aether_lens() {
     // Live Dota 7029: Aether Lens (+200) extends Shackleshot (800 -> 1000) so it casts immediately
     // at 900u, whereas Focus Fire stays at Windranger's attack range (600u) and must walk from
@@ -1489,6 +1487,22 @@ fn windrunner_focusfire_cast_range_does_not_scale_with_aether_lens() {
     s.advance(200.ms());
     s.observe(wr).has_effect(Ef::FOCUSFIRE).assert_false();
     s.observe(wr).pos.assert_outside(ARENA_WEST, fx(10));
+
+    // Dragon Lance extends attack range (600 -> 730) without extending Focus Fire's 600u cast range.
+    let (mut s_dl, [wr_dl, _foe_dl]) = duel(
+        me().level(18)
+            .learn(Ab::FOCUSFIRE, 3)
+            .item("item_dragon_lance"),
+        Seat::dire(Hero::PUDGE).east(900),
+    );
+    s_dl.advance(100.ms());
+    let told = s_dl
+        .view(wr_dl)
+        .abilities
+        .iter()
+        .find(|ab| ab.id == Ab::FOCUSFIRE)
+        .and_then(|ab| ab.own.as_ref().and_then(|own| own.range));
+    assert_eq!(told, Some(600));
 }
 
 #[test]

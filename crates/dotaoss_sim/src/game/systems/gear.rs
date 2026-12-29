@@ -1767,16 +1767,19 @@ impl World {
         let Some(mode) = stack.mode else {
             return false;
         };
+        let item = stack.id;
         // A toggle is a use of the item: it ends the window to take it apart.
         stack.disassemble_until = 0;
         // Dota's wheel: strength, intelligence, agility.
-        stack.mode = Some(match mode {
+        let next = match mode {
             Attribute::Strength => Attribute::Intelligence,
             Attribute::Intelligence => Attribute::Agility,
             Attribute::Agility => Attribute::Strength,
-        });
+        };
+        stack.mode = Some(next);
         // As a toggle does, so a reader later in this pass sees the attribute moved.
         self.ensure_stats(user);
+        self.sync_mirrored_mode(user, item, next);
         true
     }
 

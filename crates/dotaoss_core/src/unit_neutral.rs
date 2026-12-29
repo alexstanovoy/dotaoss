@@ -564,7 +564,7 @@ pub static NEUTRALS: [NeutralDef; NEUTRAL_COUNT] = {
             ROSHAN_DEF
         } else {
             let mut def = neutral(kind, script::UNIT_ROWS[row], abilities);
-            if kind as u8 == K::WildkinTornado as u8 || kind as u8 == K::SkeletonWarrior as u8 {
+            if kind as u8 == K::WildkinTornado as u8 {
                 def.growth = None;
             }
             row += 1;

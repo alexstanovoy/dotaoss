@@ -730,6 +730,9 @@ impl World {
         let Some(kind) = self.neutral.get(entity).copied() else {
             return;
         };
+        if kind == dotaoss_core::NeutralKind::SkeletonWarrior {
+            return;
+        }
         let Some(growth) = kind.neutral().growth else {
             return;
         };

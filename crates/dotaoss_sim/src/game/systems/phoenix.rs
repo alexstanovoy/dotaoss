@@ -227,4 +227,7 @@ impl World {
                 Ab::SUN_RAY | Ab::SUN_RAY_STOP | Ab::SUN_RAY_TOGGLE_MOVE
             )
     }
+    pub fn phoenix_ignores_cast_angle(&self, entity: Entity, id: Ab) -> bool {
+        id == Ab::SUPERNOVA && self.has_effect(entity, Ef::SUN_RAY)
+    }
 }

@@ -476,8 +476,6 @@ fn life_break_scepter_taunt_is_shortened_by_the_status_resistance_of_aeon_disk()
 }
 
 #[test]
-#[ignore = "pv3 RED: an item ordered under a taunt is refused instead of used as the taunt ends: \
-            3.3 s in, debuff immune live true, Rust false"]
 fn black_king_bar_ordered_under_the_taunt_of_life_break_is_used_as_the_taunt_ends() {
     let (mut s, [huskar, foe]) = TestServer::arena([
         Seat::rad(HeroId::HUSKAR)

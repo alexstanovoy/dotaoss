@@ -1958,7 +1958,7 @@ fn legality_parity_duel_with_berserkers_call_allows_overwhelming_odds() {
     assert_eq!(
         s.hero(lc)
             .check_cast_parity(Ab::OVERWHELMING_ODDS, Target::None),
-        Verdict::Unknown(UnknownReason::HiddenState)
+        Verdict::Legal
     );
 }
 

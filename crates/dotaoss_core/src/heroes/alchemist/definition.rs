@@ -106,7 +106,7 @@ pub const EFFECTS: &[EffectDef] = &[
     stack: crate::StackPolicy::Replace,
     count: crate::Count::Stacks { most: u16::MAX },
     clock: crate::Clock::Endless,
-    illusions: crate::Inherit::No,
+    illusions: crate::Inherit::Yes,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,

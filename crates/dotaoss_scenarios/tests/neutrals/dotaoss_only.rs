@@ -154,8 +154,6 @@ fn wildkin_tornado_tempest_deals_flat_far_damage_outside_near_radius() {
 }
 
 #[test]
-#[ignore = "pv3 RED: dominating a spawned Mud Golem Split strips its 60s timed life \
-            (modifier_kill): live keeps modifier_kill after Helm of the Dominator, Rust removes it"]
 fn mud_golem_split_dominated_keeps_60s_timed_life() {
     // Live Dota 7029: a Mud Golem Split spawned from killing a Mud Golem keeps `modifier_kill`
     // (60s timed life) even after being dominated with Helm of the Dominator.

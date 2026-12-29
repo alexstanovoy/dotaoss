@@ -265,8 +265,9 @@ impl World {
                     let keeps = oblivion
                         && id != dotaoss_proto::AbilityId::LIFE_DRAIN
                         && !def.behavior.has(dotaoss_core::Behavior::CHANNELLED);
-                    OrderClass::of_ability(def, self.casts_through_stun(unit, id))
-                        .with_keeps_channel(keeps)
+                    let never_waits = self.casts_through_stun(unit, id)
+                        || (!self.held(unit) && self.can_cast_overwhelming_odds_in_duel(unit, id));
+                    OrderClass::of_ability(def, never_waits).with_keeps_channel(keeps)
                 })
             }
             ResolvedOrder::Use { slot, target } => self
@@ -290,7 +291,7 @@ impl World {
             stunned: if class == OrderClass::Body {
                 self.held_cannot_walk(unit)
             } else {
-                self.held(unit)
+                self.held(unit) || self.command_locked(unit)
             },
             casting: self.is_casting(unit),
             channelling: self.is_channelling(unit),
@@ -417,6 +418,7 @@ impl World {
             seq,
             giver: (giver != seat).then_some(giver),
             layout_epoch: self.ability_order_epoch(unit, &order),
+            resumed: false,
         }
     }
 
@@ -447,13 +449,13 @@ impl World {
         seq: u32,
     ) {
         let going_off = self.going_off(unit);
-        let stunned = self.held(unit);
+        let held = self.held(unit) || self.command_locked(unit);
         let mut waiting = self.waiting.remove(unit).unwrap_or_default();
         waiting.keep(|at, earlier| {
             at < going_off
                 || (order.is_cast()
                     && earlier.order.is_cast()
-                    && !(stunned && self.displaces_held_cast(unit, &order, &earlier.order)))
+                    && !(held && self.displaces_held_cast(unit, &order, &earlier.order)))
         });
         if !waiting.push(self.queued(seat, giver, unit, order, seq)) {
             self.refuse_for_a_full_queue(giver, seq);
@@ -510,11 +512,12 @@ impl World {
             orders.demoted = None;
             orders.immediate = None;
         }
-        self.interrupt(
+        self.interrupt_inner(
             unit,
             &ResolvedOrder::Move {
                 target: NavTarget::None,
             },
+            false,
         );
         self.target.remove(unit);
         self.queue.remove(unit);
@@ -525,8 +528,35 @@ impl World {
     /// What an order to the body breaks off: the action under way, as an
     /// animation cancel, a held cast, and an errand.
     pub fn interrupt(&mut self, unit: Entity, order: &ResolvedOrder) {
+        self.interrupt_inner(unit, order, true);
+    }
+
+    fn interrupt_inner(&mut self, unit: Entity, order: &ResolvedOrder, from_player_order: bool) {
         self.forget_waiting(unit);
+        let stopped_channel = if from_player_order
+            && matches!(
+                order,
+                ResolvedOrder::Move {
+                    target: NavTarget::None
+                } | ResolvedOrder::Attack {
+                    target: AttackTarget::None
+                }
+            ) {
+            match self.action.get(unit).map(|action| action.state) {
+                Some(ActionState::CastAbility {
+                    slot,
+                    phase: ActionPhase::During { .. },
+                    ..
+                }) => Some(self.ability_in(unit, slot)),
+                _ => None,
+            }
+        } else {
+            None
+        };
         self.cancel_action(unit);
+        if let Some(ability) = stopped_channel {
+            self.trigger_last_word_after_channel(unit, ability);
+        }
         self.break_swing_off(unit, order);
         self.handling.remove(unit);
         self.order_cast_off(unit);

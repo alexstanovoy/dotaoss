@@ -109,3 +109,9 @@ pub struct WeaverState {
     pub geminate_queue: Vec<GeminateStrike>,
     pub threads: Vec<FateThread>,
 }
+
+impl crate::game::World {
+    pub fn on_item_used_weaver(&mut self, entity: Entity) {
+        self.on_ability_cast_weaver(entity, dotaoss_proto::AbilityId::EMPTY);
+    }
+}

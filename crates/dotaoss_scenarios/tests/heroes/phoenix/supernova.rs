@@ -622,12 +622,9 @@ fn supernova_scepter_restores_ally_mana_and_refreshes_basic_cds_only() {
 }
 
 /// Casting Scepter Supernova on an off-axis ally while Sun Ray is active enters Supernova
-/// immediately on live Dota 7029 and (with Aghanim's Shard) keeps Sun Ray active during the Egg
-/// (`modifier_phoenix_sun_ray = true`, `256` Sun Ray damage over `1.5s`), whereas `dotaoss`
-/// blocks turning during Sun Ray and defers Scepter Supernova for 5.6s until Sun Ray expires
-/// (`modifier_phoenix_sun_ray = false`, `1168` Sun Ray damage).
+/// immediately without turning away from the beam, and with Aghanim's Shard keeps Sun Ray active
+/// during the Egg (`modifier_phoenix_sun_ray = true`, `256` Sun Ray damage over `1.5s`).
 #[test]
-#[ignore = "pv3 RED: Scepter Supernova on an off-axis ally during Sun Ray is deferred until Sun Ray ends: at +1.5s live SUN_RAY true / 256 dmg, dotaoss false / 1168 dmg"]
 fn supernova_scepter_casts_on_off_axis_ally_during_sun_ray() {
     let (mut s, [phoenix, ally, foe]) = TestServer::arena([
         Seat::rad(HeroId::PHOENIX)
@@ -656,7 +653,7 @@ fn supernova_scepter_casts_on_off_axis_ally_during_sun_ray() {
     s.observe(phoenix).has_effect(Ef::SUN_RAY).assert_true();
 
     // Subject: casting Scepter Supernova on south ally during east Sun Ray enters Egg immediately
-    // and keeps Sun Ray active (live SUN_RAY = true, 256 dmg; dotaoss defers 5.6s -> false, 1168 dmg).
+    // and keeps Sun Ray active (SUN_RAY = true, ~256 dmg over 1.5s).
     let m_sr = s.checkpoint();
     s.hero(phoenix).cast_on(Ab::SUPERNOVA, ally).until_cast();
     s.advance(1.5.s());
@@ -664,7 +661,7 @@ fn supernova_scepter_casts_on_off_axis_ally_during_sun_ray() {
     s.observe_damage_since(m_sr, foe)
         .by_ability(Ab::SUN_RAY)
         .assert_in(Interval::data(
-            "Preexisting Sun Ray continues during Shard Scepter Supernova (live 256 vs dotaoss 1168)",
+            "Preexisting Sun Ray continues during Shard Scepter Supernova (live 256 vs deferred 1168)",
             245..=270,
         ));
 }

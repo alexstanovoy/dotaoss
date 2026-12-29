@@ -185,7 +185,6 @@ fn a_mute_ends_a_teleport() {
 
 /// Force Staff and Gust each push a Lion off the spot it teleports from.
 #[test]
-#[ignore = "pv3 RED: a knockback ends the channel of a scroll; live lands 531 or 562 from the fountain, ours stays at the end of the push, SOFT (13847, 5000)"]
 fn a_teleport_outlives_a_push() {
     let gust = "drow_ranger_wave_of_silence";
     let lion = |north: i32| {

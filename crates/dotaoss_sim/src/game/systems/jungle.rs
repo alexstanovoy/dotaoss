@@ -266,6 +266,9 @@ impl World {
             let Some(kind) = self.neutral.get(entity).copied() else {
                 continue;
             };
+            if kind == dotaoss_core::NeutralKind::SkeletonWarrior {
+                continue;
+            }
             if let Some(growth) = kind.neutral().growth {
                 let now = growth.clock.count(self.clock(), self.schedule());
                 let had = self.modifiers.get(entity).map_or(0, |m| {

@@ -57,7 +57,6 @@ fn cooldown_after_a_cut_cast(
 }
 
 #[test]
-#[ignore = "pv3 RED: a stun in the cast point drops the order; live takes it up again when the stun ends (cooldown act 11.3), ours never does (SOFT 0)"]
 fn a_point_cast_cut_short_by_a_stun_goes_off_once_the_stun_ends() {
     let spell = "lina_light_strike_array";
     let (s, lina) = cooldown_after_a_cut_cast(spell, false, ControlKind::Stun, 700.ms());
@@ -72,7 +71,6 @@ fn a_point_cast_cut_short_by_a_stun_goes_off_once_the_stun_ends() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a stun in the cast point drops the order; live takes it up again when the stun ends (cooldown act 68.1), ours never does (SOFT 0)"]
 fn a_unit_cast_cut_short_by_a_stun_goes_off_once_the_stun_ends() {
     let spell = "lina_laguna_blade";
     let (s, lina) = cooldown_after_a_cut_cast(spell, true, ControlKind::Stun, 700.ms());
@@ -83,6 +81,64 @@ fn a_unit_cast_cut_short_by_a_stun_goes_off_once_the_stun_ends() {
             "70 s begun 0.7 s of stun and 0.45 s of cast point after the control",
             68.0.s()..=68.4.s(),
         ));
+}
+
+/// Cast-point spells ordered while taunted displace each other just as under a stun:
+/// repeating one spell goes off once with no late OnCooldown refusal, and ordering a second
+/// cast-point spell replaces the first so only the later spell goes off.
+#[test]
+fn casts_ordered_under_a_taunt_displace_earlier_cast_point_orders() {
+    let lsa = ab("lina_light_strike_array");
+    let slave = ab("lina_dragon_slave");
+    let call = ab("axe_berserkers_call");
+
+    // 1. Same cast-point spell ordered three times under taunt fires once without OnCooldown.
+    let (mut s, [lina, axe]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .east(0)
+            .level(25)
+            .learn(lsa, 4)
+            .learn(slave, 4),
+        Seat::dire(HeroId::AXE).east(150).level(25).learn(call, 4),
+    ])
+    .passive()
+    .build();
+    s.hero(lina).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(axe).cast(call);
+    s.advance(600.ms());
+    let mark = s.checkpoint();
+    for _ in 0..3 {
+        s.hero(lina).cast_on(lsa, arena_east(400));
+    }
+    s.advance(6.s());
+    assert_eq!(
+        s.events_for(lina).since(mark).casts().ability(lsa).count(),
+        1
+    );
+
+    // 2. Two distinct cast-point spells ordered under taunt: only the later one goes off.
+    let (mut s2, [lina2, axe2]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .east(0)
+            .level(25)
+            .learn(lsa, 4)
+            .learn(slave, 4),
+        Seat::dire(HeroId::AXE).east(150).level(25).learn(call, 4),
+    ])
+    .passive()
+    .build();
+    s2.hero(lina2).refresh_hero(true, true);
+    s2.advance(100.ms());
+    s2.hero(axe2).cast(call);
+    s2.advance(600.ms());
+    let mark2 = s2.checkpoint();
+    s2.hero(lina2).cast_on(lsa, arena_east(400));
+    s2.hero(lina2).cast_on(slave, arena_east(400));
+    s2.advance(6.s());
+    let log2 = s2.events_for(lina2);
+    assert_eq!(log2.since(mark2).casts().ability(lsa).count(), 0);
+    assert_eq!(log2.since(mark2).casts().ability(slave).count(), 1);
 }
 
 /// Neither a silence nor a hex leaves the order standing, as a stun does.

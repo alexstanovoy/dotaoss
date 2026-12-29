@@ -116,7 +116,7 @@ fn order_legality_disabled_resource_followthrough_and_item_owner_states() {
 }
 
 #[test]
-fn order_legality_taunt_refuses_item_use_put_and_take() {
+fn order_legality_taunt_admits_item_use_and_refuses_put_and_take() {
     let (mut s, [pudge, axe]) = TestServer::arena([
         Seat::rad(HeroId::PUDGE)
             .items([ItemId::IRON_BRANCH, ItemId::IRON_BRANCH])
@@ -135,11 +135,16 @@ fn order_legality_taunt_refuses_item_use_put_and_take() {
     let br_slot = s.view(pudge).item_slot(ItemId::IRON_BRANCH);
 
     s.hero(axe).cast(AbilityId::BERSERKERS_CALL).until_cast();
-    for order in [
-        Order::Use {
+    // An item use ordered under a taunt is accepted and waits for the taunt to end, just as under
+    // a stun; bag handling (Put and Take) is refused immediately.
+    assert_eq!(
+        s.hero(pudge).assert_exact_parity(Order::Use {
             slot: sr_slot,
             target: Target::None,
-        },
+        }),
+        Verdict::Legal
+    );
+    for order in [
         Order::Put {
             slot: br_slot,
             target: dotaoss_proto::PutTarget::None,

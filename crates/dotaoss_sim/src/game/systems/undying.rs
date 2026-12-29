@@ -50,4 +50,8 @@ impl World {
                 })
             })
     }
+
+    pub fn undying_uses_attack_point_cast(id: dotaoss_proto::AbilityId) -> bool {
+        id == dotaoss_proto::AbilityId::UNDYING_BITE
+    }
 }

@@ -657,6 +657,33 @@ impl World {
         }
     }
 
+    pub fn sync_mirrored_mode(
+        &mut self,
+        main: Entity,
+        item: ItemId,
+        mode: dotaoss_proto::Attribute,
+    ) {
+        let entities = self.take_entity_snapshot();
+        for unit in entities.iter().copied() {
+            if self.inventory_role.get(unit) == Some(&InventoryRole::CloneMirroredCDs)
+                && self.main_hero_of(unit) == Some(main)
+                && let Some(bag) = self.inventory.get_mut(unit)
+            {
+                let mut changed = false;
+                for stack in bag.slots.iter_mut().flatten() {
+                    if stack.id == item && stack.mode != Some(mode) {
+                        stack.mode = Some(mode);
+                        changed = true;
+                    }
+                }
+                if changed {
+                    self.ensure_stats(unit);
+                }
+            }
+        }
+        self.recycle_entity_snapshot(entities);
+    }
+
     fn sync_mirrors_of(&mut self, holder: Option<Entity>) {
         for (unit, &role) in self.inventory_role.iter() {
             if role == InventoryRole::CloneMirroredCDs
@@ -1188,6 +1215,7 @@ impl World {
         self.neutral_ai.remove(target);
         self.neutral_cast_wait.remove(target);
         self.clear_displaced_orders(target);
+        self.set_order(target, crate::game::UnitOrder::Idle);
         self.route.remove(target);
         self.call_off_aims(target, |side| side == team);
     }
@@ -1258,11 +1286,13 @@ impl World {
         self.enchantress.enchanted.retain(|e| e.creep != target);
         self.timed_summons.0.retain(|s| s.entity != target);
         self.remove_modifiers_where(target, crate::game::RemovalReason::Replaced, |m| {
-            matches!(
-                m.kind,
-                dotaoss_core::ModifierKind::Dominated { .. }
-                    | dotaoss_core::ModifierKind::TimedLife
-            ) || m.kind.effect_id() == dotaoss_proto::EffectId::ENCHANT_DOMINATE
+            matches!(m.kind, dotaoss_core::ModifierKind::Dominated { .. })
+                || (matches!(m.kind, dotaoss_core::ModifierKind::TimedLife)
+                    && m.inflictor
+                        != Some(dotaoss_proto::Inflictor::Ability(
+                            dotaoss_core::NeutralAbility::ShardSplit.id(),
+                        )))
+                || m.kind.effect_id() == dotaoss_proto::EffectId::ENCHANT_DOMINATE
                 || m.inflictor == Some(dotaoss_proto::Inflictor::Ability(AbilityId::ZEALOT))
         });
         if let Some(book) = self.abilities.get_mut(target) {
@@ -1327,6 +1357,7 @@ impl World {
         self.neutral_ai.remove(target);
         self.neutral_cast_wait.remove(target);
         self.clear_displaced_orders(target);
+        self.set_order(target, crate::game::UnitOrder::Idle);
         self.route.remove(target);
         self.call_off_aims(target, |t| t == side);
         self.put_modifier(

@@ -161,7 +161,6 @@ fn foragers_stats_is_not_copied_by_tempest_double() {
 /// Manta illusions do not inherit permanent attributes granted by consumed Forager's Pine Cones
 /// (`modifier_item_foragers_nuts_consumed`).
 #[test]
-#[ignore = "pv3 RED: Manta illusions inherit permanent stats from consumed Forager's Pine Cones (live act: illusion max_hp=860; dotaoss SOFT: max_hp=920)"]
 fn foragers_stats_manta_illusion_does_not_inherit_consumed_stats() {
     // L1 Mars: STR 23 (660 HP) + Manta (+10 STR -> 860 HP).
     // Eating 3 Pine Cones grants Mars +3 STR (+60 HP -> 920 HP), while Manta illusions stay at 860 HP.

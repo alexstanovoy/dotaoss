@@ -36,13 +36,13 @@ impl StateHash for Push {
             h.u8(1);
             self.kind.state_hash(h);
         }
-        // `Arc` and `Grip` hash their clocks inside `PushPhase`; speed-driven legacy phases
-        // (`Ground`, `Follow`, `ReboundDash`) do not read `began`/`lasts` during stepping.
-        // Clock-driven `Along` phases hash both fields so world fingerprints distinguish them.
+        // `Arc` and `Grip` hash their clocks inside `PushPhase`; clock-driven `Along` phases and
+        // timed `Ground` pushes hash both fields so world fingerprints distinguish them.
         if matches!(
             self.phase,
             PushPhase::Chase { .. } | PushPhase::Steered { .. } | PushPhase::Orbit { .. }
-        ) {
+        ) || (matches!(self.phase, PushPhase::Ground) && self.lasts > 0)
+        {
             h.u8(2);
             self.began.state_hash(h);
             self.lasts.state_hash(h);

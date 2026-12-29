@@ -254,6 +254,7 @@ fn an_order_taken_up_from_a_queue_goes_stale_too() {
         seq: 5,
         giver: None,
         layout_epoch: 0,
+        resumed: false,
     };
     let order = world
         .check_queued_alone(hero, SEAT, &queued)

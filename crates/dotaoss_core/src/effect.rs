@@ -3506,7 +3506,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
                 stack: StackPolicy::Replace,
                 count: Count::None,
                 clock: Clock::Unverified,
-                illusions: Inherit::No,
+                illusions: Inherit::Yes,
                 breaks: BreakPolicy::GateTrigger,
                 resist: Resist::Scaled,
                 immunity: ImmunityPolicy::AsInflictor,

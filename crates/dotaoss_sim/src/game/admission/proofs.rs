@@ -432,6 +432,7 @@ fn order_queue_bounds() {
         seq: first.wrapping_add(number as u32),
         giver: None,
         layout_epoch: 0,
+        resumed: false,
     };
     let mut queue = OrderQueue::default();
     for number in 0..=MAX_QUEUED_ORDERS {

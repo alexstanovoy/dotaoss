@@ -354,7 +354,6 @@ fn dotaoss_bug_naga_siren_mirror_image_invuln_missing_disarmed() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Mirror Image's illusions stand idle beside an enemy, where Dota's go and attack it (live act 240; dotaoss 0)"]
 fn mirror_image_illusions_attack_an_enemy_nearby_on_their_own() {
     // Dota 7029: no order given, the three illusions reach Lion 500 units away and hit it first
     // 1.6 s after they appear.

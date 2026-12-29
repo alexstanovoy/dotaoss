@@ -127,4 +127,8 @@ impl World {
             && self.has_effect(caster, Ef::FOCUSFIRE)
             && self.can_focus_fire_at(caster, target)
     }
+
+    pub fn windrunner_ignores_cast_range_bonus(id: dotaoss_proto::AbilityId) -> bool {
+        id == dotaoss_proto::AbilityId::FOCUSFIRE
+    }
 }

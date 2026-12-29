@@ -913,9 +913,12 @@ fn workshop_callbacks_name_summon_and_illusion_attackers_for_hero_damage() {
     server.unit(centaur).stop();
     server.hero(chen).use_item(ItemId::MANTA).until_cast();
     server.wait_status_end(chen, StatusFlags::INVULNERABLE);
-    let image = server.require_unit(chen, |body| {
-        body.hero == Some(HeroId::CHEN) && body.is_illusion
-    });
+    let images = server.illusions_of(chen);
+    assert!(!images.is_empty(), "Manta must spawn Chen illusions");
+    for &unit in &images {
+        server.unit(unit).hold();
+    }
+    let image = images[0];
     // A forced VScript cast from a normal illusion works in Dota 7.42a. Dota is wrong to allow
     // that cast. An ordinary illusion in DotaOSS cannot cast its copied spells.
     server

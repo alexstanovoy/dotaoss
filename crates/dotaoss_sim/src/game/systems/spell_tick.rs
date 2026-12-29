@@ -294,7 +294,12 @@ impl World {
         else {
             return false;
         };
-        let pull = self.motion_assist.grapple_pulls[idx];
+        let mut pull = self.motion_assist.grapple_pulls[idx];
+        if pull.slow_ticks > 0 {
+            self.apply_grapple_slow(on, pull);
+            self.motion_assist.grapple_pulls[idx].slow_ticks = 0;
+            pull.slow_ticks = 0;
+        }
         let Some(to) = self.pos(pull.target) else {
             self.finish_grapple_pull(on, at, push);
             return true;
@@ -376,7 +381,7 @@ impl World {
         self.motion_assist.grapple_pulls.retain(|p| p.owner != on);
     }
 
-    fn apply_grapple_arrival(
+    fn apply_grapple_slow(
         &mut self,
         owner: Entity,
         pull: crate::game::systems::item_runtime::GrapplePull,
@@ -399,6 +404,16 @@ impl World {
             pull.slow_ticks,
         );
         self.ensure_stats(pull.target);
+    }
+
+    fn apply_grapple_arrival(
+        &mut self,
+        owner: Entity,
+        pull: crate::game::systems::item_runtime::GrapplePull,
+    ) {
+        if pull.slow_ticks > 0 {
+            self.apply_grapple_slow(owner, pull);
+        }
         if !self.disarmed(owner) {
             self.perform_instant_attack(super::strike::InstantAttackSpec::with_procs(
                 owner,
@@ -415,6 +430,9 @@ impl World {
         mut push: crate::game::Push,
         cog_push: bool,
     ) {
+        if push.lasts > 0 && self.tick == push.began {
+            return;
+        }
         let next = move_towards(at, push.aim, per_tick(push.speed));
         let next = if push.kind == crate::game::PushKind::Displace {
             self.clamp_forced_step(on, at, next)
@@ -429,7 +447,8 @@ impl World {
         if self.landing_clear(on, to) {
             push.clear = to;
         }
-        let done = to == at || to == push.aim;
+        let expired = push.lasts > 0 && self.tick.saturating_sub(push.began) >= push.lasts;
+        let done = expired || to == at || to == push.aim;
         self.push.insert(on, push);
         if done {
             self.finish_push_position(on, to);
