@@ -29,8 +29,11 @@ impl CourierCommand {
         let courier = session.own_courier().filter(|unit| unit.hp > 0)?;
         let order = if let Some(role) = self.ability_role() {
             let slot = courier.abilities.iter().position(|entry| {
-                dotaoss_core::courier_ability_role(entry.id) == Some(role)
-                    && entry.level.is_some_and(|level| level > 0)
+                let entry_role = dotaoss_core::courier_ability_role(entry.id);
+                let matches_role = entry_role == Some(role)
+                    || (role == CourierAbilityRole::ReturnStash
+                        && entry_role == Some(CourierAbilityRole::ReturnToBase));
+                matches_role && entry.level.is_some_and(|level| level > 0)
             })?;
             Order::Cast {
                 slot: AbilitySlot::new(u8::try_from(slot).ok()?)?,
@@ -70,7 +73,7 @@ impl CourierCommand {
         Some(match self {
             Self::Deliver | Self::TransferItems => CourierAbilityRole::Deliver,
             Self::Retrieve => CourierAbilityRole::TakeStash,
-            Self::ReturnToBase => CourierAbilityRole::ReturnToBase,
+            Self::ReturnToBase => CourierAbilityRole::ReturnStash,
             Self::SpeedBurst => CourierAbilityRole::SpeedBurst,
             Self::Shield => CourierAbilityRole::Shield,
             Self::GoToSecretShop => return None,

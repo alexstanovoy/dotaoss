@@ -817,7 +817,10 @@ fn courier_commands_use_the_observed_slots_and_decline_unsupported_actions() {
         )
     );
     drop(state);
-    for (action, ability) in [(2, AbilityId::RETURN_ITEMS), (4, AbilityId::DELIVER)] {
+    for (action, ability) in [
+        (2, AbilityId::COURIER_RETURN_STASH),
+        (4, AbilityId::DELIVER),
+    ] {
         let slot = rig
             .state
             .borrow()

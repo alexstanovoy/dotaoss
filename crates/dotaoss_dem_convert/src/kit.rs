@@ -846,9 +846,6 @@ pub(crate) fn is_internal_or_cosmetic_ability(key: &str) -> bool {
             | "neutral_spell_immunity"
             | "backdoor_protection"
             | "backdoor_protection_in_base"
-            | "creep_siege"
-            | "creep_irresolute"
-            | "flagbearer_creep_aura_effect"
             | "undying_tombstone_zombie_deathstrike"
             | "broodmother_poison_sting"
             | "broodmother_spawn_spiderite"
@@ -1715,8 +1712,8 @@ pub(crate) fn held_for_good(id: AbilityId, _visible: bool) -> AbilityView {
 }
 
 /// Every button of `dotaoss_core::COURIER_ABILITIES` in its slot, and the slot of each entity of
-/// Dota's that is `read` as one or does the same `also`. Dota's couriers have lost the button that
-/// only returns to base; were it missing here, each button after it would stand a place too early.
+/// Dota's that is `read` as one or routed through one via `also` (such as legacy return-to-base
+/// aliases mapped onto `COURIER_RETURN_STASH`).
 fn lay_out_courier_bar(
     mut read: FxHashMap<AbilityId, (u32, AbilityView)>,
     also: Vec<(u32, AbilityId)>,
@@ -1756,6 +1753,8 @@ enum CourierButton {
 
 fn courier_button(key: &str) -> CourierButton {
     match key {
+        // Legacy base-return button maps onto the current return-stash button.
+        "courier_return_to_base" => CourierButton::Through(AbilityId::COURIER_RETURN_STASH),
         // Taking the stash already goes on to bring it, which is what the combined button is for.
         "courier_take_stash_and_transfer_items" => CourierButton::Through(AbilityId::TAKE_STASH),
         // The server reads a delivery aimed at another hero as this one.
@@ -3435,7 +3434,7 @@ pub(crate) mod tests {
     fn every_courier_button_does_what_the_source_ability_did() {
         use dotaoss_core::CourierAbilityRole as Role;
         for (key, role) in [
-            ("courier_return_to_base", Role::ReturnToBase),
+            ("courier_return_to_base", Role::ReturnStash),
             ("courier_go_to_secretshop", Role::GoToSecretShop),
             ("courier_return_stash_items", Role::ReturnStash),
             ("courier_take_stash_items", Role::TakeStash),
@@ -3479,9 +3478,9 @@ pub(crate) mod tests {
             bar.iter().map(|button| button.id).collect::<Vec<_>>(),
             dotaoss_core::COURIER_ABILITIES
         );
-        assert_eq!(bar[1].level, Some(1), "it can still be told to return");
-        assert_eq!(bar[2], burst);
-        assert_eq!(slot_of_entity, [(303, 2), (304, 3), (308, 3)]);
+        assert_eq!(bar[2].level, Some(1), "it can still be told to return");
+        assert_eq!(bar[3], burst);
+        assert_eq!(slot_of_entity, [(303, 3), (304, 4), (308, 4)]);
     }
 
     #[test]
@@ -3843,6 +3842,32 @@ pub(crate) mod tests {
             assert!(
                 is_internal_or_cosmetic_ability(key),
                 "{key} must be classified as a non-HUD intrinsic summon passive"
+            );
+        }
+    }
+
+    #[test]
+    fn lane_creep_passive_abilities_are_preserved_by_converter() {
+        for (key, expected) in [
+            ("creep_irresolute", AbilityId::CREEP_IRRESOLUTE),
+            ("creep_siege", AbilityId::CREEP_SIEGE),
+            (
+                "flagbearer_creep_aura_effect",
+                AbilityId::FLAGBEARER_CREEP_AURA_EFFECT,
+            ),
+            (
+                "creep_piercing",
+                dotaoss_core::NeutralAbility::Piercing.id(),
+            ),
+        ] {
+            assert!(
+                !is_internal_or_cosmetic_ability(key),
+                "{key} must be kept in converted lane-creep ability books"
+            );
+            assert_eq!(
+                catalogue().ability_by_key(key),
+                Some(expected),
+                "{key} must resolve to its registered AbilityId"
             );
         }
     }

@@ -72,13 +72,13 @@ pub fn run<B: Budget>(meter: &mut B, state: &mut Seat<'_>) -> Result<(), B::Erro
         return Ok(());
     }
     let action = if hero.is_none() || !space {
-        AbilityId::RETURN_ITEMS
+        AbilityId::COURIER_RETURN_STASH
     } else if carrying {
         AbilityId::DELIVER
     } else if stash {
         AbilityId::TAKE_STASH
     } else {
-        AbilityId::RETURN_ITEMS
+        AbilityId::COURIER_RETURN_STASH
     };
     let prior = state.bot.native_courier;
     let moving = courier_known

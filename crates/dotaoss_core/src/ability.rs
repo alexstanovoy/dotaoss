@@ -649,6 +649,34 @@ const SYSTEM_ABILITIES: &[AbilityDef] = &[
         behavior: Behavior::PASSIVE,
         ..BARE_ABILITY
     },
+    // Lane melee and flagbearer creep passive (-25% attack damage dealt to heroes; `creep_irresolute`).
+    AbilityDef {
+        id: AbilityId::CREEP_IRRESOLUTE,
+        key: "creep_irresolute",
+        max_level: 1,
+        passive: true,
+        behavior: Behavior::PASSIVE,
+        ..BARE_ABILITY
+    },
+    // Flagbearer lane creep Inspiration Aura ability (`flagbearer_creep_aura_effect`).
+    AbilityDef {
+        id: AbilityId::FLAGBEARER_CREEP_AURA_EFFECT,
+        key: "flagbearer_creep_aura_effect",
+        max_level: 1,
+        passive: true,
+        breakable: true,
+        behavior: Behavior::PASSIVE,
+        ..BARE_ABILITY
+    },
+    // Siege lane creep passive (`creep_siege`).
+    AbilityDef {
+        id: AbilityId::CREEP_SIEGE,
+        key: "creep_siege",
+        max_level: 1,
+        passive: true,
+        behavior: Behavior::PASSIVE,
+        ..BARE_ABILITY
+    },
     // Retired: a Blood Grenade in flight named a pseudo-ability; it names
     // its item now. Its id is never handed out again.
     AbilityDef {

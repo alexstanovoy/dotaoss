@@ -281,7 +281,7 @@ fn resolve_courier_order(
         }
         2..=6 => {
             let ability = match action {
-                2 => AbilityId::RETURN_ITEMS,
+                2 => AbilityId::COURIER_RETURN_STASH,
                 3 | 6 => AbilityId::TAKE_STASH,
                 4 => AbilityId::DELIVER,
                 _ => AbilityId::BURST,

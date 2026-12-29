@@ -1533,7 +1533,7 @@ fn an_effect_of_two_sides_helps_an_ally_and_hinders_an_enemy() {
 }
 
 #[test]
-fn rank_three_archer_aura_contributes_both_speed_stats() {
+fn rank_three_archer_aura_contributes_move_speed_only() {
     let creep = || {
         stat_inputs(DerivedUnit::Other {
             kind: UnitKind::CreepMelee,
@@ -1548,7 +1548,7 @@ fn rank_three_archer_aura_contributes_both_speed_stats() {
     let control = compute_derived_stats(creep(), &[]);
     let affected = compute_derived_stats(creep(), &[aura]);
     assert_eq!(affected.move_speed, Fixed::from_ratio(1417, 4));
-    assert_eq!(affected.attack_speed, control.attack_speed + 20);
+    assert_eq!(affected.attack_speed, control.attack_speed);
 }
 
 #[test]

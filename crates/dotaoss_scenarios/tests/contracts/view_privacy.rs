@@ -866,7 +866,16 @@ fn infest_enemy_creep_privacy_and_replay_parity() {
         (dire_c.team, dire_c.template),
         (Team::Radiant, dire_melee_tpl)
     );
-    assert!(dire_c.owner.is_none() && dire_c.abilities.is_empty());
+    assert!(dire_c.owner.is_none());
+    assert_eq!(
+        dire_c
+            .abilities
+            .iter()
+            .map(|held| held.id)
+            .collect::<Vec<_>>(),
+        [Ab::CREEP_IRRESOLUTE],
+        "the enemy sees the creep's own passive and never the granted Consume"
+    );
     assert!(!dire_c.has_effect(Ef::INFEST_EFFECT));
     assert!(
         s.view_of(foe)

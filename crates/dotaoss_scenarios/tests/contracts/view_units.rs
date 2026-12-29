@@ -566,7 +566,7 @@ fn map_rule_buff_sources_item_forced_motion_inflictors_and_courier_roles_match_r
     };
     let rad_roles = roles_of(s.unit_view(cour).as_view());
     for role in [
-        Car::ReturnToBase,
+        Car::ReturnStash,
         Car::TakeStash,
         Car::Deliver,
         Car::SpeedBurst,

@@ -278,7 +278,6 @@ fn demonicon_archer_purge_lasts_four_seconds() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the aura of the Demonic Archers adds 20 attack speed that Dota's has not (live: 339; dotaoss: 389)"]
 fn demonicon_archer_aura_adds_no_attack_speed() {
     // Stock `necronomicon_archer_aoe` at the third level: 9 % movement speed and nothing else.
     // Live a level 1 Sven swings on at 116 attack speed, once in 1.47 s; in dotaoss at 136, once

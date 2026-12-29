@@ -573,7 +573,6 @@ fn shown_bar(s: &TestServer, courier: UnitHandle) -> Vec<&'static str> {
 }
 
 #[test]
-#[ignore = "pv3 RED: the courier's bar has courier_return_to_base, which live's courier does not hold, and another order: live shows take stash, secret shop, return stash, burst, transfer, shield, autodeliver; dotaoss take stash, return to base, burst, transfer, shield, secret shop, autodeliver, return stash"]
 fn courier_shows_the_seven_buttons_of_its_script_in_order() {
     let (mut s, [axe, _]) = TestServer::fountain_duel(HeroId::AXE, HeroId::SVEN);
     s.start_game();

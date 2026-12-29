@@ -108,6 +108,24 @@ impl World {
         if def.max_mana > 0 {
             self.mana.insert(entity, Mana::new(Fixed::ZERO));
         }
+        if !def.abilities.is_empty() {
+            self.abilities.insert(
+                entity,
+                crate::game::AbilityBook {
+                    slots: def
+                        .abilities
+                        .iter()
+                        .map(|&id| crate::game::AbilityState {
+                            id,
+                            level: 1,
+                            cooldown: 0,
+                            auto_cast: false,
+                        })
+                        .collect(),
+                    ..crate::game::AbilityBook::default()
+                },
+            );
+        }
         if def.bounty_gold.max > 0 || def.bounty_xp > 0 || def.bounty_team > 0 {
             self.bounty.insert(
                 entity,

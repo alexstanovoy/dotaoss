@@ -1334,7 +1334,7 @@ fn native_5v5_idle_couriers_at_home_do_not_spam_return_items() {
                     && issued.unit_selector() == Some(c.id)
                     && c.abilities
                         .get(usize::from(slot.index()))
-                        .is_some_and(|ab| ab.id == AbilityId::RETURN_ITEMS)
+                        .is_some_and(|ab| ab.id == AbilityId::COURIER_RETURN_STASH)
                 {
                     return_casts += 1;
                 }
@@ -1350,7 +1350,7 @@ fn native_5v5_idle_couriers_at_home_do_not_spam_return_items() {
     }
     assert_eq!(
         return_casts, 0,
-        "idle couriers standing at home spawn must emit 0 RETURN_ITEMS casts, got {return_casts}"
+        "idle couriers standing at home spawn must emit 0 COURIER_RETURN_STASH casts, got {return_casts}"
     );
 
     // An enemy home shop is usable for purchases, but it is not the courier's home.
@@ -1377,7 +1377,7 @@ fn native_5v5_idle_couriers_at_home_do_not_spam_return_items() {
     assert!(
         turn.bots[0].orders.iter().any(|issued| {
             issued.unit_selector() == Some(view.id)
-                && matches!(issued.unit_order().cloned(), Some(Order::Cast { slot, .. }) if view.abilities[usize::from(slot.index())].id == AbilityId::RETURN_ITEMS)
+                && matches!(issued.unit_order().cloned(), Some(Order::Cast { slot, .. }) if view.abilities[usize::from(slot.index())].id == AbilityId::COURIER_RETURN_STASH)
         }),
         "an empty courier at the enemy shop must receive a return order"
     );

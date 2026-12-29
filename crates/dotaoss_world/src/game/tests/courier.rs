@@ -102,7 +102,7 @@ fn a_courier_recalled_before_it_left_home_stays_there() {
     flight.game.world_mut().put_modifier(courier, rooted);
     let secret_shop = flight.game.world().map.secret_shops[0].pos;
     flight.fly_to(secret_shop);
-    flight.cast(AbilityId::RETURN_ITEMS);
+    flight.cast(AbilityId::COURIER_RETURN_STASH);
     for _ in 0..60 {
         step(&mut flight.game, &[]);
     }
@@ -111,8 +111,10 @@ fn a_courier_recalled_before_it_left_home_stays_there() {
 
 #[test]
 fn a_courier_flies_on_exactly_when_its_client_believes_so() {
+    assert!(dotaoss_core::cast_ends_standing_order(Some(
+        AbilityId::RETURN_ITEMS
+    )));
     for (ability, flies_on) in [
-        (AbilityId::RETURN_ITEMS, false),
         (AbilityId::TAKE_STASH, false),
         (AbilityId::DELIVER, false),
         (AbilityId::COURIER_RETURN_STASH, false),
@@ -155,7 +157,7 @@ fn a_courier_told_the_same_again_on_its_way_loses_no_ground() {
         flight.pos()
     };
     for (ability, every) in [
-        (AbilityId::RETURN_ITEMS, 3),
+        (AbilityId::COURIER_RETURN_STASH, 3),
         (AbilityId::DELIVER, 3),
         (AbilityId::COURIER_GO_TO_SECRET_SHOP, 1),
     ] {

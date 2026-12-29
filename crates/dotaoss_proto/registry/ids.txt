@@ -2979,3 +2979,6 @@ effect 1109 live modifier_monkey_king_transfiguration_hidden
 effect 1110 live modifier_item_moon_shard_consumed
 effect 1111 live modifier_obsidian_destroyer_objurgation_cd
 ability 937 live necronomicon_warrior_last_will
+ability 938 live creep_irresolute
+ability 939 live flagbearer_creep_aura_effect
+ability 940 live creep_siege

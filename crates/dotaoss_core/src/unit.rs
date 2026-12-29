@@ -241,6 +241,8 @@ pub struct UnitDef {
     /// Dota's intrinsic modifiers: the fountain's
     /// [`ModifierKind::FountainPassive`].
     pub innate: &'static [ModifierKind],
+    /// Passive abilities carried in this unit's ability book at spawn (e.g. lane creep passives).
+    pub abilities: &'static [dotaoss_proto::AbilityId],
 }
 
 /// The gold a unit's fall pays after `steps` upgrade intervals: its `base` raised by what its
@@ -287,6 +289,7 @@ impl UnitDef {
 
     unit_setters! {
         with_innate: innate: &'static [ModifierKind],
+        with_abilities: abilities: &'static [dotaoss_proto::AbilityId],
         with_collision: collision: i32,
         with_bound: bound: i32,
         with_auras: auras: &'static [Aura],
@@ -493,6 +496,7 @@ pub(crate) const BARE_UNIT: UnitDef = UnitDef {
     no_health_bar: false,
     backdoor: None,
     innate: &[],
+    abilities: &[],
 };
 
 // The lane creeps' numbers are the game's `scripts/npc/npc_units.txt`
@@ -509,6 +513,7 @@ pub const MELEE_CREEP: UnitDef = BARE_UNIT
         "npc_dota_creep_badguys_melee",
     ))
     .with_kind(UnitKind::CreepMelee)
+    .with_abilities(&[dotaoss_proto::AbilityId::CREEP_IRRESOLUTE])
     .with_base_level(crate::creep_data::GOODGUYS_MELEE.first("Level").int() as u8)
     .with_tier(Some(CreepTier::Normal))
     .with_max_hp(rules::MELEE_CREEP_HP)
@@ -567,7 +572,11 @@ pub const FLAGBEARER_CREEP: UnitDef = MELEE_CREEP
     .with_kind(UnitKind::CreepFlagbearer)
     .with_magic_resist_pct(rules::FLAGBEARER_MAGIC_RESIST_PCT)
     .with_bounty_xp(rules::FLAGBEARER_XP)
-    .with_auras(&FLAGBEARER_AURAS);
+    .with_auras(&FLAGBEARER_AURAS)
+    .with_abilities(&[
+        dotaoss_proto::AbilityId::CREEP_IRRESOLUTE,
+        dotaoss_proto::AbilityId::FLAGBEARER_CREEP_AURA_EFFECT,
+    ]);
 
 /// A super flagbearer creep: what spawns once the enemy melee barracks of
 /// the lane has fallen.
@@ -579,7 +588,11 @@ pub const SUPER_FLAGBEARER_CREEP: UnitDef = SUPER_MELEE_CREEP
     .with_kind(UnitKind::CreepFlagbearer)
     .with_magic_resist_pct(rules::FLAGBEARER_MAGIC_RESIST_PCT)
     .with_bounty_xp(rules::SUPER_FLAGBEARER_XP)
-    .with_auras(&FLAGBEARER_AURAS);
+    .with_auras(&FLAGBEARER_AURAS)
+    .with_abilities(&[
+        dotaoss_proto::AbilityId::CREEP_IRRESOLUTE,
+        dotaoss_proto::AbilityId::FLAGBEARER_CREEP_AURA_EFFECT,
+    ]);
 
 /// A mega flagbearer creep, once every enemy barracks has fallen.
 pub const MEGA_FLAGBEARER_CREEP: UnitDef = MEGA_MELEE_CREEP
@@ -590,7 +603,11 @@ pub const MEGA_FLAGBEARER_CREEP: UnitDef = MEGA_MELEE_CREEP
     .with_kind(UnitKind::CreepFlagbearer)
     .with_magic_resist_pct(rules::FLAGBEARER_MAGIC_RESIST_PCT)
     .with_bounty_xp(rules::SUPER_FLAGBEARER_XP)
-    .with_auras(&FLAGBEARER_AURAS);
+    .with_auras(&FLAGBEARER_AURAS)
+    .with_abilities(&[
+        dotaoss_proto::AbilityId::CREEP_IRRESOLUTE,
+        dotaoss_proto::AbilityId::FLAGBEARER_CREEP_AURA_EFFECT,
+    ]);
 
 /// A ranged lane creep.
 pub const RANGED_CREEP: UnitDef = MELEE_CREEP
@@ -599,6 +616,7 @@ pub const RANGED_CREEP: UnitDef = MELEE_CREEP
         "npc_dota_creep_badguys_ranged",
     ))
     .with_kind(UnitKind::CreepRanged)
+    .with_abilities(&[crate::NeutralAbility::Piercing.id()])
     .with_base_level(crate::creep_data::GOODGUYS_RANGED.first("Level").int() as u8)
     .with_max_mana(crate::creep_data::GOODGUYS_RANGED.first("StatusMana").int())
     .with_mana_regen(
@@ -721,6 +739,7 @@ pub const SIEGE_CREEP: UnitDef = MELEE_CREEP
         "npc_dota_badguys_siege",
     ))
     .with_kind(UnitKind::CreepSiege)
+    .with_abilities(&[dotaoss_proto::AbilityId::CREEP_SIEGE])
     .with_base_level(crate::creep_data::GOODGUYS_SIEGE.first("Level").int() as u8)
     .with_max_hp(rules::SIEGE_CREEP_HP)
     .with_damage(
@@ -939,18 +958,17 @@ pub const COURIER: UnitDef = crate::unit_data::COURIER_DEF
     });
 
 /// The slots a courier carries on its HUD, in the order they are shown.
-pub const COURIER_ABILITIES: [AbilityId; 8] = [
+pub const COURIER_ABILITIES: [AbilityId; 7] = [
     AbilityId::TAKE_STASH,
-    AbilityId::RETURN_ITEMS,
+    AbilityId::COURIER_GO_TO_SECRET_SHOP,
+    AbilityId::COURIER_RETURN_STASH,
     AbilityId::BURST,
     AbilityId::DELIVER,
     AbilityId::SHIELD,
-    AbilityId::COURIER_GO_TO_SECRET_SHOP,
     AbilityId::COURIER_AUTODELIVER,
-    AbilityId::COURIER_RETURN_STASH,
 ];
 
-/// Hidden courier abilities kept in the courier's ability book beyond the 8 HUD slots
+/// Hidden courier abilities kept in the courier's ability book beyond the 7 HUD slots
 /// (Dota 7.42a `npc_dota_courier` `Ability9`: `courier_transfer_items_to_other_player`).
 pub const COURIER_HIDDEN_ABILITIES: [AbilityId; 1] = [AbilityId::COURIER_TRANSFER_TO_OTHER];
 
@@ -1221,31 +1239,22 @@ pub const NECRONOMICON_WARRIOR: UnitDef = crate::unit_data::NECRONOMICON_WARRIOR
             .int(),
     );
 
-/// Attack and movement bonuses of `necronomicon_archer_aoe` by trained rank (`npc_abilities.txt`).
+/// Movement speed bonus of `necronomicon_archer_aoe` by trained rank (`npc_abilities.txt`).
 pub const fn necronomicon_archer_aura(rank: u8) -> crate::StatDelta {
     if rank == 0 {
         return crate::StatDelta::ZERO;
     }
     let level = (rank as usize).saturating_sub(1);
     let ms = crate::unit_data::NECRONOMICON_ARCHER_AOE.value("ms_bonus");
-    let aspd = crate::unit_data::NECRONOMICON_ARCHER_AOE.value("as_bonus");
     let ms_idx = if level < ms.len() {
         level
     } else {
         ms.len() - 1
     };
-    let as_idx = if level < aspd.len() {
-        level
-    } else {
-        aspd.len() - 1
-    };
     let ms_val = ms[ms_idx].int();
-    let as_val = aspd[as_idx].int();
     assert!(ms_val >= i16::MIN as i32 && ms_val <= i16::MAX as i32);
-    assert!(as_val >= i16::MIN as i32 && as_val <= i16::MAX as i32);
     crate::StatDelta {
         move_speed_bp: percent_to_bp(ms_val as i16),
-        attack_speed: as_val as i16,
         ..crate::StatDelta::ZERO
     }
 }

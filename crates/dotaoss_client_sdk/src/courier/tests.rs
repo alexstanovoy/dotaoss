@@ -74,6 +74,31 @@ fn cast_commands_resolve_a_reordered_live_courier_book() {
 }
 
 #[test]
+fn return_to_base_command_uses_live_courier_return_stash_button() {
+    let mut courier = unit_row(2, UnitKind::Courier, 100);
+    courier.abilities = dotaoss_core::COURIER_ABILITIES
+        .map(|id| ability(id, 1))
+        .into();
+    let id = courier.id;
+    let statics = MatchStatic::new(&test_match_info()).unwrap();
+    let session = session_with_courier(&statics, courier);
+    let expected_slot = dotaoss_core::COURIER_ABILITIES
+        .iter()
+        .position(|&ab| ab == AbilityId::COURIER_RETURN_STASH)
+        .expect("COURIER_RETURN_STASH is on the courier HUD") as u8;
+    assert_eq!(
+        CourierCommand::ReturnToBase.order(&session),
+        Some(IssuedOrder::courier(
+            id,
+            Order::Cast {
+                slot: AbilitySlot::new(expected_slot).expect("courier slot fits"),
+                target: Target::None,
+            },
+        ))
+    );
+}
+
+#[test]
 fn secret_shop_command_moves_to_the_announced_shop_nearest_home() {
     let mut info = test_match_info();
     info.map = dotaoss_core::DOTA_ID;

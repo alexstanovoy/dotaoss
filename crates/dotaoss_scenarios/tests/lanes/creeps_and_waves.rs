@@ -1020,7 +1020,6 @@ fn ranged_lane_creep_base_stats_and_piercing_damage_vs_melee_hero_and_siege() {
 /// Live Dota 7029 gives every ranged lane creep the `creep_piercing` passive ability (slot 0,
 /// level 1) and `modifier_creep_piercing` in its view.
 #[test]
-#[ignore = "pv3 RED: ranged lane creep view lacks its creep_piercing passive ability: live shows creep_piercing L1, dotaoss shows empty abilities"]
 fn ranged_lane_creep_carries_creep_piercing_ability() {
     let (mut s, [rad, _]) = axe_arena().passive().build();
     let ranged = s.spawn_demo_lane_creep(
@@ -1038,6 +1037,46 @@ fn ranged_lane_creep_carries_creep_piercing_ability() {
         !u.abilities.is_empty(),
         "live ranged lane creep carries creep_piercing in slot 0, got empty abilities"
     );
+}
+
+#[test]
+fn melee_and_siege_lane_creeps_carry_their_passive_abilities() {
+    let (mut s, [rad, _]) = axe_arena().passive().build();
+    for tier in [CreepTier::Normal, CreepTier::Super, CreepTier::Mega] {
+        let melee = s.spawn_demo_lane_creep(
+            rad,
+            Team::Radiant,
+            Uk::CreepMelee,
+            tier,
+            offset(ARENA_WEST, 180, 0),
+        );
+        let siege = s.spawn_demo_lane_creep(
+            rad,
+            Team::Radiant,
+            Uk::CreepSiege,
+            tier,
+            offset(ARENA_WEST, 260, 0),
+        );
+        s.advance(100.ms());
+        assert_eq!(
+            s.unit_view(melee)
+                .abilities
+                .iter()
+                .map(|a| (a.id.key().unwrap_or_default(), a.level))
+                .collect::<Vec<_>>(),
+            vec![("creep_irresolute", Some(1))],
+            "melee lane creep ({tier:?}) must carry creep_irresolute",
+        );
+        assert_eq!(
+            s.unit_view(siege)
+                .abilities
+                .iter()
+                .map(|a| (a.id.key().unwrap_or_default(), a.level))
+                .collect::<Vec<_>>(),
+            vec![("creep_siege", Some(1))],
+            "siege lane creep ({tier:?}) must carry creep_siege",
+        );
+    }
 }
 
 #[test]
@@ -1118,7 +1157,6 @@ fn mega_ranged_creep_stats_and_piercing_damage_multipliers() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Flagbearer creeps expose an empty ability book instead of their two abilities (live 7029: creep_irresolute, flagbearer_creep_aura_effect; dotaoss: [])"]
 fn flagbearer_carries_irresolute_and_inspiration_aura_abilities() {
     // Live Dota 7029: Normal, Super, and Mega Flagbearer creeps carry `creep_irresolute` and
     // `flagbearer_creep_aura_effect` in their ability book.
