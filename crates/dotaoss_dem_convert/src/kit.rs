@@ -307,6 +307,8 @@ pub(crate) struct HeroKitSnapshot {
     pub items_unmapped: u64,
     pub abilities_mapped: u64,
     pub abilities_unmapped: u64,
+    pub hero_level: u8,
+    pub can_learn_directly: bool,
 }
 
 /// Extracted abilities and items for a courier or controllable non-hero unit (Spirit Bear,
@@ -1686,6 +1688,8 @@ pub(crate) fn read_hero_kit(
         items_unmapped,
         abilities_mapped,
         abilities_unmapped,
+        hero_level,
+        can_learn_directly,
     }
 }
 

@@ -153,6 +153,7 @@ pub(crate) fn wears_health_down(effect: EffectId) -> bool {
             | E::OGRE_IGNITE
             | E::OVERGROWTH
             | E::OVERWHELMING_BLINK
+            | E::POISON_ATTACK
             | E::POISON_TOUCH
             | E::PSIONIC_TRAP_SLOW
             | E::QOP_SHADOW_STRIKE
@@ -188,8 +189,15 @@ pub(crate) fn wears_health_down(effect: EffectId) -> bool {
             def.key,
             "modifier_gnoll_assassin_envenomed_weapon_poison"
                 | "modifier_spawnlord_master_freeze_root"
+                | "modifier_tornado_tempest_debuff"
         )
     })
+}
+
+/// Whether an effect damages its wearer over time only when applied by a hostile caster
+/// (e.g. Warlock's Shadow Word heals allies and damages enemies).
+pub(crate) fn wears_health_down_when_hostile(effect: EffectId) -> bool {
+    effect == EffectId::SHADOW_WORD
 }
 
 #[cfg(test)]
@@ -256,9 +264,16 @@ mod tests {
             EffectId::URN_DAMAGE,
             EffectId::ROT,
             EffectId::MALEDICT,
+            EffectId::POISON_ATTACK,
         ] {
             assert!(wears_health_down(burn), "{burn:?}");
         }
+        let tornado = EffectId::from_key("modifier_tornado_tempest_debuff")
+            .expect("modifier_tornado_tempest_debuff in registry");
+        assert!(wears_health_down(tornado));
+        assert!(!wears_health_down(EffectId::SHADOW_WORD));
+        assert!(wears_health_down_when_hostile(EffectId::SHADOW_WORD));
+        assert!(!wears_health_down_when_hostile(EffectId::STUNNED));
         // Whoever deals the poison is not poisoned, and one slowed by it alone loses nothing.
         for other in [EffectId::STUNNED, EffectId::ORB_OF_CORROSION_DEBUFF] {
             assert!(!wears_health_down(other), "{other:?}");

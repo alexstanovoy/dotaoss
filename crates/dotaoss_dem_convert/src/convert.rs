@@ -4750,6 +4750,7 @@ impl Converter {
         let vis = self.compute_visibility(&env, &collected, &mut built, &mut events);
         let mut output = self.step_combat_and_objectives(&env, collected, built, vis, events);
         self.enrich_projected_modifiers(&env, &mut output.view);
+        self.apply_hostile_dot_statuses(&mut output.view);
         self.name_idx_paths = env.name_idx_paths;
         self.known_inflictors = env.known_inflictors;
         output
@@ -4807,6 +4808,27 @@ impl Converter {
             team_of_handle,
             &mut view.ground_zones,
         );
+    }
+
+    fn apply_hostile_dot_statuses(&self, view: &mut WorldView) {
+        let unit_teams: Vec<(EntityId, Team)> = view.units.iter().map(|u| (u.id, u.team)).collect();
+        for unit in &mut view.units {
+            if unit.statuses.bits & StatusFlags::DOT != 0 {
+                continue;
+            }
+            let has_hostile_dot = unit.effects.iter().any(|effect| {
+                crate::catalogue::wears_health_down_when_hostile(effect.id)
+                    && effect.caster.is_some_and(|caster| {
+                        unit_teams
+                            .iter()
+                            .find(|&&(id, _)| id == caster)
+                            .is_some_and(|&(_, caster_team)| caster_team != unit.team)
+                    })
+            });
+            if has_hostile_dot {
+                unit.statuses.bits |= StatusFlags::DOT;
+            }
+        }
     }
 
     fn project_forecasts(&self, entities: &Entities, now_secs: f32, view: &mut WorldView) {
@@ -6578,7 +6600,12 @@ fn observe_scepter_choice(
     };
     let watch = watches.entry(slot).or_default();
     let chosen = watch.observe(sample);
-    watch.show_raised_maximum(&mut kit.abilities);
+    watch.show_raised_maximum_with_learnable(
+        &mut kit.abilities,
+        kit.hero_level,
+        unspent_points,
+        kit.can_learn_directly,
+    );
     chosen
 }
 

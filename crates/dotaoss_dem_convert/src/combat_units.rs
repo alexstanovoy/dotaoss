@@ -147,6 +147,7 @@ fn nearest(units: &[&Seen], near: Vec2) -> Option<EntityId> {
 impl CombatUnits {
     pub(crate) fn clear(&mut self) {
         self.sides.iter_mut().for_each(FxHashMap::clear);
+        self.latest = 0;
         self.fallen.get_mut().clear();
         self.booked.get_mut().clear();
     }
@@ -239,6 +240,14 @@ impl CombatUnits {
             })
             .collect();
         let found = if let [only] = candidates.as_slice()
+            && !matches!(
+                clue,
+                Clue::Fell(blow)
+                    if only.tick == self.latest
+                        && only.sighting.is_some_and(|at| {
+                            i64::from(at.health) > i64::from(blow.max(0)) + HEALTH_SLACK
+                        })
+            )
             && !self.fallen.borrow().contains(&only.unit.id)
         {
             Some(only.unit.id)
@@ -661,5 +670,81 @@ mod tests {
         }
         let held = units.sides[1][kind_of("npc_dota_hero_meepo")].len();
         assert_eq!(held, MAX_PER_NAME);
+    }
+
+    #[test]
+    fn clear_resets_latest_tick_for_standing_resolution() {
+        let mut units = CombatUnits::default();
+        units.observe(
+            1800,
+            "npc_dota_lycan_wolf1",
+            Team::Radiant,
+            unit(1, UnitRole::Companion, Some(0)),
+        );
+        units.clear();
+        units.observe_at(
+            630,
+            "npc_dota_lycan_wolf1",
+            Team::Radiant,
+            unit(25, UnitRole::Companion, Some(0)),
+            Some((Vec2::from_ints(0, 0), 300)),
+        );
+        units.observe_at(
+            630,
+            "npc_dota_lycan_wolf1",
+            Team::Radiant,
+            unit(26, UnitRole::Companion, Some(0)),
+            Some((Vec2::from_ints(150, 0), 300)),
+        );
+        units.observe_at(
+            660,
+            "npc_dota_lycan_wolf1",
+            Team::Radiant,
+            unit(26, UnitRole::Companion, Some(0)),
+            Some((Vec2::from_ints(150, 0), 300)),
+        );
+        let found = units.resolve(
+            "npc_dota_lycan_wolf1",
+            Team::Radiant,
+            Wanted::Companion,
+            Some(SlotId::of::<0>()),
+            Clue::Standing,
+            Some(Vec2::from_ints(300, 0)),
+        );
+        assert_eq!(found, Some(id(26)));
+    }
+
+    #[test]
+    fn single_living_full_hp_unit_is_not_killed_by_unmatched_death_clue() {
+        let mut units = CombatUnits::default();
+        let creep = unit(30, UnitRole::Companion, None);
+        units.observe_at(10, CREEP, Team::Radiant, creep, Some((Vec2::ZERO, 550)));
+        units.observe_at(12, CREEP, Team::Radiant, creep, Some((Vec2::ZERO, 550)));
+        let spurious = units.resolve(
+            CREEP,
+            Team::Radiant,
+            Wanted::Companion,
+            None,
+            Clue::Fell(0),
+            None,
+        );
+        assert_eq!(spurious, None);
+        // After a newer tick passes without the creep standing, its real death resolves.
+        units.observe_at(
+            14,
+            "npc_dota_hero_axe",
+            Team::Dire,
+            unit(11, UnitRole::Hero, Some(5)),
+            Some((Vec2::ZERO, 600)),
+        );
+        let real = units.resolve(
+            CREEP,
+            Team::Radiant,
+            Wanted::Companion,
+            None,
+            Clue::Fell(0),
+            None,
+        );
+        assert_eq!(real, Some(id(30)));
     }
 }

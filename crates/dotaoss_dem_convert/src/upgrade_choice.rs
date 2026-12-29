@@ -34,12 +34,17 @@ impl ScepterChoiceWatch {
         self.option
     }
 
-    /// Raises the maximum of the orb the chosen option raises, as the game's own view does: the
-    /// replay carries the orb's level (learned and one more) but never its maximum, which would
-    /// otherwise read one short of the level at its top (8 of 8 where the game shows 8 of 9).
-    /// Only while the latest sample shows the bonus level: with the Scepter away every orb shows
-    /// what points paid for and nothing more.
-    pub(crate) fn show_raised_maximum(&self, abilities: &mut [AbilityView]) {
+    /// Raises the chosen orb's maximum and recomputes its `learnable` flag so an orb at 8 of 9
+    /// (7 paid ranks + 1 Scepter rank) remains learnable when the hero has unspent points.
+    /// Only applies while the latest sample shows the bonus level: with the Scepter away every orb
+    /// shows what points paid for and nothing more.
+    pub(crate) fn show_raised_maximum_with_learnable(
+        &self,
+        abilities: &mut [AbilityView],
+        hero_level: u8,
+        ability_points: i32,
+        can_learn_directly: bool,
+    ) {
         let Some(latest) = self.before else {
             return;
         };
@@ -54,9 +59,16 @@ impl ScepterChoiceWatch {
         };
         let kind_maximum =
             dotaoss_core::ability_def(raised).map_or(view.max_level, |def| def.max_level);
-        view.max_level = kind_maximum
-            .saturating_add(1)
-            .max(view.level.unwrap_or_default());
+        let level = view.level.unwrap_or_default();
+        view.max_level = kind_maximum.saturating_add(1).max(level);
+        view.set_learnable(Some(crate::kit::compute_ability_learnable(
+            raised,
+            level,
+            view.max_level,
+            hero_level,
+            ability_points,
+            can_learn_directly,
+        )));
     }
 
     /// Takes the hero's next sample, in time order. Answers the option when this sample shows the
@@ -187,7 +199,7 @@ mod tests {
         let (watch, _) = watch(samples);
         let latest = samples.last().expect("a sample").orbs;
         let mut views = orb_views(latest);
-        watch.show_raised_maximum(&mut views);
+        watch.show_raised_maximum_with_learnable(&mut views, 25, 0, true);
         views
     }
 
@@ -250,5 +262,15 @@ mod tests {
         ]);
         assert_eq!(answers, [None, Some(2), None, None]);
         assert_eq!(watch.option(), 2);
+    }
+
+    #[test]
+    fn raising_orb_maximum_recomputes_learnable_at_eight_of_nine() {
+        let (watch, _) = watch(&[sample([7, 8, 7], 22, 0), sample([8, 8, 7], 22, 0)]);
+        let mut views = orb_views([8, 8, 7]);
+        assert_eq!(views[0].learnable(), Some(false));
+        watch.show_raised_maximum_with_learnable(&mut views, 22, 1, true);
+        assert_eq!(views[0].max_level, 9);
+        assert_eq!(views[0].learnable(), Some(true));
     }
 }

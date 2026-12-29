@@ -384,7 +384,6 @@ fn pregame_hero_swap_clears_viewer_recap_and_lifecycle_trackers() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: CombatUnits::clear omits resetting self.latest = 0, breaking post-swap Clue::Standing resolution"]
 fn combat_units_clear_resets_latest_tick_for_post_swap_standing_resolution() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
     demo.initial_game_state = 4; // PRE_GAME

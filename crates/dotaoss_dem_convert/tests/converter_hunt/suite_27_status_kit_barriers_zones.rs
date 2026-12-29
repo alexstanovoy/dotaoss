@@ -105,7 +105,6 @@ fn crystal_maiden_independent_barriers_preserve_distinct_effect_stacks() {
 }
 
 #[test]
-#[ignore = "pv3 RED: catalogue::wears_health_down omits EffectId::POISON_ATTACK (Orb of Venom) and enemy EffectId::SHADOW_WORD (Warlock Shadow Word), leaving StatusFlags::DOT unset on victims"]
 fn orb_of_venom_and_enemy_shadow_word_set_dot_status_flag() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_WARLOCK);
     let rad_h = Handle::new(10, 1).raw();

@@ -158,7 +158,6 @@ fn invoker_orbs_use_ability_points_floor_for_learnable() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: ScepterChoiceWatch::show_raised_maximum raises orb max_level to 9 without recomputing learnable"]
 fn invoker_scepter_raised_orb_recomputes_learnable_at_eight_of_nine() {
     let mut demo = SyntheticDemo::new(HERO_INVOKER, HERO_AXE);
     demo.rad_hero.level = 22;

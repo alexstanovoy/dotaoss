@@ -162,7 +162,6 @@ fn earth_spirit_enemy_enchant_remnant_reveals_invisible_target() {
 /// DC-340: Wildwing Ripper Tornado (`modifier_tornado_tempest_debuff`) deals periodic
 /// damage (`Spell::Storm` sets `StatusFlags::DOT` in `dotaoss_core::modifier::spell_statuses`).
 #[test]
-#[ignore = "pv3 RED: catalogue::wears_health_down omits modifier_tornado_tempest_debuff"]
 fn wildwing_tornado_tempest_debuff_sets_dot_status() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_RIKI);
     demo.rad_hero.pos = (0.0, 0.0);

@@ -130,7 +130,6 @@ fn clone_charge_based_ability_cast_attributes_clone_via_charge_restore_left() {
 /// the same name dies, the converter emits a false `EventKind::Died` for the living 550-HP
 /// creep and poisons `self.fallen` so its real subsequent death is dropped.
 #[test]
-#[ignore = "pv3 RED: DC-369 CombatUnits::resolve single-candidate shortcut kills full-HP living creep on Clue::Fell"]
 fn combat_units_single_candidate_death_does_not_kill_living_full_hp_creep() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_SNIPER);
     let creep_idx = 30;
