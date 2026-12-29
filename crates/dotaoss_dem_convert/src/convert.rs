@@ -4743,6 +4743,7 @@ impl Converter {
         tables: &StringTables,
         gr_ent: &Entity,
     ) -> TickBuildOutput {
+        self.kit_history.begin_tick();
         let env = self.build_snapshot_env(clock, dt_ticks, entities, tables, gr_ent);
         let mut events: Vec<EventKind> = Vec::new();
         let mut collected = self.collect_entities(&env, &mut events);
@@ -4751,6 +4752,8 @@ impl Converter {
         let mut output = self.step_combat_and_objectives(&env, collected, built, vis, events);
         self.enrich_projected_modifiers(&env, &mut output.view);
         self.apply_hostile_dot_statuses(&mut output.view);
+        self.kit_history
+            .reconcile_unit_channels(env.clock.dotaoss_tick, &mut output.view);
         self.name_idx_paths = env.name_idx_paths;
         self.known_inflictors = env.known_inflictors;
         output

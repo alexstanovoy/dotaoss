@@ -7,9 +7,10 @@
 use crate::support::{
     AbilitySpec, CLS_ROSHAN, CLS_SPIRIT_BEAR, DOTA_UM_SPECTATOR_UNIT_ORDERS, DeltaEnt, ExtraTick,
     HERO_AXE, HERO_ENIGMA, HERO_KEZ, HERO_LIFE_STEALER, HERO_LINA, HERO_MEEPO, HERO_MORPHLING,
-    HERO_QUEEN_OF_PAIN, HERO_SNIPER, HeroSpec, ItemSpec, ModSpec, NpcSpec, SyntheticDemo,
-    TEAM_NEUTRAL, TEAM_RADIANT, Val, convert_and_validate, convert_and_validate_full,
-    encode_order_cast_no_target, encode_order_train_ability, s2_pos,
+    HERO_QUEEN_OF_PAIN, HERO_SNIPER, HeroSpec, ItemSpec, ModSpec, NpcSpec, ST_ACTIVE_MODIFIERS,
+    SVC_UPDATE_STRING_TABLE, SyntheticDemo, TEAM_NEUTRAL, TEAM_RADIANT, Val, convert_and_validate,
+    convert_and_validate_full, encode_modifier_removed, encode_order_cast_no_target,
+    encode_order_train_ability, s2_pos, update_string_table,
 };
 use dotadem::Handle;
 use dotaoss_proto::{AbilityId, HeroId, ItemId, SlotId};
@@ -22,7 +23,6 @@ const ABILITY_DRAFT_MODE: i32 = 18;
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: is_internal_or_cosmetic_ability omits templar_assassin_meditation_end and antimage_counterspell_ally"]
 fn ability_draft_internal_hidden_abilities_not_counted_unmapped() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
     demo.game_mode = ABILITY_DRAFT_MODE;
@@ -42,7 +42,6 @@ fn ability_draft_internal_hidden_abilities_not_counted_unmapped() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: read_controllable_unit_kit omits ad_special_bonus_gold_lvl prefix"]
 fn ability_draft_controllable_unit_ignores_gold_talents() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
     demo.game_mode = ABILITY_DRAFT_MODE;
@@ -370,10 +369,10 @@ fn ability_draft_poof_uses_drafted_cast_range_override() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: compute_item_sell_price ignores hero death and preserves 100% sell price"]
 fn item_sell_price_drops_to_half_after_hero_death() {
-    // Hero buys Ogre Axe (cost 1000) at t=100.0s (tick 3000), dies at t=102.0s (tick 3060),
-    // and we inspect PlayerView.kit.items[0].sell_price at t=104.0s (tick 3120).
+    // Hero buys Ogre Axe (cost 1000) at t=100.0s (tick 3000), dies at t=102.0s (tick 3060)
+    // where Source 2 moves `m_flPurchaseTime` backward to 10s ago (92.0), and remains dead at
+    // t=104.0s (tick 3120). Both the exact death tick and subsequent ticks must sell for 50%.
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
     demo.base_server_tick = 3000; // 100.0s
     demo.game_start_time = 90.0;
@@ -385,16 +384,20 @@ fn item_sell_price_drops_to_half_after_hero_death() {
     demo.items.push(axe_item);
     demo.rad_hero.items.push((0, Handle::new(40, 1).raw()));
 
-    // Tick 3060 (t=102.0s): Lina dies (`m_lifeState = 2`, `m_iHealth = 0`).
+    // Tick 3060 (t=102.0s): Lina dies (`m_lifeState = 2`, `m_iHealth = 0`) and Source 2 pushes
+    // carried Ogre Axe's `m_flPurchaseTime` back to `now - 10.0` (92.0).
     demo.extra_ticks.push(ExtraTick {
         server_tick: 3060,
-        ops: vec![DeltaEnt::Update(
-            demo.rad_hero.idx,
-            vec![(&[5], Val::I32(2)), (&[6], Val::I32(0))],
-        )],
+        ops: vec![
+            DeltaEnt::Update(
+                demo.rad_hero.idx,
+                vec![(&[5], Val::I32(2)), (&[6], Val::I32(0))],
+            ),
+            DeltaEnt::Update(40, vec![(&[8], Val::F32(92.0))]),
+        ],
         msgs: vec![],
     });
-    // Tick 3120 (t=104.0s): Still dead, 4s after purchase (< 10s grace window).
+    // Tick 3120 (t=104.0s): Still dead, 4s after original purchase (< 10s grace window).
     demo.extra_ticks.push(ExtraTick {
         server_tick: 3120,
         ops: vec![],
@@ -402,21 +405,317 @@ fn item_sell_price_drops_to_half_after_hero_death() {
     });
 
     let decoded = convert_and_validate(demo.build());
-    let view = decoded.snapshots.last().expect("snapshot");
-    let player = view
-        .players
+    let alive_axe = decoded.snapshots[0]
+        .units
         .iter()
-        .find(|p| p.slot == SlotId::of::<0>())
-        .expect("Radiant player");
-    let item = player.kit().expect("Radiant kit while dead").items[0]
+        .find(|u| u.hero == Some(HeroId::LINA))
+        .expect("Radiant hero on tick 0")
+        .items[0]
         .as_ref()
-        .expect("Ogre Axe in slot 0 while dead");
-    assert_eq!(item.id, ItemId::OGRE_AXE);
+        .copied()
+        .expect("Ogre Axe on tick 0");
     assert_eq!(
-        item.sell_price(),
+        alive_axe.sell_price(),
+        Some(1000),
+        "sanity: fresh Ogre Axe while alive must refund in full"
+    );
+    for (idx, label) in [(1, "death tick"), (2, "subsequent dead tick")] {
+        let player = decoded.snapshots[idx]
+            .players
+            .iter()
+            .find(|p| p.slot == SlotId::of::<0>())
+            .expect("Radiant player");
+        let item = player.kit().expect("Radiant kit while dead").items[0]
+            .as_ref()
+            .expect("Ogre Axe in slot 0 while dead");
+        assert_eq!(item.id, ItemId::OGRE_AXE);
+        assert_eq!(
+            item.sell_price(),
+            Some(500),
+            "dying ends the 10s full-refund window on {label}; Ogre Axe must sell for 50% (500), got {:?}",
+            item.sell_price()
+        );
+    }
+}
+
+#[test]
+fn reincarnation_preserves_refund_and_disassembly_windows_and_stash_survives_real_death() {
+    // Part 1: Reincarnation (Aegis / Wraith King) is not a real death and must preserve both
+    // the 10-second full-refund and disassembly windows on carried items.
+    {
+        let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
+        demo.base_server_tick = 3000; // 100.0s
+        demo.game_start_time = 90.0;
+
+        let axe_name = demo.add_entity_name("item_ogre_axe");
+        let mut axe_item = ItemSpec::new(40, axe_name, 0);
+        axe_item.purchased_price = 1000;
+        axe_item.purchase_time = 99.0;
+        demo.items.push(axe_item);
+        demo.rad_hero.items.push((0, Handle::new(40, 1).raw()));
+
+        let lotus_name = demo.add_entity_name("item_lotus_orb");
+        let mut lotus = ItemSpec::new(41, lotus_name, 0);
+        lotus.purchased_price = 3850;
+        lotus.purchase_time = 99.0;
+        lotus.disassemblable = true;
+        lotus.assembled_time = 99.0;
+        demo.items.push(lotus);
+        demo.rad_hero.items.push((1, Handle::new(41, 1).raw()));
+
+        let rad_h = Handle::new(demo.rad_hero.idx, 1).raw();
+        let reinc_cls = demo.add_modifier_name("modifier_reincarnating");
+        let mut reinc_mod = ModSpec::new(rad_h, 0, reinc_cls);
+        reinc_mod.creation_time = 101.0;
+        reinc_mod.duration = 5.0;
+        let reinc_blob = reinc_mod.encode();
+        let rm_reinc = encode_modifier_removed(rad_h, 0, 2);
+
+        // Tick 3030 (t=101.0s): hero enters reincarnation (`life_state = 2` + modifier_reincarnating).
+        demo.extra_ticks.push(ExtraTick {
+            server_tick: 3030,
+            ops: vec![DeltaEnt::Update(
+                demo.rad_hero.idx,
+                vec![(&[5], Val::I32(2)), (&[6], Val::I32(0))],
+            )],
+            msgs: vec![(
+                SVC_UPDATE_STRING_TABLE,
+                update_string_table(ST_ACTIVE_MODIFIERS, &[(0, "0", Some(&reinc_blob))]),
+            )],
+        });
+        // Tick 3120 (t=104.0s): hero finishes reincarnating inside the 10s window.
+        demo.extra_ticks.push(ExtraTick {
+            server_tick: 3120,
+            ops: vec![DeltaEnt::Update(
+                demo.rad_hero.idx,
+                vec![(&[5], Val::I32(0)), (&[6], Val::I32(800))],
+            )],
+            msgs: vec![(
+                SVC_UPDATE_STRING_TABLE,
+                update_string_table(ST_ACTIVE_MODIFIERS, &[(0, "0", Some(&rm_reinc))]),
+            )],
+        });
+
+        let decoded = convert_and_validate(demo.build());
+        let kit = decoded.snapshots[1]
+            .players
+            .iter()
+            .find(|p| p.slot == SlotId::of::<0>())
+            .and_then(|p| p.kit())
+            .expect("reincarnating hero kit");
+        assert!(kit.reincarnating, "sanity: kit reports reincarnating=true");
+        assert_eq!(
+            kit.items[0].and_then(|i| i.sell_price()),
+            Some(1000),
+            "reincarnation must preserve 100% full refund while reincarnating"
+        );
+        assert!(
+            matches!(
+                kit.items[1].and_then(|i| i.disassembly()),
+                Some(dotaoss_proto::Disassembly::Window { .. })
+            ),
+            "reincarnation must preserve disassembly window while reincarnating"
+        );
+
+        let revived = decoded.snapshots[2]
+            .units
+            .iter()
+            .find(|u| u.hero == Some(HeroId::LINA))
+            .expect("reincarnated hero");
+        assert_eq!(
+            revived.items[0].and_then(|i| i.sell_price()),
+            Some(1000),
+            "reincarnation must preserve 100% full refund after rising"
+        );
+        assert!(
+            matches!(
+                revived.items[1].and_then(|i| i.disassembly()),
+                Some(dotaoss_proto::Disassembly::Window { .. })
+            ),
+            "reincarnation must preserve disassembly window after rising"
+        );
+    }
+
+    // Part 2: Real death ends the refund window only on items carried on the body, not items
+    // sitting untouched in stash that are later claimed after a quick respawn.
+    {
+        let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
+        demo.base_server_tick = 3000; // 100.0s
+        demo.game_start_time = 90.0;
+
+        let axe_name = demo.add_entity_name("item_ogre_axe");
+        let mut body_axe = ItemSpec::new(40, axe_name, 0);
+        body_axe.purchased_price = 1000;
+        body_axe.purchase_time = 99.0;
+        demo.items.push(body_axe);
+        demo.rad_hero.items.push((0, Handle::new(40, 1).raw()));
+
+        let blades_name = demo.add_entity_name("item_blades_of_attack");
+        let mut stash_blades = ItemSpec::new(41, blades_name, 0);
+        stash_blades.purchased_price = 450;
+        stash_blades.purchase_time = 99.0;
+        demo.items.push(stash_blades);
+        demo.rad_hero.items.push((9, Handle::new(41, 1).raw()));
+
+        // Tick 3030 (t=101.0s): genuine death; Source 2 pushes carried body_axe `m_flPurchaseTime`
+        // back to `now - 10.0` (91.0) while leaving stash_blades untouched at 99.0.
+        demo.extra_ticks.push(ExtraTick {
+            server_tick: 3030,
+            ops: vec![
+                DeltaEnt::Update(
+                    demo.rad_hero.idx,
+                    vec![(&[5], Val::I32(2)), (&[6], Val::I32(0))],
+                ),
+                DeltaEnt::Update(40, vec![(&[8], Val::F32(91.0))]),
+            ],
+            msgs: vec![],
+        });
+        // Tick 3090 (t=103.0s): quick respawn + claim Blades of Attack from stash (slot 9 -> slot 1).
+        demo.extra_ticks.push(ExtraTick {
+            server_tick: 3090,
+            ops: vec![DeltaEnt::Update(
+                demo.rad_hero.idx,
+                vec![
+                    (&[5], Val::I32(0)),
+                    (&[6], Val::I32(800)),
+                    (&[29, 1], Val::U32(Handle::new(41, 1).raw())),
+                    (&[29, 9], Val::U32(u32::MAX)),
+                ],
+            )],
+            msgs: vec![],
+        });
+
+        let decoded = convert_and_validate(demo.build());
+        let respawned = decoded.snapshots[2]
+            .units
+            .iter()
+            .find(|u| u.hero == Some(HeroId::LINA))
+            .expect("respawned hero");
+        assert_eq!(
+            respawned.items[0].and_then(|i| i.sell_price()),
+            Some(500),
+            "item carried on the body at death must remain at 50% sell price after quick respawn"
+        );
+        assert_eq!(
+            respawned.items[1].and_then(|i| i.sell_price()),
+            Some(450),
+            "untouched stash item claimed after a quick respawn must retain 100% full refund"
+        );
+    }
+}
+
+#[test]
+fn stash_item_moved_to_dead_hero_body_keeps_full_refund_and_disassembly() {
+    // Items sitting in stash when the hero dies are NOT invalidated by death; moving them from
+    // stash onto the dead hero's body on a subsequent dead tick must keep both 100% full refund
+    // (unchanged `m_flPurchaseTime`) and `Disassembly::Window`.
+    let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
+    demo.base_server_tick = 3000; // 100.0s
+    demo.game_start_time = 90.0;
+
+    let axe_name = demo.add_entity_name("item_ogre_axe");
+    let mut body_axe = ItemSpec::new(40, axe_name, 0);
+    body_axe.purchased_price = 1000;
+    body_axe.purchase_time = 99.0;
+    demo.items.push(body_axe);
+    demo.rad_hero.items.push((0, Handle::new(40, 1).raw()));
+
+    let ghost_name = demo.add_entity_name("item_ghost");
+    let mut stash_ghost = ItemSpec::new(41, ghost_name, 0);
+    stash_ghost.purchased_price = 1500;
+    stash_ghost.purchase_time = 99.0;
+    demo.items.push(stash_ghost);
+    demo.rad_hero.items.push((9, Handle::new(41, 1).raw()));
+
+    let lotus_name = demo.add_entity_name("item_lotus_orb");
+    let mut stash_lotus = ItemSpec::new(42, lotus_name, 0);
+    stash_lotus.purchased_price = 3850;
+    stash_lotus.purchase_time = 99.0;
+    stash_lotus.disassemblable = true;
+    stash_lotus.assembled_time = 99.0;
+    demo.items.push(stash_lotus);
+    demo.rad_hero.items.push((10, Handle::new(42, 1).raw()));
+
+    // Tick 3030 (t=101.0s): Lina dies; Source 2 pushes only carried body_axe `m_flPurchaseTime`
+    // back to 91.0, leaving stash Ghost Scepter and Lotus Orb untouched at 99.0.
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3030,
+        ops: vec![
+            DeltaEnt::Update(
+                demo.rad_hero.idx,
+                vec![(&[5], Val::I32(2)), (&[6], Val::I32(0))],
+            ),
+            DeltaEnt::Update(40, vec![(&[8], Val::F32(91.0))]),
+        ],
+        msgs: vec![],
+    });
+    // Tick 3060 (t=102.0s): Still dead; player moves Ghost Scepter (slot 9 -> 1) and Lotus Orb
+    // (slot 10 -> 2) onto the dead hero's body without changing their timestamps.
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3060,
+        ops: vec![DeltaEnt::Update(
+            demo.rad_hero.idx,
+            vec![
+                (&[29, 1], Val::U32(Handle::new(41, 1).raw())),
+                (&[29, 2], Val::U32(Handle::new(42, 1).raw())),
+                (&[29, 9], Val::U32(u32::MAX)),
+                (&[29, 10], Val::U32(u32::MAX)),
+            ],
+        )],
+        msgs: vec![],
+    });
+    // Tick 3330 (t=111.0s): Still dead, 12s after purchase/assembly (> 10s window expires).
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3330,
+        ops: vec![],
+        msgs: vec![],
+    });
+
+    let decoded = convert_and_validate(demo.build());
+    let kit_at = |idx: usize| {
+        decoded.snapshots[idx]
+            .players
+            .iter()
+            .find(|p| p.slot == SlotId::of::<0>())
+            .and_then(|p| p.kit())
+            .expect("fallen hero kit")
+    };
+
+    let kit_moved = kit_at(2);
+    assert_eq!(
+        kit_moved.items[0].and_then(|i| i.sell_price()),
         Some(500),
-        "dying ends the 10s full-refund window; Ogre Axe bought before death must sell for 50% (500), got {:?}",
-        item.sell_price()
+        "control: item carried on body at death must sell for 50%"
+    );
+    assert_eq!(
+        kit_moved.items[1].and_then(|i| i.sell_price()),
+        Some(1500),
+        "Ghost Scepter moved from stash onto dead hero body must keep 100% full refund (1500)"
+    );
+    assert_eq!(
+        kit_moved.items[2].and_then(|i| i.sell_price()),
+        Some(3850),
+        "Lotus Orb moved from stash onto dead hero body must keep 100% full refund (3850)"
+    );
+    assert!(
+        matches!(
+            kit_moved.items[2].and_then(|i| i.disassembly()),
+            Some(dotaoss_proto::Disassembly::Window { .. })
+        ),
+        "Lotus Orb moved from stash onto dead hero body must keep Disassembly::Window, got {:?}",
+        kit_moved.items[2].and_then(|i| i.disassembly())
+    );
+
+    let kit_expired = kit_at(3);
+    assert_eq!(
+        kit_expired.items[1].and_then(|i| i.sell_price()),
+        Some(750),
+        "Ghost Scepter drops to 50% once the 10-second window naturally expires"
+    );
+    assert_eq!(
+        kit_expired.items[2].and_then(|i| i.disassembly()),
+        None,
+        "Lotus Orb disassembly window expires naturally after 10 seconds"
     );
 }
 
@@ -425,7 +724,6 @@ fn item_sell_price_drops_to_half_after_hero_death() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: read_hero_kit sets sellable_slots without checking sell_price.is_some()"]
 fn dead_hero_sellable_slots_excludes_unsellable_items() {
     // Hero dies at t=100.0s (tick 3000) and receives the free death Town Portal Scroll in slot 15
     // (`m_iValuelessCharges = 1`, `m_flPurchaseTime = 100.0`). `compute_item_sell_price` rightly

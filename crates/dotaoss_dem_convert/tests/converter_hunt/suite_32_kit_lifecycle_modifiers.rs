@@ -62,7 +62,6 @@ const S2_UNTARGETABLE: u64 = 1 << 37;
 /// `charges: None` when `m_iCurrentCharges == 0` and causing `dotaoss_core::admission` to admit
 /// an empty Spirit Vessel cast as `Verdict::Legal` instead of `RejectReason::NoCharges`.
 #[test]
-#[ignore = "pv3 RED: kit::read_item_view_in omits def.death_charge.is_some(), projecting charges=None instead of Some(0) on empty Urn/Vessel/Distiller"]
 fn empty_death_charge_items_report_zero_charges_instead_of_none() {
     let run = |charges: i32| {
         let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
@@ -112,14 +111,15 @@ fn empty_death_charge_items_report_zero_charges_instead_of_none() {
     );
 }
 
-/// DC-329: In `dotaoss_world`, `sells_fresh` returns `false` once an item has been activated or
-/// partially spent (`stack.touched == true`), immediately halving its `sell_price` even within
-/// the 10-second purchase window. `kit::compute_item_sell_price` checks only `refunds_in_full`
-/// and keeps 100% full-price refunds on activated Blink Dagger and partially eaten Tango.
+/// DC-329: When an item is used or partially spent inside its refund window, Source 2 pushes
+/// `m_flPurchaseTime` backward to 10 seconds ago (or 40 seconds ago during pregame). Both on
+/// the exact transition tick post-pregame and throughout the 40-second pregame grace window,
+/// `sell_price` must immediately drop to 50% (including for items with no cooldown or charge
+/// change when the server ends their pregame refund).
 #[test]
-#[ignore = "pv3 RED: kit::compute_item_sell_price ignores activation cooldown and spent charges, keeping full refund sell_price on touched items"]
 fn used_or_partially_spent_fresh_item_drops_to_half_sell_price() {
-    let run = |blink_cd: f32, tango_charges: i32| -> (Option<i32>, Option<i32>) {
+    // Part 1: Post-pregame activation and charge spend push `m_flPurchaseTime` to `now - 10.0`.
+    {
         let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
         demo.base_server_tick = 3000; // now_secs = 100.0
         demo.give_rad_item(30, 0, "item_blink");
@@ -127,35 +127,303 @@ fn used_or_partially_spent_fresh_item_drops_to_half_sell_price() {
             let blink = demo.items.last_mut().unwrap();
             blink.purchased_price = 2250;
             blink.purchase_time = 98.0; // 2s ago (inside 10s refund window)
-            blink.cooldown = blink_cd;
+            blink.cooldown = 0.0;
         }
         demo.give_rad_item(31, 1, "item_tango");
         {
             let tango = demo.items.last_mut().unwrap();
             tango.purchased_price = 90;
             tango.purchase_time = 98.0;
-            tango.current_charges = tango_charges;
+            tango.current_charges = 3;
         }
+        // Tick 3030 (t=101.0s): Blink activated (`m_fCooldown = 15.0`) and 1 Tango charge spent
+        // (`m_iCurrentCharges = 2`); Source 2 pushes both `m_flPurchaseTime` back to `now - 10.0` (91.0).
+        demo.extra_ticks.push(ExtraTick {
+            server_tick: 3030,
+            ops: vec![
+                DeltaEnt::Update(30, vec![(&[2], Val::F32(15.0)), (&[8], Val::F32(91.0))]),
+                DeltaEnt::Update(31, vec![(&[4], Val::I32(2)), (&[8], Val::F32(91.0))]),
+            ],
+            msgs: Vec::new(),
+        });
         let decoded = convert_and_validate(demo.build());
-        let hero = find_hero(&decoded.snapshots[0], Team::Radiant);
-        (
-            hero.items[0].unwrap().sell_price(),
-            hero.items[1].unwrap().sell_price(),
-        )
-    };
+        let hero0 = find_hero(&decoded.snapshots[0], Team::Radiant);
+        assert_eq!(
+            (
+                hero0.items[0].unwrap().sell_price(),
+                hero0.items[1].unwrap().sell_price(),
+            ),
+            (Some(2250), Some(90)),
+            "sanity: untouched fresh Blink and 3-charge Tango within 10s must refund in full"
+        );
+        let hero1 = find_hero(&decoded.snapshots[1], Team::Radiant);
+        assert_eq!(
+            (
+                hero1.items[0].unwrap().sell_price(),
+                hero1.items[1].unwrap().sell_price(),
+            ),
+            (Some(1125), Some(30)),
+            "activated Blink and partially spent 2/3 Tango must drop to 50% sell_price (1125 and 30) on the transition tick"
+        );
+    }
 
-    let (fresh_blink, fresh_tango) = run(0.0, 3);
+    // Part 2: Pregame grace (40s window from pregame opening) must NOT mask Source 2's 40s
+    // backward jump in `m_flPurchaseTime`, even for items with no cooldown or charge change.
+    {
+        let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
+        demo.initial_game_state = 4; // PRE_GAME
+        demo.game_start_time = 270.0; // pregame_since = 180.0; free grace runs until 220.0
+        demo.base_server_tick = 5430; // t = 181.0s (1s into pregame)
+
+        demo.give_rad_item(30, 0, "item_quelling_blade");
+        {
+            let qb = demo.items.last_mut().unwrap();
+            qb.purchased_price = 100;
+            qb.purchase_time = 180.5;
+            qb.cooldown = 0.0;
+        }
+        demo.give_rad_item(31, 1, "item_ward_sentry");
+        {
+            let sentry = demo.items.last_mut().unwrap();
+            sentry.purchased_price = 50;
+            sentry.purchase_time = 180.5;
+            sentry.current_charges = 1;
+        }
+
+        // Tick 5850 (t = 195.0s, still well inside 40s pregame grace): Source 2 ends refunds on
+        // both items by moving `m_flPurchaseTime` back to `now - 40.0` (155.0). Notice Sentry
+        // Ward has zero cooldown and unchanged charges!
+        demo.extra_ticks.push(ExtraTick {
+            server_tick: 5850,
+            ops: vec![
+                DeltaEnt::Update(30, vec![(&[2], Val::F32(4.0)), (&[8], Val::F32(155.0))]),
+                DeltaEnt::Update(31, vec![(&[8], Val::F32(155.0))]),
+            ],
+            msgs: Vec::new(),
+        });
+        // Tick 6150 (t = 205.0s, still inside 40s pregame grace): cooldown over, stays 50%.
+        demo.extra_ticks.push(ExtraTick {
+            server_tick: 6150,
+            ops: vec![DeltaEnt::Update(30, vec![(&[2], Val::F32(0.0))])],
+            msgs: Vec::new(),
+        });
+        // Tick 8100 (t = 270.0s): Horn sounds (`GAME_IN_PROGRESS`) to flush pregame buffer.
+        demo.extra_ticks.push(ExtraTick {
+            server_tick: 8100,
+            ops: vec![DeltaEnt::Update(1, vec![(&[0, 0], Val::I32(5))])],
+            msgs: Vec::new(),
+        });
+
+        let decoded = convert_and_validate(demo.build());
+        let prices_at = |idx: usize| {
+            let hero = find_hero(&decoded.snapshots[idx], Team::Radiant);
+            (
+                hero.items[0].unwrap().sell_price(),
+                hero.items[1].unwrap().sell_price(),
+            )
+        };
+        assert_eq!(
+            prices_at(0),
+            (Some(100), Some(50)),
+            "sanity: untouched pregame items must refund in full"
+        );
+        assert_eq!(
+            prices_at(1),
+            (Some(50), Some(25)),
+            "pregame 40s m_flPurchaseTime pushback must immediately end full refund despite pregame grace"
+        );
+        assert_eq!(
+            prices_at(2),
+            (Some(50), Some(25)),
+            "pregame items with ended refunds must stay at 50% throughout the rest of pregame grace"
+        );
+    }
+}
+
+#[test]
+fn fresh_tp_scroll_under_shared_cooldown_keeps_full_sell_price() {
+    let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
+    demo.base_server_tick = 3000; // now_secs = 100.0
+    let tp_name = demo.add_entity_name("item_tpscroll");
+    let mut hero_tp = ItemSpec::new(30, tp_name, 0);
+    hero_tp.purchased_price = 100;
+    hero_tp.purchase_time = 98.0;
+    hero_tp.current_charges = 1;
+    hero_tp.cooldown = 60.0; // inherited player-wide TP cooldown
+    demo.items.push(hero_tp);
+    demo.rad_hero.items.push((15, Handle::new(30, 1).raw()));
+
+    let mut courier_tp = ItemSpec::new(31, tp_name, 0);
+    courier_tp.purchased_price = 100;
+    courier_tp.purchase_time = 98.0;
+    courier_tp.current_charges = 1;
+    courier_tp.cooldown = 60.0;
+    demo.items.push(courier_tp);
+
+    let mut courier = NpcSpec::new(40, CLS_COURIER, TEAM_RADIANT, (-200.0, 0.0));
+    courier.owner_handle = Handle::new(demo.rad_hero.idx, 1).raw();
+    courier.player_id = 0;
+    courier.items.push((0, Handle::new(31, 1).raw()));
+    demo.npcs.push(courier);
+
+    // Tick 1: also buy a second fresh TP scroll on the courier mid-match while cooldown runs.
+    let mut late_tp = ItemSpec::new(32, tp_name, 0);
+    late_tp.purchased_price = 100;
+    late_tp.purchase_time = 102.0;
+    late_tp.current_charges = 1;
+    late_tp.cooldown = 58.0;
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3060,
+        ops: vec![
+            DeltaEnt::Create(32, CLS_ITEM, late_tp.fields()),
+            DeltaEnt::Update(40, vec![(&[15, 1], Val::U32(Handle::new(32, 1).raw()))]),
+        ],
+        msgs: Vec::new(),
+    });
+
+    let decoded = convert_and_validate(demo.build());
+    let snap0 = &decoded.snapshots[0];
+    let hero0 = find_hero(snap0, Team::Radiant);
     assert_eq!(
-        (fresh_blink, fresh_tango),
-        (Some(2250), Some(90)),
-        "sanity: untouched fresh Blink and 3-charge Tango within 10s must refund in full"
+        hero0.town_portal.and_then(|tp| tp.sell_price()),
+        Some(100),
+        "unused TP scroll bought under an existing shared cooldown must refund in full (100)"
     );
-
-    let (used_blink, spent_tango) = run(112.0, 2);
+    let courier0 = snap0
+        .units
+        .iter()
+        .find(|u| u.kind == UnitKind::Courier && u.team == Team::Radiant)
+        .expect("courier present on tick 0");
     assert_eq!(
-        (used_blink, spent_tango),
-        (Some(1125), Some(30)),
-        "activated Blink on cooldown and partially spent 2/3 Tango must drop to 50% sell_price (1125 and 30), got ({used_blink:?}, {spent_tango:?})"
+        courier0.items[0].and_then(|tp| tp.sell_price()),
+        Some(100),
+        "fresh TP scroll carried by courier under shared cooldown must refund in full (100)"
+    );
+    let snap1 = decoded.snapshots.last().expect("tick 1 snapshot");
+    let courier1 = snap1
+        .units
+        .iter()
+        .find(|u| u.kind == UnitKind::Courier && u.team == Team::Radiant)
+        .expect("courier present on tick 1");
+    assert_eq!(
+        courier1.items[1].and_then(|tp| tp.sell_price()),
+        Some(100),
+        "mid-match TP scroll bought on courier while shared cooldown runs must refund in full (100)"
+    );
+}
+
+#[test]
+fn tp_scroll_inheriting_cooldown_after_arriving_keeps_full_sell_price() {
+    // A TP scroll can arrive in the scroll slot ready (`m_fCooldown == 0.0`) and inherit the
+    // player's running TP cooldown on the very next snapshot while `m_flPurchaseTime` stays
+    // unchanged. It must retain 100% sell price until actually used (when Source 2 pushes
+    // `m_flPurchaseTime` backward).
+    let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
+    demo.base_server_tick = 3000; // t = 100.0s
+    let tp_name = demo.add_entity_name("item_tpscroll");
+    let mut hero_tp = ItemSpec::new(30, tp_name, 0);
+    hero_tp.purchased_price = 100;
+    hero_tp.purchase_time = 100.0;
+    hero_tp.current_charges = 1;
+    hero_tp.cooldown = 0.0;
+    demo.items.push(hero_tp);
+    demo.rad_hero.items.push((15, Handle::new(30, 1).raw()));
+
+    // Tick 3002 (t = 100.067s): player-wide TP cooldown appears on the scroll, purchase time unchanged.
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3002,
+        ops: vec![DeltaEnt::Update(30, vec![(&[2], Val::F32(60.0))])],
+        msgs: Vec::new(),
+    });
+    // Tick 3060 (t = 102.0s): cooldown still running, purchase time still unchanged.
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3060,
+        ops: vec![DeltaEnt::Update(30, vec![(&[2], Val::F32(58.0))])],
+        msgs: Vec::new(),
+    });
+    // Tick 3090 (t = 103.0s): TP scroll is actually used; Source 2 pushes `m_flPurchaseTime` back
+    // to `now - 10.0` (93.0).
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3090,
+        ops: vec![DeltaEnt::Update(
+            30,
+            vec![(&[2], Val::F32(80.0)), (&[8], Val::F32(93.0))],
+        )],
+        msgs: Vec::new(),
+    });
+
+    let decoded = convert_and_validate(demo.build());
+    let tp_price_at = |idx: usize| {
+        find_hero(&decoded.snapshots[idx], Team::Radiant)
+            .town_portal
+            .and_then(|tp| tp.sell_price())
+    };
+    assert_eq!(tp_price_at(0), Some(100), "fresh TP scroll arrives at 100%");
+    assert_eq!(
+        tp_price_at(1),
+        Some(100),
+        "TP scroll inheriting player-wide cooldown 1 snapshot after arriving must stay at 100%"
+    );
+    assert_eq!(
+        tp_price_at(2),
+        Some(100),
+        "TP scroll under inherited cooldown with unchanged m_flPurchaseTime must stay at 100%"
+    );
+    assert_eq!(
+        tp_price_at(3),
+        Some(50),
+        "TP scroll drops to 50% once Source 2 pushes m_flPurchaseTime backward on real use"
+    );
+}
+
+#[test]
+fn used_item_keeps_half_sell_price_after_cooldown_expires() {
+    let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
+    demo.base_server_tick = 3000; // now_secs = 100.0
+    demo.give_rad_item(30, 0, "item_quelling_blade");
+    {
+        let qb = demo.items.last_mut().unwrap();
+        qb.purchased_price = 100;
+        qb.purchase_time = 99.0;
+        qb.cooldown = 0.0;
+    }
+    // Tick 1 (t=101s): Quelling Blade is used (4s cooldown starts, Source 2 pushes
+    // `m_flPurchaseTime` back to `now - 10.0` = 91.0).
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3030,
+        ops: vec![DeltaEnt::Update(
+            30,
+            vec![(&[2], Val::F32(4.0)), (&[8], Val::F32(91.0))],
+        )],
+        msgs: Vec::new(),
+    });
+    // Tick 2 (t=106s, still inside original 10s purchase window): cooldown returns to 0.
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3180,
+        ops: vec![DeltaEnt::Update(30, vec![(&[2], Val::F32(0.0))])],
+        msgs: Vec::new(),
+    });
+
+    let decoded = convert_and_validate(demo.build());
+    let price_at = |idx: usize| {
+        find_hero(&decoded.snapshots[idx], Team::Radiant).items[0]
+            .expect("Quelling Blade")
+            .sell_price()
+    };
+    assert_eq!(
+        price_at(0),
+        Some(100),
+        "sanity: untouched Quelling Blade must refund in full"
+    );
+    assert_eq!(
+        price_at(1),
+        Some(50),
+        "activated Quelling Blade must drop to 50% sell price on the transition tick"
+    );
+    assert_eq!(
+        price_at(2),
+        Some(50),
+        "used Quelling Blade must stay permanently at 50% sell price after its cooldown finishes"
     );
 }
 

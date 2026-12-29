@@ -85,7 +85,6 @@ fn helm_of_the_hivemind_stacks_add_cast_range_bonus_to_abilities() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Chainmail Aim::Unit check hardcodes HeroId::RATTLETRAP instead of ARMOR_POWER"]
 fn armor_power_ability_enables_chainmail_consumption_on_any_hero() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
     demo.give_rad_ability(50, "rattletrap_armor_power", 1);

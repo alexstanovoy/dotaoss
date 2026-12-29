@@ -41,7 +41,6 @@ fn encode_point_tracking_projectile(
 /// `read_item_view_in` only computes `expires_in` for `ItemId::AEGIS`, leaving shared Tangos
 /// with `expires_in: None`.
 #[test]
-#[ignore = "pv3 RED: read_item_view_in omits ItemView::expires_in for ItemId::TANGO_SINGLE"]
 fn shared_tango_reports_expires_in_countdown() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_SVEN);
     let name_idx = demo.add_entity_name("item_tango_single");
@@ -107,7 +106,6 @@ fn shared_tango_reports_expires_in_countdown() {
 /// `item_channel_elapsed`. When Spirit Bear channels a Town Portal Scroll, `UnitView::active_item`
 /// and `UnitView::action_phase` are dropped to `None`.
 #[test]
-#[ignore = "pv3 RED: Spirit Bear item channel drops UnitView::active_item and UnitActionPhase::Channel"]
 fn spirit_bear_item_channel_projects_active_item_and_action_phase() {
     let mut demo = SyntheticDemo::new(HERO_LONE_DRUID, HERO_LINA);
     let tp_name = demo.add_entity_name("item_tpscroll");
@@ -221,7 +219,6 @@ fn hero_item_channel_sets_channelling_status_flag() {
 /// 15 seconds after a 2-second channel began keeps `active_item` and `UnitActionPhase::Channel`
 /// permanently stuck.
 #[test]
-#[ignore = "pv3 RED: read_hero_kit does not bound item channel_start by item_channel_time"]
 fn expired_item_channel_timestamp_does_not_stick_active_item_and_channel_phase() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_SVEN);
     demo.give_rad_item(60, 0, "item_meteor_hammer");
@@ -610,7 +607,6 @@ fn point_targeted_tracking_spell_emits_landed_on_ground_impact() {
 /// `StatusFlags::CHANNELLING` (despite `dotaoss_world` projecting them and `dotaoss_client_sdk`
 /// accepting `max_channel_ticks(TWIN_GATE_WARP) > 0`).
 #[test]
-#[ignore = "pv3 RED: read_hero_kit skips channel_in_progress for off-the-bar utility abilities like Twin Gate Warp"]
 fn hero_off_bar_utility_channel_projects_channel_view_and_action_phase() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_SVEN);
     demo.give_rad_hidden_ability(40, "twin_gate_portal_warp", 1);
@@ -660,7 +656,6 @@ fn hero_off_bar_utility_channel_projects_channel_view_and_action_phase() {
 /// (which `dotaoss_world` grants via `every_units_interactions` and `read_courier_kit` itself
 /// exposes in `hidden_abilities`), `UnitView::channel` and `UnitActionPhase::Channel` are dropped.
 #[test]
-#[ignore = "pv3 RED: read_courier_kit ignores off-bar ability channels and hardcodes active_channel=None"]
 fn courier_twin_gate_warp_channel_projects_channel_view_and_action_phase() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_SVEN);
     let warp_name = demo.add_entity_name("twin_gate_portal_warp");

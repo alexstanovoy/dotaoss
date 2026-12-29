@@ -2,6 +2,7 @@
 //! backpack/stash/TP/neutral slots, and cast/channel state from Source 2 entity tables.
 
 use std::cell::RefCell;
+use std::collections::VecDeque;
 
 use dotadem::{Entities, Entity, FieldPath, Handle, StringTables};
 use dotaoss_core::{DisassembleRule, StatTalent, rules};
@@ -10,10 +11,11 @@ use dotaoss_proto::limits::{
     MAX_HIDDEN_ABILITIES, STASH_SLOTS,
 };
 use dotaoss_proto::{
-    AbilityId, AbilityView, Attribute, BackpackView, CooldownView, Disassembly, DispenserView,
-    HeroId, HeroUpgrades, ItemId, ItemSlot, ItemView, NeutralEnchantmentView, NeutralEquipmentView,
-    OwnAbilityView, OwnItemView, OwnNeutralView, RuneKind, SlotId, TalentSlot, TalentView, Talents,
-    Ticks,
+    AbilityId, AbilityView, ActionPhase, Attribute, BackpackView, Beat, CooldownView, Disassembly,
+    DispenserView, HeroId, HeroUpgrades, Inflictor, ItemId, ItemSlot, ItemView,
+    NeutralEnchantmentView, NeutralEquipmentView, OwnAbilityView, OwnItemView, OwnNeutralView,
+    RuneKind, SlotId, StatusFlags, TalentSlot, TalentView, Talents, Tick, Ticks, UnitActionView,
+    UnitKind, WorldView,
 };
 use rustc_hash::FxHashMap;
 
@@ -253,6 +255,7 @@ pub(crate) struct KitFieldCache {
     items: FxHashMap<u32, ItemPaths>,
     abilities: FxHashMap<u32, AbilityPaths>,
     ability_levels: RefCell<FxHashMap<u32, Option<FieldPath>>>,
+    reincarnating: RefCell<FxHashMap<u32, Option<FieldPath>>>,
 }
 
 impl KitFieldCache {
@@ -276,6 +279,16 @@ impl KitFieldCache {
             .entry(class)
             .or_insert_with(|| entities.path(class, "m_iLevel").ok());
         read_u32(ability, path.as_ref())
+    }
+
+    /// Whether a hero entity's Source 2 `m_bReincarnating` field is currently set.
+    fn hero_reincarnating(&self, entities: &Entities, hero: &Entity) -> Option<bool> {
+        let class = hero.class_id();
+        let mut paths_by_class = self.reincarnating.borrow_mut();
+        let path = paths_by_class
+            .entry(class)
+            .or_insert_with(|| entities.path(class, "m_bReincarnating").ok());
+        read_bool(hero, path.as_ref())
     }
 }
 
@@ -457,9 +470,29 @@ pub(crate) struct KitHistory {
     /// When a hero was first seen with each Aegis: Roshan holds it from his spawn, and its time
     /// starts with who takes it.
     aegis_taken: FxHashMap<Handle, f32>,
+    /// When a timed consumable without a valid purchase timestamp was first seen.
+    timed_item_seen: FxHashMap<Handle, f32>,
+    /// Per-item-entity refund-end and carrier-fall state, bounded by `MAX_ITEM_WINDOWS`.
+    item_windows: FxHashMap<Handle, ItemWindowState>,
+    /// Insertion-order eviction queue `(handle, expires_at)` mirroring keys in `item_windows`.
+    item_window_order: VecDeque<(Handle, f32)>,
+    /// Last observed alive state per hero seat, used to detect the exact fall transition.
+    hero_was_alive: FxHashMap<SlotId, bool>,
     /// Whether the abilities of a hero were drafted rather than its own.
     pub(crate) drafted: bool,
     countdowns: FxHashMap<(Handle, Counted), Countdown>,
+    /// Current-tick courier ability channels (unit entity index -> active channel).
+    courier_channels: FxHashMap<u32, ChannelInProgress>,
+    /// Current-tick controllable-unit item channels (unit entity index -> slot/item/elapsed).
+    unit_item_channels: FxHashMap<u32, (ItemSlot, ItemId, u32)>,
+}
+
+/// Persistent per-item-entity refund-end and body-fall state.
+#[derive(Clone, Copy, Debug)]
+struct ItemWindowState {
+    last_purchase_time: f32,
+    refund_ended: bool,
+    died_on_body: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -484,21 +517,154 @@ const COUNTDOWN_LAG: u32 = 2;
 /// Countdowns remembered before those that have stopped are forgotten.
 const MAX_COUNTDOWNS: usize = 4_096;
 
+/// Maximum item entities tracked for refund-end and fall-window state before O(1) FIFO eviction.
+const MAX_ITEM_WINDOWS: usize = 4_096;
+
 /// Aegises remembered before the one taken first is forgotten: far more than Roshan ever leaves.
 const MAX_AEGISES: usize = 256;
 
 impl KitHistory {
-    fn aegis_taken_at(&mut self, aegis: Handle, now_secs: f32) -> f32 {
-        if self.aegis_taken.len() >= MAX_AEGISES && !self.aegis_taken.contains_key(&aegis) {
-            let first = self.aegis_taken.iter().min_by(|one, other| {
+    pub(crate) fn begin_tick(&mut self) {
+        self.courier_channels.clear();
+        self.unit_item_channels.clear();
+    }
+
+    pub(crate) fn reconcile_unit_channels(&self, dotaoss_tick: u32, view: &mut WorldView) {
+        if self.courier_channels.is_empty() && self.unit_item_channels.is_empty() {
+            return;
+        }
+        for unit in &mut view.units {
+            if unit.kind == UnitKind::Courier
+                && let Some(&ch) = self.courier_channels.get(&unit.id.index())
+            {
+                let began = Tick::new(dotaoss_tick.saturating_sub(ch.elapsed.count()));
+                unit.action = Some(UnitActionView {
+                    began,
+                    phase: ActionPhase::Channel,
+                    phase_zero: Beat::at(began),
+                    inflictor: Some(Inflictor::Ability(ch.ability)),
+                });
+                unit.statuses.bits |= StatusFlags::CHANNELLING;
+            } else if let Some(&(slot, item_id, elapsed)) =
+                self.unit_item_channels.get(&unit.id.index())
+            {
+                if let Some(own) = unit.own.as_mut() {
+                    own.active_item = Some(slot);
+                }
+                if unit.action.is_none() {
+                    let began = Tick::new(dotaoss_tick.saturating_sub(elapsed));
+                    unit.action = Some(UnitActionView {
+                        began,
+                        phase: ActionPhase::Channel,
+                        phase_zero: Beat::at(began),
+                        inflictor: Some(Inflictor::Item(item_id)),
+                    });
+                }
+                unit.statuses.bits |= StatusFlags::CHANNELLING;
+            }
+        }
+    }
+
+    /// Records a real hero's alive state and returns `true` on the exact snapshot of a real fall
+    /// (alive to dead without reincarnation).
+    fn observe_hero_fall(&mut self, slot: SlotId, is_alive: bool, reincarnating: bool) -> bool {
+        let was_alive = self.hero_was_alive.insert(slot, is_alive).unwrap_or(false);
+        was_alive && !is_alive && !reincarnating
+    }
+
+    /// Tracks an item entity's refund-end signal and body-fall state in O(1) amortized time
+    /// and bounded memory (`<= MAX_ITEM_WINDOWS`).
+    ///
+    /// Source 2 signals that an item's refund has ended (activation, passive proc, spent charge,
+    /// or carrier death) by pushing `m_flPurchaseTime` backward to 10 seconds ago (or 40 seconds
+    /// ago during pregame). Latching that backward jump handles both the pregame grace period and
+    /// the exact transition snapshot without misclassifying inherited cooldowns or items moved
+    /// from stash while dead.
+    #[allow(
+        clippy::float_arithmetic,
+        reason = "comparing Source 2 purchase timestamps and computing window expiry in seconds"
+    )]
+    fn observe_item_window(
+        &mut self,
+        handle: Handle,
+        purchase_time: Option<f32>,
+        now_secs: f32,
+        fell_on_body_now: bool,
+    ) -> (bool, bool) {
+        let seconds = |ticks: u32| ticks as f32 / rules::TICKS_PER_SECOND as f32;
+        let refund_secs = seconds(rules::SELL_REFUND_TICKS);
+        let pregame_span = seconds(rules::PREGAME_SELL_REFUND_TICKS + rules::SELL_REFUND_TICKS);
+        let bought = purchase_time.unwrap_or(0.0);
+
+        if let Some(state) = self.item_windows.get_mut(&handle) {
+            if state.last_purchase_time > 0.0
+                && (bought <= 0.0
+                    || (bought < state.last_purchase_time - 0.02
+                        && now_secs - bought >= refund_secs - 0.1))
+            {
+                state.refund_ended = true;
+            }
+            if bought > 0.0 {
+                state.last_purchase_time = bought;
+            }
+            if fell_on_body_now {
+                state.died_on_body = true;
+            }
+            return (state.refund_ended, state.died_on_body);
+        }
+
+        let could_refund = bought > 0.0 && refunds_in_full(bought, now_secs, self.pregame_since);
+        if !could_refund && !fell_on_body_now {
+            return (false, false);
+        }
+
+        while self
+            .item_window_order
+            .front()
+            .is_some_and(|&(_, expires_at)| expires_at <= now_secs)
+        {
+            if let Some((evicted, _)) = self.item_window_order.pop_front() {
+                self.item_windows.remove(&evicted);
+            }
+        }
+        while self.item_windows.len() >= MAX_ITEM_WINDOWS {
+            if let Some((evicted, _)) = self.item_window_order.pop_front() {
+                self.item_windows.remove(&evicted);
+            } else {
+                break;
+            }
+        }
+
+        let expires_at = (self.pregame_since + pregame_span).max(now_secs + refund_secs) + 1.0;
+        let state = ItemWindowState {
+            last_purchase_time: bought,
+            refund_ended: false,
+            died_on_body: fell_on_body_now,
+        };
+        self.item_windows.insert(handle, state);
+        self.item_window_order.push_back((handle, expires_at));
+        (state.refund_ended, state.died_on_body)
+    }
+
+    fn record_first_seen(map: &mut FxHashMap<Handle, f32>, item: Handle, now_secs: f32) -> f32 {
+        if map.len() >= MAX_AEGISES && !map.contains_key(&item) {
+            let first = map.iter().min_by(|one, other| {
                 let by_time = one.1.total_cmp(other.1);
                 by_time.then_with(|| one.0.raw().cmp(&other.0.raw()))
             });
             if let Some(first) = first.map(|(&taken, _)| taken) {
-                self.aegis_taken.remove(&first);
+                map.remove(&first);
             }
         }
-        *self.aegis_taken.entry(aegis).or_insert(now_secs)
+        *map.entry(item).or_insert(now_secs)
+    }
+
+    fn aegis_taken_at(&mut self, aegis: Handle, now_secs: f32) -> f32 {
+        Self::record_first_seen(&mut self.aegis_taken, aegis, now_secs)
+    }
+
+    fn timed_item_seen_at(&mut self, item: Handle, now_secs: f32) -> f32 {
+        Self::record_first_seen(&mut self.timed_item_seen, item, now_secs)
     }
 
     /// The ticks a countdown of `entity` has left at `now`, of the seconds its entity tells.
@@ -550,6 +716,7 @@ fn read_item_view_in(
     entity_names: Option<&dotadem::string_tables::Table>,
     default_owner: SlotId,
     now_secs: f32,
+    fell_on_body_now: bool,
     player_id_to_slot: &dyn Fn(i32) -> Option<SlotId>,
     history: &mut KitHistory,
 ) -> Option<ItemView> {
@@ -586,10 +753,9 @@ fn read_item_view_in(
         None
     };
 
-    let has_charges = def.charges > 0
+    let has_charges = def.tracks_charges()
         || def.max_charges > 0
         || def.stack_limit > 0
-        || def.cast_charges > 0
         || id == ItemId::BOTTLE
         || id == ItemId::WARD_DISPENSER
         || raw_charges > 0;
@@ -661,11 +827,32 @@ fn read_item_view_in(
     let selling = read_bool(item_entity, item_paths.mark_for_sell.as_ref()).unwrap_or(false);
     let locked = read_bool(item_entity, item_paths.combine_locked.as_ref()).unwrap_or(false);
 
-    let disassembly = compute_disassembly(item_entity, item_paths, def, now_secs);
-    let expires_in = (id == ItemId::AEGIS)
-        .then(|| history.aegis_taken_at(item_entity.handle(), now_secs))
-        .and_then(|taken| aegis_expires_in(taken, now_secs))
-        .map(Ticks::new);
+    let purchase_time = read_f32(item_entity, item_paths.purchase_time.as_ref());
+    let (refund_ended, died_on_body) = history.observe_item_window(
+        item_entity.handle(),
+        purchase_time,
+        now_secs,
+        fell_on_body_now,
+    );
+
+    let disassembly = compute_disassembly(item_entity, item_paths, def, now_secs, died_on_body);
+    let expires_in = if id == ItemId::AEGIS {
+        let taken = history.aegis_taken_at(item_entity.handle(), now_secs);
+        aegis_expires_in(taken, now_secs).map(Ticks::new)
+    } else if def.lifetime > 0 {
+        let started = purchase_time
+            .filter(|&t| t > 0.0)
+            .unwrap_or_else(|| history.timed_item_seen_at(item_entity.handle(), now_secs));
+        #[allow(
+            clippy::float_arithmetic,
+            reason = "computing timed consumable deadline from Source 2 timestamp and core lifetime ticks"
+        )]
+        let deadline = started + def.lifetime as f32 / rules::TICKS_PER_SECOND as f32;
+        let left = deadline_to_ticks_left(deadline, now_secs).min(def.lifetime);
+        (left > 0).then_some(Ticks::new(left))
+    } else {
+        None
+    };
 
     let sell_price = compute_item_sell_price(
         item_entity,
@@ -674,6 +861,7 @@ fn read_item_view_in(
         dispenser,
         rune.is_some(),
         raw_charges,
+        refund_ended,
         now_secs,
         history.pregame_since,
     );
@@ -710,6 +898,9 @@ fn read_item_view_in(
 /// Whether an item bought at `bought` still sells for its full price. One bought as the pregame
 /// opens counts as bought when its free sales end: real matches refund a Tango bought in the
 /// first 20 seconds at the 37th, and only half a Branch bought in the 32nd at the 42nd.
+///
+/// When Source 2 ends a refund during pregame, it pushes `m_flPurchaseTime` back by the full
+/// 40-second pregame window, so any timestamp at or past that span no longer gets pregame grace.
 #[allow(
     clippy::float_arithmetic,
     reason = "comparing Source 2 item purchase timestamp against current game time for refund grace"
@@ -717,43 +908,25 @@ fn read_item_view_in(
 fn refunds_in_full(bought: f32, now_secs: f32, pregame_since: f32) -> bool {
     let seconds = |ticks: u32| ticks as f32 / rules::TICKS_PER_SECOND as f32;
     let free_until = pregame_since + seconds(rules::PREGAME_SELL_REFUND_TICKS);
+    let refund_secs = seconds(rules::SELL_REFUND_TICKS);
+    let pregame_span = seconds(rules::PREGAME_SELL_REFUND_TICKS + rules::SELL_REFUND_TICKS);
     bought > 0.0
         && now_secs >= bought
-        && now_secs - bought.max(free_until) <= seconds(rules::SELL_REFUND_TICKS)
+        && now_secs - bought < pregame_span - 0.01
+        && now_secs - bought.max(free_until) <= refund_secs
 }
 
-#[allow(clippy::too_many_arguments)]
-fn compute_item_sell_price(
+fn item_base_sell_cost(
     item_entity: &Entity,
     item_paths: &ItemPaths,
     def: &dotaoss_core::ItemDef,
     dispenser: Option<DispenserView>,
-    has_rune: bool,
     raw_charges: i32,
-    now_secs: f32,
-    pregame_since: f32,
-) -> Option<i32> {
-    if has_rune {
-        return None;
-    }
-    if !read_bool(item_entity, item_paths.sellable.as_ref()).unwrap_or(true)
-        || read_bool(item_entity, item_paths.force_unsellable.as_ref()).unwrap_or(false)
-    {
-        return None;
-    }
-    // The server buys no stack that holds a free charge, whatever the others cost.
-    if read_i32(item_entity, item_paths.valueless_charges.as_ref()).is_some_and(|free| free > 0) {
-        return None;
-    }
-    let fresh = read_f32(item_entity, item_paths.purchase_time.as_ref())
-        .is_some_and(|bought| refunds_in_full(bought, now_secs, pregame_since));
-    if !dotaoss_core::sellable_now(def.limits, fresh) {
-        return None;
-    }
+) -> i32 {
     let purchased_price = read_i32(item_entity, item_paths.purchased_price.as_ref())
         .unwrap_or(0)
         .max(0);
-    let cost = if let Some(disp) = dispenser {
+    if let Some(disp) = dispenser {
         let sentry_cost = dotaoss_core::item_def(ItemId::SENTRY_WARD).map_or(50, |d| d.cost);
         i32::from(disp.sentries).saturating_mul(sentry_cost)
     } else if raw_charges > 0
@@ -772,7 +945,40 @@ fn compute_item_sell_price(
         purchased_price
     } else {
         def.cost
-    };
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn compute_item_sell_price(
+    item_entity: &Entity,
+    item_paths: &ItemPaths,
+    def: &dotaoss_core::ItemDef,
+    dispenser: Option<DispenserView>,
+    has_rune: bool,
+    raw_charges: i32,
+    refund_ended: bool,
+    now_secs: f32,
+    pregame_since: f32,
+) -> Option<i32> {
+    if has_rune {
+        return None;
+    }
+    if !read_bool(item_entity, item_paths.sellable.as_ref()).unwrap_or(true)
+        || read_bool(item_entity, item_paths.force_unsellable.as_ref()).unwrap_or(false)
+    {
+        return None;
+    }
+    // The server buys no stack that holds a free charge, whatever the others cost.
+    if read_i32(item_entity, item_paths.valueless_charges.as_ref()).is_some_and(|free| free > 0) {
+        return None;
+    }
+    let fresh = !refund_ended
+        && read_f32(item_entity, item_paths.purchase_time.as_ref())
+            .is_some_and(|bought| refunds_in_full(bought, now_secs, pregame_since));
+    if !dotaoss_core::sellable_now(def.limits, fresh) {
+        return None;
+    }
+    let cost = item_base_sell_cost(item_entity, item_paths, def, dispenser, raw_charges);
     if cost <= 0 {
         return None;
     }
@@ -788,6 +994,7 @@ fn compute_disassembly(
     item_paths: &ItemPaths,
     def: &dotaoss_core::ItemDef,
     now_secs: f32,
+    died_on_body: bool,
 ) -> Option<Disassembly> {
     if def.components.is_empty() || def.disassemble == DisassembleRule::Never {
         return None;
@@ -798,8 +1005,12 @@ fn compute_disassembly(
     if !read_bool(item_entity, item_paths.disassemblable.as_ref()).unwrap_or(false) {
         return None;
     }
-    let window_left = read_f32(item_entity, item_paths.assembled_time.as_ref())
-        .map_or(0, |assembled| disassembly_window_left(assembled, now_secs));
+    let window_left = if died_on_body {
+        0
+    } else {
+        read_f32(item_entity, item_paths.assembled_time.as_ref())
+            .map_or(0, |assembled| disassembly_window_left(assembled, now_secs))
+    };
     dotaoss_core::disassembly(def.id, window_left)
 }
 
@@ -859,6 +1070,8 @@ pub(crate) fn is_internal_or_cosmetic_ability(key: &str) -> bool {
             | "elder_titan_natural_order_spirit"
             | "techies_remote_mines_self_detonate"
             | "abyssal_underlord_portal_warp"
+            | "templar_assassin_meditation_end"
+            | "antimage_counterspell_ally"
     ) || key.starts_with("seasonal_")
         || key.starts_with("plus_")
 }
@@ -1312,9 +1525,9 @@ pub(crate) fn read_hero_kit(
         if !off_the_bar {
             active_cast =
                 active_cast.or_else(|| cast_in_progress(ab_ent, ab_paths, ab_id, now_secs));
-            active_channel =
-                active_channel.or_else(|| channel_in_progress(ab_ent, ab_paths, ab_id, now_secs));
         }
+        active_channel =
+            active_channel.or_else(|| channel_in_progress(ab_ent, ab_paths, ab_id, now_secs));
 
         let view = AbilityView {
             id: ab_id,
@@ -1466,6 +1679,14 @@ pub(crate) fn read_hero_kit(
     let mut backpack_grace = [0u8; BACKPACK_SLOTS];
     let mut sellable_slots = 0u32;
 
+    // Reincarnation (Aegis or Wraith King Reincarnation) is not a death; mark body items only
+    // at the exact fall transition so items moved from stash or courier while dead keep their
+    // disassembly window.
+    let reincarnating = mod_flags.reincarnating
+        || cache
+            .hero_reincarnating(entities, hero_entity)
+            .unwrap_or(false);
+    let just_fell = can_learn_directly && history.observe_hero_fall(slot, is_alive, reincarnating);
     for (slot_idx, path_opt) in item_handle_paths.iter().enumerate() {
         let Some(path) = path_opt.as_ref() else {
             continue;
@@ -1477,6 +1698,9 @@ pub(crate) fn read_hero_kit(
             continue;
         };
         let item_paths = cache.item_paths(entities, item_ent.class_id());
+        let fell_on_body_now = just_fell
+            && (slot_idx < HERO_ITEM_SLOTS || slot_idx == rules::TOWN_PORTAL_SLOT)
+            && !read_bool(item_ent, item_paths.purchased_while_dead.as_ref()).unwrap_or(false);
         let Some(mut view) = read_item_view_in(
             item_ent,
             item_paths,
@@ -1484,6 +1708,7 @@ pub(crate) fn read_hero_kit(
             entity_names,
             slot,
             now_secs,
+            fell_on_body_now,
             player_id_to_slot,
             history,
         ) else {
@@ -1491,10 +1716,16 @@ pub(crate) fn read_hero_kit(
             continue;
         };
         // Clockwerk's Armor Power innate allows consuming Chainmail on self (`Aim::Unit`).
-        if hero_id == HeroId::RATTLETRAP
-            && !mod_flags.is_illusion
-            && view.id == ItemId::CHAINMAIL
+        if view.id == ItemId::CHAINMAIL
             && slot_idx < HERO_ITEM_SLOTS
+            && can_consume_chainmail_in_kit(
+                hero_id,
+                history.drafted,
+                is_alive,
+                can_learn_directly,
+                mod_flags,
+                &held,
+            )
         {
             view.aim = Some(dotaoss_proto::Aim::Unit);
         }
@@ -1536,15 +1767,9 @@ pub(crate) fn read_hero_kit(
                 }
             }
             if active_item_channel_elapsed.is_none()
-                && let Some(ch_start) = read_f32(item_ent, item_paths.channel_start.as_ref())
-                && ch_start > 0.0
-                && now_secs >= ch_start
+                && let Some(elapsed) =
+                    item_channel_in_progress(item_ent, item_paths, view.id, now_secs)
             {
-                #[allow(
-                    clippy::float_arithmetic,
-                    reason = "computing elapsed item channel ticks from Source 2 timestamps"
-                )]
-                let elapsed = secs_to_ticks(now_secs - ch_start);
                 active_item = u8::try_from(slot_idx).ok().and_then(ItemSlot::new);
                 active_item_channel_elapsed = Some(elapsed);
             }
@@ -1576,6 +1801,7 @@ pub(crate) fn read_hero_kit(
         if died_at_secs.is_some()
             && bought_while_dead
             && item_sellable
+            && view.sell_price().is_some()
             && slot_idx <= rules::TOWN_PORTAL_SLOT
             && view.owner == slot
             && view.rune.is_none()
@@ -1791,6 +2017,7 @@ pub(crate) fn read_courier_kit(
     let cat = catalogue();
     let mut by_canonical: FxHashMap<AbilityId, (u32, AbilityView)> = FxHashMap::default();
     let mut extra_aliases: Vec<(u32, AbilityId)> = Vec::new();
+    let mut active_channel: Option<ChannelInProgress> = None;
     let mut abilities_mapped = 0u64;
     let mut abilities_unmapped = 0u64;
     let entity_names = tables.by_name("EntityNames");
@@ -1821,6 +2048,8 @@ pub(crate) fn read_courier_kit(
             continue;
         };
         abilities_mapped += 1;
+        active_channel =
+            active_channel.or_else(|| channel_in_progress(ab_ent, ab_paths, ab_id, now_secs));
         if !dotaoss_core::COURIER_ABILITIES.contains(&ab_id) {
             continue;
         }
@@ -1900,6 +2129,7 @@ pub(crate) fn read_courier_kit(
             entity_names,
             owner,
             now_secs,
+            false,
             player_id_to_slot,
             history,
         ) {
@@ -1910,6 +2140,9 @@ pub(crate) fn read_courier_kit(
         }
     }
     let (items, item_entity_to_slot) = pack_courier_items(raw_courier_slots);
+    if let Some(ch) = active_channel {
+        history.courier_channels.insert(courier_entity.index(), ch);
+    }
 
     UnitKitSnapshot {
         at_rest: false,
@@ -1925,7 +2158,7 @@ pub(crate) fn read_courier_kit(
         ability_entity_to_slot,
         item_entity_to_slot,
         active_cast: None,
-        active_channel: None,
+        active_channel,
         items_mapped,
         items_unmapped,
         abilities_mapped,
@@ -1997,7 +2230,10 @@ pub(crate) fn read_controllable_unit_kit(
         let Some(key) = resolve_ability_key_in(ab_ent, ab_paths, entity_names) else {
             continue;
         };
-        if key.starts_with("special_bonus_") || is_internal_or_cosmetic_ability(key) {
+        if key.starts_with("special_bonus_")
+            || key.starts_with(DRAFTED_GOLD_TALENT)
+            || is_internal_or_cosmetic_ability(key)
+        {
             continue;
         }
         let Some(ab_id) = cat.ability_by_key(key) else {
@@ -2092,6 +2328,9 @@ pub(crate) fn read_controllable_unit_kit(
                 continue;
             };
             let paths = cache.item_paths(entities, entity.class_id());
+            let is_usable_slot = slot < INVENTORY_SLOTS
+                || slot == rules::TOWN_PORTAL_SLOT
+                || slot == dotaoss_proto::NEUTRAL_SLOT;
             let Some(view) = read_item_view_in(
                 entity,
                 paths,
@@ -2099,12 +2338,25 @@ pub(crate) fn read_controllable_unit_kit(
                 entity_names,
                 default_owner,
                 now_secs,
+                false,
                 player_id_to_slot,
                 history,
             ) else {
                 items_unmapped += 1;
                 continue;
             };
+            if is_usable_slot
+                && dotaoss_core::valid_item_slot(slot)
+                && !history
+                    .unit_item_channels
+                    .contains_key(&unit_entity.index())
+                && let Some(elapsed) = item_channel_in_progress(entity, paths, view.id, now_secs)
+                && let Some(item_slot) = u8::try_from(slot).ok().and_then(ItemSlot::new)
+            {
+                history
+                    .unit_item_channels
+                    .insert(unit_entity.index(), (item_slot, view.id, elapsed));
+            }
             items_mapped += 1;
             if slot <= 16 {
                 item_entity_to_slot.push((entity.index(), slot as u8, view.id));
@@ -2312,6 +2564,44 @@ fn channel_in_progress(
         ability,
         elapsed: Ticks::new(elapsed),
     })
+}
+
+/// Upper bound on legal channel ticks for `id`, covering TP scroll Outpost/multi-TP extensions.
+fn max_item_channel_ticks(id: ItemId) -> u32 {
+    match id {
+        ItemId::TOWN_PORTAL_SCROLL => {
+            let base = dotaoss_core::item_channel_time(id)
+                .map_or(0, |ms| ticks_ceil_ms(ms.0))
+                .max(rules::TELEPORT_OUTPOST_TICKS);
+            base.saturating_add(rules::TELEPORT_MULTI_FIRST_PENALTY_TICKS)
+                .saturating_add(rules::TELEPORT_MULTI_EXTRA_PENALTY_TICKS.saturating_mul(3))
+        }
+        ItemId::TRAVEL_BOOTS | ItemId::TRAVEL_BOOTS_2 => dotaoss_core::item_def(id)
+            .map_or(0, |d| d.value_ticks("tp_channel_time"))
+            .max(dotaoss_core::item_channel_time(id).map_or(0, |ms| ticks_ceil_ms(ms.0)))
+            .saturating_add(rules::TICKS_PER_SECOND),
+        _ => dotaoss_core::item_channel_time(id).map_or(0, |ms| ticks_ceil_ms(ms.0)),
+    }
+}
+
+/// An item channel that is still within the item's legal channel window.
+fn item_channel_in_progress(
+    entity: &Entity,
+    paths: &ItemPaths,
+    id: ItemId,
+    now_secs: f32,
+) -> Option<u32> {
+    let start = read_f32(entity, paths.channel_start.as_ref())?;
+    if start <= 0.0 || now_secs < start {
+        return None;
+    }
+    #[allow(
+        clippy::float_arithmetic,
+        reason = "computing elapsed item channel ticks from Source 2 timestamps"
+    )]
+    let elapsed = secs_to_ticks(now_secs - start);
+    let longest = max_item_channel_ticks(id);
+    (longest > 0 && elapsed <= longest).then_some(elapsed)
 }
 
 /// Ticks since the cast of an ability or an item began.
@@ -2965,6 +3255,25 @@ fn layout_kez_hud(
     (abilities, ability_entity_to_slot)
 }
 
+/// Matches `World::can_consume_chainmail`: an alive non-illusion holder with a physical inventory
+/// carrying `ARMOR_POWER` may consume Chainmail on self (`Aim::Unit`).
+fn can_consume_chainmail_in_kit(
+    hero_id: HeroId,
+    drafted: bool,
+    is_alive: bool,
+    can_learn_directly: bool,
+    mod_flags: UnitModifierFlags,
+    held: &[AbilityView],
+) -> bool {
+    if !is_alive || !can_learn_directly || mod_flags.is_illusion || mod_flags.is_clone_modifier {
+        return false;
+    }
+    match held.iter().find(|ab| ab.id == AbilityId::ARMOR_POWER) {
+        Some(ab) => ab.level.unwrap_or(0) > 0,
+        None => hero_id == HeroId::RATTLETRAP && !drafted,
+    }
+}
+
 /// Matches `World::can_synth_scepter`: an alive holder with a physical inventory and unbroken
 /// Greevil's Greed may target Aghanim's Scepter onto allied heroes (`Aim::Unit`).
 fn can_synth_scepter_in_kit(
@@ -3574,6 +3883,46 @@ pub(crate) mod tests {
             );
         }
         assert!(!refunds_in_full(0.0, pregame, pregame));
+        assert!(
+            !refunds_in_full(pregame + 15.0 - 40.0, pregame + 15.0, pregame),
+            "pregame 40-second purchase-time pushback must immediately end full refund"
+        );
+    }
+
+    #[test]
+    fn item_window_tracking_stays_bounded_under_high_churn() {
+        let mut history = KitHistory::default();
+        for i in 1u32..=15_000 {
+            let handle = Handle::new(i, 1);
+            #[allow(
+                clippy::float_arithmetic,
+                reason = "synthesizing monotonically advancing timestamps within a short window"
+            )]
+            let now = 100.0 + (i as f32) * 0.0001;
+            let (refund_ended, died) = history.observe_item_window(handle, Some(now), now, false);
+            assert!(!refund_ended && !died);
+            #[allow(
+                clippy::float_arithmetic,
+                reason = "simulating Source 2 10-second purchase-time pushback"
+            )]
+            let pushed_back = now - 10.0;
+            let (refund_ended, died) =
+                history.observe_item_window(handle, Some(pushed_back), now, true);
+            assert!(refund_ended && died);
+            assert!(
+                history.item_windows.len() <= MAX_ITEM_WINDOWS,
+                "item_windows exceeded cap: {}",
+                history.item_windows.len()
+            );
+            assert_eq!(history.item_window_order.len(), history.item_windows.len());
+        }
+
+        // Advancing time past the window drains expired entries in O(1) amortized on the next insert.
+        let fresh = Handle::new(20_000, 1);
+        let (refund_ended, died) = history.observe_item_window(fresh, Some(200.0), 200.0, false);
+        assert!(!refund_ended && !died);
+        assert_eq!(history.item_windows.len(), 1);
+        assert_eq!(history.item_window_order.len(), 1);
     }
 
     pub(crate) fn equipped_stat_item(id: ItemId) -> ItemView {

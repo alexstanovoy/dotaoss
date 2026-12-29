@@ -862,7 +862,6 @@ fn feared_unit_status_flags_imply_silenced_disarmed_and_muted() {
 /// `fight.rs:861`: `"the window ends with its carrier"`), leaving `Disassembly::Window` active on
 /// items inside a fallen hero's `PlayerView::kit`.
 #[test]
-#[ignore = "pv3 RED: kit::compute_disassembly ignores hero death, preserving Disassembly::Window in fallen PlayerView::kit"]
 fn hero_death_clears_item_disassembly_window_in_fallen_kit() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
     let base_secs = demo.base_server_tick as f32 / 30.0;
