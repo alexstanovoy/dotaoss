@@ -6,8 +6,8 @@ use dotaoss_proto::{EffectId, Fixed, Inflictor, ItemId, Target, Team, UnitKind, 
 use super::super::cadence::{beats, period_of};
 use crate::game::{Dispel, DispelPower, Entity, World, wire_id};
 
-/// Beat interval in ticks for Overwhelming Blink's Strength-scaled DoT (0.5s).
-const OVERWHELMING_DOT_BEAT_TICKS: u16 = 15;
+/// Beat interval in ticks for Overwhelming Blink's Strength-scaled DoT (1.0s).
+const OVERWHELMING_DOT_BEAT_TICKS: u16 = rules::TICKS_PER_SECOND as u16;
 
 pub fn overwhelming_blink_beat(total_damage: i32, duration: u16, elapsed: u16) -> i32 {
     let beat = OVERWHELMING_DOT_BEAT_TICKS;
@@ -263,7 +263,7 @@ impl World {
                     .is_some_and(|s| s.projectile_speed.is_some());
                 self.on_attack_landed_echo_sabre(user, on, item);
                 let each = if ranged {
-                    gap * pull_distance_pct / 100
+                    (dist as i32).clamp(0, max_distance) * pull_distance_pct / 100
                 } else {
                     gap / 2
                 }
@@ -357,7 +357,21 @@ impl World {
     }
 
     fn force_item_body_blocked(&self, on: Entity) -> bool {
-        self.leashed(on) || self.locked_in_place(on)
+        self.locked_in_place(on) || self.non_dream_coil_leashed(on)
+    }
+
+    fn non_dream_coil_leashed(&self, entity: Entity) -> bool {
+        let Some(on_it) = self.modifiers.get(entity) else {
+            return false;
+        };
+        let cache = on_it.state_cache();
+        if !cache.held.contains(dotaoss_core::State::LEASHED) {
+            return false;
+        }
+        on_it.working(cache.debuff_immune).any(|held| {
+            held.held_states().contains(dotaoss_core::State::LEASHED)
+                && held.effect_id() != EffectId::DREAM_COIL
+        })
     }
 
     pub fn start_linear_displacement(
@@ -421,7 +435,12 @@ impl World {
 
     /// Whether `attacker` currently has Hurricane Pike's unlimited-range buff against enemy `target`.
     pub fn has_pike_unlimited_range(&self, attacker: Entity, target: Entity) -> bool {
-        if self.team.get(attacker) == self.team.get(target) {
+        if self.team.get(attacker) == self.team.get(target)
+            || self
+                .stats
+                .get(attacker)
+                .is_none_or(|s| s.projectile_speed.is_none())
+        {
             return false;
         }
         let target_id = wire_id(target);
@@ -562,5 +581,32 @@ impl World {
         self.transform
             .get(entity)
             .map_or(dotaoss_proto::Angle { brads: 0 }, |t| t.facing)
+    }
+
+    /// Rotates every actively cycloned unit's facing each tick (2 revolutions per second),
+    /// skipping movable cyclones such as self-cast Wind Waker.
+    pub fn tick_cyclone_spin(&mut self) {
+        let spin_step = ((u32::from(u16::MAX) + 1) / (rules::TICKS_PER_SECOND / 2)) as u16;
+        for (entity, on_it) in self.modifiers.iter() {
+            let cache = on_it.state_cache();
+            if !cache.held.contains(dotaoss_core::State::STUNNED)
+                || !self.entities.contains(entity)
+                || !self.health.get(entity).is_some_and(|h| h.hp > Fixed::ZERO)
+            {
+                continue;
+            }
+            if on_it.working(cache.debuff_immune).any(|held| {
+                matches!(
+                    held.kind,
+                    ModifierKind::Cyclone {
+                        movable_speed: 0,
+                        ..
+                    }
+                )
+            }) && let Some(transform) = self.transform.get_mut(entity)
+            {
+                transform.facing.brads = transform.facing.brads.wrapping_add(spin_step);
+            }
+        }
     }
 }

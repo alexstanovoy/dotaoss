@@ -331,7 +331,6 @@ fn silver_edge_first_swing_falls_an_attack_point_after_the_order() {
 /// For the 0.3 s of the fade nothing calls Shadow Walk off: a spell cast in it goes off, and the
 /// invisibility still comes.
 #[test]
-#[ignore = "pv3 RED: a spell cast while Silver Edge fades calls the invisibility off: half a second later live reads invisible, dotaoss visible"]
 fn silver_edge_fades_out_through_a_spell() {
     let (mut s, [ember, _]) = TestServer::arena([
         Seat::rad(HeroId::EMBER_SPIRIT)

@@ -250,7 +250,6 @@ fn harpoon_manta_illusion_hit_does_not_echo_strike() {
 }
 
 #[test]
-#[ignore = "pv3 RED: ranged Harpoon Draw Forth subtracts min_distance before taking 35%, pulling the target only 175u instead of ~210u at 600u range (live Dota 7029: pos_dist=5.0u from arena_east(385); dotaoss SOFT: (13673.0, 5000.0), distance 40u)"]
 fn harpoon_ranged_draw_forth_pulls_target_35pct_of_full_distance() {
     // Ranged Lina at ARENA_WEST casts Draw Forth on Pudge at arena_east(600).
     // Live Dota 7.42a build 7029 pulls Pudge 35% of 600 = ~210u west (to ~arena_east(390)).

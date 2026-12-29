@@ -283,7 +283,6 @@ fn aeon_disk_cooldown_starts_105s_on_lethal_trigger() {
 }
 
 #[test]
-#[ignore = "pv3 RED: dropping an on-cooldown Aeon Disk and equipping a fresh copy resets cooldown to 6s instead of sharing the remaining 105s cooldown (live Dota 7029: effect=false, item_cd=95.34s; dotaoss SOFT: effect=true, item_cd=125s)"]
 fn aeon_disk_dropped_copy_shares_cooldown_with_fresh_copy() {
     // Live Dota 7.42a build 7029: after Aeon Disk procs (105s CD), dropping that Aeon Disk on
     // the ground and acquiring a second Aeon Disk still shares the hero's remaining ~95.3s CD,

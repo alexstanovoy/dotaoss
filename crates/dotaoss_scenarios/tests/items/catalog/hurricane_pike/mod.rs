@@ -502,7 +502,6 @@ fn hurricane_pike_pushes_ignore_root_on_caster_and_target() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Hurricane Pike refuses to cast on a Dream-Coiled (leashed) enemy hero (live act cd=18.30s, range_buff=true, both pushed 425u; dotaoss cd=0s, range_buff=false, 0 push)"]
 fn hurricane_pike_casts_on_dream_coiled_enemy_and_pushes_both() {
     // Live Dota 7029: casting Hurricane Pike on a Dream-Coiled (leashed) enemy hero succeeds,
     // puts Pike on cooldown, pushes both caster and enemy apart, and grants the range buff.
@@ -557,7 +556,6 @@ fn hurricane_pike_casts_on_dream_coiled_enemy_and_pushes_both() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Hurricane Pike grants unlimited attack range to a melee holder (live act 0 attack damage from rooted Sven at 850u; dotaoss 330 attack damage)"]
 fn hurricane_pike_does_not_grant_unlimited_range_to_melee_holder() {
     // Live Dota 7029: a melee hero (Sven) casting Hurricane Pike on an enemy pushes both apart
     // and receives the buff, but CANNOT attack the pushed enemy from ~850u away while rooted.

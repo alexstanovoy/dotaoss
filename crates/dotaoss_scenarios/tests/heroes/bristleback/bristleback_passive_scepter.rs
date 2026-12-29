@@ -602,7 +602,6 @@ fn bristleback_scepter_barrage_buff_ends_after_fifth_spray() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Eul's Cyclone does not spin the cycloned hero's facing so Bristleback Scepter barrage keeps firing all 5 cones east (live: spinning Cyclone hits east foe for 70 and opposite west foe for 70; dotaoss: east 594, west 0)"]
 fn bristleback_scepter_barrage_spins_with_euls_cyclone() {
     let (mut s, [b, foe_east, foe_west, lion]) = TestServer::arena([
         Seat::rad(HeroId::BRISTLEBACK)

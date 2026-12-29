@@ -26,7 +26,7 @@ pub const MAX_DUST_ZONES: usize = 64;
 pub const MAX_SMOKE_SPREADS: usize = 64;
 
 /// A lingering Dust of Appearance zone on the ground.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DustZone {
     pub team: Team,
     pub source: Entity,
@@ -37,6 +37,7 @@ pub struct DustZone {
     pub damage: i32,
     pub linger: u32,
     pub ticks_left: u32,
+    pub damaged: Vec<Entity>,
 }
 
 /// A Smoke of Deceit cast that still spreads: while its caster is disguised, an ally coming
@@ -176,6 +177,7 @@ impl World {
             self.remove_modifiers_where(unit, crate::game::RemovalReason::Consumed, |held| {
                 let ModifierKind::ItemInvis {
                     effect,
+                    fade_left,
                     backstab_damage,
                     break_ticks,
                     ..
@@ -183,7 +185,7 @@ impl World {
                 else {
                     return attack && is_smoke(held);
                 };
-                if effect == EffectId::GLIMMER_CAPE_FADE {
+                if effect == EffectId::GLIMMER_CAPE_FADE || (!attack && fade_left > 0) {
                     return false;
                 }
                 if attack
@@ -218,7 +220,7 @@ impl World {
         let Some((at, team)) = self.item_origin(user) else {
             return false;
         };
-        let zone = DustZone {
+        let mut zone = DustZone {
             team,
             source: user,
             item,
@@ -228,15 +230,16 @@ impl World {
             damage,
             linger,
             ticks_left: duration,
+            damaged: Vec::new(),
         };
         for foe in self.foes_within(user, at, rules::units(zone.radius)) {
-            self.dust_reveal(zone, foe);
+            self.dust_reveal(&mut zone, foe);
         }
         push_bounded(&mut self.item_zones.dust_zones, MAX_DUST_ZONES, zone);
         true
     }
 
-    fn dust_reveal(&mut self, zone: DustZone, foe: Entity) {
+    fn dust_reveal(&mut self, zone: &mut DustZone, foe: Entity) {
         let Some(stats) = self.stats.get(foe).filter(|stats| !stats.invulnerable) else {
             return;
         };
@@ -244,7 +247,9 @@ impl World {
             && stats.hides
             && !stats.true_sight_immune
             && !self.has_effect(foe, EffectId::DUST_OF_APPEARANCE)
+            && !zone.damaged.contains(&foe)
         {
+            zone.damaged.push(foe);
             self.push_item_magic_hit(zone.source, zone.item, foe, zone.damage);
         }
         self.put_item_modifier(
@@ -470,7 +475,7 @@ impl World {
                     })
                     .collect();
                 for foe in victims {
-                    world.dust_reveal(*z, foe);
+                    world.dust_reveal(z, foe);
                 }
                 true
             },

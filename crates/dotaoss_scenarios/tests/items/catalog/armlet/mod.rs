@@ -265,7 +265,6 @@ fn armlet_back_from_the_backpack_grows_its_strength_from_nothing() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Manta illusion spawned with Armlet active takes Unholy Strength -45 HP/s drain (live 7029 illusion stays at 1360 HP after 3s, dotaoss drains to 1257 HP)"]
 fn armlet_manta_illusion_does_not_take_unholy_strength_drain() {
     // Live Dota 7029: a Manta illusion spawned while Armlet Unholy Strength is active inherits
     // +25 STR (1360 max HP) and does NOT suffer the -45 HP/s health drain (heals to full 1360 HP).

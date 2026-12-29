@@ -2,6 +2,7 @@
 //! `observe()` does not see it, so every value below was read off live Dota 7029
 //! (`GetEffectiveCastRange`).
 
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
 
 /// Aimed items and the reach of each in the hands of a hero with an Aether Lens.
@@ -35,4 +36,37 @@ fn aether_lens_adds_200_to_the_reach_of_every_aimed_item() {
     }
     let told = REACH_WITH_AETHER_LENS.map(|(item, _)| (item, reach_told(item, true)));
     assert_eq!(told, REACH_WITH_AETHER_LENS);
+}
+
+#[test]
+fn invoker_tornado_spins_cycloned_victim_facing() {
+    let (mut s, [inv, foe]) = TestServer::arena([
+        Seat::rad(Hero::INVOKER)
+            .level(10)
+            .learn(Ab::QUAS, 4)
+            .learn(Ab::WEX, 4),
+        Seat::dire(Hero::SVEN).east(250).item(Item::HEART),
+    ])
+    .passive()
+    .build();
+    for orb in [Ab::WEX, Ab::WEX, Ab::QUAS, Ab::INVOKE] {
+        s.hero(inv).cast(orb).until_cast();
+    }
+    s.advance(100.ms());
+    s.hero(inv)
+        .cast_on(Ab::TORNADO, arena_east(250))
+        .until_effect(foe, Ef::INVOKER_TORNADO);
+    let f0 = s.view(foe).facing.brads;
+    s.advance(100.ms());
+    let f1 = s.view(foe).facing.brads;
+    s.advance(100.ms());
+    let f2 = s.view(foe).facing.brads;
+    assert_ne!(
+        f1, f0,
+        "Invoker Tornado must spin its lifted victim's facing"
+    );
+    assert_ne!(
+        f2, f1,
+        "Invoker Tornado must keep spinning its lifted victim's facing"
+    );
 }

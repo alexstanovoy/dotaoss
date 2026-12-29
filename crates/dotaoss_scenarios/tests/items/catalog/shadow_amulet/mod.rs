@@ -326,7 +326,6 @@ fn shadow_amulet_casting_a_spell_while_invisible_breaks_invisibility() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Casting a spell during Shadow Amulet's 1.25s fade cancels modifier_item_shadow_amulet_fade instead of letting invisibility complete (live: fade=true, invisible=true; dotaoss: false, false)"]
 fn shadow_amulet_casting_a_spell_during_fade_does_not_cancel_fade() {
     // Live Dota 7029: casting an active spell (Lion Earth Spike) DURING Shadow Amulet's 1.25s fade
     // window does NOT cancel `modifier_item_shadow_amulet_fade` — the hero still finishes fading

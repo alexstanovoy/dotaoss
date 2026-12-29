@@ -432,7 +432,6 @@ fn berserkers_sabatons_manta_illusion_is_not_phased() {
 }
 
 #[test]
-#[ignore = "pv3 RED: toggling Berserker's Sabatons ON while Armlet is active turns both OFF instead of switching to Sabatons (live act: max_hp=1300, phased=true; dotaoss SOFT: max_hp=700, phased=false)"]
 fn berserkers_sabatons_toggling_on_switches_from_active_armlet() {
     // Carrying both Armlet of Mordiggian (+25 STR -> +500 HP) and Berserker's Sabatons (+30 STR
     // -> +600 HP, phased): toggling Sabatons ON while Armlet is active switches directly to

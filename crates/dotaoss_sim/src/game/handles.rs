@@ -58,6 +58,8 @@ pub struct Handles {
     zone_keys: [ZoneKeyMap; 2],
     /// Every hero with illusions of it standing, as of the tick last told.
     disguised: Vec<DisguiseGroup>,
+    /// Disguise-group bodies that were disguised on the previous tick and despawned on this tick.
+    vanished_disguise_bodies: Vec<(Team, EntityId)>,
     /// The tick `disguised` was learned on.
     disguised_at: Option<u32>,
 }
@@ -82,6 +84,7 @@ impl Handles {
             effect_keys: [EffectKeyMap::default(), EffectKeyMap::default()],
             zone_keys: [ZoneKeyMap::default(), ZoneKeyMap::default()],
             disguised: Vec::new(),
+            vanished_disguise_bodies: Vec::new(),
             disguised_at: None,
         }
     }
@@ -118,8 +121,23 @@ impl Handles {
     /// Learns which heroes `world` shows disguised, for every side told of its tick:
     /// what disguises a hero is the world's, the same whichever side is told.
     pub fn learn_disguises(&mut self, world: &World) {
+        if self.disguised_at != Some(world.tick) {
+            self.vanished_disguise_bodies.clear();
+            for group in &self.disguised {
+                if !group.illusions.is_empty() || group.mischief {
+                    if world.of_wire(group.hero).is_none() {
+                        self.vanished_disguise_bodies.push((group.team, group.hero));
+                    }
+                    for &ill in &group.illusions {
+                        if world.of_wire(ill).is_none() {
+                            self.vanished_disguise_bodies.push((group.team, ill));
+                        }
+                    }
+                }
+            }
+            self.disguised_at = Some(world.tick);
+        }
         disguises_into(world, &mut self.disguised);
-        self.disguised_at = Some(world.tick);
     }
 
     /// [`Handles::tell_view`] with the disguises [`Handles::learn_disguises`] learned
@@ -200,7 +218,10 @@ impl Handles {
             disguise.team != team
                 && (!disguise.illusions.is_empty() || disguise.mischief)
                 && (disguise.hero == id || disguise.illusions.contains(&id))
-        })
+        }) || self
+            .vanished_disguise_bodies
+            .iter()
+            .any(|&(body_team, body_id)| body_team != team && body_id == id)
     }
 
     /// An order a seat of a side gave, in the simulation's handles. A name

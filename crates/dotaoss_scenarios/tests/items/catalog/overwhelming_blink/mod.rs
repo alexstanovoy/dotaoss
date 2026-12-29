@@ -287,7 +287,6 @@ fn overwhelming_blink_hero_damage_sets_three_second_item_cooldown() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Overwhelming Blink burns every half a second, live Dota 7029 once a second: 0.75 s after the landing live has dealt the 90 of the landing alone, dotaoss 94"]
 fn overwhelming_blink_burns_once_a_second() {
     // L1 Pudge, 50 STR: 100 + 50% of it at once and 100% of it over 4.5 s, Magical, on L1 Lina.
     let (mut s, [pudge, lina]) = arena_facing([

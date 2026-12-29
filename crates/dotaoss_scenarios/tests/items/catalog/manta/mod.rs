@@ -251,7 +251,6 @@ fn manta_ordered_mid_tp_scroll_does_not_cancel_tp() {
 /// The hero and his two images split over his own spot and ones 108 units from it, shuffled: in ten
 /// splits live's Sven or an image of his stood on the spot every time and the others 108 off.
 #[test]
-#[ignore = "pv3 RED: Manta Style spreads its images 72 units from where their owner stood: on live they stand on the spot itself or 108 off"]
 fn manta_images_stand_108_units_from_their_owners_spot() {
     let (mut s, [sven, _]) = TestServer::arena([
         Seat::rad(HeroId::SVEN).level(10).item("item_manta"),

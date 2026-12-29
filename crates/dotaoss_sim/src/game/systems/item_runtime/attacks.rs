@@ -751,6 +751,7 @@ impl World {
             self.prune_gem_scans();
         }
         self.tick_dust_zones();
+        self.tick_cyclone_spin();
         self.tick_item_effects_damage();
     }
 

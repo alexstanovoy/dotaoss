@@ -112,7 +112,7 @@ impl World {
             .hull
             .get(hero)
             .map_or(rules::units(rules::HERO_COLLISION), |hull| hull.collision);
-        for offset in [72, 108, 144] {
+        for offset in [108, 144, 72] {
             let reach = rules::units(offset);
             for &offset_brads in &directions {
                 if slots.len() > count {
@@ -132,7 +132,7 @@ impl World {
         }
         if slots.len() < count + 1 {
             let max_drift = rules::units(256);
-            let reach = rules::units(72);
+            let reach = rules::units(108);
             for &offset_brads in &directions {
                 if slots.len() > count {
                     break;
@@ -170,7 +170,7 @@ impl World {
         let ranged = self
             .stats
             .get(hero)
-            .is_some_and(|stats| stats.projectile_speed.is_some());
+            .is_some_and(|stats| !stats.counts_as_melee);
         let dealt_pct = if ranged {
             100 + def.value_int("images_do_damage_percent_ranged")
         } else {
@@ -231,7 +231,9 @@ impl World {
                 stack.active = false;
             }
             self.close_unholy_strength(user, held_item, ramp_ticks);
-            return true;
+            if held_item == item {
+                return true;
+            }
         }
         if let Some(stack) = self
             .inventory
@@ -351,6 +353,7 @@ impl World {
             let drain_per_sec =
                 item_def(item).map_or(45, |def| def.value_int("unholy_health_drain_per_second"));
             if drain_per_sec > 0
+                && !self.wears_illusion(entity)
                 && let Some(pool) = self.health.get_mut(entity)
             {
                 let drain = Fixed::from_ratio(drain_per_sec, rules::TICKS_PER_SECOND as i32);
@@ -408,16 +411,15 @@ impl World {
                 .unwrap_or(def.cooldown);
             self.cooldown_after_rate(hero, base)
         };
+        self.start_item_cooldown(hero, ItemId::AEON_DISK, cd_ticks);
         let holder = self.item_cooldown_holder(hero, ItemId::AEON_DISK);
         if let Some(bag) = self.inventory.get_mut(holder) {
             for stack in bag.every_stack_mut() {
                 if stack.id == ItemId::AEON_DISK {
-                    stack.cooldown = stack.cooldown.max(cd_ticks);
                     stack.touched = true;
                 }
             }
         }
-        self.sync_item_cooldown_copies(holder, ItemId::AEON_DISK);
         self.ensure_stats(hero);
         self.tell_item_proc(ItemId::AEON_DISK, hero, None);
     }

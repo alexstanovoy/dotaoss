@@ -290,7 +290,6 @@ fn dust_delayed_invis_bkb_interaction_and_zone_expiry() {
 /// Basic-dispelling Dust while still standing inside the 12s Dust area re-applies
 /// `modifier_item_dustofappearance`, but does NOT deal a second instance of 25 magic reveal damage.
 #[test]
-#[ignore = "pv3 RED: dispelling Dust inside the standing 12s zone deals the 25 magic reveal damage a second time: live 0, dotaoss 19"]
 fn dust_standing_zone_reapply_after_dispel_deals_no_second_damage() {
     let (mut s, [caster, foe]) = TestServer::arena([
         Seat::rad(HeroId::LION)

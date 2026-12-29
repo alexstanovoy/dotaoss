@@ -274,7 +274,6 @@ LEGACY_UNVERIFIED_CONSTS: frozenset[tuple[str, str]] = frozenset(
         ("crates/dotaoss_sim/src/game/systems/invoker_spells.rs", "MAX_FORGED_SPIRITS"),
         ("crates/dotaoss_sim/src/game/systems/invoker_ticks.rs", "GHOST_WALK_PULSE"),
         ("crates/dotaoss_sim/src/game/systems/item_runtime/charges.rs", "MAX_GROUND_DISTILLERS"),
-        ("crates/dotaoss_sim/src/game/systems/item_runtime/movement.rs", "OVERWHELMING_DOT_BEAT_TICKS"),
         ("crates/dotaoss_sim/src/game/systems/item_runtime/neutral.rs", "FLICKER_DAMAGE_WINDOW"),
         ("crates/dotaoss_sim/src/game/systems/item_runtime/neutral.rs", "MAX_FALLEN_SKIES"),
         ("crates/dotaoss_sim/src/game/systems/item_runtime/neutral.rs", "MAX_PENDULUMS"),

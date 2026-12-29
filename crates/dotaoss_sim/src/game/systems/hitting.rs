@@ -2565,8 +2565,10 @@ impl HitCx<'_> {
             .percent(disk.value_int("health_threshold_pct"))
             .health();
         let holder = self.owner.get(target).copied();
+        let waits = super::gear::item_clocks(self.seats, self.body_item_clocks, target);
         if hp - lost > threshold
             || !self.is_real_hero(target)
+            || waits.iter().any(|&(held, _)| held == ItemId::AEON_DISK)
             || !self.inventory.get(target).is_some_and(|bag| {
                 bag.slots
                     .iter()

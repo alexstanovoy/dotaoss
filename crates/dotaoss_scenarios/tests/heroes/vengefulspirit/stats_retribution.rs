@@ -277,7 +277,6 @@ fn retribution_manta_style_uses_melee_cooldown() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Vengeful Spirit Retribution Manta illusion deals ranged 25% damage instead of melee 33%: attack damage on L1 Lina live 36..37, dotaoss 28"]
 fn retribution_manta_illusion_deals_melee_33_percent_damage() {
     let (mut s, [vs, foe]) = TestServer::arena([
         Seat::rad(HeroId::VENGEFUL_SPIRIT)

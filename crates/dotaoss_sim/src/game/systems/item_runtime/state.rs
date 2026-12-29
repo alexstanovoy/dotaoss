@@ -384,6 +384,10 @@ impl StateHash for ItemZonesState {
             fnv.i32(z.damage);
             fnv.u32(z.linger);
             fnv.u32(z.ticks_left);
+            fnv.u32(z.damaged.len() as u32);
+            for entity in &z.damaged {
+                entity.state_hash(fnv);
+            }
         }
         fnv.u32(self.smoke_spreads.len() as u32);
         for s in &self.smoke_spreads {
@@ -422,6 +426,7 @@ impl crate::engine::Specimen for ItemZonesState {
                 damage: 25,
                 linger: 240,
                 ticks_left: 360,
+                damaged: vec![crate::engine::Specimen::high()],
             }],
             smoke_spreads: vec![SmokeSpread {
                 team: Team::Radiant,
