@@ -145,6 +145,13 @@ MISSES = (
     ("a neutral ability catalog edit broke a Lua bot damage estimate", touched(f"{CORE}/ability_neutral.rs"),
      "dotaoss_lua test:actions order_legality::available_damage_includes_passive_continuous_projections_even_when_the_caster_is_disabled",
      "dotaoss_lua test:api catalogue::petrify_projects_physical_damage_without_a_magical_contribution"),
+    ("closing every ledger row of a file broke a gate-rules test reading the live ledger", touched("tools/red_ledger.tsv"),
+     "tools/test_gate_rules.py", "tools/test_red_ledger.py"),
+    ("a tracking projectile landing visibility edit leaked an invisible target in fog", touched(f"{SIM}/systems/tracking.rs"),
+     "dotaoss_scenarios test:heroes_k07 queen_of_pain::legacy_non_vscript::qop_legacy_shadow_strike_deny_scream_fog_redaction_and_timeless_relic",
+     "dotaoss_scenarios test:heroes_k06 necrophos::legacy_non_vscript::necrophos_legacy_fog_invisible_edda_neutrals_meepo_clone_tp_and_moving_ally",
+     "dotaoss_scenarios test:contracts view_privacy::",
+     "dotaoss_scenarios test:vision enemy_sight_of_spells::"),
 )
 
 
@@ -158,13 +165,20 @@ class Misses(unittest.TestCase):
 
     def test_a_pending_contract_is_run_when_the_place_changes_that_keeps_it_red(self):
         """Ninety-five contracts had begun to pass with one change, and it did not say so."""
-        with open(gate_targets.LEDGER, newline="") as ledger:
-            rows = [(row, re.fullmatch(rf"({SIM}/project/ability\.rs):(\d+)", row["engine_site"])) for row in csv.DictReader(ledger, delimiter="\t", quoting=csv.QUOTE_NONE)]
-        row, (path, line) = next((row, site.groups()) for row, site in rows if site and row["status"] == "OPEN")
+        raw = gate_targets.LEDGER.read_text()
+        rows = [(row, re.fullmatch(rf"({SIM}/project/ability\.rs):(\d+)", row["engine_site"])) for row in csv.DictReader(raw.splitlines(), delimiter="\t", quoting=csv.QUOTE_NONE)]
+        row, (path, line) = next((row, site.groups()) for row, site in rows if site)
+        opened = raw if row["status"] == "OPEN" else re.sub(
+            rf"(?m)^({re.escape(row['id'])}\t.*\t)CLOSED\t\S*\t", r"\1OPEN\t\t", raw, count=1,
+        )
         near, change = int(line) + gate_targets.DRIFT, touched(path)
-        for first, selected in ((near, True), (near + len(change.old.splitlines()), False)):
-            found = tests(choose(Changed(path, change.old, change.new, ((first, first),))), pending=True)
-            self.assertEqual(any(name.endswith(f"::{row['test_fn']}") for name in found), selected)
+        with tempfile.TemporaryDirectory() as directory:
+            ledger = Path(directory, "red_ledger.tsv")
+            ledger.write_text(opened)
+            with mock.patch.object(gate_targets, "LEDGER", ledger):
+                for first, selected in ((near, True), (near + len(change.old.splitlines()), False)):
+                    found = tests(choose(Changed(path, change.old, change.new, ((first, first),))), pending=True)
+                    self.assertEqual(any(name.endswith(f"::{row['test_fn']}") for name in found), selected)
 
     def test_a_contract_of_a_hero_is_run_for_every_file_of_the_hero(self):
         change = touched(f"{CORE}/heroes/luna/definition.rs")
@@ -195,12 +209,19 @@ class Misses(unittest.TestCase):
         self.assertEqual({red_ledger.HERO_COMPANION_FILES.get(kit, kit) for kit in kits}, heroes)
 
     def test_a_place_in_the_ledger_may_be_in_another_file_than_a_source(self):
-        with open(gate_targets.LEDGER, newline="") as ledger:
-            rows = [row for row in csv.DictReader(ledger, delimiter="\t", quoting=csv.QUOTE_NONE) if row["status"] == "OPEN"]
+        raw = gate_targets.LEDGER.read_text()
         path = "crates/dotaoss_proto/registry/ids.txt"
-        row = next(row for row in rows if re.fullmatch(rf"{path}:\d+", row["engine_site"]))
+        rows = [row for row in csv.DictReader(raw.splitlines(), delimiter="\t", quoting=csv.QUOTE_NONE) if re.fullmatch(rf"{path}:\d+", row["engine_site"])]
+        row = next((r for r in rows if r["status"] == "OPEN"), rows[0])
+        opened = raw if row["status"] == "OPEN" else re.sub(
+            rf"(?m)^({re.escape(row['id'])}\t.*\t)CLOSED\t\S*\t", r"\1OPEN\t\t", raw, count=1,
+        )
         line, change = int(row["engine_site"].rpartition(":")[2]), touched(path)
-        found = tests(choose(Changed(path, change.old, change.new, ((line, line),))), pending=True)
+        with tempfile.TemporaryDirectory() as directory:
+            ledger = Path(directory, "red_ledger.tsv")
+            ledger.write_text(opened)
+            with mock.patch.object(gate_targets, "LEDGER", ledger):
+                found = tests(choose(Changed(path, change.old, change.new, ((line, line),))), pending=True)
         self.assertTrue(any(name.endswith(f"::{row['test_fn']}") for name in found))
         self.assertFalse(gate_targets.is_place(change, "crates/dotaoss_proto/registry/ids.txt:1"))
 
@@ -303,6 +324,25 @@ class Misses(unittest.TestCase):
             "dotaoss_lua test:combat_items upgrade_estimates::",
             {n.rsplit("::", 1)[0] + "::" for n in neutral_tests if n.startswith("dotaoss_lua test:combat_items ")},
         )
+
+        # Seam 10: edits to ledger tables select the tool unit tests that read them directly.
+        quirks = tests(choose(touched("tools/valve_quirks.tsv")))
+        self.assertIn("tools/test_red_ledger.py", quirks)
+        self.assertNotIn("tools/test_gate_rules.py", quirks)
+        self.assertNotIn("tools/test_red_ledger.py", tests(choose(touched("tools/kani_budgets.tsv"))))
+
+        # Seam 11: unseen tracking-projectile visibility sources select Landed-event scenarios,
+        # while comment-only or unrelated sim edits do not.
+        qop_fog = "dotaoss_scenarios test:heroes_k07 queen_of_pain::legacy_non_vscript::qop_legacy_shadow_strike_deny_scream_fog_redaction_and_timeless_relic"
+        necro_fog = "dotaoss_scenarios test:heroes_k06 necrophos::legacy_non_vscript::necrophos_legacy_fog_invisible_edda_neutrals_meepo_clone_tp_and_moving_ally"
+        for path in (f"{SIM}/components/tracking.rs", f"{SIM}/project/missile.rs"):
+            with self.subTest(tracking_landed=path):
+                found = tests(choose(touched(path)))
+                self.assertIn(qop_fog, found)
+                self.assertIn(necro_fog, found)
+                self.assertTrue(any(name.startswith("dotaoss_scenarios test:vision enemy_sight_of_spells::") for name in found))
+        self.assertNotIn(qop_fog, tests(choose(touched(f"{SIM}/systems/tracking.rs", "\n// comment only\n"))))
+        self.assertNotIn(qop_fog, tests(choose(touched(f"{SIM}/systems/walk.rs"))))
 
 
 class Precision(unittest.TestCase):

@@ -500,6 +500,32 @@ FORM_SPLIT_ITEMS = (
 )
 HERO_TARGETS = tuple(f"dotaoss_scenarios test:{path.stem}" for path in sorted((ROOT / "crates/dotaoss_scenarios/tests/_targets").glob("heroes_k*.rs")))
 
+
+def hero_targets_reading(pattern: str) -> tuple[str, ...]:
+    """Hero scenario targets containing at least one test file matching `pattern`."""
+    regex = re.compile(pattern)
+    found = []
+    for target in sorted((ROOT / "crates/dotaoss_scenarios/tests/_targets").glob("heroes_k*.rs")):
+        heroes = re.findall(r"\.\./heroes/([^/]+)/mod\.rs", target.read_text())
+        if any(
+            regex.search(file.read_text(errors="replace"))
+            for hero in heroes
+            for file in (ROOT / "crates/dotaoss_scenarios/tests/heroes" / hero).rglob("*.rs")
+        ):
+            found.append(f"dotaoss_scenarios test:{target.stem}")
+    return tuple(found)
+
+
+# Tracking-projectile fog and landing visibility (`hides_fogged_target`, `EventKind::Landed`), read black-box by contract, vision, item, and hero scenarios.
+TRACKING_LANDED = r"crates/dotaoss_sim/src/game/(?:(?:components|systems)/tracking|project/missile)\.rs"
+LANDED_EVENT = r"\bEventKind::Landed\b"
+LANDED_SCENARIO_TARGETS = (
+    "dotaoss_scenarios test:contracts",
+    "dotaoss_scenarios test:vision",
+    "dotaoss_scenarios test:items",
+    *hero_targets_reading(LANDED_EVENT),
+)
+
 TESTS = (
     # Every pinned match, and what else a match is held against.
     On(PLAYED, source, "dotaoss_world test:coverage_determinism"),
@@ -514,6 +540,9 @@ TESTS = (
     On(r"crates/(?:dotaoss_core/src/(?:effect|heroes/\w+/definition)|dotaoss_(?:sim|world)/src/(?!.*/project/).*|kits/.*)\.rs", code, "tools/test_seam_codemods.py"),
     On(r"crates/dotaoss_data/(?:data/unit_facing\.tsv|src/facing_policy_data\.rs)|tools/generate_unit_facing\.py", code, "tools/test_unit_facing.py"),
     On(r"crates/dotaoss_data/src/.*\.rs", holding(r"measured!"), "tools/test_check_measured.py"),
+    # They read the live red ledger (and quirks table) when their tests run.
+    On(r"tools/red_ledger\.tsv", code, "tools/test_gate_rules.py"),
+    On(r"tools/(?:red_ledger|valve_quirks)\.tsv", code, "tools/test_red_ledger.py"),
     # The importer pins the functions that read a value by a name they compute, and enforces shrink-only wiring across all imported tables.
     On(r"crates/dotaoss_(?:sim/src/game/systems/applied|core/src/(?:ability|hero_data|talent)|data/src/values)\.rs", code, "import_items bin:import_items wiring::"),
     On(TABLE_WIRING_INVENTORY, code, "import_items bin:import_items wiring::"),
@@ -545,6 +574,8 @@ TESTS = (
     # Attack-form and carried-strike/block dispatch affects item and hero scenarios using form-split combat items.
     On(ATTACK_FORM + "|" + ITEM_FORM_DISPATCH, affects_attack_form, "dotaoss_scenarios test:items", FORM_SPLIT_ITEMS),
     *(On(ATTACK_FORM + "|" + ITEM_FORM_DISPATCH, affects_attack_form, target, FORM_SPLIT_ITEMS) for target in HERO_TARGETS),
+    # Tracking-projectile fog and landing visibility is asserted black-box by scenarios reading `EventKind::Landed`.
+    *(On(TRACKING_LANDED, source, target, LANDED_EVENT) for target in LANDED_SCENARIO_TARGETS),
     # The server writes a replay of a whole match, and these read it back.
     On(r"crates/dotaoss_replay/src/meta.*", source, "dotaoss_server test:match_lifecycle", r"dotaoss_replay|replay_records"),
 )
