@@ -712,7 +712,6 @@ fn hard_stun_hex_and_root_cancel_enchant_totem_scepter_leap_and_aftershock() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Hard Stun and Hex cancel Slark Pounce because tick_pounces checks self.held(s) (live 7029: Slark finishes full Pounce and latches while stunned or hexed)"]
 fn hard_stun_and_hex_do_not_cancel_slark_pounce() {
     for mode in ["stun", "hex"] {
         let (mut s, [slark, lion, target]) = TestServer::arena([
@@ -760,6 +759,149 @@ fn hard_stun_and_hex_do_not_cancel_slark_pounce() {
         s.observe(target)
             .has_effect(effect("modifier_slark_pounce_leash"))
             .assert_true();
+    }
+}
+
+#[test]
+fn chronosphere_telekinesis_reverse_polarity_and_flaming_lasso_interrupt_slark_pounce() {
+    // 1. Chronosphere freezes Slark mid-Pounce instead of letting him fly through.
+    {
+        let (mut s, [slark, fv]) = TestServer::arena([
+            Seat::rad(HeroId::SLARK)
+                .east(0)
+                .facing(EAST)
+                .level(20)
+                .learn(ab("slark_pounce"), 4),
+            Seat::dire(HeroId::FACELESS_VOID)
+                .at(arena_offset(450, -300))
+                .facing(arena_east(450))
+                .level(20)
+                .learn(ab("faceless_void_chronosphere"), 3),
+        ])
+        .passive()
+        .build();
+
+        // Start Chronosphere (0.35s cast point) and Pounce together so Chronosphere lands mid-leap.
+        let start = s.view(slark).pos;
+        s.hero(fv)
+            .cast_on(ab("faceless_void_chronosphere"), arena_east(450));
+        s.hero(slark).cast(ab("slark_pounce"));
+        wait_flight_start(&mut s, slark, start);
+        s.advance(1.s());
+
+        assert!(
+            s.view(slark).pos.x.to_int() > arena_east(100).x.to_int()
+                && s.view(slark).pos.x.to_int() < arena_east(500).x.to_int(),
+            "Chronosphere must freeze Slark mid-Pounce, got {:?}",
+            s.view(slark).pos
+        );
+        s.observe(slark)
+            .has_effect(EffectId::CHRONOSPHERE_FREEZE)
+            .assert_true();
+    }
+
+    // 2. Telekinesis stops Slark mid-Pounce at the lift point instead of letting him fly to 700.
+    {
+        let (mut s, [slark, rubick]) = TestServer::arena([
+            Seat::rad(HeroId::SLARK)
+                .east(0)
+                .facing(EAST)
+                .level(20)
+                .learn(ab("slark_pounce"), 4),
+            Seat::dire(HeroId::RUBICK)
+                .at(arena_offset(200, -240))
+                .facing(arena_offset(200, 0))
+                .level(20)
+                .learn(ab("rubick_telekinesis"), 4),
+        ])
+        .passive()
+        .build();
+
+        let start = s.view(slark).pos;
+        s.hero(slark).cast(ab("slark_pounce"));
+        wait_flight_start(&mut s, slark, start);
+        s.advance(60.ms());
+        s.hero(rubick)
+            .cast_on(ab("rubick_telekinesis"), slark)
+            .until_cast();
+        s.advance(500.ms());
+
+        assert!(
+            s.view(slark).pos.x.to_int() < arena_east(400).x.to_int(),
+            "Telekinesis must interrupt Slark mid-Pounce, got {:?}",
+            s.view(slark).pos
+        );
+        s.observe(slark)
+            .has_effect(EffectId::TELEKINESIS)
+            .assert_true();
+    }
+
+    // 3. Reverse Polarity pulls and holds Slark beside Magnus instead of letting him fly to 700.
+    {
+        let (mut s, [slark, magnus]) = TestServer::arena([
+            Seat::rad(HeroId::SLARK)
+                .east(0)
+                .facing(EAST)
+                .level(20)
+                .learn(ab("slark_pounce"), 4),
+            Seat::dire(HeroId::MAGNATAUR)
+                .at(arena_offset(300, -180))
+                .facing(arena_offset(300, 0))
+                .level(20)
+                .learn(ab("magnataur_reverse_polarity"), 3),
+        ])
+        .passive()
+        .build();
+
+        s.hero(magnus).cast(ab("magnataur_reverse_polarity"));
+        s.hero(slark).cast(ab("slark_pounce"));
+        s.advance(1.s());
+
+        s.observe(slark)
+            .has_effect(EffectId::MAGNATAUR_RP_STUN)
+            .assert_true();
+        s.observe(slark).pos.assert_within(
+            arena_offset(300, -100),
+            within(160, "held by Reverse Polarity"),
+        );
+    }
+
+    // 4. Flaming Lasso stops Slark's Pounce immediately and drags him back toward Batrider.
+    {
+        let (mut s, [slark, bat]) = TestServer::arena([
+            Seat::rad(HeroId::SLARK)
+                .east(0)
+                .facing(EAST)
+                .level(20)
+                .learn(ab("slark_pounce"), 4),
+            Seat::dire(HeroId::BATRIDER)
+                .at(arena_offset(240, -90))
+                .facing(arena_offset(240, 0))
+                .level(20)
+                .learn(ab("batrider_flaming_lasso"), 3),
+        ])
+        .passive()
+        .build();
+
+        let start = s.view(slark).pos;
+        s.hero(slark).cast(ab("slark_pounce"));
+        wait_flight_start(&mut s, slark, start);
+        s.hero(bat)
+            .cast_on(ab("batrider_flaming_lasso"), slark)
+            .until_effect(slark, EffectId::FLAMING_LASSO);
+        let at_lasso = s.view(slark).pos;
+        s.advance(300.ms());
+
+        assert!(
+            s.view(slark).pos.x.to_int() <= at_lasso.x.to_int() + 40,
+            "Flaming Lasso must stop Slark's Pounce immediately (at lasso {at_lasso:?}, later {:?})",
+            s.view(slark).pos
+        );
+        assert!(
+            s.view(slark).pos.x.to_int() < arena_east(460).x.to_int(),
+            "Flaming Lasso must prevent Slark from flying on to Pounce destination, got {:?}",
+            s.view(slark).pos
+        );
     }
 }
 

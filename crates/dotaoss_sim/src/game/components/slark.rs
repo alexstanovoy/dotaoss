@@ -18,7 +18,6 @@ pub struct DepthShroudCloud {
     pub pos: Vec2,
     pub radius: i32,
     pub ticks_left: u16,
-    pub bonus_as: u16,
 }
 
 /// Per-Slark Barracuda passive visibility and neutral-damage disable timers.
@@ -163,7 +162,7 @@ impl SlarkState {
                 undispellable: false,
             },
             crate::game::StatBuff {
-                effect: EffectId::SALTWATER_SHIV_BUFF,
+                effect: EffectId::SALTWATER_SHIV_DEBUFF,
                 buff: Buff::flat(&[
                     (Stat::MoveFlat, ms),
                     (Stat::HpRegen, rg),
@@ -278,7 +277,7 @@ impl SlarkState {
     /// Whether `on_it` already carries a `ShadowDance` modifier with more than 2 ticks left.
     pub fn has_longer_shadow_dance(on_it: &crate::game::Modifiers) -> bool {
         on_it.active().any(|h| {
-            matches!(h.kind, dotaoss_core::ModifierKind::ShadowDance { .. })
+            h.kind.effect_id() == dotaoss_proto::EffectId::SHADOW_DANCE
                 && h.ticks_left.unwrap_or(0) > 2
         })
     }

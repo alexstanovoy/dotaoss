@@ -1,4 +1,6 @@
-use dotaoss_core::{AbilityValue, ModifierKind, UnitTargets, kind_def, move_towards, rules};
+use dotaoss_core::{
+    AbilityValue, ModFlags, ModifierKind, UnitTargets, kind_def, move_towards, rules,
+};
 use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Team, Vec2};
 use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::carriers::Carrier;
@@ -106,12 +108,20 @@ impl World {
             return;
         }
         let (debuff, buff) = SlarkState::saltwater_shiv_mods(lvl);
-        let (ab, dur) = (
-            AbilityId::SALTWATER_SHIV,
+        let (inf, dur) = (
+            Some(Inflictor::Ability(AbilityId::SALTWATER_SHIV)),
             Some(rules::SALTWATER_SHIV_DURATION_TICKS),
         );
-        self.put_mod(v, debuff, c, ab, dur);
-        self.put_mod(c, buff, c, ab, dur);
+        self.put_modifier_allegiant(
+            v,
+            debuff.modifier(Some(c), inf, dur),
+            dotaoss_sim::game::ModifierAllegiance::Hostile,
+        );
+        self.apply_modifier(
+            dotaoss_sim::game::systems::modifiers::ApplyCtx::fixed(c),
+            buff.modifier(Some(c), inf, dur)
+                .with_allegiance(dotaoss_sim::game::ModifierAllegiance::Friendly),
+        );
         self.ensure_stats(v);
         self.ensure_stats(c);
     }
@@ -235,16 +245,13 @@ impl World {
             return None;
         }
         let dur = self.tal_ticks(c, rules::SHADOW_DANCE_DURATION_VALUE, lvl);
-        let bonus_as = self
-            .tal_i32(c, rules::SHADOW_DANCE_ATTACK_SPEED_VALUE, lvl)
-            .max(0) as u16;
-        self.put_mod(
-            c,
-            ModifierKind::ShadowDance { bonus_as },
-            c,
-            AbilityId::SHADOW_DANCE,
-            Some(dur),
+        let delta = self.laid_stat(EffectId::SHADOW_DANCE, c, lvl).delta;
+        let kind = ModifierKind::stat_mod(
+            EffectId::SHADOW_DANCE,
+            delta,
+            ModFlags::INVISIBLE.and(ModFlags::TRUE_SIGHT_IMMUNE),
         );
+        self.put_mod(c, kind, c, AbilityId::SHADOW_DANCE, Some(dur));
         self.ensure_stats(c);
         WENT_OFF
     }
@@ -260,9 +267,6 @@ impl World {
                 .ability_reach(c, AbilityId::DEPTH_SHROUD, rules::DEPTH_SHROUD_RADIUS)
                 .to_int(),
             ticks_left: rules::DEPTH_SHROUD_DURATION_TICKS,
-            bonus_as: self
-                .tal_i32(c, rules::SHADOW_DANCE_ATTACK_SPEED_VALUE, 0)
-                .max(0) as u16,
         };
         self.register_owned_record(cloud);
         self.apply_shroud_aura(cloud);
@@ -404,9 +408,10 @@ impl World {
             })
             .collect();
         for (s, dest, level) in leapers {
-            let interrupted = self.held(s)
+            let interrupted = self.held_beyond_plain_stun(s)
                 || self.held_by_hook(s)
                 || self.push.contains(s)
+                || self.horizontal_push.contains(s)
                 || self.is_out_of_world(s)
                 || self.is_cycloned(s);
             let Some(from) = self.pos(s).filter(|_| self.alive(s) && !interrupted) else {
@@ -415,7 +420,7 @@ impl World {
             };
             let step = dotaoss_core::pounce_step_per_tick(self.has_scepter(s));
             let next = move_towards(from, dest, step);
-            let victim = self.pounce_target(s, next);
+            let victim = self.pounce_target(s, from);
             if victim.is_none() && next != dest {
                 self.move_pushed_unit(s, next);
                 continue;
@@ -424,7 +429,7 @@ impl World {
             self.fell_trees_along(next, next, rules::POUNCE_TREE_RADIUS, s);
             self.finish_push_position(s, next);
             if let Some(target) = victim {
-                self.latch_pounce(s, target, usize::from(level));
+                self.latch_pounce(s, target, from, usize::from(level));
             }
         }
     }
@@ -435,13 +440,12 @@ impl World {
             .of_kinds(UnitTargets::HERO)
             .nearest()
             .seeking(slark);
-        // Prefer real heroes, retaining distance order within each class.
         self.area_targets(query)
             .into_iter()
-            .min_by_key(|&unit| self.wears_illusion(unit))
+            .find(|&unit| !self.wears_illusion(unit))
     }
 
-    fn latch_pounce(&mut self, slark: Entity, target: Entity, level: usize) {
+    fn latch_pounce(&mut self, slark: Entity, target: Entity, anchor: Vec2, level: usize) {
         let Some(last_seen) = self.pos(target) else {
             return;
         };
@@ -449,7 +453,6 @@ impl World {
         self.apply_essence_shift(slark, target, stacks as u8);
         let ticks = self.tal_ticks(slark, rules::POUNCE_LEASH_DURATION_VALUE, level);
         // The leash is tied to where Slark caught his prey, not to where the prey stood.
-        let anchor = self.pos(slark).unwrap_or(last_seen);
         let leash = SlarkState::pounce_leash_mod(anchor);
         self.put_mod(target, leash, slark, AbilityId::POUNCE, Some(ticks));
         if self.may_attack_on_order(slark, target) {
@@ -460,13 +463,17 @@ impl World {
 
     fn apply_shroud_aura(&mut self, cloud: DepthShroudCloud) {
         let reach = rules::units(cloud.radius);
-        let kind = ModifierKind::ShadowDance {
-            bonus_as: cloud.bonus_as,
-        };
         let barracuda = self
             .carried_level(cloud.owner, AbilityId::SHADOW_DANCE)
             .checked_sub(1)
             .map(|idx| self.barracuda_of(cloud.owner, usize::from(idx)));
+        let flags = if barracuda.is_some() {
+            ModFlags::INVISIBLE.and(ModFlags::TRUE_SIGHT_IMMUNE)
+        } else {
+            ModFlags::TRUE_SIGHT_IMMUNE
+        };
+        let delta = self.laid_stat(EffectId::SHADOW_DANCE, cloud.owner, 0).delta;
+        let kind = ModifierKind::stat_mod(EffectId::SHADOW_DANCE, delta, flags);
         for ally in self.entities_by(|e| {
             self.alive(e)
                 && self.team.get(e) == Some(&cloud.team)
@@ -500,7 +507,7 @@ impl World {
                 continue;
             };
             let idx = usize::from(self.carried_level(s, AbilityId::SHADOW_DANCE) - 1);
-            let active = self.has_mod(s, |k| matches!(k, ModifierKind::ShadowDance { .. }));
+            let active = self.has_mod(s, |k| k.effect_id() == EffectId::SHADOW_DANCE);
             let ok = self.alive(s) && self.passive_active(s, AbilityId::SHADOW_DANCE);
             let unseen = !self.can_see(team.enemy(), s);
             if self.slark.step_barracuda(s, ok, active, unseen, delay) {

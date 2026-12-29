@@ -865,7 +865,6 @@ fn slardar_status_resist_cast_range_and_silence_no_mana_guards() {
 /// Parity contract (code audit): Slardar's Manta illusions inherit Seaborn Sentinel river/puddle speed
 /// (`slardar.rs:334` skips `self.wears_illusion(u)`).
 #[test]
-#[ignore = "pv3 RED: R4-055 Slardar Manta illusion loses Seaborn Sentinel puddle/river bonus (slardar.rs:334)"]
 fn slardar_manta_illusion_inherits_seaborn_sentinel_river_speed() {
     let (mut s, [sl, _foe]) = duel(
         me().level(20)
@@ -888,6 +887,40 @@ fn slardar_manta_illusion_inherits_seaborn_sentinel_river_speed() {
             .has_effect(Ef::SLARDAR_SEABORN_SENTINEL_RIVER),
         "Slardar Manta illusion standing in puddle must inherit Seaborn Sentinel"
     );
+}
+
+#[test]
+fn slardar_manta_illusion_seaborn_sentinel_puddle_stats_and_dry_land_expiry() {
+    let (mut s, [sl, _foe]) = duel(
+        me().level(20)
+            .learn(Ab::SLITHEREEN_CRUSH, 4)
+            .item(Item::MANTA),
+        Seat::dire(Hero::AXE).east(800),
+    );
+    s.hero(sl).cast(Ab::SLITHEREEN_CRUSH).until_cast();
+    s.advance(100.ms());
+    s.hero(sl).use_item(Item::MANTA).until_cast();
+    s.advance(200.ms());
+    let ill = s.illusion(sl, 0);
+
+    // Standing inside the puddle: Seaborn Sentinel applies river speed (+18%: 318 -> 372) and
+    // puddle attack damage % (+23.4%: 129 -> 159), while illusions ignore flat bonus armor.
+    s.unit(ill).at(ARENA_WEST).hold();
+    s.advance(200.ms());
+    let wet = s.unit_view(ill);
+    assert!(wet.has_effect(Ef::SLARDAR_SEABORN_SENTINEL_RIVER));
+    assert_eq!(wet.move_speed, fx(372));
+    assert_eq!(wet.attack_damage, 159);
+    let wet_armor = wet.armor;
+
+    // Moving the illusion onto dry land removes Seaborn Sentinel after the linger window.
+    s.unit(ill).at(arena_east(500)).hold();
+    s.advance(700.ms());
+    let dry = s.unit_view(ill);
+    assert!(!dry.has_effect(Ef::SLARDAR_SEABORN_SENTINEL_RIVER));
+    assert_eq!(dry.move_speed, fx(318));
+    assert_eq!(dry.attack_damage, 129);
+    assert_eq!(wet_armor, dry.armor);
 }
 
 mod dotaoss_only;

@@ -56,7 +56,7 @@ pub const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }).with_stat(stats::ancient_seal),
-    fleeting(EffectId::SHIELD_OF_THE_SCION_BARRIER.0, "modifier_skywrath_mage_shield_barrier", crate::EffectPolicy {
+    buff(EffectId::SHIELD_OF_THE_SCION_BARRIER.0, "modifier_skywrath_mage_shield_barrier", crate::EffectPolicy {
     stack: crate::StackPolicy::Multiple,
     count: crate::Count::Rows,
     clock: crate::Clock::Timed,

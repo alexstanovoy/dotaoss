@@ -281,7 +281,6 @@ fn pounce_leash_breaks_a_teleport() {
 /// Live Dota 7029: Pounce ignores enemy illusions completely, leaping straight through an enemy
 /// Terrorblade Conjure Image illusion to land the full 700 u without latching or leashing it.
 #[test]
-#[ignore = "pv3 RED: Pounce latches onto enemy illusions when no real hero is in path (live Dota 7029: illusion leash false, Slark dist to east(700) = 0; dotaoss: illusion leash true, Slark stops at east(124.4), dist 575)"]
 fn pounce_passes_through_enemy_illusions_without_latching() {
     let (mut s, [slark, tb]) = TestServer::arena([
         Seat::rad(HeroId::SLARK)

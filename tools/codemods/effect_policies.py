@@ -113,6 +113,7 @@ MULTIPLE_KEYS: frozenset[str] = frozenset(
         "modifier_ringmaster_wheel_mesmerize_facing",
         "modifier_rune_regen",
         "modifier_shredder_whirling_death_debuff",
+        "modifier_silencer_curse_of_the_silent",
         "modifier_silencer_glaives_of_wisdom_buff_counter",
         "modifier_silencer_glaives_of_wisdom_debuff_counter",
         "modifier_skywrath_mage_shard_bonus_counter",

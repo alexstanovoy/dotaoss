@@ -275,7 +275,11 @@ impl World {
     #[inline(never)]
     pub fn on_damage_skywrath_mage(&mut self, felt: &[Landed]) {
         for blow in felt {
-            if !blow.is_ability_damage() || blow.removal || blow.reflected || blow.amount <= 0 {
+            if !blow.is_ability_damage()
+                || blow.removal
+                || blow.reflected
+                || (blow.amount <= 0 && blow.barrier_absorbed == Damage::ZERO)
+            {
                 continue;
             }
             let Some(by) = blow.source.filter(|&e| self.entities.contains(e)) else {
@@ -286,7 +290,7 @@ impl World {
                 || !self.passive_active(by, AbilityId::SHIELD_OF_THE_SCION)
                 || self.wears_illusion(by)
                 || !self.foes(by, blow.target)
-                || !self.is_non_illusion_hero(blow.target)
+                || !self.is_hero(blow.target)
             {
                 continue;
             }
@@ -300,7 +304,7 @@ impl World {
                 by,
                 ModifierKind::Barrier {
                     effect: EffectId::SHIELD_OF_THE_SCION_BARRIER,
-                    dispel: Dispel::Basic,
+                    dispel: Dispel::No,
                     kind: BarrierKind::Magical,
                     remaining: barrier_add,
                 },

@@ -40,7 +40,9 @@ pub const HERO: HeroEntry = HeroEntry {
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }).with_states(StateRow::always(State::LEASHED)),
-        dispellable_debuff(281, "modifier_slark_saltwater_shiv_effect", crate::EffectPolicy {
+        EffectDef {
+    dynamic_allegiance: true,
+    ..dispellable_debuff(281, "modifier_slark_saltwater_shiv_effect", crate::EffectPolicy {
     stack: crate::StackPolicy::Multiple,
     count: crate::Count::None,
     clock: crate::Clock::Timed,
@@ -49,7 +51,8 @@ pub const HERO: HeroEntry = HeroEntry {
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+})
+}.with_stat(stats::saltwater_shiv_debuff),
         buff(282, "modifier_slark_saltwater_shiv_buff", crate::EffectPolicy {
     stack: crate::StackPolicy::Multiple,
     count: crate::Count::None,
@@ -69,7 +72,7 @@ pub const HERO: HeroEntry = HeroEntry {
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_stat(stats::essence_shift_buff),
         EffectDef {
     kept_through_death: true,
     ..debuff(284, "modifier_slark_essence_shift_debuff_counter", crate::EffectPolicy {
@@ -112,7 +115,7 @@ pub const HERO: HeroEntry = HeroEntry {
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_stat(stats::shadow_dance_passive_regen),
 ],
     data: &data::NPC_DOTA_HERO_SLARK,
     ability_data: data::ABILITY_ROWS,

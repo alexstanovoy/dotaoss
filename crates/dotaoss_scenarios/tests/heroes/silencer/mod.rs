@@ -765,7 +765,6 @@ fn scepter_global_silence_with_unlearned_arcane_curse_deals_zero_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: an Arcane Curse cast again on its victim takes the place of the first, where in live Dota 7029 both run on: 2.3 s after the second cast live has dealt 150 (three beats of its own and two of the first), dotaoss 90"]
 fn arcane_curse_cast_again_on_its_victim_runs_beside_the_first() {
     let (mut s, [sil, foe]) = TestServer::arena([
         Seat::rad(HeroId::SILENCER)
@@ -809,9 +808,6 @@ fn arcane_curse_cast_again_on_its_victim_runs_beside_the_first() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Glaives of Wisdom truncates Silencer's fractional INT before applying the \
-            damage percentage: L12 Silencer (56.9 INT) R4 Glaives (80%) deals 46 in live Dota \
-            7029 (56.9 * 0.80 = 45.52), dotaoss deals 44 (56 * 80 / 100)"]
 fn glaives_of_wisdom_keeps_fractional_int_before_damage_pct() {
     // L2 Silencer has 27.9 INT (+2 INT stolen on first Glaive hit -> 29.9 INT).
     // R1 Glaives (20% INT) on 0%-MR target or L20 Silencer + R4 (60% INT) on Lion:

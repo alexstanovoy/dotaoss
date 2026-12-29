@@ -169,6 +169,38 @@ impl World {
         self.has_effect(entity, dotaoss_proto::EffectId::HOOKSHOT)
     }
 
+    /// Whether `entity` is held by any `State::STUNNED` source other than a generic plain stun
+    /// (`ModifierKind::Stunned` or `ModifierKind::Control { control: Control::Stun, .. }`):
+    /// motion holds, landing holds, suspension/displacement/grip effects (Chronosphere, Black Hole,
+    /// Telekinesis, Reverse Polarity, Flaming Lasso, Cyclone, Hookshot, etc.), and bespoke or
+    /// effect-row stun modifiers (such as Earth Spike, Impale, and Avalanche) whose interaction
+    /// with uninterruptible leaps has not been measured live yet.
+    pub fn held_beyond_plain_stun(&self, entity: Entity) -> bool {
+        if self.motion_states(entity).contains(State::STUNNED)
+            || self.landing_hold.binary_search(&entity).is_ok()
+        {
+            return true;
+        }
+        let Some(on_it) = self.modifiers.get(entity) else {
+            return false;
+        };
+        let cache = on_it.state_cache();
+        if !cache.held.contains(State::STUNNED) {
+            return false;
+        }
+        on_it.working(cache.debuff_immune).any(|held| {
+            held.held_states().contains(State::STUNNED)
+                && !matches!(
+                    held.kind,
+                    ModifierKind::Stunned
+                        | ModifierKind::Control {
+                            control: dotaoss_core::Control::Stun,
+                            ..
+                        }
+                )
+        })
+    }
+
     /// Whether `entity` is held in a way that also stops walking (every stun/push/grip except a
     /// self-cast movable Cyclone such as Wind Waker, which carries `StatusFlags::STUNNED` while
     /// allowing movement at its `movable_speed`).

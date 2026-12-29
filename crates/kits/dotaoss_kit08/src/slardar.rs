@@ -329,10 +329,7 @@ impl World {
         let candidates =
             self.snapshot_carrier(Carrier::Ability(Ab::SEABORN_SENTINEL), self.backwards);
         for u in candidates.iter().copied() {
-            if !self.alive(u)
-                || self.wears_illusion(u)
-                || !self.has_ability_or_innate(u, Ab::SEABORN_SENTINEL)
-            {
+            if !self.alive(u) || !self.has_ability_or_innate(u, Ab::SEABORN_SENTINEL) {
                 continue;
             }
             let broken = !self.passive_active(u, Ab::SEABORN_SENTINEL);

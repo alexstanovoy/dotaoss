@@ -59,24 +59,27 @@ impl World {
         if app_dmg > 0 {
             self.magic_hit(caster, AbilityId::ARCANE_CURSE, enemy, app_dmg);
         }
-        self.lay_stat_mod(
+        self.put_stat_modifier(
             enemy,
-            ModifierKind::periodic(
-                EffectId::ARCANE_CURSE,
-                Period::SECOND,
-                dps,
-                DamageKind::Magical,
-                false,
-                true,
-                self.tick,
-                dotaoss_core::PeriodicStats::of(
-                    self.laid_stat(EffectId::ARCANE_CURSE, caster, level).delta,
+            Modifier::from_delta(
+                ModifierKind::periodic(
+                    EffectId::ARCANE_CURSE,
+                    Period::SECOND,
+                    dps,
+                    DamageKind::Magical,
+                    false,
+                    true,
+                    self.tick,
+                    dotaoss_core::PeriodicStats::of(
+                        self.laid_stat(EffectId::ARCANE_CURSE, caster, level).delta,
+                    ),
+                    ModFlags::NONE,
                 ),
-                ModFlags::NONE,
-            ),
-            caster,
-            origin,
-            dur_ticks,
+                Some(caster),
+                Some(Inflictor::Ability(origin)),
+                Some(dur_ticks),
+            )
+            .with_independent_stack(true),
         );
     }
 
@@ -171,10 +174,16 @@ impl World {
             let caster_int = self
                 .stats
                 .get(by)
-                .map_or(0, |s| s.attributes.intelligence.to_int());
-            let bonus = caster_int * int_pct / 100;
-            if bonus > 0 {
-                self.magic_hit(by, AbilityId::GLAIVES_OF_WISDOM, on, bonus);
+                .map_or(Fixed::ZERO, |s| s.attributes.intelligence);
+            let bonus = caster_int.mul_ratio(int_pct, 100);
+            if bonus > Fixed::ZERO {
+                self.hits.push_back(dotaoss_sim::game::Hit::spell_damage(
+                    Some(by),
+                    dotaoss_core::Credit::Ability(AbilityId::GLAIVES_OF_WISDOM),
+                    on,
+                    bonus,
+                    DamageKind::Magical,
+                ));
             }
         }
         if bounce_left > 0 {

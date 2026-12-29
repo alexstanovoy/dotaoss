@@ -138,7 +138,6 @@ fn depth_shroud_lays_its_own_modifier_key_on_heroes_inside() {
 /// Live build 7029: Saltwater Shiv puts `modifier_slark_saltwater_shiv_effect` on BOTH Slark and
 /// the victim; dotaoss lays an invented `modifier_slark_saltwater_shiv_buff` on Slark.
 #[test]
-#[ignore = "pv3 RED: Saltwater Shiv self buff uses invented modifier_slark_saltwater_shiv_buff (live Dota 7029: modifier_slark_saltwater_shiv_effect; dotaoss: modifier_slark_saltwater_shiv_buff)"]
 fn saltwater_shiv_buff_on_slark_uses_live_effect_key() {
     use dotaoss_proto::AbilityId as Ab;
 
@@ -205,7 +204,6 @@ fn permanent_essence_shift_debuff_uses_its_own_key_on_victim() {
 /// Live build 7029: Slark's stat-bearing effects (Saltwater Shiv debuff, Essence Shift buff,
 /// and Barracuda passive regen) have tooltip numbers that require concrete `effect_stat` rows.
 #[test]
-#[ignore = "pv3 RED: Slark stat-bearing effects lack effect_stat tooltip rows (live Dota 7029 has concrete stat values for Saltwater Shiv slow, Essence Shift +3 AGI/stack, and Barracuda regen/MS; dotaoss None)"]
 fn slark_stat_effects_have_stat_rows_for_their_tooltips() {
     use dotaoss_core::{Laying, effect_stat};
 

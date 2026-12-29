@@ -31,7 +31,7 @@ pub const ABILITIES: &[AbilityDef] = &[
 ];
 pub const EFFECTS: &[EffectDef] = &[
     dispellable_debuff(EffectId::ARCANE_CURSE.0, "modifier_silencer_curse_of_the_silent", crate::EffectPolicy {
-    stack: crate::StackPolicy::Replace,
+    stack: crate::StackPolicy::Multiple,
     count: crate::Count::None,
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,

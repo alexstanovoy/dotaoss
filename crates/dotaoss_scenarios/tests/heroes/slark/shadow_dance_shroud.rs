@@ -244,7 +244,6 @@ fn slark_barracuda_is_disabled_by_break() {
 /// Live Dota 7029: Depth Shroud conceals and grants +40% Barracuda MS to allied lane creeps as
 /// well as allied heroes standing inside the cloud (325 -> 455 MS).
 #[test]
-#[ignore = "pv3 RED: Depth Shroud with Shadow Dance learned leaves StatusFlags::INVISIBLE false on shrouded units due to State::CONCEALED (live Dota 7029 allied creep status.invisible: true; dotaoss: false)"]
 fn depth_shroud_conceals_and_buffs_allied_lane_creeps() {
     use dotaoss_proto::Team;
 
@@ -329,7 +328,6 @@ fn neutral_creep_damage_disables_barracuda_during_active_shadow_dance() {
 /// enemy holding Gem of True Sight), whereas dotaoss tags `modifier_slark_shadow_dance` with
 /// `State::CONCEALED` so `invisible` stays `false`.
 #[test]
-#[ignore = "pv3 RED: active Shadow Dance leaves StatusFlags::INVISIBLE false on Slark due to State::CONCEALED (live Dota 7029 status.invisible: true; dotaoss: false)"]
 fn shadow_dance_sets_invisible_status_on_slark() {
     let (mut s, [slark, _sven]) = TestServer::arena([
         Seat::rad(HeroId::SLARK)

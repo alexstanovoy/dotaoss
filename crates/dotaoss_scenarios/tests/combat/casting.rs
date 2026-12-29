@@ -548,7 +548,7 @@ fn crystal_clone_finishes_its_hop_even_when_stunned_in_flight() {
 }
 
 #[test]
-fn stun_and_meat_hook_interrupt_pounce() {
+fn meat_hook_interrupts_pounce_while_stun_does_not() {
     let (mut s, [slark, pudge]) = TestServer::arena([
         Seat::rad(HeroId::SLARK)
             .level(7)
@@ -573,8 +573,20 @@ fn stun_and_meat_hook_interrupt_pounce() {
     let pos_at_stun = s.view(slark).pos;
     s.hero(pudge).stun(slark, 1.s());
     s.advance(200.ms());
-    assert!(!s.view(slark).is_forced_moving(), "stun interrupts Pounce");
-    s.observe(slark).pos.assert_eq(pos_at_stun);
+    s.expect_status(slark, StatusFlags::STUNNED);
+    assert!(
+        s.view(slark).is_forced_moving(),
+        "stun must not cancel Pounce"
+    );
+    s.wait_forced_move_end(slark);
+    s.expect_status(slark, StatusFlags::STUNNED);
+    assert!(
+        s.view(slark).pos.x > pos_at_stun.x + Fixed::from_int(300),
+        "Slark finishes Pounce arc while stunned (stunned at {:?}, landed at {:?})",
+        pos_at_stun,
+        s.view(slark).pos,
+    );
+    s.observe(slark).pos.assert_eq(arena_east(700));
 
     // Meat Hook interrupts Slark Pounce and pulls Slark east toward Pudge.
     s.wait_for_status_end(slark, StatusFlags::STUNNED, 1.5.s());

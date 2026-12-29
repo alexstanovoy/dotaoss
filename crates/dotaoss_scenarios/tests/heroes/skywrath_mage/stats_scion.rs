@@ -241,7 +241,6 @@ fn shield_of_the_scion_mystic_flare_stack_count_probe() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Shield of the Scion barrier and INT stack are removed by Basic Dispel: live barrier=true max_mana=819, Rust barrier=false"]
 fn shield_of_the_scion_survives_basic_dispel() {
     // Live Dota 7029: both the Shield of the Scion magical barrier and its +1 INT stack are
     // undispellable by Basic Dispel (Purge(true, false, ...)).
@@ -280,7 +279,6 @@ fn shield_of_the_scion_survives_basic_dispel() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Shield of the Scion skips procs when Pipe absorbs all spell damage: live barrier=true max_mana=831, Rust barrier=false"]
 fn shield_of_the_scion_procs_when_pipe_barrier_absorbs_all_damage() {
     // Live Dota 7029: Shield of the Scion still grants its barrier and +1 INT stack even when
     // Pipe of Insight's 450 magical barrier absorbs 100% of Arcane Bolt's damage (0 HP lost).
@@ -327,7 +325,6 @@ fn shield_of_the_scion_procs_when_pipe_barrier_absorbs_all_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Shield of the Scion ignores enemy hero illusions: live barrier=true max_mana=831, Rust barrier=false"]
 fn shield_of_the_scion_procs_on_enemy_hero_illusions() {
     // Live Dota 7029: hitting an enemy Manta illusion with Arcane Bolt grants Skywrath Mage both
     // Shield of the Scion's barrier and its +1 INT stack.
