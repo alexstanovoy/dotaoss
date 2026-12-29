@@ -5,8 +5,12 @@ use dotaoss_core::heroes::visage::data::{
 use dotaoss_core::heroes::visage::{
     VISAGE_CLOAK_STONE_FORM_V, VISAGE_FAMILIAR_UNITS, VISAGE_SUMMON_FAMILIARS_RECALL_DURATION,
 };
-use dotaoss_core::{Dispel, Laying, ModFlags, ModifierKind, StatDelta, clamp_to_map, rules};
-use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
+use dotaoss_core::{
+    Dispel, Laying, ModFlags, ModifierKind, StatDelta, clamp_to_map, point_ahead, rules,
+};
+use dotaoss_proto::{
+    AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2,
+};
 use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::systems::hitting::DamageBasis;
 use dotaoss_sim::game::{
@@ -86,11 +90,6 @@ impl World {
     pub fn cast_soul_assumption(&mut self, cast: CastCx) -> CastResult {
         let (caster, level) = (cast.caster, cast.level);
         let uc = self.unit_aimed(cast)?;
-        if self.is_reflecting_cast()
-            && !self.resolve_unit_spell_target(caster, uc.target, AbilityId::SOUL_ASSUMPTION, true)
-        {
-            return WENT_OFF;
-        }
         // A bolt sent back is as strong as the one it answers, whose souls stay its caster's.
         let charges = if self.running_reflected_cast() && self.planar_redirect.is_none() {
             self.soul_assumption_charges(uc.target, level)
@@ -123,7 +122,7 @@ impl World {
                 0,
                 0,
                 true, // Immunity admission only. The resolved hit uses the spell’s resistance rule.
-                false,
+                victim == uc.target,
             );
         }
         WENT_OFF
@@ -140,8 +139,10 @@ impl World {
         if count <= 1 {
             return targets;
         }
-        let range =
-            self.ability_cast_range(caster, AbilityId::SOUL_ASSUMPTION, (level + 1) as u8, false);
+        let range = self.reach_of(
+            caster,
+            self.ability_cast_range(caster, AbilityId::SOUL_ASSUMPTION, (level + 1) as u8, false),
+        );
         let mut rng = self
             .rng
             .for_unit(Purpose::SoulAssumption, wire_id(caster), self.tick as u8);
@@ -342,13 +343,26 @@ impl World {
         let count = self
             .lv_int(caster, &VISAGE_SUMMON_FAMILIARS_V.familiar_count, level)
             .clamp(1, MAX_FAMILIARS_PER_OWNER as i32) as usize;
-        let offsets = [(-80, 0), (80, 0), (0, -80)];
-        for (x, y) in offsets.into_iter().take(count) {
-            self.spawn_visage_familiar(
-                caster,
-                clamp_to_map(from + Vec2::from_ints(x, y)),
-                level.min(2),
-            );
+        let facing = self.facing_of(caster);
+        let ahead = point_ahead(
+            from,
+            facing,
+            rules::units(dotaoss_data::measured::VISAGE_FAMILIAR_SPAWN_FORWARD),
+        );
+        let left = Angle {
+            brads: facing.brads.wrapping_add(16_384),
+        };
+        let right = Angle {
+            brads: facing.brads.wrapping_sub(16_384),
+        };
+        let side = rules::units(dotaoss_data::measured::VISAGE_FAMILIAR_SPAWN_SIDE);
+        let spots = [
+            point_ahead(ahead, left, side),
+            point_ahead(ahead, right, side),
+            ahead,
+        ];
+        for spot in spots.into_iter().take(count) {
+            self.spawn_visage_familiar(caster, clamp_to_map(spot), level.min(2));
         }
         true
     }
@@ -673,7 +687,12 @@ impl World {
             .into_iter()
             .flat_map(|mods| mods.active())
             .find(|held| held.kind.effect_id() == EffectId::GRAVEKEEPERS_CLOAK)
-            .map_or(0, |held| self.modifiers.delta(held).incoming_damage_bp);
+            .map_or(0, |held| {
+                self.modifiers
+                    .delta(held)
+                    .incoming_damage_bp
+                    .saturating_mul(held.kind.stacks().unwrap_or(1) as i32)
+            });
         if taken_bp <= 0 {
             return felt.health();
         }
@@ -810,9 +829,10 @@ impl World {
             .count() as i32;
         // Break stops the cloak's layers from mending, and leaves those it has.
         let layers = (max_layers - lost).max(0);
+        let per_layer = self.cloak_layers_stat(EffectId::GRAVEKEEPERS_CLOAK, owner, lvl, 1);
         let protection = self.cloak_layers_stat(EffectId::GRAVEKEEPERS_CLOAK, owner, lvl, layers);
         let aura = self.cloak_layers_stat(EffectId::GRAVEKEEPERS_CLOAK_AURA, owner, lvl, layers);
-        self.sync_cloak_protection(owner, layers, protection);
+        self.sync_cloak_protection(owner, layers, max_layers, per_layer, protection);
         self.sync_familiar_cloak_aura(owner, rad, aura);
     }
 
@@ -829,7 +849,14 @@ impl World {
         Self::effect_stat(effect, &laying).delta
     }
 
-    fn sync_cloak_protection(&mut self, owner: Entity, layers: i32, protection: StatDelta) {
+    fn sync_cloak_protection(
+        &mut self,
+        owner: Entity,
+        layers: i32,
+        max_layers: i32,
+        per_layer: StatDelta,
+        protection: StatDelta,
+    ) {
         let total_dr = -protection.incoming_damage_pct();
         let cur_cached = self.modifiers.get(owner).and_then(|m| {
             m.active().find_map(|h| {
@@ -842,10 +869,12 @@ impl World {
             self.put_stat_modifier(
                 owner,
                 Modifier::from_delta(
-                    ModifierKind::stat_mod(
+                    ModifierKind::stacks_mod(
                         EffectId::GRAVEKEEPERS_CLOAK,
-                        protection,
-                        ModFlags::NONE,
+                        Dispel::No,
+                        layers as u16,
+                        max_layers.max(1) as u16,
+                        per_layer,
                     ),
                     Some(owner),
                     Some(Inflictor::Ability(AbilityId::GRAVEKEEPERS_CLOAK)),

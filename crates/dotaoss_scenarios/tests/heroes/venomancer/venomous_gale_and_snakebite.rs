@@ -281,7 +281,6 @@ fn venomancer_snakebite_all_ranks_dot_attack_trigger_linkens_lotus_dispel_and_l2
 }
 
 #[test]
-#[ignore = "pv3 RED: Aghanim's Shard Venomous Gale spawns 2 Level-1 Plague Wards even when Plague Ward is unlearned at level 0 (live: attack_dmg=0, ward_sting=false; dotaoss: 14, true)"]
 fn venomancer_shard_gale_with_plague_ward_level_zero_spawns_no_wards() {
     // Live Dota 7029: Aghanim's Shard Venomous Gale spawns 2 Plague Wards on hero hit ONLY when
     // `venomancer_plague_ward` is learned (level >= 1). At level 0 it spawns 0 wards.
@@ -367,7 +366,6 @@ fn venomancer_shard_gale_hitting_bkb_hero_still_spawns_plague_wards() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Lotus Orb reflecting Snakebite triggers reflection twice, dealing double initial impact damage (live: 89; dotaoss: 178)"]
 fn venomancer_lotus_reflected_snakebite_deals_single_impact_damage() {
     // Live Dota 7029: casting Rank 4 Snakebite onto a Lotus Orb hero reflects Snakebite ONCE,
     // dealing a single Rank 4 impact (~89 Magical) to Venomancer, NOT double (~178).
@@ -406,7 +404,6 @@ fn venomancer_lotus_reflected_snakebite_deals_single_impact_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Lotus-reflected Rank 4 Snakebite attack trigger reads reflector's Snakebite rank 0 and deals Rank 1 damage (live: 103; dotaoss: 42)"]
 fn venomancer_lotus_reflected_rank_four_snakebite_attack_trigger_uses_rank_four_damage() {
     // Live Dota 7029: when Lotus Orb reflects Venomancer's Rank 4 Snakebite (130 raw base damage)
     // back onto Venomancer, attacking while afflicted triggers Rank 4 damage (~89 + 1 beat ~103),

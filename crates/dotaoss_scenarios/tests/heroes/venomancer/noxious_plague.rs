@@ -345,10 +345,8 @@ fn venomancer_noxious_plague_kaya_drop_before_scepter_spread_is_dynamic() {
 }
 
 /// Live Dota 7.42a (`build 7029`): Noxious Plague's initial impact is non-lethal (leaves 1 HP),
-/// and its t=0 DoT beat is LETHAL and kills the 1-HP hero on the same tick. `dotaoss` sets
-/// `lethal: false` on the DoT in `venomancer.rs:354`, leaving Axe alive at 1 HP.
+/// and its t=0 DoT beat is lethal and kills the 1-HP hero on the same tick.
 #[test]
-#[ignore = "pv3 RED: Venomancer Noxious Plague DoT is built with lethal: false in venomancer.rs:354 (live Dota 7029 t=0 DoT kills 1%-HP Axe alive=false; dotaoss alive=true)"]
 fn venomancer_noxious_plague_t0_dot_kills_low_hp_hero() {
     let (mut s, [veno, axe]) = TestServer::arena([
         Seat::rad(HeroId::VENOMANCER)

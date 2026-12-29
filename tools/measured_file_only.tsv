@@ -38,7 +38,6 @@ crates/dotaoss_data/src/measured.rs	HERO_BASE_MANA_REGEN	crates/dotaoss_scenario
 crates/dotaoss_data/src/measured.rs	ILLUMINATE_HEAD_START	crates/dotaoss_scenarios/tests/heroes/keeper_of_the_light/illuminate_blinding.rs
 crates/dotaoss_data/src/measured.rs	MELEE_CREEP_BASE_HP_REGEN	crates/dotaoss_scenarios/tests/lanes/creeps_and_waves.rs
 crates/dotaoss_data/src/measured.rs	NATURAL_ORDER_LINGER	crates/dotaoss_scenarios/tests/heroes/elder_titan/natural_order.rs
-crates/dotaoss_data/src/measured.rs	PLAGUE_WARD_LEGACY_HP_REGEN_PER_TICK	crates/dotaoss_scenarios/tests/heroes/venomancer/legacy_non_vscript.rs
 crates/dotaoss_data/src/measured.rs	PUDDLE_LINGER	crates/dotaoss_scenarios/tests/heroes/slardar/dotaoss_only.rs
 crates/dotaoss_data/src/measured.rs	RANGED_CREEP_BASE_HP_REGEN	crates/dotaoss_scenarios/tests/lanes/creeps_and_waves.rs
 crates/dotaoss_data/src/measured.rs	RAX_MELEE_BASE_HP_REGEN	crates/dotaoss_scenarios/tests/lanes/structures_and_fountain.rs

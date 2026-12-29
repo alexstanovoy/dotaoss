@@ -11,7 +11,6 @@ use dotaoss_testkit::{
 };
 
 #[test]
-#[ignore = "pv3 RED: a Plague Ward mends 30 times too fast (live act 390 -> 392 health in 10 s, 0.25 a second; dotaoss 7.5 a second, whole again after 8 s)"]
 fn a_plague_ward_mends_a_quarter_of_a_point_a_second() {
     let (mut s, [veno, _]) = TestServer::arena([
         Seat::rad(HeroId::VENOMANCER)

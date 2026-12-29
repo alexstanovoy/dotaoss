@@ -201,6 +201,7 @@ STACKS_KEYS: frozenset[str] = frozenset(
         "modifier_ursa_fury_swipes_damage_increase",
         "modifier_ursa_overpower",
         "modifier_visage_armor_reduction",
+        "modifier_visage_gravekeepers_cloak",
         "modifier_weaver_swarm_debuff",
     }
 )

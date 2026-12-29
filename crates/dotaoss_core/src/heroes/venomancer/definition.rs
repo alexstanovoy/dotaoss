@@ -12,7 +12,6 @@ pub const VENOMANCER: UnitDef = unit_from_hero_data(
 pub const PLAGUE_WARD_UNIT: UnitDef = crate::unit_data::VENOMANCER_PLAGUE_WARD_DEF
     .with_facing_class(Some(crate::UnitFacingClass::PlagueWard))
     .with_kind(UnitKind::Ward)
-    .with_hp_regen_per_tick(dotaoss_data::measured::PLAGUE_WARD_LEGACY_HP_REGEN_PER_TICK)
     .with_damage(
         data::VENOMANCER_PLAGUE_WARD_V.ward_base_damage.first().int(),
         data::VENOMANCER_PLAGUE_WARD_V.ward_damage_spread.first().int(),

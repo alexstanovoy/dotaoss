@@ -43,7 +43,7 @@ fn poison_sting_at(laying: &Laying<'_>, potency: i64) -> EffectStat {
     let share = |value: i32| (i64::from(value) * potency / 100).clamp(0, 100) as i16;
     EffectStat::of(StatDelta {
         move_speed_bp: percent_to_bp(-share(laying.int(&POISON_STING.movement_speed))),
-        heal_amp_pct: -share(laying.int(&POISON_STING.hp_regen_reduction)),
+        hp_regen_amp_pct: -share(laying.int(&POISON_STING.hp_regen_reduction)),
         ..StatDelta::ZERO
     })
 }

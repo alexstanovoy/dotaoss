@@ -5,7 +5,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]
-#[ignore = "pv3 RED: Gravekeeper's Cloak tells no count of its layers: live 4, dotaoss none"]
 fn gravekeepers_cloak_counts_its_layers() {
     let (mut s, [visage]) = TestServer::arena([Seat::rad(HeroId::VISAGE)
         .level(12)

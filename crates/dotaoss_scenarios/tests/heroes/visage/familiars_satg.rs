@@ -466,7 +466,6 @@ fn familiar_ancient_flag_frostbite_and_creep_spells() {
 /// Both Familiars turn on an enemy in their reach on their own. Live 7029 lands their first hits on
 /// Lion on the same tick, 21.8 each.
 #[test]
-#[ignore = "pv3 RED: only one of the two Familiars attacks a nearby enemy on its own: the first volley deals 44 to Lion live, 22 in dotaoss"]
 fn visage_familiars_both_attack_a_nearby_enemy() {
     use dotaoss_proto::AbilityId as Ab;
     use dotaoss_proto::HeroId;
@@ -536,4 +535,48 @@ fn familiar_recall_completes_even_when_stunned_by_enemy_hero() {
             Fixed::ZERO..=Fixed::from_int(280),
         ),
     );
+}
+
+#[test]
+fn visage_familiars_stay_invisible_during_scepter_satg_and_resume_auto_attack_after() {
+    let (mut s, [vis, sven]) = TestServer::arena([
+        Seat::rad(Hero::VISAGE)
+            .level(25)
+            .scepter()
+            .learn(Ab::SUMMON_FAMILIARS, 3)
+            .disarmed()
+            .held(),
+        Seat::dire(Hero::SVEN)
+            .east(400)
+            .item(Item::HEART)
+            .disarmed()
+            .held(),
+    ])
+    .build();
+
+    s.hero(vis).cast(Ab::SUMMON_FAMILIARS).until_cast();
+    let f0 = s.summoned(vis, Ab::SUMMON_FAMILIARS, "npc_dota_visage_familiar3", 0);
+    let f1 = s.summoned(vis, Ab::SUMMON_FAMILIARS, "npc_dota_visage_familiar3", 1);
+
+    // Cast Scepter Silent as the Grave immediately: Familiars must stay invisible and not
+    // auto-attack Sven while hidden.
+    let m_invis = s.checkpoint();
+    s.hero(vis).cast(Ab::SILENT_AS_THE_GRAVE).until_cast();
+    s.advance(3.0.s());
+    s.observe(f0).invisible.assert_true();
+    s.observe(f1).invisible.assert_true();
+    s.observe_damage_since(m_invis, sven).assert_eq(0);
+
+    // Let Scepter Silent as the Grave expire (30s total) and verify Familiars automatically
+    // re-acquire and attack Sven without any player order.
+    s.advance(28.0.s());
+    s.observe(f0).invisible.assert_false();
+    s.observe(f1).invisible.assert_false();
+    let m_after = s.checkpoint();
+    s.advance(2.5.s());
+    s.observe_damage_since(m_after, sven)
+        .assert_in(Interval::data(
+            "Familiars resume auto-attacking after Scepter SatG ends",
+            100..=3000,
+        ));
 }

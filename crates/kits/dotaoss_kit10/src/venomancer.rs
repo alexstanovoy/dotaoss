@@ -90,8 +90,7 @@ impl World {
         let (caster, level) = (cast.caster, cast.level);
         let uc = self.unit_aimed(cast)?;
         let on = uc.target;
-        let reflecting = self.is_reflecting_cast();
-        if !self.resolve_unit_spell_target(caster, on, Ab::SNAKEBITE, reflecting) {
+        if !self.resolve_unit_spell_target(caster, on, Ab::SNAKEBITE, true) {
             return WENT_OFF;
         }
         let base_dmg = self.lv_int(caster, &SNAKEBITE_V.base_damage, level);
@@ -107,22 +106,25 @@ impl World {
             .max(0) as i32;
         let undispellable = self.lv_int(caster, &SNAKEBITE_V.undispellable, level) > 0;
         if self.alive(on) {
-            self.lay_stat_mod(
+            self.put_stat_modifier(
                 on,
-                Mk::periodic(
-                    Ef::VENOMANCER_SNAKEBITE,
-                    period_of(interval),
-                    beat_dmg,
-                    Dk::Magical,
-                    false,
-                    true,
-                    self.tick,
-                    dotaoss_core::PeriodicStats::ZERO,
-                    ModFlags::UNDISPELLABLE.when(undispellable),
-                ),
-                caster,
-                Ab::SNAKEBITE,
-                dur,
+                Modifier::from_delta(
+                    Mk::periodic(
+                        Ef::VENOMANCER_SNAKEBITE,
+                        period_of(interval),
+                        beat_dmg,
+                        Dk::Magical,
+                        false,
+                        true,
+                        self.tick,
+                        dotaoss_core::PeriodicStats::ZERO,
+                        ModFlags::UNDISPELLABLE.when(undispellable),
+                    ),
+                    Some(caster),
+                    Some(Inflictor::Ability(Ab::SNAKEBITE)),
+                    Some(dur),
+                )
+                .with_cached_radius(Some(base_dmg)),
             );
         }
         WENT_OFF
@@ -212,17 +214,21 @@ impl World {
     /// L10 HP regen reduction. Break on Venomancer stops it, his wards' too.
     pub fn on_attack_landed_venomancer(&mut self, by: Entity, on: Entity) {
         if self.alive(by) && !self.is_spell_blocked(by, false) {
-            let snakebite_caster = self.modifiers.get(by).and_then(|mods| {
+            let snakebite = self.modifiers.get(by).and_then(|mods| {
                 mods.active().find_map(|held| {
-                    (held.kind.effect_id() == Ef::VENOMANCER_SNAKEBITE)
-                        .then_some(held.source)
-                        .flatten()
+                    (held.kind.effect_id() == Ef::VENOMANCER_SNAKEBITE).then(|| {
+                        let caster = held.source?;
+                        Some((caster, self.modifiers.cached_radius(held)))
+                    })?
                 })
             });
-            if let Some(caster) = snakebite_caster {
-                let level =
-                    usize::from(self.carried_level(caster, Ab::SNAKEBITE).saturating_sub(1)).min(3);
-                let base_dmg = self.lv_int(caster, &SNAKEBITE_V.base_damage, level);
+            if let Some((caster, cached_dmg)) = snakebite {
+                let base_dmg = cached_dmg.unwrap_or_else(|| {
+                    let level =
+                        usize::from(self.carried_level(caster, Ab::SNAKEBITE).saturating_sub(1))
+                            .min(3);
+                    self.lv_int(caster, &SNAKEBITE_V.base_damage, level)
+                });
                 if base_dmg > 0 {
                     self.magic_hit(caster, Ab::SNAKEBITE, by, base_dmg);
                 }
@@ -265,23 +271,23 @@ impl World {
         } else {
             Ef::VENOMANCER_POISON_STING
         };
-        self.lay_stat_mod(
-            on,
-            Mk::periodic(
-                effect,
-                Period::SECOND,
-                dps,
-                Dk::Magical,
-                false,
-                !from_ward,
-                self.tick,
-                dotaoss_core::PeriodicStats::of(self.laid_stat(effect, owner, 0).delta),
-                ModFlags::NONE,
-            ),
-            owner,
-            Ab::POISON_STING,
-            dur,
+        let full_delta = self.laid_stat(effect, owner, 0).delta;
+        let mut sting = Mk::periodic(
+            effect,
+            Period::SECOND,
+            dps,
+            Dk::Magical,
+            false,
+            !from_ward,
+            self.tick,
+            dotaoss_core::PeriodicStats {
+                move_speed_bp: full_delta.move_speed_bp,
+                ..dotaoss_core::PeriodicStats::ZERO
+            },
+            ModFlags::NONE,
         );
+        sting.delta = full_delta;
+        self.lay_stat_mod(on, sting, owner, Ab::POISON_STING, dur);
     }
 
     /// R — Noxious Plague: launches a homing projectile that deals impact damage and infects
@@ -348,7 +354,7 @@ impl World {
                 self.lv_int(caster, &data.damage_per_second, lvl),
                 Dk::Magical,
                 false,
-                false,
+                true,
                 self.tick,
                 dotaoss_core::PeriodicStats::of(
                     self.laid_stat(Ef::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY, caster, lvl)
@@ -505,11 +511,8 @@ impl World {
                 if wave.create_wards > 0
                     && self.is_hero(other)
                     && self.entities.contains(wave.owner)
+                    && let Some(ward_lvl) = self.learned_rank(wave.owner, Ab::PLAGUE_WARD)
                 {
-                    let ward_lvl = dotaoss_core::Rank::learned(
-                        self.carried_level(wave.owner, Ab::PLAGUE_WARD),
-                    )
-                    .map_or(0, dotaoss_core::Rank::index);
                     let ward_dur = self
                         .lv_ticks(wave.owner, &PLAGUE_WARD_V.duration, ward_lvl)
                         .max(1);

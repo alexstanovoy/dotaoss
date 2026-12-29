@@ -26,7 +26,7 @@ pub const SOUL_ASSUMPTION: AbilityDef = ability_from_data(
         AbilityId::SOUL_ASSUMPTION,
         &data::VISAGE_SOUL_ASSUMPTION,
     )
-    .with_block(BlockTiming::Cast);
+    .with_block(BlockTiming::Impact);
 pub const GRAVEKEEPERS_CLOAK: AbilityDef = ability_from_data(
     AbilityId::GRAVEKEEPERS_CLOAK,
     &data::VISAGE_GRAVEKEEPERS_CLOAK,
@@ -106,7 +106,7 @@ const EFFECTS: &[EffectDef] = &[
 }).with_stat(stats::grave_chill_debuff),
     buff(EffectId::GRAVEKEEPERS_CLOAK.0, "modifier_visage_gravekeepers_cloak", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
-    count: crate::Count::None,
+    count: crate::Count::Stacks { most: u16::MAX },
     clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,

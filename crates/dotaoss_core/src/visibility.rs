@@ -759,7 +759,6 @@ pub fn inflictor_hides_fogged_target(inflictor: Inflictor) -> bool {
                     | AbilityId::FIRE_SHIELD
                     | AbilityId::STRONGMAN_TONIC
                     | AbilityId::CONCUSSIVE_SHOT
-                    | AbilityId::SOUL_ASSUMPTION
                     | AbilityId::POISON_TOUCH
                     | AbilityId::BERSERK_POTION
                     | AbilityId::LIQUID_COURAGE

@@ -389,7 +389,6 @@ fn is_always_hidden_fogged_target(inflictor: Inflictor) -> bool {
                     | AbilityId::FIRE_SHIELD
                     | AbilityId::STRONGMAN_TONIC
                     | AbilityId::CONCUSSIVE_SHOT
-                    | AbilityId::SOUL_ASSUMPTION
                     | AbilityId::POISON_TOUCH
                     | AbilityId::BERSERK_POTION
                     | AbilityId::LIQUID_COURAGE
@@ -435,6 +434,7 @@ fn is_secondary_hidden_fogged_target(inflictor: Inflictor) -> bool {
                 | AbilityId::STIFLING_DAGGER
                 | AbilityId::IGNITE
                 | AbilityId::SPIRIT_LANCE
+                | AbilityId::SOUL_ASSUMPTION
         )
     )
 }
@@ -2168,7 +2168,6 @@ mod tests {
             Inflictor::Ability(AbilityId::FIRE_SHIELD),
             Inflictor::Ability(AbilityId::STRONGMAN_TONIC),
             Inflictor::Ability(AbilityId::CONCUSSIVE_SHOT),
-            Inflictor::Ability(AbilityId::SOUL_ASSUMPTION),
             Inflictor::Ability(AbilityId::POISON_TOUCH),
             Inflictor::Ability(AbilityId::BERSERK_POTION),
             Inflictor::Ability(AbilityId::LIQUID_COURAGE),
@@ -2206,6 +2205,7 @@ mod tests {
             AbilityId::STIFLING_DAGGER,
             AbilityId::IGNITE,
             AbilityId::SPIRIT_LANCE,
+            AbilityId::SOUL_ASSUMPTION,
         ];
         for ab in secondary_hidden {
             let bounced = make_spell(Inflictor::Ability(ab), 10, 11, true);

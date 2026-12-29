@@ -7,7 +7,7 @@
 
 use dotaoss_proto::Fixed;
 
-use crate::{Dec, Ms, PerSecond, PerTick, fixed, turn_rate_brads};
+use crate::{Dec, Ms, PerSecond, fixed, turn_rate_brads};
 
 /// Declares a binary-only or live-measured constant with a mandatory scenario provenance path.
 ///
@@ -46,14 +46,6 @@ measured! {
     /// How long Sniper's Shrapnel slow lingers after leaving the area (0.05 s).
     pub SHRAPNEL_SLOW_LINGER: Ms = Ms::secs("0.05"),
     live = "crates/dotaoss_scenarios/tests/heroes/sniper/dotaoss_only.rs",
-}
-
-measured! {
-    /// Legacy per-tick HP regeneration preserved on Venomancer's Plague Ward so determinism
-    /// pins and pending parity contracts remain bit-identical until the dedicated Plague Ward
-    /// parity fix lands.
-    pub PLAGUE_WARD_LEGACY_HP_REGEN_PER_TICK: PerTick = PerTick::from_fixed(fixed(Dec::of("0.25"))),
-    live = "crates/dotaoss_scenarios/tests/heroes/venomancer/legacy_non_vscript.rs",
 }
 
 measured! {
@@ -267,11 +259,22 @@ measured! {
     pub ICE_SHAMAN_INCENDIARY_BOMB_SPEED: i32 = 1000,
     live = "crates/dotaoss_scenarios/tests/neutrals/creep_casts.rs::ice_shaman_incendiary_bomb_projectile_travels_at_1000_units_per_second",
 }
+measured! {
+    /// Measured forward distance (units) ahead of Visage's facing where Summon Familiars spawns.
+    pub VISAGE_FAMILIAR_SPAWN_FORWARD: i32 = 200,
+    live = "crates/dotaoss_scenarios/tests/heroes/visage/familiars_satg.rs::visage_familiars_both_attack_a_nearby_enemy",
+}
+
+measured! {
+    /// Measured lateral distance (units) to either side of Visage's facing for the first two Familiars.
+    pub VISAGE_FAMILIAR_SPAWN_SIDE: i32 = 60,
+    live = "crates/dotaoss_scenarios/tests/heroes/visage/familiars_satg.rs::visage_familiars_both_attack_a_nearby_enemy",
+}
+
 /// Compile-time parity check matching `turn_rate_brads(2.5) == turn_rate_brads(1.0)` (capped at 1.0).
 const _: () = {
     assert!(TURN_RATE_05_BRADS == 3495);
     assert!(TURN_RATE_09_BRADS == 4424);
     assert!(TURN_RATE_10_BRADS == 4588);
     assert!(turn_rate_brads(Dec::of("2.5")) == TURN_RATE_10_BRADS);
-    assert!(PLAGUE_WARD_LEGACY_HP_REGEN_PER_TICK.fixed().raw == Fixed::from_ratio(1, 4).raw);
 };

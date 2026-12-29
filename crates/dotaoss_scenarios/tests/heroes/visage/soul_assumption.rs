@@ -480,7 +480,6 @@ fn soul_assumption_lotus_reflection_inherits_charges() {
 /// The bolt flies and Linken's Sphere meets it as it lands: live 7029 blocks it 0.5 s after a cast
 /// from 550 units.
 #[test]
-#[ignore = "pv3 RED: Linken's Sphere blocks Soul Assumption at the cast, not as it lands: 0.3 s after a cast from 550 units live has it still ready, dotaoss 13.7 s from it"]
 fn linkens_sphere_blocks_soul_assumption_as_it_lands() {
     let (mut s, [vis, sven]) = TestServer::arena([
         vis_hero().level(18).learn(Ab::SOUL_ASSUMPTION, 4),
@@ -508,7 +507,6 @@ fn linkens_sphere_blocks_soul_assumption_as_it_lands() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Soul Assumption L15L secondary target search omits Aether Lens cast-range bonus (live 7029 hits 1120u enemy for 15 dmg, dotaoss deals 0)"]
 fn soul_assumption_l15l_secondary_bolts_extend_with_aether_lens() {
     // L15L Soul Assumption (+2 targets) searches for secondary targets up to effective cast range:
     // base 1000u + 200u Aether Lens = 1200u on live Dota 7029.
@@ -540,4 +538,44 @@ fn soul_assumption_l15l_secondary_bolts_extend_with_aether_lens() {
     s.observe_damage_since(m, far_e2)
         .by(Ab::SOUL_ASSUMPTION)
         .assert_eq(15);
+}
+
+#[test]
+fn soul_assumption_only_primary_bolt_is_blocked_by_linkens() {
+    let (mut s, [vis, primary, secondary]) = TestServer::arena([
+        vis_hero()
+            .level(15)
+            .learn(Ab::SOUL_ASSUMPTION, 4)
+            .talent(TalentSlot::of::<2>()), // L15L +2 targets
+        pudge_foe(500).item(Item::HEART).item(Item::LINKENS_SPHERE),
+        pudge_foe(700).item(Item::HEART).item(Item::LINKENS_SPHERE),
+    ])
+    .build();
+
+    let m = s.checkpoint();
+    s.hero(vis)
+        .cast_on(Ab::SOUL_ASSUMPTION, primary)
+        .until_cast();
+    s.advance(1.5.s());
+
+    // Primary bolt IS blocked by Linken's Sphere (0 damage, Linken's on cooldown).
+    s.observe_damage_since(m, primary)
+        .by(Ab::SOUL_ASSUMPTION)
+        .assert_eq(0);
+    s.observe(primary)
+        .item(Item::LINKENS_SPHERE)
+        .cooldown
+        .assert_in(Interval::data(
+            "Primary Linken's Sphere consumed by Soul Assumption",
+            5.s()..=15.s(),
+        ));
+
+    // Secondary L15L bolt is NOT blocked by Linken's Sphere (deals damage, Linken's untouched).
+    s.observe_damage_since(m, secondary)
+        .by(Ab::SOUL_ASSUMPTION)
+        .assert_eq(15);
+    s.observe(secondary)
+        .item(Item::LINKENS_SPHERE)
+        .cooldown
+        .assert_eq(0.s());
 }

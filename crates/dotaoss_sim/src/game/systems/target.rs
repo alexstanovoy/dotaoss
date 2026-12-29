@@ -245,6 +245,17 @@ impl World {
         self.acquire_demoting(seeker, range, order, None, candidates)
     }
 
+    /// Whether `seeker` is hidden (invisible or concealed) and skips automatic target acquisition.
+    /// Applies only while `Idle`, `Hold`, or without an order; explicit `Attack`, `AttackMove`,
+    /// `Patrol`, and taunts bypass this check.
+    pub fn hides_from_auto_acquire(&self, seeker: Entity) -> bool {
+        self.stats.get(seeker).is_some_and(|stats| stats.hides)
+            && matches!(
+                self.orders.get(seeker).map(|orders| orders.current),
+                None | Some(UnitOrder::Idle | UnitOrder::Hold)
+            )
+    }
+
     /// The same, with one candidate put last however close it stands.
     pub fn acquire_demoting(
         &self,
@@ -254,6 +265,9 @@ impl World {
         demoted: Option<Entity>,
         candidates: &Candidates,
     ) -> Option<Entity> {
+        if self.hides_from_auto_acquire(seeker) {
+            return None;
+        }
         if order == PriorityOrder::Tower {
             return self.best_valid_in_range_demoting(seeker, range, demoted, candidates);
         }

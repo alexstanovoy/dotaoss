@@ -128,6 +128,9 @@ impl World {
         demoted: Option<Entity>,
         candidates: &Candidates,
     ) -> Option<Entity> {
+        if self.hides_from_auto_acquire(seeker) {
+            return None;
+        }
         let order = self.priority_of(seeker);
         if order == PriorityOrder::SiegeFirst {
             return self.acquire_demoting(seeker, reach, order, demoted, candidates);
@@ -193,6 +196,9 @@ impl World {
     /// Creeps*: "a creep will chase its current attack target indefinitely"); a
     /// building cannot walk after it, so it is not kept at all.
     pub fn select_target(&self, seeker: Entity, candidates: &Candidates) -> Option<Entity> {
+        if self.hides_from_auto_acquire(seeker) {
+            return None;
+        }
         let stats = self.stats.get(seeker);
         let acquisition = stats.map_or(Fixed::ZERO, |stats| stats.acquisition);
         let reach = stats.map_or(Fixed::ZERO, |stats| stats.attack_range);
@@ -399,6 +405,9 @@ impl World {
         demoted: Option<Entity>,
         candidates: &Candidates,
     ) -> Option<Entity> {
+        if self.hides_from_auto_acquire(entity) {
+            return None;
+        }
         if self
             .neutral_ai
             .get(entity)

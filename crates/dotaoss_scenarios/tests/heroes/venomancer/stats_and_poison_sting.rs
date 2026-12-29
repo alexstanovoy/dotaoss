@@ -259,7 +259,6 @@ fn venomancer_manta_illusion_applies_poison_sting() {
 }
 
 #[test]
-#[ignore = "pv3 RED: L10L Poison Sting puts hp_regen_reduction into heal_amp_pct, reducing Omniknight Purification heal (live: hp_delta=302; dotaoss: 256)"]
 fn venomancer_l10l_poison_sting_reduces_hp_regen_without_reducing_purification_heal() {
     // Live Dota 7029: L10L `special_bonus_unique_venomancer_poisonsting_regen_reduction` (-15%)
     // reduces enemy HP regeneration by 15% (4.5 -> 3.825 on bare Axe) without reducing direct heals
