@@ -340,7 +340,6 @@ fn damage_type_none_hp_removal_maps_to_pure_damage_kind() {
 }
 
 #[test]
-#[ignore = "pv3 RED: OrderDecoder::retain_pause_legal drops SeatOrder::Buyback and SeatOrder::EjectFromStash during pauses"]
 fn pause_retains_buyback_and_stash_eject_seat_orders() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_LINA);
     // Place an item in Radiant hero's stash slot 9 (`StashSlot::of::<9>()`).
@@ -390,7 +389,6 @@ fn pause_retains_buyback_and_stash_eject_seat_orders() {
 }
 
 #[test]
-#[ignore = "pv3 RED: resolve_cast_or_use checks base ability_def instead of effective_targeting, erasing Riki Scepter ally target"]
 fn riki_scepter_tricks_of_the_trade_ally_cast_preserves_target_unit() {
     let mut demo = SyntheticDemo::new(HERO_RIKI, HERO_LINA);
     demo.give_rad_ability(50, "riki_tricks_of_the_trade", 4);
@@ -431,7 +429,6 @@ fn riki_scepter_tricks_of_the_trade_ally_cast_preserves_target_unit() {
 }
 
 #[test]
-#[ignore = "pv3 RED: is_opposing_actor omits Order::Take, emitting orders commanding an opposing unit on PICKUP_RUNE"]
 fn opposing_actor_pickup_rune_order_is_filtered_out() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_LINA);
     demo.runes.push((40, (-6400.0, -6400.0), 5)); // Bounty rune near heroes
@@ -464,7 +461,6 @@ fn opposing_actor_pickup_rune_order_is_filtered_out() {
 }
 
 #[test]
-#[ignore = "pv3 RED: TRAIN_ABILITY while a clone is selected checks native hero_def instead of drafted abilities in Ability Draft"]
 fn ability_draft_clone_train_ability_learns_drafted_spell() {
     let mut demo = SyntheticDemo::new(HERO_AXE, HERO_LINA);
     demo.game_mode = 18; // Ability Draft
@@ -507,7 +503,6 @@ fn ability_draft_clone_train_ability_learns_drafted_spell() {
 }
 
 #[test]
-#[ignore = "pv3 RED: CONSUME_ITEM emits Target::None for Moon Shard even though ITEM_MOON_SHARD requires Aim::Unit"]
 fn consume_moon_shard_emits_unit_targeted_self_use() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_LINA);
     demo.give_rad_item(60, 0, "item_moon_shard");
@@ -539,7 +534,6 @@ fn consume_moon_shard_emits_unit_targeted_self_use() {
 }
 
 #[test]
-#[ignore = "pv3 RED: INTERACT omits target_entity_pos fallback for non-unit entities like shops"]
 fn interact_order_on_non_unit_shop_falls_back_to_entity_pos() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_LINA);
     demo.shops.push((45, (-5000.0, -5200.0)));

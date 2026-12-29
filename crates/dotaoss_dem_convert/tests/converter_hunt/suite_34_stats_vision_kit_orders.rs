@@ -565,7 +565,6 @@ fn naga_siren_ensnare_on_reflects_reel_in_ad_alt_cast_toggle() {
 // ============================================================================
 
 #[test]
-#[ignore = "pv3 RED: orders::resolve_cast_or_use checks static ability_def instead of effective_targeting, leaving CAST_TARGET on Scepter Shadow Strike as illegal Target::Unit instead of Target::Pos"]
 fn scepter_shadow_strike_unit_click_projects_to_target_position() {
     let mut demo = SyntheticDemo::new(HERO_QUEEN_OF_PAIN, HERO_LINA);
     demo.rad_hero.pos = (0.0, 0.0);

@@ -69,7 +69,7 @@ use crate::kit::{
 };
 use crate::map_data::{DotaMapData, build_match_info};
 use crate::modifiers::{ModifierTracker, attribute_terrorblade_illusion};
-use crate::orders::{OrderContext, OrderDecoder, ProjectileAim, TickOrders};
+use crate::orders::{OrderActorFacts, OrderContext, OrderDecoder, ProjectileAim, TickOrders};
 use crate::projectiles::ProjectileTracker;
 use crate::stats::{ConvertStats, VisibilityStats};
 use crate::upgrade_choice::{OrbSample, ScepterChoiceWatch};
@@ -3064,6 +3064,124 @@ impl Converter {
             sale_mark: &sale_mark,
             secret_shop_pos: &secret_shop_pos,
             planted_tree_pos: &planted_tree_pos,
+            actor_facts: OrderActorFacts {
+                is_own_actor: &|slot, actor_idx| {
+                    let Some(seat) = seats.iter().find(|seat| seat.slot == slot) else {
+                        return false;
+                    };
+                    let Some(ent) = entities.get(actor_idx).filter(|e| e.is_active()) else {
+                        return false;
+                    };
+                    let Some(layout) = layouts.get(&ent.class_id()) else {
+                        return false;
+                    };
+                    let team = read_i32(ent, layout.team.as_ref()).and_then(team_from_dota);
+                    if team != Some(seat.team) {
+                        return false;
+                    }
+                    let pid = seat.player_id as i32;
+                    read_player_id(ent, layout.player_owner.as_ref()) == Some(pid)
+                        || read_player_id(ent, layout.hero_player_id.as_ref()) == Some(pid)
+                        || seat.hero_handle.is_some_and(|hero_h| {
+                            layout.owner_entity.as_ref().and_then(|p| ent.handle_at(p))
+                                == Some(hero_h)
+                                || layout.owner_npc.as_ref().and_then(|p| ent.handle_at(p))
+                                    == Some(hero_h)
+                        })
+                },
+                is_shop_entity: &|ent_idx| {
+                    entities
+                        .get(ent_idx)
+                        .filter(|e| e.is_active())
+                        .and_then(|ent| entities.class_of(ent))
+                        .is_some_and(|class| class.name() == "CDOTA_BaseNPC_Shop")
+                },
+                ability_slot_of_id: &|actor, id| {
+                    unit_ab_id_map
+                        .get(&(actor, id))
+                        .map(|&(ab_slot, _)| ab_slot)
+                },
+                ability_level_of_entity: &|ent_idx| {
+                    let ent = entities.get(ent_idx)?;
+                    let path = entities.path(ent.class_id(), "m_iLevel").ok()?;
+                    read_i32(ent, Some(&path)).and_then(|v| u8::try_from(v).ok())
+                },
+                ability_alt_cast_on: &|ent_idx| {
+                    let Some(ent) = entities.get(ent_idx) else {
+                        return false;
+                    };
+                    ["m_bAltCastState", "m_bAutoCastState", "m_bToggleState"]
+                        .into_iter()
+                        .any(|field| {
+                            entities
+                                .path(ent.class_id(), field)
+                                .ok()
+                                .and_then(|p| read_bool(ent, Some(&p)))
+                                .unwrap_or(false)
+                        })
+                },
+                hero_upgrades_of_actor: &|slot, actor_src| {
+                    let Some(actor_idx) = actor_src.or_else(|| hero_of_slot(slot).map(|(h, _)| h))
+                    else {
+                        return (dotaoss_proto::HeroUpgrades::default(), Talents::default());
+                    };
+                    let Some(ent) = entities.get(actor_idx).filter(|e| e.is_active()) else {
+                        return (dotaoss_proto::HeroUpgrades::default(), Talents::default());
+                    };
+                    let now_secs = self
+                        .last_now_secs
+                        .unwrap_or_else(|| crate::fields::tick_to_secs(entities.server_tick()));
+                    let flags = self.modifiers.unit_flags(
+                        ent.index(),
+                        ent.handle().raw(),
+                        now_secs,
+                        tables,
+                    );
+                    let carried_scepter = layouts.get(&ent.class_id()).is_some_and(|layout| {
+                        layout.items.iter().take(6).any(|path_opt| {
+                            let Some(item_h) = path_opt
+                                .as_ref()
+                                .and_then(|p| ent.handle_at(p))
+                                .filter(|h| h.is_valid())
+                            else {
+                                return false;
+                            };
+                            let Some(item_ent) =
+                                entities.by_handle(item_h).filter(|e| e.is_active())
+                            else {
+                                return false;
+                            };
+                            let id = ability_key_of_entity(item_ent.index())
+                                .and_then(|k| catalogue().item_by_key(k))
+                                .or_else(|| {
+                                    entities
+                                        .class_of(item_ent)
+                                        .and_then(|c| catalogue().item_by_name(c.name()))
+                                });
+                            id == Some(dotaoss_core::SCEPTER_ITEM)
+                        })
+                    });
+                    let scepter_option = self
+                        .scepter_choices
+                        .get(&slot)
+                        .map_or(0, crate::upgrade_choice::ScepterChoiceWatch::option);
+                    let upgrades = dotaoss_proto::HeroUpgrades {
+                        scepter_blessing: flags.scepter_active || carried_scepter,
+                        scepter_option,
+                        ..flags.upgrades
+                    };
+                    let talents = self
+                        .prev_talents
+                        .get(&slot)
+                        .map(|&(t, _, _)| t)
+                        .unwrap_or_default();
+                    (upgrades, talents)
+                },
+                item_in_snapshot: &|slot, actor_src, ent_idx| {
+                    actor_src.is_some_and(|u| unit_it_map.contains_key(&(u, ent_idx)))
+                        || it_map.contains_key(&(slot, ent_idx))
+                },
+            },
             map: self.map_data,
         };
         self.orders.on_message(ord, &ctx, &mut self.stats.orders);
@@ -6043,8 +6161,10 @@ fn projectile_launch_hint<'a>(
     move |source, linear, target| {
         let aim = if linear {
             ProjectileAim::Linear
+        } else if let Some(target) = target {
+            ProjectileAim::Tracking(identify(target)?)
         } else {
-            ProjectileAim::Tracking(identify(target?)?)
+            ProjectileAim::Ground
         };
         orders.recent_inflictor(identify(source)?, aim)
     }

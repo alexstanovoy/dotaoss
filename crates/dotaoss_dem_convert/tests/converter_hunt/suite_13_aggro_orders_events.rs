@@ -573,7 +573,6 @@ fn trailing_dota_highlight_after_last_snapshot_is_not_dropped() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: OrderDecoder::retain_pause_legal clears tick_swaps while paused ticks skip rebuilding item_entity_map, causing paused post-swap sells to report the stale pre-swap slot"]
 fn paused_item_swap_then_sell_uses_post_swap_slot() {
     let mut demo = SyntheticDemo::new(HERO_SVEN, HERO_AXE);
     demo.rad_hero.pos = (0.0, 0.0);
@@ -658,6 +657,100 @@ fn paused_item_swap_then_sell_uses_post_swap_slot() {
         sell_slot,
         ItemSlot::of::<1>(),
         "selling item_branches after a paused swap from slot 0 to slot 1 must emit Order::Sell {{ slot: 1 }}, not stale slot 0"
+    );
+}
+
+#[test]
+fn paused_move_then_buy_and_sell_does_not_double_apply_swap() {
+    let mut demo = SyntheticDemo::new(HERO_SVEN, HERO_AXE);
+    demo.rad_hero.pos = (0.0, 0.0);
+    demo.shops.push((50, (0.0, 0.0)));
+    let branch_h = demo.give_rad_item(30, 0, "item_branches");
+    let tango_name = demo.add_entity_name("item_tango");
+    let tango_h = Handle::new(31, 1).raw();
+
+    // Tick 1: Pause the game.
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3002,
+        ops: vec![DeltaEnt::Update(
+            1,
+            vec![(&[0, 1], Val::Bool(true)), (&[0, 3], Val::I32(3002))],
+        )],
+        msgs: Vec::new(),
+    });
+    // Tick 2 (paused): Move item_branches (ent 30) from slot 0 into empty slot 1.
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3004,
+        ops: vec![DeltaEnt::Update(
+            10,
+            vec![
+                (&[29, 0], Val::U32(0x00FF_FFFF)),
+                (&[29, 1], Val::U32(branch_h)),
+            ],
+        )],
+        msgs: vec![(
+            DOTA_UM_SPECTATOR_UNIT_ORDERS,
+            encode_order_move_item(5, 10, 30, 1),
+        )],
+    });
+    // Tick 3 (paused): Purchase item_tango (ent 31), which lands in now-empty live slot 0.
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3006,
+        ops: vec![
+            DeltaEnt::Create(31, CLS_ITEM, ItemSpec::new(31, tango_name, 0).fields()),
+            DeltaEnt::Update(10, vec![(&[29, 0], Val::U32(tango_h))]),
+        ],
+        msgs: Vec::new(),
+    });
+    // Tick 4 (still paused): Sell item_tango (ent 31) from live slot 0.
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3008,
+        ops: Vec::new(),
+        msgs: vec![(
+            DOTA_UM_SPECTATOR_UNIT_ORDERS,
+            encode_order_sell_item(5, &[10], 31),
+        )],
+    });
+    // Tick 5: Unpause so buffered pause-legal orders flush.
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3010,
+        ops: vec![DeltaEnt::Update(
+            1,
+            vec![(&[0, 1], Val::Bool(false)), (&[0, 2], Val::I32(8))],
+        )],
+        msgs: Vec::new(),
+    });
+
+    let (decoded, _, _) = convert_and_validate_full(demo.build());
+    let saw_swap = decoded.orders.iter().any(|o| {
+        matches!(
+            o.order,
+            RecordedOrder::Unit {
+                order: Order::Swap { from, to },
+                ..
+            } if from == ItemSlot::of::<0>() && to == ItemSlot::of::<1>()
+        )
+    });
+    assert!(
+        saw_swap,
+        "sanity: paused Swap(0 -> 1) must be emitted, got orders={:?}",
+        decoded.orders
+    );
+    let sell_slot = decoded
+        .orders
+        .iter()
+        .find_map(|o| match o.order {
+            RecordedOrder::Unit {
+                order: Order::Sell { slot },
+                ..
+            } => Some(slot),
+            _ => None,
+        })
+        .expect("sanity: paused Sell order for newly bought tango must be emitted");
+    assert_eq!(
+        sell_slot,
+        ItemSlot::of::<0>(),
+        "selling an item bought during pause into slot 0 must not double-apply the prior 0->1 swap"
     );
 }
 
@@ -784,7 +877,6 @@ fn planted_temp_tree_disappearance_emits_tree_felled() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: orders.rs checks ability_alt_cast(def, None) != Some(false), admitting illegal Order::ToggleAuto for Dark Seer Surge when the hero lacks Aghanim's Shard"]
 fn dark_seer_surge_alt_cast_toggle_without_shard_is_ignored() {
     let mut demo = SyntheticDemo::new(HERO_DARK_SEER, HERO_AXE);
     demo.give_rad_ability(30, "dark_seer_surge", 4);

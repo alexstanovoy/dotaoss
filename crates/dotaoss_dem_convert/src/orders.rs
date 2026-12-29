@@ -9,8 +9,8 @@ use dotaoss_bridge::{
 };
 use dotaoss_proto::limits::MAX_ORDERS_TOLD;
 use dotaoss_proto::{
-    AbilityId, AbilitySlot, Aim, EntityId, HeroId, Inflictor, ItemId, ItemSlot, Order, QueueMode,
-    RecordedOrder, SeatOrder, SlotId, SlotOrder, Target, Vec2,
+    AbilityId, AbilitySlot, Aim, EntityId, HeroId, HeroUpgrades, Inflictor, ItemId, ItemSlot,
+    Order, QueueMode, RecordedOrder, SeatOrder, SlotId, SlotOrder, Talents, Target, Vec2,
 };
 use rustc_hash::FxHashMap;
 
@@ -34,11 +34,35 @@ const PROJECTILE_CAST_AGE: u8 = 1;
 pub(crate) enum ProjectileAim {
     Linear,
     Tracking(EntityId),
+    Ground,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ProjectileCastAim {
+    LinearOnly,
+    Tracking(EntityId),
+    Ground,
+    AbilityUnit(EntityId),
+    AbilityGround,
+}
+
+impl ProjectileCastAim {
+    fn matches(self, aim: ProjectileAim) -> bool {
+        match (self, aim) {
+            (Self::LinearOnly, ProjectileAim::Linear) => true,
+            (Self::Tracking(t), ProjectileAim::Tracking(want)) => t == want,
+            (Self::Ground, ProjectileAim::Ground) => true,
+            (Self::AbilityUnit(t), ProjectileAim::Tracking(want)) => t == want,
+            (Self::AbilityUnit(_), ProjectileAim::Linear) => true,
+            (Self::AbilityGround, ProjectileAim::Linear | ProjectileAim::Ground) => true,
+            _ => false,
+        }
+    }
 }
 
 struct ProjectileCast {
     inflictor: Inflictor,
-    aim: ProjectileAim,
+    aim: ProjectileCastAim,
     age: u8,
 }
 
@@ -141,6 +165,34 @@ fn decode_unit(
         .map(|(order, _)| order)
 }
 
+/// Per-actor targeting, upgrade, and ownership lookups supplied by the converter.
+pub(crate) struct OrderActorFacts<'a> {
+    pub is_own_actor: &'a dyn Fn(SlotId, u32) -> bool,
+    pub is_shop_entity: &'a dyn Fn(u32) -> bool,
+    pub ability_slot_of_id: &'a dyn Fn(u32, AbilityId) -> Option<AbilitySlot>,
+    pub ability_level_of_entity: &'a dyn Fn(u32) -> Option<u8>,
+    pub ability_alt_cast_on: &'a dyn Fn(u32) -> bool,
+    pub hero_upgrades_of_actor: &'a dyn Fn(SlotId, Option<u32>) -> (HeroUpgrades, Talents),
+    /// Whether `item_slot_of_entity` resolved `(seat, carrier, ent_idx)` from the pre-tick
+    /// snapshot maps (needing `after_swaps`) rather than from live inventory (which already
+    /// reflects earlier swaps in the same tick or pause).
+    pub item_in_snapshot: &'a dyn Fn(SlotId, Option<u32>, u32) -> bool,
+}
+
+impl Default for OrderActorFacts<'_> {
+    fn default() -> Self {
+        Self {
+            is_own_actor: &|_, _| false,
+            is_shop_entity: &|_| false,
+            ability_slot_of_id: &|_, _| None,
+            ability_level_of_entity: &|_| None,
+            ability_alt_cast_on: &|_| false,
+            hero_upgrades_of_actor: &|_, _| (HeroUpgrades::default(), Talents::default()),
+            item_in_snapshot: &|_, _, _| true,
+        }
+    }
+}
+
 /// Lookup context supplied by the converter on the current tick for resolving order entity/slot
 /// references.
 pub(crate) struct OrderContext<'a> {
@@ -158,6 +210,7 @@ pub(crate) struct OrderContext<'a> {
     pub sale_mark: &'a SaleMarkLookup<'a>,
     pub secret_shop_pos: &'a dyn Fn(SlotId, bool) -> Vec2,
     pub planted_tree_pos: &'a dyn Fn(u32) -> Option<Vec2>,
+    pub actor_facts: OrderActorFacts<'a>,
     pub map: &'a DotaMapData,
 }
 
@@ -207,7 +260,12 @@ impl SwappedContext<'_, '_> {
         item: u32,
     ) -> Option<(ItemSlot, ItemId)> {
         let (slot, id) = (self.context.item_slot_of_entity)(seat, carrier, item)?;
-        Some((self.after_swaps(seat, carrier, slot), id))
+        let slot = if (self.context.actor_facts.item_in_snapshot)(seat, carrier, item) {
+            self.after_swaps(seat, carrier, slot)
+        } else {
+            slot
+        };
+        Some((slot, id))
     }
 
     /// Where the item that the previous tick's snapshot found in `slot` lies now.
@@ -250,18 +308,18 @@ impl OrderDecoder {
     ) -> Option<Inflictor> {
         self.recent_casts
             .get(&actor)
-            .filter(|cast| cast.aim == aim)
+            .filter(|cast| cast.aim.matches(aim))
             .map(|cast| cast.inflictor)
     }
 
     /// A live cast point supplies the hint even when the cast order was in an older packet.
     pub(crate) fn note_linear_cast(&mut self, actor: EntityId, ability: AbilityId) {
-        if linear_projectile_ability(ability) {
+        if dotaoss_core::ability_def(ability).is_some_and(|def| !def.passive) {
             self.recent_casts.insert(
                 actor,
                 ProjectileCast {
                     inflictor: Inflictor::Ability(ability),
-                    aim: ProjectileAim::Linear,
+                    aim: ProjectileCastAim::LinearOnly,
                     age: 0,
                 },
             );
@@ -279,11 +337,13 @@ impl OrderDecoder {
         self.recent_casts.clear();
     }
 
-    /// Retains only pause-legal seat management orders (shop, learning, item management) across
-    /// paused ticks while dropping movement/combat spam so `MAX_ORDERS_TOLD` never fills.
+    /// Retains only pause-legal seat management orders (shop, learning, item management, buyback,
+    /// and stash ejection) across paused ticks while dropping movement/combat spam so
+    /// `MAX_ORDERS_TOLD` never fills.
     pub(crate) fn retain_pause_legal(&mut self) {
-        // The next paused tick's snapshot already shows what these swaps did.
-        self.tick_swaps.clear();
+        // Keep `tick_swaps` across paused ticks because the converter skips rebuilding
+        // `item_entity_map` while paused, so later paused orders on swapped items still need
+        // the prior paused swap history until `drain_tick()` runs on unpause.
         self.recent_casts.clear();
         self.pending_vector.clear();
         self.tick_orders.retain(|o| {
@@ -301,7 +361,7 @@ impl OrderDecoder {
                         | Order::CraftNeutral { .. }
                         | Order::SwitchWard { .. },
                     ..
-                }
+                } | RecordedOrder::Seat(SeatOrder::Buyback | SeatOrder::EjectFromStash { .. })
             )
         });
     }
@@ -647,7 +707,15 @@ impl OrderDecoder {
             let decode = |c, aim, what, end| decode_unit(c, aim, what, queue, end, &names);
             let cast_unit = |c, aim, end, target_pos| {
                 decode(c, aim, ability_ent, end).map(|order| {
-                    project_cast_or_use(order, ability_ent, slot, actor_src, target_pos, ctx)
+                    project_cast_or_use(
+                        order,
+                        ability_ent,
+                        slot,
+                        actor_src,
+                        hero_id,
+                        target_pos,
+                        ctx,
+                    )
                 })
             };
 
@@ -659,7 +727,10 @@ impl OrderDecoder {
                 Code::TrainAbility => {
                     if ability_ent
                         .and_then(ctx.ability_key_of_entity)
-                        .is_some_and(|key| key.starts_with("special_bonus_"))
+                        .is_some_and(|key| {
+                            key.starts_with("special_bonus_")
+                                || key.starts_with("ad_special_bonus_gold_lvl")
+                        })
                     {
                         // A raw click is only a request. The talent and attribute deltas
                         // identify the requests that were accepted by the game.
@@ -685,13 +756,8 @@ impl OrderDecoder {
                         decode(code, Aimed::Unit(BridgeHandle(idx)), None, None)
                     } else {
                         // Shops and the neutral stash are entities without a unit in the match, so
-                        // walking to one is walking to where it stands.
-                        let fallback = if code == Code::MoveToTarget {
-                            pos.or(target_entity_pos)
-                        } else {
-                            pos
-                        };
-                        fallback
+                        // walking to or interacting with one is walking to where it stands.
+                        pos.or(target_entity_pos)
                             .and_then(|p| decode(Code::MoveToPosition, Aimed::At(p), None, None))
                     }
                 }
@@ -792,22 +858,50 @@ impl OrderDecoder {
                 Code::CastToggleAuto | Code::CastToggleAlt => {
                     match decode(code, Aimed::Nothing, ability_ent, None) {
                         Some(Order::ToggleAuto { slot: ab_slot }) => {
-                            // Only emit `Order::ToggleAuto` when `dotaoss_core` defines the ability
-                            // as autocastable / alt-castable; ignore non-autocast right-clicks
-                            // and unmodeled 7.42a facet alt-casts cleanly.
-                            let supported = ability_ent
-                                .and_then(ctx.ability_key_of_entity)
-                                .and_then(|k| catalogue().ability_by_key(k))
-                                .and_then(dotaoss_core::ability_def)
-                                .is_some_and(|def| {
-                                    dotaoss_core::ability_alt_cast(def, None) != Some(false)
-                                        || matches!(
-                                            def.id,
-                                            AbilityId::ENSNARE | AbilityId::SHADOW_POISON
-                                        )
-                                });
+                            // Only emit `Order::ToggleAuto` when the ability is learned
+                            // (`level > 0`) and `dotaoss_core` defines it as autocastable /
+                            // alt-castable with the actor's current upgrades.
+                            let learned = ability_ent
+                                .and_then(ctx.actor_facts.ability_level_of_entity)
+                                .is_none_or(|level| level > 0);
+                            let (upgrades, _) =
+                                (ctx.actor_facts.hero_upgrades_of_actor)(slot, actor_src);
+                            let supported = learned
+                                && ability_ent
+                                    .and_then(ctx.ability_key_of_entity)
+                                    .and_then(|k| catalogue().ability_by_key(k))
+                                    .and_then(dotaoss_core::ability_def)
+                                    .is_some_and(|def| {
+                                        dotaoss_core::ability_alt_cast(def, Some(upgrades))
+                                            == Some(true)
+                                            || matches!(
+                                                def.id,
+                                                AbilityId::ENSNARE | AbilityId::SHADOW_POISON
+                                            )
+                                    });
                             if supported {
                                 Some(Order::ToggleAuto { slot: ab_slot })
+                            } else {
+                                ignored_helper_ability = true;
+                                None
+                            }
+                        }
+                        Some(Order::Use {
+                            slot: item_slot,
+                            target: Target::None,
+                        }) => {
+                            let usable_no_target = item_hint.is_some_and(|(_, item_id)| {
+                                dotaoss_core::item_def(item_id).is_some_and(|def| {
+                                    def.aim.is_some_and(|aim| {
+                                        dotaoss_core::item_aimed_right(def, aim, &Target::None)
+                                    })
+                                })
+                            });
+                            if usable_no_target {
+                                Some(Order::Use {
+                                    slot: item_slot,
+                                    target: Target::None,
+                                })
                             } else {
                                 ignored_helper_ability = true;
                                 None
@@ -853,12 +947,18 @@ impl OrderDecoder {
                     None,
                 ),
                 Code::GiveItem => {
-                    let (c, aim) = if let (Some(_), Some(idx)) = (target_entity, target_idx) {
-                        (Code::GiveItem, Aimed::Unit(BridgeHandle(idx)))
+                    if target_entity.is_none()
+                        && target_idx.is_some_and(ctx.actor_facts.is_shop_entity)
+                    {
+                        decode(Code::SellItem, Aimed::Nothing, ability_ent, None)
                     } else {
-                        (Code::DropItem, pos.map_or(Aimed::Nothing, Aimed::At))
-                    };
-                    decode(c, aim, ability_ent, None)
+                        let (c, aim) = if let (Some(_), Some(idx)) = (target_entity, target_idx) {
+                            (Code::GiveItem, Aimed::Unit(BridgeHandle(idx)))
+                        } else {
+                            (Code::DropItem, pos.map_or(Aimed::Nothing, Aimed::At))
+                        };
+                        decode(c, aim, ability_ent, None)
+                    }
                 }
                 Code::PickupItem | Code::PickupRune => decode(
                     code,
@@ -917,7 +1017,30 @@ impl OrderDecoder {
                     } else {
                         Aimed::Nothing
                     };
-                    decode(code, aim, ability_ent, None)
+                    match decode(code, aim, ability_ent, None) {
+                        Some(Order::Use {
+                            slot: item_slot,
+                            target: Target::None,
+                        }) if item_hint.is_some_and(|(_, item_id)| {
+                            dotaoss_core::item_def(item_id).is_some_and(|def| {
+                                def.aim == Some(Aim::Unit)
+                                    && !dotaoss_core::item_aimed_right(
+                                        def,
+                                        Aim::Unit,
+                                        &Target::None,
+                                    )
+                            })
+                        }) =>
+                        {
+                            target_entity
+                                .or_else(|| actor_ent_idx.and_then(ctx.entity_id_of_index))
+                                .map(|unit| Order::Use {
+                                    slot: item_slot,
+                                    target: Target::Unit(unit),
+                                })
+                        }
+                        other => other,
+                    }
                 }
                 Code::None
                 | Code::Taunt
@@ -953,6 +1076,7 @@ impl OrderDecoder {
                         | Order::Attack { .. }
                         | Order::Patrol { .. }
                         | Order::MoveDirection { .. }
+                        | Order::Take { .. }
                 ) && actor_src.is_some_and(|actor| (ctx.is_opposing_actor)(slot, actor))
                 {
                     ignored_helper_ability = true;
@@ -969,47 +1093,47 @@ impl OrderDecoder {
                     && let Some(actor) = actor_ent_idx.and_then(ctx.entity_id_of_index)
                     && let Some(ent_idx) = ability_ent
                 {
-                    if let Order::Use {
-                        target: Target::Unit(target),
-                        ..
-                    } = order
+                    if let Order::Use { target, .. } = order
                         && let Some((_, item)) = ctx.item_slot(slot, actor_src, ent_idx)
-                        && dotaoss_core::item_casts_tracking_projectile(item)
+                        && dotaoss_core::item_has_projectile(item)
                     {
-                        self.recent_casts.insert(
-                            actor,
-                            ProjectileCast {
-                                inflictor: Inflictor::Item(item),
-                                aim: ProjectileAim::Tracking(target),
-                                age: 0,
-                            },
-                        );
-                    } else if matches!(order, Order::Cast { .. })
-                        && let Some(ability) = (ctx.ability_key_of_entity)(ent_idx)
-                            .and_then(|k| catalogue().ability_by_key(k))
-                    {
-                        let aim = if linear_projectile_ability(ability) {
-                            Some(ProjectileAim::Linear)
-                        } else if let Order::Cast {
-                            target: Target::Unit(target),
-                            ..
-                        } = order
-                            && tracking_projectile_ability(ability)
-                        {
-                            Some(ProjectileAim::Tracking(target))
-                        } else {
-                            None
+                        let aim = match target {
+                            Target::Unit(target) => Some(ProjectileCastAim::Tracking(target)),
+                            Target::Pos(_) => Some(ProjectileCastAim::Ground),
+                            _ => None,
                         };
                         if let Some(aim) = aim {
                             self.recent_casts.insert(
                                 actor,
                                 ProjectileCast {
-                                    inflictor: Inflictor::Ability(ability),
+                                    inflictor: Inflictor::Item(item),
                                     aim,
                                     age: 0,
                                 },
                             );
                         }
+                    } else if let Order::Cast { target, .. } = order
+                        && let Some(ability) = (ctx.ability_key_of_entity)(ent_idx)
+                            .and_then(|k| catalogue().ability_by_key(k))
+                        && dotaoss_core::ability_def(ability).is_some_and(|def| !def.passive)
+                    {
+                        let aim = match target {
+                            Target::Unit(target) | Target::VectorUnit { unit: target, .. } => {
+                                ProjectileCastAim::AbilityUnit(target)
+                            }
+                            Target::Pos(_) | Target::Vector { .. } => {
+                                ProjectileCastAim::AbilityGround
+                            }
+                            Target::None => ProjectileCastAim::LinearOnly,
+                        };
+                        self.recent_casts.insert(
+                            actor,
+                            ProjectileCast {
+                                inflictor: Inflictor::Ability(ability),
+                                aim,
+                                age: 0,
+                            },
+                        );
                     }
                 }
                 let is_learn = matches!(
@@ -1103,55 +1227,6 @@ impl OrderDecoder {
     }
 }
 
-fn linear_projectile_ability(ability: AbilityId) -> bool {
-    dotaoss_core::ability_def(ability).is_some_and(|def| {
-        !def.passive
-            && matches!(
-                def.key,
-                "death_prophet_carrion_swarm"
-                    | "dragon_knight_breathe_fire"
-                    | "grimstroke_dark_artistry"
-                    | "hoodwink_sharpshooter"
-                    | "hoodwink_sharpshooter_release"
-                    | "invoker_deafening_blast"
-                    | "jakiro_dual_breath"
-                    | "lina_dragon_slave"
-                    | "magnataur_shockwave"
-                    | "mars_spear"
-                    | "mirana_arrow"
-                    | "puck_illusory_orb"
-                    | "pudge_meat_hook"
-                    | "queenofpain_sonic_wave"
-                    | "shredder_chakram"
-                    | "shredder_timber_chain"
-                    | "vengefulspirit_wave_of_terror"
-                    | "venomancer_venomous_gale"
-                    | "windrunner_powershot"
-            )
-    })
-}
-
-fn tracking_projectile_ability(ability: AbilityId) -> bool {
-    dotaoss_core::ability_def(ability).is_some_and(|def| {
-        !def.passive
-            && matches!(
-                def.key,
-                "gyrocopter_homing_missile"
-                    | "lich_chain_frost"
-                    | "medusa_mystic_snake"
-                    | "phantom_assassin_stifling_dagger"
-                    | "queenofpain_shadow_strike"
-                    | "sven_storm_bolt"
-                    | "tidehunter_gush"
-                    | "vengefulspirit_magic_missile"
-                    | "viper_viper_strike"
-                    | "windrunner_shackleshot"
-                    | "winter_wyvern_splinter_blast"
-                    | "witch_doctor_paralyzing_cask"
-            )
-    })
-}
-
 struct ReplayNames<'c, 'a> {
     ctx: &'c SwappedContext<'c, 'a>,
     slot: SlotId,
@@ -1181,16 +1256,19 @@ impl Names for ReplayNames<'_, '_> {
                 // `Order::Learn` always applies to this seat's own primary hero (`unit: None`).
                 // When `actor_src` is a different entity (e.g. an allied hero viewed/shared-
                 // controlled or a dead clone), look up `ability` only against this seat's own
-                // primary hero entity map (`actor = None`), never another unit's slots. A click
-                // on a clone names the clone's copy, which is on no map of the hero's, but is an
-                // ability the hero has.
+                // primary hero entity map (`actor = None`), unless the selected actor belongs to
+                // this seat (such as a clone in Ability Draft or Meepo) or the ability belongs to
+                // this hero's native kit.
                 let trained = (self.ctx.ability_key_of_entity)(what.0)
                     .and_then(|key| catalogue().ability_by_key(key));
                 let is_the_heros = self
                     .hero_id
                     .and_then(dotaoss_core::hero_def)
                     .zip(trained)
-                    .is_some_and(|(def, id)| def.abilities.contains(&id));
+                    .is_some_and(|(def, id)| def.abilities.contains(&id))
+                    || self
+                        .actor_src
+                        .is_some_and(|actor| (self.ctx.actor_facts.is_own_actor)(self.slot, actor));
                 let own_actor = if self.actor_src.is_some()
                     && self.actor_src != self.hero_src_idx
                     && !is_the_heros
@@ -1199,6 +1277,17 @@ impl Names for ReplayNames<'_, '_> {
                 } else {
                     self.hero_src_idx
                 };
+                if let Some(trained_id) = trained {
+                    let primary = dotaoss_core::learn_group(trained_id);
+                    if primary != trained_id
+                        && !matches!(trained_id, AbilityId::RAZE_MID | AbilityId::RAZE_FAR)
+                        && let Some(actor) = own_actor
+                        && let Some(primary_slot) =
+                            (self.ctx.actor_facts.ability_slot_of_id)(actor, primary)
+                    {
+                        return Some(Button::Ability(primary_slot));
+                    }
+                }
                 (self.ctx.ability_slot_of_entity)(self.slot, own_actor, what.0)
                     .map(|(ab_slot, _)| Button::Ability(ab_slot))
             }
@@ -1278,6 +1367,7 @@ fn project_cast_or_use(
     ability_ent: Option<u32>,
     slot: SlotId,
     actor_src: Option<u32>,
+    hero_id: Option<HeroId>,
     target_pos: Option<Vec2>,
     ctx: &SwappedContext<'_, '_>,
 ) -> Order {
@@ -1323,35 +1413,41 @@ fn project_cast_or_use(
                 (ctx.ability_slot_of_entity)(slot, actor_src, idx).is_some_and(|(_, force)| force);
             let projected = if force_no_target {
                 Target::None
-            } else if let Some(def) = (ctx.ability_key_of_entity)(idx)
+            } else if let Some(base_def) = (ctx.ability_key_of_entity)(idx)
                 .and_then(|k| catalogue().ability_by_key(k))
                 .and_then(dotaoss_core::ability_def)
             {
-                if dotaoss_core::ability_aimed_right(def, &target) {
+                let (upgrades, talents) = (ctx.actor_facts.hero_upgrades_of_actor)(slot, actor_src);
+                let alt_cast_on = (ctx.actor_facts.ability_alt_cast_on)(idx);
+                let eff =
+                    dotaoss_core::effective_targeting(base_def, upgrades, alt_cast_on, |key| {
+                        hero_id.is_some_and(|h| dotaoss_core::has_talent_key_of(h, talents, key))
+                    });
+                if dotaoss_core::ability_aimed_right(&eff, &target) {
                     target
                 } else {
                     match target {
                         // In Dota 2 a player may click directly on a unit (`CAST_TARGET`) with a
                         // point-only spell; the engine resolves the target unit's world position.
-                        Target::Unit(_) if def.aim == Aim::Point && !def.point_or_unit => {
+                        Target::Unit(_) if eff.aim == Aim::Point && !eff.point_or_unit => {
                             target_pos.map_or(target, Target::Pos)
                         }
                         // Vector variants of point-only base abilities project to the cast origin.
                         Target::Vector { start, .. }
-                            if dotaoss_core::ability_aimed_right(def, &Target::Pos(start)) =>
+                            if dotaoss_core::ability_aimed_right(&eff, &Target::Pos(start)) =>
                         {
                             Target::Pos(start)
                         }
                         // Vector variants of unit-only base abilities project to their anchor unit.
                         Target::VectorUnit { unit, .. }
-                            if dotaoss_core::ability_aimed_right(def, &Target::Unit(unit)) =>
+                            if dotaoss_core::ability_aimed_right(&eff, &Target::Unit(unit)) =>
                         {
                             Target::Unit(unit)
                         }
                         // Techies Reactive Tazer is self-cast (`CAST_NO_TARGET`) without Aghanim's
-                        // Shard in Dota 7.42a, while `dotaoss_core` models it uniformly as
-                        // `Aim::Unit` (self-cast represented as `Target::Unit(caster)`).
-                        Target::None if def.id == AbilityId::REACTIVE_TAZER => actor_src
+                        // Shard, while `dotaoss_core` models it uniformly as `Aim::Unit`
+                        // (self-cast represented as `Target::Unit(caster)`).
+                        Target::None if eff.id == AbilityId::REACTIVE_TAZER => actor_src
                             .or_else(|| (ctx.hero_of_slot)(slot).map(|(h, _)| h))
                             .and_then(ctx.entity_id_of_index)
                             .map_or(target, Target::Unit),
@@ -1496,6 +1592,7 @@ mod tests {
             sale_mark: &|_, _, _| None,
             secret_shop_pos: &|_, _| Vec2::ZERO,
             planted_tree_pos: &|_| None,
+            actor_facts: OrderActorFacts::default(),
             map: DotaMapData::latest(),
         }
     }
@@ -1555,6 +1652,7 @@ mod tests {
             sale_mark: &|_, _, _| None,
             secret_shop_pos: &|_, _| Vec2::ZERO,
             planted_tree_pos: &|_| None,
+            actor_facts: OrderActorFacts::default(),
             map: DotaMapData::latest(),
         };
         let mut order = SpectatorUnitOrders::decode(&[]).expect("default order");
@@ -1662,6 +1760,7 @@ mod tests {
             },
             secret_shop_pos: &|_, _| Vec2::ZERO,
             planted_tree_pos: &|_| None,
+            actor_facts: OrderActorFacts::default(),
             map: DotaMapData::latest(),
         };
         let mut mark = SpectatorUnitOrders::decode(&[0x18, 42]).expect("selected carrier");
@@ -1739,6 +1838,7 @@ mod tests {
             sale_mark: &|_, _, _| None,
             secret_shop_pos: &|_, _| Vec2::ZERO,
             planted_tree_pos: &|_| None,
+            actor_facts: OrderActorFacts::default(),
             map: DotaMapData::latest(),
         };
         let position = encode_vector_pos(100.0, 200.0);
@@ -1782,6 +1882,7 @@ mod tests {
             sale_mark: &|_, _, _| None,
             secret_shop_pos: &|_, _| Vec2::ZERO,
             planted_tree_pos: &|_| None,
+            actor_facts: OrderActorFacts::default(),
             map: DotaMapData::latest(),
         };
         let mut message = SpectatorUnitOrders::decode(&[]).expect("empty order");
@@ -1839,6 +1940,7 @@ mod tests {
             sale_mark: &|_, _, _| None,
             secret_shop_pos: &secret_fn,
             planted_tree_pos: &planted_fn,
+            actor_facts: OrderActorFacts::default(),
             map: DotaMapData::latest(),
         };
 
@@ -1904,6 +2006,7 @@ mod tests {
             },
             secret_shop_pos: &|_, _| Vec2::ZERO,
             planted_tree_pos: &|_| None,
+            actor_facts: OrderActorFacts::default(),
             map: DotaMapData::latest(),
         };
         let mut drained = Vec::new();
@@ -2055,6 +2158,7 @@ mod tests {
             sale_mark: &|_, _, _| None,
             secret_shop_pos: &secret_fn,
             planted_tree_pos: &planted_fn,
+            actor_facts: OrderActorFacts::default(),
             map: DotaMapData::latest(),
         };
 
@@ -2167,6 +2271,7 @@ mod tests {
             sale_mark: &|_, _, _| None,
             secret_shop_pos: &secret_fn,
             planted_tree_pos: &planted_fn,
+            actor_facts: OrderActorFacts::default(),
             map: DotaMapData::latest(),
         };
 
@@ -2300,6 +2405,7 @@ mod tests {
             sale_mark: &|_, _, _| None,
             secret_shop_pos: &secret_fn,
             planted_tree_pos: &planted_fn,
+            actor_facts: OrderActorFacts::default(),
             map: DotaMapData::latest(),
         };
 
@@ -2429,6 +2535,7 @@ mod tests {
             sale_mark: &|_, _, _| None,
             secret_shop_pos: &secret_fn,
             planted_tree_pos: &planted_fn,
+            actor_facts: OrderActorFacts::default(),
             map: DotaMapData::latest(),
         };
 
@@ -2550,6 +2657,7 @@ mod tests {
             sale_mark: &|_, _, _| None,
             secret_shop_pos: &secret_fn,
             planted_tree_pos: &planted_fn,
+            actor_facts: OrderActorFacts::default(),
             map: DotaMapData::latest(),
         };
 
@@ -2675,6 +2783,7 @@ mod tests {
             sale_mark: &|_, _, _| None,
             secret_shop_pos: &secret_fn,
             planted_tree_pos: &planted_fn,
+            actor_facts: OrderActorFacts::default(),
             map: DotaMapData::latest(),
         };
 
@@ -2762,6 +2871,7 @@ mod tests {
             sale_mark: &|_, _, _| None,
             secret_shop_pos: &|_, _| Vec2::from_ints(0, 0),
             planted_tree_pos: &|_| None,
+            actor_facts: OrderActorFacts::default(),
             map: DotaMapData::latest(),
         };
         let told = |body: u32, ability: u32| {
@@ -2836,6 +2946,7 @@ mod tests {
             sale_mark: &|_, _, _| None,
             secret_shop_pos: &secret_fn,
             planted_tree_pos: &planted_fn,
+            actor_facts: OrderActorFacts::default(),
             map: DotaMapData::latest(),
         };
 
@@ -2956,6 +3067,7 @@ mod tests {
             sale_mark: &|_, _, _| None,
             secret_shop_pos: &|_, _| Vec2::ZERO,
             planted_tree_pos: &|_| None,
+            actor_facts: OrderActorFacts::default(),
             map: DotaMapData::latest(),
         };
         // Cast order issued to dead/dying clone #77 -> ignored, not unmapped and not emitted.
@@ -3017,6 +3129,7 @@ mod tests {
             sale_mark: &|_, _, _| None,
             secret_shop_pos: &|_, _| Vec2::ZERO,
             planted_tree_pos: &|_| None,
+            actor_facts: OrderActorFacts::default(),
             map: DotaMapData::latest(),
         };
         for (op, ab) in [
@@ -3071,6 +3184,7 @@ mod tests {
             sale_mark: &|_, _, _| None,
             secret_shop_pos: &|_, _| Vec2::ZERO,
             planted_tree_pos: &|_| None,
+            actor_facts: OrderActorFacts::default(),
             map: DotaMapData::latest(),
         };
         for (order, ability, target) in [
@@ -3136,6 +3250,7 @@ mod tests {
             sale_mark: &|_, _, _| None,
             secret_shop_pos: &|_, _| Vec2::ZERO,
             planted_tree_pos: &|_| None,
+            actor_facts: OrderActorFacts::default(),
             map: DotaMapData::latest(),
         };
         let mut transfer = SpectatorUnitOrders::decode(&[0x18, 99]).expect("order");
@@ -3184,6 +3299,7 @@ mod tests {
             sale_mark: &|_, _, _| None,
             secret_shop_pos: &|_, _| Vec2::ZERO,
             planted_tree_pos: &|_| None,
+            actor_facts: OrderActorFacts::default(),
             map: DotaMapData::latest(),
         };
         for ab in [601, 602, 603] {

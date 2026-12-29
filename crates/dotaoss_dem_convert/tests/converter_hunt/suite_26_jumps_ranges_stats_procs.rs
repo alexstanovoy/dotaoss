@@ -23,7 +23,6 @@ fn entity_move_ops(ent_idx: u32, x: f32, y: f32) -> DeltaEnt {
 }
 
 #[test]
-#[ignore = "pv3 RED: OrderDecoder::on_message only records Unit-targeted item_casts_tracking_projectile uses and projectile_launch_hint rejects target==None, dropping ProjectileView::inflictor and EventKind::Landed on Blood Grenade TE_ProjectileLoc"]
 fn blood_grenade_and_bloodslinger_ground_projectile_preserves_inflictor_and_emits_landed() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
     demo.rad_hero.pos = (0.0, 0.0);

@@ -409,7 +409,6 @@ fn eldwurms_edda_rank_five_arcane_supremacy_extrapolates_cast_range() {
 /// `ability.level > 0`, emitting an illegal `Order::ToggleAuto` on an unlearned level-0 spell
 /// that `dotaoss_world` rejects with `RejectReason::NotCastable`.
 #[test]
-#[ignore = "pv3 RED: CAST_TOGGLE_AUTO on unlearned level-0 ability emits illegal Order::ToggleAuto"]
 fn unlearned_autocast_ability_toggle_auto_order_is_ignored() {
     let mut demo = SyntheticDemo::new(HERO_VIPER, HERO_ANTIMAGE);
     demo.rad_hero.level = 1;

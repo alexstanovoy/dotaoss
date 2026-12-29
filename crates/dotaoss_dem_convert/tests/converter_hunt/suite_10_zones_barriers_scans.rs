@@ -500,7 +500,6 @@ fn recast_ground_zone_at_same_spot_not_dropped_behind_older_thinker() {
 /// (such as Lion's `EARTH_SPIKE`) lose their `inflictor` (`None`) on both `ProjectileView`
 /// and `EventKind::ProjectileLaunched`.
 #[test]
-#[ignore = "pv3 RED: linear_projectile_ability allowlist drops inflictor for Lion Earth Spike and other wave spells"]
 fn linear_projectile_preserves_inflictor_beyond_hardcoded_allowlist() {
     let mut demo = SyntheticDemo::new(HERO_LION, HERO_LINA);
     demo.rad_hero.pos = (0.0, 0.0);
@@ -554,7 +553,6 @@ fn linear_projectile_preserves_inflictor_beyond_hardcoded_allowlist() {
 /// wire) rely on `tracking_projectile_ability`, whose 12-entry allowlist omits spells like Sniper's
 /// `ASSASSINATE`, dropping `ProjectileView::inflictor` to `None` and suppressing `EventKind::Landed`.
 #[test]
-#[ignore = "pv3 RED: tracking_projectile_ability allowlist drops TE_ProjectileLoc inflictor and Landed event"]
 fn tracking_projectile_loc_preserves_inflictor_and_emits_landed_beyond_allowlist() {
     let mut demo = SyntheticDemo::new(HERO_SNIPER, HERO_LINA);
     demo.rad_hero.level = 6;

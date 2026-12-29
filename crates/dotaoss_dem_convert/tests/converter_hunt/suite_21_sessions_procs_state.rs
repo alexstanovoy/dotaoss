@@ -478,7 +478,6 @@ fn completed_teleport_with_combat_log_emits_single_teleported_event() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: orders.rs maps CAST_TOGGLE_AUTO/ALT on any non-Ward-Dispenser item to Order::Use(Target::None), emitting illegal uses for passive Daedalus and point-targeted Blink Dagger"]
 fn cast_toggle_auto_on_passive_or_targeted_item_is_ignored() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
     demo.give_rad_item(60, 0, "item_greater_crit");

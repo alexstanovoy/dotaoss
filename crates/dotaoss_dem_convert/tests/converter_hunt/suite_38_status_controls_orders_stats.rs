@@ -81,7 +81,6 @@ fn sniper_take_aim_active_adds_bonus_vision() {
 /// non-learnable sub-ability slot (`learnable == Some(false)`), which admission rejects with
 /// `CannotLearn` instead of resolving to the learnable group primary slot.
 #[test]
-#[ignore = "pv3 RED: orders.rs emits Order::Learn for non-learnable learn_group sub-ability slot instead of primary slot"]
 fn train_ability_on_learn_group_sub_maps_to_primary_learnable_slot() {
     let mut demo = SyntheticDemo::new(HERO_MORPHLING, HERO_ANTIMAGE);
     demo.rad_hero.ability_points = 1;

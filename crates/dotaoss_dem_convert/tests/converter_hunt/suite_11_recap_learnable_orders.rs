@@ -24,7 +24,6 @@ const ABILITY_DRAFT_MODE: i32 = 18;
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: unit_orders::GIVE_ITEM targeting CDOTA_BaseNPC_Shop falls through to Order::Put { target: PutTarget::None } instead of Order::Sell"]
 fn give_item_onto_shopkeeper_emits_sell_order() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_AXE);
     demo.give_rad_item(40, 0, "item_blood_grenade");

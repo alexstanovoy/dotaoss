@@ -68,7 +68,6 @@ fn ability_draft_controllable_unit_ignores_gold_talents() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: TRAIN_ABILITY order filter omits ad_special_bonus_gold_lvl prefix"]
 fn ability_draft_train_ability_gold_talent_ignored() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
     demo.game_mode = ABILITY_DRAFT_MODE;
