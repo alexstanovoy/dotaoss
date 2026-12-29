@@ -276,6 +276,8 @@ pub struct EffectDef {
     pub no_cancel: bool,
     /// Whether this effect hides its wearer's overhead health bar (`StatusFlags::NO_HEALTH_BAR`).
     pub no_health_bar: bool,
+    /// Whether this effect runs its removal hook with `RemovalReason::Death` when its wearer dies.
+    pub on_death_remove: bool,
     /// How it changes the stats of whatever wears it ([`crate::effect_stat`]).
     pub stat: Option<crate::StatTable>,
     /// The states it holds on whatever wears it, as Dota's modifier declares them.
@@ -291,6 +293,11 @@ impl EffectDef {
 
     pub(crate) const fn with_no_cancel(mut self) -> Self {
         self.no_cancel = true;
+        self
+    }
+
+    pub(crate) const fn with_on_death_remove(mut self) -> Self {
+        self.on_death_remove = true;
         self
     }
 
@@ -390,6 +397,7 @@ const fn effect(
         sighted_only: false,
         no_cancel: false,
         no_health_bar: false,
+        on_death_remove: false,
         stat: None,
         states: StateRow::NONE,
     }

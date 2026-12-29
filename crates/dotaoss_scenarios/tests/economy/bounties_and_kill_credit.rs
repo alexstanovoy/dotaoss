@@ -1223,7 +1223,6 @@ fn kill_credit_shared_creep_finish_and_respawn_clears_stale_assists() {
 }
 
 #[test]
-#[ignore = "pv3 RED: allied hero deny grants no free Town Portal Scroll on respawn; live 7029 grants +1 TP (1 -> 2), dotaoss stays at 1"]
 fn allied_hero_deny_grants_free_tp_scroll() {
     let (mut s, [victim, ally, qop]) = TestServer::arena([
         Seat::rad(HeroId::SVEN).at(ARENA_WEST).level(5),
@@ -1278,7 +1277,51 @@ fn allied_hero_deny_grants_free_tp_scroll() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Bounty Hunter Track pays no bonus gold on Aegis trigger; live 7029 pays +80g self (+40g ally), dotaoss pays 0"]
+fn free_tp_scroll_excludes_suicide_neutral_death_and_boots_of_travel() {
+    for (name, boots, mode, expected_gain) in [
+        ("suicide", false, "suicide", 0),
+        ("neutral death", false, "neutral", 0),
+        ("enemy kill", false, "enemy", 1),
+        ("enemy kill with Boots of Travel", true, "enemy", 0),
+    ] {
+        let mut seat = Seat::rad(HeroId::SVEN).at(ARENA_WEST).level(5);
+        if boots {
+            seat = seat.item(ItemId::TRAVEL_BOOTS);
+        }
+        let (mut s, [victim, foe]) =
+            TestServer::arena([seat, Seat::dire(HeroId::AXE).east(400).level(5)])
+                .with_spectator()
+                .fixed_respawn(1.s())
+                .build();
+        s.start_game();
+        let before = s.view(victim).item_charges(ItemId::TOWN_PORTAL_SCROLL);
+        match mode {
+            "suicide" => {
+                s.hero(victim).suicide();
+                s.wait_death(victim);
+            }
+            "neutral" => {
+                let (_kobold, cpos) = s.spawn_camp_neutral(victim, NeutralKind::Kobold);
+                s.hero(victim)
+                    .at(offset(cpos, -60, 0))
+                    .set_pools(1, 0)
+                    .hold();
+                s.hero(foe).hold();
+                s.wait_for_death(victim, 15.s());
+            }
+            "enemy" => {
+                s.hero(foe).hit(victim, 50_000, DamageKind::Pure);
+                s.wait_death(victim);
+            }
+            _ => unreachable!(),
+        }
+        s.wait_for_respawn(victim, 3.s());
+        let gained = s.view(victim).item_charges(ItemId::TOWN_PORTAL_SCROLL) - before;
+        assert_eq!(gained, expected_gain, "{name}");
+    }
+}
+
+#[test]
 fn bounty_hunter_track_pays_bonus_gold_on_aegis_and_reincarnation() {
     let (mut s, [bh, axe, sven]) = TestServer::arena([
         Seat::rad(HeroId::BOUNTY_HUNTER)

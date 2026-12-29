@@ -223,4 +223,8 @@ pub const BOUNTY_HUNTER: kit_calls::bounty_hunter::Calls = kit_calls::bounty_hun
     tick_bounty_hunter: <World as crate::bounty_hunter::BountyHunterKit>::tick_bounty_hunter,
 };
 
-pub const FALL_HOOKS: &[dotaoss_sim::game::FallHook] = &[];
+pub const FALL_HOOKS: &[dotaoss_sim::game::FallHook] = &[dotaoss_sim::game::FallHook {
+    stage: dotaoss_sim::game::FallStage::KillCredit,
+    place: 400,
+    run: crate::bounty_hunter::on_fall_bounty_hunter_track,
+}];

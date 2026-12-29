@@ -389,6 +389,27 @@ impl World {
         self.pay_track_gold(fallen, at);
     }
 
+    fn pay_track_on_reincarnation(
+        &mut self,
+        died: dotaoss_sim::game::systems::reincarnation::UnitDied<'_>,
+    ) {
+        if !died.is_reincarnating() {
+            return;
+        }
+        let victim = died.victim.root;
+        if died.killer.is_some_and(|killer| {
+            killer == victim || self.team.get(killer) == self.team.get(victim)
+        }) {
+            return;
+        }
+        let at = died
+            .victim
+            .pos
+            .or_else(|| self.pos(victim))
+            .unwrap_or_default();
+        self.pay_track_gold(victim, at);
+    }
+
     fn pay_big_game_hunter(&mut self, fallen: Entity, before_gold: &[i32]) {
         let fallen_team = self.team.get(fallen).copied();
         let is_big_game = self.seat_of(fallen).is_some_and(|fallen_idx| {
@@ -657,4 +678,11 @@ impl World {
             self.recycle_entity_snapshot(all);
         }
     }
+}
+
+pub fn on_fall_bounty_hunter_track(
+    world: &mut World,
+    died: dotaoss_sim::game::systems::reincarnation::UnitDied<'_>,
+) {
+    world.pay_track_on_reincarnation(died);
 }

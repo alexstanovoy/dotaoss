@@ -631,11 +631,8 @@ impl World {
         self.preserve_tempest_double_spells(fallen);
         for unit in fallen.bodies() {
             self.remove_modifiers_where(unit, crate::game::RemovalReason::Death, |held| {
-                matches!(
-                    held.kind.effect_id(),
-                    dotaoss_proto::EffectId::ENIGMA_MALEFICE
-                        | dotaoss_proto::EffectId::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS
-                )
+                dotaoss_core::effect_def(held.kind.effect_id())
+                    .is_some_and(|def| def.on_death_remove)
             });
         }
         self.teardown_unit_combat_state(fallen.root, crate::game::TeardownReason::Death);
@@ -727,9 +724,15 @@ impl World {
         let Some(killer) = killer.filter(|&k| is_warrior && self.foes(body, k)) else {
             return;
         };
-        if !self.is_debuff_immune(killer) {
-            self.push_hit(Some(body), killer, 800, DamageKind::Magical, None);
-        }
+        self.push_hit(
+            Some(body),
+            killer,
+            800,
+            DamageKind::Magical,
+            Some(dotaoss_proto::Inflictor::Ability(
+                dotaoss_proto::AbilityId::NECRONOMICON_WARRIOR_LAST_WILL,
+            )),
+        );
     }
 
     fn pay_for_fall(
@@ -862,7 +865,7 @@ impl World {
         for index in 0..self.seats.len() {
             if self.seats[index].unit == Some(entity) {
                 let level = self.seats[index].level;
-                let enemy_kill = killer_team == Some(other_side(self.seats[index].team));
+                let player_side_kill = matches!(killer_team, Some(Team::Radiant | Team::Dire));
                 self.let_souls_go(entity);
                 self.requiem_on_death(entity);
                 if let Some(bag) = self.inventory.get_mut(entity) {
@@ -874,8 +877,8 @@ impl World {
                         // Nor does a build come apart (Dota: the window ends with its carrier).
                         stack.disassemble_until = 0;
                     });
-                    // ECON-07: no free TP scroll on suicide, allied deny, neutral death, or while
-                    // carrying Boots of Travel 1/2.
+                    // Free Town Portal Scroll on enemy kills and allied denies, but never on
+                    // suicide, neutral death, or while carrying Boots of Travel 1/2.
                     let has_travel_boots = bag.held().any(|s| {
                         matches!(
                             s.id,
@@ -883,7 +886,7 @@ impl World {
                                 | dotaoss_proto::ItemId::TRAVEL_BOOTS_2
                         )
                     });
-                    if enemy_kill && !has_travel_boots {
+                    if player_side_kill && !has_travel_boots {
                         bag.receive(ItemStack::free_scroll(self.seats[index].slot, self.tick));
                     }
                 }

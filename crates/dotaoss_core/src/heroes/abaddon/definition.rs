@@ -71,7 +71,7 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_on_death_remove(),
     dispellable_debuff(EffectId::CURSE_OF_AVERNUS_DEBUFF.0, "modifier_abaddon_frostmourne_debuff_bonus", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,

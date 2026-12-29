@@ -594,7 +594,6 @@ fn aphotic_shield_pays_for_hits_of_less_than_one_point() {
 /// Live Dota 7029: when Axe's Culling Blade executes a hero wearing Aphotic Shield, the shield
 /// still explodes on death and deals its full Magical burst to nearby enemies.
 #[test]
-#[ignore = "pv3 RED: Aphotic Shield skips explosion on RemovalReason::Death when killed by Culling Blade (live act 145 Magical on Axe; dotaoss SOFT 0)"]
 fn aphotic_shield_explodes_when_wearer_is_killed_by_culling_blade() {
     let (mut s, [a, axe]) = TestServer::arena([
         Seat::rad(HeroId::ABADDON)

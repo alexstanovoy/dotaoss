@@ -1936,6 +1936,7 @@ impl World {
     }
 
     pub fn death_attribution(&self, entity: Entity) -> DeathAttribution {
+        let actor = self.stands_in_for(entity).unwrap_or(entity);
         DeathAttribution {
             team: self.team.get(entity).copied(),
             kind: self.kind.get(entity).copied(),
@@ -1943,6 +1944,8 @@ impl World {
             combat_owner: self
                 .combat_seat_of(entity)
                 .map(|seat| self.seats[seat].slot),
+            seen_by_radiant: self.sees_now(Team::Radiant, actor),
+            seen_by_dire: self.sees_now(Team::Dire, actor),
         }
     }
 

@@ -905,3 +905,4 @@ effect modifier_creep_haste CREEP_HASTE
 effect modifier_phased PHASED
 effect modifier_item_moon_shard_consumed MOON_SHARD_CONSUMED
 effect modifier_obsidian_destroyer_objurgation_cd OBJURGATION_CD
+ability necronomicon_warrior_last_will NECRONOMICON_WARRIOR_LAST_WILL

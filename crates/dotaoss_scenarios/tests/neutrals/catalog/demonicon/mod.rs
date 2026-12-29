@@ -324,7 +324,6 @@ fn demonicon_archer_aura_adds_no_attack_speed() {
 /// Live Dota 7029: Demonic Warrior's Last Will (800 Magical) still damages a debuff-immune (BKB)
 /// killer, reduced by BKB's 60% magic resistance (~229 on L10 Lion with 28.6% base MR).
 #[test]
-#[ignore = "pv3 RED: Demonic Warrior Last Will skips debuff-immune killers in fight.rs (live act 220 Magical through BKB; dotaoss SOFT 0)"]
 fn demonicon_warrior_last_will_damages_bkb_killer() {
     let (mut s, [sven, foe]) = TestServer::arena([
         Seat::rad(HeroId::SVEN)

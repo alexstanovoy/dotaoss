@@ -76,7 +76,6 @@ fn demonicon_warrior_and_archer_ability_bars_show_all_three_abilities() {
 /// Live Dota 7029: Demonic Warrior's Last Will damage event is attributed to
 /// `necronomicon_warrior_last_will`, not an unattributed (`None`) inflictor.
 #[test]
-#[ignore = "pv3 RED: Demonic Warrior Last Will passes None inflictor instead of necronomicon_warrior_last_will (live necronomicon_warrior_last_will; dotaoss None)"]
 fn demonicon_warrior_last_will_is_attributed_to_last_will_ability() {
     let (mut s, [sven, foe]) = TestServer::arena([
         Seat::rad(HeroId::SVEN)
@@ -111,6 +110,79 @@ fn demonicon_warrior_last_will_is_attributed_to_last_will_ability() {
         })
         .collect();
     assert_eq!(infl_keys, [Some("necronomicon_warrior_last_will")]);
+}
+
+/// Fog privacy: when a hero kills an enemy Demonic Warrior her side never saw (at night, from fog),
+/// Last Will still deals damage, but her side's damage event must scrub both `source` and
+/// `inflictor` to `None`.
+#[test]
+fn demonicon_warrior_killed_unseen_in_fog_is_not_named_by_last_will() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_testkit::ARENA_WEST;
+
+    let (mut s, [lina, sven]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .at(ARENA_WEST)
+            .level(12)
+            .learn(Ab::DRAGON_SLAVE, 4)
+            .item("item_heart"),
+        Seat::dire(HeroId::SVEN)
+            .at(arena_east(2600))
+            .level(6)
+            .neutral(4, "item_demonicon", None),
+    ])
+    .with_fog()
+    .night()
+    .passive()
+    .build();
+    s.hero(sven).use_neutral().until_cast();
+    let warrior = s.summoned_by_template(sven, "npc_dota_necronomicon_warrior_3", 0);
+    let archer = s.summoned_by_template(sven, "npc_dota_necronomicon_archer_3", 0);
+    s.unit(archer).at(arena_east(2600)).hold();
+    s.unit(warrior)
+        .at(arena_east(980))
+        .hold()
+        .set_vitals(Some(50), None);
+    s.advance(300.ms());
+    assert!(
+        !s.can_see(lina, warrior),
+        "control: warrior stands unseen in night fog"
+    );
+    let mark = s.checkpoint();
+    s.hero(lina)
+        .cast_on(Ab::DRAGON_SLAVE, arena_east(980))
+        .until_cast();
+    let mut ever_seen = false;
+    for _ in 0..60 {
+        s.advance(34.ms());
+        ever_seen |= s.can_see(lina, warrior);
+    }
+    assert!(!ever_seen, "control: warrior was never revealed to Lina");
+    assert!(
+        s.try_unit_view(warrior).is_none(),
+        "control: warrior died to Dragon Slave"
+    );
+    let told: Vec<_> = s
+        .events_for(lina)
+        .since(mark)
+        .damaged(lina)
+        .iter()
+        .filter_map(|event| match event.kind {
+            EventKind::Damaged {
+                source,
+                inflictor,
+                amount,
+                ..
+            } => Some((source, inflictor, amount)),
+            _ => None,
+        })
+        .collect();
+    assert!(!told.is_empty(), "control: Last Will damaged Lina");
+    assert!(
+        told.iter()
+            .all(|(source, inflictor, _)| source.is_none() && inflictor.is_none()),
+        "a unit killed unseen in fog must not reveal source or inflictor to the unseen side: {told:?}"
+    );
 }
 
 /// Live Dota 7029: Demonic Archer Aura gives +9% movement speed at rank 3, which `effect_stat`

@@ -1686,15 +1686,21 @@ impl World {
     /// Who may be told which unit dealt something: its own side and each
     /// side that sees it, or what it is hidden inside, as it happens. Everyone when no unit dealt it,
     /// when a dead seated hero's lingering spell deals damage, or while Dawnbreaker is up in her
-    /// Solar Guardian, whose light all see.
+    /// Solar Guardian, whose light all see. For a despawned non-seat unit, only the sides that saw
+    /// it when it despawned may name it.
     pub fn who_may_name(&self, dealer: Option<Entity>) -> EventVisibility {
         let Some(dealer) = dealer else {
             return EventVisibility::Everyone;
         };
-        if !self.alive(dealer) && self.seat_of(dealer).is_some()
+        if (!self.alive(dealer) && self.seat_of(dealer).is_some())
             || self.has_effect(dealer, dotaoss_proto::EffectId::SOLAR_GUARDIAN_AIR)
         {
             return EventVisibility::Everyone;
+        }
+        if !self.alive(dealer)
+            && let Some(credit) = self.entities.death_attribution(dealer)
+        {
+            return EventVisibility::of(credit.seen_by_radiant, credit.seen_by_dire);
         }
         self.who_sees_actor_action(self.stands_in_for(dealer).unwrap_or(dealer))
     }

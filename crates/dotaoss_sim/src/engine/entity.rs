@@ -69,6 +69,8 @@ pub struct DeathAttribution {
     pub kind: Option<UnitKind>,
     pub owner: Option<SlotId>,
     pub combat_owner: Option<SlotId>,
+    pub seen_by_radiant: bool,
+    pub seen_by_dire: bool,
 }
 
 impl StateHash for DeathAttribution {
@@ -77,6 +79,8 @@ impl StateHash for DeathAttribution {
         self.kind.state_hash(fnv);
         self.owner.map(|slot| slot.index()).state_hash(fnv);
         self.combat_owner.map(|slot| slot.index()).state_hash(fnv);
+        self.seen_by_radiant.state_hash(fnv);
+        self.seen_by_dire.state_hash(fnv);
     }
 }
 

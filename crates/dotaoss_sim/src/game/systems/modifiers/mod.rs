@@ -298,6 +298,15 @@ impl World {
         {
             self.on_noxious_plague_removed(unit, caster, reason);
         }
+        if matches!(
+            removed.kind,
+            ModifierKind::Barrier {
+                effect: dotaoss_proto::EffectId::APHOTIC_SHIELD,
+                ..
+            }
+        ) {
+            self.on_aphotic_shield_removed(unit, reason);
+        }
         if reason == RemovalReason::Death {
             if let ModifierKind::Malefice { eidolon_spawns, .. } = removed.kind
                 && let Some(caster) = removed.source
@@ -514,12 +523,6 @@ impl World {
                     killer.and_then(|id| self.of_wire(id)),
                     removed.ticks_total.unwrap_or_default(),
                 );
-            }
-            ModifierKind::Barrier {
-                effect: dotaoss_proto::EffectId::APHOTIC_SHIELD,
-                ..
-            } => {
-                self.on_aphotic_shield_removed(unit, reason);
             }
             _ => {}
         }

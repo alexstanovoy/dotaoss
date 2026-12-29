@@ -79,7 +79,7 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Fixed,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_on_death_remove(),
     buff(EffectId::ENIGMA_EIDOLON.0, "modifier_demonic_conversion", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,

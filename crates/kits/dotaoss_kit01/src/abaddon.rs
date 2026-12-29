@@ -353,6 +353,7 @@ impl World {
                     | RemovalReason::Dispelled
                     | RemovalReason::Consumed
                     | RemovalReason::Replaced
+                    | RemovalReason::Death
             ) {
                 self.explode_aphotic_shield(track);
             }

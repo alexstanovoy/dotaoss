@@ -128,7 +128,7 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_on_death_remove(),
     debuff(EffectId::VENOMANCER_NOXIOUS_PLAGUE_SECONDARY.0, "modifier_venomancer_noxious_plague_secondary", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,

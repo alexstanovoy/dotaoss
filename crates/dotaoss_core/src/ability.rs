@@ -619,7 +619,7 @@ const SYSTEM_ABILITIES: &[AbilityDef] = &[
             CourierAbilityRole::TransferToOther,
         )
     },
-    // Book of the Dead Demonic Archer active Purge (build 6997: 600 range, 0.3s cast point,
+    // Book of the Dead Demonic Archer active Purge (600 range, 0.3s cast point,
     // 15s cooldown, 4s decaying slow, basic enemy dispel).
     AbilityDef {
         id: NECRONOMICON_ARCHER_PURGE,
@@ -636,6 +636,17 @@ const SYSTEM_ABILITIES: &[AbilityDef] = &[
         targets: TargetFilter::ENEMY_HEROES_AND_BASIC,
         block: BlockTiming::Cast,
         behavior: Behavior::UNIT_TARGET,
+        ..BARE_ABILITY
+    },
+    // Book of the Dead Demonic Warrior passive Last Will death retaliation.
+    AbilityDef {
+        id: AbilityId::NECRONOMICON_WARRIOR_LAST_WILL,
+        key: "necronomicon_warrior_last_will",
+        max_level: 3,
+        passive: true,
+        breakable: true,
+        damage: Some(dotaoss_proto::DamageKind::Magical),
+        behavior: Behavior::PASSIVE,
         ..BARE_ABILITY
     },
     // Retired: a Blood Grenade in flight named a pseudo-ability; it names
