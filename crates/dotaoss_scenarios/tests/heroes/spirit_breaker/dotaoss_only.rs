@@ -5,7 +5,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]
-#[ignore = "pv3 RED: the two icons of Planar Pocket sit on each other's hero (live act the aura on Spirit Breaker; dotaoss the aura on the ally)"]
 fn planar_pocket_icons_sit_on_the_heroes_their_tooltips_speak_of() {
     // Dota 7029: `modifier_spirit_breaker_planar_pocket_aura` ("Redirecting enemy spells from the
     // Target towards Spirit Breaker") on Spirit Breaker, `modifier_spirit_breaker_planar_pocket`
@@ -30,7 +29,6 @@ fn planar_pocket_icons_sit_on_the_heroes_their_tooltips_speak_of() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Bulldoze shows a second icon for its barrier, where Dota has one for both (live act 1 modifier; dotaoss 2 effects)"]
 fn bulldoze_shows_one_icon() {
     // Dota 7029: `modifier_spirit_breaker_bulldoze` holds the speed, the status resistance and the
     // barrier.
@@ -60,7 +58,6 @@ fn bulldoze_shows_one_icon() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the icon of Empowering Haste has no count, where Dota's shows the percent of speed it gives (live act 8; dotaoss None)"]
 fn empowering_haste_icon_counts_its_speed() {
     // Dota 7029: `modifier_spirit_breaker_bull_rush_intrinsic` counts 8 after one hero is stunned.
     let (mut s, [breaker, foe]) = TestServer::arena([
@@ -87,7 +84,6 @@ fn empowering_haste_icon_counts_its_speed() {
 /// Live Dota 7029: while Charge of Darkness pauses Empowering Haste (`modifier_spirit_breaker_bull_rush`),
 /// its total duration stays fixed at `<= 2.00 s` (`60` ticks) rather than growing each tick.
 #[test]
-#[ignore = "pv3 RED: Charge of Darkness pauses BULL_RUSH via prolong(1) per tick, inflating ticks_total (live GetDuration <= 2.00s = 60 ticks; dotaoss Ticks(106) after 1.5s Charge)"]
 fn empowering_haste_duration_does_not_grow_during_charge_of_darkness() {
     let (mut s, [breaker, near_foe, far_foe]) = TestServer::arena([
         Seat::rad(HeroId::SPIRIT_BREAKER)
@@ -122,4 +118,52 @@ fn empowering_haste_duration_does_not_grow_during_charge_of_darkness() {
         .assert_true();
     let row = s.view(breaker).effect(Ef::BULL_RUSH).unwrap();
     assert_eq!(row.time.map(|t| t.total), Some(Ticks::new(60)));
+}
+
+#[test]
+fn empowering_haste_survives_charge_starting_on_last_tick() {
+    let (mut s, [breaker, near_foe, far_foe]) = TestServer::arena([
+        Seat::rad(HeroId::SPIRIT_BREAKER)
+            .level(18)
+            .learn(Ab::CHARGE_OF_DARKNESS, 4)
+            .item("item_abyssal_blade"),
+        Seat::dire(HeroId::AXE).east(120).level(15),
+        Seat::dire(HeroId::LION).east(3000).level(15),
+    ])
+    .passive()
+    .build();
+
+    s.hero(breaker)
+        .use_item_on("item_abyssal_blade", near_foe)
+        .until_effect(breaker, Ef::BULL_RUSH);
+
+    // Wait until BULL_RUSH has 5 ticks left: 4 ticks of cast order + 0.1s cast point bring
+    // `tick_modifiers` down to `left == 1` on the exact tick `cast_charge_of_darkness` fires.
+    // The guard bumps `1 -> 2` so `tick_modifiers` on the next tick does not expire it before
+    // `update_charge_speed` pauses it.
+    s.wait_until(2.s(), "BULL_RUSH reaches 5 ticks left before Charge", |s| {
+        s.view(breaker)
+            .effect(Ef::BULL_RUSH)
+            .and_then(|e| e.time)
+            .is_some_and(|t| t.left <= Ticks::new(5))
+    });
+    s.hero(breaker)
+        .cast_on(Ab::CHARGE_OF_DARKNESS, far_foe)
+        .until_effect(breaker, Ef::CHARGE_OF_DARKNESS);
+    let on_start = s
+        .view(breaker)
+        .effect(Ef::BULL_RUSH)
+        .expect("Empowering Haste must survive Charge starting on its final tick");
+    assert_eq!(on_start.time.map(|t| t.left), Some(Ticks::new(2)));
+    s.advance(1.s());
+
+    s.observe(breaker)
+        .has_effect(Ef::CHARGE_OF_DARKNESS)
+        .assert_true();
+    let row = s
+        .view(breaker)
+        .effect(Ef::BULL_RUSH)
+        .expect("Empowering Haste must stay paused during Charge");
+    assert_eq!(row.time.map(|t| t.total), Some(Ticks::new(60)));
+    assert_eq!(row.time.map(|t| t.left), Some(Ticks::new(2)));
 }

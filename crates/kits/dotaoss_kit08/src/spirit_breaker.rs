@@ -7,8 +7,8 @@ use dotaoss_core::heroes::spirit_breaker::data::{
 };
 use dotaoss_core::heroes::spirit_breaker::stats::BullRushForm;
 use dotaoss_core::{
-    BarrierKind, Dispel as CoreDispel, Laying, ModFlags, ModifierKind, Odds, StatDelta,
-    clamp_to_map, facing_towards, kind_def, move_towards, per_tick, point_along, rules,
+    BarrierKind, Laying, ModFlags, ModifierKind, Odds, StatDelta, clamp_to_map, facing_towards,
+    kind_def, move_towards, per_tick, point_along, rules,
 };
 use dotaoss_proto::{
     AbilityId, DamageKind, EffectId, Fixed, Inflictor, RelocationCause, Target, UnitKind, Vec2,
@@ -19,8 +19,8 @@ use dotaoss_sim::game::systems::spirit_breaker::{
     CHARGE_ARRIVAL_RADIUS, CHARGE_RETARGET_RADIUS, GREATER_BASH_PRD_PLACE, NETHER_STRIKE_OFFSET,
 };
 use dotaoss_sim::game::{
-    CastCx, CastResult, ContactClock, Entity, Hit, MAX_CONTACT_SOURCES, Modifier, RemovalReason,
-    UnitOrder, WENT_OFF, World, wire_id,
+    BarrierStore, CastCx, CastResult, ContactClock, Entity, Hit, MAX_CONTACT_SOURCES, Modifier,
+    OptTicks, RemovalReason, UnitOrder, WENT_OFF, World, wire_id,
 };
 
 #[dotaoss_derive::kit(SpiritBreakerKit)]
@@ -43,14 +43,16 @@ impl World {
 
         let data = &SPIRIT_BREAKER_CHARGE_OF_DARKNESS_V;
 
-        // Pre-bump active Empowering Haste (`BULL_RUSH`) durations by +1 tick so `tick_modifiers`
-        // (which runs before `tick_spirit_breaker`) never expires a 1-tick buff during Charge.
+        // Protect any 1-tick Empowering Haste (`BULL_RUSH`) row from expiring in `tick_modifiers`
+        // before `update_charge_speed` pauses it, without inflating `ticks_total`.
         if let Some(mods) = self.modifiers.get_mut(caster) {
             for h in mods.iter_mut() {
                 if h.kind.effect_id() == EffectId::BULL_RUSH
-                    && h.ticks_left.is_some_and(|left| left > 0)
+                    && let (Some(left), Some(total)) = (h.ticks_left.get(), h.ticks_total.get())
+                    && left == 1
+                    && left < total
                 {
-                    h.prolong(1);
+                    h.ticks_left = OptTicks::some(2);
                 }
             }
         }
@@ -106,16 +108,6 @@ impl World {
             EffectId::CHARGE_OF_DARKNESS,
         );
         if removed > 0 {
-            if let Some(mods) = self.modifiers.get_mut(caster) {
-                for h in mods.iter_mut() {
-                    if h.kind.effect_id() == EffectId::BULL_RUSH
-                        && let Some(left) = h.ticks_left.get()
-                        && left > 1
-                    {
-                        h.ticks_left = dotaoss_sim::game::OptTicks::some(left - 1);
-                    }
-                }
-            }
             let lvl = self.carried_level(caster, AbilityId::CHARGE_OF_DARKNESS);
             if let Some(t) = prev_target
                 && let Some(pos) = self.pos(t)
@@ -247,27 +239,28 @@ impl World {
         let dur = self.lv_ticks(caster, &data.duration, level);
         let barrier = self.lv_int(caster, &data.damage_barrier, level);
 
-        self.lay_mod(
-            caster,
+        self.remove_effect(caster, RemovalReason::Replaced, EffectId::BULLDOZE);
+        let barrier_pool = (barrier > 0)
+            .then(|| {
+                self.modifiers.create_barrier_pool(
+                    [Some(caster), None],
+                    Fixed::from_int(barrier),
+                    BarrierKind::All,
+                )
+            })
+            .flatten();
+        let mut bulldoze = Modifier::from_delta(
             self.laid_mod(EffectId::BULLDOZE, caster, level),
-            caster,
-            AbilityId::BULLDOZE,
-            dur,
+            Some(caster),
+            Some(Inflictor::Ability(AbilityId::BULLDOZE)),
+            Some(dur),
         );
-
-        if barrier > 0 {
-            self.lay_mod(
-                caster,
-                ModifierKind::Barrier {
-                    effect: EffectId::BULLDOZE_BARRIER,
-                    dispel: CoreDispel::Basic,
-                    kind: BarrierKind::All,
-                    remaining: barrier,
-                },
-                caster,
-                AbilityId::BULLDOZE,
-                dur,
-            );
+        if let Some(pool_id) = barrier_pool {
+            bulldoze = bulldoze.with_barrier_store(BarrierStore::Pool(pool_id));
+        }
+        self.put_modifier(caster, bulldoze);
+        if let Some(pool_id) = barrier_pool {
+            self.modifiers.cleanup_unattached_pool(pool_id);
         }
         self.ensure_stats(caster);
         WENT_OFF
@@ -397,7 +390,7 @@ impl World {
         }
         let data = &SPIRIT_BREAKER_BULL_RUSH_V;
         let is_hero = self.kind.get(target) == Some(&UnitKind::Hero);
-        let mut dur = if is_hero {
+        let dur = if is_hero {
             self.lv_ticks(caster, &data.hero_duration, 0)
         } else {
             self.lv_ticks(caster, &data.creep_duration, 0)
@@ -412,9 +405,6 @@ impl World {
             Self::effect_stat(EffectId::BULL_RUSH, &laying).delta
         };
         if speed.move_speed_bp > 0 && dur > 0 {
-            if self.is_charging_of_darkness(caster) {
-                dur = dur.saturating_add(1);
-            }
             self.put_stat_modifier(
                 caster,
                 Modifier::from_delta(
@@ -428,6 +418,21 @@ impl World {
                     Some(dur),
                 ),
             );
+            let speed_pct = (speed.move_speed_bp / 100) as u32;
+            if speed_pct > 1 {
+                self.put_modifier(
+                    caster,
+                    Modifier::new(
+                        ModifierKind::Counter {
+                            effect: EffectId::BULL_RUSH,
+                            count: speed_pct - 1,
+                        },
+                        Some(caster),
+                        Some(Inflictor::Ability(AbilityId::BULL_RUSH)),
+                        Some(dur),
+                    ),
+                );
+            }
         }
     }
 
@@ -452,7 +457,7 @@ impl World {
         self.put_modifier(
             caster,
             Modifier::from_delta(
-                self.laid_mod(EffectId::PLANAR_POCKET, caster, 0),
+                self.laid_mod(EffectId::PLANAR_POCKET_AURA, caster, 0),
                 Some(on),
                 Some(Inflictor::Ability(AbilityId::PLANAR_POCKET)),
                 Some(dur),
@@ -462,7 +467,7 @@ impl World {
             self.put_modifier(
                 on,
                 Modifier::from_delta(
-                    ModifierKind::state(EffectId::PLANAR_POCKET_AURA, ModFlags::NONE),
+                    ModifierKind::state(EffectId::PLANAR_POCKET, ModFlags::NONE),
                     Some(caster),
                     Some(Inflictor::Ability(AbilityId::PLANAR_POCKET)),
                     Some(dur),
@@ -482,12 +487,11 @@ impl World {
             }
             let has_pocket_on_orig = self.modifiers.get(sb).is_some_and(|m| {
                 m.active().any(|h| {
-                    h.kind.effect_id() == EffectId::PLANAR_POCKET && h.source == Some(orig)
+                    h.kind.effect_id() == EffectId::PLANAR_POCKET_AURA && h.source == Some(orig)
                 })
             }) && self.modifiers.get(orig).is_some_and(|m| {
-                m.active().any(|h| {
-                    h.kind.effect_id() == EffectId::PLANAR_POCKET_AURA && h.source == Some(sb)
-                })
+                m.active()
+                    .any(|h| h.kind.effect_id() == EffectId::PLANAR_POCKET && h.source == Some(sb))
             });
             if !has_pocket_on_orig {
                 continue;
@@ -768,13 +772,15 @@ impl World {
     }
 
     fn update_charge_speed(&mut self, caster: Entity, start_tick: u32) -> usize {
-        // Pause Empowering Haste (`BULL_RUSH`) durations during Charge of Darkness.
+        // Pause Empowering Haste (`BULL_RUSH`) durations during Charge of Darkness without
+        // inflating `ticks_total`.
         if let Some(mods) = self.modifiers.get_mut(caster) {
             for h in mods.iter_mut() {
                 if h.kind.effect_id() == EffectId::BULL_RUSH
-                    && h.ticks_left.is_some_and(|left| left > 0)
+                    && let (Some(left), Some(total)) = (h.ticks_left.get(), h.ticks_total.get())
+                    && left > 0
                 {
-                    h.prolong(1);
+                    h.ticks_left = OptTicks::some((left + 1).min(total));
                 }
             }
         }
@@ -903,7 +909,7 @@ impl World {
     fn tick_planar_pocket(&mut self, caster: Entity) {
         let Some(anchor) = self.modifiers.get(caster).and_then(|m| {
             m.active()
-                .find(|h| h.kind.effect_id() == EffectId::PLANAR_POCKET)
+                .find(|h| h.kind.effect_id() == EffectId::PLANAR_POCKET_AURA)
                 .and_then(|h| h.source)
         }) else {
             return;
@@ -915,10 +921,14 @@ impl World {
                 .zip(self.pos(anchor))
                 .is_some_and(|(a, b)| a.within(b, rules::units(break_dist)));
         if broken_tether {
-            self.remove_effect(caster, RemovalReason::Replaced, EffectId::PLANAR_POCKET);
+            self.remove_effect(
+                caster,
+                RemovalReason::Replaced,
+                EffectId::PLANAR_POCKET_AURA,
+            );
             if self.entities.contains(anchor) {
                 self.remove_stat_modifiers_where(anchor, RemovalReason::Replaced, |h| {
-                    h.kind.effect_id() == EffectId::PLANAR_POCKET_AURA && h.source == Some(caster)
+                    h.kind.effect_id() == EffectId::PLANAR_POCKET && h.source == Some(caster)
                 });
             }
             self.ensure_stats(caster);
@@ -962,41 +972,42 @@ impl World {
     }
 
     fn tick_greater_bash_knockback(&mut self, victim: Entity) {
-        if !self
-            .push
-            .get(victim)
-            .is_some_and(|p| p.inflictor == Inflictor::Ability(AbilityId::GREATER_BASH))
-        {
-            return;
+        let mut current = victim;
+        for step in 0..8 {
+            let Some(next) = self.step_cascading_bash(current, step == 0) else {
+                break;
+            };
+            current = next;
         }
-        let Some((caster, can_cascade)) = self.modifiers.get(victim).and_then(|m| {
+    }
+
+    fn step_cascading_bash(&mut self, victim: Entity, wait_move_phase: bool) -> Option<Entity> {
+        if !self.push.get(victim).is_some_and(|p| {
+            p.inflictor == Inflictor::Ability(AbilityId::GREATER_BASH)
+                && (!wait_move_phase || self.tick > p.began.saturating_add(1))
+        }) {
+            return None;
+        }
+        let (caster, can_cascade) = self.modifiers.get(victim).and_then(|m| {
             m.active()
                 .find(|h| h.kind.effect_id() == EffectId::GREATER_BASH_KNOCKBACK)
                 .and_then(|h| Some((h.source?, self.modifiers.cached_radius(h).unwrap_or(0) > 0)))
-        }) else {
-            return;
-        };
+        })?;
         // Aghanim's Scepter cascading bash when colliding with another enemy unit during knockback.
         if !can_cascade
             || !self.alive(caster)
             || !self.has_scepter(caster)
             || self.has_cascading_bash_cd(victim, caster)
         {
-            return;
+            return None;
         }
-        let (Some(caster_pos), Some(victim_pos), Some(side)) = (
-            self.pos(caster),
-            self.pos(victim),
-            self.team.get(caster).copied(),
-        ) else {
-            return;
-        };
+        let (victim_pos, side) = (self.pos(victim)?, self.team.get(caster).copied()?);
         let gb_lvl = self.carried_level(caster, AbilityId::GREATER_BASH).max(1);
         let idx = usize::from(gb_lvl - 1);
         let data = &SPIRIT_BREAKER_GREATER_BASH_V;
         let hero_hitbox = self.lv_int(caster, &data.cascading_bashes_hero_hitbox, idx);
         let creep_hitbox = self.lv_int(caster, &data.cascading_bashes_creep_hitbox, idx);
-        let collided = self.entities.iter().find(|&other| {
+        let other = self.entities.iter().find(|&other| {
             if other == victim
                 || !self.valid_area_enemy(side, other, true)
                 || self.has_cascading_bash_cd(other, caster)
@@ -1008,17 +1019,27 @@ impl World {
             } else {
                 creep_hitbox
             };
+            let hull = self.hull.get(other).map_or(Fixed::ZERO, |h| h.bound);
             hitbox > 0
                 && self
                     .pos(other)
-                    .is_some_and(|p| p.within(victim_pos, rules::units(hitbox)))
-        });
-        let Some(other) = collided else {
-            return;
-        };
+                    .is_some_and(|p| p.within(victim_pos, rules::units(hitbox) + hull))
+        })?;
+        self.apply_cascading_bash(caster, victim, other, victim_pos, idx);
+        Some(other)
+    }
+
+    fn apply_cascading_bash(
+        &mut self,
+        caster: Entity,
+        victim: Entity,
+        other: Entity,
+        victim_pos: Vec2,
+        idx: usize,
+    ) {
+        let data = &SPIRIT_BREAKER_GREATER_BASH_V;
         let cascade_cd = self.lv_ticks(caster, &data.cascading_bash_cooldown, idx);
         self.record_cascading_bash_cd(victim, caster, cascade_cd);
-        self.record_cascading_bash_cd(other, caster, cascade_cd);
         let at = self.modifiers.get(victim).and_then(|row| {
             row.iter()
                 .position(|held| held.kind.effect_id() == EffectId::GREATER_BASH_KNOCKBACK)
@@ -1036,35 +1057,41 @@ impl World {
             Some(Inflictor::Ability(AbilityId::GREATER_BASH)),
             Some(stun_ticks),
         )
-        .with_cached_radius(Some(0));
+        .with_cached_radius(Some(i32::from(raw_other_kb > 0)));
         self.put_modifier(other, other_kb_mod);
         self.push_unit_away(
             caster,
             other,
             AbilityId::GREATER_BASH,
-            caster_pos,
+            victim_pos,
             raw_other_kb,
             kb_ticks,
         );
+        self.deal_cascading_bash_damage(caster, victim, other, idx);
+        self.ensure_stats(other);
+    }
 
+    fn deal_cascading_bash_damage(
+        &mut self,
+        caster: Entity,
+        victim: Entity,
+        other: Entity,
+        idx: usize,
+    ) {
+        let data = &SPIRIT_BREAKER_GREATER_BASH_V;
         let damage = self.greater_bash_damage(caster, idx);
         let creep = self
             .kind
             .get(other)
             .is_some_and(|&kind| kind_def(kind).creep);
-        let creep_share = self.lv_int(caster, &data.cascading_bashes_creep_penalty, idx);
+        let other_share = if creep {
+            self.lv_int(caster, &data.cascading_bashes_creep_penalty, idx)
+                .clamp(0, 100)
+        } else {
+            100
+        };
         let victim_share = self.lv_int(caster, &data.cascading_bashes_damage_multiplier, idx);
-        for (on, share) in [
-            (
-                other,
-                if creep {
-                    creep_share.clamp(0, 100)
-                } else {
-                    100
-                },
-            ),
-            (victim, victim_share),
-        ] {
+        for (on, share) in [(other, other_share), (victim, victim_share)] {
             let dealt = damage.percent(share);
             if dealt > dotaoss_core::Damage::ZERO {
                 self.hits.push_back(
@@ -1079,6 +1106,5 @@ impl World {
                 );
             }
         }
-        self.ensure_stats(other);
     }
 }

@@ -684,7 +684,6 @@ fn nether_strike_lands_clear_of_its_target() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a hero bashed by another who is knocked into it passes the bash on to nobody, where Dota's goes on to the next one in reach (live act 85; dotaoss 0)"]
 fn cascading_bash_goes_on_from_the_hero_it_hit() {
     // Dota 7029: Axe is driven west into Lina, and she into Lion 200 units from her in the same
     // tick: 85 to Lion, and 21 to Lina for having hit him.
@@ -719,7 +718,6 @@ fn cascading_bash_goes_on_from_the_hero_it_hit() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a knocked back hero bashes whose middle is within 185 units of its own, where Dota reaches to the hull, 24 farther (live act 77; dotaoss 0)"]
 fn cascading_bash_reaches_to_the_hull_of_who_stands_beside_the_way() {
     // Dota 7029: Axe, driven past her, bashes Lina from 200 units beside his way and not from 215:
     // `cascading_bashes_hero_hitbox` 185 and the 24 of her hull.
@@ -810,7 +808,6 @@ fn nether_strike_completes_within_500u_cast_range_buffer() {
 /// Live Dota 7029: Aghanim's Scepter cascading bash knocks the collided enemy hero away from the
 /// colliding victim's position, not away from Spirit Breaker's position.
 #[test]
-#[ignore = "pv3 RED: Scepter cascading bash knocks collided enemy away from Spirit Breaker instead of from colliding victim (live act 0.47u from (746, 161); dotaoss SOFT (705.2, 224.4), 75u away)"]
 fn cascading_bash_knocks_collided_hero_away_from_victim_not_spirit_breaker() {
     // Spirit Breaker at (0, 0) Nether Strikes Axe at (400, 0) (SB teleports to ~east(483, 0) and
     // pushes Axe west). Lion stands at (550, 80): vector from Axe(400, 0) -> Lion(550, 80) is
@@ -993,4 +990,52 @@ fn nether_strike_still_applies_greater_bash_while_broken() {
             "Nether Strike still triggers Greater Bash while Broken",
             65..=90,
         ));
+}
+
+#[test]
+fn cascading_bash_four_hero_line_hits_each_hero_once() {
+    let (mut s, [sb, axe, lina, lion, sven]) = TestServer::arena([
+        Seat::rad(HeroId::SPIRIT_BREAKER)
+            .level(20)
+            .skills(&[(Ab::NETHER_STRIKE, 3), (Ab::GREATER_BASH, 4)])
+            .scepter(),
+        Seat::dire(HeroId::AXE)
+            .east(700)
+            .level(20)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::LINA)
+            .east(500)
+            .level(20)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::LION)
+            .east(300)
+            .level(20)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::SVEN)
+            .east(100)
+            .level(20)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    let start = s.checkpoint();
+    s.hero(sb)
+        .cast_on(Ab::NETHER_STRIKE, axe)
+        .until_damage_on(axe);
+    s.hero(sb).hold();
+    // Advance well past both the 0.5s knockback and the 0.6s cascading cooldown.
+    s.advance(2.5.s());
+
+    // Every hero in the 4-hero line must be bashed once; no earlier hero may be re-bashed.
+    for (name, victim, expected) in [
+        ("Axe (initial + 25% cascade)", axe, 90..=125),
+        ("Lina (cascade + 25% cascade)", lina, 90..=130),
+        ("Lion (cascade + 25% cascade)", lion, 90..=130),
+        ("Sven (final cascade only)", sven, 70..=105),
+    ] {
+        s.observe_damage_since(start, victim)
+            .by_ability(Ab::GREATER_BASH)
+            .assert_in(Interval::data(name, expected));
+    }
 }

@@ -136,7 +136,7 @@ pub const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 })
-}.with_stat(stats::planar_pocket),
+},
     EffectDef {
     strong_dispellable: true,
     ..buff(EffectId::PLANAR_POCKET_AURA.0, "modifier_spirit_breaker_planar_pocket_aura", crate::EffectPolicy {
@@ -149,10 +149,10 @@ pub const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 })
-},
+}.with_stat(stats::planar_pocket),
     fleeting(EffectId::BULL_RUSH.0, "modifier_spirit_breaker_bull_rush", crate::EffectPolicy {
     stack: crate::StackPolicy::Multiple,
-    count: crate::Count::None,
+    count: crate::Count::Rows,
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,

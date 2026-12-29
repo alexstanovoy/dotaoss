@@ -221,10 +221,6 @@ impl World {
         );
         let kb_dist = r::units(kb_dist);
         let slow = self.laid_buff(stats::concussive_grenade_slow_buff, p.owner, 0, 1);
-        let disarm = MK::Control {
-            control: Control::Disarm,
-            effect: E::DISARMED,
-        };
         for v in self.area_targets(AreaQuery::enemies(
             source_team,
             at,
@@ -233,7 +229,6 @@ impl World {
         )) {
             self.hit(src, v, damage, D::Magical);
             self.put_sb(v, src, E::CONCUSSIVE_GRENADE_SLOW, slow, dur);
-            self.apply_ability_mod(v, disarm, Some(src.0), src.1, dur);
             self.sniper_kb(src, v, at, kb_dist, true);
             self.ensure_stats(v);
         }

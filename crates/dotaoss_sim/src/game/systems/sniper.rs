@@ -9,7 +9,7 @@ use crate::game::World;
 
 /// Headshot's chance stream, kept from when its PRD source sat at a fixed far place.
 pub const HEADSHOT_PRD_STREAM: u8 = 250;
-pub const ASSASSINATE_MARK_MAX_TICKS: u32 = 12 * r::TICKS_PER_SECOND;
+pub const ASSASSINATE_MARK_MAX_TICKS: u32 = 4 * r::TICKS_PER_SECOND;
 
 pub fn dist_units(a: Vec2, b: Vec2) -> i32 {
     (((a.distance_squared(b) as u64).isqrt() as i64) >> Fixed::FRAC_BITS) as i32

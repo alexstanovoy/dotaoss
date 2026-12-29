@@ -222,6 +222,7 @@ ROWS_COUNT_KEYS: frozenset[str] = frozenset(
         "modifier_slark_essence_shift_buff",
         "modifier_slark_essence_shift_debuff_counter",
         "modifier_snapfire_lil_shredder_buff",
+        "modifier_spirit_breaker_bull_rush",
         "modifier_templar_assassin_refraction_absorb",
         "modifier_undying_decay_buff_counter",
         "modifier_undying_decay_debuff_counter",

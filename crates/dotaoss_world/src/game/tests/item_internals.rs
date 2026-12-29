@@ -528,7 +528,7 @@ mod spell_shields {
         );
         f.step(20);
         assert!(
-            f.has_effect(breaker, EffectId::PLANAR_POCKET),
+            f.has_effect(breaker, EffectId::PLANAR_POCKET_AURA),
             "the pocket is open"
         );
         assert!(

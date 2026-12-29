@@ -58,7 +58,7 @@ pub const HERO: HeroEntry = HeroEntry {
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}).with_stat(stats::concussive_grenade_slow),
+}).with_stat(stats::concussive_grenade_slow).with_states(crate::StateRow::always(crate::State::DISARMED)),
 ],
     data: &data::NPC_DOTA_HERO_SNIPER,
     ability_data: data::ABILITY_ROWS,

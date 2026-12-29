@@ -5,7 +5,6 @@ use dotaoss_scenarios::helpers::prelude::*;
 use super::me;
 
 #[test]
-#[ignore = "pv3 RED: Assassinate's mark tells a clock of 12 s: live 4.0 s"]
 fn assassinates_mark_tells_its_four_seconds() {
     let (mut s, [sniper, foe]) = duel(
         me().level(12).learn(Ab::ASSASSINATE, 1),
@@ -34,7 +33,6 @@ fn concussive_grenade_reach_includes_an_aether_lens() {
 /// (`modifier_sniper_concussive_grenade_slow`, duration 3.0s) carrying both the slow and disarm;
 /// no separate `modifier_disarmed` row is laid beside it.
 #[test]
-#[ignore = "pv3 RED: Concussive Grenade lays an extra generic modifier_disarmed row beside modifier_sniper_concussive_grenade_slow: live 7029 has_effect(DISARMED)=false, dotaoss true"]
 fn concussive_grenade_lays_only_its_own_debuff_without_extra_disarmed_row() {
     let (mut s, [sniper, foe]) = duel(
         me().level(12).shard(),
