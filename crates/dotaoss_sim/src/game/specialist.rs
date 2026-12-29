@@ -685,6 +685,7 @@ impl World {
     }
 
     fn sync_mirrors_of(&mut self, holder: Option<Entity>) {
+        let mut stale = Vec::new();
         for (unit, &role) in self.inventory_role.iter() {
             if role == InventoryRole::CloneMirroredCDs
                 && let Some(main) = self.main_hero_of(unit)
@@ -692,7 +693,13 @@ impl World {
             {
                 let clocks = mirrored_cooldowns(&self.seats, main);
                 sync_mirrored_inventory(&mut self.inventory, unit, main, clocks);
+                if self.has_stale_inactive_item_modifier(unit) {
+                    stale.push(unit);
+                }
             }
+        }
+        for unit in stale {
+            self.strip_inactive_item_modifiers(unit);
         }
     }
 
@@ -700,6 +707,7 @@ impl World {
         if let Some(main) = self.mirrored_inventory_owner(unit) {
             let clocks = mirrored_cooldowns(&self.seats, main);
             sync_mirrored_inventory(&mut self.inventory, unit, main, clocks);
+            self.strip_inactive_item_modifiers(unit);
         }
     }
 

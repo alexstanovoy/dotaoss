@@ -3368,7 +3368,11 @@ impl World {
         let mut waits_buf = [(0usize, 0u32); rules::INVENTORY_SLOTS];
         let mut waits_len = 0usize;
         let foe = self.team.get(attacker) != self.team.get(target);
-        let target_kind = self.kind.get(target).copied();
+        let target_kind = self
+            .kind
+            .get(target)
+            .copied()
+            .map(|kind| self.project_unit_kind(target, kind));
         for &(at, id, _) in carried {
             let Some(def) = item_def(id) else {
                 continue;

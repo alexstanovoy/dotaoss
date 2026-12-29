@@ -1846,6 +1846,58 @@ impl World {
         }
     }
 
+    fn mend_target(
+        &self,
+        user: Entity,
+        target: Target,
+        range: i32,
+        combatants_only: bool,
+    ) -> Option<Entity> {
+        let on = match target {
+            Target::Unit(target) => self.of_wire(target)?,
+            Target::None | Target::Pos(..) => user,
+            Target::Vector { .. } | Target::VectorUnit { .. } => return None,
+        };
+        if !self.alive(on)
+            || self.team.get(on) != self.team.get(user)
+            || (on != user && self.blocks_ally_targeting(on))
+            || (combatants_only
+                && !self.kind.get(on).is_some_and(|&kind| {
+                    dotaoss_core::is_mendable_unit(self.project_unit_kind(on, kind))
+                }))
+            || !self.within_reach(
+                user,
+                on,
+                rules::units(range + rules::CAST_RANGE_MOTION_BUFFER),
+            )
+        {
+            return None;
+        }
+        Some(on)
+    }
+
+    fn resolve_salve_mend(&self, on: Entity, per_tick: Fixed, ticks: u32) -> (Fixed, u32) {
+        self.modifiers
+            .get(on)
+            .and_then(|mods| {
+                mods.active().find_map(|held| match held.kind {
+                    ModifierKind::Mending {
+                        effect: dotaoss_proto::EffectId::MENDING,
+                        per_tick: existing,
+                        ..
+                    } => Some((existing, held.ticks_left.get().unwrap_or(0))),
+                    _ => None,
+                })
+            })
+            .map_or((per_tick, ticks), |(existing, left)| {
+                if existing > per_tick {
+                    (existing, ticks.max(left))
+                } else {
+                    (per_tick, ticks)
+                }
+            })
+    }
+
     /// Puts a mending effect on whoever an item was used on.
     ///
     /// It reaches one of its user's own side, standing within `range`. Aimed
@@ -1865,31 +1917,9 @@ impl World {
             eats_a_tree,
             breaks,
         } = drink;
-        let on = match target {
-            Target::Unit(target) => match self.of_wire(target) {
-                Some(on) => on,
-                None => return false,
-            },
-            Target::None | Target::Pos(..) => user,
-            Target::Vector { .. } | Target::VectorUnit { .. } => return false,
+        let Some(on) = self.mend_target(user, target, range, combatants_only) else {
+            return false;
         };
-        if !self.alive(on)
-            || self.team.get(on) != self.team.get(user)
-            || (on != user && self.blocks_ally_targeting(on))
-            || (combatants_only
-                && !self.kind.get(on).is_some_and(|&kind| {
-                    dotaoss_core::is_mendable_unit(self.project_unit_kind(on, kind))
-                }))
-        {
-            return false;
-        }
-        if !self.within_reach(
-            user,
-            on,
-            rules::units(range + rules::CAST_RANGE_MOTION_BUFFER),
-        ) {
-            return false;
-        }
         // What eats a tree is paid for by one: with none in reach nothing is
         // eaten and nothing is spent. A planted Ironwood Branch doubles the heal.
         if eats_a_tree {
@@ -1904,52 +1934,27 @@ impl World {
         }
         let per_tick = dotaoss_core::mend_per_tick(total, ticks);
         let (per_tick, ticks) = if pool == Pool::Health && !eats_a_tree {
-            self.modifiers
-                .get(on)
-                .and_then(|mods| {
-                    mods.active().find_map(|held| match held.kind {
-                        ModifierKind::Mending {
-                            effect: dotaoss_proto::EffectId::MENDING,
-                            per_tick: existing,
-                            ..
-                        } => Some((existing, held.ticks_left.get().unwrap_or(0))),
-                        _ => None,
-                    })
-                })
-                .map_or((per_tick, ticks), |(existing, left)| {
-                    if existing > per_tick {
-                        (existing, ticks.max(left))
-                    } else {
-                        (per_tick, ticks)
-                    }
-                })
+            self.resolve_salve_mend(on, per_tick, ticks)
         } else {
             (per_tick, ticks)
         };
-        self.put_modifier(
-            on,
-            Modifier::new(
-                match pool {
-                    Pool::Health => ModifierKind::Mending {
-                        effect: if eats_a_tree {
-                            dotaoss_proto::EffectId::TANGO_HEAL
-                        } else {
-                            dotaoss_proto::EffectId::MENDING
-                        },
-                        per_tick,
-                        breaks,
-                    },
-                    Pool::Mana => ModifierKind::Clarity {
-                        effect: dotaoss_proto::EffectId::CLARITY,
-                        per_tick,
-                        breaks,
-                    },
+        let kind = match pool {
+            Pool::Health => ModifierKind::Mending {
+                effect: if eats_a_tree {
+                    dotaoss_proto::EffectId::TANGO_HEAL
+                } else {
+                    dotaoss_proto::EffectId::MENDING
                 },
-                Some(user),
-                Some(with),
-                Some(ticks),
-            ),
-        );
+                per_tick,
+                breaks,
+            },
+            Pool::Mana => ModifierKind::Clarity {
+                effect: dotaoss_proto::EffectId::CLARITY,
+                per_tick,
+                breaks,
+            },
+        };
+        self.put_modifier(on, Modifier::new(kind, Some(user), Some(with), Some(ticks)));
         self.tell_mend((user, with), on, pool, total);
         true
     }
@@ -2048,22 +2053,29 @@ impl World {
                 .is_some_and(|stack| stack.is_scroll())
     }
 
-    /// Strips active self-buffs that end immediately once their source item leaves the 6 active
-    /// inventory slots (e.g. Phase Boots active when backpacked, dropped, sold, or handed off).
-    pub fn strip_inactive_item_modifiers(&mut self, unit: Entity) {
+    /// Whether `unit` holds an active self-buff whose source item is no longer in its 6 active
+    /// inventory slots.
+    pub fn has_stale_inactive_item_modifier(&self, unit: Entity) -> bool {
         let holder = self.owner.get(unit).copied();
         let bag = self.inventory.get(unit);
         let phase_inflictor = Some(Inflictor::Item(ItemId::PHASE_BOOTS));
-        let stale = self.modifiers.get(unit).is_some_and(|mods| {
+        self.modifiers.get(unit).is_some_and(|mods| {
             mods.active().any(|held| {
                 held.kind.effect_id() == EffectId::PHASE_BOOTS_ACTIVE
                     && held.inflictor == phase_inflictor
                     && !super::stats::active_item_present(bag, holder, phase_inflictor)
             })
-        });
-        if !stale {
+        })
+    }
+
+    /// Strips active self-buffs that end immediately once their source item leaves the 6 active
+    /// inventory slots (e.g. Phase Boots active when backpacked, dropped, sold, handed off, or
+    /// mirrored off a Meepo clone).
+    pub fn strip_inactive_item_modifiers(&mut self, unit: Entity) {
+        if !self.has_stale_inactive_item_modifier(unit) {
             return;
         }
+        let phase_inflictor = Some(Inflictor::Item(ItemId::PHASE_BOOTS));
         self.remove_modifiers_where(unit, crate::game::RemovalReason::Teardown, |held| {
             held.kind.effect_id() == EffectId::PHASE_BOOTS_ACTIVE
                 && held.inflictor == phase_inflictor
@@ -2253,6 +2265,7 @@ impl World {
             return Err(Drift::new("a stack to sell is no item"));
         }
         self.finish_sale_slot(unit, seat, at, stack);
+        self.strip_inactive_item_modifiers(unit);
         Ok(())
     }
 

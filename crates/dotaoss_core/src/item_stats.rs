@@ -11,8 +11,9 @@ use crate::{
 };
 
 effect_forms! {
-    /// Who wears the speed of Phase Boots' active or of Berserker's Sabatons: a hero that fights
-    /// up close or from afar, each with a speed of its own.
+    /// Who wears an item modifier with distinct melee and ranged values (Phase Boots' active,
+    /// Berserker's Sabatons, or Mask of Madness's Berserk): a hero that fights up close or from
+    /// afar, each with values of its own.
     PhaseBootsForm { Melee, Ranged }
 }
 
@@ -219,6 +220,8 @@ pub fn unholy_strength(laying: &Laying<'_>) -> EffectStat {
 /// dedicated hand-written stat table is registered on the effect definition.
 pub(crate) fn item_template_stat(effect: EffectId, laying: &Laying<'_>) -> Option<EffectStat> {
     let item = laying.any_item()?;
+    // Scoped to the 7 Part 1 pairs until the EFFECT wave un-ignores the remaining 15 effect_stat
+    // rows (which exercise the broader `fold_item_buff` arms and `on_attack_template_stat` paths).
     if !matches!(
         (item.key, effect),
         ("item_blight_stone", EffectId::CORRUPTION)
@@ -232,15 +235,22 @@ pub(crate) fn item_template_stat(effect: EffectId, laying: &Laying<'_>) -> Optio
         return None;
     }
     if let Some(template) = item.modifiers.iter().find(|m| m.effect == effect) {
-        return modifier_template_stat(template, laying.item_level());
+        return modifier_template_stat(template, laying);
     }
     item.on_attack
         .and_then(|attack| on_attack_template_stat(attack, effect))
 }
 
-fn modifier_template_stat(template: &ItemModifier, level: usize) -> Option<EffectStat> {
+fn modifier_template_stat(template: &ItemModifier, laying: &Laying<'_>) -> Option<EffectStat> {
     let mut stat = template.delta.map_or(EffectStat::ZERO, EffectStat::of);
-    fold_item_buff(&mut stat, &template.buff, level.clamp(1, 4) as u8);
+    let buff = match (
+        template.ranged_buff.as_ref(),
+        laying.form::<PhaseBootsForm>(),
+    ) {
+        (Some(ranged), PhaseBootsForm::Ranged) => ranged,
+        _ => &template.buff,
+    };
+    fold_item_buff(&mut stat, buff, laying.item_level().clamp(1, 4) as u8);
     (stat != EffectStat::ZERO).then_some(stat)
 }
 
@@ -403,5 +413,38 @@ mod tests {
             ItemId::FORAGERS_STATS
         );
         assert_eq!((laying.item_level(), laying.item_charges()), (2, 3));
+    }
+
+    #[test]
+    fn mask_of_madness_berserk_uses_melee_and_ranged_forms() {
+        use super::PhaseBootsForm;
+        use dotaoss_proto::Fixed;
+
+        let mom = crate::item_by_key("item_mask_of_madness").expect("Mask of Madness");
+        let base = laid_by(mom);
+        assert!(crate::effect_stat::depends_on_form(
+            EffectId::MASK_OF_MADNESS_BERSERK,
+            &base
+        ));
+
+        let melee = effect_stat(
+            EffectId::MASK_OF_MADNESS_BERSERK,
+            &base.with_form(PhaseBootsForm::Melee),
+        )
+        .expect("Mask of Madness melee Berserk has a stat row");
+        assert_eq!(melee.armor, Fixed::from_int(-7));
+        assert_eq!(melee.delta.attack_speed, 100);
+        assert_eq!(melee.delta.move_speed_pct(), 12);
+        assert_eq!(melee.slow_resist_bp, 3000);
+
+        let ranged = effect_stat(
+            EffectId::MASK_OF_MADNESS_BERSERK,
+            &base.with_form(PhaseBootsForm::Ranged),
+        )
+        .expect("Mask of Madness ranged Berserk has a stat row");
+        assert_eq!(ranged.armor, Fixed::from_int(-7));
+        assert_eq!(ranged.delta.attack_speed, 100);
+        assert_eq!(ranged.delta.move_speed_pct(), 6);
+        assert_eq!(ranged.slow_resist_bp, 1500);
     }
 }

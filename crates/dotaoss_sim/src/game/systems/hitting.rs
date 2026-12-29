@@ -669,9 +669,14 @@ impl World {
             }
             self.sync_safety_bubble_pool(blow.target);
             let dealer = self.dealer_of(&blow, &rabblerousers);
+            let projected_kind = self
+                .kind
+                .get(blow.target)
+                .copied()
+                .map(|kind| self.project_unit_kind(blow.target, kind));
             let answered = triggers.len();
             self.hit_cx(hits, &mut orphans, &mut triggers, &mut drained_pools)
-                .settle_hit(blow, dealer, &mut confirmed_attack);
+                .settle_hit(blow, dealer, projected_kind, &mut confirmed_attack);
             if !drained_pools.is_empty() {
                 self.apply_pool_drains(&drained_pools, true);
                 drained_pools.clear();
@@ -894,7 +899,13 @@ impl World {
 }
 
 impl HitCx<'_> {
-    fn settle_hit(&mut self, mut blow: Hit, dealer: Dealer, confirmed_attack: &mut bool) {
+    fn settle_hit(
+        &mut self,
+        mut blow: Hit,
+        dealer: Dealer,
+        projected_kind: Option<UnitKind>,
+        confirmed_attack: &mut bool,
+    ) {
         let confirmed = blow.attack && std::mem::take(confirmed_attack);
         let Some(stat) = self.stats.get(blow.target).copied() else {
             return;
@@ -941,7 +952,8 @@ impl HitCx<'_> {
             *confirmed_attack = true;
             return;
         }
-        let (mut stat, attacker_amp, tidebringer) = self.prepare_strike(&mut blow, stat, side);
+        let (mut stat, attacker_amp, tidebringer) =
+            self.prepare_strike(&mut blow, stat, side, projected_kind);
         let foe = blow.source.and_then(|by| self.team.get(by)) != Some(&side);
         let target_kind = self.kind.get(blow.target).copied();
         self.apply_meld(blow, dealer, &mut stat, foe, target_kind, attacker_amp);
@@ -1497,7 +1509,13 @@ impl HitCx<'_> {
         true
     }
 
-    fn prepare_strike(&mut self, blow: &mut Hit, stat: Stats, side: Team) -> (Stats, i32, bool) {
+    fn prepare_strike(
+        &mut self,
+        blow: &mut Hit,
+        stat: Stats,
+        side: Team,
+        projected_kind: Option<UnitKind>,
+    ) -> (Stats, i32, bool) {
         let Self {
             kind,
             team,
@@ -1514,7 +1532,7 @@ impl HitCx<'_> {
         // do not hold yet counts against this blow.
         let struck = Struck {
             stat: &stat,
-            kind: kind.get(blow.target).copied(),
+            kind: projected_kind,
             foe: blow.source.and_then(|by| team.get(by)) != Some(&side),
         };
         let attacker_amp = hit_debuff_amp(stats, blow);

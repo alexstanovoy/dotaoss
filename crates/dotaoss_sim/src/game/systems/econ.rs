@@ -550,54 +550,37 @@ impl World {
         dotaoss_core::death_gold_loss(worth, seat.unreliable_gold())
     }
 
-    /// A player's purse and the current value of their property on the ground or with their team.
-    pub fn owned_net_worth(&self, seat: &crate::game::Seat) -> i32 {
-        let carried = self
-            .seats
-            .iter()
-            .filter(|member| member.team == seat.team)
-            .flat_map(|member| {
-                let bags = [member.unit, member.courier]
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|unit| self.inventory.get(unit));
-                std::iter::once(&member.stash).chain(bags)
-            })
-            .flat_map(|bag| bag.held().chain(bag.town_portal.iter().flatten()));
-        let ground = self
-            .loot
-            .iter()
-            .filter(|(entity, _)| self.entities.contains(*entity))
-            .map(|(_, loot)| &loot.0)
-            .filter(|item| {
-                !matches!(
-                    item.id,
-                    dotaoss_proto::ItemId::RAPIER
-                        | dotaoss_proto::ItemId::CHEESE
-                        | dotaoss_proto::ItemId::REFRESHER_SHARD
-                        | dotaoss_proto::ItemId::ROYALE_WITH_CHEESE
-                        | dotaoss_proto::ItemId::ROSHANS_BANNER
-                        | dotaoss_proto::ItemId::HORN_OF_BATTLE_GREATER
-                        | dotaoss_proto::ItemId::AEGIS
-                ) && dotaoss_core::item_def(item.id).is_none_or(|def| {
-                    !def.drops_on_death
-                        && def.key != "item_ultimate_scepter_roshan"
-                        && def.key != "item_aghanims_shard_roshan"
-                })
-            });
-        let gifted_scepter_discount = if seat.upgrades.scepter_blessing && seat.scepter_gifted {
-            let blessing = dotaoss_core::consumed_upgrade_value(dotaoss_proto::HeroUpgrades {
-                scepter_blessing: true,
-                ..Default::default()
-            });
-            let scepter =
-                dotaoss_core::item_def(dotaoss_core::SCEPTER_ITEM).map_or(4200, |d| d.cost);
-            blessing.saturating_sub(scepter)
-        } else {
-            0
-        };
-        let eaten_chainmail_worth = seat
-            .unit
+    fn counts_as_ground_net_worth(item: &crate::game::ItemStack) -> bool {
+        !matches!(
+            item.id,
+            dotaoss_proto::ItemId::RAPIER
+                | dotaoss_proto::ItemId::CHEESE
+                | dotaoss_proto::ItemId::REFRESHER_SHARD
+                | dotaoss_proto::ItemId::ROYALE_WITH_CHEESE
+                | dotaoss_proto::ItemId::ROSHANS_BANNER
+                | dotaoss_proto::ItemId::HORN_OF_BATTLE_GREATER
+                | dotaoss_proto::ItemId::AEGIS
+        ) && dotaoss_core::item_def(item.id).is_none_or(|def| {
+            !def.drops_on_death
+                && def.key != "item_ultimate_scepter_roshan"
+                && def.key != "item_aghanims_shard_roshan"
+        })
+    }
+
+    fn gifted_scepter_discount(seat: &crate::game::Seat) -> i32 {
+        if !(seat.upgrades.scepter_blessing && seat.scepter_gifted) {
+            return 0;
+        }
+        let blessing = dotaoss_core::consumed_upgrade_value(dotaoss_proto::HeroUpgrades {
+            scepter_blessing: true,
+            ..Default::default()
+        });
+        let scepter = dotaoss_core::item_def(dotaoss_core::SCEPTER_ITEM).map_or(4200, |d| d.cost);
+        blessing.saturating_sub(scepter)
+    }
+
+    fn eaten_chainmail_worth(&self, seat: &crate::game::Seat) -> i32 {
+        seat.unit
             .and_then(|u| self.modifiers.get(u))
             .map_or(0, |m| {
                 m.effective(&self.modifiers)
@@ -613,8 +596,11 @@ impl World {
             })
             .saturating_mul(
                 dotaoss_core::item_def(dotaoss_proto::ItemId::CHAINMAIL).map_or(550, |d| d.cost),
-            );
-        let free_rapier_worth: i32 = [seat.unit, seat.courier]
+            )
+    }
+
+    fn free_rapier_worth(&self, seat: &crate::game::Seat) -> i32 {
+        [seat.unit, seat.courier]
             .into_iter()
             .flatten()
             .filter_map(|unit| self.inventory.get(unit))
@@ -634,13 +620,35 @@ impl World {
             })
             .fold(0i32, |worth, item| {
                 worth.saturating_add(item.wealth_value())
-            });
+            })
+    }
+
+    /// A player's purse and the current value of their property on the ground or with their team.
+    pub fn owned_net_worth(&self, seat: &crate::game::Seat) -> i32 {
+        let carried = self
+            .seats
+            .iter()
+            .filter(|member| member.team == seat.team)
+            .flat_map(|member| {
+                let bags = [member.unit, member.courier]
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|unit| self.inventory.get(unit));
+                std::iter::once(&member.stash).chain(bags)
+            })
+            .flat_map(|bag| bag.held().chain(bag.town_portal.iter().flatten()));
+        let ground = self
+            .loot
+            .iter()
+            .filter(|(entity, _)| self.entities.contains(*entity))
+            .map(|(_, loot)| &loot.0)
+            .filter(|item| Self::counts_as_ground_net_worth(item));
         let held = seat
             .gold
             .saturating_add(dotaoss_core::consumed_upgrade_value(seat.upgrades))
-            .saturating_sub(gifted_scepter_discount)
-            .saturating_add(eaten_chainmail_worth)
-            .saturating_add(free_rapier_worth);
+            .saturating_sub(Self::gifted_scepter_discount(seat))
+            .saturating_add(self.eaten_chainmail_worth(seat))
+            .saturating_add(self.free_rapier_worth(seat));
         let specialist_bags = self.inventory_role.iter().filter_map(|(unit, role)| {
             (role.counts_in_net_worth()
                 && self.team.get(unit) == Some(&seat.team)

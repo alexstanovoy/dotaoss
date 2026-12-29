@@ -94,3 +94,135 @@ fn desolator_shop_cost_combine_lock_and_disassemble_grace() {
         dotaoss_proto::Fixed::from_int(6)
     );
 }
+
+#[test]
+fn desolator_and_blight_stone_corrupt_plague_ward_but_skip_observer_sentry_and_allies() {
+    use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, ItemId, UnitKind};
+    use dotaoss_testkit::{ARENA_WEST, arena_east, offset};
+
+    let (mut s, [deso_hero, blight_hero, veno]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(1)
+            .item("item_desolator")
+            .item(ItemId::GEM_OF_TRUE_SIGHT),
+        Seat::rad(HeroId::LION)
+            .level(1)
+            .offset(0, 120)
+            .item("item_blight_stone")
+            .item(ItemId::GEM_OF_TRUE_SIGHT),
+        Seat::dire(HeroId::VENOMANCER)
+            .level(7)
+            .east(350)
+            .learn(Ab::PLAGUE_WARD, 4),
+    ])
+    .passive()
+    .build();
+
+    // Summon two enemy Plague Wards plus Observer and Sentry Wards (separate pairs for Desolator
+    // and Blight Stone because wards have a 2-hit count; granted separately so they do not
+    // auto-combine into a Ward Dispenser).
+    s.hero(veno)
+        .cast_on(Ab::PLAGUE_WARD, arena_east(140))
+        .until_cast();
+    let plague_deso = s.summoned(veno, Ab::PLAGUE_WARD, "npc_dota_venomancer_plague_ward", 0);
+    s.unit(plague_deso).hold().disarm_self(20.s());
+    s.hero(veno).refresh_hero(true, true);
+    s.hero(veno)
+        .cast_on(Ab::PLAGUE_WARD, offset(ARENA_WEST, 140, 120))
+        .until_cast();
+    let plague_blight = s.summoned(veno, Ab::PLAGUE_WARD, "npc_dota_venomancer_plague_ward", 1);
+    s.unit(plague_blight).hold().disarm_self(20.s());
+
+    // 1. Summoned Plague Wards take Desolator (-6) and Blight Stone (-2) armor corruption.
+    let deso_arm0 = s.unit_view(plague_deso).armor;
+    s.hero(deso_hero)
+        .attack(plague_deso)
+        .until_hit_on(plague_deso);
+    s.hero(deso_hero).stop();
+    assert!(
+        s.unit_view(plague_deso)
+            .has_effect(Ef::DESOLATOR_CORRUPTION)
+    );
+    assert_eq!(
+        deso_arm0 - s.unit_view(plague_deso).armor,
+        Fixed::from_int(6)
+    );
+
+    let blight_arm0 = s.unit_view(plague_blight).armor;
+    s.hero(blight_hero)
+        .attack(plague_blight)
+        .until_hit_on(plague_blight);
+    s.hero(blight_hero).stop();
+    assert!(s.unit_view(plague_blight).has_effect(Ef::CORRUPTION));
+    assert_eq!(
+        blight_arm0 - s.unit_view(plague_blight).armor,
+        Fixed::from_int(2)
+    );
+
+    // 2. Observer and Sentry Wards do NOT take Desolator or Blight Stone corruption.
+    s.hero(veno)
+        .item(ItemId::OBSERVER_WARD)
+        .use_item_on(ItemId::OBSERVER_WARD, offset(ARENA_WEST, 140, -120))
+        .until_cast();
+    let obs_ward = s.wait_spawn(deso_hero, "Dire Observer Ward", |u| {
+        u.team == Team::Dire && u.kind == UnitKind::Ward
+    });
+    s.hero(veno)
+        .item(ItemId::SENTRY_WARD)
+        .use_item_on(ItemId::SENTRY_WARD, offset(ARENA_WEST, 140, -240))
+        .until_cast();
+    let sentry_ward = s.wait_spawn(deso_hero, "Dire Sentry Ward", |u| {
+        u.team == Team::Dire && u.kind == UnitKind::WardSentry
+    });
+
+    for ward in [obs_ward, sentry_ward] {
+        s.hero(deso_hero).attack(ward).until_hit_on(ward);
+        s.hero(deso_hero).stop();
+        assert!(!s.unit_view(ward).has_effect(Ef::DESOLATOR_CORRUPTION));
+    }
+
+    s.hero(veno).refresh_hero(true, true);
+    s.hero(veno)
+        .item(ItemId::OBSERVER_WARD)
+        .use_item_on(ItemId::OBSERVER_WARD, offset(ARENA_WEST, 240, -120))
+        .until_cast();
+    let obs_ward2 = s.wait_spawn(blight_hero, "Second Dire Observer Ward", |u| {
+        u.team == Team::Dire && u.kind == UnitKind::Ward && u.id != obs_ward.id()
+    });
+    s.hero(veno)
+        .item(ItemId::SENTRY_WARD)
+        .use_item_on(ItemId::SENTRY_WARD, offset(ARENA_WEST, 240, -240))
+        .until_cast();
+    let sentry_ward2 = s.wait_spawn(blight_hero, "Second Dire Sentry Ward", |u| {
+        u.team == Team::Dire && u.kind == UnitKind::WardSentry && u.id != sentry_ward.id()
+    });
+
+    for ward in [obs_ward2, sentry_ward2] {
+        s.hero(blight_hero).attack(ward).until_hit_on(ward);
+        s.hero(blight_hero).stop();
+        assert!(!s.unit_view(ward).has_effect(Ef::CORRUPTION));
+    }
+
+    // 3. Denied allied creeps do NOT take Desolator or Blight Stone corruption.
+    let ally_creep =
+        s.spawn_demo_melee_creep(deso_hero, Team::Radiant, offset(ARENA_WEST, -120, 60));
+    s.unit(ally_creep).hold().disarm_self(10.s());
+    s.set_unit_hp(ally_creep, 250);
+    s.advance(100.ms());
+    let ally_arm0 = s.unit_view(ally_creep).armor;
+
+    s.hero(deso_hero)
+        .attack(ally_creep)
+        .until_hit_on(ally_creep);
+    s.hero(deso_hero).stop();
+    assert!(!s.unit_view(ally_creep).has_effect(Ef::DESOLATOR_CORRUPTION));
+    assert_eq!(s.unit_view(ally_creep).armor, ally_arm0);
+
+    s.set_unit_hp(ally_creep, 250);
+    s.hero(blight_hero)
+        .attack(ally_creep)
+        .until_hit_on(ally_creep);
+    s.hero(blight_hero).stop();
+    assert!(!s.unit_view(ally_creep).has_effect(Ef::CORRUPTION));
+    assert_eq!(s.unit_view(ally_creep).armor, ally_arm0);
+}

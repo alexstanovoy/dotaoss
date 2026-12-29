@@ -793,7 +793,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             slow_pct: 0,
             ranged_slow_pct: 0,
             restoration_cut_pct: 0,
-            // Affects enemy units and buildings, excluding allies and wards.
+            // Affects enemy units, summoned wards, and buildings, excluding allies and Observer/Sentry Wards.
             affects: Affects::EnemyUnitsAndBuildings,
             pierces_immunity: pierces_immunity(&ITEM_BLIGHT_STONE),
             by_illusions: true,

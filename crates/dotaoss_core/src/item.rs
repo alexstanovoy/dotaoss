@@ -1377,9 +1377,8 @@ impl ItemPotency {
 /// What an item's attack passive lands on, of what its carrier strikes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Affects {
-    /// Whatever is struck: allies, buildings, wards and couriers too.
-    Everything,
-    /// Enemy units and enemy buildings, excluding allies, wards, banners and couriers.
+    /// Enemy units, summoned wards (`UnitKind::WardCombat`), and buildings; excludes allies,
+    /// Observer/Sentry Wards, banners, and couriers.
     EnemyUnitsAndBuildings,
     /// Enemy units alone: no ally, building, ward or courier.
     EnemyUnits,
@@ -1393,14 +1392,12 @@ impl Affects {
     pub fn takes(self, foe: bool, kind: Option<dotaoss_proto::UnitKind>) -> bool {
         use dotaoss_proto::UnitKind;
         match self {
-            Self::Everything => true,
             Self::EnemyUnitsAndBuildings => {
                 foe && kind.is_some_and(|kind| {
                     !matches!(
                         kind,
                         UnitKind::Ward
                             | UnitKind::WardSentry
-                            | UnitKind::WardCombat
                             | UnitKind::Banner
                             | UnitKind::Courier
                     )
@@ -1409,13 +1406,26 @@ impl Affects {
             Self::EnemyUnits => {
                 foe && kind.is_some_and(|kind| {
                     !crate::kind_def(kind).structure
-                        && !matches!(kind, UnitKind::Ward | UnitKind::Courier)
+                        && !matches!(
+                            kind,
+                            UnitKind::Ward
+                                | UnitKind::WardSentry
+                                | UnitKind::WardCombat
+                                | UnitKind::Courier
+                        )
                 })
             }
             Self::EnemyUnitsNoRoshan => {
                 foe && kind.is_some_and(|kind| {
                     !crate::kind_def(kind).structure
-                        && !matches!(kind, UnitKind::Ward | UnitKind::Courier | UnitKind::Roshan)
+                        && !matches!(
+                            kind,
+                            UnitKind::Ward
+                                | UnitKind::WardSentry
+                                | UnitKind::WardCombat
+                                | UnitKind::Courier
+                                | UnitKind::Roshan
+                        )
                 })
             }
             Self::EnemyHeroes => foe && kind == Some(UnitKind::Hero),
@@ -2729,5 +2739,31 @@ mod projectile_item_tests {
             assert!(!item_casts_tracking_projectile(id), "{key}");
             assert!(!item_has_projectile(id), "{key}");
         }
+    }
+
+    #[test]
+    fn affects_targets_summoned_wards_for_corruption_but_skips_observers_sentries_and_allies() {
+        use super::Affects;
+        use dotaoss_proto::UnitKind;
+
+        let both = Affects::EnemyUnitsAndBuildings;
+        assert!(both.takes(true, Some(UnitKind::Hero)));
+        assert!(both.takes(true, Some(UnitKind::Tower)));
+        assert!(both.takes(true, Some(UnitKind::WardCombat)));
+        assert!(!both.takes(true, Some(UnitKind::Ward)));
+        assert!(!both.takes(true, Some(UnitKind::WardSentry)));
+        assert!(!both.takes(true, Some(UnitKind::Banner)));
+        assert!(!both.takes(true, Some(UnitKind::Courier)));
+        assert!(!both.takes(false, Some(UnitKind::CreepMelee)));
+        assert!(!both.takes(false, Some(UnitKind::WardCombat)));
+
+        let units = Affects::EnemyUnits;
+        assert!(units.takes(true, Some(UnitKind::Hero)));
+        assert!(units.takes(true, Some(UnitKind::Roshan)));
+        assert!(!units.takes(true, Some(UnitKind::Tower)));
+        assert!(!units.takes(true, Some(UnitKind::Ward)));
+        assert!(!units.takes(true, Some(UnitKind::WardSentry)));
+        assert!(!units.takes(true, Some(UnitKind::WardCombat)));
+        assert!(!units.takes(true, Some(UnitKind::Courier)));
     }
 }
