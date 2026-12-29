@@ -158,7 +158,7 @@ impl Payer {
 
     fn stands(&mut self, unit: &UnitView, ctx: &TickManaContext) {
         let upgrades = self.effective_upgrades(Some(unit));
-        self.rate = rate_of(unit, upgrades, ctx.potency_for(unit.id));
+        self.rate = rate_of(unit, self, upgrades, ctx.potency_for(unit.id));
         if self.hero != Some(HeroId::RUBICK) {
             return;
         }
@@ -249,6 +249,7 @@ impl ManaCosts {
                             kit.neutral,
                             &kit.abilities,
                             false,
+                            payer,
                             upgrades,
                             dead_potency,
                         ),
@@ -338,7 +339,7 @@ fn settle_unit(unit: &mut UnitView, payer: &Payer, ctx: &TickManaContext) {
         return;
     }
     let upgrades = payer.effective_upgrades(Some(unit));
-    let rate = rate_of(unit, upgrades, ctx.potency_for(unit.id));
+    let rate = rate_of(unit, payer, upgrades, ctx.potency_for(unit.id));
     let songs = effect_stacks(unit, EffectId::LARGO_GROOVIN);
     let mana = (unit.mana, unit.max_mana);
     let time_lapse_level =
@@ -392,7 +393,7 @@ fn effect_stacks(unit: &UnitView, effect: EffectId) -> i32 {
 
 /// What a unit pays of a cost, in basis points: its own rate, and what is counted at the cast
 /// alone: a Harmonizer it wears and a Croak of Genius it is under.
-fn rate_of(unit: &UnitView, upgrades: HeroUpgrades, potency: i32) -> i32 {
+fn rate_of(unit: &UnitView, payer: &Payer, upgrades: HeroUpgrades, potency: i32) -> i32 {
     let mut rate = unit.cast_rates().map_or(NOMINAL_BP, |(_, mana)| mana);
     rate = cut_rate(
         rate,
@@ -400,6 +401,7 @@ fn rate_of(unit: &UnitView, upgrades: HeroUpgrades, potency: i32) -> i32 {
             unit.neutral,
             &unit.abilities,
             unit.is_illusion,
+            payer,
             upgrades,
             potency,
         ),
@@ -414,7 +416,12 @@ fn rate_of(unit: &UnitView, upgrades: HeroUpgrades, potency: i32) -> i32 {
     rate
 }
 
-fn harmonizer_ability_cools(ability: AbilityId, level: u8, upgrades: HeroUpgrades) -> bool {
+fn harmonizer_ability_cools(
+    ability: AbilityId,
+    level: u8,
+    payer: &Payer,
+    upgrades: HeroUpgrades,
+) -> bool {
     if ability == AbilityId::ARCTIC_BURN && upgrades.scepter_blessing {
         return false;
     }
@@ -433,10 +440,7 @@ fn harmonizer_ability_cools(ability: AbilityId, level: u8, upgrades: HeroUpgrade
         .and_then(|data| data.find("AbilityCooldown"))
         .map(|value| {
             let idx = usize::from(level.max(1) - 1);
-            let dec = value.talented(idx, |key| {
-                (key == SCEPTER_BONUS && upgrades.scepter_blessing)
-                    || (key == SHARD_BONUS && upgrades.shard)
-            });
+            let dec = value.talented(idx, |key| payer.holds(key, upgrades));
             if dec.0 > 0 { dec.secs().ticks() } else { 0 }
         })
         .unwrap_or_else(|| ability_cooldown(ability, level));
@@ -448,6 +452,7 @@ fn harmonizer_cut_of(
     neutral: Option<NeutralEquipmentView>,
     abilities: &[AbilityView],
     is_illusion: bool,
+    payer: &Payer,
     upgrades: HeroUpgrades,
     potency: i32,
 ) -> i32 {
@@ -462,7 +467,7 @@ fn harmonizer_cut_of(
     let ready = abilities.iter().filter(|ability| {
         let level = ability.level.unwrap_or(0);
         let active = ability_def(ability.id).is_some_and(|def| !def.passive);
-        let cools = harmonizer_ability_cools(ability.id, level, upgrades);
+        let cools = harmonizer_ability_cools(ability.id, level, payer, upgrades);
         let cooling =
             ability.cooldown_left().count() > 0 || ability.charge_restore_left().count() > 0;
         level > 0 && active && cools && !cooling
@@ -906,6 +911,50 @@ mod tests {
             one_ready,
             cost_after(cold_feet_cost, NOMINAL_BP - 700),
             "Scepter Chilling Touch has 0 cooldown and must not count as a ready Harmonizer spell"
+        );
+    }
+
+    #[test]
+    fn harmonizer_ignores_talent_zero_cooldown_jinada() {
+        let shuriken_cost = ability_mana_cost(AbilityId::SHURIKEN_TOSS, 4);
+        let spells = vec![
+            spell(AbilityId::SHURIKEN_TOSS, 4, shuriken_cost),
+            spell(AbilityId::JINADA, 4, 0),
+        ];
+        let harmonizer = NeutralEquipmentView {
+            artifact: Some(dotaoss_core::item_by_key("item_harmonizer").expect("harmonizer")),
+            enchantment: None,
+            own: Some(dotaoss_proto::OwnNeutralView::default()),
+        };
+
+        let mut without_talent = view_of(HeroId::BOUNTY_HUNTER, spells.clone());
+        without_talent.units[0].neutral = Some(harmonizer);
+        let two_ready = settled(&mut without_talent)[0];
+        assert_eq!(two_ready, cost_after(shuriken_cost, NOMINAL_BP - 1_400));
+
+        let jinada_talent = dotaoss_core::hero_talent_keys(HeroId::BOUNTY_HUNTER)
+            .and_then(|keys| {
+                keys.iter()
+                    .position(|&key| key == "special_bonus_unique_bounty_hunter_jinada_no_cooldown")
+            })
+            .and_then(|slot| dotaoss_proto::TalentSlot::new(u8::try_from(slot).ok()?))
+            .expect("Jinada no-cooldown talent has a slot");
+        let mut with_talent = view_of(HeroId::BOUNTY_HUNTER, spells);
+        with_talent.units[0].neutral = Some(harmonizer);
+        with_talent.talents.push(TalentView {
+            slot: seat(),
+            learned: Talents::default()
+                .with(jinada_talent)
+                .expect("a slot in range"),
+            attribute_bonus: 0,
+            may_learn: None,
+            may_learn_attribute_bonus: None,
+        });
+        let one_ready = settled(&mut with_talent)[0];
+        assert_eq!(
+            one_ready,
+            cost_after(shuriken_cost, NOMINAL_BP - 700),
+            "No-cooldown Jinada talent zeroes Jinada's cooldown and must exclude it from Harmonizer ready count"
         );
     }
 }

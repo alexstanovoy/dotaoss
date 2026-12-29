@@ -3125,3 +3125,115 @@ fn od_equilibrium_move_speed_adds_above_speed_floor_under_chilling_touch() {
     );
     assert_eq!(stats.move_speed.to_int(), 113);
 }
+
+#[test]
+fn bitten_ranged_troll_warlord_does_not_gain_switch_stance_melee_bat() {
+    let ranged_stance = [AbilityView {
+        on: false,
+        ..stub_ability(AbilityId::SWITCH_STANCE)
+    }];
+    let switch_mod = StatModifier {
+        name: "modifier_troll_warlord_switch_stance",
+        self_cast: true,
+        ..StatModifier::default()
+    };
+    let wolf_bite = StatModifier {
+        name: "modifier_lycan_wolf_bite",
+        ..StatModifier::default()
+    };
+
+    let mut inputs = stat_inputs(HeroId::TROLL_WARLORD.into());
+    inputs.is_ranged = true;
+    inputs.base_range = Fixed::from_int(500);
+    inputs.bat_s2 = Some(1.7);
+    inputs.abilities = &ranged_stance;
+
+    let bitten = compute_derived_stats(inputs, &[switch_mod, wolf_bite]);
+    assert_eq!(
+        bitten.attack_time, 1700,
+        "Wolf Bite on ranged Troll Warlord must not trigger Switch Stance's 1.4s melee BAT"
+    );
+    assert_eq!(
+        bitten.attack_range,
+        Fixed::from_int(150),
+        "Wolf Bite still converts attack range to melee (150)"
+    );
+}
+
+#[test]
+fn vengeful_spirit_in_centaur_cart_gets_ranged_cart_range_and_melee_skadi_slow() {
+    let retribution = [AbilityView {
+        level: Some(1),
+        ..stub_ability(AbilityId::RETRIBUTION)
+    }];
+    let cart = StatModifier {
+        name: "modifier_centaur_cart",
+        level: 1,
+        ..StatModifier::default()
+    };
+    let skadi = StatModifier {
+        name: "modifier_item_skadi_slow",
+        inflictor: Some(dotaoss_proto::Inflictor::Item(ItemId::SKADI)),
+        caster_team_is_enemy: true,
+        ..StatModifier::default()
+    };
+
+    let mut venge_inputs = stat_inputs(HeroId::VENGEFUL_SPIRIT.into());
+    venge_inputs.is_ranged = true;
+    venge_inputs.base_ms_s2 = 300;
+    venge_inputs.base_range = Fixed::from_int(400);
+    venge_inputs.abilities = &retribution;
+    let venge = compute_derived_stats(venge_inputs, &[cart, skadi]);
+    assert_eq!(
+        venge.attack_range,
+        Fixed::from_int(400),
+        "Vengeful Spirit still launches missiles so Centaur Cart must give +0 range, not +200"
+    );
+    assert_eq!(
+        venge.move_speed,
+        Fixed::from_int(240),
+        "Vengeful Spirit still counts as melee for Eye of Skadi (-20% slow: 300 -> 240)"
+    );
+
+    let mut melee_inputs = stat_inputs(HeroId::AXE.into());
+    melee_inputs.is_ranged = false;
+    melee_inputs.base_range = Fixed::from_int(150);
+    let melee = compute_derived_stats(melee_inputs, &[cart]);
+    assert_eq!(
+        melee.attack_range,
+        Fixed::from_int(350),
+        "actual melee passenger still receives +200 attack range in Centaur Cart"
+    );
+}
+
+#[test]
+fn consumed_moon_shard_night_vision_does_not_stack_with_carried_moon_shard() {
+    let moon_shard = equipped_stat_item(dotaoss_core::MOON_SHARD_ITEM);
+    let mut muted_moon_shard = moon_shard;
+    muted_moon_shard.set_mute_left(Ticks::new(180));
+
+    let night_vision = |items: &[Option<ItemView>], consumed: bool| {
+        let mut inputs = stat_inputs(HeroId::ANTIMAGE.into());
+        inputs.is_night = true;
+        inputs.base_vision_s2 = 800;
+        inputs.items = items;
+        inputs.mod_flags.upgrades.moon_shard = consumed;
+        compute_derived_stats(inputs, &[]).vision_radius
+    };
+
+    assert_eq!(night_vision(&[], true), Fixed::from_int(1000));
+    assert_eq!(
+        night_vision(&[Some(moon_shard)], false),
+        Fixed::from_int(1200)
+    );
+    assert_eq!(
+        night_vision(&[Some(moon_shard)], true),
+        Fixed::from_int(1200),
+        "carried Moon Shard (+400) supersedes consumed Moon Shard (+200) night vision"
+    );
+    assert_eq!(
+        night_vision(&[Some(muted_moon_shard)], true),
+        Fixed::from_int(1000),
+        "muted carried Moon Shard does not block consumed Moon Shard night vision"
+    );
+}

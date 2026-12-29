@@ -77,7 +77,7 @@ pub(crate) fn carried_stats(
     is_illusion: bool,
     bauble_rank: u8,
 ) -> (dotaoss_core::Carried, bool, Fixed) {
-    carried_stats_with_options(
+    let snapshot = carried_stats_with_options(
         items,
         neutral,
         !is_ranged,
@@ -88,6 +88,11 @@ pub(crate) fn carried_stats(
         None,
         &[None; dotaoss_proto::MAX_SEATS],
         100,
+    );
+    (
+        snapshot.carried,
+        snapshot.has_active_gem,
+        snapshot.boots_speed,
     )
 }
 
@@ -106,7 +111,7 @@ pub(crate) fn carried_stats_for_holder(
     seat_teams: &[Option<(SlotId, Team)>; dotaoss_proto::MAX_SEATS],
     artifact_potency: i32,
 ) -> (dotaoss_core::Carried, bool, Fixed) {
-    carried_stats_with_options(
+    let snapshot = carried_stats_with_options(
         items,
         neutral,
         !is_ranged,
@@ -117,7 +122,20 @@ pub(crate) fn carried_stats_for_holder(
         holder_team,
         seat_teams,
         artifact_potency,
+    );
+    (
+        snapshot.carried,
+        snapshot.has_active_gem,
+        snapshot.boots_speed,
     )
+}
+
+#[derive(Default)]
+struct CarriedSnapshot {
+    carried: dotaoss_core::Carried,
+    has_active_gem: bool,
+    boots_speed: Fixed,
+    carries_moon_shard: bool,
 }
 
 #[allow(
@@ -135,7 +153,7 @@ fn carried_stats_with_options(
     holder_team: Option<Team>,
     seat_teams: &[Option<(SlotId, Team)>; dotaoss_proto::MAX_SEATS],
     artifact_potency: i32,
-) -> (dotaoss_core::Carried, bool, Fixed) {
+) -> CarriedSnapshot {
     let active_items = || {
         items.iter().take(INVENTORY_SLOTS).flatten().filter(|item| {
             item.mute_left().is_zero()
@@ -156,7 +174,7 @@ fn carried_stats_with_options(
     };
     // Most units of a match are creeps, which carry nothing.
     if neutral.is_none() && active_items().next().is_none() {
-        return (dotaoss_core::Carried::default(), false, Fixed::ZERO);
+        return CarriedSnapshot::default();
     }
     let potency = if is_illusion || artifact_potency <= 0 {
         100
@@ -165,6 +183,8 @@ fn carried_stats_with_options(
     };
     let has_active_gem =
         !is_illusion && active_items().any(|item| item.id == ItemId::GEM_OF_TRUE_SIGHT);
+    let carries_moon_shard =
+        !is_illusion && active_items().any(|item| item.id == dotaoss_core::MOON_SHARD_ITEM);
     let carried = active_items()
         .map(|item| CarriedItem {
             id: item.id,
@@ -230,7 +250,12 @@ fn carried_stats_with_options(
         })
         .unwrap_or(Fixed::ZERO);
     let boots_speed = Fixed::from_int(carried.move_speed).max(fractional_boots);
-    (carried, has_active_gem, boots_speed)
+    CarriedSnapshot {
+        carried,
+        has_active_gem,
+        boots_speed,
+        carries_moon_shard,
+    }
 }
 
 /// Effective unit stats reconstructed from the Source 2 base fields and live modifiers.
@@ -348,7 +373,12 @@ impl From<HeroId> for DerivedUnit {
 }
 
 struct ModifierContext<'a> {
-    ranged: bool,
+    /// Whether the unit currently launches ranged attack projectiles.
+    launches_missile: bool,
+    /// Whether item and orb rules treat the unit as melee.
+    counts_as_melee: bool,
+    /// Whether Troll Warlord's Switch Stance is active in melee stance.
+    troll_melee_stance: bool,
     kind: UnitKind,
     level: u8,
     is_night: bool,
@@ -1028,10 +1058,16 @@ pub(crate) fn compute_derived_stats_with(
             .talented(0, learned)
             .int();
     }
-    let mut ranged = abilities
+    let switch_stance = abilities
         .iter()
-        .find(|ability| ability.id == AbilityId::SWITCH_STANCE)
-        .map_or(is_ranged, |stance| !stance.on);
+        .chain(hidden_abilities)
+        .find(|ability| ability.id == AbilityId::SWITCH_STANCE);
+    let troll_melee_stance = switch_stance.map_or(mod_flags.troll_melee || !is_ranged, |stance| {
+        stance.on || mod_flags.troll_melee
+    });
+    let mut ranged = switch_stance.map_or(is_ranged && !mod_flags.troll_melee, |stance| {
+        !(stance.on || mod_flags.troll_melee)
+    });
     let worn = Marks::of(modifiers);
     if hero_id.is_some() {
         for mark in modifiers.iter().filter_map(StatModifier::mark) {
@@ -1071,7 +1107,12 @@ pub(crate) fn compute_derived_stats_with(
         || (hero_id == Some(HeroId::VENGEFUL_SPIRIT)
             && abilities.is_empty()
             && hidden_abilities.is_empty());
-    let (mut carried, has_active_gem, boots_speed) = carried_stats_with_options(
+    let CarriedSnapshot {
+        mut carried,
+        has_active_gem,
+        boots_speed,
+        carries_moon_shard,
+    } = carried_stats_with_options(
         if kind == UnitKind::Courier {
             &[]
         } else {
@@ -1107,7 +1148,9 @@ pub(crate) fn compute_derived_stats_with(
         dotaoss_core::heroes::meepo::stats::apportion_items(&mut carried, usize::from(rank));
     }
     let context = ModifierContext {
-        ranged: !counts_as_melee,
+        launches_missile: ranged,
+        counts_as_melee,
+        troll_melee_stance,
         kind,
         level,
         is_night,
@@ -1747,7 +1790,7 @@ pub(crate) fn compute_derived_stats_with(
         carried.night_vision
             + tal_night_vision
             + lunar_blessing_night
-            + if upgrades.moon_shard && !is_illusion {
+            + if upgrades.moon_shard && !is_illusion && !carries_moon_shard {
                 dotaoss_core::MOON_SHARD_CONSUMED_NIGHT_VISION
             } else {
                 0

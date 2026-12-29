@@ -465,12 +465,12 @@ fn in_known_form<'a>(
     let of_wearer = |owners, others| either(own, owners, others);
     Some(match effect {
         EffectId::PHASE_BOOTS_ACTIVE | EffectId::UNHOLY_STRENGTH => either(
-            context.ranged,
+            !context.counts_as_melee,
             laying.with_form(PhaseBootsForm::Ranged),
             laying.with_form(PhaseBootsForm::Melee),
         ),
         EffectId::CENTAUR_CART => either(
-            context.ranged,
+            context.launches_missile,
             laying.with_form(CartForm::RangedPassenger),
             laying.with_form(CartForm::MeleePassenger),
         ),
@@ -668,7 +668,7 @@ impl ActiveStats {
                     if let Some(delta) = template.delta {
                         self.add_delta(delta);
                     }
-                    if let Some((buff, level)) = kind.stat_buff_for(context.ranged) {
+                    if let Some((buff, level)) = kind.stat_buff_for(!context.counts_as_melee) {
                         self.add_buff(
                             buff,
                             level,
@@ -686,12 +686,12 @@ impl ActiveStats {
                         i32::from(potency.for_value(hit.armor_uses_potency).basis_points()),
                         rules::NOMINAL_BP,
                     ));
-                    let attack_slow = hit.attack_slow_at(context.ranged, potency);
+                    let attack_slow = hit.attack_slow_at(!context.counts_as_melee, potency);
                     // Eye of Skadi alone takes a share of the attack speed.
                     let share = item == ItemId::SKADI;
                     self.attack_speed_pct -= if share { attack_slow } else { 0 };
                     self.add_delta(StatDelta {
-                        move_speed_bp: -hit.slow_bp_at(context.ranged, potency),
+                        move_speed_bp: -hit.slow_bp_at(!context.counts_as_melee, potency),
                         attack_speed: if share { 0 } else { -attack_slow as i16 },
                         ..StatDelta::ZERO
                     });
@@ -728,10 +728,10 @@ impl ActiveStats {
                         UseSpec::Phase {
                             pct, ranged_pct, ..
                         } => {
-                            if context.ranged {
-                                ranged_pct
-                            } else {
+                            if context.counts_as_melee {
                                 pct
+                            } else {
+                                ranged_pct
                             }
                         }
                         _ => 0,
@@ -970,7 +970,9 @@ impl ActiveStats {
             EffectId::SNAPFIRE_LIL_SHREDDER_BUFF => {
                 self.bat = Some(laying.value(&LIL_SHREDDER.base_attack_time).secs().0);
             }
-            EffectId::LONE_DRUID_TRUE_FORM if !context.ranged => self.range_cap = Some(150),
+            EffectId::LONE_DRUID_TRUE_FORM if !context.launches_missile => {
+                self.range_cap = Some(150);
+            }
             _ => {}
         }
     }
@@ -1327,7 +1329,7 @@ impl ActiveStats {
                     value(&FOCUS_FIRE.bonus_attack_speed, AbilityId::FOCUSFIRE).trunc() as i16;
                 self.uncapped_attack_speed = true;
             }
-            "modifier_troll_warlord_switch_stance" if !context.ranged => {
+            "modifier_troll_warlord_switch_stance" if context.troll_melee_stance => {
                 self.bat = Some(SWITCH_STANCE.base_attack_time.first().secs().0);
                 self.base_range = Some(
                     dotaoss_core::heroes::troll_warlord::data::NPC_DOTA_HERO_TROLL_WARLORD
@@ -1335,7 +1337,9 @@ impl ActiveStats {
                         - SWITCH_STANCE.bonus_range.first().int(),
                 );
             }
-            "modifier_troll_warlord_berserkers_rage" if !context.ranged && !context.broken => {
+            "modifier_troll_warlord_berserkers_rage"
+                if context.troll_melee_stance && !context.broken =>
+            {
                 delta.move_speed = value(
                     &BERSERKERS_RAGE.bonus_move_speed,
                     AbilityId::BERSERKERS_RAGE,
