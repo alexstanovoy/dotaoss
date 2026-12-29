@@ -9,13 +9,11 @@ use dotaoss_proto::{Inflictor, Vec2};
 use crate::game::{Entity, LandingBody, Modifier, StatBonus, World};
 
 impl World {
-    /// Lets every death throe of a neutral that is dying go off, from where
-    /// it stands. A broken one has none, and a neutral that merely goes
-    /// from the world (a shard whose time ran out) never gets here.
+    /// Lets every death throe of a dying unit (wild neutral or a hero carrying a devoured neutral
+    /// throe) go off from where it stands. A broken one has none, and a timed summon that merely
+    /// expires never gets here.
     pub fn death_throes(&mut self, dead: Entity, was_broken: bool) {
-        // Keep the neutral-body gate intact until the dedicated Doom Devour parity pass lifts it.
         if was_broken
-            || !self.neutral.contains(dead)
             || !self
                 .knows_neutral_matching(dead, |ability| matches!(ability.spell(), Spell::Throe(_)))
         {
@@ -78,8 +76,8 @@ impl World {
         }
     }
 
-    /// A golem dying falls apart: its shards stand at the corpse, belong to
-    /// its camp and walk back to it, and every enemy about is slowed.
+    /// A golem dying falls apart: its shards stand at the corpse and belong to
+    /// its camp (or its dying hero owner).
     fn fall_apart(&mut self, dead: Entity, (ability, level): (NeutralAbility, u8)) {
         let Spell::Throe(Throe::Split {
             kind,
@@ -87,9 +85,6 @@ impl World {
             hp,
             damage,
             life_ms,
-            radius,
-            slow_pct: _,
-            slow_ms,
             ..
         }) = *ability.spell()
         else {
@@ -122,26 +117,6 @@ impl World {
                 ticks_of_ms(life_ms),
                 (Some(dead), Some(Inflictor::Ability(ability.id()))),
             );
-        }
-        let reach = rules::units(radius);
-        let slow = ModifierKind::Spell {
-            ability,
-            level,
-            amount: 0,
-        };
-        for foe in self.entities.iter().collect::<Vec<_>>() {
-            if self.team.get(foe).is_some_and(|theirs| *theirs != side)
-                && self.living_unit(foe)
-                && self.pos(foe).is_some_and(|pos| pos.within(at, reach))
-            {
-                let held = Modifier::new(
-                    slow,
-                    Some(dead),
-                    Some(Inflictor::Ability(ability.id())),
-                    Some(ticks_of_ms(slow_ms)),
-                );
-                self.put_modifier(foe, held);
-            }
         }
     }
 

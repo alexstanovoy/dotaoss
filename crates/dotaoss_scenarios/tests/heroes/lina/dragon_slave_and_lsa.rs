@@ -372,7 +372,6 @@ fn lina_light_strike_array_kaya_drop_mid_delay_is_dynamic() {
 /// One wave passes a foe 500 units out and another 1000 units out. Live 7029 hits the second 10 ticks
 /// after the first, 1500 units a second for all the 1200 its KV names; a wave of 1200 needs 13.
 #[test]
-#[ignore = "pv3 RED: Dragon Slave flies too slowly: 0.53 s after the cast live has dealt 178 to a foe 1000 units away, dotaoss 0 (it lands at 0.63 s)"]
 fn lina_dragon_slave_reaches_a_foe_1000_units_away_in_half_a_second() {
     let (mut s, [lina, near, far]) = TestServer::arena([
         Seat::rad(HeroId::LINA)

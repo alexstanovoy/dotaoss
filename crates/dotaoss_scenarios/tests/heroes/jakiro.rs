@@ -1154,7 +1154,6 @@ fn liquid_courage_alternates_faster_and_slower_after_four_hundred_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the ice wave of Dual Breath is too slow: it reaches a target 750 away 11 ticks after the cast on live, 15 in dotaoss"]
 fn dual_breath_ice_reaches_750_units_within_13_ticks_of_the_cast() {
     let (mut s, [jakiro, near, far]) = TestServer::arena([
         Seat::rad(HeroId::JAKIRO).level(7).learn(Ab::DUAL_BREATH, 4),

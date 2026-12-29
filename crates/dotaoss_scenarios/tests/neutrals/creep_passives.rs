@@ -493,7 +493,7 @@ fn a_dying_mud_golem_splits_into_shards_that_walk_home_and_slow_the_hero() {
     for &sh in &shards {
         assert_eq!(s.full_view().unit(sh).unwrap().max_hp, 250);
     }
-    s.expect_effect(rad, spell_fx(NeutralAbility::ShardSplit));
+    s.expect_no_effect(rad, spell_fx(NeutralAbility::ShardSplit));
 
     let before = s.full_view().unit(shards[0]).unwrap().pos;
     s.hero(rad).at(home + Vec2::from_ints(0, -1800)).stop();
@@ -1223,7 +1223,6 @@ fn gnoll_assassin_envenomed_weapon_cuts_salve_not_mekansm_and_pierces_by_unit_cl
 }
 
 #[test]
-#[ignore = "pv3 RED: Mud Golem Rock Destroy applies dead KV -25% slow to nearby enemies on death (live 7029 move_speed stays 290, dotaoss slows to 217.5)"]
 fn mud_golem_rock_destroy_splits_without_slowing_nearby_enemies() {
     // Live Dota 7029: `mud_golem_rock_destroy` shatters a dying Mud Golem into Shard Golems
     // with ZERO movement slow on nearby enemies (the KV `movespeed = -25` field is unused).
@@ -1572,7 +1571,6 @@ fn hellbear_smasher_death_throe_power_buffs_ally_hero_and_respects_break() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Doom carrying Devoured Hellbear Smasher Death Throe: Power does not trigger the +60% base damage aura on death (live: modifier_furbolg_enrage_damage=true; dotaoss: false)"]
 fn doom_devoured_hellbear_smasher_triggers_death_throe_power_on_death() {
     // Live Dota 7029: when Doom devours a Hellbear Smasher (with Devour autocast ON) he steals
     // `polar_furbolg_ursa_warrior_thunder_clap` AND `furbolg_enrage_damage`. When Doom dies near

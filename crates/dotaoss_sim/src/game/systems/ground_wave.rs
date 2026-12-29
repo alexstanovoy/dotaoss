@@ -136,13 +136,22 @@ impl World {
         let (origin, aim, side) = frame;
         let fallback = self.facing_of(owner);
         let (dx, dy, facing) = unit_dir_milli(origin, aim, fallback);
+        let (distance, raw_speed) = travel;
         let (start_radius, end_radius) = radii;
+        // Expanding-cone linear projectiles travel so the leading start edge crosses `distance`
+        // at the configured KV speed, giving centre speed `speed * distance / (distance - start_radius)`.
+        let speed = if start_radius != end_radius && start_radius > 0 && distance > start_radius {
+            (i64::from(raw_speed) * i64::from(distance) / i64::from(distance - start_radius))
+                .clamp(1, i64::from(i32::MAX)) as i32
+        } else {
+            raw_speed
+        };
         let mut wave = GroundWave::new(
             owner,
             origin,
             (dx, dy),
-            travel.0,
-            travel.1,
+            distance,
+            speed,
             WaveShape::ExpandingCone {
                 start_radius,
                 end_radius,

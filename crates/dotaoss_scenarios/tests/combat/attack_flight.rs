@@ -684,7 +684,6 @@ fn a_volley_has_no_windup_and_takes_imp_claw_as_it_goes_off() {
 /// (weapon/hand attachment) and strike at the target's collision hull rather than center-to-center
 /// (`actions.rs:3245` spawns at hero `pos`; `missile.rs:140` flies to target center `to`).
 #[test]
-#[ignore = "pv3 RED: R4-093 Ranged attack projectiles launch from attacker center and fly to target center instead of hand-to-hull (missile.rs:138)"]
 fn ranged_attack_projectile_launches_from_hand_and_strikes_target_hull() {
     use dotaoss_proto::{EventKind, FlightEnd};
 

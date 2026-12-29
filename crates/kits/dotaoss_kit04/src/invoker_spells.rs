@@ -122,6 +122,7 @@ impl World {
             cast_group: None,
             sight: self.invoked_aoe(caster, &data.vision_distance),
             sight_ticks: self.invoked_ticks(caster, &data.end_vision_duration),
+            wire_id: 0,
         };
         self.push_invoker_front(front);
         WENT_OFF
@@ -190,6 +191,7 @@ impl World {
             cast_group: None,
             sight: self.invoked_aoe(caster, &data.vision_distance),
             sight_ticks: self.invoked_ticks(caster, &data.end_vision_duration),
+            wire_id: 0,
         };
         let count = self.invoked_int(caster, &data.meteor_count).max(1);
         let side = Vec2 {
@@ -207,7 +209,8 @@ impl World {
         WENT_OFF
     }
 
-    fn push_invoker_front(&mut self, front: Front) {
+    fn push_invoker_front(&mut self, mut front: Front) {
+        front.wire_id = self.alloc_zone_id();
         push_bounded(&mut self.invoker.fronts, MAX_INVOKER_FRONTS, front);
     }
 
@@ -443,6 +446,7 @@ impl World {
             cast_group: None,
             sight: 0,
             sight_ticks: 0,
+            wire_id: 0,
         };
         let count = self.invoked_int(caster, &data.radial_count).max(1);
         let cast_group = (count > 1).then(|| {

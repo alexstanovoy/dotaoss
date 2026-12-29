@@ -2,11 +2,16 @@
 
 use dotaoss_core::vision::visible_tether_spans;
 use dotaoss_proto::{
-    AbilityId, Inflictor, ProjectileView, Team, TetherHead, TetherSpan, TetherView,
+    AbilityId, Angle, EntityId, Fixed, Inflictor, ProjectileView, Team, TetherHead, TetherSpan,
+    TetherView, Vec2,
 };
 
 use super::wire_id;
 use crate::game::{Entity, World};
+
+/// High-bit index namespace for projected non-entity rolling spell fronts, guaranteed strictly
+/// above every ECS entity slot index so `WorldView.projectiles` remains strictly ascending.
+const INVOKER_FRONT_ID_BASE: u32 = 1 << 31;
 
 impl World {
     /// One missile, hook, mark, line of a requiem or Blood Grenade, or
@@ -133,6 +138,55 @@ impl World {
             (item, Some(grenade.owner), None, None, false)
         };
         Some(facts)
+    }
+
+    /// Projects active rolling Invoker spell fronts (Chaos Meteor, Deafening Blast, Tornado)
+    /// visible to their own side or any opponent with sight of the front's position.
+    pub fn project_invoker_fronts(&self, viewer: Option<Team>, out: &mut Vec<ProjectileView>) {
+        if self.invoker.fronts.is_empty() {
+            return;
+        }
+        let start = out.len();
+        for front in &self.invoker.fronts {
+            if front.wait > 0 || front.distance_left <= Fixed::ZERO {
+                continue;
+            }
+            let team = self.side_of_caster(front.owner).unwrap_or(Team::Neutral);
+            let radius = Self::front_radius(front);
+            let sees = |side: Team| side == team || self.can_see_circle(side, front.pos, radius);
+            if let Some(side) = viewer
+                && !sees(side)
+            {
+                continue;
+            }
+            let ability = front.kind.ability();
+            let facing = if front.dir == Vec2::ZERO {
+                Angle { brads: 0 }
+            } else {
+                dotaoss_core::facing_towards(Vec2::ZERO, front.dir)
+            };
+            let source = self
+                .carried(viewer, front.owner)
+                .then_some(wire_id(front.owner));
+            let id = EntityId::new(INVOKER_FRONT_ID_BASE | (front.wire_id & 0x7fff_ffff), 1);
+            out.push(ProjectileView {
+                id,
+                pos: front.pos,
+                facing,
+                team,
+                source,
+                target: None,
+                inflictor: Some(Inflictor::Ability(ability)),
+                seen_by: viewer.is_none().then(|| dotaoss_proto::SeenBy {
+                    radiant: sees(Team::Radiant),
+                    dire: sees(Team::Dire),
+                }),
+                model: None,
+                disjointable: false,
+                homing: false,
+            });
+        }
+        out[start..].sort_by_key(|shot| shot.id);
     }
 
     pub fn project_tether(

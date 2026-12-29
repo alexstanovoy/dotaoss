@@ -240,6 +240,7 @@ impl World {
                 view.runes.extend(self.project_rune(viewer, entity));
             }
         }
+        self.project_invoker_fronts(viewer, &mut view.projectiles);
         for mut unused in view.units.drain(written..) {
             scratch.save(&mut unused);
         }

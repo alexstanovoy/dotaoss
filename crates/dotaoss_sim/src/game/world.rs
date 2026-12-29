@@ -2705,6 +2705,7 @@ impl World {
             rune: &self.rune,
             stats: &self.stats,
             kind: &self.kind,
+            hull: &self.hull,
             ground: &self.ground,
             hits: &mut self.hits,
             denied_runes: &mut denied_runes,

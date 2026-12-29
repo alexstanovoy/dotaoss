@@ -258,7 +258,6 @@ fn breathe_fire_cast_range_edf_bonus_and_wyrms_wrath_cone_width() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the wave of Breathe Fire is too slow: it reaches a target 750 away 11 ticks after the cast on live, 15 in dotaoss"]
 fn breathe_fire_reaches_750_units_within_13_ticks_of_the_cast() {
     let (mut s, [dk, near, far]) = TestServer::arena([
         Seat::rad(HeroId::DRAGON_KNIGHT)

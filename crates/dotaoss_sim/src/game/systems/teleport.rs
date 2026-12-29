@@ -103,13 +103,19 @@ impl World {
         if self.takes_scrolls_of(entity, side) {
             return true;
         }
+        let tier = self.travel_boots_tier(user);
         entity != user
             && self.team.get(entity) == Some(&side)
             && self.alive(entity)
             && !self.is_out_of_world(entity)
-            && self.bear_accepts_scroll_tier(entity, self.travel_boots_tier(user))
+            && self.bear_accepts_scroll_tier(entity, tier)
             && self.kind.get(entity).is_some_and(|&kind| {
-                dotaoss_core::travel_boots_target_kind(self.travel_boots_tier(user), kind)
+                let effective = if kind != UnitKind::Hero && self.is_creep_hero(entity) {
+                    UnitKind::CreepHero
+                } else {
+                    kind
+                };
+                dotaoss_core::travel_boots_target_kind(tier, effective)
             })
     }
 

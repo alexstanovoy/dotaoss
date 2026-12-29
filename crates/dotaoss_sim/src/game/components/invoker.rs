@@ -120,6 +120,16 @@ pub enum FrontKind {
     DeafeningBlast,
 }
 
+impl FrontKind {
+    pub const fn ability(self) -> dotaoss_proto::AbilityId {
+        match self {
+            Self::Tornado => dotaoss_proto::AbilityId::TORNADO,
+            Self::ChaosMeteor => dotaoss_proto::AbilityId::CHAOS_METEOR,
+            Self::DeafeningBlast => dotaoss_proto::AbilityId::DEAFENING_BLAST,
+        }
+    }
+}
+
 /// A Tornado, Chaos Meteor or Deafening Blast moving along a line.
 #[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Front {
@@ -150,6 +160,9 @@ pub struct Front {
     /// Ticks the place it ends at stays shown.
     #[state_hash(ext = 0x96)]
     pub sight_ticks: u32,
+    /// Creation-time identity for stable projectile projection (projection-only).
+    #[state_hash(skip = "projection-only projectile identity")]
+    pub wire_id: u32,
 }
 
 /// What an Ice Wall goes on dealing a unit for as long as its slow is on it, in the wall or out.

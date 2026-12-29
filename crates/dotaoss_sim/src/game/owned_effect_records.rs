@@ -71,6 +71,7 @@ pub enum OwnedPublication<'a> {
     RainOfDestiny(&'a RainOfDestinyZone),
     Macropyre(&'a MacropyreZone),
     Shrapnel(&'a ShrapnelZone),
+    IceVortex(&'a IceVortexZone),
 }
 
 #[macro_export]
@@ -98,6 +99,9 @@ macro_rules! record_publication {
     };
     (shrapnel, $record:expr) => {
         OwnedPublication::Shrapnel($record)
+    };
+    (ice_vortex, $record:expr) => {
+        OwnedPublication::IceVortex($record)
     };
 }
 
@@ -269,7 +273,7 @@ owned_record_pools! {
     14, powershot_arrows: PowershotArrow, MAX_POWERSHOT_ARROWS, caster, team, private;
     15, gale_zones: GaleZone, MAX_GALE_ZONES, caster, team, private;
     16, rain_zones: RainOfDestinyZone, MAX_RAIN_ZONES, caster, team, rain_of_destiny;
-    17, vortices: IceVortexZone, MAX_ICE_VORTICES, owner, team, private;
+    17, vortices: IceVortexZone, MAX_ICE_VORTICES, owner, team, ice_vortex;
     18, ground_zones: GroundZone, MAX_GROUND_ZONES, owner, team, zone;
     20, searing_swoops: SearingSwoop, MAX_SEARING_SWOOPS, caster, team, swoop;
     21, terrorizes: TerrorizeFlight, MAX_TERRORIZES, caster, team, private;
@@ -317,6 +321,11 @@ impl OwnedEffectRecords {
             )
             .chain(
                 self.shrapnel_zones
+                    .iter_with_ids()
+                    .map(|(id, r)| (id, OwnedRecord::publication(r))),
+            )
+            .chain(
+                self.vortices
                     .iter_with_ids()
                     .map(|(id, r)| (id, OwnedRecord::publication(r))),
             );
@@ -417,11 +426,29 @@ impl OwnedEffectRecords {
                         ),
                     },
                 ),
+                OwnedPublication::IceVortex(zone) if zone.remaining_ticks > 0 => push_ground(
+                    world,
+                    viewer,
+                    views,
+                    GroundZoneView {
+                        id: zone_id,
+                        inflictor: dotaoss_proto::Inflictor::Ability(AbilityId::ICE_VORTEX),
+                        team: zone.team,
+                        at: zone.center,
+                        shape: dotaoss_proto::ZoneShape::Circle {
+                            radius: zone.radius,
+                        },
+                        host: None,
+                        remaining: dotaoss_proto::Ticks::new(zone.remaining_ticks),
+                        formation: dotaoss_proto::Ticks::ZERO,
+                    },
+                ),
                 OwnedPublication::Nethertoxin(_)
                 | OwnedPublication::BloodRite(_)
                 | OwnedPublication::RainOfDestiny(_)
                 | OwnedPublication::Macropyre(_)
                 | OwnedPublication::Shrapnel(_)
+                | OwnedPublication::IceVortex(_)
                 | OwnedPublication::Private => {}
             }
         }

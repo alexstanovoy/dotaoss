@@ -49,7 +49,6 @@ fn polar_furbolg_champion_endurance_aura_and_death_throe_rush() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Doom devouring a Polar Furbolg Champion does not trigger Death Throe Rush on Doom's death because throe.rs skips non-neutral entities (live: true; dotaoss: false)"]
 fn doom_devouring_polar_furbolg_champion_triggers_death_throe_rush_on_doom_death() {
     // Live Dota 7029: Doom devouring a Polar Furbolg Champion (regular or Gold) gains both
     // `centaur_khan_endurance_aura` and `furbolg_enrage_attack_speed`; when Doom subsequently dies,

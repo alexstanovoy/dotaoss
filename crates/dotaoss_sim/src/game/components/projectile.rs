@@ -59,6 +59,10 @@ pub struct Projectile {
     pub vendetta: Option<VendettaStrike>,
     #[state_hash(ext = 0x91)]
     pub tidebringer: Option<crate::game::TidebringerStrike>,
+    /// True on the release tick so a newly launched attack missile rests at its hand origin
+    /// for its first snapshot before advancing toward the target hull on the following tick.
+    #[state_hash(ext = 0xCE)]
+    pub launch_wait: bool,
     /// Winning item physical crit carried to impact for `EventKind::ItemProc`.
     #[state_hash(skip = "client item-proc event provenance")]
     pub crit_item: Option<ItemId>,

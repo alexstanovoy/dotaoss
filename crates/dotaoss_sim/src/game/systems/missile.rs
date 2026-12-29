@@ -6,7 +6,8 @@ use dotaoss_core::{facing_towards, move_towards, per_tick};
 use dotaoss_proto::{DamageKind, Fixed, FlightEnd, Inflictor, Team, UnitKind, Vec2};
 
 use crate::game::{
-    Entity, EntityAllocator, Ground, Health, Hit, Projectile, Stats, Table, Transform, Visibility,
+    Entity, EntityAllocator, Ground, Health, Hit, Hull, Projectile, Stats, Table, Transform,
+    Visibility,
 };
 
 /// An aura protecting allied heroes from nearby enemy attack projectiles.
@@ -47,6 +48,8 @@ pub struct MissileCx<'a> {
     /// Distortion Field slows attacks aimed at heroes; surely-struck targets and
     /// lane creeps attacking structures never evade uphill.
     pub kind: &'a Table<UnitKind>,
+    /// Target hull bounds for ranged-attack hull-edge impact.
+    pub hull: &'a Table<Hull>,
     /// Terrain elevation for the target's impact uphill check.
     pub ground: &'a Ground,
     /// Where an arriving missile leaves its blow.
@@ -116,6 +119,12 @@ fn step_missile(cx: &mut MissileCx<'_>, missile: Entity) {
         give_up(cx, missile, None, FlightEnd::Expired);
         return;
     };
+    if let Some(shot) = cx.projectile.get_mut(missile)
+        && shot.launch_wait
+    {
+        shot.launch_wait = false;
+        return;
+    }
     let Some(at) = cx.transform.get_mut(missile) else {
         return;
     };
@@ -133,10 +142,22 @@ fn step_missile(cx: &mut MissileCx<'_>, missile: Entity) {
             raw: (i64::from(speed.raw) * i64::from(field.speed_pct) / 100) as i32,
         };
     }
-    let next = move_towards(at.pos, to, per_tick(speed));
+    let strike_radius = if attack {
+        cx.hull.get(target).map_or(Fixed::ZERO, |h| h.bound)
+    } else {
+        Fixed::ZERO
+    };
+    let aim = if strike_radius > Fixed::ZERO {
+        move_towards(to, at.pos, strike_radius)
+    } else {
+        to
+    };
+    let next = move_towards(at.pos, aim, per_tick(speed));
     at.step_to(next);
-    at.facing = facing_towards(next, to);
     if next != to {
+        at.facing = facing_towards(next, to);
+    }
+    if next != aim {
         return;
     }
     let Some(shot) = cx.projectile.remove(missile) else {

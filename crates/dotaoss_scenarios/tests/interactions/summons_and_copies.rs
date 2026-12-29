@@ -1441,7 +1441,6 @@ fn crellas_crozier_active_ms_steal_affects_enemy_spirit_bear_and_golem() {
 /// Parity contract (code audit): Boots of Travel 1 cannot teleport to an allied Warlock Golem (all Creep-Heroes
 /// require Boots of Travel 2; `teleport.rs:110` only guards Spirit Bear).
 #[test]
-#[ignore = "pv3 RED: R4-026 Boots of Travel 1 illegally teleports to allied Warlock Golem (teleport.rs:110)"]
 fn travel_boots_tier_1_cannot_teleport_to_allied_warlock_golem() {
     let (mut s, [axe, wl, _foe]) = TestServer::arena([
         Seat::rad(HeroId::AXE)

@@ -3560,16 +3560,27 @@ impl World {
         if let Some(origin) = origin {
             at.step_to(origin);
         }
-        let side = self.team.get(attacker).copied().unwrap_or(Team::Neutral);
-        let model = self.missile_model(attacker);
-        let missile = self.spawn();
-        self.transform.insert(missile, at);
-        self.set_team(missile, side);
         let launch_tier = self.ground.tier(at.pos).saturating_add(u8::from(
             self.stats
                 .get(attacker)
                 .is_some_and(|stats| stats.glacier_high_ground),
         ));
+        if origin.is_none()
+            && let Some(target_pos) = self.pos(on)
+            && at.pos != target_pos
+        {
+            let hand = self.hull.get(attacker).map_or(Fixed::ZERO, |h| h.bound);
+            if hand > Fixed::ZERO {
+                let from = at.pos;
+                at.step_to(dotaoss_core::move_towards(from, target_pos, hand));
+                at.facing = dotaoss_core::facing_towards(from, target_pos);
+            }
+        }
+        let side = self.team.get(attacker).copied().unwrap_or(Team::Neutral);
+        let model = self.missile_model(attacker);
+        let missile = self.spawn();
+        self.transform.insert(missile, at);
+        self.set_team(missile, side);
         let attacker_is_lane_creep = self
             .kind
             .get(attacker)
@@ -3611,6 +3622,7 @@ impl World {
                 chaos_strike: swing.chaos_strike,
                 vendetta: swing.vendetta,
                 tidebringer: swing.tidebringer,
+                launch_wait: origin.is_none(),
                 crit_item: swing.crit_item,
             },
         );

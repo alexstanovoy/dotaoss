@@ -198,14 +198,12 @@ fn fronts_in_view(orbs: [Ab; 3], ability: Ab, after: Duration) -> [[usize; 2]; 2
 }
 
 #[test]
-#[ignore = "pv3 RED: a Chaos Meteor that rolls is in no view, neither of its own side nor of an enemy who sees it (live: both sides see and hear it roll; dotaoss: 0 missiles)"]
 fn a_rolling_chaos_meteor_is_in_the_view_of_whoever_sees_it() {
     let seen = fronts_in_view([Ab::EXORT, Ab::EXORT, Ab::WEX], Ab::CHAOS_METEOR, 1.8.s());
     assert_eq!(seen, [[1, 1], [1, 0]]);
 }
 
 #[test]
-#[ignore = "pv3 RED: the front of a Deafening Blast is in no view, neither of its own side nor of an enemy who sees it (live: both sides see it fly; dotaoss: 0 missiles)"]
 fn the_front_of_a_deafening_blast_is_in_the_view_of_whoever_sees_it() {
     let seen = fronts_in_view(
         [Ab::QUAS, Ab::WEX, Ab::EXORT],
@@ -216,14 +214,12 @@ fn the_front_of_a_deafening_blast_is_in_the_view_of_whoever_sees_it() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a Tornado is in no view, neither of its own side nor of an enemy who sees it (live: both sides see it fly; dotaoss: 0 missiles)"]
 fn a_tornado_is_in_the_view_of_whoever_sees_it() {
     let seen = fronts_in_view([Ab::WEX, Ab::WEX, Ab::QUAS], Ab::TORNADO, 500.ms());
     assert_eq!(seen, [[1, 1], [1, 0]]);
 }
 
 #[test]
-#[ignore = "pv3 RED: an Ice Vortex is in no view, neither of its own side nor of an enemy who sees it (live: both sides see and hear it pull; dotaoss: 0 zones)"]
 fn an_ice_vortex_is_a_zone_in_the_view_of_whoever_sees_it() {
     let seen = near_and_far().map(|enemy_at| {
         let apparition = Seat::rad(HeroId::ANCIENT_APPARITION)
