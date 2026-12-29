@@ -4279,6 +4279,8 @@ impl Converter {
         if let Some(entities) = entities {
             self.record_draft(entities, tables, writer);
         }
+        #[cfg(feature = "viewer")]
+        self.highlights.finish(writer);
 
         let winner = self.observed_winner.or(self.file_info_winner);
         if let Some(w) = winner

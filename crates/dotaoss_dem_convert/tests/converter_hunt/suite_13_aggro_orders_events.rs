@@ -518,7 +518,6 @@ fn shift_queued_cast_position_does_not_overwrite_live_ability_cast_point() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: HighlightIndex never flushes pending receipt demo_ticks after the final snapshot, silently dropping trailing highlights before DEM_Stop"]
 fn trailing_dota_highlight_after_last_snapshot_is_not_dropped() {
     let mut demo = SyntheticDemo::new(HERO_SVEN, HERO_AXE);
     demo.extra_ticks.push(ExtraTick {

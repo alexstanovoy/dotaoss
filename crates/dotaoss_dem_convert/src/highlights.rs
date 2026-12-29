@@ -180,6 +180,18 @@ impl HighlightIndex {
         }
         self.previous_tick = Some(tick);
     }
+
+    /// Maps any remaining receipt demo ticks after the final emitted snapshot to that last
+    /// snapshot so trailing highlights before `DEM_Stop` are preserved.
+    pub(crate) fn finish(&mut self, writer: &mut ReplayWriter) {
+        let Some(last) = self.previous_tick else {
+            self.pending.clear();
+            return;
+        };
+        while let Some(raw) = self.pending.pop_front() {
+            writer.record_dota_highlight(last, raw);
+        }
+    }
 }
 
 #[cfg(all(test, feature = "viewer"))]

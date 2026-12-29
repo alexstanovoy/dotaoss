@@ -38,7 +38,6 @@ const CAPTAINS_MODE: i32 = 2;
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: Draft::observe latches over = state > STRATEGY_TIME on WAIT_FOR_MAP_TO_LOAD before HERO_SELECTION"]
 fn draft_observation_survives_pre_selection_map_load_and_player_draft_states() {
     let mut demo = SyntheticDemo::new(HERO_SNIPER, HERO_PUDGE);
     demo.game_mode = CAPTAINS_MODE;

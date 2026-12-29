@@ -140,7 +140,6 @@ fn ability_draft_cosmetic_click_after_gold_talents_ignored() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: Draft::follow duplicates DotaPick and DotaAbilityPick after Ability Draft hero swap"]
 fn ability_draft_hero_swap_does_not_duplicate_meta_draft() {
     // Two Radiant seats (player 0: Queen of Pain, player 2: Enigma) + one Dire seat (player 1: Axe).
     // During STRATEGY_TIME (3), players 0 and 2 swap heroes & drafted ability pools.

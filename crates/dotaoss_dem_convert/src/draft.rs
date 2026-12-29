@@ -14,8 +14,12 @@ use crate::fields::{indexed, read_i32, read_player_id};
 const CAPTAINS_MODE: i32 = 2;
 /// `DOTA_GAMEMODE_ABILITY_DRAFT`.
 const ABILITY_DRAFT: i32 = 18;
-/// `DOTA_GAMERULES_STATE_STRATEGY_TIME`: once past it nothing more is drafted.
-const STRATEGY_TIME: i32 = 3;
+/// Post-draft `DOTA_GameState` range (`PRE_GAME` = 4 through `TEAM_SHOWCASE` = 8): once the match
+/// enters any of these states, nothing more is drafted. Pre-selection states (`CUSTOM_GAME_SETUP`
+/// = 9, `WAIT_FOR_MAP_TO_LOAD` = 10, `SCENARIO_SETUP` = 11, `PLAYER_DRAFT` = 12) carry higher
+/// enum values and precede `HERO_SELECTION` (2).
+const PRE_GAME: i32 = 4;
+const TEAM_SHOWCASE: i32 = 8;
 /// How many places each side has among the bans of Captains Mode, Radiant's first.
 const CAPTAINS_BANS: usize = 7;
 /// How many places each side has among its picks, Radiant's first.
@@ -189,7 +193,7 @@ impl Draft {
         self.paths.observe(entities, rules);
         if let Some(board) = self.paths.read(rules) {
             self.follow(&board);
-            self.over = state > STRATEGY_TIME;
+            self.over = (PRE_GAME..=TEAM_SHOWCASE).contains(&state);
         }
     }
 
@@ -228,11 +232,44 @@ impl Draft {
     }
 
     fn take(&mut self, step: Option<Step>) {
-        if let Some(step) = step
-            && !self.steps.contains(&step)
-        {
-            self.steps.push(step);
+        let Some(step) = step else {
+            return;
+        };
+        // In Ability Draft, strategy-time hero swaps reassign existing body and pool-ability
+        // entries to the swapped player. Update ownership in place to preserve draft order without
+        // emitting duplicate picks.
+        match step {
+            Step::Body { player, hero } => {
+                if let Some(Step::Body {
+                    player: existing, ..
+                }) = self
+                    .steps
+                    .iter_mut()
+                    .find(|s| matches!(s, Step::Body { hero: h, .. } if *h == hero))
+                {
+                    *existing = player;
+                    return;
+                }
+            }
+            Step::Ability { player, place } => {
+                if let Some(Step::Ability {
+                    player: existing, ..
+                }) = self
+                    .steps
+                    .iter_mut()
+                    .find(|s| matches!(s, Step::Ability { place: p, .. } if *p == place))
+                {
+                    *existing = player;
+                    return;
+                }
+            }
+            Step::Ban { .. } | Step::Pick { .. } => {
+                if self.steps.contains(&step) {
+                    return;
+                }
+            }
         }
+        self.steps.push(step);
     }
 
     /// Writes the draft beside the match. `seat_of` is the seat of a player and its side,
