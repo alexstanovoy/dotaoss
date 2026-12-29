@@ -861,7 +861,6 @@ fn invoker_delayed_and_moving_spells_persist_after_owner_death() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the Forged Spirits push Invoker away as they are made (live: (13248, 5000); dotaoss: (13197.3, 5000))"]
 fn forged_spirits_leave_invoker_where_he_stands() {
     // Live he does not move. dotaoss sets him 51 units back.
     let (mut s, [inv, _]) = invoker_passive_vs(HeroId::LION, 1200, 25, &[(Q, 7), (W, 7), (E, 7)]);

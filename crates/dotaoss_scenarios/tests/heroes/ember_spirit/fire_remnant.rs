@@ -269,7 +269,6 @@ fn fire_remnant_shard_charge_refund_real_hero_vs_illusion_and_death_remnant() {
 
 /// Whoever lands on a unit is set down beside it, 58 units off, and the unit stays where it stood.
 #[test]
-#[ignore = "pv3 RED: Ember Spirit shoves the enemy he lands on: after Activate Fire Remnant Sven is still at 900 on live and 27 units off in dotaoss"]
 fn activate_fire_remnant_does_not_shove_an_enemy_on_the_remnant() {
     let (mut s, [ember, sven]) = TestServer::arena([
         Seat::rad(HeroId::EMBER_SPIRIT)

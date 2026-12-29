@@ -376,7 +376,6 @@ fn electric_vortex_silenced_cast_rejected() {
 
 /// Whom the Vortex pulls all the way in is set down beside Storm Spirit, who stays where he stood.
 #[test]
-#[ignore = "pv3 RED: the victim of Electric Vortex shoves Storm Spirit aside when it lets go: he is still at 0 on live and 27 units off in dotaoss"]
 fn electric_vortex_does_not_shove_storm_spirit() {
     let (mut s, [storm, pudge]) = TestServer::arena([
         Seat::rad(HeroId::STORM_SPIRIT)

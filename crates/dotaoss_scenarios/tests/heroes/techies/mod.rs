@@ -1104,7 +1104,6 @@ fn techies_shard_mad_barrel_takes_three_hero_hits_and_grants_bounty() {
 /// Techies land on the very spot a foe stands on. Live 7029 sets them down in clear space beside it
 /// and leaves the foe where it was.
 #[test]
-#[ignore = "pv3 RED: Blast Off shoves the foe it lands on: live it stays at 500, dotaoss slides it to 526.7"]
 fn techies_blast_off_leaves_the_foe_it_lands_on_in_place() {
     let (mut s, [tech, foe]) = arena_passive([
         me().level(10).learn(Ab::BLAST_OFF, 4),

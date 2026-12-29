@@ -313,7 +313,6 @@ fn undying_bite_amplified_by_flesh_golem() {
 }
 
 #[test]
-#[ignore = "pv3 RED: zombies push their target aside: live at 13548 where he stood, Rust 13509"]
 fn undying_zombies_do_not_push_a_target_that_holds_its_ground() {
     let (mut s, [und, foe]) = TestServer::arena([
         Seat::rad(HeroId::UNDYING)

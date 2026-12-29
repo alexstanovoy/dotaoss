@@ -884,7 +884,6 @@ fn dotaoss_bug_swashbuckle_stuns_pangolier_while_slashing() {
 /// A hop of 225 units ends on a foe standing at 200. Live 7029 sets Pangolier down in clear space
 /// beside it and leaves the foe where it was.
 #[test]
-#[ignore = "pv3 RED: Shield Crash shoves the foe it lands on: live it stays at 200, dotaoss pushes it to 185.5"]
 fn pangolier_shield_crash_leaves_the_foe_it_lands_on_in_place() {
     let (mut s, [pango, foe]) = arena_facing([
         me().level(10).learn(Ab::SHIELD_CRASH, 4).passive(),

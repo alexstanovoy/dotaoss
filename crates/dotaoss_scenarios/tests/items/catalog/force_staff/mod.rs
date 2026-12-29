@@ -381,7 +381,6 @@ fn force_staff_push_suspends_the_targets_walk() {
 }
 
 #[test]
-#[ignore = "pv3 RED: whoever a Force Staff puts on top of a hero shoves him: Pudge is still at 600 on live and 27 units off in dotaoss"]
 fn force_staff_does_not_shove_the_hero_it_lands_its_target_on() {
     let (mut s, [sven, pudge]) = TestServer::arena([
         Seat::rad(HeroId::SVEN).level(18).item("item_force_staff"),

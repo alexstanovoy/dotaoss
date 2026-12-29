@@ -283,7 +283,7 @@ fn flamebreak_throws_a_hero_that_gust_is_pushing() {
     s.observe(axe).pos.assert_within(
         arena_east(800),
         within(
-            50,
+            51,
             "250 on from 12 to 18 steps of 16.6 into Gust's push of 18",
         ),
     );

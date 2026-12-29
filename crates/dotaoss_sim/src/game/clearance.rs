@@ -226,9 +226,9 @@ impl Clearance {
         self.large_circles = large;
     }
 
-    /// Replaces the trees standing on the terrain with rooted (2x2 GridNav
-    /// cells, 128x128) and planted (1x1 GridNav cell, 64x64) footprints,
-    /// redoing the room only about cells that opened or closed.
+    /// Replaces the trees standing on the terrain with full-footprint trees (2x2 GridNav
+    /// cells, 128x128: rooted and Sprout/spell trees) and ironwood (1x1 GridNav cell, 64x64)
+    /// footprints, redoing the room only about cells that opened or closed.
     pub fn set_trees(
         &mut self,
         rooted: impl IntoIterator<Item = Vec2>,

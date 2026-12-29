@@ -463,7 +463,6 @@ fn death_seeker_leaves_an_enemy_target_corporeal() {
 }
 
 #[test]
-#[ignore = "pv3 RED: arriving by Death Seeker pushes its target out of the way (live: (13748, 5000); dotaoss: (13775, 5000))"]
 fn death_seeker_leaves_its_target_where_it_stands() {
     // Live, Necrophos is set down beside his target, 58 units off the spot, and it does not
     // move. dotaoss sets both on one spot and pushes them apart: the target moves by 27.

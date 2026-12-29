@@ -609,7 +609,6 @@ fn solar_guardian_flies_whatever_dawnbreaker_is_ordered_while_she_channels() {
 }
 
 #[test]
-#[ignore = "pv3 RED: landing with Solar Guardian pushes an ally out of the way (live: (13948, 5000); dotaoss: (13975, 5000))"]
 fn solar_guardian_landing_leaves_an_ally_where_he_stands() {
     let (mut s, [db, ally, _foe]) = TestServer::arena([
         Seat::rad(HeroId::DAWNBREAKER)

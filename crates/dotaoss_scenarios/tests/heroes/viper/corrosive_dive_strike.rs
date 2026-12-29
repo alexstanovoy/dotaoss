@@ -440,7 +440,6 @@ fn viper_strike_kaya_and_sange_backpack_mid_flight_spell_amp() {
 }
 
 #[test]
-#[ignore = "pv3 RED: landing with Nose Dive pushes who stands there out of the way (live: (13748, 5000); dotaoss: (13775, 5000))"]
 fn nose_dive_landing_leaves_its_victim_where_he_stands() {
     let (mut s, [viper, lion]) = TestServer::arena([
         Seat::rad(HeroId::VIPER).level(7).scepter(),

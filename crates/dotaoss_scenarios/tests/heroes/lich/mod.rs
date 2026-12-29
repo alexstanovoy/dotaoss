@@ -1620,7 +1620,6 @@ fn lich_chain_frost_linger_skips_invisible_enemy() {
 mod legacy_non_vscript;
 
 #[test]
-#[ignore = "pv3 RED: an Ice Spire raised on a hero shoves him: Pudge stays at 400 on live and is moved 63 units in dotaoss"]
 fn ice_spire_does_not_shove_the_hero_it_is_raised_on() {
     let (mut s, [lich, pudge]) = TestServer::arena([
         Seat::rad(Hero::LICH).level(10).shard(),

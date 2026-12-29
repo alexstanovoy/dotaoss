@@ -339,7 +339,6 @@ fn striker(item: &str) -> (TestServer, SeatHandle, SeatHandle) {
 }
 
 #[test]
-#[ignore = "pv3 RED: an attacker walks up to a target it cannot hit; live stays 0 from (13248, 5000), ours goes to SOFT (13342.5, 5000)"]
 fn an_attacker_stands_while_its_target_is_in_a_cyclone() {
     let (mut s, axe, lion) = striker("item_cyclone");
     s.hero(lion).use_item_on(ItemId::CYCLONE, lion).until_cast();
@@ -349,7 +348,6 @@ fn an_attacker_stands_while_its_target_is_in_a_cyclone() {
 }
 
 #[test]
-#[ignore = "pv3 RED: an attacker walks up to a target it cannot hit; live stays 0 from (13248, 5000), ours goes to SOFT (13342.5, 5000)"]
 fn an_attacker_stands_while_its_target_is_ethereal() {
     let (mut s, axe, lion) = striker("item_ghost");
     s.hero(lion).use_item("item_ghost").until_cast();

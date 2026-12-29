@@ -39,6 +39,12 @@ pub struct Planted {
     pub owner: Option<crate::game::Entity>,
 }
 
+impl Planted {
+    pub const fn is_ironwood(&self) -> bool {
+        self.ironwood
+    }
+}
+
 /// Every tree of a match and what has become of it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, StateHash)]
 pub struct Forest {

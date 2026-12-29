@@ -73,7 +73,7 @@ fn dense_walk() -> (World, Vec<crate::game::Entity>) {
 fn warm_walk_matches_cold_scratch_through_dense_hero_creep_separation() {
     let (mut warm, bodies) = dense_walk();
     let mut cold = warm.clone();
-    let overlap = bodies[1];
+    let overlap = bodies[0];
     let start = warm.pos(overlap);
     for _ in 0..24 {
         *cold.bodies = crate::game::BodyIndex::empty();
@@ -99,7 +99,11 @@ fn warm_walk_matches_cold_scratch_through_dense_hero_creep_separation() {
         }
         assert_eq!(warm.hash(), cold.hash(), "tick {}", warm.tick);
         if warm.tick == 1 {
-            assert_ne!(warm.pos(overlap), start, "the overlap must push the creep");
+            assert_ne!(
+                warm.pos(overlap),
+                start,
+                "the overlap must push the walking hero"
+            );
         }
     }
 }

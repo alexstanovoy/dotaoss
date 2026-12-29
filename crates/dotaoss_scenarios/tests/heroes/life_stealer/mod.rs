@@ -1395,7 +1395,6 @@ fn infest_adds_its_bonus_health_whole_to_a_hurt_ally() {
 
 /// Lifestealer comes out beside his host, 58 units off, and the host stays where he stood.
 #[test]
-#[ignore = "pv3 RED: Lifestealer shoves his host when he comes out: Axe is still at 300 on live and 27 units off in dotaoss"]
 fn lifestealer_does_not_shove_his_host_when_he_comes_out() {
     let (mut s, [ls, axe]) = arena_passive([
         rad(Hero::LIFE_STEALER, 18, &[(Ab::INFEST, 3)]).scepter(),

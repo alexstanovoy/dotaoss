@@ -2087,8 +2087,18 @@ impl World {
         self.laid_structures.clone_from(&structures);
         self.tree_clearance.set_circles(structures.clone());
         self.clearance.set_trees(
-            self.trees.rooted_standing(),
-            self.trees.planted().iter().map(|tree| tree.at),
+            self.trees.rooted_standing().chain(
+                self.trees
+                    .planted()
+                    .iter()
+                    .filter(|tree| !tree.is_ironwood())
+                    .map(|tree| tree.at),
+            ),
+            self.trees
+                .planted()
+                .iter()
+                .filter(|tree| tree.is_ironwood())
+                .map(|tree| tree.at),
         );
         self.clearance.set_circles(structures);
         self.lane_routes = None;

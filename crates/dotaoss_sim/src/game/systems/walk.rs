@@ -626,7 +626,11 @@ impl World {
                     self.acting_on(entity).is_none() && !self.ignores_cast_angle(entity, cast)
                 })
                 .and_then(|pending| self.cast_spot(entity, pending));
-            return Some(aim.or_else(set_on).map_or(Goal::Stand, Goal::Face));
+            return Some(
+                aim.or_else(set_on)
+                    .or_else(|| self.rooted_order_aim(entity))
+                    .map_or(Goal::Stand, Goal::Face),
+            );
         }
         if self
             .channel_policy(entity)
@@ -658,6 +662,14 @@ impl World {
             });
         }
         None
+    }
+
+    fn rooted_order_aim(&self, entity: Entity) -> Option<Vec2> {
+        match self.orders.get(entity)?.current {
+            UnitOrder::Move { pos } | UnitOrder::AttackMove { pos } => Some(pos),
+            UnitOrder::Direction { by } => self.pos(entity).map(|from| ahead_along(from, by)),
+            _ => None,
+        }
     }
 
     fn little_friend_goal(&self, creep: Entity, forced: crate::game::LittleFriendOrder) -> Goal {
@@ -809,6 +821,19 @@ impl World {
                     if self.can_attack(entity) && self.may_attack_on_order(entity, on) =>
                 {
                     (on, None)
+                }
+                // A visible enemy that cannot currently be attacked (ethereal, cycloned,
+                // invulnerable) leaves the attacker standing rather than walking into it.
+                (None, Some((on, _, false)))
+                    if self.foes(entity, on)
+                        && !self.may_attack_on_order(entity, on)
+                        && self
+                            .team
+                            .get(entity)
+                            .copied()
+                            .is_none_or(|side| self.seen_as_the_walk_began(side, on)) =>
+                {
+                    return None;
                 }
                 (None, Some((on, _, false))) => (on, Some(self.touching_distance(entity, on))),
                 (None, None) => return None,
@@ -1299,23 +1324,46 @@ impl World {
         let end_in_reach = leg.arrive > Fixed::ZERO
             && route.end != leg.dest
             && route.end.within(leg.dest, leg.arrive);
-        let reached = if route.corners.is_empty() && route.end == leg.from {
-            if had_route {
-                std::mem::swap(route, &mut before);
-            }
+        let cur_dist_sq = steps
+            .last()
+            .copied()
+            .unwrap_or(leg.from)
+            .distance_squared(leg.dest);
+        let route_end = route.end;
+        let empty_route = route.corners.is_empty() && route_end == leg.from;
+        let mut accepted = false;
+        let reached = if empty_route {
             false
         } else {
             leg.try_relay(aim, last, end_in_reach);
             let mut round = std::mem::take(&mut self.plan_scratch);
             let reached = self.lay_plan(leg, stationary, scratch, &mut round);
-            if reached || round.len() > steps.len() {
+            let round_dist_sq = round
+                .last()
+                .copied()
+                .unwrap_or(leg.from)
+                .distance_squared(leg.dest);
+            let improves = if last {
+                round_dist_sq < cur_dist_sq
+            } else {
+                route_end.distance_squared(leg.dest) < cur_dist_sq
+                    && (reached || round.len() > steps.len())
+            };
+            if improves {
                 std::mem::swap(steps, &mut round);
+                accepted = true;
             } else {
                 leg.undo_relay();
             }
             self.plan_scratch = round;
-            reached
+            accepted && reached
         };
+        if !accepted
+            && had_route
+            && let Some(route) = self.route.get_mut(leg.entity)
+        {
+            std::mem::swap(route, &mut before);
+        }
         self.route_scratch = before;
         reached
     }
@@ -1336,16 +1384,18 @@ impl World {
             return;
         }
         // Nothing gets it nearer. At the end of its route with nobody
-        // walking into its way, that is the last word of the ground and the
-        // stationary bodies about, which its short pather took in, and the
-        // walk is over as near as it got; a body walking into its way it
-        // walks into as far as that body lets it.
+        // walking into its way, close any final partial step up to the
+        // stationary body separation boundary before ending the walk.
         let met = {
             let next = move_towards(leg.from, leg.aim, leg.step);
             self.stood_in_the_way(entity, leg.from, next, leg.collision)
                 .is_some_and(|(_, centre, radius)| !self.bodies.stands_still(centre, radius))
         };
         if leg.last && !met {
+            if let Some(to) = self.close_in_step(leg) {
+                self.step_heading(entity, leg.from, leg.aim, to);
+                return;
+            }
             if let Some(route) = self.route.get_mut(entity) {
                 route.done = true;
             }
@@ -1366,6 +1416,78 @@ impl World {
             plan.clear();
         }
         self.stall(entity, leg.dest);
+    }
+
+    /// Final partial step straight toward `leg.aim` when terrain is clear and a stationary body
+    /// sits within two steps, stopping just outside pairwise separation (`bound + bound + 1`).
+    fn close_in_step(&self, leg: &Leg) -> Option<Vec2> {
+        let entity = leg.entity;
+        let next = move_towards(leg.from, leg.aim, leg.step);
+        if next == leg.from {
+            return None;
+        }
+        let ob = self.walking_obstacles(entity, &[]);
+        if !ob.clear(leg.from, next, leg.collision) {
+            return None;
+        }
+        let margin = Fixed::ONE;
+        let clear = |at: Vec2| {
+            ob.clear(leg.from, at, leg.collision)
+                && self.body_gap_clear(entity, leg.from, at, leg.collision, margin)
+        };
+        let to = if clear(next) {
+            next
+        } else {
+            let mut lo = 0i64;
+            let mut hi = 1024i64;
+            let mut best = leg.from;
+            while lo < hi {
+                let mid = (lo + hi + 1) / 2;
+                let probe = Vec2 {
+                    x: Fixed {
+                        raw: (i64::from(leg.from.x.raw)
+                            + (i64::from(next.x.raw) - i64::from(leg.from.x.raw)) * mid / 1024)
+                            as i32,
+                    },
+                    y: Fixed {
+                        raw: (i64::from(leg.from.y.raw)
+                            + (i64::from(next.y.raw) - i64::from(leg.from.y.raw)) * mid / 1024)
+                            as i32,
+                    },
+                };
+                if clear(probe) {
+                    best = probe;
+                    lo = mid;
+                } else {
+                    hi = mid - 1;
+                }
+            }
+            best
+        };
+        (to != leg.from && to.distance_squared(leg.dest) < leg.from.distance_squared(leg.dest))
+            .then_some(to)
+    }
+
+    fn body_gap_clear(
+        &self,
+        mover: Entity,
+        from: Vec2,
+        next: Vec2,
+        mine: Fixed,
+        margin: Fixed,
+    ) -> bool {
+        let mut ok = true;
+        self.bodies.near(next, mine + margin, |body| {
+            if !ok || body.entity == mover || self.phased(body.entity) {
+                return;
+            }
+            let reach = self.pair_separation(mover, body) + margin;
+            let ahead = next.distance_squared(body.at);
+            if ahead < reach.squared_raw() && ahead < from.distance_squared(body.at) {
+                ok = false;
+            }
+        });
+        ok
     }
 
     /// Whether a walker traces round what shuts it in this tick: it began

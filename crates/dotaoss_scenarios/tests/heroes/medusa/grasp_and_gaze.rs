@@ -389,7 +389,6 @@ fn gorgon_grasp_damage_over_time_begins_with_its_blow() {
 }
 
 #[test]
-#[ignore = "pv3 RED: rooted units ignore move_to turn direction in walk_before_standing_order, so Rod of Atos root prevents turning away from Stone Gaze like Gorgon's Grasp (live act modifier_medusa_stone_gaze_facing=false under Atos; dotaoss true)"]
 fn gorgon_grasp_prevents_rooted_target_from_turning_away_from_stone_gaze() {
     // Live Dota 7029: Gorgon's Grasp root prevents the target from turning ("Rooted and taking
     // damage over time. Unable to turn."). An enemy facing Medusa when rooted by Gorgon's Grasp

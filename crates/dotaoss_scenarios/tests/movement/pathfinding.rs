@@ -568,7 +568,6 @@ fn dotaoss_bug_wandering_waters_bonus_is_added_after_percentage_slows() {
 /// rasterizes stationary creeps onto the 64u GridNav grid as structures and terminates the route
 /// short of the actual body separation boundary.
 #[test]
-#[ignore = "pv3 RED: R4-096 Hero walking into stationary lane creep stops at 85/51/50u in walk.rs instead of live 41/33/25u bound+bound+1 (walk.rs:1254)"]
 fn hero_creep_move_to_stops_at_live_bound_separation() {
     use dotaoss_proto::{CreepTier, UnitKind};
     use dotaoss_testkit::Interval;

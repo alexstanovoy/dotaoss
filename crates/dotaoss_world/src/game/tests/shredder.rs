@@ -37,7 +37,22 @@ pub fn assert_forest_laid_as_from_scratch(world: &mut crate::game::World) {
         }
     }
     let mut ground = world.clearance.terrain_only();
-    ground.set_trees(world.trees.rooted_standing(), planted.iter().copied());
+    ground.set_trees(
+        world.trees.rooted_standing().chain(
+            world
+                .trees
+                .planted()
+                .iter()
+                .filter(|tree| !tree.is_ironwood())
+                .map(|tree| tree.at),
+        ),
+        world
+            .trees
+            .planted()
+            .iter()
+            .filter(|tree| tree.is_ironwood())
+            .map(|tree| tree.at),
+    );
     ground.set_circles(circles);
     assert_eq!(world.clearance.circles(), ground.circles());
     for ny in 0..rules::WALK_CELLS {

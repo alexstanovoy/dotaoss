@@ -231,7 +231,6 @@ fn sprout_unit_target_casts_on_a_bkb_enemy_hero() {
 }
 
 #[test]
-#[ignore = "pv3 RED: heroes walk straight out of Nature's Prophet Sprout (live 7029: each tree is an 80u circular collision footprint so even hull=8 Naga Siren is trapped with 0 escape; dotaoss closes only a single 64x64 cell per planted tree instead of an 80u circle)"]
 fn sprout_traps_standard_and_small_hull_heroes_inside_ring() {
     use dotaoss_testkit::arena_offset;
 

@@ -156,7 +156,7 @@ impl World {
         self.overlaps(&bodies, cap, &mut push);
         for (index, body) in bodies.iter().enumerate() {
             let (mut dx, mut dy) = push[index];
-            if body.fixed || (dx == 0 && dy == 0) {
+            if body.fixed || body.stationary || (dx == 0 && dy == 0) {
                 continue;
             }
             let len = isqrt64(dx * dx + dy * dy);
@@ -191,14 +191,15 @@ impl World {
     }
 
     /// How far each body is pushed out of the bodies it overlaps, each push
-    /// at most a cap: a fixed body takes none of it, two that walk share
-    /// it, and two on one spot part along the x axis, the earlier entity
+    /// at most a cap: a fixed or standing body takes none of it, two that walk
+    /// share it, and two on one spot part along the x axis, the earlier entity
     /// westward. A phased body neither pushes nor is pushed.
     fn overlaps(&self, bodies: &[Body], cap: i64, push: &mut Vec<(i64, i64)>) {
         push.clear();
         push.resize(bodies.len(), (0, 0));
         for (offset, one) in push.iter_mut().zip(bodies) {
             if one.fixed
+                || one.stationary
                 || one.radius == Fixed::ZERO
                 || self.held_where_it_is(one.entity)
                 || self.is_cart_passenger(one.entity)
@@ -231,7 +232,11 @@ impl World {
                     (dx, dy, far)
                 };
                 let gap = least - far;
-                let mine = if other.fixed { gap } else { gap / 2 };
+                let mine = if other.fixed || other.stationary {
+                    gap
+                } else {
+                    gap / 2
+                };
                 offset.0 -= ux * mine.min(cap) / len;
                 offset.1 -= uy * mine.min(cap) / len;
             });

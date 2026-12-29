@@ -538,7 +538,6 @@ fn croak_of_genius_ally_mana_spend_shortens_duration_but_self_cast_does_not() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Catchy Lick shoves Largo aside when it lands its target on him: he stays at 0 on live and is moved 27 units in dotaoss"]
 fn catchy_lick_does_not_shove_largo() {
     let (mut s, [largo, far, near]) = TestServer::arena([
         Seat::rad(HeroId::LARGO).level(7).learn(Ab::CATCHY_LICK, 4),
