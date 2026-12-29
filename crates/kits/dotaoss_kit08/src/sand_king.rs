@@ -185,7 +185,6 @@ impl World {
             .clamp(1, u32::from(u16::MAX)) as u16;
         let debuff = self.laid_stat(EffectId::SAND_STORM_SLOW, caster, idx).delta;
         let (slow_pct, blind_pct) = (-debuff.move_speed_pct(), -debuff.evasion_pct);
-        let damage_amp_bp = self.spell_amp_bp_now(caster, DamageKind::Magical);
 
         self.disjoint(caster);
         self.end_sand_storm(caster);
@@ -199,7 +198,6 @@ impl World {
             center,
             radius,
             dps,
-            damage_amp_bp,
             tick_rate,
             next_beat_in: tick_rate,
             remaining_ticks: duration,
@@ -567,16 +565,13 @@ impl World {
         );
         for e in enemies {
             if beat_dmg > 0 {
-                self.hits.push_back(
-                    Hit::spell_damage(
-                        Some(st.owner),
-                        dotaoss_core::Credit::Ability(AbilityId::SAND_STORM),
-                        e,
-                        beat_dmg,
-                        DamageKind::Magical,
-                    )
-                    .with_cast_amp(st.damage_amp_bp),
-                );
+                self.hits.push_back(Hit::spell_damage(
+                    Some(st.owner),
+                    dotaoss_core::Credit::Ability(AbilityId::SAND_STORM),
+                    e,
+                    beat_dmg,
+                    DamageKind::Magical,
+                ));
             }
             if st.slow_pct > 0 || st.blind_pct > 0 {
                 self.lay_stat_mod(

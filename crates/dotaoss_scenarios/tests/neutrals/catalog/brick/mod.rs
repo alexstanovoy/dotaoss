@@ -123,7 +123,6 @@ fn brick_projectile_timeline_physical_dmg_barrier_drain_linkens_bkb_mute_and_sil
 }
 
 #[test]
-#[ignore = "pv3 RED: Brick BarrierSpend::Shatter bypasses Refraction instance cap and drains all 6 instances plus HP: live dmg=0 absorb=true, dotaoss dmg=105 absorb=false"]
 fn brick_consumes_only_two_refraction_instances_without_damaging_hp() {
     // Live Dota 7029: Brick (`barrier_damage = 200`, `damage = 150` physical) against Templar
     // Assassin's R4 Refraction (6 instances x 30 barrier) consumes only 2 instances (1 from
@@ -238,7 +237,6 @@ fn brick_shattering_ethereal_aphotic_shield_breaks_and_explodes() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Brick BarrierSpend::Shatter skips HitTrigger::BarrierAbsorbed so Shard Aphotic Shield omits absorbed-damage reflection: live 235, dotaoss 139"]
 fn brick_shattering_shard_aphotic_shield_reflects_absorbed_damage() {
     // Live Dota 7029: Abaddon's Aghanim's Shard reflects 75% of damage absorbed by Aphotic Shield
     // (`absorb_to_damage = 75%`). When Brick's 200 barrier_damage breaks R4 Aphotic Shield (200),

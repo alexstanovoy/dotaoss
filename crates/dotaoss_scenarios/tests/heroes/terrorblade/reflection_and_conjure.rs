@@ -355,8 +355,6 @@ fn reflection_ignores_enemy_manta_illusions_in_the_area() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the hit of the Reflection illusion does not set off Aeon Disk: buff live \
-            true, Rust false"]
 fn reflection_illusion_sets_off_the_aeon_disk_of_the_hero_it_attacks() {
     let (mut s, [tb, sven]) = TestServer::arena([
         Seat::rad(HeroId::TERRORBLADE)

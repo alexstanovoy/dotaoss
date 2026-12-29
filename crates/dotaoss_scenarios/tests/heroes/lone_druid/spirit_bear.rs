@@ -580,7 +580,6 @@ fn spirit_bear_fetch_kaya_spell_amp_applies_to_bear() {
 /// `1.0566`): unblocked 32 hits = `~1724` dmg (`dotaoss` = `1720`); with 50% 16-block (16.9 saved
 /// per proc, `n=32, p=0.5, sigma=2.83 -> 6..26 blocks`), expected `~1454` dmg (`1260..=1620`).
 #[test]
-#[ignore = "pv3 RED: Spirit Bear lacks innate melee hero 50% 16-damage block: 32 hits from L1 Lion (Moon Shard+Hyperstone) deal 1440/1469 live 7029 (2/2 runs, control armor -1, max_hp 1500), dotaoss 1720"]
 fn spirit_bear_has_innate_melee_damage_block() {
     let (mut s, [druid, attacker]) = TestServer::arena([
         Seat::rad(HeroId::LONE_DRUID).level(1).passive(),

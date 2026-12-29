@@ -80,6 +80,20 @@ pub const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }),
+    debuff(
+        EffectId::OBJURGATION_CD.0,
+        "modifier_obsidian_destroyer_objurgation_cd",
+        crate::EffectPolicy {
+            stack: crate::StackPolicy::Replace,
+            count: crate::Count::None,
+            clock: crate::Clock::Unverified,
+            illusions: crate::Inherit::No,
+            breaks: crate::BreakPolicy::GateTrigger,
+            resist: crate::Resist::Fixed,
+            immunity: crate::ImmunityPolicy::AsInflictor,
+            beat: crate::TickSchedule::AfterInterval,
+        },
+    ),
 ];
 pub const HERO_DEF: HeroDef = HeroDef {
     id: HeroId::OBSIDIAN_DESTROYER,

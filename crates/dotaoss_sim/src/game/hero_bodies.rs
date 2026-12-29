@@ -71,10 +71,7 @@ impl World {
     /// Whether `entity` is Lone Druid's Spirit Bear.
     #[inline]
     pub fn is_spirit_bear(&self, entity: Entity) -> bool {
-        matches!(
-            self.hero_body_role.get(entity),
-            Some(HeroBodyRole::SpiritBear { .. })
-        )
+        role_is_spirit_bear(self.hero_body_role.get(entity))
     }
 
     /// Projects `entity` into the pure [`Body`] facts consumed by [`dotaoss_core::is_hero`].
@@ -428,6 +425,22 @@ impl World {
 
 fn is_creep_kind(kind: UnitKind) -> bool {
     kind_def(kind).lane_creep || kind == UnitKind::CreepNeutral
+}
+
+/// Whether a unit's hero-body role is Lone Druid's Spirit Bear.
+#[inline]
+pub(crate) fn role_is_spirit_bear(role: Option<&HeroBodyRole>) -> bool {
+    matches!(role, Some(HeroBodyRole::SpiritBear { .. }))
+}
+
+/// Whether split body tables identify Dota's `IsRealHero`: a non-illusion hero body or Spirit Bear.
+#[inline]
+pub(crate) fn is_real_hero_body(
+    kind: Option<&UnitKind>,
+    illusion: bool,
+    role: Option<&HeroBodyRole>,
+) -> bool {
+    (kind == Some(&UnitKind::Hero) && !illusion) || role_is_spirit_bear(role)
 }
 
 /// The seat whose consumed upgrades a hero body carries by its role alone: its own seat for a

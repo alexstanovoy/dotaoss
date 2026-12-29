@@ -62,13 +62,6 @@ _ITEM = "what an item's script gives its carrier: a constant of the item table"
 _SETTLED = "worked out for one blow as it settles, and gone with the tick"
 
 ALLOWED: tuple[Allowed, ...] = (
-    Allowed(
-        "stored_amp_bp",
-        f"{_SIM}/systems/sand_king.rs",
-        "pub damage_amp_bp: i32,",
-        "Sand Storm keeps the amplification of its cast (SNAPSHOT_AMP), shown by "
-        "sand_storm_kaya_drop_snapshots_spell_amp",
-    ),
     Allowed("stored_amp_bp", _STATS, "pub physical_amp_bp: i32,", _LIVE_STAT),
     Allowed("stored_amp_bp", _STATS, "pub magic_amp_bp: i32,", _LIVE_STAT),
     Allowed("stored_amp_bp", _STATS, "pub pure_amp_bp: i32,", _LIVE_STAT),

@@ -717,7 +717,6 @@ fn counterspell_shard_reflecting_dagon_item_check() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Counterspell L10R +25% reflected debuff duration is dropped when the reflected projectile lands after the Counterspell buff expires (live: stunned=true at +1.95s; dotaoss: false)"]
 fn counterspell_l10r_reflect_duration_persists_when_projectile_lands_after_buff_ends() {
     // Anti-Mage with L10R (+25% reflected spell duration) reflects Sven's R4 Storm Bolt (1.8s -> 2.25s)
     // near the end of Counterspell so the reflected projectile lands on Sven AFTER Counterspell expires.

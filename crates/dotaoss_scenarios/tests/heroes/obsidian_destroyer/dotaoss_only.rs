@@ -137,7 +137,6 @@ fn objurgation_barrier_row_has_no_stack_count() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Objurgation Scepter auto-trigger emits no cooldown modifier row (live Dota 7029: modifier_obsidian_destroyer_objurgation_cd dur=80s; dotaoss: none)"]
 fn objurgation_scepter_trigger_shows_its_cooldown_modifier() {
     // Live Dota 7029: Scepter Objurgation auto-trigger adds `modifier_obsidian_destroyer_objurgation_cd`
     // (dur = 80.0s, st = 0) alongside the barrier.

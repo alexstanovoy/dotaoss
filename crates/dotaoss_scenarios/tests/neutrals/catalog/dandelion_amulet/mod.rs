@@ -173,7 +173,6 @@ fn dandelion_amulet_does_not_waste_cd_when_raindrop_absorbs_entire_hit() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Infused Raindrops and Dandelion Amulet fail to chain on >=75 remainder (200 magic -> 120 blocked + 80 >= 75 remainder triggers Dandelion -> 0 dmg, whereas dotaoss stops at first block -> 59 dmg); keep dandelion_amulet_does_not_waste_cd_when_raindrop_absorbs_entire_hit green too"]
 fn dandelion_amulet_stacks_with_infused_raindrop_on_same_magic_hit() {
     // Carrying BOTH Infused Raindrops (120 block, 75 min_damage) and Dandelion Amulet (300 block,
     // 75 min_damage):

@@ -1,6 +1,6 @@
 //! A blow on its way to being felt.
 
-use dotaoss_core::{AmpRule, Credit, Damage, DamageFlags, ItemPotency, SNAPSHOT_AMP, rules};
+use dotaoss_core::{AmpRule, Credit, Damage, DamageFlags, ItemPotency, rules};
 use dotaoss_proto::{AbilityId, DamageKind, Inflictor, ItemId};
 
 use crate::engine::{Fnv, Specimen, StateHash};
@@ -79,6 +79,9 @@ pub struct Hit {
     /// Item proc attributed to this blow for client `EventKind::ItemProc` projection.
     #[state_hash(skip = "client item-proc event provenance")]
     pub proc_item: Option<ItemId>,
+    /// Bonus debuff duration amplification (%) carried by a reflected cast onto hit-borne debuffs.
+    #[state_hash(ext = 0xCA, default = 0)]
+    pub reflect_debuff_amp_pct: i16,
 }
 
 /// The outgoing share an attack is dealt at, in basis points: its attacker's as it swings, which its
@@ -141,6 +144,7 @@ impl Hit {
             vendetta: None,
             tidebringer: None,
             proc_item: None,
+            reflect_debuff_amp_pct: 0,
         }
     }
 
@@ -173,17 +177,6 @@ impl Hit {
             DamageKind::Magical => AmpRule::MagicalAttack(share.0),
             DamageKind::Physical | DamageKind::Pure => AmpRule::Attack(share.0),
         };
-        self
-    }
-
-    /// Keeps the amplification its caster had at the cast, for a spell of [`SNAPSHOT_AMP`].
-    pub fn with_cast_amp(mut self, bp: i32) -> Self {
-        assert!(
-            matches!(self.inflictor(), Some(Inflictor::Ability(id)) if SNAPSHOT_AMP.contains(&id)),
-            "{:?} reads its amplification as it lands",
-            self.inflictor()
-        );
-        self.amp = AmpRule::Fixed(bp);
         self
     }
 
@@ -454,10 +447,6 @@ impl StateHash for AmpRule {
                 fnv.u8(1);
                 bp.state_hash(fnv);
             }
-            Self::Fixed(bp) => {
-                fnv.u8(2);
-                bp.state_hash(fnv);
-            }
             Self::MagicalAttack(bp) => {
                 fnv.u8(3);
                 bp.state_hash(fnv);
@@ -473,7 +462,7 @@ impl Specimen for AmpRule {
     }
 
     fn high() -> Self {
-        Self::Fixed(1)
+        Self::MagicalAttack(1)
     }
 }
 
@@ -586,17 +575,20 @@ pub enum Category {
     Returned,
     /// What a glaive in orbit deals of its owner's attack damage.
     Glaive,
+    /// Attack-damage physical bonus emitted by an ability (blocked by physical damage block).
+    AttackDamage,
 }
 
 impl Category {
     /// Whether a damage block answers to such a blow of no attack's own. Dota 7.42a (build 7029):
     /// Kraken Shell stops what Blade Mail and Chipped Vest send back, and nothing of Retaliate,
     /// Slithereen Crush, Quill Spray, Wild Axes or Shadow Wave. A melee hero's own block stops
-    /// part of what Lunar Orbit deals.
+    /// part of what Lunar Orbit deals, and physical blocks also answer to ability-emitted attack
+    /// damage (such as Shadowraze's level 25 attack-damage bonus).
     pub const fn meets_damage_block(self) -> bool {
         matches!(
             self,
-            Category::Cleave | Category::Returned | Category::Glaive
+            Category::Cleave | Category::Returned | Category::Glaive | Category::AttackDamage
         )
     }
 }
@@ -611,6 +603,7 @@ impl StateHash for Category {
             Category::DamageBonus => fnv.u8(3),
             Category::Returned => fnv.u8(4),
             Category::Glaive => fnv.u8(5),
+            Category::AttackDamage => fnv.u8(6),
         }
     }
 }

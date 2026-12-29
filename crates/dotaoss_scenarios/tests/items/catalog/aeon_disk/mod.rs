@@ -329,7 +329,6 @@ fn aeon_disk_dropped_copy_shares_cooldown_with_fresh_copy() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Aeon Disk on Lone Druid Spirit Bear never triggers Combo Breaker because aeon_clamp requires UnitKind::Hero and excludes CreepHero (live Dota 7029: modifier_item_aeon_disk_buff=true; dotaoss SOFT: false)"]
 fn aeon_disk_on_spirit_bear_triggers_combo_breaker() {
     let (mut s, [ld, foe]) = TestServer::arena([
         Seat::rad(HeroId::LONE_DRUID)

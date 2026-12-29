@@ -40,6 +40,7 @@ fn swing_laying(by: Entity, on: Entity, item: ItemId) -> Hit {
         vendetta: None,
         tidebringer: None,
         proc_item: None,
+        reflect_debuff_amp_pct: 0,
     }
 }
 

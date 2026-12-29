@@ -502,14 +502,34 @@ fn spirit_bear_receives_hero_defense_class_against_piercing_ranged_creep() {
     );
     s.advance(33.ms());
     let mark = s.checkpoint();
-    s.unit(ranged).attack(bear).until_damage_on(bear);
+    // Spirit Bear has innate 50% melee damage block (16), which can fully absorb a ranged creep's
+    // 10..=14 Piercing hit; advance through several swings to observe unblocked hits and verify
+    // each unblocked hit still matches Hero defense class (10..=14).
+    s.unit(ranged).attack(bear);
+    s.advance(12.s());
     s.unit(ranged).hold();
-    s.observe_damage_since(mark, bear)
+    let unblocked_hits: Vec<i32> = s
+        .events_for(ld)
+        .since(mark)
+        .damaged(bear)
         .by_attack()
-        .assert_in(Interval::data(
-            "ranged creep 21..=26 × 50% Piercing-vs-Hero at L1 Spirit Bear -0.25 armor",
-            10..=14,
-        ));
+        .iter()
+        .filter_map(|e| match e.kind {
+            EventKind::Damaged { amount, .. } if amount > 0 => Some(amount),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        !unblocked_hits.is_empty(),
+        "ranged creep must land at least one unblocked hit on Spirit Bear over 12s"
+    );
+    let interval = Interval::data(
+        "ranged creep 21..=26 × 50% Piercing-vs-Hero at L1 Spirit Bear -0.25 armor",
+        10..=14,
+    );
+    for &hit in &unblocked_hits {
+        interval.assert_contains(hit, "unblocked ranged creep hit on Spirit Bear");
+    }
 }
 
 #[test]

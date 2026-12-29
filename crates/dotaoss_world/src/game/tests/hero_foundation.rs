@@ -577,7 +577,7 @@ fn non_lethal_piercing_periodic_dot_pierces_bkb_to_1hp_and_respects_spell_amp_an
 }
 
 #[test]
-fn spell_barrier_meets_whole_points_of_damage_alone() {
+fn spell_barrier_absorbs_exact_fractional_damage() {
     let mut f = HeroTestFixture::new(HeroId::SVEN, 500);
     for unit in [f.hero, f.foe] {
         f.world.put_modifier(
@@ -610,11 +610,15 @@ fn spell_barrier_meets_whole_points_of_damage_alone() {
     assert_eq!(blow(&mut f), 0, "the first blow is absorbed whole");
     assert!(
         f.has_modifier(f.hero, |m| {
-            matches!(m.kind, ModifierKind::Barrier { remaining: 42, .. })
+            matches!(m.kind, ModifierKind::Barrier { remaining: 42, .. }) && m.damage_fraction > 0
         }),
-        "58 of 58.4 come off the barrier"
+        "exact 58.4 comes off the 100 barrier, leaving 41.6 (stored as ceil 42 minus fraction)"
     );
-    assert_eq!(blow(&mut f), 16, "58 of 58.4 less the 42 left");
+    assert_eq!(
+        blow(&mut f),
+        17,
+        "58.4 less the 41.6 left spills 16.8 -> 17"
+    );
 }
 
 #[test]

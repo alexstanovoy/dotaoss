@@ -543,10 +543,9 @@ fn vengeful_spirit_vanguard_and_innate_block_use_ranged_defense_rules() {
     );
 }
 
-/// Parity contract (code audit): Crimson Guard active damage block applies its ranged `-30` penalty to Vengeful
-/// Spirit (matching Lina, NOT melee Sven; `hitting.rs:3977` checks `!target.counts_as_melee`).
+/// Crimson Guard active damage block applies its ranged `-30` penalty to Vengeful Spirit
+/// (matching ranged Lina rather than melee Sven).
 #[test]
-#[ignore = "pv3 RED: R4-028 Vengeful Spirit Crimson Guard active omits ranged penalty because hitting.rs:3977 checks counts_as_melee"]
 fn vengeful_spirit_crimson_guard_active_takes_ranged_penalty() {
     let measure = |hero: HeroId| -> i32 {
         let (mut s, [def, att]) = TestServer::arena([

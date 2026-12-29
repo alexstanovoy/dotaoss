@@ -2943,35 +2943,25 @@ impl ModifierTable {
                 ..
             } if barrier_tier(*kind) == tier && spending.accepts_kind(*kind) => {
                 let effect = *effect;
-                // A spell's barrier meets whole points alone: what a blow has over them is lost on
-                // it, where an item's barrier lets the fraction through (Dota 7.42a build 7029:
-                // 94.9 on a barrier of 51 leaves 43, 700.2 on a Pipe's 425 leaves 276). One of
-                // less than a point it stops as well and pays for, or any number of them would
-                // come to nothing.
-                let spent = *remaining == 0 && held.damage_fraction == 0;
-                let met = if shatter || spent || taken < Damage::whole(1) {
+                let incoming = if !shatter && effect == EffectId::FLAME_GUARD {
+                    taken.percent(EMBER_SPIRIT_FLAME_GUARD_V.shield_pct_absorb.first().int())
+                } else {
                     taken
-                } else {
-                    Damage::whole(taken.floor())
                 };
-                let absorbed = if shatter {
-                    soak_capacity(remaining, &mut held.damage_fraction, met)
-                } else {
-                    let incoming = if effect == EffectId::FLAME_GUARD {
-                        met.percent(EMBER_SPIRIT_FLAME_GUARD_V.shield_pct_absorb.first().int())
-                    } else {
-                        met
-                    };
-                    absorb_capacity_barrier(
-                        incoming,
-                        effect,
-                        (remaining, &mut held.damage_fraction),
-                        &mut held.ticks_left,
-                    )
-                };
-                if let BarrierSpend::Hit { reflected, .. } = spending
-                    && absorbed > Damage::ZERO
-                {
+                let absorbed = absorb_capacity_barrier(
+                    incoming,
+                    effect,
+                    (remaining, &mut held.damage_fraction),
+                    &mut held.ticks_left,
+                );
+                let reflected = matches!(
+                    spending,
+                    BarrierSpend::Hit {
+                        reflected: true,
+                        ..
+                    }
+                );
+                if absorbed > Damage::ZERO {
                     on_event(BarrierEvent::BarrierAbsorbed {
                         target,
                         effect,
@@ -2980,7 +2970,7 @@ impl ModifierTable {
                         depleted: depleted_kit_barrier(held),
                     });
                 }
-                return met.subtract(absorbed);
+                return taken.subtract(absorbed);
             }
             ModifierKind::ItemInvis {
                 magic_barrier_left, ..

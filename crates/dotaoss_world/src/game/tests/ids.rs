@@ -901,6 +901,7 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::ASTRAL_MANA_STEAL_DEBUFF,
             EffectId::ASTRAL_MANA_STEAL_BUFF,
             EffectId::OBJURGATION_BARRIER,
+            EffectId::OBJURGATION_CD,
             EffectId::ARCTIC_BURN_FLIGHT,
             EffectId::ARCTIC_BURN_SLOW,
             EffectId::SPLINTER_BLAST_SLOW,

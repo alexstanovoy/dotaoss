@@ -73,8 +73,7 @@ impl World {
     }
 
     /// What `caster`'s spells are amplified by now, in basis points: for a heal made of a spell's
-    /// damage, and for a spell of [`SNAPSHOT_AMP`](dotaoss_core::SNAPSHOT_AMP) to keep. A blow
-    /// needs none of it: it reads its dealer's as it lands.
+    /// damage. A blow needs none of it: it reads its dealer's amplification as it lands.
     pub fn spell_amp_bp_now(&self, caster: Entity, kind: DamageKind) -> i32 {
         self.stats
             .get(caster)

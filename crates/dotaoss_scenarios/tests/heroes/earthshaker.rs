@@ -992,7 +992,6 @@ fn earthshaker_scepter_totem_leaps_at_once() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the blow of Enchant Totem is told as a plain attack, not as the ability's (live: 372 by the ability; dotaoss: 0)"]
 fn earthshaker_totem_blow_is_the_damage_of_the_ability() {
     let (mut s, [es, foe]) = arena_passive([
         me().level(10).skills(&[(Ab::ENCHANT_TOTEM, 4)]),

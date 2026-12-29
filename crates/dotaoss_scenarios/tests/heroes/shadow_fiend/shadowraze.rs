@@ -379,7 +379,6 @@ fn shadowraze_silenced_cast_rejected() {
 }
 
 #[test]
-#[ignore = "pv3 RED: L25L Shadowraze physical attack hit ignores Damage Block (live act Crimson Guard target takes 222..225; dotaoss SOFT 281)"]
 fn shadowraze_l25l_attack_damage_blocked_by_crimson_guard() {
     // L25L Shadowraze applies SF's physical attack damage alongside the magical Raze burn.
     // Control: on a ranged hero (Lina, no innate melee block) without Crimson Guard, both engines

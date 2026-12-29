@@ -237,7 +237,6 @@ fn a_hit_takes_whole_points_of_health() {
 /// 300 dealt to one with Blade Mail and Black King Bar on: Blade Mail returns 0.85 of it as the
 /// same kind, whatever the Bar keeps out. Lion's own resistance leaves 164 of a magical 255.
 #[test]
-#[ignore = "pv3 RED: pure damage that immunity keeps out has nothing to return; live returns it (act 419), ours does not (SOFT 164)"]
 fn blade_mail_returns_the_pure_damage_that_a_black_king_bar_keeps_out() {
     let (mut s, lion, lina) = layered(
         HeroId::LINA,
@@ -253,11 +252,9 @@ fn blade_mail_returns_the_pure_damage_that_a_black_king_bar_keeps_out() {
     s.observe_damage(lion).assert_eq(164 + 255);
 }
 
-/// Parity contract (code audit): Sand Storm reads spell amplification dynamically tick by tick; dropping Kaya
-/// mid-Sand-Storm immediately lowers damage (`core/src/damage.rs:74`
-/// `SNAPSHOT_AMP = &[AbilityId::SAND_STORM]` is a false snapshot rule).
+/// Sand Storm reads spell amplification dynamically tick by tick; dropping Kaya mid-Sand-Storm
+/// immediately lowers damage.
 #[test]
-#[ignore = "pv3 RED: R4-039 Sand Storm snapshots spell amp via SNAPSHOT_AMP instead of reading Kaya dynamically (core/src/damage.rs:74)"]
 fn sand_storm_reads_spell_amp_dynamically_when_kaya_is_dropped() {
     use dotaoss_proto::{AbilityId as Ab, ItemId};
 
@@ -310,10 +307,8 @@ fn sand_storm_reads_spell_amp_dynamically_when_kaya_is_dropped() {
     );
 }
 
-/// A spell barrier absorbs exact fractional post-mitigation damage without silently discarding
-/// fractional points via `taken.floor()` (`hitting.rs:3806`).
+/// A spell barrier absorbs exact fractional post-mitigation damage without floor truncation.
 #[test]
-#[ignore = "pv3 RED: R4-040 spell barrier truncates absorbed hits via taken.floor(), discarding fractional damage (hitting.rs:3806)"]
 fn spell_barrier_absorbs_exact_fractional_damage_without_floor_truncation() {
     use dotaoss_proto::{AbilityId as Ab, EffectId as Ef};
 
@@ -321,7 +316,6 @@ fn spell_barrier_absorbs_exact_fractional_damage_without_floor_truncation() {
     // Each magical hit of 11 raw deals 11 * 0.7263 = 7.9893 post-MR (floor = 7).
     // 14 hits = 14 * 7.9893 = 111.85 < 120 (positive control: shield stays up).
     // 2 more hits (16 total) reach 16 * 7.9893 = 127.83 >= 120 and must break the shield.
-    // Buggy `taken.floor()` deducts only 16 * 7 = 112 < 120, leaving 8 barrier and keeping it up!
     let (mut s, [abaddon, foe]) = TestServer::arena([
         Seat::rad(HeroId::ABADDON)
             .level(1)
@@ -352,5 +346,9 @@ fn spell_barrier_absorbs_exact_fractional_damage_without_floor_truncation() {
     s.advance(100.ms());
     s.observe(abaddon)
         .has_effect(Ef::APHOTIC_SHIELD)
+        .expect_dota_bug(
+            "dota-742a-7029-spell-barrier-floor-truncation",
+            "spell barriers truncate each absorbed hit via floor(), leaving 8 barrier after 16 hits of 7.9893",
+        )
         .assert_false();
 }

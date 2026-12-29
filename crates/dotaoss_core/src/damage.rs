@@ -1,7 +1,7 @@
 //! How a blow turns into health lost: the outgoing amplification, armor and
 //! magic resistance, and how much a pool can give.
 
-use dotaoss_proto::{AbilityId, DamageKind, Fixed};
+use dotaoss_proto::{DamageKind, Fixed};
 
 use crate::rules;
 
@@ -61,17 +61,10 @@ pub enum AmpRule {
     /// it with it: an illusion's missile lands at the illusion's share after the illusion is gone.
     Attack(i32),
     /// The outgoing share of an attack that deals magic, which takes the spell amplification its
-    /// dealer has as it lands besides. Dota 7.42a (build 7029): a Kaya dropped or picked up while a
-    /// shot of Pierce the Veil flies changes what the shot deals.
+    /// dealer has as it lands besides. A Kaya dropped or picked up while a shot of Pierce the Veil
+    /// flies changes what the shot deals.
     MagicalAttack(i32),
-    /// The amplification its dealer had when the spell was cast: for the spells of
-    /// [`SNAPSHOT_AMP`] alone.
-    Fixed(i32),
 }
-
-/// The spells whose blows keep the amplification their caster had at the cast. Dota 7.42a (build
-/// 7029): a Kaya dropped inside a Sand Storm leaves the storm's damage as it was.
-pub const SNAPSHOT_AMP: &[AbilityId] = &[AbilityId::SAND_STORM];
 
 /// Damage after an outgoing amplification.
 #[inline]

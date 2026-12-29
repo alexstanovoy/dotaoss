@@ -346,6 +346,25 @@ impl World {
                     dotaoss_sim::game::Dispel::Debuffs,
                     dotaoss_sim::game::DispelPower::Strong,
                 );
+                if let Some(&(_, ready_tick)) = self
+                    .obsidian_destroyer
+                    .scepter_cd
+                    .iter()
+                    .find(|&&(on, _)| on == unit)
+                {
+                    let cd_ticks = ready_tick.saturating_sub(self.tick).max(1);
+                    self.apply_modifier(
+                        dotaoss_sim::game::systems::modifiers::ApplyCtx::fixed(unit),
+                        Modifier::new(
+                            ModifierKind::Marker {
+                                effect: EffectId::OBJURGATION_CD,
+                            },
+                            Some(unit),
+                            Some(Inflictor::Ability(AbilityId::OBJURGATION)),
+                            Some(cd_ticks),
+                        ),
+                    );
+                }
                 self.ensure_stats(unit);
             }
         }
@@ -492,6 +511,9 @@ impl World {
         self.obsidian_destroyer
             .scepter_cd
             .retain(|&(unit, _)| unit != entity);
+        self.remove_modifiers_where(entity, RemovalReason::Expired, |h| {
+            h.kind.effect_id() == EffectId::OBJURGATION_CD
+        });
     }
 
     /// Cleans Outworld Destroyer runtime state on Death, Reincarnation, Reset, or Despawn.
@@ -504,6 +526,9 @@ impl World {
             self.obsidian_destroyer
                 .scepter_cd
                 .retain(|&(e, _)| e != entity);
+            self.remove_modifiers_where(entity, RemovalReason::Expired, |h| {
+                h.kind.effect_id() == EffectId::OBJURGATION_CD
+            });
         }
         self.remove_astral_mana_steals(|steal| {
             steal.wearer == entity || (full && steal.caster == entity)

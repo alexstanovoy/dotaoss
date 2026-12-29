@@ -32,8 +32,6 @@ pub struct ActiveSandStorm {
     pub center: Vec2,
     pub radius: i32,
     pub dps: i32,
-    /// Its caster's amplification at the cast, which every beat keeps.
-    pub damage_amp_bp: i32,
     pub tick_rate: u16,
     pub next_beat_in: u16,
     pub remaining_ticks: u32,

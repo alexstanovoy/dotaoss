@@ -125,6 +125,7 @@ impl World {
         )
         .with_effect(effect);
         hit.spell = false;
+        hit.category = dotaoss_sim::game::Category::AttackDamage;
         hit.laid = laid;
         self.hits.push_back(hit.unamplified());
     }

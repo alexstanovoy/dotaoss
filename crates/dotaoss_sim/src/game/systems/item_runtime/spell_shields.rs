@@ -782,7 +782,15 @@ impl World {
         let lent = borrow_book
             .then(|| self.lend_book(executor, ability, level, upgrades))
             .flatten();
+        let first_hit = self.hits.len();
         let result = run(self);
+        if reflected && debuff_amp_pct != 0 {
+            for hit in self.hits.iter_mut().skip(first_hit) {
+                if hit.reflect_debuff_amp_pct == 0 {
+                    hit.reflect_debuff_amp_pct = debuff_amp_pct;
+                }
+            }
+        }
         if let Some(lent) = lent {
             self.return_book(executor, ability, lent);
         }

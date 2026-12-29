@@ -2914,13 +2914,20 @@ impl World {
         let (classed_damage, damage_effect) =
             self.class_attack_damage(on, raw_damage, class_pct, effect, &mut laid);
         let proc_pct = if self.structure(on) { 100 } else { class_pct };
+        let totem_inflictor = self.modifiers.get(attacker).and_then(|mods| {
+            mods.active().find_map(|held| {
+                matches!(held.kind, ModifierKind::EnchantTotem { .. })
+                    .then_some(held.inflictor)
+                    .flatten()
+            })
+        });
         let swing = Swing {
             proc: boost.proc.map(|proc| crate::game::AttackProc {
                 bonus_damage: proc.bonus_damage * proc_pct / 100,
                 ..proc
             }),
             striker,
-            inflictor: None,
+            inflictor: totem_inflictor,
             damage: classed_damage.into(),
             category: if boost.critical {
                 Category::Critical

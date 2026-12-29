@@ -272,7 +272,6 @@ fn bloodthorn_is_copied_by_tempest_double() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Bloodthorn +50 magical attack rider is marked unamplified and ignores spell amplification: live 43 with +16% amp, dotaoss 37"]
 fn bloodthorn_magic_rider_scales_with_spell_amplification() {
     // Live Dota 7029: Bloodthorn's +50 magical attack proc rider (`proc_damage_heroes`) scales
     // with the Bloodthorn caster's Spell Amplification (e.g. Kaya +6% and Timeless +10% -> +16%:

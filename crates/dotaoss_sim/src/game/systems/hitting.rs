@@ -433,15 +433,13 @@ impl World {
                 Some(value(&data.barrier_duration).secs().ticks()),
             ),
         );
+        let cd_ticks = value(&data.automatic_trigger_cd).secs().ticks().max(1);
         hit.cooldowns.retain(|&(on, _)| on != unit);
         if hit.cooldowns.len() >= super::obsidian_destroyer::MAX_OD_SCEPTER_CDS {
             hit.cooldowns.remove(0);
         }
-        hit.cooldowns.push((
-            unit,
-            hit.tick
-                .saturating_add(value(&data.automatic_trigger_cd).secs().ticks()),
-        ));
+        hit.cooldowns
+            .push((unit, hit.tick.saturating_add(cd_ticks)));
         true
     }
 }
@@ -795,7 +793,7 @@ impl World {
     /// blow carries its own (see [`AmpRule`]), and what raises it besides.
     fn amplification(&self, blow: &Hit, rabblerousers: &[super::enchantress::RabbleRouser]) -> i32 {
         let bp = match blow.amp {
-            AmpRule::Attack(bp) | AmpRule::Fixed(bp) => bp,
+            AmpRule::Attack(bp) => bp,
             AmpRule::MagicalAttack(share) => blow
                 .source
                 .and_then(|source| self.stats.get(source))
@@ -911,14 +909,18 @@ impl HitCx<'_> {
             return;
         }
         if !self.can_hit(blow, &stat) {
-            if stat.ethereal
-                && blow.kind == DamageKind::Physical
+            let ethereal_physical = stat.ethereal && blow.kind == DamageKind::Physical;
+            let immunity_blocked_pure = stat.spell_immune
+                && blow.spell
+                && blow.kind == DamageKind::Pure
+                && !blow.pierces_immunity;
+            if (ethereal_physical || immunity_blocked_pure)
                 && !blow.reflected
                 && !blow.removal
                 && stat.damage_return_pct > 0
                 && self.can_hit_inner(blow, &stat, true)
             {
-                self.reflect_ethereal_physical(blow, dealer, &stat);
+                self.reflect_blocked_damage(blow, dealer, &stat);
             }
             return;
         }
@@ -999,7 +1001,10 @@ impl HitCx<'_> {
         let spared = self.hit_spares(blow);
         let borrowed_pre = self.borrowed_time_active(blow.target);
         let enemy_player = blow.source.filter(|&source| {
-            self.enemy_source(source, blow.target, side) && self.owner.contains(source)
+            self.enemy_source(source, blow.target, side)
+                && (self.owner.contains(source)
+                    || self.kind.get(source) == Some(&UnitKind::Hero)
+                    || self.illusion.contains(source))
         });
         let (loss, attempted, dispersed, barrier_absorbed) = if let Some(count) = stat.hit_count {
             let attempted = dealer.attempt(blow, self.modifiers.get(blow.target));
@@ -1056,7 +1061,7 @@ impl HitCx<'_> {
         self.can_hit_inner(blow, stat, false)
     }
 
-    fn can_hit_inner(&mut self, blow: Hit, stat: &Stats, ignore_ethereal: bool) -> bool {
+    fn can_hit_inner(&mut self, blow: Hit, stat: &Stats, ignore_reflectable_blocks: bool) -> bool {
         let Self {
             health,
             modifiers,
@@ -1123,10 +1128,10 @@ impl HitCx<'_> {
                 && blow.effect != HitEffect::FlingShare
                 && !blow.pierces_immunity
                 && stat.spell_immune)
-            && !self.damage_passes_by(blow, stat, ignore_ethereal)
+            && !self.damage_passes_by(blow, stat, ignore_reflectable_blocks)
     }
 
-    fn reflect_ethereal_physical(&mut self, blow: Hit, dealer: Dealer, stat: &Stats) {
+    fn reflect_blocked_damage(&mut self, blow: Hit, dealer: Dealer, stat: &Stats) {
         let victim = blow.target;
         let Some(attacker) = blow.source else {
             return;
@@ -1150,8 +1155,8 @@ impl HitCx<'_> {
         if outgoing == Damage::ZERO {
             return;
         }
-        let amount = outgoing.percent(stat.damage_return_pct).health();
-        if amount == Fixed::ZERO {
+        let amount = outgoing.percent(stat.damage_return_pct);
+        if amount == Damage::ZERO {
             return;
         }
         let inflictor = self.modifiers.get(victim).and_then(|on_it| {
@@ -1175,7 +1180,12 @@ impl HitCx<'_> {
         ));
     }
 
-    fn damage_passes_by(&mut self, blow: Hit, stat: &Stats, ignore_ethereal: bool) -> bool {
+    fn damage_passes_by(
+        &mut self,
+        blow: Hit,
+        stat: &Stats,
+        ignore_reflectable_blocks: bool,
+    ) -> bool {
         let Self {
             modifiers,
             owner,
@@ -1186,7 +1196,8 @@ impl HitCx<'_> {
         // Physical damage passes an ethereal unit by (Dota's Ghost Form: "immune to physical
         // damage"). Non-piercing Pure spell damage is blocked by Debuff Immunity (7.33+);
         // Magical spell damage passes through reduced by BKB's multiplicative +60% MR.
-        let blocked_pure_spell = stat.spell_immune
+        let blocked_pure_spell = !ignore_reflectable_blocks
+            && stat.spell_immune
             && blow.spell
             && blow.kind == DamageKind::Pure
             && !blow.pierces_immunity
@@ -1228,7 +1239,7 @@ impl HitCx<'_> {
                 )
             })
         });
-        (((!ignore_ethereal && stat.ethereal) || physical_immune)
+        (((!ignore_reflectable_blocks && stat.ethereal) || physical_immune)
             && blow.kind == DamageKind::Physical)
             || cold_embrace_phys
             || winters_curse_immune
@@ -1471,7 +1482,7 @@ impl HitCx<'_> {
             return false;
         };
         let kind = ModifierKind::SilverEdgeBreak;
-        let attacker_amp = attacker_debuff_amp(self.stats, blow.source);
+        let attacker_amp = hit_debuff_amp(self.stats, &blow);
         let ticks = resisted_with_amp(Some(struck), kind, broken.ticks, attacker_amp);
         self.modifiers.put_raw(
             blow.target,
@@ -1506,7 +1517,7 @@ impl HitCx<'_> {
             kind: kind.get(blow.target).copied(),
             foe: blow.source.and_then(|by| team.get(by)) != Some(&side),
         };
-        let attacker_amp = attacker_debuff_amp(stats, blow.source);
+        let attacker_amp = hit_debuff_amp(stats, blow);
         let cut = lay(*blow, struck, attacker_amp, modifiers, tick);
         if let Some(carrier) = blow.source {
             triggers.extend(
@@ -1834,14 +1845,25 @@ impl HitCx<'_> {
                         })
                     })
                     .unwrap_or(dotaoss_proto::ItemId(0));
-                hits.push_back(
-                    riding_magic(&blow, proc_dmg, Inflictor::Item(proc_item)).unamplified(),
-                );
+                hits.push_back(riding_magic(&blow, proc_dmg, Inflictor::Item(proc_item)));
             }
         }
     }
 
+    fn is_spirit_bear(&self, entity: Entity) -> bool {
+        crate::game::hero_bodies::role_is_spirit_bear(self.hero_body_role.get(entity))
+    }
+
+    fn is_real_hero(&self, entity: Entity) -> bool {
+        crate::game::hero_bodies::is_real_hero_body(
+            self.kind.get(entity),
+            self.illusion.contains(entity),
+            self.hero_body_role.get(entity),
+        )
+    }
+
     fn attack_block(&mut self, blow: Hit, stat: &Stats) -> i32 {
+        let is_spirit_bear = self.is_spirit_bear(blow.target);
         let Self {
             modifiers,
             abilities,
@@ -1860,6 +1882,7 @@ impl HitCx<'_> {
             abilities.get(blow.target),
             kind,
             illusion.get(blow.target).is_some(),
+            is_spirit_bear,
             rng,
             prd,
         );
@@ -2069,7 +2092,7 @@ impl HitCx<'_> {
             self.abilities,
             self.mana,
             self.level,
-            self.illusion.contains(blow.target),
+            self.illusion.get(blow.target).map(|il| il.taken_bp),
             blocked_off,
         );
         let shred = ArmorShred::of(
@@ -2501,8 +2524,7 @@ impl HitCx<'_> {
             .health();
         let holder = self.owner.get(target).copied();
         if hp - lost > threshold
-            || self.kind.get(target) != Some(&UnitKind::Hero)
-            || self.illusion.contains(target)
+            || !self.is_real_hero(target)
             || !self.inventory.get(target).is_some_and(|bag| {
                 bag.slots
                     .iter()
@@ -2979,7 +3001,7 @@ fn soak_mana_shield(
     abilities: &Table<crate::game::AbilityBook>,
     mana: &mut Table<crate::game::Mana>,
     level: &Table<crate::game::Level>,
-    is_illusion: bool,
+    illusion_taken_bp: Option<i32>,
     blocked_off: Damage,
 ) -> Damage {
     if !blow.removal
@@ -2991,12 +3013,19 @@ fn soak_mana_shield(
         && let Some(mp) = mana.get_mut(blow.target)
         && mp.mana > Fixed::ZERO
     {
-        let pre_shield = dealer.attempt(blow, on_it).subtract(blocked_off);
+        let ignores_incoming = blow.flags().contains(DamageFlags::IGNORE_INCOMING_AMP);
+        let illusion_bp = illusion_taken_bp
+            .filter(|&bp| bp > 0 && !ignores_incoming)
+            .unwrap_or(rules::NOMINAL_BP);
+        let pre_shield = dealer
+            .attempt(blow, on_it)
+            .subtract(blocked_off)
+            .ratio(i64::from(illusion_bp), i64::from(rules::NOMINAL_BP));
         let abs_pct = MANA_SHIELD_V.absorption_pct.at(0).int().clamp(0, 100);
         let base_dpm_milli = MANA_SHIELD_V.damage_per_mana.at(0).0;
         let hero_lvl = i32::from(level.get(blow.target).map_or(1, |l| l.0.max(1)));
         let mut dpm_milli = base_dpm_milli + 100 * hero_lvl;
-        if is_illusion {
+        if illusion_taken_bp.is_some() {
             let ill_pct = MANA_SHIELD_V.illusion_percentage.at(0).int().clamp(1, 100);
             dpm_milli = (dpm_milli * ill_pct / 100).max(1);
         }
@@ -3007,7 +3036,7 @@ fn soak_mana_shield(
         mp.mana -= Fixed {
             raw: cost.min(i64::from(mp.mana.raw)) as i32,
         };
-        absorbed
+        absorbed.ratio(i64::from(rules::NOMINAL_BP), i64::from(illusion_bp))
     } else {
         Damage::ZERO
     }
@@ -3369,7 +3398,7 @@ fn damage_taken(
     let defender = defender_of(blow, stat, defense.shred, on_it);
     if blow.kind == DamageKind::Magical && !blow.removal {
         let dealt = packet.before(Stage::Resist, defender, &effects);
-        if let Some((item, block)) = defense.guard.block(dealt) {
+        for (item, block) in defense.guard.blocks(dealt).into_iter().flatten() {
             effects.push(Stage::FlatBlockPre, Step::Block(block));
             triggers.push(HitTrigger::MagicBlock {
                 item,
@@ -3470,6 +3499,10 @@ fn attacker_debuff_amp(stats: &Table<Stats>, source: Option<Entity>) -> i32 {
     source
         .and_then(|s| stats.get(s))
         .map_or(0, |st| st.debuff_amp_pct)
+}
+
+fn hit_debuff_amp(stats: &Table<Stats>, blow: &Hit) -> i32 {
+    attacker_debuff_amp(stats, blow.source).saturating_add(i32::from(blow.reflect_debuff_amp_pct))
 }
 
 /// Puts on the struck what the blow lays ([`Hit::laid`]), each item's
@@ -3708,6 +3741,7 @@ fn blocked_attack(
     target_abilities: Option<&crate::game::AbilityBook>,
     kinds: &Table<UnitKind>,
     is_illusion: bool,
+    is_spirit_bear: bool,
     rng: &MatchRng,
     prd: &mut Table<PrdBank>,
 ) -> i32 {
@@ -3745,7 +3779,7 @@ fn blocked_attack(
             * i64::from(block.caster_max_hp_bp)
             / (i64::from(Fixed::ONE.raw) * i64::from(rules::NOMINAL_BP));
         let penalty = if kinds.get(blow.target) == Some(&UnitKind::Hero)
-            && target.is_ranged(dotaoss_core::AttackForm::Counted)
+            && target.is_ranged(dotaoss_core::AttackForm::Missile)
         {
             block.ranged_penalty
         } else {
@@ -3796,21 +3830,22 @@ fn blocked_attack(
     } else {
         0
     };
-    let innate = melee_hero_block(blow.target, target, kinds, rng, prd);
+    let innate = melee_hero_block(blow.target, target, kinds, is_spirit_bear, rng, prd);
     item_block.max(kraken_block).max(innate)
 }
 
-/// Innate block follows the defender's current attack form, including for illusions.
+/// Innate block follows the defender's current attack form, including for illusions and Spirit Bear.
 fn melee_hero_block(
     target_entity: Entity,
     target: &Stats,
     kinds: &Table<UnitKind>,
+    is_spirit_bear: bool,
     rng: &MatchRng,
     prd: &mut Table<PrdBank>,
 ) -> i32 {
     let block = rules::MELEE_HERO_DAMAGE_BLOCK;
-    let melee_hero =
-        kinds.get(target_entity) == Some(&UnitKind::Hero) && target.projectile_speed.is_none();
+    let melee_hero = (kinds.get(target_entity) == Some(&UnitKind::Hero) || is_spirit_bear)
+        && target.projectile_speed.is_none();
     if !melee_hero {
         return 0;
     }
@@ -3889,7 +3924,7 @@ fn apply_attack_proc(
         stats.get(blow.target),
         modifier.kind,
         proc.ticks,
-        attacker_debuff_amp(stats, blow.source),
+        hit_debuff_amp(stats, &blow),
     );
     modifiers.put_raw(
         blow.target,
@@ -3910,23 +3945,29 @@ struct MagicGuard<'a> {
 }
 
 impl MagicGuard<'_> {
-    /// The magic block of the first carried block that answers to a magical blow that brings
-    /// `dealt` to the target's resistance: in the inventory proper, not muted, with no wait of its
-    /// own or its kind left, whose least damage the blow reaches. It spends a charge, and is gone
-    /// with its last; [`World::start_item_waits`] starts the wait. The block comes off before
-    /// magic resistance (Dota 7.42a, build 6997: 400 magical against Infused Raindrops and 30.65 %
-    /// resistance takes (400 - 120) × 0.6935 = 194.18).
-    fn block(&mut self, dealt: Damage) -> Option<(dotaoss_proto::ItemId, Damage)> {
+    /// Carried magic blocks that answer to a magical blow bringing `dealt` to the target's
+    /// resistance: at most one inventory block (in the inventory proper, not muted, with no wait
+    /// of its own or its kind left, whose least damage the blow reaches; spends a charge and is
+    /// gone with its last while [`World::start_item_waits`] starts the wait) and, if the unblocked
+    /// remainder still meets its minimum threshold, the carried neutral artifact block (such as
+    /// Dandelion Amulet). The block comes off before magic resistance (Dota 7.42a, build 6997: 400
+    /// magical against Infused Raindrops and 30.65 % resistance takes (400 - 120) × 0.6935 =
+    /// 194.18).
+    fn blocks(&mut self, dealt: Damage) -> [Option<(dotaoss_proto::ItemId, Damage)>; 2] {
+        let mut out = [None; 2];
         let (holder, potency, waits) = (self.holder, self.artifact_potency, self.waits);
-        let bag = self.bag.as_deref_mut()?;
-        let ready = |stack: &crate::game::ItemStack| {
+        let Some(bag) = self.bag.as_deref_mut() else {
+            return out;
+        };
+        let ready = |stack: &crate::game::ItemStack, remaining: Damage| {
             let def = item_def(stack.id)?;
             let guard = def.magic_block?;
             let waits_as = def.wait_key.unwrap_or(def.id);
             let waits = stack.cooldown != 0 || waits.iter().any(|&(kind, _)| kind == waits_as);
-            (stack.mute == 0 && !waits && dealt.floor() >= guard.min_damage)
+            (stack.mute == 0 && !waits && remaining.floor() >= guard.min_damage)
                 .then_some((def, guard.amount))
         };
+        let mut remaining = dealt;
         for held in bag.slots.iter_mut().take(rules::INVENTORY_SLOTS) {
             let Some(stack) = held
                 .as_mut()
@@ -3934,19 +3975,25 @@ impl MagicGuard<'_> {
             else {
                 continue;
             };
-            if let Some((def, amount)) = ready(stack) {
+            if let Some((def, amount)) = ready(stack, remaining) {
                 stack.touched = true;
                 stack.disassemble_until = 0;
                 stack.spend_one();
                 if def.charges > 0 && stack.charges == 0 {
                     *held = None;
                 }
-                return Some((def.id, Damage::whole(amount)));
+                let block = Damage::whole(amount);
+                out[0] = Some((def.id, block));
+                remaining = remaining.subtract(block);
+                break;
             }
         }
-        let (def, amount) = ready(&bag.neutral.as_ref()?.artifact)?;
-        let blocked = def.curio_value("magic_block", amount, potency);
-        Some((def.id, Damage::whole(blocked)))
+        out[1] = bag.neutral.as_ref().and_then(|neutral| {
+            let (def, amount) = ready(&neutral.artifact, remaining)?;
+            let blocked = def.curio_value("magic_block", amount, potency);
+            Some((def.id, Damage::whole(blocked)))
+        });
+        out
     }
 }
 
@@ -4116,7 +4163,7 @@ fn apply_hit_effect(blow: Hit, stats: &Table<Stats>, modifiers: &mut crate::game
                         slow_pct,
                     },
                     rules::RAZE_DEBUFF_TICKS,
-                    attacker_debuff_amp(stats, blow.source),
+                    hit_debuff_amp(stats, &blow),
                 )
             } else {
                 rules::RAZE_DEBUFF_TICKS
@@ -4161,7 +4208,7 @@ fn frighten(
     if modifiers.get_mut(blow.target).is_none() {
         return;
     };
-    let attacker_amp = attacker_debuff_amp(stats, blow.source);
+    let attacker_amp = hit_debuff_amp(stats, &blow);
     for kind in World::requiem_holds(level, fear.tear_pct) {
         let held = modifiers
             .get(blow.target)
@@ -4193,7 +4240,7 @@ fn hold(
         stats.get(blow.target),
         kind,
         ticks,
-        attacker_debuff_amp(stats, blow.source),
+        hit_debuff_amp(stats, &blow),
     );
     modifiers.put_raw(
         blow.target,

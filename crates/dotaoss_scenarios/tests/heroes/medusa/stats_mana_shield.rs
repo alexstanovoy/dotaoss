@@ -197,7 +197,6 @@ fn mana_shield_absorption_level_scaling_unbreakable_and_zero_mana() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Medusa Manta illusion Mana Shield absorbs damage before the 250% ranged illusion incoming multiplier instead of after it (live act mana=232.41; dotaoss 334)"]
 fn mana_shield_manta_illusion_absorbs_post_illusion_multiplier_damage() {
     // Live Dota 7029: Manta Style ranged illusions take 250% incoming damage BEFORE Mana Shield
     // (which absorbs 98% at 50% efficiency = 1.05 dmg/mana at L1).
