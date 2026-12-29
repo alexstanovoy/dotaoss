@@ -792,7 +792,6 @@ fn ringmaster_souvenir_client_legality_matches_server_rejection_while_muted() {
 }
 
 #[test]
-#[ignore = "pv3 RED: unit_ability_alternate_action emits SelfUnit on 10 abilities rejected as WrongTargetKind across the 128-hero roster (Abaddon Mist Coil, Doom, Marci Dispose/Bodyguard, Tinker Keen Teleport, Earth Spirit Smash/Grip, Riki Scepter Tricks, BH Shard Friendly Shadow, Hoodwink Shard Boomerang)"]
 fn ability_alternate_action_never_emits_order_rejected_as_wrong_target_across_all_128_heroes() {
     use dotaoss_core::{
         AlternateAction, numbered_upgrade_options_among, unit_ability_alternate_action,
@@ -898,7 +897,6 @@ fn ability_alternate_action_never_emits_order_rejected_as_wrong_target_across_al
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Enchant Totem and Scepter Cataclysm return alternate_action=None, and client admission rejects Cataclysm Target::Unit(self) as WrongTargetKind"]
 fn scepter_enchant_totem_and_cataclysm_advertise_and_admit_self_unit_double_tap() {
     use dotaoss_core::{AlternateAction, unit_ability_alternate_action};
     use dotaoss_proto::{QueueMode, UpgradeKind};
@@ -1001,7 +999,6 @@ fn scepter_enchant_totem_and_cataclysm_advertise_and_admit_self_unit_double_tap(
 }
 
 #[test]
-#[ignore = "pv3 RED: effective_targeting disagrees with live 7029 on Underlord base Firestorm, Luna Scepter Eclipse, Lich Scepter Sinister Gaze, Legion Scepter Press the Attack, and Warlock Shard Upheaval"]
 fn scepter_and_shard_targeting_contract_matches_live_7029() {
     use dotaoss_core::{AlternateAction, unit_ability_alternate_action};
     use dotaoss_proto::QueueMode;

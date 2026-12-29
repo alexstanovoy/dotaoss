@@ -11,22 +11,6 @@ use crate::{AbilityDef, ItemDef, ability_def};
 use super::rules::{TargetFacts, TargetSpec, admit_target, recast_blocking_effect};
 use super::{OwnerUpgrades, UnknownReason, Verdict, readiness};
 
-#[expect(
-    clippy::indexing_slicing,
-    reason = "hero.abilities.get(index) succeeded on the preceding conjunct so ..=index is in bounds"
-)]
-pub(super) fn uncertain_book_slot(body: &UnitView, slot: AbilitySlot, shown: AbilityId) -> bool {
-    // The normal and drafted books map projected slots differently. A hidden innate
-    // before this index can shift the projected slot without a wire mapping.
-    body.hero.and_then(crate::hero_def).is_some_and(|hero| {
-        let index = usize::from(slot.index());
-        hero.abilities.get(index).is_some_and(|&id| id != shown)
-            && hero.abilities[..=index]
-                .iter()
-                .any(|&id| ability_def(id).is_some_and(|def| def.hidden))
-    })
-}
-
 pub(super) fn toggle_auto(
     body: &UnitView,
     slot: AbilitySlot,
@@ -49,9 +33,8 @@ pub(super) fn toggle_auto(
     if ability.id == AbilityId::EMPTY {
         return Verdict::Illegal(RejectReason::EmptySlot);
     }
-    if (ability.level.is_some_and(|level| level > 0)
-        && matches!(ability.id, AbilityId::ENSNARE | AbilityId::SHADOW_POISON))
-        || uncertain_book_slot(body, slot, ability.id)
+    if ability.level.is_some_and(|level| level > 0)
+        && matches!(ability.id, AbilityId::ENSNARE | AbilityId::SHADOW_POISON)
     {
         return Verdict::Unknown(UnknownReason::HiddenState);
     }
@@ -130,6 +113,10 @@ pub(super) fn unit_target(
     }
     let facts = TargetFacts {
         invulnerable: Some(blocked),
+        untargetable: Some(
+            mark.statuses.bits & StatusFlags::UNTARGETABLE != 0
+                && (def.id != AbilityId::ENSNARE || blocked),
+        ),
         ..view_facts(body, mark, omniscient)
     };
     let admitted = admit_target(TargetSpec::of_ability(def), facts);
@@ -195,6 +182,7 @@ fn view_facts(body: &UnitView, mark: &UnitView, omniscient: bool) -> TargetFacts
         illusion: (omniscient || body.team == mark.team || mark.is_illusion)
             .then_some(mark.is_illusion),
         invulnerable: Some(mark.statuses.bits & StatusFlags::INVULNERABLE != 0),
+        untargetable: Some(mark.statuses.bits & StatusFlags::UNTARGETABLE != 0),
         debuff_immune: Some(mark.statuses.bits & StatusFlags::DEBUFF_IMMUNE != 0),
         magic_immune: Some(mark.kind == UnitKind::Courier),
         // Spell Steal's donor history is the server's alone.

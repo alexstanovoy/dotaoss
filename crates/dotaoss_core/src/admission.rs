@@ -281,7 +281,6 @@ fn may_ignore_taunt(body: &UnitView, order: &Order) -> bool {
                         | AbilityId::REFRACTION
                         | AbilityId::BATTLE_TRANCE
                 )
-                || targeting::uncertain_book_slot(body, slot, ab.id)
         })
 }
 
@@ -1019,9 +1018,7 @@ impl<'a> Facts<'a> {
         let Some(ability) = body.abilities.get(usize::from(slot.index())) else {
             return Verdict::Illegal(RejectReason::EmptySlot);
         };
-        let Some((blocked, mana)) = self.cast_blocked_and_mana(body, slot, ability) else {
-            return Verdict::Unknown(UnknownReason::HiddenState);
-        };
+        let (blocked, mana) = self.cast_blocked_and_mana(body, ability);
         if !blocked.is_legal() {
             return blocked;
         }
@@ -1031,35 +1028,28 @@ impl<'a> Facts<'a> {
     }
 
     /// Target-independent cast readiness for one projected ability slot on `body`.
-    /// Returns `None` when the projected slot index may not map deterministically to the book.
     pub fn cast_readiness(
         &self,
         body: &UnitView,
-        slot: AbilitySlot,
+        _slot: AbilitySlot,
         ability: &AbilityView,
     ) -> Option<Verdict> {
-        let (blocked, mana) = self.cast_blocked_and_mana(body, slot, ability)?;
+        let (blocked, mana) = self.cast_blocked_and_mana(body, ability);
         Some(if blocked.is_legal() { mana } else { blocked })
     }
 
     pub(super) fn cast_blocked_and_mana(
         &self,
         body: &UnitView,
-        slot: AbilitySlot,
         ability: &AbilityView,
-    ) -> Option<(Verdict, Verdict)> {
-        if targeting::uncertain_book_slot(body, slot, ability.id) {
-            return None;
-        }
+    ) -> (Verdict, Verdict) {
         let upgrades = self.upgrades_for(body);
         let blessed = upgrades.is_some_and(|upgrades| upgrades.scepter_blessing);
         let owner = OwnerUpgrades {
             upgrades,
             ..OwnerUpgrades::of(body, &self.view.players, &self.view.talents)
         };
-        Some(targeting::cast_blocked_and_mana(
-            body, ability, blessed, owner,
-        ))
+        targeting::cast_blocked_and_mana(body, ability, blessed, owner)
     }
 
     fn cast_target(

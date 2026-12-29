@@ -1,8 +1,12 @@
 //! Nether Ward (E) and Life Drain (R) tests for Pugna.
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_proto::{
+    AbilityId as Ab, EffectId as Ef, HeroId, ItemId, MapPos, NavTarget, Order, TalentSlot,
+};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
+};
 
 #[test]
 fn pugna_nether_ward_rank_sweep_zap_l25l_decrepify_bkb_lethal_before_cast_shard_and_death() {
@@ -631,10 +635,8 @@ fn pugna_life_drain_grants_true_sight_through_shadow_blade() {
 }
 
 /// Oblivion Savant allows Pugna to cast Nether Blast during a TP Scroll channel without cancelling
-/// the TP on live Dota 7029 (`234` Nether Blast damage AND TP lands at fountain), whereas `dotaoss`
-/// defers/drops Nether Blast during TP Scroll (`0` damage).
+/// the TP: Nether Blast deals 234 damage while the TP channel completes at fountain.
 #[test]
-#[ignore = "pv3 RED: Oblivion Savant fails to cast Nether Blast during a TP Scroll channel: live 234 dmg while TP completes, dotaoss 0"]
 fn pugna_oblivion_savant_casts_nether_blast_during_tp_scroll() {
     let (mut s, [pugna, foe]) = TestServer::arena([
         Seat::rad(HeroId::PUGNA)
@@ -676,6 +678,92 @@ fn pugna_oblivion_savant_casts_nether_blast_during_tp_scroll() {
     s.observe(pugna)
         .pos
         .assert_outside(ARENA_WEST, super::fx(1000));
+}
+
+/// Unqueued Pugna Nether Blast clears any shift-queued walk when Pugna is not channeling
+/// (matching ordinary heroes like Lina), while casting during an active TP Scroll channel keeps
+/// both the channel and the shift-queued post-TP order intact.
+#[test]
+fn pugna_oblivion_savant_clears_shift_queue_when_idle_and_keeps_it_during_channel() {
+    let walk = |to| Order::Move {
+        target: NavTarget::Pos(MapPos::clamped(to).into()),
+    };
+    let queued_goal = arena_offset(-300, 1200);
+
+    // 1. Pugna NOT channeling: unqueued Nether Blast clears the shift-queued walk.
+    let (mut s, [pugna, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::PUGNA)
+            .east(0)
+            .level(18)
+            .learn(Ab::NETHER_BLAST, 4),
+        Seat::dire(HeroId::SVEN).east(500).level(18),
+    ])
+    .passive()
+    .build();
+    s.hero(pugna).refresh_hero(true, true);
+    s.hero(pugna).order(walk(arena_east(-300)));
+    s.hero(pugna).order_queued(walk(queued_goal));
+    s.advance(100.ms());
+    s.hero(pugna).cast_on(Ab::NETHER_BLAST, arena_east(300));
+    s.advance(6.s());
+    s.observe(pugna)
+        .pos
+        .assert_outside(queued_goal, super::fx(500));
+
+    // 2. Control (Lina): unqueued Light Strike Array clears the shift-queued walk identically.
+    let lsa = dotaoss_scenarios::helpers::ab_key("lina_light_strike_array");
+    let (mut s_lina, [lina, _foe2]) = TestServer::arena([
+        Seat::rad(HeroId::LINA).east(0).level(18).learn(lsa, 4),
+        Seat::dire(HeroId::SVEN).east(500).level(18),
+    ])
+    .passive()
+    .build();
+    s_lina.hero(lina).refresh_hero(true, true);
+    s_lina.hero(lina).order(walk(arena_east(-300)));
+    s_lina.hero(lina).order_queued(walk(queued_goal));
+    s_lina.advance(100.ms());
+    s_lina.hero(lina).cast_on(lsa, arena_east(300));
+    s_lina.advance(6.s());
+    s_lina
+        .observe(lina)
+        .pos
+        .assert_outside(queued_goal, super::fx(500));
+
+    // 3. Pugna CHANNELING TP Scroll: unqueued Nether Blast preserves both the TP channel and a
+    //    shift-queued post-TP walk from fountain.
+    let (mut s_tp, [pugna_tp, foe_tp]) = TestServer::arena([
+        Seat::rad(HeroId::PUGNA)
+            .east(0)
+            .level(18)
+            .learn(Ab::NETHER_BLAST, 4)
+            .item(ItemId::TOWN_PORTAL_SCROLL),
+        Seat::dire(HeroId::SVEN).east(350).items([ItemId::HEART; 2]),
+    ])
+    .passive()
+    .build();
+    s_tp.hero(pugna_tp).refresh_hero(true, true);
+    let fountain = dotaoss_scenarios::helpers::fountain(dotaoss_proto::Team::Radiant);
+    let after_tp = fountain + dotaoss_proto::Vec2::from_ints(600, 600);
+    s_tp.hero(pugna_tp)
+        .use_item_on(ItemId::TOWN_PORTAL_SCROLL, fountain);
+    s_tp.hero(pugna_tp).order_queued(walk(after_tp));
+    s_tp.advance(400.ms());
+    let m = s_tp.checkpoint();
+    s_tp.hero(pugna_tp)
+        .try_cast_on(Ab::NETHER_BLAST, arena_east(350))
+        .allow_rejected();
+    s_tp.advance(1.2.s());
+    s_tp.observe_damage_since(m, foe_tp)
+        .by_ability(Ab::NETHER_BLAST)
+        .assert_eq(234);
+    s_tp.advance(5.0.s());
+    s_tp.observe(pugna_tp).pos.assert_within(
+        after_tp,
+        Interval::data(
+            "queued post-TP walk ran",
+            dotaoss_proto::Fixed::ZERO..=super::fx(120),
+        ),
+    );
 }
 
 /// Ally Decrepify disarms without magic amp penalty (1.0x), two Nether Wards via Refresher both

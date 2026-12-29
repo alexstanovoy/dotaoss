@@ -149,12 +149,11 @@ pub const CHAOS_METEOR: AbilityDef = ability_from_data(
         &data::INVOKER_CHAOS_METEOR,
     )
     .with_granted_at(1);
-/// Aimed at a point, or with Aghanim's Scepter at the caster for Cataclysm.
+/// Aimed at a point, or with Aghanim's Scepter option 3 at the caster for Cataclysm.
 pub const SUN_STRIKE: AbilityDef = ability_from_data(
         AbilityId::SUN_STRIKE,
         &data::INVOKER_SUN_STRIKE,
     )
-    .with_behavior_flags(crate::Behavior::UNIT_TARGET)
     .with_granted_at(1);
 pub const FORGE_SPIRIT: AbilityDef = ability_from_data(
         AbilityId::FORGE_SPIRIT,

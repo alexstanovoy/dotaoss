@@ -308,13 +308,7 @@ impl<'a> Facts<'a> {
         let Some(ability) = body.abilities.get(usize::from(slot.index())) else {
             return PreparedKind::Constant(Verdict::Illegal(RejectReason::EmptySlot));
         };
-        let Some((blocked, mana)) = self.cast_blocked_and_mana(body, slot, ability) else {
-            return PreparedKind::Constant(
-                prefix
-                    .and(Verdict::Unknown(UnknownReason::HiddenState))
-                    .and(pending),
-            );
-        };
+        let (blocked, mana) = self.cast_blocked_and_mana(body, ability);
         if !blocked.is_legal() {
             return PreparedKind::Constant(prefix.and(blocked).and(pending));
         }

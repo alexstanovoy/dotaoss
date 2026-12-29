@@ -1169,3 +1169,51 @@ fn ad_cross_kit_matrix_first_half_preserves_innates_replay_parity_and_reset_hero
 fn ad_cross_kit_matrix_second_half_preserves_innates_replay_parity_and_reset_hero() {
     assert_ad_cross_kit_matrix(&[23, 29, 35, 41]);
 }
+
+#[test]
+fn ad_drafted_books_with_hidden_innates_keep_exact_admission_parity() {
+    // Drafted bodies whose base hero carries hidden innate/companion entries ahead of active
+    // slots (Phoenix, Shadow Fiend, Invoker) map every projected HUD slot deterministically on
+    // both client and server without needing a hidden-slot Unknown fallback.
+    for hero in [HeroId::PHOENIX, HeroId::SHADOW_FIEND, HeroId::INVOKER] {
+        let (mut s, [rad, dire]) = ad_solo(
+            [Ab::EARTH_SPIKE, Ab::FROST_ARROWS, Ab::MANA_DRAIN],
+            Ab::FINGER_OF_DEATH,
+            Seat::rad(hero).at(ARENA_WEST).level(18).scepter().shard(),
+            Seat::dire(HeroId::AXE)
+                .at(offset(ARENA_WEST, 350, 0))
+                .level(18),
+        )
+        .build();
+        learn_each(&mut s, rad, 4);
+        s.hero(rad).refresh_hero(true, true);
+        let foe_id = s.view(dire).id;
+        let ids = bar(&s, rad);
+        for (idx, ab_id) in ids.into_iter().enumerate() {
+            let slot = AbilitySlot::new(idx as u8).expect("slot");
+            for target in [
+                Target::None,
+                Target::Unit(foe_id),
+                Target::Pos(offset(ARENA_WEST, 350, 0)),
+            ] {
+                let order = Order::Cast { slot, target };
+                let verdict = s.hero(rad).assert_exact_parity(order);
+                assert_ne!(
+                    verdict,
+                    dotaoss_core::admission::Verdict::Unknown(
+                        dotaoss_core::admission::UnknownReason::HiddenState
+                    ),
+                    "hero {hero:?} slot {idx} ({ab_id:?}) must not fall back to Unknown(HiddenState)",
+                );
+            }
+            let auto_verdict = s.hero(rad).assert_exact_parity(Order::ToggleAuto { slot });
+            assert_ne!(
+                auto_verdict,
+                dotaoss_core::admission::Verdict::Unknown(
+                    dotaoss_core::admission::UnknownReason::HiddenState
+                ),
+                "hero {hero:?} slot {idx} ({ab_id:?}) ToggleAuto must not fall back to Unknown(HiddenState)",
+            );
+        }
+    }
+}

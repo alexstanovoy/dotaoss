@@ -282,5 +282,5 @@ fn scepter_eclipse_accepts_ground_and_unit_targets() {
         &upgraded,
         &Target::Unit(EntityId::new(1, 1))
     ));
-    assert!(crate::ability_aimed_right(&upgraded, &Target::None));
+    assert!(!crate::ability_aimed_right(&upgraded, &Target::None));
 }

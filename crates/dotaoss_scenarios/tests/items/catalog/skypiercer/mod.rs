@@ -445,7 +445,6 @@ fn skypiercer_riposte_does_not_accelerate_in_backpack_or_while_dead() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Skypiercer can target an untargetable enemy hero in Shadow Realm because item targeting does not check is_untargetable (live act modifier_skypiercer_debuff=false; dotaoss true)"]
 fn skypiercer_cannot_target_untargetable_shadow_realm_dark_willow() {
     // Live Dota 7029: Skypiercer cannot target an untargetable enemy hero (Dark Willow after
     // Shadow Realm's 0.3s fade): disarm is not applied and Skypiercer stays off cooldown.

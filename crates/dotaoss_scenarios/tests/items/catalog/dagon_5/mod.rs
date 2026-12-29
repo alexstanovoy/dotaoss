@@ -258,7 +258,6 @@ fn dagon_4_to_dagon_5_upgrade_carries_over_cooldown_and_has_zero_spell_lifesteal
 }
 
 #[test]
-#[ignore = "pv3 RED: Dagon 5 can target an untargetable enemy hero in Shadow Realm because item targeting does not check is_untargetable (live act damage_taken=0; dotaoss 547)"]
 fn dagon_5_cannot_target_untargetable_shadow_realm_dark_willow() {
     // Live Dota 7029: Dagon 5 cannot target an untargetable enemy hero (Dark Willow after
     // Shadow Realm's 0.3s fade delay): cast does not fire (0 damage, 0s CD).

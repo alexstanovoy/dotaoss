@@ -187,37 +187,94 @@ pub fn effective_targeting(
     alt_cast: bool,
     has_talent: impl Fn(&str) -> bool,
 ) -> AbilityDef {
+    if upgrades.scepter_blessing
+        && let Some(updated) = effective_scepter_targeting(def, upgrades.scepter_option)
+    {
+        return updated;
+    }
+    if let Some(updated) = effective_shard_or_alt_targeting(def, upgrades.shard, alt_cast) {
+        return updated;
+    }
+    effective_talent_targeting(def, has_talent).unwrap_or(*def)
+}
+
+fn effective_scepter_targeting(def: &AbilityDef, option: u8) -> Option<AbilityDef> {
     use AbilityId as Ab;
-    let scepter = upgrades.scepter_blessing;
-    match def.id {
-        Ab::ELECTRIC_VORTEX if scepter => def.with_aim(Aim::Own),
-        // Dota 7.42a: Scepter Supernova is cast on an allied hero (its caster included) only.
-        Ab::SUPERNOVA if scepter => def.with_aim(Aim::Unit),
-        // Dota 7.42a: Scepter Enchant Totem leaps to a point, or is cast on its caster in place.
-        Ab::ENCHANT_TOTEM if scepter => def
+    let updated = match def.id {
+        Ab::ELECTRIC_VORTEX => def.with_aim(Aim::Own),
+        // Scepter Supernova is cast on an allied hero (its caster included) only.
+        Ab::SUPERNOVA => def.with_aim(Aim::Unit),
+        // Scepter Enchant Totem leaps to a point, or is cast on its caster in place.
+        Ab::ENCHANT_TOTEM => def
+            .with_aim(Aim::Point)
+            .with_behavior_flags(Behavior::UNIT_TARGET.and(Behavior::CAN_SELF_CAST)),
+        Ab::SUN_STRIKE if option == 3 => {
+            def.with_behavior_flags(Behavior::UNIT_TARGET.and(Behavior::CAN_SELF_CAST))
+        }
+        // Scepter Shadow Strike takes a ground position only.
+        Ab::SHADOW_STRIKE => def.with_aim(Aim::Point),
+        Ab::GUSH => def
             .with_aim(Aim::Point)
             .with_behavior_flags(Behavior::UNIT_TARGET),
-        // Dota 7.42a: Scepter Shadow Strike takes a ground position only (oracle-confirmed).
-        Ab::SHADOW_STRIKE if scepter => def.with_aim(Aim::Point),
-        // Unverified in Dota whether these also refuse a unit order: kept point or unit.
-        Ab::GUSH | Ab::SINISTER_GAZE if scepter => def
+        Ab::SINISTER_GAZE => def.with_aim(Aim::Point).with_behavior_flags(Behavior::AOE),
+        Ab::TRICKS_OF_THE_TRADE => def.with_behavior_flags(Behavior::UNIT_TARGET),
+        Ab::ECLIPSE => def
             .with_aim(Aim::Point)
-            .with_behavior_flags(Behavior::UNIT_TARGET),
-        Ab::TRICKS_OF_THE_TRADE if scepter => def.with_behavior_flags(Behavior::UNIT_TARGET),
-        Ab::ECLIPSE if scepter => def
-            .with_aim(Aim::Point)
-            .with_behavior_flags(Behavior::NO_TARGET.and(Behavior::UNIT_TARGET)),
-        Ab::SHACKLES if scepter => def.with_target_team(TargetTeam::Both),
-        Ab::SHADOW_WAVE if scepter => def.with_target_team(TargetTeam::Both),
-        Ab::PRESS_THE_ATTACK if scepter => def.with_behavior_flags(Behavior::POINT),
+            .with_behavior_flags(Behavior::UNIT_TARGET.and(Behavior::AOE))
+            .with_targets(crate::TargetFilter::HEROES_AND_BASIC),
+        Ab::SHACKLES | Ab::SHADOW_WAVE => def.with_target_team(TargetTeam::Both),
+        Ab::PRESS_THE_ATTACK => def.with_aim(Aim::Point).with_behavior_flags(
+            Behavior::UNIT_TARGET
+                .and(Behavior::AOE)
+                .and(Behavior::CAN_SELF_CAST),
+        ),
+        Ab::ICE_WALL if option == 1 => def
+            .with_aim(Aim::Vector)
+            .with_behavior_flags(Behavior::NO_TARGET),
+        _ => return None,
+    };
+    Some(updated)
+}
+
+fn effective_shard_or_alt_targeting(
+    def: &AbilityDef,
+    shard: bool,
+    alt_cast: bool,
+) -> Option<AbilityDef> {
+    use AbilityId as Ab;
+    let updated = match def.id {
+        Ab::FIRESTORM if shard => def
+            .with_behavior_flags(Behavior::UNIT_TARGET)
+            .with_target_team(TargetTeam::Friendly),
+        Ab::PRIMAL_SPRING_EARLY => def.with_behavior_flags(Behavior::POINT),
+        Ab::MARCI_REBOUND if shard => def.with_target_team(TargetTeam::Both),
+        Ab::VOID if shard => def.with_behavior_flags(Behavior::AOE),
+        Ab::PSIONIC_TRAP_SPRING if alt_cast => def.with_aim(Aim::Point),
+        Ab::OVERLOAD | Ab::GRAVEKEEPERS_CLOAK if shard => def.with_aim(Aim::Own),
+        Ab::LIQUID_COURAGE if shard => def
+            .with_aim(Aim::Unit)
+            .with_target_team(TargetTeam::Friendly)
+            .with_targets(crate::TargetFilter::of(
+                &[dotaoss_proto::UnitKind::Hero],
+                true,
+            )),
+        _ => return None,
+    };
+    Some(updated)
+}
+
+fn effective_talent_targeting(
+    def: &AbilityDef,
+    has_talent: impl Fn(&str) -> bool,
+) -> Option<AbilityDef> {
+    use AbilityId as Ab;
+    let updated = match def.id {
         Ab::SURGE if has_talent("special_bonus_unique_dark_seer_3") => {
             def.with_behavior_flags(Behavior::POINT.and(Behavior::AOE))
         }
         Ab::TINY_TOSS if has_talent("special_bonus_unique_tiny_5") => {
             def.with_behavior_flags(Behavior::POINT)
         }
-        Ab::PRIMAL_SPRING_EARLY => def.with_behavior_flags(Behavior::POINT),
-        Ab::MARCI_REBOUND if upgrades.shard => def.with_target_team(TargetTeam::Both),
         Ab::COLD_FEET if has_talent("special_bonus_unique_ancient_apparition_1") => def
             .with_aim(Aim::Point)
             .with_behavior_flags(Behavior::UNIT_TARGET.and(Behavior::AOE))
@@ -225,29 +282,17 @@ pub fn effective_targeting(
         Ab::HEX if has_talent("special_bonus_unique_lion_4") => def
             .with_aim(Aim::Point)
             .with_behavior_flags(Behavior::UNIT_TARGET.and(Behavior::AOE)),
-        Ab::ICE_WALL if scepter && upgrades.scepter_option == 1 => def
-            .with_aim(Aim::Vector)
-            .with_behavior_flags(Behavior::NO_TARGET),
         Ab::LAST_WORD if has_talent("special_bonus_unique_silencer_4") => def
             .with_aim(Aim::Point)
             .with_behavior_flags(Behavior::AOE)
             .with_block(crate::BlockTiming::Never),
-        Ab::VOID if upgrades.shard => def.with_behavior_flags(Behavior::AOE),
         // Dota 7.42a: the area Lightning Bolt is cast on the ground and names no unit.
         Ab::LIGHTNING_BOLT if has_talent("special_bonus_unique_zeus_5") => {
             def.with_aim(Aim::Point).with_behavior_flags(Behavior::AOE)
         }
-        Ab::PSIONIC_TRAP_SPRING if alt_cast => def.with_aim(Aim::Point),
-        Ab::OVERLOAD | Ab::GRAVEKEEPERS_CLOAK if upgrades.shard => def.with_aim(Aim::Own),
-        Ab::LIQUID_COURAGE if upgrades.shard => def
-            .with_aim(Aim::Unit)
-            .with_target_team(TargetTeam::Friendly)
-            .with_targets(crate::TargetFilter::of(
-                &[dotaoss_proto::UnitKind::Hero],
-                true,
-            )),
-        _ => *def,
-    }
+        _ => return None,
+    };
+    Some(updated)
 }
 
 /// What the target stage reads about the unit an order names. `None`: hidden from the reader.
@@ -260,6 +305,8 @@ pub struct TargetFacts {
     /// Invulnerable as far as this spell is concerned (see
     /// [`ability_blocked_by_invulnerability`](crate::ability_blocked_by_invulnerability)).
     pub invulnerable: Option<bool>,
+    /// Untargetable by direct unit-targeted orders from other units.
+    pub untargetable: Option<bool>,
     /// Debuff immune (Black King Bar and its kin).
     pub debuff_immune: Option<bool>,
     /// Magic immune by its kind (couriers).
@@ -330,6 +377,9 @@ pub const fn admit_target(spec: TargetSpec, facts: TargetFacts) -> Verdict {
     } else {
         Verdict::unless(facts.invulnerable, WRONG)
     };
+    if !facts.self_target {
+        verdict = verdict.and(Verdict::unless(facts.untargetable, WRONG));
+    }
     if spec.flags.has(TargetFlags::NOT_ILLUSIONS) {
         verdict = verdict.and(Verdict::unless(facts.illusion, WRONG));
     }

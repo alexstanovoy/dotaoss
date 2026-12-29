@@ -1121,7 +1121,6 @@ fn courier_transfer_items_to_other_player_accepts_allied_spirit_bear() {
 /// Unit contract: Shadow Amulet, Psychic Headband, and Mana Draught reach Creep-Heroes (Spirit Bear &
 /// Warlock Golem) on both server and client admission (`order_rules.rs:584` `item_reaches_kind`).
 #[test]
-#[ignore = "pv3 RED: R4-019 order_rules::item_reaches_kind rejects UnitKind::CreepHero for Shadow Amulet, Psychic Headband, and Mana Draught (order_rules.rs:584)"]
 fn order_rules_item_reaches_kind_accepts_creep_hero_for_amulet_draught_and_headband() {
     use dotaoss_proto::ItemId;
     use dotaoss_testkit::item;
@@ -1143,7 +1142,6 @@ fn order_rules_item_reaches_kind_accepts_creep_hero_for_amulet_draught_and_headb
 /// Parity contract (code audit): ally-cast Healing Salve, Clarity, and Enchanted Mango target allied Spirit Bear
 /// (and Salve targets allied Warlock Golem; `order_rules.rs:605` `takes_ally_use` matches only `UnitKind::Hero`).
 #[test]
-#[ignore = "pv3 RED: R4-020 ally consumables (Salve/Clarity/Mango) reject allied Spirit Bear and Warlock Golem (order_rules.rs:605)"]
 fn ally_consumables_salve_clarity_mango_can_target_spirit_bear_and_golem() {
     use dotaoss_proto::EffectId as Ef;
 
@@ -1219,7 +1217,6 @@ fn ally_consumables_salve_clarity_mango_can_target_spirit_bear_and_golem() {
 /// Unit contract: Boots of Travel 2 targets wire-projected `UnitKind::CreepHero` (Spirit Bear &
 /// Warlock Golem) while Travel 1 refuses them (`order_rules.rs:626` `travel_boots_target_kind`).
 #[test]
-#[ignore = "pv3 RED: R4-021 order_rules::travel_boots_target_kind(2, CreepHero) returns false, causing client admission drift on Bear and Golem (order_rules.rs:626)"]
 fn travel_boots_target_kind_matches_creep_hero_tier_2_requirement() {
     assert!(
         !dotaoss_core::travel_boots_target_kind(1, UnitKind::CreepHero),
@@ -1234,7 +1231,6 @@ fn travel_boots_target_kind_matches_creep_hero_tier_2_requirement() {
 /// Unit contract: Polliwog Charm mends allied Spirit Bear and Warlock Golem (`order_rules.rs:636`
 /// `is_mendable_unit` returns `false` for wire-projected `UnitKind::CreepHero`).
 #[test]
-#[ignore = "pv3 RED: R4-022 order_rules::is_mendable_unit(CreepHero) returns false, causing client admission to reject Polliwog Charm on Bear and Golem (order_rules.rs:636)"]
 fn is_mendable_unit_accepts_wire_creep_hero_for_polliwog_charm() {
     assert!(
         dotaoss_core::is_mendable_unit(UnitKind::CreepHero),

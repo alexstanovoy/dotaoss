@@ -84,6 +84,12 @@ pub struct CastFlags {
     /// `DOTA_ABILITY_BEHAVIOR_IGNORE_PSEUDO_QUEUE`: it is cast through a stun, and waits for
     /// nothing at all.
     pub never_waits: bool,
+    /// Cast or item use that runs alongside an active channel without ending or waiting for it
+    /// (such as Oblivion Savant casting non-channeled spells during a channel).
+    pub keeps_channel: bool,
+    /// Immediate unit-targeted item use: deferred by `ReplaceQueued` during a teleport, but
+    /// kept alongside an active channel when run immediately (`QueueMode::Now`).
+    pub unit_immediate: bool,
 }
 
 impl OrderClass {
@@ -97,23 +103,52 @@ impl OrderClass {
             immediate: def.immediate(),
             ignores_channel: def.ignores_channel(),
             never_waits: through_stun,
+            keeps_channel: false,
+            unit_immediate: false,
         })
     }
 
     #[must_use]
     pub const fn of_item(def: &ItemDef) -> Self {
+        Self::of_item_at(def, false)
+    }
+
+    /// An item use whose target may be a unit. Immediate unit-targeted item uses leave an
+    /// active channel running alongside them when executed immediately.
+    #[must_use]
+    pub const fn of_item_at(def: &ItemDef, aimed_at_unit: bool) -> Self {
+        let unit_immediate = aimed_at_unit
+            && def.behavior.has(Behavior::IMMEDIATE)
+            && def.point == u32::MIN
+            && def.backswing == u32::MIN
+            && def.duration == u32::MIN;
         Self::Cast(CastFlags {
             toggle: def.behavior.has(Behavior::TOGGLE),
             immediate: def.immediate,
             ignores_channel: def.ignores_channel,
             never_waits: false,
+            keeps_channel: false,
+            unit_immediate,
         })
+    }
+
+    /// Marks a cast order as keeping an active channel running alongside it.
+    #[must_use]
+    pub const fn with_keeps_channel(self, keeps: bool) -> Self {
+        match self {
+            Self::Cast(mut cast) => {
+                cast.keeps_channel |= keeps;
+                Self::Cast(cast)
+            }
+            other => other,
+        }
     }
 
     /// What an order asks of `unit`, as its own side sees it. An empty slot asks for a cast.
     #[must_use]
     pub fn observed(unit: &UnitView, order: &Order) -> Self {
         let unknown = Self::Cast(CastFlags::default());
+        let oblivion = has_oblivion_savant(unit);
         match *order {
             Order::Move {
                 target: NavTarget::None,
@@ -132,23 +167,53 @@ impl OrderClass {
                 .get(usize::from(slot.index()))
                 .and_then(|ability| Some((ability, crate::ability_def(ability.id)?)))
                 .map_or(unknown, |(ability, def)| {
+                    let keeps = oblivion
+                        && def.id != AbilityId::LIFE_DRAIN
+                        && !def.behavior.has(Behavior::CHANNELLED);
                     Self::of_ability(def, crate::admission::casts_through_stun(unit, ability))
+                        .with_keeps_channel(keeps)
                 }),
-            Order::Use { slot, .. } => held_item(unit, slot)
-                .and_then(crate::item_def)
-                .map_or(unknown, Self::of_item),
+            Order::Use { slot, target } => {
+                held_item(unit, slot)
+                    .and_then(crate::item_def)
+                    .map_or(unknown, |def| {
+                        let keeps = oblivion
+                            && !def.behavior.has(Behavior::CHANNELLED)
+                            && def.scroll().is_none();
+                        Self::of_item_at(def, matches!(target, Target::Unit(_)))
+                            .with_keeps_channel(keeps)
+                    })
+            }
             _ => Self::Bodiless,
         }
     }
 
-    /// Whether it leaves a channel under way be: a toggle, and an immediate cast that ignores
-    /// channels.
+    /// Whether it leaves a channel under way be when run immediately: a toggle, an immediate
+    /// cast that ignores channels, an immediate unit-targeted item use, or a cast explicitly
+    /// permitted alongside channels.
     #[must_use]
     pub const fn keeps_channel(self) -> bool {
         match self {
             Self::Bodiless => true,
-            Self::Cast(cast) => cast.toggle || (cast.immediate && cast.ignores_channel),
+            Self::Cast(cast) => {
+                cast.toggle
+                    || cast.keeps_channel
+                    || cast.unit_immediate
+                    || (cast.immediate && cast.ignores_channel)
+            }
             Self::Halt | Self::Body => false,
+        }
+    }
+
+    /// Whether it runs beside a channel without waiting for [`QueueMode::ReplaceQueued`]: toggles,
+    /// casts explicitly allowed beside channels, and immediate casts that ignore channels.
+    const fn bypasses_teleport_wait(self) -> bool {
+        match self {
+            Self::Bodiless | Self::Halt => true,
+            Self::Cast(cast) => {
+                cast.toggle || cast.keeps_channel || (cast.immediate && cast.ignores_channel)
+            }
+            Self::Body => false,
         }
     }
 
@@ -157,7 +222,9 @@ impl OrderClass {
     /// (Borrowed Time).
     const fn overrides_channel(self) -> bool {
         match self {
-            Self::Cast(cast) => !self.keeps_channel() && (cast.ignores_channel || cast.never_waits),
+            Self::Cast(cast) => {
+                !self.bypasses_teleport_wait() && (cast.ignores_channel || cast.never_waits)
+            }
             Self::Halt | Self::Bodiless | Self::Body => false,
         }
     }
@@ -233,7 +300,7 @@ pub const fn dispose(order: OrderClass, body: BodyState, queue: QueueMode) -> Di
     }
     if matches!(queue, QueueMode::ReplaceQueued)
         && body.busy
-        && !keep_channel
+        && !order.bypasses_teleport_wait()
         && !(body.channelling && order.overrides_channel())
     {
         return Disposition::ReplaceQueue;
@@ -242,6 +309,17 @@ pub const fn dispose(order: OrderClass, body: BodyState, queue: QueueMode) -> Di
         return Disposition::Wait;
     }
     Disposition::RunNow { keep_channel }
+}
+
+fn has_oblivion_savant(unit: &UnitView) -> bool {
+    !unit.is_illusion
+        && (unit
+            .abilities
+            .iter()
+            .any(|ab| ab.id == AbilityId::OBLIVION_SAVANT && ab.level.is_none_or(|lvl| lvl > 0))
+            || unit.hidden_abilities().iter().any(|ab| {
+                ab.id == AbilityId::OBLIVION_SAVANT && ab.level.is_none_or(|lvl| lvl > 0)
+            }))
 }
 
 fn held_item(unit: &UnitView, slot: ItemSlot) -> Option<ItemId> {
@@ -610,7 +688,11 @@ pub const fn item_reaches_kind(item: dotaoss_proto::ItemId, kind: dotaoss_proto:
         | dotaoss_proto::ItemId::PSYCHIC_HEADBAND
         | dotaoss_proto::ItemId(193) => {
             let types = crate::ITEMS[item.0 as usize].target_types;
-            (types.has(crate::UnitTargets::HERO) && matches!(kind, dotaoss_proto::UnitKind::Hero))
+            (types.has(crate::UnitTargets::HERO)
+                && matches!(
+                    kind,
+                    dotaoss_proto::UnitKind::Hero | dotaoss_proto::UnitKind::CreepHero
+                ))
                 || (types.has(crate::UnitTargets::CREEP) && crate::kind_def(kind).creep)
         }
         _ => true,
@@ -625,7 +707,10 @@ pub const fn takes_ally_use(
 ) -> bool {
     match kind {
         crate::AllyUse::Give { .. } => has_bag,
-        crate::AllyUse::Effect { .. } => matches!(target_kind, dotaoss_proto::UnitKind::Hero),
+        crate::AllyUse::Effect { .. } => matches!(
+            target_kind,
+            dotaoss_proto::UnitKind::Hero | dotaoss_proto::UnitKind::CreepHero
+        ),
     }
 }
 
@@ -647,7 +732,10 @@ pub const fn travel_boots_level(item: dotaoss_proto::ItemId) -> u8 {
 /// Hero-class units (including hero illusions and creep-heroes) require Travel 2;
 /// ordinary living allied creeps are valid at Travel 1.
 pub const fn travel_boots_target_kind(tier: u8, kind: dotaoss_proto::UnitKind) -> bool {
-    if matches!(kind, dotaoss_proto::UnitKind::Hero) {
+    if matches!(
+        kind,
+        dotaoss_proto::UnitKind::Hero | dotaoss_proto::UnitKind::CreepHero
+    ) {
         tier >= 2
     } else {
         tier >= 1 && crate::kind_def(kind).creep
@@ -657,7 +745,10 @@ pub const fn travel_boots_target_kind(tier: u8, kind: dotaoss_proto::UnitKind) -
 /// Whether a unit of `kind` may receive a unit-targeted allied mend (e.g. Polliwog Charm):
 /// heroes and creeps only — never structures/buildings, wards/banners, or couriers.
 pub const fn is_mendable_unit(kind: dotaoss_proto::UnitKind) -> bool {
-    matches!(kind, dotaoss_proto::UnitKind::Hero) || crate::kind_def(kind).creep
+    matches!(
+        kind,
+        dotaoss_proto::UnitKind::Hero | dotaoss_proto::UnitKind::CreepHero
+    ) || crate::kind_def(kind).creep
 }
 
 /// Inventory copies cannot transact their carried stacks; their owner's stash is physical.
@@ -1209,6 +1300,7 @@ pub fn ability_alternate_action(
         AbilityId::DARK_PORTAL
             | AbilityId::WISP_RELOCATE
             | AbilityId::TELEPORTATION
+            | AbilityId::KEEN_TELEPORT
             | AbilityId::ANTIMAGE_BLINK
             | AbilityId::QOP_BLINK
     ) {
@@ -1220,7 +1312,22 @@ pub fn ability_alternate_action(
     if !matches!(effective_def.aim, Aim::Own) && effective_def.behavior.has(Behavior::NO_TARGET) {
         return Some(AlternateAction::NoneTarget);
     }
-    let can_target_self_unit = effective_def.unit_targeted()
+    if effective_def.id == AbilityId::PRESS_THE_ATTACK
+        && effective_def.behavior.has(Behavior::POINT)
+        && effective_def.behavior.has(Behavior::CAN_SELF_CAST)
+    {
+        return Some(AlternateAction::SelfPosition);
+    }
+    let self_refused = matches!(
+        crate::admission::native_filter(effective_def).self_target,
+        crate::admission::Native::Refuse
+    ) || (effective_def.id == AbilityId::DOOM && !upgrades.scepter_blessing)
+        || matches!(
+            effective_def.id,
+            AbilityId::BOULDER_SMASH | AbilityId::GEOMAGNETIC_GRIP | AbilityId::TRICKS_OF_THE_TRADE
+        );
+    let can_target_self_unit = !self_refused
+        && effective_def.unit_targeted()
         && (matches!(
             effective_def.target_team,
             Some(TargetTeam::Friendly | TargetTeam::Both)
@@ -1229,7 +1336,8 @@ pub fn ability_alternate_action(
     if can_target_self_unit {
         return Some(AlternateAction::SelfUnit);
     }
-    if effective_def.behavior.has(Behavior::POINT)
+    if effective_def.id != AbilityId::GEOMAGNETIC_GRIP
+        && effective_def.behavior.has(Behavior::POINT)
         && (effective_def.behavior.has(Behavior::CAN_SELF_CAST)
             || matches!(effective_def.target_team, Some(TargetTeam::Friendly)))
     {
@@ -1407,13 +1515,15 @@ mod tests {
     };
 
     fn every_class() -> Vec<OrderClass> {
-        let casts = (0..16u8).map(|bits| {
+        let casts = (0..64u8).map(|bits| {
             let has = |bit: u8| bits & (1 << bit) != 0;
             OrderClass::Cast(CastFlags {
                 toggle: has(0),
                 immediate: has(1),
                 ignores_channel: has(2),
                 never_waits: has(3),
+                keeps_channel: has(4),
+                unit_immediate: has(5),
             })
         });
         [OrderClass::Halt, OrderClass::Bodiless, OrderClass::Body]
@@ -1559,6 +1669,10 @@ mod tests {
             let id = crate::item_by_key(key).expect("a known item");
             OrderClass::of_item(crate::item_def(id).expect("a live item"))
         };
+        let item_on_unit = |key| {
+            let id = crate::item_by_key(key).expect("a known item");
+            OrderClass::of_item_at(crate::item_def(id).expect("a live item"), true)
+        };
         let ability = |id| {
             let def = crate::ability_def(id).expect("a live ability");
             OrderClass::of_ability(def, def.cast_while_stunned)
@@ -1573,6 +1687,49 @@ mod tests {
             ("Blink Dagger", item("item_blink"), HELD, ENDS),
             ("Power Treads", item("item_power_treads"), HELD, ENDS),
             ("Mango", item("item_enchanted_mango"), HELD, ENDS),
+            (
+                "Mango on a unit",
+                item_on_unit("item_enchanted_mango"),
+                HELD,
+                KEEPS,
+            ),
+            (
+                "Healing Salve on a unit",
+                item_on_unit("item_flask"),
+                HELD,
+                KEEPS,
+            ),
+            (
+                "Clarity on a unit",
+                item_on_unit("item_clarity"),
+                HELD,
+                KEEPS,
+            ),
+            (
+                "Holy Locket on a unit",
+                item_on_unit("item_holy_locket"),
+                HELD,
+                KEEPS,
+            ),
+            (
+                "Glimmer Cape on a unit",
+                item_on_unit("item_glimmer_cape"),
+                KEEPS,
+                KEEPS,
+            ),
+            ("Faerie Fire", item("item_faerie_fire"), HELD, ENDS),
+            (
+                "Lotus Orb on a unit",
+                item_on_unit("item_lotus_orb"),
+                HELD,
+                ENDS,
+            ),
+            (
+                "Force Staff on a unit",
+                item_on_unit("item_force_staff"),
+                HELD,
+                ENDS,
+            ),
             ("Shiva's Guard", item("item_shivas_guard"), KEEPS, KEEPS),
             ("Phase Boots", item("item_phase_boots"), KEEPS, KEEPS),
             ("Blade Mail", item("item_blade_mail"), KEEPS, KEEPS),

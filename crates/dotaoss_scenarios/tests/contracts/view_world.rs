@@ -159,7 +159,7 @@ fn channels_talented_ultimates_validate_own_and_enemy_views() {
         (HeroId::WARLOCK, Ab::UPHEAVAL, Aim::Ground(200), 460),
         (HeroId::PRIMAL_BEAST, Ab::PULVERIZE, Aim::Enemy, 55),
         (HeroId::PUCK, Ab::PHASE_SHIFT, Aim::None, 85),
-        (HeroId::LICH, Ab::SINISTER_GAZE, Aim::Enemy, 50),
+        (HeroId::LICH, Ab::SINISTER_GAZE, Aim::Ground(220), 50),
         (HeroId::BANE, Ab::FIENDS_GRIP, Aim::Enemy, 160),
         (HeroId::PUDGE, Ab::DISMEMBER, Aim::Enemy, 70),
         (HeroId::CHEN, Ab::HAND_OF_GOD, Aim::None, 165),
@@ -219,7 +219,7 @@ fn channels_edda_rank5_gaze_validation_boundary_and_orb_casts() {
         .item(ItemId::ELDWURMS_EDDA)
         .consume_edda(Ab::SINISTER_GAZE);
     assert_eq!(s.view(st[0]).ability_level(Ab::SINISTER_GAZE), Some(5));
-    let foe = Target::Unit(s.entity_of(st[0], st[1]).unwrap());
+    let foe = Target::Pos(offset(MID, 220, 0));
     observe_channel(&mut s, st[0], st[1], Ab::SINISTER_GAZE, foe, 65);
 
     let (mut s, st) = channel_arena(true, HeroId::SHADOW_SHAMAN, None);

@@ -298,6 +298,7 @@ const ALLY: TargetFacts = TargetFacts {
     allied: true,
     illusion: Some(false),
     invulnerable: Some(false),
+    untargetable: Some(false),
     debuff_immune: Some(false),
     magic_immune: Some(false),
     steal_history: Some(false),
@@ -330,6 +331,27 @@ fn an_invulnerable_ally_is_refused_unless_the_data_flags_it() {
         admit_target(spec(AbilityId::BLOODLUST), invulnerable),
         Verdict::Legal
     );
+}
+
+#[test]
+fn untargetable_units_are_refused_for_other_targets_and_allowed_for_self() {
+    let dagon = TargetSpec::of_item(crate::item_def(ItemId::DAGON_5).expect("dagon 5"));
+    let enemy_untargetable = TargetFacts {
+        allied: false,
+        untargetable: Some(true),
+        ..ALLY
+    };
+    assert_eq!(
+        admit_target(dagon, enemy_untargetable),
+        Verdict::Illegal(RejectReason::WrongTargetKind)
+    );
+    let glimmer = TargetSpec::of_item(crate::item_def(ItemId::GLIMMER_CAPE).expect("glimmer"));
+    let self_untargetable = TargetFacts {
+        self_target: true,
+        untargetable: Some(true),
+        ..ALLY
+    };
+    assert_eq!(admit_target(glimmer, self_untargetable), Verdict::Legal);
 }
 
 #[test]

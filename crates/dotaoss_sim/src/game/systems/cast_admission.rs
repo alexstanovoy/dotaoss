@@ -65,6 +65,11 @@ impl World {
                 self_target: caster == Some(on),
                 illusion: Some(self.wears_illusion(on)),
                 invulnerable: Some(self.invulnerable_to(def.id, on)),
+                untargetable: Some(
+                    self.is_untargetable(on)
+                        && !self.can_target_disrupted(def.id, on)
+                        && (def.id != AbilityId::ENSNARE || self.ensnare_excludes_target(on)),
+                ),
                 debuff_immune: Some(self.is_debuff_immune(on)),
                 magic_immune: Some(self.magic_immune(on)),
                 has_mana: Some(
@@ -104,6 +109,11 @@ impl World {
             illusion: Some(self.wears_illusion(on)),
             allied: self.team.get(on).is_some() && self.team.get(on) == self.team.get(caster),
             invulnerable: Some(self.invulnerable_to(def.id, on)),
+            untargetable: Some(
+                self.is_untargetable(on)
+                    && !self.can_target_disrupted(def.id, on)
+                    && (def.id != AbilityId::ENSNARE || self.ensnare_excludes_target(on)),
+            ),
             debuff_immune: Some(self.is_debuff_immune(on)),
             magic_immune: Some(self.magic_immune(on)),
             steal_history: Some(self.rubick.source_of(on).is_some()),
@@ -128,6 +138,7 @@ impl World {
             illusion: Some(self.wears_illusion(on)),
             allied: self.team.get(on).is_some() && self.team.get(on) == self.team.get(user),
             invulnerable: Some(self.stats.get(on).is_some_and(|stats| stats.invulnerable)),
+            untargetable: Some(self.is_untargetable(on)),
             debuff_immune: Some(self.is_debuff_immune(on)),
             magic_immune: Some(self.magic_immune(on)),
             steal_history: None,

@@ -1334,9 +1334,9 @@ impl World {
             return true;
         };
         self.seen_by(seat, *id).map_or(true, |mark| {
-            self.kind
-                .get(mark)
-                .is_none_or(|kind| dotaoss_core::item_reaches_kind(def.id, *kind))
+            self.kind.get(mark).is_none_or(|&kind| {
+                dotaoss_core::item_reaches_kind(def.id, self.project_unit_kind(mark, kind))
+            })
         })
     }
 
@@ -1364,9 +1364,10 @@ impl World {
         if to == unit || self.team.get(to) != Some(&seat.team) || !self.alive(to) {
             return false;
         }
-        let Some(&target_kind) = self.kind.get(to) else {
+        let Some(&raw_kind) = self.kind.get(to) else {
             return false;
         };
+        let target_kind = self.project_unit_kind(to, raw_kind);
         dotaoss_core::takes_ally_use(kind, target_kind, self.inventory.get(to).is_some())
     }
 
@@ -1378,9 +1379,8 @@ impl World {
         };
         self.alive(to)
             && self.team.get(to) == Some(&seat.team)
-            && self
-                .kind
-                .get(to)
-                .is_some_and(|kind| dotaoss_core::is_mendable_unit(*kind))
+            && self.kind.get(to).is_some_and(|&kind| {
+                dotaoss_core::is_mendable_unit(self.project_unit_kind(to, kind))
+            })
     }
 }

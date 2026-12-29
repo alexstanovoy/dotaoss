@@ -244,6 +244,9 @@ impl World {
 
     /// What an order asks of the unit it is given to.
     pub fn order_class(&self, unit: Entity, order: &ResolvedOrder) -> OrderClass {
+        let oblivion = self.passive_active(unit, dotaoss_proto::AbilityId::OBLIVION_SAVANT)
+            && !self.wears_illusion(unit)
+            && self.has_ability_or_innate(unit, dotaoss_proto::AbilityId::OBLIVION_SAVANT);
         match *order {
             _ if order.halts() => OrderClass::Halt,
             ResolvedOrder::Cast { slot, .. } => {
@@ -259,12 +262,22 @@ impl World {
                     });
                 }
                 dotaoss_core::ability_def(id).map_or(OrderClass::Body, |def| {
+                    let keeps = oblivion
+                        && id != dotaoss_proto::AbilityId::LIFE_DRAIN
+                        && !def.behavior.has(dotaoss_core::Behavior::CHANNELLED);
                     OrderClass::of_ability(def, self.casts_through_stun(unit, id))
+                        .with_keeps_channel(keeps)
                 })
             }
-            ResolvedOrder::Use { slot, .. } => self
+            ResolvedOrder::Use { slot, target } => self
                 .item_def_in(unit, usize::from(slot.index()))
-                .map_or(OrderClass::Body, OrderClass::of_item),
+                .map_or(OrderClass::Body, |def| {
+                    let keeps = oblivion
+                        && !def.behavior.has(dotaoss_core::Behavior::CHANNELLED)
+                        && def.scroll().is_none();
+                    OrderClass::of_item_at(def, matches!(target, dotaoss_proto::Target::Unit(_)))
+                        .with_keeps_channel(keeps)
+                }),
             _ if order.queues() => OrderClass::Body,
             _ => OrderClass::Bodiless,
         }
@@ -288,10 +301,14 @@ impl World {
 
     /// The cast an order makes when what it casts or uses goes off beside
     /// whatever the body is doing: Dota's `DOTA_ABILITY_BEHAVIOR_IMMEDIATE`,
-    /// and any toggle switched in the middle of a channel.
+    /// a toggle switched in the middle of a channel, or an immediate
+    /// unit-targeted item used alongside an active channel.
     pub fn immediate_cast(&self, unit: Entity, order: &ResolvedOrder) -> Option<PendingCast> {
         let beside = match self.order_class(unit, order) {
-            OrderClass::Cast(cast) => cast.immediate || (cast.toggle && self.is_channelling(unit)),
+            OrderClass::Cast(cast) => {
+                cast.immediate
+                    || ((cast.toggle || cast.unit_immediate) && self.is_channelling(unit))
+            }
             OrderClass::Halt | OrderClass::Bodiless | OrderClass::Body => false,
         };
         beside.then(|| cast_of(order)).flatten()

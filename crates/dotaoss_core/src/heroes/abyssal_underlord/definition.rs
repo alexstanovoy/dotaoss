@@ -6,7 +6,6 @@ pub const FIRESTORM: AbilityDef = ability_from_data(
         AbilityId::FIRESTORM,
         &data::ABYSSAL_UNDERLORD_FIRESTORM,
     )
-    .with_behavior_flags(crate::Behavior::UNIT_TARGET)
     .with_at_an_enemy(false)
     .with_targets(TargetFilter::HEROES_AND_BASIC);
 pub const PIT_OF_MALICE: AbilityDef = ability_from_data(

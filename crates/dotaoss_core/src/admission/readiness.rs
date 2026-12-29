@@ -472,6 +472,7 @@ pub(super) fn ability_blocked_and_mana(
                 def.id,
                 AbilityId::CAPTURE | AbilityId::LAMP_USE | AbilityId::TWIN_GATE_WARP
             )
+            && !(def.id == AbilityId::DIVIDED_WE_STAND && ability.passive)
     }) else {
         return (Verdict::Illegal(RejectReason::EmptySlot), Verdict::Legal);
     };

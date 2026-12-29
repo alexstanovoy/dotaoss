@@ -187,9 +187,19 @@ impl World {
             Disposition::ReplaceQueue => {
                 self.take_place_in_queue(unit, given.giver, given.seat, given.seq, &order);
             }
-            Disposition::RunNow { .. } | Disposition::Wait => {
+            Disposition::RunNow { keep_channel } => {
                 // An order to the body given unqueued replaces the queue; what goes
-                // off beside the body leaves it be.
+                // off beside the body or keeps an active channel leaves it be.
+                let keeps_active_channel = keep_channel && self.is_channelling(unit);
+                if queue != QueueMode::Append
+                    && !keeps_active_channel
+                    && self.immediate_cast(unit, &order).is_none()
+                {
+                    self.queue.remove(unit);
+                }
+                self.run_command(given, unit, command, events);
+            }
+            Disposition::Wait => {
                 if queue != QueueMode::Append && self.immediate_cast(unit, &order).is_none() {
                     self.queue.remove(unit);
                 }

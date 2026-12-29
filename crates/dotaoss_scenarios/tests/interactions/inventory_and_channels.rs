@@ -242,7 +242,6 @@ fn a_teleport_outlives_a_push() {
 /// channel running when used on oneself; no-target `IMMEDIATE` (Faerie Fire) and non-`IMMEDIATE`
 /// unit-target items (Lotus Orb, Force Staff) break the channel.
 #[test]
-#[ignore = "pv3 RED: an immediate unit-target item ends the channel; live keeps it through Salve/Clarity/Mango/Locket while Lotus Orb, Force Staff, and Faerie Fire break it (ours ends at Salve)"]
 fn an_immediate_item_used_on_oneself_leaves_a_channel_running() {
     let (mut s, [maiden, maiden_lotus, maiden_force, _axe]) = TestServer::arena([
         Seat::rad(HeroId::CRYSTAL_MAIDEN)

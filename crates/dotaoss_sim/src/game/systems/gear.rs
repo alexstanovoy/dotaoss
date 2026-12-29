@@ -1828,9 +1828,10 @@ impl World {
         if self.team.get(on) == self.team.get(user) && self.blocks_ally_targeting(on) {
             return false;
         }
-        let Some(&kind) = self.kind.get(on) else {
+        let Some(&raw_kind) = self.kind.get(on) else {
             return true;
         };
+        let kind = self.project_unit_kind(on, raw_kind);
         match dotaoss_core::item_target(def, self.ally_use_on(user, def, &target)) {
             dotaoss_core::ItemTarget::Ally(ally) => {
                 dotaoss_core::takes_ally_use(ally, kind, self.inventory.get(on).is_some())
@@ -1871,10 +1872,9 @@ impl World {
             || self.team.get(on) != self.team.get(user)
             || (on != user && self.blocks_ally_targeting(on))
             || (combatants_only
-                && !self
-                    .kind
-                    .get(on)
-                    .is_some_and(|kind| dotaoss_core::is_mendable_unit(*kind)))
+                && !self.kind.get(on).is_some_and(|&kind| {
+                    dotaoss_core::is_mendable_unit(self.project_unit_kind(on, kind))
+                }))
         {
             return false;
         }
