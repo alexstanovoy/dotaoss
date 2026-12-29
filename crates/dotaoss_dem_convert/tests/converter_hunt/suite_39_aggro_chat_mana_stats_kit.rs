@@ -660,7 +660,6 @@ fn invoker_scepter_active_is_false_before_scepter_option_is_chosen() {
 /// `EntityId` and emits `Order::Move { target: NavTarget::Unit(phantom) }` (referencing no unit,
 /// loot, or rune in `WorldView`) instead of falling back to `NavTarget::Pos(tree_pos)`.
 #[test]
-#[ignore = "pv3 RED: Converter::decode_order mints a phantom EntityId for ClassKind::TempTree, emitting Order::Move(NavTarget::Unit) instead of falling back to NavTarget::Pos"]
 fn move_to_target_on_planted_temp_tree_emits_position_not_phantom_unit() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_LINA);
     let tree_idx = 60u32;

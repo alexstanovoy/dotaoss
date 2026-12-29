@@ -686,7 +686,6 @@ fn hero_casting_spell_between_attacks_is_not_reported_engaged() {
 /// seat.team`). When a player clicks a wild neutral creep to inspect it and issues a move order,
 /// the converter emits an illegal `RecordedOrder::Unit` commanding the wild neutral creep.
 #[test]
-#[ignore = "pv3 RED: is_opposing_actor exempts Team::Neutral and emits illegal Move order on wild neutral creep"]
 fn wild_neutral_creep_selected_order_is_filtered_out() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
     demo.rad_hero.pos = (0.0, 0.0);
@@ -736,7 +735,6 @@ fn wild_neutral_creep_selected_order_is_filtered_out() {
 /// `[hero, courier]`, using a hero item fabricates an illegal duplicate `Order::Use` on the
 /// courier even when the courier does not carry that item.
 #[test]
-#[ignore = "pv3 RED: item_slot_of_entity falls back to hero it_map for non-hero actor in multi-unit selection"]
 fn multi_unit_selection_hero_item_use_does_not_fabricate_order_on_courier() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
     demo.rad_hero.pos = (0.0, 0.0);
@@ -808,12 +806,136 @@ fn multi_unit_selection_hero_item_use_does_not_fabricate_order_on_courier() {
     );
 }
 
+/// Couriers and Spirit Bears can drag items out of their owner hero's stash (slots 9..=14)
+/// into their own inventory via `MOVE_ITEM`, while hero main inventory/backpack items must never
+/// leak to non-hero actors and `Use` orders on stash or inventory items must still be blocked.
+#[test]
+fn courier_and_spirit_bear_move_item_from_owner_stash_preserves_swap() {
+    let mut demo = SyntheticDemo::new(HERO_LONE_DRUID, HERO_ANTIMAGE);
+    demo.rad_hero.pos = (0.0, 0.0);
+    let hero_h = Handle::new(demo.rad_hero.idx, 1).raw();
+
+    let bkb_name = demo.add_entity_name("item_black_king_bar");
+    let branch_name = demo.add_entity_name("item_branches");
+    let tango_name = demo.add_entity_name("item_tango");
+    demo.items.push(ItemSpec::new(20, bkb_name, 0));
+    demo.items.push(ItemSpec::new(21, branch_name, 0));
+    demo.items.push(ItemSpec::new(22, tango_name, 0));
+    // Slot 0 = hero main inventory, slots 9 and 10 = hero stash.
+    demo.rad_hero.items.push((0, Handle::new(20, 1).raw()));
+    demo.rad_hero.items.push((9, Handle::new(21, 1).raw()));
+    demo.rad_hero.items.push((10, Handle::new(22, 1).raw()));
+
+    let mut courier = NpcSpec::new(15, CLS_COURIER, TEAM_RADIANT, (120.0, 0.0));
+    courier.player_id = 0;
+    demo.npcs.push(courier);
+    demo.rad_courier_handle = Some(Handle::new(15, 1).raw());
+
+    let mut bear = NpcSpec::new(16, CLS_SPIRIT_BEAR, TEAM_RADIANT, (160.0, 0.0));
+    bear.player_id = 0;
+    bear.owner_handle = hero_h;
+    demo.npcs.push(bear);
+
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3002,
+        ops: vec![],
+        msgs: vec![
+            // Legal: courier moves stash slot 9 (entity 21) into courier bag slot 0.
+            (
+                DOTA_UM_SPECTATOR_UNIT_ORDERS,
+                encode_order_move_item(5, 15, 21, 0),
+            ),
+            // Legal: Spirit Bear moves stash slot 10 (entity 22) into bear bag slot 0.
+            (
+                DOTA_UM_SPECTATOR_UNIT_ORDERS,
+                encode_order_move_item(5, 16, 22, 0),
+            ),
+            // Illegal: courier trying to move hero main-inventory slot 0 (entity 20).
+            (
+                DOTA_UM_SPECTATOR_UNIT_ORDERS,
+                encode_order_move_item(5, 15, 20, 1),
+            ),
+            // Illegal: courier trying to activate hero stash item (entity 21) or main item (20).
+            (
+                DOTA_UM_SPECTATOR_UNIT_ORDERS,
+                encode_order_cast_no_target_units(5, &[15], 21),
+            ),
+            (
+                DOTA_UM_SPECTATOR_UNIT_ORDERS,
+                encode_order_cast_no_target_units(5, &[15], 20),
+            ),
+        ],
+    });
+
+    let replay = convert_and_validate(demo.build());
+    let courier_id = replay.snapshots[0]
+        .units
+        .iter()
+        .find(|u| u.id.index() == 15)
+        .expect("Radiant courier must be present")
+        .id;
+    let bear_id = replay.snapshots[0]
+        .units
+        .iter()
+        .find(|u| u.id.index() == 16)
+        .expect("Radiant Spirit Bear must be present")
+        .id;
+
+    assert!(
+        replay.orders.iter().any(|so| matches!(
+            so.order,
+            RecordedOrder::Unit {
+                unit: Some(uid),
+                order: Order::Swap { from, to },
+                ..
+            } if uid == courier_id && from.index() == 9 && to.index() == 0
+        )),
+        "courier MOVE_ITEM from hero stash slot 9 -> 0 must emit Order::Swap; got {:?}",
+        replay.orders
+    );
+    assert!(
+        replay.orders.iter().any(|so| matches!(
+            so.order,
+            RecordedOrder::Unit {
+                unit: Some(uid),
+                order: Order::Swap { from, to },
+                ..
+            } if uid == bear_id && from.index() == 10 && to.index() == 0
+        )),
+        "Spirit Bear MOVE_ITEM from hero stash slot 10 -> 0 must emit Order::Swap; got {:?}",
+        replay.orders
+    );
+    assert!(
+        !replay.orders.iter().any(|so| matches!(
+            so.order,
+            RecordedOrder::Unit {
+                unit: Some(uid),
+                order: Order::Swap { from, .. },
+                ..
+            } if uid == courier_id && from.index() == 0
+        )),
+        "courier MOVE_ITEM must never expose hero main inventory slot 0; got {:?}",
+        replay.orders
+    );
+    assert!(
+        !replay.orders.iter().any(|so| matches!(
+            so.order,
+            RecordedOrder::Unit {
+                unit: Some(uid),
+                order: Order::Use { .. },
+                ..
+            } if uid == courier_id
+        )),
+        "courier must never fabricate Order::Use on hero inventory or stash items; got {:?}",
+        replay.orders
+    );
+}
+
 /// `resolve_unit_ability_slot` falls back to `.or_else(|| ab_map.get(&(slot, ent_idx)))` even when
 /// `actor_src` is a different unit (such as a courier or summon). In a multi-unit selection
 /// `[hero, courier]`, casting a hero spell fabricates an illegal duplicate `Order::Cast` on the
 /// courier.
 #[test]
-#[ignore = "pv3 RED: resolve_unit_ability_slot falls back to hero ab_map for non-hero actor in multi-unit selection"]
 fn multi_unit_selection_hero_ability_cast_does_not_fabricate_order_on_courier() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
     demo.rad_hero.pos = (0.0, 0.0);

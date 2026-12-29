@@ -556,7 +556,6 @@ fn comes_and_goes_sub_ability_cast_is_not_dropped_when_hidden_on_prior_tick() {
 }
 
 #[test]
-#[ignore = "pv3 RED: SELL_ITEM on courier item with empty units list is silently dropped"]
 fn sell_item_on_courier_with_empty_units_list_is_not_dropped() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_LINA);
     let item_name = demo.add_entity_name("item_branches");

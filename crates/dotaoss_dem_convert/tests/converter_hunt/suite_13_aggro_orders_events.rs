@@ -1160,7 +1160,6 @@ fn paused_move_then_buy_and_sell_does_not_double_apply_swap() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: item_slot_of_entity same-tick fallback caps hero m_hItems scan at 16 slots, dropping same-tick active neutral artifact uses in slot 16 (ItemSlot::NEUTRAL)"]
 fn same_tick_active_neutral_artifact_use_resolves_neutral_slot() {
     let mut demo = SyntheticDemo::new(HERO_SVEN, HERO_AXE);
     let cup_name = demo.add_entity_name("item_kobold_cup");

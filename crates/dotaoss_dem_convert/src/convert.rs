@@ -2158,6 +2158,8 @@ struct Converter {
     died_structures_this_tick: BTreeSet<EntityId>,
     // Remember primary hero `EntityId` once spawned so dead heroes keep their handle.
     hero_entity_id: FxHashMap<SlotId, EntityId>,
+    // Remember each seat's active courier entity index for empty-unit courier SELL_ITEM orders.
+    seat_couriers: FxHashMap<SlotId, u32>,
     // Remember last known hero key -> (SlotId, EntityId, Team) for combat log attribution.
     hero_key_map: FxHashMap<&'static str, (SlotId, EntityId, Team)>,
     // Remember owned summon/ward/bear NPC name -> owning hero (SlotId, EntityId, Team) for combat log.
@@ -2330,6 +2332,7 @@ impl Converter {
             prev_alive_structures: BTreeSet::new(),
             died_structures_this_tick: BTreeSet::new(),
             hero_entity_id: FxHashMap::default(),
+            seat_couriers: FxHashMap::default(),
             hero_key_map: FxHashMap::default(),
             summon_owner_map: std::array::from_fn(|_| FxHashMap::default()),
             combat_units: CombatUnits::default(),
@@ -2800,7 +2803,8 @@ impl Converter {
                     match classify_class_name(class.name()) {
                         ClassKind::Ignore
                         | ClassKind::PlayerController
-                        | ClassKind::PointVision => false,
+                        | ClassKind::PointVision
+                        | ClassKind::TempTree => false,
                         ClassKind::Additive => {
                             self.layouts.get(&entity.class_id()).is_some_and(|layout| {
                                 is_combat_additive(unit_name(
@@ -2827,6 +2831,7 @@ impl Converter {
         let ab_map = &self.ability_entity_map;
         let unit_it_map = &self.unit_item_entity_map;
         let it_map = &self.item_entity_map;
+        let seat_couriers = &self.seat_couriers;
         let slot_serial = &self.slot_serial;
         let slot_gen = &self.slot_generation;
 
@@ -2872,6 +2877,16 @@ impl Converter {
                 .and_then(|s| Some((entities.by_handle(s.hero_handle?)?.index(), s.hero)))
         };
         let entity_id_of_index = |ent_idx: u32| -> Option<EntityId> {
+            if entities.get(ent_idx).is_some_and(|ent| {
+                self.layouts
+                    .get(&ent.class_id())
+                    .is_some_and(|layout| layout.kind == ClassKind::TempTree)
+                    || entities
+                        .class_of(ent)
+                        .is_some_and(|class| class.name() == "CDOTA_TempTree")
+            }) {
+                return None;
+            }
             let idx = ent_idx as usize;
             let generation = *slot_gen.get(idx)?;
             if generation == 0 || slot_serial.get(idx).copied().flatten().is_none() {
@@ -2891,9 +2906,12 @@ impl Converter {
                 entities.get(ent_idx).filter(|entity| entity.is_active())?;
                 let ab_id =
                     ability_key_of_entity(ent_idx).and_then(|key| catalogue().ability_by_key(key));
+                let allow_seat_fallback =
+                    actor_src.is_none() || actor_src == hero_of_slot(slot).map(|(idx, _)| idx);
                 resolve_unit_ability_slot(
                     slot,
                     actor_src,
+                    allow_seat_fallback,
                     ent_idx,
                     ab_id,
                     unit_ab_map,
@@ -2901,31 +2919,8 @@ impl Converter {
                     ab_map,
                 )
             };
-        let item_slot_of_entity =
-            |slot: SlotId, actor_src: Option<u32>, ent_idx: u32| -> Option<(ItemSlot, ItemId)> {
-                if ord.order_type == Some(dotadem::kinds::unit_orders::SET_ITEM_COMBINE_LOCK) {
-                    let carrier = entities
-                        .get(actor_src.or_else(|| hero_of_slot(slot).map(|hero| hero.0))?)?;
-                    let item = entities.get(ent_idx)?.handle();
-                    let layout = self.layouts.get(&carrier.class_id())?;
-                    if !layout
-                        .items
-                        .iter()
-                        .flatten()
-                        .any(|path| carrier.handle_at(path) == Some(item))
-                    {
-                        return None;
-                    }
-                }
-                if let Some(hit) = actor_src
-                    .and_then(|u| unit_it_map.get(&(u, ent_idx)).copied())
-                    .or_else(|| it_map.get(&(slot, ent_idx)).copied())
-                {
-                    return Some(hit);
-                }
-                // Live same-tick fallback: an item purchased or picked up on the current tick
-                // is already present in the carrier's `m_hItems` before `emit_snapshot` runs.
-                let carrier_idx = actor_src.or_else(|| hero_of_slot(slot).map(|hero| hero.0))?;
+        let resolve_live_item_slot =
+            |carrier_idx: u32, ent_idx: u32| -> Option<(ItemSlot, ItemId)> {
                 let carrier = entities.get(carrier_idx)?;
                 let item_ent = entities.get(ent_idx).filter(|entity| entity.is_active())?;
                 let item_handle = item_ent.handle();
@@ -2933,7 +2928,7 @@ impl Converter {
                 let max_slots = if layout.kind == ClassKind::Courier {
                     dotaoss_proto::COURIER_ITEM_SLOTS
                 } else {
-                    16
+                    dotaoss_proto::NEUTRAL_SLOT + 1
                 };
                 let slot_idx = layout.items.iter().take(max_slots).position(|path_opt| {
                     path_opt
@@ -2951,6 +2946,127 @@ impl Converter {
                     u8::try_from(slot_idx).ok().and_then(ItemSlot::new)?,
                     item_id,
                 ))
+            };
+        let owned_courier_for_slot = |slot: SlotId, ent_idx: u32| -> Option<u32> {
+            if let Some(&courier_idx) = seat_couriers.get(&slot)
+                && entities.get(courier_idx).is_some_and(|ent| ent.is_active())
+            {
+                return Some(courier_idx);
+            }
+            let seat = seats.iter().find(|s| s.slot == slot)?;
+            let item_ent = entities.get(ent_idx).filter(|ent| ent.is_active())?;
+            let owner_path = entities.path(item_ent.class_id(), "m_hOwnerEntity").ok()?;
+            let carrier = entities
+                .by_handle(item_ent.handle_at(&owner_path)?)
+                .filter(|ent| ent.is_active())?;
+            let layout = self.layouts.get(&carrier.class_id())?;
+            if layout.kind != ClassKind::Courier {
+                return None;
+            }
+            let team = read_i32(carrier, layout.team.as_ref()).and_then(team_from_dota);
+            if team != Some(seat.team) {
+                return None;
+            }
+            let pid = seat.player_id as i32;
+            let owned = read_player_id(carrier, layout.player_owner.as_ref()) == Some(pid)
+                || read_player_id(carrier, layout.hero_player_id.as_ref()) == Some(pid)
+                || seat.hero_handle.is_some_and(|hero_h| {
+                    layout
+                        .owner_entity
+                        .as_ref()
+                        .and_then(|p| carrier.handle_at(p))
+                        == Some(hero_h)
+                        || layout.owner_npc.as_ref().and_then(|p| carrier.handle_at(p))
+                            == Some(hero_h)
+                });
+            owned.then_some(carrier.index())
+        };
+        let is_stash_slot = |item_slot: ItemSlot| {
+            dotaoss_core::storage_class(i32::from(item_slot.index()))
+                == Some(dotaoss_core::StorageClass::Stash)
+        };
+        let is_stash_mover = |actor_src: Option<u32>| {
+            actor_src.is_some_and(|idx| {
+                entities.get(idx).is_some_and(|ent| {
+                    self.layouts
+                        .get(&ent.class_id())
+                        .map(|layout| layout.kind)
+                        .or_else(|| {
+                            entities
+                                .class_of(ent)
+                                .map(|class| classify_class_name(class.name()))
+                        })
+                        .is_some_and(|kind| {
+                            matches!(kind, ClassKind::Courier | ClassKind::SpiritBear)
+                        })
+                })
+            })
+        };
+        let item_slot_of_entity =
+            |slot: SlotId, actor_src: Option<u32>, ent_idx: u32| -> Option<(ItemSlot, ItemId)> {
+                let hero_idx = hero_of_slot(slot).map(|hero| hero.0);
+                let is_hero_actor = actor_src.is_none() || actor_src == hero_idx;
+                if ord.order_type == Some(dotadem::kinds::unit_orders::SET_ITEM_COMBINE_LOCK) {
+                    let carrier = entities.get(actor_src.or(hero_idx)?)?;
+                    let item = entities.get(ent_idx)?.handle();
+                    let layout = self.layouts.get(&carrier.class_id())?;
+                    if !layout
+                        .items
+                        .iter()
+                        .flatten()
+                        .any(|path| carrier.handle_at(path) == Some(item))
+                    {
+                        return None;
+                    }
+                }
+                if let Some(hit) = actor_src
+                    .and_then(|u| unit_it_map.get(&(u, ent_idx)).copied())
+                    .or_else(|| {
+                        is_hero_actor
+                            .then(|| it_map.get(&(slot, ent_idx)).copied())
+                            .flatten()
+                    })
+                {
+                    return Some(hit);
+                }
+                // Live same-tick fallback: an item purchased or picked up on the current tick
+                // is already present in the carrier's `m_hItems` before `emit_snapshot` runs.
+                if let Some(carrier_idx) = actor_src.or(hero_idx)
+                    && let Some(hit) = resolve_live_item_slot(carrier_idx, ent_idx)
+                {
+                    return Some(hit);
+                }
+                // Couriers and Spirit Bears can move items directly from their owner hero's stash
+                // (slots 9..=14) into their own bag; never expose hero inventory/backpack or
+                // dedicated slots, and never apply this fallback to item use or cast orders.
+                if ord.order_type == Some(op::MOVE_ITEM)
+                    && !is_hero_actor
+                    && is_stash_mover(actor_src)
+                    && let Some(hit) = it_map
+                        .get(&(slot, ent_idx))
+                        .copied()
+                        .filter(|&(item_slot, _)| is_stash_slot(item_slot))
+                        .or_else(|| {
+                            hero_idx
+                                .and_then(|hero| resolve_live_item_slot(hero, ent_idx))
+                                .filter(|&(item_slot, _)| is_stash_slot(item_slot))
+                        })
+                {
+                    return Some(hit);
+                }
+                // Source 2 encodes right-click sells of courier-held items with an empty `units`
+                // list (`actor_src == None`); fall back to the seat's courier when the hero does
+                // not hold the item.
+                if ord.order_type == Some(op::SELL_ITEM)
+                    && actor_src.is_none()
+                    && let Some(courier_idx) = owned_courier_for_slot(slot, ent_idx)
+                {
+                    return unit_it_map
+                        .get(&(courier_idx, ent_idx))
+                        .copied()
+                        .or_else(|| resolve_live_item_slot(courier_idx, ent_idx));
+                }
+                None
             };
         let secret_shop_pos = |slot: SlotId, enemy: bool| -> Vec2 {
             let team = seats
@@ -3023,10 +3139,35 @@ impl Converter {
                 entities
                     .get(index)
                     .and_then(|ent| {
-                        let path = entities.path(ent.class_id(), "m_iTeamNum").ok()?;
-                        read_i32(ent, Some(&path)).and_then(team_from_dota)
+                        let layout = layouts.get(&ent.class_id());
+                        let team = layout
+                            .and_then(|l| read_i32(ent, l.team.as_ref()))
+                            .or_else(|| {
+                                let path = entities.path(ent.class_id(), "m_iTeamNum").ok()?;
+                                read_i32(ent, Some(&path))
+                            })
+                            .and_then(team_from_dota)?;
+                        if team == seat.team {
+                            return Some(false);
+                        }
+                        if team == Team::Neutral && seat.player_id < 64 {
+                            let ctrl_mask = layout
+                                .and_then(|l| l.controllable_by_player64.as_ref())
+                                .and_then(|p| ent.u64(p))
+                                .or_else(|| {
+                                    let path = entities
+                                        .path(ent.class_id(), "m_iIsControllableByPlayer64")
+                                        .ok()?;
+                                    ent.u64(&path)
+                                })
+                                .unwrap_or(0);
+                            if ctrl_mask & (1u64 << seat.player_id) != 0 {
+                                return Some(false);
+                            }
+                        }
+                        Some(true)
                     })
-                    .is_some_and(|team| team != Team::Neutral && team != seat.team)
+                    .unwrap_or(false)
             },
             is_dead_non_primary_actor: &|slot, actor_idx| {
                 if hero_of_slot(slot).is_some_and(|(h_idx, _)| h_idx == actor_idx) {
@@ -3200,8 +3341,22 @@ impl Converter {
                     (upgrades, talents)
                 },
                 item_in_snapshot: &|slot, actor_src, ent_idx| {
+                    let is_hero_actor =
+                        actor_src.is_none() || actor_src == hero_of_slot(slot).map(|(idx, _)| idx);
+                    let from_hero_stash = ord.order_type == Some(op::MOVE_ITEM)
+                        && !is_hero_actor
+                        && is_stash_mover(actor_src)
+                        && it_map
+                            .get(&(slot, ent_idx))
+                            .is_some_and(|&(item_slot, _)| is_stash_slot(item_slot));
                     actor_src.is_some_and(|u| unit_it_map.contains_key(&(u, ent_idx)))
-                        || it_map.contains_key(&(slot, ent_idx))
+                        || (is_hero_actor && it_map.contains_key(&(slot, ent_idx)))
+                        || from_hero_stash
+                        || (ord.order_type == Some(op::SELL_ITEM)
+                            && actor_src.is_none()
+                            && seat_couriers
+                                .get(&slot)
+                                .is_some_and(|&c| unit_it_map.contains_key(&(c, ent_idx))))
                 },
             },
             map: self.map_data,
@@ -4518,6 +4673,7 @@ impl Converter {
         self.prev_felled_trees.clear();
         self.sight_cache = SightCache::new();
         self.hero_entity_id.clear();
+        self.seat_couriers.clear();
         self.illusion_births.clear();
         self.temp_tree_ids.clear();
         self.next_temp_tree_id = 0;
@@ -4755,6 +4911,14 @@ impl Converter {
         let mut built = self.build_units(&env, &mut collected, &mut events);
         let vis = self.compute_visibility(&env, &collected, &mut built, &mut events);
         let mut output = self.step_combat_and_objectives(&env, collected, built, vis, events);
+        self.seat_couriers.clear();
+        for unit in &output.view.units {
+            if unit.kind == UnitKind::Courier
+                && let Some(owner) = unit.owner
+            {
+                self.seat_couriers.insert(owner, unit.id.index());
+            }
+        }
         self.enrich_projected_modifiers(&env, &mut output.view);
         self.apply_hostile_dot_statuses(&mut output.view);
         self.kit_history.reconcile_tick_view(
@@ -6664,9 +6828,14 @@ fn should_read_controllable_unit_kit(
     }
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "order ability resolution joins per-unit, per-ability-id, and seat fallback maps"
+)]
 fn resolve_unit_ability_slot(
     slot: SlotId,
     actor_src: Option<u32>,
+    allow_seat_fallback: bool,
     ent_idx: u32,
     ab_id: Option<AbilityId>,
     unit_ab_map: &FxHashMap<(u32, u32), (AbilitySlot, bool)>,
@@ -6684,12 +6853,17 @@ fn resolve_unit_ability_slot(
                     .and_then(|parent| unit_ab_id_map.get(&(actor, parent)).copied())
             })
         })
-        .or_else(|| ab_map.get(&(slot, ent_idx)).copied())
+        .or_else(|| {
+            allow_seat_fallback
+                .then(|| ab_map.get(&(slot, ent_idx)).copied())
+                .flatten()
+        })
 }
 
 /// Returns `true` when `target_ent_idx` is a non-networked handle in a hero's `m_vecAbilities`
-/// strictly after its talent / `special_bonus_*` slots (e.g. Dota Plus High Five, Guild Banner,
-/// and seasonal consumables that Source 2 omits from spectator entity updates).
+/// strictly after its talent / `special_bonus_*` / `ad_special_bonus_gold_lvl*` slots (e.g.
+/// Dota Plus High Five, Guild Banner, and seasonal consumables that Source 2 omits from spectator
+/// entity updates).
 fn is_post_talent_non_networked_ability_slot<'a>(
     target_ent_idx: u32,
     slots: impl IntoIterator<Item = (usize, u32, Option<&'a str>)>,
@@ -6697,7 +6871,9 @@ fn is_post_talent_non_networked_ability_slot<'a>(
     let mut last_talent_slot: Option<usize> = None;
     let mut target_slot: Option<usize> = None;
     for (slot_idx, handle_idx, key) in slots {
-        if key.is_some_and(|k| k.starts_with("special_bonus_")) {
+        if key.is_some_and(|k| {
+            k.starts_with("special_bonus_") || k.starts_with("ad_special_bonus_gold_lvl")
+        }) {
             last_talent_slot = Some(last_talent_slot.map_or(slot_idx, |prev| prev.max(slot_idx)));
         }
         if handle_idx == target_ent_idx && key.is_none() {
@@ -6912,6 +7088,7 @@ mod tests {
             resolve_unit_ability_slot(
                 SlotId::of::<0>(),
                 Some(100),
+                false,
                 201,
                 Some(hightail),
                 &unit_ab_map,
@@ -6925,6 +7102,7 @@ mod tests {
             resolve_unit_ability_slot(
                 SlotId::of::<0>(),
                 Some(300),
+                false,
                 201,
                 Some(hightail),
                 &unit_ab_map,

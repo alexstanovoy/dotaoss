@@ -97,7 +97,6 @@ fn ability_draft_train_ability_gold_talent_ignored() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: is_post_talent_non_networked_ability_slot ignores ad_special_bonus_gold_lvl talents"]
 fn ability_draft_cosmetic_click_after_gold_talents_ignored() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
     demo.game_mode = ABILITY_DRAFT_MODE;
