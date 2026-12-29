@@ -789,7 +789,6 @@ fn bounty_rune_gold_stays_locked_at_spawn_tick() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: step_scans reuses charge_available across every RADAR order in drain_scans(), spawning multiple active radars from a single Scan charge"]
 fn duplicate_scan_orders_in_one_tick_respect_charge_count() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
     // Radiant starts with exactly 1 Scan charge (`m_iGoodRadarCharges` = field [0, 11]).
@@ -845,7 +844,6 @@ fn duplicate_scan_orders_in_one_tick_respect_charge_count() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: diff_teleports and combat_log::UNIT_TELEPORTED both push EventKind::Teleported without deduplication, double-emitting one teleport"]
 fn completed_teleport_with_combat_log_emits_single_teleported_event() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
     demo.rad_hero.pos = (-3000.0, -3000.0);

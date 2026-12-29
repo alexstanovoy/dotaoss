@@ -1,7 +1,7 @@
 //! Streaming Source 2 `.dem` / `.dem.zst` to `DotaOSS` `.drp` converter.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -2195,7 +2195,9 @@ struct Converter {
     // Remember which items have passed through a hero's backpack (`(slot, item_ent_idx) -> true`).
     backpack_seen_items: BackpackHistory,
     // Remember active teleports from the previous tick to emit `EventKind::Teleported` diffs.
-    prev_teleports: BTreeMap<SlotId, TeleportSample>,
+    prev_teleports: BTreeMap<(SlotId, Option<EntityId>), TeleportSample>,
+    // Teleporting body entity IDs paired with the current tick's `build_teleports` output.
+    pending_teleport_bodies: RefCell<Vec<(Option<EntityId>, TeleportView)>>,
     // Remember when each hero died (Source 2 GameTime_t) so `Kit::sellable_slots` marks items
     // purchased after death as refundable while dead (matching `dotaoss_server::sale_while_down`).
     hero_died_at_secs: FxHashMap<SlotId, f32>,
@@ -2350,6 +2352,7 @@ impl Converter {
             kit_history: KitHistory::default(),
             backpack_seen_items: FxHashMap::default(),
             prev_teleports: BTreeMap::new(),
+            pending_teleport_bodies: RefCell::new(Vec::new()),
             hero_died_at_secs: FxHashMap::default(),
             source_events: SourceEvents::default(),
             ground_effects: GroundEffects::default(),
@@ -3619,7 +3622,7 @@ impl Converter {
             tables,
             gr_ent,
         );
-        view.scans = self.step_scans(effective_tick, gr_ent, &view);
+        view.scans = self.step_scans(effective_tick, gr_ent, entities, &view);
         self.mana_costs.settle_in_tick(&mut view, &mana_context);
         let mut tick_orders = self.orders.drain_tick();
         let buffered = self
@@ -3666,12 +3669,14 @@ impl Converter {
                     &hero_levels,
                 );
             }
+            let events_before_combat_log = events.len();
             let raw_attack_events = self.project_combat_entries(
                 &decoded_entries,
                 &names,
                 &self.died_structures_this_tick,
                 &mut events,
             );
+            dedup_combat_log_teleports(&mut events, events_before_combat_log);
             #[cfg(feature = "viewer")]
             {
                 attack_events = raw_attack_events;
@@ -3767,6 +3772,7 @@ impl Converter {
                         dire: false,
                     });
                     u.gathering = None;
+                    u.effects.retain(|e| e.id != EffectId::XP_FOUNTAIN_AURA);
                 }
             }
         }
@@ -3826,7 +3832,8 @@ impl Converter {
         });
         clamp_event_batch(&mut events);
 
-        // Update high-level event stats & Roshan lair death tracking.
+        // Update high-level event stats & Roshan lair death/roar tracking.
+        let mut roshan_lair_updated = false;
         for ev in &events {
             match ev {
                 EventKind::StructureDestroyed { .. } => self.stats.structures_destroyed += 1,
@@ -3841,10 +3848,31 @@ impl Converter {
                         self.roshan_falls = self.roshan_falls.saturating_add(1);
                         self.roshan_fell_at = Some(dotaoss_tick);
                         self.roshan_alive_seen = SeenBy::default();
+                        roshan_lair_updated = true;
                     }
+                }
+                EventKind::BossRoared {
+                    objective: ObjectiveKind::Roshan,
+                    ..
+                } => {
+                    self.roshan_alive_seen = SeenBy {
+                        radiant: true,
+                        dire: true,
+                    };
+                    roshan_lair_updated = true;
                 }
                 _ => {}
             }
+        }
+        if roshan_lair_updated
+            && let Some(lair) = view
+                .lairs
+                .iter_mut()
+                .find(|l| l.objective == ObjectiveKind::Roshan)
+        {
+            lair.falls = self.roshan_falls;
+            lair.fell_at = self.roshan_fell_at.map(Tick::new);
+            lair.alive_known_by = self.roshan_alive_seen;
         }
 
         self.last_emitted_tick = Some(dotaoss_tick);
@@ -4653,6 +4681,7 @@ impl Converter {
         self.prev_neutral_crafts.clear();
         self.prev_quickbuys.clear();
         self.prev_teleports.clear();
+        self.pending_teleport_bodies.get_mut().clear();
         self.hero_died_at_secs.clear();
         self.source_events = SourceEvents::default();
         self.prev_bottled_rune.clear();
@@ -5037,15 +5066,18 @@ impl Converter {
         });
         // The full view holds one forecast. Every team that the projector can tell
         // must have the same forecast in its own Source data.
-        let rune = common_forecast(forecasts.clone().map(|(rune, _)| rune));
-        let respawn = if can_tell_team {
-            common_forecast(forecasts.map(|(_, roshan)| roshan))
+        let (rune, respawn) = if can_tell_team {
+            (
+                common_forecast(forecasts.clone().map(|(rune, _)| rune)),
+                common_forecast(forecasts.map(|(_, roshan)| roshan)),
+            )
         } else {
             let paths = &self.spectator_data;
-            paths
-                .handle
-                .and_then(|handle| entities.by_handle(handle))
-                .and_then(|data| paths.roshan_forecast(data, now_secs, view.tick.index()))
+            let data = paths.handle.and_then(|handle| entities.by_handle(handle));
+            (
+                data.and_then(|d| paths.power_rune_forecast(d, entities)),
+                data.and_then(|d| paths.roshan_forecast(d, now_secs, view.tick.index())),
+            )
         };
         view.predicted_power_rune = rune;
         if let Some(lair) = view.lairs.first_mut() {
@@ -5156,22 +5188,49 @@ impl Converter {
         visible_handle_set: &FxHashMap<u32, EntityId>,
         units: &[UnitView],
     ) -> Vec<TeleportView> {
+        let mut pending = self.pending_teleport_bodies.borrow_mut();
+        pending.clear();
         let active = self.modifiers.active_teleports(now_secs, tables);
         if active.is_empty() {
             return Vec::new();
         }
-        let mut by_slot: BTreeMap<SlotId, TeleportView> = BTreeMap::new();
+        let mut by_body: BTreeMap<(SlotId, bool, Option<EntityId>), TeleportView> = BTreeMap::new();
         for tp in active {
             let parent_handle = Handle::from_raw(tp.parent_handle);
-            let Some(&seat) = primary_hero_by_handle.get(&parent_handle) else {
+            let Some(parent_ent) = entities.by_handle(parent_handle).filter(|e| e.is_active())
+            else {
                 continue;
             };
-            if entities
-                .by_handle(parent_handle)
-                .is_none_or(|e| !e.is_active())
-            {
-                continue;
-            }
+            let (seat, is_secondary, body_eid) =
+                if let Some(&seat) = primary_hero_by_handle.get(&parent_handle) {
+                    let eid = visible_handle_set
+                        .get(&tp.parent_handle)
+                        .copied()
+                        .or_else(|| self.hero_entity_id.get(&seat.slot).copied());
+                    (seat, false, eid)
+                } else {
+                    let Some(&eid) = visible_handle_set.get(&tp.parent_handle) else {
+                        continue;
+                    };
+                    let Ok(unit_idx) = units.binary_search_by_key(&eid, |u| u.id) else {
+                        continue;
+                    };
+                    let unit = &units[unit_idx];
+                    let is_specialist = !unit.is_illusion
+                        && (unit.kind == UnitKind::Hero
+                            || (unit.kind == UnitKind::CreepHero
+                                && self
+                                    .layouts
+                                    .get(&parent_ent.class_id())
+                                    .is_some_and(|l| l.kind == ClassKind::SpiritBear)));
+                    let Some(owner) = is_specialist.then_some(unit.owner).flatten() else {
+                        continue;
+                    };
+                    let Some(&seat) = self.active_seats.iter().find(|s| s.slot == owner) else {
+                        continue;
+                    };
+                    (seat, true, Some(eid))
+                };
             let dest = source2_to_vec2(tp.destination_s2.0, tp.destination_s2.1);
             let (ticks_left, ticks_total) =
                 match modifier_ticks(tp.creation_time, tp.duration, now_secs) {
@@ -5182,10 +5241,19 @@ impl Converter {
                     }
                 };
             // Resolve target allied building/unit handle first, falling back to nearest allied
-            // structure or allied unit to the teleport destination.
+            // scroll-eligible structure, then structure, then allied unit to the destination.
             let building = tp
                 .custom_entity_handle
                 .and_then(|h| visible_handle_set.get(&h).copied())
+                .or_else(|| {
+                    units
+                        .iter()
+                        .filter(|u| {
+                            u.team == seat.team && dotaoss_core::kind_def(u.kind).takes_scrolls
+                        })
+                        .min_by_key(|u| dist_sq_vec2(u.pos, dest))
+                        .map(|u| u.id)
+                })
                 .or_else(|| {
                     units
                         .iter()
@@ -5203,8 +5271,8 @@ impl Converter {
             let Some(building) = building else {
                 continue;
             };
-            by_slot.insert(
-                seat.slot,
+            by_body.insert(
+                (seat.slot, is_secondary, body_eid),
                 TeleportView {
                     slot: seat.slot,
                     team: seat.team,
@@ -5215,7 +5283,13 @@ impl Converter {
                 },
             );
         }
-        by_slot.into_values().collect()
+        let max_teleports = dotaoss_proto::limits::MAX_SEATS * 6;
+        let mut out = Vec::with_capacity(by_body.len().min(max_teleports));
+        for ((_, _, body_eid), view) in by_body.into_iter().take(max_teleports) {
+            pending.push((body_eid, view));
+            out.push(view);
+        }
+        out
     }
 
     fn diff_teleports(
@@ -5224,46 +5298,66 @@ impl Converter {
         units: &[UnitView],
         events: &mut Vec<EventKind>,
     ) {
-        let hero = |slot| {
-            let id = *self.hero_entity_id.get(&slot)?;
+        const TP_FINISH_TOLERANCE_TICKS: u32 = 15;
+        let pending = std::mem::take(&mut *self.pending_teleport_bodies.borrow_mut());
+        let use_pending = pending.len() == current.len();
+        let unit_pos = |id: EntityId| {
             let index = units.binary_search_by_key(&id, |u| u.id).ok()?;
-            Some((id, units[index].pos))
+            Some(units[index].pos)
         };
-        let next: BTreeMap<_, _> = current
-            .iter()
-            .map(|view| {
-                let origin = self
-                    .prev_teleports
-                    .get(&view.slot)
-                    .filter(|prev| {
-                        prev.view.destination == view.destination
-                            && prev.view.ticks_total == view.ticks_total
-                            && prev.view.ticks_left >= view.ticks_left
-                    })
-                    .and_then(|prev| prev.origin)
-                    .filter(|(id, _)| self.hero_entity_id.get(&view.slot) == Some(id))
-                    .or_else(|| hero(view.slot));
-                (
-                    view.slot,
-                    TeleportSample {
-                        view: *view,
-                        origin,
-                    },
-                )
-            })
-            .collect();
-        for (&slot, prev) in &self.prev_teleports {
-            if next.contains_key(&slot) || events.len() >= MAX_EVENTS_PER_BATCH {
+        let body_at = |body_id: Option<EntityId>| {
+            let id = body_id?;
+            Some((id, unit_pos(id)?))
+        };
+        let mut next: BTreeMap<(SlotId, Option<EntityId>), TeleportSample> = BTreeMap::new();
+        for (idx, view) in current.iter().enumerate() {
+            let body_id = if use_pending { pending[idx].0 } else { None }
+                .or_else(|| self.hero_entity_id.get(&view.slot).copied());
+            let key = (view.slot, body_id);
+            let origin = self
+                .prev_teleports
+                .get(&key)
+                .filter(|prev| {
+                    prev.view.destination == view.destination
+                        && prev.view.ticks_total == view.ticks_total
+                        && prev.view.ticks_left >= view.ticks_left
+                })
+                .and_then(|prev| prev.origin)
+                .filter(|(id, _)| body_id == Some(*id))
+                .or_else(|| body_at(body_id));
+            next.insert(
+                key,
+                TeleportSample {
+                    view: *view,
+                    origin,
+                },
+            );
+        }
+        for (&key @ (slot, body_id), prev) in &self.prev_teleports {
+            if next.contains_key(&key) || events.len() >= MAX_EVENTS_PER_BATCH {
                 continue;
             }
-            let landed =
-                prev.origin
-                    .zip(hero(slot))
-                    .is_some_and(|((before_id, before), (id, pos))| {
-                        before_id == id
-                            && !pos.within(before, Fixed::from_int(32))
-                            && pos.within(prev.view.destination, Fixed::from_int(800))
-                    });
+            let building_pos = (Some(prev.view.building) != body_id)
+                .then(|| unit_pos(prev.view.building))
+                .flatten();
+            let near_target = |point: Vec2, radius: Fixed| {
+                point.within(prev.view.destination, radius)
+                    || building_pos.is_some_and(|bp| point.within(bp, radius))
+            };
+            let landed = prev.origin.zip(body_at(body_id)).is_some_and(
+                |((before_id, before), (id, pos))| {
+                    if before_id != id || pos.within(before, Fixed::from_int(32)) {
+                        return false;
+                    }
+                    if prev.view.ticks_left.count() <= TP_FINISH_TOLERANCE_TICKS {
+                        near_target(pos, Fixed::from_int(800))
+                    } else {
+                        !near_target(before, Fixed::from_int(800))
+                            && !pos.within(before, Fixed::from_int(800))
+                            && near_target(pos, Fixed::from_int(100))
+                    }
+                },
+            );
             events.push(EventKind::Teleported { slot, landed });
         }
         self.prev_teleports = next;
@@ -5357,7 +5451,7 @@ impl Converter {
         if pools.is_empty() {
             return;
         }
-        let mut plucks: Vec<(SlotId, Option<EntityId>, Option<Vec2>, u32)> = Vec::new();
+        let mut plucks: Vec<LotusPluck> = Vec::new();
         for seat in &self.active_seats {
             let (td_paths, td_ent) = match seat.team {
                 Team::Radiant => (&self.radiant_data, rad_ent),
@@ -5377,17 +5471,24 @@ impl Converter {
                 .insert(seat.slot, cur)
                 .unwrap_or(cur);
             if cur > prev {
-                let hero_eid = self.hero_entity_id.get(&seat.slot).copied();
-                let hero_pos = hero_eid.and_then(|eid| {
-                    units
-                        .binary_search_by_key(&eid, |u| u.id)
-                        .ok()
-                        .map(|i| units[i].pos)
+                let primary_eid = self.hero_entity_id.get(&seat.slot).copied();
+                let candidates: Vec<(EntityId, Vec2)> = units
+                    .iter()
+                    .filter(|u| {
+                        u.kind == UnitKind::Hero
+                            && !u.is_illusion
+                            && (u.owner == Some(seat.slot) || Some(u.id) == primary_eid)
+                    })
+                    .map(|u| (u.id, u.pos))
+                    .collect();
+                plucks.push(LotusPluck {
+                    fallback: primary_eid,
+                    candidates,
+                    delta: cur - prev,
                 });
-                plucks.push((seat.slot, hero_eid, hero_pos, cur - prev));
             }
         }
-        advance_lotus_pools(
+        advance_lotus_pools_with_candidates(
             dotaoss_tick,
             schedule,
             &mut self.lotus_stock,
@@ -5451,20 +5552,36 @@ impl Converter {
         }
     }
 
-    fn step_scans(&mut self, clock: u32, gr_ent: &Entity, view: &WorldView) -> Vec<ScanView> {
+    fn step_scans(
+        &mut self,
+        clock: u32,
+        gr_ent: &Entity,
+        entities: &Entities,
+        view: &WorldView,
+    ) -> Vec<ScanView> {
         let now_secs = crate::fields::tick_to_secs(clock);
-        let map = dotaoss_core::map_of(dotaoss_core::DOTA_ID);
         let scan_radius = rules::units(rules::SCAN_RADIUS);
-        let in_roshan_pit = |p: Vec2| -> bool { map.boss_zones.iter().any(|z| z.contains(p)) };
-        // Dota 2 Scan detects only real enemy heroes outside the Roshan pit (never illusions).
+        let spirit_bears: Vec<EntityId> = view
+            .units
+            .iter()
+            .filter(|u| {
+                u.kind == UnitKind::CreepHero
+                    && entities
+                        .get(u.id.index())
+                        .and_then(|e| self.layouts.get(&e.class_id()))
+                        .is_some_and(|l| l.kind == ClassKind::SpiritBear)
+            })
+            .map(|u| u.id)
+            .collect();
+        // Match live Dota / simulator Scan detection: enemy heroes (including illusions and
+        // heroes inside Roshan's pit) and enemy Spirit Bear, excluding invulnerable units.
         let enemy_hero_within = |side_team: Team, at: Vec2| -> bool {
             view.units.iter().any(|u| {
-                u.kind == UnitKind::Hero
+                (u.kind == UnitKind::Hero
+                    || (u.kind == UnitKind::CreepHero && spirit_bears.contains(&u.id)))
                     && u.team != side_team
                     && u.team != Team::Neutral
                     && (u.statuses.bits & StatusFlags::INVULNERABLE == 0)
-                    && !u.effects.iter().any(|e| e.id == EffectId::ILLUSION)
-                    && !in_roshan_pit(u.pos)
                     && u.pos.within(at, scan_radius + u.bound)
             })
         };
@@ -5477,9 +5594,42 @@ impl Converter {
             }
         }
 
-        // Read current charges per side before accepting new `RADAR` orders.
+        let (cur_charges, cur_next_in, mut available_budget) =
+            self.read_scan_charge_state(gr_ent, now_secs);
+        self.ingest_scan_orders(&mut available_budget, enemy_hero_within);
+
+        let mut out = Vec::with_capacity(SCAN_TEAMS.len());
+        for side_idx in 0..SCAN_TEAMS.len() {
+            let charges = cur_charges[side_idx];
+            self.prev_scan_charges[side_idx] = Some(charges);
+            let mut radars: Vec<RadarView> = self.active_radars[side_idx]
+                .iter()
+                .map(|radar| RadarView {
+                    at: radar.at,
+                    ticks_left: Ticks::new(radar.ticks_left),
+                    found: radar.found,
+                })
+                .collect();
+            radars.sort_by_key(|radar| radar.ticks_left);
+            out.push(ScanView {
+                team: SCAN_TEAMS[side_idx],
+                charges,
+                next_charge_in: cur_next_in[side_idx].map(Ticks::new),
+                radars,
+            });
+        }
+        out
+    }
+
+    /// Reads current Scan charges, next-charge countdowns, and per-tick order budget per side.
+    fn read_scan_charge_state(
+        &self,
+        gr_ent: &Entity,
+        now_secs: f32,
+    ) -> ([u8; 2], [Option<u32>; 2], [u8; 2]) {
         let mut cur_charges = [0u8; 2];
         let mut cur_next_in = [None; 2];
+        let mut available_budget = [0u8; 2];
         for side_idx in 0..2 {
             let (ch_path, cd_path) = if side_idx == 0 {
                 (
@@ -5504,10 +5654,22 @@ impl Converter {
             };
             cur_charges[side_idx] = charges;
             cur_next_in[side_idx] = next_charge_in;
+            available_budget[side_idx] = match self.prev_scan_charges[side_idx] {
+                Some(prev) if prev > charges => prev - charges,
+                _ => charges,
+            };
         }
+        (cur_charges, cur_next_in, available_budget)
+    }
 
-        // Ingest newly issued `RADAR` (Scan) orders on this tick (only when a charge was available
-        // or consumed, preventing ghost radars from spam clicks on cooldown).
+    /// Ingests newly issued `RADAR` (Scan) orders on this tick, consuming one charge of the
+    /// side's remaining tick budget per accepted radar so duplicate orders cannot spawn extra
+    /// radars from a single Scan charge.
+    fn ingest_scan_orders(
+        &mut self,
+        available_budget: &mut [u8; 2],
+        enemy_hero_within: impl Fn(Team, Vec2) -> bool,
+    ) {
         for (slot, at) in self.orders.drain_scans() {
             let Some(team) = self
                 .active_seats
@@ -5520,14 +5682,12 @@ impl Converter {
             let Some(side_idx) = dotaoss_core::side_index(team) else {
                 continue;
             };
-            let prev_ch = self.prev_scan_charges[side_idx];
-            let charge_available =
-                cur_charges[side_idx] > 0 || prev_ch.is_some_and(|p| p > cur_charges[side_idx]);
-            if !charge_available {
+            if available_budget[side_idx] == 0 {
                 continue;
             }
             let radars = &mut self.active_radars[side_idx];
             if radars.len() < MAX_SCAN_RADARS {
+                available_budget[side_idx] -= 1;
                 let found = enemy_hero_within(team, at);
                 radars.push(ActiveRadar {
                     at,
@@ -5538,29 +5698,6 @@ impl Converter {
                 });
             }
         }
-
-        let mut out = Vec::with_capacity(SCAN_TEAMS.len());
-        for side_idx in 0..SCAN_TEAMS.len() {
-            let charges = cur_charges[side_idx];
-            let next_charge_in = cur_next_in[side_idx];
-            self.prev_scan_charges[side_idx] = Some(charges);
-            let mut radars: Vec<RadarView> = self.active_radars[side_idx]
-                .iter()
-                .map(|radar| RadarView {
-                    at: radar.at,
-                    ticks_left: Ticks::new(radar.ticks_left),
-                    found: radar.found,
-                })
-                .collect();
-            radars.sort_by_key(|radar| radar.ticks_left);
-            out.push(ScanView {
-                team: SCAN_TEAMS[side_idx],
-                charges,
-                next_charge_in: next_charge_in.map(Ticks::new),
-                radars,
-            });
-        }
-        out
     }
 
     fn advance_scans(&mut self, clock: u32, sees_enemy: impl Fn(Team, Vec2) -> bool) -> [bool; 2] {
@@ -6240,13 +6377,59 @@ impl Default for LotusStock {
     }
 }
 
-fn advance_lotus_pools(
+fn dedup_combat_log_teleports(events: &mut Vec<EventKind>, before_combat_log: usize) {
+    if before_combat_log == 0 || before_combat_log >= events.len() {
+        return;
+    }
+    let mut diff_by_slot: [VecDeque<usize>; dotaoss_proto::limits::MAX_SEATS] =
+        std::array::from_fn(|_| VecDeque::new());
+    for (idx, event) in events[..before_combat_log].iter().enumerate() {
+        if let EventKind::Teleported { slot, .. } = *event
+            && let Some(queue) = diff_by_slot.get_mut(usize::from(slot.index()))
+        {
+            queue.push_back(idx);
+        }
+    }
+    let mut keep = vec![true; events.len()];
+    for idx in before_combat_log..events.len() {
+        let EventKind::Teleported { slot, landed: true } = events[idx] else {
+            continue;
+        };
+        if let Some(prev_idx) = diff_by_slot
+            .get_mut(usize::from(slot.index()))
+            .and_then(VecDeque::pop_front)
+        {
+            if let EventKind::Teleported { landed, .. } = &mut events[prev_idx] {
+                *landed = true;
+            }
+            keep[idx] = false;
+        }
+    }
+    let mut idx = 0usize;
+    events.retain(|_| {
+        let keep_event = keep[idx];
+        idx += 1;
+        keep_event
+    });
+}
+
+struct LotusPluck {
+    fallback: Option<EntityId>,
+    candidates: Vec<(EntityId, Vec2)>,
+    delta: u32,
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "lotus pool progression needs tick, schedule, persistent stock, pools, units, plucks, and event sink"
+)]
+fn advance_lotus_pools_with_candidates(
     dotaoss_tick: u32,
     schedule: rules::Schedule,
     stock: &mut LotusStock,
     pools: &mut [PoolView],
     units: &[UnitView],
-    plucks: &[(SlotId, Option<EntityId>, Option<Vec2>, u32)],
+    plucks: &[LotusPluck],
     events: &mut Vec<EventKind>,
 ) {
     let LotusStock {
@@ -6287,44 +6470,53 @@ fn advance_lotus_pools(
             *entry = entry.saturating_add(added);
         }
     }
-    for &(_slot, hero_eid, hero_pos, delta) in plucks {
-        let target_pool = if let Some(hp) = hero_pos {
-            pools
+    for LotusPluck {
+        fallback: fallback_eid,
+        candidates,
+        delta,
+    } in plucks
+    {
+        let counts_ref: &FxHashMap<EntityId, u8> = pool_counts;
+        let (target_pool, plucker_eid) = if !candidates.is_empty() {
+            candidates
                 .iter()
-                .filter_map(|p| {
-                    let ppos = units
-                        .binary_search_by_key(&p.id, |u| u.id)
-                        .ok()
-                        .map(|i| units[i].pos)?;
-                    let dist = dist_sq_vec2(hp, ppos);
-                    let empty_penalty = if pool_counts.get(&p.id).copied().unwrap_or(0) == 0 {
-                        1u8
-                    } else {
-                        0u8
-                    };
-                    // `dist_sq_vec2` returns Q32.32 (`world_units^2 << 32`).
-                    Some((
-                        p.id,
-                        (dist > ((1600u128 * 1600) << 32), empty_penalty, dist),
-                    ))
+                .flat_map(|&(cand_eid, cand_pos)| {
+                    pools.iter().filter_map(move |p| {
+                        let ppos = units
+                            .binary_search_by_key(&p.id, |u| u.id)
+                            .ok()
+                            .map(|i| units[i].pos)?;
+                        let dist = dist_sq_vec2(cand_pos, ppos);
+                        let empty_penalty = if counts_ref.get(&p.id).copied().unwrap_or(0) == 0 {
+                            1u8
+                        } else {
+                            0u8
+                        };
+                        // `dist_sq_vec2` returns Q32.32 (`world_units^2 << 32`).
+                        Some((
+                            (p.id, Some(cand_eid)),
+                            (dist > ((1600u128 * 1600) << 32), empty_penalty, dist),
+                        ))
+                    })
                 })
                 .min_by_key(|&(_, key)| key)
-                .map(|(id, _)| id)
+                .map_or((None, *fallback_eid), |((pid, eid), _)| (Some(pid), eid))
         } else {
-            pools
+            let pid = pools
                 .iter()
-                .max_by_key(|p| pool_counts.get(&p.id).copied().unwrap_or(0))
-                .map(|p| p.id)
+                .max_by_key(|p| counts_ref.get(&p.id).copied().unwrap_or(0))
+                .map(|p| p.id);
+            (pid, *fallback_eid)
         };
         if let Some(pid) = target_pool {
             let entry = pool_counts.entry(pid).or_insert(0);
-            let count = delta.min(u32::from(dotaoss_core::POOL_MAX_LOTUSES)) as u8;
+            let count = (*delta).min(u32::from(dotaoss_core::POOL_MAX_LOTUSES)) as u8;
             *entry = entry.saturating_sub(count);
             for _ in 0..count {
                 if events.len() < MAX_EVENTS_PER_BATCH {
                     events.push(EventKind::LotusPlucked {
                         pool: pid,
-                        unit: hero_eid,
+                        unit: plucker_eid,
                         tier,
                     });
                 }
@@ -6334,6 +6526,35 @@ fn advance_lotus_pools(
     for pool in pools.iter_mut() {
         pool.lotuses = pool_counts.get(&pool.id).copied().unwrap_or(0);
     }
+}
+
+#[cfg(test)]
+fn advance_lotus_pools(
+    dotaoss_tick: u32,
+    schedule: rules::Schedule,
+    stock: &mut LotusStock,
+    pools: &mut [PoolView],
+    units: &[UnitView],
+    plucks: &[(SlotId, Option<EntityId>, Option<Vec2>, u32)],
+    events: &mut Vec<EventKind>,
+) {
+    let adapted: Vec<LotusPluck> = plucks
+        .iter()
+        .map(|&(_slot, eid, pos, delta)| LotusPluck {
+            fallback: eid,
+            candidates: eid.zip(pos).into_iter().collect(),
+            delta,
+        })
+        .collect();
+    advance_lotus_pools_with_candidates(
+        dotaoss_tick,
+        schedule,
+        stock,
+        pools,
+        units,
+        &adapted,
+        events,
+    );
 }
 
 fn observe_hero_level(
@@ -6348,10 +6569,17 @@ fn observe_hero_level(
         return;
     }
     let previous = levels.entry(slot).or_insert(level);
-    let gained = level > *previous;
-    *previous = (*previous).max(level);
-    if standing && gained && level >= 2 && events.len() < MAX_EVENTS_PER_BATCH {
-        events.push(EventKind::LevelUp { unit, level });
+    let prev = *previous;
+    if level > prev {
+        *previous = level;
+        if standing {
+            for lv in (prev + 1).max(2)..=level {
+                if events.len() >= MAX_EVENTS_PER_BATCH {
+                    break;
+                }
+                events.push(EventKind::LevelUp { unit, level: lv });
+            }
+        }
     }
 }
 

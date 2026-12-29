@@ -401,7 +401,6 @@ fn attack_order_on_ground_rune_does_not_emit_non_unit_aggro_target() {
 /// displaced `> 32` units (e.g. Force Staff / Hook / Swap) with `> 75` ticks left while
 /// cancelling the TP is falsely reported as `EventKind::Teleported { landed: true }`.
 #[test]
-#[ignore = "pv3 RED: diff_teleports ignores prev.view.ticks_left, reporting EventKind::Teleported { landed: true } when a nearby TP is cancelled early while displaced >32 units"]
 fn displaced_cancelled_nearby_teleport_does_not_report_landed_true() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_LINA);
     demo.rad_hero.pos = (0.0, 0.0);

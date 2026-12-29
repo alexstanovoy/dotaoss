@@ -80,7 +80,6 @@ fn destroyed_sentry_ward_true_sight_aura_does_not_reveal_invisible_enemy() {
 /// lands there, `WorldView::teleports` omits the channel and `EventKind::Teleported` is never
 /// emitted, diverging from `dotaoss_world`'s `body_teleport` / `teleport_seat` contract.
 #[test]
-#[ignore = "pv3 RED: build_teleports and diff_teleports ignore non-primary specialist bodies, dropping TeleportView and EventKind::Teleported for Spirit Bear"]
 fn specialist_body_town_portal_emits_teleport_view_and_teleported_event() {
     let run = |on_bear: bool| {
         let mut demo = SyntheticDemo::new(HERO_LONE_DRUID, HERO_AXE);

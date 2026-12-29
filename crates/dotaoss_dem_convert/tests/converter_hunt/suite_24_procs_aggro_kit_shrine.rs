@@ -321,7 +321,6 @@ fn rubick_stolen_and_morphling_morphed_abilities_report_learnable_false() {
 // ============================================================================
 
 #[test]
-#[ignore = "pv3 RED: convert.rs clears objective_ready and gathering on ShrineActivated without removing EffectId::XP_FOUNTAIN_AURA previously added by settle_objective"]
 fn claimed_shrine_of_wisdom_strips_xp_fountain_aura_on_activation_tick() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_LINA);
     // 7:10 game time (430s after game_start_time=90s -> server_tick = 15600 = 520s) so Shrine is ready.

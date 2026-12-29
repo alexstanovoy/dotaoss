@@ -84,7 +84,6 @@ fn mid_match_string_tables_without_active_modifiers_preserves_live_effects() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: BossRoared from CHAT_MESSAGE_ROSHAN_ROAR never updates roshan_alive_seen, leaving LairView::alive_known_by false for both teams after fogged respawn"]
 fn roshan_roar_sets_lair_alive_known_by_for_both_teams() {
     let mut demo = SyntheticDemo::new(HERO_SVEN, HERO_AXE);
     demo.rad_hero.pos = (-4000.0, -4000.0);

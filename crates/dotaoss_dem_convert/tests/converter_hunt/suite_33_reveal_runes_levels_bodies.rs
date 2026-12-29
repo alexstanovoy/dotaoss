@@ -275,7 +275,6 @@ fn ranged_attack_on_ground_rune_preserves_rune_target() {
 /// `EventKind::LevelUp` must be emitted for every gained level (`[2, 3]`), not only
 /// the final level.
 #[test]
-#[ignore = "pv3 RED: observe_hero_level emits only the final level and dedup drops intermediate combat-log HERO_LEVELUP events"]
 fn multi_level_hero_jump_emits_all_intermediate_level_up_events() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_RIKI);
     demo.rad_hero.level = 1;

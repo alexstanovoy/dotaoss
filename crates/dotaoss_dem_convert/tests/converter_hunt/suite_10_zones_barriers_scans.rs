@@ -51,7 +51,6 @@ fn run_radiant_scan_probe(
 /// Currently `step_scans::enemy_hero_within` excludes `CreepHero`, `in_roshan_pit`,
 /// and `EffectId::ILLUSION`.
 #[test]
-#[ignore = "pv3 RED: step_scans excludes enemy Spirit Bear, Roshan pit heroes, and enemy illusions"]
 fn scan_detects_enemy_spirit_bear_roshan_pit_heroes_and_illusions() {
     // Sanity control: normal enemy hero in open ground is detected.
     let (present_ctrl, found_ctrl) = run_radiant_scan_probe((0.0, 0.0), |demo| {
@@ -785,7 +784,6 @@ fn tracking_projectile_loc_preserves_inflictor_and_emits_landed_beyond_allowlist
 /// 800 units from the initial `v_start` coordinate. `diff_teleports` compares only against the
 /// stale `prev.view.destination` within 800 units, misreporting a completed landing as `landed: false`.
 #[test]
-#[ignore = "pv3 RED: diff_teleports misreports Boots of Travel landing on a moving ally as landed=false"]
 fn boots_of_travel_landing_on_moving_ally_emits_landed_true() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_LINA);
     demo.rad_hero.pos = (-4000.0, -4000.0);

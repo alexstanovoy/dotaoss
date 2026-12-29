@@ -30,7 +30,6 @@ fn find_hero(view: &WorldView, team: Team) -> &UnitView {
 /// `roshan_falls`, `roshan_fell_at`, and `roshan_alive_seen` without patching `view.lairs[0]`
 /// in-place, leaving `LairView` one tick stale on Roshan's death tick.
 #[test]
-#[ignore = "pv3 RED: Roshan BossFell updates roshan_falls/fell_at/alive_seen after WorldView::lairs is built, leaving LairView stale on the death tick"]
 fn roshan_boss_fell_updates_lair_view_on_death_tick() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
     demo.rad_hero.pos = (0.0, 0.0);
@@ -623,7 +622,6 @@ fn golden_neutral_creep_death_recap_preserves_neutral_id() {
 /// bottom pool, `step_lotus_pools` decrements the wrong pool and attributes `LotusPlucked::unit`
 /// to the primary Meepo instead of the clone.
 #[test]
-#[ignore = "pv3 RED: step_lotus_pools uses only primary hero_entity_id, decrementing the wrong Lotus Pool and misattributing LotusPlucked::unit when a Meepo clone plucks"]
 fn meepo_clone_lotus_pluck_decrements_clone_pool_and_attributes_clone() {
     let mut demo = SyntheticDemo::new(HERO_MEEPO, HERO_AXE);
     // Start at 3:10 post-horn (horn at 90s = tick 2700 -> 3:00 growth at tick 8100).
@@ -741,7 +739,6 @@ fn meepo_clone_lotus_pluck_decrements_clone_pool_and_attributes_clone() {
 /// attributing `TeleportView::building` to a closer non-teleportable `UnitKind::Filler` (Effigy)
 /// instead of the allied Tower.
 #[test]
-#[ignore = "pv3 RED: build_teleports fallback scans kind_def.structure instead of takes_scrolls, picking non-teleportable Filler over Tower"]
 fn teleport_fallback_building_skips_non_teleportable_filler_for_tower() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
     demo.rad_hero.pos = (-4000.0, -4000.0);
@@ -930,7 +927,6 @@ fn hero_death_clears_item_disassembly_window_in_fallen_kit() {
 /// solely over Oracle-entitled teams, leaving `predicted_power_rune == None` in non-Oracle
 /// matches even when `CDOTA_DataSpectator.m_hNextPowerRuneSpawner` is populated.
 #[test]
-#[ignore = "pv3 RED: project_forecasts omits CDOTA_DataSpectator fallback for WorldView::predicted_power_rune in non-Oracle matches"]
 fn spectator_power_rune_forecast_populated_without_oracle() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
     let spawner_cls = demo.register_npc_class("CDOTA_Item_RuneSpawner_Powerup");
