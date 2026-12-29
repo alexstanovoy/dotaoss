@@ -21,7 +21,7 @@ dotaoss_client_sdk = { path = "../../dotaoss_client_sdk" }
 dotaoss_core = { path = "../../dotaoss_core" }
 dotaoss_proto = { path = "../../dotaoss_proto" }
 dotaoss_world = { path = "../../dotaoss_world" }
-luagee = { version = "1.0.0", default-features = false }
+luagee = { path = "../../../../luagee/crates/luagee", default-features = false }
 libfuzzer-sys = "0.4"
 
 [[bin]]

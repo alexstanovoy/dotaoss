@@ -7,17 +7,17 @@ use dotaoss_lua::{BotSeat, Limits, LuaTeam, ScriptKind};
 use dotaoss_proto::{HeroId, SlotId, Team};
 
 /// The least fuel per tick on the first `Think` of an empty `Think`.
-const FIRST_EMPTY_THINK: u64 = 14;
+const FIRST_EMPTY_THINK: u64 = 8;
 /// A hundred additions in a loop: no global, no allocation.
-const FIRST_HUNDRED_ADDITIONS: u64 = 219;
+const FIRST_HUNDRED_ADDITIONS: u64 = 309;
 /// 100 reads of a name the game does not define, then one move order.
-const FIRST_HUNDRED_MISSES: u64 = 716;
+const FIRST_HUNDRED_MISSES: u64 = 793;
 /// 100 reads of a defined name, then one move order.
-const FIRST_HUNDRED_HITS: u64 = 716;
+const FIRST_HUNDRED_HITS: u64 = 793;
 /// The least fuel per tick for the ticks 2 to 6 of the additions script.
-const STEADY_HUNDRED_ADDITIONS: u64 = 207;
-const STEADY_EMPTY_THINK: u64 = 11;
-const STEADY_HUNDRED_READS: u64 = 668;
+const STEADY_HUNDRED_ADDITIONS: u64 = 303;
+const STEADY_EMPTY_THINK: u64 = 6;
+const STEADY_HUNDRED_READS: u64 = 758;
 
 const EMPTY: &[u8] = b"function Think() end";
 const ADDITIONS: &[u8] = b"function Think() local n = 0 for i = 1, 100 do n = n + i end end";

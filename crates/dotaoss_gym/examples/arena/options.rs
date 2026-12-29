@@ -20,8 +20,8 @@ pub(super) const HELP: &str = "dotaoss_arena --radiant-scripts DIR --dire-script
                                 Match rule preset (default default)
   --max-ticks N                 Final simulation tick including pregame (default 83700)
   --no-duplicate-heroes        Enforce unique picks across the lobby
-  --fuel-per-call N             Callback fuel (default and max 100000000)
-  --fuel-per-tick N             Per-team turn fuel (default and max 600000000)
+  --fuel-per-call N             Callback fuel (default and max 125000000)
+  --fuel-per-tick N             Per-team turn fuel (default and max 750000000)
   --init-fuel N                 Script initialization fuel (default 4000000, max 10000000)
   --parallel-teams              Run both Lua teams on dedicated workers
   --summary-json PATH           Write JSON atomically (default stdout)

@@ -149,10 +149,10 @@ fn fuel_limits_count_each_exhausted_turn_and_reject_out_of_range_values() {
         "dire",
         "--fuel-per-call",
     ];
-    let bad = Options::parse(args.into_iter().chain(["100000001"]).map(Into::into));
+    let bad = Options::parse(args.into_iter().chain(["125000001"]).map(Into::into));
     assert_eq!(
         bad.err().unwrap().to_string(),
-        "--fuel-per-call must be an integer in 1..=100000000"
+        "--fuel-per-call must be an integer in 1..=125000000"
     );
     let options = Options {
         selection: HeroSelection::Fixed,

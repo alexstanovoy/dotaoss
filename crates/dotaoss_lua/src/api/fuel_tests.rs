@@ -251,11 +251,9 @@ fn query_method(
 
 #[test]
 fn unit_list_fuel_has_a_fixed_minimum_for_two_received_units() {
-    // 103 is a property of the collector's schedule, not of GetUnitList's own work: it was 104 before e7349820 pinned the
-    // host purchase callback at install (removing that pin gave 104 again before `run` collected after the install, and
-    // moves it elsewhere since). Which unit of collector work moves, and why, is not isolated; the value is
-    // deterministic, so a change of it points at the schedule (pins, install, interpreter), not at this query.
-    assert_budget("GetUnitList", 103);
+    // 86 is a property of the collector's schedule and canonical table pricing, not of GetUnitList's own work:
+    // the value is deterministic, so a change of it points at the schedule or interpreter, not at this query.
+    assert_budget("GetUnitList", 86);
 }
 
 /// `host_work` is the fuel the callback charges above the bare call of a native.
@@ -303,9 +301,9 @@ fn constant_work_queries_charge_a_fixed_minimum_for_their_host_work() {
 
 #[test]
 fn most_recent_ping_pays_for_each_roster_seat_it_scans() {
-    // 16 and one for each of the two seats of the match, plus the 36 the interpreter charges for the table it fills; no
+    // 16 and one for each of the two seats of the match, plus the canonical table/field charges; no
     // ping is kept here.
-    assert_budget("GetMostRecentPing", 54);
+    assert_budget("GetMostRecentPing", 47);
 }
 
 #[test]
@@ -390,8 +388,8 @@ fn nonempty_projectile_scans_pay_for_every_received_record() {
 }
 #[test]
 fn populated_projectile_results_pay_their_exact_scan_row_and_allocation_budget() {
-    // Frozen luagee 0.1 allocation prices plus the documented host row charge.
-    assert_budget("IncomingPopulated", 111);
+    // Canonical luagee 1.0.1 allocation prices plus the documented host row charge.
+    assert_budget("IncomingPopulated", 102);
 }
 
 #[test]
@@ -819,9 +817,9 @@ fn missing_lookup_fixture(
 }
 #[test]
 fn undefined_api_lookup_charges_the_same_bounded_work_with_or_without_collection() {
-    // This fixed namespace fixture costs 507 fuel on the pre-observer registry interpreter.
+    // Canonical AST-segment fuel for this fixed namespace fixture in luagee 1.0.1.
     // Keep it independent of the growing API catalogue's startup/interner work.
-    const LEGACY_MINIMUM: u64 = 507;
+    const LEGACY_MINIMUM: u64 = 604;
     for measured in [false, true] {
         for budget in [LEGACY_MINIMUM, LEGACY_MINIMUM - 1] {
             let (mut lua, program, stats) = missing_lookup_fixture(measured);

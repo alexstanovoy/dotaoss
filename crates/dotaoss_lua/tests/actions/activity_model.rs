@@ -40,9 +40,15 @@ fn query_turn(
         Team::Dire
     };
     let slot = SlotId::new(observer as u8).expect("slot");
-    let mut team = crate::support::default_team(side, slot, dotaoss_proto::HeroId::SHADOW_FIEND);
+    let mut team = crate::support::seat_team(
+        side,
+        slot,
+        dotaoss_proto::HeroId::SHADOW_FIEND,
+        dotaoss_lua::SCRIPT_LIMITS,
+        crate::support::DEFAULT_KEYS,
+    );
     team.set_gc_stress(dotaoss_lua::GcStress::Full);
-    let mut modules = dotaoss_lua::ModuleBank::new(dotaoss_lua::Limits::DEFAULT);
+    let mut modules = dotaoss_lua::ModuleBank::new(dotaoss_lua::SCRIPT_LIMITS);
     modules
         .set_activity_profile("npc_dota_hero_nevermore", profile())
         .expect("profile");
@@ -94,9 +100,15 @@ fn query(
     at.x.raw
 }
 fn fog_reader(side: Team, slot: SlotId, actor: usize) -> dotaoss_lua::LuaTeam {
-    let mut team = crate::support::default_team(side, slot, dotaoss_proto::HeroId::SHADOW_FIEND);
+    let mut team = crate::support::seat_team(
+        side,
+        slot,
+        dotaoss_proto::HeroId::SHADOW_FIEND,
+        dotaoss_lua::SCRIPT_LIMITS,
+        crate::support::DEFAULT_KEYS,
+    );
     team.set_gc_stress(dotaoss_lua::GcStress::Full);
-    let mut modules = dotaoss_lua::ModuleBank::new(dotaoss_lua::Limits::DEFAULT);
+    let mut modules = dotaoss_lua::ModuleBank::new(dotaoss_lua::SCRIPT_LIMITS);
     modules
         .set_activity_profile("npc_dota_hero_nevermore", profile())
         .expect("profile");

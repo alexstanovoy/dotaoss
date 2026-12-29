@@ -32,8 +32,8 @@ pub const SCRIPT_UPVALUES: u8 = 120;
 /// A team tick can also cover that budget for each of the five seats and the team hook.
 /// Transcendental math is bit-identical across platforms for seeded runs and re-fed replays.
 pub const SCRIPT_LIMITS: Limits = Limits::DEFAULT
-    .with_fuel_per_call(100_000_000)
-    .with_fuel_per_tick(600_000_000)
+    .with_fuel_per_call(125_000_000)
+    .with_fuel_per_tick(750_000_000)
     .with_function_upvalues(SCRIPT_UPVALUES)
     .with_module_size(4 << 20)
     .with_math_mode(MathMode::Deterministic);
