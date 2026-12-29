@@ -14,15 +14,16 @@ use dotadem::message::dota::{
 };
 use dotaoss_proto::limits::MAX_PROJECTILES;
 use dotaoss_proto::{
-    EntityId, EventKind, Fixed, FlightEnd, Inflictor, ProjectileModel, ProjectileView,
-    SceneAudience, SeenBy, Team, UnitKind, UnitView, Vec2, WorldView,
+    AbilityId, DamageKind, EntityId, EventKind, Fixed, FlightEnd, Inflictor, ItemId,
+    ProjectileModel, ProjectileView, SceneAudience, SeenBy, Team, UnitKind, UnitView, Vec2,
+    WorldView,
 };
 
 type LaunchHint<'a> = dyn Fn(Handle, bool, Option<Handle>) -> Option<Inflictor> + 'a;
 type BodyPosition<'a> = dyn Fn(Handle) -> Option<((f64, f64), Team)> + 'a;
 /// Whose the ability is that a missile flies of, and from whom it flies.
 type HolderOf<'a> = dyn Fn(Handle, Handle) -> Option<Handle> + 'a;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::fields::{dir_to_angle, source2_to_projectile_vec2, step_linear_pos, step_tracking_pos};
 
@@ -45,6 +46,7 @@ struct ActiveProjectile {
     is_attack: bool,
     remaining_dist: f64,
     launch_tick: Option<u32>,
+    last_step_secs: Option<f32>,
     expire_secs: Option<f32>,
     team: Team,
     source_handle: Option<Handle>,
@@ -53,6 +55,8 @@ struct ActiveProjectile {
     inflictor: Option<Inflictor>,
     model: Option<ProjectileModel>,
     disjointable: bool,
+    secondary_cast: bool,
+    hide_fogged_latched: bool,
     /// How far ahead of its shooter it left, until it is first moved.
     head_start: f64,
     /// The server tick it came to its target at, if its blow is still to come.
@@ -120,10 +124,33 @@ impl ActiveProjectile {
             let age = f64::from(server_tick.saturating_sub(launch_tick))
                 / f64::from(dotaoss_core::rules::TICKS_PER_SECOND);
             dt_secs = dt_secs.min(age);
+            if !self.is_attack
+                && !self.linear
+                && self.target_handle.is_some()
+                && self
+                    .inflictor
+                    .is_some_and(is_secondary_hidden_fogged_target)
+            {
+                let target_seen = scene
+                    .unit(self.target_handle)
+                    .map(|(unit, _)| {
+                        unit.seen_by.unwrap_or(SeenBy {
+                            radiant: true,
+                            dire: true,
+                        })
+                    })
+                    .unwrap_or_default();
+                if !target_seen.by(self.team) {
+                    self.hide_fogged_latched = true;
+                }
+            }
             let ttl = if self.linear {
                 (self.remaining_dist / self.speed + 1.0).clamp(2.0, 30.0) as f32
             } else {
-                5.0
+                let est = self.target_pos.map_or(0.0, |(tx, ty)| {
+                    (tx - self.x).hypot(ty - self.y) / self.speed
+                });
+                (est + 15.0).clamp(30.0, 60.0) as f32
             };
             if !self
                 .expire_secs
@@ -140,17 +167,24 @@ impl ActiveProjectile {
                 });
             }
         }
+        self.last_step_secs = Some(now_secs);
         if self.expire_secs.is_some_and(|time| now_secs > time) {
             return Some(FlightEnd::Expired);
         }
         if self.linear {
             return self.advance_linear(dt_secs);
         }
-        if let Some((_, position)) = scene.unit(self.target_handle) {
+        let target_live = if let Some((_, position)) = scene.unit(self.target_handle) {
             self.target_pos = Some(position);
-        } else if self
-            .target_handle
-            .is_some_and(|handle| !(scene.is_active)(handle))
+            true
+        } else {
+            false
+        };
+        if !target_live
+            && self.is_attack
+            && self
+                .target_handle
+                .is_some_and(|handle| !(scene.is_active)(handle))
         {
             return Some(FlightEnd::Expired);
         }
@@ -162,6 +196,23 @@ impl ActiveProjectile {
             step_tracking_pos(self.x, self.y, tx, ty, self.speed, dt_secs + ahead);
         self.x = nx;
         self.y = ny;
+        if !self.is_attack && self.target_handle.is_some() {
+            if arrived {
+                return Some(if target_live {
+                    FlightEnd::Impact
+                } else {
+                    FlightEnd::Expired
+                });
+            }
+            if !target_live
+                && self
+                    .target_handle
+                    .is_some_and(|handle| !(scene.is_active)(handle))
+            {
+                return Some(FlightEnd::Expired);
+            }
+            return None;
+        }
         if !arrived {
             return None;
         }
@@ -173,6 +224,32 @@ impl ActiveProjectile {
         let since = *self.waits_since.get_or_insert(server_tick);
         let waits = blow_to_come && server_tick.saturating_sub(since) < BLOW_WAIT_TICKS;
         (!waits).then_some(FlightEnd::Impact)
+    }
+
+    #[allow(
+        clippy::float_arithmetic,
+        reason = "advancing linear projectile up to destroy time"
+    )]
+    fn destroy_linear_reason(&mut self, now_secs: f32) -> FlightEnd {
+        let mut expired = self.remaining_dist <= 1.0;
+        if !expired
+            && let Some(prev_secs) = self
+                .last_step_secs
+                .or_else(|| self.launch_tick.map(crate::fields::tick_to_secs))
+        {
+            let dt_secs = f64::from((now_secs - prev_secs).max(0.0));
+            if dt_secs > 0.0
+                && (self.advance_linear(dt_secs) == Some(FlightEnd::Expired)
+                    || self.remaining_dist <= 1.0)
+            {
+                expired = true;
+            }
+        }
+        if expired {
+            FlightEnd::Expired
+        } else {
+            FlightEnd::Impact
+        }
     }
 
     #[allow(
@@ -190,9 +267,12 @@ impl ActiveProjectile {
             dt_secs,
         );
         if moved >= self.remaining_dist {
-            let portion = self.remaining_dist / moved;
-            self.x += (nx - self.x) * portion;
-            self.y += (ny - self.y) * portion;
+            if moved > 0.0 {
+                let portion = self.remaining_dist / moved;
+                self.x += (nx - self.x) * portion;
+                self.y += (ny - self.y) * portion;
+            }
+            self.remaining_dist = 0.0;
             return Some(FlightEnd::Expired);
         }
         self.x = nx;
@@ -214,10 +294,230 @@ impl ActiveProjectile {
         }
     }
 
-    fn seen_by(&self, sight: SeenBy) -> SeenBy {
-        SeenBy {
+    /// Homing spell payloads whose flight path or heading would disclose a fogged target.
+    fn hides_fogged_target(
+        &self,
+        source_unit: Option<&UnitView>,
+        target_unit: Option<&UnitView>,
+        at_launch: bool,
+    ) -> bool {
+        if self.is_attack || self.linear || self.target_handle.is_none() {
+            return false;
+        }
+        let Some(inflictor) = self.inflictor else {
+            return false;
+        };
+        if is_always_hidden_fogged_target(inflictor) {
+            return true;
+        }
+        if is_ally_hidden_fogged_target(inflictor)
+            && target_unit.is_some_and(|unit| unit.team == self.team)
+        {
+            return true;
+        }
+        if inflictor == Inflictor::Ability(AbilityId::SPIRIT_LANCE)
+            && source_unit.is_some_and(|unit| unit.is_illusion)
+        {
+            return true;
+        }
+        if is_secondary_hidden_fogged_target(inflictor) {
+            if self.secondary_cast || self.hide_fogged_latched {
+                return true;
+            }
+            if at_launch {
+                let target_seen = target_unit
+                    .map(|unit| {
+                        unit.seen_by.unwrap_or(SeenBy {
+                            radiant: true,
+                            dire: true,
+                        })
+                    })
+                    .unwrap_or_default();
+                if !target_seen.by(self.team) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    fn seen_by(
+        &self,
+        sight: SeenBy,
+        source_unit: Option<&UnitView>,
+        target_unit: Option<&UnitView>,
+        at_launch: bool,
+    ) -> SeenBy {
+        let base = SeenBy {
             radiant: self.team == Team::Radiant || sight.radiant,
             dire: self.team == Team::Dire || sight.dire,
+        };
+        if self.hides_fogged_target(source_unit, target_unit, at_launch) {
+            let tgt = target_unit
+                .map(|unit| {
+                    unit.seen_by.unwrap_or(SeenBy {
+                        radiant: true,
+                        dire: true,
+                    })
+                })
+                .unwrap_or_default();
+            SeenBy {
+                radiant: base.radiant && tgt.radiant,
+                dire: base.dire && tgt.dire,
+            }
+        } else {
+            base
+        }
+    }
+}
+
+fn is_always_hidden_fogged_target(inflictor: Inflictor) -> bool {
+    match inflictor {
+        Inflictor::Ability(ab) => {
+            matches!(
+                ab,
+                AbilityId::DEATH_PULSE
+                    | AbilityId::SCREAM_OF_PAIN
+                    | AbilityId::ECHO_SLAM
+                    | AbilityId::MALEDICT
+                    | AbilityId::DEATH_WARD
+                    | AbilityId::GRAPPLING_CLAW
+                    | AbilityId::ENSNARE
+                    | AbilityId::CONCUSSIVE_GRENADE
+                    | AbilityId::FIRESNAP_COOKIE
+                    | AbilityId::SHURIKEN_TOSS
+                    | AbilityId::FIRE_SHIELD
+                    | AbilityId::STRONGMAN_TONIC
+                    | AbilityId::CONCUSSIVE_SHOT
+                    | AbilityId::SOUL_ASSUMPTION
+                    | AbilityId::POISON_TOUCH
+                    | AbilityId::BERSERK_POTION
+                    | AbilityId::LIQUID_COURAGE
+                    | AbilityId::SPARK_WRAITH
+            ) || dotaoss_core::NeutralAbility::of(ab).is_some()
+        }
+        Inflictor::Item(item) => item == ItemId::HARPOON || dotaoss_core::is_neutral_item(item),
+        Inflictor::MapRule(_) => false,
+    }
+}
+
+fn is_ally_hidden_fogged_target(inflictor: Inflictor) -> bool {
+    match inflictor {
+        Inflictor::Ability(
+            AbilityId::MIST_COIL | AbilityId::MARTYRDOM | AbilityId::SPLINTER_BLAST,
+        ) => true,
+        Inflictor::Item(item) => dotaoss_core::item_def(item).is_some_and(|def| {
+            matches!(
+                def.effect,
+                dotaoss_core::UseSpec::TargetEffect(spec)
+                    if spec.missile.is_some()
+                        && matches!(
+                            spec.team,
+                            dotaoss_core::ItemTargetTeam::Both
+                                | dotaoss_core::ItemTargetTeam::Ally
+                        )
+            )
+        }),
+        _ => false,
+    }
+}
+
+fn is_secondary_hidden_fogged_target(inflictor: Inflictor) -> bool {
+    matches!(
+        inflictor,
+        Inflictor::Ability(
+            AbilityId::CHAIN_FROST
+                | AbilityId::PARALYZING_CASK
+                | AbilityId::MAGIC_MISSILE
+                | AbilityId::SPLINTER_BLAST
+                | AbilityId::NOXIOUS_PLAGUE
+                | AbilityId::ARCANE_BOLT
+                | AbilityId::STIFLING_DAGGER
+                | AbilityId::IGNITE
+                | AbilityId::SPIRIT_LANCE
+        )
+    )
+}
+
+fn scope_loot_event_audiences(view: &WorldView, events: &mut [EventKind]) {
+    if view.loot.is_empty() {
+        return;
+    }
+    for event in events {
+        match event {
+            EventKind::ProjectileLaunched {
+                target: Some(target),
+                audience: Some(aud),
+                ..
+            } => {
+                if let Ok(idx) = view.loot.binary_search_by_key(target.as_ref(), |l| l.id) {
+                    aud.target = view.loot[idx].seen_by.unwrap_or_default();
+                }
+            }
+            EventKind::ProjectileEnded {
+                target: Some(target),
+                audience: Some(aud),
+                ..
+            } => {
+                if let Ok(idx) = view.loot.binary_search_by_key(target, |l| l.id) {
+                    aud.target = view.loot[idx].seen_by.unwrap_or_default();
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn collect_physical_and_missed(
+    events: &[EventKind],
+) -> (FxHashSet<(EntityId, EntityId)>, FxHashSet<EntityId>) {
+    let mut physical_pairs = FxHashSet::default();
+    let mut missed_targets = FxHashSet::default();
+    for event in events {
+        match *event {
+            EventKind::Damaged {
+                source: Some(source),
+                target,
+                inflictor: None,
+                kind: DamageKind::Physical,
+                removal: false,
+                ..
+            } => {
+                physical_pairs.insert((source, target));
+            }
+            EventKind::Missed { target, .. } => {
+                missed_targets.insert(target);
+            }
+            _ => {}
+        }
+    }
+    (physical_pairs, missed_targets)
+}
+
+fn patch_attack_launched_target(
+    view: &mut WorldView,
+    events: &mut [EventKind],
+    attacker_id: EntityId,
+    rune_id: EntityId,
+) {
+    for event in events {
+        if let EventKind::AttackLaunched { attacker, target } = event
+            && *attacker == attacker_id
+            && target.is_none()
+        {
+            *target = Some(rune_id);
+            return;
+        }
+    }
+    for skipped in &mut view.skipped_ticks {
+        for event in &mut skipped.events {
+            if let EventKind::AttackLaunched { attacker, target } = event
+                && *attacker == attacker_id
+                && target.is_none()
+            {
+                *target = Some(rune_id);
+                return;
+            }
         }
     }
 }
@@ -271,6 +571,15 @@ struct EndedProjectile {
     reason: FlightEnd,
 }
 
+#[derive(Clone, Debug)]
+struct EndedSpell {
+    missile: EntityId,
+    caster: Option<EntityId>,
+    target_idx: u32,
+    inflictor: Inflictor,
+    at: Vec2,
+}
+
 #[derive(Default)]
 pub(crate) struct ProjectileTracker {
     next_id: u32,
@@ -279,8 +588,15 @@ pub(crate) struct ProjectileTracker {
     unhandled: Vec<ActiveProjectile>,
     pending_launched: Vec<ActiveProjectile>,
     pending_ended: Vec<EndedProjectile>,
-    /// The attacks' missiles that ended since the last view, and who shot them.
-    ended_attacks: Vec<(EntityId, EntityId)>,
+    /// Expired attack missiles since the last view: `(missile, shooter, target_index)`.
+    ended_attacks: Vec<(EntityId, EntityId, Option<u32>)>,
+    /// Expired homing spell missiles awaiting same-tick damage corroboration when their target
+    /// died or was deleted on the impact tick.
+    ended_spells: Vec<EndedSpell>,
+    /// Launched attack missiles whose target was neither a unit nor ground loot (e.g. ground rune).
+    launched_unresolved_attacks: Vec<(EntityId, Option<EntityId>, u32)>,
+    /// Ended attack missiles whose target was neither a unit nor ground loot (e.g. ground rune).
+    ended_unresolved_attacks: Vec<(EntityId, u32)>,
 }
 
 impl ProjectileTracker {
@@ -342,6 +658,9 @@ impl ProjectileTracker {
         let Some(((sx, sy), team)) = source_handle.and_then(unit_pos_team) else {
             return;
         };
+        if !sx.is_finite() || !sy.is_finite() {
+            return;
+        }
         let is_attack = p.is_attack.unwrap_or(false);
         let spell = projectile_handle(p.ability).filter(|_| !is_attack);
         // A spell may fly from other than its caster: a Spark Wraith from the mark it lay in wait
@@ -356,6 +675,7 @@ impl ProjectileTracker {
             .ok()
             .flatten()
             .and_then(|v| Some((f64::from(v.x?), f64::from(v.y?))))
+            .filter(|&(x, y)| x.is_finite() && y.is_finite())
             .or_else(|| target_handle.and_then(unit_pos_team).map(|(pos, _)| pos));
         let speed = f64::from(p.move_speed.unwrap_or(900).clamp(1, 10_000));
         let inflictor = match spell {
@@ -367,6 +687,9 @@ impl ProjectileTracker {
                 source_handle.and_then(|source| recent_cast_of_source(source, false, target_handle))
             }
         };
+        let launch_tick = tracking_launch_tick(p.launch_tick, server_tick);
+        let secondary_cast = !is_attack
+            && (shooter != source_handle || self.has_sibling_cast(shooter, inflictor, launch_tick));
         let proj = ActiveProjectile {
             id: self.alloc_id(),
             x: sx,
@@ -379,7 +702,8 @@ impl ProjectileTracker {
             linear: false,
             is_attack,
             remaining_dist: 0.0,
-            launch_tick: Some(tracking_launch_tick(p.launch_tick, server_tick)),
+            launch_tick: Some(launch_tick),
+            last_step_secs: None,
             expire_secs: p.expire_time,
             team,
             source_handle: shooter,
@@ -388,6 +712,8 @@ impl ProjectileTracker {
             inflictor,
             model: None,
             disjointable: p.dodgeable.unwrap_or(false),
+            secondary_cast,
+            hide_fogged_latched: false,
             head_start: 0.0,
             waits_since: None,
         };
@@ -417,7 +743,9 @@ impl ProjectileTracker {
             .ok()
             .flatten()
             .and_then(|v| Some((f64::from(v.x?), f64::from(v.y?))))
+            .filter(|&(x, y)| x.is_finite() && y.is_finite())
             .or_else(|| unit_pos_team(source_handle).map(|(pos, _)| pos))
+            .filter(|&(x, y)| x.is_finite() && y.is_finite())
         else {
             return;
         };
@@ -427,6 +755,7 @@ impl ProjectileTracker {
             .ok()
             .flatten()
             .and_then(|v| Some((f64::from(v.x?), f64::from(v.y?))))
+            .filter(|&(x, y)| x.is_finite() && y.is_finite())
             .or_else(|| target_handle.and_then(unit_pos_team).map(|(pos, _)| pos));
         let speed = f64::from(p.move_speed.unwrap_or(900).clamp(1, 10_000));
         let is_attack = p.is_attack.unwrap_or(false);
@@ -435,6 +764,9 @@ impl ProjectileTracker {
         } else {
             recent_cast_of_source(source_handle, false, target_handle)
         };
+        let launch_tick = tracking_launch_tick(p.launch_tick, server_tick);
+        let secondary_cast =
+            !is_attack && self.has_sibling_cast(Some(source_handle), inflictor, launch_tick);
         let proj = ActiveProjectile {
             id: self.alloc_id(),
             x: sx,
@@ -447,7 +779,8 @@ impl ProjectileTracker {
             linear: false,
             is_attack,
             remaining_dist: 0.0,
-            launch_tick: Some(tracking_launch_tick(p.launch_tick, server_tick)),
+            launch_tick: Some(launch_tick),
+            last_step_secs: None,
             expire_secs: p.expire_time,
             team,
             source_handle: Some(source_handle),
@@ -456,6 +789,8 @@ impl ProjectileTracker {
             inflictor,
             model: None,
             disjointable: p.dodgeable.unwrap_or(false),
+            secondary_cast,
+            hide_fogged_latched: false,
             head_start: 0.0,
             waits_since: None,
         };
@@ -465,6 +800,27 @@ impl ProjectileTracker {
         } else {
             self.unhandled.push(proj);
         }
+    }
+
+    fn has_sibling_cast(
+        &self,
+        shooter: Option<Handle>,
+        inflictor: Option<Inflictor>,
+        launch_tick: u32,
+    ) -> bool {
+        let Some(inflictor) = inflictor else {
+            return false;
+        };
+        self.pending_launched
+            .iter()
+            .chain(self.tracking_by_handle.values())
+            .chain(self.unhandled.iter())
+            .any(|prev| {
+                !prev.is_attack
+                    && prev.source_handle == shooter
+                    && prev.inflictor == Some(inflictor)
+                    && prev.launch_tick == Some(launch_tick)
+            })
     }
 
     fn record_launched(&mut self, proj: &ActiveProjectile) {
@@ -512,6 +868,7 @@ impl ProjectileTracker {
         &mut self,
         msg: &LinearProjectile<'_>,
         server_tick: u32,
+        now_secs: f32,
         entity_handle: &dyn Fn(u32) -> Option<Handle>,
         unit_pos_team: &BodyPosition<'_>,
         recent_cast_of_source: &LaunchHint<'_>,
@@ -525,6 +882,7 @@ impl ProjectileTracker {
                 self.insert_linear(
                     c,
                     server_tick,
+                    now_secs,
                     source_handle,
                     unit_pos_team,
                     recent_cast_of_source,
@@ -532,13 +890,9 @@ impl ProjectileTracker {
             }
             LinearProjectile::Destroy(d) => {
                 if let Some(h) = d.handle
-                    && let Some(proj) = self.linear_by_handle.remove(&h)
+                    && let Some(mut proj) = self.linear_by_handle.remove(&h)
                 {
-                    let reason = if proj.remaining_dist > 1.0 {
-                        FlightEnd::Impact
-                    } else {
-                        FlightEnd::Expired
-                    };
+                    let reason = proj.destroy_linear_reason(now_secs);
                     self.record_ended(proj, reason);
                 }
             }
@@ -550,6 +904,7 @@ impl ProjectileTracker {
         &mut self,
         c: &CreateLinearProjectile<'_>,
         server_tick: u32,
+        now_secs: f32,
         source_handle: Option<Handle>,
         unit_pos_team: &BodyPosition<'_>,
         recent_cast_of_source: &LaunchHint<'_>,
@@ -563,6 +918,9 @@ impl ProjectileTracker {
         let (Some(ox), Some(oy)) = (origin.x, origin.y) else {
             return;
         };
+        if !ox.is_finite() || !oy.is_finite() {
+            return;
+        }
         let vector = |v: dotadem::message::net::Vector2D<'_>| {
             (
                 f64::from(v.x.unwrap_or_default()),
@@ -588,7 +946,7 @@ impl ProjectileTracker {
         let speed = if speed > 1.0 {
             speed
         } else {
-            f64::from(c.max_speed.unwrap_or(1000.0)).max(100.0)
+            f64::from(c.max_speed.filter(|s| s.is_finite()).unwrap_or(1000.0)).max(100.0)
         };
         let proj = ActiveProjectile {
             id: self.alloc_id(),
@@ -603,6 +961,7 @@ impl ProjectileTracker {
             is_attack: false,
             remaining_dist: distance,
             launch_tick: Some(server_tick),
+            last_step_secs: Some(now_secs),
             expire_secs: None,
             team,
             source_handle,
@@ -611,6 +970,8 @@ impl ProjectileTracker {
             inflictor,
             model: None,
             disjointable: false,
+            secondary_cast: false,
+            hide_fogged_latched: false,
             head_start: 0.0,
             waits_since: None,
         };
@@ -655,16 +1016,16 @@ impl ProjectileTracker {
             .chain(self.linear_by_handle.values())
             .chain(self.unhandled.iter())
         {
-            let source = scene
-                .unit(p.source_handle)
-                .filter(|(unit, _)| {
+            let source_unit = scene.unit(p.source_handle).map(|(unit, _)| unit);
+            let source = source_unit
+                .filter(|unit| {
                     p.model
                         .is_none_or(|model| attack_model(unit) == Some(model))
                 })
-                .map(|(unit, _)| unit.id);
-            let target = scene
-                .unit(p.target_handle)
-                .map(|(unit, _)| unit.id)
+                .map(|unit| unit.id);
+            let target_unit = scene.unit(p.target_handle).map(|(unit, _)| unit);
+            let target = target_unit
+                .map(|unit| unit.id)
                 .or_else(|| p.is_attack.then(|| scene.loot(p.target_handle)).flatten());
             let pos = source2_to_projectile_vec2(p.x, p.y);
             out.push(ProjectileView {
@@ -675,7 +1036,7 @@ impl ProjectileTracker {
                 source,
                 target,
                 inflictor: p.inflictor,
-                seen_by: Some(p.seen_by(point_seen(pos))),
+                seen_by: Some(p.seen_by(point_seen(pos), source_unit, target_unit, false)),
                 model: p.model,
                 disjointable: p.disjointable,
                 homing: p.target_handle.is_some(),
@@ -688,10 +1049,110 @@ impl ProjectileTracker {
         out
     }
 
+    fn patch_launched_rune_attacks(&mut self, view: &mut WorldView, events: &mut [EventKind]) {
+        for (missile_id, attacker_id, target_idx) in self.launched_unresolved_attacks.drain(..) {
+            let Some(rune) = view.runes.iter().find(|r| r.id.index() == target_idx) else {
+                continue;
+            };
+            let (rune_id, rune_seen) = (rune.id, rune.seen_by.unwrap_or_default());
+            for event in events.iter_mut() {
+                if let EventKind::ProjectileLaunched {
+                    missile,
+                    target,
+                    audience,
+                    ..
+                } = event
+                    && *missile == missile_id
+                    && target.is_none()
+                {
+                    *target = Some(Box::new(rune_id));
+                    if let Some(aud) = audience {
+                        aud.target = rune_seen;
+                    }
+                    break;
+                }
+            }
+            if let Some(attacker_id) = attacker_id {
+                patch_attack_launched_target(view, events, attacker_id, rune_id);
+            }
+        }
+    }
+
+    fn patch_ended_rune_attacks(&mut self, view: &WorldView, events: &mut [EventKind]) {
+        for (missile_id, target_idx) in self.ended_unresolved_attacks.drain(..) {
+            let Some(rune) = view.runes.iter().find(|r| r.id.index() == target_idx) else {
+                continue;
+            };
+            let (rune_id, rune_seen) = (rune.id, rune.seen_by.unwrap_or_default());
+            for event in events.iter_mut() {
+                if let EventKind::ProjectileEnded {
+                    missile,
+                    target,
+                    audience,
+                    ..
+                } = event
+                    && *missile == missile_id
+                    && target.is_none()
+                {
+                    *target = Some(rune_id);
+                    if let Some(aud) = audience {
+                        aud.target = rune_seen;
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
+    fn corroborate_ended_spells(&mut self, events: &mut Vec<EventKind>) {
+        for ended in self.ended_spells.drain(..) {
+            let corroborated = events.iter().any(|ev| {
+                matches!(
+                    *ev,
+                    EventKind::Damaged {
+                        source,
+                        target,
+                        inflictor: Some(inf),
+                        ..
+                    } if inf == ended.inflictor
+                        && target.index() == ended.target_idx
+                        && (ended.caster.is_none() || source == ended.caster)
+                )
+            });
+            if corroborated {
+                for ev in events.iter_mut() {
+                    if let EventKind::ProjectileEnded {
+                        missile, reason, ..
+                    } = ev
+                        && *missile == ended.missile
+                    {
+                        *reason = FlightEnd::Impact;
+                    }
+                }
+                events.push(EventKind::Landed {
+                    inflictor: ended.inflictor,
+                    caster: ended.caster,
+                    at: ended.at,
+                    missile: Some(ended.missile),
+                });
+            }
+        }
+    }
+
     /// Ends the missiles of the blows and misses `events` tell: a replay tells when an attack was
     /// launched, and of its blow, but nothing of the flight between. A miss that names nobody was
     /// that of the missile nearest to the one it missed.
     pub(crate) fn land_attacks(&mut self, view: &mut WorldView, events: &mut Vec<EventKind>) {
+        scope_loot_event_audiences(view, events);
+        self.patch_launched_rune_attacks(view, events);
+        self.patch_ended_rune_attacks(view, events);
+        self.corroborate_ended_spells(events);
+
+        // Distinguish standalone magical attacks (e.g. Pierce the Veil, Cosmic Horror) from
+        // same-tick magical bonus procs riding alongside a physical attack hit or miss.
+        let (physical_pairs, missed_targets) = collect_physical_and_missed(events);
+
+        let mut landed_magical = FxHashSet::default();
         let mut landed = Vec::new();
         for index in 0..events.len() {
             let (shooter, struck) = match events[index] {
@@ -699,8 +1160,23 @@ impl ProjectileTracker {
                     source: Some(source),
                     target,
                     inflictor: None,
+                    kind: DamageKind::Physical,
+                    removal: false,
                     ..
                 } => (Some(source), target),
+                EventKind::Damaged {
+                    source: Some(source),
+                    target,
+                    inflictor: None,
+                    kind: DamageKind::Magical,
+                    removal: false,
+                    ..
+                } if !physical_pairs.contains(&(source, target))
+                    && !missed_targets.contains(&target)
+                    && landed_magical.insert((source, target)) =>
+                {
+                    (Some(source), target)
+                }
                 EventKind::Missed { source, target } => (source, target),
                 _ => continue,
             };
@@ -710,7 +1186,7 @@ impl ProjectileTracker {
             });
             let Some(at) = at else {
                 // Whom it killed is in the view no longer, and it was told to expire with that one.
-                self.strike_with_ended(shooter, events);
+                self.strike_with_ended(shooter, struck, events);
                 continue;
             };
             let missile = view.projectiles.remove(at);
@@ -740,9 +1216,16 @@ impl ProjectileTracker {
         events.append(&mut landed);
     }
 
-    fn strike_with_ended(&self, shooter: Option<EntityId>, events: &mut [EventKind]) {
+    fn strike_with_ended(
+        &self,
+        shooter: Option<EntityId>,
+        struck: EntityId,
+        events: &mut [EventKind],
+    ) {
         let mut ended = self.ended_attacks.iter();
-        let Some(&(struck_with, _)) = ended.find(|&&(_, by)| Some(by) == shooter) else {
+        let Some(&(struck_with, _, _)) = ended.find(|&&(_, by, target_idx)| {
+            Some(by) == shooter && target_idx == Some(struck.index())
+        }) else {
             return;
         };
         for event in events {
@@ -789,10 +1272,23 @@ impl ProjectileTracker {
             None
         };
 
+        self.launched_unresolved_attacks.clear();
         for p in self.pending_launched.drain(..) {
             let from = source2_to_projectile_vec2(p.x, p.y);
             let src = resolve_unit(p.source_handle);
             let tgt = resolve_target(p.target_handle, p.is_attack);
+            if p.is_attack
+                && tgt.is_none()
+                && let Some(target_handle) = p.target_handle
+            {
+                self.launched_unresolved_attacks.push((
+                    p.id,
+                    src.map(|(eid, _)| eid),
+                    target_handle.index(),
+                ));
+            }
+            let source_unit = scene.unit(p.source_handle).map(|(unit, _)| unit);
+            let target_unit = scene.unit(p.target_handle).map(|(unit, _)| unit);
             let speed_int = p.speed.clamp(0.0, 20_000.0) as i32;
             events.push(EventKind::ProjectileLaunched {
                 missile: p.id,
@@ -804,7 +1300,7 @@ impl ProjectileTracker {
                 facing: p.facing(),
                 speed: Fixed::from_int(speed_int),
                 audience: Some(SceneAudience {
-                    event: p.seen_by(point_seen(from)),
+                    event: p.seen_by(point_seen(from), source_unit, target_unit, true),
                     source: src.map_or(SeenBy::default(), |(_, s)| s),
                     target: tgt.map_or(SeenBy::default(), |(_, s)| s),
                     point: SeenBy::default(),
@@ -814,14 +1310,40 @@ impl ProjectileTracker {
         }
 
         self.ended_attacks.clear();
+        self.ended_spells.clear();
+        self.ended_unresolved_attacks.clear();
         for EndedProjectile { proj: p, reason } in self.pending_ended.drain(..) {
             let at = source2_to_projectile_vec2(p.x, p.y);
             if p.is_attack
+                && reason == FlightEnd::Expired
                 && let Some((shooter, _)) = resolve_unit(p.source_handle)
             {
-                self.ended_attacks.push((p.id, shooter));
+                self.ended_attacks
+                    .push((p.id, shooter, p.target_handle.map(Handle::index)));
             }
             let tgt = resolve_target(p.target_handle, p.is_attack);
+            if p.is_attack
+                && tgt.is_none()
+                && let Some(target_handle) = p.target_handle
+            {
+                self.ended_unresolved_attacks
+                    .push((p.id, target_handle.index()));
+            }
+            if !p.is_attack
+                && !p.linear
+                && reason == FlightEnd::Expired
+                && let (Some(target_handle), Some(inflictor)) = (p.target_handle, p.inflictor)
+            {
+                self.ended_spells.push(EndedSpell {
+                    missile: p.id,
+                    caster: resolve_unit(p.source_handle).map(|(id, _)| id),
+                    target_idx: target_handle.index(),
+                    inflictor,
+                    at,
+                });
+            }
+            let source_unit = scene.unit(p.source_handle).map(|(unit, _)| unit);
+            let target_unit = scene.unit(p.target_handle).map(|(unit, _)| unit);
             events.push(EventKind::ProjectileEnded {
                 missile: p.id,
                 team: p.team,
@@ -829,24 +1351,18 @@ impl ProjectileTracker {
                 target: tgt.map(|(eid, _)| eid),
                 reason,
                 audience: Some(SceneAudience {
-                    event: p.seen_by(point_seen(at)),
+                    event: p.seen_by(point_seen(at), source_unit, target_unit, false),
                     source: SeenBy::default(),
                     target: tgt.map_or(SeenBy::default(), |(_, s)| s),
                     point: SeenBy::default(),
                     level: SeenBy::default(),
                 }),
             });
-            let burst_on_the_ground = p.target_handle.is_none()
-                && p.target_pos == Some((p.x, p.y))
-                && matches!(p.inflictor, Some(Inflictor::Item(item))
-                if dotaoss_core::item_def(item).is_some_and(|def| {
-                    matches!(
-                        def.effect,
-                        dotaoss_core::UseSpec::Grenade(_)
-                            | dotaoss_core::UseSpec::Bloodslinger(_)
-                    )
-                }));
-            // The live server tells the landing of every spell that flew at a unit, and of no attack.
+            let burst_on_the_ground = !p.linear
+                && !p.is_attack
+                && p.target_handle.is_none()
+                && p.target_pos == Some((p.x, p.y));
+            // The live server tells the landing of every spell that flew at a unit or point, and of no attack.
             let reached_its_unit = p.target_handle.is_some() && !p.is_attack;
             if reason == FlightEnd::Impact
                 && (burst_on_the_ground || reached_its_unit)
@@ -954,6 +1470,7 @@ mod tests {
                 is_attack: true,
                 remaining_dist: 0.0,
                 launch_tick: Some(300),
+                last_step_secs: None,
                 expire_secs: Some(100.0),
                 team: Team::Radiant,
                 source_handle: Some(Handle::new(77, 1)),
@@ -962,6 +1479,8 @@ mod tests {
                 inflictor: None,
                 model: None,
                 disjointable: true,
+                secondary_cast: false,
+                hide_fogged_latched: false,
                 head_start: 0.0,
                 waits_since: None,
             },
@@ -1003,6 +1522,7 @@ mod tests {
                 is_attack: false,
                 remaining_dist: 1000.0,
                 launch_tick: Some(300),
+                last_step_secs: None,
                 expire_secs: Some(100.0),
                 team: Team::Dire,
                 source_handle: None,
@@ -1011,6 +1531,8 @@ mod tests {
                 inflictor: None,
                 model: None,
                 disjointable: false,
+                secondary_cast: false,
+                hide_fogged_latched: false,
                 head_start: 0.0,
                 waits_since: None,
             },
@@ -1073,6 +1595,7 @@ mod tests {
                 is_attack: false,
                 remaining_dist: 0.0,
                 launch_tick: Some(300),
+                last_step_secs: None,
                 expire_secs: Some(100.0),
                 team: Team::Dire,
                 source_handle: Some(Handle::new(10, 1)),
@@ -1081,6 +1604,8 @@ mod tests {
                 inflictor: None,
                 model: None,
                 disjointable: true,
+                secondary_cast: false,
+                hide_fogged_latched: false,
                 head_start: 0.0,
                 waits_since: None,
             },
@@ -1100,6 +1625,7 @@ mod tests {
                 is_attack: false,
                 remaining_dist: 3000.0,
                 launch_tick: Some(300),
+                last_step_secs: None,
                 expire_secs: Some(100.0),
                 team: Team::Dire,
                 source_handle: Some(Handle::new(10, 1)),
@@ -1108,6 +1634,8 @@ mod tests {
                 inflictor: None,
                 model: None,
                 disjointable: false,
+                secondary_cast: false,
+                hide_fogged_latched: false,
                 head_start: 0.0,
                 waits_since: None,
             },
@@ -1117,6 +1645,7 @@ mod tests {
         tracker.on_linear(
             &LinearProjectile::Destroy(destroy_lin),
             300,
+            10.0,
             &|_| None,
             &|_| None,
             &|_, _, _| None,
@@ -1261,6 +1790,7 @@ mod tests {
             is_attack: true,
             remaining_dist: 0.0,
             launch_tick: Some(100),
+            last_step_secs: None,
             expire_secs: None,
             team: Team::Radiant,
             source_handle: Some(Handle::new(10, 1)),
@@ -1269,6 +1799,8 @@ mod tests {
             inflictor: None,
             model: None,
             disjointable: true,
+            secondary_cast: false,
+            hide_fogged_latched: false,
             head_start: 0.0,
             waits_since: None,
         }
@@ -1465,6 +1997,7 @@ mod tests {
             is_attack: false,
             remaining_dist: 1200.0,
             launch_tick: None,
+            last_step_secs: None,
             expire_secs: Some(expire_secs),
             team: Team::Radiant,
             source_handle: None,
@@ -1473,6 +2006,8 @@ mod tests {
             inflictor: None,
             model: None,
             disjointable: false,
+            secondary_cast: false,
+            hide_fogged_latched: false,
             head_start: 0.0,
             waits_since: None,
         };
@@ -1490,6 +2025,7 @@ mod tests {
             is_attack: false,
             remaining_dist: 0.0,
             launch_tick: None,
+            last_step_secs: None,
             expire_secs: Some(expire_secs),
             team: Team::Dire,
             source_handle: None,
@@ -1498,6 +2034,8 @@ mod tests {
             inflictor: None,
             model: None,
             disjointable: true,
+            secondary_cast: false,
+            hide_fogged_latched: false,
             head_start: 0.0,
             waits_since: None,
         };
@@ -1567,5 +2105,197 @@ mod tests {
                 EntityId::new(PROJECTILE_IDX_BASE + 13, 1),
             ]
         );
+    }
+
+    #[test]
+    fn hides_fogged_target_table_covers_static_secondary_illusion_and_ally_casts() {
+        let mut rad_caster = unit(SHOOTER, UnitKind::Hero, Team::Radiant);
+        rad_caster.seen_by = Some(SeenBy {
+            radiant: true,
+            dire: true,
+        });
+        let mut rad_illusion = rad_caster.clone();
+        rad_illusion.id = EntityId::new(12, 1);
+        rad_illusion.is_illusion = true;
+        let mut fogged_enemy = unit(TARGET, UnitKind::Hero, Team::Dire);
+        fogged_enemy.seen_by = Some(SeenBy {
+            radiant: false,
+            dire: true,
+        });
+        let mut fogged_ally = unit(EntityId::new(13, 1), UnitKind::Hero, Team::Radiant);
+        fogged_ally.seen_by = Some(SeenBy {
+            radiant: true,
+            dire: false,
+        });
+
+        let make_spell = |inflictor: Inflictor,
+                          source_idx: u32,
+                          target_idx: u32,
+                          secondary_cast: bool| ActiveProjectile {
+            is_attack: false,
+            inflictor: Some(inflictor),
+            source_handle: Some(Handle::new(source_idx, 1)),
+            target_handle: Some(Handle::new(target_idx, 1)),
+            target_pos: Some((600.0, 0.0)),
+            secondary_cast,
+            ..shot(1, 0.0)
+        };
+
+        let cat = crate::catalogue::catalogue();
+        let mud_boulder = cat
+            .ability_by_key("mud_golem_hurl_boulder")
+            .expect("mud_golem_hurl_boulder in catalogue");
+        let crippling_crossbow = cat
+            .item_by_key("item_crippling_crossbow")
+            .expect("item_crippling_crossbow in catalogue");
+        let ethereal_blade = cat
+            .item_by_key("item_ethereal_blade")
+            .expect("item_ethereal_blade in catalogue");
+
+        // 1. Every statically hidden homing spell / item must withhold its view & launch from the
+        //    caster's team when targeting a fogged enemy.
+        let static_hidden = [
+            Inflictor::Ability(AbilityId::DEATH_PULSE),
+            Inflictor::Ability(AbilityId::SCREAM_OF_PAIN),
+            Inflictor::Ability(AbilityId::ECHO_SLAM),
+            Inflictor::Ability(AbilityId::MALEDICT),
+            Inflictor::Ability(AbilityId::DEATH_WARD),
+            Inflictor::Ability(AbilityId::GRAPPLING_CLAW),
+            Inflictor::Ability(AbilityId::ENSNARE),
+            Inflictor::Ability(AbilityId::CONCUSSIVE_GRENADE),
+            Inflictor::Ability(AbilityId::FIRESNAP_COOKIE),
+            Inflictor::Ability(AbilityId::SHURIKEN_TOSS),
+            Inflictor::Ability(AbilityId::FIRE_SHIELD),
+            Inflictor::Ability(AbilityId::STRONGMAN_TONIC),
+            Inflictor::Ability(AbilityId::CONCUSSIVE_SHOT),
+            Inflictor::Ability(AbilityId::SOUL_ASSUMPTION),
+            Inflictor::Ability(AbilityId::POISON_TOUCH),
+            Inflictor::Ability(AbilityId::BERSERK_POTION),
+            Inflictor::Ability(AbilityId::LIQUID_COURAGE),
+            Inflictor::Ability(AbilityId::SPARK_WRAITH),
+            Inflictor::Ability(mud_boulder),
+            Inflictor::Item(ItemId::HARPOON),
+            Inflictor::Item(crippling_crossbow),
+        ];
+        for inf in static_hidden {
+            let p = make_spell(inf, 10, 11, false);
+            let seen = p.seen_by(
+                SeenBy {
+                    radiant: true,
+                    dire: true,
+                },
+                Some(&rad_caster),
+                Some(&fogged_enemy),
+                false,
+            );
+            assert!(
+                !seen.radiant,
+                "static hidden projectile {inf:?} toward fogged enemy must be withheld from Radiant"
+            );
+        }
+
+        // 2. Bounced / secondary / extra missiles must be withheld from Radiant when targeting a
+        //    fogged enemy (both via `secondary_cast = true` and when target is fogged at launch).
+        let secondary_hidden = [
+            AbilityId::CHAIN_FROST,
+            AbilityId::PARALYZING_CASK,
+            AbilityId::MAGIC_MISSILE,
+            AbilityId::SPLINTER_BLAST,
+            AbilityId::NOXIOUS_PLAGUE,
+            AbilityId::ARCANE_BOLT,
+            AbilityId::STIFLING_DAGGER,
+            AbilityId::IGNITE,
+            AbilityId::SPIRIT_LANCE,
+        ];
+        for ab in secondary_hidden {
+            let bounced = make_spell(Inflictor::Ability(ab), 10, 11, true);
+            assert!(
+                !bounced
+                    .seen_by(
+                        SeenBy {
+                            radiant: true,
+                            dire: true,
+                        },
+                        Some(&rad_caster),
+                        Some(&fogged_enemy),
+                        false,
+                    )
+                    .radiant,
+                "secondary/bounced {ab:?} toward fogged enemy must be withheld from Radiant"
+            );
+            let fogged_at_launch = make_spell(Inflictor::Ability(ab), 10, 11, false);
+            assert!(
+                !fogged_at_launch
+                    .seen_by(
+                        SeenBy {
+                            radiant: true,
+                            dire: true,
+                        },
+                        Some(&rad_caster),
+                        Some(&fogged_enemy),
+                        true,
+                    )
+                    .radiant,
+                "{ab:?} targeting a fogged enemy at launch must be withheld from Radiant"
+            );
+        }
+
+        // 3. Illusion-thrown Spirit Lance hides fogged targets even mid-flight; real PL primary
+        //    Spirit Lance on a target that later enters fog stays visible to Radiant.
+        let ill_lance = make_spell(Inflictor::Ability(AbilityId::SPIRIT_LANCE), 12, 11, false);
+        assert!(
+            !ill_lance
+                .seen_by(
+                    SeenBy {
+                        radiant: true,
+                        dire: true,
+                    },
+                    Some(&rad_illusion),
+                    Some(&fogged_enemy),
+                    false,
+                )
+                .radiant,
+            "illusion-thrown Spirit Lance toward fogged enemy must be withheld from Radiant"
+        );
+        let primary_lance = make_spell(Inflictor::Ability(AbilityId::SPIRIT_LANCE), 10, 11, false);
+        assert!(
+            primary_lance
+                .seen_by(
+                    SeenBy {
+                        radiant: true,
+                        dire: true,
+                    },
+                    Some(&rad_caster),
+                    Some(&fogged_enemy),
+                    false,
+                )
+                .radiant,
+            "primary hero Spirit Lance stays visible to Radiant if enemy walks into fog mid-flight"
+        );
+
+        // 4. Allied-target casts of Mist Coil, Martyrdom, Splinter Blast, and Ethereal Blade must
+        //    be withheld from enemies when the targeted ally is in enemy fog.
+        let ally_hidden = [
+            Inflictor::Ability(AbilityId::MIST_COIL),
+            Inflictor::Ability(AbilityId::MARTYRDOM),
+            Inflictor::Ability(AbilityId::SPLINTER_BLAST),
+            Inflictor::Item(ethereal_blade),
+        ];
+        for inf in ally_hidden {
+            let p = make_spell(inf, 10, 13, false);
+            let seen = p.seen_by(
+                SeenBy {
+                    radiant: true,
+                    dire: true,
+                },
+                Some(&rad_caster),
+                Some(&fogged_ally),
+                false,
+            );
+            assert!(
+                seen.radiant && !seen.dire,
+                "allied-target {inf:?} onto a Radiant ally in Dire fog must be visible to Radiant and hidden from Dire"
+            );
+        }
     }
 }

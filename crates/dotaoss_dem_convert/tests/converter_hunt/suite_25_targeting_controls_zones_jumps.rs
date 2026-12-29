@@ -519,7 +519,6 @@ fn clone_casting_linear_projectile_preserves_inflictor_from_cast_phase() {
 // ============================================================================
 
 #[test]
-#[ignore = "pv3 RED: ProjectileTracker::insert_linear checks finiteness on velocity/acceleration/distance but omits origin.x/origin.y, admitting a phantom projectile at (0, 0) for NaN origins"]
 fn non_finite_linear_projectile_origin_is_rejected_without_phantom_missile() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
     let bad_lin =

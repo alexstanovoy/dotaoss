@@ -292,7 +292,6 @@ fn expired_item_channel_timestamp_does_not_stick_active_item_and_channel_phase()
 /// `BLOW_GAP` (`400u`), `land_attacks` prematurely destroys missile #2 and fabricates a second
 /// `ProjectileEnded { reason: Impact }`.
 #[test]
-#[ignore = "pv3 RED: land_attacks consumes mid-flight attack missile on non-Physical inflictor=None damage"]
 fn land_attacks_ignores_non_physical_damage_so_second_missile_survives() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_SVEN);
     demo.rad_hero.pos = (0.0, 0.0);
@@ -436,6 +435,101 @@ fn land_attacks_ignores_non_physical_damage_so_second_missile_survives() {
     );
 }
 
+#[test]
+fn land_attacks_settles_standalone_magical_attack_on_hit_tick() {
+    let mut demo = SyntheticDemo::new(HERO_MUERTA, HERO_SVEN);
+    demo.rad_hero.pos = (0.0, 0.0);
+    demo.dire_hero.pos = (450.0, 0.0);
+    let veil_mod = demo.add_modifier_name("modifier_muerta_pierce_the_veil_buff");
+    let mut m = ModSpec::new(Handle::new(10, 1).raw(), 0, veil_mod);
+    m.caster_handle = Some(Handle::new(10, 1).raw());
+    m.duration = 6.0;
+    demo.modifiers.push(m);
+    demo.combat_log_names = vec!["npc_dota_hero_muerta", "npc_dota_hero_sven"];
+
+    let rad_h = Handle::new(10, 1).raw();
+    let dire_h = Handle::new(11, 1).raw();
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3002,
+        ops: vec![],
+        msgs: vec![(
+            DOTA_UM_TE_PROJECTILE,
+            encode_tracking_projectile(rad_h, dire_h, 1000, true, None, 503, 3002),
+        )],
+    });
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3008,
+        ops: vec![],
+        msgs: vec![],
+    });
+    // At tick 3012 (missile ~333u of 450u, within BLOW_GAP = 400u), Muerta's Pierce the Veil
+    // magical attack lands with inflictor = None and no accompanying Physical hit.
+    let magic_hit = encode_combat_log_damage_ex(
+        0,
+        1,
+        None,
+        140,
+        2, // DOTA_DAMAGE_TYPE_MAGICAL
+        true,
+        true,
+        false,
+        TEAM_RADIANT as u32,
+        TEAM_DIRE as u32,
+        100.4,
+    );
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3012,
+        ops: vec![],
+        msgs: vec![(
+            DOTA_UM_COMBAT_LOG_BULK_DATA,
+            encode_combat_log_bulk(&[magic_hit]),
+        )],
+    });
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3020,
+        ops: vec![],
+        msgs: vec![],
+    });
+
+    let out = convert_and_validate(demo.build());
+    let (hit_tick, hit_events) = out
+        .events
+        .iter()
+        .find(|(_, evs)| {
+            evs.iter().any(|ev| {
+                matches!(
+                    ev,
+                    EventKind::Damaged {
+                        kind: DamageKind::Magical,
+                        inflictor: None,
+                        amount: 140,
+                        ..
+                    }
+                )
+            })
+        })
+        .expect("sanity: magical attack Damaged event must be emitted");
+    assert!(
+        hit_events.iter().any(|ev| matches!(
+            ev,
+            EventKind::ProjectileEnded {
+                reason: FlightEnd::Impact,
+                ..
+            }
+        )),
+        "standalone magical attack must land its missile on the hit tick (tick={hit_tick})"
+    );
+    let hit_snap = out
+        .snapshots
+        .iter()
+        .find(|v| v.tick.index() == *hit_tick)
+        .expect("snapshot at hit tick");
+    assert!(
+        hit_snap.projectiles.is_empty(),
+        "landed magical attack missile must be removed from view.projectiles on the hit tick"
+    );
+}
+
 /// `dotaoss_world/src/game/systems/tracking.rs` emits `EventKind::Landed` via
 /// `emit_point_projectile_landed` when point-targeted tracking spells (`AbilityId::SILENCE`,
 /// `AbilityId::FLAMEBREAK`) reach their ground destination. `ProjectileTracker::drain_events`
@@ -443,7 +537,6 @@ fn land_attacks_ignores_non_physical_damage_so_second_missile_survives() {
 /// so a Death Prophet `SILENCE` `TE_Projectile` with an explicit ability handle and resolved
 /// `inflictor` emits `ProjectileEnded { reason: Impact }` without emitting `EventKind::Landed`.
 #[test]
-#[ignore = "pv3 RED: ProjectileTracker::drain_events omits EventKind::Landed for point-targeted tracking spells"]
 fn point_targeted_tracking_spell_emits_landed_on_ground_impact() {
     let mut demo = SyntheticDemo::new(HERO_DEATH_PROPHET, HERO_SVEN);
     demo.rad_hero.pos = (0.0, 0.0);

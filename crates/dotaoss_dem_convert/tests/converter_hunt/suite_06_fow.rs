@@ -176,7 +176,6 @@ fn opposing_ability_bar_redacts_non_native_own_side_swap() {
 // A Necrophos Death Pulse homing onto a fogged Dire hero leaks its flight and heading to Radiant
 // even though the target is hidden in fog.
 #[test]
-#[ignore = "pv3 RED: hides_fogged_target tracking projectiles leak fogged targets to caster team"]
 fn hides_fogged_target_tracking_projectile_withheld_from_caster_team() {
     let mut demo = SyntheticDemo::new(HERO_NECROPHOS, HERO_LINA);
     demo.rad_hero.pos = (0.0, 0.0);
@@ -206,11 +205,55 @@ fn hides_fogged_target_tracking_projectile_withheld_from_caster_team() {
     );
 }
 
+#[test]
+fn static_unblockable_homing_spells_withhold_view_and_launch_for_fogged_target() {
+    for (ab_key, expected_ab) in [
+        ("visage_soul_assumption", AbilityId::SOUL_ASSUMPTION),
+        ("dazzle_poison_touch", AbilityId::POISON_TOUCH),
+        ("alchemist_berserk_potion", AbilityId::BERSERK_POTION),
+        ("brewmaster_liquid_courage", AbilityId::LIQUID_COURAGE),
+        ("arc_warden_spark_wraith", AbilityId::SPARK_WRAITH),
+    ] {
+        let mut demo = SyntheticDemo::new(HERO_NECROPHOS, HERO_LINA);
+        demo.rad_hero.pos = (0.0, 0.0);
+        demo.dire_hero.pos = (450.0, 0.0);
+        demo.rad_hidden_indices.push(demo.dire_hero.idx);
+        let ab_h = demo.give_rad_ability(50, ab_key, 1);
+
+        let rad_h = Handle::new(demo.rad_hero.idx, 1).raw();
+        let dire_h = Handle::new(demo.dire_hero.idx, 1).raw();
+        let proj_msg = encode_tracking_projectile(rad_h, dire_h, 600, false, Some(ab_h), 78, 3001);
+        demo.extra_ticks.push(ExtraTick {
+            server_tick: 3002,
+            ops: vec![],
+            msgs: vec![(DOTA_UM_TE_PROJECTILE, proj_msg)],
+        });
+
+        let decoded = convert_and_validate(demo.build());
+        let expected = Some(dotaoss_proto::Inflictor::Ability(expected_ab));
+        let leaked_view = decoded
+            .rad_views
+            .iter()
+            .any(|v| v.projectiles.iter().any(|p| p.inflictor == expected));
+        let leaked_launch = decoded.rad_events.iter().any(|(_, evs)| {
+            evs.iter().any(|ev| {
+                matches!(
+                    ev,
+                    EventKind::ProjectileLaunched { inflictor, .. } if *inflictor == expected
+                )
+            })
+        });
+        assert!(
+            !leaked_view && !leaked_launch,
+            "{ab_key} homing onto a fogged enemy must withhold both ProjectileView and ProjectileLaunched from Radiant"
+        );
+    }
+}
+
 // DC-065: `ProjectileTracker::drain_events` (`resolve_target`) hardcodes
 // `SeenBy { radiant: true, dire: true }` for attacked ground loot instead of using the loot's
 // `seen_by`, leaking a remapped handle for a fogged ground item on `ProjectileLaunched`.
 #[test]
-#[ignore = "pv3 RED: resolve_target hardcodes all-vision audience for attacked fogged ground loot"]
 fn attack_projectile_on_fogged_loot_does_not_leak_target_audience() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_SNIPER);
     demo.rad_hero.pos = (0.0, 0.0);

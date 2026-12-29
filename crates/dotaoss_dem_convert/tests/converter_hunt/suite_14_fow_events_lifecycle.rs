@@ -23,7 +23,6 @@ use dotaoss_proto::{
 /// a tracking spell whose target died mid-flight to emit `FlightEnd::Impact` and `EventKind::Landed`
 /// at the corpse instead of `FlightEnd::Expired` without `Landed`.
 #[test]
-#[ignore = "pv3 RED: tracking spell on mid-flight dead hero emits Impact and Landed instead of Expired"]
 fn tracking_spell_expires_without_landed_when_target_hero_dies_mid_flight() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
     demo.rad_hero.pos = (0.0, 0.0);

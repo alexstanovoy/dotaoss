@@ -2728,9 +2728,11 @@ impl Converter {
                         &self.slot_serial,
                         &self.slot_generation,
                     );
+                    let now_secs = crate::fields::tick_to_secs(self.effective_tick(ents));
                     self.projectiles.on_linear(
                         lp,
                         ents.server_tick(),
+                        now_secs,
                         &|idx| {
                             ents.get(idx)
                                 .filter(|entity| entity.is_active())
@@ -2744,6 +2746,22 @@ impl Converter {
             _ => {}
         }
         Ok(())
+    }
+
+    fn effective_tick(&self, entities: &Entities) -> u32 {
+        let server_tick = entities.server_tick();
+        let Some(gr_ent) = self.gamerules.handle.and_then(|h| entities.by_handle(h)) else {
+            return server_tick;
+        };
+        let paused = read_bool(gr_ent, self.gamerules.game_paused.as_ref()).unwrap_or(false);
+        let total_paused =
+            read_i32(gr_ent, self.gamerules.total_paused_ticks.as_ref()).unwrap_or(0);
+        let pause_start = read_i32(gr_ent, self.gamerules.pause_start_tick.as_ref()).unwrap_or(0);
+        if paused && pause_start > 0 {
+            pause_start.saturating_sub(total_paused).max(0) as u32
+        } else {
+            (server_tick as i32).saturating_sub(total_paused).max(0) as u32
+        }
     }
 
     fn decode_order(

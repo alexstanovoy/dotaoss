@@ -553,7 +553,6 @@ fn lotus_orb_echo_shell_reflection_emits_item_proc() {
 /// `!(scene.is_active)(target_handle)` and returns `FlightEnd::Expired` before checking arrival
 /// or corroborating combat-log spell damage, dropping `FlightEnd::Impact` and `EventKind::Landed`.
 #[test]
-#[ignore = "pv3 RED: ActiveProjectile::advance short-circuits to FlightEnd::Expired when a homing spell projectile's target is deleted on the impact tick, dropping Impact and EventKind::Landed"]
 fn homing_spell_projectile_killing_deleted_target_emits_impact_and_landed() {
     let run = |delete_on_impact: bool| -> (Option<FlightEnd>, bool) {
         let mut demo = SyntheticDemo::new(HERO_VENGEFUL, HERO_LINA);

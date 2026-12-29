@@ -159,7 +159,6 @@ fn non_subtle_modifier_with_fade_time_does_not_trigger_dust_invis_slow() {
 /// max-range expiry, `proj.remaining_dist` still holds the unstepped last-interval distance
 /// (`speed * dt_secs > 1.0`), causing `projectiles.rs` to misclassify expiry as `FlightEnd::Impact`.
 #[test]
-#[ignore = "pv3 RED: DestroyLinearProjectile before step_and_project misclassifies max-range expiry as FlightEnd::Impact"]
 fn linear_projectile_destroyed_at_max_range_emits_expired_not_impact() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
     demo.rad_hero.pos = (0.0, 0.0);
@@ -230,12 +229,104 @@ fn linear_projectile_destroyed_at_max_range_emits_expired_not_impact() {
     );
 }
 
+#[test]
+fn linear_projectile_destroyed_on_unpause_does_not_advance_by_paused_ticks() {
+    let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
+    demo.rad_hero.pos = (0.0, 0.0);
+    demo.dire_hero.pos = (200.0, 0.0);
+
+    // Launch a 3000u wave (1000 u/s -> 3.0s max range) at tick 3002.
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3002,
+        ops: vec![],
+        msgs: vec![(
+            DOTA_UM_CREATE_LINEAR_PROJECTILE,
+            encode_create_linear_projectile(10, 43, (0.0, 0.0), (1000.0, 0.0), 1000.0, 3000.0),
+        )],
+    });
+    // Advance 4 ticks (133u traveled, 2867u remaining).
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3006,
+        ops: vec![],
+        msgs: vec![],
+    });
+    // Pause at tick 3008 for 90 server ticks (3.0s).
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3008,
+        ops: vec![DeltaEnt::Update(
+            1,
+            vec![(&[0, 1], Val::Bool(true)), (&[0, 3], Val::I32(3008))],
+        )],
+        msgs: vec![],
+    });
+    // Unpause at tick 3098 (`total_paused_ticks = 90`, so effective tick advances only 2 ticks
+    // from 3006 -> 3008) while the wave impacts a target and is destroyed early.
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3098,
+        ops: vec![DeltaEnt::Update(
+            1,
+            vec![(&[0, 1], Val::Bool(false)), (&[0, 2], Val::I32(90))],
+        )],
+        msgs: vec![(
+            DOTA_UM_DESTROY_LINEAR_PROJECTILE,
+            encode_destroy_linear_projectile(43),
+        )],
+    });
+
+    let replay = convert_and_validate(demo.build());
+    let launched_id = replay
+        .events
+        .iter()
+        .flat_map(|(_, evs)| evs)
+        .find_map(|ev| match *ev {
+            EventKind::ProjectileLaunched { missile, .. } => Some(missile),
+            _ => None,
+        })
+        .expect("linear projectile must emit ProjectileLaunched");
+
+    let (end_reason, end_at) = replay
+        .events
+        .iter()
+        .flat_map(|(_, evs)| evs)
+        .find_map(|ev| match *ev {
+            EventKind::ProjectileEnded {
+                missile,
+                reason,
+                at,
+                ..
+            } if missile == launched_id => Some((reason, at)),
+            _ => None,
+        })
+        .expect("linear projectile must emit ProjectileEnded");
+    assert_eq!(
+        end_reason,
+        FlightEnd::Impact,
+        "wave destroyed on unpause after only 2 gameplay ticks must emit Impact, not Expired"
+    );
+    // Source2 (200, 0) maps near map center + 200; advancing by 90 paused ticks would move +3000u.
+    let origin = replay
+        .events
+        .iter()
+        .flat_map(|(_, evs)| evs)
+        .find_map(|ev| match *ev {
+            EventKind::ProjectileLaunched { missile, from, .. } if missile == launched_id => {
+                Some(from)
+            }
+            _ => None,
+        })
+        .expect("launch origin");
+    let moved_x = end_at.x.to_int() - origin.x.to_int();
+    assert!(
+        (100..=400).contains(&moved_x),
+        "wave destroyed on unpause must stay near impact (~200u from origin), moved_x={moved_x}"
+    );
+}
+
 /// Source 2 `TE_Projectile` messages omit `expire_time` (or leave it unset), hitting the
 /// hardcoded 5.0-second fallback TTL in `ActiveProjectile::advance`. A slow or long-range
 /// tracking spell still chasing a living target past 5.0 seconds prematurely expires and vanishes
 /// from `WorldView::projectiles`.
 #[test]
-#[ignore = "pv3 RED: tracking projectile without expire_time prematurely expires at hardcoded 5.0s TTL"]
 fn long_flight_tracking_spell_survives_past_five_seconds_toward_live_target() {
     let mut demo = SyntheticDemo::new(HERO_SKYWRATH_MAGE, HERO_ANTIMAGE);
     demo.rad_hero.pos = (-2000.0, 0.0);
@@ -312,7 +403,6 @@ fn long_flight_tracking_spell_survives_past_five_seconds_toward_live_target() {
 /// in-flight missile then invokes `strike_with_ended` and overwrites `FlightEnd::Disjointed`
 /// into `FlightEnd::Impact`.
 #[test]
-#[ignore = "pv3 RED: strike_with_ended overwrites FlightEnd::Disjointed into FlightEnd::Impact on same-tick attack damage"]
 fn same_tick_attack_damage_does_not_overwrite_disjointed_missile_to_impact() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
     demo.rad_hero.pos = (0.0, 0.0);

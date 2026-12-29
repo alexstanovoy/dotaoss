@@ -198,10 +198,11 @@ fn wildwing_tornado_tempest_debuff_sets_dot_status() {
 }
 
 /// DC-341: A ranged deny attack launched at a ground Rune (`CDOTA_Item_Rune`) must
-/// keep `target = Some(rune_id)` on `ProjectileView`, `EventKind::ProjectileLaunched`,
-/// and `EventKind::AttackLaunched`.
+/// keep `target = Some(rune_id)` on `EventKind::ProjectileLaunched` and
+/// `EventKind::AttackLaunched`, while keeping `ProjectileView::target = None`
+/// (`homing = true`) in parity with `dotaoss_sim::World::project_projectile`
+/// (`carried` is unit-only) and `dotaoss_client_sdk::session::validate::projectiles`.
 #[test]
-#[ignore = "pv3 RED: source_events and projectiles omit runes when resolving tracking attack targets"]
 fn ranged_attack_on_ground_rune_preserves_rune_target() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_RIKI);
     demo.rad_hero.pos = (0.0, 0.0);
@@ -257,10 +258,9 @@ fn ranged_attack_on_ground_rune_preserves_rune_target() {
         })
         .expect("sanity: AttackLaunched emitted for Lina's attack");
 
-    assert_eq!(
-        proj.target,
-        Some(rune.id),
-        "ProjectileView::target must preserve ground rune EntityId"
+    assert!(
+        proj.homing && proj.target.is_none(),
+        "ProjectileView keeps target=None with homing=true for ground rune targets, matching dotaoss_sim::World::project_projectile and client_sdk validation"
     );
     assert_eq!(
         launched,
