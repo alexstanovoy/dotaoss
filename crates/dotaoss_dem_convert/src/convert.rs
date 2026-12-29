@@ -3938,12 +3938,21 @@ impl Converter {
                 })
         };
         let slot_from_player_id = |pid: i32| pid_to_slot.get(&pid).copied();
+        let vanished_runes: Vec<(RuneKind, Vec2)> = self
+            .last_written_view
+            .as_ref()
+            .into_iter()
+            .flat_map(|prev| prev.runes.iter())
+            .filter(|r| !self.prev_rune_ids.contains(&r.id))
+            .map(|r| (r.kind, r.pos))
+            .collect();
         let ctx = EventContext {
             hero_slot_by_key: &hero_slot_by_key,
             summon_owner_by_name: &summon_owner_by_name,
             structure_by_name_team: &structure_by_name_team,
             roshan_entity: self.roshan_entity,
             tormentor_entity: self.tormentor_entity,
+            vanished_runes: &vanished_runes,
             slot_from_player_id: &slot_from_player_id,
             units: &self.combat_units,
         };

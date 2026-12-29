@@ -457,7 +457,6 @@ fn mobile_units_inherit_unit_def_flies_and_spell_immune_statuses() {
 /// proxies (never `ItemUsed` and never non-illusion clones). Both `AbilityCast::caster` and
 /// `ItemUsed::caster` point to the dead primary hero instead of the living Tempest Double.
 #[test]
-#[ignore = "pv3 RED: living Tempest Double AbilityCast and ItemUsed while primary Arc Warden is dead attribute the dead primary hero instead of the living Double"]
 fn living_tempest_double_cast_while_primary_hero_dead_attributes_double() {
     let mut demo = SyntheticDemo::new(HERO_ARC_WARDEN, HERO_LINA);
     // Primary Arc Warden is dead on tick 3000.
@@ -552,7 +551,6 @@ fn living_tempest_double_cast_while_primary_hero_dead_attributes_double() {
 /// while primary Meepo is in base, `EventKind::RuneActivated::unit` must name the clone entity
 /// (`dotaoss_world` `rune.rs:380`), not the primary hero.
 #[test]
-#[ignore = "pv3 RED: combat_log::PICKUP_RUNE hardcodes primary hero EntityId instead of resolving the Meepo clone that activated the rune"]
 fn meepo_clone_rune_pickup_attributes_clone_entity_on_rune_activated() {
     let mut demo = SyntheticDemo::new(HERO_MEEPO, HERO_LINA);
     demo.rad_hero.pos = (-6000.0, -6000.0);
@@ -625,6 +623,75 @@ fn meepo_clone_rune_pickup_attributes_clone_entity_on_rune_activated() {
         activated_unit, clone_unit.id,
         "Meepo clone picking up Haste Rune at (0, 0) must emit RuneActivated::unit = clone ({:?}), got {activated_unit:?}",
         clone_unit.id
+    );
+}
+
+#[test]
+fn two_meepo_clones_taking_same_kind_runes_together_attribute_each_clone() {
+    let mut demo = SyntheticDemo::new(HERO_MEEPO, HERO_LINA);
+    demo.rad_hero.pos = (-6000.0, -6000.0);
+
+    let dws_ab = demo.give_rad_ability(30, "meepo_divided_we_stand", 3);
+    let mut clone1 = HeroSpec::new(20, demo.rad_hero.class_id, TEAM_RADIANT, 0);
+    clone1.pos = (0.0, 0.0);
+    clone1.is_clone = true;
+    clone1.abilities.push(dws_ab);
+    let mut clone2 = HeroSpec::new(21, demo.rad_hero.class_id, TEAM_RADIANT, 0);
+    clone2.pos = (1000.0, 0.0);
+    clone2.is_clone = true;
+    clone2.abilities.push(dws_ab);
+    demo.extra_heroes.push(clone1);
+    demo.extra_heroes.push(clone2);
+
+    // Two Haste runes vanish in the same tick under clone 1 (0, 0) and clone 2 (1000, 0).
+    demo.runes.push((60, (0.0, 0.0), 1));
+    demo.runes.push((61, (1000.0, 0.0), 1));
+
+    let cl_meepo = add_cl_name(&mut demo, "npc_dota_hero_meepo");
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3002,
+        ops: vec![DeltaEnt::Delete(60), DeltaEnt::Delete(61)],
+        msgs: vec![(
+            DOTA_UM_COMBAT_LOG_BULK_DATA,
+            encode_combat_log_bulk(&[
+                encode_combat_log_pickup_rune(cl_meepo, TEAM_RADIANT as u32, 1, 100.0667),
+                encode_combat_log_pickup_rune(cl_meepo, TEAM_RADIANT as u32, 1, 100.0667),
+            ]),
+        )],
+    });
+
+    let decoded = convert_and_validate(demo.build());
+    let snap = &decoded.snapshots[0];
+    let c1 = snap
+        .units
+        .iter()
+        .find(|u| u.id.index() == 20)
+        .expect("clone 1")
+        .id;
+    let c2 = snap
+        .units
+        .iter()
+        .find(|u| u.id.index() == 21)
+        .expect("clone 2")
+        .id;
+    let mut activated: Vec<_> = decoded
+        .events
+        .iter()
+        .flat_map(|(_, evs)| evs.iter())
+        .filter_map(|ev| match *ev {
+            EventKind::RuneActivated {
+                unit,
+                kind: RuneKind::Haste,
+                ..
+            } => Some(unit),
+            _ => None,
+        })
+        .collect();
+    activated.sort_unstable();
+    assert_eq!(
+        activated,
+        vec![c1, c2],
+        "simultaneous same-kind rune pickups must attribute each clone rather than duplicating the first"
     );
 }
 

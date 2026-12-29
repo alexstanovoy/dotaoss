@@ -9,7 +9,6 @@ use dotaoss_proto::{
 };
 
 #[test]
-#[ignore = "pv3 RED: UNIT_KILL_GOLD_REASONS omits gold_reason 22 (SummonedUnit), zeroing summon kill bounties"]
 fn summoned_unit_kill_bounty_uses_gold_reason_22() {
     let mut demo = SyntheticDemo::new(HERO_LONE_DRUID, HERO_LINA);
     let boar_name = demo.add_unit_name("npc_dota_beastmaster_boar");
@@ -56,7 +55,6 @@ fn summoned_unit_kill_bounty_uses_gold_reason_22() {
 }
 
 #[test]
-#[ignore = "pv3 RED: is_hp_removal_damage omits self HP cost spells/items (Phoenix Fire Spirits, Bloodrage, Blood Grenade)"]
 fn self_hp_cost_spells_and_items_set_damage_removal_true() {
     let mut demo = SyntheticDemo::new(HERO_PHOENIX, HERO_BLOODSEEKER);
     demo.combat_log_names = vec![
@@ -162,7 +160,6 @@ fn self_hp_cost_spells_and_items_set_damage_removal_true() {
 }
 
 #[test]
-#[ignore = "pv3 RED: is_hp_removal_damage omits dtype==0 creep executes (Sacred Arrow, Meat Hook)"]
 fn creep_execute_damage_type_zero_sets_removal_true() {
     let mut demo = SyntheticDemo::new(HERO_MIRANA, HERO_PUDGE);
     let creep_name = demo.add_unit_name("npc_dota_creep_badguys_melee");
@@ -249,7 +246,6 @@ fn creep_execute_damage_type_zero_sets_removal_true() {
 }
 
 #[test]
-#[ignore = "pv3 RED: summoning_spell omits warlock_imp_explode, emitting retired placeholder instead of ELDRITCH_SUMMONING"]
 fn warlock_imp_explode_damage_credits_eldritch_summoning() {
     let mut demo = SyntheticDemo::new(HERO_WARLOCK, HERO_LINA);
     demo.combat_log_names = vec![
@@ -294,7 +290,6 @@ fn warlock_imp_explode_damage_credits_eldritch_summoning() {
 }
 
 #[test]
-#[ignore = "pv3 RED: combat_log::DAMAGE maps damage_type==0 (DOTA_DAMAGE_TYPE_NONE) to Physical instead of Pure"]
 fn damage_type_none_hp_removal_maps_to_pure_damage_kind() {
     let mut demo = SyntheticDemo::new(HERO_ANCIENT_APPARITION, HERO_LINA);
     demo.combat_log_names = vec![

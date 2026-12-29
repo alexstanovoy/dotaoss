@@ -554,7 +554,6 @@ fn hero_base_damage_percent_modifiers_scale_attack_damage_min_and_max_rolls() {
 /// strikes or kills an enemy while the primary Arc Warden stands far away, `EventKind::Damaged::source`
 /// and `EventKind::Died::killer` blame the distant primary hero instead of the Tempest Double.
 #[test]
-#[ignore = "pv3 RED: project_combat_log_entry_inner short-circuits attacker_unit to primary hero instead of resolving Wanted::Body for Tempest Double and Meepo clones"]
 fn tempest_double_and_meepo_clone_damage_and_kills_attribute_clone_entity() {
     let mut demo = SyntheticDemo::new(HERO_ARC_WARDEN, HERO_LINA);
     // Primary Arc Warden stands in Radiant fountain far away from combat.

@@ -126,7 +126,6 @@ fn roshan_boss_fell_updates_lair_view_on_death_tick() {
 /// creep bounty (`reason = 13`), the killer's Flagbearer bonus (`reason = 13`), and each nearby
 /// ally's Flagbearer bonus (`reason = 13`) at the same timestamp.
 #[test]
-#[ignore = "pv3 RED: award_unit_kill_gold consumes only the first GOLD(13) line on Flagbearer Creep kills, dropping killer/ally FlagbearerBonus awards"]
 fn flagbearer_creep_kill_emits_flagbearer_bonus_awards_and_total_bounty() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
     demo.rad_hero.pos = (0.0, 0.0);
@@ -161,11 +160,11 @@ fn flagbearer_creep_kill_emits_flagbearer_bonus_awards_and_total_bounty() {
         "npc_dota_creep_badguys_flagbearer",
     ];
     let t1_secs = (demo.base_server_tick + 2) as f32 / 30.0;
-    let death = encode_combat_log_unit_death(1, 3, TEAM_RADIANT as u32, TEAM_DIRE as u32, t1_secs);
     let g_kill = encode_combat_log_gold(1, 36, 13, t1_secs);
+    let death = encode_combat_log_unit_death(1, 3, TEAM_RADIANT as u32, TEAM_DIRE as u32, t1_secs);
     let g_flag_killer = encode_combat_log_gold(1, 48, 13, t1_secs);
     let g_flag_ally = encode_combat_log_gold(2, 48, 13, t1_secs);
-    let bulk = encode_combat_log_bulk(&[death, g_kill, g_flag_killer, g_flag_ally]);
+    let bulk = encode_combat_log_bulk(&[g_kill, death, g_flag_killer, g_flag_ally]);
 
     demo.extra_ticks.push(ExtraTick {
         server_tick: demo.base_server_tick + 2,
@@ -217,12 +216,90 @@ fn flagbearer_creep_kill_emits_flagbearer_bonus_awards_and_total_bounty() {
     );
 }
 
+#[test]
+fn two_creeps_killed_in_one_blow_pair_each_preceding_gold_line() {
+    let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
+    demo.rad_hero.pos = (0.0, 0.0);
+
+    let melee_name = demo.add_unit_name("npc_dota_creep_badguys_melee");
+    let ranged_name = demo.add_unit_name("npc_dota_creep_badguys_ranged");
+    let mut melee = NpcSpec::new(30, CLS_CREEP_LANE, TEAM_DIRE, (120.0, 0.0));
+    melee.hp = 100;
+    melee.max_hp = 550;
+    melee.unit_name_idx = Some(melee_name);
+    let mut ranged = NpcSpec::new(31, CLS_CREEP_LANE, TEAM_DIRE, (180.0, 0.0));
+    ranged.hp = 100;
+    ranged.max_hp = 300;
+    ranged.unit_name_idx = Some(ranged_name);
+    demo.npcs.push(melee);
+    demo.npcs.push(ranged);
+
+    demo.combat_log_names = vec![
+        "",
+        "npc_dota_hero_lina",
+        "npc_dota_creep_badguys_melee",
+        "npc_dota_creep_badguys_ranged",
+    ];
+    let t1_secs = (demo.base_server_tick + 2) as f32 / 30.0;
+    let g_melee = encode_combat_log_gold(1, 36, 13, t1_secs);
+    let d_melee =
+        encode_combat_log_unit_death(1, 2, TEAM_RADIANT as u32, TEAM_DIRE as u32, t1_secs);
+    let g_ranged = encode_combat_log_gold(1, 50, 13, t1_secs);
+    let d_ranged =
+        encode_combat_log_unit_death(1, 3, TEAM_RADIANT as u32, TEAM_DIRE as u32, t1_secs);
+    let bulk = encode_combat_log_bulk(&[g_melee, d_melee, g_ranged, d_ranged]);
+
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: demo.base_server_tick + 2,
+        ops: vec![DeltaEnt::Delete(30), DeltaEnt::Delete(31)],
+        msgs: vec![(DOTA_UM_COMBAT_LOG_BULK_DATA, bulk)],
+    });
+
+    let decoded = convert_and_validate(demo.build());
+    let melee_id = decoded.snapshots[0]
+        .units
+        .iter()
+        .find(|u| u.id.index() == 30)
+        .expect("sanity: melee creep on tick 0")
+        .id;
+    let ranged_id = decoded.snapshots[0]
+        .units
+        .iter()
+        .find(|u| u.id.index() == 31)
+        .expect("sanity: ranged creep on tick 0")
+        .id;
+
+    let paid_for = |victim| {
+        decoded
+            .events
+            .iter()
+            .flat_map(|(_, evs)| evs.iter())
+            .find_map(|ev| match *ev {
+                EventKind::Paid {
+                    payment:
+                        Payment::Gold {
+                            amount,
+                            why: GoldWhy::KillBounty,
+                            ..
+                        },
+                    from: Some(unit),
+                    ..
+                } if unit == victim => Some(amount),
+                _ => None,
+            })
+    };
+    assert_eq!(
+        (paid_for(melee_id), paid_for(ranged_id)),
+        (Some(36), Some(50)),
+        "each creep must receive the GOLD line immediately preceding its DEATH"
+    );
+}
+
 /// DC-360: `events::award_unit_kill_gold` requires the `DOTA_COMBATLOG_GOLD` recipient to match
 /// `death.attacker_name`. When Hero A destroys an enemy Observer Ward revealed by allied Hero B's
 /// True Sight, Dota 7.42a credits the `WardKill` (`gold_reason = 20`) gold line to Hero B, causing
 /// `award_unit_kill_gold` to miss the gold entry and report `bounty: Some(0)`.
 #[test]
-#[ignore = "pv3 RED: award_unit_kill_gold requires WardKill gold recipient to equal attacker_name, zeroing bounty when an ally provided True Sight"]
 fn allied_truesight_observer_deward_credits_ward_bounty_to_died_event() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
     demo.rad_hero.pos = (0.0, 0.0);

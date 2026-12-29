@@ -127,7 +127,6 @@ fn blood_grenade_and_bloodslinger_ground_projectile_preserves_inflictor_and_emit
 }
 
 #[test]
-#[ignore = "pv3 RED: events::is_hp_removal_damage omits non-self HP-removal inflictors item_orb_of_venom, item_prophets_pendulum, and ringmaster_spotlight, emitting removal=false"]
 fn orb_of_venom_prophets_pendulum_and_spotlight_set_damage_removal_true() {
     let mut demo = SyntheticDemo::new(HERO_RINGMASTER, HERO_AXE);
     demo.combat_log_names = vec![

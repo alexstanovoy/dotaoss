@@ -618,7 +618,6 @@ fn relocated_unit_reappearing_after_hidden_tick_emits_position_discontinuity() {
 /// detects this pattern only to avoid inflating another hero death's gold, never emitting
 /// `EventKind::Died` for the killed Tempest Double.
 #[test]
-#[ignore = "pv3 RED: events.rs detects killed Arc Warden Tempest Double MODIFIER_REMOVE(health=0)+GOLD(12) only to discard gold, omitting EventKind::Died"]
 fn killed_tempest_double_emits_died_event_with_killer_and_bounty() {
     let mut demo = SyntheticDemo::new(HERO_ARC_WARDEN, HERO_LINA);
     let rad_h = Handle::new(demo.rad_hero.idx, 1).raw();

@@ -338,6 +338,7 @@ pub(crate) struct EventContext<'a> {
     pub structure_by_name_team: StructureLookupFn<'a>,
     pub roshan_entity: Option<EntityId>,
     pub tormentor_entity: Option<EntityId>,
+    pub vanished_runes: &'a [(RuneKind, Vec2)],
     pub slot_from_player_id: SlotLookupFn<'a>,
     /// Every unit a line may name, to give a healer or a recipient its own entity.
     pub units: &'a CombatUnits,
@@ -358,9 +359,17 @@ pub(crate) fn project_combat_log_batch(
     let mut deaths = Vec::new();
     let mut attack_events = Vec::new();
     let mut unit_falls = Vec::new();
+    let mut used_vanished_runes = vec![false; ctx.vanished_runes.len()];
     for (index, entry) in entries.iter().enumerate() {
         let len = out.len();
-        project_combat_log_entry_inner(entry, names, ctx, criticals.contains(&index), out);
+        project_combat_log_entry_inner(
+            entry,
+            names,
+            ctx,
+            criticals.contains(&index),
+            &mut used_vanished_runes,
+            out,
+        );
         if entry
             .kind
             .is_some_and(|kind| kind.raw() == combat_log::DEATH)
@@ -387,6 +396,7 @@ pub(crate) fn project_combat_log_batch(
                 ..
             },
         ] = &out[len..]
+            && entry.is_target_illusion != Some(true)
             && let Some((_, _, victim_team)) =
                 names.get(entry.target_name).and_then(ctx.hero_slot_by_key)
         {
@@ -403,6 +413,7 @@ pub(crate) fn project_combat_log_batch(
             });
         }
     }
+    emit_tempest_double_deaths(entries, names, ctx, &deaths, out);
     if !deaths.is_empty() {
         award_kill_gold(entries, names, ctx, &deaths, out);
     }
@@ -412,8 +423,14 @@ pub(crate) fn project_combat_log_batch(
 }
 
 /// Gold reasons of a kill that is no hero's: a building, a lane or neutral creep, Roshan, a
-/// courier and a ward (`DOTA_ModifyGold_*`).
-const UNIT_KILL_GOLD_REASONS: [u32; 7] = [11, 13, 14, 15, 16, 20, 21];
+/// courier, a ward, and a summoned unit (`DOTA_ModifyGold_*`).
+const UNIT_KILL_GOLD_REASONS: [u32; 8] = [11, 13, 14, 15, 16, 20, 21, 22];
+
+/// `EDOTA_ModifyGold_Reason::DOTA_ModifyGold_CreepKill`.
+const GOLD_REASON_CREEP_KILL: u32 = 13;
+
+/// `EDOTA_ModifyGold_Reason::DOTA_ModifyGold_WardKill`.
+const GOLD_REASON_WARD_KILL: u32 = 20;
 
 /// `EDOTA_ModifyGold_Reason::DOTA_ModifyGold_BountyRune` (verified from Dota 2 build 7029).
 const GOLD_REASON_BOUNTY_RUNE: u32 = 17;
@@ -502,9 +519,171 @@ fn award_bounty_and_midas_gold(
     }
 }
 
+fn is_dewardable_ward(name: &str) -> bool {
+    matches!(name, "npc_dota_observer_wards" | "npc_dota_sentry_wards")
+}
+
+fn kill_gold_recipient(
+    death: &CombatLogEntry<'_>,
+    names: &CombatLogNames<'_>,
+    ctx: &EventContext<'_>,
+) -> Option<(SlotId, Team)> {
+    let attacker_team = death
+        .attacker_team
+        .and_then(|t| team_from_dota(t as i32))
+        .unwrap_or(Team::Neutral);
+    names
+        .get(death.attacker_name)
+        .and_then(ctx.hero_slot_by_key)
+        .or_else(|| {
+            names
+                .get(death.damage_source_name)
+                .and_then(ctx.hero_slot_by_key)
+        })
+        .or_else(|| {
+            names
+                .get(death.attacker_name)
+                .and_then(|name| (ctx.summon_owner_by_name)(name, attacker_team))
+        })
+        .map(|(slot, _, team)| (slot, team))
+}
+
+fn find_primary_kill_gold(
+    entries: &[CombatLogEntry<'_>],
+    paid: &[bool],
+    line: usize,
+    death_time: Option<u32>,
+    recipient: SlotId,
+    names: &CombatLogNames<'_>,
+    ctx: &EventContext<'_>,
+) -> Option<usize> {
+    let matches_primary = |index: usize, entry: &CombatLogEntry<'_>| {
+        !paid[index]
+            && entry
+                .kind
+                .is_some_and(|kind| kind.raw() == combat_log::GOLD)
+            && entry
+                .gold_reason
+                .is_some_and(|reason| UNIT_KILL_GOLD_REASONS.contains(&reason))
+            && combat_time(entry) == death_time
+            && names
+                .get(entry.target_name)
+                .and_then(ctx.hero_slot_by_key)
+                .is_some_and(|(slot, _, _)| slot == recipient)
+    };
+    // Real Dota combat logs write GOLD before DEATH (including Flagbearer kills: GOLD bounty,
+    // DEATH, GOLD bonus). Prefer the nearest unpaid matching GOLD line before DEATH, falling back
+    // to lines after DEATH when none precedes it.
+    entries
+        .iter()
+        .enumerate()
+        .take(line)
+        .rev()
+        .find(|&(index, entry)| matches_primary(index, entry))
+        .or_else(|| {
+            entries
+                .iter()
+                .enumerate()
+                .skip(line + 1)
+                .find(|&(index, entry)| matches_primary(index, entry))
+        })
+        .map(|(index, _)| index)
+}
+
+fn find_allied_ward_gold(
+    entries: &[CombatLogEntry<'_>],
+    paid: &[bool],
+    line: usize,
+    death_time: Option<u32>,
+    team: Team,
+    names: &CombatLogNames<'_>,
+    ctx: &EventContext<'_>,
+) -> Option<(usize, SlotId, Team)> {
+    let matches_allied_ward = |index: usize, entry: &CombatLogEntry<'_>| {
+        if paid[index]
+            || !entry
+                .kind
+                .is_some_and(|kind| kind.raw() == combat_log::GOLD)
+            || entry.gold_reason != Some(GOLD_REASON_WARD_KILL)
+            || combat_time(entry) != death_time
+        {
+            return None;
+        }
+        let (slot, _, gold_team) = names
+            .get(entry.target_name)
+            .and_then(ctx.hero_slot_by_key)?;
+        (gold_team == team).then_some((index, slot, gold_team))
+    };
+    entries
+        .iter()
+        .enumerate()
+        .take(line)
+        .rev()
+        .find_map(|(index, entry)| matches_allied_ward(index, entry))
+        .or_else(|| {
+            entries
+                .iter()
+                .enumerate()
+                .skip(line + 1)
+                .find_map(|(index, entry)| matches_allied_ward(index, entry))
+        })
+}
+
+fn award_flagbearer_bonus_gold(
+    entries: &[CombatLogEntry<'_>],
+    paid: &mut [bool],
+    flagbearer_falls: &[(EntityId, Team, Option<u32>)],
+    names: &CombatLogNames<'_>,
+    ctx: &EventContext<'_>,
+    out: &mut Vec<EventKind>,
+) {
+    for &(victim, team, death_time) in flagbearer_falls {
+        let mut awarded_slots = FxHashSet::default();
+        for (index, entry) in entries.iter().enumerate() {
+            if paid[index]
+                || !entry
+                    .kind
+                    .is_some_and(|kind| kind.raw() == combat_log::GOLD)
+                || entry.gold_reason != Some(GOLD_REASON_CREEP_KILL)
+                || entry.is_target_illusion == Some(true)
+                || combat_time(entry) != death_time
+            {
+                continue;
+            }
+            let Some((slot, _, gold_team)) =
+                names.get(entry.target_name).and_then(ctx.hero_slot_by_key)
+            else {
+                continue;
+            };
+            if gold_team != team || !awarded_slots.insert(slot) {
+                continue;
+            }
+            let amount = entry
+                .value
+                .and_then(|value| i32::try_from(value).ok())
+                .unwrap_or(0);
+            paid[index] = true;
+            if amount > 0 && out.len() < MAX_EVENTS_PER_BATCH {
+                out.push(EventKind::Paid {
+                    to: slot,
+                    team: gold_team,
+                    payment: Payment::Gold {
+                        amount,
+                        gross: amount,
+                        why: GoldWhy::FlagbearerBonus,
+                    },
+                    from: Some(victim),
+                });
+            }
+        }
+    }
+}
+
 /// Pays each non-hero `Died` (`falls`: its event and the DEATH line it came from) the gold its
-/// killer's seat earned for it: a same-stretch GOLD line of a unit-kill reason to the killing
-/// hero, or the hero owning the killing unit, each line paying one fall, in order.
+/// killer's seat earned for it: the nearest unpaid matching GOLD line before DEATH (falling back
+/// to lines after DEATH), each line paying one fall. Flagbearer creeps additionally pay
+/// `GoldWhy::FlagbearerBonus` lines to the killer and nearby allies, and Observer/Sentry Ward
+/// dewards pay allied True Sight providers via `GOLD_REASON_WARD_KILL`.
 fn award_unit_kill_gold(
     entries: &[CombatLogEntry<'_>],
     names: &CombatLogNames<'_>,
@@ -513,38 +692,36 @@ fn award_unit_kill_gold(
     out: &mut Vec<EventKind>,
 ) {
     let mut paid = vec![false; entries.len()];
+    let mut flagbearer_falls = Vec::new();
     for &(event, line) in falls {
         let death = &entries[line];
-        let recipient = names
-            .get(death.attacker_name)
-            .and_then(ctx.hero_slot_by_key)
-            .or_else(|| {
-                names
-                    .get(death.damage_source_name)
-                    .and_then(ctx.hero_slot_by_key)
-            })
-            .map(|(slot, _, team)| (slot, team));
-        let Some((recipient, team)) = recipient else {
+        let Some((recipient, team)) = kill_gold_recipient(death, names, ctx) else {
             continue;
         };
-        let gold = entries.iter().enumerate().position(|(index, entry)| {
-            !paid[index]
-                && entry
-                    .kind
-                    .is_some_and(|kind| kind.raw() == combat_log::GOLD)
-                && entry
-                    .gold_reason
-                    .is_some_and(|reason| UNIT_KILL_GOLD_REASONS.contains(&reason))
-                && combat_time(entry) == combat_time(death)
-                && names
-                    .get(entry.target_name)
-                    .and_then(ctx.hero_slot_by_key)
-                    .is_some_and(|(slot, _, _)| slot == recipient)
-        });
-        let (Some(index), EventKind::Died { unit, .. }) = (gold, &out[event]) else {
+        let EventKind::Died { unit: victim, .. } = out[event] else {
             continue;
         };
-        let victim = *unit;
+        let death_time = combat_time(death);
+        let target_name = names.get(death.target_name);
+        if target_name.is_some_and(|n| n.contains("flagbearer")) {
+            flagbearer_falls.push((victim, team, death_time));
+        }
+
+        let resolved =
+            find_primary_kill_gold(entries, &paid, line, death_time, recipient, names, ctx)
+                .map(|index| (index, recipient, team))
+                .or_else(|| {
+                    target_name
+                        .filter(|name| is_dewardable_ward(name))
+                        .and_then(|_| {
+                            find_allied_ward_gold(
+                                entries, &paid, line, death_time, team, names, ctx,
+                            )
+                        })
+                });
+        let Some((index, pay_to, pay_team)) = resolved else {
+            continue;
+        };
         paid[index] = true;
         let amount = entries[index]
             .value
@@ -552,8 +729,8 @@ fn award_unit_kill_gold(
             .unwrap_or(0);
         if amount > 0 && out.len() < MAX_EVENTS_PER_BATCH {
             out.push(EventKind::Paid {
-                to: recipient,
-                team,
+                to: pay_to,
+                team: pay_team,
                 payment: Payment::Gold {
                     amount,
                     gross: amount,
@@ -563,6 +740,8 @@ fn award_unit_kill_gold(
             });
         }
     }
+
+    award_flagbearer_bonus_gold(entries, &mut paid, &flagbearer_falls, names, ctx, out);
 }
 
 pub(crate) fn combat_time(entry: &CombatLogEntry<'_>) -> Option<u32> {
@@ -578,19 +757,20 @@ struct AttackHit {
     attacker: u32,
     target: u32,
     inflictor: u32,
+    attacker_illusion: bool,
+    target_illusion: bool,
     time: u32,
     health_before: i32,
 }
 
 impl AttackHit {
     fn new(entry: &CombatLogEntry<'_>, health_before: i32) -> Option<Self> {
-        if entry.is_attacker_illusion == Some(true) || entry.is_target_illusion == Some(true) {
-            return None;
-        }
         Some(Self {
             attacker: entry.attacker_name.filter(|&n| n != 0)?,
             target: entry.target_name.filter(|&n| n != 0)?,
             inflictor: entry.inflictor_name.unwrap_or(0),
+            attacker_illusion: entry.is_attacker_illusion == Some(true),
+            target_illusion: entry.is_target_illusion == Some(true),
             time: combat_time(entry)?,
             health_before,
         })
@@ -647,6 +827,141 @@ fn critical_attacks(entries: &[CombatLogEntry<'_>]) -> FxHashSet<usize> {
             _ => None,
         })
         .collect()
+}
+
+fn resolve_tempest_double_body(
+    ctx: &EventContext<'_>,
+    target_name: &str,
+    owner_slot: SlotId,
+    owner_hero: EntityId,
+    owner_team: Team,
+) -> Option<EntityId> {
+    ctx.units
+        .resolve(
+            target_name,
+            owner_team,
+            Wanted::Body,
+            Some(owner_slot),
+            Clue::Fell(0),
+            None,
+        )
+        .filter(|&id| id != owner_hero)
+        .or_else(|| {
+            ctx.units
+                .pick(
+                    target_name,
+                    owner_team,
+                    Wanted::Body,
+                    Some(owner_slot),
+                    Some(owner_hero),
+                )
+                .map(|u| u.id)
+        })
+}
+
+fn tempest_double_bounty_recipients(
+    entries: &[CombatLogEntry<'_>],
+    names: &CombatLogNames<'_>,
+    ctx: &EventContext<'_>,
+    deaths: &[HeroDeath],
+    at: u32,
+    enemy_team: Team,
+) -> Vec<(SlotId, EntityId, Team, i32)> {
+    if deaths
+        .iter()
+        .any(|death| death.team == enemy_team && death.time == Some(at))
+    {
+        return Vec::new();
+    }
+    entries
+        .iter()
+        .filter_map(|gold_entry| {
+            if !gold_entry
+                .kind
+                .is_some_and(|kind| kind.raw() == combat_log::GOLD)
+                || gold_entry.gold_reason != Some(12)
+                || gold_entry.is_target_illusion == Some(true)
+                || combat_time(gold_entry) != Some(at)
+            {
+                return None;
+            }
+            let (slot, hero, team) = names
+                .get(gold_entry.target_name)
+                .and_then(ctx.hero_slot_by_key)?;
+            if team != enemy_team {
+                return None;
+            }
+            let amount = gold_entry
+                .value
+                .and_then(|v| i32::try_from(v).ok())
+                .filter(|&v| v > 0)?;
+            Some((slot, hero, team, amount))
+        })
+        .collect()
+}
+
+/// Emits `EventKind::Died` and `EventKind::Paid` when an Arc Warden Tempest Double is killed.
+/// Source 2 omits `combat_log::DEATH` for Tempest Double kills and instead logs
+/// `MODIFIER_REMOVE(modifier_arc_warden_tempest_double_debuff, health=0)` alongside `GOLD(12)`.
+fn emit_tempest_double_deaths(
+    entries: &[CombatLogEntry<'_>],
+    names: &CombatLogNames<'_>,
+    ctx: &EventContext<'_>,
+    deaths: &[HeroDeath],
+    out: &mut Vec<EventKind>,
+) {
+    for entry in entries {
+        if !entry
+            .kind
+            .is_some_and(|kind| kind.raw() == combat_log::MODIFIER_REMOVE)
+            || entry.health != Some(0)
+            || names.get(entry.inflictor_name) != Some("modifier_arc_warden_tempest_double_debuff")
+        {
+            continue;
+        }
+        let Some(target_name) = names.get(entry.target_name) else {
+            continue;
+        };
+        let Some((owner_slot, owner_hero, owner_team)) = (ctx.hero_slot_by_key)(target_name) else {
+            continue;
+        };
+        let Some(at) = combat_time(entry) else {
+            continue;
+        };
+        let Some(double_id) =
+            resolve_tempest_double_body(ctx, target_name, owner_slot, owner_hero, owner_team)
+        else {
+            continue;
+        };
+        let bounty_recipients =
+            tempest_double_bounty_recipients(entries, names, ctx, deaths, at, owner_team.enemy());
+        let killer = out
+            .iter()
+            .rev()
+            .find_map(|event| match *event {
+                EventKind::Damaged {
+                    source: Some(src),
+                    target,
+                    ..
+                } if target == double_id => Some(src),
+                _ => None,
+            })
+            .or_else(|| bounty_recipients.first().map(|&(_, hero, _, _)| hero));
+        if out.len() < MAX_EVENTS_PER_BATCH {
+            out.push(EventKind::Died {
+                unit: double_id,
+                killer,
+                denied: false,
+                assists: 0,
+                credited_hero: None,
+                pose: None,
+                audience: None,
+            });
+        }
+        for (slot, hero, team, amount) in bounty_recipients {
+            add_kill_gold(out, double_id, slot, team, killer == Some(hero), amount);
+        }
+    }
 }
 
 struct HeroDeath {
@@ -792,7 +1107,8 @@ pub(crate) fn project_combat_log_entry(
     ctx: &EventContext<'_>,
     out: &mut Vec<EventKind>,
 ) {
-    project_combat_log_entry_inner(entry, names, ctx, false, out);
+    let mut used_vanished_runes = vec![false; ctx.vanished_runes.len()];
+    project_combat_log_entry_inner(entry, names, ctx, false, &mut used_vanished_runes, out);
 }
 
 /// The spell a summon's own attack ability counts for, as the live server credits its damage.
@@ -801,21 +1117,33 @@ fn summoning_spell(ability: &str) -> Option<&'static str> {
         "warlock_golem_flaming_fists" | "warlock_golem_permanent_immolation" => {
             Some("warlock_rain_of_chaos")
         }
+        "warlock_imp_explode" => Some("warlock_eldritch_summoning"),
         _ => None,
     }
 }
 
 fn is_hp_removal_damage(name: &str, entry: &CombatLogEntry<'_>) -> bool {
     match name {
-        "necrolyte_heartstopper_aura" | "oracle_false_promise" | "terrorblade_sunder" => true,
+        "necrolyte_heartstopper_aura"
+        | "oracle_false_promise"
+        | "terrorblade_sunder"
+        | "item_orb_of_venom"
+        | "item_prophets_pendulum"
+        | "ringmaster_spotlight" => true,
         // Self-cost inflictors deal HP removal only to the caster (`target_is_self == true`),
         // whereas their enemy hits are normal Magical/Physical spell damage.
         "item_armlet"
         | "item_soul_ring"
+        | "item_blood_grenade"
+        | "item_bloodslinger"
+        | "item_riftshadow_prism"
         | "huskar_burning_spear"
         | "phoenix_icarus_dive"
-        | "phoenix_sun_ray" => entry.target_is_self == Some(true),
-        // Dota 7.42a HP-removal / execute / delayed-rum / self-drain inflictors report
+        | "phoenix_fire_spirits"
+        | "phoenix_sun_ray"
+        | "bloodseeker_bloodrage"
+        | "terrorblade_demon_zeal" => entry.target_is_self == Some(true),
+        // HP-removal / execute / delayed-rum / self-drain inflictors report
         // `damage_type == 0` (`DOTA_DAMAGE_TYPE_NONE`), whereas their normal spell hits report
         // Physical (1), Magical (2), or Pure (4).
         "undying_soul_rip"
@@ -834,8 +1162,16 @@ fn is_hp_removal_damage(name: &str, entry: &CombatLogEntry<'_>) -> bool {
         | "lich_death_charge"
         | "night_stalker_midnight_feast"
         | "skeleton_king_vampiric_spirit"
-        | "life_stealer_infest" => entry.damage_type == Some(0),
-        _ => false,
+        | "life_stealer_infest"
+        | "mirana_arrow"
+        | "pudge_meat_hook"
+        | "miniboss_reflect" => entry.damage_type == Some(0),
+        _ => {
+            entry.target_is_self == Some(true)
+                && dotaoss_core::item_by_key(name)
+                    .and_then(dotaoss_core::item_def)
+                    .is_some_and(|def| def.health_cost > 0)
+        }
     }
 }
 
@@ -866,10 +1202,8 @@ fn restoration_parties(
         named.or_else(|| latest(Wanted::Illusion))?
     } else if let Some((_, hero, _)) = (ctx.hero_slot_by_key)(target_name) {
         named.unwrap_or(hero)
-    } else if entry.is_target_hero == Some(true) {
-        named.or_else(|| latest(Wanted::Companion))?
     } else {
-        return None;
+        named.or_else(|| latest(Wanted::Companion))?
     };
     if entry.target_is_self == Some(true) {
         return Some((Some(target), target));
@@ -912,11 +1246,45 @@ fn restoration_parties(
     Some((healer.or(credited.map(|(_, hero, _)| hero)), target))
 }
 
+fn pick_vanished_rune_body(
+    ctx: &EventContext<'_>,
+    used_vanished_runes: &mut [bool],
+    name: &str,
+    team: Team,
+    slot: SlotId,
+    rune_kind: RuneKind,
+) -> Option<EntityId> {
+    let best = ctx
+        .vanished_runes
+        .iter()
+        .enumerate()
+        .filter(|&(idx, &(kind, _))| !used_vanished_runes[idx] && kind == rune_kind)
+        .filter_map(|(idx, &(_, pos))| {
+            let body = ctx.units.resolve(
+                name,
+                team,
+                Wanted::Body,
+                Some(slot),
+                Clue::Standing,
+                Some(pos),
+            )?;
+            let dist = ctx
+                .units
+                .position(body)
+                .map_or(u128::MAX, |at| crate::convert::dist_sq_vec2(at, pos));
+            Some((dist, idx, body))
+        })
+        .min_by_key(|&(dist, idx, _)| (dist, idx))?;
+    used_vanished_runes[best.1] = true;
+    Some(best.2)
+}
+
 fn project_combat_log_entry_inner(
     entry: &CombatLogEntry<'_>,
     names: &CombatLogNames<'_>,
     ctx: &EventContext<'_>,
     critical: bool,
+    used_vanished_runes: &mut [bool],
     out: &mut Vec<EventKind>,
 ) {
     if out.len() >= MAX_EVENTS_PER_BATCH * 4 {
@@ -1015,8 +1383,18 @@ fn project_combat_log_entry_inner(
                 target_at,
             );
         }
-        if let Some((_, unit, _)) = named_attacker {
-            return Some(unit);
+        if let Some((slot, unit, hero_team)) = named_attacker {
+            return ctx
+                .units
+                .resolve(
+                    name,
+                    team.unwrap_or(hero_team),
+                    Wanted::Body,
+                    Some(slot),
+                    Clue::Standing,
+                    target_at,
+                )
+                .or(Some(unit));
         }
         let team = team.unwrap_or(Team::Neutral);
         ctx.units
@@ -1073,12 +1451,13 @@ fn project_combat_log_entry_inner(
             let Some(target) = target_id else {
                 return;
             };
-            let dmg_kind = match entry.damage_type.unwrap_or(1) {
-                2 => DamageKind::Magical,
-                4 => DamageKind::Pure,
+            let removal = inflictor_name.is_some_and(|name| is_hp_removal_damage(name, entry));
+            let dmg_kind = match entry.damage_type {
+                Some(2) => DamageKind::Magical,
+                Some(4) => DamageKind::Pure,
+                Some(0) if removal => DamageKind::Pure,
                 _ => DamageKind::Physical,
             };
-            let removal = inflictor_name.is_some_and(|name| is_hp_removal_damage(name, entry));
             out.push(EventKind::Damaged {
                 source: physical_attacker(),
                 target,
@@ -1307,10 +1686,23 @@ fn project_combat_log_entry_inner(
             }
         }
         combat_log::PICKUP_RUNE => {
-            if let Some((_, unit, _)) = attacker_hero.or(target_hero)
+            if let Some((slot, hero_unit, team)) = attacker_hero.or(target_hero)
                 && let Some(raw_rune) = entry.value.or(entry.rune_type)
                 && let Some(rune_kind) = rune_from_dota(raw_rune as i32)
             {
+                let unit = attacker_name
+                    .or(target_name)
+                    .and_then(|name| {
+                        pick_vanished_rune_body(
+                            ctx,
+                            used_vanished_runes,
+                            name,
+                            team,
+                            slot,
+                            rune_kind,
+                        )
+                    })
+                    .unwrap_or(hero_unit);
                 out.push(EventKind::RuneActivated {
                     unit,
                     kind: rune_kind,
@@ -1462,6 +1854,7 @@ mod tests {
             structure_by_name_team: &struct_lookup,
             roshan_entity: None,
             tormentor_entity: None,
+            vanished_runes: &[],
             slot_from_player_id: &slot_lookup,
             units: &CombatUnits::default(),
         };
@@ -1527,6 +1920,7 @@ mod tests {
             structure_by_name_team: &struct_lookup,
             roshan_entity: None,
             tormentor_entity: None,
+            vanished_runes: &[],
             slot_from_player_id: &slot_lookup,
             units: &CombatUnits::default(),
         };
@@ -1588,6 +1982,7 @@ mod tests {
             structure_by_name_team: &|_, _| None,
             roshan_entity: None,
             tormentor_entity: None,
+            vanished_runes: &[],
             slot_from_player_id: &|_| None,
             units: &CombatUnits::default(),
         };
@@ -1642,6 +2037,7 @@ mod tests {
             structure_by_name_team: &struct_lookup,
             roshan_entity: None,
             tormentor_entity: None,
+            vanished_runes: &[],
             slot_from_player_id: &slot_lookup,
             units: &units,
         };
@@ -1735,6 +2131,7 @@ mod tests {
             structure_by_name_team: &|_, _| None,
             roshan_entity: None,
             tormentor_entity: None,
+            vanished_runes: &[],
             slot_from_player_id: &|_| None,
             units: &CombatUnits::default(),
         };
@@ -1831,6 +2228,7 @@ mod tests {
             structure_by_name_team: &|_, _| None,
             roshan_entity: None,
             tormentor_entity: None,
+            vanished_runes: &[],
             slot_from_player_id: &|_| None,
             units: &units,
         };
@@ -1931,6 +2329,7 @@ mod tests {
             structure_by_name_team: &|_, _| None,
             roshan_entity: None,
             tormentor_entity: None,
+            vanished_runes: &[],
             slot_from_player_id: &|pid| u8::try_from(pid).ok().and_then(SlotId::new),
             units,
         };
@@ -2144,6 +2543,7 @@ mod tests {
             structure_by_name_team: &|_, _| None,
             roshan_entity: None,
             tormentor_entity: None,
+            vanished_runes: &[],
             slot_from_player_id: &|pid| u8::try_from(pid).ok().and_then(SlotId::new),
             units: &CombatUnits::default(),
         };
@@ -2206,6 +2606,7 @@ mod tests {
             structure_by_name_team: &struct_lookup,
             roshan_entity: None,
             tormentor_entity: None,
+            vanished_runes: &[],
             slot_from_player_id: &slot_lookup,
             units: &CombatUnits::default(),
         };
@@ -2280,6 +2681,7 @@ mod tests {
             structure_by_name_team: &struct_lookup,
             roshan_entity: None,
             tormentor_entity: None,
+            vanished_runes: &[],
             slot_from_player_id: &slot_lookup,
             units: &CombatUnits::default(),
         };
@@ -2382,6 +2784,7 @@ mod tests {
             structure_by_name_team: &|_, _| None,
             roshan_entity: None,
             tormentor_entity: None,
+            vanished_runes: &[],
             slot_from_player_id: &|_| None,
             units,
         };
@@ -2632,5 +3035,14 @@ mod tests {
             [EventKind::Healed { source: Some(s), target: t, amount: 0, mana: 37, .. }]
                 if s == unit_id(10) && t == unit_id(11)
         ));
+    }
+
+    #[test]
+    fn non_vision_wards_do_not_claim_allied_deward_gold() {
+        assert!(is_dewardable_ward("npc_dota_observer_wards"));
+        assert!(is_dewardable_ward("npc_dota_sentry_wards"));
+        assert!(!is_dewardable_ward("npc_dota_venomancer_plague_ward_1"));
+        assert!(!is_dewardable_ward("npc_dota_shadow_shaman_ward_1"));
+        assert!(!is_dewardable_ward("npc_dota_witch_doctor_death_ward"));
     }
 }

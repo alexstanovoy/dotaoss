@@ -118,7 +118,6 @@ fn tracking_spell_expires_without_landed_when_target_hero_dies_mid_flight() {
 /// a creep and the matching `GOLD` entry credits the owning hero, `Died::{bounty, bounty_gross}`
 /// remain `0` instead of the earned bounty.
 #[test]
-#[ignore = "pv3 RED: award_unit_kill_gold omits summon_owner_by_name on Spirit Bear creep kills"]
 fn summon_creep_kill_bounty_attributes_gold_to_died_event() {
     let mut demo = SyntheticDemo::new(HERO_LONE_DRUID, HERO_ANTIMAGE);
     let bear_uname = demo.add_unit_name("npc_dota_lone_druid_bear1");
@@ -193,7 +192,6 @@ fn summon_creep_kill_bounty_attributes_gold_to_died_event() {
 /// `is_target_illusion == Some(true)`, unconditionally suppressing `EventKind::Damaged::critical`
 /// even for unambiguous critical strikes on or by illusions.
 #[test]
-#[ignore = "pv3 RED: AttackHit::new drops Damaged::critical for unambiguous illusion crits"]
 fn unambiguous_critical_strike_involving_illusion_sets_damaged_critical() {
     let mut demo = SyntheticDemo::new(HERO_PHANTOM_ASSASSIN, HERO_ANTIMAGE);
     let dire_cls = demo.dire_hero.class_id;
@@ -213,7 +211,7 @@ fn unambiguous_critical_strike_involving_illusion_sets_damaged_critical() {
         "npc_dota_hero_antimage",
     ];
     let crit_marker = encode_combat_log_attack_hit(
-        10, // DOTA_COMBATLOG_CRITICAL_DAMAGE
+        39, // DOTA_COMBATLOG_CRITICAL_DAMAGE
         1,
         2,
         400,
@@ -273,7 +271,6 @@ fn unambiguous_critical_strike_involving_illusion_sets_damaged_critical() {
 /// hero-kill `GoldAward` entries to the illusion's `Died` event and splits away the real hero's
 /// kill gold.
 #[test]
-#[ignore = "pv3 RED: illusion death in combat log batch enters HeroDeath and steals hero kill gold"]
 fn illusion_death_in_combat_log_batch_does_not_steal_hero_kill_gold() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
     let dire_cls = demo.dire_hero.class_id;

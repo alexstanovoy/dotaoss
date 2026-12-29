@@ -463,7 +463,6 @@ fn lifestealer_infesting_allied_hero_does_not_set_control_host() {
 }
 
 #[test]
-#[ignore = "pv3 RED: events::restoration_parties returns None for non-hero targets (is_target_hero=false), dropping EventKind::Healed for lane creeps and summons despite CombatUnits resolving target_unit"]
 fn non_hero_lane_creep_and_summon_heals_emit_healed_events() {
     let mut demo = SyntheticDemo::new(HERO_WARLOCK, HERO_AXE);
     demo.rad_hero.pos = (0.0, 0.0);
