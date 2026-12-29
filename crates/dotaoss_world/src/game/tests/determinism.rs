@@ -767,6 +767,9 @@ fn what_the_sides_are_shown_never_changes_the_simulation() {
 /// five seeds remain bit-for-bit identical.
 /// Combat hitting, strike, death-attribution, lane-creep passive book, and courier-bar fixes
 /// move world hashes, stream digests, and final digests across all seven seeds.
+/// Order admission, channel handling, spell casting, timed ground push, illusion inheritance,
+/// and creep-control fixes move only `demo+default` seed 3 from tick 12000 onward; all
+/// checkpoints of seeds 1, 2, 4, 5, 6, and 7 remain bit-for-bit identical.
 const PINS: [Pinned; 7] = [
     Pinned {
         map: MapId(0),
@@ -823,13 +826,13 @@ const PINS: [Pinned; 7] = [
             (7500, 0xee40_55e4_335f_1282, 0x745a_37cb_b6ac_0f6b),
             (9000, 0x2138_9fda_c33f_7d19, 0xf9cb_8e3e_8f8a_b7a6),
             (10500, 0x0db0_c341_fece_4bff, 0xca4a_73ba_cbca_af80),
-            (12000, 0xe799_75d7_b692_3e24, 0xcca1_8e9a_69d6_38bc),
-            (13500, 0xe869_8dfd_7806_917d, 0x7d1c_7ed2_6458_bb6c),
-            (15000, 0xeb0f_5dd4_ccc0_92ab, 0xd0ba_4bfc_073a_7403),
-            (16500, 0x685f_3df6_0962_0248, 0xbbc1_5f6d_c9d0_172b),
-            (18000, 0x3bcc_624b_9990_93d0, 0x3b37_f881_1cfa_551d),
+            (12000, 0x7809_9847_c551_c111, 0xdd87_095f_fb83_aac6),
+            (13500, 0xcf40_2dfe_969b_0090, 0xea26_9c61_e302_9b20),
+            (15000, 0xe677_0c13_147c_a601, 0xa0ec_efe6_d140_cbeb),
+            (16500, 0xa710_ad9f_b1dd_b157, 0x279f_d77f_a143_a91a),
+            (18000, 0x9bfc_006d_7258_9058, 0xcbab_3418_4ce8_b6d0),
         ],
-        last: 0xa96a_8f8d_1354_814a,
+        last: 0xec8c_072a_a620_30a1,
     },
     Pinned {
         map: MapId(1),
