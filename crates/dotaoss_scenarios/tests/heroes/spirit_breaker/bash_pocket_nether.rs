@@ -761,7 +761,6 @@ fn cascading_bash_reaches_to_the_hull_of_who_stands_beside_the_way() {
 /// range (`1200 u` total), so a target that starts at `650 u` and moves to `1050 u` during the
 /// `1.0 s` cast point is still struck.
 #[test]
-#[ignore = "pv3 RED: Nether Strike uses global 250u CAST_RANGE_MOTION_BUFFER instead of KV AbilityCastRangeBuffer = 500 (live act 245 dmg at 1050u; dotaoss SOFT 0)"]
 fn nether_strike_completes_within_500u_cast_range_buffer() {
     let (mut s, [sb, foe]) = TestServer::arena([
         Seat::rad(HeroId::SPIRIT_BREAKER)

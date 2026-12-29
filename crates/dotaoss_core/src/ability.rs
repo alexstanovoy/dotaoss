@@ -649,6 +649,27 @@ const SYSTEM_ABILITIES: &[AbilityDef] = &[
         behavior: Behavior::PASSIVE,
         ..BARE_ABILITY
     },
+    // Book of the Dead Demonic Warrior passive Mana Break.
+    AbilityDef {
+        id: AbilityId::NECRONOMICON_WARRIOR_MANA_BURN,
+        key: "necronomicon_warrior_mana_burn",
+        max_level: 3,
+        passive: true,
+        breakable: true,
+        damage: Some(dotaoss_proto::DamageKind::Physical),
+        behavior: Behavior::PASSIVE,
+        ..BARE_ABILITY
+    },
+    // Book of the Dead Demonic Archer passive movement speed aura.
+    AbilityDef {
+        id: AbilityId::NECRONOMICON_ARCHER_AOE,
+        key: "necronomicon_archer_aoe",
+        max_level: 3,
+        passive: true,
+        breakable: true,
+        behavior: Behavior::PASSIVE,
+        ..BARE_ABILITY
+    },
     // Lane melee and flagbearer creep passive (-25% attack damage dealt to heroes; `creep_irresolute`).
     AbilityDef {
         id: AbilityId::CREEP_IRRESOLUTE,
@@ -764,6 +785,16 @@ pub fn ability_cast_range(id: AbilityId, level: u8) -> i32 {
             CastRange::Value(value) => value.at(rank).int(),
         }
     })
+}
+
+/// Extra motion buffer permitted while a unit-targeted cast completes its windup.
+#[inline]
+pub fn ability_cast_range_buffer(id: AbilityId) -> i32 {
+    ability_def(id)
+        .and_then(|def| crate::ability_data(def.key))
+        .map(|data| data.cast_range_buffer)
+        .filter(|&buffer| buffer > 0)
+        .unwrap_or(rules::CAST_RANGE_MOTION_BUFFER)
 }
 
 /// Read a numeric ability table at a zero-based rank, including Edda's extra rank.

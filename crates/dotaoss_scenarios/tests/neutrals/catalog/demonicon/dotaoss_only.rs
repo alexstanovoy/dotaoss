@@ -40,7 +40,6 @@ fn demonicon_archer_purge_is_told_under_its_own_modifier_name() {
 /// necronomicon_warrior_last_will, creep_irresolute]` and Demonic Archer shows
 /// `[necronomicon_archer_purge, necronomicon_archer_aoe, creep_piercing]`.
 #[test]
-#[ignore = "pv3 RED: Demonicon summons omit passive abilities from their visible ability bars (live Warrior 3 abilities, Archer 3 abilities; dotaoss Warrior [] and Archer 1)"]
 fn demonicon_warrior_and_archer_ability_bars_show_all_three_abilities() {
     let (mut s, [lion]) =
         TestServer::arena([Seat::rad(HeroId::LION).neutral(4, "item_demonicon", None)]).build();

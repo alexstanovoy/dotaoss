@@ -543,7 +543,10 @@ impl World {
             && !self.within_reach(
                 enemy_caster,
                 orig,
-                rules::units(self.reach_of(enemy_caster, range) + rules::CAST_RANGE_MOTION_BUFFER),
+                rules::units(
+                    self.reach_of(enemy_caster, range)
+                        + dotaoss_core::ability_cast_range_buffer(ability),
+                ),
             )
         {
             return None;

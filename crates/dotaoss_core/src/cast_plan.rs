@@ -183,11 +183,9 @@ const DECLARED: &[(&str, Row)] = &[
     // Dota spawns Undying with Ceaseless Dirge on its cooldown.
     ("undying_ceaseless_dirge", Row::CooldownAtSpawn),
     // Attack modifiers whose cast still swings on its own instead of riding the caster's next
-    // swing: two heroes' hooks, each going with its hero's lane, and a neutral's spell, which its
-    // camp's mechanics cast.
+    // swing: two heroes' hooks, each going with its hero's lane.
     ("undying_bite", Row::Class(CastClass::Spell)),
     ("kunkka_tidebringer", Row::Class(CastClass::Spell)),
-    ("spawnlord_master_freeze", Row::Class(CastClass::Spell)),
 ];
 
 /// The plan of `def`'s cast: its script's behaviour, then its declared rows.

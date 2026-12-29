@@ -926,6 +926,10 @@ pub enum HitEffect {
     StickyNapalmApplication {
         bonus: i32,
     },
+    /// Prowler Shaman's manually cast Petrify attack modifier orb.
+    Petrify {
+        level: u8,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
@@ -963,6 +967,7 @@ impl HitEffect {
             HitEffect::SearingArrows { .. } => Some(AbilityId::SEARING_ARROWS),
             HitEffect::LeechSeed { .. } => Some(AbilityId::LEECH_SEED),
             HitEffect::Impetus { .. } => Some(AbilityId::IMPETUS),
+            HitEffect::Petrify { .. } => Some(dotaoss_core::NeutralAbility::Petrify.id()),
             HitEffect::None
             | HitEffect::PromiseSettlement
             | HitEffect::PendulumRepayment
@@ -1190,6 +1195,10 @@ impl StateHash for HitEffect {
             HitEffect::StickyNapalmApplication { bonus } => {
                 fnv.u8(0x5E);
                 bonus.state_hash(fnv);
+            }
+            HitEffect::Petrify { level } => {
+                fnv.u8(0x5F);
+                level.state_hash(fnv);
             }
         }
     }

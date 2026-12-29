@@ -173,7 +173,7 @@ pub fn spell_damage(
         }
         if available
             && projection.cadence != DamageCadence::Attack
-            && !definition.passive
+            && !(definition.passive || ability.passive)
             && (!fully_castable(dotaoss_core::admission::ability_readiness(actor, ability))
                 || !budget_readiness(actor, mana, mana_cost).is_legal())
         {

@@ -2080,6 +2080,9 @@ fn shown_neutral_effects(shown: &mut Vec<(u16, String)>) {
         {
             ids.push(EffectId::ICE_SHAMAN_INCENDIARY_BOMB);
         }
+        if let Some(effect) = dotaoss_core::neutral_push_effect(entry.ability.id()) {
+            ids.push(effect);
+        }
         if let Some(policy) = dotaoss_core::migration_of(entry.ability) {
             ids.extend([
                 policy.effect,

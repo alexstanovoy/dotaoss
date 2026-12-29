@@ -103,6 +103,9 @@ impl World {
         level: u8,
         target: Target,
     ) -> bool {
+        if let Spell::Strike(dotaoss_core::Strike::Petrify { below_pct, .. }) = *ability.spell() {
+            return self.cast_petrify_orb(caster, level, target, below_pct);
+        }
         let Spell::Cast { act, shared, .. } = *ability.spell() else {
             return false;
         };
@@ -153,6 +156,40 @@ impl World {
             self.hold_others(caster, shared);
         }
         went
+    }
+
+    fn cast_petrify_orb(
+        &mut self,
+        caster: Entity,
+        level: u8,
+        target: Target,
+        below_pct: i32,
+    ) -> bool {
+        let Some(on) = self.unit_aimed_at(target) else {
+            return false;
+        };
+        if !self.attack_ready(caster)
+            || !self.alive(caster)
+            || self.disarmed(caster)
+            || !self.hostile_unseen(caster, on)
+            || !self.can_see_of(caster, on)
+            || !self
+                .kind
+                .get(on)
+                .is_some_and(|&k| dotaoss_core::kind_def(k).struck_by_area_spells)
+            || !self.below_petrify_threshold(caster, below_pct)
+        {
+            return false;
+        }
+        let cast_range =
+            self.ability_cast_range(caster, NeutralAbility::Petrify.id(), level, false);
+        let reach = rules::units(cast_range + rules::CAST_RANGE_MOTION_BUFFER);
+        if !self.within_reach(caster, on, reach) {
+            return false;
+        }
+        self.set_orb_attack_cooldown(caster);
+        self.launch_orb_attack(caster, on, crate::game::HitEffect::Petrify { level });
+        true
     }
 
     fn neutral_heal(
@@ -631,7 +668,7 @@ impl World {
             at_level(&radius, cast.level),
         );
         let reach = self.ability_reach(cast.caster, cast.ability.id(), base_radius);
-        for foe in self.foes_within(cast.caster, at, reach) {
+        for foe in self.foes_reaching(cast.caster, at, reach) {
             if !self.spell_reaches(cast.ability.id(), foe) {
                 continue;
             }

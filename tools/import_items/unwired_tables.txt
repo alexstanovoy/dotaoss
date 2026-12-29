@@ -20,7 +20,6 @@ HeroData.attack_range_buffer
 HeroData.roles
 
 [ability_fields]
-AbilityData.cast_range_buffer
 AbilityData.health_cost
 AbilityData.linked
 AbilityData.shared_cooldown
@@ -260,6 +259,6 @@ SATYR_HELLCALLER_UNHOLY_AURA: MaxLevel
 SATYR_SOULSTEALER_MANA_BURN: MaxLevel
 SATYR_TRICKSTER_PURGE: MaxLevel summon_damage
 SPAWNLORD_AURA: MaxLevel
-SPAWNLORD_MASTER_FREEZE: AbilityCastRange MaxLevel tick_interval
+SPAWNLORD_MASTER_FREEZE: MaxLevel tick_interval
 SPAWNLORD_MASTER_STOMP: MaxLevel
 TORNADO_TEMPEST: MaxLevel

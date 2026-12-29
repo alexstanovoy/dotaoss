@@ -944,8 +944,11 @@ const _: () = {
     while at < NEUTRAL_ABILITIES.len() {
         let entry = &NEUTRAL_ABILITIES[at];
         assert!(entry.ability as usize == at);
-        let casts = matches!(entry.spell, Spell::Cast { .. } | Spell::Uncast);
-        assert!(entry.def.passive != casts);
+        let active = matches!(
+            entry.spell,
+            Spell::Cast { .. } | Spell::Uncast | Spell::Strike(Strike::Petrify { .. })
+        );
+        assert!(entry.def.passive != active);
         at += 1;
     }
 };
@@ -1342,7 +1345,7 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
         17,
         script::KOBOLD_TUNNELER_PROSPECTING,
         ProspectingAura,
-        allies(D, Buff::EMPTY, 134)
+        allies(D, Buff::EMPTY, 1116)
     ),
     passive_ab!(18, script::NEUTRAL_UPGRADE, NeutralUpgrade, Spell::Upgrade),
     ab!(
@@ -1396,7 +1399,7 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
         24,
         script::FOREST_TROLL_HIGH_PRIEST_HEAL_AMP_AURA,
         HealAmplificationAura,
-        222,
+        1115,
         OutgoingHealAmpPct,
         "heal_amp"
     ),
@@ -1959,7 +1962,7 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
         Aim::Unit,
         true,
         Act::Burn {
-            speed: 1200,
+            speed: dotaoss_data::measured::ICE_SHAMAN_INCENDIARY_BOMB_SPEED,
             dps: D.lv("burn_damage"),
             ms: D.ms("duration"),
             building_pct: D.int("building_damage_pct"),
@@ -2016,7 +2019,16 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
         67,
         script::SPAWNLORD_MASTER_FREEZE,
         Petrify,
-        passive_cooling(tick_levels!(D, "AbilityCooldown")),
+        AbilityDef {
+            aim: Aim::Unit,
+            max_level: 4,
+            passive: false,
+            at_an_enemy: true,
+            cooldown: tick_levels!(D, "AbilityCooldown"),
+            range: D.int("AbilityCastRange"),
+            ..BARE_ABILITY
+        }
+        .with_attack_windup(),
         Spell::Strike(Strike::Petrify {
             below_pct: D.int("health_threshold_pct"),
             ms: D.lv_ms("duration"),
@@ -2731,6 +2743,11 @@ pub fn controlled_neutral_cast_point(id: AbilityId) -> Option<u32> {
 /// Gold-per-minute bonus granted by Kobold Foreman's Prospecting Aura at `level`.
 pub const fn prospecting_aura_gpm(level: u8) -> i32 {
     at_level(&script::KOBOLD_TUNNELER_PROSPECTING.lv("gpm_aura"), level)
+}
+
+/// Forced-motion modifier carried by a neutral push spell while moving its target.
+pub fn neutral_push_effect(id: AbilityId) -> Option<EffectId> {
+    (id == NeutralAbility::Hurricane.id()).then_some(EffectId::ENRAGED_WILDKIN_HURRICANE)
 }
 
 pub const fn migration_of(ability: NeutralAbility) -> Option<&'static crate::Migration> {

@@ -300,42 +300,76 @@ fn available_damage_refuses_unproven_resources_and_disabled_casters() {
 fn available_damage_includes_passive_continuous_projections_even_when_the_caster_is_disabled() {
     use dotaoss_core::NeutralAbility;
     use dotaoss_proto::StatusFlags;
-    // Envenomed Weapon level 2: 20 magical DPS for 2 seconds. Petrify level 1:
-    // 100 physical DPS for 1.2 seconds below 90% HP. No mitigation in this fixture.
-    for (id, level, mask, expected) in [
-        (NeutralAbility::EnvenomedWeapon.id(), 2, 2, 40),
-        (NeutralAbility::Petrify.id(), 1, 1, 120),
+    // Envenomed Weapon level 2: 20 magical DPS for 2 seconds. No mitigation in this fixture.
+    for disabled in [0, StatusFlags::STUNNED, StatusFlags::FEARED] {
+        let session = session_with_view(|unit| {
+            let mut ability = unit.abilities[0];
+            ability.id = NeutralAbility::EnvenomedWeapon.id();
+            ability.level = Some(2);
+            ability.passive = true;
+            ability.set_cooldown_left(dotaoss_proto::Ticks::ZERO);
+            ability.set_mana_cost(Some(0));
+            unit.abilities = vec![ability];
+            unit.items.fill(None);
+            unit.effects.clear();
+            unit.hp = 50;
+            unit.max_hp = 100;
+            unit.mana = 0;
+            unit.attack_damage = 0;
+            unit.armor = Fixed::from_int(0);
+            unit.magic_resist = Fixed::from_int(0);
+            unit.statuses.bits = disabled;
+        });
+        let source = r#"
+            function Think()
+                local bot = GetBot()
+                assert(bot:GetEstimatedDamageToTarget(false, bot, 2, 2) == 40, 'passive fixture projection')
+                assert(bot:GetEstimatedDamageToTarget(true, bot, 2, 2) == 40, 'passive damage must not require cast readiness')
+            end
+        "#;
+        assert_lua(&session, HeroId::SHADOW_FIEND, source.as_bytes());
+    }
+}
+
+#[test]
+fn available_damage_gates_active_petrify_on_caster_readiness() {
+    use dotaoss_core::NeutralAbility;
+    use dotaoss_proto::{Aim, StatusFlags};
+    // Petrify level 1 is an active attack modifier: 100 physical DPS for 1.2 s below 90% HP.
+    for (disabled, expected_available) in [
+        (0, 120),
+        (StatusFlags::STUNNED, 0),
+        (StatusFlags::FEARED, 0),
     ] {
-        for disabled in [0, StatusFlags::STUNNED, StatusFlags::FEARED] {
-            let session = session_with_view(|unit| {
-                let mut ability = unit.abilities[0];
-                ability.id = id;
-                ability.level = Some(level);
-                ability.passive = true;
-                ability.set_cooldown_left(dotaoss_proto::Ticks::ZERO);
-                ability.set_mana_cost(Some(0));
-                unit.abilities = vec![ability];
-                unit.items.fill(None);
-                unit.effects.clear();
-                unit.hp = 50;
-                unit.max_hp = 100;
-                unit.mana = 0;
-                unit.attack_damage = 0;
-                unit.armor = Fixed::from_int(0);
-                unit.magic_resist = Fixed::from_int(0);
-                unit.statuses.bits = disabled;
-            });
-            let source = format!(
-                r#"
-                function Think()
-                    local bot = GetBot()
-                    assert(bot:GetEstimatedDamageToTarget(false, bot, 2, {mask}) == {expected}, 'passive fixture projection')
-                    assert(bot:GetEstimatedDamageToTarget(true, bot, 2, {mask}) == {expected}, 'passive damage must not require cast readiness')
-                end
-            "#
-            );
-            assert_lua(&session, HeroId::SHADOW_FIEND, source.as_bytes());
-        }
+        let session = session_with_view(|unit| {
+            let mut ability = unit.abilities[0];
+            ability.id = NeutralAbility::Petrify.id();
+            ability.level = Some(1);
+            ability.passive = false;
+            ability.aim = Aim::Unit;
+            ability.set_cooldown_left(dotaoss_proto::Ticks::ZERO);
+            ability.set_mana_cost(Some(0));
+            unit.abilities = vec![ability];
+            unit.items.fill(None);
+            unit.effects.clear();
+            unit.hp = 50;
+            unit.max_hp = 100;
+            unit.mana = 0;
+            unit.attack_damage = 0;
+            unit.armor = Fixed::from_int(0);
+            unit.magic_resist = Fixed::from_int(0);
+            unit.statuses.bits = disabled;
+        });
+        let source = format!(
+            r#"
+            function Think()
+                local bot = GetBot()
+                assert(bot:GetEstimatedDamageToTarget(false, bot, 2, 1) == 120, 'active Petrify projection')
+                assert(bot:GetEstimatedDamageToTarget(true, bot, 2, 1) == {expected_available}, 'active Petrify readiness')
+            end
+        "#
+        );
+        assert_lua(&session, HeroId::SHADOW_FIEND, source.as_bytes());
     }
 }
 

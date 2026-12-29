@@ -272,9 +272,8 @@ const _: () = {
 };
 
 // The kinds are the script rows, in the registry's order (Roshan, whose rows are his own, aside),
-// and each carries the abilities its script lists in slot order (`neutral_upgrade` is its growth,
-// not a slot of ours): a patch that changes a unit's slots fails the build, naming nothing to
-// guess at.
+// and each carries the abilities its script lists in slot order: a patch that changes a unit's
+// slots fails the build, naming nothing to guess at.
 const _: () = {
     use crate::item_data::str_eq;
     assert!(
@@ -296,26 +295,22 @@ const _: () = {
             "the neutral kinds are not the script rows in the registry's order"
         );
         let mut slot = 0;
-        let mut carried = 0;
         while slot < data.abilities.len() {
-            if !str_eq(data.abilities[slot], "neutral_upgrade") {
-                assert!(
-                    carried < neutral.abilities.len(),
-                    "a slot of a neutral's script is no ability of its kind"
-                );
-                assert!(
-                    str_eq(
-                        neutral.abilities[carried].entry().def.key,
-                        data.abilities[slot]
-                    ),
-                    "a neutral kind's abilities are not its script's slots in order"
-                );
-                carried += 1;
-            }
+            assert!(
+                slot < neutral.abilities.len(),
+                "a slot of a neutral's script is no ability of its kind"
+            );
+            assert!(
+                str_eq(
+                    neutral.abilities[slot].entry().def.key,
+                    data.abilities[slot]
+                ),
+                "a neutral kind's abilities are not its script's slots in order"
+            );
             slot += 1;
         }
         assert!(
-            carried == neutral.abilities.len(),
+            data.abilities.len() == neutral.abilities.len(),
             "a neutral kind carries an ability its script does not list"
         );
     }
@@ -457,96 +452,183 @@ const ROSHAN_DEF: NeutralDef = NeutralDef {
 
 /// Every neutral kind and its imported ability slots, in registry order.
 const NEUTRAL_SPECS: &[(NeutralKind, &[NeutralAbility])] = &[
-    (K::Kobold, &[A::ProspectingAura]),
-    (K::KoboldTunneler, &[A::StealWeaponCast]),
-    (K::KoboldTaskmaster, &[A::SpeedAura]),
-    (K::ForestTrollBerserker, &[A::Piercing]),
+    (K::Kobold, &[A::ProspectingAura, A::NeutralUpgrade]),
+    (K::KoboldTunneler, &[A::StealWeaponCast, A::NeutralUpgrade]),
+    (K::KoboldTaskmaster, &[A::SpeedAura, A::NeutralUpgrade]),
+    (K::ForestTrollBerserker, &[A::Piercing, A::NeutralUpgrade]),
     (
         K::ForestTrollHighPriest,
-        &[A::Heal, A::HealAmplificationAura, A::Piercing],
+        &[
+            A::Heal,
+            A::HealAmplificationAura,
+            A::Piercing,
+            A::NeutralUpgrade,
+        ],
     ),
-    (K::GnollAssassin, &[A::EnvenomedWeapon, A::Piercing]),
-    (K::FelBeast, &[A::Vex]),
-    (K::Ghost, &[A::FrostAttack, A::Piercing]),
-    (K::HarpyScout, &[A::TakeOff, A::Piercing]),
-    (K::HarpyStorm, &[A::ChainLightning, A::Piercing]),
-    (K::CentaurOutrunner, &[A::CloakAura]),
-    (K::CentaurKhan, &[A::WarStomp]),
-    (K::GiantWolf, &[A::Intimidate]),
-    (K::AlphaWolf, &[A::CriticalStrike, A::PackleadersAura]),
-    (K::SatyrTrickster, &[A::Purge]),
-    (K::SatyrSoulstealer, &[A::ManaBurn, A::ManaAura]),
-    (K::SatyrHellcaller, &[A::Shockwave, A::UnholyAura]),
-    (K::OgreMauler, &[A::OgreSmash]),
-    (K::OgreMagi, &[A::IceArmor]),
-    (K::MudGolem, &[A::HurlBigBoulder, A::ShardSplit]),
-    (K::MudGolemSplit, &[A::HurlBoulder]),
+    (
+        K::GnollAssassin,
+        &[A::EnvenomedWeapon, A::Piercing, A::NeutralUpgrade],
+    ),
+    (K::FelBeast, &[A::Vex, A::NeutralUpgrade]),
+    (K::Ghost, &[A::FrostAttack, A::Piercing, A::NeutralUpgrade]),
+    (K::HarpyScout, &[A::TakeOff, A::Piercing, A::NeutralUpgrade]),
+    (
+        K::HarpyStorm,
+        &[A::ChainLightning, A::Piercing, A::NeutralUpgrade],
+    ),
+    (K::CentaurOutrunner, &[A::CloakAura, A::NeutralUpgrade]),
+    (K::CentaurKhan, &[A::WarStomp, A::NeutralUpgrade]),
+    (K::GiantWolf, &[A::Intimidate, A::NeutralUpgrade]),
+    (
+        K::AlphaWolf,
+        &[A::CriticalStrike, A::PackleadersAura, A::NeutralUpgrade],
+    ),
+    (K::SatyrTrickster, &[A::Purge, A::NeutralUpgrade]),
+    (
+        K::SatyrSoulstealer,
+        &[A::ManaBurn, A::ManaAura, A::NeutralUpgrade],
+    ),
+    (
+        K::SatyrHellcaller,
+        &[A::Shockwave, A::UnholyAura, A::NeutralUpgrade],
+    ),
+    (K::OgreMauler, &[A::OgreSmash, A::NeutralUpgrade]),
+    (K::OgreMagi, &[A::IceArmor, A::NeutralUpgrade]),
+    (
+        K::MudGolem,
+        &[A::HurlBigBoulder, A::ShardSplit, A::NeutralUpgrade],
+    ),
+    (K::MudGolemSplit, &[A::HurlBoulder, A::NeutralUpgrade]),
     (
         K::PolarFurbolgChampion,
-        &[A::SwiftnessAura, A::DeathThroeRush],
+        &[A::SwiftnessAura, A::DeathThroeRush, A::NeutralUpgrade],
     ),
     (
         K::PolarFurbolgUrsaWarrior,
-        &[A::ThunderClap, A::DeathThroePower],
+        &[A::ThunderClap, A::DeathThroePower, A::NeutralUpgrade],
     ),
-    (K::Wildkin, &[A::Tornado]),
-    (K::EnragedWildkin, &[A::Hurricane, A::ToughnessAura]),
-    (K::DarkTroll, &[A::Ensnare, A::Piercing]),
-    (K::DarkTrollWarlord, &[A::RaiseDead]),
-    (K::WarpineRaider, &[A::SnowballShot]),
-    (K::BlackDrake, &[A::MagicAmplificationAura]),
+    (K::Wildkin, &[A::Tornado, A::NeutralUpgrade]),
+    (
+        K::EnragedWildkin,
+        &[A::Hurricane, A::ToughnessAura, A::NeutralUpgrade],
+    ),
+    (K::DarkTroll, &[A::Ensnare, A::Piercing, A::NeutralUpgrade]),
+    (K::DarkTrollWarlord, &[A::RaiseDead, A::NeutralUpgrade]),
+    (K::WarpineRaider, &[A::SnowballShot, A::NeutralUpgrade]),
+    (
+        K::BlackDrake,
+        &[A::MagicAmplificationAura, A::NeutralUpgrade],
+    ),
     (
         K::BlackDragon,
-        &[A::SearingSwoop, A::SplashAttack, A::DragonhideAura],
+        &[
+            A::SearingSwoop,
+            A::SplashAttack,
+            A::DragonhideAura,
+            A::NeutralUpgrade,
+        ],
     ),
-    (K::RockGolem, &[A::WeakeningAura]),
-    (K::GraniteGolem, &[A::GraniteAura]),
-    (K::SmallThunderLizard, &[A::WarDrumsAura]),
-    (K::BigThunderLizard, &[A::Slam, A::Frenzy]),
-    (K::FrostbittenGolem, &[A::TimeWarpAura]),
-    (K::IceShaman, &[A::IcefireBomb]),
-    (K::ProwlerAcolyte, &[A::ProwlerAura]),
-    (K::ProwlerShaman, &[A::Desecrate, A::Petrify]),
-    (K::Tadpole, &[A::RiverbornAura]),
-    (K::Froglet, &[A::ArmOfTheDeep, A::RiverbornAura]),
-    (K::GrownFrog, &[A::TendrilsOfTheDeep, A::RiverbornAura]),
+    (K::RockGolem, &[A::WeakeningAura, A::NeutralUpgrade]),
+    (K::GraniteGolem, &[A::GraniteAura, A::NeutralUpgrade]),
+    (K::SmallThunderLizard, &[A::WarDrumsAura, A::NeutralUpgrade]),
+    (
+        K::BigThunderLizard,
+        &[A::Slam, A::Frenzy, A::NeutralUpgrade],
+    ),
+    (K::FrostbittenGolem, &[A::TimeWarpAura, A::NeutralUpgrade]),
+    (K::IceShaman, &[A::IcefireBomb, A::NeutralUpgrade]),
+    (K::ProwlerAcolyte, &[A::ProwlerAura, A::NeutralUpgrade]),
+    (
+        K::ProwlerShaman,
+        &[A::Desecrate, A::Petrify, A::NeutralUpgrade],
+    ),
+    (K::Tadpole, &[A::RiverbornAura, A::NeutralUpgrade]),
+    (
+        K::Froglet,
+        &[A::ArmOfTheDeep, A::RiverbornAura, A::NeutralUpgrade],
+    ),
+    (
+        K::GrownFrog,
+        &[A::TendrilsOfTheDeep, A::RiverbornAura, A::NeutralUpgrade],
+    ),
     (
         K::AncientFrog,
-        &[A::CongregationsOfTheDeep, A::RiverbornAura],
+        &[
+            A::CongregationsOfTheDeep,
+            A::RiverbornAura,
+            A::NeutralUpgrade,
+        ],
     ),
-    (K::FrogletMage, &[A::WaterBubbleSmall, A::RiverbornAura]),
-    (K::GrownFrogMage, &[A::WaterBubbleMedium, A::RiverbornAura]),
-    (K::AncientFrogMage, &[A::WaterBubbleLarge, A::RiverbornAura]),
-    (K::SkeletonWarrior, &[A::Rally]),
+    (
+        K::FrogletMage,
+        &[A::WaterBubbleSmall, A::RiverbornAura, A::NeutralUpgrade],
+    ),
+    (
+        K::GrownFrogMage,
+        &[A::WaterBubbleMedium, A::RiverbornAura, A::NeutralUpgrade],
+    ),
+    (
+        K::AncientFrogMage,
+        &[A::WaterBubbleLarge, A::RiverbornAura, A::NeutralUpgrade],
+    ),
+    (K::SkeletonWarrior, &[A::Rally, A::NeutralUpgrade]),
     (K::WildkinTornado, &[A::Tempest]),
     (K::Roshan, ROSHAN_DEF.abilities),
-    (K::Radigull, &[A::Eggstremism]),
-    (K::OdobenusFootman, &[A::OdobenusBlight]),
-    (K::OdobenusFrostmage, &[A::SnowballShot]),
-    (K::Eimermole, &[A::MinersAura]),
-    (K::EimermoleForeman, &[A::MinersSlam]),
-    (K::OgreSeal, &[A::SealFlop]),
-    (K::OgreSealPup, &[A::SealDisapprovalAura]),
-    (K::KoboldTunnelerGold, &[A::StealWeaponCast, A::GoldUpgrade]),
+    (K::Radigull, &[A::Eggstremism, A::NeutralUpgrade]),
+    (K::OdobenusFootman, &[A::OdobenusBlight, A::NeutralUpgrade]),
+    (K::OdobenusFrostmage, &[A::SnowballShot, A::NeutralUpgrade]),
+    (K::Eimermole, &[A::MinersAura, A::NeutralUpgrade]),
+    (K::EimermoleForeman, &[A::MinersSlam, A::NeutralUpgrade]),
+    (K::OgreSeal, &[A::SealFlop, A::NeutralUpgrade]),
+    (K::OgreSealPup, &[A::SealDisapprovalAura, A::NeutralUpgrade]),
+    (
+        K::KoboldTunnelerGold,
+        &[A::StealWeaponCast, A::NeutralUpgrade, A::GoldUpgrade],
+    ),
     (
         K::GnollAssassinGold,
-        &[A::EnvenomedWeapon, A::Piercing, A::GoldUpgrade],
+        &[
+            A::EnvenomedWeapon,
+            A::Piercing,
+            A::NeutralUpgrade,
+            A::GoldUpgrade,
+        ],
     ),
     (
         K::AlphaWolfGold,
-        &[A::CriticalStrike, A::PackleadersAura, A::GoldUpgrade],
+        &[
+            A::CriticalStrike,
+            A::PackleadersAura,
+            A::NeutralUpgrade,
+            A::GoldUpgrade,
+        ],
     ),
     (
         K::MudGolemGold,
-        &[A::HurlBigBoulder, A::ShardSplit, A::GoldUpgrade],
+        &[
+            A::HurlBigBoulder,
+            A::ShardSplit,
+            A::NeutralUpgrade,
+            A::GoldUpgrade,
+        ],
     ),
     (
         K::EnragedWildkinGold,
-        &[A::Hurricane, A::ToughnessAura, A::GoldUpgrade],
+        &[
+            A::Hurricane,
+            A::ToughnessAura,
+            A::NeutralUpgrade,
+            A::GoldUpgrade,
+        ],
     ),
     (
         K::PolarFurbolgChampionGold,
-        &[A::SwiftnessAura, A::DeathThroeRush, A::GoldUpgrade],
+        &[
+            A::SwiftnessAura,
+            A::DeathThroeRush,
+            A::NeutralUpgrade,
+            A::GoldUpgrade,
+        ],
     ),
 ];
 

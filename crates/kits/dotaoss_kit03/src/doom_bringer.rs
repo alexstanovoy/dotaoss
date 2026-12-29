@@ -127,14 +127,19 @@ impl World {
             .into_iter()
             .flat_map(|book| &book.slots)
             .filter(|s| {
-                NeutralAbility::of(s.id).is_some() && ability_def(s.id).is_some_and(|d| !d.hidden)
+                NeutralAbility::of(s.id).is_some_and(|ab| {
+                    !matches!(
+                        ab,
+                        NeutralAbility::NeutralUpgrade | NeutralAbility::GoldUpgrade
+                    )
+                }) && ability_def(s.id).is_some_and(|d| !d.hidden)
             })
             .take(MAX_DEVOUR_STOLEN_SLOTS)
             .map(|s| AbilityState {
                 id: s.id,
                 level: s.level.max(1),
                 cooldown: 0,
-                auto_cast: false,
+                auto_cast: dotaoss_core::passive_policy::autocast_on_learn(s.id),
             })
             .collect();
         if stolen.is_empty() {

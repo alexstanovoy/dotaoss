@@ -7,8 +7,8 @@
 //! the cost, the cooldown and the backswing are the action machinery's, the
 //! same as a hero's. A cast is only ordered at something already in its
 //! reach, since a neutral walking in to cast would drop the target it is
-//! fighting; Dota's neutrals walk in. Areas are counted by the distance to
-//! the centre, as the game's own searches of a radius do for these spells.
+//! fighting; Dota's neutrals walk in. `foes_within` checks centre-to-centre
+//! distance; `foes_reaching` adds the target's hull radius for area shouts.
 
 use dotaoss_core::{
     Among, CastRule, NeutralAbility, NeutralKind, Pick, Spell, UnitTargets, When, Within, kind_def,
@@ -311,6 +311,20 @@ impl World {
         radius: dotaoss_proto::Fixed,
     ) -> Vec<Entity> {
         self.foes_near(caster, at, radius).collect()
+    }
+
+    /// Every foe whose hull reaches within a radius of a spot, in slot order.
+    pub fn foes_reaching(
+        &self,
+        caster: Entity,
+        at: Vec2,
+        radius: dotaoss_proto::Fixed,
+    ) -> Vec<Entity> {
+        self.entities
+            .iter()
+            .filter(|other| self.is_foe(caster, *other))
+            .filter(|other| self.reaches_hull(at, *other, radius))
+            .collect()
     }
 
     /// Lets the neutrals of a camp answer the fall of one of their own: each

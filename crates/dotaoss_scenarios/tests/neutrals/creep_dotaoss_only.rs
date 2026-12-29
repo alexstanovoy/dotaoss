@@ -8,7 +8,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east};
 
 #[test]
-#[ignore = "pv3 RED: Hill Troll Priest Heal Amp Aura lays modifier_item_holy_locket_buff instead of live modifier_forest_troll_high_priest_heal_amp_bonus"]
 fn forest_troll_high_priest_heal_amp_aura_has_the_name_and_dispel_policy_of_dota() {
     // Live Dota 7029 puts `modifier_forest_troll_high_priest_heal_amp_bonus` (undispellable aura
     // with 0.5s linger) on nearby allies; dotaoss lays `modifier_item_holy_locket_buff` (`EffectId(222)`).

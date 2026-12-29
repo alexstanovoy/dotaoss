@@ -3611,7 +3611,6 @@ fn prowler_shaman_silenced_does_not_proc_petrify() {
 /// autocast attack modifier (`AUTOCAST`, ON by default). Toggling autocast OFF prevents attacks
 /// from proccing Petrify (`rooted=false`); toggling it back ON restores Petrify on hit.
 #[test]
-#[ignore = "pv3 RED: Prowler Shaman Petrify is passive_cooling instead of AUTOCAST so toggling autocast off still procs: live 7029 off rooted=false (on control rooted=true), dotaoss rooted=true"]
 fn prowler_shaman_petrify_autocast_off_does_not_proc() {
     let (mut s, [foe, dire]) = TestServer::arena([
         Seat::rad(HeroId::LINA).item("item_heart").passive(),
@@ -3666,6 +3665,52 @@ fn prowler_shaman_petrify_lays_only_its_own_root_modifier() {
     assert!(
         !s.view(foe).has_effect(dotaoss_proto::EffectId::ROOTED),
         "live Dota 7029 lays only modifier_spawnlord_master_freeze_root, without an extra modifier_rooted"
+    );
+}
+
+#[test]
+fn dominated_prowler_shaman_manual_petrify_cast_roots_and_starts_cooldown_with_autocast_off() {
+    let id = NeutralAbility::Petrify.id();
+    let (mut s, [sven, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .east(-150)
+            .item(ItemId::HELM_OF_THE_OVERLORD),
+        Seat::dire(HeroId::AXE).east(300).item("item_heart"),
+    ])
+    .passive()
+    .build();
+    let at = arena_east(150);
+    let shaman = s.spawn_demo_neutral_at(sven, NeutralKind::ProwlerShaman, at);
+    s.advance(100.ms());
+    s.hero(sven)
+        .face_toward(at)
+        .use_item_on(ItemId::HELM_OF_THE_OVERLORD, shaman)
+        .until_cast();
+    s.advance(200.ms());
+    s.unit(shaman).stop();
+
+    // Toggle autocast OFF, then manually cast Petrify on the enemy hero.
+    s.unit(shaman).toggle_auto(id);
+    s.advance(100.ms());
+    let mark = s.checkpoint();
+    s.unit(shaman).cast_on(id, foe).until_cast();
+    s.advance(150.ms());
+
+    s.observe(foe).rooted.assert_true();
+    assert!(s.view(foe).has_effect(dotaoss_testkit::effect(
+        "modifier_spawnlord_master_freeze_root"
+    )));
+    assert!(
+        !s.events_for(foe)
+            .since(mark)
+            .damaged(foe)
+            .amounts()
+            .is_empty(),
+        "manual Petrify orb cast must deliver an attack hit"
+    );
+    assert!(
+        s.unit_view(shaman).ability_cooldown_remaining(id) > 10.s(),
+        "manual Petrify orb cast must put Petrify on its 15s cooldown"
     );
 }
 
@@ -4214,7 +4259,6 @@ fn hellbear_smasher_stats_thunder_clap_damage_slow_duration_dispel_and_bkb() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Hellbear Smasher Thunder Clap checks centre-to-centre 300u instead of radius + target hull 324u (live: hero at 315u hit=true; dotaoss: false)"]
 fn hellbear_smasher_thunder_clap_reaches_hero_at_radius_plus_hull() {
     // Live Dota 7029: Thunder Clap's 300u radius reaches an enemy hero whose 24u hull touches it
     // (315u centre-to-centre <= 300 + 24).
@@ -4567,7 +4611,7 @@ fn ice_shaman_incendiary_bomb_deals_full_25pct_burn_damage_to_towers() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Ice Shaman Incendiary Bomb hardcodes 1200 u/s projectile speed instead of 1000 u/s: at +0.50s over 580u live effect=false dmg=0, dotaoss effect=true dmg=4"]
+#[ignore = "pv3 RED: Ice Shaman Incendiary Bomb speed is 1000 u/s, but dotaoss fly_launch_step takes 17 steps over 16 ticks at 580u (landing 1 tick early on the 500ms check after stop()) vs live Dota PostEntityThink (16 steps + 3D attach_hitloc)"]
 fn ice_shaman_incendiary_bomb_projectile_travels_at_1000_units_per_second() {
     // Live Dota 7029: Incendiary Bomb projectile travels at 1000 u/s (580u takes 0.58s flight,
     // so at +0.50s after cast release it is still in flight; 1200 u/s already landed at 0.483s).
@@ -4599,6 +4643,39 @@ fn ice_shaman_incendiary_bomb_projectile_travels_at_1000_units_per_second() {
 
     // Control: projectile lands cleanly by +0.85s in both engines.
     s.advance(350.ms());
+    s.observe(lina)
+        .has_effect(EffectId::ICE_SHAMAN_INCENDIARY_BOMB)
+        .assert_true();
+}
+
+#[test]
+fn ice_shaman_incendiary_bomb_flies_at_1000_units_per_second() {
+    // Over 580u (556u to Lina's 24u hull), 1200 u/s lands after 13 ticks (433ms), whereas
+    // 1000 u/s is still in flight at +500ms (15 ticks) and lands on tick 16.
+    let (mut s, [sven, lina]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).east(-150),
+        Seat::dire(HeroId::LINA)
+            .east(580)
+            .items(["item_heart", "item_heart"]),
+    ])
+    .passive()
+    .build();
+    let shaman = dominate_ice_shaman(&mut s, sven, DRY);
+    s.hero(sven).at(arena_east(-350)).stop();
+    let bomb = NeutralAbility::IcefireBomb.id();
+
+    let m = s.checkpoint();
+    s.unit(shaman).cast_on(bomb, lina).until_cast();
+
+    s.advance(500.ms());
+    s.observe(lina)
+        .has_effect(EffectId::ICE_SHAMAN_INCENDIARY_BOMB)
+        .assert_false();
+    s.observe_damage_since(m, lina)
+        .by_ability(bomb)
+        .assert_eq(0);
+
+    s.advance(100.ms());
     s.observe(lina)
         .has_effect(EffectId::ICE_SHAMAN_INCENDIARY_BOMB)
         .assert_true();

@@ -672,7 +672,10 @@ impl World {
             aim,
             speed,
             clear: from,
-            effect: None,
+            effect: match inflictor {
+                Inflictor::Ability(id) => dotaoss_core::neutral_push_effect(id),
+                _ => None,
+            },
             kind: PushKind::Carry,
             phase: PushPhase::Ground,
             began: self.tick,

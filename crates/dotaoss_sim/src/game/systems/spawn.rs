@@ -59,7 +59,7 @@ fn neutral_ability_book(kind: NeutralKind, level: u8) -> AbilityBook {
                 id: ability.id(),
                 level: level.min(ability.entry().def.max_level),
                 cooldown: 0,
-                auto_cast: false,
+                auto_cast: dotaoss_core::passive_policy::autocast_on_learn(ability.id()),
             })
             .collect(),
         ..AbilityBook::default()
@@ -1368,16 +1368,13 @@ impl World {
         if let Some(slot) = self.owner.get(owner).copied() {
             self.owner.insert(entity, slot);
         }
-        if def.template == dotaoss_core::NECRONOMICON_ARCHER.template {
-            self.abilities
-                .get_or_insert_with(entity, AbilityBook::default)
-                .slots
-                .push(AbilityState {
-                    id: dotaoss_core::NECRONOMICON_ARCHER_PURGE,
-                    level: 3,
-                    cooldown: 0,
-                    auto_cast: false,
-                });
+        if (def.template == dotaoss_core::NECRONOMICON_WARRIOR.template
+            || def.template == dotaoss_core::NECRONOMICON_ARCHER.template)
+            && let Some(book) = self.abilities.get_mut(entity)
+        {
+            for slot in &mut book.slots {
+                slot.level = dotaoss_core::ability_def(slot.id).map_or(1, |d| d.max_level);
+            }
         }
         self.give_summon_gate_warp(entity, def);
         self.give_timed_life(entity, ticks, (Some(owner), Some(Inflictor::Item(item))));

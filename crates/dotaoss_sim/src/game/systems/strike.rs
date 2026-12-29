@@ -578,7 +578,9 @@ impl World {
         target: Entity,
         orb_ability: Option<dotaoss_proto::AbilityId>,
     ) {
-        let petrifies = self.knows_neutral(by, NeutralAbility::Petrify);
+        let manual_petrify = orb_ability == Some(NeutralAbility::Petrify.id());
+        let petrifies = self.knows_neutral(by, NeutralAbility::Petrify)
+            && (manual_petrify || self.ability_auto_cast(by, NeutralAbility::Petrify.id()));
         let petrify = petrifies.then(|| {
             let Spell::Strike(Strike::Petrify { below_pct, .. }) = *NeutralAbility::Petrify.spell()
             else {
@@ -2171,6 +2173,7 @@ impl World {
                         },
                         strike,
                         blow.riders.petrify_at_windup,
+                        matches!(blow.effect, HitEffect::Petrify { .. }),
                     ),
                     // What an item's other strikes do, they did as the swing went off.
                     (_, Origin::Item { .. }) => {}
@@ -2730,7 +2733,13 @@ impl World {
     }
 
     /// One strike besides the splash, on a target that lives.
-    fn lay_strike(&mut self, given: Proc, strike: Strike, petrify_at_windup: Option<bool>) {
+    fn lay_strike(
+        &mut self,
+        given: Proc,
+        strike: Strike,
+        petrify_at_windup: Option<bool>,
+        manual_petrify: bool,
+    ) {
         match strike {
             Strike::Disarm { hits, ms, .. } => {
                 self.steal_weapon(given, hits, at_level(&ms, given.level));
@@ -2761,6 +2770,7 @@ impl World {
                 below_pct,
                 at_level(&ms, given.level),
                 petrify_at_windup,
+                manual_petrify,
             ),
             Strike::Crit { .. }
             | Strike::Splash { .. }
@@ -2889,7 +2899,7 @@ impl World {
         }
     }
 
-    fn below_petrify_threshold(&self, by: Entity, below_pct: i32) -> bool {
+    pub(crate) fn below_petrify_threshold(&self, by: Entity, below_pct: i32) -> bool {
         if self.is_player_owned_unit(by) {
             return true;
         }
@@ -2903,12 +2913,25 @@ impl World {
 
     /// A blow off its wait, begun below `below_pct` of the bearer's health,
     /// roots the target and burns it. An instant strike samples at release.
-    fn petrify(&mut self, given: Proc, below_pct: i32, ms: i32, at_windup: Option<bool>) {
-        let hurt = at_windup.unwrap_or_else(|| self.below_petrify_threshold(given.by, below_pct));
-        if !hurt || self.silenced(given.by) || !self.cooled_down(given) {
-            return;
+    fn petrify(
+        &mut self,
+        given: Proc,
+        below_pct: i32,
+        ms: i32,
+        at_windup: Option<bool>,
+        manual: bool,
+    ) {
+        if !manual {
+            if !self.ability_auto_cast(given.by, given.ability.id()) {
+                return;
+            }
+            let hurt =
+                at_windup.unwrap_or_else(|| self.below_petrify_threshold(given.by, below_pct));
+            if !hurt || self.silenced(given.by) || !self.cooled_down(given) {
+                return;
+            }
+            self.start_cooldown(given);
         }
-        self.start_cooldown(given);
         let base = ticks_of_ms(ms);
         let probe = ModifierKind::Spell {
             ability: given.ability,

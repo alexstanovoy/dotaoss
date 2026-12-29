@@ -114,12 +114,13 @@ pub const PASSIVE_OVERRIDES: &[PassiveOverride] = &[
 
 /// Attack abilities whose autocast (a toggle, for Gunslinger) goes on as they are learned. Every
 /// other one starts off, and their data tells the two apart nowhere.
-const AUTOCAST_ON_LEARN: [AbilityId; 5] = [
+const AUTOCAST_ON_LEARN: [AbilityId; 6] = [
     AbilityId::JINADA,
     AbilityId::GUNSLINGER,
     AbilityId::GEMINATE_ATTACK,
     AbilityId::TIDEBRINGER,
     AbilityId::CELESTIAL_QUIVER,
+    crate::NeutralAbility::Petrify.id(),
 ];
 
 /// What Break and illusions make of one ability, its override applied to its data.

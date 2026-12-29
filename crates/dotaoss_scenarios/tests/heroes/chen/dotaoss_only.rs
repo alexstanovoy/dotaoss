@@ -6,7 +6,6 @@ use dotaoss_scenarios::helpers::prelude::*;
 use super::{me, persuade};
 
 #[test]
-#[ignore = "pv3 RED: a persuaded creep's bar lacks the Neutral Upgrade passive: live [War Stomp, Neutral Upgrade, Anoint], dotaoss [War Stomp, Anoint]"]
 fn persuaded_creep_shows_its_neutral_upgrade() {
     let (mut s, [chen]) = arena_of([me().level(10).learn(Ab::HOLY_PERSUASION, 4).passive()]);
     let creep = s.spawn_demo_neutral_at(chen, NeutralKind::CentaurKhan, arena_east(300));

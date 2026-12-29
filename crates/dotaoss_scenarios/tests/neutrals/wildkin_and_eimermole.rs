@@ -360,8 +360,6 @@ mod dotaoss_only {
     }
 
     #[test]
-    #[ignore = "pv3 RED: Enraged Wildkin Hurricane puts no modifier on its pushed target: live \
-                Dota 7029 applies modifier_enraged_wildkin_hurricane (1.0s), dotaoss sets effect: None"]
     fn enraged_wildkin_hurricane_applies_its_modifier_to_the_target() {
         let (mut s, [rad, foe]) = TestServer::arena([
             Seat::rad(Hero::LION).held().no_auto_attack(),

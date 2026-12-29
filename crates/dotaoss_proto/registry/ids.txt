@@ -2986,3 +2986,8 @@ effect 1112 live modifier_necronomicon_archer_purge
 effect 1113 live modifier_ogre_magi_frost_armor
 effect 1114 live modifier_radigull_eggstremism_slow
 unit 337 live npc_dota_hero_target_dummy
+ability 941 live necronomicon_warrior_mana_burn
+ability 942 live necronomicon_archer_aoe
+effect 1115 live modifier_forest_troll_high_priest_heal_amp_bonus
+effect 1116 live modifier_kobold_tunneler_prospecting_aura_money
+effect 1117 live modifier_enraged_wildkin_hurricane

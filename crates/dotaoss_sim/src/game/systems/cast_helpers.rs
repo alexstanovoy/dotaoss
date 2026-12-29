@@ -175,7 +175,9 @@ impl World {
             && !self.within_reach(
                 caster,
                 on,
-                rules::units(self.reach_of(caster, range) + rules::CAST_RANGE_MOTION_BUFFER),
+                rules::units(
+                    self.reach_of(caster, range) + dotaoss_core::ability_cast_range_buffer(ability),
+                ),
             )
         {
             return None;
@@ -305,7 +307,8 @@ impl World {
                         caster,
                         on,
                         rules::units(
-                            self.reach_of(caster, range) + rules::CAST_RANGE_MOTION_BUFFER,
+                            self.reach_of(caster, range)
+                                + dotaoss_core::ability_cast_range_buffer(ability),
                         ),
                     )
                 {

@@ -1671,7 +1671,6 @@ fn kobold_base_stats_and_kobold_cup_coexistence() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Kobold Prospecting Aura lays modifier_item_kobold_cup instead of Dota's name (live 7029: modifier_kobold_tunneler_prospecting_aura_money; dotaoss: modifier_item_kobold_cup)"]
 fn kobold_prospecting_aura_has_the_name_of_dota() {
     let (mut s, [mars, foe]) = TestServer::arena([
         Seat::rad(HeroId::MARS).item("item_helm_of_the_dominator"),

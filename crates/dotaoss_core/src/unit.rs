@@ -1237,7 +1237,12 @@ pub const NECRONOMICON_WARRIOR: UnitDef = crate::unit_data::NECRONOMICON_WARRIOR
         crate::unit_data::NECRONOMICON_WARRIOR_SIGHT
             .first("radius")
             .int(),
-    );
+    )
+    .with_abilities(&[
+        dotaoss_proto::AbilityId::NECRONOMICON_WARRIOR_MANA_BURN,
+        dotaoss_proto::AbilityId::NECRONOMICON_WARRIOR_LAST_WILL,
+        dotaoss_proto::AbilityId::CREEP_IRRESOLUTE,
+    ]);
 
 /// Movement speed bonus of `necronomicon_archer_aoe` by trained rank (`npc_abilities.txt`).
 pub const fn necronomicon_archer_aura(rank: u8) -> crate::StatDelta {
@@ -1289,7 +1294,12 @@ pub const NECRONOMICON_ARCHER: UnitDef = crate::unit_data::NECRONOMICON_ARCHER_3
             + crate::engine_constants::DEMONICON_ARCHER_BONUS_DAMAGE,
         crate::unit_data::NECRONOMICON_ARCHER_3_DEF.damage_spread,
     )
-    .with_attack_backswing(300);
+    .with_attack_backswing(300)
+    .with_abilities(&[
+        crate::NECRONOMICON_ARCHER_PURGE,
+        dotaoss_proto::AbilityId::NECRONOMICON_ARCHER_AOE,
+        crate::NeutralAbility::Piercing.id(),
+    ]);
 
 /// Hero Demo's target dummy (`npc_dota_hero_target_dummy` over `npc_dota_hero_base`).
 pub const TARGET_DUMMY: UnitDef = crate::unit_data::TARGET_DUMMY_DEF

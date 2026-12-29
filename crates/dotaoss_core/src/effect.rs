@@ -4104,6 +4104,52 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         },
     )
     .with_states(StateRow::always(State::SILENCED)),
+    buff(
+        1115,
+        "modifier_forest_troll_high_priest_heal_amp_bonus",
+        EffectPolicy {
+            stack: StackPolicy::Replace,
+            count: Count::None,
+            clock: Clock::Aura {
+                linger: dotaoss_proto::Ticks::new(15),
+            },
+            illusions: Inherit::No,
+            breaks: BreakPolicy::GateTrigger,
+            resist: Resist::Scaled,
+            immunity: ImmunityPolicy::AsInflictor,
+            beat: TickSchedule::AfterInterval,
+        },
+    ),
+    buff(
+        1116,
+        "modifier_kobold_tunneler_prospecting_aura_money",
+        EffectPolicy {
+            stack: StackPolicy::Replace,
+            count: Count::None,
+            clock: Clock::Aura {
+                linger: dotaoss_proto::Ticks::new(15),
+            },
+            illusions: Inherit::No,
+            breaks: BreakPolicy::GateTrigger,
+            resist: Resist::Scaled,
+            immunity: ImmunityPolicy::AsInflictor,
+            beat: TickSchedule::AfterInterval,
+        },
+    ),
+    debuff(
+        1117,
+        "modifier_enraged_wildkin_hurricane",
+        EffectPolicy {
+            stack: StackPolicy::Replace,
+            count: Count::None,
+            clock: Clock::Timed,
+            illusions: Inherit::No,
+            breaks: BreakPolicy::GateTrigger,
+            resist: Resist::Scaled,
+            immunity: ImmunityPolicy::AsInflictor,
+            beat: TickSchedule::AfterInterval,
+        },
+    ),
 ];
 
 const fn hero_effect_count() -> usize {

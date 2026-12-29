@@ -557,7 +557,10 @@ fn a_neutral_slots_only_its_own_abilities_and_grows_with_the_clock_unseen() {
         let b = s.unit_view(troll);
         assert_eq!(
             b.abilities.iter().map(|a| a.id).collect::<Vec<_>>(),
-            [NeutralAbility::Piercing.id()]
+            [
+                NeutralAbility::Piercing.id(),
+                NeutralAbility::NeutralUpgrade.id(),
+            ]
         );
         (b.max_hp, b.attack_damage_min)
     };

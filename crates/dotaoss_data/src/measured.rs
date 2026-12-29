@@ -259,6 +259,14 @@ measured! {
     pub MIN_AIMED_CAST_RANGE: i32 = 150,
     live = "crates/dotaoss_scenarios/tests/heroes/techies/dotaoss_only.rs::minefield_sign_tells_its_150_reach",
 }
+
+measured! {
+    /// Measured projectile travel speed of Ice Shaman Incendiary Bomb (`1000` units/s, matching
+    /// `libserver.so`). The cited launch-step parity test remains open; the passing
+    /// `ice_shaman_incendiary_bomb_flies_at_1000_units_per_second` regression test pins the speed.
+    pub ICE_SHAMAN_INCENDIARY_BOMB_SPEED: i32 = 1000,
+    live = "crates/dotaoss_scenarios/tests/neutrals/creep_casts.rs::ice_shaman_incendiary_bomb_projectile_travels_at_1000_units_per_second",
+}
 /// Compile-time parity check matching `turn_rate_brads(2.5) == turn_rate_brads(1.0)` (capped at 1.0).
 const _: () = {
     assert!(TURN_RATE_05_BRADS == 3495);
