@@ -1,9 +1,9 @@
 //! Tier 1 Madstone craft availability (`5:00`, `6` Madstone) and non-purchasable shop rule for
 //! `item_seeds_of_serenity`.
 
-use dotaoss_proto::{HeroId, Order, RejectReason, Team};
+use dotaoss_proto::{HeroId, ItemId, Order, RejectReason, Team};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{Seat, TestServer, item};
+use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east, item};
 
 #[test]
 fn seeds_of_serenity_is_tier_one_neutral_artifact_and_not_shop_purchasable() {
@@ -37,4 +37,36 @@ fn seeds_of_serenity_is_tier_one_neutral_artifact_and_not_shop_purchasable() {
         false,
     );
     assert!(s.view(rad).has_item("item_seeds_of_serenity"));
+}
+
+#[test]
+fn seeds_of_serenity_recast_with_sange_regen_amp_does_not_compound() {
+    let (mut s, [caster, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .level(10)
+            .at(ARENA_WEST)
+            .item(ItemId::SANGE)
+            .item(ItemId::SANGE)
+            .item(ItemId::SANGE)
+            .neutral(1, "item_seeds_of_serenity", None),
+        Seat::rad(HeroId::LION).level(1).at(arena_east(120)),
+        Seat::dire(HeroId::LION).level(1).at(arena_east(1200)),
+    ])
+    .passive()
+    .build();
+
+    s.hero(caster).use_neutral_on(ARENA_WEST).until_cast();
+    s.advance(200.ms());
+    let first_regen = s.view(ally).hp_regen;
+
+    // Recast while standing inside the first zone with 3x Sange restoration amp:
+    // the second zone must match the first without compounding amplified Seeds regen.
+    s.hero(caster).refresh_hero(true, true);
+    s.hero(caster).use_neutral_on(ARENA_WEST).until_cast();
+    s.advance(200.ms());
+    let second_regen = s.view(ally).hp_regen;
+    assert_eq!(
+        second_regen, first_regen,
+        "recasting Seeds of Serenity with Sange regen amp must not compound (first={first_regen}, second={second_regen})"
+    );
 }

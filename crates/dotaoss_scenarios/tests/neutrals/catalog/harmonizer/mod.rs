@@ -223,7 +223,6 @@ fn harmonizer_counts_passive_abilities_with_cooldown() {
 /// `behavior: [PASSIVE]`, 5.0s CD): while Mortal Strike is on cooldown after an attack, Dagon 1
 /// heals 9% spell lifesteal (~+26 HP on ~290.5 dmg vs 0 HP when passives are ignored).
 #[test]
-#[ignore = "pv3 RED: Harmonizer skips pure-passive abilities with cooldown (Mortal Strike): live Dagon spell-lifesteal hp=327, Rust 301"]
 fn harmonizer_counts_pure_passive_ability_with_cooldown() {
     let (mut s, [wk, foe]) = TestServer::arena([
         Seat::rad(HeroId::WRAITH_KING)

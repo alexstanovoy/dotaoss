@@ -1364,8 +1364,13 @@ fn serrated_shiv_deals_fixed_200_damage_to_roshan() {
         let cut = (s.unit_view(rosh).hp - 900).min(1000) as u16;
         s.hero(rad).damage_on(rosh, cut, DamageKind::Pure);
     }
-    let expected = dotaoss_core::Damage::whole(200)
-        .mitigate(DamageKind::Physical, s.unit_view(rosh).armor, 0)
+    let rad_view = s.view(rad);
+    let armor = s.unit_view(rosh).armor;
+    let expected_min = dotaoss_core::Damage::whole(rad_view.attack_damage_min + 200)
+        .mitigate(DamageKind::Physical, armor, 0)
+        .ceil();
+    let expected_max = dotaoss_core::Damage::whole(rad_view.attack_damage_max + 200)
+        .mitigate(DamageKind::Physical, armor, 0)
         .ceil();
     let mark = s.checkpoint();
     s.hero(rad).attack(rosh);
@@ -1373,7 +1378,8 @@ fn serrated_shiv_deals_fixed_200_damage_to_roshan() {
         25.s(),
         "Serrated Shiv procs fixed 200 damage on Roshan",
         |s| {
-            // The proc is part of the attack: its damage names no item.
+            // The proc is part of the attack blow: its +200 Roshan bonus adds directly onto the
+            // attack's physical damage with no item inflictor.
             let events = s.events_for(rad).since(mark);
             events
                 .item_procs()
@@ -1384,7 +1390,8 @@ fn serrated_shiv_deals_fixed_200_damage_to_roshan() {
                     .damaged(rosh)
                     .by_attack()
                     .amounts()
-                    .contains(&expected)
+                    .into_iter()
+                    .any(|dmg| (expected_min..=expected_max).contains(&dmg))
         },
     );
     let _ = neutral_craft_cost(4, 0);

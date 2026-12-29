@@ -174,9 +174,6 @@ fn conjurers_catalyst_creep_overload_uses_creep_tier_blast_damage() {
 /// creep-tier (`20`) blasts to nearby enemies on live Dota 7029, whereas overloading real Pudge
 /// deals hero-tier (`80`) blasts (`58..=59` dmg).
 #[test]
-#[ignore = "pv3 RED: Conjurer's Catalyst treats overloaded Manta illusions as full heroes \
-            (80 dmg) and counts illusion damage amplification (3 blasts) instead of 1 creep-tier \
-            blast (20 dmg): blast damage on nearby Sven live 15, Rust 177"]
 fn conjurers_catalyst_illusion_overload_blast_damage() {
     let (mut s, [bane, pudge, sven]) = arena_passive([
         Seat::rad(Hero::BANE)

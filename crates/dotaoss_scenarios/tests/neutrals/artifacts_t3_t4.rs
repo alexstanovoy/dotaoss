@@ -1511,7 +1511,6 @@ fn idol_of_screeauk_projects_its_own_false_flight_modifier() {
 /// Parity contract (code audit): Manta illusions inherit Dormant Curio's `+30%` artifact potency bonus
 /// (`item_runtime/neutral.rs:500` explicitly returns `0` for illusions).
 #[test]
-#[ignore = "pv3 RED: R4-034 Dormant Curio +30% artifact potency is zeroed out on illusions (item_runtime/neutral.rs:500)"]
 fn dormant_curio_bonus_potency_applies_to_manta_illusions() {
     let measure_ill_vp_dmg = |curio: bool| -> i32 {
         let mut seat = Seat::rad(HeroId::ANTIMAGE)

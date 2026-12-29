@@ -206,7 +206,6 @@ fn stormcrafter_zaps_bkb_enemies_through_debuff_immunity() {
 /// Live Dota 7029: Stormcrafter does NOT proc while its carrier is invisible (Shadow Blade), and
 /// resumes zapping as soon as invisibility breaks.
 #[test]
-#[ignore = "pv3 RED: Stormcrafter zaps enemies while its carrier is invisible (Shadow Blade): live deals 0 damage while invisible then 66 after breaking invis, dotaoss deals 66 while invisible"]
 fn stormcrafter_does_not_zap_while_carrier_is_invisible() {
     let (mut s, [carrier, foe]) = TestServer::arena([
         Seat::rad(HeroId::LION)

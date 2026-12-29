@@ -207,7 +207,6 @@ fn safety_bubble_barrier_all_types_recharge_timer_reset_self_damage_controls_dea
 }
 
 #[test]
-#[ignore = "pv3 RED: Safety Bubble does not reset its 8s recharge timer when absorbing enemy lane creep damage (live: leaked damage=55..69; dotaoss: 0)"]
 fn safety_bubble_lane_creep_damage_absorbs_and_resets_eight_second_timer() {
     // Live Dota 7029: enemy lane creep attacks are absorbed by Safety Bubble AND reset its 8.0s
     // recharge timer, just like enemy hero damage.
@@ -295,7 +294,6 @@ fn safety_bubble_hp_removal_does_not_reset_eight_second_timer() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Dying with a depleted Safety Bubble deletes its state so respawning refills the 125 barrier immediately before 8s (live: Brain Sap dmg=90; dotaoss: 0)"]
 fn safety_bubble_does_not_recharge_early_upon_respawn() {
     // Live Dota 7029: dying with a depleted (0) Safety Bubble and respawning before 8.0s have
     // elapsed does NOT reset/refill the barrier early — Bane's 90 Pure Brain Sap immediately after

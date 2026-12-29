@@ -1364,15 +1364,8 @@ impl HitCx<'_> {
     }
 
     /// A unit's Artifact Potency in percent, as `World::neutral_potency_mult` has it: nominal
-    /// 100, plus a Dormant Curio's next-craft boost and Evolved's bonus, none for an illusion.
+    /// 100, plus a Dormant Curio's next-craft boost and Evolved's bonus (including illusions).
     fn artifact_potency(&self, unit: Entity) -> i32 {
-        if self
-            .modifiers
-            .get(unit)
-            .is_some_and(super::econ::wears_illusion)
-        {
-            return 100;
-        }
         let curio = self
             .owner
             .get(unit)
@@ -1509,6 +1502,53 @@ impl HitCx<'_> {
         true
     }
 
+    fn apply_serrated_shiv(&mut self, blow: &mut Hit) {
+        if !blow.attack || !blow.riders.serrated_shiv {
+            return;
+        }
+        let Some(carrier) = blow.source else {
+            return;
+        };
+        let Some(hp_before) = self.health.get(blow.target).map(|pool| pool.hp) else {
+            return;
+        };
+        let potency = self.artifact_potency(carrier);
+        let shiv_bonus = super::item_runtime::neutral::serrated_shiv_bonus(
+            self.kind.get(blow.target).copied(),
+            hp_before,
+            potency,
+        );
+        if shiv_bonus > 0 {
+            blow.amount = blow.amount.saturating_add(Damage::whole(shiv_bonus));
+            self.triggers.push(HitTrigger::ItemProc {
+                item: super::item_runtime::neutral::SERRATED_SHIV,
+                carrier,
+                target: Some(blow.target),
+            });
+        }
+    }
+
+    fn apply_strike_mana_burn(&mut self, blow: &mut Hit, struck: Struck<'_>, spell_immune: bool) {
+        let (mana_burn_bonus, mana_burn_item) = super::item_runtime::apply_mana_burn(
+            blow.source
+                .and_then(|attacker| self.abilities.get(attacker)),
+            blow,
+            struck.foe,
+            struck.kind,
+            spell_immune,
+            self.mana,
+            struck.stat.mana_loss_rate_bp,
+        );
+        if let (Some(item), Some(carrier)) = (mana_burn_item, blow.source) {
+            self.triggers.push(HitTrigger::ItemProc {
+                item,
+                carrier,
+                target: Some(blow.target),
+            });
+        }
+        blow.amount = blow.amount.saturating_add(Damage::whole(mana_burn_bonus));
+    }
+
     fn prepare_strike(
         &mut self,
         blow: &mut Hit,
@@ -1516,29 +1556,20 @@ impl HitCx<'_> {
         side: Team,
         projected_kind: Option<UnitKind>,
     ) -> (Stats, i32, bool) {
-        let Self {
-            kind,
-            team,
-            stats,
-            modifiers,
-            mana,
-            broodmother,
-            triggers,
-            ..
-        } = self;
-        let tick = self.tick;
-        // What the attack lays is on before its own damage lands (Dota: "The attacks first apply
-        // the debuff, then their own attack damage"): armor it takes off that the target's stats
-        // do not hold yet counts against this blow.
+        self.apply_serrated_shiv(blow);
+        let foe = blow.source.and_then(|by| self.team.get(by)) != Some(&side);
         let struck = Struck {
             stat: &stat,
             kind: projected_kind,
-            foe: blow.source.and_then(|by| team.get(by)) != Some(&side),
+            foe,
         };
-        let attacker_amp = hit_debuff_amp(stats, blow);
-        let cut = lay(*blow, struck, attacker_amp, modifiers, tick);
+        let attacker_amp = hit_debuff_amp(self.stats, blow);
+        // What the attack lays is on before its own damage lands (Dota: "The attacks first apply
+        // the debuff, then their own attack damage"): armor it takes off that the target's stats
+        // do not hold yet counts against this blow.
+        let cut = lay(*blow, struck, attacker_amp, self.modifiers, self.tick);
         if let Some(carrier) = blow.source {
-            triggers.extend(
+            self.triggers.extend(
                 blow.laid
                     .items()
                     .filter(|&item| {
@@ -1551,35 +1582,18 @@ impl HitCx<'_> {
                     }),
             );
         }
-        let (mana_burn_bonus, mana_burn_item) = super::item_runtime::apply_mana_burn(
-            blow.source
-                .and_then(|attacker| self.abilities.get(attacker)),
-            blow,
-            struck.foe,
-            struck.kind,
-            stat.spell_immune,
-            mana,
-            stat.mana_loss_rate_bp,
-        );
-        if let (Some(item), Some(carrier)) = (mana_burn_item, blow.source) {
-            triggers.push(HitTrigger::ItemProc {
-                item,
-                carrier,
-                target: Some(blow.target),
-            });
-        }
-        blow.amount = blow.amount.saturating_add(Damage::whole(mana_burn_bonus));
-        stack_wild_axes(*blow, &stat, attacker_amp, modifiers);
-        broodmother.mark_spiderling_victim(
+        self.apply_strike_mana_burn(blow, struck, stat.spell_immune);
+        stack_wild_axes(*blow, &stat, attacker_amp, self.modifiers);
+        self.broodmother.mark_spiderling_victim(
             *blow,
             &stat,
-            kind.get(blow.target).copied(),
+            self.kind.get(blow.target).copied(),
             struck.foe,
-            modifiers,
+            self.modifiers,
         );
         let mut stat = stat;
-        let on_it = modifiers.get(blow.target);
-        apply_hit_armor_cut(&mut stat, stats, on_it, blow.target, cut);
+        let on_it = self.modifiers.get(blow.target);
+        apply_hit_armor_cut(&mut stat, self.stats, on_it, blow.target, cut);
         let tidebringer = self.prepare_tidebringer_hit(blow, &mut stat);
         (stat, attacker_amp, tidebringer)
     }

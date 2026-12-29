@@ -1983,9 +1983,6 @@ impl World {
             if let Some(item) = blow.riders.echo_slow_item {
                 self.on_attack_landed_echo_sabre(by, on, item);
             }
-            if blow.riders.serrated_shiv {
-                self.land_serrated_shiv(by, on, blow.target_hp_before);
-            }
             self.lifesteal(by, on, blow.stolen_damage, blow.kind);
             self.apply_attack_heal(by, on, blow.dealt_damage.ceil());
             self.on_mortal_strike_landed(by, on, blow);

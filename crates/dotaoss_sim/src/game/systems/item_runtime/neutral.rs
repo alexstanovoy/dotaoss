@@ -390,11 +390,25 @@ pub fn scale_enchantment_carried(
     )
 }
 
+/// Serrated Shiv's current-HP physical bonus added directly onto the attack blow so it
+/// reports with no item inflictor and cleaves with Battle Fury.
+pub fn serrated_shiv_bonus(target_kind: Option<UnitKind>, hp_before: Fixed, potency: i32) -> i32 {
+    let def = item_def(SERRATED_SHIV).expect("Serrated Shiv definition");
+    if target_kind == Some(UnitKind::Roshan) {
+        def.curio_value("hp_dmg_rosh", def.value_int("hp_dmg_rosh"), potency)
+            .max(0)
+    } else {
+        let pct = def.curio_value("hp_dmg", def.value_int("hp_dmg"), potency);
+        (hp_before.to_int().max(0) * pct / 100).max(0)
+    }
+}
+
 impl World {
     /// Clears per-entity (and optional per-slot) neutral artifact runtime state.
-    /// When `keep_persistent` is true (normal hero death), preserves `broken_regalia`,
-    /// `curio_boost`, `cheese_barriers` and `red_ledger_marks` while purging active combat
-    /// transients so immediate buyback cannot inherit stale DoTs, pendulums, or drops.
+    /// When `keep_persistent` is true (normal hero death), preserves `safety_bubbles`,
+    /// `cheese_barriers`, `foraging`, `broken_regalia`, `curio_boost`, and `red_ledger_marks`
+    /// while purging active combat transients so immediate buyback cannot inherit stale DoTs,
+    /// pendulums, or drops.
     #[inline(never)]
     pub fn clear_neutral_items_rt_for(
         &mut self,
@@ -404,14 +418,6 @@ impl World {
     ) {
         let modifiers = &mut self.modifiers;
         let rt = &mut self.neutral_items_rt;
-        rt.safety_bubbles.retain(|b| {
-            if b.entity == entity {
-                modifiers.remove_barrier_pool(b.pool);
-                false
-            } else {
-                true
-            }
-        });
         rt.spellslingers.retain(|s| s.entity != entity);
         rt.pendulums.retain(|p| p.entity != entity);
         rt.rattlecages.retain(|r| r.entity != entity);
@@ -424,6 +430,14 @@ impl World {
             state.standing = None;
         }
         if !keep_persistent {
+            rt.safety_bubbles.retain(|b| {
+                if b.entity == entity {
+                    modifiers.remove_barrier_pool(b.pool);
+                    false
+                } else {
+                    true
+                }
+            });
             rt.cheese_barriers.retain(|&(e, _)| e != entity);
             rt.foraging.retain(|&(owner, _)| owner != entity);
             rt.broken_regalia.retain(|&e| e != entity);
@@ -474,9 +488,6 @@ impl World {
     }
 
     pub fn curio_artifact_bonus_pct(&self, entity: Entity) -> i32 {
-        if self.wears_illusion(entity) {
-            return 0;
-        }
         self.owner
             .get(entity)
             .map_or(0, |&slot| self.neutral_items_rt.curio_bonus(slot))
@@ -528,7 +539,6 @@ impl World {
             .filter(|&slot| {
                 let held = book.slots[slot];
                 held.level > 0
-                    && dotaoss_core::ability_def(held.id).is_some_and(|def| !def.passive)
                     && (self.ability_cooldown(entity, held.id, held.level) > 0
                         || self.ability_recharge_period(entity, held.id) > 0)
             })
@@ -986,6 +996,45 @@ impl World {
         from.within(at, rules::units(reach)).then_some((at, team))
     }
 
+    /// Effective per-tick health regen contributed by any active `SEEDS_OF_SERENITY_AURA`
+    /// on `user`, scaled by the caster's regen and restoration amplification so re-casting inside
+    /// a zone does not compound.
+    fn own_seeds_regen_contribution(&self, user: Entity, stats: &crate::game::Stats) -> Fixed {
+        let Some(mods) = self.modifiers.get(user) else {
+            return Fixed::ZERO;
+        };
+        let raw = mods
+            .active()
+            .filter_map(|held| match held.kind {
+                ModifierKind::Mending {
+                    effect: EffectId::SEEDS_OF_SERENITY_AURA,
+                    per_tick,
+                    ..
+                } => Some(per_tick),
+                _ => None,
+            })
+            .fold(Fixed::ZERO, |acc, v| acc + v);
+        if raw <= Fixed::ZERO {
+            return Fixed::ZERO;
+        }
+        let di = mods.state_cache().debuff_immune;
+        let hp_amp_pct = mods.working(di).fold(0i32, |acc, held| {
+            let extra = match held.kind {
+                ModifierKind::HeartstopperAura {
+                    heal_reduction_pct, ..
+                } => -i32::from(heal_reduction_pct),
+                _ => i32::from(self.modifiers.delta(held).hp_regen_amp_pct),
+            };
+            acc + extra
+        });
+        let scaled = if hp_amp_pct != 0 {
+            raw.mul_ratio((100 + hp_amp_pct).max(0), 100)
+        } else {
+            raw
+        };
+        crate::game::systems::restoration::gain(scaled, stats.restoration).amount
+    }
+
     /// Seeds of Serenity: ground aura zone (`EffectId::SEEDS_OF_SERENITY_AURA`) granting
     /// `aura_health_regen + aura_health_regen_pct%` of the caster's HP/s at cast time.
     fn use_seeds_of_serenity(
@@ -996,7 +1045,10 @@ impl World {
         reach: i32,
     ) -> Option<()> {
         let (center, team) = self.neutral_point(user, target, reach)?;
-        let caster_per_tick = self.stats.get(user).map_or(Fixed::ZERO, |s| s.hp_regen);
+        let caster_per_tick = self.stats.get(user).map_or(Fixed::ZERO, |s| {
+            let own_seeds = self.own_seeds_regen_contribution(user, s);
+            (s.hp_regen - own_seeds).max(Fixed::ZERO)
+        });
         let potency = self.neutral_potency_mult(user);
         let flat = def.curio_value_bp("aura_health_regen", potency);
         let share_bp = def.curio_value_bp("aura_health_regen_pct", potency);
@@ -1253,8 +1305,8 @@ impl World {
         } else {
             dotaoss_core::move_towards(from, at, rules::units(reach))
         });
-        // Both effects use the published hidden phase id. Only Fallen Sky's descent is ethereal.
-        let descent = ModifierKind::state(EffectId::MANTA_PHASE, dotaoss_core::ModFlags::ETHEREAL);
+        // Fallen Sky's descent banishes the caster invulnerable/out-of-world without ethereal.
+        let descent = ModifierKind::state(EffectId::MANTA_PHASE, dotaoss_core::ModFlags::NONE);
         let land_ticks = def.value_ticks("land_time").max(1);
         self.disjoint(user);
         self.put_item_modifier(user, def.id, user, descent, land_ticks);
@@ -1308,7 +1360,7 @@ impl World {
         if !self.clearance.stands_clear(at) {
             at = from.pos;
         }
-        self.spawn_strong_illusion(IllusionSpec {
+        let illusion = self.spawn_strong_illusion(IllusionSpec {
             owner: user,
             template_unit: user,
             pos: at,
@@ -1321,6 +1373,14 @@ impl World {
             bounty_override: None,
             copy_hp_mana: false,
         })?;
+        self.ensure_stats(illusion);
+        if let (Some(src_mp), Some(ill_max), Some(dst_mp)) = (
+            self.mana.get(user).copied(),
+            self.stats.get(illusion).map(|s| s.max_mana),
+            self.mana.get_mut(illusion),
+        ) {
+            dst_mp.mana = src_mp.mana.min(ill_max);
+        }
         self.pay_current_hp_pct(user, Inflictor::Item(def.id), (hp_cost_pct, 100), true);
         Some(())
     }
@@ -1551,10 +1611,11 @@ impl World {
                     }
                 }
             }
+            let entities = &self.entities;
             let inv = &self.inventory;
             let modifiers = &mut self.modifiers;
             self.neutral_items_rt.safety_bubbles.retain(|b| {
-                let keep = carriers.contains(&b.entity)
+                let keep = entities.contains(b.entity)
                     && inv
                         .get(b.entity)
                         .and_then(|g| g.neutral)
@@ -1679,6 +1740,9 @@ impl World {
 
     /// Stormcrafter's zap: `max_targets` of the enemies in `range`, magic damage and a slow.
     fn stormcrafter_zap(&mut self, source: Entity, def: &ItemDef) -> bool {
+        if self.stats.get(source).is_some_and(|s| s.hides) {
+            return false;
+        }
         let (Some(at), Some(side)) = (self.pos(source), self.team.get(source).copied()) else {
             return false;
         };
@@ -1828,7 +1892,9 @@ impl World {
             .pos(caster)
             .and_then(|from| self.land_neutral_relocation(caster, from, at))
             .unwrap_or(at);
-        let reach = self.item_reach(caster, def.value_int("impact_radius"));
+        let impact_radius = self.item_reach_units(caster, def.value_int("impact_radius"));
+        self.fell_trees_along(at, at, impact_radius, caster);
+        let reach = rules::units(impact_radius);
         let stun_ticks = def.value_ticks("stun_duration").max(1);
         let burn_ticks = def.value_ticks("burn_duration").max(1);
         let impact = [
@@ -2031,7 +2097,7 @@ impl World {
             ..crate::game::systems::strike::InstantAttackSpec::with_procs(
                 defender,
                 attacker,
-                dotaoss_core::Credit::Item(DEFIANT_SHELL),
+                dotaoss_core::Credit::Body,
             )
         });
     }
@@ -2123,27 +2189,6 @@ impl World {
         }
     }
 
-    /// The share of health is of what the victim had before the attack, and the attack itself deals
-    /// it: no item is named (Dota 7.42a, build 7029).
-    pub fn land_serrated_shiv(&mut self, attacker: Entity, victim: Entity, hp_before: Fixed) {
-        let def = item_def(SERRATED_SHIV).expect("Serrated Shiv definition");
-        let dmg = if self.kind.get(victim) == Some(&UnitKind::Roshan) {
-            self.neutral_value(attacker, def, "hp_dmg_rosh")
-        } else {
-            hp_before.to_int().max(0) * self.neutral_value(attacker, def, "hp_dmg") / 100
-        };
-        if dmg > 0 {
-            self.tell_item_proc(SERRATED_SHIV, attacker, Some(victim));
-            self.push_splash_hit(
-                Some(attacker),
-                victim,
-                dmg,
-                None,
-                crate::game::Category::Plain,
-            );
-        }
-    }
-
     fn proc_mind_breaker(
         &mut self,
         attacker: Entity,
@@ -2151,7 +2196,7 @@ impl World {
         def: &ItemDef,
         potency: ItemPotency,
     ) {
-        if self.is_spell_blocked(victim, false) {
+        if !self.is_hero_or_creep_hero(victim) || self.is_spell_blocked(victim, false) {
             return;
         }
         let Some(duration) = def.value("duration").and_then(|values| values.first()) else {
@@ -2172,63 +2217,80 @@ impl World {
     pub fn on_damage_landed_neutral(&mut self, felt: &[Landed]) {
         for blow in felt {
             let lost_health = blow.health_lost > Fixed::ZERO;
+            let enemy = self.enemy_damage(blow.source, blow.target);
+            if !blow.removal
+                && enemy
+                && (lost_health
+                    || blow.barrier_absorbed > dotaoss_core::Damage::ZERO
+                    || blow.raw_amount > dotaoss_core::Damage::ZERO)
+                && let Some(b) = self.neutral_items_rt.safety_bubble_mut(blow.target)
+                && let Some(def) = item_def(SAFETY_BUBBLE)
+            {
+                b.restore_at = self.tick + def.value_ticks("restore_time").max(1);
+            }
             if blow.removal || (!lost_health && blow.barrier_absorbed == dotaoss_core::Damage::ZERO)
             {
                 continue;
             }
-            // An absorbed hostile hit still interrupts Savory Shield's idle recovery.
-            if self.enemy_damage(blow.source, blow.target) {
-                if lost_health
-                    && let Some(b) = self.neutral_items_rt.safety_bubble_mut(blow.target)
-                    && let Some(def) = item_def(SAFETY_BUBBLE)
-                {
-                    b.restore_at = self.tick + def.value_ticks("restore_time").max(1);
-                }
-                if let Some((_, at)) = self
+            let class = self.classify_damage_source(blow.source, blow.target);
+            // An absorbed hostile player/Roshan hit still interrupts Savory Shield's idle recovery.
+            if class.is_hostile_player_controlled_or_roshan()
+                && let Some((_, at)) = self
                     .neutral_items_rt
                     .cheese_barriers
                     .iter_mut()
                     .find(|(e, _)| *e == blow.target)
-                    && let Some(def) = item_def(ItemId::ROYALE_WITH_CHEESE)
-                {
-                    *at = self.tick + def.value_ticks("idle").max(1);
-                }
-            }
-            if !lost_health || blow.reflected {
-                continue;
-            }
-            let class = self.classify_damage_source(blow.source, blow.target);
-            if matches!(
-                class,
-                DamageSourceClass::HostileHero | DamageSourceClass::HostilePlayerControlled
-            ) && self.equipped_neutral_artifact(blow.target) == Some(FLICKER)
+                && let Some(def) = item_def(ItemId::ROYALE_WITH_CHEESE)
             {
-                let struck = &mut self.neutral_items_rt.flicker_struck;
-                struck.retain(|&(unit, _)| unit != blow.target);
-                struck.push((blow.target, self.tick));
+                *at = self.tick + def.value_ticks("idle").max(1);
             }
-            // Build 6997 ends Bottoms Up on both hero attacks and hero spells.
-            if matches!(
-                class,
-                DamageSourceClass::HostileHero | DamageSourceClass::Roshan
-            ) {
-                self.remove_modifiers_where(blow.target, RemovalReason::Consumed, |held| {
-                    matches!(held.kind, ModifierKind::Clarity { .. })
-                        && held.inflictor == Some(Inflictor::Item(MANA_DRAUGHT))
+            if lost_health && !blow.reflected {
+                self.on_neutral_health_loss(blow, class);
+            }
+        }
+    }
+
+    fn on_neutral_health_loss(&mut self, blow: &Landed, class: DamageSourceClass) {
+        if matches!(
+            class,
+            DamageSourceClass::HostileHero | DamageSourceClass::HostilePlayerControlled
+        ) && self.equipped_neutral_artifact(blow.target) == Some(FLICKER)
+        {
+            let struck = &mut self.neutral_items_rt.flicker_struck;
+            struck.retain(|&(unit, _)| unit != blow.target);
+            struck.push((blow.target, self.tick));
+        }
+        // Build 6997 ends Bottoms Up on both hero attacks and hero spells.
+        if matches!(
+            class,
+            DamageSourceClass::HostileHero | DamageSourceClass::Roshan
+        ) {
+            self.remove_modifiers_where(blow.target, RemovalReason::Consumed, |held| {
+                matches!(held.kind, ModifierKind::Clarity { .. })
+                    && held.inflictor == Some(Inflictor::Item(MANA_DRAUGHT))
+            });
+        }
+        // Rattlecage counts what its bearer takes from anyone, the bearer too.
+        if self.equipped_neutral_artifact(blow.target) == Some(RATTLECAGE) {
+            self.accum_rattlecage(blow.target, blow.health_lost);
+        }
+        // Conjurer's Catalyst: accumulate spell damage dealt by caster; blast every 150 dmg.
+        if blow.spell
+            && let Some(src) = blow.source
+            && src != blow.target
+            && self.equipped_neutral_artifact(src) == Some(CONJURERS_CATALYST)
+        {
+            let amount = self
+                .illusion
+                .get(blow.target)
+                .map_or(blow.health_lost, |il| {
+                    if il.taken_bp > 0 {
+                        blow.health_lost.mul_ratio(rules::NOMINAL_BP, il.taken_bp)
+                    } else {
+                        blow.health_lost
+                    }
                 });
-            }
-            // Rattlecage counts what its bearer takes from anyone, the bearer too.
-            if self.equipped_neutral_artifact(blow.target) == Some(RATTLECAGE) {
-                self.accum_rattlecage(blow.target, blow.health_lost);
-            }
-            // Conjurer's Catalyst: accumulate spell damage dealt by caster; blast every 150 dmg.
-            if blow.spell
-                && let Some(src) = blow.source
-                && src != blow.target
-                && self.equipped_neutral_artifact(src) == Some(CONJURERS_CATALYST)
-            {
-                self.accum_catalyst(src, blow.target, blow.health_lost);
-            }
+            self.accum_catalyst(src, blow.target, amount);
         }
     }
 
@@ -2265,7 +2327,7 @@ impl World {
         let Some(at) = self.pos(target) else {
             return;
         };
-        let key = if self.is_hero(target) {
+        let key = if self.is_real_hero(target) {
             "damage"
         } else {
             "damage_creep"

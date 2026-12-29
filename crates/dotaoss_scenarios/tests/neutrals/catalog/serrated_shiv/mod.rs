@@ -202,8 +202,6 @@ fn serrated_shiv_octarine_core_reduces_proc_cooldown() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Battle Fury cleave omits Serrated Shiv's 10% current-HP physical attack \
-            bonus: live Dota 7029 cleaves 220 onto back Lina, dotaoss cleaves only 57"]
 fn serrated_shiv_current_hp_bonus_cleaves_with_battle_fury() {
     // Live Dota 7029: Serrated Shiv's 10% current-HP physical bonus is part of the attack damage
     // that Battle Fury cleaves (60% hero cleave deals ~220 onto back Lina, not ~57 from base attack alone).

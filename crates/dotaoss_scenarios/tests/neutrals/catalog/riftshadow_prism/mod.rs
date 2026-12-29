@@ -169,7 +169,6 @@ fn riftshadow_prism_ordered_mid_tp_scroll_waits_for_the_teleport_to_land() {
 /// Live Dota 7029: casting Riftshadow Prism at 50% HP and 20% mana spawns its illusion at full
 /// 100% HP while copying the caster's current mana (~20% mana, not 100% mana).
 #[test]
-#[ignore = "pv3 RED: Riftshadow Prism sets copy_hp_mana=false so illusion spawns at full max mana instead of caster's current mana (live Dota 7029 illusion mana at 1620/1620 HP: 211; dotaoss: 1059)"]
 fn riftshadow_prism_illusion_copies_casters_current_mana_at_full_hp() {
     let (mut s, [lion, _foe]) = TestServer::arena([
         Seat::rad(HeroId::LION)

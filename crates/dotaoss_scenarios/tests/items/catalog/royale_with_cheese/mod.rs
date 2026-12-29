@@ -306,7 +306,6 @@ fn royale_with_cheese_eaten_mid_tp_scroll_waits_for_the_teleport_to_land() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Royale with Cheese resets its 5s barrier recharge timer on lane creep damage (live 7029 hp_delta=-70, dotaoss hp_lost=300; hero-damage control 300 both)"]
 fn royale_with_cheese_recharge_timer_ignores_creep_damage() {
     // Two identical Earthshakers eat Block of Cheese (500 barrier, 5s idle, 100/s recharge).
     // Both take 300 Pure from enemy hero Lion at t=0 (200 barrier left).

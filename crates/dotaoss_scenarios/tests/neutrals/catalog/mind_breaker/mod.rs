@@ -158,7 +158,6 @@ fn mind_breaker_ranged_cooldown_starts_on_impact_not_launch() {
 /// Mind Breaker only procs on enemy real heroes: attacking an enemy lane creep neither silences
 /// the creep nor spends the `14.0s` cooldown.
 #[test]
-#[ignore = "pv3 RED: Mind Breaker silences enemy lane creeps and spends its 14s cooldown instead of ignoring creeps (live act silenced false, cd 0s; dotaoss silenced true, cd 13.867s)"]
 fn mind_breaker_does_not_proc_on_enemy_creeps() {
     let (mut s, [attacker, foe]) = arena_passive([
         Seat::rad(Hero::PUDGE).neutral(4, "item_mind_breaker", None),

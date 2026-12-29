@@ -250,7 +250,6 @@ fn seeds_of_serenity_heals_allied_creeps_and_persists_on_caster_death() {
 /// Recasting Seeds of Serenity while standing inside an existing Seeds of Serenity zone does not
 /// feed the first zone's aura regeneration back into the second zone's snapshot.
 #[test]
-#[ignore = "pv3 RED: recasting Seeds of Serenity while standing in an active Seeds zone snapshots the first zone's aura regen into the second (live: 44 HP over 4s; dotaoss: 51 HP)"]
 fn seeds_of_serenity_recast_inside_own_zone_does_not_compound_regen() {
     let (mut s, [caster, ally, _foe]) = TestServer::arena([
         Seat::rad(HeroId::EARTHSHAKER)

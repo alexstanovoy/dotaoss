@@ -270,7 +270,6 @@ fn defiant_shell_disabled_by_mute_not_break() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the counterattack of Defiant Shell is told as the item's, not as an attack (live: 49 by attack; dotaoss: 0)"]
 fn defiant_shell_strikes_back_with_an_attack() {
     let (mut s, [defender, lina]) = arena_passive([
         Seat::rad(Hero::PUDGE)

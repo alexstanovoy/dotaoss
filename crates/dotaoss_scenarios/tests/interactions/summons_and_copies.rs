@@ -949,7 +949,6 @@ fn spirit_bear_eaten_moon_shard_persists_across_death_and_resummon() {
 /// Live 7029: Conjurer's Catalyst deals 80 hero-tier magical damage when overloaded on Spirit Bear
 /// (same as a hero, not 20 creep-tier) (`item_runtime/neutral.rs:2133` checks `self.is_hero`).
 #[test]
-#[ignore = "pv3 RED: R4-014 Conjurer's Catalyst deals 20 creep-tier damage instead of 80 hero-tier when overloaded on Spirit Bear (neutral.rs:2133)"]
 fn conjurers_catalyst_deals_hero_tier_80_damage_to_spirit_bear() {
     use dotaoss_testkit::Interval;
 

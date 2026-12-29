@@ -375,7 +375,6 @@ fn fallen_sky_ordered_mid_tp_scroll_waits_for_the_teleport_to_land() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Fallen Sky landing fails to destroy trees within its 315u impact radius (live act Timber Chain flies past felled tree; dotaoss latches onto intact tree 112u from tree_pos)"]
 fn fallen_sky_landing_destroys_trees_in_impact_radius() {
     // Live Dota 7029: landing with Fallen Sky destroys trees within impact_radius (315u).
     // Verified with Timbersaw's Timber Chain: first a positive control latches onto an intact
@@ -434,7 +433,6 @@ fn fallen_sky_landing_destroys_trees_in_impact_radius() {
 /// Live 7029: Fallen Sky's descent banishes the caster invulnerable/out-of-game, NOT
 /// ethereal (`item_runtime/neutral.rs:1246` attaches spurious `ModFlags::ETHEREAL`).
 #[test]
-#[ignore = "pv3 RED: R4-036 Fallen Sky descent sets spurious ModFlags::ETHEREAL (item_runtime/neutral.rs:1246)"]
 fn fallen_sky_descent_is_not_ethereal() {
     let (mut s, [sven, _foe]) = TestServer::arena([
         Seat::rad(HeroId::SVEN)
