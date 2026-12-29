@@ -249,7 +249,11 @@ fn warlock_legacy_bonds_groups_fog_blink_golems_bounty_imps_trees_and_reset() {
         warlock,
         s.view_of(warlock)
             .units()
-            .find(|u| u.team == Team::Dire && u.pos.within(arena_east(180), Fixed::from_int(30)))
+            .find(|u| {
+                u.team == Team::Dire
+                    && u.kind != UnitKind::Hero
+                    && u.pos.within(arena_east(180), Fixed::from_int(30))
+            })
             .expect("victim creep visible")
             .id,
     );

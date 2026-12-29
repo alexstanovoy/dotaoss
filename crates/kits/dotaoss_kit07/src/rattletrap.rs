@@ -330,7 +330,7 @@ impl World {
 
     fn land_clockwerk_movement(&mut self, unit: Entity) {
         if let Some(pos) = self.pos(unit) {
-            let landing = self.resolve_landing_for(unit, pos);
+            let landing = self.settle_landing_for(unit, pos);
             if let Some(transform) = self.transform.get_mut(unit) {
                 transform.step_to(landing.at);
             }

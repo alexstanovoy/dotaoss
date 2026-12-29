@@ -463,7 +463,7 @@ impl World {
                 );
                 let step = self.step_along(pull.victim, pos, along);
                 let next = if pull.remaining_ticks == 1 || step == pull.center {
-                    self.resolve_landing_for(pull.victim, pull.center).at
+                    self.settle_landing_for(pull.victim, pull.center).at
                 } else {
                     step
                 };

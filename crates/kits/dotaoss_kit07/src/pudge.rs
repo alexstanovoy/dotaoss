@@ -226,14 +226,14 @@ impl World {
         self.remove_modifiers_where(unit, dotaoss_sim::game::RemovalReason::Removed, |held| {
             matches!(held.kind, ModifierKind::Swallowed { .. })
         });
+        self.ensure_stats(unit);
         if let Some(from) = origin {
-            let landing = self.resolve_landing_for(unit, from);
+            let landing = self.settle_landing_for(unit, from);
             if let Some(transform) = self.transform.get_mut(unit) {
                 transform.step_to(landing.at);
             }
             self.forget_walk(unit);
         }
-        self.ensure_stats(unit);
     }
 
     /// One bite of a dismember of `level` (from zero) that bites `bites`
@@ -386,14 +386,10 @@ impl World {
                 pulling: false,
             };
             self.take_modifier(on, any, Some(caster));
-            if let Some(from) = self.pos(on)
-                && !self.field_placement_clear(self.landing_body(on), from)
+            if self.alive(on)
+                && let Some(from) = self.pos(on)
             {
-                let landing = self.resolve_landing_for(on, from);
-                if let Some(transform) = self.transform.get_mut(on) {
-                    transform.step_to(landing.at);
-                }
-                self.forget_walk(on);
+                self.land_forced_move(on, from);
             }
         }
     }

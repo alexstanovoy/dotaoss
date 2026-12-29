@@ -517,6 +517,11 @@ impl World {
 
     fn clear_cart_mod(&mut self, passenger: Entity) {
         self.remove_stat_effect(passenger, RemovalReason::Teardown, Ef::CENTAUR_CART);
+        if self.alive(passenger)
+            && let Some(at) = self.pos(passenger)
+        {
+            self.land_forced_move(passenger, at);
+        }
     }
 
     fn release_cart_for(&mut self, entity: Entity) {

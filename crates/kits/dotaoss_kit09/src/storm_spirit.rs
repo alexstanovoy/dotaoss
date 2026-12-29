@@ -508,15 +508,15 @@ impl World {
     fn end_ball_lightning(&mut self, caster: Entity) {
         self.storm_spirit.zips.retain(|z| z.caster != caster);
         self.remove_effect(caster, RemovalReason::Replaced, EffectId::BALL_LIGHTNING);
+        self.ensure_stats(caster);
         if self.alive(caster)
             && let Some(pos) = self.pos(caster)
         {
-            let resolved = self.resolve_landing_for(caster, pos);
+            let resolved = self.settle_landing_for(caster, pos);
             if let Some(t) = self.transform.get_mut(caster) {
                 t.step_to(resolved.at);
             }
         }
-        self.ensure_stats(caster);
     }
 
     /// Galvanized gains mana regeneration on enemy hero deaths and loses temporary charges
@@ -882,25 +882,31 @@ impl World {
                 .any(|held| held.kind.effect_id() == EffectId::ELECTRIC_VORTEX_PULL)
         });
         let distance = dist_units(pos, pull.anchor);
-        let in_tether = distance > 0 && distance <= pull.tether_range;
+        let in_tether = distance <= pull.tether_range;
         if active && in_tether && self.is_debuff_immune(pull.target) {
             return true;
         }
+        let moved_this_tick = active && in_tether && distance > 0 && pull.remaining_dist > 0;
         let mut next = pos;
-        if active && in_tether {
+        if moved_this_tick {
             let step = pull.step_per_tick.min(pull.remaining_dist).min(distance);
             next = clamp_to_map(move_towards(pos, pull.anchor, rules::units(step)));
             pull.remaining_dist -= step;
             pull.moved = true;
         }
-        let continues = active && in_tether && pull.remaining_dist > 0 && next != pull.anchor;
-        self.place_vortex_target(pull.target, next, !continues && pull.moved);
+        let continues = active && in_tether;
+        if !continues && pull.moved {
+            self.ensure_stats(pull.target);
+            self.place_vortex_target(pull.target, next, true);
+        } else if moved_this_tick {
+            self.place_vortex_target(pull.target, next, false);
+        }
         continues
     }
 
     fn place_vortex_target(&mut self, target: Entity, next: Vec2, landing: bool) {
         let next = if landing {
-            self.resolve_landing_for(target, next).at
+            self.settle_landing_for(target, next).at
         } else {
             next
         };

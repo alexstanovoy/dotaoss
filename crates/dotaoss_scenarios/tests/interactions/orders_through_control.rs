@@ -356,6 +356,35 @@ fn an_attacker_stands_while_its_target_is_ethereal() {
     s.observe(axe).pos.assert_eq(arena_east(0));
 }
 
+#[test]
+fn an_attacker_out_of_range_closes_in_while_its_target_is_ethereal() {
+    let (mut s, [axe, lion]) = TestServer::arena([
+        Seat::rad(HeroId::AXE).east(0).facing(EAST).level(20),
+        Seat::dire(HeroId::LION)
+            .east(700)
+            .facing(WEST)
+            .level(20)
+            .item("item_ghost"),
+    ])
+    .passive()
+    .build();
+    s.hero(axe).attack(lion);
+    s.advance(200.ms());
+    let before = s.view(axe).pos;
+    s.hero(lion).use_item("item_ghost").until_cast();
+    s.advance(1500.ms());
+    s.observe(lion).ethereal.assert_true();
+    let after = s.view(axe).pos;
+    assert!(
+        after.x.to_int() > before.x.to_int() + 300,
+        "out-of-range attacker must keep closing in toward ethereal target instead of freezing (before={before:?}, after={after:?})"
+    );
+    assert!(
+        after.x.to_int() <= arena_east(560).x.to_int(),
+        "attacker must stop at attack reach rather than walking into touching distance (after={after:?})"
+    );
+}
+
 /// Under real-game fog of war, when an attacked target turns invisible and vanishes from sight,
 /// the attacker walks to the last seen position where the target vanished (live Dota 7029 and
 /// DotaOSS both move Axe 150u east to Lion's vanish spot).

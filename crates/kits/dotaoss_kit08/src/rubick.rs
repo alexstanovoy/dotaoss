@@ -151,7 +151,8 @@ impl World {
         if let Some(cur) = self.pos(lift.target) {
             sync_telekinesis_displacement(&mut lift, cur);
         }
-        let at = self.resolve_landing_for(lift.target, lift.land).at;
+        self.ensure_stats(lift.target);
+        let at = self.settle_landing_for(lift.target, lift.land).at;
         let cause = if lift.target == lift.caster {
             RelocationCause::Blink
         } else {

@@ -394,15 +394,23 @@ fn force_staff_does_not_shove_the_hero_it_lands_its_target_on() {
         .use_item_on("item_force_staff", sven)
         .until_cast();
     s.advance(1.s());
-    // Control: Sven has gone the 600 units.
+    // Control: Sven has gone the 600 units and landed clear beside Pudge (~58u off).
     s.observe(sven).pos.assert_within(
         arena_east(600),
         Interval::data(
-            "58 beside him on live, 27 in dotaoss, pinned by this test",
+            "58 beside him on live, landed in clear space beside Pudge",
             Fixed::ZERO..=Fixed::from_int(59),
         ),
     );
+    s.observe(sven)
+        .pos
+        .assert_outside(arena_east(600), Fixed::from_int(48));
     s.observe(pudge).pos.assert_eq(arena_east(600));
+    s.advance(5.s());
+    s.observe(pudge).pos.assert_eq(arena_east(600));
+    s.observe(sven)
+        .pos
+        .assert_outside(arena_east(600), Fixed::from_int(48));
 }
 
 /// Live Dota 7029: Force Staff pushes an enemy Siege Creep 600u along its facing AND pushes an

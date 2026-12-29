@@ -440,7 +440,11 @@ impl World {
             }
         }
         self.ensure_stats(caster);
-        let landing = self.resolve_landing_for(caster, at);
+        let landing = if explode && consume {
+            self.settle_landing_ignoring(caster, link.host, at)
+        } else {
+            self.settle_landing_for(caster, at)
+        };
         let at = if landing.cleared {
             landing.at
         } else {

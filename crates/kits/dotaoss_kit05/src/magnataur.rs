@@ -414,7 +414,7 @@ impl World {
         stun_ticks: u32,
     ) {
         if !self.stats.get(victim).is_some_and(|s| s.forced_move_immune) {
-            let landing = self.resolve_landing_for(victim, pull_spot).at;
+            let landing = self.settle_landing_for(victim, pull_spot).at;
             self.place_unit(victim, landing, dotaoss_proto::RelocationCause::Forced);
             self.forget_walk(victim);
         }
@@ -608,7 +608,7 @@ impl World {
             let next = move_towards(pos, pull.aim, pull.speed_per_tick);
             pull.ticks_left = pull.ticks_left.saturating_sub(1);
             let final_pos = if pull.ticks_left == 0 || next == pull.aim {
-                self.resolve_landing_for(pull.target, next).at
+                self.settle_landing_for(pull.target, next).at
             } else {
                 next
             };
@@ -774,7 +774,7 @@ impl World {
         if self.alive(sk.owner)
             && let Some(pos) = self.pos(sk.owner)
         {
-            let landed = self.resolve_landing_for(sk.owner, pos).at;
+            let landed = self.settle_landing_for(sk.owner, pos).at;
             if let Some(t) = self.transform.get_mut(sk.owner) {
                 t.step_to(landed);
             }
@@ -784,7 +784,7 @@ impl World {
                 continue;
             }
             if let Some(pos) = self.pos(unit) {
-                let landed = self.resolve_landing_for(unit, pos).at;
+                let landed = self.settle_landing_for(unit, pos).at;
                 if let Some(t) = self.transform.get_mut(unit) {
                     t.step_to(landed);
                 }
@@ -845,7 +845,7 @@ impl World {
         if !self.alive(ht.target) {
             return;
         }
-        let landed = self.resolve_landing_for(ht.target, ht.to).at;
+        let landed = self.settle_landing_for(ht.target, ht.to).at;
         if let Some(t) = self.transform.get_mut(ht.target) {
             t.step_to(landed);
         }

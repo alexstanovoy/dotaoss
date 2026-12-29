@@ -84,17 +84,20 @@ impl World {
 
     fn plant_sprout_ring(&mut self, np: Entity, side: Team, center: Vec2, dur: u32, vision_r: i32) {
         let until = self.tick.saturating_add(dur);
-        let mut planted_any = false;
+        let mut planted = [Vec2::ZERO; 8];
+        let mut count = 0usize;
         for (dx, dy) in SPROUT_RING_OFFSETS {
             if self.trees.planted().len() >= MAX_PLANTED_TREES {
                 break;
             }
-            self.trees
-                .plant_owned(center + Vec2::from_ints(dx, dy), until, Some(np));
-            planted_any = true;
+            let at = center + Vec2::from_ints(dx, dy);
+            self.trees.plant_owned(at, until, Some(np));
+            planted[count] = at;
+            count += 1;
         }
-        if planted_any {
+        if count > 0 {
             self.lay_forest();
+            self.resolve_npc_overlaps(&planted[..count], 80);
         }
         self.spawn_ground_zone(GroundZone {
             period: None,

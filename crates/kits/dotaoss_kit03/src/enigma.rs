@@ -603,7 +603,7 @@ impl World {
             return;
         }
         if let Some(pos) = self.pos(victim) {
-            let landing = self.resolve_landing_for(victim, pos);
+            let landing = self.settle_landing_for(victim, pos);
             let at = if landing.cleared {
                 landing.at
             } else {

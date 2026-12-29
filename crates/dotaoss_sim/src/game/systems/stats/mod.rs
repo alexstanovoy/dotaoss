@@ -1988,7 +1988,12 @@ impl<'a, 'data> Derivation<'a, 'data> {
             }
             add_feast(&mut self.now, &mut self.sums.pace, on_it, self.book);
         }
-        if self.working.has(EffectId::GORGON_GRASP_ROOT) {
+        if self.working.has(EffectId::GORGON_GRASP_ROOT)
+            || self.modifiers.is_some_and(|m| {
+                m.active()
+                    .any(|held| matches!(held.kind, ModifierKind::HookFollowthrough))
+            })
+        {
             self.now.turn_rate = 0;
         }
         // Centaur Horsepower (MOVESPEED_BONUS_UNIQUE — does not stack with Boots) & Nyx Scarab Metabolism.

@@ -387,7 +387,10 @@ impl World {
             if let Some(caught) = flown.caught.filter(|unit| self.hull.contains(*unit))
                 && let Some(at) = self.pos(caught)
             {
-                let landing = self.resolve_landing_for(caught, at);
+                let max_from_cast = rules::units(rules::HOOK_LANDING_OFFSET + 65);
+                let landing = self.settle_landing_where(caught, at, |spot| {
+                    spot.within(flown.from, max_from_cast)
+                });
                 if let Some(transform) = self.transform.get_mut(caught) {
                     transform.step_to(landing.at);
                 }

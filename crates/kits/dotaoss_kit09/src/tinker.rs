@@ -274,7 +274,7 @@ impl World {
                 raw: (distance as i32).saturating_add(raw),
             },
         );
-        let landed = self.resolve_landing_for(target, destination).at;
+        let landed = self.settle_landing_for(target, destination).at;
         self.place_unit(target, landed, RelocationCause::Forced);
         self.forget_walk(target);
     }

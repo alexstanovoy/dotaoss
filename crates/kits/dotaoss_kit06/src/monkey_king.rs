@@ -84,12 +84,12 @@ impl World {
     fn unperch_unit(&mut self, unit: Entity, apply_stun: bool) {
         let had = self.monkey_king.perches.iter().any(|p| p.unit == unit);
         self.monkey_king.perches.retain(|p| p.unit != unit);
-        self.remove_effect(unit, RemovalReason::Consumed, EffectId::TREE_DANCE_PERCH);
+        self.remove_stat_effect(unit, RemovalReason::Consumed, EffectId::TREE_DANCE_PERCH);
         if !had {
             return;
         }
         if let Some(cur) = self.pos(unit) {
-            let landing = self.resolve_landing_for(unit, cur).at;
+            let landing = self.settle_landing_for(unit, cur).at;
             if let Some(t) = self.transform.get_mut(unit) {
                 t.step_to(landing);
             }
@@ -650,7 +650,7 @@ impl World {
         let to = std::mem::replace(&mut soldier.pos, from);
         self.leave_mk_perch(caster);
         self.disjoint(caster);
-        let landing = self.resolve_landing_for(caster, to).at;
+        let landing = self.settle_landing_for(caster, to).at;
         self.place_unit(caster, landing, RelocationCause::Blink);
         self.forget_walk(caster);
         let duration = self.lv_ticks(
@@ -943,7 +943,7 @@ impl World {
         let landing = if perched {
             at
         } else {
-            self.resolve_landing_for(unit, at).at
+            self.settle_landing_for(unit, at).at
         };
         if let Some(transform) = self.transform.get_mut(unit) {
             transform.step_to(landing);

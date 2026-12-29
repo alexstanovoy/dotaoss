@@ -1212,12 +1212,12 @@ impl World {
             self.fell_trees_along(before, next, 100, r.caster);
             if r.elapsed >= r.total_ticks {
                 self.hoodwink.recoils.remove(idx);
-                self.remove_effect(
+                self.remove_stat_effect(
                     r.caster,
                     RemovalReason::Replaced,
                     Ef::HOODWINK_SHARPSHOOTER_RECOIL,
                 );
-                let landed = self.resolve_landing_for(r.caster, r.dest).at;
+                let landed = self.settle_landing_for(r.caster, r.dest).at;
                 if let Some(tr) = self.transform.get_mut(r.caster) {
                     tr.step_to(landed);
                 }

@@ -663,7 +663,7 @@ impl World {
                 }
                 self.break_teleport(enemy);
                 let center = closest_point_on_segment(epos, crack.start, crack.end);
-                let landed = self.resolve_landing_for(enemy, center).at;
+                let landed = self.settle_landing_for(enemy, center).at;
                 self.place_unit(enemy, landed, RelocationCause::Forced);
             }
             self.lay_stat_mod(

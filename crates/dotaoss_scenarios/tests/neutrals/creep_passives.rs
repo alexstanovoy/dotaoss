@@ -430,7 +430,7 @@ fn a_hellbears_death_enrages_its_partner_unless_it_was_broken() {
 }
 
 #[test]
-fn a_dying_mud_golem_splits_into_shards_that_walk_home_and_slow_the_hero() {
+fn a_dying_mud_golem_splits_into_shards_that_walk_home_without_slowing_the_hero() {
     let (mut s, [rad, _]) = TestServer::arena([
         Seat::rad(HeroId::SHADOW_FIEND),
         Seat::dire(HeroId::SHADOW_FIEND),

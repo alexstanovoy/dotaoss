@@ -142,7 +142,7 @@ impl World {
         // at the configured KV speed, giving centre speed `speed * distance / (distance - start_radius)`.
         let speed = if start_radius != end_radius && start_radius > 0 && distance > start_radius {
             (i64::from(raw_speed) * i64::from(distance) / i64::from(distance - start_radius))
-                .clamp(1, i64::from(i32::MAX)) as i32
+                .clamp(1, i64::from(Fixed::MAX.to_int())) as i32
         } else {
             raw_speed
         };

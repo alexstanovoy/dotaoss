@@ -243,7 +243,7 @@ impl World {
         } else {
             clamp_to_map(point_along(start, aim, rules::units(travel)))
         };
-        self.resolve_landing_for(caster, dest).at
+        self.settle_landing_for(caster, dest).at
     }
 
     fn apply_astral_step_hit(&mut self, caster: Entity, victim: Entity, idx: usize) {
@@ -523,7 +523,7 @@ impl World {
         };
         let pull = self.void_spirit.pulls.remove(index);
         if let Some(pos) = self.pos(victim) {
-            let land = self.resolve_landing_for(victim, pos);
+            let land = self.settle_landing_for(victim, pos);
             if let Some(transform) = self.transform.get_mut(victim) {
                 transform.step_to(if land.cleared { land.at } else { pull.safe });
             }
@@ -628,7 +628,7 @@ impl World {
             };
             let next = cur + (pull.dest - cur) * Fixed::from_ratio(1, remaining as i32);
             let next = if remaining == 1 {
-                let land = self.resolve_landing_for(pull.victim, next);
+                let land = self.settle_landing_for(pull.victim, next);
                 if land.cleared { land.at } else { pull.safe }
             } else {
                 next
@@ -665,14 +665,14 @@ impl World {
                 RemovalReason::Expired,
                 EffectId::DISSIMILATE_PHASE,
             );
+            self.ensure_stats(d.caster);
             let chosen = d
                 .portals
                 .get(usize::from(d.chosen_idx))
                 .copied()
                 .unwrap_or_else(|| self.pos(d.caster).unwrap_or(Vec2::ZERO));
-            let land = self.resolve_landing_for(d.caster, chosen).at;
+            let land = self.settle_landing_for(d.caster, chosen).at;
             self.place_unit(d.caster, land, RelocationCause::Blink);
-            self.ensure_stats(d.caster);
 
             let lvl = usize::from(d.level).min(3);
             let dmg_radius = self.lv_int(d.caster, &data.damage_radius, lvl);

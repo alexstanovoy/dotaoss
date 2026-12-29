@@ -2,7 +2,9 @@
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
+};
 
 use super::fx;
 
@@ -131,7 +133,7 @@ fn warlock_chaotic_offering_rank_sweep_delay_bkb_stun_gleipnir_golem_immolation_
             .item("item_black_king_bar"),
         Seat::dire(HeroId::SVEN)
             .level(1)
-            .east(1030)
+            .at(arena_offset(400, 630))
             .item(ItemId::HEART),
     ])
     .passive()

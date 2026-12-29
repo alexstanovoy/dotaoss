@@ -461,3 +461,22 @@ fn range_route_retargets_last_leg_and_falls_back_on_edge_cases() {
         room,
     ));
 }
+
+#[test]
+fn non_player_lane_creep_does_not_use_player_close_in_step() {
+    let mut world = World::new(&crate::KITS);
+    let hero_pos = Vec2::from_ints(13_448, 5000);
+    let _hero = seated_hero(&mut world, hero_pos, HeroId::AXE);
+    let creep = world.spawn_unit(&MELEE_CREEP, Team::Radiant, Vec2::from_ints(13_248, 5000));
+    world.settle();
+    world.set_order(creep, UnitOrder::Move { pos: hero_pos });
+    for _ in 0..45 {
+        world.step();
+    }
+    let at = world.pos(creep).expect("creep alive");
+    let gap = (dotaoss_core::isqrt64(at.distance_squared(hero_pos)) >> Fixed::FRAC_BITS) as i32;
+    assert!(
+        gap >= 55,
+        "non-player lane creep must not use player-controlled 41u close_in_step (stopped at gap={gap}u, pos={at:?})"
+    );
+}

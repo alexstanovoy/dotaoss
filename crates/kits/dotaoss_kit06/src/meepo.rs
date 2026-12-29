@@ -299,9 +299,7 @@ impl World {
             self.ensure_stats(unit);
         }
         if self.alive(hold.carried) {
-            let landing = self
-                .open_landing_for(hold.carried, at)
-                .unwrap_or_else(|| self.resolve_landing_for(hold.carried, at).at);
+            let landing = self.settle_landing_for(hold.carried, at).at;
             self.land_teleport(
                 hold.carried,
                 landing,

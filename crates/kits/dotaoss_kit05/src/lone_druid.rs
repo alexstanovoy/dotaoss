@@ -320,7 +320,7 @@ impl World {
     /// Moves the bear onto clear ground at `spot`; its pools are left to the caller, since
     /// only the resummon refills them, never Return.
     fn place_bear_beside(&mut self, bear: Entity, spot: Vec2) {
-        let at = self.resolve_landing_for(bear, spot).at;
+        let at = self.settle_landing_for(bear, spot).at;
         self.clear_displaced_orders(bear);
         self.place_unit(bear, at, RelocationCause::Teleport);
         self.forget_walk(bear);

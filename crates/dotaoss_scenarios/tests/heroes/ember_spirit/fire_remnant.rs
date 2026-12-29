@@ -287,14 +287,15 @@ fn activate_fire_remnant_does_not_shove_an_enemy_on_the_remnant() {
         .cast_on(Ab::ACTIVATE_FIRE_REMNANT, arena_east(900))
         .until_cast();
     s.advance(1.2.s());
-    // Control: Ember Spirit has landed beside the remnant.
+    // Control: Ember Spirit has landed beside the remnant (~58u clear of Sven).
     s.observe(ember).pos.assert_within(
         arena_east(900),
         Interval::data(
-            "58 on live, 27 in dotaoss, pinned by this test",
+            "58 beside Sven on live, landed in clear space",
             fx(0)..=fx(59),
         ),
     );
+    s.observe(ember).pos.assert_outside(arena_east(900), fx(48));
     s.observe(sven).pos.assert_eq(arena_east(900));
 }
 

@@ -1532,9 +1532,8 @@ impl World {
 
     fn finish_grasp_pull(&mut self, p: EldritchGraspPull, next: Vec2, arrived: bool) {
         self.clear_ef(p.victim, Ef::BEX_ELDRITCH_GRASP_PULL);
-        let clear = self
-            .resolve_landing_as(self.landing_body(p.victim), next)
-            .at;
+        self.ensure_stats(p.victim);
+        let clear = self.settle_landing_for(p.victim, next).at;
         self.place_unit(p.victim, clear, RelocationCause::Forced);
         if !arrived {
             return;

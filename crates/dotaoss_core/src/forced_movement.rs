@@ -21,8 +21,10 @@ pub const MARCI_FORCED_HEIGHT: i32 = 250;
 pub const MARCI_DISPOSE_FORCED_HEIGHT: i32 = dotaoss_data::measured::MARCI_DISPOSE_FORCED_HEIGHT;
 /// Peak visual arc height for Marci Rebound.
 pub const MARCI_REBOUND_FORCED_HEIGHT: i32 = dotaoss_data::measured::MARCI_REBOUND_FORCED_HEIGHT;
-/// Maximum visual arc height for Monkey King leap arcs.
-pub const MONKEY_KING_LEAP_HEIGHT: i32 = dotaoss_data::measured::TREE_DANCE_FLIGHT_MAX_HEIGHT;
+/// Maximum visual arc height for Monkey King leap arcs (Primal Spring / Boundless Strike).
+pub const MONKEY_KING_LEAP_HEIGHT: i32 = 192;
+/// Maximum visual arc height for Monkey King Tree Dance leaps.
+pub const TREE_DANCE_FORCED_HEIGHT: i32 = dotaoss_data::measured::TREE_DANCE_FLIGHT_MAX_HEIGHT;
 /// Peak visual arc height for Zeus Heavenly Jump, from imported ability data.
 pub const HEAVENLY_JUMP_FORCED_HEIGHT: i32 = heroes::zeus::data::ZUUS_HEAVENLY_JUMP_V
     .hop_height
@@ -168,7 +170,8 @@ pub fn forced_movement_bounds(
         AbilityId::MARCI_DISPOSE | AbilityId::MARCI_REBOUND => {
             Some(ForcedMovementBounds::stunned(MARCI_FORCED_HEIGHT))
         }
-        AbilityId::BOUNDLESS_STRIKE | AbilityId::TREE_DANCE | AbilityId::PRIMAL_SPRING => {
+        AbilityId::TREE_DANCE => Some(ForcedMovementBounds::stunned(TREE_DANCE_FORCED_HEIGHT)),
+        AbilityId::BOUNDLESS_STRIKE | AbilityId::PRIMAL_SPRING => {
             Some(ForcedMovementBounds::stunned(MONKEY_KING_LEAP_HEIGHT))
         }
         AbilityId::TORRENT => Some(ForcedMovementBounds::stunned(TORRENT_FORCED_HEIGHT)),
@@ -299,7 +302,7 @@ mod tests {
             (AbilityId::MARCI_DISPOSE, MARCI_FORCED_HEIGHT),
             (AbilityId::MARCI_REBOUND, MARCI_FORCED_HEIGHT),
             (AbilityId::BOUNDLESS_STRIKE, MONKEY_KING_LEAP_HEIGHT),
-            (AbilityId::TREE_DANCE, MONKEY_KING_LEAP_HEIGHT),
+            (AbilityId::TREE_DANCE, TREE_DANCE_FORCED_HEIGHT),
             (AbilityId::PRIMAL_SPRING, MONKEY_KING_LEAP_HEIGHT),
             (AbilityId::TORRENT, TORRENT_FORCED_HEIGHT),
             (AbilityId::EARTH_SPIKE, IMPALE_FORCED_HEIGHT),

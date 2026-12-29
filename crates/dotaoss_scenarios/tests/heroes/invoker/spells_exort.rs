@@ -869,10 +869,30 @@ fn forged_spirits_leave_invoker_where_he_stands() {
     before.assert_eq(ARENA_WEST);
     s.hero(inv).cast(Ab::FORGE_SPIRIT).until_cast();
     s.advance(1.s());
-    // Control: the spirits stand.
-    let spirit = s.summoned(inv, Ab::FORGE_SPIRIT, FORGED_SPIRIT_KEY, 0);
-    s.observe(spirit).alive.assert_true();
+    // Control: both spirits stand on distinct clear spots without moving Invoker.
+    let spirit0 = s.summoned(inv, Ab::FORGE_SPIRIT, FORGED_SPIRIT_KEY, 0);
+    let spirit1 = s.summoned(inv, Ab::FORGE_SPIRIT, FORGED_SPIRIT_KEY, 1);
+    s.observe(spirit0).alive.assert_true();
+    s.observe(spirit1).alive.assert_true();
+    s.advance(4.s());
     s.observe(inv).pos.assert_eq(ARENA_WEST);
+    let p0 = s.unit_view(spirit0).pos;
+    let p1 = s.unit_view(spirit1).pos;
+    assert_ne!(p0, ARENA_WEST, "Forge Spirit 0 must not stack on Invoker");
+    assert_ne!(p1, ARENA_WEST, "Forge Spirit 1 must not stack on Invoker");
+    assert_ne!(p0, p1, "Forge Spirits must not stack on each other");
+    assert!(
+        !p0.within(ARENA_WEST, fx(32)),
+        "Forge Spirit 0 must clear Invoker's hull (p0={p0:?})"
+    );
+    assert!(
+        !p1.within(ARENA_WEST, fx(32)),
+        "Forge Spirit 1 must clear Invoker's hull (p1={p1:?})"
+    );
+    assert!(
+        !p0.within(p1, fx(24)),
+        "Forge Spirits must not overlap each other (p0={p0:?}, p1={p1:?})"
+    );
 }
 
 #[test]

@@ -438,6 +438,10 @@ impl World {
     /// wears for it are the caller's: the fountain's invulnerability for a
     /// respawn, nothing for an Aegis's rising.
     pub fn raise_fallen_hero(&mut self, index: usize, at: Vec2) {
+        let at = match self.seats[index].unit {
+            Some(hero) if self.entities.contains(hero) => self.settle_landing_for(hero, at).at,
+            _ => at,
+        };
         let Some(hero) = self.seats[index].unit else {
             return;
         };
@@ -1304,6 +1308,30 @@ impl World {
     ) -> Entity {
         let team = self.team.get(owner).copied().unwrap_or(Team::Neutral);
         self.reserve_timed_summon_slot(owner, team, ability, owner_cap);
+        let body = crate::game::LandingBody::of_def(def, team);
+        let phased = def
+            .innate
+            .iter()
+            .any(|m| matches!(*m, dotaoss_core::ModifierKind::Phased));
+        let pos = if def.collision > 0
+            && !def.flies
+            && !def.pathing_flight
+            && !phased
+            && !matches!(
+                ability,
+                AbilityId::THE_SWARM
+                    | AbilityId::PHANTOMS_EMBRACE
+                    | AbilityId::POWER_COGS
+                    | AbilityId::MASS_SERPENT_WARD
+                    | AbilityId::SUPERNOVA
+            )
+            && self.overlaps_live_body(&[], Some(def.kind), body, pos)
+        {
+            self.open_landing_clear_of_bodies(&[], Some(def.kind), body, pos)
+                .unwrap_or(pos)
+        } else {
+            pos
+        };
         let entity = self.spawn_body(def, team, pos);
         if def.collision > 0 || def.bound > 0 {
             self.give_hull(entity, def);
@@ -1361,6 +1389,22 @@ impl World {
         ticks: u32,
     ) -> Entity {
         let team = self.team.get(owner).copied().unwrap_or(Team::Neutral);
+        let body = crate::game::LandingBody::of_def(def, team);
+        let phased = def
+            .innate
+            .iter()
+            .any(|m| matches!(*m, dotaoss_core::ModifierKind::Phased));
+        let pos = if def.collision > 0
+            && !def.flies
+            && !def.pathing_flight
+            && !phased
+            && self.overlaps_live_body(&[], Some(def.kind), body, pos)
+        {
+            self.open_landing_clear_of_bodies(&[], Some(def.kind), body, pos)
+                .unwrap_or(pos)
+        } else {
+            pos
+        };
         let entity = self.spawn_body(def, team, pos);
         self.give_hull(entity, def);
         self.give_action(entity);

@@ -339,15 +339,14 @@ fn arc_warden_magnetic_field_rank_sweep_evasion_mkb_talents_and_gleipnir() {
 
     s.hero(foe_out).item("item_monkey_king_bar");
     let m_mkb = s.checkpoint();
-    s.hero(foe_out).attack(aw);
-    s.advance(2500.ms());
+    s.hero(foe_out).attack(aw).until_hit_on(aw);
     s.hero(foe_out).stop();
-    s.advance(200.ms());
+    s.advance(100.ms());
     s.observe_damage_since(m_mkb, aw).assert_in(Interval::data(
         "MKB True Strike pierces Magnetic Field from outside",
-        40..=300,
+        40..=150,
     ));
-    s.advance(2500.ms()); // wait out remaining R4 7s field
+    s.advance(5000.ms()); // wait out remaining R4 7s field
 
     // L15L (+25 AS), L25R (-4s CD -> 13s), and Gleipnir (+75 radius -> 375u shields aw at east(340) from ARENA_WEST!).
     s.hero(aw)

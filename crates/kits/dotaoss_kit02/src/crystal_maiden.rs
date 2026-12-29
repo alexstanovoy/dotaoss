@@ -474,6 +474,8 @@ impl World {
             }
             if hop.step_done < hop.total_ticks {
                 self.crystal_maiden.clone_hops.push(hop);
+            } else if let Some(at) = self.pos(hop.unit) {
+                self.land_forced_move(hop.unit, at);
             }
         }
     }

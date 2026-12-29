@@ -545,8 +545,9 @@ impl World {
             ends_motion: true,
             ..Default::default()
         };
-        let landing = self.relocate_unit(dash.unit, dash.dest, spec).landing();
         self.remove_stat_effect(dash.unit, RemovalReason::Expired, Ef::TIME_WALK);
+        self.ensure_stats(dash.unit);
+        let landing = self.relocate_unit(dash.unit, dash.dest, spec).landing();
         // Only a forward walk with Scepter has a landing radius and a return window.
         let Some(land) = landing.filter(|_| dash.scepter_aoe > 0) else {
             return;

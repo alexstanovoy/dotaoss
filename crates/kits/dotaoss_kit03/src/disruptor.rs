@@ -369,6 +369,7 @@ impl World {
             };
             let spec = dotaoss_sim::game::RelocateSpec {
                 interrupt_channel: true,
+                cancels_motion: true,
                 order: dotaoss_core::OrderAfter::Stop,
                 ..Default::default()
             };

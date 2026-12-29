@@ -483,11 +483,12 @@ impl World {
             return true;
         }
         self.fell_tree(tree, chain.caster);
-        let landed = self.resolve_landing_for(chain.caster, stop);
+        self.clear_timber_pull(chain.caster, RemovalReason::Expired);
+        self.ensure_stats(chain.caster);
+        let landed = self.settle_landing_for(chain.caster, stop);
         if let Some(transform) = self.transform.get_mut(chain.caster) {
             transform.step_to(landed.at);
         }
-        self.clear_timber_pull(chain.caster, RemovalReason::Expired);
         false
     }
 

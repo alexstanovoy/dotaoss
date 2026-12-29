@@ -916,7 +916,7 @@ impl World {
         let facing = self.facing_of(caster);
         let dist = self.lv_int(caster, &RINGMASTER_WHOOPEE_CUSHION_V.leap_distance, 0);
         let aim = point_ahead(origin, facing, rules::units(dist));
-        let landed = self.resolve_landing_for(caster, aim).at;
+        let landed = self.settle_landing_for(caster, aim).at;
         self.place_unit(caster, landed, dotaoss_proto::RelocationCause::Blink);
         let cloud_r = self.lv_int(caster, &RINGMASTER_WHOOPEE_CUSHION_V.fart_cloud_radius, 0);
         let cloud_dur = self.lv_ticks(caster, &RINGMASTER_WHOOPEE_CUSHION_V.fart_cloud_duration, 0);

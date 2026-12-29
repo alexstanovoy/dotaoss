@@ -820,7 +820,7 @@ impl World {
             return;
         };
         if let Some(at) = self.pos(unit) {
-            let landed = self.resolve_landing_for(unit, at).at;
+            let landed = self.settle_landing_for(unit, at).at;
             if let Some(transform) = self.transform.get_mut(unit) {
                 transform.step_to(landed);
             }

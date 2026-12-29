@@ -227,7 +227,8 @@ impl World {
         let step =
             Self::invoker_ahead(from, dir, self.lv_int(caster, &data.travel_distance, level));
         if self.clearance.stands_clear(step) {
-            self.place_unit(caster, step, RelocationCause::Blink);
+            let landed = self.settle_landing_for(caster, step).at;
+            self.place_unit(caster, landed, RelocationCause::Blink);
         }
         let start = self.pos(caster).unwrap_or(from);
         let slash = EchoSlash {

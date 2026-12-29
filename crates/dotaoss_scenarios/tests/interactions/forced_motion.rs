@@ -281,11 +281,41 @@ fn flamebreak_throws_a_hero_that_gust_is_pushing() {
         .until_cast();
     s.advance(2.s());
     s.observe(axe).pos.assert_within(
-        arena_east(800),
+        arena_east(807),
         within(
-            51,
-            "250 on from 12 to 18 steps of 16.6 into Gust's push of 18",
+            42,
+            "250 on from 13 to 18 steps of 16.6 into Gust's push of 18",
         ),
+    );
+}
+
+#[test]
+fn blink_during_force_staff_preserves_remaining_push() {
+    let (mut s, [sven]) = TestServer::arena([Seat::rad(HeroId::SVEN)
+        .east(0)
+        .facing(EAST)
+        .level(20)
+        .item(ItemId::FORCE_STAFF)
+        .item("item_blink")])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(sven)
+        .use_item_on(ItemId::FORCE_STAFF, sven)
+        .until_cast();
+    s.advance(200.ms());
+    let mid = s.view(sven).pos;
+    // Blink further east mid-push (already facing east -> 0 turn delay); Force Staff's remaining
+    // eastward push must continue from the blinked spot rather than cancelling on Blink.
+    let blink_to = Vec2::from_ints(mid.x.to_int() + 200, mid.y.to_int());
+    s.hero(sven)
+        .use_item_on("item_blink", blink_to)
+        .until_cast();
+    s.advance(800.ms());
+    let end = s.view(sven).pos;
+    assert!(
+        end.x.to_int() > blink_to.x.to_int() + 250,
+        "Blink during Force Staff must preserve remaining push (mid={mid:?}, blink_to={blink_to:?}, end={end:?})"
     );
 }
 
@@ -436,4 +466,676 @@ fn a_hero_that_a_push_carries_casts_all_the_same() {
             "7 s begun some 0.5 s into the push",
             6.3.s()..=6.8.s(),
         ));
+}
+
+#[test]
+fn group_pulls_separate_multiple_victims_into_distinct_non_overlapping_spots() {
+    use dotaoss_testkit::arena_offset;
+
+    let assert_separated = |label: &str, positions: [Vec2; 3]| {
+        let min_sep = Fixed::from_int(48);
+        for (i, j) in [(0, 1), (0, 2), (1, 2)] {
+            assert!(
+                !positions[i].within(positions[j], min_sep),
+                "{label}: victims {i} and {j} overlap at {:?} vs {:?}",
+                positions[i],
+                positions[j]
+            );
+        }
+    };
+
+    // Dark Seer Vacuum pulling 3 enemy heroes to one point.
+    {
+        let (mut s, [ds, axe, sven, lina]) = TestServer::arena([
+            Seat::rad(HeroId::DARK_SEER)
+                .east(0)
+                .facing(EAST)
+                .level(20)
+                .learn(ab("dark_seer_vacuum"), 4),
+            Seat::dire(HeroId::AXE).at(arena_offset(200, 120)).level(20),
+            Seat::dire(HeroId::SVEN)
+                .at(arena_offset(320, -120))
+                .level(20),
+            Seat::dire(HeroId::LINA).at(arena_offset(420, 40)).level(20),
+        ])
+        .passive()
+        .build();
+        let center = arena_east(300);
+        s.hero(ds)
+            .cast_on(ab("dark_seer_vacuum"), center)
+            .until_cast();
+        s.advance(1.s());
+        let landed = [s.view(axe).pos, s.view(sven).pos, s.view(lina).pos];
+        for (idx, pos) in landed.iter().enumerate() {
+            assert!(
+                pos.within(center, Fixed::from_int(150)),
+                "Vacuum victim {idx} did not reach pull zone: {pos:?} vs {center:?}"
+            );
+        }
+        assert_separated("Vacuum at +1s", landed);
+        s.advance(5.s());
+        let later = [s.view(axe).pos, s.view(sven).pos, s.view(lina).pos];
+        assert_separated("Vacuum at +6s", later);
+    }
+
+    // Magnus Reverse Polarity pulling 3 enemy heroes to one point in front of Magnus.
+    {
+        let (mut s, [mag, axe, sven, lina]) = TestServer::arena([
+            Seat::rad(HeroId::MAGNATAUR)
+                .east(0)
+                .facing(EAST)
+                .level(20)
+                .learn(ab("magnataur_reverse_polarity"), 3),
+            Seat::dire(HeroId::AXE).at(arena_offset(180, 150)).level(20),
+            Seat::dire(HeroId::SVEN)
+                .at(arena_offset(-160, 120))
+                .level(20),
+            Seat::dire(HeroId::LINA)
+                .at(arena_offset(120, -180))
+                .level(20),
+        ])
+        .passive()
+        .build();
+        let pull_spot = arena_east(150);
+        s.hero(mag)
+            .cast(ab("magnataur_reverse_polarity"))
+            .until_cast();
+        s.advance(500.ms());
+        let landed = [s.view(axe).pos, s.view(sven).pos, s.view(lina).pos];
+        for (idx, pos) in landed.iter().enumerate() {
+            assert!(
+                pos.within(pull_spot, Fixed::from_int(150)),
+                "Reverse Polarity victim {idx} did not reach pull spot: {pos:?} vs {pull_spot:?}"
+            );
+        }
+        assert_separated("Reverse Polarity at +0.5s", landed);
+        s.advance(5.s());
+        let later = [s.view(axe).pos, s.view(sven).pos, s.view(lina).pos];
+        assert_separated("Reverse Polarity at +5.5s", later);
+    }
+}
+
+fn assert_all_separated(label: &str, positions: &[Vec2]) {
+    let min_sep = Fixed::from_int(48);
+    for i in 0..positions.len() {
+        for j in (i + 1)..positions.len() {
+            assert!(
+                !positions[i].within(positions[j], min_sep),
+                "{label}: units {i} and {j} overlap at {:?} vs {:?}",
+                positions[i],
+                positions[j]
+            );
+        }
+    }
+}
+
+#[test]
+fn ball_lightning_separates_from_standing_hero_after_landing() {
+    let (mut s, [storm, axe]) = TestServer::arena([
+        Seat::rad(HeroId::STORM_SPIRIT)
+            .east(0)
+            .facing(EAST)
+            .level(20)
+            .learn(ab("storm_spirit_ball_lightning"), 3),
+        Seat::dire(HeroId::AXE).east(700).level(20),
+    ])
+    .passive()
+    .build();
+    s.hero(storm)
+        .cast_on(ab("storm_spirit_ball_lightning"), arena_east(700))
+        .until_cast();
+    s.advance(1.5.s());
+    assert_all_separated(
+        "Ball Lightning at +1.5s",
+        &[s.view(storm).pos, s.view(axe).pos],
+    );
+    s.advance(1.5.s());
+    assert_all_separated(
+        "Ball Lightning at +3.0s",
+        &[s.view(storm).pos, s.view(axe).pos],
+    );
+}
+
+#[test]
+fn mirana_leap_separates_from_standing_hero_after_landing() {
+    let (mut s, [mirana, axe]) = TestServer::arena([
+        Seat::rad(HeroId::MIRANA)
+            .east(0)
+            .facing(EAST)
+            .level(20)
+            .learn(ab("mirana_leap"), 4),
+        Seat::dire(HeroId::AXE).east(650).level(20),
+    ])
+    .passive()
+    .build();
+    s.hero(mirana).cast(ab("mirana_leap")).until_cast();
+    s.advance(1.5.s());
+    assert_all_separated(
+        "Mirana Leap at +1.5s",
+        &[s.view(mirana).pos, s.view(axe).pos],
+    );
+    s.advance(1.5.s());
+    assert_all_separated(
+        "Mirana Leap at +3.0s",
+        &[s.view(mirana).pos, s.view(axe).pos],
+    );
+}
+
+#[test]
+fn rubick_telekinesis_separates_victim_from_standing_hero_after_landing() {
+    let (mut s, [rubick, sven, axe]) = TestServer::arena([
+        Seat::rad(HeroId::RUBICK)
+            .east(0)
+            .facing(EAST)
+            .level(20)
+            .learn(ab(LIFT), 4),
+        Seat::dire(HeroId::SVEN).east(200).level(20),
+        Seat::dire(HeroId::AXE).east(300).level(20),
+    ])
+    .passive()
+    .build();
+    s.hero(rubick)
+        .cast_on(ab(LIFT), sven)
+        .until_effect(sven, effect("modifier_rubick_telekinesis"));
+    s.wait_until(300.ms(), "rubick_telekinesis_land on bar", |s| {
+        s.view(rubick)
+            .abilities
+            .iter()
+            .any(|a| a.id == ab("rubick_telekinesis_land"))
+    });
+    s.hero(rubick)
+        .cast_on(ab("rubick_telekinesis_land"), arena_east(300))
+        .until_cast();
+    s.advance(3.s());
+    assert_all_separated("Telekinesis at +3.0s", &[s.view(sven).pos, s.view(axe).pos]);
+    s.advance(1.5.s());
+    assert_all_separated("Telekinesis at +4.5s", &[s.view(sven).pos, s.view(axe).pos]);
+}
+
+#[test]
+fn tusk_snowball_separates_caster_ally_and_target_after_impact() {
+    let (mut s, [tusk, ally, axe]) = TestServer::arena([
+        Seat::rad(HeroId::TUSK)
+            .east(0)
+            .facing(EAST)
+            .level(20)
+            .learn(ab("tusk_snowball"), 4),
+        Seat::rad(HeroId::SVEN).east(100).level(20),
+        Seat::dire(HeroId::AXE).east(400).level(20),
+    ])
+    .passive()
+    .build();
+    s.hero(tusk)
+        .cast_on(ab("tusk_snowball"), axe)
+        .until_effect(tusk, effect("modifier_tusk_snowball_movement"));
+    let _ = s.hero(tusk).attack(ally);
+    s.advance(200.ms());
+    s.observe(ally).invulnerable.assert_true();
+    s.hero(tusk)
+        .cast(ab("tusk_launch_snowball"))
+        .until_damage_on(axe);
+    s.advance(1.5.s());
+    assert_all_separated(
+        "Snowball with ally at +1.5s",
+        &[s.view(tusk).pos, s.view(ally).pos, s.view(axe).pos],
+    );
+    s.advance(1.5.s());
+    assert_all_separated(
+        "Snowball with ally at +3.0s",
+        &[s.view(tusk).pos, s.view(ally).pos, s.view(axe).pos],
+    );
+}
+
+#[test]
+fn spirit_lance_illusion_separates_from_target_after_spawning() {
+    use dotaoss_proto::UnitKind;
+
+    let (mut s, [pl, axe]) = TestServer::arena([
+        Seat::rad(HeroId::PHANTOM_LANCER)
+            .east(0)
+            .facing(EAST)
+            .level(20)
+            .learn(ab("phantom_lancer_spirit_lance"), 4),
+        Seat::dire(HeroId::AXE).east(400).level(20),
+    ])
+    .passive()
+    .build();
+    s.hero(pl)
+        .cast_on(ab("phantom_lancer_spirit_lance"), axe)
+        .until_damage_on(axe);
+    s.advance(1.5.s());
+    let lance_illusions = |s: &TestServer| -> Vec<Vec2> {
+        s.view_of(pl)
+            .units
+            .iter()
+            .filter(|u| u.kind == UnitKind::Hero && u.is_illusion && u.hp > 0)
+            .map(|u| u.pos)
+            .collect()
+    };
+    let mut spots = lance_illusions(&s);
+    assert!(
+        !spots.is_empty(),
+        "Spirit Lance did not spawn a live illusion"
+    );
+    spots.push(s.view(axe).pos);
+    assert_all_separated("Spirit Lance at +1.5s", &spots);
+    s.advance(1.5.s());
+    let mut later = lance_illusions(&s);
+    assert!(
+        !later.is_empty(),
+        "Spirit Lance illusion disappeared too early"
+    );
+    later.push(s.view(axe).pos);
+    assert_all_separated("Spirit Lance at +3.0s", &later);
+}
+
+#[test]
+fn terrorblade_conjure_image_illusions_spawn_on_distinct_spots() {
+    use dotaoss_proto::UnitKind;
+
+    let (mut s, [tb, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::TERRORBLADE)
+            .east(0)
+            .facing(EAST)
+            .level(20)
+            .learn(ab("terrorblade_conjure_image"), 4),
+        Seat::dire(HeroId::AXE).east(900).level(20),
+    ])
+    .passive()
+    .build();
+    for _ in 0..3 {
+        s.hero(tb).refresh_hero(true, true);
+        s.hero(tb)
+            .cast(ab("terrorblade_conjure_image"))
+            .until_cast();
+        s.advance(200.ms());
+    }
+    let tb_bodies = |s: &TestServer| -> Vec<Vec2> {
+        s.view_of(tb)
+            .units
+            .iter()
+            .filter(|u| u.kind == UnitKind::Hero && u.hp > 0 && u.team == s.view(tb).team)
+            .map(|u| u.pos)
+            .collect()
+    };
+    s.advance(1.5.s());
+    let bodies = tb_bodies(&s);
+    assert_eq!(bodies.len(), 4, "expected TB + 3 Conjure Image illusions");
+    assert_all_separated("3x Conjure Image at +1.5s", &bodies);
+    s.advance(1.5.s());
+    let later = tb_bodies(&s);
+    assert_eq!(later.len(), 4, "expected TB + 3 Conjure Image illusions");
+    assert_all_separated("3x Conjure Image at +3.0s", &later);
+}
+
+#[test]
+fn will_o_wisp_separates_pulled_heroes_after_pulse_and_expiry() {
+    use dotaoss_testkit::arena_offset;
+
+    let (mut s, [kotl, axe, sven, lina]) = TestServer::arena([
+        Seat::rad(HeroId::KEEPER_OF_THE_LIGHT)
+            .east(0)
+            .facing(EAST)
+            .level(20)
+            .learn(ab("keeper_of_the_light_spirit_form"), 3)
+            .scepter(),
+        Seat::dire(HeroId::AXE).at(arena_offset(300, 120)).level(20),
+        Seat::dire(HeroId::SVEN)
+            .at(arena_offset(400, -120))
+            .level(20),
+        Seat::dire(HeroId::LINA).at(arena_offset(500, 60)).level(20),
+    ])
+    .passive()
+    .build();
+    s.hero(kotl)
+        .cast_on(ab("keeper_of_the_light_will_o_wisp"), arena_east(400))
+        .until_cast();
+    s.advance(3.s());
+    assert_all_separated(
+        "Will-O-Wisp after pulse",
+        &[s.view(axe).pos, s.view(sven).pos, s.view(lina).pos],
+    );
+    s.advance(12.s());
+    assert_all_separated(
+        "Will-O-Wisp after expiry",
+        &[s.view(axe).pos, s.view(sven).pos, s.view(lina).pos],
+    );
+}
+
+#[test]
+fn pulverize_separates_victim_from_primal_beast_after_ending() {
+    use dotaoss_proto::EffectId as Ef;
+
+    let (mut s, [pb, axe]) = TestServer::arena([
+        Seat::rad(HeroId::PRIMAL_BEAST)
+            .east(0)
+            .facing(EAST)
+            .level(20)
+            .learn(ab("primal_beast_pulverize"), 3),
+        Seat::dire(HeroId::AXE)
+            .east(150)
+            .level(20)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(pb)
+        .cast_on(ab("primal_beast_pulverize"), axe)
+        .until_effect(axe, Ef::PULVERIZE_TARGET);
+    s.advance(4.s());
+    s.observe(axe).alive.assert_true();
+    s.observe(axe)
+        .has_effect(Ef::PULVERIZE_TARGET)
+        .assert_false();
+    assert_all_separated("Pulverize after end", &[s.view(pb).pos, s.view(axe).pos]);
+    s.advance(1.5.s());
+    assert_all_separated(
+        "Pulverize +1.5s after end",
+        &[s.view(pb).pos, s.view(axe).pos],
+    );
+}
+
+#[test]
+fn aegis_revival_separates_from_enemy_standing_on_corpse() {
+    use dotaoss_proto::DamageKind;
+
+    let (mut s, [sven, axe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).east(0).level(20).item("item_aegis"),
+        Seat::dire(HeroId::AXE).east(200).level(20),
+    ])
+    .passive()
+    .build();
+    s.hero(axe).hit(sven, 50_000, DamageKind::Pure);
+    s.advance(200.ms());
+    s.observe(sven).alive.assert_false();
+    s.hero(axe).at(arena_east(0)).hold();
+    s.advance(5.5.s());
+    s.observe(sven).alive.assert_true();
+    s.observe(axe).pos.assert_eq(arena_east(0));
+    assert_all_separated("Aegis revival", &[s.view(sven).pos, s.view(axe).pos]);
+    s.advance(1.5.s());
+    assert_all_separated("Aegis revival +1.5s", &[s.view(sven).pos, s.view(axe).pos]);
+}
+
+#[test]
+fn wraith_king_reincarnation_separates_from_enemy_standing_on_corpse() {
+    use dotaoss_proto::DamageKind;
+
+    let (mut s, [wk, axe]) = TestServer::arena([
+        Seat::rad(HeroId::WRAITH_KING)
+            .east(0)
+            .level(20)
+            .learn(ab("skeleton_king_reincarnation"), 3),
+        Seat::dire(HeroId::AXE).east(200).level(20),
+    ])
+    .passive()
+    .build();
+    s.hero(axe).hit(wk, 50_000, DamageKind::Pure);
+    s.advance(200.ms());
+    s.observe(wk).alive.assert_false();
+    s.hero(axe).at(arena_east(0)).hold();
+    s.advance(3.5.s());
+    s.observe(wk).alive.assert_true();
+    s.observe(axe).pos.assert_eq(arena_east(0));
+    assert_all_separated("Reincarnation", &[s.view(wk).pos, s.view(axe).pos]);
+    s.advance(1.5.s());
+    assert_all_separated("Reincarnation +1.5s", &[s.view(wk).pos, s.view(axe).pos]);
+}
+
+#[test]
+fn mud_golem_death_shards_spawn_on_distinct_spots() {
+    use dotaoss_core::NeutralKind;
+    use dotaoss_proto::{DamageKind, EntityId};
+
+    let (mut s, [axe, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::AXE).east(0).level(20),
+        Seat::dire(HeroId::SVEN).east(1200).level(20),
+    ])
+    .with_spectator()
+    .passive()
+    .at_game_time(0)
+    .build();
+    let (golem, home) = s.spawn_isolated_camp_neutral(axe, NeutralKind::MudGolem);
+    let before: Vec<EntityId> = s
+        .full_view()
+        .neutral_creeps(NeutralKind::MudGolemSplit)
+        .map(|u| u.id)
+        .collect();
+    s.hero(axe).at(home + Vec2::from_ints(110, 0)).stop();
+    s.hero(axe).damage_on(golem, 1000, DamageKind::Pure);
+    s.wait_until(1.s(), "two Mud Golem shards spawn", |s| {
+        s.full_view()
+            .neutral_creeps(NeutralKind::MudGolemSplit)
+            .filter(|u| !before.contains(&u.id))
+            .count()
+            == 2
+    });
+    let shard_pos = |s: &TestServer| -> Vec<Vec2> {
+        s.full_view()
+            .neutral_creeps(NeutralKind::MudGolemSplit)
+            .filter(|u| !before.contains(&u.id) && u.hp > 0)
+            .map(|u| u.pos)
+            .collect()
+    };
+    s.hero(axe).at(arena_east(0)).hold();
+    let spots = shard_pos(&s);
+    assert_eq!(spots.len(), 2, "expected 2 live Mud Golem shards");
+    assert_all_separated("Mud Golem shards on spawn", &spots);
+    s.advance(2.s());
+    let later = shard_pos(&s);
+    assert_eq!(later.len(), 2, "expected 2 live Mud Golem shards after 2s");
+    assert_all_separated("Mud Golem shards +2.0s", &later);
+}
+
+#[test]
+fn time_walk_separates_from_enemy_occupying_destination_mid_dash() {
+    let (mut s, [fv, axe]) = TestServer::arena([
+        Seat::rad(HeroId::FACELESS_VOID)
+            .east(0)
+            .facing(EAST)
+            .level(20)
+            .learn(ab("faceless_void_time_walk"), 4),
+        Seat::dire(HeroId::AXE)
+            .east(900)
+            .level(20)
+            .item("item_blink"),
+    ])
+    .passive()
+    .build();
+    let dest = arena_east(600);
+    s.hero(fv)
+        .cast_on(ab("faceless_void_time_walk"), dest)
+        .until_effect(fv, effect("modifier_faceless_void_time_walk"));
+    s.hero(axe).use_item_on("item_blink", dest).until_cast();
+    s.advance(1.s());
+    s.observe(fv)
+        .has_effect(effect("modifier_faceless_void_time_walk"))
+        .assert_false();
+    s.observe(axe).pos.assert_eq(dest);
+    assert_all_separated("Time Walk landing", &[s.view(fv).pos, s.view(axe).pos]);
+    s.advance(1.5.s());
+    assert_all_separated(
+        "Time Walk landing +1.5s",
+        &[s.view(fv).pos, s.view(axe).pos],
+    );
+}
+
+#[test]
+fn riki_tricks_of_the_trade_separates_from_standing_enemy_after_ending() {
+    use dotaoss_proto::{AbilityId as Ab, EffectId as Ef};
+
+    let (mut s, [riki, axe]) = TestServer::arena([
+        Seat::rad(HeroId::RIKI)
+            .east(0)
+            .facing(EAST)
+            .level(20)
+            .learn(Ab::TRICKS_OF_THE_TRADE, 4),
+        Seat::dire(HeroId::AXE)
+            .east(200)
+            .level(20)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(riki)
+        .cast_on(Ab::TRICKS_OF_THE_TRADE, arena_east(200))
+        .until_effect(riki, Ef::RIKI_TRICKS_OF_THE_TRADE_PHASE);
+    s.advance(3.s());
+    s.observe(riki)
+        .has_effect(Ef::RIKI_TRICKS_OF_THE_TRADE_PHASE)
+        .assert_false();
+    s.observe(axe).pos.assert_eq(arena_east(200));
+    assert_all_separated("Tricks on enemy", &[s.view(riki).pos, s.view(axe).pos]);
+    s.advance(1.5.s());
+    assert_all_separated(
+        "Tricks on enemy +1.5s",
+        &[s.view(riki).pos, s.view(axe).pos],
+    );
+}
+
+#[test]
+fn riki_tricks_of_the_trade_inside_ally_separates_after_ending() {
+    use dotaoss_proto::{AbilityId as Ab, EffectId as Ef};
+
+    let (mut s, [riki, sven, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::RIKI)
+            .east(0)
+            .facing(EAST)
+            .level(20)
+            .learn(Ab::TRICKS_OF_THE_TRADE, 4)
+            .scepter(),
+        Seat::rad(HeroId::SVEN).east(200).level(20),
+        Seat::dire(HeroId::AXE).east(900).level(20),
+    ])
+    .passive()
+    .build();
+    s.hero(riki)
+        .cast_on(Ab::TRICKS_OF_THE_TRADE, sven)
+        .until_effect(sven, Ef::RIKI_TRICKS_OF_THE_TRADE_ALLY);
+    s.advance(4.s());
+    s.observe(riki)
+        .has_effect(Ef::RIKI_TRICKS_OF_THE_TRADE_PHASE)
+        .assert_false();
+    s.observe(sven).pos.assert_eq(arena_east(200));
+    assert_all_separated("Tricks inside ally", &[s.view(riki).pos, s.view(sven).pos]);
+    s.advance(1.5.s());
+    assert_all_separated(
+        "Tricks inside ally +1.5s",
+        &[s.view(riki).pos, s.view(sven).pos],
+    );
+}
+
+#[test]
+fn snapfire_gobble_up_expiry_separates_released_ally_from_snapfire() {
+    use dotaoss_proto::{AbilityId as Ab, EffectId as Ef};
+
+    let (mut s, [snap, sven, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::SNAPFIRE)
+            .east(0)
+            .facing(EAST)
+            .level(18)
+            .learn(Ab::MORTIMER_KISSES, 3)
+            .scepter(),
+        Seat::rad(HeroId::SVEN).east(120).level(18),
+        Seat::dire(HeroId::AXE).east(900).level(18),
+    ])
+    .passive()
+    .build();
+    s.hero(snap)
+        .cast_on(Ab::GOBBLE_UP, sven)
+        .until_effect(snap, Ef::SNAPFIRE_GOBBLE_UP_BELLY);
+    s.advance(3.5.s());
+    s.observe(snap)
+        .has_effect(Ef::SNAPFIRE_GOBBLE_UP_BELLY)
+        .assert_false();
+    s.observe(sven)
+        .has_effect(Ef::SNAPFIRE_GOBBLE_UP_UNIT)
+        .assert_false();
+    s.observe(snap).pos.assert_eq(arena_east(0));
+    assert_all_separated("Gobble Up expiry", &[s.view(snap).pos, s.view(sven).pos]);
+    s.advance(1.5.s());
+    assert_all_separated(
+        "Gobble Up expiry +1.5s",
+        &[s.view(snap).pos, s.view(sven).pos],
+    );
+}
+
+#[test]
+fn snapfire_spit_creep_onto_enemy_separates_released_ally_from_enemy() {
+    use dotaoss_proto::{AbilityId as Ab, EffectId as Ef};
+
+    let (mut s, [snap, sven, axe]) = TestServer::arena([
+        Seat::rad(HeroId::SNAPFIRE)
+            .east(0)
+            .facing(EAST)
+            .level(18)
+            .learn(Ab::MORTIMER_KISSES, 3)
+            .scepter(),
+        Seat::rad(HeroId::SVEN).east(120).level(18),
+        Seat::dire(HeroId::AXE)
+            .east(700)
+            .level(18)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(snap)
+        .cast_on(Ab::GOBBLE_UP, sven)
+        .until_effect(snap, Ef::SNAPFIRE_GOBBLE_UP_BELLY);
+    s.hero(snap)
+        .cast_on(Ab::SPIT_CREEP, arena_east(700))
+        .until_damage_on(axe);
+    s.advance(500.ms());
+    s.observe(sven)
+        .has_effect(Ef::SNAPFIRE_GOBBLE_UP_UNIT)
+        .assert_false();
+    s.observe(axe).pos.assert_eq(arena_east(700));
+    assert_all_separated("Spit Creep landing", &[s.view(sven).pos, s.view(axe).pos]);
+    s.advance(1.5.s());
+    assert_all_separated(
+        "Spit Creep landing +1.5s",
+        &[s.view(sven).pos, s.view(axe).pos],
+    );
+}
+
+#[test]
+fn bex_eldritch_grasp_separates_two_enemies_pulled_in_one_line() {
+    use dotaoss_proto::{AbilityId as Ab, EffectId as Ef};
+
+    let (mut s, [bex, axe, sven]) = TestServer::arena([
+        Seat::rad(HeroId::BEX)
+            .east(0)
+            .facing(EAST)
+            .level(20)
+            .learn(Ab::BEX_ELDRITCH_GRASP, 4),
+        Seat::dire(HeroId::AXE)
+            .east(330)
+            .level(20)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::SVEN)
+            .east(450)
+            .level(20)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(bex)
+        .cast_on(Ab::BEX_ELDRITCH_GRASP, bex)
+        .until_effect(axe, Ef::BEX_ELDRITCH_GRASP_LATCH);
+    s.advance(4.5.s());
+    s.observe(axe)
+        .has_effect(Ef::BEX_ELDRITCH_GRASP_PULL)
+        .assert_false();
+    s.observe(sven)
+        .has_effect(Ef::BEX_ELDRITCH_GRASP_PULL)
+        .assert_false();
+    assert_all_separated(
+        "Eldritch Grasp pull",
+        &[s.view(bex).pos, s.view(axe).pos, s.view(sven).pos],
+    );
+    s.advance(1.5.s());
+    assert_all_separated(
+        "Eldritch Grasp pull +1.5s",
+        &[s.view(bex).pos, s.view(axe).pos, s.view(sven).pos],
+    );
 }

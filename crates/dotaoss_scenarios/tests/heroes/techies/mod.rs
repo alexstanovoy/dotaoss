@@ -1120,6 +1120,17 @@ fn techies_blast_off_leaves_the_foe_it_lands_on_in_place() {
     s.observe(foe)
         .pos
         .assert_within(arena_east(500), Interval::data("unmoved", fx(0)..=fx(1)));
+    s.observe(tech).pos.assert_within(
+        arena_east(500),
+        Interval::data(
+            "Techies lands in clear space (~58u beside Lion)",
+            fx(0)..=fx(59),
+        ),
+    );
+    s.observe(tech).pos.assert_outside(arena_east(500), fx(48));
+    s.advance(5.s());
+    s.observe(foe).pos.assert_eq(arena_east(500));
+    s.observe(tech).pos.assert_outside(arena_east(500), fx(48));
 }
 
 #[test]

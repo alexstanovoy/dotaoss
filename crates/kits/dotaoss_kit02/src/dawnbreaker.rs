@@ -566,10 +566,10 @@ impl World {
     fn finish_solar_guardian_landing(&mut self, g: &SolarGuardianFlight) {
         self.remove_effect(g.owner, RemovalReason::Teardown, Ef::SOLAR_GUARDIAN_AIR);
         if self.alive(g.owner) {
-            let landed = self.resolve_landing_for(g.owner, clamp_to_map(g.center)).at;
+            self.ensure_stats(g.owner);
+            let landed = self.settle_landing_for(g.owner, clamp_to_map(g.center)).at;
             self.place_unit(g.owner, landed, RelocationCause::Teleport);
             self.forget_walk(g.owner);
-            self.ensure_stats(g.owner);
         }
         let enemies = self.enemy_area_targets(
             g.owner,
@@ -843,7 +843,7 @@ impl World {
 
         let arrived = next_c == h.midpoint && next_h == h.midpoint;
         if arrived {
-            let landed = self.resolve_landing_for(h.owner, next_c).at;
+            let landed = self.settle_landing_for(h.owner, next_c).at;
             if let Some(t) = self.transform.get_mut(h.owner) {
                 t.step_to(landed);
             }

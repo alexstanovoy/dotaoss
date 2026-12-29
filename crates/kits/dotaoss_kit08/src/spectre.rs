@@ -409,7 +409,9 @@ impl World {
         } else {
             flight.dest_pos
         };
-        let landing = self.resolve_landing_for(caster, ill_pos).at;
+        let landing = self
+            .settle_landing_ignoring(caster, entry.illusion, ill_pos)
+            .at;
         let target_pos = self.pos(entry.target);
         self.place_unit(caster, landing, dotaoss_proto::RelocationCause::Blink);
         if let Some(tf) = self.transform.get_mut(caster)

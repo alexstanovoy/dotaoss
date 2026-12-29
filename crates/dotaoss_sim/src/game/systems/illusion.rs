@@ -103,7 +103,18 @@ impl World {
             self.owner.get(spec.owner).copied()?,
             self.hero.get(spec.template_unit).copied()?,
         );
-        let illusion = self.spawn_hero(team, spec.pos, slot, kind);
+        let body = crate::game::LandingBody {
+            team,
+            ..self.landing_body(spec.template_unit)
+        };
+        let hero = Some(dotaoss_proto::UnitKind::Hero);
+        let pos = if self.overlaps_live_body(&[], hero, body, spec.pos) {
+            self.open_landing_clear_of_bodies(&[], hero, body, spec.pos)
+                .unwrap_or(spec.pos)
+        } else {
+            spec.pos
+        };
+        let illusion = self.spawn_hero(team, pos, slot, kind);
         let level = self.copy_illusion_sheet(illusion, spec.template_unit, slot);
         self.set_up_illusion(illusion, level, spec, strong);
         self.tell_unit_spawned(illusion, Some(spec.owner), spec.inflictor);

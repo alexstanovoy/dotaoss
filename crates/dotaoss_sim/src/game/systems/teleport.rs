@@ -253,6 +253,10 @@ impl World {
         self.landing_clear_as(self.landing_body(unit), at)
     }
 
+    pub(crate) fn hull_clear(&self, unit: Entity, at: Vec2) -> bool {
+        self.hull_clear_as(self.landing_body(unit), at)
+    }
+
     fn landing_clear_as(&self, body: LandingBody, at: Vec2) -> bool {
         self.clearance.stands_clear(at) && self.field_placement_clear(body, at)
     }
@@ -346,10 +350,147 @@ impl World {
         })
     }
 
-    /// Where a jump aimed at `aim` sets `unit` down: [`World::find_clear_space`].
+    /// Live, non-phased solid body `(centre, separation)` blocking `body`/`kind` when excluding
+    /// `exclude`, or `None` if `unit` does not block placement.
+    fn solid_body_separation(
+        &self,
+        unit: Entity,
+        exclude: &[Entity],
+        kind: Option<UnitKind>,
+        body: LandingBody,
+    ) -> Option<(Vec2, Fixed)> {
+        if exclude.contains(&unit)
+            || !self.alive(unit)
+            || self.walked_through(unit)
+            || self.phased(unit)
+            || exclude
+                .first()
+                .copied()
+                .is_some_and(|mover| self.owns_power_cog(mover, unit))
+        {
+            return None;
+        }
+        let stats = self.stats.get(unit);
+        let banished = stats.is_some_and(|s| s.out_of_world);
+        if banished && !stats.is_some_and(|s| s.banished_hull) {
+            return None;
+        }
+        let hull = self.hull.get(unit)?;
+        if hull.collision.raw <= 0 {
+            return None;
+        }
+        let centre = self.pos(unit)?;
+        let ex_hero = kind == Some(UnitKind::Hero);
+        let ex_creep = kind.is_some_and(|k| kind_def(k).creep);
+        let other_kind = self.kind.get(unit).copied();
+        let other_hero = other_kind == Some(UnitKind::Hero);
+        let other_creep = other_kind.is_some_and(|k| kind_def(k).creep);
+        let sep = if (ex_hero && other_creep) || (ex_creep && other_hero) {
+            body.bound + hull.bound
+        } else {
+            body.radius + hull.collision
+        };
+        Some((centre, sep))
+    }
+
+    /// [`World::open_landing_as`] kept clear of live, non-phased solid bodies (excluding every
+    /// entity in `exclude`), plus an extra caller predicate.
+    pub fn open_landing_clear_of_bodies_where(
+        &self,
+        exclude: &[Entity],
+        kind: Option<UnitKind>,
+        body: LandingBody,
+        aim: Vec2,
+        extra: impl Fn(Vec2) -> bool,
+    ) -> Option<Vec2> {
+        if body.radius <= Fixed::ZERO {
+            return self.find_clear_space(body, aim, extra);
+        }
+        let standing: Vec<(Vec2, Fixed)> = self
+            .entities
+            .iter()
+            .filter_map(|unit| self.solid_body_separation(unit, exclude, kind, body))
+            .collect();
+        self.find_clear_space(body, aim, |at| {
+            extra(at)
+                && standing
+                    .iter()
+                    .all(|&(centre, sep)| !at.within(centre, sep))
+        })
+    }
+
+    /// [`World::open_landing_as`] kept clear of live, non-phased solid bodies (excluding every
+    /// entity in `exclude`).
+    pub fn open_landing_clear_of_bodies(
+        &self,
+        exclude: &[Entity],
+        kind: Option<UnitKind>,
+        body: LandingBody,
+        aim: Vec2,
+    ) -> Option<Vec2> {
+        self.open_landing_clear_of_bodies_where(exclude, kind, body, aim, |_| true)
+    }
+
+    /// Whether `body` placed at `aim` overlaps any live, non-phased solid body (excluding every
+    /// entity in `exclude`).
+    pub fn overlaps_live_body(
+        &self,
+        exclude: &[Entity],
+        kind: Option<UnitKind>,
+        body: LandingBody,
+        aim: Vec2,
+    ) -> bool {
+        if body.radius <= Fixed::ZERO {
+            return false;
+        }
+        self.entities.iter().any(|unit| {
+            self.solid_body_separation(unit, exclude, kind, body)
+                .is_some_and(|(centre, sep)| aim.within(centre, sep))
+        })
+    }
+
+    /// Where a jump aimed at `aim` sets `unit` down: [`World::find_clear_space`], searching clear
+    /// of live non-phased solid bodies before falling back to terrain-only open ground.
     pub fn settle_landing_for(&self, unit: Entity, aim: Vec2) -> LandingResolution {
+        self.settle_landing_where(unit, aim, |_| true)
+    }
+
+    /// Variant of [`Self::settle_landing_for`] that also ignores `ignoring` (e.g. a host being
+    /// consumed on exit).
+    pub fn settle_landing_ignoring(
+        &self,
+        unit: Entity,
+        ignoring: Entity,
+        aim: Vec2,
+    ) -> LandingResolution {
         let body = self.landing_body(unit);
-        LandingResolution::of(self.open_landing_as(body, aim), body, aim)
+        let landing = if self.phased(unit) {
+            self.open_landing_as(body, aim)
+        } else {
+            let kind = self.kind.get(unit).copied();
+            self.open_landing_clear_of_bodies(&[unit, ignoring], kind, body, aim)
+                .or_else(|| self.open_landing_as(body, aim))
+        };
+        LandingResolution::of(landing, body, aim)
+    }
+
+    /// Variant of [`Self::settle_landing_for`] that also requires body-clear candidates to satisfy
+    /// `extra`, falling back to terrain-only open ground if none does.
+    pub fn settle_landing_where(
+        &self,
+        unit: Entity,
+        aim: Vec2,
+        extra: impl Fn(Vec2) -> bool,
+    ) -> LandingResolution {
+        let body = self.landing_body(unit);
+        let landing = if self.phased(unit) {
+            self.open_landing_as(body, aim)
+        } else {
+            let kind = self.kind.get(unit).copied();
+            self.open_landing_clear_of_bodies_where(&[unit], kind, body, aim, extra)
+                .or_else(|| self.open_landing_as(body, aim))
+        };
+        LandingResolution::of(landing, body, aim)
     }
 
     pub fn resolve_landing_for(&self, unit: Entity, aim: Vec2) -> LandingResolution {

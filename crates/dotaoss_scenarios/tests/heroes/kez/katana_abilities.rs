@@ -638,7 +638,6 @@ fn grappling_claw_slows_its_target_when_the_claw_bites() {
 /// Echo Slash steps 250 units onto a foe standing at 300. Live 7029 stops Kez in clear space
 /// before it.
 #[test]
-#[ignore = "pv3 RED: Echo Slash steps into the foe in its way: live stops Kez at 221, dotaoss at 248"]
 fn echo_slash_stops_in_clear_space_before_a_foe() {
     let (mut s, [kez, foe]) = TestServer::arena([
         Seat::rad(HeroId::KEZ)

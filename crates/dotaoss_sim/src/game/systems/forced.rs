@@ -46,7 +46,13 @@ impl World {
         } else {
             aim
         };
-        let landing = self.settle_landing_for(unit, aim);
+        let landing = if spec.clamp_to_walls {
+            self.settle_landing_where(unit, aim, |spot| {
+                self.forced_path_clear(unit, from, spot, spec.skip_fissure)
+            })
+        } else {
+            self.settle_landing_for(unit, aim)
+        };
         if !landing.cleared
             || (spec.clamp_to_walls
                 && !self.forced_path_clear(unit, from, landing.at, spec.skip_fissure))
@@ -73,7 +79,7 @@ impl World {
     }
 
     fn commit_relocation(&mut self, unit: Entity, at: Vec2, spec: RelocateSpec) {
-        if !spec.ends_motion {
+        if spec.cancels_motion {
             self.cancel_displaced_motion_inner(unit, false, true);
         }
         if spec.interrupt_channel {
@@ -123,6 +129,7 @@ impl World {
         let spec = RelocateSpec {
             interrupt_channel: true,
             cause: dotaoss_proto::RelocationCause::Swap,
+            cancels_motion: true,
             order: dotaoss_core::OrderAfter::Stop,
             ..RelocateSpec::default()
         };

@@ -275,7 +275,8 @@ impl World {
     }
 
     pub fn land_forced_move(&mut self, entity: Entity, desired: Vec2) -> Vec2 {
-        let landing = self.resolve_landing_for(entity, desired).at;
+        self.ensure_stats(entity);
+        let landing = self.settle_landing_for(entity, desired).at;
         if let Some(transform) = self.transform.get_mut(entity) {
             transform.step_to(landing);
         }
@@ -823,7 +824,9 @@ impl World {
                     (on, None)
                 }
                 // A visible enemy that cannot currently be attacked (ethereal, cycloned,
-                // invulnerable) leaves the attacker standing rather than walking into it.
+                // invulnerable) keeps attack reach as its stop distance so an attacker already
+                // in range stands still rather than walking into touching distance, while an
+                // attacker out of range still closes in to attack reach.
                 (None, Some((on, _, false)))
                     if self.foes(entity, on)
                         && !self.may_attack_on_order(entity, on)
@@ -833,7 +836,7 @@ impl World {
                             .copied()
                             .is_none_or(|side| self.seen_as_the_walk_began(side, on)) =>
                 {
-                    return None;
+                    (on, None)
                 }
                 (None, Some((on, _, false))) => (on, Some(self.touching_distance(entity, on))),
                 (None, None) => return None,
@@ -1338,16 +1341,20 @@ impl World {
             leg.try_relay(aim, last, end_in_reach);
             let mut round = std::mem::take(&mut self.plan_scratch);
             let reached = self.lay_plan(leg, stationary, scratch, &mut round);
-            let round_dist_sq = round
-                .last()
-                .copied()
-                .unwrap_or(leg.from)
-                .distance_squared(leg.dest);
-            let improves = if last {
-                round_dist_sq < cur_dist_sq
+            let improves = if self.owner.contains(leg.entity) {
+                let round_dist_sq = round
+                    .last()
+                    .copied()
+                    .unwrap_or(leg.from)
+                    .distance_squared(leg.dest);
+                if last {
+                    round_dist_sq < cur_dist_sq
+                } else {
+                    route_end.distance_squared(leg.dest) < cur_dist_sq
+                        && (reached || round.len() > steps.len())
+                }
             } else {
-                route_end.distance_squared(leg.dest) < cur_dist_sq
-                    && (reached || round.len() > steps.len())
+                reached || round.len() > steps.len()
             };
             if improves {
                 std::mem::swap(steps, &mut round);
@@ -1418,10 +1425,13 @@ impl World {
         self.stall(entity, leg.dest);
     }
 
-    /// Final partial step straight toward `leg.aim` when terrain is clear and a stationary body
-    /// sits within two steps, stopping just outside pairwise separation (`bound + bound + 1`).
+    /// Final partial step straight toward `leg.aim` for a player-controlled unit when terrain is
+    /// clear, stopping just outside pairwise separation (`bound + bound + 1` for hero–creep pairs).
     fn close_in_step(&self, leg: &Leg) -> Option<Vec2> {
         let entity = leg.entity;
+        if !self.owner.contains(entity) {
+            return None;
+        }
         let next = move_towards(leg.from, leg.aim, leg.step);
         if next == leg.from {
             return None;

@@ -488,7 +488,7 @@ impl World {
         if self.batrider_can_drag(victim)
             && let Some(at) = self.pos(victim)
         {
-            let landing = self.resolve_landing_for(victim, at).at;
+            let landing = self.settle_landing_for(victim, at).at;
             self.place_dragged(victim, landing);
         }
     }

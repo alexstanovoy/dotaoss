@@ -255,6 +255,9 @@ impl World {
             self.remove_modifiers_where(unit, RemovalReason::Consumed, |h| {
                 matches!(h.kind, Mk::EarthshockHop { .. })
             });
+            if let Some(at) = self.pos(unit) {
+                self.land_forced_move(unit, at);
+            }
             self.land_earthshock(unit, lvl);
         }
     }

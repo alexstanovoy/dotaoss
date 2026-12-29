@@ -208,7 +208,7 @@ impl World {
         let Some(sample) = sample else {
             return;
         };
-        let at = self.resolve_landing_for(unit, sample.pos).at;
+        let at = self.settle_landing_for(unit, sample.pos).at;
         self.place_unit(unit, at, RelocationCause::Teleport);
         let Some(stats) = self.stats.get(unit) else {
             return;

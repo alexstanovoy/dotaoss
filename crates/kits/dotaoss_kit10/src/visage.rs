@@ -305,7 +305,7 @@ impl World {
             && self.stats.get(unit).is_some_and(|s| !s.flies)
             && let Some(at) = self.pos(unit)
         {
-            let landed = self.resolve_landing_for(unit, at).at;
+            let landed = self.settle_landing_for(unit, at).at;
             if let Some(transform) = self.transform.get_mut(unit) {
                 transform.step_to(landed);
             }
@@ -532,7 +532,7 @@ impl World {
             if self.tick < recall.at_tick {
                 self.visage.recalls.push(recall);
             } else if let Some(aim) = self.pos(recall.owner) {
-                let at = self.resolve_landing_for(recall.unit, aim).at;
+                let at = self.settle_landing_for(recall.unit, aim).at;
                 self.place_unit(recall.unit, at, dotaoss_proto::RelocationCause::Teleport);
             }
         }
@@ -943,7 +943,7 @@ impl World {
 
     fn resolve_stone_form_drop(&mut self, p: PendingStoneForm) {
         if let Some(pos) = self.pos(p.unit) {
-            let landed = self.resolve_landing_for(p.unit, pos).at;
+            let landed = self.settle_landing_for(p.unit, pos).at;
             if let Some(tr) = self.transform.get_mut(p.unit) {
                 tr.step_to(landed);
             }

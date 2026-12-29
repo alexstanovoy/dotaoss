@@ -532,12 +532,19 @@ impl World {
                 self.viper.dives.push(d);
                 continue;
             }
-            if let Some(open) = self.open_ground_back(d.owner, cur, d.target)
+            self.take_modifier(d.owner, Mk::ViperNoseDive, Some(d.owner));
+            self.ensure_stats(d.owner);
+            let settled = self.settle_landing_for(d.owner, d.target);
+            let landed = if settled.cleared {
+                Some(settled.at)
+            } else {
+                self.open_ground_back(d.owner, cur, d.target)
+            };
+            if let Some(open) = landed
                 && let Some(t) = self.transform.get_mut(d.owner)
             {
                 t.step_to(open);
             }
-            self.take_modifier(d.owner, Mk::ViperNoseDive, Some(d.owner));
             let nt = self.carried_level(d.owner, AbilityId::NETHERTOXIN);
             if nt > 0 {
                 let p = self.build_nethertoxin_pool(d.owner, d.team, d.target, usize::from(nt - 1));

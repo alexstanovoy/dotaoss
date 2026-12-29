@@ -26,7 +26,7 @@ use dotaoss_sim::game::{
 impl World {
     fn settle_onslaught_landing(&mut self, caster: Entity) {
         if let Some(pos) = self.pos(caster) {
-            let landed = self.resolve_landing_for(caster, pos).at;
+            let landed = self.settle_landing_for(caster, pos).at;
             if let Some(t) = self.transform.get_mut(caster) {
                 t.step_to(landed);
             }
@@ -125,8 +125,8 @@ impl World {
             }
             OnslaughtPhase::Rush => {
                 let removed = self.primal_beast.onslaughts.remove(idx);
-                self.settle_onslaught_landing(removed.caster);
                 self.clear_onslaught_mods(removed.caster);
+                self.settle_onslaught_landing(removed.caster);
                 WENT_OFF
             }
         }
@@ -606,6 +606,11 @@ impl World {
         });
         self.ensure_stats(caster);
         self.ensure_stats(victim);
+        if self.alive(victim)
+            && let Some(at) = self.pos(victim)
+        {
+            self.land_forced_move(victim, at);
+        }
     }
 
     fn pulverize_slam(&mut self, caster: Entity, victim: Entity, level: usize, slam_count: u8) {
@@ -647,10 +652,10 @@ impl World {
         let mut kept = Vec::with_capacity(list.len());
         for mut o in list {
             if !self.alive(o.caster) || self.held(o.caster) || self.rooted(o.caster) {
+                self.clear_onslaught_mods(o.caster);
                 if o.phase == OnslaughtPhase::Rush {
                     self.settle_onslaught_landing(o.caster);
                 }
-                self.clear_onslaught_mods(o.caster);
                 continue;
             }
             match o.phase {
@@ -674,8 +679,8 @@ impl World {
                                 | dotaoss_sim::game::UnitOrder::Hold
                         )
                     }) {
-                        self.settle_onslaught_landing(o.caster);
                         self.clear_onslaught_mods(o.caster);
+                        self.settle_onslaught_landing(o.caster);
                         continue;
                     }
                     if o.distance_left <= Fixed::ZERO {
@@ -709,8 +714,8 @@ impl World {
 
                     self.hit_onslaught_targets(&mut o, next);
                     if o.distance_left <= Fixed::ZERO {
-                        self.settle_onslaught_landing(o.caster);
                         self.clear_onslaught_mods(o.caster);
+                        self.settle_onslaught_landing(o.caster);
                     } else {
                         kept.push(o);
                     }

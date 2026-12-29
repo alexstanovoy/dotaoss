@@ -879,6 +879,9 @@ impl World {
             self.remove_effect(u, RemovalReason::Teardown, Ef::TUSK_SNOWBALL_MOVEMENT);
             if self.alive(u) {
                 self.ensure_stats(u);
+                if let Some(at) = self.pos(u) {
+                    self.land_forced_move(u, at);
+                }
             }
         }
     }

@@ -778,14 +778,17 @@ fn kez_grappling_claw_unit_pull_cancels_on_banish_and_supernova_lands_safely() {
     s.expect_status(kez, StatusFlags::OUT_OF_GAME);
     s.wait_for_status_end(kez, StatusFlags::OUT_OF_GAME, 8.s());
     let landed = s.view(kez).pos;
-    // Both heroes emerge at the egg and start separating on the landing frame.
+    // Phoenix emerges at the egg and Kez lands in clear space beside Phoenix (~58u Ring 2).
     s.observe(kez).pos.assert_within(
         egg,
         dotaoss_testkit::Interval::data(
-            "Kez and Phoenix contact distance",
-            Fixed::ZERO..=s.view(kez).collision + s.view(phoenix).collision,
+            "Kez lands in FindClearSpaceForUnit ring 2 (~58u) beside Phoenix",
+            Fixed::ZERO..=Fixed::from_int(59),
         ),
     );
+    s.observe(kez)
+        .pos
+        .assert_outside(egg, s.view(kez).collision + s.view(phoenix).collision);
     s.hero(kez).move_to(ARENA_WEST);
     s.advance(1.s());
     assert!(

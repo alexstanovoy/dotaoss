@@ -192,10 +192,12 @@ fn overwhelming_blink_damage_lockout_bkb_dispel_root_mute_and_illusion() {
     s.advance(3.2.s());
 
     // 2. Enemy hero attack fully absorbed by Pavise physical barrier (300 shield vs ~55 attack)
-    //    does NOT lock out Overwhelming Blink!
+    //    does NOT lock out Overwhelming Blink! (Break Zeus so innate Static Field's magical proc
+    //    does not bypass Pavise's physical-only barrier once the attack lands.)
     s.hero(pudge).use_item_on("item_pavise", pudge).until_cast();
+    s.hero(pudge).control(zeus, ControlKind::Break, 1.s());
     s.hero(zeus).attack(pudge);
-    s.advance(500.ms());
+    s.advance(700.ms());
     s.hero(zeus).stop();
     // Blink succeeds immediately onto empty ground east(200) -> under BKB Debuff Immunity
     // (+60% MR), Overwhelming Blink still deals reduced magic damage (~36..40) and places the

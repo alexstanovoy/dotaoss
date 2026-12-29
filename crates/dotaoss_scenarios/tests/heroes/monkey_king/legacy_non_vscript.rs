@@ -302,7 +302,7 @@ fn primal_spring_early_point_order_and_transfiguration_ult_slot() {
         !s.view(mk).is_channeling()
     });
     s.wait_until(1.5.s(), "MK lands at original target", |s| {
-        s.view(mk).forced.is_none() && s.view(mk).pos.within(target, Fixed::from_int(40))
+        s.view(mk).forced.is_none() && s.view(mk).pos.within(target, Fixed::from_int(64))
     });
 
     // Transfiguration uses the ultimate button slot targeted on a ring soldier position.

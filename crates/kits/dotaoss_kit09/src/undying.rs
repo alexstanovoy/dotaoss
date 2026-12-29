@@ -314,7 +314,7 @@ impl World {
         let lunge_ticks = self.lv_ticks(u, &d.lunge_duration, lvl);
         if lunge_ticks == 0 {
             if dist > 0 {
-                let landing = self.resolve_landing_for(u, to);
+                let landing = self.settle_landing_for(u, to);
                 self.place_unit(u, landing.at, dotaoss_proto::RelocationCause::Forced);
                 self.forget_walk(u);
             }
@@ -451,7 +451,7 @@ impl World {
                         as i32,
                 };
                 if lunge.elapsed >= lunge.total_ticks {
-                    let landing = world.resolve_landing_for(lunge.owner, lunge.to);
+                    let landing = world.settle_landing_for(lunge.owner, lunge.to);
                     world.place_unit(
                         lunge.owner,
                         landing.at,

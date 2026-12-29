@@ -83,6 +83,11 @@ impl World {
         for target in wisp.targets.drain(..) {
             self.take_modifier(target, WISP_HYPNOSIS.kind, Some(wisp.beacon));
             self.ensure_stats(target);
+            if self.alive(target)
+                && let Some(at) = self.pos(target)
+            {
+                self.land_forced_move(target, at);
+            }
         }
     }
 
@@ -699,7 +704,7 @@ impl World {
         knockback.ticks_left -= 1;
         let aim = at + offset;
         let landed = if knockback.ticks_left == 0 {
-            let landed = self.resolve_landing_for(victim, aim).at;
+            let landed = self.settle_landing_for(victim, aim).at;
             self.fell_trees_along(
                 landed,
                 landed,

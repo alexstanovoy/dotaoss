@@ -2522,9 +2522,13 @@ impl World {
         })
     }
 
-    /// Valve `ResolveNPCOverlaps(center, radius)`: radially pushes units within `radius` whose hull
-    /// now overlaps a newly created obstacle (e.g. planted Iron Branch tree) to clear space.
-    fn resolve_npc_overlaps(&mut self, center: Vec2, radius: i32) {
+    /// Valve `ResolveNPCOverlaps`: pushes units within `radius` of any point in `centers` whose
+    /// hull now overlaps a newly created obstacle (e.g. planted Iron Branch or Sprout trees) to
+    /// clear space.
+    pub fn resolve_npc_overlaps(&mut self, centers: &[Vec2], radius: i32) {
+        if centers.is_empty() {
+            return;
+        }
         let reach = rules::units(radius);
         let candidates: Vec<(Entity, Vec2)> = self
             .entities
@@ -2544,15 +2548,18 @@ impl World {
                     return None;
                 }
                 let at = self.pos(u)?;
-                (at.within(center, reach)
-                    && (!self.landing_clear(u, at) || !self.clearance.point_clear(at, col)))
+                (centers.iter().any(|&c| at.within(c, reach))
+                    && (!self.hull_clear(u, at) || !self.clearance.point_clear(at, col)))
                 .then_some((u, at))
             })
             .collect();
         let mut moved = false;
         for (u, at) in candidates {
+            let body = self.landing_body(u);
+            let kind = self.kind.get(u).copied();
             if let Some(spot) = self
-                .find_clear_space_for(u, at, false)
+                .open_landing_clear_of_bodies(&[u], kind, body, at)
+                .or_else(|| self.find_clear_space_for(u, at, false))
                 .or_else(|| self.open_landing_for(u, at))
                 && spot != at
             {
@@ -2634,7 +2641,7 @@ impl World {
         let until = self.tick + ticks;
         self.trees.plant_ironwood(pos, until);
         self.lay_forest();
-        self.resolve_npc_overlaps(pos, 80);
+        self.resolve_npc_overlaps(&[pos], 80);
         true
     }
 

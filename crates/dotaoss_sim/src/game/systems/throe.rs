@@ -99,10 +99,28 @@ impl World {
             .modifiers
             .get(dead)
             .map_or(0, |on_it| on_it.count_of(ModifierKind::neutral_upgrade));
+        let body = LandingBody::of_def(kind.def(), side);
+        // A shard has no health until the tick settles, so the body search does not see the ones
+        // already placed.
+        let mut placed: Vec<Vec2> = Vec::new();
         for _ in 0..at_level(&count, level) {
-            let Some(at) = self.place_body(LandingBody::of_def(kind.def(), side), at) else {
+            let Some(at) = self
+                .open_landing_clear_of_bodies_where(
+                    &[dead],
+                    Some(kind.def().kind),
+                    body,
+                    at,
+                    |spot| {
+                        placed
+                            .iter()
+                            .all(|&other| !spot.within(other, body.radius + body.radius))
+                    },
+                )
+                .or_else(|| self.place_body(body, at))
+            else {
                 continue;
             };
+            placed.push(at);
             let shard = self.spawn_neutral_home(kind, at, home.and_then(|h| h.camp), steps);
             self.shape_shard(
                 shard,

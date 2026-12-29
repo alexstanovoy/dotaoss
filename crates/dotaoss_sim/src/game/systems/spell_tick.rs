@@ -337,6 +337,13 @@ impl World {
     ) {
         self.clear_grapple_pull(on);
         self.settle_displaced_landing(on, at, Some(push.clear));
+        if self.alive(on)
+            && !self.landing_deferred(on)
+            && !self.pathing_flight(on)
+            && let Some(at) = self.pos(on)
+        {
+            self.land_forced_move(on, at);
+        }
     }
 
     pub fn settle_displaced_landing(

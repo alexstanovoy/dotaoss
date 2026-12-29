@@ -383,7 +383,7 @@ impl World {
             .retain(|p| p.caster != caster);
     }
 
-    /// Completes Psionic Projection: teleports caster to the trap via `resolve_landing_for` and springs it.
+    /// Completes Psionic Projection: teleports caster to the trap via `settle_landing_ignoring` and springs it.
     pub fn psionic_projection_completes(&mut self, caster: Entity, _target: Target) {
         let Some(pos_idx) = self
             .templar_assassin
@@ -403,7 +403,7 @@ impl World {
         else {
             return;
         };
-        let landing = self.resolve_landing_for(caster, trap.pos);
+        let landing = self.settle_landing_ignoring(caster, trap.unit, trap.pos);
         self.place_unit(caster, landing.at, RelocationCause::Teleport);
         let arrived = self.pos(caster);
         let mut anchors = self.templar_assassin.meld_anchors.iter_mut();

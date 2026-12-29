@@ -209,11 +209,11 @@ impl World {
             RemovalReason::Expired,
             EffectId::SLEIGHT_OF_FIST_CASTER,
         );
+        self.ensure_stats(caster);
         if self.alive(caster) {
-            let landing = self.resolve_landing_for(caster, start_pos).at;
+            let landing = self.settle_landing_for(caster, start_pos).at;
             self.place_unit(caster, landing, RelocationCause::Blink);
         }
-        self.ensure_stats(caster);
     }
 
     /// E — Flame Guard: grants a Magical damage barrier and deals AoE Magical DoT around Ember
@@ -604,11 +604,11 @@ impl World {
                     self.ember_spirit.dashes.remove(pos_idx);
                     self.ember_spirit.dash_landed_at.push((caster, self.tick));
                     self.remove_effect(caster, RemovalReason::Expired, EffectId::FIRE_REMNANT_DASH);
-                    let landing = self.resolve_landing_for(caster, target_wp).at;
+                    self.ensure_stats(caster);
+                    let landing = self.settle_landing_for(caster, target_wp).at;
                     if let Some(tr) = self.transform.get_mut(caster) {
                         tr.step_to(landing);
                     }
-                    self.ensure_stats(caster);
                 }
             }
         }

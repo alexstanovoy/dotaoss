@@ -252,7 +252,7 @@ impl World {
     pub fn on_astral_imprisonment_expired(&mut self, unit: Entity) {
         self.ensure_stats(unit);
         if let Some(pos) = self.pos(unit) {
-            let landing = self.resolve_landing_for(unit, pos);
+            let landing = self.settle_landing_for(unit, pos);
             if let Some(transform) = self.transform.get_mut(unit) {
                 transform.step_to(landing.at);
             }

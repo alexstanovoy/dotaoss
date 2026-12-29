@@ -270,7 +270,6 @@ fn sprout_traps_standard_and_small_hull_heroes_inside_ring() {
 }
 
 #[test]
-#[ignore = "pv3 RED: offset Sprout never pushes heroes clear of newly planted trees (live 7029: center +110u pushes inward to dc=23u and +150u pushes clear by >75u; dotaoss: furion.rs plant_sprout_ring leaves unit unmoved at delta=0)"]
 fn sprout_offset_ring_pushes_overlapping_hero_clear_of_trees() {
     let measure = |dx: i32| {
         let (mut s, [np, axe]) = TestServer::arena([
@@ -308,4 +307,54 @@ fn sprout_offset_ring_pushes_overlapping_hero_clear_of_trees() {
         moved_150 > 70.0,
         "Sprout tree planted directly on Axe (+150u) must push Axe clear (moved={moved_150:.1})"
     );
+}
+
+#[test]
+fn sprout_ring_never_traps_hero_standing_on_tree_ring() {
+    for hero in [HeroId::AXE, HeroId::NAGA_SIREN] {
+        for dx in [130, 140, 150, 160, 170, 180, 190] {
+            let (mut s, [np, victim]) = TestServer::arena([
+                Seat::rad(HeroId::FURION)
+                    .at(arena_east(-350))
+                    .level(7)
+                    .learn(Ab::SPROUT, 4),
+                Seat::dire(hero).at(arena_east(dx)).level(7),
+            ])
+            .passive()
+            .build();
+            s.hero(np).cast_on(Ab::SPROUT, ARENA_WEST).until_cast();
+            s.advance(100.ms());
+            let after_spawn = s.view(victim).pos;
+            assert_ne!(
+                after_spawn,
+                arena_east(dx),
+                "{hero:?} at +{dx}u must be pushed clear of newly planted Sprout trees"
+            );
+
+            // Heroes pushed clear outside the ring walk out east to +900 immediately; heroes pushed
+            // clear inside the ring can walk freely across the interior rather than being frozen
+            // inside a closed tree cell until expiry.
+            let dc_spawn = (((after_spawn.x.to_int() - ARENA_WEST.x.to_int()).pow(2)
+                + (after_spawn.y.to_int() - ARENA_WEST.y.to_int()).pow(2))
+                as f64)
+                .sqrt();
+            if dc_spawn > 150.0 {
+                s.hero(victim).move_to(arena_east(900));
+                s.advance(3.s());
+                let after_walk = s.view(victim).pos;
+                assert!(
+                    after_walk.x.to_int() >= arena_east(890).x.to_int(),
+                    "{hero:?} pushed outside Sprout from +{dx}u (dc={dc_spawn:.1}) must walk out to +900, ended at {after_walk:?}"
+                );
+            } else {
+                s.hero(victim).move_to(arena_east(-500));
+                s.advance(1.s());
+                let after_walk = s.view(victim).pos;
+                assert_ne!(
+                    after_walk, after_spawn,
+                    "{hero:?} pushed inside Sprout from +{dx}u must still be able to walk inside the ring"
+                );
+            }
+        }
+    }
 }

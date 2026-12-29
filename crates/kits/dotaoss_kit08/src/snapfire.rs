@@ -1017,7 +1017,7 @@ impl World {
 
         if hop.elapsed_ticks >= hop.total_ticks {
             self.clear_cookie_hop_stun(hop.caster, hop.jumper);
-            let land_pos = self.resolve_landing_for(hop.jumper, pos).at;
+            let land_pos = self.settle_landing_for(hop.jumper, pos).at;
             if let Some(t) = self.transform.get_mut(hop.jumper) {
                 t.step_to(land_pos);
             }
@@ -1113,12 +1113,9 @@ impl World {
     fn release_gobble_unit(&mut self, unit: Entity, at: Vec2) {
         self.remove_effect(unit, RemovalReason::Teardown, Ef::SNAPFIRE_GOBBLE_UP_UNIT);
         if self.alive(unit) {
-            self.place_unit(
-                unit,
-                clamp_to_map(at),
-                dotaoss_proto::RelocationCause::Forced,
-            );
             self.ensure_stats(unit);
+            let landed = self.settle_landing_for(unit, clamp_to_map(at)).at;
+            self.place_unit(unit, landed, dotaoss_proto::RelocationCause::Forced);
         }
     }
 

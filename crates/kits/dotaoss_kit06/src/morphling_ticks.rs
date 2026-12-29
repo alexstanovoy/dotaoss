@@ -57,13 +57,12 @@ impl World {
             }
             if arrived {
                 // The wave flows over trees and cliffs; Morphling must step out onto ground.
-                self.land_forced_move(wave.owner, dotaoss_core::clamp_to_map(next));
                 self.remove_effect(
                     wave.owner,
                     dotaoss_sim::game::RemovalReason::Expired,
                     Ef::WAVEFORM,
                 );
-                self.ensure_stats(wave.owner);
+                self.land_forced_move(wave.owner, dotaoss_core::clamp_to_map(next));
             }
             !arrived && self.alive(wave.owner)
         });

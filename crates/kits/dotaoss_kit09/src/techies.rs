@@ -710,9 +710,10 @@ impl World {
 
     fn land_blast_off(&mut self, l: BlastOffLeap) {
         self.remove_stat_effect(l.caster, RemovalReason::Expired, Ef::BLAST_OFF_LEAP);
+        self.ensure_stats(l.caster);
         let radius = self.lv_aoe(l.caster, &TECHIES_SUICIDE_V.radius, usize::from(l.level));
         self.fell_trees_along(l.dest, l.dest, radius, l.caster);
-        let landed = self.resolve_landing_for(l.caster, l.dest).at;
+        let landed = self.settle_landing_for(l.caster, l.dest).at;
         if let Some(tr) = self.transform.get_mut(l.caster) {
             tr.step_to(landed);
         }

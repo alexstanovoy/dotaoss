@@ -180,7 +180,7 @@ impl World {
             } else {
                 move_towards(from, to, max_r)
             };
-            let resolved = self.resolve_landing_for(caster, aim).at;
+            let resolved = self.settle_landing_for(caster, aim).at;
             self.place_unit(caster, resolved, RelocationCause::Blink);
             if let Some(t) = self.transform.get_mut(caster)
                 && resolved != from

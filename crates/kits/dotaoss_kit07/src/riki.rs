@@ -194,10 +194,18 @@ impl World {
             .iter()
             .find(|c| c.caster == caster)
             .and_then(|c| c.ally);
+        let channels = self.riki.tricks.len();
         self.riki.tricks.retain(|c| c.caster != caster);
+        let ended = self.riki.tricks.len() < channels;
         self.remove_stat_modifiers_where(caster, dotaoss_sim::game::RemovalReason::Replaced, |h| {
             h.kind == Mk::TricksOfTheTradePhase
         });
+        if ended
+            && self.alive(caster)
+            && let Some(at) = self.pos(caster)
+        {
+            self.land_forced_move(caster, at);
+        }
         if let Some(host) = ally {
             let id = Ef::RIKI_TRICKS_OF_THE_TRADE_ALLY;
             self.remove_stat_modifiers_where(

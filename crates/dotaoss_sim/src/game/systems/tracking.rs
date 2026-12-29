@@ -197,9 +197,14 @@ impl World {
         missile
     }
 
-    /// A missile flies from the tick it is launched in. One launched before the walk still has
-    /// this tick's flight ahead of it; one launched since makes its first step here.
+    /// A homing missile flies from the tick it is launched in. One launched before the walk still
+    /// has this tick's flight ahead of it; one launched since makes its first step here. Point
+    /// linear projectiles (`TrackingPayload::Point`) take their first step on the following tick,
+    /// matching [`GroundWave`].
     fn fly_launch_step(&mut self, missile: Entity, proj: TrackingProjectile) {
+        if matches!(proj.payload, TrackingPayload::Point { .. }) {
+            return;
+        }
         if self.bodies.walked_at == Some(self.tick)
             && let Some(transform) = self.transform.get_mut(missile)
         {

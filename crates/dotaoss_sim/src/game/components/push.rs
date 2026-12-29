@@ -113,6 +113,8 @@ pub struct RelocateSpec {
     /// The move sets down a unit a forced motion carried step by step: its last step is part
     /// of that motion, no jump to tell.
     pub ends_motion: bool,
+    /// The relocation cancels any active horizontal forced motion (Swap, Glimpse).
+    pub cancels_motion: bool,
     /// What becomes of the unit's orders where it is set down.
     pub order: dotaoss_core::OrderAfter,
 }
@@ -129,6 +131,7 @@ impl RelocateSpec {
         skip_fissure: false,
         cause: dotaoss_proto::RelocationCause::Blink,
         ends_motion: false,
+        cancels_motion: false,
         order: dotaoss_core::OrderAfter::Keep,
     };
 }
