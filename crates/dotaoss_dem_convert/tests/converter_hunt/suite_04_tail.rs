@@ -169,7 +169,6 @@ fn breakable_neutral_cloak_aura_suppressed_under_break() {
 /// DC-040: Viper with Aghanim's Scepter standing in his own Nethertoxin ramps Corrosive Skin's
 /// magic resistance bonus by +50% over 4 seconds (`25% -> 37.5%`).
 #[test]
-#[ignore = "pv3 RED: Viper Scepter Corrosive Skin Nethertoxin magic resistance ramp omitted"]
 fn viper_scepter_corrosive_skin_nethertoxin_mr_ramp() {
     let mut demo = SyntheticDemo::new(HERO_VIPER, HERO_ANTIMAGE);
     demo.rad_hero.intelligence = 0.0;
@@ -200,9 +199,12 @@ fn viper_scepter_corrosive_skin_nethertoxin_mr_ramp() {
     let mr = viper.magic_resist;
     // Base 25% + Scepter-ramped Corrosive Skin 37.5% => 1 - 0.75 * 0.625 = 53.125%.
     // Without the ramp, 1 - 0.75 * 0.75 = 43.75%.
-    assert!(
-        mr > Fixed::from_ratio(50, 100),
-        "Viper with Scepter in own Nethertoxin should ramp MR to ~53.1%, got {mr:?}"
+    let expected = dotaoss_core::MagicResist::basis_points(2_500)
+        .both(dotaoss_core::MagicResist::basis_points(3_750))
+        .shown();
+    assert_eq!(
+        mr, expected,
+        "Viper with Scepter in own Nethertoxin must ramp MR to exact {expected:?} (53.125%), got {mr:?}"
     );
 }
 

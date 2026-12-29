@@ -531,7 +531,6 @@ fn non_hero_lane_creep_and_summon_heals_emit_healed_events() {
 }
 
 #[test]
-#[ignore = "pv3 RED: derived_stats::compute_derived_stats skips Mark::UnstableCurrent and unconditionally injects modifier_razor_unstable_current whenever hero_id == HeroId::RAZOR, ignoring Ability Draft ownership"]
 fn razor_unstable_current_follows_ability_and_modifier_not_hero_identity() {
     let mut demo = SyntheticDemo::new(HERO_RAZOR, HERO_AXE);
     demo.game_mode = 18; // DOTA_GAMEMODE_ABILITY_DRAFT

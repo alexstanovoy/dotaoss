@@ -371,7 +371,6 @@ fn chat_wheel_missing_hero_ignores_allied_heroes() {
 /// `derived_stats.rs:500` adds it to pre-fold `self.attribute_pace`, causing movement slows to
 /// scale down Equilibrium's movement speed bonus.
 #[test]
-#[ignore = "pv3 RED: derived_stats::apply_passives adds OD Equilibrium mana_as_ms into pre-fold attribute_pace instead of post-fold MoveFold::post_flat, causing slows to reduce the bonus MS"]
 fn od_equilibrium_mana_move_speed_is_unaffected_by_percentage_slow() {
     let run_od = |current_mana: f32, slowed: bool| -> Fixed {
         let mut demo = SyntheticDemo::new(HERO_OBSIDIAN_DESTROYER, HERO_LINA);

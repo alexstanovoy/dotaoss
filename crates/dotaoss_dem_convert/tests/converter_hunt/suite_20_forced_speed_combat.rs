@@ -383,7 +383,6 @@ fn bloodseeker_thirst_lifts_move_speed_cap_even_at_zero_stacks() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: derived_stats raises Centaur Horsepower speed cap to 600, diverging from dotaoss_world 550 cap"]
 fn centaur_horsepower_respects_550_move_speed_cap() {
     let mut demo = SyntheticDemo::new(HERO_CENTAUR, HERO_AXE);
     demo.rad_hero.move_speed = 305;

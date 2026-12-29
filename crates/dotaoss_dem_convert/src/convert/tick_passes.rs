@@ -927,12 +927,25 @@ impl Converter {
                     seats.dead_neutral_potency.insert(seat.slot, dead_potency);
                 }
                 let dead_rate = {
-                    let (carried, _, _) = crate::derived_stats::carried_stats(
+                    let mut seat_teams = [None; dotaoss_proto::MAX_SEATS];
+                    for (slot_idx, active_seat) in self
+                        .active_seats
+                        .iter()
+                        .take(dotaoss_proto::MAX_SEATS)
+                        .enumerate()
+                    {
+                        seat_teams[slot_idx] = Some((active_seat.slot, active_seat.team));
+                    }
+                    let (carried, _, _) = crate::derived_stats::carried_stats_for_holder(
                         &kit_snap.items,
                         neutral,
                         false,
                         false,
                         mod_flags.bauble_rank,
+                        Some(seat.slot),
+                        Some(seat.team),
+                        &seat_teams,
+                        dead_potency,
                     );
                     let mut mana_cut_bp = carried.mana_cost_cut_bp;
                     if let Some(keys) = dotaoss_core::hero_talent_keys(seat.hero) {
@@ -1984,7 +1997,7 @@ impl Converter {
             lit_for,
             mod_flags,
             level,
-            abilities,
+            mut abilities,
             hidden_abilities,
             items,
             town_portal,
@@ -2177,6 +2190,39 @@ impl Converter {
             }
             hero_learned_talents = Some(learned);
         }
+        let owner_talents = if unit_kind != UnitKind::Hero {
+            owner_hero_body(&self.layouts, env.entities, ent, layout).and_then(|owner_hero| {
+                let owner_layout = self.layouts.get(&owner_hero.class_id())?;
+                let ClassKind::Hero(Some(owner_hero_id)) = owner_layout.kind else {
+                    return None;
+                };
+                let keys = dotaoss_core::hero_talent_keys(owner_hero_id)?;
+                let mut learned = Talents::default();
+                for path in owner_layout.ability_places(owner_hero).iter().flatten() {
+                    let Some(ab_handle) = owner_hero.handle_at(path) else {
+                        continue;
+                    };
+                    let Some(ab_ent) = env.entities.by_handle(ab_handle) else {
+                        continue;
+                    };
+                    let paths = self
+                        .kit_cache
+                        .ability_paths(env.entities, ab_ent.class_id());
+                    if read_u32(ab_ent, paths.level.as_ref()).unwrap_or(0) > 0
+                        && let Some(key) =
+                            crate::kit::resolve_ability_key(ab_ent, paths, env.tables)
+                        && let Some(pos) = keys.iter().position(|&k| k == key)
+                        && let Some(slot) = u8::try_from(pos).ok().and_then(TalentSlot::new)
+                        && let Some(updated) = learned.with(slot)
+                    {
+                        learned = updated;
+                    }
+                }
+                Some((owner_hero_id, learned))
+            })
+        } else {
+            None
+        };
         let is_ranged = base.attack_cap.map_or_else(
             || def.is_some_and(|unit| unit.projectile_speed.is_some()),
             |cap| cap == 2,
@@ -2197,6 +2243,15 @@ impl Converter {
                 ..StatModifier::default()
             });
         }
+        let mut seat_teams = [None; dotaoss_proto::MAX_SEATS];
+        for (slot_idx, seat) in self
+            .active_seats
+            .iter()
+            .take(dotaoss_proto::MAX_SEATS)
+            .enumerate()
+        {
+            seat_teams[slot_idx] = Some((seat.slot, seat.team));
+        }
         let crate::derived_stats::DerivedStats {
             attributes,
             armor,
@@ -2214,6 +2269,7 @@ impl Converter {
             true_sight_radius,
             cast_rates,
             cast_speed,
+            carried_cast_range_bonus,
             slowed: derived_slowed,
             damage: damage_change,
             regen_gained,
@@ -2287,8 +2343,36 @@ impl Converter {
                     let natural = dotaoss_core::time_of_day(dotaoss_tick, env.schedule);
                     (!natural.night).then_some((natural.ticks_left, rules::HALF_DAY_TICKS))
                 },
+                holder: owner_opt,
+                holder_team: matches!(team, Team::Radiant | Team::Dire).then_some(team),
+                seat_teams,
+                artifact_potency: neutral_potency,
+                owner_talents,
             },
         );
+        // Reconcile ability cast ranges when Dormant Curio potency or foreign item ownership
+        // changes the carried cast-range bonus relative to kit projection.
+        if !abilities.is_empty() && unit_kind != UnitKind::Courier {
+            let kit_cast_range = crate::derived_stats::carried_stats(
+                &items,
+                hero_neutral_snap,
+                is_ranged,
+                is_illusion_body,
+                mod_flags.bauble_rank,
+            )
+            .0
+            .cast_range_bonus;
+            let cast_range_delta = carried_cast_range_bonus - kit_cast_range;
+            if cast_range_delta != 0 {
+                for ability in &mut abilities {
+                    if let Some(range) = ability.range()
+                        && range > 0
+                    {
+                        ability.set_range(Some(range.saturating_add(cast_range_delta).max(0)));
+                    }
+                }
+            }
+        }
         // Of a lane creep Dota networks what it mends by itself, whatever mends it besides.
         if creep_tier.is_some() {
             hp_regen += regen_gained.0;

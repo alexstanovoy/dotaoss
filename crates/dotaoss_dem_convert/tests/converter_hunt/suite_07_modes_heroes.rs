@@ -479,7 +479,6 @@ fn dead_hero_sellable_slots_excludes_unsellable_items() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: carried_stats omits Dormant Curio potency scaling on neutral artifacts"]
 fn dormant_curio_scales_neutral_artifact_cast_range_bonus() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_AXE);
     demo.give_rad_ability(30, "lina_dragon_slave", 1);
@@ -518,7 +517,6 @@ fn dormant_curio_scales_neutral_artifact_cast_range_bonus() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: derived_stats gates Kez Sai stance behind hero_id == KEZ, breaking Morph into Sai Kez"]
 fn morphling_morphed_into_sai_kez_applies_sai_attack_time() {
     let build = |with_sai: bool| {
         let mut demo = SyntheticDemo::new(HERO_MORPHLING, HERO_KEZ);

@@ -392,7 +392,6 @@ fn ancient_apparition_chilling_touch_autocast_adds_bonus_attack_range() {
 }
 
 #[test]
-#[ignore = "pv3 RED: derived_stats omits Lycan level-25 talent special_bonus_unique_lycan_2 (-25% BAT) on summoned wolves"]
 fn lycan_level_25_talent_reduces_summoned_wolf_base_attack_time() {
     let mut demo = SyntheticDemo::new(HERO_LYCAN, HERO_ANTIMAGE);
     demo.rad_hero.level = 25;

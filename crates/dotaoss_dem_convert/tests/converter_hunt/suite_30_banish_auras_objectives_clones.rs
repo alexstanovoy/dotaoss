@@ -188,7 +188,6 @@ fn lich_sinister_gaze_forces_hypnotic_walk_speed_over_haste() {
 /// of `212.625 MS`, and at `left = 1` tick (-0.5417%) the slow truncates to `0%` (`315.0 MS`
 /// instead of `~313.29 MS`).
 #[test]
-#[ignore = "pv3 RED: ActiveStats::add_buff truncates LinearFade item move slow (Crippling Crossbow) to integer percent instead of fractional dotaoss_core::faded"]
 fn linear_fade_item_slow_preserves_fractional_percentage_until_expiry() {
     let run_with_left_ticks = |left_ticks: u32| -> Fixed {
         let mut demo = SyntheticDemo::new(HERO_AXE, HERO_LINA);

@@ -242,7 +242,6 @@ fn troll_warlord_switch_stance_armor_scales_with_total_armor_pct() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Winter Wyvern Arctic Burn flight does not override attack_point to 100ms"]
 fn winter_wyvern_arctic_burn_flight_sets_attack_point_to_100ms() {
     let mut demo = SyntheticDemo::new(HERO_WINTER_WYVERN, HERO_LINA);
     let burn_ab = demo.give_rad_ability(50, "winter_wyvern_arctic_burn", 4);
@@ -268,7 +267,6 @@ fn winter_wyvern_arctic_burn_flight_sets_attack_point_to_100ms() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Nyx Assassin Vendetta attack_animation_bonus is not applied to attack_point"]
 fn nyx_assassin_vendetta_reduces_attack_point_by_animation_bonus() {
     let mut demo = SyntheticDemo::new(HERO_NYX_ASSASSIN, HERO_LINA);
     let vend_ab = demo.give_rad_ability(50, "nyx_assassin_vendetta", 3);
@@ -352,7 +350,6 @@ fn nyx_assassin_burrow_adds_cast_range_bonus_and_multiplies_scarab_metabolism_sp
 }
 
 #[test]
-#[ignore = "pv3 RED: Tiny Insurmountable slow resistance does not scale enemy attack-speed slows"]
 fn tiny_insurmountable_slow_resistance_scales_enemy_attack_speed_slows() {
     let run = |with_aura: bool| {
         let mut demo = SyntheticDemo::new(HERO_TINY, HERO_LINA);
@@ -384,11 +381,18 @@ fn tiny_insurmountable_slow_resistance_scales_enemy_attack_speed_slows() {
         .value_int("aura_attack_speed")
         .abs();
     let observed_slow = baseline - slowed;
-    assert!(
-        observed_slow < Fixed::from_int(full_shiva_slow),
-        "Tiny with 100 STR and Insurmountable must resist part of enemy Shiva's Guard \
-         -{full_shiva_slow} AS slow; observed full slow -{observed_slow} (baseline={baseline}, \
-         slowed={slowed})"
+    let slow_resist_per_str = dotaoss_core::heroes::tiny::data::TINY_INSURMOUNTABLE_V
+        .str_to_slow_resist_pct
+        .first()
+        .int();
+    let keep_bp = dotaoss_core::rules::NOMINAL_BP - 100 * slow_resist_per_str;
+    let expected_slow =
+        Fixed::from_int(full_shiva_slow).mul_ratio(keep_bp, dotaoss_core::rules::NOMINAL_BP);
+    assert_eq!(
+        observed_slow, expected_slow,
+        "Tiny with 100 STR and Insurmountable must resist 15% of enemy Shiva's Guard \
+         -{full_shiva_slow} AS slow to -{expected_slow} (got -{observed_slow}, \
+         baseline={baseline}, slowed={slowed})"
     );
 }
 

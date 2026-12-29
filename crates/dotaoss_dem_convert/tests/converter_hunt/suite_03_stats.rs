@@ -26,7 +26,6 @@ fn ent_handle(idx: u32) -> u32 {
 /// the victim (`modifier_razor_static_link_debuff`) to Razor (`modifier_razor_static_link_buff`).
 /// `derived_stats` has no rule for Static Link modifiers.
 #[test]
-#[ignore = "pv3 RED: Razor Static Link level-25 talent attack speed steal missing in derived_stats"]
 fn razor_static_link_talent_transfers_attack_speed_between_caster_and_target() {
     let run = |with_link: bool| -> (Fixed, Fixed) {
         let mut demo = SyntheticDemo::new(HERO_RAZOR, HERO_ANTIMAGE);
@@ -92,7 +91,6 @@ fn razor_static_link_talent_transfers_attack_speed_between_caster_and_target() {
 /// cap and the converter's arbitrary `1000` cap, and `attack_time` must reflect the uncapped
 /// attack speed rather than re-clamping to `700` inside `dotaoss_core::attack_duration`.
 #[test]
-#[ignore = "pv3 RED: Marci Unleash Flurry caps attack_speed at 1000 and clamps attack_time at 700 AS"]
 fn marci_unleash_flurry_exceeds_caps_for_both_attack_speed_and_attack_time() {
     let mut demo = SyntheticDemo::new(HERO_MARCI, HERO_LINA);
     demo.rad_hero.level = 18;
@@ -202,7 +200,6 @@ fn harmonizer_dormant_curio_potency_increases_mana_cost_reduction() {
 /// (`enchantment_bonus_growth = 35`) by Dormant Curio potency (`130%` -> `45`) when upgraded.
 /// `derived_stats.rs::carried_stats` hardcodes potency `100` in `enchantment_multiplier`.
 #[test]
-#[ignore = "pv3 RED: Enchanter's Bauble ignores Dormant Curio artifact potency in derived_stats"]
 fn enchanters_bauble_dormant_curio_potency_scales_enchantment_growth() {
     let move_speed_at = |curio_level: i32| -> Fixed {
         let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);

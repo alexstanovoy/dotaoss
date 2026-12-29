@@ -342,7 +342,6 @@ fn silver_edge_move_speed_cap_suppressed_by_debuff_immunity() {
 /// before `SilverEdgeBreak`'s `200` MS cap, so a Super Bloom Treant hit by Silver Edge must move
 /// at `200` MS rather than `345` MS.
 #[test]
-#[ignore = "pv3 RED: DC-372 Pace::speed returns self.settled before applying self.most speed cap"]
 fn silver_edge_cap_applies_after_treant_super_bloom_settled_speed() {
     let mut demo = SyntheticDemo::new(HERO_TREANT, HERO_SNIPER);
     demo.rad_hero.move_speed = 285;
@@ -470,7 +469,6 @@ fn meepo_geomancy_move_speed_suppressed_under_break() {
 /// `modifier_venomancer_venomous_gale`) slow the unit's move speed while leaving
 /// `StatusFlags::SLOWED` unset.
 #[test]
-#[ignore = "pv3 RED: DC-374 DerivedStats::slowed ignores active.pace_slow_fraction on fading Venomous Gale"]
 fn fractional_pace_slow_venomous_gale_sets_slowed_status_flag() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_VENOMANCER);
     demo.rad_hero.move_speed = 310;
@@ -511,7 +509,6 @@ fn fractional_pace_slow_venomous_gale_sets_slowed_status_flag() {
 /// `dotaoss_world/src/game/systems/gear.rs:491` applies `ENCHANTERS_BAUBLE` amplification
 /// to illusions as well as real heroes.
 #[test]
-#[ignore = "pv3 RED: DC-375 derived_stats::carried_stats excludes Enchanter's Bauble amplification on illusions"]
 fn enchanters_bauble_amplifies_neutral_enchantment_on_illusions() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_SNIPER);
     demo.rad_hero.move_speed = 315;

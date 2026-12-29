@@ -190,7 +190,6 @@ fn hand_listed_non_piercing_enemy_slows_suppressed_by_debuff_immunity() {
 // ============================================================================
 
 #[test]
-#[ignore = "pv3 RED: derived_stats adds Roshan migration stop bonus speed without setting active.unbounded = true, clamping migrating Roshan at 550 MS"]
 fn roshan_migration_speed_exceeds_move_speed_cap() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
     let rosh_name = demo.add_entity_name("npc_dota_roshan");

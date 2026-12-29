@@ -3064,3 +3064,64 @@ fn vengeful_spirit_retribution_takes_melee_skadi_slow_through_break() {
         Fixed::from_int(240)
     );
 }
+
+#[test]
+fn tiny_insurmountable_resists_enemy_skadi_percentage_attack_slow() {
+    let insurmountable = [AbilityView {
+        level: Some(1),
+        ..stub_ability(AbilityId::TINY_INSURMOUNTABLE)
+    }];
+    let skadi = StatModifier {
+        name: "modifier_item_skadi_slow",
+        inflictor: Some(dotaoss_proto::Inflictor::Item(ItemId::SKADI)),
+        caster_team_is_enemy: true,
+        ..StatModifier::default()
+    };
+    let exact_as = |abilities: &[AbilityView]| {
+        let mut inputs = stat_inputs(HeroId::TINY.into());
+        inputs.attributes.strength = Fixed::from_int(171);
+        inputs.attributes.agility = Fixed::ZERO;
+        inputs.abilities = abilities;
+        let stats = compute_derived_stats(inputs, &[skadi]);
+        Fixed {
+            raw: stats.attack_speed * Fixed::ONE.raw + i32::from(stats.attack_speed_fraction),
+        }
+    };
+
+    // Without Insurmountable: Tiny base 85 AS * (100 - 25)% = 63.75.
+    assert_eq!(exact_as(&[]), Fixed::from_ratio(6375, 100));
+    // With Insurmountable at 171 STR (2565 bp slow resist -> keep 7435 bp):
+    // 25 * 7435 / 10000 = 18% Skadi AS slow -> 85 * 82% = 69.7.
+    assert_eq!(exact_as(&insurmountable), Fixed::from_ratio(697, 10));
+}
+
+#[test]
+fn od_equilibrium_move_speed_adds_above_speed_floor_under_chilling_touch() {
+    let equilibrium = [AbilityView {
+        level: Some(4),
+        ..stub_ability(AbilityId::EQUILIBRIUM)
+    }];
+    let chilling_slow = StatModifier {
+        name: "modifier_chilling_touch_super_slow",
+        level: 4,
+        caster_team_is_enemy: true,
+        ..StatModifier::default()
+    };
+    let mut inputs = stat_inputs(HeroId::OBSIDIAN_DESTROYER.into());
+    inputs.base_ms_s2 = 315;
+    inputs.abilities = &equilibrium;
+    inputs.talents = Some(talent_named(
+        HeroId::OBSIDIAN_DESTROYER,
+        "special_bonus_unique_outworld_devourer_3",
+    ));
+    inputs.source.current_mana = Fixed::from_int(1_635);
+
+    // Chilling Touch (-100% MS) drives the fold to the 100 MS floor; Equilibrium adds
+    // 1635 * 0.8% = +13.08 MS after the floor -> 113.08 MS (113 integer).
+    let stats = compute_derived_stats(inputs, &[chilling_slow]);
+    assert_eq!(
+        stats.move_speed,
+        Fixed::from_int(100) + Fixed::from_int(1_635).mul_ratio(800, 100_000)
+    );
+    assert_eq!(stats.move_speed.to_int(), 113);
+}

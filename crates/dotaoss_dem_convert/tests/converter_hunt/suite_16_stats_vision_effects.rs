@@ -72,7 +72,6 @@ fn invoker_melting_strike_does_not_double_count_armor_reduction() {
 /// (`mana_regen_hundredths`), leaving lane creeps under Headdress (+2.0 HP/s) and Ring of
 /// Basilius (+1.0 MP/s) with zero aura regeneration.
 #[test]
-#[ignore = "pv3 RED: ActiveStats::add_buff omits Stat::HpRegen and Stat::ManaRegen for lane creep aura regeneration"]
 fn lane_creep_aura_buffs_add_hp_and_mana_regeneration() {
     let run = |with_auras: bool| -> (Fixed, Fixed) {
         let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
@@ -425,7 +424,6 @@ fn tiny_illusion_does_not_receive_grow_bonus_armor() {
 /// `derived_stats` and `scripted_modifiers` omit `modifier_item_aeon_disk_buff` completely,
 /// leaving `UnitView::status_resist` at `0`.
 #[test]
-#[ignore = "pv3 RED: derived_stats omits Aeon Disk modifier_item_aeon_disk_buff +75% status resistance"]
 fn aeon_disk_combo_breaker_grants_status_resistance() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
     let aeon_h = demo.give_rad_item(20, 0, "item_aeon_disk");
@@ -460,7 +458,6 @@ fn aeon_disk_combo_breaker_grants_status_resistance() {
 /// completely ignored — both on a hero carrying Sange and Yasha (`+16%` -> should drop to `+7.6%`)
 /// and on a bare hero (`0%` -> should drop to `-10%`).
 #[test]
-#[ignore = "pv3 RED: derived_stats drops negative active.status_resist and clamps status_resist to non-negative"]
 fn ceremonial_robe_negative_status_resistance_applies_and_reduces_sange_and_yasha() {
     let run = |with_sny: bool, with_robe: bool| -> Fixed {
         let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);

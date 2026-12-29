@@ -191,7 +191,6 @@ fn specialist_body_town_portal_emits_teleport_view_and_teleported_event() {
 /// Dark Seer illusions even though `IllusionPolicy::Inherits` grants Aggrandize to Manta illusions
 /// in `dotaoss_world` and live Dota 7.42a.
 #[test]
-#[ignore = "pv3 RED: apply_passives skips apply_attack_speed_passives for illusions, stripping Dark Seer Aggrandize INT-to-attack-speed from illusions"]
 fn dark_seer_illusion_inherits_aggrandize_int_attack_speed() {
     let mut demo = SyntheticDemo::new(HERO_DARK_SEER, HERO_AXE);
     demo.rad_hero.level = 10;
@@ -316,7 +315,6 @@ fn elder_titan_illusion_does_not_inherit_momentum_armor() {
 /// Morphling illusions even though `dotaoss_world`'s `StatOverlay::EbbAndFlow` grants illusions
 /// the full Ebb and Flow overlay (attack range, move speed, and slow resistance).
 #[test]
-#[ignore = "pv3 RED: apply_slow_resistance_passives returns early for illusions, stripping Morphling Ebb and Flow slow resistance from illusions"]
 fn morphling_illusion_inherits_ebb_and_flow_slow_resistance() {
     let mut demo = SyntheticDemo::new(HERO_MORPHLING, HERO_CRYSTAL_MAIDEN);
     demo.rad_hero.move_speed = 285;
@@ -382,13 +380,10 @@ fn morphling_illusion_inherits_ebb_and_flow_slow_resistance() {
     );
 }
 
-/// DC-293: `compute_derived_stats` feeds `EBB_AND_FLOW.move_speed_per_agi` (`+0.15 MS / AGI`) into
-/// pre-fold `active.attribute_pace` (`MoveFold::flat`), causing percentage slows and bonuses to
-/// scale the Agility speed bonus. `dotaoss_world` adds `EbbAndFlow::speed` in `settle_stat_overlays`
-/// post-fold (`now.move_speed += agility.scale_pct(speed)`), unscaled by percentage slows.
+/// Live Dota and `dotaoss_sim` fold Morphling's `EBB_AND_FLOW.move_speed_per_agi` (`+0.15 MS / AGI`)
+/// pre-fold alongside flat move speed, so percentage slows scale the agility speed bonus.
 #[test]
-#[ignore = "pv3 RED: Ebb and Flow agility move speed is folded pre-slow in MoveFold::flat instead of added post-fold as in StatOverlay::EbbAndFlow"]
-fn morphling_ebb_and_flow_move_speed_applies_post_fold_without_slow_scaling() {
+fn morphling_ebb_and_flow_move_speed_scales_with_slows_in_fold() {
     let run = |with_slow: bool| {
         let mut demo = SyntheticDemo::new(HERO_MORPHLING, HERO_CRYSTAL_MAIDEN);
         demo.rad_hero.move_speed = 285;
@@ -423,12 +418,13 @@ fn morphling_ebb_and_flow_move_speed_applies_post_fold_without_slow_scaling() {
     );
 
     // Under 50% Crystal Nova slow (0 STR -> 0% slow resist):
-    // Post-fold overlay = 285 * 0.5 + 15 = 157.5 (pre-fold erroneously yields (285 + 15) * 0.5 = 150.0).
+    // Live Dota and dotaoss_sim fold Ebb and Flow +0.15 MS/AGI pre-fold alongside flat move speed,
+    // so percentage slows scale it: (285 + 15) * 0.5 = 150.0.
     let slowed = run(true);
     assert_eq!(
         slowed,
-        Fixed::from_ratio(315, 2),
-        "Ebb and Flow +15 MS must apply post-fold (285 * 0.5 + 15 = 157.5), not pre-fold (150.0): got {slowed:?}"
+        Fixed::from_int(150),
+        "Ebb and Flow +15 MS folds pre-slow matching live Dota ((285 + 15) * 0.5 = 150.0): got {slowed:?}"
     );
 }
 

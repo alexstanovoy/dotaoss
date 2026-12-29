@@ -10,7 +10,7 @@ use dotaoss_core::{
 use dotaoss_proto::limits::INVENTORY_SLOTS;
 use dotaoss_proto::{
     AbilityId, AbilityView, Attributes, EffectId, Fixed, HeroId, ItemId, ItemView,
-    NeutralEquipmentView, TalentSlot, Talents, UnitKind,
+    NeutralEquipmentView, SlotId, TalentSlot, Talents, Team, UnitKind,
 };
 
 use crate::attack_damage::DamageChange;
@@ -34,6 +34,13 @@ pub(crate) const EXTRA_STAT_MODIFIERS: &[&str] = &[
     "modifier_bex_madness_debuff",
     "modifier_vengefulspirit_hybrid_special",
     "modifier_grimstroke_scepter_buff",
+    "modifier_winter_wyvern_arctic_burn_flight",
+    "modifier_razor_static_link_buff",
+    "modifier_razor_static_link_debuff",
+    "modifier_viper_nethertoxin",
+    "modifier_nyx_assassin_burrow",
+    "modifier_item_aeon_disk_buff",
+    "modifier_lycan_summon_wolves_health",
 ];
 
 /// The percentage potency an artifact works at once Dormant Curio boosts it.
@@ -43,6 +50,26 @@ pub(crate) fn curio_potency() -> i32 {
         .map_or(30, |def| def.value_int("item_potency"))
 }
 
+fn curio_carried(
+    def: &dotaoss_core::ItemDef,
+    mut carried: dotaoss_core::Carried,
+    potency: i32,
+) -> dotaoss_core::Carried {
+    let scale = |key, value| def.curio_value(key, value, potency);
+    carried.outgoing_damage_pct = scale("outgoing_damage", carried.outgoing_damage_pct);
+    carried.outgoing_damage_pct = scale("bonus_damage_pct", carried.outgoing_damage_pct);
+    carried.aoe_pct = scale("aoe_pct", carried.aoe_pct);
+    let cast_range_key = if def.value("bonus_cast_range").is_some() {
+        "bonus_cast_range"
+    } else {
+        "cast_range"
+    };
+    carried.cast_range_bonus = scale(cast_range_key, carried.cast_range_bonus);
+    carried.mana_cost_cut_bp = scale("manacost_reduction", carried.mana_cost_cut_bp);
+    carried.spell_lifesteal_pct = scale("spell_lifesteal", carried.spell_lifesteal_pct);
+    carried
+}
+
 pub(crate) fn carried_stats(
     items: &[Option<ItemView>],
     neutral: Option<NeutralEquipmentView>,
@@ -50,35 +77,92 @@ pub(crate) fn carried_stats(
     is_illusion: bool,
     bauble_rank: u8,
 ) -> (dotaoss_core::Carried, bool, Fixed) {
-    carried_stats_with_forms(
+    carried_stats_with_options(
         items,
         neutral,
         !is_ranged,
         is_ranged,
         is_illusion,
         bauble_rank,
+        None,
+        None,
+        &[None; dotaoss_proto::MAX_SEATS],
+        100,
     )
 }
 
-fn carried_stats_with_forms(
+#[allow(
+    clippy::too_many_arguments,
+    reason = "passing holder ownership and potency inputs directly alongside carried item slices"
+)]
+pub(crate) fn carried_stats_for_holder(
+    items: &[Option<ItemView>],
+    neutral: Option<NeutralEquipmentView>,
+    is_ranged: bool,
+    is_illusion: bool,
+    bauble_rank: u8,
+    holder: Option<SlotId>,
+    holder_team: Option<Team>,
+    seat_teams: &[Option<(SlotId, Team)>; dotaoss_proto::MAX_SEATS],
+    artifact_potency: i32,
+) -> (dotaoss_core::Carried, bool, Fixed) {
+    carried_stats_with_options(
+        items,
+        neutral,
+        !is_ranged,
+        is_ranged,
+        is_illusion,
+        bauble_rank,
+        holder,
+        holder_team,
+        seat_teams,
+        artifact_potency,
+    )
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "passing attack-form, ownership, and potency inputs directly to carried stat computation"
+)]
+fn carried_stats_with_options(
     items: &[Option<ItemView>],
     neutral: Option<NeutralEquipmentView>,
     counts_as_melee: bool,
     is_ranged: bool,
     is_illusion: bool,
     bauble_rank: u8,
+    holder: Option<SlotId>,
+    holder_team: Option<Team>,
+    seat_teams: &[Option<(SlotId, Team)>; dotaoss_proto::MAX_SEATS],
+    artifact_potency: i32,
 ) -> (dotaoss_core::Carried, bool, Fixed) {
     let active_items = || {
-        items
-            .iter()
-            .take(INVENTORY_SLOTS)
-            .flatten()
-            .filter(|item| item.mute_left().is_zero())
+        items.iter().take(INVENTORY_SLOTS).flatten().filter(|item| {
+            item.mute_left().is_zero()
+                && !dotaoss_core::item_muted_by_owner(
+                    item.id,
+                    item.owner,
+                    holder,
+                    holder_team,
+                    |owner| {
+                        seat_teams
+                            .iter()
+                            .flatten()
+                            .find(|(slot, _)| *slot == owner)
+                            .map(|(_, team)| *team)
+                    },
+                )
+        })
     };
     // Most units of a match are creeps, which carry nothing.
     if neutral.is_none() && active_items().next().is_none() {
         return (dotaoss_core::Carried::default(), false, Fixed::ZERO);
     }
+    let potency = if is_illusion || artifact_potency <= 0 {
+        100
+    } else {
+        artifact_potency
+    };
     let has_active_gem =
         !is_illusion && active_items().any(|item| item.id == ItemId::GEM_OF_TRUE_SIGHT);
     let carried = active_items()
@@ -113,21 +197,24 @@ fn carried_stats_with_forms(
             })
         }));
     let bauble = neutral
-        .filter(|equipment| {
-            equipment.artifact == Some(dotaoss_core::ENCHANTERS_BAUBLE) && !is_illusion
-        })
+        .filter(|equipment| equipment.artifact == Some(dotaoss_core::ENCHANTERS_BAUBLE))
         .and_then(|equipment| equipment.enchantment)
         .filter(|enchantment| enchantment.level > 0);
     let multiplier = bauble.map_or(100, |_| {
-        dotaoss_core::enchantment_multiplier(bauble_rank.max(1), 100)
+        dotaoss_core::enchantment_multiplier(bauble_rank.max(1), potency)
     });
     let carried = dotaoss_core::carried_bonus_with_forms(
         carried,
         counts_as_melee,
         is_ranged,
         |def, carried| {
-            if bauble.is_some_and(|enchantment| enchantment.item == def.id) {
+            let carried = if bauble.is_some_and(|enchantment| enchantment.item == def.id) {
                 dotaoss_core::amplify_enchantment(carried, multiplier)
+            } else {
+                carried
+            };
+            if potency != 100 && neutral.is_some_and(|n| n.artifact == Some(def.id)) {
+                curio_carried(def, carried, potency)
             } else {
                 carried
             }
@@ -170,6 +257,7 @@ pub(crate) struct DerivedStats {
     pub true_sight_radius: Fixed,
     pub cast_rates: Option<(i32, i32)>,
     pub cast_speed: CastSpeed,
+    pub carried_cast_range_bonus: i32,
     pub slowed: bool,
     pub damage: DamageChange,
     /// The health and the mana a second that the effects it wears give it.
@@ -209,6 +297,7 @@ pub(crate) struct Pace {
     share_pct: Option<i32>,
     most: Option<Fixed>,
     settled: Option<Fixed>,
+    after_fold: Fixed,
 }
 
 impl Pace {
@@ -216,14 +305,14 @@ impl Pace {
         if !self.moves {
             return Fixed::ZERO;
         }
-        if let Some(speed) = self.settled {
-            return speed;
-        }
-        let speed = dotaoss_core::move_speed::fold(&self.parts);
-        let speed = self.share_pct.map_or(speed, |share| speed.scale_pct(share));
-        let speed = self.most.map_or(speed, |most| speed.min(most));
-        // What the river takes comes off after all the rest.
-        speed.max(Fixed::ZERO)
+        let base_speed = if let Some(speed) = self.settled {
+            self.most.map_or(speed, |most| speed.min(most))
+        } else {
+            let speed = dotaoss_core::move_speed::fold(&self.parts);
+            let speed = self.share_pct.map_or(speed, |share| speed.scale_pct(share));
+            self.most.map_or(speed, |most| speed.min(most))
+        };
+        (base_speed.max(Fixed::ZERO) + self.after_fold).max(Fixed::ZERO)
     }
 
     /// The speed of whoever holds another by a Tether: the other's in the place of his own with its
@@ -297,6 +386,24 @@ impl std::ops::SubAssign<i32> for Sum {
     }
 }
 
+/// Separate sums for flat bonuses (`>= 0`) and flat slows (`< 0`), so slow resistance scales
+/// negative flat move speed modifiers without reducing positive flat bonuses.
+#[derive(Clone, Copy, Default)]
+struct SignedSum {
+    pos: Sum,
+    neg: Sum,
+}
+
+impl std::ops::AddAssign<i32> for SignedSum {
+    fn add_assign(&mut self, more: i32) {
+        if more >= 0 {
+            self.pos += more;
+        } else {
+            self.neg += more;
+        }
+    }
+}
+
 /// Two resistances in basis points as one, of which `more` may be told as more than whole.
 fn resist_both(held: i32, more: i32) -> i32 {
     dotaoss_core::resist_both(held, more.min(rules::NOMINAL_BP))
@@ -320,7 +427,7 @@ struct ActiveStats {
     least_range: i32,
     /// The share of its attack range it goes without, in percent.
     range_cut_pct: i32,
-    pace_flat: Sum,
+    pace_flat: SignedSum,
     /// The speed a spell sets, whatever else would change it.
     settled_pace: Option<Fixed>,
     pace_bonus: Sum,
@@ -331,6 +438,12 @@ struct ActiveStats {
     move_rule: MoveRule,
     boots_speed: Fixed,
     attribute_pace: Fixed,
+    /// Flat movement speed added after the movement-speed fold and its 100 MS floor (e.g. Equilibrium).
+    post_flat_pace: Fixed,
+    /// Total enemy-inflicted flat attack-speed reduction tracked separately for slow-resisting units.
+    enemy_as_slow: Fixed,
+    /// Total enemy-inflicted percentage attack-speed reduction (e.g. Eye of Skadi) for slow-resisting units.
+    enemy_as_pct_slow: i32,
     beastmaster_speed: bool,
     cloak_speed: bool,
     slow_resist: i32,
@@ -413,10 +526,8 @@ impl ActiveStats {
             delta.magic_resist_pct
         };
         self.magic_resist = resist_both(self.magic_resist, i32::from(magic_resist) * 100);
-        self.status_resist = dotaoss_core::diminishing_both(
-            self.status_resist,
-            i32::from(delta.status_resist_pct) * 100,
-        );
+        self.status_resist =
+            resist_both(self.status_resist, i32::from(delta.status_resist_pct) * 100);
         self.evasion = self
             .evasion
             .or(Odds::percent(delta.evasion_pct.clamp(0, 100) as u8));
@@ -424,16 +535,26 @@ impl ActiveStats {
 
     fn add_buff(&mut self, buff: Buff, level: u8, hero: bool, timing: Option<(u32, u32)>) {
         let get = |stat| buff.get(stat, level);
-        let mut pace = get(Stat::MovePct);
-        if let Some((left, total)) = timing {
-            pace = (i64::from(pace) * i64::from(left.min(total)) / i64::from(total.max(1))) as i32;
-        }
+        let pace = get(Stat::MovePct);
+        let move_speed_bp = if let Some((left, total)) = timing {
+            let faded = dotaoss_core::faded(Fixed::from_int(pace), left, total);
+            if faded >= Fixed::ZERO {
+                self.pace_bonus_fraction += faded;
+            } else {
+                self.pace_slow_fraction += faded;
+            }
+            0
+        } else {
+            percent_to_bp(stat_points(pace))
+        };
         self.add_delta(StatDelta {
             armor_tenths: stat_points(get(Stat::Armor).saturating_mul(10)),
+            hp_regen_hundredths: get(Stat::HpRegen).saturating_mul(10),
+            mana_regen_hundredths: stat_points(get(Stat::ManaRegen)),
             attack_speed: stat_points(get(Stat::AttackSpeed)),
             attack_range: stat_points(get(Stat::AttackRange)),
             move_speed: stat_points(get(Stat::MoveFlat)),
-            move_speed_bp: percent_to_bp(stat_points(pace)),
+            move_speed_bp,
             magic_resist_pct: {
                 let creep_resist = get(Stat::MagicResistCreepPct);
                 stat_points(if hero || creep_resist == 0 {
@@ -469,10 +590,6 @@ impl ActiveStats {
         slow_talent: i32,
         unbounded: bool,
     ) -> Pace {
-        let bonus = carried.lace_speed + carried.flat_move_speed + talent + self.pace_flat.0;
-        let flat = Fixed::from_int(self.pace_base.unwrap_or(base) + bonus)
-            + self.boots_speed
-            + self.attribute_pace;
         let resist = dotaoss_core::resist_both(
             dotaoss_core::resist_both(carried.slow_resist_bp, self.slow_resist),
             slow_talent * 100,
@@ -482,6 +599,12 @@ impl ActiveStats {
         } else {
             rules::NOMINAL_BP - resist
         };
+        let bonus = carried.lace_speed + carried.flat_move_speed + talent + self.pace_flat.pos.0;
+        let flat_slow = Fixed::from_int(self.pace_flat.neg.0).mul_ratio(kept, rules::NOMINAL_BP);
+        let flat = Fixed::from_int(self.pace_base.unwrap_or(base) + bonus)
+            + flat_slow
+            + self.boots_speed
+            + self.attribute_pace;
         let slow = i64::from(self.pace_slow.0) * i64::from(kept) / i64::from(rules::NOMINAL_BP);
         let mut parts = MoveFold {
             pct_bp: carried.move_speed_pct * 100 + self.pace_bonus.0 + slow as i32,
@@ -504,6 +627,7 @@ impl ActiveStats {
             share_pct: self.pace_share,
             most: self.most_pace.map(Fixed::from_int),
             settled: self.settled_pace,
+            after_fold: self.post_flat_pace,
         }
     }
 
@@ -513,6 +637,7 @@ impl ActiveStats {
         ranged: bool,
         attributes: Attributes,
         source: &SourceStatFacts,
+        modifiers: &[StatModifier<'_>],
         worn: Marks,
     ) {
         use dotaoss_core::heroes::{
@@ -522,7 +647,7 @@ impl ActiveStats {
         };
         self.apply_range_passives(context, ranged, worn);
         self.apply_slow_resistance_passives(context, attributes, source.health.1, worn);
-        self.apply_resistance_passives(context, worn);
+        self.apply_resistance_passives(context, modifiers, worn);
         if !context.broken || !dotaoss_core::passive_policy::is_breakable(AbilityId::TINY_GROW) {
             let grow_rank = (context.ability_rank)(AbilityId::TINY_GROW);
             if grow_rank > 0 {
@@ -535,7 +660,9 @@ impl ActiveStats {
         if context.broken {
             return;
         }
-        if !self.illusion
+        if (!self.illusion
+            || dotaoss_core::passive_policy::illusion_policy(AbilityId::TINY_INSURMOUNTABLE)
+                == dotaoss_core::passive_policy::IllusionPolicy::Inherits)
             && ((context.ability_rank)(AbilityId::TINY_INSURMOUNTABLE) > 0
                 || worn.has(Mark::Insurmountable))
         {
@@ -544,8 +671,7 @@ impl ActiveStats {
             let status = strength * INSURMOUNTABLE.str_to_status_resist_pct.first().int();
             self.slow_resist =
                 dotaoss_core::resist_both(self.slow_resist, slow.min(rules::NOMINAL_BP));
-            self.status_resist =
-                dotaoss_core::diminishing_both(self.status_resist, status.min(rules::NOMINAL_BP));
+            self.status_resist = resist_both(self.status_resist, status.min(rules::NOMINAL_BP));
         }
         let immaterial_rank = (context.ability_rank)(AbilityId::IMMATERIAL);
         if immaterial_rank > 0 {
@@ -556,14 +682,14 @@ impl ActiveStats {
                 .int();
             self.evasion = self.evasion.or(Odds::percent(evasion.clamp(0, 100) as u8));
         }
-        if !self.illusion {
-            self.apply_attack_speed_passives(context, attributes, source.health, worn);
-        }
-        if !self.illusion
+        self.apply_attack_speed_passives(context, attributes, source.health, worn);
+        if (!self.illusion
+            || dotaoss_core::passive_policy::illusion_policy(AbilityId::EQUILIBRIUM)
+                == dotaoss_core::passive_policy::IllusionPolicy::Inherits)
             && ((context.ability_rank)(AbilityId::EQUILIBRIUM) > 0 || worn.has(Mark::Equilibrium))
         {
             let mana_as_speed = EQUILIBRIUM.mana_as_ms.value.talented(0, context.learned).0;
-            self.attribute_pace += source.current_mana.mul_ratio(mana_as_speed, 100_000);
+            self.post_flat_pace += source.current_mana.mul_ratio(mana_as_speed, 100_000);
         }
     }
 
@@ -608,12 +734,9 @@ impl ActiveStats {
             primal_beast::data::PRIMAL_BEAST_COLOSSAL_V as COLOSSAL,
         };
         const MOST_BP: i32 = 9_900;
-        if self.illusion {
-            return;
-        }
         let holds = |ability, mark| (context.ability_rank)(ability) > 0 || worn.has(mark);
         // Unlike the others, it goes on through Break.
-        if holds(AbilityId::COLOSSAL, Mark::Colossal) {
+        if !self.illusion && holds(AbilityId::COLOSSAL, Mark::Colossal) {
             let steps = max_health.to_int() / COLOSSAL.hp_per_threshold.first().int().max(1);
             let milli = COLOSSAL.base_slow_resist.first().0
                 + COLOSSAL.slow_resistance_per_threshold.first().0 * steps;
@@ -629,12 +752,16 @@ impl ActiveStats {
         if context.broken {
             return;
         }
-        if holds(AbilityId::SOLID_CORE, Mark::SolidCore) {
+        if !self.illusion && holds(AbilityId::SOLID_CORE, Mark::SolidCore) {
             let percent = SOLID_CORE.slow_resistance.first().int() + i32::from(context.level);
             let resist = (percent * 100).clamp(0, MOST_BP);
             self.slow_resist = dotaoss_core::resist_both(self.slow_resist, resist);
         }
-        if holds(AbilityId::EBB_AND_FLOW, Mark::EbbAndFlow) {
+        if (!self.illusion
+            || dotaoss_core::passive_policy::illusion_policy(AbilityId::EBB_AND_FLOW)
+                == dotaoss_core::passive_policy::IllusionPolicy::Inherits)
+            && holds(AbilityId::EBB_AND_FLOW, Mark::EbbAndFlow)
+        {
             let resist =
                 attributes.strength.to_int() * EBB_AND_FLOW.slow_resist_per_str.first().int();
             let resist = resist.clamp(0, rules::NOMINAL_BP);
@@ -643,7 +770,12 @@ impl ActiveStats {
     }
 
     /// The armor and the magic resistance of passives whose modifiers tell nothing of them.
-    fn apply_resistance_passives(&mut self, context: &ModifierContext<'_>, worn: Marks) {
+    fn apply_resistance_passives(
+        &mut self,
+        context: &ModifierContext<'_>,
+        modifiers: &[StatModifier<'_>],
+        worn: Marks,
+    ) {
         use dotaoss_core::heroes::{
             antimage::data::ANTIMAGE_COUNTERSPELL_V as COUNTERSPELL,
             dragon_knight::data::DRAGON_KNIGHT_DRAGON_BLOOD_V as DRAGON_BLOOD,
@@ -662,21 +794,42 @@ impl ActiveStats {
             };
             self.add_armor(Fixed::from_ratio(armor * share, 100_000));
         }
-        for (ability, resist) in [
-            (AbilityId::COUNTERSPELL, &COUNTERSPELL.magic_resistance),
-            (
-                AbilityId::CORROSIVE_SKIN,
-                &CORROSIVE_SKIN.bonus_magic_resistance,
-            ),
-        ] {
-            let rank = (context.ability_rank)(ability);
-            if rank > 0 {
-                let resist = resist
-                    .value
-                    .talented(usize::from(rank - 1), context.learned)
-                    .trunc();
-                self.magic_resist = dotaoss_core::resist_both(self.magic_resist, resist * 100);
-            }
+        let cs_rank = (context.ability_rank)(AbilityId::COUNTERSPELL);
+        if cs_rank > 0 {
+            let resist = COUNTERSPELL
+                .magic_resistance
+                .value
+                .talented(usize::from(cs_rank - 1), context.learned)
+                .trunc();
+            self.magic_resist = dotaoss_core::resist_both(self.magic_resist, resist * 100);
+        }
+        let corrosive_rank = (context.ability_rank)(AbilityId::CORROSIVE_SKIN);
+        if corrosive_rank > 0 {
+            let base_pct = CORROSIVE_SKIN
+                .bonus_magic_resistance
+                .value
+                .talented(usize::from(corrosive_rank - 1), context.learned)
+                .trunc();
+            let ramp = u32::from(rules::NETHERTOXIN_MAX_DURATION_TICKS).max(1);
+            let boost_ticks = if context.scepter {
+                modifiers
+                    .iter()
+                    .filter(|m| m.name == "modifier_viper_nethertoxin" && m.self_cast)
+                    .map(|m| m.elapsed.min(ramp))
+                    .max()
+                    .unwrap_or(0)
+            } else {
+                0
+            };
+            let resist_bp = (i64::from(base_pct)
+                * i64::from(rules::NOMINAL_BP)
+                * (100 * i64::from(ramp) + 50 * i64::from(boost_ticks))
+                / (10_000 * i64::from(ramp)))
+            .clamp(
+                i64::from(rules::MIN_MAGIC_RESIST_BP),
+                i64::from(rules::NOMINAL_BP),
+            ) as i32;
+            self.magic_resist = dotaoss_core::resist_both(self.magic_resist, resist_bp);
         }
     }
 
@@ -694,7 +847,7 @@ impl ActiveStats {
             life_stealer::stats::ghoul_frenzy_attack_speed, void_spirit::stats::intrinsic_edge,
         };
         let rank = |ability| (context.ability_rank)(ability);
-        if rank(AbilityId::GHOUL_FRENZY) > 0 || worn.has(Mark::GhoulFrenzy) {
+        if !self.illusion && (rank(AbilityId::GHOUL_FRENZY) > 0 || worn.has(Mark::GhoulFrenzy)) {
             self.attack_speed += ghoul_frenzy_attack_speed(context.level);
         }
         let blood_rank = rank(AbilityId::BERSERKERS_BLOOD);
@@ -705,7 +858,10 @@ impl ActiveStats {
                     .talented(usize::from(blood_rank - 1), context.learned)
             });
             self.attack_speed_fraction += blood.attack_speed;
-            self.magic_resist = dotaoss_core::resist_both(self.magic_resist, blood.magic_resist_bp);
+            if !self.illusion {
+                self.magic_resist =
+                    dotaoss_core::resist_both(self.magic_resist, blood.magic_resist_bp);
+            }
         }
         if rank(AbilityId::INTRINSIC_EDGE) > 0 || worn.has(Mark::IntrinsicEdge) {
             self.agility_speed_pct = Some(intrinsic_edge().0);
@@ -790,6 +946,11 @@ pub(crate) struct WorldStatFacts {
     pub standing_allied_barracks: u8,
     pub near_own_cog: bool,
     pub natural_day_share: Option<(u32, u32)>,
+    pub holder: Option<SlotId>,
+    pub holder_team: Option<Team>,
+    pub seat_teams: [Option<(SlotId, Team)>; dotaoss_proto::MAX_SEATS],
+    pub artifact_potency: i32,
+    pub owner_talents: Option<(HeroId, Talents)>,
 }
 
 #[cfg(test)]
@@ -910,7 +1071,7 @@ pub(crate) fn compute_derived_stats_with(
         || (hero_id == Some(HeroId::VENGEFUL_SPIRIT)
             && abilities.is_empty()
             && hidden_abilities.is_empty());
-    let (mut carried, has_active_gem, boots_speed) = carried_stats_with_forms(
+    let (mut carried, has_active_gem, boots_speed) = carried_stats_with_options(
         if kind == UnitKind::Courier {
             &[]
         } else {
@@ -921,11 +1082,20 @@ pub(crate) fn compute_derived_stats_with(
         ranged,
         is_illusion,
         mod_flags.bauble_rank,
+        world.holder,
+        world.holder_team,
+        &world.seat_teams,
+        world.artifact_potency,
     );
     if let Some(neutral) =
         neutral.filter(|n| n.artifact == Some(dotaoss_core::STONEFEATHER_SATCHEL))
     {
-        let satchel = dotaoss_core::stonefeather_bonus(neutral.active(), 100);
+        let potency = if is_illusion || world.artifact_potency <= 0 {
+            100
+        } else {
+            world.artifact_potency
+        };
+        let satchel = dotaoss_core::stonefeather_bonus(neutral.active(), potency);
         carried.armor += satchel.armor;
         carried.flat_move_speed += satchel.flat_move_speed;
     }
@@ -958,12 +1128,14 @@ pub(crate) fn compute_derived_stats_with(
     };
     for modifier in modifiers {
         let counts = match modifier.mark() {
-            Some(Mark::UnstableCurrent) => false,
             // It outlives the Vendetta it quickens.
             Some(Mark::VendettaFast) => worn.has(Mark::Vendetta),
             _ => true,
         };
         if counts {
+            let prev_as = active.attack_speed;
+            let prev_as_frac = active.attack_speed_fraction;
+            let prev_as_pct = active.attack_speed_pct;
             active.add_modifier(*modifier, &context);
             if modifier.name == "modifier_sven_gods_strength" {
                 let rank = if modifier.level > 0 {
@@ -988,9 +1160,54 @@ pub(crate) fn compute_derived_stats_with(
                     .trunc();
                 active.damage.whole.add(0, gs_pct * 100);
             }
+            if matches!(
+                modifier.name,
+                "modifier_razor_static_link_buff" | "modifier_razor_static_link_debuff"
+            ) && modifier.stacks > 0
+            {
+                let factor = dotaoss_core::heroes::razor::data::RAZOR_STATIC_LINK_V
+                    .attack_speed_factor
+                    .value
+                    .talented(0, |key| {
+                        if modifier.self_cast {
+                            learned(key)
+                        } else {
+                            modifier.caster.is_some_and(|caster| {
+                                dotaoss_core::has_talent_key_of(caster.hero, caster.talents, key)
+                            })
+                        }
+                    })
+                    .trunc();
+                if factor > 0 {
+                    let delta = factor.saturating_mul(modifier.stacks.min(MOST as u32) as i32);
+                    if modifier.name == "modifier_razor_static_link_buff" {
+                        active.attack_speed += delta;
+                    } else {
+                        active.attack_speed -= delta;
+                    }
+                }
+            }
+            if modifier.caster_team_is_enemy {
+                let before = Fixed::from_int(prev_as.0) + prev_as_frac;
+                let after = Fixed::from_int(active.attack_speed.0) + active.attack_speed_fraction;
+                if after < before {
+                    active.enemy_as_slow += before - after;
+                    active.attack_speed = prev_as;
+                    active.attack_speed_fraction = prev_as_frac;
+                }
+                if active.attack_speed_pct.0 < prev_as_pct.0 {
+                    active.enemy_as_pct_slow = active
+                        .enemy_as_pct_slow
+                        .saturating_add(prev_as_pct.0 - active.attack_speed_pct.0);
+                    active.attack_speed_pct = prev_as_pct;
+                }
+            }
         }
     }
-    if hero_id == Some(HeroId::RAZOR) && !mod_flags.passives_disabled {
+    if !worn.has(Mark::UnstableCurrent)
+        && !mod_flags.passives_disabled
+        && ability_rank(AbilityId::UNSTABLE_CURRENT) > 0
+    {
         active.add_scripted_modifier(
             StatModifier {
                 name: "modifier_razor_unstable_current",
@@ -1016,13 +1233,14 @@ pub(crate) fn compute_derived_stats_with(
         }
         DerivedUnit::Other { def, .. } => (def, attributes),
     };
-    active.apply_passives(&context, ranged, attributes, &source, worn);
+    active.apply_passives(&context, ranged, attributes, &source, modifiers, worn);
     if let Some(stops) = source.roshan_stops {
         let migration = &dotaoss_core::ROSHAN_MIGRATION;
         active.pace_flat +=
             (i32::from(stops) * migration.speed_per_stop).min(migration.max_speed_bonus);
         active.slow_resist =
             dotaoss_core::resist_both(active.slow_resist, migration.slow_resist_pct * 100);
+        active.unbounded = true;
     }
     active.boots_speed = boots_speed;
     if !mod_flags.passives_disabled {
@@ -1030,7 +1248,6 @@ pub(crate) fn compute_derived_stats_with(
             let data = &dotaoss_core::heroes::centaur::data::CENTAUR_HORSEPOWER_V;
             let fraction = Fixed::from_ratio(data.strength_to_movement_pct.first().int(), 100);
             active.boots_speed = active.boots_speed.max(attributes.strength * fraction);
-            active.cap = active.cap.max(600);
         }
         if ability_rank(AbilityId::BRIGHT_SPEED) > 0 || worn.has(Mark::BrightSpeed) {
             use dotaoss_core::heroes::keeper_of_the_light::data::KEEPER_OF_THE_LIGHT_SPIRIT_FORM_V as SPIRIT_FORM;
@@ -1168,19 +1385,43 @@ pub(crate) fn compute_derived_stats_with(
     } else {
         0
     };
+    let has_insurmountable = (!mod_flags.passives_disabled
+        || !dotaoss_core::passive_policy::is_breakable(AbilityId::TINY_INSURMOUNTABLE))
+        && (!is_illusion
+            || dotaoss_core::passive_policy::illusion_policy(AbilityId::TINY_INSURMOUNTABLE)
+                == dotaoss_core::passive_policy::IllusionPolicy::Inherits)
+        && (ability_rank(AbilityId::TINY_INSURMOUNTABLE) > 0 || worn.has(Mark::Insurmountable));
+    let slow_resist_bp = dotaoss_core::resist_both(
+        dotaoss_core::resist_both(carried.slow_resist_bp, active.slow_resist),
+        tal_slow_resist * 100,
+    );
+    let keep_bp = (rules::NOMINAL_BP - slow_resist_bp).clamp(0, rules::NOMINAL_BP);
+    let effective_enemy_as_slow = if has_insurmountable && active.enemy_as_slow > Fixed::ZERO {
+        active.enemy_as_slow.mul_ratio(keep_bp, rules::NOMINAL_BP)
+    } else {
+        active.enemy_as_slow
+    };
+    let effective_enemy_as_pct_slow = if has_insurmountable && active.enemy_as_pct_slow > 0 {
+        (i64::from(active.enemy_as_pct_slow) * i64::from(keep_bp) / i64::from(rules::NOMINAL_BP))
+            as i32
+    } else {
+        active.enemy_as_pct_slow
+    };
     let raw_as = base_and_agi
         + base_pct_bonus
         + Fixed::from_int(carried.attack_speed + moon_as + tal_as + active.attack_speed.0)
-        + active.attack_speed_fraction;
+        + active.attack_speed_fraction
+        - effective_enemy_as_slow;
     let max_as_cap = if active.uncapped_attack_speed {
-        Fixed::from_int(1_000)
+        Fixed::from_int(MOST)
     } else {
         Fixed::from_int(rules::MAX_ATTACK_SPEED)
     };
     let minimum_as = (base_as + rules::MIN_IAS).max(rules::MIN_ATTACK_SPEED);
-    let scaled_as = raw_as
-        .max(Fixed::from_int(minimum_as))
-        .scale_pct((100 + carried.attack_speed_pct + active.attack_speed_pct.0).max(0));
+    let scaled_as = raw_as.max(Fixed::from_int(minimum_as)).scale_pct(
+        (100 + carried.attack_speed_pct + active.attack_speed_pct.0 - effective_enemy_as_pct_slow)
+            .max(0),
+    );
     let clamped_as = Fixed {
         raw: scaled_as
             .raw
@@ -1251,18 +1492,84 @@ pub(crate) fn compute_derived_stats_with(
         .unwrap_or_else(|| unit_def.map_or(1_700, |u| u.attack_time));
     // A drafted Kez has none of the abilities that would tell, and then wears one stance alone.
     // Another hero may draft an ability of the sai, and fights with his own weapon all the same.
-    let sai = hero_id == Some(HeroId::KEZ)
+    // A morphed hero carrying Switch Discipline also adopts Sai weapon stats in Sai stance.
+    let sai = (hero_id == Some(HeroId::KEZ) || ability_rank(AbilityId::SWITCH_DISCIPLINE) > 0)
         && (fights_with_sai(abilities) || (worn.has(Mark::KezSai) && !worn.has(Mark::KezKatana)));
     let bat_ms = if sai {
-        KEZ_WEAPONS.sai_base_attack_time.first().secs().0
+        let katana = u64::from(KEZ_WEAPONS.katana_base_attack_time.first().secs().0.max(1));
+        let sai_bat = u64::from(KEZ_WEAPONS.sai_base_attack_time.first().secs().0);
+        if hero_id == Some(HeroId::KEZ) {
+            sai_bat as u32
+        } else {
+            (u64::from(bat_ms) * sai_bat / katana).max(100) as u32
+        }
     } else {
         bat_ms
     };
     let kept_pct = (100 - carried.bat_reduce_pct).clamp(1, 200) as u32;
-    let bat_ms = active.bat.unwrap_or(bat_ms).min(MOST as u32) * kept_pct / 100;
-    let base_pt_ms = unit_def.map_or(350, |u| u.attack_point);
-    let attack_time = dotaoss_core::attack_duration(bat_ms, clamped_as).max(1);
-    let attack_point = dotaoss_core::attack_duration(base_pt_ms, clamped_as).clamp(1, attack_time);
+    let mut bat_ms = active.bat.unwrap_or(bat_ms).min(MOST as u32) * kept_pct / 100;
+    let lycan_wolf_cuts = modifiers
+        .iter()
+        .filter(|m| m.name == "modifier_lycan_summon_wolves_health")
+        .filter(|m| {
+            m.caster.is_some_and(|caster| {
+                dotaoss_core::has_talent_key_of(
+                    caster.hero,
+                    caster.talents,
+                    "special_bonus_unique_lycan_2",
+                )
+            }) || world.owner_talents.is_some_and(|(hero, talents)| {
+                dotaoss_core::has_talent_key_of(hero, talents, "special_bonus_unique_lycan_2")
+            })
+        })
+        .count();
+    for _ in 0..lycan_wolf_cuts {
+        bat_ms = (bat_ms * 75 / 100).max(100);
+    }
+    let mut base_pt_ms = unit_def.map_or(350, |u| u.attack_point);
+    if modifiers
+        .iter()
+        .any(|m| m.name == "modifier_winter_wyvern_arctic_burn_flight")
+    {
+        base_pt_ms = 100;
+    }
+    if worn.has(Mark::Vendetta) {
+        let vend_level = modifiers
+            .iter()
+            .find(|m| m.mark() == Some(Mark::Vendetta))
+            .map(|m| {
+                if m.level > 0 {
+                    m.level
+                } else if let Some(rank) = m.caster_ability_rank {
+                    rank
+                } else {
+                    ability_rank(AbilityId::VENDETTA).max(1)
+                }
+            })
+            .unwrap_or(1);
+        let bonus = dotaoss_core::heroes::nyx_assassin::data::NYX_ASSASSIN_VENDETTA_V
+            .attack_animation_bonus
+            .value
+            .talented(usize::from(vend_level.saturating_sub(1)), learned)
+            .int()
+            .clamp(0, 100) as u32;
+        base_pt_ms = base_pt_ms * (100 - bonus) / 100;
+    }
+    let attack_dur = |ms: u32| -> u32 {
+        if active.uncapped_attack_speed {
+            let base = (rules::BASE_ATTACK_SPEED as i64) << Fixed::FRAC_BITS;
+            let speed = i64::from(
+                clamped_as
+                    .raw
+                    .max(Fixed::from_int(rules::MIN_ATTACK_SPEED).raw),
+            );
+            (i64::from(ms) * base / speed) as u32
+        } else {
+            dotaoss_core::attack_duration(ms, clamped_as)
+        }
+    };
+    let attack_time = attack_dur(bat_ms).max(1);
+    let attack_point = attack_dur(base_pt_ms).clamp(1, attack_time);
 
     // 3. Magic Resist: (base + INT) * carried items * talents * effects.
     let base_mr_bp = base_mr_pct_s2
@@ -1287,15 +1594,27 @@ pub(crate) fn compute_derived_stats_with(
     })
     .shown();
 
-    // 4. Status Resist: diminishing stacking from items + talents + effects.
+    // 4. Status Resist: multiplicative stacking from items + talents + effects (supports negative).
     let mut sr_bp = carried.status_resist_bp;
-    if tal_sr_pct > 0 {
-        sr_bp = dotaoss_core::diminishing_both(sr_bp, tal_sr_pct * 100);
+    if tal_sr_pct != 0 {
+        sr_bp = resist_both(sr_bp, tal_sr_pct * 100);
     }
-    if active.status_resist > 0 {
-        sr_bp = dotaoss_core::diminishing_both(sr_bp, active.status_resist);
+    if active.status_resist != 0 {
+        sr_bp = resist_both(sr_bp, active.status_resist);
     }
-    let status_resist = Fixed::from_ratio(sr_bp.clamp(0, rules::NOMINAL_BP), rules::NOMINAL_BP);
+    if modifiers
+        .iter()
+        .any(|m| m.name == "modifier_item_aeon_disk_buff")
+    {
+        let pct = dotaoss_core::item_def(ItemId::AEON_DISK)
+            .map_or(75, |d| d.value_int("status_resistance"))
+            .clamp(0, 99);
+        sr_bp = resist_both(sr_bp, pct * 100);
+    }
+    let status_resist = Fixed::from_ratio(
+        sr_bp.clamp(-rules::NOMINAL_BP, rules::NOMINAL_BP),
+        rules::NOMINAL_BP,
+    );
 
     // 5. Evasion: multiplicative stacking via `dotaoss_core::Odds::or`.
     let mut evasion_odds = carried.evasion.or(active.evasion);
@@ -1314,6 +1633,19 @@ pub(crate) fn compute_derived_stats_with(
     if active.cooldown_cut > 0 {
         cd_cut_bp = dotaoss_core::diminishing_both(cd_cut_bp, active.cooldown_cut);
     }
+    if modifiers
+        .iter()
+        .any(|m| m.name == "modifier_nyx_assassin_burrow")
+    {
+        let cdr = dotaoss_core::heroes::nyx_assassin::data::NYX_ASSASSIN_BURROW_V
+            .cooldown_reduction
+            .first()
+            .int()
+            .clamp(0, 99);
+        if cdr > 0 {
+            cd_cut_bp = dotaoss_core::diminishing_both(cd_cut_bp, cdr * 100);
+        }
+    }
     let mut mana_cut_bp = carried.mana_cost_cut_bp;
     if tal_mana_cut_pct > 0 {
         mana_cut_bp = dotaoss_core::diminishing_both(mana_cut_bp, tal_mana_cut_pct * 100);
@@ -1331,7 +1663,13 @@ pub(crate) fn compute_derived_stats_with(
         .then_some((cd_rate_bp, mana_rate_bp));
 
     let base_range = if sai {
-        Fixed::from_int(KEZ_WEAPONS.sai_attack_range.first().int())
+        if hero_id == Some(HeroId::KEZ) {
+            Fixed::from_int(KEZ_WEAPONS.sai_attack_range.first().int())
+        } else {
+            let shorter = KEZ_WEAPONS.katana_attack_range.first().int()
+                - KEZ_WEAPONS.sai_attack_range.first().int();
+            (base_range - Fixed::from_int(shorter)).max(Fixed::ZERO)
+        }
     } else {
         base_range
     };
@@ -1524,7 +1862,11 @@ pub(crate) fn compute_derived_stats_with(
             speed_pct: carried.cast_speed_pct,
             time_cut_pct: carried.cast_time_reduction_pct,
         },
-        slowed: active.pace_slow.0 < 0 || mod_flags.has_slow,
+        carried_cast_range_bonus: carried.cast_range_bonus,
+        slowed: active.pace_slow.0 < 0
+            || active.pace_slow_fraction < Fixed::ZERO
+            || active.pace_flat.neg.0 < 0
+            || mod_flags.has_slow,
         damage: active.damage,
         regen_gained: (
             Fixed::from_ratio(active.regen.0, 100),

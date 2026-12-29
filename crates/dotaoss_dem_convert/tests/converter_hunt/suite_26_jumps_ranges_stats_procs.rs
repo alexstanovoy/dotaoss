@@ -873,7 +873,6 @@ fn tree_grab_ability_cast_attributes_tree_felled_by_caster() {
 }
 
 #[test]
-#[ignore = "pv3 RED: derived_stats::ActiveStats::movement_speed adds negative pace_flat directly without scaling by slow_resist or unslowable, deducting full -16 MS from Saltwater Shiv through Sange 25% slow resistance"]
 fn slow_resistance_scales_negative_flat_move_speed_slow() {
     let mut demo = SyntheticDemo::new(HERO_AXE, HERO_SLARK);
     demo.rad_hero.move_speed = 315;

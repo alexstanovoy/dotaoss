@@ -97,7 +97,6 @@ fn eldwurms_edda_rank_five_effect_stat_scales_beyond_rank_four() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: derived_stats::carried_stats ignores item ownership and applies full stats from foreign-owned unshareable items"]
 fn foreign_owned_unshareable_item_grants_no_stats() {
     let run = |item_owner_pid: Option<u32>| {
         let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_AXE);
@@ -135,7 +134,6 @@ fn foreign_owned_unshareable_item_grants_no_stats() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: derived_stats omits Nyx Assassin Burrow 25% cooldown reduction from UnitView::cast_rates"]
 fn nyx_assassin_burrow_grants_cooldown_reduction_cast_rate() {
     let mut demo = SyntheticDemo::new(HERO_NYX_ASSASSIN, HERO_AXE);
     let burrow_ab = demo.give_rad_ability(30, "nyx_assassin_burrow", 1);
