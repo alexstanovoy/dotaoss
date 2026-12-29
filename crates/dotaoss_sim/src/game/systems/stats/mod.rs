@@ -809,7 +809,8 @@ impl<'a, 'data> Derivation<'a, 'data> {
     }
 
     fn apply_inventory_and_moon_shard(&mut self) {
-        let moon_shard = self.seat_upgrades().moon_shard;
+        let moon_shard =
+            self.seat_upgrades().moon_shard || self.working.has(dotaoss_core::MOON_SHARD_EFFECT);
         if let Some(carried) = self.carried {
             add_carried(
                 &mut self.now,

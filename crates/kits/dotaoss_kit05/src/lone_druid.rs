@@ -364,6 +364,7 @@ impl World {
                     bkb_uses: 0,
                     stored_since: None,
                     shard: false,
+                    moon_shard: false,
                 });
                 Talents::default()
             }
@@ -374,6 +375,14 @@ impl World {
         self.sync_bear_levels(druid, bear);
         self.sync_bear_neutral(druid, bear);
         self.sync_summon_druid(bear);
+        if self
+            .lone_druid
+            .bears
+            .iter()
+            .any(|slot| slot.druid == druid && slot.moon_shard)
+        {
+            self.grant_spirit_bear_moon_shard(druid, bear);
+        }
         self.ensure_stats(bear);
         self.fill_pools(bear);
         self.refresh_sight();

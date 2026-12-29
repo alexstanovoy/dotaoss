@@ -196,7 +196,7 @@ impl World {
         let mut upgraded_winner = None;
         for holder in self.entities.iter() {
             if !self.alive(holder)
-                || !self.is_non_illusion_hero(holder)
+                || !self.is_real_hero(holder)
                 || !self.gathers_death_charges(holder, at)
                 || self.team.get(holder).copied() != Some(fallen_team.enemy())
             {
@@ -275,7 +275,7 @@ impl World {
     /// Consecrated Wraps damage hook: on enemy player or Roshan damage, resets charge
     /// recharge timer and consumes held charges to grant an all-damage barrier + MS burst.
     pub fn on_consecrated_wraps_damage(&mut self, blow: &Landed) {
-        if !self.is_non_illusion_hero(blow.target) {
+        if !self.is_real_hero(blow.target) {
             return;
         }
         self.apply_consecrated_wraps_burst(blow.target);
@@ -370,7 +370,7 @@ impl World {
             .iter()
             .filter_map(|other| {
                 if !self.alive(other)
-                    || !self.is_non_illusion_hero(other)
+                    || !self.is_real_hero(other)
                     || self.team.get(other).copied() != Some(bottle.team.enemy())
                     || self
                         .stats

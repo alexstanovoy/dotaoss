@@ -1291,7 +1291,7 @@ impl HitCx<'_> {
                 return true;
             }
         }
-        if self.kind.get(target) != Some(&UnitKind::Hero) || self.illusion.contains(target) {
+        if !self.is_real_hero(target) {
             return false;
         }
         let rate = self

@@ -28,7 +28,10 @@ impl World {
         let Some(on) = self.item_unit_or_self(user, target) else {
             return false;
         };
-        if !self.is_hero(on) || !self.alive(on) || !self.item_ally_in_reach(user, on, reach) {
+        if !self.is_hero_or_creep_hero(on)
+            || !self.alive(on)
+            || !self.item_ally_in_reach(user, on, reach)
+        {
             return false;
         }
         match spec {
@@ -75,8 +78,8 @@ impl World {
             self.tell_item_proc(ItemId::LINKENS_SPHERE, target, None);
             return true;
         }
-        // 2. Passive carried Linken's Sphere (real heroes only, unmuted, off cooldown).
-        if !self.is_non_illusion_hero(target) || self.owes_wait(target, ItemId::LINKENS_SPHERE) {
+        // 2. Passive carried Linken's Sphere (real heroes and Spirit Bear, unmuted, off cooldown).
+        if !self.has_hero_inventory(target) || self.owes_wait(target, ItemId::LINKENS_SPHERE) {
             return false;
         }
         let ready_slot = self.inventory.get(target).and_then(|bag| {

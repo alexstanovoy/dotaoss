@@ -549,7 +549,7 @@ impl World {
         on: Entity,
         ability: dotaoss_proto::AbilityId,
     ) {
-        if !self.is_non_illusion_hero(caster) {
+        if !self.is_real_hero(caster) {
             return;
         }
         if !dotaoss_core::ability_def(ability)

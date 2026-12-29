@@ -693,7 +693,6 @@ fn gnoll_envenomed_weapon_lasts_hero_duration_2s_on_spirit_bear() {
 /// Parity contract (code audit): Lotus Orb Echo Shell and Linken's Sphere transfer target both allied Spirit Bear and
 /// allied Warlock Golem (`item_runtime/spell_shields.rs:31` checks `!self.is_hero(on)`).
 #[test]
-#[ignore = "pv3 RED: R4-009 Lotus Orb and Linken's Sphere transfer reject allied Spirit Bear and Warlock Golem (spell_shields.rs:31)"]
 fn lotus_orb_and_linkens_sphere_transfer_to_allied_bear_and_golem() {
     use dotaoss_proto::EffectId as Ef;
 
@@ -755,7 +754,6 @@ fn lotus_orb_and_linkens_sphere_transfer_to_allied_bear_and_golem() {
 /// Parity contract (code audit): Spirit Vessel / Urn carried by Spirit Bear gains 2 death charges when a nearby enemy
 /// hero dies (`item_runtime/charges.rs:198` checks `!self.is_non_illusion_hero(holder)`).
 #[test]
-#[ignore = "pv3 RED: R4-010 Spirit Vessel carried by Spirit Bear gains 0 death charges on enemy hero death (charges.rs:198)"]
 fn spirit_vessel_carried_by_spirit_bear_gains_death_charges() {
     use dotaoss_testkit::item;
 
@@ -788,7 +786,6 @@ fn spirit_vessel_carried_by_spirit_bear_gains_death_charges() {
 /// Parity contract (code audit): Consecrated Wraps carried by Spirit Bear triggers its auto-barrier on enemy hero
 /// damage (`item_runtime/charges.rs:277` checks `!self.is_non_illusion_hero(blow.target)`).
 #[test]
-#[ignore = "pv3 RED: R4-011 Consecrated Wraps carried by Spirit Bear never triggers auto-barrier on enemy hero damage (charges.rs:277)"]
 fn consecrated_wraps_carried_by_spirit_bear_triggers_barrier_on_hero_damage() {
     use dotaoss_proto::EffectId as Ef;
     use dotaoss_testkit::item;
@@ -822,7 +819,6 @@ fn consecrated_wraps_carried_by_spirit_bear_triggers_barrier_on_hero_damage() {
 /// Parity contract (code audit): a ground Essence Distiller bottle latches onto an enemy Spirit Bear within 450u
 /// (`item_runtime/charges.rs:372` checks `!self.is_non_illusion_hero(other)`).
 #[test]
-#[ignore = "pv3 RED: R4-012 ground Essence Distiller bottle never latches onto enemy Spirit Bear (charges.rs:372)"]
 fn ground_essence_distiller_latches_onto_enemy_spirit_bear() {
     use dotaoss_proto::EffectId as Ef;
 
@@ -859,7 +855,6 @@ fn ground_essence_distiller_latches_onto_enemy_spirit_bear() {
 /// Parity contract (code audit): Moon Shard can be consumed onto an allied Spirit Bear independently of Lone Druid
 /// (`item_runtime/active.rs:115` checks `!self.is_non_illusion_hero(on)`).
 #[test]
-#[ignore = "pv3 RED: R4-013 Moon Shard cannot be consumed onto allied Spirit Bear (active.rs:115)"]
 fn moon_shard_can_be_consumed_onto_allied_spirit_bear() {
     let (mut s, [axe, ld, _foe]) = TestServer::arena([
         Seat::rad(HeroId::AXE).level(10).item("item_moon_shard"),
@@ -887,6 +882,67 @@ fn moon_shard_can_be_consumed_onto_allied_spirit_bear() {
         s.view(ld).attack_speed,
         ld_as_before,
         "consuming Moon Shard onto Spirit Bear must not transfer AS to Lone Druid"
+    );
+}
+
+#[test]
+fn spirit_bear_eaten_moon_shard_persists_across_death_and_resummon() {
+    let (mut s, [axe, ld, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .level(10)
+            .item("item_moon_shard")
+            .item("item_moon_shard"),
+        Seat::rad(HeroId::LONE_DRUID).level(7).east(150),
+        Seat::dire(HeroId::PUDGE).east(1200),
+    ])
+    .passive()
+    .build();
+    let bear = summon_spirit_bear(&mut s, ld);
+    s.unit(bear).at(arena_east(120)).hold();
+    s.advance(100.ms());
+
+    let as_before = s.unit_view(bear).attack_speed;
+    s.hero(axe)
+        .use_item_on("item_moon_shard", bear)
+        .until_cast();
+    s.advance(200.ms());
+    assert_eq!(
+        s.unit_view(bear).attack_speed,
+        as_before + dotaoss_proto::Fixed::from_int(60),
+        "Spirit Bear must gain +60 AS when consuming a Moon Shard"
+    );
+
+    // Kill the bear and resummon a fresh body: its eaten Moon Shard must survive death.
+    s.kill_unit(bear);
+    s.advance(200.ms());
+    s.hero(ld).refresh_hero(true, true);
+    let bear2 = summon_spirit_bear(&mut s, ld);
+    assert_ne!(
+        bear2, bear,
+        "resummoning must create a new Spirit Bear body"
+    );
+    s.unit(bear2).at(arena_east(120)).hold();
+    s.advance(100.ms());
+    assert_eq!(
+        s.unit_view(bear2).attack_speed,
+        as_before + dotaoss_proto::Fixed::from_int(60),
+        "resummoned Spirit Bear must retain +60 AS from its eaten Moon Shard"
+    );
+
+    // A second Moon Shard must be refused and stay in Axe's inventory.
+    assert!(s.view(axe).has_item("item_moon_shard"));
+    s.hero(axe)
+        .try_use_item_on("item_moon_shard", bear2)
+        .allow_rejected();
+    s.advance(200.ms());
+    assert!(
+        s.view(axe).has_item("item_moon_shard"),
+        "resummoned Spirit Bear must refuse a second Moon Shard"
+    );
+    assert_eq!(
+        s.unit_view(bear2).attack_speed,
+        as_before + dotaoss_proto::Fixed::from_int(60),
+        "refused second Moon Shard must not stack attack speed"
     );
 }
 
@@ -927,7 +983,6 @@ fn conjurers_catalyst_deals_hero_tier_80_damage_to_spirit_bear() {
 /// Parity contract (code audit): Phylactery carried by Spirit Bear procs when Spirit Bear casts Shard Fetch onto an
 /// enemy hero (`item_runtime/attacks.rs:565` checks `!self.is_non_illusion_hero(caster)`).
 #[test]
-#[ignore = "pv3 RED: R4-015 Phylactery carried by Spirit Bear fails to proc on Shard Fetch (item_runtime/attacks.rs:565)"]
 fn phylactery_carried_by_spirit_bear_procs_on_shard_fetch() {
     let (mut s, [ld, foe]) = TestServer::arena([
         Seat::rad(HeroId::LONE_DRUID).level(10).shard(),
@@ -964,7 +1019,6 @@ fn phylactery_carried_by_spirit_bear_procs_on_shard_fetch() {
 /// Parity contract (code audit): Spirit Vessel and Urn of Shadows can target both enemy/allied Spirit Bear and
 /// Warlock Golem (`item_runtime.rs:102` checks `UnitTargets::HERO && !self.is_hero(on)`).
 #[test]
-#[ignore = "pv3 RED: R4-016 Spirit Vessel and Urn reject Spirit Bear and Warlock Golem targets (item_runtime.rs:102)"]
 fn spirit_vessel_and_urn_can_target_spirit_bear_and_warlock_golem() {
     use dotaoss_proto::EffectId as Ef;
 

@@ -284,7 +284,6 @@ fn sphere_two_copies_share_passive_cooldown() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Linken's Sphere carried by Spirit Bear fails to block targeted spells because spell_shields excludes non-hero creep-heroes (live 7029 deals 0 dmg and 13.6s CD, dotaoss deals 261 dmg and 0s CD)"]
 fn sphere_carried_by_spirit_bear_blocks_targeted_spells() {
     // Test whether Lone Druid's Spirit Bear passively triggers Linken's Sphere against targeted spells.
     let (mut s, [ld, foe]) = TestServer::arena([

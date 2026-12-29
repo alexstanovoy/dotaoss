@@ -40,16 +40,21 @@ pub struct BearSlot {
     /// Whether Spirit Bear has consumed its own Aghanim's Shard (persists across deaths/resummons).
     #[state_hash(ext = 0x04)]
     pub shard: bool,
+    /// Whether Spirit Bear has eaten a Moon Shard, which outlasts its deaths.
+    #[state_hash(ext = 0x05)]
+    pub moon_shard: bool,
 }
 
 impl BearSlot {
-    /// Whether the slot still stands for anything: a body, a bag, a learned talent, or a Shard.
+    /// Whether the slot still stands for anything: a body, a bag, a learned talent, a Shard,
+    /// or a consumed Moon Shard.
     pub fn holds_anything(&self) -> bool {
         self.bear.is_some()
             || self.bag.is_some()
             || self.talents != Talents::default()
             || self.bkb_uses > 0
             || self.shard
+            || self.moon_shard
     }
 }
 

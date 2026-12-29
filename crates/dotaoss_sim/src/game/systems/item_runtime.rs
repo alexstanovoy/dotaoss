@@ -101,7 +101,7 @@ impl World {
         let enemy = self.item_enemies(user, on)?;
         if !self.living_unit(on)
             || !dotaoss_core::item_reaches_kind(item, *self.kind.get(on)?)
-            || (def.target_types == UnitTargets::HERO && !self.is_hero(on))
+            || (def.target_types == UnitTargets::HERO && !self.is_hero_or_creep_hero(on))
             || self.stats.get(on)?.out_of_world
             || self.item_target_refusal(user, def, on).is_some()
         {

@@ -127,7 +127,7 @@ impl World {
                     return false;
                 };
                 if self.team.get(on) != self.team.get(user)
-                    || !self.is_non_illusion_hero(on)
+                    || !self.is_real_hero(on)
                     || !self.can_see_of(user, on)
                 {
                     return false;
@@ -136,11 +136,44 @@ impl World {
             }
             _ => user,
         };
-        let granted = self.grant_upgrade_on(recipient, upgrade);
+        let granted =
+            if upgrade == dotaoss_core::HeroUpgrade::MoonShard && self.is_spirit_bear(recipient) {
+                self.grant_spirit_bear_moon_shard(user, recipient)
+            } else {
+                self.grant_upgrade_on(recipient, upgrade)
+            };
         if granted {
             self.ensure_stats(recipient);
         }
         granted
+    }
+
+    pub fn grant_spirit_bear_moon_shard(&mut self, source: Entity, bear: Entity) -> bool {
+        if self.has_effect(bear, dotaoss_core::MOON_SHARD_EFFECT) {
+            return false;
+        }
+        if let Some(slot) = self
+            .lone_druid
+            .bears
+            .iter_mut()
+            .find(|slot| slot.bear == Some(bear))
+        {
+            slot.moon_shard = true;
+        }
+        let kind = ModifierKind::state(
+            dotaoss_core::MOON_SHARD_EFFECT,
+            dotaoss_core::ModFlags::UNDISPELLABLE,
+        );
+        self.put_stat_modifier(
+            bear,
+            crate::game::Modifier::from_delta(
+                kind,
+                Some(source),
+                Some(Inflictor::Item(dotaoss_core::MOON_SHARD_ITEM)),
+                None,
+            ),
+        );
+        true
     }
 
     /// Armor Power eats the real Chainmail `user` holds in `slot`, aimed at itself: a mirrored
