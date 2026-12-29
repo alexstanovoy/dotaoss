@@ -170,7 +170,6 @@ fn roshan_roar_sets_lair_alive_known_by_for_both_teams() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: AggroTracker::observe_orders omits Order::Patrol, leaving hero aggro locked onto its previous enemy target after a patrol command"]
 fn patrol_order_clears_hero_aggro_target() {
     let mut demo = SyntheticDemo::new(HERO_SVEN, HERO_AXE);
     demo.rad_hero.pos = (0.0, 0.0);
@@ -241,12 +240,13 @@ fn patrol_order_clears_hero_aggro_target() {
 }
 
 // ---------------------------------------------------------------------------
-// DC-141: Attack order on allied lane creep drops enemy lane creep aggro hold
+// DC-141 (refuted by dotaoss_sim `lane_ai.rs:517-532`, `rouse.rs:150-166`, and live Dota):
+// Attack-ordering an allied lane creep (`Call::Off`) does NOT break an active 2.3s
+// (`ORDER_AGGRO_HOLD_TICKS`) enemy lane creep aggro hold.
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pv3 RED: AggroTracker::draw_bystanders ignores same-team attack orders, failing to drop drawn enemy creep AggroView::held_for on ally-creep de-aggro"]
-fn attack_order_on_ally_creep_drops_enemy_creep_aggro_hold() {
+fn attack_order_on_ally_creep_preserves_active_enemy_creep_aggro_hold() {
     let mut demo = SyntheticDemo::new(HERO_SVEN, HERO_AXE);
     demo.rad_hero.pos = (0.0, 0.0);
     demo.dire_hero.pos = (450.0, 0.0);
@@ -280,7 +280,7 @@ fn attack_order_on_ally_creep_drops_enemy_creep_aggro_hold() {
             (DOTA_UM_TE_PROJECTILE, creep_shot),
         ],
     });
-    // Tick 2: Sven attack-targets allied lane creep (41) -> Call::Off drops creep aggro hold.
+    // Tick 2 (2 ticks later, still inside the 2.3s hold): Sven attack-targets allied lane creep (41).
     demo.extra_ticks.push(ExtraTick {
         server_tick: 3004,
         ops: Vec::new(),
@@ -323,8 +323,8 @@ fn attack_order_on_ally_creep_drops_enemy_creep_aggro_hold() {
             && a.held_for.is_some_and(|t| t.count() > 0)
     });
     assert!(
-        !still_held,
-        "attack-ordering an allied lane creep must drop drawn enemy lane creep AggroView::held_for"
+        still_held,
+        "attack-ordering an allied lane creep must NOT break an active 2.3s enemy lane creep AggroView::held_for"
     );
 }
 

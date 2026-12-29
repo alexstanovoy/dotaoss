@@ -409,7 +409,6 @@ fn claimed_shrine_of_wisdom_strips_xp_fountain_aura_on_activation_tick() {
 // ============================================================================
 
 #[test]
-#[ignore = "pv3 RED: aggro::may_provoke omits EffectId::RINGMASTER_ESCAPE_ACT, falsely setting AggroView::aggressive true for an enemy hero boxed in Escape Act"]
 fn ringmaster_escape_act_boxed_enemy_does_not_provoke_aggressive_stance() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_LINA);
     demo.rad_hero.pos = (0.0, 0.0);
@@ -455,7 +454,6 @@ fn ringmaster_escape_act_boxed_enemy_does_not_provoke_aggressive_stance() {
 // ============================================================================
 
 #[test]
-#[ignore = "pv3 RED: AggroTracker::draw_bystanders ignores the pre-5:00 aggroable_yet lock, projecting non-zero AggroView::held_for on an isolated early-wave lane creep"]
 fn pre_five_minute_isolated_lane_creep_does_not_gain_aggro_hold() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_LINA);
     // 0:15 game time (15s after game_start_time=90s -> server_tick = 3150 = 105s < 5:00 free_aggro).
@@ -535,7 +533,6 @@ fn pre_five_minute_isolated_lane_creep_does_not_gain_aggro_hold() {
 // ============================================================================
 
 #[test]
-#[ignore = "pv3 RED: AggroTracker::draw_bystanders records self.drawn without populating self.fights, dropping drawn lane creeps from WorldView::aggro until their first windup/strike"]
 fn post_five_minute_drawn_lane_creep_projects_target_and_hold_before_swing() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_LINA);
     // 6:00 game time (360s after game_start_time=90s -> server_tick = 13500 = 450s > 5:00 free_aggro).

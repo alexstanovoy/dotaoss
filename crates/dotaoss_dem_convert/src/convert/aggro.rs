@@ -1,13 +1,13 @@
 //! Whom each unit fights. A replay tells it of towers only. Of others it is worked out as the
 //! live server would: from attack orders, from strikes, and from whom a unit faces as it winds up.
 
-use dotaoss_core::{degrees_to_brads, facing_gap, facing_towards, kind_def, rules};
+use dotaoss_core::{Neighbour, degrees_to_brads, facing_gap, facing_towards, kind_def, rules};
 use dotaoss_proto::{
-    ActionPhase, AggroView, AttackTarget, Beat, EntityId, EventKind, Order, QueueMode,
-    RecordedOrder, SlotOrder, StatusFlags, SwingView, Team, Tick, TickRate, Ticks, UnitKind,
-    UnitView, Vec2, WorldView,
+    ActionPhase, AggroView, AttackTarget, Beat, EffectId, EntityId, EventKind, Fixed, Order,
+    QueueMode, RecordedOrder, SlotOrder, StatusFlags, SwingView, Team, Tick, TickRate, Ticks,
+    UnitKind, UnitView, Vec2, WorldView,
 };
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 /// How long a unit is taken to fight whom it last did, with nothing seen of it since.
 const STALE_TICKS: u32 = 90;
@@ -59,6 +59,12 @@ pub(super) struct AggroTracker {
     /// Where each hero and each neutral of the jungle stood in the view before.
     stood: FxHashMap<EntityId, Vec2>,
     homes: FxHashMap<EntityId, Home>,
+    /// Pre-5:00 lane creeps whose early aggro lock has already opened.
+    unlocked_creeps: FxHashSet<EntityId>,
+    /// Pre-5:00 lane creeps already observed (to distinguish wave-1 spawns from later waves).
+    seen_early_creeps: FxHashSet<EntityId>,
+    /// Wave-1 lane creeps, which ignore own-T1 early aggro unlocks until enemy/neutral contact.
+    first_wave_creeps: FxHashSet<EntityId>,
 }
 
 impl AggroTracker {
@@ -96,7 +102,10 @@ impl AggroTracker {
                     );
                     self.draw_bystanders(tick, view, actor, target);
                 }
-                Order::Move { .. } | Order::MoveDirection { .. } | Order::Attack { .. } => {
+                Order::Move { .. }
+                | Order::MoveDirection { .. }
+                | Order::Patrol { .. }
+                | Order::Attack { .. } => {
                     self.fights.remove(&actor);
                 }
                 Order::Cast { .. } | Order::Use { .. } | Order::Put { .. } | Order::Take { .. } => {
@@ -128,12 +137,32 @@ impl AggroTracker {
             }
             if other.kind == UnitKind::Tower {
                 self.start_wait(tick, other.id);
-            } else if draws_creeps && kind_def(other.kind).lane_creep {
+            } else if draws_creeps
+                && other.hp > 0
+                && other.owner.is_none()
+                && kind_def(other.kind).lane_creep
+                && !self.drawn.get(&other.id).is_some_and(|d| tick < d.until)
+                && self.is_aggroable_creep(view, other)
+            {
                 self.drawn.insert(
                     other.id,
                     Drawn {
                         onto: by,
                         until: tick.saturating_add(rules::ORDER_AGGRO_HOLD_TICKS),
+                    },
+                );
+                let struck = self
+                    .fights
+                    .get(&other.id)
+                    .filter(|fight| fight.target == by)
+                    .and_then(|fight| fight.struck);
+                self.fights.insert(
+                    other.id,
+                    Fight {
+                        target: by,
+                        seen: tick,
+                        ordered: false,
+                        struck,
                     },
                 );
             }
@@ -193,6 +222,65 @@ impl AggroTracker {
         self.fights.get(&unit).map(|fight| fight.target)
     }
 
+    fn note_early_creep(&mut self, clock: i32, id: EntityId) -> bool {
+        if clock > 0
+            && self.seen_early_creeps.insert(id)
+            && clock < (rules::WAVE_PERIOD_TICKS / 2) as i32
+        {
+            self.first_wave_creeps.insert(id);
+        }
+        !self.first_wave_creeps.contains(&id)
+    }
+
+    /// Whether a lane creep's pre-5:00 early aggro lock has opened.
+    fn is_aggroable_creep(&mut self, view: &WorldView, creep: &UnitView) -> bool {
+        if view.clock.game >= rules::FREE_AGGRO_AFTER_FIRST_WAVE as i32
+            || self.unlocked_creeps.contains(&creep.id)
+        {
+            return true;
+        }
+        let allow_t1 = self.note_early_creep(view.clock.game, creep.id);
+        let open = creep_aggroable_now(view, creep, allow_t1);
+        if open {
+            self.unlocked_creeps.insert(creep.id);
+        }
+        open
+    }
+
+    /// Latches pre-5:00 early aggro unlocks as lane creeps meet enemies or reach their T1 tower.
+    fn track_early_creep_unlocks(&mut self, view: &WorldView) {
+        if view.clock.game >= rules::FREE_AGGRO_AFTER_FIRST_WAVE as i32 {
+            self.unlocked_creeps.clear();
+            self.seen_early_creeps.clear();
+            self.first_wave_creeps.clear();
+            return;
+        }
+        let mut locked: Vec<&UnitView> = Vec::new();
+        for unit in &view.units {
+            if unit.hp > 0 && unit.owner.is_none() && kind_def(unit.kind).lane_creep {
+                self.note_early_creep(view.clock.game, unit.id);
+                if !self.unlocked_creeps.contains(&unit.id) {
+                    locked.push(unit);
+                }
+            }
+        }
+        if locked.is_empty() {
+            return;
+        }
+        let index = EarlyUnlockIndex::build(&view.units);
+        for creep in locked {
+            let allow_t1 = !self.first_wave_creeps.contains(&creep.id);
+            if index.aggroable(
+                creep.team,
+                creep.pos,
+                creep_acquisition(creep.kind),
+                allow_t1,
+            ) {
+                self.unlocked_creeps.insert(creep.id);
+            }
+        }
+    }
+
     /// Builds a sorted, validated `Vec<AggroView>` for `view`.
     pub(super) fn project(
         &mut self,
@@ -201,6 +289,7 @@ impl AggroTracker {
         tower_targets: &FxHashMap<EntityId, EntityId>,
     ) -> Vec<AggroView> {
         self.forget(tick, view);
+        self.track_early_creep_unlocks(view);
         for unit in &view.units {
             if of_the_jungle(unit) {
                 self.see_homeward(tick, view, unit);
@@ -287,6 +376,9 @@ impl AggroTracker {
         self.drawn.retain(|_, drawn| tick < drawn.until);
         self.draws_from.retain(|_, from| tick < *from);
         self.homes.retain(|&id, _| view.unit(id).is_some());
+        self.unlocked_creeps.retain(|&id| view.unit(id).is_some());
+        self.seen_early_creeps.retain(|&id| view.unit(id).is_some());
+        self.first_wave_creeps.retain(|&id| view.unit(id).is_some());
     }
 
     /// A unit that winds up swings at whom it faces: whom it fights already, unless another is
@@ -295,8 +387,13 @@ impl AggroTracker {
         let fought = self.fights.get_mut(&unit.id);
         // A thing on the ground, which is no unit, is attacked by order alone.
         let gap = fought.as_ref().map_or(u16::MAX, |fight| {
-            view.unit(fight.target)
-                .map_or(0, |target| gap_to(unit, target))
+            view.unit(fight.target).map_or(0, |target| {
+                if targetable_by_attack(target) {
+                    gap_to(unit, target)
+                } else {
+                    u16::MAX
+                }
+            })
         });
         let faced = (gap > TURNED_GAP)
             .then(|| nearest_faced(view, unit))
@@ -360,11 +457,12 @@ impl AggroTracker {
             engaged: fight.is_some_and(|fight| {
                 unit.kind == UnitKind::Tower
                     || attacks(unit)
-                    || fight.struck.is_some_and(|struck| {
-                        tick.saturating_sub(struck)
-                            <= TickRate::DOTA.ticks_ceil(unit.attack_time).count()
-                            && prey.is_none_or(|prey| in_reach(unit, prey))
-                    })
+                    || (unit.action.is_none()
+                        && fight.struck.is_some_and(|struck| {
+                            tick.saturating_sub(struck)
+                                <= TickRate::DOTA.ticks_ceil(unit.attack_time).count()
+                                && prey.is_none_or(|prey| in_reach(unit, prey))
+                        }))
             }),
             aggressive,
             chasing,
@@ -405,7 +503,7 @@ fn nearest_faced(view: &WorldView, unit: &UnitView) -> Option<(u16, EntityId)> {
     view.units
         .iter()
         .filter(|other| {
-            other.kind != UnitKind::Ward && hostile(unit, other) && in_reach(unit, other)
+            hostile(unit, other) && targetable_by_attack(other) && in_reach(unit, other)
         })
         .map(|other| (gap_to(unit, other), other.id))
         .min()
@@ -427,13 +525,243 @@ fn in_reach(unit: &UnitView, other: &UnitView) -> bool {
     unit.pos.within(other.pos, reach)
 }
 
+/// Whether `other` can currently be targeted by attacks or provoke a hero's aggressive stance.
+fn targetable_by_attack(other: &UnitView) -> bool {
+    const SPARED: u32 =
+        StatusFlags::INVULNERABLE | StatusFlags::UNTARGETABLE | StatusFlags::OUT_OF_GAME;
+    other.statuses.bits & SPARED == 0
+        && !other
+            .effects
+            .iter()
+            .any(|effect| effect.id == EffectId::RINGMASTER_ESCAPE_ACT)
+}
+
 /// Whether a hero may carry itself aggressively for `other`.
 fn may_provoke(other: &UnitView) -> bool {
-    const SPARED: u32 = StatusFlags::INVULNERABLE | StatusFlags::UNTARGETABLE;
     other.hp > 0
         && other.team != Team::Neutral
         && !kind_def(other.kind).structure
-        && other.statuses.bits & SPARED == 0
+        && targetable_by_attack(other)
+}
+
+fn creep_acquisition(kind: UnitKind) -> Fixed {
+    match kind {
+        UnitKind::CreepRanged => rules::units(rules::RANGED_CREEP_ACQUISITION),
+        UnitKind::CreepSiege => rules::units(rules::SIEGE_CREEP_ACQUISITION),
+        _ => rules::units(rules::MELEE_CREEP_ACQUISITION),
+    }
+}
+
+fn tower_tier(unit: &UnitView) -> Option<u8> {
+    if unit.kind != UnitKind::Tower {
+        return None;
+    }
+    if let Some(key) = unit.template.and_then(|id| id.key()) {
+        if key.contains("tower1") {
+            return Some(1);
+        }
+        if key.contains("tower2") {
+            return Some(2);
+        }
+        if key.contains("tower3") {
+            return Some(3);
+        }
+        if key.contains("tower4") {
+            return Some(4);
+        }
+    }
+    crate::map_data::classify_structure(unit.team, unit.kind, unit.pos).1
+}
+
+fn creep_aggroable_now(view: &WorldView, creep: &UnitView, allow_t1: bool) -> bool {
+    let clock = u32::try_from(view.clock.game).unwrap_or(0);
+    let reach = creep_acquisition(creep.kind);
+    let neighbours = view.units.iter().map(|other| Neighbour {
+        team: Some(other.team),
+        kind: Some(other.kind),
+        tier: tower_tier(other),
+        pos: Some(other.pos),
+        alive: other.hp > 0,
+    });
+    dotaoss_core::aggroable_yet_with_tower(
+        clock,
+        rules::Schedule::of(0),
+        creep.team,
+        creep.pos,
+        reach,
+        allow_t1,
+        neighbours,
+    )
+}
+
+#[derive(Clone, Debug)]
+struct UnlockCell {
+    min_x: Fixed,
+    max_x: Fixed,
+    min_y: Fixed,
+    max_y: Fixed,
+    points: Vec<Vec2>,
+}
+
+impl UnlockCell {
+    fn push(&mut self, pos: Vec2) {
+        self.min_x = Fixed {
+            raw: self.min_x.raw.min(pos.x.raw),
+        };
+        self.max_x = Fixed {
+            raw: self.max_x.raw.max(pos.x.raw),
+        };
+        self.min_y = Fixed {
+            raw: self.min_y.raw.min(pos.y.raw),
+        };
+        self.max_y = Fixed {
+            raw: self.max_y.raw.max(pos.y.raw),
+        };
+        if self.points.last() != Some(&pos) {
+            self.points.push(pos);
+        }
+    }
+
+    fn has_within(&self, at: Vec2, reach: Fixed) -> bool {
+        let near = Vec2 {
+            x: Fixed {
+                raw: at.x.raw.clamp(self.min_x.raw, self.max_x.raw),
+            },
+            y: Fixed {
+                raw: at.y.raw.clamp(self.min_y.raw, self.max_y.raw),
+            },
+        };
+        if !at.within(near, reach) {
+            return false;
+        }
+        let far_x = if at.x.raw.abs_diff(self.min_x.raw) >= at.x.raw.abs_diff(self.max_x.raw) {
+            self.min_x
+        } else {
+            self.max_x
+        };
+        let far_y = if at.y.raw.abs_diff(self.min_y.raw) >= at.y.raw.abs_diff(self.max_y.raw) {
+            self.min_y
+        } else {
+            self.max_y
+        };
+        if at.within(Vec2 { x: far_x, y: far_y }, reach) {
+            return true;
+        }
+        self.points.iter().any(|&p| at.within(p, reach))
+    }
+}
+
+struct SpatialBuckets {
+    cell_raw: i32,
+    cells: FxHashMap<(i32, i32), UnlockCell>,
+}
+
+impl SpatialBuckets {
+    fn new(cell_units: i32) -> Self {
+        Self {
+            cell_raw: rules::units(cell_units.max(1)).raw,
+            cells: FxHashMap::default(),
+        }
+    }
+
+    fn key(&self, pos: Vec2) -> (i32, i32) {
+        (
+            pos.x.raw.div_euclid(self.cell_raw),
+            pos.y.raw.div_euclid(self.cell_raw),
+        )
+    }
+
+    fn insert(&mut self, pos: Vec2) {
+        let key = self.key(pos);
+        self.cells
+            .entry(key)
+            .and_modify(|cell| cell.push(pos))
+            .or_insert_with(|| UnlockCell {
+                min_x: pos.x,
+                max_x: pos.x,
+                min_y: pos.y,
+                max_y: pos.y,
+                points: vec![pos],
+            });
+    }
+
+    fn any_within(&self, at: Vec2, reach: Fixed) -> bool {
+        if self.cells.is_empty() {
+            return false;
+        }
+        let (cx, cy) = self.key(at);
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                if let Some(cell) = self.cells.get(&(cx + dx, cy + dy))
+                    && cell.has_within(at, reach)
+                {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+}
+
+struct EarlyUnlockIndex {
+    radiant_creeps: SpatialBuckets,
+    dire_creeps: SpatialBuckets,
+    neutrals: SpatialBuckets,
+    t1_towers: Vec<(Team, Vec2)>,
+}
+
+impl EarlyUnlockIndex {
+    fn build(units: &[UnitView]) -> Self {
+        let cell_units = rules::SIEGE_CREEP_ACQUISITION
+            .max(rules::RANGED_CREEP_ACQUISITION)
+            .max(rules::MELEE_CREEP_ACQUISITION);
+        let mut index = Self {
+            radiant_creeps: SpatialBuckets::new(cell_units),
+            dire_creeps: SpatialBuckets::new(cell_units),
+            neutrals: SpatialBuckets::new(cell_units),
+            t1_towers: Vec::new(),
+        };
+        for unit in units {
+            if unit.hp <= 0 {
+                continue;
+            }
+            let def = kind_def(unit.kind);
+            if def.lane_creep {
+                match unit.team {
+                    Team::Radiant => index.radiant_creeps.insert(unit.pos),
+                    Team::Dire => index.dire_creeps.insert(unit.pos),
+                    _ => {}
+                }
+            } else if unit.team == Team::Neutral && def.creep {
+                index.neutrals.insert(unit.pos);
+            } else if unit.kind == UnitKind::Tower && tower_tier(unit) == Some(1) {
+                index.t1_towers.push((unit.team, unit.pos));
+            }
+        }
+        index
+    }
+
+    fn aggroable(&self, side: Team, pos: Vec2, reach: Fixed, allow_t1: bool) -> bool {
+        let enemy_hit = match side {
+            Team::Radiant => self.dire_creeps.any_within(pos, reach),
+            Team::Dire => self.radiant_creeps.any_within(pos, reach),
+            _ => {
+                self.radiant_creeps.any_within(pos, reach)
+                    || self.dire_creeps.any_within(pos, reach)
+            }
+        };
+        if enemy_hit || self.neutrals.any_within(pos, reach) {
+            return true;
+        }
+        if allow_t1 {
+            let near_home = rules::units(rules::EARLY_AGGRO_TOWER_RANGE);
+            return self
+                .t1_towers
+                .iter()
+                .any(|&(team, at)| team == side && pos.within(at, near_home));
+        }
+        false
+    }
 }
 
 /// Whether a hero does so for one that [`may_provoke`] it, as the live server has it.
@@ -761,5 +1089,122 @@ mod tests {
         assert_eq!(held(told(&mut tracker, 130, &view, ASIDE)), 39);
         assert_eq!(held(told(&mut tracker, 130, &view, far)), 0);
         assert_eq!(wait(told(&mut tracker, 130, &view, far)), 0);
+    }
+
+    #[test]
+    fn early_creep_unlocks_matches_core_rule_at_4000_creeps() {
+        let mut units = Vec::with_capacity(4_003);
+        for i in 0u32..4_000 {
+            let x = 2000 + ((i % 20) as i32) * 100;
+            let y = 2000 + ((i / 20) as i32) * 50;
+            units.push(at(EntityId::new(100 + i, 0), Team::Radiant, x, y));
+        }
+        // One Dire lane creep within 500u of only the high-y Radiant creeps, and one neutral
+        // creep far away near a single isolated Radiant creep.
+        let dire_pos = Vec2::from_ints(2000, 12_100);
+        let dire_contact = EntityId::new(5000, 0);
+        units.push(at(dire_contact, Team::Dire, 2000, 12_100));
+        let isolated = EntityId::new(5001, 0);
+        units.push(at(isolated, Team::Radiant, 16_000, 16_000));
+        let neutral_pos = Vec2::from_ints(16_300, 16_000);
+        let mut neutral = at(EntityId::new(5002, 0), Team::Neutral, 16_300, 16_000);
+        neutral.kind = UnitKind::CreepNeutral;
+        units.push(neutral);
+        units.sort_unstable_by_key(|u| u.id);
+
+        let mut view = WorldView {
+            units,
+            ..WorldView::default()
+        };
+        // 0:40 game time (wave 2, before 5:00 free aggro).
+        view.clock.game = 1_200;
+
+        let mut tracker = AggroTracker::default();
+        tracker.track_early_creep_unlocks(&view);
+
+        let reach = rules::units(rules::MELEE_CREEP_ACQUISITION);
+        for unit in &view.units {
+            if unit.team != Team::Radiant || !kind_def(unit.kind).lane_creep {
+                continue;
+            }
+            let expected = unit.pos.within(dire_pos, reach) || unit.pos.within(neutral_pos, reach);
+            assert_eq!(
+                tracker.unlocked_creeps.contains(&unit.id),
+                expected,
+                "spatial grid unlock mismatch at {:?}",
+                unit.id
+            );
+        }
+        assert!(
+            tracker.unlocked_creeps.contains(&isolated),
+            "creep within acquisition range of a neutral must unlock"
+        );
+        // Cross-check directly against `dotaoss_core::aggroable_yet_with_tower` near the boundary.
+        for idx in [0usize, 500, 2000, 3800, 3900, 3980, 3999] {
+            let creep = view.unit(EntityId::new(100 + idx as u32, 0)).unwrap();
+            assert_eq!(
+                tracker.unlocked_creeps.contains(&creep.id),
+                creep_aggroable_now(&view, creep, true),
+                "core rule mismatch at creep {idx}"
+            );
+        }
+    }
+
+    #[test]
+    fn first_wave_creep_ignores_own_t1_early_unlock_while_wave_two_unlocks() {
+        let wave1 = EntityId::new(10, 0);
+        let wave2_at_899 = EntityId::new(11, 0);
+        let wave2_after = EntityId::new(13, 0);
+        let tower_id = EntityId::new(12, 0);
+        let mut tower = at(tower_id, Team::Radiant, 5000, 5000);
+        tower.kind = UnitKind::Tower;
+        tower.template = dotaoss_proto::UnitTemplateId::of_key("npc_dota_goodguys_tower1_mid");
+
+        let mut view = WorldView {
+            units: vec![at(wave1, Team::Radiant, 5300, 5000), tower.clone()],
+            ..WorldView::default()
+        };
+        view.clock.game = 300; // 0:10 (wave 1)
+
+        let mut tracker = AggroTracker::default();
+        tracker.track_early_creep_unlocks(&view);
+        assert!(
+            !tracker.unlocked_creeps.contains(&wave1),
+            "wave-1 creep near its own T1 tower must stay locked until enemy/neutral contact"
+        );
+
+        // Second wave first observed at clock 899 (every-other-tick sampling right before 0:30).
+        view.clock.game = 899;
+        view.units = vec![
+            at(wave1, Team::Radiant, 5300, 5000),
+            at(wave2_at_899, Team::Radiant, 5300, 5000),
+            tower.clone(),
+        ];
+        tracker.track_early_creep_unlocks(&view);
+        assert!(
+            !tracker.unlocked_creeps.contains(&wave1),
+            "wave-1 creep remains locked near T1 at clock 899"
+        );
+        assert!(
+            tracker.unlocked_creeps.contains(&wave2_at_899),
+            "wave-2 creep first seen at clock 899 must not be misclassified as wave 1"
+        );
+
+        view.clock.game = 1_050; // 0:35 (wave 2)
+        view.units = vec![
+            at(wave1, Team::Radiant, 5300, 5000),
+            at(wave2_at_899, Team::Radiant, 5300, 5000),
+            tower,
+            at(wave2_after, Team::Radiant, 5300, 5000),
+        ];
+        tracker.track_early_creep_unlocks(&view);
+        assert!(
+            !tracker.unlocked_creeps.contains(&wave1),
+            "wave-1 creep remains locked near T1 even after 0:30"
+        );
+        assert!(
+            tracker.unlocked_creeps.contains(&wave2_after),
+            "wave-2 creep near its own T1 tower unlocks"
+        );
     }
 }

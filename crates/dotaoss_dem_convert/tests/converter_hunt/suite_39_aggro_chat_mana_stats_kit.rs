@@ -34,7 +34,6 @@ fn find_hero(snapshots: &[WorldView], idx: usize, hero: HeroId) -> &UnitView {
 /// `convert/aggro.rs:396` (`nearest_faced`) explicitly filters `other.kind != UnitKind::Ward`,
 /// dropping both `target` and `swing` when a hero attacks an enemy ward.
 #[test]
-#[ignore = "pv3 RED: aggro::nearest_faced excludes UnitKind::Ward, leaving AggroView::target and swing None when a hero winds up an attack facing an enemy Observer Ward"]
 fn hero_attack_windup_facing_enemy_observer_ward_sets_aggro_target_and_swing() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_LINA);
     demo.rad_hero.pos = (0.0, 0.0);

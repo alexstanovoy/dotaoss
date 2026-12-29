@@ -627,7 +627,6 @@ fn scepter_shadow_strike_unit_click_projects_to_target_position() {
 // ============================================================================
 
 #[test]
-#[ignore = "pv3 RED: aggro::nearest_faced checks hostile() without excluding INVULNERABLE/OUT_OF_GAME/UNTARGETABLE units, locking windup AggroView::target onto an invulnerable hero instead of an attackable enemy creep"]
 fn windup_aggro_skips_invulnerable_unit_for_attackable_enemy() {
     let mut demo = SyntheticDemo::new(HERO_ANTIMAGE, HERO_LINA);
     demo.rad_hero.pos = (0.0, 0.0);
@@ -636,7 +635,7 @@ fn windup_aggro_skips_invulnerable_unit_for_attackable_enemy() {
     demo.dire_hero.state64 = S2_INVULNERABLE;
 
     // Attackable Dire lane creep stands slightly off-axis (~9 degrees East-Northeast) in reach.
-    let creep_idx = 185u32;
+    let creep_idx = 85u32;
     let mut creep = NpcSpec::new(creep_idx, CLS_CREEP_LANE, TEAM_DIRE, (120.0, 20.0));
     creep.hp = 550;
     creep.max_hp = 550;

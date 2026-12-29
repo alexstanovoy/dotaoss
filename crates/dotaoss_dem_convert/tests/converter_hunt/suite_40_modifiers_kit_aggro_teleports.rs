@@ -334,16 +334,15 @@ fn rubick_stolen_invoker_alacrity_scales_attack_speed_by_ability_level() {
 }
 
 // ============================================================================
-// DC-412: Attack order on a ground rune preserves AggroView::target
+// DC-412 (refuted by dotaoss_sim `project/unit.rs:51`, `project/mod.rs:278`,
+// `systems/rune.rs:219-237`, and `dotaoss_client_sdk` `validate.rs:899-905,966-970`):
+// Ground runes lack `kind`/`stats` so `World::carried` returns false and
+// `World::project_aggro` never emits a rune target; `ClientSession` validation
+// rejects non-unit/non-loot `AggroView::target` with `UnknownAggroUnit`.
 // ============================================================================
 
-/// In Dota 2 and `dotaoss_world`, heroes can attack-deny a ground rune (`CDOTA_Item_Rune`).
-/// `convert/aggro.rs:442` (`attackable`) only checks `view.unit(target)` and `view.loot`,
-/// omitting `view.runes`, so `AggroTracker::forget` immediately wipes `Order::Attack` targeting a
-/// ground rune and drops `AggroView::target`.
 #[test]
-#[ignore = "pv3 RED: aggro::attackable omits WorldView::runes, wiping AggroView::target immediately after an attack order targets a ground rune"]
-fn attack_order_on_ground_rune_preserves_aggro_target() {
+fn attack_order_on_ground_rune_does_not_emit_non_unit_aggro_target() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
     demo.rad_hero.pos = (0.0, 0.0);
     demo.dire_hero.pos = (5000.0, 5000.0);
@@ -383,14 +382,14 @@ fn attack_order_on_ground_rune_preserves_aggro_target() {
         rune.id.index()
     );
 
-    let lina_aggro =
-        snap.aggro.iter().find(|a| a.unit == lina.id).expect(
-            "Lina must retain an AggroView entry after issuing Order::Attack on a ground rune",
-        );
-    assert_eq!(
-        lina_aggro.target,
-        Some(rune.id),
-        "AggroView::target must preserve the attacked ground rune entity, got {lina_aggro:?}"
+    let targets_rune = snap
+        .aggro
+        .iter()
+        .any(|a| a.unit == lina.id && a.target == Some(rune.id));
+    assert!(
+        !targets_rune,
+        "AggroView::target must not emit non-unit ground rune entity {:?}, got {:?}",
+        rune.id, snap.aggro
     );
 }
 

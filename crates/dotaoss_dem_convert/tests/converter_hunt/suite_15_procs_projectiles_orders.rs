@@ -559,7 +559,6 @@ fn same_tick_attack_damage_does_not_overwrite_disjointed_missile_to_impact() {
 /// excludes `stats.out_of_world`, so an out-of-game enemy standing nearby must not provoke
 /// `AggroView::aggressive`.
 #[test]
-#[ignore = "pv3 RED: aggro::may_provoke omits StatusFlags::OUT_OF_GAME and sets aggressive=true for banished enemies"]
 fn out_of_game_enemy_hero_does_not_provoke_aggressive_stance() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
     demo.rad_hero.pos = (0.0, 0.0);
@@ -607,7 +606,6 @@ fn out_of_game_enemy_hero_does_not_provoke_aggressive_stance() {
 /// `UnitActionPhase::CastPoint` / `Channel` and keeps reporting `engaged: true` for the entire
 /// `attack_time` after an attack launch.
 #[test]
-#[ignore = "pv3 RED: AggroTracker::told reports engaged=true while hero is in CastPoint between attacks"]
 fn hero_casting_spell_between_attacks_is_not_reported_engaged() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_ANTIMAGE);
     demo.rad_hero.pos = (0.0, 0.0);
