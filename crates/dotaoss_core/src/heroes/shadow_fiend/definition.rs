@@ -19,7 +19,7 @@ pub const HERO: HeroEntry = HeroEntry {
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_stat(stats::necromastery),
         debuff(12, "modifier_nevermore_presence", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
@@ -29,7 +29,7 @@ pub const HERO: HeroEntry = HeroEntry {
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::Pierces,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_stat(stats::presence),
         dispellable_debuff(15, "modifier_nevermore_shadowraze_debuff", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::Stacks { most: u16::MAX },

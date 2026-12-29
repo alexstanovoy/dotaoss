@@ -16,7 +16,6 @@ pub struct Calls {
     pub cast_disseminate: fn(&mut World, CastCx) -> CastResult,
     pub cast_shadow_poison: fn(&mut World, CastCx) -> CastResult,
     pub cast_shadow_poison_release: fn(&mut World, CastCx) -> CastResult,
-    pub on_attack_landed_shadow_demon_menace: fn(&mut World, &Landed),
     pub on_damage_shadow_demon: fn(&mut World, &[Landed]),
     pub teardown_shadow_demon: fn(&mut World, Entity, bool),
     pub tick_shadow_demon: fn(&mut World),
@@ -50,10 +49,6 @@ impl World {
     #[inline]
     pub fn cast_shadow_poison_release(&mut self, a0: CastCx) -> CastResult {
         (self.kits.shadow_demon.cast_shadow_poison_release)(self, a0)
-    }
-    #[inline]
-    pub fn on_attack_landed_shadow_demon_menace(&mut self, a0: &Landed) {
-        (self.kits.shadow_demon.on_attack_landed_shadow_demon_menace)(self, a0)
     }
     #[inline]
     pub fn on_damage_shadow_demon(&mut self, a0: &[Landed]) {
@@ -91,11 +86,6 @@ pub const STUB: Calls = Calls {
     },
     cast_shadow_poison_release: |_: &mut World, _: CastCx| -> CastResult {
         panic!("kit call `shadow_demon::cast_shadow_poison_release` invoked with stub KitCalls")
-    },
-    on_attack_landed_shadow_demon_menace: |_: &mut World, _: &Landed| {
-        panic!(
-            "kit call `shadow_demon::on_attack_landed_shadow_demon_menace` invoked with stub KitCalls"
-        )
     },
     on_damage_shadow_demon: |_: &mut World, _: &[Landed]| {
         panic!("kit call `shadow_demon::on_damage_shadow_demon` invoked with stub KitCalls")

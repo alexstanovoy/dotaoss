@@ -108,16 +108,19 @@ pub const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }),
-    debuff(EffectId::SHADOW_DEMON_PURGE_SLOW.0, "modifier_shadow_demon_purge_slow", crate::EffectPolicy {
+    EffectDef {
+    dynamic_allegiance: true,
+    ..debuff(EffectId::SHADOW_DEMON_PURGE_SLOW.0, "modifier_shadow_demon_purge_slow", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Endless,
+    clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}).with_stat(stats::purge_slow),
+})
+}.with_stat(stats::purge_slow),
     dispellable_debuff(EffectId::SHADOW_DEMON_MENACE.0, "modifier_shadow_demon_menace_crushed", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::Stacks { most: u16::MAX },

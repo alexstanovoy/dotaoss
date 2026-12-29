@@ -468,6 +468,50 @@ fn shredder_timber_chain_kaya_backpack_mid_flight() {
     ));
 }
 
+#[test]
+fn shredder_timber_chain_preserves_tp_channel_and_allows_whirling_death() {
+    let (mut s, [ts, foe]) = duel(
+        me().level(12)
+            .skills(&[(Ab::TIMBER_CHAIN, 4), (Ab::WHIRLING_DEATH, 4)])
+            .item("item_tpscroll"),
+        lina_at(500).items([Item::HEART; 2]),
+    );
+
+    // 1. A TP Scroll started while the chain extends completes after the chain latches and pulls.
+    s.hero(ts).refresh_hero(true, true);
+    let tree1 = arena_east(1100);
+    s.plant_tree(ts, tree1);
+    s.advance(100.ms());
+    s.hero(ts).cast_on(Ab::TIMBER_CHAIN, tree1).until_cast();
+    s.hero(ts).use_item_on(
+        "item_tpscroll",
+        dotaoss_scenarios::helpers::fountain(dotaoss_proto::Team::Radiant),
+    );
+    s.wait_until(
+        1.s(),
+        "Timber Chain begins pulling during TP channel",
+        |s| s.view(ts).forced.is_some(),
+    );
+    s.advance(3.5.s());
+    s.observe(ts).pos.assert_outside(tree1, fx(1000));
+
+    // 2. Whirling Death can still be cast during an active Timber Chain pull.
+    s.hero(ts).at(ARENA_WEST).hold().refresh_hero(true, true);
+    let tree2 = arena_east(1100);
+    s.plant_tree(ts, tree2);
+    s.advance(100.ms());
+    let m = s.checkpoint();
+    s.hero(ts).cast_on(Ab::TIMBER_CHAIN, tree2).until_cast();
+    s.wait_until(1.s(), "Timber Chain pulls past enemy", |s| {
+        s.view(ts).forced.is_some() && s.view(ts).pos.x >= arena_east(300).x
+    });
+    s.hero(ts).cast(Ab::WHIRLING_DEATH).until_cast();
+    s.advance(500.ms());
+    s.observe_damage_since(m, foe)
+        .by_ability(Ab::WHIRLING_DEATH)
+        .assert_in(Interval::data("Whirling Death hits during pull", 150..=300));
+}
+
 // =============================================================================
 // 4. E — Reactive Armor (`shredder_reactive_armor`) & Scepter Bomb
 // =============================================================================
@@ -1188,7 +1232,6 @@ fn shredder_flamethrower_mid_tp_scroll_is_dropped_and_tp_completes() {
 }
 
 #[test]
-#[ignore = "pv3 RED: cutting the latched tree mid-Timber Chain stops the pull immediately in live Dota 7029 (pos_dist=293.3u), whereas dotaoss pulls all the way to the cut tree standoff (SOFT pos_dist=577.5u)"]
 fn shredder_timber_chain_stops_immediately_when_latched_tree_is_cut() {
     // Timber Chain L1 (750u, speed 2200) toward a planted tree 700u east; an allied Enigma cuts
     // the tree with Midnight Pulse right after the chain latches. Live Dota 7029 stops the pull

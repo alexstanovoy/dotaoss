@@ -163,14 +163,7 @@ pub struct SwingCrits {
 }
 
 #[derive(Clone, Copy)]
-enum IllusionReaction {
-    Any,
-    Disruption,
-}
-
-#[derive(Clone, Copy)]
 struct AttackReactionPolicy {
-    images: IllusionReaction,
     /// The passive that reacts, for one a Break may keep from it.
     passive: Option<AbilityId>,
     living_source: bool,
@@ -179,21 +172,12 @@ struct AttackReactionPolicy {
 }
 
 const WITCHCRAFT: AttackReactionPolicy = AttackReactionPolicy {
-    images: IllusionReaction::Any,
     passive: Some(AbilityId::WITCHCRAFT),
     living_source: true,
     living_target: false,
     combat_target: false,
 };
-const MENACE: AttackReactionPolicy = AttackReactionPolicy {
-    images: IllusionReaction::Disruption,
-    passive: Some(AbilityId::SHADOW_DEMON_MENACE),
-    living_target: true,
-    combat_target: true,
-    ..WITCHCRAFT
-};
 const FEAST: AttackReactionPolicy = AttackReactionPolicy {
-    images: IllusionReaction::Any,
     passive: Some(AbilityId::MIDNIGHT_FEAST),
     ..WITCHCRAFT
 };
@@ -202,7 +186,6 @@ const HAMMER: AttackReactionPolicy = AttackReactionPolicy {
     living_source: false,
     living_target: true,
     combat_target: true,
-    ..WITCHCRAFT
 };
 const TAG_TEAM: AttackReactionPolicy = AttackReactionPolicy {
     passive: None,
@@ -1863,30 +1846,13 @@ impl World {
         on: Entity,
         policy: AttackReactionPolicy,
     ) -> bool {
-        if (policy.living_source && !self.alive(by))
+        !((policy.living_source && !self.alive(by))
             || (policy.living_target && !self.alive(on))
             || policy
                 .passive
                 .is_some_and(|passive| !self.passive_active(by, passive))
             || (policy.combat_target
-                && (self.structure(on) || self.kind.get(on) == Some(&UnitKind::Ward)))
-        {
-            return false;
-        }
-        match policy.images {
-            IllusionReaction::Any => true,
-            IllusionReaction::Disruption => {
-                !self.wears_illusion(by)
-                    || matches!(
-                        self.hero_body_role.get(by),
-                        Some(crate::game::HeroBodyRole::Illusion {
-                            source_ability: AbilityId::DISRUPTION,
-                            ..
-                        })
-                    )
-                    || self.illusion_from(by, AbilityId::DISRUPTION)
-            }
-        }
+                && (self.structure(on) || self.kind.get(on) == Some(&UnitKind::Ward))))
     }
 
     /// Answers to the blows that landed this tick: what their attackers'
@@ -2013,9 +1979,6 @@ impl World {
                 self.on_attack_landed_antimage(by, on);
                 self.on_attack_landed_greater_bash(by, on);
                 self.on_attack_landed_poison_touch(by, on);
-                if self.attack_reaction_allowed(by, on, MENACE) {
-                    self.on_attack_landed_shadow_demon_menace(blow);
-                }
                 self.on_attack_landed_winter_wyvern(by, on);
                 self.on_quiver_landed(by, on, blow.effect);
                 self.on_attack_landed_enigma(by, on);

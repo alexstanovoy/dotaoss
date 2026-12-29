@@ -405,7 +405,7 @@ fn demonic_purge_bkb_scepter_break_cleanse_holy_locket_talents_and_allied_linken
     let cleanse_heals = s
         .measure(ally, |s| {
             s.hero(sd).cast_on(Ab::DEMONIC_CLEANSE, ally).until_cast();
-            s.expect_effect(ally, Ef::SHADOW_DEMON_DEMONIC_CLEANSE);
+            s.expect_effect(ally, Ef::SHADOW_DEMON_PURGE_SLOW);
             s.hero(sd).cast_on(Ab::DISSEMINATE, ally).until_cast();
             s.expect_effect(ally, Ef::SHADOW_DEMON_DISSEMINATE);
             s.expect_no_effect(sd, Ef::SHADOW_DEMON_DISSEMINATE);

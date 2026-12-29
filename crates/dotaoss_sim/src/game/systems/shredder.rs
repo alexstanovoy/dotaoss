@@ -3,7 +3,7 @@
 //! Chakram / Return Chakram, and Exposure Therapy (innate).
 
 use dotaoss_core::{rules, ticks_of_ms};
-use dotaoss_proto::{EffectId, Fixed, Period, Vec2};
+use dotaoss_proto::{AbilityId, EffectId, Fixed, ForcedPhase, ForcedView, Inflictor, Period, Vec2};
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::{Entity, IdleState, World};
@@ -104,6 +104,15 @@ pub fn step_per_tick(speed: i32) -> Fixed {
 impl World {
     pub fn is_timber_chaining(&self, caster: Entity) -> bool {
         self.has_effect(caster, EffectId::TIMBER_CHAIN)
+    }
+
+    /// Projected horizontal forced motion while Timbersaw is pulled by Timber Chain.
+    pub fn timber_chain_forced_view(&self, unit: Entity) -> Option<ForcedView> {
+        self.is_timber_chaining(unit).then_some(ForcedView {
+            phase: ForcedPhase::Pushed,
+            height: Fixed::ZERO,
+            inflictor: Some(Inflictor::Ability(AbilityId::TIMBER_CHAIN)),
+        })
     }
     /// Casts Return Chakram (`shredder_return_chakram`): recalls the caster's active saw blade.
     pub fn can_recall_chakram(&self, caster: Entity) -> bool {

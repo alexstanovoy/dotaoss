@@ -180,7 +180,6 @@ fn menace_debuff_is_basic_dispellable() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Shadow Demon Menace innate applies before the attacking hit resolves on live 7029 (act 1st hit=744 vs Break control 710); dotaoss SOFT applies post-hit (1st hit=709)"]
 fn menace_first_attack_amplifies_its_own_hit() {
     // Live Dota 7029: check whether Shadow Demon's Menace innate (+4.9%/stack at L30) applies
     // before the attacking hit resolves (amplifying hit 1 from ~708 to ~743) or only after hit 1.

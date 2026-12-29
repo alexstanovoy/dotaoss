@@ -958,6 +958,7 @@ impl HitCx<'_> {
         let target_kind = self.kind.get(blow.target).copied();
         self.apply_meld(blow, dealer, &mut stat, foe, target_kind, attacker_amp);
         self.shred_with_lil_shredder(blow, &mut stat, attacker_amp);
+        self.apply_shadow_demon_menace(blow, &mut stat, foe, target_kind, attacker_amp);
         self.queue_attack_riders(blow, &stat, foe, target_kind);
         let Some(landed) = self.damage_health(blow, dealer, &stat, at, side, tidebringer) else {
             return;

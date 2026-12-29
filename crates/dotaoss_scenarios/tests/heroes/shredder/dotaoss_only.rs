@@ -56,7 +56,6 @@ fn reactive_armor_scepter_bomb_shows_no_count_beside_its_barrier() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Timber Chain pull is told without forced motion (live IsCurrentlyHorizontalMotionControlled=true; dotaoss view.forced=None)"]
 fn timber_chain_pull_is_told_as_forced_motion() {
     use dotaoss_testkit::{ARENA_WEST, arena_east};
 

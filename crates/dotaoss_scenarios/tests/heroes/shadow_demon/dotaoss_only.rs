@@ -24,7 +24,6 @@ fn told_rows(
 }
 
 #[test]
-#[ignore = "pv3 RED: Demonic Purge is told without its five seconds (live: 5 s; dotaoss: no clock)"]
 fn demonic_purge_is_told_with_its_length() {
     // Live, `modifier_shadow_demon_purge_slow`: GetDuration 5.0. dotaoss tells a row without a
     // clock, as of an effect that never ends.
@@ -93,7 +92,6 @@ fn demonic_cleanse_is_hidden_until_shadow_demon_holds_a_shard() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Demonic Cleanse lays modifier_shadow_demon_purge_slow with 5s duration on live 7029 ([(None, Some(5s))]); dotaoss view exposes no such row ([])"]
 fn demonic_cleanse_is_told_with_its_five_second_duration_and_live_name() {
     // Live Dota 7029: casting Demonic Cleanse on an ally applies `modifier_shadow_demon_purge_slow`
     // with `GetDuration() == 5.0`, whereas dotaoss emits `modifier_shadow_demon_demonic_cleanse`

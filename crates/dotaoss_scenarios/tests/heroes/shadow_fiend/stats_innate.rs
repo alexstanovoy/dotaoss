@@ -200,7 +200,6 @@ fn shadow_fiend_necromastery_innate_level_1_at_spawn() {
 }
 
 #[test]
-#[ignore = "pv3 RED: killing an enemy Manta illusion grants +4 Necromastery hero souls (live act attack_damage=54 after illusion kill, 58 after real hero; dotaoss SOFT 58 and 62)"]
 fn necromastery_killing_enemy_manta_illusion_grants_no_hero_souls() {
     let (mut s, [sf, manta_foe, real_foe]) = TestServer::arena([
         Seat::rad(HeroId::SHADOW_FIEND)

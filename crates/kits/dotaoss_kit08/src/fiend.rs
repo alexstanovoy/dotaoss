@@ -443,11 +443,12 @@ impl World {
         let Some(killer) = killer.filter(|killer| *killer != fallen) else {
             return;
         };
-        if self
-            .kind
-            .get(fallen)
-            .copied()
-            .is_none_or(|kind| !kind_def(kind).leaves_a_death)
+        if self.wears_illusion(fallen)
+            || self
+                .kind
+                .get(fallen)
+                .copied()
+                .is_none_or(|kind| !kind_def(kind).leaves_a_death)
         {
             return;
         }

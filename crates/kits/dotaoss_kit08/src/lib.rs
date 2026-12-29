@@ -100,8 +100,6 @@ pub const SHADOW_DEMON: kit_calls::shadow_demon::Calls = kit_calls::shadow_demon
     cast_shadow_poison: <World as crate::shadow_demon::ShadowDemonKit>::cast_shadow_poison,
     cast_shadow_poison_release:
         <World as crate::shadow_demon::ShadowDemonKit>::cast_shadow_poison_release,
-    on_attack_landed_shadow_demon_menace:
-        <World as crate::shadow_demon::ShadowDemonKit>::on_attack_landed_shadow_demon_menace,
     on_damage_shadow_demon: <World as crate::shadow_demon::ShadowDemonKit>::on_damage_shadow_demon,
     teardown_shadow_demon: <World as crate::shadow_demon::ShadowDemonKit>::teardown_shadow_demon,
     tick_shadow_demon: <World as crate::shadow_demon::ShadowDemonKit>::tick_shadow_demon,

@@ -278,7 +278,6 @@ fn a_dismembered_hero_goes_on_where_it_was_going() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Disruption drops the walk; live is more than 900 from (13708, 5000) by then, ours stands there, SOFT (13708, 5000)"]
 fn a_disrupted_hero_goes_on_where_it_was_going() {
     let spell = "shadow_demon_disruption";
     let (mut s, axe) = spell_on_a_walker(HeroId::SHADOW_DEMON, spell, 1.s());

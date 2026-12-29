@@ -459,13 +459,21 @@ impl World {
             self.clear_timber_pull(chain.caster, RemovalReason::Teardown);
             return false;
         };
-        // He hangs short of the tree, on his side of it, and never backs away from it.
-        let standoff = rules::units(TIMBER_CHAIN_STANDOFF);
-        let stop = if previous.within(chain.latched_at, standoff) {
-            previous
+        let tree = if chain.latched_kind == 1 {
+            Tree::Rooted(chain.latched_idx as usize)
         } else {
-            point_along(chain.latched_at, previous, standoff)
+            Tree::Planted(chain.latched_idx)
         };
+        if self.trees.spot(tree) != Some(chain.latched_at) {
+            let landed = self.resolve_landing_for(chain.caster, previous);
+            if let Some(transform) = self.transform.get_mut(chain.caster) {
+                transform.step_to(landed.at);
+            }
+            self.clear_timber_pull(chain.caster, RemovalReason::Expired);
+            return false;
+        }
+        // He hangs short of the tree, on his side of it, and never backs away from it.
+        let stop = timber_chain_stop(previous, chain.latched_at);
         let next = move_towards(previous, stop, step);
         if let Some(transform) = self.transform.get_mut(chain.caster) {
             transform.step_to(next);
@@ -474,14 +482,7 @@ impl World {
         if next != stop {
             return true;
         }
-        let tree = if chain.latched_kind == 1 {
-            Tree::Rooted(chain.latched_idx as usize)
-        } else {
-            Tree::Planted(chain.latched_idx)
-        };
-        if self.trees.spot(tree) == Some(chain.latched_at) {
-            self.fell_tree(tree, chain.caster);
-        }
+        self.fell_tree(tree, chain.caster);
         let landed = self.resolve_landing_for(chain.caster, stop);
         if let Some(transform) = self.transform.get_mut(chain.caster) {
             transform.step_to(landed.at);
@@ -991,5 +992,14 @@ impl World {
             AbilityId::CHAKRAM,
             dur_ticks,
         );
+    }
+}
+
+fn timber_chain_stop(pos: Vec2, tree: Vec2) -> Vec2 {
+    let standoff = rules::units(TIMBER_CHAIN_STANDOFF);
+    if pos.within(tree, standoff) {
+        pos
+    } else {
+        point_along(tree, pos, standoff)
     }
 }

@@ -325,7 +325,6 @@ fn disruption_banishes_debuff_immune_ally() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Pipe barrier absorbing Dagon 1 on Disseminated foe shares 0 HPLOSS to nearby enemies on live 7029 (act hp_delta=0); dotaoss SOFT shares raw packet damage (hp_delta=105)"]
 fn disseminate_shares_no_damage_when_pipe_barrier_absorbs_the_hit() {
     // Live Dota 7029: Disseminate shares damage that is actually dealt past barriers; when Pipe
     // of Insight's 450-HP magic barrier absorbs 100% of a 400-damage Dagon 1 on the Disseminated

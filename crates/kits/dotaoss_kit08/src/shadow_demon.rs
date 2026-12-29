@@ -1,7 +1,7 @@
 use dotaoss_core::heroes::shadow_demon::data::SHADOW_DEMON_SHADOW_POISON;
 use dotaoss_core::heroes::shadow_demon::data::{
     SHADOW_DEMON_DEMONIC_CLEANSE_V, SHADOW_DEMON_DEMONIC_PURGE_V, SHADOW_DEMON_DISRUPTION_V,
-    SHADOW_DEMON_DISSEMINATE_V, SHADOW_DEMON_MENACE_V, SHADOW_DEMON_SHADOW_POISON_V,
+    SHADOW_DEMON_DISSEMINATE_V, SHADOW_DEMON_SHADOW_POISON_V,
 };
 use dotaoss_core::{
     DamageFlags, Dispel as CoreDispel, ItemPotency, Laying, ModFlags, ModifierKind as Mk,
@@ -22,36 +22,6 @@ use dotaoss_sim::game::{
 
 #[dotaoss_derive::kit(ShadowDemonKit)]
 impl World {
-    /// Innate Menace (`shadow_demon_menace`): attacks apply a stacking incoming-damage
-    /// amplification debuff (`1.9% + 0.1% * hero_level` per stack, 8s duration, respects Break).
-    pub fn on_attack_landed_shadow_demon_menace(&mut self, blow: &Landed) {
-        let Some(by) = blow.source else {
-            return;
-        };
-        // A Disruption image uses its creator's Menace even when it copies another hero.
-        let owner = self
-            .illusion
-            .get(by)
-            .map_or(by, |illusion| illusion.owner());
-        if !self.has_ability_or_innate(owner, Ab::SHADOW_DEMON_MENACE) {
-            return;
-        }
-        let dur = self
-            .lv_ticks(owner, &SHADOW_DEMON_MENACE_V.duration, 0)
-            .max(1);
-        self.add_modifier_stacks(
-            blow.target,
-            Some(by),
-            Some(Inflictor::Ability(Ab::SHADOW_DEMON_MENACE)),
-            Ef::SHADOW_DEMON_MENACE,
-            CoreDispel::Unstated,
-            1,
-            255,
-            self.laid_stat(Ef::SHADOW_DEMON_MENACE, owner, 0).delta,
-            Some(dur),
-        );
-    }
-
     /// Banishes a hero and spawns two illusions of it when the banish ends.
     pub fn cast_disruption(&mut self, cast: CastCx) -> CastResult {
         let (caster, level) = (cast.caster, cast.level);
@@ -111,8 +81,8 @@ impl World {
 
     fn activate_disruption(&mut self, target: Entity) {
         self.handoff_forced_motion_to_owner(target);
+        self.cancel_action(target);
         self.disjoint(target);
-        self.clear_displaced_orders(target);
         self.ensure_stats(target);
     }
 
@@ -158,7 +128,11 @@ impl World {
     #[inline(never)]
     pub fn on_damage_shadow_demon(&mut self, felt: &[Landed]) {
         for blow in felt {
-            if blow.raw_amount == dotaoss_core::Damage::ZERO || blow.reflected || blow.removal {
+            if blow.amount <= 0
+                || blow.raw_amount == dotaoss_core::Damage::ZERO
+                || blow.reflected
+                || blow.removal
+            {
                 continue;
             }
             let Some(link) = self
@@ -214,7 +188,7 @@ impl World {
         let (caster, level) = (cast.caster, cast.level);
         let (from, to, team) = self.point_aimed(cast)?;
         let idx = level.min(3);
-        let distance = SHADOW_DEMON_SHADOW_POISON.cast_range[0];
+        let distance = self.reach_of(caster, SHADOW_DEMON_SHADOW_POISON.cast_range[0]);
         let data = &SHADOW_DEMON_SHADOW_POISON_V;
         let radius = self.lv_aoe(caster, &data.radius, idx);
         let speed = self.lv_int(caster, &data.speed, idx);
@@ -414,8 +388,29 @@ impl World {
             self.remove_demonic_purge(old, RemovalReason::Replaced);
         }
         self.dispel(purge.target, purge.dispel(), DispelPower::Basic);
-        self.update_purge_modifier(purge);
+        self.lay_purge_modifier(purge);
         self.shadow_demon.purges.push(purge);
+    }
+
+    fn lay_purge_modifier(&mut self, entry: DemonicPurgeEntry) {
+        let elapsed = u32::from(entry.total_ticks - entry.ticks_left);
+        let age = (elapsed, u32::from(entry.total_ticks));
+        let modifier = Modifier::from_delta(
+            entry.modifier(self.purge_delta(entry, age)),
+            Some(entry.caster),
+            Some(Inflictor::Ability(entry.ability())),
+            Some(u32::from(entry.total_ticks)),
+        );
+        let allegiance = if entry.is_cleanse {
+            dotaoss_sim::game::ModifierAllegiance::Friendly
+        } else {
+            dotaoss_sim::game::ModifierAllegiance::Hostile
+        };
+        self.apply_modifier(
+            dotaoss_sim::game::systems::modifiers::ApplyCtx::fixed(entry.target),
+            modifier.with_allegiance(allegiance),
+        );
+        self.ensure_stats(entry.target);
     }
 
     #[inline(never)]
@@ -541,10 +536,9 @@ impl World {
 
     /// The Shadow Poison a purge lays every second hurts as one that hits does.
     fn poison_by_purge(&mut self, caster: Entity, victim: Entity) {
-        let level = usize::from(
-            self.carried_level(caster, Ab::SHADOW_POISON)
-                .saturating_sub(1),
-        );
+        let Some(level) = self.learned_index(caster, Ab::SHADOW_POISON) else {
+            return;
+        };
         let damage = self.lv_int(caster, &SHADOW_DEMON_SHADOW_POISON_V.hit_damage, level);
         self.hits.push_back(
             Hit::spell_damage(
@@ -576,17 +570,35 @@ impl World {
     fn update_purge_modifier(&mut self, entry: DemonicPurgeEntry) {
         let elapsed = u32::from(entry.total_ticks - entry.ticks_left);
         let age = (elapsed, u32::from(entry.total_ticks));
-        self.apply_ability_stat_mod(
+        let delta = self.purge_delta(entry, age);
+        let effect = entry.effect();
+        let inflictor = Some(Inflictor::Ability(entry.ability()));
+        let mut updated = false;
+        self.modifiers.edit_matching_with_delta(
             entry.target,
-            entry.modifier(self.purge_delta(entry, age)),
-            Some(entry.caster),
-            entry.ability(),
-            None,
+            |held| {
+                held.kind.effect_id() == effect
+                    && held.source == Some(entry.caster)
+                    && held.inflictor == inflictor
+            },
+            |_held, _extra, current| {
+                if !updated {
+                    *current = delta;
+                    updated = true;
+                }
+            },
         );
+        self.ensure_stats(entry.target);
     }
 
     fn remove_demonic_purge(&mut self, entry: DemonicPurgeEntry, reason: RemovalReason) {
-        self.remove_shadow_demon_effect(entry.target, entry.caster, entry.effect(), reason);
+        let effect = entry.effect();
+        let inflictor = Some(Inflictor::Ability(entry.ability()));
+        self.remove_modifiers_where(entry.target, reason, |m| {
+            m.kind.effect_id() == effect
+                && m.source == Some(entry.caster)
+                && m.inflictor == inflictor
+        });
         if reason != RemovalReason::Expired {
             return;
         }

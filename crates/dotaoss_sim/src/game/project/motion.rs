@@ -107,6 +107,9 @@ impl World {
                 inflictor: Some(dotaoss_proto::Inflictor::Ability(ability)),
             });
         }
+        if let Some(view) = self.timber_chain_forced_view(entity) {
+            return Some(view);
+        }
         if let Some(view) = self.cart_forced_view(entity) {
             return Some(view);
         }

@@ -7,7 +7,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{Seat, TestServer};
 
 #[test]
-#[ignore = "pv3 RED: Necromastery has no stat row for its soul bonus damage (live +6 damage at 6 souls L1; dotaoss None)"]
 fn necromastery_has_a_stat_row_for_its_soul_damage() {
     let mut laying = Laying::unbonused(0);
     laying.stacks = 6;
@@ -16,7 +15,6 @@ fn necromastery_has_a_stat_row_for_its_soul_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Presence of the Dark Lord debuff has no stat row for its -7 armor cut at rank 4 (live -70 tenths; dotaoss None)"]
 fn presence_of_the_dark_lord_has_a_stat_row_for_its_armor_cut() {
     let id = Ef(12);
     assert_eq!(

@@ -276,7 +276,6 @@ fn demonic_purge_l25r_shadow_poison_deals_hit_damage_each_second() {
 }
 
 #[test]
-#[ignore = "pv3 RED: L25R Demonic Purge applies no Shadow Poison when Shadow Poison is unlearned on live 7029 (act effect=false, damage_taken=0); dotaoss SOFT clamps level to rank 1 (effect=true, damage_taken=36)"]
 fn demonic_purge_l25r_applies_no_shadow_poison_when_shadow_poison_is_unlearned() {
     // Live Dota 7029: L25R (`special_bonus_unique_shadow_demon_purge_poison`) applies Shadow Poison
     // stacks during Demonic Purge ONLY if Shadow Poison is learned (level >= 1). When Shadow Poison
@@ -316,7 +315,6 @@ fn demonic_purge_l25r_applies_no_shadow_poison_when_shadow_poison_is_unlearned()
 }
 
 #[test]
-#[ignore = "pv3 RED: Aether Lens extends Shadow Poison wave travel distance from 1500u to 1700u on live 7029 (act effect=true at 1850u); dotaoss SOFT hardcodes 1500u travel (effect=false)"]
 fn shadow_poison_wave_travel_distance_extends_with_aether_lens() {
     // Live Dota 7029: Shadow Poison's base wave travel distance is 1500u (+200 radius +24 hull =
     // 1724u max reach). Aether Lens (+200 cast range) extends travel distance to 1700u (+200 +24 =
