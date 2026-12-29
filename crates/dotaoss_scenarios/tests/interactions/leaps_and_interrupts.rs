@@ -43,7 +43,6 @@ fn wait_flight_start(s: &mut TestServer, target: SeatHandle, start: Vec2) {
 // ============================================================================
 
 #[test]
-#[ignore = "pv3 RED: Black Hole does not cancel Earthshaker Scepter Enchant Totem leap or Aftershock (live 7029: pulled to Black Hole center, Aftershock cancelled, 0 damage)"]
 fn black_hole_cancels_enchant_totem_scepter_leap_and_suppresses_aftershock() {
     let (mut s, [es, enigma, dummy]) = TestServer::arena([
         Seat::rad(HeroId::EARTHSHAKER)
@@ -338,7 +337,6 @@ fn chronosphere_interrupts_shield_crash_and_unperches_monkey_king() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Force Staff runs orthogonally beside Earthshaker Scepter Enchant Totem arc and fails to cancel Aftershock (live 7029: Force Staff overrides HMC, Aftershock cancelled, 0 damage)"]
 fn force_staff_cancels_enchant_totem_scepter_aftershock() {
     let (mut s, [es, lion, dest_dummy, far_dummy]) = TestServer::arena([
         Seat::rad(HeroId::EARTHSHAKER)
@@ -386,7 +384,6 @@ fn force_staff_cancels_enchant_totem_scepter_aftershock() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Force Staff does not cancel Techies Blast Off enemy damage or self-damage (live 7029: Force Staff overrides HMC, 0 enemy damage, 0 self-damage)"]
 fn force_staff_cancels_techies_blast_off_enemy_and_self_damage() {
     let (mut s, [techies, lion, dummy]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_techies"))
@@ -426,7 +423,6 @@ fn force_staff_cancels_techies_blast_off_enemy_and_self_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Force Staff does not cancel Pangolier Shield Crash hop, landing damage, or barrier (live 7029: Force Staff drops Pango out of Shield Crash, pushes 600u, 0 damage, no barrier)"]
 fn force_staff_cancels_pangolier_shield_crash_impact() {
     let (mut s, [pango, lion, dummy]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_pangolier"))
@@ -518,7 +514,6 @@ fn force_staff_interrupts_firesnap_cookie_and_triggers_impact_at_interrupt_spot(
 }
 
 #[test]
-#[ignore = "pv3 RED: Duel does not cancel Monkey King Tree Dance leap mid-air (live 7029: Duel immediately drops MK short of the tree with no perch)"]
 fn duel_cancels_monkey_king_tree_dance_leap_midair() {
     let (mut s, [mk, lc]) = TestServer::arena([
         Seat::rad(HeroId::MONKEY_KING)
@@ -651,7 +646,6 @@ fn euls_cyclone_cancels_techies_blast_off_and_self_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Hard Stun, Hex, and Root do not cancel Earthshaker Scepter Enchant Totem leap or Aftershock (live 7029: all three cancel HMC+VMC mid-air and suppress Aftershock)"]
 fn hard_stun_hex_and_root_cancel_enchant_totem_scepter_leap_and_aftershock() {
     for mode in ["stun", "hex", "root"] {
         let (mut s, [es, lion, dummy]) = TestServer::arena([
@@ -952,7 +946,6 @@ fn root_halts_pangolier_shield_crash_horizontal_motion_while_preserving_impact()
 }
 
 #[test]
-#[ignore = "pv3 RED: Dark Seer Vacuum does not cancel Mirana Leap or Earthshaker Scepter Enchant Totem mid-air (live 7029: Vacuum overrides HMC, pulls both to Vacuum center, cancels Aftershock)"]
 fn vacuum_cancels_mirana_leap_and_enchant_totem_scepter() {
     let (mut s, [es, mirana, seer, dummy]) = TestServer::arena([
         Seat::rad(HeroId::EARTHSHAKER)
@@ -1003,7 +996,6 @@ fn vacuum_cancels_mirana_leap_and_enchant_totem_scepter() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Nether Swap and Glimpse do not cancel Techies Blast Off or Mirana Leap mid-air (live 7029: relocated hero stays at new spot with 0 Blast Off enemy/self damage)"]
 fn nether_swap_and_glimpse_cancel_techies_blast_off_and_mirana_leap() {
     let (mut s, [techies, mirana, venge, disruptor, dummy]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_techies"))
@@ -1037,7 +1029,7 @@ fn nether_swap_and_glimpse_cancel_techies_blast_off_and_mirana_leap() {
 
     // Establish Mirana's Glimpse history at x=-400, then move her to x=0.
     s.hero(mirana).at(arena_offset(-400, 60));
-    s.advance(1.s());
+    s.advance(4.5.s());
     s.hero(mirana).at(arena_offset(0, 60)).face_toward(EAST);
 
     s.hero(techies)

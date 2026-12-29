@@ -237,7 +237,6 @@ fn nether_swap_ranks_range_dmg_talents_bkb_barrier_linkens_lotus_and_tp_interrup
 }
 
 #[test]
-#[ignore = "pv3 RED: Nether Swap leaves its victim walking: 1.5 s later live's Pudge still stands where she stood, dotaoss's is 420 units on his way"]
 fn nether_swap_stops_a_victim_who_walks() {
     let (mut s, [vengeful, pudge]) = TestServer::arena([
         Seat::rad(HeroId::VENGEFUL_SPIRIT)

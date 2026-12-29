@@ -208,7 +208,7 @@ impl World {
         level: usize,
         victim: Entity,
     ) {
-        if self.blocks_instant_effect(victim, false) || !self.batrider_can_drag(victim) {
+        if self.blocks_instant_effect(victim, false) || !self.batrider_can_lasso(victim) {
             return;
         }
         let Some(from) = self.pos(victim) else { return };

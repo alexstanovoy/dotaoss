@@ -315,10 +315,17 @@ impl Push {
         let own = self.source == on;
         PushPolicy {
             ended_by: match self.inflictor {
-                Inflictor::Ability(ability @ AbilityId::TREE_DANCE) if own => {
-                    if dotaoss_core::flight_row(ability)
-                        .is_some_and(|row| row.ended_by.intersects(dotaoss_core::State::STUNNED))
-                    {
+                Inflictor::Ability(
+                    ability @ (AbilityId::TREE_DANCE | AbilityId::ENCHANT_TOTEM),
+                ) if own => {
+                    if dotaoss_core::flight_row(ability).is_some_and(|row| {
+                        row.ended_by.intersects(
+                            dotaoss_core::State::STUNNED
+                                | dotaoss_core::State::HEXED
+                                | dotaoss_core::State::ROOTED
+                                | dotaoss_core::State::TAUNTED,
+                        )
+                    }) {
                         MotionEnd::Disable
                     } else {
                         MotionEnd::Handoff
@@ -354,6 +361,13 @@ impl Push {
         matches!(self.phase, PushPhase::Arc { height, .. } if height > 0)
     }
 
+    /// Whether this push is purely vertical (`height > 0` with no horizontal travel), so a
+    /// purely horizontal motion controller may run concurrently alongside it.
+    pub fn is_vertical_only(self) -> bool {
+        !self.is_marci_motion()
+            && matches!(self.phase, PushPhase::Arc { from, height, .. } if height > 0 && from == self.aim)
+    }
+
     /// Whether this push is a purely horizontal motion controller (runs concurrently with vertical).
     pub fn is_horizontal_only(self) -> bool {
         !self.is_vertical()
@@ -368,10 +382,11 @@ impl Push {
             )
     }
 
-    /// Whether `self` and `other` occupy orthogonal (vertical + horizontal) motion controller slots.
+    /// Whether `self` and `other` occupy orthogonal (vertical-only + horizontal-only) motion
+    /// controller slots.
     pub fn is_orthogonal_to(self, other: Self) -> bool {
-        (self.is_vertical() && !self.is_marci_motion() && other.is_horizontal_only())
-            || (other.is_vertical() && !other.is_marci_motion() && self.is_horizontal_only())
+        (self.is_vertical_only() && other.is_horizontal_only())
+            || (other.is_vertical_only() && self.is_horizontal_only())
     }
 
     /// Whether the phase uses the airborne hold and collision rules.

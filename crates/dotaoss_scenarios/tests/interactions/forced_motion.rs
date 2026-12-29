@@ -104,7 +104,6 @@ fn gust_pushes_for_the_share_of_its_duration_that_it_pushes_of_its_distance() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a push goes on from where a swap took its target; live stays 0 from (14148, 5000), ours is drawn to SOFT (13847, 5000)"]
 fn a_swap_ends_the_push_its_target_is_under() {
     let swap = "vengefulspirit_nether_swap";
     let (mut s, [drow, venge, axe]) = TestServer::arena([
@@ -213,7 +212,6 @@ fn a_tossed_hero_that_is_pushed_comes_down_where_the_push_took_it() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a push gives way to the vacuum it is given in; live is 6.667 or 15 from (14133, 5000), ours at SOFT (13398, 5000)"]
 fn force_staff_takes_a_hero_out_of_a_vacuum() {
     let vacuum = "dark_seer_vacuum";
     let (mut s, [seer, lion, axe]) = TestServer::arena([
@@ -254,7 +252,6 @@ fn force_staff_takes_a_hero_out_of_a_vacuum() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a second push is lost on a target that one carries; live is 24.444 or 41.056 from (14055, 5000), ours at the end of the first, SOFT (13847, 5000)"]
 fn flamebreak_throws_a_hero_that_gust_is_pushing() {
     let flamebreak = "batrider_flamebreak";
     let (mut s, [drow, bat, axe]) = TestServer::arena([
@@ -284,10 +281,10 @@ fn flamebreak_throws_a_hero_that_gust_is_pushing() {
         .until_cast();
     s.advance(2.s());
     s.observe(axe).pos.assert_within(
-        arena_east(807),
+        arena_east(800),
         within(
-            42,
-            "250 on from 13 to 18 steps of 16.6 into Gust's push of 18",
+            50,
+            "250 on from 12 to 18 steps of 16.6 into Gust's push of 18",
         ),
     );
 }

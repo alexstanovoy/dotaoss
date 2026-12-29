@@ -230,7 +230,6 @@ fn a_hooked_hero_forgets_where_it_was_going() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the walk outlives a swap; live stays 0 from (13248, 5000), ours walks on to SOFT (13864.99, 4943.19)"]
 fn a_swapped_hero_forgets_where_it_was_going() {
     let (s, axe) = spell_on_a_walker(HeroId::VENGEFUL_SPIRIT, "vengefulspirit_nether_swap", 2.s());
     s.observe(axe).pos.assert_within(

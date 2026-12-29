@@ -73,6 +73,9 @@ impl World {
     }
 
     fn commit_relocation(&mut self, unit: Entity, at: Vec2, spec: RelocateSpec) {
+        if !spec.ends_motion {
+            self.cancel_displaced_motion_inner(unit, false, true);
+        }
         if spec.interrupt_channel {
             if self.is_channelling(unit) {
                 self.cancel_action(unit);
@@ -120,6 +123,7 @@ impl World {
         let spec = RelocateSpec {
             interrupt_channel: true,
             cause: dotaoss_proto::RelocationCause::Swap,
+            order: dotaoss_core::OrderAfter::Stop,
             ..RelocateSpec::default()
         };
         let seen_before = [caster, target].map(|unit| self.who_sees_actor_action(unit));
@@ -629,22 +633,25 @@ impl World {
         }
         self.end_finished_move(on);
         self.scale_push_knockback(on, &mut push);
-        if let Some(existing) = self.push.get(on).copied()
-            && existing.is_orthogonal_to(push)
-        {
-            if push.kind == PushKind::Carry && self.is_channelling(on) {
-                self.cancel_action(on);
+        if let Some(existing) = self.push.get(on).copied() {
+            if existing.is_orthogonal_to(push) {
+                if push.kind == PushKind::Carry && self.is_channelling(on) {
+                    self.cancel_action(on);
+                }
+                if push.is_vertical() {
+                    self.horizontal_push.insert(on, existing);
+                    self.push.insert(on, push);
+                } else {
+                    self.horizontal_push.insert(on, push);
+                }
+                self.forget_walk(on);
+                return true;
             }
-            if push.is_vertical() {
-                self.horizontal_push.insert(on, existing);
-                self.push.insert(on, push);
-            } else {
-                self.horizontal_push.insert(on, push);
+            if self.replace_flight_plane_with_pull(on, existing, push) {
+                return true;
             }
-            self.forget_walk(on);
-            return true;
         }
-        let preserved = self.cancel_displaced_motion_inner(on, false);
+        let preserved = self.cancel_displaced_motion_inner(on, false, true);
         if !self.landing_clear(on, push.clear)
             && let Some(clear) = preserved
         {
@@ -654,6 +661,52 @@ impl World {
             self.cancel_action(on);
         }
         self.push.insert(on, push);
+        self.forget_walk(on);
+        true
+    }
+
+    fn replace_flight_plane_with_pull(&mut self, on: Entity, existing: Push, push: Push) -> bool {
+        let (
+            Inflictor::Ability(ability),
+            PushPhase::Arc {
+                height,
+                started,
+                duration,
+                landing,
+                ..
+            },
+        ) = (existing.inflictor, existing.phase)
+        else {
+            return false;
+        };
+        if !push.is_horizontal_only() || height <= 0 {
+            return false;
+        }
+        let Some(row) = dotaoss_core::flight_row(ability) else {
+            return false;
+        };
+        if row.when_pulled != dotaoss_core::WhenPulled::KeepsHeight {
+            return false;
+        }
+        let cur = self.pos(on).unwrap_or(existing.clear);
+        let mut kept = existing;
+        kept.aim = cur;
+        kept.clear = cur;
+        kept.phase = PushPhase::Arc {
+            from: cur,
+            started,
+            duration,
+            height,
+            tree_radius: 0,
+            landing: (row.impact != dotaoss_core::PulledImpact::Lost)
+                .then_some(landing)
+                .flatten(),
+        };
+        if push.kind == PushKind::Carry && self.is_channelling(on) {
+            self.cancel_action(on);
+        }
+        self.push.insert(on, kept);
+        self.horizontal_push.insert(on, push);
         self.forget_walk(on);
         true
     }
@@ -764,7 +817,7 @@ impl World {
     /// Cleans up owner state when an active forced motion, leap, pounce, clone hop, grapple,
     /// or grab is cancelled, settling terrain placement when no replacement motion takes over.
     pub fn cancel_displaced_motion(&mut self, on: Entity) {
-        self.cancel_displaced_motion_inner(on, true);
+        self.cancel_displaced_motion_inner(on, true, true);
     }
 
     /// Hands off any active forced motion or grapple pull to a hide, banish, passenger, or
@@ -781,13 +834,18 @@ impl World {
             || self.viper.dives.iter().any(|dive| dive.owner == on)
             || self.mirana.leaps.iter().any(|leap| leap.unit == on);
         self.end_finished_move(on);
-        let preserved = self.cancel_displaced_motion_inner(on, false);
+        let preserved = self.cancel_displaced_motion_inner(on, false, false);
         if had_motion && self.alive(on) {
             self.record_pending_landing(on, self.pathing_capabilities(on), 0, preserved);
         }
     }
 
-    fn cancel_displaced_motion_inner(&mut self, on: Entity, settle: bool) -> Option<Vec2> {
+    fn cancel_displaced_motion_inner(
+        &mut self,
+        on: Entity,
+        settle: bool,
+        cancel_hero_leaps: bool,
+    ) -> Option<Vec2> {
         let had_grapple = self
             .motion_assist
             .grapple_pulls
@@ -822,6 +880,17 @@ impl World {
             });
         }
         self.crystal_maiden.clone_hops.retain(|hop| hop.unit != on);
+        let had_hero_motion = self.cancel_displaced_hero_motion(on, cancel_hero_leaps);
+        if settle
+            && (existing.is_some() || existing_h.is_some() || had_grapple || had_hero_motion)
+            && let Some(at) = self.pos(on)
+        {
+            self.settle_displaced_landing(on, at, preserved);
+        }
+        preserved
+    }
+
+    fn cancel_displaced_hero_motion(&mut self, on: Entity, cancel_hero_leaps: bool) -> bool {
         let had_nose_dive = self.viper.dives.iter().any(|dive| dive.owner == on);
         if had_nose_dive {
             self.viper.dives.retain(|dive| dive.owner != on);
@@ -836,17 +905,58 @@ impl World {
                 EffectId::MIRANA_LEAP,
             );
         }
-        if settle
-            && (existing.is_some()
-                || existing_h.is_some()
-                || had_grapple
-                || had_nose_dive
-                || had_mirana_leap)
-            && let Some(at) = self.pos(on)
-        {
-            self.settle_displaced_landing(on, at, preserved);
+        if !cancel_hero_leaps {
+            return had_nose_dive || had_mirana_leap;
         }
-        preserved
+        let had_blast_off = self.techies.blast_offs.iter().any(|l| l.caster == on);
+        if had_blast_off {
+            self.techies.blast_offs.retain(|l| l.caster != on);
+            self.remove_stat_effect(
+                on,
+                crate::game::RemovalReason::Removed,
+                EffectId::BLAST_OFF_LEAP,
+            );
+        }
+        let had_shield_crash = self.pangolier.hops.iter().any(|hop| hop.caster == on);
+        if had_shield_crash {
+            self.pangolier.hops.retain(|hop| hop.caster != on);
+            self.remove_stat_effect(
+                on,
+                crate::game::RemovalReason::Removed,
+                EffectId::SHIELD_CRASH_JUMP,
+            );
+        }
+        let mut vacuum_dmg = None;
+        let had_vacuum = self.dark_seer.pulls.iter().any(|pull| pull.victim == on);
+        if had_vacuum {
+            self.dark_seer.pulls.retain(|pull| {
+                if pull.victim == on {
+                    if pull.damage > 0 {
+                        vacuum_dmg = Some((pull.owner, pull.damage));
+                    }
+                    false
+                } else {
+                    true
+                }
+            });
+            self.remove_stat_effect(
+                on,
+                crate::game::RemovalReason::Removed,
+                EffectId::DARK_SEER_VACUUM,
+            );
+            if let Some((owner, damage)) = vacuum_dmg
+                && self.alive(on)
+            {
+                self.push_hit(
+                    Some(owner),
+                    on,
+                    damage,
+                    DamageKind::Magical,
+                    Some(Inflictor::Ability(dotaoss_proto::AbilityId::VACUUM)),
+                );
+            }
+        }
+        had_nose_dive || had_mirana_leap || had_blast_off || had_shield_crash || had_vacuum
     }
 
     pub fn start_ability_motion(
@@ -1042,10 +1152,12 @@ impl World {
             return;
         };
         let mk_leap = self.mk_leap_motion(on, push);
-        if self.motion_cut_short(on, push.policy(on).ended_by) {
+        if self.motion_cut_short(on, push) {
             self.push.remove(on);
             if mk_leap {
                 self.finish_mk_leap(on, self.pos(on).unwrap_or(from), true);
+            } else if let Some(at) = self.pos(on) {
+                self.settle_displaced_landing(on, at, Some(push.clear));
             }
             self.forget_walk(on);
             return;
@@ -1073,10 +1185,26 @@ impl World {
         }
     }
 
-    fn motion_cut_short(&self, on: Entity, end: MotionEnd) -> bool {
+    fn motion_cut_short(&self, on: Entity, push: Push) -> bool {
+        let end = push.policy(on).ended_by;
         let captured = || self.held_by_hook(on) || self.is_out_of_world(on) || self.is_cycloned(on);
         let disabled = || self.controlled(on, dotaoss_core::Control::Stun) || self.hexed(on);
-        (end >= MotionEnd::Capture && captured()) || (end >= MotionEnd::Disable && disabled())
+        if (end >= MotionEnd::Capture && captured()) || (end >= MotionEnd::Disable && disabled()) {
+            return true;
+        }
+        if push.source == on
+            && let Inflictor::Ability(ability) = push.inflictor
+            && let Some(row) = dotaoss_core::flight_row(ability)
+        {
+            let ended = row.ended_by;
+            return (ended.contains(State::STUNNED)
+                && self.controlled(on, dotaoss_core::Control::Stun))
+                || (ended.contains(State::HEXED) && self.hexed(on))
+                || (ended.contains(State::ROOTED) && self.rooted(on))
+                || (ended.contains(State::LEASHED) && self.leashed(on))
+                || (ended.contains(State::TAUNTED) && (self.taunted(on) || self.in_duel(on)));
+        }
+        false
     }
 
     /// Advances an orthogonal horizontal motion controller running alongside a vertical arc.
@@ -1132,6 +1260,9 @@ impl World {
         self.move_pushed_unit(on, next);
         if done {
             self.horizontal_push.remove(on);
+            if let Inflictor::Item(item) = push.inflictor {
+                self.end_item_motion(on, push.source, item);
+            }
             if !self.push.contains(on) {
                 self.settle_displaced_landing(on, next, Some(push.clear));
             }
@@ -1590,7 +1721,7 @@ mod motion_seam_tests {
             .push_from(
                 hero,
                 Inflictor::Ability(AbilityId::POUNCE),
-                [Vec2::from_ints(1000, 1000), Vec2::from_ints(1400, 1000)],
+                [Vec2::from_ints(1000, 1000), Vec2::from_ints(1000, 1000)],
                 Fixed::ZERO,
             )
             .in_arc(world.tick, 18, 164, 0, None);
@@ -1621,7 +1752,6 @@ mod motion_seam_tests {
             }
         );
 
-        // Real Pounce Arc with speed == 0 moves along its arc through step_along (not stuck!).
         let height = motion.height.expect("height");
         assert_eq!(height.speed, Fixed::ZERO);
         assert_eq!(height.began, Tick::new(42));
@@ -1630,10 +1760,22 @@ mod motion_seam_tests {
             height.path,
             Path::Arc {
                 from: Vec2::from_ints(1000, 1000),
-                aim: Vec2::from_ints(1400, 1000),
+                aim: Vec2::from_ints(1000, 1000),
             }
         );
-        let stepped = world.step_along(hero, Vec2::from_ints(1000, 1000), height);
+        // Real 3D Pounce Arc with speed == 0 moves along its arc through step_along and is NOT
+        // orthogonal to a horizontal displacement controller.
+        let pounce = world
+            .push_from(
+                hero,
+                Inflictor::Ability(AbilityId::POUNCE),
+                [Vec2::from_ints(1000, 1000), Vec2::from_ints(1400, 1000)],
+                Fixed::ZERO,
+            )
+            .in_arc(42, 18, 164, 0, None);
+        assert!(!pounce.is_orthogonal_to(horiz));
+        let pounce_arc = pounce.to_forced_motion().height.expect("pounce arc");
+        let stepped = world.step_along(hero, Vec2::from_ints(1000, 1000), pounce_arc);
         assert!(
             stepped.x > Fixed::from_int(1020),
             "Arc step_along must move a real speed=0 Pounce push, got {stepped:?}"
@@ -1879,12 +2021,12 @@ mod motion_seam_tests {
             }) if began == Tick::new(20) && lasts == Ticks::new(60)
         ));
 
-        // Orthogonal Chase runs concurrently in horizontal_push alongside a vertical leap
+        // Orthogonal Chase runs concurrently in horizontal_push alongside a purely vertical arc
         let vertical_leap = world
             .push_from(
                 hero,
                 Inflictor::Ability(AbilityId::POUNCE),
-                [Vec2::from_ints(0, 0), Vec2::from_ints(400, 0)],
+                [Vec2::from_ints(0, 0), Vec2::from_ints(0, 0)],
                 Fixed::ZERO,
             )
             .in_arc(0, 20, 164, 0, None);
