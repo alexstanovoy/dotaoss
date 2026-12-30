@@ -7,7 +7,6 @@ use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 /// Live reads 8 charges at level 25, one for every third level.
 #[test]
-#[ignore = "pv3 RED: Galvanized tells no count: live reads 8 at level 25, dotaoss none"]
 fn galvanized_counts_a_charge_for_every_third_level() {
     let (mut s, [storm, _]) = TestServer::arena([
         Seat::rad(HeroId::STORM_SPIRIT).level(25),
@@ -22,7 +21,6 @@ fn galvanized_counts_a_charge_for_every_third_level() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Electric Rave has no effect_stat row for its +40 attack speed bonus (stock: Some(40); dotaoss: None)"]
 fn electric_rave_tells_its_attack_speed_bonus() {
     let (mut s, [storm, _]) = TestServer::arena([
         Seat::rad(HeroId::STORM_SPIRIT)
@@ -47,4 +45,70 @@ fn electric_rave_tells_its_attack_speed_bonus() {
         effect_stat(Ef::ELECTRIC_RAVE, &Laying::unbonused(3)).map(|st| st.delta.attack_speed),
         Some(40)
     );
+}
+
+#[test]
+fn ball_lightning_damage_attribution_matches_live_and_replay_views() {
+    use dotaoss_proto::{EventKind, Inflictor, ItemId, Team};
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [storm, foe]) = TestServer::arena([
+        Seat::rad(HeroId::STORM_SPIRIT)
+            .level(18)
+            .learn(Ab::BALL_LIGHTNING, 3),
+        Seat::dire(HeroId::SVEN)
+            .east(600)
+            .level(18)
+            .items([ItemId::HEART; 2]),
+    ])
+    .passive()
+    .with_fog()
+    .with_spectator()
+    .with_replay_parity()
+    .build();
+    s.advance(100.ms());
+
+    let mark = s.checkpoint();
+    s.hero(storm)
+        .cast_on(Ab::BALL_LIGHTNING, arena_east(800))
+        .until_effect(storm, Ef::BALL_LIGHTNING);
+    s.wait_effect_end(storm, Ef::BALL_LIGHTNING);
+    s.advance(100.ms());
+
+    let storm_id = s
+        .entity_of(foe, storm)
+        .expect("Dire sees Storm Spirit after Ball Lightning lands");
+    let is_storm_ball_damage = |ev: &EventKind| {
+        matches!(
+            ev,
+            EventKind::Damaged {
+                source: Some(src),
+                inflictor: Some(Inflictor::Ability(Ab::BALL_LIGHTNING)),
+                ..
+            } if *src == storm_id
+        )
+    };
+    let live_damaged: Vec<_> = s
+        .events_for(foe)
+        .since(mark)
+        .all()
+        .filter(|ev| matches!(ev.kind, EventKind::Damaged { .. }))
+        .map(|ev| ev.kind.clone())
+        .collect();
+    assert!(
+        live_damaged.iter().any(is_storm_ball_damage),
+        "Dire live events must attribute Ball Lightning damage to Storm Spirit ({storm_id:?}), saw: {live_damaged:?}"
+    );
+    let replay_damaged: Vec<_> = s
+        .project_replay_events(Team::Dire)
+        .into_iter()
+        .filter(|ev| matches!(ev.kind, EventKind::Damaged { .. }))
+        .map(|ev| ev.kind)
+        .collect();
+    assert!(
+        replay_damaged.iter().any(is_storm_ball_damage),
+        "Dire replay events must attribute Ball Lightning damage to Storm Spirit ({storm_id:?}), saw: {replay_damaged:?}"
+    );
+    s.assert_replay_parity_since(Team::Dire, mark);
+    s.assert_replay_parity_since(Team::Radiant, mark);
 }

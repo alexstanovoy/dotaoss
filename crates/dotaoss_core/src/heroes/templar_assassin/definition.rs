@@ -85,7 +85,7 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_stat(stats::refraction_damage),
     buff(EffectId::MELD.0, "modifier_templar_assassin_meld", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,

@@ -213,7 +213,6 @@ fn psi_blades_spill_uses_post_armor_primary_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Psi Blades bundles Meld bonus into pure psi_blades spill instead of spilling pure base attack (68) + separate physical Meld spill (48) = 116 total (live psi_blades: 68, total: 116; dotaoss psi_blades: 115)"]
 fn psi_blades_spill_leaves_out_the_bonus_damage_of_meld() {
     // Level 7: 28..=33 + 43 agility. R1 Meld adds 50 bonus physical damage and -2 armor.
     // On live Dota 7029, the hero behind takes TWO separate spill hits:
@@ -252,5 +251,59 @@ fn psi_blades_spill_leaves_out_the_bonus_damage_of_meld() {
         .assert_in(Interval::data(
             "pure Psi Blades spill (68) + separate physical Meld spill (48) = 116",
             112..=120,
+        ));
+}
+
+#[test]
+fn psi_blades_rank1_scales_pure_spill_while_meld_bonus_stays_full_physical() {
+    // Live Dota 7.42a: with Rank 1 Psi Blades (70% spill) and Rank 4 Meld (+200 Physical, -8 armor),
+    // the Pure Psi Blades spill scales to 70% of the primary base blow while Meld's +200 Physical
+    // bonus spills at full 100% and is mitigated by each behind target's own post-Meld armor:
+    //   - 3-armor Sven -> -5 armor (1.235x): ~247 Physical Meld + ~65 Pure Psi Blades = ~312 total.
+    //   - 23-armor Sven (+2 Platemail) -> +15 armor (0.526x): ~105 Physical Meld + ~63 Pure = ~169.
+    let (mut s, [ta, front, soft_behind, armored_behind]) = TestServer::arena([
+        Seat::rad(HeroId::TEMPLAR_ASSASSIN)
+            .level(7)
+            .skills(&[(Ab::MELD, 4), (Ab::PSI_BLADES, 1)]),
+        Seat::dire(HeroId::LION).east(240).item(ItemId::HEART),
+        Seat::dire(HeroId::SVEN).east(400).item(ItemId::HEART),
+        Seat::dire(HeroId::SVEN).east(520).items([
+            "item_heart",
+            "item_platemail",
+            "item_platemail",
+        ]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(ta).cast(Ab::MELD).until_cast();
+    let blow = s.checkpoint();
+    s.hero(ta).attack(front).until_damage_on(front);
+    s.hero(ta).hold();
+    s.advance(300.ms());
+
+    s.observe_damage_since(blow, soft_behind)
+        .by_ability(Ab::PSI_BLADES)
+        .assert_in(Interval::data(
+            "R1 70% Pure spill of post-Meld base blow (88..=94 * 0.70)",
+            60..=67,
+        ));
+    s.observe_damage_since(blow, soft_behind)
+        .total()
+        .assert_in(Interval::data(
+            "R1 Pure spill (~64) + full 100% R4 Meld Physical (~247 at -5 armor) = ~311",
+            306..=318,
+        ));
+    s.observe_damage_since(blow, armored_behind)
+        .by_ability(Ab::PSI_BLADES)
+        .assert_in(Interval::data(
+            "R1 70% Pure spill ignores behind target's +20 armor",
+            60..=67,
+        ));
+    s.observe_damage_since(blow, armored_behind)
+        .total()
+        .assert_in(Interval::data(
+            "R1 Pure spill (~64) + full R4 Meld Physical mitigated by +15 armor (~105) = ~169",
+            164..=176,
         ));
 }

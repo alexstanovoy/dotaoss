@@ -468,39 +468,15 @@ impl World {
         } else {
             HitEffect::None
         };
-        let mut dealt = blow.amount(DamageBasis::AfterMitigation);
-        if let HitEffect::Meld { bonus_damage, .. } = meld {
-            // The bonus lands beside the blow, against the same armor.
-            let blow_raw = blow.dealt_damage.floor().max(1);
-            dealt = dealt.ratio(
-                i64::from(blow_raw) + i64::from(bonus_damage),
-                blow_raw.into(),
-            );
-        }
+        let dealt = blow.amount(DamageBasis::AfterMitigation);
         // Every victim on the spill line takes the same share of what the target took.
         let damage = dealt.percent(pct).health();
         if damage <= dotaoss_proto::Fixed::ZERO {
             return;
         }
+        let share_bp = self.outgoing_damage_amp_bp(Some(by), Dk::Physical);
         for victim in self.psi_blades_victims(by, on, at, at - from, range, width) {
-            if let HitEffect::Meld {
-                armor_reduction,
-                debuff_ticks,
-                bash_ticks,
-                ..
-            } = meld
-            {
-                self.lay_stat_mod(
-                    victim,
-                    meld_armor(armor_reduction),
-                    by,
-                    Ab::MELD,
-                    u32::from(debuff_ticks),
-                );
-                if bash_ticks > 0 {
-                    self.lay_stat_mod(victim, Mk::Stunned, by, Ab::MELD, u32::from(bash_ticks));
-                }
-            }
+            self.apply_meld_spill(by, victim, meld, share_bp);
             self.hits.push_back(
                 dotaoss_sim::game::Hit::spell_damage(
                     Some(by),
@@ -510,6 +486,42 @@ impl World {
                     Dk::Pure,
                 )
                 .unamplified()
+                .with_pierces_immunity(true),
+            );
+        }
+    }
+
+    fn apply_meld_spill(&mut self, by: Entity, victim: Entity, meld: HitEffect, share_bp: i32) {
+        let HitEffect::Meld {
+            bonus_damage,
+            armor_reduction,
+            debuff_ticks,
+            bash_ticks,
+        } = meld
+        else {
+            return;
+        };
+        self.lay_stat_mod(
+            victim,
+            meld_armor(armor_reduction),
+            by,
+            Ab::MELD,
+            u32::from(debuff_ticks),
+        );
+        if bash_ticks > 0 {
+            self.lay_stat_mod(victim, Mk::Stunned, by, Ab::MELD, u32::from(bash_ticks));
+        }
+        if bonus_damage > 0 {
+            self.hits.push_back(
+                dotaoss_sim::game::Hit::attack_bonus(
+                    Some(by),
+                    dotaoss_core::Credit::Ability(Ab::MELD),
+                    victim,
+                    bonus_damage,
+                    Dk::Physical,
+                    share_bp,
+                )
+                .with_pierces(true)
                 .with_pierces_immunity(true),
             );
         }

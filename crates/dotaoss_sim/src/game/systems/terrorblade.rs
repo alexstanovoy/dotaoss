@@ -56,6 +56,14 @@ pub struct TerrorbladeState {
     pub transformations: Vec<MetamorphosisTransition>,
 }
 
+pub fn take_metamorphosis_base_damage(effect: Ef, delta: &mut dotaoss_core::StatDelta) -> i32 {
+    if effect == Ef::METAMORPHOSIS {
+        i32::from(std::mem::take(&mut delta.damage))
+    } else {
+        0
+    }
+}
+
 impl World {
     pub fn is_reflection(&self, unit: Entity) -> bool {
         self.illusion.contains(unit) && self.has_effect(unit, Ef::REFLECTION_ILLUSION)

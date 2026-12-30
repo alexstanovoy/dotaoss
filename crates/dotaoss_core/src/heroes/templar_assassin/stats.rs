@@ -2,10 +2,18 @@
 
 use super::data::{
     TEMPLAR_ASSASSIN_INNER_PEACE_V as INNER_PEACE, TEMPLAR_ASSASSIN_MELD_V as MELD,
-    TEMPLAR_ASSASSIN_PSIONIC_TRAP_V as PSIONIC_TRAP,
+    TEMPLAR_ASSASSIN_PSIONIC_TRAP_V as PSIONIC_TRAP, TEMPLAR_ASSASSIN_REFRACTION_V as REFRACTION,
 };
 use crate::effect_stat::share;
 use crate::{EffectStat, Laying, Lv, StatDelta, percent_to_bp, stat_points, tenths_to_hundredths};
+
+/// The bonus attack damage Refraction gives.
+pub fn refraction_damage(laying: &Laying<'_>) -> EffectStat {
+    EffectStat::of(StatDelta {
+        damage: laying.int(&REFRACTION.bonus_damage) as i16,
+        ..StatDelta::ZERO
+    })
+}
 
 /// The attack range Meld gives.
 pub fn meld(laying: &Laying<'_>) -> EffectStat {

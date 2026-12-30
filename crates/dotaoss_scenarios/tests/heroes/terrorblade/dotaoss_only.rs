@@ -21,8 +21,6 @@ fn terrorblade_sunder_reach_includes_an_aether_lens() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Metamorphosis effect_stat omits its +20/+40/+60/+80 bonus attack damage: \
-            at rank 4 live 80, Rust 0"]
 fn terrorblade_metamorphosis_stat_row_includes_its_bonus_damage() {
     // Live Dota 7029 Metamorphosis grants +20 / +40 / +60 / +80 bonus damage in addition to
     // +450 attack range.

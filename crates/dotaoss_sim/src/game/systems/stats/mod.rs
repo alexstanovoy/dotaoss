@@ -41,9 +41,7 @@ use dotaoss_core::heroes::pugna::data::PUGNA_OBLIVION_SAVANT_V;
 use dotaoss_core::heroes::rattletrap::data::{RATTLETRAP_JETPACK_V, RATTLETRAP_OVERCLOCKING_V};
 use dotaoss_core::heroes::shadow_fiend::stats::feasting;
 use dotaoss_core::heroes::techies::data::TECHIES_MUTUALLY_ASSURED_DESTRUCTION_V;
-use dotaoss_core::heroes::templar_assassin::data::{
-    TEMPLAR_ASSASSIN_PSI_BLADES_V, TEMPLAR_ASSASSIN_REFRACTION_V,
-};
+use dotaoss_core::heroes::templar_assassin::data::TEMPLAR_ASSASSIN_PSI_BLADES_V;
 use dotaoss_core::heroes::terrorblade::data::TERRORBLADE_METAMORPHOSIS_V;
 use dotaoss_core::heroes::tinker::data::{TINKER_LASER_V, TINKER_WARP_GRENADE_V};
 use dotaoss_core::heroes::tiny::data::{TINY_GROW_V, TINY_INSURMOUNTABLE_V, TINY_TREE_GRAB_V};
@@ -1727,10 +1725,11 @@ impl<'a, 'data> Derivation<'a, 'data> {
                     .trunc(),
             );
         }
+        let refraction = EffectId::REFRACTION_DAMAGE;
         if !wearer.illusion
             && self
                 .working
-                .effect(EffectId::REFRACTION_DAMAGE)
+                .effect(refraction)
                 .any(|h| matches!(h.kind, ModifierKind::Stacks { stacks, .. } if stacks > 0))
         {
             let idx = self.ranks.slot(AbilityId::REFRACTION).map_or(0, |s| {
@@ -1739,14 +1738,19 @@ impl<'a, 'data> Derivation<'a, 'data> {
                     .min(3)
             });
             let has_shard = self.seat_upgrades().shard;
-            self.now.damage += TEMPLAR_ASSASSIN_REFRACTION_V
-                .bonus_damage
-                .value
-                .talented(idx, |k| {
+            let book = self.book;
+            let values = |lv: &dotaoss_core::Lv, rank: usize| {
+                lv.value.talented(rank, |k| {
                     (k == "special_bonus_shard" && has_shard)
-                        || self.book.is_some_and(|b| b.has_talent_key(k))
+                        || book.is_some_and(|b| b.has_talent_key(k))
                 })
-                .int();
+            };
+            let laying = dotaoss_core::Laying::new(idx, &values);
+            self.now.damage += i32::from(
+                crate::game::World::effect_stat(refraction, &laying)
+                    .delta
+                    .damage,
+            );
         }
         if self.in_troll_melee
             && !wearer.broken
@@ -2808,7 +2812,6 @@ fn apply_attack_forms(
         if meta_bat_ms > 0 {
             bat.base = meta_bat_ms as u32;
         }
-        now.damage += meta_data.bonus_damage.at(meta_lvl).int();
     }
     crate::game::true_form_melee_stats(now, modifiers, table);
     super::undying::apply_bite_attack_form(now, modifiers);

@@ -3,7 +3,6 @@
 use dotaoss_core::heroes::alchemist::data::ALCHEMIST_GOBLINS_GREED_V;
 use dotaoss_core::heroes::bristleback::data::BRISTLEBACK_VISCOUS_NASAL_GOO_V;
 use dotaoss_core::heroes::snapfire::data::SNAPFIRE_LIL_SHREDDER_V;
-use dotaoss_core::heroes::storm_spirit::data::STORM_SPIRIT_OVERLOAD_V;
 use dotaoss_core::{
     AMPLIFY_DAMAGE_PCT, AMPLIFY_SPELL_AMP_BP, Buff, HASTE_RUNE_SPEED, INVISIBILITY_FADE_TICKS,
     ModifierKind, NeutralAbility, Odds, Stat, cut_rate, item_def, percent_to_bp, rules, spell_buff,
@@ -328,7 +327,7 @@ fn fold_modifier(
                     wearer,
                 );
             }
-            if effect == EffectId::OVERPOWER {
+            if effect == EffectId::OVERPOWER || (effect == EffectId::ELECTRIC_RAVE && stacks > 0) {
                 let stat = crate::game::World::effect_stat(
                     effect,
                     &dotaoss_core::Laying::unbonused(0).with_stacks(stacks),
@@ -337,13 +336,6 @@ fn fold_modifier(
                     Fixed::from_int(i32::from(stat.delta.attack_speed)) + stat.attack_speed;
             } else if super::super::marci::is_marci_unleash_flurry(effect) && stacks > 0 {
                 now.attack_speed += Fixed::from_int(modifiers.cached_radius(held).unwrap_or(0));
-            } else if effect == EffectId::ELECTRIC_RAVE && stacks > 0 {
-                let bonus_as = STORM_SPIRIT_OVERLOAD_V
-                    .shard_attack_speed_bonus
-                    .value
-                    .talented(0, |k| k == "special_bonus_shard")
-                    .int();
-                now.attack_speed += Fixed::from_int(bonus_as);
             }
         }
         ModifierKind::Haste { pct } => sums.pace.change(pct.max(0)),
@@ -883,6 +875,7 @@ fn fold_stat_mod(
     {
         now.turn_rate = now.turn_rate.max(rules::TOWER_TURN_RATE_BRADS);
     }
+    now.damage += super::super::terrorblade::take_metamorphosis_base_damage(effect, &mut delta);
     match effect {
         EffectId::PHANTASM_INVULN | EffectId::INFEST => {
             banish_out_of_world(now, true);

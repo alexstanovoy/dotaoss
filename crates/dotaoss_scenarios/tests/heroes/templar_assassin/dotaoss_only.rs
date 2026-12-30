@@ -30,7 +30,6 @@ fn psionic_trap_told_reach_grows_with_its_rank() {
 /// The numbers the stock tooltips of these effects print come from `effect_stat`: a client has no
 /// other place to read them from.
 #[test]
-#[ignore = "pv3 RED: effects whose tooltip prints a stat have no row that tells it (stock: 60; dotaoss: no row)"]
 fn refraction_damage_tells_its_number() {
     // Stock `AbilityValues` at the last rank:
     //   Refraction: bonus_damage 60

@@ -12,6 +12,18 @@ pub fn overload_debuff(laying: &Laying<'_>) -> EffectStat {
     })
 }
 
+/// The attack speed Electric Rave gives.
+pub fn electric_rave(_laying: &Laying<'_>) -> EffectStat {
+    EffectStat::of(StatDelta {
+        attack_speed: OVERLOAD
+            .shard_attack_speed_bonus
+            .value
+            .talented(0, |k| k == "special_bonus_shard")
+            .int() as i16,
+        ..StatDelta::ZERO
+    })
+}
+
 /// The mana regeneration Galvanized gives for the heroes it has taken from: the permanent
 /// kills and the temporary ones, which the effect keeps (in that order).
 pub fn galvanized(laying: &Laying<'_>) -> EffectStat {

@@ -15,10 +15,11 @@ effect_forms! {
     }
 }
 
-/// The attack range Metamorphosis gives.
+/// The attack range and base damage Metamorphosis gives.
 pub fn metamorphosis(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
         attack_range: laying.int(&METAMORPHOSIS.bonus_range) as i16,
+        damage: laying.int(&METAMORPHOSIS.bonus_damage) as i16,
         ..StatDelta::ZERO
     })
 }

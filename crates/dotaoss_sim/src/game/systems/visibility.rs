@@ -1737,9 +1737,9 @@ impl World {
     /// side that sees it, or what it is hidden inside, as it happens. Everyone when no unit dealt it,
     /// when a dead seated hero's lingering spell deals damage, or while Dawnbreaker is up in her
     /// Solar Guardian, whose light all see. For a hidden-body caster acting at a spot (Puck's
-    /// Phase Shift, Ember Spirit's Activate Fire Remnant dash, or Sleight of Fist), each side that
-    /// sees the spot may name it. For a despawned non-seat unit, only the sides that saw it when
-    /// it despawned may name it.
+    /// Phase Shift, Ember Spirit's Activate Fire Remnant dash, Sleight of Fist, or Storm Spirit's
+    /// Ball Lightning), each side that sees the spot may name it. For a despawned non-seat unit,
+    /// only the sides that saw it when it despawned may name it.
     pub fn who_may_name(&self, dealer: Option<Entity>) -> EventVisibility {
         let Some(dealer) = dealer else {
             return EventVisibility::Everyone;
@@ -1751,7 +1751,8 @@ impl World {
         }
         if (self.has_effect(dealer, dotaoss_proto::EffectId::PHASE_SHIFT)
             || self.has_effect(dealer, dotaoss_proto::EffectId::FIRE_REMNANT_DASH)
-            || self.has_effect(dealer, dotaoss_proto::EffectId::SLEIGHT_OF_FIST_CASTER))
+            || self.has_effect(dealer, dotaoss_proto::EffectId::SLEIGHT_OF_FIST_CASTER)
+            || self.has_effect(dealer, dotaoss_proto::EffectId::BALL_LIGHTNING))
             && let (Some(at), Some(&side)) = (self.pos(dealer), self.team.get(dealer))
         {
             return self.who_sees_spot(at, side);

@@ -235,9 +235,8 @@ fn ball_lightning_lands_at_aimed_point() {
 }
 
 /// Client projection contract: Ball Lightning hides Storm Spirit's hero model during zip
-/// (`StatusFlags::HIDDEN_BODY`), whereas `storm_spirit/definition.rs:60` only sets `INVULNERABLE`.
+/// (`StatusFlags::HIDDEN_BODY`) alongside `StatusFlags::INVULNERABLE`.
 #[test]
-#[ignore = "pv3 RED: R4-091 Storm Spirit Ball Lightning does not project StatusFlags::HIDDEN_BODY during zip (storm_spirit/definition.rs:60)"]
 fn ball_lightning_projects_hidden_body_during_zip() {
     use dotaoss_proto::StatusFlags;
 

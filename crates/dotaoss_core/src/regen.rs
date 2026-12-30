@@ -114,9 +114,9 @@ fn from_modifier(
             );
             (per_tick, per_tick)
         }
-        ModifierKind::StatMod { .. } | ModifierKind::Periodic { .. } => {
-            stat_regen(delta, max.hp, rate)
-        }
+        ModifierKind::Counter { .. }
+        | ModifierKind::StatMod { .. }
+        | ModifierKind::Periodic { .. } => stat_regen(delta, max.hp, rate),
         ModifierKind::Stacks { stacks, .. } => stat_regen(delta.scaled(stacks), max.hp, rate),
         _ => (Fixed::ZERO, Fixed::ZERO),
     };

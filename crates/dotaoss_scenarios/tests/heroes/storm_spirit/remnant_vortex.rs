@@ -398,7 +398,6 @@ fn electric_vortex_does_not_shove_storm_spirit() {
 }
 
 #[test]
-#[ignore = "pv3 RED: point-targeted Static Remnant waits out its 0.75 s arming delay before walking instead of walking immediately (live: 196 dmg by 1.15 s; dotaoss: 0)"]
 fn static_remnant_walks_immediately_while_arming() {
     // Live Dota 7029: a point-targeted Static Remnant starts walking immediately on cast rather
     // than waiting out its 0.75 s arming delay before moving: aimed at a foe 546 u away

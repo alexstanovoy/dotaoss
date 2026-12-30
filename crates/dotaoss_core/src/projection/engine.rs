@@ -317,6 +317,7 @@ pub(super) struct RawUnitMeta {
     pub(super) kind: UnitKind,
     pub(super) pos: Vec2,
     pub(super) is_illusion: bool,
+    pub(super) ball_lightning: bool,
 }
 
 /// Optional stateful memory carried across ticks by [`super::SideProjector`].
@@ -484,6 +485,7 @@ pub(super) fn unit_visibility(
                 kind: u.kind,
                 pos: u.pos,
                 is_illusion,
+                ball_lightning: u.effects.iter().any(|e| e.id == EffectId::BALL_LIGHTNING),
             },
         );
         let visible =
@@ -1483,6 +1485,12 @@ impl EventProjectionCtx<'_> {
             .is_some_and(|meta| self.sees_point(meta.pos))
     }
 
+    fn names_ball_lightning(&self, id: EntityId) -> bool {
+        self.raw_meta(id).is_some_and(|meta| {
+            meta.ball_lightning && (meta.team == self.team || self.sees_point(meta.pos))
+        })
+    }
+
     fn identifies(&self, id: EntityId) -> bool {
         self.visible_units.contains(&id) && !self.disguise_bodies.contains(&id)
     }
@@ -1630,7 +1638,11 @@ pub(super) fn project_events_inner(
                 if !ctx.knows_unit_event(*target) {
                     false
                 } else {
-                    if source.is_some_and(|s| !ctx.dead_seated_hero(s) && !ctx.was_visible(s)) {
+                    if source.is_some_and(|s| {
+                        !ctx.dead_seated_hero(s)
+                            && !ctx.was_visible(s)
+                            && !ctx.names_ball_lightning(s)
+                    }) {
                         *source = None;
                         *inflictor = None;
                     }
@@ -1641,7 +1653,11 @@ pub(super) fn project_events_inner(
                 if !ctx.knows_unit_event(*target) {
                     false
                 } else {
-                    if source.is_some_and(|s| !ctx.dead_seated_hero(s) && !ctx.was_visible(s)) {
+                    if source.is_some_and(|s| {
+                        !ctx.dead_seated_hero(s)
+                            && !ctx.was_visible(s)
+                            && !ctx.names_ball_lightning(s)
+                    }) {
                         *source = None;
                     }
                     true

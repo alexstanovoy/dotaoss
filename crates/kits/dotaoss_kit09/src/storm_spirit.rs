@@ -7,8 +7,8 @@ use dotaoss_core::heroes::storm_spirit::data::{
     STORM_SPIRIT_OVERLOAD_V, STORM_SPIRIT_STATIC_REMNANT_V,
 };
 use dotaoss_core::{
-    Dispel as CoreDispel, Laying, ModFlags, ModifierKind, StatDelta, clamp_to_map, facing_towards,
-    move_towards, per_tick, rules,
+    DeltaModifier, Dispel as CoreDispel, Laying, ModFlags, ModifierKind, StatDelta, clamp_to_map,
+    facing_towards, move_towards, per_tick, rules,
 };
 use dotaoss_proto::{
     AbilityId, DamageKind, EffectId, Fixed, FlightEnd, Inflictor, Target, UnitKind, Vec2,
@@ -655,7 +655,13 @@ impl World {
         };
 
         let mut m = Modifier::from_delta(
-            ModifierKind::stat_mod(EffectId::GALVANIZED, regen, ModFlags::NONE),
+            DeltaModifier {
+                kind: ModifierKind::Counter {
+                    effect: EffectId::GALVANIZED,
+                    count: u32::from(rec.temp),
+                },
+                delta: regen,
+            },
             Some(unit),
             Some(Inflictor::Ability(AbilityId::GALVANIZED)),
             None,
@@ -712,8 +718,8 @@ impl World {
                     r.arm_ticks_left -= 1;
                 }
                 r.ticks_left = r.ticks_left.saturating_sub(1);
+                r.pos = move_towards(r.pos, r.destination, r.speed_per_tick);
                 if r.arm_ticks_left == 0 {
-                    r.pos = move_towards(r.pos, r.destination, r.speed_per_tick);
                     let triggered = self
                         .enemy_area_targets(
                             r.owner,

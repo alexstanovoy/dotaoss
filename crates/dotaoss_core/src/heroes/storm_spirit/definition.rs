@@ -90,7 +90,7 @@ pub const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_stat(stats::electric_rave),
     buff(EffectId::BALL_LIGHTNING.0, "modifier_storm_spirit_ball_lightning", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
@@ -100,7 +100,7 @@ pub const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}).with_states(StateRow::always(State::INVULNERABLE)),
+}).with_states(StateRow::always(State::INVULNERABLE.union(State::HIDDEN_BODY))),
 ];
 pub const HERO_DEF: HeroDef = HeroDef {
     id: HeroId::STORM_SPIRIT,
