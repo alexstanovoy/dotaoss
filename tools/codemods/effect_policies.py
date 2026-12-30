@@ -192,6 +192,8 @@ STACKS_KEYS: frozenset[str] = frozenset(
         "modifier_necrolyte_reapers_scythe_kill_counter",
         "modifier_nevermore_necromastery",
         "modifier_nevermore_shadowraze_debuff",
+        "modifier_obsidian_destroyer_equilibrium_buff_counter",
+        "modifier_obsidian_destroyer_equilibrium_debuff_counter",
         "modifier_ogre_magi_smash_buff",
         "modifier_phoenix_fire_spirit_count",
         "modifier_primal_beast_colossal",

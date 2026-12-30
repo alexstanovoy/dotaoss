@@ -52,7 +52,7 @@ pub const EFFECTS: &[EffectDef] = &[
                 ),),
     debuff(EffectId::ASTRAL_MANA_STEAL_DEBUFF.0, "modifier_obsidian_destroyer_equilibrium_debuff_counter", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
-    count: crate::Count::None,
+    count: crate::Count::Stacks { most: u16::MAX },
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
@@ -62,7 +62,7 @@ pub const EFFECTS: &[EffectDef] = &[
 }),
     buff(EffectId::ASTRAL_MANA_STEAL_BUFF.0, "modifier_obsidian_destroyer_equilibrium_buff_counter", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
-    count: crate::Count::None,
+    count: crate::Count::Stacks { most: u16::MAX },
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,

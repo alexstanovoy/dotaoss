@@ -396,7 +396,6 @@ fn allied_damage_does_not_mute_blink_dagger() {
 /// Live Dota 7.42a (build 7029): killing an Aegis holder with Reaper's Scythe consumes Aegis
 /// (reincarnating the victim) and STILL grants Necrophos permanent Reaper's Scythe HP/mana regen.
 #[test]
-#[ignore = "pv3 RED: Reaper's Scythe grants no permanent regen stack when triggering Aegis; live 7029 act 28 HP/5s (+1 HP/s stack), dotaoss SOFT 23 (0 stacks)"]
 fn necrophos_reapers_scythe_grants_permanent_regen_stack_on_aegis_trigger() {
     let scythe = ab("necrolyte_reapers_scythe");
     let (mut s, [necro, sven, axe]) = TestServer::arena([

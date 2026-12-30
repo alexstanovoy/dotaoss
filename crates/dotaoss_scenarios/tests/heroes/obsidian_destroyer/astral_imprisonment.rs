@@ -361,7 +361,6 @@ fn od_astral_mana_steal_clears_on_death_and_respawn() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Astral Imprisonment fails to banish a Debuff-Immune (BKB) ally (live Dota 7029 act status.invulnerable=true, dotaoss SOFT false)"]
 fn od_astral_imprisonment_banishes_debuff_immune_ally() {
     let (mut s, [od, ally, foe]) = TestServer::arena([
         Seat::rad(HeroId::OBSIDIAN_DESTROYER)

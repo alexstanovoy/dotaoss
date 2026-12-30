@@ -7,9 +7,9 @@ use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, T
 use dotaoss_sim::game::systems::cadence::{beats, period_of};
 use dotaoss_sim::game::systems::oracle::{
     CARD_COUNT, CARD_DEATH, CARD_THE_FOOL, CARD_THE_LOVERS, CARD_THE_TOWER, CARD_THE_WORLD,
-    DivinersDeckState, FortunesEndChannel, MAX_CONSTANT_PURGE_TARGETS, MAX_DIVINERS_DECKS,
-    MAX_ORACLE_CHANNELS, PromiseSettlement, RainOfDestinyZone, is_diviners_deck_effect,
-    roll_next_tarot_card,
+    ConstantPurge, DivinersDeckState, FortunesEndChannel, MAX_CONSTANT_PURGE_TARGETS,
+    MAX_DIVINERS_DECKS, MAX_ORACLE_CHANNELS, PromiseSettlement, RainOfDestinyZone,
+    is_diviners_deck_effect, roll_next_tarot_card,
 };
 use dotaoss_sim::game::{
     CastCx, CastResult, Dispel, DispelPower, Entity, FortunesEndImpact, Hit, Landed, Modifier,
@@ -138,6 +138,9 @@ impl World {
         for target in targets {
             if self.team.get(target) == Some(&impact.source_team) {
                 self.dispel(target, Dispel::Debuffs, DispelPower::Basic);
+                if impact.purge_constantly && impact.root_ticks > 0 {
+                    self.record_constant_purge(target, true, impact.root_ticks);
+                }
             } else {
                 self.apply_fortunes_end_enemy(
                     Hit {
@@ -192,13 +195,30 @@ impl World {
                     ..Default::default()
                 }),
             );
-            if purge_constantly
-                && !self.oracle.constant_purge_targets.contains(&enemy)
-                && self.oracle.constant_purge_targets.len() < MAX_CONSTANT_PURGE_TARGETS
-            {
-                self.oracle.constant_purge_targets.push(enemy);
+            if purge_constantly {
+                self.record_constant_purge(enemy, false, root_ticks);
             }
             self.ensure_stats(enemy);
+        }
+    }
+
+    fn record_constant_purge(&mut self, target: Entity, ally: bool, ticks: u32) {
+        let until_tick = self.tick.saturating_add(ticks);
+        if let Some(entry) = self
+            .oracle
+            .constant_purge_targets
+            .iter_mut()
+            .find(|p| p.target == target && p.ally == ally)
+        {
+            entry.until_tick = entry.until_tick.max(until_tick);
+            return;
+        }
+        if self.oracle.constant_purge_targets.len() < MAX_CONSTANT_PURGE_TARGETS {
+            self.oracle.constant_purge_targets.push(ConstantPurge {
+                target,
+                ally,
+                until_tick,
+            });
         }
     }
 
@@ -415,7 +435,12 @@ impl World {
             if !self.alive(promise.target) {
                 return false;
             }
-            if self.is_out_of_world(promise.target) {
+            if self.is_out_of_world(promise.target)
+                || self
+                    .stats
+                    .get(promise.target)
+                    .is_some_and(|s| s.invulnerable)
+            {
                 if let Some(pool) = self.health.get_mut(promise.target) {
                     pool.hp = pool.hp.min(promise.health);
                 }
@@ -565,18 +590,27 @@ impl World {
             return;
         }
         let mut targets = std::mem::take(&mut self.oracle.constant_purge_targets);
-        targets.retain(|&e| {
-            self.alive(e)
-                && self.modifiers.get(e).is_some_and(|m| {
+        let now = self.tick;
+        targets.retain(|p| {
+            if !self.alive(p.target) {
+                return false;
+            }
+            if p.ally {
+                now < p.until_tick
+            } else {
+                self.modifiers.get(p.target).is_some_and(|m| {
                     m.active().any(|h| {
                         h.kind.effect_id() == EffectId::ORACLE_FORTUNES_END
                             && self.modifiers.runtime(h) == Some(ModifierRuntime::FortunesEndPurge)
                     })
                 })
+            }
         });
-        for &enemy in &targets {
-            if !self.blocks_instant_effect(enemy, false) {
-                self.dispel(enemy, Dispel::Buffs, DispelPower::Basic);
+        for &p in &targets {
+            if p.ally {
+                self.dispel(p.target, Dispel::Debuffs, DispelPower::Basic);
+            } else if !self.blocks_instant_effect(p.target, false) {
+                self.dispel(p.target, Dispel::Buffs, DispelPower::Basic);
             }
         }
         self.oracle.constant_purge_targets = targets;
@@ -736,7 +770,9 @@ impl World {
     pub fn teardown_oracle(&mut self, entity: Entity, full: bool) {
         self.oracle.channels.retain(|c| c.caster != entity);
         self.oracle.false_promises.retain(|fp| fp.target != entity);
-        self.oracle.constant_purge_targets.retain(|&e| e != entity);
+        self.oracle
+            .constant_purge_targets
+            .retain(|p| p.target != entity);
         if full {
             self.oracle.decks.retain(|d| d.unit != entity);
         }

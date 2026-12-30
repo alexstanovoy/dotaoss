@@ -65,7 +65,9 @@ const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }).with_stat(stats::hammer_of_purity_slow),
-    fleeting(EffectId::HAMMER_OF_PURITY_HEAL.0, "modifier_omniknight_hammer_of_purity_heal", crate::EffectPolicy {
+    EffectDef {
+    hidden: true,
+    ..fleeting(EffectId::HAMMER_OF_PURITY_HEAL.0, "modifier_omniknight_hammer_of_purity_heal", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
     clock: crate::Clock::Timed,
@@ -74,7 +76,8 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+})
+},
     debuff(EffectId::DEGEN_AURA_EFFECT.0, "modifier_omniknight_degen_aura_effect", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,

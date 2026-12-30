@@ -71,6 +71,14 @@ pub struct DivinersDeckState {
     pub tower_cd_ticks: u32,
 }
 
+/// Active L25R Fortune's End continuous purge target (ally or enemy).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct ConstantPurge {
+    pub target: Entity,
+    pub ally: bool,
+    pub until_tick: u32,
+}
+
 /// Match-scoped Oracle runtime state. Contributes zero bytes to `StateHash` when empty.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x7f)]
@@ -78,7 +86,7 @@ pub struct OracleState {
     pub channels: Vec<FortunesEndChannel>,
     pub false_promises: Vec<PromiseSettlement>,
     pub decks: Vec<DivinersDeckState>,
-    pub constant_purge_targets: Vec<Entity>,
+    pub constant_purge_targets: Vec<ConstantPurge>,
 }
 
 pub fn is_diviners_deck_effect(effect: EffectId) -> bool {

@@ -175,7 +175,6 @@ fn vendetta_shard_holds_550_ms_under_lion_hex() {
 /// Vendetta's Break debuff (`modifier_nyx_assassin_vendetta_break`) is removed by a Basic dispel
 /// (Lotus Orb). Control: without a dispel, the target stays broken for 4.0s.
 #[test]
-#[ignore = "pv3 RED: Vendetta Break debuff is marked undispellable instead of basic-dispellable (live 7029: Lotus Orb clears Break -> false; dotaoss: true)"]
 fn vendetta_break_is_removed_by_basic_dispel() {
     let (mut s, [nyx, wr]) = TestServer::arena([
         Seat::rad(HeroId::NYX_ASSASSIN)

@@ -409,7 +409,6 @@ fn diviners_deck_the_tower_reports_zero_stacks_and_exposes_next_card() {
 }
 
 #[test]
-#[ignore = "pv3 RED: modifier_oracle_diviners_deck_the_world has no effect_stat row for its stock +150% INT tooltip (dotaoss stat=None)"]
 fn diviners_deck_the_world_has_an_effect_stat_row_for_its_tooltip() {
     use dotaoss_core::{Laying, effect_stat};
     use dotaoss_proto::{Attribute, Attributes, Fixed};

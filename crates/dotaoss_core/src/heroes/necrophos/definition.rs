@@ -23,7 +23,7 @@ pub const HERO: HeroEntry = HeroEntry {
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 })
-},
+}.with_stat(stats::ghost_shroud),
         debuff(243, "modifier_necrolyte_ghost_shroud_aura_effect", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
@@ -43,7 +43,7 @@ pub const HERO: HeroEntry = HeroEntry {
     resist: crate::Resist::Fixed,
     immunity: crate::ImmunityPolicy::Pierces,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_stat(stats::heartstopper_aura),
         EffectDef {
     states: StateRow::always(State::STUNNED),
     ..debuff(245, "modifier_necrolyte_reapers_scythe", crate::EffectPolicy {
@@ -66,7 +66,7 @@ pub const HERO: HeroEntry = HeroEntry {
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_stat(stats::reapers_scythe_kill_counter),
         buff(247, "modifier_necrolyte_sadist_counter", crate::EffectPolicy {
     stack: crate::StackPolicy::Multiple,
     count: crate::Count::Rows,
@@ -76,7 +76,7 @@ pub const HERO: HeroEntry = HeroEntry {
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_stat(stats::sadist_counter),
         buff(248, "modifier_necrolyte_death_seeker", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,

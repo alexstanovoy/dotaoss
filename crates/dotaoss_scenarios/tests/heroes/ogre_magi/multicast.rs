@@ -413,7 +413,6 @@ fn multicast_item_secondary_target_does_not_reflect_off_lotus_orb() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Ogre Magi item Multicast search radius omits Aether Lens cast-range bonus (live 7029 hits e_far at 1350u for 292 Dagon dmg, dotaoss deals 0)"]
 fn multicast_item_search_radius_extends_with_aether_lens() {
     // Dagon 1 base cast range is 650; item Multicast searches within cast_range + 600 = 1250u.
     // On live Dota 7029, Aether Lens (+200 cast range) extends item Multicast search to 1450u so

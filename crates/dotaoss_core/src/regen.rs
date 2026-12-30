@@ -114,14 +114,6 @@ fn from_modifier(
             );
             (per_tick, per_tick)
         }
-        ModifierKind::Counter {
-            effect: dotaoss_proto::EffectId::NECROPHOS_REAPERS_SCYTHE_KILL_COUNTER,
-            count,
-        } => {
-            let per_tick =
-                hundredths_per_tick(rate, i32::try_from(count).unwrap_or(i32::MAX) * 100);
-            (per_tick, per_tick)
-        }
         ModifierKind::StatMod { .. } | ModifierKind::Periodic { .. } => {
             stat_regen(delta, max.hp, rate)
         }

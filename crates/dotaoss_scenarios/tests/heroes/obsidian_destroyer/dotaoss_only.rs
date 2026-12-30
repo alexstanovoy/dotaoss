@@ -6,7 +6,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]
-#[ignore = "pv3 RED: the icons of the mana Astral Imprisonment moved do not say how much: live Dota 7029 counts 211 on both heroes, dotaoss nothing"]
 fn astral_imprisonment_counts_the_mana_it_moved() {
     let (mut s, [od, lina]) = TestServer::arena([
         Seat::rad(HeroId::OBSIDIAN_DESTROYER)

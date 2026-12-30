@@ -156,7 +156,6 @@ fn rain_of_destiny_bkb_ally_receives_aura_and_heal() {
 /// A friendly aura works through the ally's own Black King Bar: live 7029 keeps the 15% healing
 /// bonus and each beat brings 34.5.
 #[test]
-#[ignore = "pv3 RED: Rain of Destiny's healing bonus is lost on an ally under Black King Bar: a beat and a second of regen bring 39 live, 34 in dotaoss"]
 fn rain_of_destiny_raises_the_healing_of_a_debuff_immune_ally() {
     let (mut s, [oracle, ally, _]) = trio(
         oracle_base(10).shard(),

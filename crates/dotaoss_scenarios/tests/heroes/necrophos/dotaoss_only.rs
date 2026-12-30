@@ -7,7 +7,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, effect};
 
 #[test]
-#[ignore = "pv3 RED: Necrophos modifiers whose tooltips print stats have no effect_stat row (stock: Ghost Shroud -20% MR/+75% heal amp, Aura -25% MS, Heartstopper non-zero, Sadist regen > 0, Scythe +3 HP/MP regen per stack; dotaoss: None)"]
 fn necrophos_effects_have_the_numbers_their_tooltips_print() {
     use dotaoss_core::{EffectStat, Laying, effect_stat};
 
@@ -151,7 +150,6 @@ fn reapers_scythe_kill_counter_has_the_name_of_dota() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Reaper's Scythe kill counter reports accumulated regen points as stacks instead of kill count (live: 1 after one R3 kill; dotaoss: 3)"]
 fn reapers_scythe_kill_counter_counts_kills_not_regen_points() {
     // Live Dota 7029: after 1 R3 Reaper's Scythe kill (+3 permanent HP/MP regen),
     // `modifier_necrolyte_reapers_scythe_respawn_time` reports `GetStackCount() == 1` (kills),
@@ -199,5 +197,69 @@ fn death_seeker_hide_has_the_name_of_dota() {
     assert_eq!(
         effect_def(Ef::NECROPHOS_DEATH_SEEKER_HIDE).map(|d| d.key),
         Some("modifier_death_seeker_out_of_world")
+    );
+}
+
+#[test]
+fn reapers_scythe_mixed_rank_kills_report_exact_accumulated_regen() {
+    use dotaoss_core::{Laying, effect_stat};
+
+    // Regression (`R3-490` / P2-4): 1 kill at Rank 1 (+1 regen) + 1 kill at Rank 3 (+3 regen)
+    // yields +4/s permanent HP & mana regen (not 2 * 3 = 6/s). Passing accumulated regen via
+    // `Laying::with_kept` reports exact 4.0/s in `effect_stat` and matches live world regen.
+    let kept = [4];
+    let mixed = effect_stat(
+        Ef::NECROPHOS_REAPERS_SCYTHE_KILL_COUNTER,
+        &Laying::unbonused(2).with_stacks(2).with_kept(&kept),
+    );
+    assert_eq!(
+        mixed.map(|s| (s.delta.hp_regen_hundredths, s.delta.mana_regen_hundredths)),
+        Some((400, 400))
+    );
+
+    let (mut s, [necro, foe1, foe2]) = TestServer::arena([
+        Seat::rad(HeroId::NECROPHOS)
+            .level(18)
+            .learn(Ab::REAPERS_SCYTHE, 1),
+        Seat::dire(HeroId::LION).east(300),
+        Seat::dire(HeroId::SVEN).east(420),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    let base_hp_regen = s.view(necro).hp_regen;
+    let base_mp_regen = s.view(necro).mana_regen;
+
+    // Kill 1 at Rank 1 (+1 HP/MP regen).
+    s.set_hp(foe1, 10);
+    s.hero(necro).cast_on(Ab::REAPERS_SCYTHE, foe1).until_cast();
+    s.wait_death(foe1);
+    // Let Sadist expire (8s) so only permanent Scythe regen remains, and level Scythe to Rank 3.
+    s.advance(9.s());
+    s.hero(necro)
+        .learn(Ab::REAPERS_SCYTHE, 2)
+        .refresh_hero(true, true);
+    // Kill 2 at Rank 3 (+3 HP/MP regen -> total +4, not 2 * 3 = +6).
+    s.set_hp(foe2, 10);
+    s.hero(necro).cast_on(Ab::REAPERS_SCYTHE, foe2).until_cast();
+    s.wait_death(foe2);
+    s.advance(9.s());
+
+    assert_eq!(
+        s.view(necro)
+            .effect_stacks(Ef::NECROPHOS_REAPERS_SCYTHE_KILL_COUNTER),
+        Some(2)
+    );
+    let hp_gain = s.view(necro).hp_regen - base_hp_regen;
+    let mp_gain = s.view(necro).mana_regen - base_mp_regen;
+    let lo = dotaoss_proto::Fixed::from_ratio(395, 100);
+    let hi = dotaoss_proto::Fixed::from_ratio(405, 100);
+    assert!(
+        (lo..=hi).contains(&hp_gain),
+        "expected +4.0 HP/s from 1 R1 + 1 R3 Scythe kill (not +6.0), got {hp_gain}"
+    );
+    assert!(
+        (lo..=hi).contains(&mp_gain),
+        "expected +4.0 MP/s from 1 R1 + 1 R3 Scythe kill (not +6.0), got {mp_gain}"
     );
 }

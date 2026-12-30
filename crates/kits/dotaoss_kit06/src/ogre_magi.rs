@@ -566,15 +566,18 @@ impl World {
                 next_pending.push(mc);
                 continue;
             }
+            let mut keep_going = true;
             if let Some(origin) = self.pos(mc.caster) {
                 match mc.kind {
                     MulticastKind::Ability { id, level } => {
                         self.repeat_multicast_ability(mc.caster, origin, mc.target, id, level);
                     }
-                    MulticastKind::Item { id } => self.repeat_multicast_item(&mut mc, origin, id),
+                    MulticastKind::Item { id } => {
+                        keep_going = self.repeat_multicast_item(&mut mc, origin, id);
+                    }
                 }
             }
-            if mc.waves_left > 1 {
+            if keep_going && mc.waves_left > 1 {
                 mc.waves_left -= 1;
                 mc.ticks_left = mc.delay_ticks;
                 next_pending.push(mc);
@@ -635,39 +638,51 @@ impl World {
         }
     }
 
-    fn repeat_multicast_item(&mut self, mc: &mut PendingMulticast, origin: Vec2, id: ItemId) {
+    fn repeat_multicast_item(
+        &mut self,
+        mc: &mut PendingMulticast,
+        origin: Vec2,
+        id: ItemId,
+    ) -> bool {
         let caster = mc.caster;
-        if let Some(def) = item_def(id) {
-            let search_r = (def.cast_range + 600).max(600);
-            // Dota 7.42: item Multicast only targets distinct other valid enemies;
-            // never falls back to hitting the same target multiple times.
-            let next_target = self
-                .enemy_area_targets(
-                    caster,
-                    origin,
-                    dotaoss_sim::game::Radius::aoe(search_r),
-                    false,
-                )
-                .into_iter()
-                .find(|&e| {
-                    !mc.used_targets.contains(&e)
-                        && self.valid_multicast_item_target(caster, def, e)
-                });
-            if let Some(t) = next_target {
-                mc.used_targets.push(t);
-                let slot = self
-                    .inventory
-                    .get(caster)
-                    .and_then(|bag| {
-                        bag.slots
-                            .iter()
-                            .position(|s| s.as_ref().is_some_and(|st| st.id == id))
-                    })
-                    .unwrap_or(0);
-                let _ = self.with_reflected_cast(|world| {
-                    world.use_effect(caster, slot, (id, def), Target::Unit(wire_id(t)))
-                });
-            }
-        }
+        let Some(def) = item_def(id) else {
+            return false;
+        };
+        let cast_r = if def.effect.ignores_cast_range_bonus() {
+            def.cast_range
+        } else {
+            self.reach_of(caster, def.cast_range)
+        };
+        let search_r = (cast_r + 600).max(600);
+        // Dota 7.42: item Multicast only targets distinct other valid enemies;
+        // never falls back to hitting the same target multiple times and ends once none remain.
+        let next_target = self
+            .enemy_area_targets(
+                caster,
+                origin,
+                dotaoss_sim::game::Radius::aoe(search_r),
+                false,
+            )
+            .into_iter()
+            .find(|&e| {
+                !mc.used_targets.contains(&e) && self.valid_multicast_item_target(caster, def, e)
+            });
+        let Some(t) = next_target else {
+            return false;
+        };
+        mc.used_targets.push(t);
+        let slot = self
+            .inventory
+            .get(caster)
+            .and_then(|bag| {
+                bag.slots
+                    .iter()
+                    .position(|s| s.as_ref().is_some_and(|st| st.id == id))
+            })
+            .unwrap_or(0);
+        let _ = self.with_reflected_cast(|world| {
+            world.use_effect(caster, slot, (id, def), Target::Unit(wire_id(t)))
+        });
+        true
     }
 }

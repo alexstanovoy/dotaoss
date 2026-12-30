@@ -52,6 +52,19 @@ pub fn deck_death(laying: &Laying<'_>) -> EffectStat {
     })
 }
 
+/// The bonus intelligence the World card gives as a percentage of the wearer's intelligence.
+pub fn deck_the_world(laying: &Laying<'_>) -> EffectStat {
+    let pct = i64::from(laying.int(&DIVINERS_DECK.int_bonus_pct));
+    let int_raw = i64::from(laying.wearer_attributes.0.intelligence.raw);
+    let bonus_tenths = (int_raw * pct * 10) / (100 * (1i64 << dotaoss_proto::Fixed::FRAC_BITS));
+    EffectStat::of(StatDelta {
+        int_tenths: crate::stat_points(
+            bonus_tenths.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32,
+        ),
+        ..StatDelta::ZERO
+    })
+}
+
 /// The healing the Lovers card amplifies.
 pub fn deck_the_lovers(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {

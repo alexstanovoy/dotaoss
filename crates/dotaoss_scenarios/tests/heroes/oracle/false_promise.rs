@@ -569,7 +569,6 @@ fn skills_false_promise_defers_lethal_damage_until_expiration() {
 }
 
 #[test]
-#[ignore = "pv3 RED: False Promise settles during Eul's Scepter Cyclone instead of deferring while invulnerable (live act alive=true, invulnerable=true at 7.4s then dies on landing; dotaoss alive=false at 7.4s)"]
 fn false_promise_euls_cyclone_defers_settlement_until_landing() {
     // Live Dota 7029: False Promise defers settlement while the target is invulnerable in Eul's
     // Scepter Cyclone, settling and killing the target as soon as Cyclone lands.

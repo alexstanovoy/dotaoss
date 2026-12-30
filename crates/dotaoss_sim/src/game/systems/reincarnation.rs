@@ -74,17 +74,24 @@ impl World {
         let Some(rebirth) = self.rebirth_of(unit) else {
             return false;
         };
+        let scythe = self.reapers_scythe_override(fallen);
         self.unit_died(UnitDied {
             victim: fallen,
             killer,
             fall: Fall::Reincarnating(rebirth),
         });
         if self.try_wk_reincarnation(unit) {
+            if let Some((necro, level)) = scythe {
+                self.grant_reapers_scythe_stack(necro, level);
+            }
             return true;
         }
         let Some((seat, at, slot, delay)) = self.reincarnation_item(unit) else {
             return false;
         };
+        if let Some((necro, level)) = scythe {
+            self.grant_reapers_scythe_stack(necro, level);
+        }
         let item = self.inventory.get_mut(unit).expect("bag").slots[slot]
             .take()
             .expect("reincarnation item")

@@ -157,14 +157,7 @@ impl World {
         scythe: Option<(Entity, u8)>,
     ) {
         if let Some((necro, level)) = scythe {
-            let add = r::REAPERS_SCYTHE_HP_PER_KILL[usize::from(level).min(2)];
-            let had = self
-                .modifiers
-                .get(necro)
-                .map_or(0, |m| m.count_of(Mk::reapers_scythe_kills));
-            let kind = Mk::reapers_scythe_kills(had.saturating_add(add));
-            let inf = Some(Inflictor::Ability(Ab::REAPERS_SCYTHE));
-            self.put_modifier(necro, Modifier::new(kind, Some(necro), inf, None));
+            self.grant_reapers_scythe_stack(necro, level);
         }
         let Some(necro) = scythe.map(|(n, _)| n).or(killer) else {
             return;
@@ -335,7 +328,8 @@ impl World {
             };
             self.put_modifier(
                 foe,
-                Modifier::new(kind, Some(unit), inf, Some(2)).with_breakable(true),
+                Modifier::new(kind, Some(unit), inf, Some(r::AURA_LINGER_TICKS))
+                    .with_breakable(true),
             );
         }
     }

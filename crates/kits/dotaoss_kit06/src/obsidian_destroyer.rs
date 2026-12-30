@@ -147,8 +147,9 @@ impl World {
         {
             return WENT_OFF;
         }
-        // Cast on a debuff-immune unit it is spent, and imprisons nobody.
-        if self.blocks_instant_effect(on, false) {
+        // Cast on a debuff-immune enemy it is spent, and imprisons nobody;
+        // debuff-immune allies ARE still banished.
+        if !same_team && self.blocks_instant_effect(on, false) {
             return WENT_OFF;
         }
 
@@ -472,17 +473,27 @@ impl World {
         } else {
             EffectId::ASTRAL_MANA_STEAL_DEBUFF
         };
-        let latest = self
+        let mut total_moved: u32 = 0;
+        let mut latest: Option<&AstralManaSteal> = None;
+        for steal in self
             .obsidian_destroyer
             .mana_steals
             .iter()
             .filter(|steal| steal.wearer == unit && (steal.amount > 0) == gained)
-            .max_by_key(|steal| steal.expires_tick);
+        {
+            total_moved = total_moved.saturating_add(steal.amount.unsigned_abs());
+            if latest.is_none_or(|cur| steal.expires_tick >= cur.expires_tick) {
+                latest = Some(steal);
+            }
+        }
         if let Some(steal) = latest {
             self.apply_modifier(
                 dotaoss_sim::game::systems::modifiers::ApplyCtx::fixed(unit),
                 Modifier::new(
-                    ModifierKind::Marker { effect },
+                    ModifierKind::Counter {
+                        effect,
+                        count: total_moved,
+                    },
                     Some(steal.caster),
                     Some(Inflictor::Ability(AbilityId::ASTRAL_IMPRISONMENT)),
                     Some(steal.expires_tick.saturating_sub(self.tick)),

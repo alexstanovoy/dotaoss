@@ -5,7 +5,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]
-#[ignore = "pv3 RED: Hammer of Purity's healing puts an icon on Omniknight, where Dota shows none (live act no modifier; dotaoss 1 effect)"]
 fn hammer_of_purity_heals_without_an_icon() {
     // Dota 7029: Omniknight gains 31 health a second for 4 s, and `FindAllModifiers` lists
     // nothing on him but the passive's own `modifier_omniknight_hammer_of_purity`. No tooltip

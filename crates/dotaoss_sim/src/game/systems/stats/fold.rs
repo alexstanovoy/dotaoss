@@ -102,6 +102,12 @@ pub fn add_modifiers<'a>(
             }
             _ => {}
         }
+        if let Some((hp, mana)) =
+            super::super::necrophos::reapers_scythe_bonus_regen(held, modifiers)
+        {
+            sums.extra_regen.hp += hp;
+            sums.extra_regen.mana += mana;
+        }
         apply_states(now, sums, held.kind.held_states());
         fold_modifier(now, bat, sums, held, wearer, modifiers);
         if held.is_hostile() && now.attack_speed < as_before {

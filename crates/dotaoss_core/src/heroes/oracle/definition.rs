@@ -108,7 +108,9 @@ const EFFECTS: &[EffectDef] = &[
     beat: crate::TickSchedule::AfterInterval,
 })
 },
-    debuff(EffectId::ORACLE_RAIN_OF_DESTINY.0, "modifier_oracle_rain_of_destiny", crate::EffectPolicy {
+    EffectDef {
+    dynamic_allegiance: true,
+    ..debuff(EffectId::ORACLE_RAIN_OF_DESTINY.0, "modifier_oracle_rain_of_destiny", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
     clock: crate::Clock::Timed,
@@ -117,7 +119,8 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}).with_stat(stats::rain_of_destiny),
+})
+}.with_stat(stats::rain_of_destiny),
     buff(EffectId::ORACLE_FALSE_PROMISE.0, "modifier_oracle_false_promise_timer", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
@@ -167,7 +170,7 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_stat(stats::deck_the_world),
     buff(EffectId::ORACLE_DECK_THE_LOVERS.0, "modifier_oracle_diviners_deck_the_lovers", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,

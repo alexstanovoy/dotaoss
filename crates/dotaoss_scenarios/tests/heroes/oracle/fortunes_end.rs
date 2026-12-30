@@ -607,7 +607,6 @@ fn fortunes_end_target_death_mid_channel_aborts_without_bolt() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Fortune's End L25R continuous purge dispels allies only once on impact instead of stripping newly applied debuffs (live act silenced=false after Orchid; dotaoss silenced=true)"]
 fn fortunes_end_l25r_constant_purge_dispels_reapplied_debuffs_on_ally() {
     // Live Dota 7029: with L25R (`purge_constantly`), Fortune's End cast on an ally continuously
     // dispels newly applied debuffs (like Orchid Malevolence silence) for its duration.
@@ -639,4 +638,39 @@ fn fortunes_end_l25r_constant_purge_dispels_reapplied_debuffs_on_ally() {
     s.advance(400.ms());
     // Continuous purge immediately strips the newly applied Orchid silence.
     s.observe(ally).silenced.assert_false();
+}
+
+#[test]
+fn fortunes_end_l25r_constant_purge_stops_on_ally_after_duration() {
+    // Regression (`R3-514` / P2-8): L25R Constant Purge on an ally must only purge during the
+    // root duration (~3.0s for a full 2.5s channel) and stop purging once that window expires.
+    let (mut s, [oracle, ally, foe]) = TestServer::arena([
+        Seat::rad(HeroId::ORACLE)
+            .level(25)
+            .learn(Ab::FORTUNES_END, 4)
+            .no_auto_attack(),
+        Seat::rad(HeroId::SVEN).east(250).held().no_auto_attack(),
+        Seat::dire(HeroId::LINA)
+            .east(450)
+            .item("item_orchid")
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    s.hero(oracle).talent("special_bonus_unique_oracle_7");
+    s.hero(oracle).cast_on(Ab::FORTUNES_END, ally);
+    // Wait for full 2.5s channel + impact (~2.9s), then verify active purge works mid-window.
+    s.advance(2.9.s());
+    s.hero(foe).use_item_on("item_orchid", ally).until_cast();
+    s.advance(400.ms());
+    s.observe(ally).silenced.assert_false();
+
+    // Advance well past the 3.0s constant-purge window, refresh Orchid, and re-apply it.
+    s.advance(3.5.s());
+    s.hero(foe).refresh_hero(true, true);
+    s.hero(foe).use_item_on("item_orchid", ally).until_cast();
+    s.advance(400.ms());
+    // Constant Purge has expired, so the newly applied Orchid silence must persist.
+    s.observe(ally).silenced.assert_true();
 }

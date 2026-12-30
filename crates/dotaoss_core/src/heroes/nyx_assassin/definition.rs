@@ -101,7 +101,7 @@ pub const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }).with_stat(stats::vendetta_fast),
-    debuff(EffectId::NYX_VENDETTA_BREAK.0, "modifier_nyx_assassin_vendetta_break", crate::EffectPolicy {
+    dispellable_debuff(EffectId::NYX_VENDETTA_BREAK.0, "modifier_nyx_assassin_vendetta_break", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
     clock: crate::Clock::Timed,

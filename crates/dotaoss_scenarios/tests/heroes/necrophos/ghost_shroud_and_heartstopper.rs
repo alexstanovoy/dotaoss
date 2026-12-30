@@ -385,7 +385,6 @@ fn necrophos_heartstopper_l20l_does_not_reduce_burst_healing() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Heartstopper Aura expires after 2 ticks (67 ms) instead of 0.5 s aura linger (live: true at +200 ms; dotaoss: false)"]
 fn heartstopper_aura_lingers_half_second_after_leaving_range() {
     // Live Dota 7029: `modifier_necrolyte_heartstopper_aura_effect` has 0.50 s aura linger
     // (still present at +200 ms after leaving 700 u, gone by +700 ms).
