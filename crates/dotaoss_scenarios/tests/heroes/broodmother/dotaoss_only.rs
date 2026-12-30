@@ -28,7 +28,6 @@ fn spiderling_shows_its_two_passives() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a second Spawn Spiderlings renews the first mark: live two marks side by side, dotaoss one"]
 fn each_spawn_spiderlings_cast_lays_its_own_mark() {
     let (mut s, [brood, foe]) = TestServer::arena([
         Seat::rad(HeroId::BROODMOTHER)
@@ -68,7 +67,6 @@ fn spawn_spiderlings_reach_includes_an_aether_lens() {
 
 /// Two casts on one foe lay two marks, and both hatch when it dies.
 #[test]
-#[ignore = "pv3 RED: only one of two Spawn Spiderlings marks hatches: a foe killed under both leaves 8 Spiderlings live, 4 in dotaoss"]
 fn a_foe_under_two_spawn_spiderlings_marks_hatches_both_broods() {
     let (mut s, [brood, once, twice]) = TestServer::arena([
         Seat::rad(HeroId::BROODMOTHER)

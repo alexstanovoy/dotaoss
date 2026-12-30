@@ -248,6 +248,8 @@ pub struct StatsCx<'a> {
     pub natural_day_share: Option<(u32, u32)>,
     /// Active Dawnbreaker forced solar days (keep Break of Dawn bonus at 100%).
     pub solar_days: &'a [crate::game::SolarDay],
+    /// Brewmaster Primal Split delays (invulnerable and out-of-game during split delay).
+    pub pending_splits: &'a [crate::game::PendingSplit],
     /// Heroes whose Divine Regalia broke on death (M4).
     pub neutral_items: &'a crate::game::NeutralItemsState,
     /// Lane creep march state, including `off_lane_ticks` for `modifier_Creep_Slow`.
@@ -2601,6 +2603,15 @@ impl<'a, 'data> Derivation<'a, 'data> {
         self.now.disrupted &= !self.now.invulnerable && !self.now.out_of_world;
         if self.now.disrupted {
             banish_out_of_world(&mut self.now, false);
+        }
+        if self
+            .cx
+            .pending_splits
+            .iter()
+            .any(|split| split.hero == self.entity)
+        {
+            self.now.invulnerable = true;
+            self.now.out_of_world = true;
         }
     }
 }

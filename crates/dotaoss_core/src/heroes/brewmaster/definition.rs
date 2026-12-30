@@ -138,7 +138,7 @@ const EFFECTS: &[EffectDef] = &[
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
-    beat: crate::TickSchedule::AfterInterval,
+    beat: crate::TickSchedule::OverPulses,
 }).with_stat(stats::cinder_brew),
     dispellable_debuff(EffectId::CINDER_BREW_IGNITE.0, "modifier_brewmaster_cinder_brew_ignite", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
@@ -163,7 +163,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::BREWED_UP.0, "modifier_brewmaster_drunken_brawler_brewed_up", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Unverified,
+    clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -209,7 +209,7 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_stat(stats::wind_walk),
     buff(EffectId::PERMANENT_PHASE.0, "modifier_brewmaster_fire_phase", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,

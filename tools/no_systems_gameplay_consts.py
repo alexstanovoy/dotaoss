@@ -121,6 +121,7 @@ VERIFIED_MATH_OR_INTERNAL_CONSTS: dict[tuple[str, str], str] = {
     ("crates/dotaoss_sim/src/game/systems/batrider.rs", "MAX_FIREFLY_PATH"): "ring-buffer capacity (15s * 30Hz + 1)",
     ("crates/dotaoss_sim/src/game/systems/beastmaster.rs", "SIN16"): "16-point unit-circle sine table * 1000",
     ("crates/dotaoss_sim/src/game/systems/brewmaster.rs", "FIRE_STANCE"): "Drunken Brawler Fire stance discriminant (2)",
+    ("crates/dotaoss_sim/src/game/systems/broodmother.rs", "MAX_SPIDERLING_MARKS_PER_VICTIM"): "bounded per-victim cap on independent Spawn Spiderlings marks (16)",
     ("crates/dotaoss_sim/src/game/systems/disruptor.rs", "GLIMPSE_HISTORY_LEN"): "ring-buffer capacity derived from DISRUPTOR_GLIMPSE_V.backtrack_time",
     ("crates/dotaoss_sim/src/game/systems/faceless_void.rs", "TIME_LOCK_PRD_PLACE"): "internal PRD stream slot index",
     ("crates/dotaoss_sim/src/game/systems/gear.rs", "INCOMING_SLOT"): "internal inventory buffer slot offset",

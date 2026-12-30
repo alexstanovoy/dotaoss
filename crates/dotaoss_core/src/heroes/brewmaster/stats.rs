@@ -5,7 +5,8 @@ use super::data::{
     BREWMASTER_EARTH_SPELL_IMMUNITY as EARTH_ELEMENT_SCRIPT,
     BREWMASTER_EARTH_SPELL_IMMUNITY_V as EARTH_ELEMENT, BREWMASTER_FIRE_PHASE_V as FIRE_PHASE,
     BREWMASTER_LIQUID_COURAGE as LIQUID_COURAGE_SCRIPT,
-    BREWMASTER_LIQUID_COURAGE_V as LIQUID_COURAGE, BREWMASTER_THUNDER_CLAP_V as THUNDER_CLAP,
+    BREWMASTER_LIQUID_COURAGE_V as LIQUID_COURAGE, BREWMASTER_STORM_WIND_WALK_V as WIND_WALK,
+    BREWMASTER_THUNDER_CLAP_V as THUNDER_CLAP,
 };
 use crate::effect_stat::effect_forms;
 use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
@@ -149,6 +150,14 @@ pub fn earth_element(laying: &Laying<'_>) -> EffectStat {
 pub fn permanent_phase(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
         status_resist_pct: laying.int(&FIRE_PHASE.status_resistance) as i16,
+        ..StatDelta::ZERO
+    })
+}
+
+/// The Storm Brewling's Wind Walk: bonus movement speed.
+pub fn wind_walk(laying: &Laying<'_>) -> EffectStat {
+    EffectStat::of(StatDelta {
+        move_speed_bp: percent_to_bp(laying.int(&WIND_WALK.bonus_movement_speeed) as i16),
         ..StatDelta::ZERO
     })
 }

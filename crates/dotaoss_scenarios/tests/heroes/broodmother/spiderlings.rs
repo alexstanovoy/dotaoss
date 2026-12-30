@@ -240,7 +240,6 @@ fn broodmother_spawn_spiderlings_no_18_spider_cap_probe() {
 /// The brood flies at 1200 units a second and Linken's Sphere meets it as it lands, half a second
 /// after the cast from 600 units.
 #[test]
-#[ignore = "pv3 RED: Linken's Sphere blocks Spawn Spiderlings at the cast, not as it lands: 0.3 s after a cast from 600 units live has it still ready, dotaoss 13.7 s from it"]
 fn linkens_sphere_blocks_spawn_spiderlings_as_they_land() {
     let (mut s, [b, foe]) = brood_passive_vs(HeroId::SVEN, 600, 18, &[(Ab::SPAWN_SPIDERLINGS, 3)]);
     s.hero(foe).item(ItemId::HEART);

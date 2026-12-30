@@ -634,7 +634,7 @@ impl World {
                 self.splinter_blast_primary_impact(missile, proj)
             }
             TrackingPayload::Spiderlings(payload) => {
-                self.on_spawn_spiderlings_impact(proj.owner, proj.target, payload);
+                self.on_spawn_spiderlings_impact(missile, proj, payload);
             }
             TrackingPayload::WarpFlare(warp) => self.warp_flare_impact(missile, proj, warp),
             TrackingPayload::FortunesEnd(impact) => {

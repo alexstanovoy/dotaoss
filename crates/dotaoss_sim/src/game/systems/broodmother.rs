@@ -16,6 +16,9 @@ pub const MAX_WEBS_PER_OWNER: usize = 9;
 /// Hard per-owner cap on Spinner's Snare tripwires.
 pub const MAX_SNARES_PER_OWNER: usize = 5;
 
+/// Hard per-victim cap on independent Spawn Spiderlings mark rows.
+pub const MAX_SPIDERLING_MARKS_PER_VICTIM: usize = 16;
+
 /// Proximity threshold (world units) for an enemy hero triggering a Spinner's Snare tripwire.
 pub const SNARE_TRIGGER_RADIUS: i32 = 80;
 
@@ -62,6 +65,7 @@ pub struct SpiderlingMark {
     pub victim: Entity,
     pub owner: Entity,
     pub payload: SpiderlingPayload,
+    pub expires_at: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]

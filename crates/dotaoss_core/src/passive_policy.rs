@@ -110,6 +110,10 @@ pub const PASSIVE_OVERRIDES: &[PassiveOverride] = &[
         AbilityId::COUNTERSPELL,
         "counterspell_passive_magic_resistance_is_not_inherited_by_manta_illusion",
     ),
+    off_illusions(
+        AbilityId::LIQUID_COURAGE,
+        "brewmaster_liquid_courage_does_not_trigger_on_manta_illusion",
+    ),
 ];
 
 /// Attack abilities whose autocast (a toggle, for Gunslinger) goes on as they are learned. Every

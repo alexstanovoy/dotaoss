@@ -349,7 +349,7 @@ impl World {
         let tick = self.tick;
         self.brewmaster
             .courage
-            .retain(|window| tick <= window.window_until || tick < window.ready_at);
+            .retain(|window| tick <= window.window_until);
     }
 
     /// Drops what Brewmaster's state holds for a unit leaving the world.
@@ -358,6 +358,10 @@ impl World {
         state.stances.retain(|entry| entry.hero != entity);
         state.courage.retain(|window| window.hero != entity);
         state.barrels.retain(|barrel| barrel.caster != entity);
+        let had_split = state.splits.iter().any(|split| split.hero == entity);
         state.splits.retain(|split| split.hero != entity);
+        if had_split && self.entities.contains(entity) {
+            self.ensure_stats(entity);
+        }
     }
 }

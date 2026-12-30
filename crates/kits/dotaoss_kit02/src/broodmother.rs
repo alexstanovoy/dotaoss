@@ -12,9 +12,9 @@ use dotaoss_proto::{
     AbilityId, DamageKind, EffectId, Inflictor, Period, Target, Team, UnitKind, Vec2,
 };
 use dotaoss_sim::game::systems::broodmother::{
-    HungerClock, MAX_SNARES_PER_OWNER, MAX_WEBS_PER_OWNER, SNARE_TRIGGER_RADIUS, Spiderling,
-    SpiderlingMark, SpiderlingPayload, SpinWebZone, StickySnareWire, brood_debuff, hunger_kind,
-    hunger_modifier,
+    HungerClock, MAX_SNARES_PER_OWNER, MAX_SPIDERLING_MARKS_PER_VICTIM, MAX_WEBS_PER_OWNER,
+    SNARE_TRIGGER_RADIUS, Spiderling, SpiderlingMark, SpiderlingPayload, SpinWebZone,
+    StickySnareWire, brood_debuff, hunger_kind, hunger_modifier,
 };
 use dotaoss_sim::game::systems::cadence::{beats, period_of};
 use dotaoss_sim::game::{
@@ -205,29 +205,33 @@ impl World {
 
     pub fn on_spawn_spiderlings_impact(
         &mut self,
-        owner: Entity,
-        victim: Entity,
+        missile: Entity,
+        proj: TrackingProjectile,
         payload: SpiderlingPayload,
     ) {
-        if self.is_spell_blocked(victim, false) {
+        let (owner, victim) = (proj.owner, proj.target);
+        self.emit_projectile_landed(missile, &proj, proj.last_pos);
+        let source_team = self
+            .team
+            .get(missile)
+            .copied()
+            .or_else(|| self.team.get(owner).copied())
+            .unwrap_or(Team::Neutral);
+        if !self.alive(victim)
+            || self.is_spell_blocked(victim, false)
+            || self.resolve_projectile_spell_shield(
+                missile,
+                owner,
+                victim,
+                AbilityId::SPAWN_SPIDERLINGS,
+                source_team,
+                payload.reflected,
+            )
+        {
             return;
         }
         if self.entities.contains(owner) {
-            self.broodmother
-                .spiderling_marks
-                .retain(|mark| mark.victim != victim || mark.owner != owner);
-            self.broodmother.spiderling_marks.push(SpiderlingMark {
-                victim,
-                owner,
-                payload,
-            });
-            self.lay_mod(
-                victim,
-                brood_debuff(EffectId::SPAWN_SPIDERLINGS, StatDelta::ZERO),
-                owner,
-                AbilityId::SPAWN_SPIDERLINGS,
-                payload.mark_ticks,
-            );
+            self.record_spiderling_mark(owner, victim, payload);
         }
         self.lay_stat_mod(
             victim,
@@ -252,6 +256,60 @@ impl World {
         );
         hit.reflected = payload.reflected;
         self.hits.push_back(hit);
+    }
+
+    fn record_spiderling_mark(
+        &mut self,
+        owner: Entity,
+        victim: Entity,
+        payload: SpiderlingPayload,
+    ) {
+        let debuff = brood_debuff(EffectId::SPAWN_SPIDERLINGS, StatDelta::ZERO);
+        self.put_independent_modifier(
+            victim,
+            Modifier::from_delta(
+                debuff,
+                Some(owner),
+                Some(Inflictor::Ability(AbilityId::SPAWN_SPIDERLINGS)),
+                Some(payload.mark_ticks),
+            ),
+            MAX_SPIDERLING_MARKS_PER_VICTIM,
+        );
+        let actual_ticks = self
+            .modifiers
+            .get(victim)
+            .and_then(|mods| {
+                mods.iter()
+                    .rev()
+                    .find(|held| {
+                        held.source == Some(owner)
+                            && held.kind.effect_id() == EffectId::SPAWN_SPIDERLINGS
+                    })?
+                    .ticks_left
+                    .get()
+            })
+            .unwrap_or(payload.mark_ticks);
+        let existing = self
+            .broodmother
+            .spiderling_marks
+            .iter()
+            .filter(|mark| mark.victim == victim)
+            .count();
+        if existing >= MAX_SPIDERLING_MARKS_PER_VICTIM
+            && let Some(oldest) = self
+                .broodmother
+                .spiderling_marks
+                .iter()
+                .position(|mark| mark.victim == victim)
+        {
+            self.broodmother.spiderling_marks.remove(oldest);
+        }
+        self.broodmother.spiderling_marks.push(SpiderlingMark {
+            victim,
+            owner,
+            payload,
+            expires_at: self.tick.saturating_add(actual_ticks),
+        });
     }
 
     pub fn on_attack_landed_broodmother(&mut self, by: Entity, on: Entity) {
@@ -343,21 +401,49 @@ impl World {
         })
     }
 
+    fn active_mark_count(&self, victim: Entity, owner: Entity, effect: EffectId) -> usize {
+        self.modifiers.get(victim).map_or(0, |mods| {
+            let immune = dotaoss_sim::game::has_debuff_immunity(mods);
+            mods.active()
+                .filter(|held| {
+                    held.source == Some(owner)
+                        && held.kind.effect_id() == effect
+                        && !dotaoss_sim::game::modifier_suppressed_by_immunity(held, immune)
+                })
+                .count()
+        })
+    }
+
     fn spawn_spiderlings_on_death(&mut self, fallen: Entity, pos: Vec2) -> bool {
-        let Some(mark) = self
-            .broodmother
-            .spiderling_marks
-            .iter()
-            .copied()
-            .find(|mark| {
-                mark.victim == fallen
-                    && self.entities.contains(mark.owner)
-                    && self.active_mark(fallen, mark.owner, EffectId::SPAWN_SPIDERLINGS)
-            })
-        else {
+        let mut counts: Vec<(Entity, usize)> = Vec::new();
+        let mut due: Vec<SpiderlingMark> = Vec::new();
+        for &mark in &self.broodmother.spiderling_marks {
+            if mark.victim != fallen || !self.entities.contains(mark.owner) {
+                continue;
+            }
+            let cap = self.active_mark_count(fallen, mark.owner, EffectId::SPAWN_SPIDERLINGS);
+            let used = match counts.iter_mut().find(|(owner, _)| *owner == mark.owner) {
+                Some((_, count)) => count,
+                None => {
+                    counts.push((mark.owner, 0));
+                    &mut counts.last_mut().expect("just pushed").1
+                }
+            };
+            if *used < cap {
+                *used += 1;
+                due.push(mark);
+            }
+        }
+        if due.is_empty() {
             return false;
-        };
-        let payload = mark.payload;
+        }
+        for mark in due {
+            self.hatch_spiderling_brood(mark.owner, mark.payload, pos);
+        }
+        true
+    }
+
+    fn hatch_spiderling_brood(&mut self, owner: Entity, payload: SpiderlingPayload, pos: Vec2) {
         let level = usize::from(payload.level);
         for index in 0..i32::from(payload.count) {
             let offset = (index - i32::from(payload.count) / 2) * 35;
@@ -366,7 +452,7 @@ impl World {
                 y: pos.y + rules::units(if index % 2 == 0 { 25 } else { -25 }),
             });
             let spider = self.spawn_timed_summon(
-                mark.owner,
+                owner,
                 AbilityId::SPAWN_SPIDERLINGS,
                 &SPIDERLING_UNITS[level],
                 at,
@@ -376,7 +462,7 @@ impl World {
             );
             self.broodmother.spiderlings.push(Spiderling {
                 unit: spider,
-                owner: mark.owner,
+                owner,
                 level: payload.level,
             });
             if payload.health_bonus > 0 {
@@ -392,7 +478,6 @@ impl World {
                 self.fill_pools(spider);
             }
         }
-        true
     }
 
     /// In Dota 7.42a build 7029 (verified live via `broodmother_spiderling_kill_spawns_new_spiderling`,
@@ -472,17 +557,22 @@ impl World {
         if !killer_near {
             return;
         }
-        let hp = self.stats.get(fallen).map_or(0, |s| s.max_hp.to_int());
-        let tenths = self.lv(holder, &data.kill_heal_heroes, 0).0 / 100;
+        let max_hp = self
+            .stats
+            .get(fallen)
+            .map_or(dotaoss_proto::Fixed::ZERO, |s| s.max_hp);
+        let pct_milli = self.lv(holder, &data.kill_heal_heroes, 0).0;
         let keep = if self.is_hero(fallen) {
             100
         } else {
             100 - self.lv_int(holder, &data.kill_creeps_penalty, 0)
         };
-        let amount = (i64::from(hp) * i64::from(tenths) * i64::from(keep) / 100_000) as i32;
+        let heal = dotaoss_core::Damage::fixed(max_hp)
+            .ratio(i64::from(pct_milli) * i64::from(keep), 10_000_000);
+        let (amount, fraction) = Modifier::split_damage_amount(heal);
         let duration = self.lv_ticks(holder, &data.kill_heal_duration, 0);
         let interval = self.lv_ticks(holder, &data.tick_rate, 0) as u16;
-        if amount == 0 {
+        if amount == 0 && fraction == 0 {
             return;
         }
         for unit in self.allies_in_radius(holder, pos, radius, true) {
@@ -504,7 +594,8 @@ impl World {
                         Some(holder),
                         Some(Inflictor::Ability(AbilityId::SPIDERS_MILK)),
                         Some(duration),
-                    ),
+                    )
+                    .with_damage_fraction(fraction),
                     16,
                 );
             }
@@ -522,15 +613,41 @@ impl World {
     }
 
     fn expire_spiderling_marks(&mut self) {
+        let tick = self.tick;
         let modifiers = &self.modifiers;
-        self.broodmother.spiderling_marks.retain(|mark| {
-            modifiers.get(mark.victim).is_some_and(|mods| {
-                mods.active().any(|held| {
-                    held.source == Some(mark.owner)
-                        && held.kind.effect_id() == EffectId::SPAWN_SPIDERLINGS
-                })
-            })
-        });
+        let mut kept: Vec<(Entity, Entity, usize)> = Vec::new();
+        let mut keep_flags = vec![false; self.broodmother.spiderling_marks.len()];
+        for (idx, mark) in self.broodmother.spiderling_marks.iter().enumerate().rev() {
+            if tick >= mark.expires_at {
+                continue;
+            }
+            let active = modifiers.get(mark.victim).map_or(0, |mods| {
+                mods.active()
+                    .filter(|held| {
+                        held.source == Some(mark.owner)
+                            && held.kind.effect_id() == EffectId::SPAWN_SPIDERLINGS
+                    })
+                    .count()
+            });
+            let seen = match kept
+                .iter_mut()
+                .find(|(v, o, _)| *v == mark.victim && *o == mark.owner)
+            {
+                Some((_, _, count)) => count,
+                None => {
+                    kept.push((mark.victim, mark.owner, 0));
+                    &mut kept.last_mut().expect("just pushed").2
+                }
+            };
+            if *seen < active {
+                *seen += 1;
+                keep_flags[idx] = true;
+            }
+        }
+        let mut flags = keep_flags.into_iter();
+        self.broodmother
+            .spiderling_marks
+            .retain(|_| flags.next().unwrap_or(false));
     }
 
     fn tick_spin_webs(&mut self) {
@@ -608,7 +725,7 @@ impl World {
             ),
             owner,
             AbilityId::SPIN_WEB,
-            2,
+            dotaoss_data::measured::SPIN_WEB_LINGER.ticks() + 1,
         );
     }
 
@@ -717,7 +834,8 @@ impl World {
                 |unit| {
                     if !self.wears_illusion(unit)
                         && self.team.get(unit) != Some(&snare.team)
-                        && !self.is_spell_blocked(unit, true)
+                        && !self.is_debuff_immune(unit)
+                        && !self.is_spell_blocked(unit, false)
                         && !snare.caught.contains(&unit)
                         && self.pos(unit).is_some_and(|at| {
                             segment_distance_squared(at, snare.a, snare.b) <= radius

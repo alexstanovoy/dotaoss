@@ -24,13 +24,12 @@ pub struct BrawlerStance {
     pub hangover_until: u32,
 }
 
-/// Damage counted toward Liquid Courage, grouped by simulation tick.
-#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
+/// Damage counted toward Liquid Courage; resets after 7 s without qualifying damage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct CourageWindow {
     pub hero: Entity,
-    pub samples: std::collections::VecDeque<(u32, dotaoss_proto::Fixed)>,
+    pub damage: dotaoss_proto::Fixed,
     pub window_until: u32,
-    pub ready_at: u32,
 }
 
 /// A Cinder Brew barrel rolling from where it was thrown to where it spills.

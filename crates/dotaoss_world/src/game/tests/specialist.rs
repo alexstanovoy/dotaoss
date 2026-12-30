@@ -824,7 +824,6 @@ fn substitute(f: &mut HeroTestFixture) -> [(Entity, Vec2); 3] {
             HeroBodyRole::PrimalSplitSpirit {
                 main: f.hero,
                 priority: at as u8,
-                carries_auras: at == 0,
             }
         ));
         (spirit, pos)
@@ -1281,7 +1280,7 @@ fn linked_death_refuses_illusions_and_substitution_refuses_linked_bodies() {
 }
 
 #[test]
-fn substitution_refuses_duplicate_aura_donors_and_unbounded_lifetimes() {
+fn substitution_refuses_unbounded_lifetimes_and_transfers_sole_aura_donor() {
     let mut f = HeroTestFixture::new(HeroId::AXE, 300);
     let spirits: [Entity; 2] = std::array::from_fn(|priority| {
         let unit = f
@@ -1292,24 +1291,38 @@ fn substitution_refuses_duplicate_aura_donors_and_unbounded_lifetimes() {
             HeroBodyRole::PrimalSplitSpirit {
                 main: f.hero,
                 priority: priority as u8,
-                carries_auras: true,
             }
         ));
         unit
     });
     f.world.settle();
-    for (alternatives, duration) in [(spirits.to_vec(), 1), (vec![spirits[0]], u32::MAX)] {
-        assert!(!f.world.substitute_entity(
-            SubstitutionGroup {
-                original: f.hero,
-                priority_order: alternatives.clone(),
-                alternatives,
-            },
-            duration,
-            None
-        ));
-        assert_eq!(f.world.pos(f.hero), Some(f.mid));
-    }
+    // Unbounded lifetimes are refused.
+    assert!(!f.world.substitute_entity(
+        SubstitutionGroup {
+            original: f.hero,
+            priority_order: vec![spirits[0]],
+            alternatives: vec![spirits[0]],
+        },
+        u32::MAX,
+        None
+    ));
+    assert_eq!(f.world.pos(f.hero), Some(f.mid));
+    // Aura donation is derived strictly from the first living spirit in `priority_order`,
+    // so two spirits can never carry auras simultaneously and donation transfers on death.
+    assert!(f.world.substitute_entity(
+        SubstitutionGroup {
+            original: f.hero,
+            priority_order: spirits.to_vec(),
+            alternatives: spirits.to_vec(),
+        },
+        10,
+        None
+    ));
+    assert_eq!(f.world.substitution_aura_source(spirits[0]), Some(f.hero));
+    assert_eq!(f.world.substitution_aura_source(spirits[1]), None);
+    f.world.kill_by_hp_removal(f.foe, spirits[0]);
+    assert_eq!(f.world.substitution_aura_source(spirits[0]), None);
+    assert_eq!(f.world.substitution_aura_source(spirits[1]), Some(f.hero));
 }
 
 #[test]
@@ -1564,7 +1577,6 @@ fn substitution_refuses_an_original_with_linked_death() {
         HeroBodyRole::PrimalSplitSpirit {
             main: f.hero,
             priority: 0,
-            carries_auras: false,
         }
     ));
     f.world.settle();

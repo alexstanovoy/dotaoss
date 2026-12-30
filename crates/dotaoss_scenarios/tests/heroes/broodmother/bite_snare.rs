@@ -519,7 +519,6 @@ fn incapacitating_bites_bonus_damage_is_magical() {
 /// Snare does NOT trigger or consume the snare; 3 seconds later a non-BKB enemy walking across
 /// the same snare is still caught and rooted (`modifier_broodmother_sticky_snare_root`).
 #[test]
-#[ignore = "pv3 RED: Sticky Snare triggers and closes on a BKB hero crossing it: live 7029 subsequent plain hero rooted=true (BKB hero rooted=false), dotaoss rooted=false"]
 fn sticky_snare_is_not_consumed_when_a_debuff_immune_hero_walks_across_it() {
     let (mut s, [brood, bkb_foe, plain_foe, ctrl_foe1, ctrl_foe2]) = TestServer::arena([
         Seat::rad(HeroId::BROODMOTHER)

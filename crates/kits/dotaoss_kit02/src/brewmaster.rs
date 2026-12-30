@@ -118,18 +118,8 @@ impl World {
         self.ensure_stats(victim);
     }
 
-    /// Lengthens `brewer`'s douse on `unit` by `ticks`, answering what it holds then.
-    fn prolong_cinder_brew(&mut self, unit: Entity, brewer: Entity, ticks: u32) -> Option<u32> {
-        let douse = self.modifiers.get_mut(unit)?.iter_mut().find(|held| {
-            held.ticks_left != Some(0)
-                && held.kind.effect_id() == EffectId::CINDER_BREW
-                && held.source == Some(brewer)
-        })?;
-        douse.prolong(ticks);
-        douse.ticks_left.get()
-    }
-
-    /// Magical or pure damage from the brewer's team ignites the douse, extending its clock.
+    /// Magical or pure damage from the brewer's team ignites the douse, extending its clock
+    /// and restarting the single Cinder Brew duration bar from what remains.
     fn ignite_cinder_brew(&mut self, blow: &Landed) {
         if !matches!(blow.kind, DamageKind::Magical | DamageKind::Pure)
             || blow.removal
@@ -137,14 +127,14 @@ impl World {
         {
             return;
         }
-        let Some(brewer) = self.modifiers.get(blow.target).and_then(|held| {
+        let Some((brewer, remaining)) = self.modifiers.get(blow.target).and_then(|held| {
             let doused = held
                 .active()
                 .find(|held| held.kind.effect_id() == EffectId::CINDER_BREW)?;
-            let ignited = held
-                .active()
-                .any(|held| held.kind.effect_id() == EffectId::CINDER_BREW_IGNITE);
-            (!ignited).then_some(doused.source?)
+            if matches!(doused.kind, ModifierKind::Periodic { .. }) {
+                return None;
+            }
+            Some((doused.source?, doused.ticks_left.get()?))
         }) else {
             return;
         };
@@ -158,21 +148,23 @@ impl World {
         }
         let level = level_of(self, brewer, AbilityId::CINDER_BREW);
         let extra = self.lv_ticks(brewer, &BREWMASTER_CINDER_BREW_V.extra_duration, level);
-        let Some(ticks) = self.prolong_cinder_brew(blow.target, brewer, extra) else {
-            return;
-        };
+        let ticks = remaining.saturating_add(extra);
         let total = self.lv_int(brewer, &BREWMASTER_CINDER_BREW_V.total_ignite_damage, level);
+        let slow = dotaoss_core::PeriodicStats::of(
+            self.laid_stat(EffectId::CINDER_BREW, brewer, level).delta,
+        );
         let burn = ModifierKind::pulsed(
-            EffectId::CINDER_BREW_IGNITE,
+            EffectId::CINDER_BREW,
             const { NonZeroU16::new(8).expect("it pulses at least once") },
             total,
             DamageKind::Magical,
             false,
             true,
             self.tick,
-            dotaoss_core::PeriodicStats::ZERO,
+            slow,
             ModFlags::NONE,
         );
+        self.remove_effect(blow.target, RemovalReason::Replaced, EffectId::CINDER_BREW);
         self.apply_modifier(
             dotaoss_sim::game::systems::modifiers::ApplyCtx::fixed(blow.target),
             Modifier::from_delta(
@@ -182,6 +174,7 @@ impl World {
                 Some(ticks),
             ),
         );
+        self.ensure_stats(blow.target);
         self.cinder_brew_fear(brewer, blow.target, level);
     }
 
@@ -227,6 +220,12 @@ impl World {
     }
 
     pub fn brew_up_on_cast(&mut self, caster: Entity) {
+        if matches!(
+            self.hero_body_role.get(caster),
+            Some(HeroBodyRole::PrimalSplitSpirit { .. })
+        ) {
+            return;
+        }
         let Some(level) = self
             .carried_level(caster, AbilityId::DRUNKEN_BRAWLER)
             .checked_sub(1)
@@ -253,11 +252,40 @@ impl World {
         if tick < entry.brewed_until {
             entry.brewed_until = entry.brewed_until.saturating_add(extend);
             entry.hangover_until = entry.brewed_until.saturating_add(hangover);
+            let left = entry.brewed_until.saturating_sub(tick);
+            self.lay_brewed_up(caster, caster, extend, left, true);
         } else if tick >= entry.hangover_until {
             entry.brewed_until = tick.saturating_add(brew);
             entry.hangover_until = entry.brewed_until.saturating_add(hangover);
+            self.lay_brewed_up(caster, caster, brew, brew, false);
         }
         self.sync_brawler(caster);
+    }
+
+    fn lay_brewed_up(
+        &mut self,
+        unit: Entity,
+        source: Entity,
+        delta_ticks: u32,
+        fallback_ticks: u32,
+        extend: bool,
+    ) {
+        if extend
+            && let Some(held) = self.modifiers.get_mut(unit).and_then(|mods| {
+                mods.iter_mut().find(|held| {
+                    held.ticks_left != Some(0) && held.kind.effect_id() == EffectId::BREWED_UP
+                })
+            })
+        {
+            held.prolong(delta_ticks);
+            return;
+        }
+        let kind = ModifierKind::stat_mod(EffectId::BREWED_UP, StatDelta::ZERO, ModFlags::NONE);
+        let inflictor = Some(Inflictor::Ability(AbilityId::DRUNKEN_BRAWLER));
+        self.apply_modifier(
+            dotaoss_sim::game::systems::modifiers::ApplyCtx::fixed(unit),
+            Modifier::from_delta(kind, Some(source), inflictor, Some(fallback_ticks.max(1))),
+        );
     }
 
     fn brawler_owner(&self, unit: Entity) -> Entity {
@@ -325,7 +353,10 @@ impl World {
             self.sync_brawler(unit);
         }
         let tick = self.tick;
-        let held = |entry: &BrawlerStance| entry.stance != 0 || tick < entry.hangover_until;
+        let entities = &self.entities;
+        let held = |entry: &BrawlerStance| {
+            entities.contains(entry.hero) && (entry.stance != 0 || tick < entry.hangover_until)
+        };
         self.brewmaster.stances.retain(held);
     }
 
@@ -352,11 +383,12 @@ impl World {
             .then(|| self.lv_int(owner, &BREWMASTER_DRUNKEN_BRAWLER_V.crit_multiplier, level))
     }
 
-    /// Innate: heavy damage inside a short window brings status resistance and speed.
+    /// Innate: heavy damage without a 7 s lull brings status resistance and speed.
     fn count_liquid_courage(&mut self, blow: &Landed) {
         let hero = blow.target;
         if !self.is_positive_hostile_harm(blow)
             || self.carried_level(hero, AbilityId::LIQUID_COURAGE) == 0
+            || !self.passive_active(hero, AbilityId::LIQUID_COURAGE)
         {
             return;
         }
@@ -367,41 +399,46 @@ impl World {
             None if self.brewmaster.courage.len() < MAX_BREWMASTER_ENTRIES => {
                 self.brewmaster.courage.push(CourageWindow {
                     hero,
-                    samples: Default::default(),
+                    damage: Fixed::ZERO,
                     window_until: tick.saturating_add(window),
-                    ready_at: 0,
                 });
                 self.brewmaster.courage.len() - 1
             }
             None => return,
         };
         let entry = &mut self.brewmaster.courage[at];
-        entry.window_until = tick.saturating_add(window);
-        entry
-            .samples
-            .retain(|&(at, _)| tick.saturating_sub(at) <= window);
-        if let Some((at, damage)) = entry.samples.back_mut().filter(|sample| sample.0 == tick) {
-            debug_assert_eq!(*at, tick);
-            *damage += blow.health_lost;
-        } else {
-            entry.samples.push_back((tick, blow.health_lost));
+        if tick > entry.window_until {
+            entry.damage = Fixed::ZERO;
         }
-        let damage = entry
-            .samples
-            .iter()
-            .map(|&(_, amount)| amount)
-            .fold(Fixed::ZERO, std::ops::Add::add);
+        entry.window_until = tick.saturating_add(window);
+        entry.damage += blow.health_lost;
+        let damage = entry.damage;
         let threshold = self.lv_int(hero, &BREWMASTER_LIQUID_COURAGE_V.damage_threshold, 0);
-        if damage >= Fixed::from_int(threshold) && tick >= self.brewmaster.courage[at].ready_at {
+        let ready = self
+            .abilities
+            .get(hero)
+            .and_then(|book| {
+                book.slots
+                    .iter()
+                    .find(|s| s.id == AbilityId::LIQUID_COURAGE)
+            })
+            .is_some_and(|slot| slot.cooldown == 0);
+        if damage >= Fixed::from_int(threshold) && ready {
             self.drink_liquid_courage(hero, at);
         }
     }
 
     fn drink_liquid_courage(&mut self, hero: Entity, at: usize) {
         let cooldown = self.lv_ticks(hero, &BREWMASTER_LIQUID_COURAGE_V.trigger_cooldown, 0);
-        let entry = &mut self.brewmaster.courage[at];
-        entry.samples.clear();
-        entry.ready_at = self.tick.saturating_add(cooldown);
+        self.brewmaster.courage[at].damage = Fixed::ZERO;
+        if let Some(book) = self.abilities.get_mut(hero)
+            && let Some(slot) = book
+                .slots
+                .iter_mut()
+                .find(|s| s.id == AbilityId::LIQUID_COURAGE)
+        {
+            slot.cooldown = cooldown;
+        }
         let window = self.courage_window(hero, false);
         let duration = self.lv_ticks(hero, &BREWMASTER_LIQUID_COURAGE_V.trigger_duration, 0);
         self.open_courage_window(hero, hero, window, duration);
@@ -533,6 +570,9 @@ impl World {
             at_tick: self.tick.saturating_add(delay.max(1)),
             level: u8::try_from(level).unwrap_or(0),
         });
+        self.cancel_action(caster);
+        self.disjoint(caster);
+        self.ensure_stats(caster);
         WENT_OFF
     }
 
@@ -543,6 +583,7 @@ impl World {
             .partition(|split| split.at_tick <= tick);
         self.brewmaster.splits = waiting;
         for split in due {
+            self.ensure_stats(split.hero);
             if self.alive(split.hero) && !self.specialist_substituted(split.hero) {
                 self.split_into_brewlings(split.hero, usize::from(split.level));
             }
@@ -589,7 +630,6 @@ impl World {
         let role = HeroBodyRole::PrimalSplitSpirit {
             main: hero,
             priority: u8::try_from(priority).ok()?,
-            carries_auras: priority == 0,
         };
         if !self.set_hero_body_role(unit, role) {
             self.despawn(unit);
@@ -602,10 +642,38 @@ impl World {
         bonus.max_hp = bonus.max_hp.saturating_add(hp);
         bonus.damage = bonus.damage.saturating_add(damage);
         self.give_brewling_kit(unit, hero, priority, rank);
+        self.brew_up_scepter_brewling(unit, hero, priority);
         self.sync_brawler(unit);
         self.ensure_stats(unit);
         self.fill_pools(unit);
         Some(unit)
+    }
+
+    fn brew_up_scepter_brewling(&mut self, unit: Entity, hero: Entity, priority: usize) {
+        if !self.has_scepter(hero) {
+            return;
+        }
+        let Some(level) = self
+            .carried_level(hero, AbilityId::DRUNKEN_BRAWLER)
+            .checked_sub(1)
+        else {
+            return;
+        };
+        let Some(at) = self.brawler_entry(unit) else {
+            return;
+        };
+        let level = usize::from(level);
+        let brew = self.lv_ticks(
+            hero,
+            &BREWMASTER_DRUNKEN_BRAWLER_V.brewed_up_duration,
+            level,
+        );
+        let hangover = self.lv_ticks(hero, &BREWMASTER_DRUNKEN_BRAWLER_V.hangover_time, level);
+        let entry = &mut self.brewmaster.stances[at];
+        entry.stance = u8::try_from(priority).unwrap_or(0);
+        entry.brewed_until = self.tick.saturating_add(brew);
+        entry.hangover_until = entry.brewed_until.saturating_add(hangover);
+        self.lay_brewed_up(unit, hero, brew, brew, false);
     }
 
     /// The Brewling's three spells at its rank in HUD slots zero to two, and Cancel at five.
@@ -644,7 +712,7 @@ impl World {
         }
         let mut hud: HudSlots = [None; MAX_ABILITY_SLOTS];
         hud[..3].copy_from_slice(&[Some(0), Some(1), Some(2)]);
-        hud[5] = Some(3);
+        hud[5] = self.has_scepter(hero).then_some(3);
         book.set_hud_slots(hud);
         self.abilities.insert(unit, book);
         self.give_brewling_passives(unit, priority);

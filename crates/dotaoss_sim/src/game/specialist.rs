@@ -29,11 +29,7 @@ pub enum HeroBodyRole {
     #[state_hash(tag = 3)]
     MeepoClone { main: Entity, clone_index: u8 },
     #[state_hash(tag = 4)]
-    PrimalSplitSpirit {
-        main: Entity,
-        priority: u8,
-        carries_auras: bool,
-    },
+    PrimalSplitSpirit { main: Entity, priority: u8 },
     #[state_hash(tag = 5)]
     Illusion {
         source_ability: AbilityId,
@@ -375,16 +371,6 @@ impl World {
         if self.hero_body_role.get(unit) == Some(&role) {
             return true;
         }
-        if matches!(
-            role,
-            HeroBodyRole::PrimalSplitSpirit {
-                carries_auras: true,
-                ..
-            }
-        ) && self.has_other_substitution_aura_donor(unit)
-        {
-            return false;
-        }
         if let HeroBodyRole::Illusion { source_ability, .. } = role {
             let Some(seat) = self.owner_seat_of(unit) else {
                 return false;
@@ -419,17 +405,6 @@ impl World {
         self.clear_specialist_prd(PrdScope::Entity(unit));
         self.hero_body_role.insert(unit, role);
         true
-    }
-
-    fn has_other_substitution_aura_donor(&self, unit: Entity) -> bool {
-        self.specialist.substitutions.iter().any(|active| {
-            active.group.alternatives.contains(&unit)
-                && active
-                    .group
-                    .alternatives
-                    .iter()
-                    .any(|&body| body != unit && self.carries_substitution_auras(body))
-        })
     }
 
     fn next_illusion_serial(&mut self, seat: SlotId, source: AbilityId) -> Option<u32> {
@@ -524,21 +499,22 @@ impl World {
     }
 
     pub fn substitution_aura_source(&self, carrier: Entity) -> Option<Entity> {
-        let HeroBodyRole::PrimalSplitSpirit {
-            main,
-            carries_auras: true,
-            ..
-        } = *self.hero_body_role.get(carrier)?
+        let HeroBodyRole::PrimalSplitSpirit { main, .. } = *self.hero_body_role.get(carrier)?
         else {
             return None;
         };
-        self.specialist
+        let active = self
+            .specialist
             .substitutions
             .iter()
-            .any(|active| {
-                active.group.original == main && active.group.alternatives.contains(&carrier)
-            })
-            .then_some(main)
+            .find(|active| active.group.original == main)?;
+        let first_living = active
+            .group
+            .priority_order
+            .iter()
+            .copied()
+            .find(|&unit| self.alive(unit));
+        (first_living == Some(carrier)).then_some(main)
     }
 
     /// Registers a bag policy. Put physical stacks elsewhere before replacing a bag.
@@ -854,16 +830,6 @@ impl World {
             .any(|(_, group)| group.main == unit || group.members.contains(&unit))
     }
 
-    fn carries_substitution_auras(&self, unit: Entity) -> bool {
-        matches!(
-            self.hero_body_role.get(unit),
-            Some(HeroBodyRole::PrimalSplitSpirit {
-                carries_auras: true,
-                ..
-            })
-        )
-    }
-
     pub fn substitute_entity(
         &mut self,
         group: SubstitutionGroup,
@@ -919,17 +885,6 @@ impl World {
     }
 
     fn valid_substitutes(&self, group: &SubstitutionGroup, team: Team, slot: SlotId) -> bool {
-        if group
-            .alternatives
-            .iter()
-            .copied()
-            .filter(|&unit| self.carries_substitution_auras(unit))
-            .take(2)
-            .count()
-            > 1
-        {
-            return false;
-        }
         for (at, &unit) in group.alternatives.iter().enumerate() {
             if unit == group.original
                 || !self.alive(unit)

@@ -540,6 +540,7 @@ impl World {
             .chain(self.neutral_items_rt.broken_regalia.iter().copied())
             .chain(self.lone_druid.forms.iter().map(|form| form.druid))
             .chain(self.bex.horrors.iter().map(|horror| horror.unit))
+            .chain(self.brewmaster.splits.iter().map(|split| split.hero))
             .chain(
                 self.grimstroke
                     .soulbinds
@@ -765,6 +766,7 @@ impl World {
             night,
             natural_day_share,
             solar_days: &self.dawnbreaker.solar_days,
+            pending_splits: &self.brewmaster.splits,
             neutral_items: &self.neutral_items_rt,
             march: &self.march,
             destroyed_towers: self.pugna.destroyed_towers,

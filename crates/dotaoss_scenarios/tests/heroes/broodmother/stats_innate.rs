@@ -428,7 +428,6 @@ fn broodmother_spiders_milk_gleipnir_aoe_probe_and_skadi_anti_heal() {
 /// A beat heals 3.9% of the fallen hero's 560 health: 21.84. Live 7029 gives it whole and `dotaoss`
 /// 21 of it. The read falls between the fifth beat and the sixth.
 #[test]
-#[ignore = "pv3 RED: Spider's Milk drops the fraction of every beat: five beats and 2.8 s of regen give live 122, dotaoss 118"]
 fn broodmother_spiders_milk_beats_do_not_drop_their_fraction() {
     let (mut s, [b, foe]) = brood_vs(HeroId::LION, 130, 10, &[]);
     s.set_hp(b, 100);

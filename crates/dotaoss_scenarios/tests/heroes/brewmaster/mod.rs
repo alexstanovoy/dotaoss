@@ -1000,7 +1000,6 @@ fn dotaoss_bug_brewmaster_drunken_brawler_toggle_does_not_trigger_brewed_up() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the button of Liquid Courage shows no cooldown while it cannot trigger, where Dota's counts 15 seconds down (live act 14.9 s; dotaoss 0 s)"]
 fn liquid_courage_shows_the_cooldown_of_its_trigger() {
     // Dota 7029: `GetCooldownTimeRemaining` is 14.8 at 0.2 s after the trigger.
     let (mut s, [brew, foe]) = arena_passive([me().level(20), lina_at(600)]);
@@ -1018,7 +1017,6 @@ fn liquid_courage_shows_the_cooldown_of_its_trigger() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Brewmaster is not invulnerable during Primal Split's 0.6 s split delay (live act alive=true hp=807; dotaoss alive=false hp=0)"]
 fn brewmaster_primal_split_is_invulnerable_during_split_delay() {
     let (mut s, [brew, foe]) = arena_passive([
         me().level(18).skills(&[(Ab::PRIMAL_SPLIT, 3)]),
@@ -1041,7 +1039,6 @@ fn brewmaster_primal_split_is_invulnerable_during_split_delay() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Primal Split keeps Brewlings permanently Brewed Up instead of ending after 5 s into Hangover (live act Earth armor 18 at +6.5 s; dotaoss 31.5)"]
 fn brewmaster_scepter_brewlings_brewed_up_ends_after_5s() {
     let (mut s, [brew, _]) = arena_passive([
         me().level(18)
@@ -1074,7 +1071,49 @@ fn brewmaster_scepter_brewlings_brewed_up_ends_after_5s() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Primal Split does not transfer Brewmaster's Radiance aura to Storm when Earth dies (live act 86 Radiance damage after Earth dies; dotaoss 0)"]
+fn brewmaster_fire_brewling_cinder_dash_does_not_grant_brewed_up_without_scepter() {
+    let (mut s, [brew, foe]) = arena_passive([
+        me().level(18)
+            .skills(&[(Ab::DRUNKEN_BRAWLER, 4), (Ab::PRIMAL_SPLIT, 3)]),
+        lina_at(500).item("item_heart").item("item_heart"),
+    ]);
+    s.hero(brew).cast(Ab::PRIMAL_SPLIT).until_cast();
+    let fire = s.summoned_by_template(brew, "npc_dota_brewmaster_fire_3", 0);
+    s.unit(fire).at(arena_east(380)).hold();
+    s.advance(100.ms());
+
+    // Baseline: non-Scepter Fire Brewling is not Brewed Up.
+    s.observe(fire).has_effect(Ef::BREWED_UP).assert_false();
+    let base_as = s.unit_view(fire).attack_speed;
+
+    // Without Aghanim's Scepter, Fire Brewling casting Cinder Dash must NOT grant Brewed Up.
+    s.unit(fire).cast_on(Ab::CINDER_DASH, foe).until_cast();
+    s.advance(200.ms());
+    s.observe(fire).has_effect(Ef::BREWED_UP).assert_false();
+    assert_eq!(
+        s.unit_view(fire).attack_speed,
+        base_as,
+        "non-Scepter Fire Brewling must not gain Brewed Up attack speed from Cinder Dash"
+    );
+
+    // Scepter Fire Brewling starts Brewed Up for 5 s; casting Cinder Dash must NOT extend it.
+    let (mut s2, [brew2, foe2]) = arena_passive([
+        me().level(18)
+            .skills(&[(Ab::DRUNKEN_BRAWLER, 4), (Ab::PRIMAL_SPLIT, 3)])
+            .item("item_ultimate_scepter"),
+        lina_at(500).item("item_heart").item("item_heart"),
+    ]);
+    s2.hero(brew2).cast(Ab::PRIMAL_SPLIT).until_cast();
+    let fire2 = s2.summoned_by_template(brew2, "npc_dota_brewmaster_fire_4", 0);
+    s2.unit(fire2).at(arena_east(380)).hold();
+    s2.advance(1.s());
+    s2.observe(fire2).has_effect(Ef::BREWED_UP).assert_true();
+    s2.unit(fire2).cast_on(Ab::CINDER_DASH, foe2).until_cast();
+    s2.advance(4.5.s());
+    s2.observe(fire2).has_effect(Ef::BREWED_UP).assert_false();
+}
+
+#[test]
 fn brewmaster_primal_split_radiance_aura_transfers_when_earth_dies() {
     let (mut s, [brew, foe]) = arena_passive([
         me().level(18)
@@ -1159,7 +1198,6 @@ fn brewmaster_liquid_courage_ignores_lane_creep_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Liquid Courage uses a sliding 7 s bucket instead of resetting its 7 s inactivity timer on each hit (live act 403 MS after 160-dmg hits at 0/4/8 s; dotaoss 310)"]
 fn brewmaster_liquid_courage_resets_7s_inactivity_timer_on_each_hit() {
     let (mut s, [brew, foe]) = arena_passive([me().level(20).item("item_heart"), lina_at(500)]);
     // Positive control: base MS is 310 before threshold is reached.
@@ -1178,7 +1216,6 @@ fn brewmaster_liquid_courage_resets_7s_inactivity_timer_on_each_hit() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Liquid Courage triggers on Brewmaster's Manta illusions (live act illusion 328.6 MS; dotaoss 421.6 MS)"]
 fn brewmaster_liquid_courage_does_not_trigger_on_manta_illusion() {
     let (mut s, [brew, foe]) = arena_passive([me().level(20).item("item_manta"), lina_at(500)]);
     // Positive control: real Brewmaster triggers Liquid Courage (+30% + Manta +6% -> 421.6 MS) on 500 dmg.

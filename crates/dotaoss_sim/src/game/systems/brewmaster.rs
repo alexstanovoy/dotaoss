@@ -30,7 +30,13 @@ impl World {
             .find(|entry| entry.hero == owner);
         match self.hero_body_role.get(unit).copied() {
             Some(HeroBodyRole::PrimalSplitSpirit { priority, .. }) => {
-                Some((priority, self.has_scepter(owner)))
+                let brewed = self
+                    .brewmaster
+                    .stances
+                    .iter()
+                    .find(|entry| entry.hero == unit)
+                    .is_some_and(|entry| self.tick < entry.brewed_until);
+                Some((priority, brewed))
             }
             _ => Some(entry.map_or((0, false), |entry| {
                 (entry.stance, self.tick < entry.brewed_until)

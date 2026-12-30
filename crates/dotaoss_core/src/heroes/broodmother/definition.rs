@@ -67,7 +67,7 @@ pub const SPAWN_SPIDERLINGS: AbilityDef = ability_from_data(
         AbilityId::SPAWN_SPIDERLINGS,
         &data::BROODMOTHER_SPAWN_SPIDERLINGS,
     )
-    .with_block(BlockTiming::Cast);
+    .with_block(BlockTiming::Impact);
 pub const HERO_DEF: HeroDef = HeroDef {
     id: HeroId::BROODMOTHER,
     key: data::NPC_DOTA_HERO_BROODMOTHER.key,
@@ -138,7 +138,7 @@ const EFFECTS: &[EffectDef] = &[
     beat: crate::TickSchedule::AfterInterval,
 }),
     dispellable_debuff(EffectId::SPAWN_SPIDERLINGS.0, "modifier_broodmother_spawn_spiderlings", crate::EffectPolicy {
-    stack: crate::StackPolicy::PerSource,
+    stack: crate::StackPolicy::Multiple,
     count: crate::Count::None,
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,

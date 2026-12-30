@@ -16,7 +16,6 @@ fn arena(skills: &[(Ab, u8)]) -> (TestServer, [SeatHandle; 2]) {
 }
 
 #[test]
-#[ignore = "pv3 RED: Brewed Up strengthens the stance without an icon, where Dota shows it running down from 5 s (live act 5 s; dotaoss None)"]
 fn brewed_up_shows_its_icon_and_clock() {
     // Dota 7029: `modifier_brewmaster_drunken_brawler_brewed_up` for 5 s after a cast, and
     // `modifier_brewmaster_drunken_brawler_brewed_up_hangover` for 9 s after it.
@@ -30,7 +29,6 @@ fn brewed_up_shows_its_icon_and_clock() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a drench that is set alight keeps the clock it was laid with, where Dota's starts anew from what is left (live act 6.53 s of 6.53 s; dotaoss 6.57 s of 8 s)"]
 fn cinder_brew_set_alight_starts_its_clock_anew() {
     // Dota 7029: laid for 5 s and set alight 1.47 s later, `GetDuration` turns to the 6.53 s then
     // left, so that the ring around the icon is full again. Here it turns to 8 with 6.5 left.
@@ -61,7 +59,6 @@ fn cinder_brew_set_alight_starts_its_clock_anew() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a drench that is set alight shows a second icon, where Dota keeps to the one (live act 1 modifier; dotaoss 2 effects)"]
 fn cinder_brew_set_alight_shows_one_icon() {
     // Dota 7029: `modifier_brewmaster_cinder_brew` slows and burns.
     let (mut s, [brew, foe]) = arena(&[(Ab::CINDER_BREW, 4), (Ab::THUNDER_CLAP, 4)]);
@@ -95,7 +92,6 @@ fn cinder_brew_set_alight_shows_one_icon() {
 /// Live Dota 7029 hides `brewmaster_primal_split_cancel` (`IsHidden() == true`) on every Brewling
 /// unless Brewmaster holds an Aghanim's Scepter.
 #[test]
-#[ignore = "pv3 RED: Primal Split Cancel is shown on Brewlings without Scepter: live hidden=true without Scepter, dotaoss visible=true"]
 fn primal_split_cancel_is_hidden_on_brewlings_without_scepter() {
     let (mut s, [brew, _]) = arena(&[(Ab::PRIMAL_SPLIT, 3)]);
     s.hero(brew).cast(Ab::PRIMAL_SPLIT).until_cast();
@@ -156,7 +152,6 @@ fn liquid_courage_buff_has_the_name_of_dota() {
 
 /// Storm Brewling's Wind Walk grants +25/35/45/55% movement speed across ranks 1..4.
 #[test]
-#[ignore = "pv3 RED: effect_stat has no row for Storm Brewling's Wind Walk speed bonus: live +45% MS at R3, dotaoss None"]
 fn storm_wind_walk_has_a_stat_row_for_its_speed() {
     let laying = Laying::unbonused(2); // rank 3 (0-indexed)
     let ms_bp = effect_stat(Ef::WIND_WALK, &laying).map(|st| st.delta.move_speed_bp);

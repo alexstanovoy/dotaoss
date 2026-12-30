@@ -381,6 +381,9 @@ impl World {
                 last = last.max(stack.ends_at);
             }
         }
+        let full = self
+            .lv_ticks(caster, &WARPATH_V.stack_duration, level)
+            .max(1);
         let buff = Mk::stacks_mod(
             Ef::BRISTLEBACK_WARPATH,
             CoreDispel::No,
@@ -388,15 +391,20 @@ impl World {
             self.warpath_cap(caster, level),
             self.laid_stat(Ef::BRISTLEBACK_WARPATH, caster, level).delta,
         );
-        self.put_stat_modifier(
-            caster,
-            Modifier::from_delta(
-                buff,
-                Some(caster),
-                Some(Inflictor::Ability(Ab::WARPATH)),
-                Some(last - self.tick),
-            ),
+        let modifier = Modifier::from_delta(
+            buff,
+            Some(caster),
+            Some(Inflictor::Ability(Ab::WARPATH)),
+            Some(last.saturating_sub(self.tick).max(1)),
         );
+        self.put_stat_modifier(caster, modifier);
+        if let Some(held) = self.modifiers.get_mut(caster).and_then(|mods| {
+            mods.iter_mut().find(|held| {
+                held.ticks_left != Some(0) && held.kind.effect_id() == Ef::BRISTLEBACK_WARPATH
+            })
+        }) {
+            held.ticks_total = dotaoss_sim::game::OptTicks::from_option(Some(full));
+        }
     }
 
     /// Takes off the stacks whose time is up. The buff itself ends with the last of them.

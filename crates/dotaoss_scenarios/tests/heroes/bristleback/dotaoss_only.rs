@@ -62,7 +62,6 @@ fn quill_spray_is_told_as_one_row_that_counts_its_stacks() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the clock of Warpath restarts at the time its younger stack has left, not at 16 s (live: 16 s; dotaoss: 6.03 s)"]
 fn warpath_clock_keeps_its_full_length_when_the_older_stack_ends() {
     // Live, `modifier_bristleback_warpath` with a stack from 0 s and one from 6 s: at 17 s its
     // GetStackCount is 1, its GetDuration still 16.0 and 5 s of it are left. dotaoss tells the

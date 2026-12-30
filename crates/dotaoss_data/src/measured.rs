@@ -393,6 +393,12 @@ measured! {
     live = "crates/dotaoss_scenarios/tests/heroes/bloodseeker/bloodrage.rs::bloodrage_drains_health_once_in_three_quarters_of_a_second",
 }
 
+measured! {
+    /// How long Broodmother's Spin Web buff lingers after leaving a web (`0.2` s).
+    pub SPIN_WEB_LINGER: Ms = Ms::secs("0.2"),
+    live = "crates/dotaoss_scenarios/tests/heroes/broodmother/hunger_web.rs::broodmother_spin_web_lingers_for_two_tenths_of_a_second_after_leaving",
+}
+
 /// Compile-time parity check matching `turn_rate_brads(2.5) == turn_rate_brads(1.0)` (capped at 1.0).
 const _: () = {
     assert!(TURN_RATE_05_BRADS == 3495);

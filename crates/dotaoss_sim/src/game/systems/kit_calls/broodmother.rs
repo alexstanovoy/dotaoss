@@ -1,7 +1,7 @@
 //! Generated `KitCalls` table and forwarders for `broodmother`.
 
 use crate::game::systems::broodmother::SpiderlingPayload;
-use crate::game::{CastCx, CastResult, Entity, World};
+use crate::game::{CastCx, CastResult, Entity, TrackingProjectile, World};
 
 #[derive(Clone, Copy)]
 #[allow(
@@ -16,7 +16,7 @@ pub struct Calls {
     pub cast_sticky_snare: fn(&mut World, CastCx) -> CastResult,
     pub clear_broodmother_state: fn(&mut World, Entity, bool),
     pub on_attack_landed_broodmother: fn(&mut World, Entity, Entity),
-    pub on_spawn_spiderlings_impact: fn(&mut World, Entity, Entity, SpiderlingPayload),
+    pub on_spawn_spiderlings_impact: fn(&mut World, Entity, TrackingProjectile, SpiderlingPayload),
     pub on_unit_death_broodmother: fn(&mut World, Entity, Option<Entity>),
     pub tick_broodmother: fn(&mut World),
 }
@@ -51,7 +51,12 @@ impl World {
         (self.kits.broodmother.on_attack_landed_broodmother)(self, a0, a1)
     }
     #[inline]
-    pub fn on_spawn_spiderlings_impact(&mut self, a0: Entity, a1: Entity, a2: SpiderlingPayload) {
+    pub fn on_spawn_spiderlings_impact(
+        &mut self,
+        a0: Entity,
+        a1: TrackingProjectile,
+        a2: SpiderlingPayload,
+    ) {
         (self.kits.broodmother.on_spawn_spiderlings_impact)(self, a0, a1, a2)
     }
     #[inline]
@@ -87,7 +92,10 @@ pub const STUB: Calls = Calls {
     on_attack_landed_broodmother: |_: &mut World, _: Entity, _: Entity| {
         panic!("kit call `broodmother::on_attack_landed_broodmother` invoked with stub KitCalls")
     },
-    on_spawn_spiderlings_impact: |_: &mut World, _: Entity, _: Entity, _: SpiderlingPayload| {
+    on_spawn_spiderlings_impact: |_: &mut World,
+                                  _: Entity,
+                                  _: TrackingProjectile,
+                                  _: SpiderlingPayload| {
         panic!("kit call `broodmother::on_spawn_spiderlings_impact` invoked with stub KitCalls")
     },
     on_unit_death_broodmother: |_: &mut World, _: Entity, _: Option<Entity>| {
