@@ -72,6 +72,53 @@ pub fn lay_out_invoked_spells(book: &mut AbilityBook) {
     debug_assert!(laid, "the Invoker HUD names held entries once each");
 }
 
+/// The Scepter bonus levels granted to `orb` (by index in [`ORBS`]) given `has_scepter` and the
+/// chosen Scepter option, read from [`ORB_SCEPTER_LEVELS`].
+pub fn orb_scepter_bonus_levels(
+    at: usize,
+    has_scepter: bool,
+    chosen_scepter: Option<NonZeroU8>,
+) -> u8 {
+    let bonus = ORB_SCEPTER_LEVELS[at].held(0, |bonus| match bonus {
+        dotaoss_core::BonusRef::Scepter => has_scepter,
+        dotaoss_core::BonusRef::ScepterChoice(option) => {
+            has_scepter && chosen_scepter == Some(option)
+        }
+        _ => false,
+    });
+    u8::try_from(bonus.trunc().max(0)).unwrap_or(0)
+}
+
+/// Passive attribute bonuses `(str, agi, int)` from Invoker's learned Quas, Wex, and Exort ranks
+/// (including Aghanim's Scepter bonus levels on the chosen orb).
+pub fn orb_attribute_bonuses(
+    book: Option<&AbilityBook>,
+    choices: &[crate::game::UpgradeChoice],
+    scepter_owner: Entity,
+    has_scepter: bool,
+) -> (i32, i32, i32) {
+    let Some(book) = book else {
+        return (0, 0, 0);
+    };
+    let chosen = choices
+        .iter()
+        .find(|c| c.owner == scepter_owner)
+        .and_then(|c| NonZeroU8::new(c.scepter));
+    let orb_level = |at: usize| -> i32 {
+        let Some((_, slot)) = book
+            .active_entries()
+            .find(|(_, s)| s.id == ORBS[at] && s.level > 0)
+        else {
+            return 0;
+        };
+        i32::from(slot.level) + i32::from(orb_scepter_bonus_levels(at, has_scepter, chosen))
+    };
+    let str_bonus = orb_level(0) * d::INVOKER_QUAS_V.strength_bonus.first().int();
+    let agi_bonus = orb_level(1) * d::INVOKER_WEX_V.agility_bonus.first().int();
+    let int_bonus = orb_level(2) * d::INVOKER_EXORT_V.intelligence_bonus.first().int();
+    (str_bonus, agi_bonus, int_bonus)
+}
+
 pub fn shown_natively(id: Ab) -> bool {
     !dotaoss_core::ABILITIES[usize::from(id.0)].every_unit
         && dotaoss_core::ability_def(id).is_some_and(|def| !def.hidden)
@@ -94,8 +141,7 @@ impl World {
         if learned == 0 {
             return 0;
         }
-        let bonus = self.lv_talented(unit, ORB_SCEPTER_LEVELS[at], 0);
-        u8::try_from(bonus.trunc().max(0)).unwrap_or(0)
+        orb_scepter_bonus_levels(at, self.has_scepter(unit), self.upgrade_options(unit).0)
     }
     pub fn invoked_aoe(&self, unit: Entity, value: &Lv) -> i32 {
         let base = self.invoked_int(unit, value);

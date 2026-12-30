@@ -231,6 +231,7 @@ pub struct StatsCx<'a> {
     pub rattletrap: &'a crate::game::RattletrapState,
     pub meepo: &'a crate::game::MeepoState,
     pub grimstroke: &'a crate::game::GrimstrokeState,
+    pub invoker_choices: &'a [crate::game::UpgradeChoice],
     pub transform: &'a Table<crate::game::Transform>,
     pub ground: &'a crate::game::Ground,
     pub water_tick: u32,
@@ -555,6 +556,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
         self.fold_resistances();
         self.apply_inventory_and_moon_shard();
         self.apply_talents();
+        self.apply_invoker_orb_attributes();
         self.apply_modifier_attributes();
         self.apply_attribute_overrides_and_turn_rate();
         self.apply_base_defenses();
@@ -926,6 +928,24 @@ impl<'a, 'data> Derivation<'a, 'data> {
             }
             StatTalent::Cleave(_) => {}
         }
+    }
+
+    fn apply_invoker_orb_attributes(&mut self) {
+        let scepter_owner = self
+            .cx
+            .illusion
+            .get(self.entity)
+            .map_or(self.entity, |ill| ill.of);
+        let has_scepter = self.item_scepter || self.seat_upgrades().scepter_blessing;
+        let (str_bonus, agi_bonus, int_bonus) = super::invoker::orb_attribute_bonuses(
+            self.cx.abilities.get(self.entity),
+            self.cx.invoker_choices,
+            scepter_owner,
+            has_scepter,
+        );
+        self.now.attributes.strength += Fixed::from_int(str_bonus);
+        self.now.attributes.agility += Fixed::from_int(agi_bonus);
+        self.now.attributes.intelligence += Fixed::from_int(int_bonus);
     }
 
     fn apply_modifier_attributes(&mut self) {

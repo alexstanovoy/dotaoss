@@ -453,8 +453,6 @@ fn life_broken_under_aeon_disk() -> (TestServer, SeatHandle) {
 }
 
 #[test]
-#[ignore = "pv3 RED: the slow of Life Break is lost when its damage sets off Aeon Disk: move \
-            speed live 130, Rust 325"]
 fn life_break_slows_the_enemy_whose_aeon_disk_it_sets_off() {
     let (s, foe) = life_broken_under_aeon_disk();
     // Control: the disk is shielding him.
@@ -464,8 +462,6 @@ fn life_break_slows_the_enemy_whose_aeon_disk_it_sets_off() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the taunt runs its whole 3 seconds under the 75% status resistance of Aeon \
-            Disk: 1 s in, taunted live false, Rust true"]
 fn life_break_scepter_taunt_is_shortened_by_the_status_resistance_of_aeon_disk() {
     // 3 seconds under 75% status resistance are 0.75.
     let (mut s, foe) = life_broken_under_aeon_disk();

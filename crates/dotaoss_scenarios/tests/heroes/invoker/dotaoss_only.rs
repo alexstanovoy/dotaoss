@@ -37,7 +37,6 @@ const ORBS: [&str; 3] = [
 ];
 
 #[test]
-#[ignore = "pv3 RED: Invoker is told one row of each orb he has learned, not of the three he holds (live: QQQ, then QQE; dotaoss: QWE both times)"]
 fn invoker_is_told_one_row_for_each_orb_he_holds_oldest_first() {
     // Live he wears a `..._instance` for each of the three, and the oldest goes as a fourth
     // comes: Quas Quas Quas, then Quas Quas Exort. dotaoss tells Quas, Wex, Exort throughout.
@@ -95,4 +94,60 @@ fn deafening_blast_forced_motion_ends_when_knockback_duration_expires_while_walk
     // Well past the 1.7 s knockback duration, forced motion must have ended even while walking.
     s.advance(3.s());
     assert_eq!(s.view(lion).forced, None);
+}
+
+#[test]
+fn ghost_walk_separates_invoker_from_overlapped_enemy_when_broken_and_on_expiry() {
+    use dotaoss_testkit::{arena_east, dist_units};
+
+    let (mut s, [inv, lion]) = TestServer::arena([
+        Seat::rad(HeroId::INVOKER)
+            .level(25)
+            .skills(&[(Q, 7), (W, 7), (E, 7)]),
+        Seat::dire(HeroId::LION).east(200),
+    ])
+    .passive()
+    .build();
+
+    let enter_ghost_walk_on_lion = |s: &mut TestServer| {
+        for orb in [Q, Q, W, Ab::INVOKE] {
+            s.hero(inv).cast(orb);
+            s.advance(100.ms());
+        }
+        s.hero(inv)
+            .cast(Ab::GHOST_WALK)
+            .until_effect(inv, Ef::GHOST_WALK);
+        s.observe(inv).phased.assert_true();
+        s.hero(inv).move_to(arena_east(200));
+        s.wait_until(3.s(), "Invoker walks directly onto Lion", |s| {
+            dist_units(s.view(inv).pos, s.view(lion).pos) < 10
+        });
+        s.hero(inv).hold();
+    };
+
+    // 1. Breaking Ghost Walk via attack while overlapping Lion separates Invoker cleanly.
+    enter_ghost_walk_on_lion(&mut s);
+    s.hero(inv).attack(lion).until_hit_on(lion);
+    s.hero(inv).hold();
+    s.advance(100.ms());
+    assert!(!s.view(inv).has_effect(Ef::GHOST_WALK));
+    s.observe(inv).phased.assert_false();
+    let clear_after_break = dist_units(s.view(inv).pos, s.view(lion).pos);
+    assert!(
+        clear_after_break >= 48,
+        "Invoker stayed overlapped after breaking Ghost Walk (distance={clear_after_break}u)"
+    );
+
+    // 2. Natural Ghost Walk expiration while overlapping Lion also separates Invoker cleanly.
+    s.hero(inv).refresh_hero(true, true);
+    enter_ghost_walk_on_lion(&mut s);
+    s.wait_for_effect_end(inv, Ef::GHOST_WALK, 55.s());
+    s.advance(100.ms());
+    assert!(!s.view(inv).has_effect(Ef::GHOST_WALK));
+    s.observe(inv).phased.assert_false();
+    let clear_after_expiry = dist_units(s.view(inv).pos, s.view(lion).pos);
+    assert!(
+        clear_after_expiry >= 48,
+        "Invoker stayed overlapped after Ghost Walk expired (distance={clear_after_expiry}u)"
+    );
 }

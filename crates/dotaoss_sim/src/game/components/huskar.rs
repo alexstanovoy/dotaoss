@@ -21,7 +21,8 @@ pub const MAX_LIFE_BREAK_LEAPS: usize = 16;
 pub struct BurningSpearStack {
     pub source: Entity,
     pub target: Entity,
-    pub tick_damage: i32,
+    pub flat_dps: i32,
+    pub max_hp_pct_milli: i32,
     pub remaining_ticks: u16,
     pub next_tick_in: u16,
 }

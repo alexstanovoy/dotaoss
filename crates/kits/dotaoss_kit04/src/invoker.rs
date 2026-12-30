@@ -125,19 +125,19 @@ impl World {
         }
     }
 
-    /// Re-lays the three orb modifiers from the active orbs and the orb levels.
+    /// Re-lays one modifier row for each active orb `unit` holds, oldest first.
     pub fn refresh_orb_modifiers(&mut self, unit: Entity) {
-        let counts = self.invoker.ring(unit).map_or([0; 3], OrbRing::counts);
-        for (at, &orb) in ORBS.iter().enumerate() {
-            let effect = ORB_EFFECTS[at];
-            self.remove_modifiers_where(unit, dotaoss_sim::game::RemovalReason::Replaced, |held| {
-                held.kind.effect_id() == effect
-            });
-            let Some(delta) = self.wanted_orb_delta(unit, at, counts[at]) else {
-                continue;
-            };
-            let kind = ModifierKind::stat_mod(effect, delta, ModFlags::NONE);
-            self.apply_ability_mod(unit, kind, Some(unit), orb, None);
+        self.remove_modifiers_where(unit, dotaoss_sim::game::RemovalReason::Replaced, |held| {
+            ORB_EFFECTS.contains(&held.kind.effect_id())
+        });
+        if let Some(ring) = self.invoker.ring(unit).copied() {
+            for at in ring.orbs.into_iter().flatten().map(usize::from) {
+                if let Some(delta) = self.wanted_orb_delta(unit, at, 1) {
+                    let kind =
+                        ModifierKind::stat_mod_stackable(ORB_EFFECTS[at], delta, ModFlags::NONE);
+                    self.apply_ability_mod(unit, kind, Some(unit), ORBS[at], None);
+                }
+            }
         }
         self.ensure_stats(unit);
     }
@@ -159,18 +159,26 @@ impl World {
     }
 
     fn orb_bonuses_stale(&self, unit: Entity) -> bool {
-        let counts = self.invoker.ring(unit).map_or([0; 3], OrbRing::counts);
-        (0..ORBS.len()).any(|at| {
-            let laid = self.modifiers.get(unit).and_then(|on| {
-                on.active().find_map(|held| match held.kind {
-                    ModifierKind::StatMod { effect, .. } if effect == ORB_EFFECTS[at] => {
-                        Some(self.modifiers.delta(held))
-                    }
-                    _ => None,
-                })
-            });
-            laid != self.wanted_orb_delta(unit, at, counts[at])
-        })
+        let wanted: Vec<(Ef, StatDelta)> = self
+            .invoker
+            .ring(unit)
+            .into_iter()
+            .flat_map(|ring| ring.orbs.into_iter().flatten().map(usize::from))
+            .filter_map(|at| Some((ORB_EFFECTS[at], self.wanted_orb_delta(unit, at, 1)?)))
+            .collect();
+        let laid: Vec<(Ef, StatDelta)> = self
+            .modifiers
+            .get(unit)
+            .into_iter()
+            .flat_map(|on| on.active())
+            .filter_map(|held| match held.kind {
+                ModifierKind::StatMod { effect, .. } if ORB_EFFECTS.contains(&effect) => {
+                    Some((effect, self.modifiers.delta(held)))
+                }
+                _ => None,
+            })
+            .collect();
+        laid != wanted
     }
 
     /// What orb `at` grants `unit` with `count` of it active, if `unit` learned it.
@@ -312,6 +320,7 @@ impl World {
             .retain(|chill| chill.target != entity && chill.owner != entity);
         state.knockbacks.retain(|knock| knock.target != entity);
         state.choices.retain(|choice| choice.owner != entity);
+        state.ghost_walkers.retain(|&unit| unit != entity);
     }
 
     /// The direction from `caster` to `to`, else its facing.

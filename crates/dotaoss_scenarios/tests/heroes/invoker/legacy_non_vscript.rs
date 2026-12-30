@@ -734,3 +734,48 @@ fn deafening_blast_shows_nothing_where_it_passes_or_ends() {
     assert!(!shown, "the wave shows nobody");
     s.observe_damage_since(before, foe).assert_gt(0);
 }
+
+#[test]
+fn drow_precision_aura_amplifies_drafted_wex_agility_in_ability_draft() {
+    let run = |orb: Ab| {
+        let kits = vec![
+            DraftedKit::from_picks(
+                SlotId::of::<0>(),
+                [orb, Ab::FROST_ARROWS, Ab::GUST],
+                Ab::MARKSMANSHIP,
+            ),
+            DraftedKit::from_picks(
+                SlotId::of::<1>(),
+                [Ab::EARTH_SPIKE, Ab::HEX, Ab::MANA_DRAIN],
+                Ab::FINGER_OF_DEATH,
+            ),
+        ];
+        let (mut s, [drow, _]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .ability_draft(kits)
+            .seats([
+                SeatSpec::radiant(HeroId::DROW_RANGER)
+                    .at(ARENA_WEST)
+                    .level(25)
+                    .learn(orb, 7)
+                    .passive(),
+                SeatSpec::dire(HeroId::LION).at(arena_east(450)).passive(),
+            ])
+            .build();
+        s.advance(100.ms());
+        s.view(drow).attributes.agility
+    };
+    let with_wex = i64::from(run(W).raw) * 100;
+    let with_quas = i64::from(run(Q).raw) * 100;
+    let one = i64::from(dotaoss_proto::Fixed::ONE.raw);
+    let expected_wex = one * 13_257;
+    let expected_quas = one * 12_312;
+    assert!(
+        (expected_wex - 100..=expected_wex + 100).contains(&with_wex),
+        "Drow L25 + rank 7 Wex Precision Aura agility × 100 was {with_wex} (expected ~{expected_wex})"
+    );
+    assert!(
+        (expected_quas - 100..=expected_quas + 100).contains(&with_quas),
+        "Drow L25 + rank 7 Quas Precision Aura agility × 100 was {with_quas} (expected ~{expected_quas})"
+    );
+}

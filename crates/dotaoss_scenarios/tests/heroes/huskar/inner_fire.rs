@@ -195,8 +195,6 @@ fn inner_fire_knockback_distances_gleipnir_bkb_and_tp_scroll_interrupt() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the knockback of Inner Fire is too slow: 0.6 s in, thrown live to 400 units, \
-            Rust to 380"]
 fn inner_fire_throws_an_enemy_200_units_away_back_in_half_a_second() {
     // `knockback_duration` 1 is for the whole `knockback_distance` 400: he goes the 200 units left
     // to it at 400 units per second.

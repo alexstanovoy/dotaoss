@@ -950,7 +950,6 @@ fn deafening_blast_throws_back_who_walks_into_it() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Deafening Blast pushes away from Invoker's current position instead of along the wave direction (live act east(720); dotaoss east(184) west)"]
 fn deafening_blast_pushes_along_wave_direction_after_invoker_blinks_behind() {
     let (mut s, [inv, ctrl_foe, foe]) = TestServer::arena([
         Seat::rad(HeroId::INVOKER)
@@ -1011,7 +1010,6 @@ fn deafening_blast_pushes_along_wave_direction_after_invoker_blinks_behind() {
 /// Live 7029: Invoker Chaos Meteor `3.0s` burn ignores Status Resistance (stays
 /// active past `2.52s` against Sange & Yasha; `invoker/definition.rs` omits `.with_fixed_duration()`).
 #[test]
-#[ignore = "pv3 RED: R4-070 Invoker Chaos Meteor burn duration is shortened by Status Resistance (invoker/definition.rs)"]
 fn chaos_meteor_burn_ignores_status_resistance() {
     let (mut s, [inv, foe]) = invoker_passive_vs(HeroId::SVEN, 300, 25, &[(Q, 8), (W, 8), (E, 8)]);
     s.hero(foe).item("item_sange_and_yasha").item(ItemId::HEART);

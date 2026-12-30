@@ -546,6 +546,7 @@ impl World {
                     .iter()
                     .flat_map(|pair| [Some(pair.primary), pair.secondary].into_iter().flatten()),
             )
+            .chain(self.invoker.choices.iter().map(|choice| choice.owner))
             .chain(
                 self.lairs
                     .iter()
@@ -752,6 +753,7 @@ impl World {
             rattletrap: &self.rattletrap,
             meepo: &self.meepo,
             grimstroke: &self.grimstroke,
+            invoker_choices: &self.invoker.choices,
             transform: &self.transform,
             ground: &self.ground,
             water_tick: self.tick,

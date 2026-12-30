@@ -241,6 +241,7 @@ pub struct InvokerState {
     pub landings: Vec<TornadoLanding>,
     #[idle_state(skip = "upgrade choices change only when one is made")]
     pub choices: Vec<UpgradeChoice>,
+    pub ghost_walkers: Vec<Entity>,
 }
 
 impl InvokerState {

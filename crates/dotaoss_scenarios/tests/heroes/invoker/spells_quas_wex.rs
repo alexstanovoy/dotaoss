@@ -760,7 +760,6 @@ fn invoker_alacrity_rank_scaling_l15r_duration_dispel_bkb_and_ally_or_spirit() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Ghost Walk does not let Invoker walk through units (live: phased true; dotaoss: false)"]
 fn ghost_walk_lets_invoker_walk_through_units() {
     // Live, an invisible Invoker has no unit collision and walks straight through three Lions
     // who stand shoulder to shoulder. dotaoss takes him around them.
@@ -784,7 +783,6 @@ fn ghost_walk_lets_invoker_walk_through_units() {
 }
 
 #[test]
-#[ignore = "pv3 RED: EMP restores mana to Invoker from burning enemy illusions (live act 194 mana after illusions burn; dotaoss 470)"]
 fn emp_does_not_restore_mana_from_enemy_illusions() {
     let (mut s, [inv_illu, inv_ctrl, foe_illu, _foe_ctrl]) = TestServer::arena([
         Seat::rad(HeroId::INVOKER)

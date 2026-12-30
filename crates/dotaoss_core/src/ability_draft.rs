@@ -223,7 +223,7 @@ fn draftable_kit_from_hero_def(hero: HeroId) -> Option<HeroDraftPool> {
             continue;
         }
         let ab = ability_def(ability)?;
-        if ab.innate
+        if (ab.innate && ability != AbilityId::INVOKE)
             || ab.granted_by_shard
             || ab.granted_by_scepter
             || ab.hidden
@@ -729,8 +729,11 @@ mod tests {
                 "{} ultimate {} is not marked ultimate",
                 hero_def.key, ult_def.key
             );
-            assert!(!ult_def.innate);
-            assert!(!is_hero_innate(pool.ultimate));
+            assert_eq!(ult_def.innate, pool.ultimate == AbilityId::INVOKE);
+            assert_eq!(
+                is_hero_innate(pool.ultimate),
+                pool.ultimate == AbilityId::INVOKE
+            );
             assert!(!pool.basics.contains(&pool.ultimate));
         }
     }

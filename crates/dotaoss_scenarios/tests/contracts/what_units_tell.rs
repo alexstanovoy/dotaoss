@@ -224,7 +224,6 @@ fn a_proximity_mine_is_told_without_an_end() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Invoker is the one hero none of whose abilities is told as his innate (the script of build 7029 marks invoker_invoke Innate; dotaoss: innate false)"]
 fn every_hero_has_an_innate() {
     let without: Vec<_> = HEROES
         .iter()

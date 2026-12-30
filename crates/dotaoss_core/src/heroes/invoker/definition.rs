@@ -116,10 +116,7 @@ pub const EXORT: AbilityDef = ability_from_data(AbilityId::EXORT, &data::INVOKER
 /// The script marks Invoke innate. DotaOSS's Ability Draft deals each hero three basics and an
 /// ultimate, and Invoke is Invoker's: drafted, it brings the ten spells with it, and the orbs
 /// the drafter holds make them. The script's innate still keeps it from Spell Steal.
-pub const INVOKE: AbilityDef = AbilityDef {
-    innate: false,
-    ..ability_from_data(AbilityId::INVOKE, &data::INVOKER_INVOKE)
-}
+pub const INVOKE: AbilityDef = ability_from_data(AbilityId::INVOKE, &data::INVOKER_INVOKE)
     .with_granted_at(1);
 pub const COLD_SNAP: AbilityDef = ability_from_data(
         AbilityId::COLD_SNAP,
@@ -192,7 +189,7 @@ const fn orb_effect(id: u16, key: &'static str, policy: crate::EffectPolicy) -> 
 }
 const EFFECTS: &[EffectDef] = &[
     orb_effect(EffectId::INVOKER_QUAS_INSTANCE.0, "modifier_invoker_quas_instance", crate::EffectPolicy {
-    stack: crate::StackPolicy::Replace,
+    stack: crate::StackPolicy::Multiple,
     count: crate::Count::None,
     clock: crate::Clock::Endless,
     illusions: crate::Inherit::Yes,
@@ -202,7 +199,7 @@ const EFFECTS: &[EffectDef] = &[
     beat: crate::TickSchedule::AfterInterval,
 }).with_stat(stats::quas_instance),
     orb_effect(EffectId::INVOKER_WEX_INSTANCE.0, "modifier_invoker_wex_instance", crate::EffectPolicy {
-    stack: crate::StackPolicy::Replace,
+    stack: crate::StackPolicy::Multiple,
     count: crate::Count::None,
     clock: crate::Clock::Endless,
     illusions: crate::Inherit::Yes,
@@ -212,7 +209,7 @@ const EFFECTS: &[EffectDef] = &[
     beat: crate::TickSchedule::AfterInterval,
 }).with_stat(stats::wex_instance),
     orb_effect(EffectId::INVOKER_EXORT_INSTANCE.0, "modifier_invoker_exort_instance", crate::EffectPolicy {
-    stack: crate::StackPolicy::Replace,
+    stack: crate::StackPolicy::Multiple,
     count: crate::Count::None,
     clock: crate::Clock::Endless,
     illusions: crate::Inherit::Yes,
@@ -240,7 +237,7 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}).with_stat(stats::ghost_walk).with_states(crate::StateRow::always(crate::State::INVISIBLE)),
+}).with_stat(stats::ghost_walk).with_states(crate::StateRow::always(crate::State::INVISIBLE.union(crate::State::PHASED))),
     crate::effect::debuff(EffectId::GHOST_WALK_SLOW.0, "modifier_invoker_ghost_walk_enemy", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
@@ -280,7 +277,7 @@ const EFFECTS: &[EffectDef] = &[
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
-    resist: crate::Resist::Scaled,
+    resist: crate::Resist::Fixed,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }),

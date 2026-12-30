@@ -76,11 +76,9 @@ impl World {
                         raw: isqrt64((vpos - origin).length_squared()) as i32,
                     }
                     .to_int();
-                    let span = (max_kb - min_kb).max(1);
-                    let distance = (span - dist).clamp(0, span) as u32;
-                    let kb_ticks = min_kb_ticks
-                        + max_kb_ticks.saturating_sub(min_kb_ticks) * distance / span as u32;
                     let kb_dist = (max_kb - dist).max(min_kb);
+                    let kb_ticks =
+                        (max_kb_ticks * kb_dist as u32 / max_kb.max(1) as u32).max(min_kb_ticks);
                     self.push_linear_away(
                         caster,
                         victim,
@@ -180,13 +178,6 @@ impl World {
         let lvl = usize::from(level);
         let flat_dps = self.lv_int(by, &BURNING_SPEAR_V.burn_damage, lvl);
         let max_hp_pct_milli = self.lv(by, &BURNING_SPEAR_V.burn_damage_max_pct, lvl).0;
-        let pct_dps = if self.kind.get(on) == Some(&UnitKind::Roshan) {
-            0
-        } else {
-            let target_max_hp = self.stats.get(on).map_or(0, |s| s.max_hp.to_int());
-            (i64::from(target_max_hp) * i64::from(max_hp_pct_milli) / 100_000) as i32
-        };
-        let tick_damage = (flat_dps + pct_dps).max(1);
         let dur = self
             .lv_ticks(by, &BURNING_SPEAR_V.duration, lvl)
             .clamp(1, u32::from(u16::MAX)) as u16;
@@ -197,7 +188,8 @@ impl World {
             BurningSpearStack {
                 source: by,
                 target: on,
-                tick_damage,
+                flat_dps,
+                max_hp_pct_milli,
                 remaining_ticks: dur,
                 next_tick_in: rules::TICKS_PER_SECOND as u16,
             },
@@ -380,13 +372,25 @@ impl World {
             }
             if st.next_tick_in <= 1 {
                 if !self.is_spell_blocked(st.target, false) {
-                    self.hits.push_back(Hit::spell_damage(
-                        Some(st.source),
-                        dotaoss_core::Credit::Ability(Ab::BURNING_SPEAR),
-                        st.target,
-                        st.tick_damage,
-                        Dk::Magical,
-                    ));
+                    let flat = dotaoss_core::Damage::whole(st.flat_dps.max(0));
+                    let pct = if self.kind.get(st.target) == Some(&UnitKind::Roshan) {
+                        dotaoss_core::Damage::ZERO
+                    } else {
+                        let target_max_hp =
+                            self.stats.get(st.target).map_or(Fixed::ZERO, |s| s.max_hp);
+                        dotaoss_core::Damage::fixed(target_max_hp)
+                            .ratio(i64::from(st.max_hp_pct_milli.max(0)), 100_000)
+                    };
+                    let tick_damage = flat.saturating_add(pct);
+                    if tick_damage > dotaoss_core::Damage::ZERO {
+                        self.hits.push_back(Hit::spell_damage(
+                            Some(st.source),
+                            dotaoss_core::Credit::Ability(Ab::BURNING_SPEAR),
+                            st.target,
+                            tick_damage,
+                            Dk::Magical,
+                        ));
+                    }
                 }
                 st.next_tick_in = rules::TICKS_PER_SECOND as u16;
             } else {
@@ -545,27 +549,29 @@ impl World {
 
         self.deal_life_break_damage(&leap);
 
-        self.lay_mod(
-            leap.target,
-            self.laid_mod(Ef::HUSKAR_LIFE_BREAK_SLOW, leap.caster, lvl),
-            leap.caster,
-            Ab::LIFE_BREAK,
-            u32::from(leap.slow_ticks).max(1),
-        );
-        // The Scepter that taunts is the one he holds as he lands.
-        let taunt_ticks = self.lv_ticks(leap.caster, &LIFE_BREAK_V.taunt_duration, lvl);
-        if taunt_ticks > 0 {
+        if self.alive(leap.target) {
             self.lay_mod(
                 leap.target,
-                Mk::Taunted {
-                    effect: Ef::HUSKAR_LIFE_BREAK_TAUNT,
-                },
+                self.laid_mod(Ef::HUSKAR_LIFE_BREAK_SLOW, leap.caster, lvl),
                 leap.caster,
                 Ab::LIFE_BREAK,
-                taunt_ticks,
+                u32::from(leap.slow_ticks).max(1),
             );
+            // The Scepter that taunts is the one he holds as he lands.
+            let taunt_ticks = self.lv_ticks(leap.caster, &LIFE_BREAK_V.taunt_duration, lvl);
+            if taunt_ticks > 0 {
+                self.lay_mod(
+                    leap.target,
+                    Mk::Taunted {
+                        effect: Ef::HUSKAR_LIFE_BREAK_TAUNT,
+                    },
+                    leap.caster,
+                    Ab::LIFE_BREAK,
+                    taunt_ticks,
+                );
+            }
+            self.ensure_stats(leap.target);
         }
-        self.ensure_stats(leap.target);
         if !leap.reflected
             && self.alive(leap.caster)
             && self.may_attack_on_order(leap.caster, leap.target)
@@ -596,7 +602,7 @@ impl World {
                     Dk::Magical,
                 );
                 hit = hit.with_pierces_immunity(true);
-                self.hits.push_back(hit);
+                self.resolve_single_hit_now(hit);
             }
         }
 

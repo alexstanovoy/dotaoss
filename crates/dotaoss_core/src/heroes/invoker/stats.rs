@@ -18,42 +18,33 @@ fn narrow(value: i32) -> i16 {
     i16::try_from(value).unwrap_or(i16::MAX)
 }
 
-/// What the active Quas orbs (the stacks) and Quas's level (one more than the rank) give:
-/// health regeneration for each, Strength for each level.
+/// What active Quas orbs (the stacks) give: health regeneration for each.
 pub fn quas_instance(laying: &Laying<'_>) -> EffectStat {
     let count = i32::from(laying.stacks);
-    let levels = laying.rank as i32 + 1;
     EffectStat::of(StatDelta {
         hp_regen_hundredths: tenths_to_hundredths(narrow(
             count * laying.value(&QUAS.hp_regen_per_instance).0 / 100,
         )),
-        str_tenths: narrow((levels * laying.value(&QUAS.strength_bonus).0 / 1000) * 10),
         ..StatDelta::ZERO
     })
 }
 
-/// What the active Wex orbs and Wex's level give: speed and attack speed for each, Agility for
-/// each level.
+/// What active Wex orbs give: speed and attack speed for each.
 pub fn wex_instance(laying: &Laying<'_>) -> EffectStat {
     let count = i32::from(laying.stacks);
-    let levels = laying.rank as i32 + 1;
     EffectStat::of(StatDelta {
         // Thousandths of a percent in, basis points out: 0.6% steps stay whole.
         move_speed_bp: count * laying.value(&WEX.move_speed_per_instance).0 / 10,
         attack_speed: narrow(count * laying.value(&WEX.attack_speed_per_instance).0 / 1000),
-        agi_tenths: narrow((levels * laying.value(&WEX.agility_bonus).0 / 1000) * 10),
         ..StatDelta::ZERO
     })
 }
 
-/// What the active Exort orbs and Exort's level give: damage for each, Intelligence for each
-/// level.
+/// What active Exort orbs give: damage for each.
 pub fn exort_instance(laying: &Laying<'_>) -> EffectStat {
     let count = i32::from(laying.stacks);
-    let levels = laying.rank as i32 + 1;
     EffectStat::of(StatDelta {
         damage: narrow(count * laying.value(&EXORT.bonus_damage_per_instance).0 / 1000),
-        int_tenths: narrow((levels * laying.value(&EXORT.intelligence_bonus).0 / 1000) * 10),
         ..StatDelta::ZERO
     })
 }

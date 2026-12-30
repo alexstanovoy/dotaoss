@@ -78,6 +78,13 @@ impl World {
         let duration = self.invoked_ticks(caster, &data.duration);
         self.lay_mod(caster, walk, caster, Ab::GHOST_WALK, duration);
         self.ensure_stats(caster);
+        if !self.invoker.ghost_walkers.contains(&caster) {
+            push_bounded(
+                &mut self.invoker.ghost_walkers,
+                dotaoss_sim::game::MAX_ORB_RINGS,
+                caster,
+            );
+        }
         WENT_OFF
     }
 
@@ -89,7 +96,11 @@ impl World {
             Ef::GHOST_WALK,
         ) > 0
         {
+            self.invoker.ghost_walkers.retain(|&u| u != unit);
             self.ensure_stats(unit);
+            if let Some(at) = self.pos(unit) {
+                self.land_forced_move(unit, at);
+            }
         }
     }
 
@@ -336,11 +347,21 @@ impl World {
             None,
             MAX_FORGED_SPIRITS,
         );
-        self.give_summon_spell(spirit, Ab::FORGED_SPIRIT_MELTING_STRIKE, 0);
-        if let Some(book) = self.abilities.get_mut(spirit)
-            && let Some(melting) = book.slots.first_mut()
-        {
-            melting.level = u8::try_from(exort + 1).unwrap_or(1);
+        let melting = dotaoss_sim::game::AbilityState {
+            id: Ab::FORGED_SPIRIT_MELTING_STRIKE,
+            level: u8::try_from(exort + 1).unwrap_or(1),
+            cooldown: 0,
+            auto_cast: false,
+        };
+        if let Some(book) = self.abilities.get_mut(spirit) {
+            book.slots.insert(0, melting);
+        } else {
+            self.give_summon_spell(spirit, Ab::FORGED_SPIRIT_MELTING_STRIKE, 0);
+            if let Some(book) = self.abilities.get_mut(spirit)
+                && let Some(slot) = book.slots.first_mut()
+            {
+                slot.level = melting.level;
+            }
         }
         Some(spirit)
     }

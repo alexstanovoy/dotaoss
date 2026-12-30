@@ -124,7 +124,6 @@ fn passes_the_gate(s: &mut TestServer, owner: SeatHandle, unit: UnitHandle) -> b
 }
 
 #[test]
-#[ignore = "pv3 RED: a Forged Spirit cannot use a Twin Gate (live: it channels the warp as any summon does; dotaoss: its own spell takes the place of the warp in its book)"]
 fn a_forged_spirit_passes_a_twin_gate() {
     let (mut s, invoker) = by_the_gate(Seat::rad(HeroId::INVOKER).level(10).skills(&[
         (Ab::QUAS, 4),

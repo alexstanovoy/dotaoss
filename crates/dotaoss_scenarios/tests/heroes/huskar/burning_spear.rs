@@ -278,7 +278,6 @@ fn burning_spear_max_hp_percent_does_not_truncate_fractional_dps() {
 /// HP) right after a single R4 Burning Spear lands drops every subsequent tick from `~22` to `15`
 /// (`~120` total over 8 ticks on live vs `~175` snapshotted in dotaoss).
 #[test]
-#[ignore = "pv3 RED: Burning Spear snapshots target max-HP DPS into tick_damage at impact instead of reading current max HP per tick: dropping 2 Hearts (2300 -> 700 max HP) deals 135 live vs 198 in dotaoss"]
 fn burning_spear_max_hp_damage_updates_dynamically_when_hearts_dropped() {
     let (mut s, [h, foe]) = TestServer::arena([
         Seat::rad(HeroId::HUSKAR)

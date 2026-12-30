@@ -115,7 +115,7 @@ impl World {
             if let Some(pool) = self.mana.get_mut(victim) {
                 pool.mana = (pool.mana - burned).max(Fixed::ZERO);
             }
-            if self.is_hero(victim) {
+            if self.is_non_illusion_hero(victim) {
                 burned_total += burned;
             }
             let damage = burned.scale_pct(blast.damage_pct).to_int();
@@ -445,7 +445,6 @@ impl World {
 
     fn strike_with_blast(&mut self, front: &mut Front) {
         let reached = self.newly_reached(front, false);
-        let origin = self.pos(front.owner).unwrap_or(front.pos);
         let ticks = front.effect_ticks.max(1);
         let distance = blast_push_distance(ticks);
         for &victim in reached.iter() {
@@ -458,11 +457,12 @@ impl World {
                 DamageKind::Magical,
             );
             if !self.blocks_instant_effect(victim, false) {
+                let from = self.pos(victim).map_or(front.pos, |vpos| vpos - front.dir);
                 self.push_unit_away(
                     front.owner,
                     victim,
                     Ab::DEAFENING_BLAST,
-                    origin,
+                    from,
                     distance,
                     ticks,
                 );
@@ -713,6 +713,7 @@ impl World {
     /// Ghost Walk's walkers slow the enemies around them; with Aghanim's Shard they also take
     /// Ice Wall's slow and its damage, raised by `ice_wall_damage_multiplier`.
     pub fn tick_ghost_walk_auras(&mut self) {
+        self.tick_ghost_walk_endings();
         if !beats(self.tick, period_of(GHOST_WALK_PULSE)) {
             return;
         }
@@ -724,6 +725,26 @@ impl World {
             self.pulse_ghost_walk(walker);
         }
         self.recycle_entity_snapshot(walkers);
+    }
+
+    /// Settles any Ghost Walk carrier whose buff expired naturally or was removed so two solid
+    /// bodies are not left stacked at distance 0.
+    fn tick_ghost_walk_endings(&mut self) {
+        retain_state!(self.invoker.ghost_walkers, |&mut unit| {
+            if !self.alive(unit) {
+                return false;
+            }
+            if self.has_effect(unit, Ef::GHOST_WALK) {
+                return true;
+            }
+            self.ensure_stats(unit);
+            if !self.landing_deferred(unit)
+                && let Some(at) = self.pos(unit)
+            {
+                self.land_forced_move(unit, at);
+            }
+            false
+        });
     }
 
     fn pulse_ghost_walk(&mut self, walker: Entity) {
