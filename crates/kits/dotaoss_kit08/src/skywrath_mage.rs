@@ -7,7 +7,7 @@ use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Vec2};
 use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::systems::cadence::period_of;
 use dotaoss_sim::game::{
-    AreaQuery, CastCx, CastResult, GroundZone, Hit, Landed, WENT_OFF, World,
+    AreaQuery, CastCx, CastResult, GroundZone, Hit, Landed, Modifier, WENT_OFF, World,
     area_scratch::AreaTargets,
 };
 
@@ -294,23 +294,27 @@ impl World {
             {
                 continue;
             }
-            let barrier_add = self
+            let barrier_milli = self
                 .lv(by, &SKYWRATH_MAGE_SHIELD_OF_THE_SCION_V.damage_barrier, 0)
-                .0
-                / 1000;
+                .0;
+            let (remaining, fraction) =
+                Modifier::split_damage_amount(Damage::whole(barrier_milli).ratio(1, 1000));
             let barrier_ticks =
                 self.lv_ticks(by, &SKYWRATH_MAGE_SHIELD_OF_THE_SCION_V.barrier_duration, 0);
-            self.lay_mod(
+            self.put_modifier(
                 by,
-                ModifierKind::Barrier {
-                    effect: EffectId::SHIELD_OF_THE_SCION_BARRIER,
-                    dispel: Dispel::No,
-                    kind: BarrierKind::Magical,
-                    remaining: barrier_add,
-                },
-                by,
-                AbilityId::SHIELD_OF_THE_SCION,
-                barrier_ticks,
+                Modifier::new(
+                    ModifierKind::Barrier {
+                        effect: EffectId::SHIELD_OF_THE_SCION_BARRIER,
+                        dispel: Dispel::No,
+                        kind: BarrierKind::Magical,
+                        remaining,
+                    },
+                    Some(by),
+                    Some(Inflictor::Ability(AbilityId::SHIELD_OF_THE_SCION)),
+                    Some(barrier_ticks),
+                )
+                .with_damage_fraction(fraction),
             );
 
             let stack_ticks =

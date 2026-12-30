@@ -349,7 +349,6 @@ fn bex_eldritch_grasp_pull_break_distance_and_ally_death() {
 }
 
 #[test]
-#[ignore = "pv3 RED: R4 Eldritch Grasp DoT truncates 80/6=13 per tick; live 7029 170 post-MR (control R3=136), dotaoss 164"]
 fn bex_eldritch_grasp_r4_dot_deals_60_post_mr_without_integer_truncation() {
     // Positive control (equal in both engines): R3 Eldritch Grasp (20 dps -> exact 10 raw/tick,
     // 120 pull) deals identical total damage on L1 Axe.

@@ -2353,7 +2353,7 @@ impl HitCx<'_> {
         if blow.removal || blow.reflected {
             return Damage::ZERO;
         }
-        let percent = super::spectre::dispersion_pct_of(
+        let bp = super::spectre::dispersion_bp_of(
             self.abilities.get(blow.target),
             self.modifiers.get(blow.target),
             self.illusion.contains(blow.target),
@@ -2361,7 +2361,7 @@ impl HitCx<'_> {
         );
         dealer
             .attempt(blow, self.modifiers.get(blow.target))
-            .percent(percent.into())
+            .basis_points(bp)
     }
 
     /// The neutral artifact its bearer carries, where it is this one.

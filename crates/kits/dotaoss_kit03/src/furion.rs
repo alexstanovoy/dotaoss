@@ -311,7 +311,7 @@ impl World {
             caster: np,
             team: side,
             pos: start_pos,
-            current_damage: self.lv_int(np, &d.damage, lvl),
+            current_damage: dotaoss_core::Damage::whole(self.lv_int(np, &d.damage, lvl)),
             pct_add: self.lv_int(np, &d.damage_percent_add, lvl).max(0),
             bounces_done: 0,
             max_targets: self.lv_int(np, &d.max_targets, lvl).clamp(1, 32) as u8,
@@ -360,12 +360,13 @@ impl World {
     }
 
     fn strike_wrath_target(&mut self, chain: &WrathOfNatureChain, target: Entity) {
-        if chain.current_damage > 0 {
-            self.magic_hit(
-                chain.caster,
+        if chain.current_damage > dotaoss_core::Damage::ZERO {
+            self.push_spell_damage(
+                Some(chain.caster),
                 Ab::WRATH_OF_NATURE,
                 target,
                 chain.current_damage,
+                Dk::Magical,
             );
         }
         let d = &FURION_WRATH_OF_NATURE_V;
@@ -392,8 +393,10 @@ impl World {
         }
         chain.hit.push(target);
         chain.bounces_done = chain.bounces_done.saturating_add(1);
-        if chain.bounces_done < chain.max_targets {
-            chain.current_damage = (chain.current_damage * (100 + chain.pct_add)) / 100;
+        if chain.bounces_done <= chain.max_targets {
+            chain.current_damage = chain
+                .current_damage
+                .ratio(100 + i64::from(chain.pct_add), 100);
         }
         chain.next_bounce_tick = self.tick.saturating_add(u32::from(chain.jump_delay));
     }

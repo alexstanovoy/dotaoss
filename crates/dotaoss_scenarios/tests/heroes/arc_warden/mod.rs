@@ -1026,7 +1026,6 @@ fn arc_warden_second_flux_of_his_own_runs_beside_the_first() {
 /// magical damage over its 13 beats on L1 Lina (26.5% MR -> 16.54 -> 17/beat x 13 = 221).
 /// Integer truncation of 22.5 to 22 raw before MR loses 7 damage (214).
 #[test]
-#[ignore = "pv3 RED: R3 Flux truncates 0.5 damage per 0.5s beat (45/2=22 instead of 22.5): live 7029 deals 221 over 13 beats (R2 control 143==143), dotaoss deals 214"]
 fn arc_warden_flux_r3_does_not_truncate_half_damage_per_beat() {
     let (mut s, [aw, foe]) = arena_passive([
         me().level(7).skills(&[(Ab::FLUX, 2)]),

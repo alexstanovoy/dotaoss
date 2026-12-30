@@ -163,10 +163,10 @@ impl World {
         let alone = self.flux_target_alone(burn.caster, burn.target);
         burn.beats += 1;
         if alone && !self.is_spell_blocked(burn.target, false) {
-            let per_second = i64::from(burn.damage_per_second);
-            let beat = i64::from(burn.beat_ticks);
-            let upto = |beats: u16| per_second * i64::from(beats) * beat / 30;
-            let amount = (upto(burn.beats) - upto(burn.beats - 1)) as i32;
+            let amount = dotaoss_core::Damage::whole(burn.damage_per_second).ratio(
+                i64::from(burn.beat_ticks),
+                i64::from(dotaoss_core::rules::TICKS_PER_SECOND),
+            );
             self.hits.push_back(Hit::spell_damage(
                 Some(burn.caster),
                 dotaoss_core::Credit::Ability(AbilityId::FLUX),

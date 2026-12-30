@@ -1516,13 +1516,22 @@ impl World {
         }
         g.ticks_fired += 1;
         let dur_ms = i64::from(self.lv(g.caster, &GRASP.duration, g.lvl).0);
-        let dmg = (i64::from(self.lv_int(g.caster, &GRASP.damage_per_second, g.lvl)) * dur_ms
-            / (1000 * i64::from(count))) as i32;
+        let dmg =
+            dotaoss_core::Damage::whole(self.lv_int(g.caster, &GRASP.damage_per_second, g.lvl))
+                .ratio(dur_ms, 1000 * i64::from(count));
         let mad = (i64::from(self.lv_int(g.caster, &GRASP.madness_per_second, g.lvl)) * dur_ms
             / i64::from(count)) as i32;
         for &v in &g.victims {
             if self.alive(v) {
-                self.bex_hit(g.caster, Ab::BEX_ELDRITCH_GRASP, v, dmg);
+                if dmg > dotaoss_core::Damage::ZERO {
+                    self.push_spell_damage(
+                        Some(g.caster),
+                        Ab::BEX_ELDRITCH_GRASP,
+                        v,
+                        dmg,
+                        dotaoss_proto::DamageKind::Magical,
+                    );
+                }
                 self.apply_bex_madness(g.caster, v, mad, false);
             }
         }

@@ -212,7 +212,6 @@ fn burning_spear_manual_cast_range_exceeds_base_attack_range_when_rooted() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Burning Spear truncates 0.6% target max-HP DPS to an integer per stack (3.84 -> 3 on 640 max HP Lion): 3 stacks deal 389 live vs 378 in dotaoss"]
 fn burning_spear_max_hp_percent_does_not_truncate_fractional_dps() {
     // Live Dota 7029: R4 Burning Spear deals `16 + 0.6% * target_max_hp` Magical DPS for 9s.
     // On L1 Lion (max_hp = 560, MR = 26.425% -> keep 0.73575):

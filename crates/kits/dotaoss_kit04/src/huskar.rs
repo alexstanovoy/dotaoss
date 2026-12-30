@@ -182,6 +182,13 @@ impl World {
             .lv_ticks(by, &BURNING_SPEAR_V.duration, lvl)
             .clamp(1, u32::from(u16::MAX)) as u16;
 
+        let next_tick_in = self
+            .huskar
+            .burning_spears
+            .iter()
+            .find(|s| s.source == by && s.target == on)
+            .map_or(rules::TICKS_PER_SECOND as u16, |s| s.next_tick_in);
+
         push_bounded(
             &mut self.huskar.burning_spears,
             MAX_BURNING_SPEARS,
@@ -191,7 +198,7 @@ impl World {
                 flat_dps,
                 max_hp_pct_milli,
                 remaining_ticks: dur,
-                next_tick_in: rules::TICKS_PER_SECOND as u16,
+                next_tick_in,
             },
         );
         self.sync_burning_spear_indicator(on, Some(by));
@@ -359,6 +366,18 @@ impl World {
         self.tick_life_break_leaps();
     }
 
+    fn burning_spear_stack_damage(&self, st: &BurningSpearStack) -> dotaoss_core::Damage {
+        let flat = dotaoss_core::Damage::whole(st.flat_dps.max(0));
+        let pct = if self.kind.get(st.target) == Some(&UnitKind::Roshan) {
+            dotaoss_core::Damage::ZERO
+        } else {
+            let target_max_hp = self.stats.get(st.target).map_or(Fixed::ZERO, |s| s.max_hp);
+            dotaoss_core::Damage::fixed(target_max_hp)
+                .ratio(i64::from(st.max_hp_pct_milli.max(0)), 100_000)
+        };
+        flat.saturating_add(pct)
+    }
+
     fn tick_burning_spears(&mut self) {
         if self.huskar.burning_spears.is_empty() {
             return;
@@ -366,30 +385,21 @@ impl World {
         let stacks = std::mem::take(&mut self.huskar.burning_spears);
         let mut kept = Vec::with_capacity(stacks.len());
         let mut touched_targets: Vec<Entity> = Vec::new();
+        let mut pending_hits: Vec<(Entity, Entity, dotaoss_core::Damage)> = Vec::new();
         for mut st in stacks {
             if !self.alive(st.target) {
                 continue;
             }
             if st.next_tick_in <= 1 {
                 if !self.is_spell_blocked(st.target, false) {
-                    let flat = dotaoss_core::Damage::whole(st.flat_dps.max(0));
-                    let pct = if self.kind.get(st.target) == Some(&UnitKind::Roshan) {
-                        dotaoss_core::Damage::ZERO
-                    } else {
-                        let target_max_hp =
-                            self.stats.get(st.target).map_or(Fixed::ZERO, |s| s.max_hp);
-                        dotaoss_core::Damage::fixed(target_max_hp)
-                            .ratio(i64::from(st.max_hp_pct_milli.max(0)), 100_000)
-                    };
-                    let tick_damage = flat.saturating_add(pct);
-                    if tick_damage > dotaoss_core::Damage::ZERO {
-                        self.hits.push_back(Hit::spell_damage(
-                            Some(st.source),
-                            dotaoss_core::Credit::Ability(Ab::BURNING_SPEAR),
-                            st.target,
-                            tick_damage,
-                            Dk::Magical,
-                        ));
+                    let tick_damage = self.burning_spear_stack_damage(&st);
+                    if let Some((_, _, total)) = pending_hits
+                        .iter_mut()
+                        .find(|(src, tgt, _)| *src == st.source && *tgt == st.target)
+                    {
+                        *total = total.saturating_add(tick_damage);
+                    } else if tick_damage > dotaoss_core::Damage::ZERO {
+                        pending_hits.push((st.source, st.target, tick_damage));
                     }
                 }
                 st.next_tick_in = rules::TICKS_PER_SECOND as u16;
@@ -404,6 +414,15 @@ impl World {
             }
         }
         self.huskar.burning_spears = kept;
+        for (source, target, tick_damage) in pending_hits {
+            self.hits.push_back(Hit::spell_damage(
+                Some(source),
+                dotaoss_core::Credit::Ability(Ab::BURNING_SPEAR),
+                target,
+                tick_damage,
+                Dk::Magical,
+            ));
+        }
         for target in touched_targets {
             if self.entities.contains(target) {
                 self.sync_burning_spear_indicator(target, None);

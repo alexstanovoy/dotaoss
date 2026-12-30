@@ -105,15 +105,15 @@ pub struct SpectreState {
     pub reality_flights: Vec<RealityFlight>,
 }
 
-/// Computes Spectre's active Dispersion reflection/reduction percentage (`0` when unlearned,
+/// Computes Spectre's active Dispersion reflection/reduction in basis points (`0` when unlearned,
 /// broken, or on an illusion). Shared by `hitting.rs` (pre-mitigation reduction) and
 /// `on_damage_spectre` (AoE reflection).
-pub fn dispersion_pct_of(
+pub fn dispersion_bp_of(
     book: Option<&AbilityBook>,
     modifiers: Option<&Modifiers>,
     is_illusion: bool,
     spell_immune: bool,
-) -> u8 {
+) -> i32 {
     if is_illusion {
         return 0;
     }
@@ -132,12 +132,13 @@ pub fn dispersion_pct_of(
         return 0;
     }
     let lvl = usize::from(slot.level - 1);
-    let base = SPECTRE_DISPERSION_V
+    let base_bp = SPECTRE_DISPERSION_V
         .damage_reflection_pct
         .value
         .talented(lvl, |k| book.has_talent_key(k))
-        .int()
-        .clamp(0, 100);
+        .0
+        .clamp(0, 100_000)
+        / 10;
     let boosted = modifiers.is_some_and(|m| {
         m.active()
             .any(|h| h.kind.effect_id() == Ef::DISPERSION_BOOST)
@@ -149,9 +150,10 @@ pub fn dispersion_pct_of(
             .talented(lvl, |k| k == "special_bonus_shard")
             .int()
             .max(0);
-        (base * (100 + bonus_pct) / 100).clamp(0, 100) as u8
+        ((i64::from(base_bp) * i64::from(100 + bonus_pct)) / 100)
+            .clamp(0, i64::from(rules::NOMINAL_BP)) as i32
     } else {
-        base as u8
+        base_bp
     }
 }
 
@@ -243,14 +245,14 @@ pub fn desolate_hit(
         return None;
     }
     let hero_level = level.get(owner).map_or(1, |level| level.0);
-    let damage = SPECTRE_DESOLATE_V
+    let damage_milli = SPECTRE_DESOLATE_V
         .bonus_damage
         .held_at_hero_level(0, hero_level, |bonus| match bonus {
             dotaoss_core::BonusRef::Talent { key, .. } => book.has_talent_key(key),
             _ => false,
         })
-        .0
-        / 1000;
+        .0;
+    let damage = dotaoss_core::Damage::whole(damage_milli).ratio(1, 1000);
     let mut hit = Hit::spell_damage(
         Some(attacker),
         dotaoss_core::Credit::Ability(Ab::DESOLATE),

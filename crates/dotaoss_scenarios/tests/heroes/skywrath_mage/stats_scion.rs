@@ -368,7 +368,6 @@ fn shield_of_the_scion_procs_on_enemy_hero_illusions() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Shield of the Scion truncates fractional 16.5 barrier to 16 at L2: live 6-bolt Dagon act=183 (99 barrier), Rust 186 (96 barrier)"]
 fn shield_of_the_scion_keeps_fractional_barrier_at_even_level() {
     // Live Dota 7029: Shield of the Scion barrier is `13.5 + 1.5 * level` (L2 = 16.5).
     // Across 6 Arcane Bolts at L2: 6 * 16.5 = 99.0 barrier (vs 6 * 16 = 96.0 truncated).

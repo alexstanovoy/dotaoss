@@ -215,7 +215,6 @@ fn spectre_desolate_isolation_radius_includes_unit_hull() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Desolate truncates fractional 26.5 damage to 26 at L2: live 4-hit act=108, Rust 104"]
 fn desolate_keeps_fractional_damage_at_even_hero_level() {
     // Live Dota 7029: Desolate deals `23.5 + 1.5 * level` Pure damage. At L1 (odd) it is 25.0
     // (4 hits = 100). At L2 (even) it is 26.5 -> live deals 27 per hit (4 hits = 108 Pure), not

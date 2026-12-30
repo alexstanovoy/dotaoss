@@ -151,7 +151,6 @@ fn spectre_dispersion_shard_boost_is_basic_dispellable() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Shard Dispersion truncates R1 13.5% reflection to 13%: live taken=865 foe hp=425, Rust taken=870"]
 fn dispersion_shard_active_keeps_fractional_reflection_at_odd_ranks() {
     // Live Dota 7029: R1 Dispersion (9%) boosted +50% by Shard is 13.5% (not truncated to 13%):
     // on 1000 Pure damage, Spectre takes 865 and reflects 135 within 350u (L1 Lion 560 -> 425 HP),

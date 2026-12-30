@@ -213,7 +213,6 @@ fn wrath_of_nature_linkens_blocks_primary_but_still_bounces() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Wrath of Nature truncates per-bounce damage in integers and caps scaling one jump early: bounce #17 live act 460, dotaoss 409"]
 fn wrath_of_nature_late_bounce_damage_scales_without_integer_truncation() {
     // R1 Wrath of Nature (100 base Magical, +10% compounding per bounce up to 16 jumps):
     // on 0% MR melee creeps (550 HP each), bounce #1 = 100, #2 = 110, #16 = 418 (100 * 1.1^15),

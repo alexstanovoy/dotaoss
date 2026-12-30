@@ -34,7 +34,7 @@ pub struct WrathOfNatureChain {
     pub caster: Entity,
     pub team: Team,
     pub pos: Vec2,
-    pub current_damage: i32,
+    pub current_damage: dotaoss_core::Damage,
     pub pct_add: i32,
     pub bounces_done: u8,
     pub max_targets: u8,
