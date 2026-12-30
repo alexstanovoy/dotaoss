@@ -317,8 +317,7 @@ impl World {
             max_targets: self.lv_int(np, &d.max_targets, lvl).clamp(1, 32) as u8,
             jump_delay: self.lv_ticks(np, &d.jump_delay, lvl).max(1) as u16,
             next_bounce_tick: self.tick,
-            scepter_min_ticks: self.lv_ticks(np, &d.scepter_min_entangle_duration, lvl),
-            scepter_max_ticks: self.lv_ticks(np, &d.scepter_max_entangle_duration, lvl),
+            level: lvl as u8,
             hit: Vec::new(),
         };
 
@@ -369,13 +368,15 @@ impl World {
                 chain.current_damage,
             );
         }
-        if chain.scepter_max_ticks > 0 {
+        let d = &FURION_WRATH_OF_NATURE_V;
+        let lvl = usize::from(chain.level);
+        let scepter_min_ticks = self.lv_ticks(chain.caster, &d.scepter_min_entangle_duration, lvl);
+        let scepter_max_ticks = self.lv_ticks(chain.caster, &d.scepter_max_entangle_duration, lvl);
+        if scepter_max_ticks > 0 {
             let denom = u32::from(chain.max_targets.saturating_sub(1).max(1));
-            let span = chain
-                .scepter_max_ticks
-                .saturating_sub(chain.scepter_min_ticks);
+            let span = scepter_max_ticks.saturating_sub(scepter_min_ticks);
             let bounce = u32::from(chain.bounces_done).min(denom);
-            let root_ticks = chain.scepter_min_ticks + (span * bounce) / denom;
+            let root_ticks = scepter_min_ticks + (span * bounce) / denom;
             if root_ticks > 0 {
                 let root = Mk::state(Ef::WRATH_OF_NATURE_ENTANGLE, ModFlags::ROOTED);
                 self.lay_stat_mod(target, root, chain.caster, Ab::WRATH_OF_NATURE, root_ticks);

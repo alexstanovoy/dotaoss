@@ -475,12 +475,13 @@ impl World {
             self.ensure_stats(unit);
             return;
         }
-        if spell.damage > 0 {
+        if spell.damage > 0 || spell.damage_fraction != 0 {
+            let amount = dotaoss_core::Damage::from_parts(spell.damage, spell.damage_fraction);
             let mut hit = Hit::spell_damage(
                 Some(wave.owner),
                 dotaoss_core::Credit::Ability(spell.ability),
                 unit,
-                spell.damage,
+                amount,
                 spell.damage_kind,
             )
             .with_pierces_immunity(wave.pierces_immunity);

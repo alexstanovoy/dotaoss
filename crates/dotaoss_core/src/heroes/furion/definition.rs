@@ -75,11 +75,11 @@ const EFFECTS: &[EffectDef] = &[
 }),
     dispellable_debuff(EffectId::CURSE_OF_THE_FOREST.0, "modifier_furion_curse_of_the_forest", crate::EffectPolicy {
     stack: crate::StackPolicy::PerSource,
-    count: crate::Count::None,
+    count: crate::Count::Rows,
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
-    resist: crate::Resist::Scaled,
+    resist: crate::Resist::Fixed,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }).with_stat(stats::curse_of_the_forest),

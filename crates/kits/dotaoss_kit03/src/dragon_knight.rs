@@ -118,7 +118,12 @@ impl World {
         let linger = self.lv_ticks(dk, &d.linger_duration, 0).max(interval);
         // Counted from the tick after the last one the fire stands.
         let linger = NonZeroU32::MIN.saturating_add(linger);
-        let tick_dmg = (dps * interval as i32) / r::TICKS_PER_SECOND as i32;
+        let tick_damage = dotaoss_core::Damage::whole(dps)
+            .ratio(i64::from(interval), i64::from(r::TICKS_PER_SECOND));
+        let (tick_dmg, damage_fraction) = Modifier::split_damage_amount(tick_damage);
+        let entry_dmg = tick_damage
+            .ratio(i64::from(FIREBALL_ENTRY_BEATS), 1)
+            .floor();
         let burn = Mk::periodic(
             Ef::FIREBALL_BURN,
             period_of(interval),
@@ -131,7 +136,8 @@ impl World {
             ModFlags::NONE,
         );
         let zone = GroundZone {
-            damage: tick_dmg * FIREBALL_ENTRY_BEATS,
+            damage: entry_dmg,
+            damage_fraction,
             affect_enemies: true,
             pierces_bkb: true,
             ..GroundZone::new(dk, side, Ab::FIREBALL, to, radius, duration)

@@ -174,12 +174,15 @@ impl World {
         };
         let reach = self.ground_zone_reach(zone);
         self.each_in_ground_zone(zone, reach, |world, unit| {
-            let worn = Modifier::from_delta(
+            let mut worn = Modifier::from_delta(
                 modifier,
                 Some(zone.owner),
                 Some(Inflictor::Ability(zone.ability)),
                 Some(zone.modifier_ticks),
             );
+            if zone.damage_fraction != 0 && matches!(modifier.kind, ModifierKind::Periodic { .. }) {
+                worn = worn.with_damage_fraction(zone.damage_fraction);
+            }
             if world.keep_worn(unit, worn) {
                 world.damage_in_ground_zone(zone, unit, Inflictor::Ability(zone.ability));
             }

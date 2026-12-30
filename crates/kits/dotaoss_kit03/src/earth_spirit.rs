@@ -45,15 +45,8 @@ impl World {
                     self.lv_aoe(caster, &EARTH_SPIRIT_BOULDER_SMASH_V.rock_search_aoe, level);
                 if mark.is_some_and(|on| self.earth_spirit_petrified(on)) {
                     search
-                } else if matches!(target, Target::Pos(_))
-                    && self.pos(caster).is_some_and(|from| {
-                        self.find_nearest_stone(from, search).is_some()
-                            || self
-                                .find_nearest_petrified(caster, ability, from, search)
-                                .is_some()
-                    })
-                {
-                    self.lv_int(caster, &EARTH_SPIRIT_BOULDER_SMASH_V.rock_distance, level)
+                } else if matches!(target, Target::Pos(_)) {
+                    0
                 } else {
                     EARTH_SPIRIT_BOULDER_SMASH.cast_range[0]
                 }
@@ -373,7 +366,7 @@ impl World {
         }
         let unit = self
             .find_nearest_petrified(caster, ability, from, search)
-            .or_else(|| self.smash_fallback_unit(caster, aim, level));
+            .or_else(|| self.smash_fallback_unit(caster, aim));
         let Some(unit) = unit.and_then(|u| self.earth_spirit_unit(caster, ability, u)) else {
             return false;
         };
@@ -381,17 +374,14 @@ impl World {
         true
     }
 
-    fn smash_fallback_unit(&self, caster: Entity, aim: Vec2, level: usize) -> Option<Entity> {
+    fn smash_fallback_unit(&self, caster: Entity, aim: Vec2) -> Option<Entity> {
+        let reach = rules::units(self.reach_of(caster, EARTH_SPIRIT_BOULDER_SMASH.cast_range[0]));
         self.entities
             .iter()
             .filter_map(|entity| {
-                let unit = self.earth_spirit_unit_in_reach(
-                    caster,
-                    AbilityId::BOULDER_SMASH,
-                    level,
-                    entity,
-                )?;
-                (!unit.petrified).then_some((self.pos(entity)?.distance_squared(aim), entity))
+                let unit = self.earth_spirit_unit(caster, AbilityId::BOULDER_SMASH, entity)?;
+                (!unit.petrified && self.within_reach(caster, entity, reach))
+                    .then_some((self.pos(entity)?.distance_squared(aim), entity))
             })
             .min()
             .map(|(_, entity)| entity)
@@ -1137,7 +1127,11 @@ impl World {
             let apart = if pull.remnant {
                 Fixed::ZERO
             } else {
-                rules::units(GEOMAGNETIC_GRIP_HERO_STOP)
+                self.ability_reach(
+                    pull.owner,
+                    AbilityId::GEOMAGNETIC_GRIP,
+                    GEOMAGNETIC_GRIP_HERO_STOP,
+                )
             };
             let arrived = next.within(pull.target_pos, apart);
             pull.pos = if !arrived {

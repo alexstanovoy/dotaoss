@@ -56,7 +56,6 @@ fn curse_of_the_forest_is_hidden_until_shard_is_held() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Curse of the Oldgrowth projects a separate visible debuff row per attacker instead of folding Prophet and Treant hits into one row: live 1, dotaoss 2"]
 fn curse_of_the_forest_folds_prophet_and_treant_hits_into_one_debuff_row() {
     // Live Dota 7029: when Nature's Prophet and 2 Treants strike the same target, the HUD shows
     // one visible `modifier_furion_curse_of_the_forest` row (per-attacker instances are hidden).

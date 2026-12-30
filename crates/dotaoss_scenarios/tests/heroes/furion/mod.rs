@@ -199,7 +199,6 @@ fn spirit_of_the_forest_counts_trees_around_target_and_respects_break() {
 /// Live 7029: Nature's Prophet Curse of the Oldgrowth (`5.0s` DoT) ignores Status
 /// Resistance (`furion/definition.rs` omits `.with_fixed_duration()`).
 #[test]
-#[ignore = "pv3 RED: R4-069 Nature's Prophet Curse of the Oldgrowth duration is shortened by Status Resistance (furion/definition.rs)"]
 fn curse_of_the_forest_ignores_status_resistance() {
     use dotaoss_proto::{EffectId as Ef, ItemId};
 

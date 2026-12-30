@@ -316,7 +316,6 @@ fn fireball_burn_outlasts_every_dispel_and_keeps_its_beat() {
 /// a 0% MR melee creep (7 ticks over 2.6s deal 300 HP = 85 + 5*43), whereas `dragon_knight.rs:149`
 /// integer-truncates `42.5 -> 42` (`7 * 42 = 294`).
 #[test]
-#[ignore = "pv3 RED: R4-089 Dragon Knight Shard Fireball truncates 42.5 half-second tick damage to 42 on 0% MR targets (dragon_knight.rs:149)"]
 fn dk_fireball_burn_preserves_fractional_42_5_tick_damage_on_zero_mr_creep() {
     use dotaoss_proto::Team;
 

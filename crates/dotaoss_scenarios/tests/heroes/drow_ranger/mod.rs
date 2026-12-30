@@ -242,7 +242,6 @@ fn drow_rangers_precision_aura_gives_her_the_agility_the_data_says() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Precision Aura skips melee heroes transformed into ranged form (live: Elder Dragon Form DK receives bonus agility; dotaoss: static projectile_speed check skips DK)"]
 fn precision_aura_grants_agility_to_transformed_ranged_allies() {
     let (mut s, [_drow, dk, lina, _foe]) = TestServer::arena([
         Seat::rad(HeroId::DROW_RANGER).level(18),
@@ -277,7 +276,6 @@ fn precision_aura_grants_agility_to_transformed_ranged_allies() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Precision Aura drops after 2 ticks (0.067s) instead of lingering 0.5s when an ally leaves 1200u (live: Sniper attack_damage stays 81 at +0.25s; dotaoss: drops to 71)"]
 fn precision_aura_lingers_for_half_a_second_after_leaving_radius() {
     let (mut s, [_drow, sniper, _foe]) = TestServer::arena([
         Seat::rad(HeroId::DROW_RANGER)

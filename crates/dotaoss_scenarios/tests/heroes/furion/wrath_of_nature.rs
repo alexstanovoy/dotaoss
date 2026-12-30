@@ -264,7 +264,6 @@ fn wrath_of_nature_late_bounce_damage_scales_without_integer_truncation() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Wrath of Nature snapshots Scepter root ticks at cast instead of checking Scepter per bounce: bounce #4 rooted after backpacking Scepter live act false, dotaoss true"]
 fn wrath_of_nature_dropping_scepter_mid_chain_stops_later_roots() {
     // Wrath of Nature checks Aghanim's Scepter dynamically on each bounce: dropping Scepter right
     // after bounce #1 roots the first target but does NOT root later targets in the same chain.

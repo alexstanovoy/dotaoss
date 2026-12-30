@@ -675,7 +675,6 @@ fn shard_grip_stops_a_pulled_ally_120_units_from_earth_spirit() {
 /// (measured 194.25u), whereas `earth_spirit.rs:1224` uses unwidened `GEOMAGNETIC_GRIP_HERO_STOP`
 /// (120u).
 #[test]
-#[ignore = "pv3 RED: R4-090 Earth Spirit Shard Geomagnetic Grip with Gleipnir stops pulled ally at 120u instead of live 180..205u (earth_spirit.rs:1224)"]
 fn earth_spirit_shard_grip_with_gleipnir_stops_pulled_ally_at_widened_radius() {
     let (mut s, [es, ally, _foe]) = TestServer::arena([
         Seat::rad(HeroId::EARTH_SPIRIT)

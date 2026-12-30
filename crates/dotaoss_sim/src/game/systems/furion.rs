@@ -40,8 +40,7 @@ pub struct WrathOfNatureChain {
     pub max_targets: u8,
     pub jump_delay: u16,
     pub next_bounce_tick: u32,
-    pub scepter_min_ticks: u32,
-    pub scepter_max_ticks: u32,
+    pub level: u8,
     pub hit: Vec<Entity>,
 }
 

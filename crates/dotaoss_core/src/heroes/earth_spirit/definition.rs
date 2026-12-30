@@ -84,7 +84,11 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}).with_states(crate::StateRow::always(crate::State::ROOTED.union(crate::State::PHASED)),),
+}).with_states(crate::StateRow::always(
+    crate::State::ROOTED
+        .union(crate::State::PHASED)
+        .union(crate::State::DISARMED),
+)),
     dispellable_debuff(EffectId::GEOMAGNETIC_GRIP_SILENCE.0, "modifier_earth_spirit_geomagnetic_grip_debuff", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,

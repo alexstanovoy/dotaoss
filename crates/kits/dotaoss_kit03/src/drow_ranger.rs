@@ -419,12 +419,18 @@ impl World {
         ch.waves_left -= 1;
         ch.next_wave_in = ch.wave_interval;
         let group = self.new_wave_hit_set();
-        let atk_dmg = self
+        let twice_base = self
             .stats
             .get(ch.caster)
-            .map_or(0, |s| s.base_attack_damage);
-        let arrow_dmg = atk_dmg.saturating_add(self.frost_arrows_damage(ch.caster, ch.frost_level));
-        let dmg = (i64::from(arrow_dmg) * i64::from(ch.arrow_damage_pct) / 100).max(1) as i32;
+            .map_or(0, |s| 2 * s.base_attack_damage + s.base_attack_spread);
+        let frost = self.frost_arrows_damage(ch.caster, ch.frost_level);
+        let arrow_dmg = dotaoss_core::Damage::whole(twice_base.saturating_add(2 * frost))
+            .ratio(i64::from(ch.arrow_damage_pct), 200);
+        let (dmg, damage_fraction) = if arrow_dmg > dotaoss_core::Damage::ZERO {
+            arrow_dmg.parts()
+        } else {
+            (1, 0)
+        };
         let count = i32::from(ch.arrows_per_wave).max(1);
         let total_brads = i32::from(ch.arrow_angle_deg) * 65_536 / 360;
         let step_brads = if count > 1 {
@@ -452,6 +458,7 @@ impl World {
                 level: ch.frost_level,
                 scepter: ch.scepter,
                 knockup_ticks: 0,
+                damage_fraction,
             };
             let arrow = self.spawn_spell_wave(
                 ch.caster,
@@ -518,10 +525,7 @@ impl World {
             remaining_ticks: dur,
         });
         // Immediately grant hilltop buff on cast tick so stats update right away.
-        let caster_ranged = self
-            .def
-            .get(caster)
-            .is_some_and(|d| d.0.projectile_speed.is_some());
+        let caster_ranged = self.is_ranged_now(caster);
         self.apply_glacier_hilltop_buff(
             caster,
             caster,
@@ -739,10 +743,7 @@ impl World {
                         .pos(e)
                         .is_some_and(|p| p.within(g.center, g.ramp_radius))
                 {
-                    let ranged = self
-                        .def
-                        .get(e)
-                        .is_some_and(|d| d.0.projectile_speed.is_some());
+                    let ranged = self.is_ranged_now(e);
                     let range_bonus = if ranged { g.attack_range_bonus } else { 0 };
                     if range_bonus > 0 || e == g.owner {
                         buffs.push((e, g.owner, range_bonus));
@@ -795,6 +796,17 @@ impl World {
         self.recycle_entity_snapshot(candidates);
     }
 
+    fn is_ranged_now(&self, unit: Entity) -> bool {
+        self.stats.get(unit).map_or_else(
+            || {
+                self.def
+                    .get(unit)
+                    .is_some_and(|d| d.0.projectile_speed.is_some())
+            },
+            |s| s.projectile_speed.is_some(),
+        )
+    }
+
     fn precision_aura_grants(&self, hero: Entity, agi_grants: &mut Vec<AgilityGrant>) {
         if self.carried_level(hero, Ab::PRECISION_AURA) == 0
             || !self.passive_active(hero, Ab::PRECISION_AURA)
@@ -838,13 +850,7 @@ impl World {
                 .to_int();
             let reach = dotaoss_sim::game::Radius::fixed(reach);
             for ally in self.allies_in_area(hero, pos, reach, false) {
-                if ally != hero
-                    && self.is_hero(ally)
-                    && self
-                        .def
-                        .get(ally)
-                        .is_some_and(|d| d.0.projectile_speed.is_some())
-                {
+                if ally != hero && self.is_hero(ally) && self.is_ranged_now(ally) {
                     agi_grants.push(AgilityGrant {
                         target: ally,
                         owner: hero,
@@ -876,7 +882,7 @@ impl World {
                     Mk::stat_mod(Ef::PRECISION_AURA_BUFF, grant.delta, ModFlags::NONE),
                     Some(grant.owner),
                     Some(Inflictor::Ability(Ab::PRECISION_AURA)),
-                    Some(2),
+                    Some(rules::AURA_LINGER_TICKS),
                 )
                 .with_cached_radius(Some(grant.exact.raw)),
             );

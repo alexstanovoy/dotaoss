@@ -293,7 +293,6 @@ fn drow_multishot_allows_dust_without_canceling_later_waves() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Multishot takes the least base damage of Drow Ranger, live Dota 7029 its average: one arrow of 140% of 77.5 + 12 past 3 armor takes 107 HP live and 102 (140% of 74 + 12) in dotaoss"]
 fn multishot_arrows_deal_the_average_of_the_base_damage() {
     // L7 Drow has 74..=81 base damage, 77.5 on average. An arrow of R4 deals 140% of that and of the
     // 12 of R1 Frost Arrows, and 125.3 * 100 / 118 = 106.2 past Sven's 3 armor: 107 whole HP.

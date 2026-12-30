@@ -99,6 +99,8 @@ pub struct WaveSpell {
     pub scepter: bool,
     #[state_hash(ext = 1, default = 0)]
     pub knockup_ticks: u16,
+    #[state_hash(ext = 2, default = 0)]
+    pub damage_fraction: u16,
 }
 
 impl WaveSpell {
@@ -111,6 +113,7 @@ impl WaveSpell {
             level: 0,
             scepter: false,
             knockup_ticks: 0,
+            damage_fraction: 0,
         }
     }
 }

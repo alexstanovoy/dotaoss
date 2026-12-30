@@ -224,6 +224,7 @@ ROWS_COUNT_KEYS: frozenset[str] = frozenset(
     {
         "modifier_ancient_apparition_bone_chill_debuff",
         "modifier_bristleback_quill_spray",
+        "modifier_furion_curse_of_the_forest",
         "modifier_legion_commander_outfight_them_buff",
         "modifier_necrolyte_sadist_counter",
         "modifier_silencer_glaives_of_wisdom_buff_counter",
@@ -254,6 +255,7 @@ AURA_CLOCK_LINGERS: dict[str, int] = {
     "modifier_dark_seer_surge_trail": 30,
     "modifier_dawnbreaker_converge": 30,
     "modifier_dragon_knight_fireball_burn": 61,
+    "modifier_drow_ranger_trueshot_aura": 15,
     "modifier_eimermole_miners": 15,
     "modifier_enraged_wildkin_toughness_aura_bonus": 15,
     "modifier_flagbearer_creep_aura_effect": 15,
@@ -634,7 +636,6 @@ TIMED_CLOCK_KEYS: frozenset[str] = frozenset(
         "modifier_drow_ranger_glacier_hilltop_buff",
         "modifier_drow_ranger_marksmanship_aura_bonus",
         "modifier_drow_ranger_multishot",
-        "modifier_drow_ranger_trueshot_aura",
         "modifier_drow_ranger_wave_of_silence_buff",
         "modifier_drowranger_wave_of_silence",
         "modifier_earth_spirit_boulder_smash_debuff",
@@ -1451,7 +1452,7 @@ def expected_stack(ctor: str, key: str) -> str:
 def infer_count(ctor: str, key: str, stack: str) -> str:
     if ctor == "gathered" or key in STACKS_KEYS:
         return "Count::Stacks { most: u16::MAX }"
-    if stack == "StackPolicy::Multiple" and key in ROWS_COUNT_KEYS:
+    if stack in ("StackPolicy::Multiple", "StackPolicy::PerSource") and key in ROWS_COUNT_KEYS:
         return "Count::Rows"
     return "Count::None"
 

@@ -124,7 +124,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::PRECISION_AURA_BUFF.0, "modifier_drow_ranger_trueshot_aura", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Aura { linger: dotaoss_proto::Ticks::new(15) },
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

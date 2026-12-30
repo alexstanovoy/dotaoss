@@ -714,7 +714,6 @@ fn rolling_boulder_mid_roll_stone_doubles_full_distance_not_remaining() {
 /// Boulder Smash at the ground kicks what stands within reach of Earth Spirit. With nothing there it
 /// does nothing on live: he neither walks nor pays.
 #[test]
-#[ignore = "pv3 RED: Boulder Smash at the ground walks up to an enemy who stands there and kicks him: a second later live's Earth Spirit is still at 0, dotaoss's at 135"]
 fn boulder_smash_at_the_ground_does_not_walk_to_the_enemy_there() {
     let (mut s, [earth, sven]) = TestServer::arena([
         Seat::rad(HeroId::EARTH_SPIRIT)
@@ -741,7 +740,6 @@ fn boulder_smash_at_the_ground_does_not_walk_to_the_enemy_there() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Rolling Boulder leaves Earth Spirit armed: 0.3 s into the wind-up live reads disarmed true, dotaoss false"]
 fn rolling_boulder_disarms_earth_spirit() {
     let (mut s, [earth, _]) = TestServer::arena([
         Seat::rad(HeroId::EARTH_SPIRIT)
