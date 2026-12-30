@@ -502,8 +502,9 @@ fn migrated_effects_replay_to_pinned_gameplay_streams() {
             HeroId::JAKIRO,
             Some(AbilityId::MACROPYRE),
             // Macropyre publishes its active ground zones in WorldView.ground_zones. Jakiro's own
-            // attack damage is shown as the share that Double Trouble leaves each of his heads.
-            0xa485_bd37_f0c1_0f10,
+            // attack damage is shown as the share that Double Trouble leaves each of his heads,
+            // and his native ability bar includes Liquid Frost.
+            0x3f19_2e91_1ac4_ab4a,
         ),
         (
             HeroId::BLOODSEEKER,
@@ -514,8 +515,9 @@ fn migrated_effects_replay_to_pinned_gameplay_streams() {
         (
             HeroId::LESHRAC,
             Some(AbilityId::SPLIT_EARTH),
-            // Split Earth stun duration is 1.7s (51 ticks) in Dota 7.42a.
-            0xd4a0_a618_c1c8_2058,
+            // Split Earth stun duration is 1.7s (51 ticks) in Dota 7.42a, and its delayed ground
+            // blast emits EventKind::Landed on detonation.
+            0x4425_d428_9f44_92fe,
         ),
         (
             HeroId::ANCIENT_APPARITION,
