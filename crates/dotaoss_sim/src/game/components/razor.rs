@@ -43,6 +43,7 @@ pub struct DelayedPlasmaField {
 pub struct StaticLink {
     pub owner: Entity,
     pub target: Entity,
+    pub token: i32,
     pub drain_rate: i32,
     pub as_rate: i32,
     pub break_range: i32,
@@ -103,6 +104,7 @@ impl StaticLink {
     pub fn new(
         owner: Entity,
         target: Entity,
+        token: i32,
         drain_rate: i32,
         as_rate: i32,
         break_range: i32,
@@ -111,6 +113,7 @@ impl StaticLink {
         Self {
             owner,
             target,
+            token,
             drain_rate,
             as_rate,
             break_range,

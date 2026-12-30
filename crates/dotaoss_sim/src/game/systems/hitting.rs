@@ -118,6 +118,8 @@ pub struct Landed {
     pub effect: HitEffect,
     pub vendetta: Option<crate::game::VendettaStrike>,
     pub tidebringer: bool,
+    /// Already processed by [`World::steal_spell_life`] before the tick's trailing damage wave.
+    pub spell_lifestolen: bool,
 }
 
 /// Ownership classification of a damage source relative to a victim.
@@ -566,6 +568,7 @@ impl Landed {
             effect: blow.effect,
             vendetta: blow.vendetta,
             tidebringer,
+            spell_lifestolen: false,
         }
     }
 }

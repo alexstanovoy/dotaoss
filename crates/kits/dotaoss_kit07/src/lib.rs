@@ -185,8 +185,6 @@ pub const QUEEN_OF_PAIN: kit_calls::queen_of_pain::Calls = kit_calls::queen_of_p
     push_sonic_wave_tick: <World as crate::queen_of_pain::QueenOfPainKit>::push_sonic_wave_tick,
     qop_dagger_impact: <World as crate::queen_of_pain::QueenOfPainKit>::qop_dagger_impact,
     scream_bolt_impact: <World as crate::queen_of_pain::QueenOfPainKit>::scream_bolt_impact,
-    step_sonic_wave_knockback:
-        <World as crate::queen_of_pain::QueenOfPainKit>::step_sonic_wave_knockback,
 };
 pub const RATTLETRAP: kit_calls::rattletrap::Calls = kit_calls::rattletrap::Calls {
     cast_battery_assault: <World as crate::rattletrap::RattletrapKit>::cast_battery_assault,

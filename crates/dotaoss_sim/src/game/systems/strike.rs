@@ -2633,6 +2633,20 @@ impl World {
     /// an ally, an illusion, a building or a ward (nor a courier, whose
     /// health counted in hits no spell takes). Lifesteal uses the health the blow took.
     pub fn steal_spell_life(&mut self, felt: &[Landed]) {
+        let eligible;
+        let felt = if felt.iter().any(|blow| blow.spell_lifestolen) {
+            eligible = felt
+                .iter()
+                .copied()
+                .filter(|blow| !blow.spell_lifestolen)
+                .collect::<Vec<_>>();
+            eligible.as_slice()
+        } else {
+            felt
+        };
+        if felt.is_empty() {
+            return;
+        }
         self.on_damage_landed_open_wounds(felt);
         for blow in felt {
             self.heal_target_nuke(blow);

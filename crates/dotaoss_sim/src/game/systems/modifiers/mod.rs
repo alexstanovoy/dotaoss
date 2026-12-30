@@ -2083,51 +2083,7 @@ impl World {
                             }
                         }
                     }
-                    ModifierKind::SonicWaveKnockback {
-                        dir_x_milli,
-                        dir_y_milli,
-                        distance,
-                        total_ticks,
-                        step_done,
-                    } => {
-                        let actual_total = modifier
-                            .ticks_total
-                            .map_or(total_ticks, |t| (t.min(u32::from(u16::MAX)) as u16).max(1));
-                        let target_step = if modifier.ticks_left == Some(1) {
-                            actual_total
-                        } else {
-                            (step_done + 1).min(actual_total)
-                        };
-                        if step_done < target_step {
-                            let mut s = step_done;
-                            while s < target_step {
-                                self.step_sonic_wave_knockback(
-                                    entity,
-                                    dir_x_milli,
-                                    dir_y_milli,
-                                    distance,
-                                    actual_total,
-                                    s,
-                                );
-                                s += 1;
-                            }
-                            if let Some(on_it) = self.modifiers.get_mut(entity) {
-                                for held_mod in on_it.iter_mut() {
-                                    if held_mod.kind == modifier.kind
-                                        && held_mod.source == modifier.source
-                                        && held_mod.ticks_left == modifier.ticks_left
-                                        && let ModifierKind::SonicWaveKnockback {
-                                            step_done: ref mut done,
-                                            ..
-                                        } = held_mod.kind
-                                    {
-                                        *done = target_step;
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    ModifierKind::SonicWaveKnockback { .. } => {}
                     ModifierKind::Rot { level, since } => self.rot(entity, level, since),
                     ModifierKind::Rotting { level, since, .. } => {
                         self.burn_rotting(entity, modifier.source, level, since)

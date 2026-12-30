@@ -47,6 +47,7 @@ fn sample_landed(
         effect: HitEffect::None,
         vendetta: None,
         tidebringer: false,
+        spell_lifestolen: false,
     }
 }
 

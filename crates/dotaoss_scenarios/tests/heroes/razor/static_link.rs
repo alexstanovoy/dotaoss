@@ -304,7 +304,6 @@ fn static_link_keeps_draining_while_the_target_is_cycloned() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Refresher Static Link on a second target breaks the first link and overwrites its buff (live act Razor 227 dmg, axe1 130; dotaoss Razor 139, axe1 180)"]
 fn static_link_refresher_on_a_second_target_stacks_both_links() {
     use dotaoss_proto::HeroId;
     use dotaoss_testkit::{Seat, TestServer, arena_offset};

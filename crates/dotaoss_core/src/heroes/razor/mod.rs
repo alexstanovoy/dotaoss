@@ -4,6 +4,7 @@ pub use dotaoss_data::heroes::razor as data;
 pub mod formulas;
 pub mod kit;
 pub mod numbers;
+pub mod stats;
 
 pub use formulas::{
     plasma_field_damage, plasma_field_radius_at, plasma_field_slow_pct, unstable_current_move_pct,

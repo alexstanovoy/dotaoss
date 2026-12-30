@@ -1,4 +1,7 @@
-use dotaoss_core::{AbilityValue, Buff, ModifierKind, Stat, isqrt64, kind_def, rules as r};
+use dotaoss_core::{
+    AbilityValue, Buff, Dispel as CoreDispel, ModifierKind, Stat, StatDelta, isqrt64, kind_def,
+    rules as r,
+};
 use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, UnitKind};
 use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::systems::cadence::period_of;
@@ -59,6 +62,23 @@ impl World {
         WENT_OFF
     }
 
+    fn next_static_link_token(&self, owner: Entity, target: Entity) -> i32 {
+        let in_use = |token: i32| {
+            self.razor.links.iter().any(|l| l.token == token)
+                || [owner, target].into_iter().any(|unit| {
+                    self.modifiers.get(unit).is_some_and(|mods| {
+                        mods.active().any(|held| {
+                            matches!(
+                                held.kind.effect_id(),
+                                EffectId::STATIC_LINK_BUFF | EffectId::STATIC_LINK_DEBUFF
+                            ) && self.modifiers.cached_radius(held) == Some(token)
+                        })
+                    })
+                })
+        };
+        (1i32..).find(|&token| !in_use(token)).unwrap_or(1)
+    }
+
     /// Casts Static Link on an enemy hero (pierces debuff immunity, undispellable).
     pub fn cast_static_link(&mut self, cast: CastCx) -> CastResult {
         let (caster, lvl, target) = (cast.caster, cast.level, cast.target);
@@ -69,11 +89,13 @@ impl World {
         else {
             return None;
         };
-        if self.static_link_target(caster) == Some(on) {
+        if self
+            .razor
+            .links
+            .iter()
+            .any(|l| l.owner == caster && l.target == on)
+        {
             return None;
-        }
-        for old in self.razor.take_links_of(caster) {
-            self.finish_static_link(old);
         }
         let drain = self.rz_int(caster, r::STATIC_LINK_DRAIN_RATE_VALUE, lvl);
         let as_r = drain.saturating_mul(self.rz_int(
@@ -82,15 +104,17 @@ impl World {
             lvl,
         ));
         let brk = self.reach_of(caster, r::STATIC_LINK_RANGE) + r::STATIC_LINK_BREAK_BUFFER;
+        let token = self.next_static_link_token(caster, on);
         let link = StaticLink::new(
             caster,
             on,
+            token,
             drain,
             as_r,
             brk,
             dotaoss_core::ability_rank_value(&r::STATIC_LINK_DRAIN_DURATION_TICKS, lvl),
         );
-        self.apply_static_link_mods(&link, None);
+        self.apply_static_link_mods(&link);
         self.razor.links.push(link);
         WENT_OFF
     }
@@ -328,7 +352,7 @@ impl World {
                 return false;
             }
             if link.step_drain() {
-                self.apply_static_link_mods(link, None);
+                self.update_static_link_mods(link);
             }
             if link.elapsed_ticks >= r::STATIC_LINK_DRAIN_LENGTH_TICKS {
                 done.push(*link);
@@ -343,45 +367,121 @@ impl World {
         }
     }
 
-    fn apply_static_link_mods(&mut self, link: &StaticLink, dur: Option<u32>) {
-        let pairs = [
-            (link.owner, EffectId::STATIC_LINK_BUFF, 1),
-            (link.target, EffectId::STATIC_LINK_DEBUFF, -1),
-        ];
-        for (unit, effect, s) in pairs {
-            if self.alive(unit) {
-                let buff = Buff::flat(&[
-                    (Stat::Damage, s * link.stolen_damage),
-                    (Stat::AttackSpeed, s * link.stolen_as),
-                ]);
-                let kind = dotaoss_sim::game::StatBuff {
-                    effect,
-                    buff,
-                    undispellable: true,
-                };
-                self.apply_ability_stat_mod(
-                    unit,
-                    kind,
-                    Some(link.owner),
-                    AbilityId::STATIC_LINK,
-                    dur,
-                );
-            }
+    fn apply_static_link_mod_on(
+        &mut self,
+        unit: Entity,
+        effect: EffectId,
+        sign: i16,
+        link: &StaticLink,
+    ) {
+        self.remove_modifiers_where_with_extra(
+            unit,
+            dotaoss_sim::game::RemovalReason::Replaced,
+            |held, extra| {
+                held.kind.effect_id() == effect && extra.cached_radius == Some(link.token)
+            },
+        );
+        if !self.alive(unit) {
+            return;
+        }
+        let as_per_dmg = if link.drain_rate > 0 {
+            (link.as_rate / link.drain_rate).clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16
+        } else {
+            0
+        };
+        let mut per_stack = StatDelta::ZERO;
+        per_stack.damage = sign;
+        per_stack.attack_speed = sign.saturating_mul(as_per_dmg);
+        let stacks = link.stolen_damage.clamp(0, i32::from(u16::MAX)) as u16;
+        let dm = ModifierKind::stacks_mod(effect, CoreDispel::No, stacks, u16::MAX, per_stack);
+        self.put_stat_modifier(
+            unit,
+            Modifier::from_delta(
+                dm,
+                Some(link.owner),
+                Some(Inflictor::Ability(AbilityId::STATIC_LINK)),
+                Some(link.drain_duration_ticks),
+            )
+            .with_cached_radius(Some(link.token))
+            .with_pierces_immunity(true),
+        );
+    }
+
+    fn apply_static_link_mods(&mut self, link: &StaticLink) {
+        self.apply_static_link_mod_on(link.owner, EffectId::STATIC_LINK_BUFF, 1, link);
+        self.apply_static_link_mod_on(link.target, EffectId::STATIC_LINK_DEBUFF, -1, link);
+    }
+
+    fn update_static_link_mod_on(
+        &mut self,
+        unit: Entity,
+        effect: EffectId,
+        sign: i16,
+        link: &StaticLink,
+    ) {
+        if !self.alive(unit) {
+            return;
+        }
+        let stacks = link.stolen_damage.clamp(0, i32::from(u16::MAX)) as u16;
+        let mut updated = false;
+        self.modifiers.edit_matching_with_delta(
+            unit,
+            |held| held.kind.effect_id() == effect,
+            |held, extra, _delta| {
+                if !updated
+                    && extra.cached_radius == Some(link.token)
+                    && let ModifierKind::Stacks {
+                        stacks: ref mut count,
+                        ..
+                    } = held.kind
+                {
+                    *count = stacks;
+                    updated = true;
+                }
+            },
+        );
+        if updated {
+            self.ensure_stats(unit);
+        } else {
+            self.apply_static_link_mod_on(unit, effect, sign, link);
+        }
+    }
+
+    fn update_static_link_mods(&mut self, link: &StaticLink) {
+        self.update_static_link_mod_on(link.owner, EffectId::STATIC_LINK_BUFF, 1, link);
+        self.update_static_link_mod_on(link.target, EffectId::STATIC_LINK_DEBUFF, -1, link);
+    }
+
+    fn remove_static_link_mod_on(
+        &mut self,
+        unit: Entity,
+        effect: EffectId,
+        token: i32,
+        reason: dotaoss_sim::game::RemovalReason,
+    ) {
+        if self.remove_modifiers_where_with_extra(unit, reason, |held, extra| {
+            held.kind.effect_id() == effect && extra.cached_radius == Some(token)
+        }) > 0
+        {
+            self.ensure_stats(unit);
         }
     }
 
     fn finish_static_link(&mut self, link: StaticLink) {
         if link.stolen_damage > 0 || link.stolen_as > 0 {
-            self.apply_static_link_mods(&link, Some(link.drain_duration_ticks));
+            self.apply_static_link_mods(&link);
             return;
         }
         for (u, ef) in [
             (link.owner, EffectId::STATIC_LINK_BUFF),
             (link.target, EffectId::STATIC_LINK_DEBUFF),
         ] {
-            self.remove_modifiers_where(u, dotaoss_sim::game::RemovalReason::Replaced, |h| {
-                h.kind.effect_id() == ef
-            });
+            self.remove_static_link_mod_on(
+                u,
+                ef,
+                link.token,
+                dotaoss_sim::game::RemovalReason::Replaced,
+            );
         }
     }
 
@@ -408,10 +508,11 @@ impl World {
                     (link.owner, EffectId::STATIC_LINK_BUFF),
                     (link.target, EffectId::STATIC_LINK_DEBUFF),
                 ] {
-                    self.remove_stat_modifiers_where(
+                    self.remove_static_link_mod_on(
                         u,
+                        ef,
+                        link.token,
                         dotaoss_sim::game::RemovalReason::Teardown,
-                        |h| h.kind.effect_id() == ef,
                     );
                 }
             } else {
@@ -422,45 +523,30 @@ impl World {
                         EffectId::STATIC_LINK_BUFF,
                         link.target,
                         EffectId::STATIC_LINK_DEBUFF,
-                        -1,
+                        -1i16,
                     )
                 } else {
                     (
                         EffectId::STATIC_LINK_DEBUFF,
                         link.owner,
                         EffectId::STATIC_LINK_BUFF,
-                        1,
+                        1i16,
                     )
                 };
-                self.remove_modifiers_where(
+                self.remove_static_link_mod_on(
                     entity,
+                    dead_ef,
+                    link.token,
                     dotaoss_sim::game::RemovalReason::Teardown,
-                    |h| h.kind.effect_id() == dead_ef,
                 );
                 if link.stolen_damage > 0 || link.stolen_as > 0 {
-                    if self.alive(other) {
-                        let buff = Buff::flat(&[
-                            (Stat::Damage, sign * link.stolen_damage),
-                            (Stat::AttackSpeed, sign * link.stolen_as),
-                        ]);
-                        let kind = dotaoss_sim::game::StatBuff {
-                            effect: other_ef,
-                            buff,
-                            undispellable: true,
-                        };
-                        self.lay_stat_mod(
-                            other,
-                            kind,
-                            link.owner,
-                            AbilityId::STATIC_LINK,
-                            link.drain_duration_ticks,
-                        );
-                    }
+                    self.apply_static_link_mod_on(other, other_ef, sign, &link);
                 } else {
-                    self.remove_modifiers_where(
+                    self.remove_static_link_mod_on(
                         other,
+                        other_ef,
+                        link.token,
                         dotaoss_sim::game::RemovalReason::Teardown,
-                        |h| h.kind.effect_id() == other_ef,
                     );
                 }
             }
@@ -526,20 +612,23 @@ impl World {
         let ef = EffectId::EYE_OF_THE_STORM_ARMOR;
         let inf = Some(Inflictor::Ability(ab));
         for target in foes {
-            let prev = self.modifiers.get(target).map_or(0, |m| {
-                m.count_of(|count| ModifierKind::Counter {
-                    effect: EffectId::EYE_OF_THE_STORM_ARMOR,
-                    count,
-                })
-            });
-            let kind = ModifierKind::Counter {
-                effect: ef,
-                count: prev.saturating_add(1),
-            };
-            self.put_stat_modifier(
-                target,
-                Modifier::new(kind, Some(caster), inf, Some(dt.max(1))).with_pierces_immunity(true),
-            );
+            if !self.structure(target) {
+                let prev = self.modifiers.get(target).map_or(0, |m| {
+                    m.count_of(|count| ModifierKind::Counter {
+                        effect: EffectId::EYE_OF_THE_STORM_ARMOR,
+                        count,
+                    })
+                });
+                let kind = ModifierKind::Counter {
+                    effect: ef,
+                    count: prev.saturating_add(1),
+                };
+                self.put_stat_modifier(
+                    target,
+                    Modifier::new(kind, Some(caster), inf, Some(dt.max(1)))
+                        .with_pierces_immunity(true),
+                );
+            }
             let blow = Hit::spell_damage(
                 Some(caster),
                 dotaoss_core::Credit::Ability(ab),

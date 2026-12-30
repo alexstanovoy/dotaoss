@@ -18,7 +18,6 @@ pub struct Calls {
     pub push_sonic_wave_tick: fn(&mut World, Option<Entity>, Entity, dotaoss_core::Damage),
     pub qop_dagger_impact: fn(&mut World, Entity, TrackingProjectile),
     pub scream_bolt_impact: fn(&mut World, Entity, TrackingProjectile),
-    pub step_sonic_wave_knockback: fn(&mut World, Entity, i16, i16, i32, u16, u16),
 }
 
 impl World {
@@ -63,18 +62,6 @@ impl World {
     pub fn scream_bolt_impact(&mut self, a0: Entity, a1: TrackingProjectile) {
         (self.kits.queen_of_pain.scream_bolt_impact)(self, a0, a1)
     }
-    #[inline]
-    pub fn step_sonic_wave_knockback(
-        &mut self,
-        a0: Entity,
-        a1: i16,
-        a2: i16,
-        a3: i32,
-        a4: u16,
-        a5: u16,
-    ) {
-        (self.kits.queen_of_pain.step_sonic_wave_knockback)(self, a0, a1, a2, a3, a4, a5)
-    }
 }
 
 #[cfg(any(test, feature = "testing"))]
@@ -107,14 +94,5 @@ pub const STUB: Calls = Calls {
     },
     scream_bolt_impact: |_: &mut World, _: Entity, _: TrackingProjectile| {
         panic!("kit call `queen_of_pain::scream_bolt_impact` invoked with stub KitCalls")
-    },
-    step_sonic_wave_knockback: |_: &mut World,
-                                _: Entity,
-                                _: i16,
-                                _: i16,
-                                _: i32,
-                                _: u16,
-                                _: u16| {
-        panic!("kit call `queen_of_pain::step_sonic_wave_knockback` invoked with stub KitCalls")
     },
 };

@@ -33,7 +33,6 @@ fn succubus_is_not_told_as_a_hidden_slot() {
 
 /// Live's `modifier_queenofpain_sonic_wave_knockback` is a motion of 1.4 s.
 #[test]
-#[ignore = "pv3 RED: the view tells nothing of Sonic Wave's push: live moves Pudge 350 units in 1.4 s as a forced motion, dotaoss moves him the same and tells none"]
 fn sonic_wave_push_is_told_as_forced() {
     let (mut s, [qop, pudge]) = TestServer::arena([
         Seat::rad(HeroId::QUEEN_OF_PAIN)
@@ -103,8 +102,6 @@ fn shadow_strike_reach_follows_its_rank_and_aether_lens() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Shadow Strike has no stat row for its tooltip slow: live slows by \
-            -25% / -35% / -45% / -55% on application, dotaoss effect_stat returns None"]
 fn shadow_strike_has_a_stat_row_for_its_slow() {
     let slows = [0usize, 1, 2, 3].map(|rank| {
         effect_stat(Ef::QOP_SHADOW_STRIKE, &Laying::unbonused(rank))

@@ -303,7 +303,21 @@ impl World {
         if self.is_spell_blocked(proj.target, false) {
             return;
         }
-        self.magic_hit(proj.owner, ab, proj.target, damage);
+        let landed_before = self.landed.len();
+        self.resolve_single_hit_now(Hit::spell_damage(
+            Some(proj.owner),
+            dotaoss_core::Credit::Ability(ab),
+            proj.target,
+            damage,
+            DamageKind::Magical,
+        ));
+        if self.landed.len() > landed_before {
+            let felt: Vec<_> = self.landed.iter().skip(landed_before).copied().collect();
+            self.steal_spell_life(&felt);
+            for blow in self.landed.iter_mut().skip(landed_before) {
+                blow.spell_lifestolen = true;
+            }
+        }
 
         // 7.42 Self-Reflect: 25% of pre-reduction damage dealt to real enemy heroes is reflected
         // back to Queen of Pain as non-lethal reflected damage (no lifesteal).
@@ -385,25 +399,85 @@ impl World {
         };
         let dur = Some(u32::from(knockback_ticks));
         let total_beats = (knockback_ticks / tick_rate_ticks.max(1)).max(1);
+        let first = dotaoss_core::sonic_wave_tick_damage(total_damage, 0, u32::from(total_beats));
+        self.push_sonic_wave_tick(Some(wave.owner), victim, first);
         let dmg = ModifierKind::SonicWaveDamage {
             total_damage,
             tick_rate_ticks,
             total_beats,
-            beats_done: 0,
+            beats_done: 1,
             since: self.tick,
         };
-        let effective_distance =
-            self.scale_knockback_distance(wave.owner, victim, knockback_distance);
+        let step = dotaoss_core::per_tick(rules::units(wave.speed));
+        let prev_traveled = (wave.traveled - step).max(dotaoss_proto::Fixed::ZERO);
+        let wave_center = offset_by_milli(
+            wave.origin,
+            wave.dir_x_milli,
+            wave.dir_y_milli,
+            prev_traveled.to_int(),
+        );
         let kb = ModifierKind::SonicWaveKnockback {
             dir_x_milli: wave.dir_x_milli as i16,
             dir_y_milli: wave.dir_y_milli as i16,
-            distance: effective_distance,
+            distance: 0,
             total_ticks: knockback_ticks,
             step_done: 0,
         };
         let ab = AbilityId::SONIC_WAVE;
         self.apply_ability_mod(victim, dmg, Some(wave.owner), ab, dur);
         self.apply_ability_mod(victim, kb, Some(wave.owner), ab, dur);
+        self.push_sonic_wave_victim(
+            wave.owner,
+            victim,
+            wave_center,
+            knockback_distance,
+            u32::from(knockback_ticks),
+        );
+    }
+
+    fn push_sonic_wave_victim(
+        &mut self,
+        source: Entity,
+        victim: Entity,
+        from: Vec2,
+        distance: i32,
+        duration_ticks: u32,
+    ) {
+        if distance <= 0
+            || duration_ticks == 0
+            || self.stats.get(victim).is_some_and(|s| s.forced_move_immune)
+        {
+            return;
+        }
+        self.interrupt_marci_motion(victim);
+        let Some(vpos) = self.pos(victim) else {
+            return;
+        };
+        let facing = if vpos == from {
+            self.facing_of(source)
+        } else {
+            dotaoss_core::facing_towards(from, vpos)
+        };
+        let aim = clamp_to_map(dotaoss_core::point_ahead(
+            vpos,
+            facing,
+            rules::units(distance),
+        ));
+        let step_raw = (i64::from(rules::units(distance).raw) + i64::from(duration_ticks) - 1)
+            / i64::from(duration_ticks);
+        let speed = dotaoss_proto::Fixed {
+            raw: (step_raw * i64::from(rules::TICKS_PER_SECOND)) as i32,
+        };
+        let mut push = self
+            .push_from(
+                source,
+                Inflictor::Ability(AbilityId::SONIC_WAVE),
+                [vpos, aim],
+                speed,
+            )
+            .with_clock(self.tick, duration_ticks);
+        push.kind = dotaoss_sim::game::PushKind::Displace;
+        self.start_forced_motion(victim, push);
     }
 
     /// Deals one Pure damage beat of Sonic Wave (pierces Debuff Immunity).
@@ -425,51 +499,5 @@ impl World {
         );
         self.hits
             .push_back(hit.with_pierces(true).with_pierces_immunity(true));
-    }
-
-    /// Steps Sonic Wave knockback by one tick on `entity` (forced movement only, no stun).
-    pub fn step_sonic_wave_knockback(
-        &mut self,
-        entity: Entity,
-        dir_x_milli: i16,
-        dir_y_milli: i16,
-        distance: i32,
-        total_ticks: u16,
-        step_done: u16,
-    ) {
-        if !self.alive(entity)
-            || total_ticks == 0
-            || step_done >= total_ticks
-            || self.held_by_hook(entity)
-            || self.push.contains(entity)
-            || self.is_out_of_world(entity)
-            || self.is_cycloned(entity)
-            || self.stats.get(entity).is_some_and(|s| s.forced_move_immune)
-        {
-            return;
-        }
-        let (d, t, s) = (
-            i64::from(distance),
-            i64::from(total_ticks),
-            i64::from(step_done),
-        );
-        let delta = (d * (s + 1) / t - d * s / t) as i32;
-        let Some(pos) = (delta > 0).then(|| self.pos(entity)).flatten() else {
-            return;
-        };
-        let desired = clamp_to_map(offset_by_milli(
-            pos,
-            i32::from(dir_x_milli),
-            i32::from(dir_y_milli),
-            delta,
-        ));
-        let landed = if self.landing_clear(entity, desired) {
-            Some(desired)
-        } else {
-            self.open_ground_back(entity, pos, desired)
-        };
-        if let (Some(landed), Some(t)) = (landed, self.transform.get_mut(entity)) {
-            t.step_to(landed);
-        }
     }
 }

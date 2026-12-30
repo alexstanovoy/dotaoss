@@ -24,7 +24,6 @@ fn linked() -> (TestServer, [SeatHandle; 2]) {
 }
 
 #[test]
-#[ignore = "pv3 RED: the icons of Static Link have no count, where Dota's show the damage drained (live act 24 and 24; dotaoss None and None)"]
 fn static_link_icons_count_the_damage_drained() {
     // Dota 7029: 24 after a second at 24 a second, on Razor and on its target alike.
     let (s, [razor, foe]) = linked();
@@ -39,7 +38,6 @@ fn static_link_icons_count_the_damage_drained() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the icons of Static Link have no clock while it drains, where Dota's run down from 18 s (live act 18 s and 18 s; dotaoss None and None)"]
 fn static_link_icons_run_down_while_it_drains() {
     // Dota 7029 lays both for the whole `drain_duration` (18 s at rank 4) as the link begins.
     let (s, [razor, foe]) = linked();
@@ -54,7 +52,26 @@ fn static_link_icons_run_down_while_it_drains() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Eye of the Storm strips armor off buildings (live act 12.0 armor on Dire T1 mid; dotaoss 9.0)"]
+fn static_link_icons_tick_down_during_drain() {
+    let (s, [razor, foe]) = linked();
+    let (thief, victim) = (s.view(razor), s.view_of(razor).seat_hero(foe).unwrap());
+    let buff_left = thief
+        .effect_remaining(Ef::STATIC_LINK_BUFF)
+        .expect("Static Link buff remaining");
+    let debuff_left = victim
+        .effect_remaining(Ef::STATIC_LINK_DEBUFF)
+        .expect("Static Link debuff remaining");
+    assert!(
+        buff_left <= 17.2.s() && buff_left >= 16.5.s(),
+        "Static Link buff countdown must tick down after 1s of draining, got {buff_left:?}"
+    );
+    assert!(
+        debuff_left <= 17.2.s() && debuff_left >= 16.5.s(),
+        "Static Link debuff countdown must tick down after 1s of draining, got {debuff_left:?}"
+    );
+}
+
+#[test]
 fn eye_of_the_storm_scepter_damages_a_tower_without_shredding_its_armor() {
     use dotaoss_proto::{Fixed, Team, Vec2};
 
@@ -97,7 +114,6 @@ fn eye_of_the_storm_scepter_damages_a_tower_without_shredding_its_armor() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Razor's Storm Surge slow and Eye of the Storm armor effects have no effect_stat tables (live -40% MS slow, -3.0 armor at 3 stacks; dotaoss None)"]
 fn razor_effects_tell_their_numbers() {
     use dotaoss_core::{Laying, StatDelta, effect_stat};
     use dotaoss_testkit::effect;

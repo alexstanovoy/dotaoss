@@ -19,9 +19,9 @@ pub const HERO: HeroEntry = HeroEntry {
     beat: crate::TickSchedule::AfterInterval,
 }),
         buff(294, "modifier_razor_static_link_buff", crate::EffectPolicy {
-    stack: crate::StackPolicy::Replace,
-    count: crate::Count::None,
-    clock: crate::Clock::Unverified,
+    stack: crate::StackPolicy::Multiple,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -29,9 +29,9 @@ pub const HERO: HeroEntry = HeroEntry {
     beat: crate::TickSchedule::AfterInterval,
 }),
         debuff(295, "modifier_razor_static_link_debuff", crate::EffectPolicy {
-    stack: crate::StackPolicy::Replace,
-    count: crate::Count::None,
-    clock: crate::Clock::Unverified,
+    stack: crate::StackPolicy::Multiple,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -47,7 +47,7 @@ pub const HERO: HeroEntry = HeroEntry {
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_stat(stats::storm_surge_slow),
         buff(297, "modifier_razor_eye_of_the_storm", crate::EffectPolicy {
     stack: crate::StackPolicy::Multiple,
     count: crate::Count::None,
@@ -67,7 +67,7 @@ pub const HERO: HeroEntry = HeroEntry {
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_stat(stats::eye_of_the_storm_armor),
         EffectDef {
     kept_through_death: true,
     ..buff(299, "modifier_razor_unstable_current", crate::EffectPolicy {

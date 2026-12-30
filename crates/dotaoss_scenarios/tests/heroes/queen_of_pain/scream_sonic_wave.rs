@@ -270,7 +270,6 @@ fn sonic_wave_carries_a_victim_that_walks_against_it() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Sonic Wave deals its first beat late: 3 ticks after the cast live has dealt 24 to a victim 250 away, dotaoss 0"]
 fn sonic_wave_deals_its_first_beat_as_the_wave_arrives() {
     let (mut s, [qop, foe]) = TestServer::arena([
         Seat::rad(HeroId::QUEEN_OF_PAIN)
@@ -299,7 +298,6 @@ fn sonic_wave_deals_its_first_beat_as_the_wave_arrives() {
 /// Sonic Wave pushes away from its own middle as it reaches a victim, not along its path: one who
 /// stands to the side of it is thrown further to the side.
 #[test]
-#[ignore = "pv3 RED: Sonic Wave pushes along its path: a victim caught at (300, 150) lands at (530, 413) on live and at (650, 150) in dotaoss"]
 fn sonic_wave_pushes_away_from_its_middle() {
     let (mut s, [qop, ahead, beside]) = TestServer::arena([
         Seat::rad(HeroId::QUEEN_OF_PAIN)
@@ -332,7 +330,6 @@ fn sonic_wave_pushes_away_from_its_middle() {
 /// With Aghanim's Scepter the Scream turns a quarter of its damage on Queen of Pain. What it heals
 /// her comes first, so at full health it is lost.
 #[test]
-#[ignore = "pv3 RED: Scream of Pain heals Queen of Pain after it has hurt her: from a full 1700 she is at 1646 on live, 1680 in dotaoss"]
 fn scream_of_pain_heals_before_it_hurts_its_caster() {
     let (mut s, [qop, _pudge]) = TestServer::arena([
         Seat::rad(HeroId::QUEEN_OF_PAIN)
@@ -489,4 +486,56 @@ fn shadow_strike_l10r_grants_35_attack_speed_against_stricken_target() {
             "Boosted attack damage with +35 AS vs Shadow Strike (~12 hits)",
             740..=940,
         ));
+}
+
+#[test]
+fn scream_of_pain_heals_once_through_allied_open_wounds() {
+    let (mut s, [qop, ls, foe]) = TestServer::arena([
+        Seat::rad(HeroId::QUEEN_OF_PAIN)
+            .level(10)
+            .learn(Ab::SCREAM_OF_PAIN, 4),
+        Seat::rad(HeroId::LIFE_STEALER)
+            .offset(0, -180)
+            .level(10)
+            .learn(Ab::OPEN_WOUNDS, 4),
+        Seat::dire(HeroId::PUDGE)
+            .east(250)
+            .level(10)
+            .items([ItemId::HEART; 2]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    let measure_scream_heal = |s: &mut TestServer, apply_open_wounds: bool| -> (i32, i32) {
+        s.hero(qop).refresh_hero(true, true);
+        s.hero(ls).refresh_hero(true, true);
+        s.hero(foe).dispel(true, false).refresh_hero(true, true);
+        s.advance(100.ms());
+        s.hero(qop).set_vitals(Some(200), None);
+        if apply_open_wounds {
+            s.hero(ls).cast_on(Ab::OPEN_WOUNDS, foe).until_cast();
+            s.advance(100.ms());
+        }
+        let hp_before = s.view(qop).hp;
+        let log = s.measure(qop, |s| {
+            s.hero(qop).cast(Ab::SCREAM_OF_PAIN).until_cast();
+            s.advance(600.ms());
+        });
+        let dealt = log.damaged(foe).by(Ab::SCREAM_OF_PAIN).total();
+        let self_reflect = log.damaged(qop).by(Ab::SCREAM_OF_PAIN).total();
+        (dealt, (s.view(qop).hp - hp_before) + self_reflect)
+    };
+
+    let (dealt_base, heal_succubus_only) = measure_scream_heal(&mut s, false);
+    let (dealt_ow, heal_with_ow) = measure_scream_heal(&mut s, true);
+    assert!(
+        (220..=250).contains(&dealt_base) && dealt_ow == dealt_base,
+        "expected matching ~234 Scream of Pain damage, got base={dealt_base} ow={dealt_ow}"
+    );
+    // Open Wounds R4 (50%) must add ONE heal (~117 HP, NOT double-healed ~234 HP) on top of Succubus.
+    let open_wounds_delta = heal_with_ow - heal_succubus_only;
+    assert!(
+        (110..=125).contains(&open_wounds_delta),
+        "Scream of Pain must heal once through Open Wounds (~117 HP, not ~234), got delta={open_wounds_delta} (base={heal_succubus_only}, with_ow={heal_with_ow})"
+    );
 }
