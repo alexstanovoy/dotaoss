@@ -147,7 +147,6 @@ fn puck_phase_shift_shard_attack_bonus_persists_under_break() {
 /// The Shard's attack leaves Puck as a projectile. Live 7029 lands it on a foe 300 units away
 /// 0.27..0.30 s after the cast.
 #[test]
-#[ignore = "pv3 RED: Phase Shift's Shard attack lands without a flight: 0.1 s after the cast live has dealt 0 to a foe 300 units away, dotaoss a whole attack (97..111)"]
 fn puck_phase_shift_shard_attack_flies_to_its_target() {
     let (mut s, [puck, foe]) = TestServer::arena([
         Seat::rad(HeroId::PUCK)
@@ -178,7 +177,6 @@ fn puck_phase_shift_shard_attack_flies_to_its_target() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Phase Shift Shard attack damage is attributed to plain attack instead of puck_phase_shift (live act 83 by puck_phase_shift, 0 by __attack__; dotaoss 0 by puck_phase_shift, 82 by __attack__)"]
 fn puck_phase_shift_shard_attack_counts_as_phase_shift() {
     // Live Dota 7029 attributes Phase Shift Shard's attack damage to `puck_phase_shift` rather
     // than plain `__attack__`.

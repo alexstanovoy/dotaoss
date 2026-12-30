@@ -379,7 +379,6 @@ fn icarus_dive_mid_flight_root_keeps_flying_and_cyclone_cancels() {
 /// Lion Hex mid-flight cancels Icarus Dive on live Dota 7029 (`modifier_phoenix_icarus_dive`
 /// becomes `false`), whereas `dotaoss` only checks `Control::Stun` and keeps diving (`true`).
 #[test]
-#[ignore = "pv3 RED: Hex mid-flight fails to cancel Icarus Dive: live modifier_phoenix_icarus_dive false, dotaoss true"]
 fn icarus_dive_mid_flight_cancelled_by_hex() {
     let (mut s, [phoenix, foe]) = TestServer::arena([
         Seat::rad(HeroId::PHOENIX)

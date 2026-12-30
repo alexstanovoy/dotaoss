@@ -83,13 +83,7 @@ impl World {
         }
         let lvl = dotaoss_core::Rank::learned(self.carried_level(owner, Ab::STIFLING_DAGGER))
             .map_or(0, dotaoss_core::Rank::index);
-        if !self.is_spell_blocked(on, false) {
-            let dur = self.lv_ticks(owner, &DAGGER_V.duration, lvl);
-            if dur > 0 {
-                let slow = self.laid_mod(Ef::STIFLING_DAGGER_SLOW, owner, lvl);
-                self.lay_stat_mod(on, slow, owner, Ab::STIFLING_DAGGER, dur);
-            }
-        }
+        let apply_slow = !self.is_spell_blocked(on, false);
         let factor = (100 + self.lv_int(owner, &DAGGER_V.attack_factor, lvl)).max(0);
         let base_dmg = self.lv_int(owner, &DAGGER_V.base_damage, lvl);
         let scaled = self.stats.get(owner).map_or(0, |s| s.damage) * factor / 100;
@@ -102,6 +96,15 @@ impl World {
             reveal_attacker: false,
             ..InstantAttackSpec::with_procs(owner, on, dotaoss_core::Credit::Attack)
         });
+        if apply_slow {
+            self.phantom_assassin.pending_slows.push(
+                dotaoss_sim::game::systems::phantom_assassin::PendingDaggerSlow {
+                    owner,
+                    target: on,
+                    lvl: lvl as u8,
+                },
+            );
+        }
     }
 
     pub fn cast_phantom_strike(&mut self, cast: CastCx) -> CastResult {
@@ -276,6 +279,9 @@ impl World {
 
     #[inline(never)]
     pub fn teardown_phantom_assassin(&mut self, entity: Entity, full: bool) {
+        self.phantom_assassin
+            .pending_slows
+            .retain(|slow| slow.target != entity && (!full || slow.owner != entity));
         if full {
             self.phantom_assassin
                 .rings
@@ -379,8 +385,30 @@ impl World {
         })
     }
 
+    fn flush_pending_dagger_slows(&mut self) {
+        if self.phantom_assassin.pending_slows.is_empty() {
+            return;
+        }
+        let pending = std::mem::take(&mut self.phantom_assassin.pending_slows);
+        for slow in pending {
+            if !self.alive(slow.target)
+                || self.is_out_of_world(slow.target)
+                || self.stats.get(slow.target).is_some_and(|s| s.invulnerable)
+            {
+                continue;
+            }
+            let lvl = usize::from(slow.lvl);
+            let dur = self.lv_ticks(slow.owner, &DAGGER_V.duration, lvl);
+            if dur > 0 {
+                let debuff = self.laid_mod(Ef::STIFLING_DAGGER_SLOW, slow.owner, lvl);
+                self.lay_stat_mod(slow.target, debuff, slow.owner, Ab::STIFLING_DAGGER, dur);
+            }
+        }
+    }
+
     #[inline(never)]
     pub fn tick_phantom_assassin(&mut self) {
+        self.flush_pending_dagger_slows();
         self.tick_fan_of_knives();
         for hero in self.kit_carrying_heroes() {
             if !self.alive(hero) {

@@ -209,7 +209,6 @@ fn puck_ethereal_jaunt_root_lock_disjoint_and_orb_persists_after_puck_death() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Illusory Orb's 3% periodic DoT pulse skips the initial beat on entry (live act 251 on behind-cast target matching 251 front control; dotaoss 243 impact-only)"]
 fn puck_illusory_orb_first_pulse_fires_on_cast() {
     // Live Dota 7029: Illusory Orb's 3% periodic DoT pulse triggers immediately on entry, so a
     // hero clipped behind Puck at cast (with Gleipnir +60 AoE) takes the same 251 damage (impact
@@ -260,7 +259,6 @@ fn puck_illusory_orb_first_pulse_fires_on_cast() {
 }
 
 #[test]
-#[ignore = "pv3 RED: curved vector-targeted Illusory Orb flies linearly to doubled 3900u distance instead of expiring at max cast range (live act Jaunt at 4.0s pos_dist=0; dotaoss teleports 2527u)"]
 fn puck_curved_illusory_orb_ends_within_max_cast_range() {
     // Live Dota 7029: a curved vector-targeted Illusory Orb curves and is destroyed once it
     // exceeds max cast range (~3.0-3.5s), rather than flying linearly for 3900 units (5.2s).

@@ -446,7 +446,6 @@ fn fire_spirits_bkb_burn_and_silenced_launch_rejected() {
 /// Casting Supernova clears active `modifier_phoenix_fire_spirit_count` on live Dota 7029
 /// (`false`), whereas `dotaoss` leaves the circling spirits active through and after Supernova (`true`).
 #[test]
-#[ignore = "pv3 RED: casting Supernova does not clear active Fire Spirits: live modifier_phoenix_fire_spirit_count false, dotaoss true"]
 fn fire_spirits_cleared_when_casting_supernova() {
     let (mut s, [phoenix, _foe]) = TestServer::arena([
         Seat::rad(HeroId::PHOENIX)

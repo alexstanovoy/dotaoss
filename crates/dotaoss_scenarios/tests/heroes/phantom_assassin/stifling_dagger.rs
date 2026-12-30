@@ -283,8 +283,6 @@ fn phantom_assassin_stifling_dagger_slow_applies_dormant_under_bkb() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the slow of Stifling Dagger is lost when its damage sets off Aeon Disk: move \
-            speed live 162.5, Rust 325"]
 fn stifling_dagger_slows_the_enemy_whose_aeon_disk_it_sets_off() {
     // The hit lands first: it sets the disk off, whose dispel comes before the slow, so the slow is on
     // him, shortened by the disk's status resistance.

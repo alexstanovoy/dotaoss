@@ -208,7 +208,6 @@ fn phoenix_dying_light_innate_level_1_at_spawn() {
 
 /// Live 7029 lays the burn on a foe that walks in and beats for the first time 0.2 s later.
 #[test]
-#[ignore = "pv3 RED: Dying Light beats as it lands on a foe: 0.1 s after the debuff live has dealt 0, dotaoss 6"]
 fn dying_lights_first_beat_comes_an_interval_after_it_lands() {
     let (mut s, [phoenix, foe]) = TestServer::arena([
         Seat::rad(HeroId::PHOENIX).level(15).passive(),

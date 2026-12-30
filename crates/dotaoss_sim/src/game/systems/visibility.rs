@@ -1745,6 +1745,11 @@ impl World {
         {
             return EventVisibility::Everyone;
         }
+        if self.has_effect(dealer, dotaoss_proto::EffectId::PHASE_SHIFT)
+            && let (Some(at), Some(&side)) = (self.pos(dealer), self.team.get(dealer))
+        {
+            return self.who_sees_spot(at, side);
+        }
         if !self.alive(dealer)
             && let Some(credit) = self.entities.death_attribution(dealer)
         {

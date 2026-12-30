@@ -29,11 +29,20 @@ pub struct DreamCoilTether {
     pub attack_progress: u64,
 }
 
+/// Curved Illusory Orb bound: destroyed once it leaves its maximum cast distance from origin.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct CurvedOrbLimit {
+    pub orb: Entity,
+    pub origin: Vec2,
+    pub max_range: i32,
+}
+
 /// Runtime state for Puck abilities. Emits zero bytes to `StateHash` when empty.
 #[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen, IdleState)]
 #[state_hash(ext = 0x79)]
 pub struct PuckState {
     pub coils: Vec<DreamCoilTether>,
+    pub curved_orbs: Vec<CurvedOrbLimit>,
 }
 
 impl DreamCoilTether {

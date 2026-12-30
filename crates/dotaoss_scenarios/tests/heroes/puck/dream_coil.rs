@@ -226,7 +226,6 @@ fn puck_dream_coil_scepter_continues_attacking_after_puck_dies() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Dream Coil Scepter rapid-fire strikes are attributed to plain attack rather than puck_dream_coil (live act 293 by puck_dream_coil, 0 by __attack__; dotaoss 0 by puck_dream_coil, 279 by __attack__)"]
 fn puck_dream_coil_scepter_rapid_fire_counts_as_dream_coil() {
     // Live Dota 7029 attributes Scepter Dream Coil's rapid-fire attacks to `puck_dream_coil`
     // rather than plain attacks.
@@ -266,7 +265,6 @@ fn puck_dream_coil_scepter_rapid_fire_counts_as_dream_coil() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Dream Coil Scepter rapid-fire attacks an invisible coiled hero without True Sight (live act 0 damage on invisible target, 285 on visible control; dotaoss 186 on invisible target)"]
 fn puck_dream_coil_scepter_does_not_attack_invisible_target() {
     // Live Dota 7029: Scepter Dream Coil rapid-fire stops attacking a coiled enemy that turns
     // invisible without True Sight, while still attacking a visible coiled enemy beside it.
@@ -316,7 +314,6 @@ fn puck_dream_coil_scepter_does_not_attack_invisible_target() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Dream Coil skips Lone Druid's Spirit Bear instead of tethering and damaging it (live act coiled=true, dmg=244; dotaoss coiled=false, dmg=0)"]
 fn puck_dream_coil_tethers_spirit_bear() {
     // Live Dota 7029: Dream Coil treats Lone Druid's Spirit Bear (creep-hero) as a hero target,
     // applying the coil tether and initial magical damage.
@@ -360,5 +357,62 @@ fn puck_dream_coil_tethers_spirit_bear() {
         .assert_in(Interval::data(
             "Dream Coil initial damage on Spirit Bear",
             180..=260,
+        ));
+}
+
+#[test]
+fn puck_dream_coil_scepter_keeps_attacking_in_fog_and_after_puck_dies_without_all_vision() {
+    let (mut s, [puck, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PUCK)
+            .level(18)
+            .learn(Ab::DREAM_COIL, 3)
+            .scepter()
+            .item("item_hyperstone")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(300)
+            .level(1)
+            .items(["item_dagon_5", "item_heart", "item_heart", "item_heart"])
+            .held()
+            .no_auto_attack(),
+    ])
+    .all_vision(false)
+    .build();
+
+    // 1. Move Puck 3500u away into fog: non-invisible coiled foe still takes rapid-fire hits.
+    s.hero(puck)
+        .cast_on(Ab::DREAM_COIL, arena_east(300))
+        .until_effect(foe, Ef::DREAM_COIL);
+    s.hero(puck).at(arena_east(-3500)).hold();
+    s.advance(600.ms());
+    let m_fog = s.checkpoint();
+    s.advance(2.5.s());
+    s.observe_damage_since(m_fog, foe).assert_in(Interval::data(
+        "Scepter Dream Coil keeps firing in fog when target is not invisible",
+        120..=600,
+    ));
+
+    // 2. Kill Puck without all_vision: coil keeps firing after Puck dies.
+    s.hero(puck)
+        .at(dotaoss_testkit::ARENA_WEST)
+        .hold()
+        .refresh_hero(true, true);
+    s.hero(foe).refresh_hero(true, true);
+    s.advance(3.5.s());
+    s.hero(puck)
+        .cast_on(Ab::DREAM_COIL, arena_east(300))
+        .until_effect(foe, Ef::DREAM_COIL);
+    s.hero(puck).set_vitals(Some(10), None);
+    s.hero(foe).use_item_on("item_dagon_5", puck).until_cast();
+    s.advance(100.ms());
+    s.observe(puck).alive.assert_false();
+    s.advance(600.ms());
+    let m_dead = s.checkpoint();
+    s.advance(2.5.s());
+    s.observe_damage_since(m_dead, foe)
+        .assert_in(Interval::data(
+            "Scepter Dream Coil keeps firing after Puck dies without all_vision",
+            120..=600,
         ));
 }

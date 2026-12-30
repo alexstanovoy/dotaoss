@@ -6,11 +6,10 @@ use dotaoss_core::{
     facing_towards, move_towards, rules as r,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, Angle, EffectId as Ef, Fixed, Inflictor, RelocationCause, Target, UnitKind,
-    Vec2,
+    AbilityId as Ab, Angle, EffectId as Ef, Fixed, Inflictor, RelocationCause, Target, Vec2,
 };
 use dotaoss_sim::engine::Entity;
-use dotaoss_sim::game::systems::puck::{DreamCoilTether, MAX_DREAM_COILS};
+use dotaoss_sim::game::systems::puck::{CurvedOrbLimit, DreamCoilTether, MAX_DREAM_COILS};
 use dotaoss_sim::game::{
     CastCx, CastResult, GroundWave, InstantAttackSpec, OrbFlight, RemovalReason, WENT_OFF,
     WavePayload, WaveShape, World, retain_state,
@@ -71,11 +70,25 @@ impl World {
         let damage = self.lv_int(caster, &data.damage, lvl);
         let interval = self.lv_ticks(caster, &data.damage_interval, lvl).max(1);
         let (heading, end_heading) = self.orb_headings(caster, from, to, drag);
-        let curve_bonus_pct = if heading != end_heading {
+        let curved = heading != end_heading;
+        let curve_bonus_pct = if curved {
             self.lv_int(caster, &data.curve_orb_duration_multiplier, lvl)
                 .max(0)
         } else {
             0
+        };
+        // Unmeasured constant-speed approximation for curved Illusory Orb's non-uniform spline
+        // acceleration (`curve_orb_max_acceleration` / `curve_strength`): scaling speed by
+        // `1 / (1 + curve_orb_pullback_bonus_launch_speed)` (0.8x = 600 u/s) keeps curved flight
+        // inside the 1950u range cap for ~3.3s until live curved-arc speed is measured directly.
+        let speed = if curved {
+            let slow_milli = self
+                .lv(caster, &data.curve_orb_pullback_bonus_launch_speed, lvl)
+                .0
+                .max(0);
+            (i64::from(speed) * 1000 / i64::from(1000 + slow_milli)).max(1) as i32
+        } else {
+            speed
         };
         let distance =
             (i64::from(base_distance) * i64::from(100 + curve_bonus_pct) / 100).max(1) as i32;
@@ -101,12 +114,19 @@ impl World {
                 vision_ticks,
                 pulse_damage_pct: self.lv_int(caster, &data.damage_over_time_pct, lvl),
                 pulse_interval: interval,
-                next_pulse: self.tick + interval,
+                next_pulse: self.tick,
             }),
         );
         wave.vision_radius = self.lv_aoe(caster, &data.orb_vision, lvl);
         self.add_fow_viewer(side, from, wave.vision_radius, vision_ticks);
-        self.spawn_ground_wave(heading, side, wave);
+        let orb = self.spawn_ground_wave(heading, side, wave);
+        if heading != end_heading {
+            self.puck.curved_orbs.push(CurvedOrbLimit {
+                orb,
+                origin: from,
+                max_range: base_distance,
+            });
+        }
         WENT_OFF
     }
 
@@ -244,6 +264,7 @@ impl World {
             return;
         };
         let reach = stats.attack_range;
+        let projectile_speed = stats.projectile_speed;
         let Some(side) = self.team.get(caster).copied() else {
             return;
         };
@@ -257,11 +278,15 @@ impl World {
             })
             .collect();
         for victim in victims {
-            self.perform_instant_attack(InstantAttackSpec::with_procs(
-                caster,
-                victim,
-                dotaoss_core::Credit::Attack,
-            ));
+            self.perform_instant_attack(InstantAttackSpec {
+                projectile_origin: Some(pos),
+                projectile_speed,
+                ..InstantAttackSpec::with_procs(
+                    caster,
+                    victim,
+                    dotaoss_core::Credit::Ability(Ab::PHASE_SHIFT),
+                )
+            });
         }
     }
 
@@ -305,7 +330,7 @@ impl World {
         for victim in
             self.enemy_area_targets(caster, center, dotaoss_sim::game::Radius::aoe(radius), true)
         {
-            if self.kind.get(victim) != Some(&UnitKind::Hero) {
+            if !self.is_hero_or_creep_hero(victim) {
                 continue;
             }
             self.add_dream_coil(
@@ -372,7 +397,32 @@ impl World {
 
     #[inline(never)]
     pub fn tick_puck(&mut self) {
+        self.tick_puck_curved_orbs();
         retain_state!(self.puck.coils, |coil| self.advance_dream_coil(coil));
+    }
+
+    fn tick_puck_curved_orbs(&mut self) {
+        if self.puck.curved_orbs.is_empty() {
+            return;
+        }
+        let mut expired = Vec::new();
+        self.puck.curved_orbs.retain(|limit| {
+            if !self.ground_wave.contains(limit.orb) {
+                return false;
+            }
+            if self
+                .transform
+                .get(limit.orb)
+                .is_some_and(|t| !t.pos.within(limit.origin, r::units(limit.max_range)))
+            {
+                expired.push(limit.orb);
+                return false;
+            }
+            true
+        });
+        for orb in expired {
+            self.discard(orb);
+        }
     }
 
     fn advance_dream_coil(&mut self, coil: &mut DreamCoilTether) -> bool {
@@ -413,9 +463,12 @@ impl World {
         self.ensure_stats(coil.target);
     }
 
-    /// Scepter's forced attacks retain their cadence through disables on Puck, and its death.
+    /// Scepter's forced attacks retain their cadence through disables on Puck, fog, and its death,
+    /// skipping only invisible targets that Puck's side does not detect with True Sight.
     fn fire_dream_coil(&mut self, coil: &mut DreamCoilTether) {
-        if coil.attack_rate_pct == 0 {
+        let hidden_invis = self.stats.get(coil.target).is_some_and(|stats| stats.hides)
+            && !self.can_see_of(coil.owner, coil.target);
+        if coil.attack_rate_pct == 0 || hidden_invis {
             return;
         }
         let Some(stats) = self.stats.get(coil.owner) else {
@@ -433,7 +486,7 @@ impl World {
                 ..InstantAttackSpec::with_procs(
                     coil.owner,
                     coil.target,
-                    dotaoss_core::Credit::Attack,
+                    dotaoss_core::Credit::Ability(Ab::DREAM_COIL),
                 )
             });
         }
@@ -452,6 +505,24 @@ impl World {
                 true
             }
         });
+        if full {
+            let mut orbs = Vec::new();
+            self.puck.curved_orbs.retain(|limit| {
+                let owns = self
+                    .ground_wave
+                    .get(limit.orb)
+                    .is_some_and(|w| w.owner == entity);
+                if owns {
+                    orbs.push(limit.orb);
+                    false
+                } else {
+                    true
+                }
+            });
+            for orb in orbs {
+                self.discard(orb);
+            }
+        }
         for coil in removed {
             self.remove_coil_modifier(coil, RemovalReason::Teardown);
         }

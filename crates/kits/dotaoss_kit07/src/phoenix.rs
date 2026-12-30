@@ -387,8 +387,14 @@ impl World {
         if self.is_phoenix_diving(p) {
             self.end_icarus_dive(p);
         }
+        if self.phoenix.spirits.iter().any(|s| s.caster == p) {
+            self.end_fire_spirits(p, RemovalReason::Consumed);
+        }
         if self.is_phoenix_sun_raying(p) && (p != caster || !self.has_shard(p)) {
             self.end_sun_ray(p);
+        }
+        if p == caster {
+            self.reset_supernova_cooldowns(p);
         }
         self.handoff_forced_motion_to_owner(p);
         self.cancel_action(p);
@@ -546,9 +552,14 @@ impl World {
         for victim in
             self.enemy_area_targets(caster, pos, dotaoss_sim::game::Radius::aoe(radius), true)
         {
+            let already_burning = self.modifiers.get(victim).is_some_and(|mods| {
+                mods.active().any(|held| {
+                    held.kind.effect_id() == Ef::DYING_LIGHT_DEBUFF && held.source == Some(caster)
+                })
+            });
             let debuff = Mk::state(Ef::DYING_LIGHT_DEBUFF, ModFlags::NONE);
             self.lay_mod(victim, debuff, caster, Ab::DYING_LIGHT, interval + 1);
-            if damage > Fixed::ZERO {
+            if already_burning && damage > Fixed::ZERO {
                 self.push_fractional_spell_hit(caster, Ab::DYING_LIGHT, victim, damage);
             }
         }
@@ -606,7 +617,13 @@ impl World {
                     d.caster, d.lvl, d.origin, d.axis, d.perp, d.elapsed, d.total,
                 )
             };
-            if !self.alive(caster) || self.controlled(caster, Control::Stun) {
+            if !self.alive(caster)
+                || self.controlled(caster, Control::Stun)
+                || self.hexed(caster)
+                || self.held_by_hook(caster)
+                || self.is_out_of_world(caster)
+                || self.is_cycloned(caster)
+            {
                 finished.push(caster);
                 continue;
             }
@@ -739,7 +756,9 @@ impl World {
                     return None;
                 }
                 let ep = self.pos(e)?;
-                if dotaoss_core::segment_distance_squared(ep, origin, end) > radius.squared_raw() {
+                let hull = self.hull.get(e).map_or(Fixed::ZERO, |h| h.collision);
+                let reach = radius + hull;
+                if dotaoss_core::segment_distance_squared(ep, origin, end) > reach.squared_raw() {
                     return None;
                 }
                 let is_ally = self.team.get(e).copied() == my_team;
@@ -1010,20 +1029,8 @@ impl World {
         }
     }
 
-    fn rebirth_supernova_passenger(&mut self, passenger: Entity) {
-        if !self.alive(passenger) {
-            return;
-        }
-        if let (Some(stats), Some(health)) =
-            (self.stats.get(passenger), self.health.get_mut(passenger))
-        {
-            health.hp = stats.max_hp;
-        }
-        if let (Some(stats), Some(mana)) = (self.stats.get(passenger), self.mana.get_mut(passenger))
-        {
-            mana.mana = stats.max_mana;
-        }
-        // The rebirth ends cooldowns and gives no charge back.
+    fn reset_supernova_cooldowns(&mut self, passenger: Entity) {
+        // Supernova ends basic ability cooldowns and gives no charge back.
         if let Some(book) = self.abilities.get_mut(passenger) {
             for slot in &mut book.slots {
                 let ultimate = dotaoss_core::ability_def(dotaoss_core::learn_group(slot.id))
@@ -1050,6 +1057,22 @@ impl World {
             ray.cd_end_tick = 0;
         }
         self.refresh_rollup_cooldown(passenger);
+    }
+
+    fn rebirth_supernova_passenger(&mut self, passenger: Entity) {
+        if !self.alive(passenger) {
+            return;
+        }
+        if let (Some(stats), Some(health)) =
+            (self.stats.get(passenger), self.health.get_mut(passenger))
+        {
+            health.hp = stats.max_hp;
+        }
+        if let (Some(stats), Some(mana)) = (self.stats.get(passenger), self.mana.get_mut(passenger))
+        {
+            mana.mana = stats.max_mana;
+        }
+        self.reset_supernova_cooldowns(passenger);
     }
 
     /// Cleans up all Phoenix runtime state for `entity` on death, reincarnation, or `ResetHero`.

@@ -91,7 +91,8 @@ fn puck_curved_vector_orb_persistence_alt_cast_straight_and_pulse_positions() {
     s.hero(puck).cast(Ab::ETHEREAL_JAUNT).until_cast();
     assert_eq!(s.view(puck).pos.y, ARENA_WEST.y);
 
-    // Illusory Orb pulses around its current position (115u: 1 hit; 350u: 2 hits [230, 7]).
+    // Illusory Orb pulses immediately on cast and every 0.5s around its current position
+    // (115u hits impact + cast-tick pulse [230, 7]; 350u hits impact + 0.5s pulse [230, 7]).
     let damage_at = |distance: i32| {
         let (mut sp, [pk, sven]) = arena([
             Seat::rad(HeroId::PUCK)
@@ -107,7 +108,7 @@ fn puck_curved_vector_orb_persistence_alt_cast_straight_and_pulse_positions() {
             s.advance(2.2.s());
         })
     };
-    assert_eq!(damage_at(115), vec![230]);
+    assert_eq!(damage_at(115), vec![230, 7]);
     assert_eq!(damage_at(350), vec![230, 7]);
 }
 

@@ -482,7 +482,6 @@ fn supernova_gleipnir_radius_check() {
 /// Live 7029 readies Phoenix's basic abilities the moment it turns into the egg, not when it
 /// hatches.
 #[test]
-#[ignore = "pv3 RED: Supernova readies the other abilities only as it hatches: 0.5 s into the egg live has Icarus Dive at 0 s, dotaoss at 24 s"]
 fn supernova_readies_icarus_dive_as_the_egg_forms() {
     let (mut s, [phoenix]) = TestServer::arena([Seat::rad(HeroId::PHOENIX)
         .level(12)
@@ -664,4 +663,42 @@ fn supernova_scepter_casts_on_off_axis_ally_during_sun_ray() {
             "Preexisting Sun Ray continues during Shard Scepter Supernova (live 256 vs deferred 1168)",
             245..=270,
         ));
+}
+
+#[test]
+fn supernova_scepter_waits_for_hatching_to_refresh_ally_cooldowns() {
+    let (mut s, [phoenix, ally, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PHOENIX)
+            .level(18)
+            .learn(Ab::SUPERNOVA, 3)
+            .scepter()
+            .passive(),
+        Seat::rad(HeroId::LION)
+            .offset(0, -180)
+            .level(7)
+            .learn(Ab::EARTH_SPIKE, 4)
+            .passive(),
+        Seat::dire(HeroId::PUDGE)
+            .east(450)
+            .level(20)
+            .item(ItemId::HEART)
+            .passive(),
+    ])
+    .build();
+    s.hero(ally).cast_on(Ab::EARTH_SPIKE, foe).until_cast();
+    s.hero(phoenix).cast_on(Ab::SUPERNOVA, ally).until_cast();
+    s.advance(500.ms());
+    // While inside the Egg, ally's basic cooldown is still running (refreshed on hatching, not entry).
+    s.observe(ally)
+        .ability(Ab::EARTH_SPIKE)
+        .cooldown
+        .assert_in(Interval::data(
+            "ally Earth Spike still on CD inside Egg",
+            8.s()..=12.s(),
+        ));
+    s.advance(6.0.s());
+    s.observe(ally)
+        .ability(Ab::EARTH_SPIKE)
+        .cooldown
+        .assert_eq(0.s());
 }

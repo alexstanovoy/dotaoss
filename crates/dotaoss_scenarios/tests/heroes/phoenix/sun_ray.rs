@@ -254,7 +254,6 @@ fn sun_ray_bkb_undispellable_interrupts_and_kaya_drop() {
 /// an enemy hero standing 145u laterally off the beam centerline on live Dota 7029 (`146` damage),
 /// whereas `dotaoss` tests center-to-segment `<= 130` without victim hull (`0` damage).
 #[test]
-#[ignore = "pv3 RED: Sun Ray beam width omits victim collision hull (130u vs 130u+24u): enemy at 145u lateral offset takes live 146, dotaoss 0"]
 fn sun_ray_beam_width_includes_victim_hull() {
     let (mut s, [phoenix, inside_foe, hull_foe, outside_foe]) = TestServer::arena([
         Seat::rad(HeroId::PHOENIX)
