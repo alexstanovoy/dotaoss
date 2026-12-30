@@ -31,6 +31,8 @@ pub const ALL_PICK_SELECT_TICKS: u32 = rules::PICK_SECS as u32 * TICKS_PER_SECON
 pub const ALL_PICK_PENALTY_TICKS: u32 = rules::PICK_PENALTY_SECS as u32 * TICKS_PER_SECOND;
 /// Dota 7.42a strategy / tactical time in host ticks (30 s = 900 ticks).
 pub const STRATEGY_TICKS: u32 = rules::TACTICAL_SECS as u32 * TICKS_PER_SECOND;
+/// Dota 7.42a Captains Mode strategy / tactical time in host ticks (60 s = 1,800 ticks).
+pub const CM_STRATEGY_TICKS: u32 = rules::CAPTAINS_MODE_TACTICAL_SECS as u32 * TICKS_PER_SECOND;
 /// Dota 7.42a Ability Draft per-turn timeout in host ticks (7 s = 210 ticks).
 pub const AD_PICK_TIMEOUT_TICKS: u32 = DEFAULT_AD_PICK_TIMEOUT_TICKS;
 /// Dota 7.42a Ability Draft extra hero bodies in pool (`2`).
@@ -150,13 +152,13 @@ pub struct CmTimings {
 }
 
 impl CmTimings {
-    /// Standard Dota 7.42a Captains Mode timings (`10s / 20s / 30s / 130s reserve / 60s assign / 30s strategy`).
+    /// Standard Dota 7.42a Captains Mode timings (`10s / 20s / 30s / 130s reserve / 60s assign / 60s strategy`).
     pub fn standard(seats: Vec<DraftSeat>) -> Self {
         Self {
             seats,
             allowed_heroes: None,
             config: None,
-            strategy_ticks: STRATEGY_TICKS,
+            strategy_ticks: CM_STRATEGY_TICKS,
         }
     }
 }

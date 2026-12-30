@@ -323,3 +323,50 @@ fn captains_mode_timeouts_auto_captain_skip_ban_auto_pick_and_auto_assign() {
     m.step();
     assert_eq!(m.sim_tick().map(|t| t.index()), Some(1));
 }
+
+#[test]
+fn captains_mode_strategy_phase_defaults_to_sixty_seconds() {
+    let mut human_seats = ten_seats();
+    human_seats[0].bot = false;
+    let standard = CmTimings::standard(human_seats.clone());
+    assert_eq!(
+        standard.strategy_ticks,
+        dotaoss_core::rules::CAPTAINS_MODE_TACTICAL_SECS as u32
+            * dotaoss_core::rules::TICKS_PER_SECOND
+    );
+    assert_eq!(standard.strategy_ticks, 60 * 30);
+
+    let fast_draft = CaptainsModeConfig {
+        first_pick: Team::Radiant,
+        intro_ms: 0,
+        captain_pick_ms: 100,
+        ban_phase1_ms: 100,
+        ban_later_ms: 100,
+        pick_ms: 100,
+        reserve_ms: 0,
+        hero_assign_ms: 100,
+    };
+    let cm = CmTimings {
+        config: Some(fast_draft),
+        ..standard
+    };
+    let mut m = Match::new_with(
+        &dotaoss_world::KITS,
+        &base_setup(RulePreset::CaptainsMode, DraftSetup::CaptainsMode(cm)),
+        &MatchSecrets::from_seed(203),
+    )
+    .expect("cm strategy match");
+
+    while matches!(m.phase(), Phase::Draft(_)) {
+        m.step();
+    }
+    assert_eq!(m.phase(), Phase::Strategy { ticks_left: 1_800 });
+
+    for _ in 0..1_799 {
+        m.step();
+        assert!(matches!(m.phase(), Phase::Strategy { .. }));
+    }
+    m.step();
+    assert_eq!(m.phase(), Phase::PreGame);
+    assert_eq!(m.sim_tick().map(|t| t.index()), Some(0));
+}

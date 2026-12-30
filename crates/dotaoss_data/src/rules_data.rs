@@ -1668,6 +1668,12 @@ measured! {
     live = "crates/dotaoss_scenarios/tests/modes/draft_and_picks.rs",
 }
 measured! {
+    /// Strategy / tactical phase duration after a Captains Mode draft in seconds (60 s;
+    /// observed across 16 Captains Mode replays of Dota 7.42a, vs 30 s in All Pick).
+    pub CAPTAINS_MODE_TACTICAL_SECS: u64 = 60,
+    live = "crates/dotaoss_scenarios/tests/modes/captains_mode.rs::captains_mode_strategy_phase_defaults_to_sixty_seconds",
+}
+measured! {
     /// Ability Draft per-turn pick timer in seconds (7 s).
     pub ABILITY_DRAFT_TURN_SECS: u64 = 7,
     live = "crates/dotaoss_scenarios/tests/modes/ability_draft_clock.rs",

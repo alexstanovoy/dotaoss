@@ -208,10 +208,10 @@ struct Args {
     /// allowed hero after 30 more seconds.
     #[arg(long, default_value_t = dotaoss_core::rules::PICK_SECS)]
     pick_secs: u64,
-    /// Seconds of tactical phase after the picks (Dota's default): the seats plan their start
-    /// before the match begins. A match of bots alone has none.
-    #[arg(long, default_value_t = dotaoss_core::rules::TACTICAL_SECS)]
-    tactical_secs: u64,
+    /// Seconds of tactical phase after the picks (Dota's default: 30 s, or 60 s for Captains Mode):
+    /// the seats plan their start before the match begins. A match of bots alone has none.
+    #[arg(long)]
+    tactical_secs: Option<u64>,
     /// Whether two seats may pick the same hero (Dota's 1v1 Solo Mid and Mid Only allow it;
     /// defaults to `true`, or `false` for Captains Mode and Ability Draft). With `false`, a hero
     /// some seat holds is refused to the others.
@@ -766,7 +766,13 @@ fn server_opts(args: &Args) -> std::io::Result<ServerOpts> {
         empty_after: args.empty_after_secs.map(Duration::from_secs),
         pick_time: Duration::from_secs(args.pick_secs),
         pick_penalty_time: Duration::from_secs(dotaoss_core::rules::PICK_PENALTY_SECS),
-        tactical_time: Duration::from_secs(args.tactical_secs),
+        tactical_time: Duration::from_secs(args.tactical_secs.unwrap_or(
+            if args.rules == dotaoss_proto::RulePreset::CaptainsMode {
+                dotaoss_core::rules::CAPTAINS_MODE_TACTICAL_SECS
+            } else {
+                dotaoss_core::rules::TACTICAL_SECS
+            },
+        )),
         same_heroes: args.same_heroes_allowed.unwrap_or(
             args.rules != dotaoss_proto::RulePreset::CaptainsMode && !args.ability_draft,
         ),

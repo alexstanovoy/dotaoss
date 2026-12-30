@@ -281,8 +281,9 @@ fn lobby_timing_derives_deadlines_and_frame_cadence_from_match_rules() {
             + 2 * u64::from(dotaoss_core::CM_RESERVE_MS)
             + u64::from(dotaoss_core::CM_HERO_ASSIGN_MS),
     );
-    let expected_cm =
-        expected_cm_draft + Duration::from_secs(dotaoss_core::rules::TACTICAL_SECS) + grace;
+    let expected_cm = expected_cm_draft
+        + Duration::from_secs(dotaoss_core::rules::CAPTAINS_MODE_TACTICAL_SECS)
+        + grace;
 
     assert_eq!(crate::captains_mode_draft_duration(), expected_cm_draft);
     assert_eq!(default.timeout, expected_standard);
@@ -296,4 +297,37 @@ fn lobby_timing_derives_deadlines_and_frame_cadence_from_match_rules() {
         LobbyTiming::for_tick_rate(dotaoss_proto::TickRate::new(60).unwrap()).frame,
         Duration::from_millis(34)
     );
+}
+
+#[test]
+fn captains_mode_lobby_timing_accommodates_full_draft_and_sixty_second_strategy() {
+    let clock = Cell::new(Duration::ZERO);
+    let mut link = Script::new(&clock, 0);
+    let seat = join_seat(&mut link, Role::Bot, "one", None).unwrap();
+    let mut info = super::weight::empty_match_info();
+    info.picks = vec![Pick {
+        slot: SlotId::of::<0>(),
+        team: Team::Radiant,
+        hero: HeroId::PUDGE,
+    }];
+    let full_draft_and_strategy = crate::captains_mode_draft_duration() + Duration::from_secs(60);
+    assert_eq!(full_draft_and_strategy, Duration::from_secs(980 + 60));
+
+    link.input.push_back((Duration::ZERO, lobby(cm())));
+    link.input.push_back((
+        full_draft_and_strategy,
+        ServerMsg::MatchStart {
+            info: Box::new(info.clone()),
+        },
+    ));
+
+    let received = wait_for_start(
+        &mut [(link, seat)],
+        LobbyTiming::default(),
+        || clock.get(),
+        |_, _, _| Ok(()),
+    )
+    .expect("full 980s Captains Mode draft + 60s tactical phase must not time out");
+    assert_eq!(received, info);
+    assert_eq!(clock.get(), full_draft_and_strategy);
 }

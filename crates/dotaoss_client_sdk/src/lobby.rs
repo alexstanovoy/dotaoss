@@ -67,7 +67,7 @@ impl LobbyTiming {
             + rules::TACTICAL_SECS
             + LOBBY_IO_GRACE_SECS;
         let captains_ms = captains_mode_draft_duration().as_millis() as u64
-            + (rules::TACTICAL_SECS + LOBBY_IO_GRACE_SECS) * 1_000;
+            + (rules::CAPTAINS_MODE_TACTICAL_SECS + LOBBY_IO_GRACE_SECS) * 1_000;
         let ability_draft_secs = dotaoss_proto::limits::MAX_SEATS as u64
             * dotaoss_proto::AD_DRAFT_ROUNDS as u64
             * rules::ABILITY_DRAFT_TURN_SECS
