@@ -42,6 +42,7 @@ pub struct NethertoxinShot {
 pub struct NoseDiveFlight {
     pub owner: Entity,
     pub team: Team,
+    pub origin: Vec2,
     pub target: Vec2,
     pub radius: i32,
 }

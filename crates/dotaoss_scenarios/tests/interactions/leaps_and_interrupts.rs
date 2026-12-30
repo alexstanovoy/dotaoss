@@ -896,7 +896,6 @@ fn chronosphere_telekinesis_reverse_polarity_and_flaming_lasso_interrupt_slark_p
 // (Root and Leash on Monkey King Tree Dance leap already match live 7029; verified in Part 3.)
 
 #[test]
-#[ignore = "pv3 RED: Root does not halt Pangolier Shield Crash horizontal travel while preserving its vertical landing impact (live 7029: stops around x=94 instead of 225, still deals damage & grants barrier)"]
 fn root_halts_pangolier_shield_crash_horizontal_motion_while_preserving_impact() {
     let (mut s, [pango, cm, dummy]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_pangolier"))
@@ -917,20 +916,24 @@ fn root_halts_pangolier_shield_crash_horizontal_motion_while_preserving_impact()
     .passive()
     .build();
 
-    let start = s.view(pango).pos;
-    s.hero(pango).cast(ab("pangolier_shield_crash"));
-    wait_flight_start(&mut s, pango, start);
-    s.hero(cm)
-        .cast_on(ab("crystal_maiden_frostbite"), pango)
+    // Frostbite has a 0.30s cast point plus turn time while Shield Crash lasts 0.40s (12 ticks),
+    // so Crystal Maiden starts casting before takeoff for Frostbite to land mid-air.
+    s.hero(cm).cast_on(ab("crystal_maiden_frostbite"), pango);
+    s.advance(200.ms());
+    s.hero(pango)
+        .cast(ab("pangolier_shield_crash"))
         .until_cast();
     s.advance(1.s());
 
-    // Live 7029: horizontal movement freezes around x=94 (well short of full 225u hop),
-    // while landing damage & Shield Crash barrier still apply.
-    assert!(
-        s.view(pango).pos.x.to_int() < arena_east(160).x.to_int(),
-        "Frostbite must halt Shield Crash horizontal travel, got {:?}",
-        s.view(pango).pos
+    // Mid-air root freezes horizontal movement well short of the full 225u hop
+    // (live Dota 7.42a: 75u at tick 4; dotaoss: 56.25u at tick 3), while landing
+    // damage & Shield Crash barrier still apply.
+    s.observe(pango).pos.assert_within(
+        arena_east(0),
+        within(
+            120,
+            "mid-air Frostbite halts Shield Crash horizontal travel short of 225u",
+        ),
     );
     s.observe_damage(dummy)
         .by_ability(ab("pangolier_shield_crash"))

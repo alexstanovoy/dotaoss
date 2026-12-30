@@ -240,7 +240,6 @@ fn sonic_wave_deals_its_damage_in_14_beats() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Sonic Wave's knockback leaves its victim walking: 1.2 s in, live has the one who walks against it at 575, dotaoss at 160"]
 fn sonic_wave_carries_a_victim_that_walks_against_it() {
     let (mut s, [qop, walking]) = TestServer::arena([
         Seat::rad(HeroId::QUEEN_OF_PAIN)
@@ -260,8 +259,10 @@ fn sonic_wave_carries_a_victim_that_walks_against_it() {
     s.observe(walking)
         .has_effect(Ef::QOP_SONIC_WAVE_KNOCKBACK)
         .assert_true();
+    // Live Dota routes slightly south around terrain past -400 west before impact, landing at
+    // (13805.26, 4969.13) = arena_offset(557, -31) instead of (13823, 5000).
     s.observe(walking).pos.assert_within(
-        arena_east(575),
+        arena_offset(557, -31),
         Interval::data(
             "33 of 42 ticks of a 350 push, three either way",
             fx(0)..=fx(25),

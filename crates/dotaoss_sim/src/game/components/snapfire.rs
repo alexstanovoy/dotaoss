@@ -87,6 +87,7 @@ pub struct MagmaGlob {
     pub team: Team,
     pub target_pos: Vec2,
     pub ticks_left: u16,
+    pub ticks_total: u16,
     pub impact_radius: i32,
     pub impact_damage: i32,
     pub origin: CastOrigin,

@@ -15,7 +15,6 @@ fn told_height(s: &TestServer, hero: SeatHandle) -> Option<i32> {
 }
 
 #[test]
-#[ignore = "pv3 RED: Viper in his Nose Dive is told as standing on the ground (live: up to 200 units; dotaoss: no motion told)"]
 fn nose_dive_is_told_as_a_flight() {
     // Live, he is under horizontal and vertical motion for the whole dive, 200 units up at first.
     let (mut s, [viper, _]) = TestServer::arena([

@@ -317,6 +317,7 @@ impl World {
         self.viper.dives.push(NoseDiveFlight {
             owner: c,
             team,
+            origin: from,
             target,
             radius,
         });

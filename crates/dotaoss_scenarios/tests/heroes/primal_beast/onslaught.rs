@@ -276,10 +276,9 @@ fn primal_beast_onslaught_rush_bends_towards_a_move_order() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Onslaught released early deals a share of its damage: live 306, Rust 185"]
 fn primal_beast_onslaught_released_early_deals_its_full_damage() {
     // Released after 1.0 of the 2.2 seconds the charge runs shorter, and hits as hard: 360 against
-    // 3 armor is 360 / 1.18 = 305.
+    // 3 armor is 360 / 1.18 = 305.08, rounded up to 306 whole points on live Dota.
     let (mut s, [pb, foe]) = onslaught_at(450);
     let m = s.checkpoint();
     s.hero(pb)
@@ -293,7 +292,7 @@ fn primal_beast_onslaught_released_early_deals_its_full_damage() {
     s.observe(foe).pos.assert_outside(arena_east(450), fx(150));
     s.observe_damage_since(m, foe)
         .by_ability(Ab::ONSLAUGHT)
-        .assert_eq(305);
+        .assert_eq(306);
 }
 
 #[test]

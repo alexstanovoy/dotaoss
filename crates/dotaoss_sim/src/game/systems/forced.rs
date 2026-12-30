@@ -1638,6 +1638,7 @@ impl World {
     pub fn hero_forced_view(&self, entity: Entity) -> Option<dotaoss_proto::ForcedView> {
         self.hero_dash_forced_view(entity)
             .or_else(|| self.hero_leap_forced_view(entity))
+            .or_else(|| self.hero_flight_forced_view(entity))
             .or_else(|| self.knockup_forced_view(entity))
             .or_else(|| self.dawnbreaker_forced_view(entity))
     }
@@ -1843,80 +1844,157 @@ impl World {
     }
 
     /// Whether `entity` is currently airborne from a vertical knockup modifier (Earth Spike,
-    /// Ravage, Torrent, Impale, or Walrus Punch).
+    /// Ravage, Torrent, Impale, Walrus Punch, Telekinesis, or Burrowstrike).
     pub fn is_airborne_knocked_up(&self, entity: Entity) -> bool {
         self.knockup_forced_view(entity).is_some()
     }
 
-    fn knockup_forced_view(&self, entity: Entity) -> Option<dotaoss_proto::ForcedView> {
+    fn hero_flight_forced_view(&self, entity: Entity) -> Option<dotaoss_proto::ForcedView> {
         use dotaoss_proto::AbilityId;
+        if let Some(dive) = self.viper.dives.iter().find(|dive| dive.owner == entity)
+            && let Some(cur) = self.pos(entity)
+            && cur != dive.target
+        {
+            let total = dotaoss_core::isqrt64((dive.target - dive.origin).length_squared()).max(1);
+            let rem = dotaoss_core::isqrt64((dive.target - cur).length_squared()).min(total);
+            let max_raw =
+                i128::from(dotaoss_core::NOSE_DIVE_FORCED_HEIGHT) * i128::from(Fixed::ONE.raw);
+            let raw = (max_raw * i128::from(rem) / i128::from(total))
+                .clamp(i128::from(Fixed::ONE.raw), max_raw) as i32;
+            return Some(airborne_view(AbilityId::NOSE_DIVE, Fixed { raw }));
+        }
+        if let Some(hop) = self
+            .snapfire
+            .hops
+            .iter()
+            .find(|hop| hop.jumper == entity && hop.elapsed_ticks < hop.total_ticks)
+        {
+            return Some(airborne_view(
+                AbilityId::FIRESNAP_COOKIE,
+                parabolic_height(
+                    dotaoss_core::FIRESNAP_COOKIE_FORCED_HEIGHT,
+                    i64::from(hop.elapsed_ticks.max(1)),
+                    i64::from(hop.total_ticks.max(1)),
+                ),
+            ));
+        }
+        if let Some(glob) = self
+            .snapfire
+            .globs
+            .iter()
+            .find(|glob| glob.passenger == Some(entity) && glob.ticks_left > 0)
+        {
+            let total = glob.ticks_total.max(glob.ticks_left).max(1);
+            let elapsed = total.saturating_sub(glob.ticks_left).max(1);
+            return Some(airborne_view(
+                AbilityId::SPIT_CREEP,
+                parabolic_height(
+                    dotaoss_core::SPIT_CREEP_FORCED_HEIGHT,
+                    i64::from(elapsed),
+                    i64::from(total),
+                ),
+            ));
+        }
+        None
+    }
+
+    fn knockup_forced_view(&self, entity: Entity) -> Option<dotaoss_proto::ForcedView> {
         for held in self.working_modifiers(entity) {
-            if let dotaoss_core::ModifierKind::EarthSpikeStun { land_at, .. } = held.kind
-                && self.tick < land_at
+            if let Some(view) = self
+                .timed_knockup_view(held)
+                .or_else(|| self.effect_knockup_view(entity, held))
             {
-                let total = i64::from(rules::EARTH_SPIKE_AIR_TIME_TICKS.max(1));
-                let rem = i64::from(land_at - self.tick).min(total);
-                let elapsed = (total - rem).max(1);
-                return Some(airborne_view(
-                    AbilityId::EARTH_SPIKE,
-                    parabolic_height(dotaoss_core::IMPALE_FORCED_HEIGHT, elapsed, total),
-                ));
-            }
-            if let dotaoss_core::ModifierKind::RavageStun { land_at, .. } = held.kind
-                && self.tick < land_at
-            {
-                let total = i64::from(rules::RAVAGE_AIR_TIME_TICKS.max(1));
-                let rem = i64::from(land_at - self.tick).min(total);
-                let elapsed = (total - rem).max(1);
-                return Some(airborne_view(
-                    AbilityId::RAVAGE,
-                    parabolic_height(dotaoss_core::RAVAGE_FORCED_HEIGHT, elapsed, total),
-                ));
-            }
-            let total = held.ticks_total.unwrap_or(0);
-            let left = held.ticks_left.unwrap_or(0).min(total);
-            if total == 0 || left == 0 {
-                continue;
-            }
-            let elapsed = total.saturating_sub(left);
-            match held.effect_id() {
-                EffectId::TORRENT_STUN => {
-                    return Some(airborne_view(
-                        AbilityId::TORRENT,
-                        parabolic_height(
-                            dotaoss_core::TORRENT_FORCED_HEIGHT,
-                            i64::from(elapsed.max(1)),
-                            i64::from(total),
-                        ),
-                    ));
-                }
-                EffectId::NYX_IMPALE => {
-                    let air = rules::EARTH_SPIKE_AIR_TIME_TICKS.max(1);
-                    if elapsed < air {
-                        return Some(airborne_view(
-                            AbilityId::NYX_IMPALE,
-                            parabolic_height(
-                                dotaoss_core::IMPALE_FORCED_HEIGHT,
-                                i64::from(elapsed.max(1)),
-                                i64::from(air),
-                            ),
-                        ));
-                    }
-                }
-                EffectId::TUSK_WALRUS_PUNCH_AIR => {
-                    return Some(airborne_view(
-                        AbilityId::WALRUS_PUNCH,
-                        parabolic_height(
-                            dotaoss_core::WALRUS_PUNCH_FORCED_HEIGHT,
-                            i64::from(elapsed.max(1)),
-                            i64::from(total),
-                        ),
-                    ));
-                }
-                _ => {}
+                return Some(view);
             }
         }
         None
+    }
+
+    fn timed_knockup_view(
+        &self,
+        held: &crate::game::Modifier,
+    ) -> Option<dotaoss_proto::ForcedView> {
+        use dotaoss_proto::AbilityId;
+        let (ability, air_ticks, peak, land_at) = match held.kind {
+            dotaoss_core::ModifierKind::EarthSpikeStun { land_at, .. } => (
+                AbilityId::EARTH_SPIKE,
+                rules::EARTH_SPIKE_AIR_TIME_TICKS,
+                dotaoss_core::IMPALE_FORCED_HEIGHT,
+                land_at,
+            ),
+            dotaoss_core::ModifierKind::RavageStun { land_at, .. } => (
+                AbilityId::RAVAGE,
+                rules::RAVAGE_AIR_TIME_TICKS,
+                dotaoss_core::RAVAGE_FORCED_HEIGHT,
+                land_at,
+            ),
+            _ => return None,
+        };
+        if self.tick >= land_at {
+            return None;
+        }
+        let total = i64::from(air_ticks.max(1));
+        let rem = i64::from(land_at - self.tick).min(total);
+        let elapsed = (total - rem).max(1);
+        Some(airborne_view(
+            ability,
+            parabolic_height(peak, elapsed, total),
+        ))
+    }
+
+    fn effect_knockup_view(
+        &self,
+        entity: Entity,
+        held: &crate::game::Modifier,
+    ) -> Option<dotaoss_proto::ForcedView> {
+        use dotaoss_proto::AbilityId;
+        let total = held.ticks_total.unwrap_or(0);
+        let left = held.ticks_left.unwrap_or(0).min(total);
+        if total == 0 || left == 0 {
+            return None;
+        }
+        let elapsed = total.saturating_sub(left);
+        let (ability, peak, span) = match held.effect_id() {
+            EffectId::TORRENT_STUN => (
+                AbilityId::TORRENT,
+                dotaoss_core::TORRENT_FORCED_HEIGHT,
+                total,
+            ),
+            EffectId::NYX_IMPALE => (
+                AbilityId::NYX_IMPALE,
+                dotaoss_core::IMPALE_FORCED_HEIGHT,
+                rules::EARTH_SPIKE_AIR_TIME_TICKS.max(1),
+            ),
+            EffectId::TUSK_WALRUS_PUNCH_AIR => (
+                AbilityId::WALRUS_PUNCH,
+                dotaoss_core::WALRUS_PUNCH_FORCED_HEIGHT,
+                total,
+            ),
+            EffectId::TELEKINESIS if self.rubick.lifts.iter().any(|lift| lift.target == entity) => {
+                return Some(airborne_view(
+                    AbilityId::TELEKINESIS,
+                    Fixed::from_int(dotaoss_core::TELEKINESIS_FORCED_HEIGHT),
+                ));
+            }
+            EffectId::BURROWSTRIKE_STUN => (
+                AbilityId::BURROWSTRIKE,
+                dotaoss_core::BURROWSTRIKE_FORCED_HEIGHT,
+                ticks_of_ms(
+                    dotaoss_core::heroes::sand_king::data::SANDKING_BURROWSTRIKE_V
+                        .burrow_anim_time
+                        .first()
+                        .0,
+                )
+                .max(1),
+            ),
+            _ => return None,
+        };
+        (elapsed < span).then(|| {
+            airborne_view(
+                ability,
+                parabolic_height(peak, i64::from(elapsed.max(1)), i64::from(span)),
+            )
+        })
     }
 }
 

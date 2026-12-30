@@ -42,7 +42,6 @@ fn lil_shredder_counts_the_shots_it_has_left() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a hero in the hop of a Firesnap Cookie is told as standing on the ground (live: up to 257 units; dotaoss: no motion told)"]
 fn firesnap_cookie_hop_is_told_as_a_flight() {
     // Live, the hop lasts 0.48 s and carries its hero up to 257 units above the ground.
     let (mut s, [snapfire, _]) = TestServer::arena([
@@ -101,7 +100,6 @@ fn scatterblast_and_cookie_tell_their_cast_range() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Spit Out victim flight is told without forced motion (live IsCurrentlyVerticalMotionControlled=true, max_dz=99.8; dotaoss view.forced=None)"]
 fn spit_out_victim_flight_is_told_as_forced_motion() {
     use dotaoss_proto::EffectId as Ef;
     use dotaoss_testkit::arena_east;

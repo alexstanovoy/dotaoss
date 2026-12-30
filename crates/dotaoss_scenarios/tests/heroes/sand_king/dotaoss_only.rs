@@ -18,7 +18,6 @@ fn burrowstrike_reach_follows_its_rank() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Burrowstrike 0.52s knock-up does not populate UnitView.forced airborne height: live lifts victim +213.7u above ground, dotaoss forced is None"]
 fn burrowstrike_knockup_marks_target_airborne_in_forced_movement() {
     // Live Dota 7029 lifts Burrowstrike victims +213.7u above ground during the 0.52s knock-up.
     let (mut s, [sk, foe]) = duel(

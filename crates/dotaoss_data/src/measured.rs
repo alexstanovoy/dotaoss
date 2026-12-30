@@ -453,6 +453,30 @@ measured! {
     live = "crates/dotaoss_scenarios/tests/heroes/undying/tombstone_and_bite.rs::undying_bite_resolves_two_ticks_after_lunge_finishes",
 }
 
+measured! {
+    /// Initial vertical flight height for Viper Aghanim's Scepter Nose Dive (`200` units).
+    pub NOSE_DIVE_FORCED_HEIGHT: i32 = 200,
+    live = "crates/dotaoss_scenarios/tests/heroes/viper/dotaoss_only.rs::nose_dive_is_told_as_a_flight",
+}
+
+measured! {
+    /// Peak vertical lift height for Rubick Telekinesis (`207` units).
+    pub TELEKINESIS_FORCED_HEIGHT: i32 = 207,
+    live = "crates/dotaoss_scenarios/tests/interactions/dotaoss_only.rs::a_telekinetically_lifted_hero_is_told_as_airborne",
+}
+
+measured! {
+    /// Peak vertical knockup height for Sand King Burrowstrike (`214` units).
+    pub BURROWSTRIKE_FORCED_HEIGHT: i32 = 214,
+    live = "crates/dotaoss_scenarios/tests/heroes/sand_king/dotaoss_only.rs::burrowstrike_knockup_marks_target_airborne_in_forced_movement",
+}
+
+measured! {
+    /// Peak vertical flight height for Snapfire Spit Out passenger travel (`100` units).
+    pub SPIT_CREEP_FORCED_HEIGHT: i32 = 100,
+    live = "crates/dotaoss_scenarios/tests/heroes/snapfire/dotaoss_only.rs::spit_out_victim_flight_is_told_as_forced_motion",
+}
+
 /// Compile-time parity check matching `turn_rate_brads(2.5) == turn_rate_brads(1.0)` (capped at 1.0).
 const _: () = {
     assert!(TURN_RATE_05_BRADS == 3495);

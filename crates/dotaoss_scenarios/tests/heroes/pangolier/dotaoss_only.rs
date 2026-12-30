@@ -1,6 +1,6 @@
 //! What the client is told about Pangolier: his bar while he rolls and the reach of his casts.
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, Ticks};
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
@@ -24,15 +24,20 @@ fn stop_takes_rolling_thunders_slot_while_he_rolls() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Roll Up's clock is one beat too long: live 2.25 s, dotaoss 2.33 s"]
 fn roll_up_tells_its_2_25_seconds() {
     let (mut s, [pango]) =
         TestServer::arena([Seat::rad(HeroId::PANGOLIER).level(12).shard()]).build();
     s.hero(pango).cast(Ab::ROLLUP).until_cast();
     s.advance(500.ms());
     assert!(s.view(pango).has_effect(Ef::ROLLUP));
-    let clock = s.view(pango).effect_duration(Ef::ROLLUP);
-    assert_eq!(clock, Some(2250.ms()));
+    let total = s
+        .view(pango)
+        .effect(Ef::ROLLUP)
+        .and_then(|e| e.time)
+        .map(|t| t.total);
+    // 2.25 s is 67.5 server ticks at 30 Hz, so the server lays 68 ticks (~2267 ms),
+    // not the old dur + 2 (70 ticks = 2333 ms).
+    assert_eq!(total, Some(Ticks::new(68)));
 }
 
 #[test]

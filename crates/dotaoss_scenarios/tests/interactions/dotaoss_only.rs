@@ -185,7 +185,6 @@ fn a_tossed_hero_is_told_as_airborne() {
 
 /// Live: `IsCurrentlyVerticalMotionControlled` through the whole lift, 186 to 207 above the ground.
 #[test]
-#[ignore = "pv3 RED: the flight of a lift is told of by no forced view; live is lifted by motion control up to 207, ours None"]
 fn a_telekinetically_lifted_hero_is_told_as_airborne() {
     let airborne = Some(ForcedPhase::Airborne);
     assert_eq!(told_airborne(HeroId::LION, Err(ItemId::CYCLONE)), airborne);

@@ -71,6 +71,19 @@ pub const SOLAR_GUARDIAN_FORCED_HEIGHT: i32 = dotaoss_data::measured::SOLAR_GUAR
 /// Peak vertical knockup height for Dawnbreaker Starbreaker smash.
 pub const STARBREAKER_SMASH_FORCED_HEIGHT: i32 =
     dotaoss_data::measured::STARBREAKER_SMASH_FORCED_HEIGHT;
+/// Peak visual flight height for Viper Nose Dive.
+pub const NOSE_DIVE_FORCED_HEIGHT: i32 = dotaoss_data::measured::NOSE_DIVE_FORCED_HEIGHT;
+/// Peak vertical lift height for Rubick Telekinesis.
+pub const TELEKINESIS_FORCED_HEIGHT: i32 = dotaoss_data::measured::TELEKINESIS_FORCED_HEIGHT;
+/// Peak visual arc height for Snapfire Firesnap Cookie, from imported ability data.
+pub const FIRESNAP_COOKIE_FORCED_HEIGHT: i32 = heroes::snapfire::data::SNAPFIRE_FIRESNAP_COOKIE_V
+    .jump_height
+    .first()
+    .int();
+/// Peak vertical knockup height for Sand King Burrowstrike.
+pub const BURROWSTRIKE_FORCED_HEIGHT: i32 = dotaoss_data::measured::BURROWSTRIKE_FORCED_HEIGHT;
+/// Peak visual arc height for Snapfire Spit Out passenger flight.
+pub const SPIT_CREEP_FORCED_HEIGHT: i32 = dotaoss_data::measured::SPIT_CREEP_FORCED_HEIGHT;
 const fn max_rank_int(value: &crate::AbilityValue) -> i32 {
     let mut best = 0;
     let mut i = 0;
@@ -173,6 +186,13 @@ pub fn forced_movement_bounds(
         AbilityId::FLAMEBREAK => Some(ForcedMovementBounds::free(FLAMEBREAK_KNOCKBACK_HEIGHT)),
         AbilityId::CENTAUR_MOUNT => Some(ForcedMovementBounds::free(CENTAUR_MOUNT_FORCED_HEIGHT)),
         AbilityId::SOLAR_GUARDIAN => Some(ForcedMovementBounds::free(SOLAR_GUARDIAN_FORCED_HEIGHT)),
+        AbilityId::NOSE_DIVE => Some(ForcedMovementBounds::free(NOSE_DIVE_FORCED_HEIGHT)),
+        AbilityId::TELEKINESIS => Some(ForcedMovementBounds::free(TELEKINESIS_FORCED_HEIGHT)),
+        AbilityId::FIRESNAP_COOKIE => {
+            Some(ForcedMovementBounds::free(FIRESNAP_COOKIE_FORCED_HEIGHT))
+        }
+        AbilityId::SPIT_CREEP => Some(ForcedMovementBounds::free(SPIT_CREEP_FORCED_HEIGHT)),
+        AbilityId::BURROWSTRIKE => Some(ForcedMovementBounds::stunned(BURROWSTRIKE_FORCED_HEIGHT)),
         AbilityId::STARBREAKER => Some(ForcedMovementBounds::stunned(
             STARBREAKER_SMASH_FORCED_HEIGHT,
         )),
@@ -301,6 +321,10 @@ mod tests {
             (AbilityId::FLAMEBREAK, FLAMEBREAK_KNOCKBACK_HEIGHT),
             (AbilityId::CENTAUR_MOUNT, CENTAUR_MOUNT_FORCED_HEIGHT),
             (AbilityId::SOLAR_GUARDIAN, SOLAR_GUARDIAN_FORCED_HEIGHT),
+            (AbilityId::NOSE_DIVE, NOSE_DIVE_FORCED_HEIGHT),
+            (AbilityId::TELEKINESIS, TELEKINESIS_FORCED_HEIGHT),
+            (AbilityId::FIRESNAP_COOKIE, FIRESNAP_COOKIE_FORCED_HEIGHT),
+            (AbilityId::SPIT_CREEP, SPIT_CREEP_FORCED_HEIGHT),
             (AbilityId::BUNNY_HOP, SPROINK_FORCED_HEIGHT),
         ] {
             assert_eq!(
@@ -338,6 +362,7 @@ mod tests {
             (AbilityId::TINY_TOSS, TINY_TOSS_FORCED_HEIGHT),
             (AbilityId::WALRUS_KICK, WALRUS_KICK_FORCED_HEIGHT),
             (AbilityId::STARBREAKER, STARBREAKER_SMASH_FORCED_HEIGHT),
+            (AbilityId::BURROWSTRIKE, BURROWSTRIKE_FORCED_HEIGHT),
             (AbilityId::PRIMAL_ROAR, 0),
             (AbilityId::DEPLOY_TURRETS, 0),
             (AbilityId::CATCHY_LICK, 0),

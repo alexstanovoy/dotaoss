@@ -627,6 +627,7 @@ impl World {
         let travel_ticks = self.magma_travel_ticks(caster, &SPIT_CREEP_TRAVEL, 0, from, to);
         let glob = MagmaGlob {
             ticks_left: travel_ticks,
+            ticks_total: travel_ticks,
             impact_radius: self.lv_int(caster, &SPIT_CREEP_V.impact_radius, 0),
             stun_ticks: self.lv_ticks(caster, &SPIT_CREEP_V.stun_duration, 0).max(1),
             burn_interval: self.lv_ticks(caster, &SPIT_CREEP_V.burn_interval, 0).max(1) as u16,
@@ -788,6 +789,7 @@ impl World {
         );
         let glob = MagmaGlob {
             ticks_left: travel_ticks,
+            ticks_total: travel_ticks,
             ..self.magma_glob(chan.caster, (chan.team, chan.target_pos), level)
         };
         self.push_magma_glob(glob, Some(from));
@@ -817,6 +819,7 @@ impl World {
             team,
             target_pos,
             ticks_left: 1,
+            ticks_total: 1,
             impact_radius: self.lv_int(owner, &data.impact_radius, level),
             impact_damage: self.lv_int(owner, &data.damage_per_impact, level),
             origin: CastOrigin::Primary,
