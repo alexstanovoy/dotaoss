@@ -1130,7 +1130,6 @@ fn taunt_unperches_monkey_king_without_tree_cut_stun() {
 // ============================================================================
 
 #[test]
-#[ignore = "pv3 RED: Earthshaker Scepter Enchant Totem projects height=950 over 0.8s instead of live 7029 peak Z=607.5 over 1.10s"]
 fn earthshaker_scepter_totem_peak_height_is_about_608_not_950() {
     let (mut s, [es, _]) = TestServer::arena([
         Seat::rad(HeroId::EARTHSHAKER)
@@ -1148,11 +1147,29 @@ fn earthshaker_scepter_totem_peak_height_is_about_608_not_950() {
     s.hero(es)
         .cast_on(ab("earthshaker_enchant_totem"), arena_east(900));
     wait_flight_start(&mut s, es, start);
-    let (peak, saw) = sample_peak_forced_height(&mut s, es, 45);
-    assert!(saw, "expected ForcedView during Enchant Totem leap");
+    let mut peak = 0i32;
+    let mut airborne_ticks = u32::from(s.view(es).forced.is_some());
+    if let Some(view) = s.view(es).forced {
+        peak = peak.max(view.height.to_int());
+    }
+    for _ in 0..45 {
+        s.advance(1.ms());
+        if let Some(view) = s.view(es).forced {
+            airborne_ticks += 1;
+            peak = peak.max(view.height.to_int());
+        }
+    }
+    assert!(
+        airborne_ticks > 0,
+        "expected ForcedView during Enchant Totem leap"
+    );
     assert!(
         (580..=640).contains(&peak),
         "live 7029 peak Z is 607.5u, got {peak}"
+    );
+    assert!(
+        (31..=35).contains(&airborne_ticks),
+        "expected ~33-tick Scepter Enchant Totem flight (1.10s), got {airborne_ticks} ticks"
     );
 }
 

@@ -22,8 +22,8 @@ pub const FISSURE_RANGE: i32 = EARTHSHAKER_FISSURE.cast_range[0];
 pub const FISSURE_RANGE_VALUE: &AbilityValue = EARTHSHAKER_FISSURE.value("AbilityCastRange");
 /// Fissure hit/stun radius (`225`).
 pub const FISSURE_RADIUS: i32 = EARTHSHAKER_FISSURE.value("fissure_radius").first().int();
-/// Fissure impassable wall half-width for movement blocking (`110`, half of hit radius).
-pub const FISSURE_WALL_RADIUS: i32 = 110;
+/// Fissure impassable wall half-width (`54`, placing standard `27`-hull heroes `81` units off the line).
+pub const FISSURE_WALL_RADIUS: i32 = 54;
 /// Maximum distance Fissure pushes a blocking unit aside (`300`).
 pub const FISSURE_MAX_PUSH: i32 = EARTHSHAKER_FISSURE
     .value("fissure_max_distance_moved")

@@ -4,6 +4,7 @@ pub use dotaoss_data::heroes::earthshaker as data;
 pub mod formulas;
 pub mod kit;
 pub mod numbers;
+pub mod stats;
 
 pub use formulas::slugger_body_damage;
 pub use kit::{

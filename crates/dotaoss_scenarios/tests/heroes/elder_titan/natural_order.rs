@@ -270,7 +270,6 @@ fn elder_titan_natural_order_manta_illusion_aura_behavior() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Natural Order lets go of its target 1.0 s after it leaves, where Dota holds it 1.1 s (live act 0 armor; dotaoss 2.17 armor)"]
 fn natural_order_holds_a_target_for_a_tenth_past_its_second() {
     // Dota 7029 lays both modifiers for 1.1 s and renews them while the target stays:
     // armor 0 up to 33 ticks after it left, 7.75 at 36.

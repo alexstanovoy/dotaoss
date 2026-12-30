@@ -132,14 +132,30 @@ impl World {
                 .any(|ability| ability.id == AbilityId::ECHO_STOMP && ability.auto_cast)
         });
         if allowed && autocast {
-            self.relocate_unit(
-                caster,
-                at,
-                dotaoss_sim::game::RelocateSpec {
-                    blocked_by_root_or_leash: true,
-                    ..Default::default()
-                },
-            );
+            let landed = self
+                .relocate_unit(
+                    caster,
+                    at,
+                    dotaoss_sim::game::RelocateSpec {
+                        blocked_by_root_or_leash: true,
+                        ..Default::default()
+                    },
+                )
+                .landing()
+                .is_some();
+            if landed
+                && let Some(spirit) = self
+                    .elder_titan
+                    .spirits
+                    .iter_mut()
+                    .find(|spirit| spirit.caster == caster && !spirit.returning)
+            {
+                spirit.returning = true;
+                spirit.stomping = false;
+                let unit = spirit.unit;
+                self.forget_walk(unit);
+                self.set_order(unit, UnitOrder::Idle);
+            }
         }
     }
 
@@ -433,6 +449,13 @@ impl World {
         if scepter_per_hero == 0 || heroes_hit == 0 {
             return;
         }
+        // Live-measured: Scepter Astral Spirit return applies a Basic Dispel to Elder Titan
+        // (e.g., removing Crystal Nova) alongside granting Debuff Immunity.
+        self.dispel(
+            caster,
+            dotaoss_sim::game::Dispel::Debuffs,
+            dotaoss_sim::game::DispelPower::Basic,
+        );
         let imm_ticks = scepter_per_hero.saturating_mul(u32::from(heroes_hit));
         let imm_mod = self.laid_mod(EffectId::ANCESTRAL_SPIRIT_IMMUNITY, caster, idx);
         self.lay_mod(
@@ -488,6 +511,7 @@ impl World {
             damage_pct,
             slow_pct,
             slow_ticks,
+            zone_id: self.alloc_zone_id(),
         };
         self.elder_titan.splitters.push(crack);
         WENT_OFF
@@ -599,6 +623,10 @@ impl World {
         pct: i32,
     ) {
         let kind = ModifierKind::Marker { effect };
+        // Tick-phase alignment margin over the measured 1.1 s (33-tick) linger so leaving victims
+        // stay debuffed through tick 33 (across tick order and 2-tick teleport+stop settle) and
+        // release before tick 36.
+        let aura_tick_align_ticks = 2;
         for enemy in self.nearby_spirit_enemies(caster, origin, radius, true) {
             self.put_stat_modifier(
                 enemy,
@@ -606,7 +634,7 @@ impl World {
                     kind,
                     Some(caster),
                     Some(Inflictor::Ability(AbilityId::NATURAL_ORDER)),
-                    Some(NATURAL_ORDER_LINGER.ticks()),
+                    Some(NATURAL_ORDER_LINGER.ticks() + aura_tick_align_ticks),
                 )
                 .with_breakable(self.kind.get(caster) == Some(&UnitKind::Hero))
                 .with_cached_radius(Some(pct)),
@@ -645,6 +673,11 @@ impl World {
     }
 
     fn detonate_earth_splitter(&mut self, crack: EarthSplitterCrack) {
+        self.emit_spot_landed(
+            Inflictor::Ability(AbilityId::EARTH_SPLITTER),
+            crack.caster,
+            crack.start,
+        );
         let enemies = self.enemies_in_line(crack.caster, crack.start, crack.end, crack.width, true);
         let slow_mod = ModifierKind::stat_mod(
             EffectId::EARTH_SPLITTER,

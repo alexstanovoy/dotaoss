@@ -1859,7 +1859,6 @@ fn snapshot_skipped_ticks_respects_max_decoded_bytes_cap() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Earthshaker Fissure barrier and Shard Aftershock pulse are not projected in WorldView (dotaoss never publishes self.fissures to ground_zones and trigger_aftershock emits no Landed event)"]
 fn earthshaker_fissure_and_shard_aftershock_pulse_are_projected() {
     use dotaoss_testkit::arena_east;
 
@@ -1902,6 +1901,78 @@ fn earthshaker_fissure_and_shard_aftershock_pulse_are_projected() {
     assert!(
         aftershock_landed,
         "Shard Aftershock pulsing along Fissure must emit an EventKind::Landed event for rendering"
+    );
+}
+
+#[test]
+fn rubick_stolen_fissure_wall_stays_projected_after_spell_swap() {
+    use dotaoss_testkit::arena_offset;
+
+    let (mut s, [rubick, es]) = TestServer::arena([
+        Seat::rad(HeroId::RUBICK)
+            .level(18)
+            .learn(Ab::SPELL_STEAL, 3)
+            .item("item_refresher"),
+        Seat::dire(HeroId::EARTHSHAKER)
+            .east(450)
+            .level(7)
+            .skills(&[(Ab::FISSURE, 4), (Ab::ENCHANT_TOTEM, 1)]),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+
+    // Earthshaker casts Fissure; Rubick steals it and waits for ES's own Fissure to expire.
+    s.hero(es)
+        .cast_on(Ab::FISSURE, arena_offset(450, 400))
+        .until_cast();
+    s.hero(rubick).cast_on(Ab::SPELL_STEAL, es).until_cast();
+    s.wait_until(3.s(), "Rubick steals Fissure", |s| {
+        s.view(rubick)
+            .visible_abilities()
+            .any(|a| a.id == Ab::FISSURE)
+    });
+    s.advance(8.5.s());
+    assert!(
+        !s.view_of(rubick)
+            .ground_zones
+            .iter()
+            .any(|z| z.inflictor == Inflictor::Ability(Ab::FISSURE)),
+        "Earthshaker's original Fissure should have expired"
+    );
+
+    // Rubick casts his stolen Fissure, then steals Enchant Totem to drop Fissure from his book.
+    s.hero(rubick)
+        .cast_on(Ab::FISSURE, arena_offset(0, 600))
+        .until_cast();
+    s.advance(100.ms());
+    assert!(
+        s.view_of(rubick)
+            .ground_zones
+            .iter()
+            .any(|z| z.inflictor == Inflictor::Ability(Ab::FISSURE)),
+        "Rubick's active Fissure must be projected before spell swap"
+    );
+
+    s.hero(es).cast(Ab::ENCHANT_TOTEM).until_cast();
+    s.hero(rubick).use_item("item_refresher").until_cast();
+    s.hero(rubick).cast_on(Ab::SPELL_STEAL, es).until_cast();
+    s.wait_until(3.s(), "Rubick swaps stolen spell to Enchant Totem", |s| {
+        s.view(rubick)
+            .visible_abilities()
+            .any(|a| a.id == Ab::ENCHANT_TOTEM)
+            && !s
+                .view(rubick)
+                .visible_abilities()
+                .any(|a| a.id == Ab::FISSURE)
+    });
+
+    assert!(
+        s.view_of(rubick)
+            .ground_zones
+            .iter()
+            .any(|z| z.inflictor == Inflictor::Ability(Ab::FISSURE)),
+        "Rubick's active Fissure wall must stay projected after swapping away the stolen spell"
     );
 }
 

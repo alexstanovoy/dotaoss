@@ -115,6 +115,7 @@ fn fissure_world() -> (World, crate::game::Entity) {
     world.fissures.push(crate::game::Fissure {
         caster: shaker,
         team: Team::Radiant,
+        source: dotaoss_proto::AbilityId::FISSURE,
         start: Vec2::from_ints(5000, 4800),
         end: Vec2::from_ints(5000, 5200),
         wall_radius: 24,

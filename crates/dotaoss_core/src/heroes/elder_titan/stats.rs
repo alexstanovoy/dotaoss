@@ -2,7 +2,7 @@
 
 use super::data::{
     ELDER_TITAN_ANCESTRAL_SPIRIT_V as ANCESTRAL_SPIRIT,
-    ELDER_TITAN_EARTH_SPLITTER_V as EARTH_SPLITTER,
+    ELDER_TITAN_EARTH_SPLITTER_V as EARTH_SPLITTER, ELDER_TITAN_NATURAL_ORDER_V as NATURAL_ORDER,
 };
 use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
@@ -41,6 +41,24 @@ pub fn ancestral_spirit_immunity(laying: &Laying<'_>) -> EffectStat {
 pub fn earth_splitter(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
         move_speed_bp: percent_to_bp(-(laying.int(&EARTH_SPLITTER.slow_pct).clamp(0, 100) as i16)),
+        ..StatDelta::ZERO
+    })
+}
+
+/// Natural Order's base armor reduction percentage for tooltip projection.
+pub fn natural_order_armor(laying: &Laying<'_>) -> EffectStat {
+    EffectStat::of(StatDelta {
+        total_armor_pct: -(laying.int(&NATURAL_ORDER.armor_reduction_pct).clamp(0, 100) as i16),
+        ..StatDelta::ZERO
+    })
+}
+
+/// Natural Order's base magic resistance reduction percentage for tooltip projection.
+pub fn natural_order_magic_resist(laying: &Laying<'_>) -> EffectStat {
+    EffectStat::of(StatDelta {
+        magic_resist_pct: -(laying
+            .int(&NATURAL_ORDER.magic_resistance_pct)
+            .clamp(0, 100) as i16),
         ..StatDelta::ZERO
     })
 }

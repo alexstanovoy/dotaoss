@@ -128,7 +128,7 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_stat(stats::natural_order_armor),
     debuff(EffectId::NATURAL_ORDER_MAGIC_RESIST.0, "modifier_elder_titan_natural_order_magic_resistance", crate::EffectPolicy {
     stack: crate::StackPolicy::PerSource,
     count: crate::Count::None,
@@ -138,7 +138,7 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_stat(stats::natural_order_magic_resist),
     dispellable_debuff(EffectId::EARTH_SPLITTER.0, "modifier_elder_titan_earth_splitter", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,

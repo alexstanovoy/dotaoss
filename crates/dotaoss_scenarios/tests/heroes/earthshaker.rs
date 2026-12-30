@@ -905,7 +905,6 @@ fn scepter_enchant_totem_requires_a_targeted_order() {
 /// Fissure moves who stands in its ridge straight out of it: 81 units from its line, by the
 /// shorter way, and leaves alone who is that far off already.
 #[test]
-#[ignore = "pv3 RED: Fissure throws its victims 145 units off its line and along it, not 81 straight off (live: (13948, 5081); dotaoss: (13996.2, 5145.5))"]
 fn earthshaker_fissure_moves_its_victims_81_units_straight_off_its_line() {
     let (mut s, [es, in_ridge, beside_it]) = arena_passive([
         me().level(7).skills(&[(Ab::FISSURE, 4)]),
@@ -933,10 +932,85 @@ fn earthshaker_fissure_moves_its_victims_81_units_straight_off_its_line() {
         .assert_within(arena_offset(900, -90), settled());
 }
 
+/// Off-axis Fissure casts (3, 11, 23 degrees) push both off-line and exact-on-line victims
+/// straight perpendicular off the ridge (81u from the line, <= 2u drift along the cast ray),
+/// rather than falling back to `find_clear_space` ring spots 13..29u along the line.
+#[test]
+fn earthshaker_fissure_off_axis_casts_push_victims_straight_perpendicular() {
+    let angles: [(i32, i32, &str); 3] = [
+        (1000, 52, "3 deg"),
+        (1000, 194, "11 deg"),
+        (1000, 424, "23 deg"),
+    ];
+    for (ax, ay, label) in angles {
+        let len = (i64::from(ax) * i64::from(ax) + i64::from(ay) * i64::from(ay)).isqrt();
+        let dx_milli = i64::from(ax) * 1000 / len;
+        let dy_milli = i64::from(ay) * 1000 / len;
+        let off_x = (dx_milli * 600 - dy_milli * 40) / 1000;
+        let off_y = (dy_milli * 600 + dx_milli * 40) / 1000;
+        let on_x = (dx_milli * 800) / 1000;
+        let on_y = (dy_milli * 800) / 1000;
+
+        let (mut s, [es, off_line, on_line]) = arena_passive([
+            me().level(7).skills(&[(Ab::FISSURE, 4)]),
+            lina_at(600)
+                .at(arena_offset(off_x as i32, off_y as i32))
+                .item("item_heart"),
+            lina_at(800)
+                .at(arena_offset(on_x as i32, on_y as i32))
+                .item("item_heart"),
+        ]);
+        let before_off = s.view(off_line).pos;
+        let before_on = s.view(on_line).pos;
+        s.hero(es)
+            .cast_on(Ab::FISSURE, arena_offset(ax, ay))
+            .until_effect(off_line, Ef::FISSURE_STUN);
+        s.advance(100.ms());
+
+        let es_view = s.view_of(es);
+        let wall = es_view
+            .ground_zones
+            .iter()
+            .find(|z| z.inflictor == dotaoss_proto::Inflictor::Ability(Ab::FISSURE))
+            .expect("active Fissure wall in view");
+        let dotaoss_proto::ZoneShape::Wall { end, .. } = wall.shape else {
+            panic!("expected Wall shape for Fissure");
+        };
+        let start = wall.at;
+        let wx = i128::from(end.x.raw) - i128::from(start.x.raw);
+        let wy = i128::from(end.y.raw) - i128::from(start.y.raw);
+        let wlen = (wx * wx + wy * wy).isqrt().max(1);
+        let one = i128::from(Fixed::ONE.raw);
+
+        for (case_name, handle, before) in [
+            ("40u off-line", off_line, before_off),
+            ("exact on-line", on_line, before_on),
+        ] {
+            let after = s.view(handle).pos;
+            let mvx = i128::from(after.x.raw) - i128::from(before.x.raw);
+            let mvy = i128::from(after.y.raw) - i128::from(before.y.raw);
+            let along_drift = (mvx * wx + mvy * wy).abs() / wlen;
+            assert!(
+                along_drift <= 2 * one,
+                "{label} ({case_name}): victim drifted {:.2}u along Fissure instead of pushing straight perpendicular",
+                along_drift as f64 / one as f64
+            );
+
+            let apx = i128::from(after.x.raw) - i128::from(start.x.raw);
+            let apy = i128::from(after.y.raw) - i128::from(start.y.raw);
+            let perp_dist = (apx * wy - apy * wx).abs() / wlen;
+            assert!(
+                (79 * one..=83 * one).contains(&perp_dist),
+                "{label} ({case_name}): expected ~81u perpendicular clearance, got {:.2}u",
+                perp_dist as f64 / one as f64
+            );
+        }
+    }
+}
+
 /// Aghanim's Shard: "releases an Aftershock along its path ... when Earthshaker casts another
 /// ability". Fissure is not another one.
 #[test]
-#[ignore = "pv3 RED: a Shard Fissure releases the Aftershock along its path by its own cast (live: 0; dotaoss: 101)"]
 fn earthshaker_shard_fissure_releases_no_aftershock_by_its_own_cast() {
     let (mut s, [es, foe]) = arena_passive([
         me().level(12)
@@ -969,7 +1043,6 @@ fn earthshaker_shard_fissure_releases_no_aftershock_by_its_own_cast() {
 
 /// Aghanim's Scepter: the leap to a point has no cast point (the 0.5 s are the totem's in place).
 #[test]
-#[ignore = "pv3 RED: the leap of a Scepter Enchant Totem waits for half a second of cast point (live: more than 100 units away 0.4 s in; dotaoss: still at (13248, 5000))"]
 fn earthshaker_scepter_totem_leaps_at_once() {
     let (mut s, [es, foe]) = arena_passive([
         me().level(10)
@@ -1014,7 +1087,6 @@ fn earthshaker_totem_blow_is_the_damage_of_the_ability() {
 /// not at cast start. Interrupting the leap mid-air with Eul's Scepter prevents both the Enchant
 /// Totem buff and Aftershock.
 #[test]
-#[ignore = "pv3 RED: Scepter Enchant Totem grants its buff at cast start instead of on landing (live: false mid-leap; dotaoss: true mid-leap)"]
 fn earthshaker_scepter_totem_leap_grants_buff_on_landing_not_mid_leap() {
     let (mut s, [es, _foe]) = arena_passive([
         me().level(10)
@@ -1081,7 +1153,6 @@ fn earthshaker_scepter_totem_interrupted_by_euls_grants_no_buff_or_aftershock() 
 /// Innate Slugger does not launch a damaging corpse body when Earthshaker kills an enemy hero
 /// illusion (such as a Manta Style illusion).
 #[test]
-#[ignore = "pv3 RED: Slugger treats slain enemy Manta illusions as real heroes and launches a hero body (live: 0 Slugger dmg, creep control 86; dotaoss: 371)"]
 fn earthshaker_slugger_does_not_launch_body_on_enemy_illusion_kill() {
     let (mut s, [es, foe_manta, foe_back]) = arena_facing([
         me().level(18)
@@ -1177,7 +1248,6 @@ mod dotaoss_only {
     /// Live Dota 7.42a: `modifier_earthshaker_enchant_totem` adds +100/200/300/400% base damage
     /// and +100 attack range, which its tooltip stat row should report.
     #[test]
-    #[ignore = "pv3 RED: Enchant Totem has no effect_stat row for its damage and attack range bonuses (live: +400% base damage and +100 range at R4; dotaoss: None)"]
     fn earthshaker_enchant_totem_has_a_stat_row() {
         let row = effect_stat(Ef::ENCHANT_TOTEM, &Laying::unbonused(3));
         assert_eq!(row.map(|s| s.delta.damage_bp), Some(40_000));

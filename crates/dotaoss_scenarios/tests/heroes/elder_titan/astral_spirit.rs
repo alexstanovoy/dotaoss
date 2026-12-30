@@ -530,7 +530,6 @@ fn elder_titan_astral_spirit_return_does_not_cancel_tp_scroll() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Aghanim's Scepter Astral Spirit return omits Basic Dispel on Elder Titan (live act Crystal Nova removed=false; dotaoss remains true)"]
 fn elder_titan_astral_spirit_scepter_return_basic_dispels_owner() {
     // Live Dota 7029: when Astral Spirit returns to Elder Titan with Aghanim's Scepter after
     // passing through an enemy hero, it applies a Basic Dispel (removing Crystal Nova slow).

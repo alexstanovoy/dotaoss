@@ -24,10 +24,10 @@ macro_rules! measured {
 }
 
 measured! {
-    /// How long Natural Order stays on an enemy that has left its aura, twice as long as other
-    /// auras do. The script has no value for it (Dota 7.42a, build 7029).
-    pub NATURAL_ORDER_LINGER: Ms = Ms::secs("1"),
-    live = "crates/dotaoss_scenarios/tests/heroes/elder_titan/natural_order.rs",
+    /// How long Natural Order stays on an enemy that has left its aura (`1.1` s;
+    /// live holds armor 0 through 33 ticks after leaving and releases by tick 36).
+    pub NATURAL_ORDER_LINGER: Ms = Ms::secs("1.1"),
+    live = "crates/dotaoss_scenarios/tests/heroes/elder_titan/natural_order.rs::natural_order_holds_a_target_for_a_tenth_past_its_second",
 }
 
 measured! {
@@ -176,6 +176,13 @@ measured! {
 measured! {
     /// Measured peak height of Scepter Enchant Totem leap (`607.5` units, build 7029).
     pub ENCHANT_TOTEM_FLIGHT_PEAK: Fixed = fixed(Dec::of("607.5")),
+    live = "crates/dotaoss_scenarios/tests/interactions/leaps_and_interrupts.rs::earthshaker_scepter_totem_peak_height_is_about_608_not_950",
+}
+
+measured! {
+    /// Extra ticks beyond `scepter_leap_duration` (`0.80s` = `24` ticks) for Scepter Enchant Totem
+    /// total flight (`1.10s` = `33` ticks).
+    pub ENCHANT_TOTEM_LEAP_EXTRA_TICKS: u32 = 9,
     live = "crates/dotaoss_scenarios/tests/interactions/leaps_and_interrupts.rs::earthshaker_scepter_totem_peak_height_is_about_608_not_950",
 }
 

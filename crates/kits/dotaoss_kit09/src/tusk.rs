@@ -621,6 +621,7 @@ impl World {
                 Fissure {
                     caster: sh.owner,
                     team: sh.team,
+                    source: Ab::ICE_SHARDS,
                     start: pair[0],
                     end: pair[1],
                     wall_radius: ICE_SHARD_WALL_RADIUS,

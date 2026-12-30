@@ -1,6 +1,6 @@
 //! Ground zone projection.
 
-use dotaoss_proto::Team;
+use dotaoss_proto::{GroundZoneView, Team};
 
 use crate::game::World;
 
@@ -17,6 +17,29 @@ impl World {
             .records
             .publish_ground(self, viewer, views);
         self.project_arena_zones(viewer, views);
+        self.project_fissure_zones(viewer, views);
+        self.project_earth_splitter_zones(viewer, views);
         dotaoss_core::visibility::finalize_ground_zones(viewer, views);
+    }
+
+    pub(crate) fn emit_projected_zone(
+        &self,
+        viewer: Option<Team>,
+        zone: GroundZoneView,
+        views: &mut Vec<GroundZoneView>,
+    ) {
+        match viewer {
+            None => views.push(zone),
+            Some(team) => dotaoss_core::visibility::project_ground_zones_into(
+                zone,
+                team,
+                |center, radius| self.can_see_circle(team, center, radius),
+                |host| {
+                    self.of_wire(host)
+                        .is_some_and(|e| self.carried(Some(team), e))
+                },
+                views,
+            ),
+        }
     }
 }

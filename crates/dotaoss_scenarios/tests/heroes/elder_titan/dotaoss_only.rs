@@ -104,7 +104,6 @@ fn elder_titan_scepter_immunity_has_the_name_of_dota() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Natural Order armor and magic resistance debuffs have no effect_stat rows for their stock tooltips (dotaoss: both stat=None)"]
 fn elder_titan_natural_order_effects_have_stat_rows_for_their_tooltips() {
     // Stock tooltips print `%dMODIFIER_PROPERTY_TOOLTIP%%%` for both base armor and base MR reduction.
     let told = [Ef::NATURAL_ORDER_ARMOR, Ef::NATURAL_ORDER_MAGIC_RESIST].map(|id| {
@@ -115,7 +114,6 @@ fn elder_titan_natural_order_effects_have_stat_rows_for_their_tooltips() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Aghanim's Shard Echo Stomp teleport leaves the Astral Spirit on the map instead of consuming/returning it (live 7029 CAST_TOGGLE_ALT probe: spirit=gone; dotaoss: spirit remains present)"]
 fn elder_titan_echo_stomp_shard_teleport_returns_spirit() {
     // Live Dota 7029: finishing Shard alt-cast Echo Stomp teleports Elder Titan to the deployed
     // Astral Spirit, which immediately returns into Elder Titan 2 ticks later — one unified action
@@ -216,7 +214,6 @@ fn elder_titan_echo_stomp_shard_teleports_titan_without_swapping_spirit_to_origi
 }
 
 #[test]
-#[ignore = "pv3 RED: Aghanim's Shard Echo Stomp teleport does not absorb the Astral Spirit or grant modifier_elder_titan_ancestral_spirit_buff (live 7029: buff=true and +80 dmg 2 ticks after stomp; dotaoss: buff=false, +0 dmg)"]
 fn elder_titan_echo_stomp_shard_teleport_grants_astral_spirit_buff() {
     // Live Dota 7.42a (build 7029) tick trace: one unified return action 2 ticks after Shard
     // alt-cast Echo Stomp teleport absorbs the Spirit (also checked by
@@ -267,7 +264,6 @@ fn elder_titan_echo_stomp_shard_teleport_grants_astral_spirit_buff() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Earth Splitter crack is private during its 2.718 s delay and emits no EventKind::Landed on detonation (live: both sides see the crack and explosion; dotaoss: 0 zones, 0 Landed)"]
 fn elder_titan_earth_splitter_is_projected_during_delay_and_tells_detonation() {
     use dotaoss_proto::{EventKind, Inflictor, Team};
     use dotaoss_scenarios::helpers::fountain;

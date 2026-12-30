@@ -2579,11 +2579,12 @@ impl World {
                     base
                 };
                 let backswing = Self::ability_nominal_backswing(id, def);
-                (
-                    self.base_ability_cast_point(entity, id, def.point),
-                    backswing,
-                    duration,
-                )
+                let point = if self.is_enchant_totem_scepter_leap(entity, id, target) {
+                    0
+                } else {
+                    self.base_ability_cast_point(entity, id, def.point)
+                };
+                (point, backswing, duration)
             }
             PendingCast::Item { slot, target } => {
                 let def = self.active_item_def(entity, usize::from(slot.index()))?;

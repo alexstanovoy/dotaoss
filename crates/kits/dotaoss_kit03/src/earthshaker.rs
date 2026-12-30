@@ -1,12 +1,13 @@
 use dotaoss_core::{
-    ModifierKind, facing_towards, kind_def, move_towards, rules, segment_distance_squared,
-    slugger_body_damage,
+    ModifierKind, facing_towards, kind_def, move_towards, point_along, rules,
+    segment_distance_squared, slugger_body_damage,
 };
 use dotaoss_proto::{
     AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Team, UnitKind, Vec2,
 };
 use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::systems::earthshaker::{FISSURE_START_OFFSET, MAX_ECHO_PROJECTILES};
+use dotaoss_sim::game::systems::elder_titan::closest_point_on_segment;
 use dotaoss_sim::game::systems::ground_wave::{offset_by_milli, unit_dir_milli};
 use dotaoss_sim::game::{
     AreaQuery, CastCx, CastOrigin, CastResult, Fissure, Landing, Leaping, MAX_ACTIVE_FISSURES,
@@ -48,6 +49,7 @@ impl World {
         let wall = Fissure {
             caster,
             team: side,
+            source: AbilityId::FISSURE,
             start,
             end,
             wall_radius: rules::FISSURE_WALL_RADIUS,
@@ -57,9 +59,10 @@ impl World {
             )),
             shard: self.has_shard(caster),
         };
-        push_bounded(&mut self.fissures, MAX_ACTIVE_FISSURES, wall);
-        // Replay-verified 7.42 order: Aftershock fires on the same tick right before Fissure.
+        // Replay-verified 7.42 order: Aftershock fires on the same tick right before Fissure,
+        // and Shard Fissure does not release Aftershock along its own newly created wall.
         self.trigger_aftershock(caster);
+        push_bounded(&mut self.fissures, MAX_ACTIVE_FISSURES, wall);
 
         let dmg = self
             .talented(caster, rules::FISSURE_DAMAGE_VALUE, level)
@@ -75,18 +78,7 @@ impl World {
             let Some(u_pos) = self.pos(unit) else {
                 continue;
             };
-            let distance = segment_distance_squared(u_pos, start, end);
-            // Placement tests the centre. Only the landing must clear the wall by the entire hull.
-            if distance < rules::units(wall.wall_radius).squared_raw() {
-                let body = self.landing_body(unit);
-                let obstacles = self.walking_obstacles(unit, &[]);
-                let limit = rules::units(rules::FISSURE_MAX_PUSH);
-                if let Some(at) = self.find_clear_space(body, u_pos, |at| {
-                    at.within(u_pos, limit) && obstacles.fissure_fits(at, body.radius)
-                }) {
-                    self.relocate_unit(unit, at, Default::default());
-                }
-            }
+            self.push_unit_off_fissure(unit, u_pos, start, end, (dx, dy), wall.wall_radius);
             if self.foes(caster, unit) {
                 self.es_hit(caster, AbilityId::FISSURE, unit, dmg);
                 self.es_stun(
@@ -101,11 +93,43 @@ impl World {
         WENT_OFF
     }
 
-    /// Casts Enchant Totem: empowers next melee attack with bonus base damage, +100 range,
-    /// True Strike, and (with Scepter) 50% Cleave plus optional 950-range leap.
-    pub fn cast_enchant_totem(&mut self, cast: CastCx) -> CastResult {
-        let (caster, level, target) = (cast.caster, cast.level, cast.target);
-        let origin = self.pos(caster).filter(|_| self.alive(caster))?;
+    fn push_unit_off_fissure(
+        &mut self,
+        unit: Entity,
+        u_pos: Vec2,
+        start: Vec2,
+        end: Vec2,
+        (dx, dy): (i32, i32),
+        wall_radius: i32,
+    ) {
+        let body = self.landing_body(unit);
+        let clearance = rules::units(wall_radius) + body.radius;
+        let distance = segment_distance_squared(u_pos, start, end);
+        if distance >= clearance.squared_raw() {
+            return;
+        }
+        // Raw fixed-point slack (4 / 65536 u) absorbs projection/division truncation so off-axis
+        // push goals never land 1..2 raw units inside `fissure_fits`.
+        let fixed_slack = Fixed { raw: 4 };
+        let goal = dotaoss_core::clamp_to_map(fissure_push_goal(
+            u_pos,
+            start,
+            end,
+            (dx, dy),
+            clearance + fixed_slack,
+        ));
+        let obstacles = self.walking_obstacles(unit, &[]);
+        let limit = rules::units(rules::FISSURE_MAX_PUSH);
+        if goal.within(u_pos, limit) && obstacles.fissure_fits(goal, body.radius) {
+            self.relocate_unit(unit, goal, Default::default());
+        } else if let Some(at) = self.find_clear_space(body, goal, |at| {
+            at.within(u_pos, limit) && obstacles.fissure_fits(at, body.radius)
+        }) {
+            self.relocate_unit(unit, at, Default::default());
+        }
+    }
+
+    fn apply_enchant_totem_buff(&mut self, caster: Entity, level: usize) {
         let scepter = self.has_scepter(caster);
         let damage_pct = self
             .talented(caster, rules::ENCHANT_TOTEM_DAMAGE_PCT_VALUE, level)
@@ -125,6 +149,14 @@ impl World {
             AbilityId::ENCHANT_TOTEM,
             rules::ENCHANT_TOTEM_DURATION_TICKS,
         );
+    }
+
+    /// Casts Enchant Totem: empowers next melee attack with bonus base damage, +100 range,
+    /// True Strike, and (with Scepter) 50% Cleave plus optional 950-range leap.
+    pub fn cast_enchant_totem(&mut self, cast: CastCx) -> CastResult {
+        let (caster, level, target) = (cast.caster, cast.level, cast.target);
+        let origin = self.pos(caster).filter(|_| self.alive(caster))?;
+        let scepter = self.has_scepter(caster);
 
         if let Target::Pos(spot) = target
             && scepter
@@ -146,8 +178,9 @@ impl World {
                 )
                 .in_arc(
                     self.tick,
-                    rules::ENCHANT_TOTEM_SCEPTER_LEAP_TICKS,
-                    rules::ENCHANT_TOTEM_SCEPTER_HEIGHT,
+                    rules::ENCHANT_TOTEM_SCEPTER_LEAP_TICKS
+                        + dotaoss_data::measured::ENCHANT_TOTEM_LEAP_EXTRA_TICKS,
+                    dotaoss_data::measured::ENCHANT_TOTEM_FLIGHT_PEAK.to_int(),
                     0,
                     Some(Landing {
                         damage: 0,
@@ -167,14 +200,21 @@ impl World {
             leap.effect = Some(EffectId::ENCHANT_TOTEM_LEAP);
             let _ = self.start_forced_motion(caster, leap);
         } else {
+            self.apply_enchant_totem_buff(caster, level);
             self.trigger_aftershock(caster);
         }
         WENT_OFF
     }
 
-    /// Called when Aghanim's Scepter Enchant Totem leap lands: triggers Aftershock.
+    /// Called when Aghanim's Scepter Enchant Totem leap lands: grants Enchant Totem and triggers Aftershock.
     pub fn land_enchant_totem(&mut self, caster: Entity) {
         if self.alive(caster) {
+            let level = usize::from(
+                self.carried_level(caster, AbilityId::ENCHANT_TOTEM)
+                    .saturating_sub(1),
+            )
+            .min(3);
+            self.apply_enchant_totem_buff(caster, level);
             self.trigger_aftershock(caster);
         }
     }
@@ -203,11 +243,27 @@ impl World {
         let direct = targets.len();
         if self.has_shard(caster) {
             // A unit covered by several Fissures or by the direct shock is hit only once.
-            for wall in self.fissures.iter().filter(|wall| wall.caster == caster) {
+            let mut pulse_spots = Vec::new();
+            for wall in self
+                .fissures
+                .iter()
+                .filter(|wall| wall.caster == caster && wall.source == AbilityId::FISSURE)
+            {
                 let query = AreaQuery::enemies(side, wall.start, radius, Pierce::NoBkb);
                 for unit in self.area_targets_along(query, wall.end) {
                     targets.push_unique(unit);
                 }
+                pulse_spots.push(Vec2 {
+                    x: Fixed {
+                        raw: ((i64::from(wall.start.x.raw) + i64::from(wall.end.x.raw)) / 2) as i32,
+                    },
+                    y: Fixed {
+                        raw: ((i64::from(wall.start.y.raw) + i64::from(wall.end.y.raw)) / 2) as i32,
+                    },
+                });
+            }
+            for spot in pulse_spots {
+                self.emit_spot_landed(Inflictor::Ability(AbilityId::AFTERSHOCK), caster, spot);
             }
             targets[direct..].sort_unstable();
         }
@@ -318,7 +374,7 @@ impl World {
         ) else {
             return;
         };
-        if kside == vside || !kind_def(vkind).struck_by_area_spells {
+        if kside == vside || !kind_def(vkind).struck_by_area_spells || self.wears_illusion(victim) {
             return;
         }
         let lvl = self.level.get(killer).map_or(1, |l| l.0);
@@ -355,5 +411,45 @@ impl World {
     pub fn tick_earthshaker(&mut self) {
         let now = self.tick;
         self.fissures.retain(|f| now < f.expires_at);
+    }
+}
+
+fn fissure_push_goal(
+    u_pos: Vec2,
+    start: Vec2,
+    end: Vec2,
+    (dx, dy): (i32, i32),
+    push_dist: Fixed,
+) -> Vec2 {
+    let abx = i128::from(end.x.raw) - i128::from(start.x.raw);
+    let aby = i128::from(end.y.raw) - i128::from(start.y.raw);
+    let len2 = abx * abx + aby * aby;
+    let apx = i128::from(u_pos.x.raw) - i128::from(start.x.raw);
+    let apy = i128::from(u_pos.y.raw) - i128::from(start.y.raw);
+    let dot = apx * abx + apy * aby;
+    if dot <= 0 && u_pos != start {
+        return point_along(start, u_pos, push_dist);
+    }
+    if len2 > 0 && dot >= len2 && u_pos != end {
+        return point_along(end, u_pos, push_dist);
+    }
+    let foot = closest_point_on_segment(u_pos, start, end);
+    let (nx, ny, span) = if len2 > 0 {
+        let cross = apx * aby - apy * abx;
+        let (nx, ny) = if cross > 0 { (aby, -abx) } else { (-aby, abx) };
+        (nx, ny, len2.isqrt().max(1))
+    } else {
+        let nx = -i128::from(dy);
+        let ny = i128::from(dx);
+        (nx, ny, (nx * nx + ny * ny).isqrt().max(1))
+    };
+    let dist = i128::from(push_dist.raw);
+    let shift = |origin: Fixed, delta: i128| Fixed {
+        raw: (i128::from(origin.raw) + delta * dist / span)
+            .clamp(i128::from(i32::MIN), i128::from(i32::MAX)) as i32,
+    };
+    Vec2 {
+        x: shift(foot.x, nx),
+        y: shift(foot.y, ny),
     }
 }

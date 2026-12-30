@@ -1,4 +1,4 @@
-use dotaoss_proto::{Team, Vec2};
+use dotaoss_proto::{AbilityId, Team, Vec2};
 
 use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::Entity;
@@ -6,11 +6,12 @@ use crate::game::Entity;
 /// Bounded safety cap on simultaneous active Fissure walls in the world.
 pub const MAX_ACTIVE_FISSURES: usize = 32;
 
-/// An active Earthshaker Fissure wall blocking unit movement/pathing until `expires_at`.
+/// An active blocking wall segment (Earthshaker Fissure or Tusk Ice Shards) until `expires_at`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Fissure {
     pub caster: Entity,
     pub team: Team,
+    pub source: AbilityId,
     pub start: Vec2,
     pub end: Vec2,
     pub wall_radius: i32,

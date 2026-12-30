@@ -39,7 +39,7 @@ pub const HERO: HeroEntry = HeroEntry {
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_stat(stats::enchant_totem),
         EffectDef {
     dispellable: false,
     ..buff(239, "modifier_earthshaker_enchant_totem_leap", crate::EffectPolicy {

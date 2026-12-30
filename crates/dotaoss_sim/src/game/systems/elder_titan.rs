@@ -4,7 +4,9 @@
 
 use dotaoss_core::Lv;
 use dotaoss_core::heroes::elder_titan::ELDER_TITAN_ECHO_STOMP_SPIRIT_V;
-use dotaoss_proto::{Fixed, Period, Team, Vec2};
+use dotaoss_proto::{
+    AbilityId, Fixed, GroundZoneView, Inflictor, Period, Team, Ticks, Vec2, ZoneShape,
+};
 
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{IdleState, World};
@@ -48,6 +50,9 @@ pub struct EarthSplitterCrack {
     pub damage_pct: i32,
     pub slow_pct: i16,
     pub slow_ticks: u32,
+    /// Creation-time zone identity for stable `GroundZoneView::id` (projection-only).
+    #[state_hash(skip = "projection-only zone identity")]
+    pub zone_id: u32,
 }
 
 /// Match-scoped Elder Titan runtime state. Emits zero bytes to `StateHash` when empty.
@@ -109,6 +114,34 @@ impl EchoStompNumbers {
 }
 
 impl World {
+    /// Projects active Elder Titan Earth Splitter cracks as `ZoneShape::Wall` ground zones.
+    pub(crate) fn project_earth_splitter_zones(
+        &self,
+        viewer: Option<Team>,
+        views: &mut Vec<GroundZoneView>,
+    ) {
+        for crack in &self.elder_titan.splitters {
+            if crack.ticks_left == 0 {
+                continue;
+            }
+            let left = Ticks::new(u32::from(crack.ticks_left));
+            let zone = GroundZoneView {
+                id: crack.zone_id,
+                inflictor: Inflictor::Ability(AbilityId::EARTH_SPLITTER),
+                team: crack.side,
+                at: crack.start,
+                shape: ZoneShape::Wall {
+                    end: crack.end,
+                    half_width: crack.width,
+                },
+                host: None,
+                remaining: left,
+                formation: left,
+            };
+            self.emit_projected_zone(viewer, zone, views);
+        }
+    }
+
     /// Whether `unit` currently has an active Astral Spirit out on the map.
     pub fn has_active_astral_spirit(&self, unit: Entity) -> bool {
         self.elder_titan.spirits.iter().any(|s| s.caster == unit)
