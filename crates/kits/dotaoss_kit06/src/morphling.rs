@@ -1,8 +1,10 @@
 use dotaoss_core::heroes::morphling::{MORPH_HUD, data as d};
-use dotaoss_core::{Lv, rules};
+use dotaoss_core::rules;
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, Target};
 use dotaoss_sim::engine::Entity;
-use dotaoss_sim::game::systems::morphling::{MAX_MORPH_ECHOES, lay_morph_form, own_mod};
+use dotaoss_sim::game::systems::morphling::{
+    FORM_COMPANION_HUD, MAX_MORPH_ECHOES, lay_morph_form, own_mod,
+};
 use dotaoss_sim::game::{
     AbilityBook, AbilityState, AdaptiveStrike, CastCx, CastResult, HudSlots, MAX_ADAPTIVE_STRIKES,
     MAX_MORPHLINGS, MAX_WAVEFORMS, MorphEcho, MorphForm, ShiftedPoints, SlotProvenance, WENT_OFF,
@@ -53,31 +55,8 @@ impl World {
         let (caster, level) = (cast.caster, cast.level);
         let uc = self.unit_aimed(cast)?;
         let data = &d::MORPHLING_ADAPTIVE_STRIKE_AGI_V;
-        let attributes = self
-            .stats
-            .get(caster)
-            .map(|s| s.attributes)
-            .unwrap_or_default();
-        let (agility, strength) = (
-            attributes.agility.raw.max(1),
-            attributes.strength.raw.max(1),
-        );
-        let lerp = |least: &Lv, most: &Lv, over: i32, under: i32| {
-            let (least, most) = (
-                self.lv(caster, least, level).0,
-                self.lv(caster, most, level).0,
-            );
-            // Thousandths of the way from a ratio of 0.5 to one of 1.5.
-            let share = (i64::from(over) * 1000 / i64::from(under) - 500).clamp(0, 1000);
-            i64::from(least) + (i64::from(most) - i64::from(least)) * share / 1000
-        };
-        let multiplier = lerp(&data.damage_min, &data.damage_max, agility, strength);
-        let damage = self.lv_int(caster, &data.damage_base, level)
-            + i32::try_from(i64::from(attributes.agility.to_int()) * multiplier / 1000)
-                .unwrap_or(0);
-        let stun = lerp(&data.stun_min, &data.stun_max, strength, agility);
-        let stun_ticks = dotaoss_core::Ms(u32::try_from(stun).unwrap_or(0)).ticks();
-        let knockback = lerp(&data.knockback_min, &data.knockback_max, strength, agility) / 1000;
+        let (damage, stun_ticks, knockback, knockback_ticks) =
+            self.adaptive_strike_values(caster, level);
         let speed = self.lv_int(caster, &data.projectile_speed, level).max(1);
         let distance =
             dotaoss_core::isqrt64(uc.from.distance_squared(uc.to)) / i64::from(Fixed::ONE.raw);
@@ -105,14 +84,13 @@ impl World {
         if self.morphling.strikes.len() >= MAX_ADAPTIVE_STRIKES {
             self.morphling.strikes.remove(0);
         }
-        let knockback_ticks = self.lv_ticks(caster, &data.knockback_duration, level);
         self.morphling.strikes.push(AdaptiveStrike {
             owner: caster,
             target: uc.target,
             land_in,
             damage,
             stun_ticks,
-            knockback: i32::try_from(knockback).unwrap_or(0),
+            knockback,
             knockback_ticks,
         });
         WENT_OFF
@@ -288,59 +266,90 @@ impl World {
         }
 
         let value = |key| self.talented(caster, d::MORPHLING_REPLICATE.value(key), 0);
-        let count = value("scepter_echo_count").trunc().clamp(0, 2);
-        let delay = value("scepter_echo_cast_delay").secs().ticks();
-        let first = value("scepter_echo_damage_outgoing_pct").trunc();
-        let falloff = value("scepter_echo_damage_falloff_pct").trunc();
+        let count = value("scepter_echo_count").trunc().clamp(0, 2) as u8;
+        let delay = value("scepter_echo_cast_delay").secs().ticks().max(1);
+        let first = value("scepter_echo_damage_outgoing_pct")
+            .trunc()
+            .clamp(0, 100) as u8;
+        let falloff = value("scepter_echo_damage_falloff_pct")
+            .trunc()
+            .clamp(0, 100) as u8;
         let retarget_radius = rules::units(value("scepter_echo_retarget_radius").trunc());
         let Some((center, side)) = self.pos(target).zip(self.team.get(target).copied()) else {
             return;
         };
-        for index in 0..count {
-            if self.morphling.echoes.len() >= MAX_MORPH_ECHOES {
-                break;
-            }
-            self.morphling.echoes.push(MorphEcho {
-                caster,
-                target,
-                ability,
-                due_at: self.tick + (index as u32 + 1) * delay,
-                origin: dotaoss_sim::game::CastOrigin::Echo {
-                    potency_pct: (first - index * falloff).clamp(0, 100) as u8,
-                },
-                retarget_radius,
-                center,
-                side,
-            });
+        if count == 0 || self.morphling.echoes.len() >= MAX_MORPH_ECHOES {
+            return;
         }
+        self.morphling.echoes.push(MorphEcho {
+            caster,
+            target,
+            ability,
+            due_at: self.tick + delay,
+            delay,
+            echoes_left: count,
+            potency_pct: first,
+            falloff_pct: falloff,
+            hit: [Some(target), None, None],
+            hit_len: 1,
+            retarget_radius,
+            center,
+            side,
+        });
     }
 
     pub fn tick_morph_echoes(&mut self) {
         let mut echoes = std::mem::take(&mut self.morphling.echoes);
-        echoes.retain(|&echo| {
+        let mut kept = Vec::with_capacity(echoes.len());
+        for mut echo in echoes.drain(..) {
             if echo.due_at > self.tick {
-                return true;
+                kept.push(echo);
+                continue;
             }
             let level = self.carried_level(echo.caster, echo.ability);
-            if level > 0
-                && self.alive(echo.caster)
-                && self
+            if level == 0
+                || !self.alive(echo.caster)
+                || !self
                     .morphling
                     .forms
                     .iter()
                     .any(|form| form.owner == echo.caster && form.worn)
             {
-                let cause = dotaoss_proto::Inflictor::Ability(echo.ability);
-                self.within_cast_of(echo.caster, cause, echo.origin, |world| {
-                    world.cast_morph_echo(echo, level);
-                });
+                continue;
             }
-            false
-        });
-        self.morphling.echoes = echoes;
+            let origin = dotaoss_sim::game::CastOrigin::Echo {
+                potency_pct: echo.potency_pct,
+            };
+            let cause = dotaoss_proto::Inflictor::Ability(echo.ability);
+            let mut struck = None;
+            self.within_cast_of(echo.caster, cause, origin, |world| {
+                struck = world.cast_morph_echo(echo, level, origin);
+            });
+            if let Some(struck) = struck
+                && usize::from(echo.hit_len) < echo.hit.len()
+                && !echo.hit[..usize::from(echo.hit_len)].contains(&Some(struck))
+            {
+                echo.hit[usize::from(echo.hit_len)] = Some(struck);
+                echo.hit_len += 1;
+            }
+            echo.echoes_left = echo.echoes_left.saturating_sub(1);
+            if echo.echoes_left > 0 {
+                echo.due_at = self.tick + echo.delay;
+                echo.potency_pct = echo.potency_pct.saturating_sub(echo.falloff_pct);
+                kept.push(echo);
+            }
+        }
+        kept.append(&mut self.morphling.echoes);
+        kept.truncate(MAX_MORPH_ECHOES);
+        self.morphling.echoes = kept;
     }
 
-    fn cast_morph_echo(&mut self, echo: MorphEcho, level: u8) {
+    fn cast_morph_echo(
+        &mut self,
+        echo: MorphEcho,
+        level: u8,
+        origin: dotaoss_sim::game::CastOrigin,
+    ) -> Option<Entity> {
         let center = self.pos(echo.target).unwrap_or(echo.center);
         let side = self.team.get(echo.target).copied().unwrap_or(echo.side);
         let aim = |unit| Target::Unit(dotaoss_sim::game::wire_id(unit));
@@ -350,35 +359,38 @@ impl World {
                     .validate_unit_cast(echo.caster, echo.ability, aim(unit), None, false)
                     .is_some()
         };
-        let other = self
-            .positioned_within(center, echo.retarget_radius)
-            .into_iter()
-            .filter(|&unit| {
-                unit != echo.target
-                    && unit != echo.caster
-                    && self.team.get(unit) == Some(&side)
-                    && valid(unit)
-            })
-            .min_by_key(|&unit| self.pos(unit).map(|at| at.distance_squared(center)));
-        let Some(target) = other
-            .or_else(|| valid(echo.target).then_some(echo.target))
-            .map(aim)
-        else {
-            return;
+        let already = &echo.hit[..usize::from(echo.hit_len).min(echo.hit.len())];
+        let nearby = self.positioned_within(center, echo.retarget_radius);
+        let pick = |skip_hit: bool| {
+            nearby
+                .iter()
+                .copied()
+                .filter(|&unit| {
+                    unit != echo.target
+                        && unit != echo.caster
+                        && (!skip_hit || !already.contains(&Some(unit)))
+                        && self.team.get(unit) == Some(&side)
+                        && valid(unit)
+                })
+                .min_by_key(|&unit| self.pos(unit).map(|at| at.distance_squared(center)))
         };
+        let chosen = pick(true)
+            .or_else(|| pick(false))
+            .or_else(|| valid(echo.target).then_some(echo.target))?;
+        let target = aim(chosen);
         if let Some(def) = dotaoss_core::ability_def(echo.ability)
             && self
                 .block_aimed_ability(echo.caster, def, target, false)
                 .is_some_and(|shield| !shield.blocked)
         {
-            self.apply_ability_cast_from(echo.caster, echo.ability, level, target, echo.origin);
+            self.apply_ability_cast_from(echo.caster, echo.ability, level, target, origin);
         }
+        Some(chosen)
     }
 
     /// What Morph copies from `hero` onto `caster`: its first three shown non-ultimate spells at
-    /// their ranks, each with its HUD slot, and its innate with none. A companion action comes
-    /// with its spell, never as a spell of its own, and a Shard or Scepter ability only to a
-    /// `caster` holding that item (`morphling_replicate_Note1`).
+    /// their ranks (including unlearned rank-0 spells), Shard/Scepter non-ultimate spells if
+    /// `caster` holds that item, and its innate (shown on the bar when castable and visible).
     fn morph_copies(&self, caster: Entity, hero: Entity) -> Vec<(AbilityState, Option<u8>)> {
         let mut copies = Vec::new();
         let Some(book) = self.abilities.get(hero) else {
@@ -391,6 +403,7 @@ impl World {
                 .iter()
                 .any(|spell| dotaoss_core::companion_actions(spell.id).contains(&id))
         };
+        let mut extra_slots = FORM_COMPANION_HUD.into_iter();
         let mut slot = 0u8;
         for index in self.visible_ability_slots(hero, book) {
             let held = &book.slots[index];
@@ -400,49 +413,78 @@ impl World {
             if def.ultimate
                 || def.innate
                 || Some(held.id) == innate
-                || slot > 2
-                || held.level == 0
                 || (def.granted_by_shard && !shard)
                 || (def.granted_by_scepter && !scepter)
                 || companion(held.id)
             {
                 continue;
             }
+            let granted = def.granted_by_shard || def.granted_by_scepter;
+            let place = if !granted && slot <= 2 {
+                let p = slot;
+                slot += 1;
+                Some(p)
+            } else if granted && held.level > 0 {
+                extra_slots.next().and_then(|p| u8::try_from(p).ok())
+            } else {
+                None
+            };
+            let Some(place) = place else {
+                continue;
+            };
             copies.push((
                 AbilityState {
                     cooldown: 0,
                     auto_cast: false,
                     ..*held
                 },
-                Some(slot),
+                Some(place),
             ));
-            slot += 1;
         }
+        Self::push_morph_innates(book, innate, &mut extra_slots, &mut copies);
+        copies
+    }
+
+    fn push_morph_innates(
+        book: &AbilityBook,
+        innate: Option<Ab>,
+        extra_slots: &mut impl Iterator<Item = usize>,
+        copies: &mut Vec<(AbilityState, Option<u8>)>,
+    ) {
+        let innate_shown =
+            |id: Ab| dotaoss_core::ability_def(id).is_some_and(|def| !def.passive && !def.hidden);
         let innates = book.slots.iter().filter(|held| {
             Some(held.id) == innate
                 || dotaoss_core::ability_def(held.id).is_some_and(|def| def.innate)
         });
         for held in innates.filter(|held| held.level > 0) {
+            let place = innate_shown(held.id)
+                .then(|| extra_slots.next().and_then(|p| u8::try_from(p).ok()))
+                .flatten();
             copies.push((
                 AbilityState {
                     cooldown: 0,
                     auto_cast: false,
                     ..*held
                 },
-                None,
+                place,
             ));
         }
         // A hero's innate may live on its body rather than in its book.
         if let Some(id) = innate.filter(|&id| copies.iter().all(|(held, _)| held.id != id)) {
-            let held = AbilityState {
-                id,
-                level: 1,
-                cooldown: 0,
-                auto_cast: false,
-            };
-            copies.push((held, None));
+            let place = innate_shown(id)
+                .then(|| extra_slots.next().and_then(|p| u8::try_from(p).ok()))
+                .flatten();
+            copies.push((
+                AbilityState {
+                    id,
+                    level: 1,
+                    cooldown: 0,
+                    auto_cast: false,
+                },
+                place,
+            ));
         }
-        copies
     }
 
     /// Morphling's own HUD with the Morph toggle in place of Morph.

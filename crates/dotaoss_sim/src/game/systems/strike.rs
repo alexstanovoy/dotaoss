@@ -723,6 +723,7 @@ impl World {
                 potency,
                 (!spec.no_crit).then_some(i32::from(spec.min_crit_pct)),
                 None,
+                !soldier,
             );
             let mut riders =
                 self.attack_riders(attacker, target, (base_damage, class_pct), &boost, None);
@@ -1305,6 +1306,7 @@ impl World {
             potency,
             Some(forced_crit),
             windup,
+            true,
         )
     }
 
@@ -1320,6 +1322,7 @@ impl World {
         potency: ItemPotency,
         forced_crit: Option<i32>,
         windup: Option<AttackWindup>,
+        allow_item_bash: bool,
     ) -> Boost {
         let begun = windup.and_then(|windup| windup.crits);
         let mut boost = begun.map_or(Boost::PLAIN, |crits| {
@@ -1344,7 +1347,7 @@ impl World {
         }
         self.lose_armageddon_speed(attacker);
         self.apply_marksmanship(attacker, on, &mut boost);
-        boost.proc = self.conditional_proc(attacker, on, &sources, potency);
+        boost.proc = self.conditional_proc(attacker, on, &sources, potency, allow_item_bash);
         boost.chain = self.roll_chain(attacker, on, &sources, potency);
         boost.split = self.roll_split(attacker, on, &sources);
         boost
@@ -1644,14 +1647,12 @@ impl World {
         on: Entity,
         sources: &SourceList,
         potency: ItemPotency,
+        allow_item_bash: bool,
     ) -> Option<crate::game::AttackProc> {
         if self.wears_illusion(attacker) {
             return None;
         }
-        let (source, _) = strongest(sources, |strike, level| match strike {
-            Strike::Bash { damage, .. } => Some(at_level(&damage, level)),
-            _ => None,
-        })?;
+        let source = Self::strongest_bash(sources, allow_item_bash)?;
         let Strike::Bash {
             chance_pct,
             damage,
@@ -1673,11 +1674,8 @@ impl World {
         if !self.aimed_at(attacker, on, rolls_at)
             || !self.strike_ready(attacker, on, source)
             || !self.rolls_with_odds(attacker, on, source.origin, odds)
+            || !self.aimed_at(attacker, on, lands_on)
         {
-            return None;
-        }
-        // A bash that rolled at what it cannot land on is spent on nothing: no wait, no stun.
-        if !self.aimed_at(attacker, on, lands_on) {
             return None;
         }
         let pierces = match source.origin {
@@ -1704,6 +1702,21 @@ impl World {
             ticks: ticks_of_ms(at_level(&stun_ms, level)),
             pierces,
         })
+    }
+
+    fn strongest_bash(sources: &SourceList, allow_item_bash: bool) -> Option<Source> {
+        let filtered = (!allow_item_bash).then(|| {
+            sources.without(|source| {
+                matches!(source.origin, Origin::Item { .. })
+                    && matches!(source.strike, Strike::Bash { .. })
+            })
+        });
+        let list = filtered.as_ref().unwrap_or(sources);
+        let (source, _) = strongest(list, |strike, level| match strike {
+            Strike::Bash { damage, .. } => Some(at_level(&damage, level)),
+            _ => None,
+        })?;
+        Some(source)
     }
 
     /// The chain lightning a swing at `on` lets loose where it lands: of the chains a unit

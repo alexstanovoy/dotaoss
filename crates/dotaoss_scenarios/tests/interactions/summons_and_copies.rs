@@ -189,7 +189,6 @@ fn a_rubick_who_plays_a_stolen_rhapsody_has_its_three_songs_on_the_bar() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a Morphling in another's form has no button for that hero's castable innate (live: slot 4 of an Earth Spirit's form is Stone Caller; dotaoss leaves it out)"]
 fn a_morphling_in_the_form_of_earth_spirit_has_stone_caller() {
     let (mut s, [morphling, spirit]) = TestServer::arena([
         Seat::rad(HeroId::MORPHLING)

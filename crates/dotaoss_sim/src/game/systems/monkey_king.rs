@@ -93,6 +93,7 @@ pub struct WukongArena {
     pub outer_radius: i32,
     pub level: u8,
     pub ticks_left: u32,
+    pub grace_ticks: u16,
     pub soldiers: Vec<WukongSoldier>,
 }
 
@@ -160,6 +161,7 @@ pub struct MonkeyKingState {
     pub scepter_timers: Vec<ScepterTimer>,
     pub boundless_jingu_waivers: Vec<BoundlessJinguWaiver>,
     pub mischief_forms: Vec<MischiefForm>,
+    pub unperch_settle: Vec<Entity>,
 }
 
 /// Sends the soldiers of one ring off, one a tick after those already on their way, to places that
@@ -427,5 +429,13 @@ impl World {
                 && push.source == unit
                 && push.inflictor == Inflictor::Ability(leap.ability)
         })
+    }
+    pub fn jingu_mastery_stacks(&self, held: &crate::game::Modifier) -> Option<u32> {
+        if held.kind.effect_id() != EffectId::JINGU_MASTERY_BUFF {
+            return None;
+        }
+        self.modifiers
+            .cached_radius(held)
+            .and_then(|charges| u32::try_from(charges).ok())
     }
 }

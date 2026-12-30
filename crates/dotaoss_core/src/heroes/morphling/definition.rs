@@ -78,7 +78,9 @@ const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }).with_states(crate::StateRow::always(
-                crate::State::INVULNERABLE.union(crate::State::PHASED),
+                crate::State::INVULNERABLE
+                    .union(crate::State::PHASED)
+                    .union(crate::State::HIDDEN_BODY),
             ),),
     EffectDef {
     kept_through_death: true,

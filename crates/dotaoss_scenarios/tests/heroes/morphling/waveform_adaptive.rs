@@ -469,7 +469,6 @@ fn dotaoss_bug_morphling_waveform_missing_phased() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Adaptive Strike pushes its target at the push's distance over 0.5 s, where Dota pushes it at 1200 units a second (live act 484 units; dotaoss 433.2 units)"]
 fn adaptive_strike_pushes_its_target_at_1200_units_a_second() {
     // Dota 7029 moves the target 40 units a tick whatever the distance: the 84 units of a level 20
     // Morphling take 3 ticks (400 -> 440 -> 480 -> 484), the 350 of a full-Strength one 9.
@@ -557,7 +556,6 @@ fn adaptive_strikes_push_does_not_break_the_casts_of_a_target_that_walked_away()
 }
 
 #[test]
-#[ignore = "pv3 RED: an Adaptive Strike that Lotus Orb sends back hits with Morphling's own attributes, where Dota's goes by those of who sends it (live act 91; dotaoss 265)"]
 fn reflected_adaptive_strike_goes_by_the_reflectors_attributes() {
     // Dota 7029: Sven's 26.8 agility to 38 strength at level 5 make 0.91 of his agility, and what he
     // sends back hits for 91. Here it hits for the 265 of Morphling's 2.5 times 112.8.
@@ -634,7 +632,6 @@ fn adaptive_strike_can_be_cast_during_waveform() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Morphling Waveform omits HIDDEN_BODY (and verify mid-dash casting/attacking matching live 7029 where Adaptive Strike and attacks both land during Waveform)"]
 fn morphling_waveform_hides_body_and_allows_casting_and_attacking_mid_dash() {
     let (mut s, [morph, foe]) = TestServer::arena([
         Seat::rad(HeroId::MORPHLING)
@@ -820,4 +817,79 @@ fn banish_and_invulnerable_dash_sibling_status_flags_match_live_7029() {
         assert!(v.has_status(StatusFlags::PHASED));
         assert!(!v.has_status(StatusFlags::OUT_OF_GAME));
     }
+}
+
+#[test]
+fn morphling_waveform_enemy_replay_matches_live_view() {
+    // Regression (`OS-015` / P1-1): Waveform sets `HIDDEN_BODY`, so `TeamProjector` must keep
+    // Morphling visible to an enemy team with sight of him, matching the live server view on
+    // every frame of the dash.
+    let (mut s, [morph, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MORPHLING)
+            .level(18)
+            .learn(Ab::WAVEFORM, 4),
+        Seat::dire(HeroId::SVEN).east(450).item(ItemId::HEART),
+    ])
+    .passive()
+    .with_replay_parity()
+    .build();
+    s.advance(100.ms());
+    let mark = s.checkpoint();
+
+    s.hero(morph)
+        .cast_on(Ab::WAVEFORM, arena_east(900))
+        .until_cast();
+    let mut saw_waveform = 0u32;
+    for _ in 0..30 {
+        s.advance(33.ms());
+        let foe_view = s.view_of(foe);
+        let seen = foe_view
+            .units
+            .iter()
+            .find(|u| u.hero == Some(HeroId::MORPHLING))
+            .expect("Dire must see Morphling in plain sight throughout Waveform");
+        if seen.effects.iter().any(|e| e.id == Ef::WAVEFORM) {
+            saw_waveform += 1;
+        }
+    }
+    assert!(
+        saw_waveform >= 10,
+        "expected Dire to witness Morphling during Waveform, saw {saw_waveform} frames"
+    );
+    s.assert_all_replay_parity_since(mark);
+}
+
+#[test]
+fn reflected_adaptive_strike_knocks_morphling_back() {
+    // Regression (`R2-S3-094` / P2-8): Lotus Orb reflection of Adaptive Strike not only recomputes
+    // damage from the reflector's attributes, it also knocks Morphling back away from the reflector.
+    let (mut s, [morph, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MORPHLING)
+            .level(10)
+            .learn(Ab::ADAPTIVE_STRIKE, 4),
+        Seat::dire(HeroId::SVEN).east(450).level(20).items([
+            ItemId::LOTUS_ORB,
+            ItemId::HEART,
+            ItemId::HEART,
+        ]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    let before = s.view(morph).pos;
+    let foe_pos = s.view(foe).pos;
+    let gap_before = dotaoss_core::isqrt64(before.distance_squared(foe_pos))
+        / i64::from(dotaoss_proto::Fixed::ONE.raw);
+
+    s.hero(foe).use_item_on(ItemId::LOTUS_ORB, foe).until_cast();
+    s.hero(morph).cast_on(Ab::ADAPTIVE_STRIKE, foe).until_cast();
+    s.advance(1.2.s());
+
+    let after = s.view(morph).pos;
+    let gap_after = dotaoss_core::isqrt64(after.distance_squared(foe_pos))
+        / i64::from(dotaoss_proto::Fixed::ONE.raw);
+    assert!(
+        gap_after >= gap_before + 200,
+        "reflected Adaptive Strike must knock Morphling back (>=200u); gap {gap_before} -> {gap_after}"
+    );
 }

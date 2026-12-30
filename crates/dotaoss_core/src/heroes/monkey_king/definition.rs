@@ -125,7 +125,7 @@ pub const EFFECTS: &[EffectDef] = &[
 }),
     fleeting(EffectId::JINGU_MASTERY_BUFF.0, "modifier_monkey_king_quadruple_tap_bonuses", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
-    count: crate::Count::None,
+    count: crate::Count::Stacks { most: u16::MAX },
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,

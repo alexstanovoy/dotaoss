@@ -185,6 +185,7 @@ STACKS_KEYS: frozenset[str] = frozenset(
         "modifier_lina_fiery_soul",
         "modifier_lion_finger_of_death_kill_counter",
         "modifier_lion_finger_punch",
+        "modifier_monkey_king_quadruple_tap_bonuses",
         "modifier_monkey_king_quadruple_tap_counter",
         "modifier_muerta_supernatural",
         "modifier_necrolyte_reapers_scythe_kill_counter",

@@ -19,8 +19,6 @@ fn wukongs_command_reach_is_625() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the buff of Jingu Mastery does not tell how many empowered attacks are left: \
-            live stack count 4, Rust None"]
 fn jingu_mastery_buff_counts_its_four_attacks() {
     let (mut s, [mk, foe]) = arena_of([
         Seat::rad(Hero::MONKEY_KING)

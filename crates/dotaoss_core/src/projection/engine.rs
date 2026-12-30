@@ -266,8 +266,10 @@ pub(super) fn unit_is_illusion(unit: &UnitView) -> bool {
 }
 
 fn is_unrevealable_enemy(unit: &UnitView, team: Team, all_vision: bool) -> bool {
+    let hidden_body =
+        !unit.has_world_body() && !unit.effects.iter().any(|e| e.id == EffectId::WAVEFORM);
     unit.team != team
-        && (!unit.has_world_body()
+        && (hidden_body
             || (!all_vision
                 && unit.effects.iter().any(|e| {
                     matches!(

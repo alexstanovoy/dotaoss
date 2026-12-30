@@ -89,9 +89,23 @@ impl World {
             return;
         }
         if let Some(cur) = self.pos(unit) {
-            let landing = self.settle_landing_for(unit, cur).at;
+            let phased = self.phased(unit);
+            let landing = if phased {
+                let kind = self.kind.get(unit).copied();
+                let body = self.landing_body(unit);
+                self.open_landing_clear_of_bodies(&[unit], kind, body, cur)
+                    .unwrap_or_else(|| self.settle_landing_for(unit, cur).at)
+            } else {
+                self.settle_landing_for(unit, cur).at
+            };
             if let Some(t) = self.transform.get_mut(unit) {
                 t.step_to(landing);
+            }
+            if phased
+                && !self.monkey_king.unperch_settle.contains(&unit)
+                && self.monkey_king.unperch_settle.len() < MAX_TREE_PERCHES
+            {
+                self.monkey_king.unperch_settle.push(unit);
             }
         }
         if apply_stun && self.alive(unit) {
@@ -111,6 +125,33 @@ impl World {
             );
         }
         self.ensure_stats(unit);
+    }
+
+    fn tick_mk_unperch_settle(&mut self) {
+        if self.monkey_king.unperch_settle.is_empty() {
+            return;
+        }
+        let pending = std::mem::take(&mut self.monkey_king.unperch_settle);
+        let mut kept = Vec::with_capacity(pending.len());
+        for unit in pending {
+            if !self.alive(unit) || self.is_tree_perched(unit) {
+                continue;
+            }
+            if self.phased(unit) || self.landing_deferred(unit) {
+                kept.push(unit);
+                continue;
+            }
+            if let Some(cur) = self.pos(unit) {
+                let kind = self.kind.get(unit).copied();
+                let body = self.landing_body(unit);
+                if self.overlaps_live_body(&[unit], kind, body, cur)
+                    || !self.landing_clear(unit, cur)
+                {
+                    self.land_forced_move(unit, cur);
+                }
+            }
+        }
+        self.monkey_king.unperch_settle = kept;
     }
 
     pub fn end_mischief(&mut self, unit: Entity) {
@@ -151,6 +192,7 @@ impl World {
         self.monkey_king
             .boundless_jingu_waivers
             .retain(|w| w.caster != entity);
+        self.monkey_king.unperch_settle.retain(|&u| u != entity);
         self.remove_modifiers_where(entity, RemovalReason::Consumed, |h| {
             matches!(
                 h.kind.effect_id(),
@@ -741,6 +783,7 @@ impl World {
             outer_radius,
             level: (idx + 1) as u8,
             ticks_left: dur_ticks,
+            grace_ticks: rules::TICKS_PER_SECOND as u16,
             soldiers,
         });
         self.sync_wukong_armor_buff(caster, idx, dur_ticks);
@@ -776,10 +819,13 @@ impl World {
             if self.is_mischief_active(victim) {
                 self.end_mischief(victim);
             }
-            if matches!(
-                self.classify_damage_source(blow.source, victim),
-                DamageSourceClass::HostileHero | DamageSourceClass::HostilePlayerControlled
-            ) && !self.is_tree_perched(victim)
+            if !blow.removal
+                && blow.health_lost > Fixed::ZERO
+                && matches!(
+                    self.classify_damage_source(blow.source, victim),
+                    DamageSourceClass::HostileHero | DamageSourceClass::HostilePlayerControlled
+                )
+                && !self.is_tree_perched(victim)
                 && self.carried_level(victim, AbilityId::TREE_DANCE) > 0
             {
                 let cd = self.lv_ticks(victim, &MONKEY_KING_TREE_DANCE_V.jump_damage_cooldown, 0);
@@ -910,9 +956,10 @@ impl World {
             };
             if !tree_stands {
                 self.unperch_unit(p.unit, true);
-            } else if self
-                .pos(p.unit)
-                .is_some_and(|cur| !cur.within(p.tree_at, rules::units(24)))
+            } else if self.command_locked(p.unit)
+                || self
+                    .pos(p.unit)
+                    .is_some_and(|cur| !cur.within(p.tree_at, rules::units(24)))
             {
                 self.unperch_unit(p.unit, false);
             }
@@ -984,11 +1031,12 @@ impl World {
         let mut arenas = std::mem::take(&mut self.monkey_king.arenas);
         let mut alive_arenas = Vec::with_capacity(arenas.len());
         for mut arena in arenas.drain(..) {
-            let owner_inside = self.alive(arena.owner)
+            let alive = self.alive(arena.owner);
+            let owner_inside = alive
                 && self
                     .pos(arena.owner)
                     .is_some_and(|p| p.within(arena.center, rules::units(arena.outer_radius)));
-            if arena.ticks_left == 0 || !owner_inside {
+            if arena.ticks_left == 0 || !alive || (arena.grace_ticks == 0 && !owner_inside) {
                 self.remove_stat_effect(
                     arena.owner,
                     RemovalReason::Consumed,
@@ -996,6 +1044,7 @@ impl World {
                 );
                 continue;
             }
+            arena.grace_ticks = arena.grace_ticks.saturating_sub(1);
             arena.ticks_left -= 1;
             let atk_cd = self
                 .lv_ticks(
@@ -1072,56 +1121,73 @@ impl World {
                 Some((e, s.team, self.pos(e)?, usize::from(lvl - 1).min(2)))
             })
             .collect();
-        self.monkey_king
-            .scepter_timers
-            .retain(|t| scepter_owners.iter().any(|(e, _, _, _)| *e == t.owner));
-        for (owner, team, pos, idx) in scepter_owners {
-            let interval = self
-                .lv_ticks(
-                    owner,
-                    &MONKEY_KING_WUKONGS_COMMAND_V.scepter_spawn_interval,
-                    idx,
-                )
-                .clamp(1, u32::from(u16::MAX)) as u16;
-            let dur = self
-                .lv_ticks(
-                    owner,
-                    &MONKEY_KING_WUKONGS_COMMAND_V.scepter_spawn_duration,
-                    idx,
-                )
-                .clamp(1, u32::from(u16::MAX)) as u16;
-            let spawn_now = if let Some(t) = self
-                .monkey_king
-                .scepter_timers
-                .iter_mut()
-                .find(|t| t.owner == owner)
-            {
-                if t.ticks_left <= 1 {
-                    t.ticks_left = interval;
-                    true
-                } else {
-                    t.ticks_left -= 1;
-                    false
-                }
-            } else {
-                if self.monkey_king.scepter_timers.len() < MAX_SCEPTER_TIMERS {
-                    self.monkey_king.scepter_timers.push(ScepterTimer {
-                        owner,
-                        ticks_left: interval,
-                    });
-                }
-                false
-            };
-            if spawn_now
-                && !self.is_mischief_active(owner)
-                && !self.is_tree_perched(owner)
-                && !self
-                    .stats
-                    .get(owner)
-                    .is_some_and(|stats| stats.hides || stats.out_of_world)
-            {
-                self.spawn_scepter_soldier(owner, team, pos, dur);
+        // Keep active Scepter cooldown timers ticking while Scepter is absent so dropping and
+        // picking it back up cannot reset the spawn cadence; forget a timer only once spent.
+        self.monkey_king.scepter_timers.retain_mut(|t| {
+            if !self.entities.contains(t.owner) {
+                return false;
             }
+            if scepter_owners.iter().any(|(e, _, _, _)| *e == t.owner) {
+                return true;
+            }
+            if t.ticks_left <= 1 {
+                false
+            } else {
+                t.ticks_left -= 1;
+                true
+            }
+        });
+        for (owner, team, pos, idx) in scepter_owners {
+            self.tick_mk_scepter_owner(owner, team, pos, idx);
+        }
+    }
+
+    fn tick_mk_scepter_owner(&mut self, owner: Entity, team: Team, pos: Vec2, idx: usize) {
+        let interval = self
+            .lv_ticks(
+                owner,
+                &MONKEY_KING_WUKONGS_COMMAND_V.scepter_spawn_interval,
+                idx,
+            )
+            .clamp(1, u32::from(u16::MAX)) as u16;
+        let dur = self
+            .lv_ticks(
+                owner,
+                &MONKEY_KING_WUKONGS_COMMAND_V.scepter_spawn_duration,
+                idx,
+            )
+            .clamp(1, u32::from(u16::MAX)) as u16;
+        let spawn_now = if let Some(t) = self
+            .monkey_king
+            .scepter_timers
+            .iter_mut()
+            .find(|t| t.owner == owner)
+        {
+            if t.ticks_left <= 1 {
+                t.ticks_left = interval;
+                true
+            } else {
+                t.ticks_left -= 1;
+                false
+            }
+        } else {
+            if self.monkey_king.scepter_timers.len() < MAX_SCEPTER_TIMERS {
+                self.monkey_king.scepter_timers.push(ScepterTimer {
+                    owner,
+                    ticks_left: interval,
+                });
+            }
+            true
+        };
+        if spawn_now
+            && !self.is_mischief_active(owner)
+            && !self.is_tree_perched(owner)
+            && !self
+                .stats
+                .get(owner)
+                .is_some_and(|stats| stats.hides || stats.out_of_world)
+        {
+            self.spawn_scepter_soldier(owner, team, pos, dur);
         }
     }
 
@@ -1182,6 +1248,7 @@ impl World {
             && self.monkey_king.scepter_soldiers.is_empty()
             && self.monkey_king.scepter_timers.is_empty()
             && self.monkey_king.mischief_forms.is_empty()
+            && self.monkey_king.unperch_settle.is_empty()
             && !has_scepter_wukong
         {
             return;
@@ -1203,6 +1270,7 @@ impl World {
             self.monkey_king.mischief_forms = forms;
         }
         self.tick_mk_perches();
+        self.tick_mk_unperch_settle();
         let interrupted_tree: Vec<Entity> = self
             .monkey_king
             .leaps

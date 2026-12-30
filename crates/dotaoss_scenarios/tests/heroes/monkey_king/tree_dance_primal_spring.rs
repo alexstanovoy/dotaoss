@@ -516,7 +516,6 @@ fn monkey_king_tree_dance_cooldown_starts_on_cast_not_on_landing() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Heartstopper Aura HP removal triggers Tree Dance 3.0s damage cooldown (live act cd=0.0s; dotaoss SOFT cd=2.9667s)"]
 fn monkey_king_tree_dance_damage_cd_ignores_heartstopper_hp_removal_and_barrier() {
     let (mut s, [mk, aba, necro, lion]) = TestServer::arena([
         Seat::rad(HeroId::MONKEY_KING)

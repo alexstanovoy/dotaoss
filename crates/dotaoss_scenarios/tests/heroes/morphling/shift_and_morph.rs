@@ -555,7 +555,6 @@ fn morph_copies_axes_one_man_army() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a point shifted to strength under Skadi heals 10, where Dota's heals 11 (live act 288; dotaoss 274)"]
 fn attribute_shift_under_skadi_gives_eleven_health_a_point() {
     // Dota 7029: 42, 87, 132 and 188 health gained after each quarter of a second, 11 a point and
     // the halved regeneration. Here it is 41, 82, 123 and 174.
@@ -583,7 +582,6 @@ fn attribute_shift_under_skadi_gives_eleven_health_a_point() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Attribute Shift toggles itself off at zero mana instead of staying on and resuming when mana returns (live act max_hp 2120; dotaoss 1740)"]
 fn attribute_shift_stays_toggled_on_when_out_of_mana_and_resumes() {
     // When Attribute Shift runs out of mana, the toggle stays ON (pausing point transfer) and
     // automatically resumes shifting as soon as Morphling regains mana.
@@ -625,7 +623,6 @@ fn attribute_shift_stays_toggled_on_when_out_of_mana_and_resumes() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Aghanim's Scepter Morph echoes retarget independently and repeat the second enemy instead of hitting a third distinct enemy (live act f2 46/92, f3 91/46; dotaoss f2 138, f3 0)"]
 fn scepter_morph_echoes_hit_three_distinct_enemies() {
     // Aghanim's Scepter Morph echoes each copied unit-targeted spell twice (50% then 25%),
     // retargeting Echo 1 to a second enemy within 450u and Echo 2 to a THIRD distinct enemy
@@ -685,4 +682,104 @@ fn scepter_morph_echoes_hit_three_distinct_enemies() {
             "f3 receives the other distinct echo (50% ~91 or 25% ~46, not 0)",
             43..=95,
         ));
+}
+
+#[test]
+fn morphling_keeps_every_companion_button_and_throws_alchemist_concoction() {
+    // Regression (`N1-030` / `R2-S3-087` / P1-3): extra copied innates, Shard, and Scepter spells
+    // must use free slots of `FORM_COMPANION_HUD` instead of overwriting companion sub-ability
+    // buttons of copied basic spells.
+    let cases: &[(HeroId, bool, bool)] = &[
+        (HeroId::TECHIES, false, false),
+        (HeroId::MONKEY_KING, false, false),
+        (HeroId::ALCHEMIST, true, false),
+        (HeroId::KUNKKA, true, false),
+        (HeroId::PRIMAL_BEAST, true, false),
+        (HeroId::RINGMASTER, true, false),
+        (HeroId::TUSK, true, false),
+        (HeroId::BEX, false, true),
+        (HeroId::KEEPER_OF_THE_LIGHT, false, true),
+        (HeroId::TINY, false, true),
+        (HeroId::TUSK, false, true),
+    ];
+    for &(victim_hero, shard, scepter) in cases {
+        let mut morph_seat = Seat::rad(HeroId::MORPHLING).level(18).learn(Ab::MORPH, 3);
+        let mut victim_seat = Seat::dire(victim_hero).east(350).level(18);
+        if let Some(def) = dotaoss_core::hero_def(victim_hero) {
+            let is_companion = |id: Ab| {
+                def.abilities
+                    .iter()
+                    .any(|&parent| dotaoss_core::companion_actions(parent).contains(&id))
+            };
+            for &ab_id in def.abilities {
+                if let Some(ab) = dotaoss_core::ability_def(ab_id)
+                    && !ab.ultimate
+                    && !ab.innate
+                    && !ab.hidden
+                    && !ab.granted_by_shard
+                    && !ab.granted_by_scepter
+                    && !is_companion(ab_id)
+                {
+                    victim_seat = victim_seat.learn(ab_id, 1);
+                }
+            }
+        }
+        if shard {
+            morph_seat = morph_seat.shard();
+            victim_seat = victim_seat.shard();
+        }
+        if scepter {
+            morph_seat = morph_seat.scepter();
+            victim_seat = victim_seat.scepter();
+        }
+        let (mut s, [morph, victim]) = TestServer::arena([morph_seat, victim_seat])
+            .passive()
+            .build();
+        s.hero(morph).cast_on(Ab::MORPH, victim).until_cast();
+        s.advance(100.ms());
+        let bar: Vec<Ab> = s.view(morph).abilities.iter().map(|a| a.id).collect();
+        for &ability in &bar {
+            for &companion in dotaoss_core::companion_actions(ability) {
+                assert!(
+                    bar.contains(&companion),
+                    "Morphling copying {victim_hero:?} (shard={shard}, scepter={scepter}) lost companion {companion:?} of {ability:?}; bar={bar:?}"
+                );
+            }
+        }
+    }
+
+    // Functional check: Shard Morphling copying Shard Alchemist brews Unstable Concoction and
+    // throws it at the enemy instead of self-detonating.
+    let (mut s, [morph, alch]) = TestServer::arena([
+        Seat::rad(HeroId::MORPHLING)
+            .level(18)
+            .learn(Ab::MORPH, 3)
+            .shard(),
+        Seat::dire(HeroId::ALCHEMIST)
+            .east(350)
+            .level(18)
+            .learn(Ab::UNSTABLE_CONCOCTION, 4)
+            .shard()
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(morph).cast_on(Ab::MORPH, alch).until_cast();
+    s.advance(100.ms());
+    let m = s.checkpoint();
+    s.hero(morph).cast(Ab::UNSTABLE_CONCOCTION).until_cast();
+    s.advance(3.0.s());
+    s.hero(morph)
+        .cast_on(Ab::UNSTABLE_CONCOCTION_THROW, alch)
+        .until_cast();
+    s.advance(1.5.s());
+    assert!(
+        s.events_for(morph).since(m).damaged(alch).total() > 100,
+        "Shard Morphling as Alchemist must throw Unstable Concoction at the enemy"
+    );
+    assert_eq!(
+        s.events_for(morph).since(m).damaged(morph).total(),
+        0,
+        "Morphling must not self-detonate Unstable Concoction when Throw is on the bar"
+    );
 }

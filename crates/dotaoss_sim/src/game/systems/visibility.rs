@@ -1398,7 +1398,8 @@ impl World {
             || !self.snapshot_revealed(entity)
             || (side != Some(team)
                 && (self.druid_spirit_stored(entity)
-                    || stats.is_some_and(|stats| stats.hidden_body)))
+                    || (stats.is_some_and(|stats| stats.hidden_body)
+                        && !self.has_effect(entity, dotaoss_proto::EffectId::WAVEFORM))))
         {
             return false;
         }
@@ -1670,6 +1671,7 @@ impl World {
             .stats
             .get(target)
             .is_some_and(|stats| stats.hidden_body)
+            && !self.has_effect(target, dotaoss_proto::EffectId::WAVEFORM)
         {
             return false;
         }

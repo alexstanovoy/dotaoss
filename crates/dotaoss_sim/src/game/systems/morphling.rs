@@ -99,9 +99,11 @@ pub fn lay_morph_form(
     let toggle_at = own_hud
         .iter()
         .position(|&entry| entry.is_some() && entry == toggle);
-    let mut companion_slots = FORM_COMPANION_HUD
-        .into_iter()
-        .filter(|&place| Some(place) != toggle_at);
+    let next_free = |hud: &HudSlots| {
+        FORM_COMPANION_HUD
+            .into_iter()
+            .find(|&place| Some(place) != toggle_at && hud[place].is_none())
+    };
     for (original_slot, (held, shown)) in copied.iter().enumerate() {
         let source = SlotProvenance::MorphedOverlay {
             original_slot: u8::try_from(original_slot).unwrap_or(u8::MAX),
@@ -112,10 +114,18 @@ pub fn lay_morph_form(
         let Some(at) = shown else {
             continue;
         };
-        hud[usize::from(*at)] = Some(entry);
+        let at = usize::from(*at);
+        let place = if hud[at].is_none() && Some(at) != toggle_at {
+            Some(at)
+        } else {
+            next_free(&hud)
+        };
+        if let Some(place) = place {
+            hud[place] = Some(entry);
+        }
         let pushed = book.push_companions(*held, source, std::iter::empty());
         for companion in pushed.into_iter().flatten() {
-            if let Some(place) = companion_slots.next() {
+            if let Some(place) = next_free(&hud) {
                 hud[place] = u8::try_from(companion).ok();
             }
         }
@@ -139,5 +149,45 @@ impl crate::game::World {
             .iter()
             .find(|form| form.owner == entity && form.worn)
             .map(|form| form.target_hero)
+    }
+
+    /// Adaptive Strike's `(damage, stun_ticks, knockback, knockback_ticks)` computed from
+    /// `caster`'s current Agility and Strength at `level`.
+    pub fn adaptive_strike_values(
+        &self,
+        caster: crate::engine::Entity,
+        level: usize,
+    ) -> (i32, u32, i32, u32) {
+        let data = &dotaoss_core::heroes::morphling::data::MORPHLING_ADAPTIVE_STRIKE_AGI_V;
+        let attributes = self
+            .stats
+            .get(caster)
+            .map(|s| s.attributes)
+            .unwrap_or_default();
+        let (agility, strength) = (
+            attributes.agility.raw.max(1),
+            attributes.strength.raw.max(1),
+        );
+        let lerp = |least: &dotaoss_core::Lv, most: &dotaoss_core::Lv, over: i32, under: i32| {
+            let (least, most) = (
+                self.lv(caster, least, level).0,
+                self.lv(caster, most, level).0,
+            );
+            // Thousandths of the way from a ratio of 0.5 to one of 1.5.
+            let share = (i64::from(over) * 1000 / i64::from(under) - 500).clamp(0, 1000);
+            i64::from(least) + (i64::from(most) - i64::from(least)) * share / 1000
+        };
+        let multiplier = lerp(&data.damage_min, &data.damage_max, agility, strength);
+        let base = self.lv_int(caster, &data.damage_base, level);
+        let bonus =
+            i32::try_from(i64::from(attributes.agility.to_int()) * multiplier / 1000).unwrap_or(0);
+        let damage = base + bonus;
+        let stun = lerp(&data.stun_min, &data.stun_max, strength, agility);
+        let stun_ticks = dotaoss_core::Ms(u32::try_from(stun).unwrap_or(0)).ticks();
+        let knockback =
+            i32::try_from(lerp(&data.knockback_min, &data.knockback_max, strength, agility) / 1000)
+                .unwrap_or(0);
+        let knockback_ticks = self.lv_ticks(caster, &data.knockback_duration, level);
+        (damage, stun_ticks, knockback, knockback_ticks)
     }
 }

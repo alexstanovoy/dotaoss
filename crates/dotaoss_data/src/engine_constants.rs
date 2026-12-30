@@ -250,3 +250,8 @@ measured! {
     pub EPICENTER_SHARD_SLOW_DIVISOR: u32 = 2,
     live = "crates/dotaoss_scenarios/tests/heroes/sand_king/epicenter.rs::epicenter_shard_pulse_slows_for_a_second_and_a_half",
 }
+measured! {
+    /// Adaptive Strike constant knockback speed in units/s (40 u/tick at 30 Hz = 1200 u/s).
+    pub ADAPTIVE_STRIKE_KNOCKBACK_SPEED: i32 = 1200,
+    live = "crates/dotaoss_scenarios/tests/heroes/morphling/waveform_adaptive.rs::adaptive_strike_pushes_its_target_at_1200_units_a_second",
+}

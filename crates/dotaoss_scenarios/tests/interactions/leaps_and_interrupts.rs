@@ -1089,7 +1089,6 @@ fn monkey_king_perched_on_tree_is_hidden_from_ground_level_enemies() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Taunt (Duel) at melee range does not unperch Monkey King from his tree (live 7029: Duel and Berserker's Call immediately unperch MK without applying unperched stun)"]
 fn taunt_unperches_monkey_king_without_tree_cut_stun() {
     let (mut s, [mk, lc]) = TestServer::arena([
         Seat::rad(HeroId::MONKEY_KING)
@@ -1123,6 +1122,58 @@ fn taunt_unperches_monkey_king_without_tree_cut_stun() {
     s.observe(mk)
         .has_effect(EffectId::TREE_DANCE_UNPERCHED_STUN)
         .assert_false();
+}
+
+#[test]
+fn dueled_monkey_king_unperches_clear_of_adjacent_hero() {
+    // Regression (`LA-020` / P2-3): when Legion Commander Duels a perched Monkey King while Sven
+    // stands beside the tree, Duel phasing must not leave Monkey King stuck overlapping Sven once
+    // Duel ends.
+    let tree = arena_east(240);
+    let (mut s, [mk, lc, sven]) = TestServer::arena([
+        Seat::rad(HeroId::MONKEY_KING)
+            .east(0)
+            .facing(EAST)
+            .level(20)
+            .items([ItemId::HEART; 2])
+            .learn(ab("monkey_king_tree_dance"), 4),
+        Seat::dire(hero("npc_dota_hero_legion_commander"))
+            .east(360)
+            .facing(WEST)
+            .level(20)
+            .items([ItemId::HEART; 2])
+            .learn(ab("legion_commander_duel"), 1),
+        Seat::dire(HeroId::SVEN)
+            .east(295)
+            .level(20)
+            .items([ItemId::HEART; 2]),
+    ])
+    .passive()
+    .build();
+
+    s.plant_tree(mk, tree);
+    s.hero(mk)
+        .cast_on(ab("monkey_king_tree_dance"), tree)
+        .until_effect(mk, EffectId::TREE_DANCE_PERCH);
+    s.hero(lc)
+        .cast_on(ab("legion_commander_duel"), mk)
+        .until_cast();
+    s.advance(300.ms());
+    s.observe(mk)
+        .has_effect(EffectId::TREE_DANCE_PERCH)
+        .assert_false();
+    // Wait for Rank 1 Duel (4.25s) to finish plus settle buffer.
+    s.advance(5.5.s());
+    s.observe(mk).has_effect(EffectId::DUEL).assert_false();
+
+    let mk_pos = s.view(mk).pos;
+    let sven_pos = s.view(sven).pos;
+    let dist = dotaoss_core::isqrt64(mk_pos.distance_squared(sven_pos))
+        / i64::from(dotaoss_proto::Fixed::ONE.raw);
+    assert!(
+        dist >= 48,
+        "dueled Monkey King must not remain stuck inside adjacent Sven after Duel ends (dist={dist}, mk={mk_pos:?}, sven={sven_pos:?})"
+    );
 }
 
 // ============================================================================

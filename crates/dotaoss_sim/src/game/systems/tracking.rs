@@ -823,6 +823,34 @@ impl World {
         {
             (*damage, fraction) = self.arcane_bolt_damage(proj.owner, rank, proj.target);
         }
+        if let TrackingPayload::SpellHit {
+            ability: AbilityId::ADAPTIVE_STRIKE,
+            ref mut damage,
+            ref mut stun_ticks,
+            ..
+        } = proj.payload
+        {
+            let rank = self
+                .learned_rank(proj.owner, AbilityId::ADAPTIVE_STRIKE)
+                .unwrap_or(0);
+            let (dmg, stun, knockback, knockback_ticks) =
+                self.adaptive_strike_values(proj.target, rank);
+            *damage = dmg;
+            fraction = 0;
+            *stun_ticks = u16::try_from(stun.max(1)).unwrap_or(u16::MAX);
+            if self.morphling.strikes.len() >= crate::game::MAX_ADAPTIVE_STRIKES {
+                self.morphling.strikes.remove(0);
+            }
+            self.morphling.strikes.push(crate::game::AdaptiveStrike {
+                owner: proj.target,
+                target: proj.owner,
+                land_in: 1,
+                damage: *damage,
+                stun_ticks: stun,
+                knockback,
+                knockback_ticks,
+            });
+        }
         let reflected = self.reflect_tracking_projectile(proj, Some(reflection))?;
         if fraction != 0 {
             self.tracking_damage_fraction.insert(reflected, fraction);

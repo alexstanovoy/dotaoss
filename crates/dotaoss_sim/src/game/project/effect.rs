@@ -181,8 +181,8 @@ impl World {
             stacks: if self.disabled(held) {
                 Some(0)
             } else {
-                held.kind
-                    .stacks()
+                self.jingu_mastery_stacks(held)
+                    .or_else(|| held.kind.stacks())
                     .or_else(|| self.runtime_effect_stacks(held))
             },
             caster: held

@@ -1,4 +1,4 @@
-use crate::kits::{MorphlingKit, MorphlingKit2};
+use crate::kits::MorphlingKit2;
 use dotaoss_core::heroes::morphling::data as d;
 use dotaoss_core::{ModFlags, ModifierKind, rules};
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, Inflictor};
@@ -99,16 +99,34 @@ impl World {
                             .is_some_and(|(left, total)| left + 1 >= total)
                 })
             });
-            if landed && !self.blocks_instant_effect(target, false) && strike.knockback > 0 {
+            if landed
+                && !self.blocks_instant_effect(target, false)
+                && strike.knockback > 0
+                && !self.stats.get(target).is_some_and(|s| s.forced_move_immune)
+                && let Some(vpos) = self.pos(target)
+            {
                 let from = self.pos(owner).unwrap_or_default();
-                self.push_unit_away(
+                self.interrupt_marci_motion(target);
+                let facing = if vpos == from {
+                    self.facing_of(owner)
+                } else {
+                    dotaoss_core::facing_towards(from, vpos)
+                };
+                let aim = dotaoss_core::clamp_to_map(dotaoss_core::point_ahead(
+                    vpos,
+                    facing,
+                    rules::units(strike.knockback),
+                ));
+                // Adaptive Strike pushes at a constant 1200 units/s (40 units/tick) regardless of
+                // knockback distance; `knockback_duration` is only the modifier window.
+                let mut push = self.push_from(
                     owner,
-                    target,
-                    Ab::ADAPTIVE_STRIKE,
-                    from,
-                    strike.knockback,
-                    strike.knockback_ticks.max(1),
+                    Inflictor::Ability(Ab::ADAPTIVE_STRIKE),
+                    [vpos, aim],
+                    rules::units(dotaoss_core::engine_constants::ADAPTIVE_STRIKE_KNOCKBACK_SPEED),
                 );
+                push.kind = dotaoss_sim::game::PushKind::Displace;
+                self.start_forced_motion(target, push);
                 self.ensure_stats(target);
             }
             false
@@ -173,7 +191,6 @@ impl World {
             self.shiftable_attribute(unit, toward_agility, self.morphling.shifted[at].agility);
         let mana = self.mana.get(unit).map_or(Fixed::ZERO, |m| m.mana);
         if mana < cost {
-            self.cast_attribute_shift(unit, level, toward_agility);
             return;
         }
         let points = Fixed::from_int(self.lv_int(unit, points, level)).min(giving - Fixed::ONE);
@@ -182,6 +199,7 @@ impl World {
         }
         self.spend_mana(unit, cost);
         let hp_before = self.health.get(unit).map_or(Fixed::ZERO, |h| h.hp);
+        let max_before = self.stats.get(unit).map_or(Fixed::ZERO, |s| s.max_hp);
         let restoration_bp = self
             .stats
             .get(unit)
@@ -189,18 +207,29 @@ impl World {
         let step = if toward_agility { points } else { -points };
         self.morphling.shifted[at].agility += step;
         self.lay_shifted_points(unit, self.morphling.shifted[at].agility);
-        // Attribute Shift toward Strength respects negative Health Restoration (e.g. Skadi).
+        // Attribute Shift toward Strength keeps the proportional health share uncut; only the
+        // extra healing beyond the proportional increase is cut by restoration reductions (Skadi).
         if !toward_agility
             && restoration_bp < rules::NOMINAL_BP
+            && let Some(max_after) = self.stats.get(unit).map(|s| s.max_hp)
             && let Some(health) = self.health.get_mut(unit)
         {
             let gain = health.hp - hp_before;
             if gain > Fixed::ZERO {
-                let scaled = Fixed {
-                    raw: (i64::from(gain.raw) * i64::from(restoration_bp.max(0))
+                let max_gain = (max_after - max_before).max(Fixed::ZERO);
+                let share = if max_before > Fixed::ZERO {
+                    let k = i64::from(max_gain.raw) * i64::from(hp_before.raw)
+                        / (i64::from(max_before.raw) * i64::from(Fixed::ONE.raw));
+                    Fixed::from_int(k as i32).min(gain)
+                } else {
+                    Fixed::ZERO
+                };
+                let heal = (gain - share).max(Fixed::ZERO);
+                let cut_heal = Fixed {
+                    raw: (i64::from(heal.raw) * i64::from(restoration_bp.max(0))
                         / i64::from(rules::NOMINAL_BP)) as i32,
                 };
-                health.hp = (hp_before + scaled).max(Fixed::ONE);
+                health.hp = (hp_before + share + cut_heal).max(Fixed::ONE);
             }
         }
     }

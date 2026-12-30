@@ -296,8 +296,6 @@ fn monkey_king_wukongs_command_scepter_periodic_soldier_rank0_guard_and_backpack
 }
 
 #[test]
-#[ignore = "pv3 RED: the first Scepter soldier comes after 4 s instead of at once: damage in the \
-            first 3 s live 196, Rust 0"]
 fn wukongs_command_scepter_soldier_comes_at_once() {
     // The first soldier stands up as soon as Monkey King has both the Scepter and the ability, the
     // next ones every 4 seconds. Its place around him is random, so Lion stands close to him, where
@@ -327,8 +325,6 @@ fn wukongs_command_scepter_soldier_comes_at_once() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Wukong's Command ends at once when Monkey King leaves it in its first \
-            second: buff 0.5 s later live true, Rust false"]
 fn wukongs_command_does_not_end_in_its_first_second() {
     // Monkey King who leaves the ring at once keeps the buff until the ring is a second old.
     let (mut s, [mk, _]) = TestServer::arena([
@@ -447,7 +443,6 @@ fn monkey_king_transfiguration_modifier_is_not_fur_army_soldier() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Wukong's Command soldiers proc Skull Basher and interrupt channeling (live act modifier_crystal_maiden_freezing_field=true in 2/2 runs; dotaoss SOFT false)"]
 fn monkey_king_wukongs_command_soldiers_do_not_proc_skull_basher() {
     // Monkey King holds Skull Basher (25% melee bash, 2.3s CD).
     // Positive control: MK's own attacks bash and interrupt Crystal Maiden's 10s Freezing Field.
@@ -579,4 +574,73 @@ fn monkey_king_wukongs_command_banished_inside_ring_persists() {
     s.observe(mk)
         .has_effect(Ef::WUKONGS_COMMAND_BUFF)
         .assert_true();
+}
+
+#[test]
+fn monkey_king_scepter_drop_and_pickup_does_not_spawn_extra_soldiers() {
+    // Regression (`R2-S1-082` / P1-4): dropping and re-picking Aghanim's Scepter every 0.5s must
+    // keep the spawn cooldown ticking rather than resetting it for instant bonus soldiers.
+    let run = |drop_cycle: bool| -> u32 {
+        let (mut s, [mk, lion]) = TestServer::arena([
+            Seat::rad(HeroId::MONKEY_KING)
+                .level(18)
+                .learn(Ab::WUKONGS_COMMAND, 3)
+                .item("item_ultimate_scepter")
+                .held()
+                .no_auto_attack(),
+            Seat::dire(HeroId::LION)
+                .east(180)
+                .level(20)
+                .items([ItemId::HEART; 4])
+                .held()
+                .no_auto_attack(),
+        ])
+        .build();
+        let m = s.checkpoint();
+        let end_tick = s.view_of(mk).tick.index() + 450;
+        if !drop_cycle {
+            while s.view_of(mk).tick.index() < end_tick {
+                s.advance(33.ms());
+            }
+        } else {
+            while s.view_of(mk).tick.index() < end_tick {
+                let target = (s.view_of(mk).tick.index() + 15).min(end_tick);
+                while s.view_of(mk).tick.index() < target {
+                    s.advance(33.ms());
+                }
+                if s.view_of(mk).tick.index() >= end_tick {
+                    break;
+                }
+                s.hero(mk).drop_item("item_ultimate_scepter", ARENA_WEST);
+                if s.view_of(mk).tick.index() + 3 >= end_tick {
+                    while s.view_of(mk).tick.index() < end_tick {
+                        s.advance(33.ms());
+                    }
+                    break;
+                }
+                s.advance(100.ms());
+                if let Some(loot) = s.view_of(mk).loot.first() {
+                    let id = loot.id;
+                    s.hero(mk).take(id);
+                }
+            }
+        }
+        assert_eq!(
+            s.view_of(mk).tick.index(),
+            end_tick,
+            "both runs must cover exact 450 ticks"
+        );
+        s.events_for(mk).since(m).damaged(lion).count() as u32
+    };
+
+    let steady_hits = run(false);
+    let drop_pickup_hits = run(true);
+    assert!(
+        steady_hits >= 20,
+        "control: steady Scepter soldiers must hit Lion repeatedly, got {steady_hits}"
+    );
+    assert!(
+        drop_pickup_hits <= steady_hits,
+        "dropping/picking Scepter must not spawn extra soldiers (drop/pickup={drop_pickup_hits} > steady={steady_hits})"
+    );
 }

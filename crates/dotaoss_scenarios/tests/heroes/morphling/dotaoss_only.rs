@@ -6,7 +6,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
 
 #[test]
-#[ignore = "pv3 RED: the bar of a morphed Morphling leaves out the spells his victim has not learned, where Dota shows them unlearned (live act 4 spells; dotaoss 3 spells)"]
 fn morphed_bar_shows_the_spells_the_victim_has_not_learned() {
     // Dota 7029, on a Razor without Static Link: plasma field at 2, static link at 0, storm surge
     // at 1, then the toggle. (The innate it lists between them has its own place in the HUD.)
