@@ -219,7 +219,6 @@ pub static KITS: dotaoss_sim::KitCalls = dotaoss_sim::KitCalls {
     wraith_king: dotaoss_kit10::WRAITH_KING,
     zeus: dotaoss_kit10::ZEUS,
     fall_hooks: &FALL_HOOKS,
-    #[cfg(feature = "testing")]
     run_test_invariants: cfg!(test),
 };
 

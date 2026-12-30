@@ -279,7 +279,6 @@ pub struct KitCalls {
     pub zeus: zeus::Calls,
     /// Compile-time ordered fall/reincarnation hooks assembled across all kits by `dotaoss_world`.
     pub fall_hooks: &'static [super::hooks::FallHook],
-    #[cfg(feature = "testing")]
     pub run_test_invariants: bool,
 }
 
@@ -423,6 +422,5 @@ pub static STUB_KITS: KitCalls = KitCalls {
     wraith_king: wraith_king::STUB,
     zeus: zeus::STUB,
     fall_hooks: &[],
-    #[cfg(feature = "testing")]
     run_test_invariants: true,
 };
