@@ -435,7 +435,6 @@ fn mystic_snake_kaya_backpack_mid_flight_spell_amp() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the side arrows of Split Shot are told as plain attacks, not as the ability's (live: 50; dotaoss: 0)"]
 fn split_shot_side_arrow_is_the_damage_of_the_ability() {
     // Medusa at level 7: 26..=32 and 43 agility, 80 % of it through the 3 armor of Lion.
     let arrow = || Interval::data("80 % of 69..=75 through 3 armor", 46..=51);
@@ -524,7 +523,6 @@ fn cold_blooded_triggers_on_single_target_item_dagon() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Aghanim's Shard Cold Blooded clamps unlearned level-0 Mystic Snake to rank 1 and deals damage (live act damage_taken=0 with cd=10.80s; dotaoss 64)"]
 fn cold_blooded_with_unlearned_mystic_snake_deals_zero_damage() {
     // Live Dota 7029: when Aghanim's Shard Medusa has Mystic Snake at level 0 (unlearned),
     // targeting her with a single-target spell (Lion Hex) still puts Cold Blooded on its 12s CD,

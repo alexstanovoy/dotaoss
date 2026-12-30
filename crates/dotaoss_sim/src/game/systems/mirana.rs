@@ -37,9 +37,8 @@ pub struct SacredArrow {
     pub bonus_damage: i32,
     pub vision_radius: i32,
     pub impact_vision_ticks: u32,
-    pub scepter_radius: i32,
-    pub scepter_starstorm_pct: i32,
-    pub starstorm_dmg: i32,
+    pub level: u8,
+    pub is_primary: bool,
     pub scepter_hit: Vec<Entity>,
 }
 
@@ -92,6 +91,7 @@ pub struct MoonlightBuff {
     pub fade_delay: u16,
     pub fade_left: u16,
     pub remaining: u16,
+    pub total: u16,
     pub move_pct: i16,
     pub evasion_pct: i16,
     pub outgoing_dmg_pct: i16,

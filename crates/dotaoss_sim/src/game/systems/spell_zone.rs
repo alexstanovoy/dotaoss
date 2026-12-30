@@ -97,7 +97,9 @@ impl World {
                     return true;
                 }
             }
-            GroundImpactPayload::Starfall { target } => self.land_starfall(zone, target),
+            GroundImpactPayload::Starfall { target, secondary } => {
+                self.land_starfall(zone, target, secondary)
+            }
             GroundImpactPayload::Mad(barrel) => self.land_mad_barrel(barrel),
             GroundImpactPayload::Turret { level, scepter } => {
                 self.land_turret_zone(zone, level, scepter)

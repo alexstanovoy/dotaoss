@@ -2178,9 +2178,11 @@ impl World {
             return false;
         }
         let def = item_def(SERRATED_SHIV).expect("Serrated Shiv definition");
-        let chance = potency.odds(dotaoss_core::Odds::percent(
-            def.value_int("proc_chance") as u8
-        ));
+        let chance =
+            self.apportion_item_proc_potency(attacker, potency)
+                .odds(dotaoss_core::Odds::percent(
+                    def.value_int("proc_chance") as u8
+                ));
         if self.roll_attack_prd(attacker, victim, AttackPrd::Item(200), chance) {
             self.spend_neutral_cooldown(attacker, SERRATED_SHIV);
             true

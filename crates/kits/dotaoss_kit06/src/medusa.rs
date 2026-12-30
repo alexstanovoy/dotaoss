@@ -133,7 +133,11 @@ impl World {
                 proc_modifiers,
                 roll_damage: true,
                 projectile_speed: Some(speed),
-                ..InstantAttackSpec::with_procs(attacker, target, dotaoss_core::Credit::Attack)
+                ..InstantAttackSpec::with_procs(
+                    attacker,
+                    target,
+                    dotaoss_core::Credit::Ability(Ab::SPLIT_SHOT),
+                )
             });
         }
     }
@@ -264,10 +268,12 @@ impl World {
         if !ready {
             return;
         }
-        let snake_level =
+        let Some(snake_rank) =
             dotaoss_core::Rank::learned(self.carried_level(defender, Ab::MYSTIC_SNAKE))
-                .map_or(0, dotaoss_core::Rank::index);
-        self.launch_mystic_snake(defender, caster, snake_level, true, true);
+        else {
+            return;
+        };
+        self.launch_mystic_snake(defender, caster, snake_rank.index(), true, true);
     }
 
     /// E — Gorgon's Grasp: schedules 3 expanding ground rings dealing Magical burst damage and
@@ -644,55 +650,68 @@ impl World {
                 true,
             );
             for enemy in enemies {
-                if g.petrified.contains(&enemy) {
-                    continue;
-                }
-                let Some(et) = self.transform.get(enemy).copied() else {
-                    continue;
-                };
-                if et.pos != mpos
-                    && facing_gap(et.facing, facing_towards(et.pos, mpos))
-                        > STONE_GAZE_HALF_ANGLE_BRADS
-                {
-                    continue;
-                }
-                self.lay_mod(
-                    enemy,
-                    Mk::stat_mod(
-                        Ef::STONE_GAZE_FACING,
-                        StatDelta {
-                            move_speed_bp: percent_to_bp(-g.slow_pct),
-                            attack_speed: -g.slow_pct,
-                            ..StatDelta::ZERO
-                        },
-                        ModFlags::NONE,
-                    ),
-                    g.owner,
-                    Ab::STONE_GAZE,
-                    2,
-                );
-                let ticks = if let Some(w) = g.watchers.iter_mut().find(|w| w.victim == enemy) {
-                    w.face_ticks = w.face_ticks.saturating_add(1);
-                    w.face_ticks
-                } else {
-                    g.watchers.push(StoneGazeWatcher {
-                        victim: enemy,
-                        face_ticks: 1,
-                    });
-                    1
-                };
-                if ticks >= g.face_ticks_needed {
-                    g.petrified.push(enemy);
-                    self.remove_modifiers_where(enemy, RemovalReason::Consumed, |h| {
-                        h.kind.effect_id() == Ef::STONE_GAZE_FACING && h.source == Some(g.owner)
-                    });
-                    self.apply_stone_gaze_petrify(g.owner, enemy, g.stone_ticks);
-                } else {
-                    self.ensure_stats(enemy);
-                }
+                self.tick_stone_gaze_victim(g, mpos, enemy);
             }
             g.remaining_ticks > 0
         });
+    }
+
+    fn tick_stone_gaze_victim(
+        &mut self,
+        g: &mut StoneGazeActive,
+        mpos: dotaoss_proto::Vec2,
+        enemy: Entity,
+    ) {
+        let already_petrified = g.petrified.contains(&enemy);
+        if already_petrified && self.has_effect(enemy, Ef::STONE_GAZE_STONE) {
+            return;
+        }
+        let Some(et) = self.transform.get(enemy).copied() else {
+            return;
+        };
+        if et.pos != mpos
+            && facing_gap(et.facing, facing_towards(et.pos, mpos)) > STONE_GAZE_HALF_ANGLE_BRADS
+        {
+            return;
+        }
+        self.lay_mod(
+            enemy,
+            Mk::stat_mod(
+                Ef::STONE_GAZE_FACING,
+                StatDelta {
+                    move_speed_bp: percent_to_bp(-g.slow_pct),
+                    attack_speed: -g.slow_pct,
+                    ..StatDelta::ZERO
+                },
+                ModFlags::NONE,
+            ),
+            g.owner,
+            Ab::STONE_GAZE,
+            2,
+        );
+        if already_petrified {
+            self.ensure_stats(enemy);
+            return;
+        }
+        let ticks = if let Some(w) = g.watchers.iter_mut().find(|w| w.victim == enemy) {
+            w.face_ticks = w.face_ticks.saturating_add(1);
+            w.face_ticks
+        } else {
+            g.watchers.push(StoneGazeWatcher {
+                victim: enemy,
+                face_ticks: 1,
+            });
+            1
+        };
+        if ticks >= g.face_ticks_needed {
+            g.petrified.push(enemy);
+            self.remove_modifiers_where(enemy, RemovalReason::Consumed, |h| {
+                h.kind.effect_id() == Ef::STONE_GAZE_FACING && h.source == Some(g.owner)
+            });
+            self.apply_stone_gaze_petrify(g.owner, enemy, g.stone_ticks);
+        } else {
+            self.ensure_stats(enemy);
+        }
     }
 
     fn apply_stone_gaze_petrify(&mut self, caster: Entity, target: Entity, stone_ticks: u32) {

@@ -6,7 +6,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]
-#[ignore = "pv3 RED: the end of the fade cuts the full length told of Moonlight Shadow, which its icon counts from: with 390 ticks left live Dota 7029 tells 540, dotaoss 495"]
 fn moonlight_shadow_keeps_its_full_length_once_the_fade_is_over() {
     let (mut s, [mirana, axe]) = TestServer::arena([
         Seat::rad(HeroId::MIRANA)
@@ -37,7 +36,6 @@ fn moonlight_shadow_keeps_its_full_length_once_the_fade_is_over() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Starstorm primary and secondary star drops emit no EventKind::Landed events at struck victim locations (expected 3 Landed events for 2 primary + 1 secondary strike; dotaoss: 0)"]
 fn mirana_starstorm_tells_landed_events_for_primary_and_secondary_strikes() {
     use dotaoss_proto::{EventKind, Inflictor, ItemId};
 

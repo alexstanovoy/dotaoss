@@ -18,7 +18,7 @@ pub struct Calls {
     pub cast_starfall: fn(&mut World, CastCx) -> CastResult,
     pub consume_temporary_quiver_charge: fn(&mut World, Entity) -> bool,
     pub has_leap_buff: fn(&World, Entity) -> bool,
-    pub land_starfall: fn(&mut World, &crate::game::GroundZone, Option<Entity>),
+    pub land_starfall: fn(&mut World, &crate::game::GroundZone, Option<Entity>, bool),
     pub on_quiver_landed: fn(&mut World, Entity, Entity, HitEffect),
     pub teardown_mirana: fn(&mut World, Entity, bool),
     pub tick_mirana: fn(&mut World),
@@ -62,8 +62,8 @@ impl World {
         (self.kits.mirana.has_leap_buff)(self, a0)
     }
     #[inline]
-    pub fn land_starfall(&mut self, a0: &crate::game::GroundZone, a1: Option<Entity>) {
-        (self.kits.mirana.land_starfall)(self, a0, a1)
+    pub fn land_starfall(&mut self, a0: &crate::game::GroundZone, a1: Option<Entity>, a2: bool) {
+        (self.kits.mirana.land_starfall)(self, a0, a1, a2)
     }
     #[inline]
     pub fn on_quiver_landed(&mut self, a0: Entity, a1: Entity, a2: HitEffect) {
@@ -108,7 +108,7 @@ pub const STUB: Calls = Calls {
     has_leap_buff: |_: &World, _: Entity| -> bool {
         panic!("kit call `mirana::has_leap_buff` invoked with stub KitCalls")
     },
-    land_starfall: |_: &mut World, _: &crate::game::GroundZone, _: Option<Entity>| {
+    land_starfall: |_: &mut World, _: &crate::game::GroundZone, _: Option<Entity>, _: bool| {
         panic!("kit call `mirana::land_starfall` invoked with stub KitCalls")
     },
     on_quiver_landed: |_: &mut World, _: Entity, _: Entity, _: HitEffect| {

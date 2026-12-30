@@ -192,6 +192,21 @@ impl World {
             return;
         }
         let order = command.order;
+        if self.has_effect(unit, dotaoss_proto::EffectId::MEEPO_PETRIFY)
+            && matches!(
+                order,
+                ResolvedOrder::Move { .. }
+                    | ResolvedOrder::MoveDirection { .. }
+                    | ResolvedOrder::Patrol { .. }
+                    | ResolvedOrder::Attack { .. }
+                    | ResolvedOrder::Cast { .. }
+                    | ResolvedOrder::Use { .. }
+                    | ResolvedOrder::Put { .. }
+                    | ResolvedOrder::Take { .. }
+            )
+        {
+            return;
+        }
         self.leave_fountain_protection(given.seat, unit);
         let class = self.order_class(unit, &order);
         match dispose(class, self.body_state(unit, class), queue) {
@@ -252,7 +267,10 @@ impl World {
                 | ResolvedOrder::Put { .. }
                 | ResolvedOrder::Take { .. }
         );
-        if active_command && self.astral_spirit_busy(unit) {
+        if active_command
+            && (self.astral_spirit_busy(unit)
+                || self.has_effect(unit, dotaoss_proto::EffectId::MEEPO_PETRIFY))
+        {
             return;
         }
         if active_command && self.is_swallowed(unit) {

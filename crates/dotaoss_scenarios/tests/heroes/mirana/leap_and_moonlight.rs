@@ -305,7 +305,6 @@ fn mirana_moonlight_shadow_ranks_fade_ms_refade_outgoing_amp_l25l_and_bkb() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Moonlight Shadow buffs allied Manta illusions instead of real allied heroes only: illusion modifier_mirana_moonlight_shadow live act false, dotaoss true"]
 fn moonlight_shadow_does_not_affect_allied_illusions() {
     // Moonlight Shadow only buffs allied real heroes, not allied Manta illusions.
     let (mut s, [mirana, ally, _foe]) = TestServer::arena([

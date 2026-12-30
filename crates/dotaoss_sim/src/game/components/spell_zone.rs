@@ -148,7 +148,10 @@ pub enum GroundImpactPayload {
         radius_increase: i32,
     },
     #[state_hash(tag = 1)]
-    Starfall { target: Option<Entity> },
+    Starfall {
+        target: Option<Entity>,
+        secondary: bool,
+    },
     #[state_hash(tag = 2)]
     Turret { level: u8, scepter: bool },
     #[state_hash(tag = 3)]

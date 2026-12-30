@@ -716,7 +716,6 @@ fn a_blow_at_a_meepo_clone_costs_its_main_the_blink_of_a_neutral_artifact() {
 /// Live 7029 refuses every order to a dug-in Meepo: a move ordered during Dig is lost, and he stays
 /// where he surfaces.
 #[test]
-#[ignore = "pv3 RED: Dig keeps an order given to the dug-in Meepo: 2 s after it ends live he stands where he dug, dotaoss has walked 400 units"]
 fn meepo_dig_drops_an_order_given_during_it() {
     let (mut s, [meepo]) =
         TestServer::arena([Seat::rad(HeroId::MEEPO).level(11).scepter().passive()]).build();
@@ -755,7 +754,6 @@ fn meepo_dig_restores_half_max_health_over_its_four_second_duration() {
 /// Lion to 174 MS (-40%); with Divided We Stand R1 he still slows to 174 MS (and 150.8 MS with
 /// Evolved), while dotaoss cuts Skadi's slow to 232 MS (-20%) and 220.4 MS (-24%).
 #[test]
-#[ignore = "pv3 RED: Divided We Stand scales carried.bonus_potency_pct by share_pct, halving Skadi slow on Meepo R1 (live 7029: 174 MS / 150.8 MS with Evolved; dotaoss: 232 MS / 220.4 MS)"]
 fn meepo_divided_we_stand_does_not_halve_item_potency() {
     let (mut s, [m_no_r, m_r1, m_r1_evo, foe1, foe2, foe3]) = TestServer::arena([
         Seat::rad(HeroId::MEEPO)
@@ -809,7 +807,6 @@ fn meepo_divided_we_stand_does_not_halve_item_potency() {
 /// Shard Divided We Stand (Fling) can lift Meepo's own Manta illusions in addition to allied
 /// summons (Lycan Wolf) and clones. Control: allied Lycan Wolf is lifted cleanly in both engines.
 #[test]
-#[ignore = "pv3 RED: Shard Divided We Stand rejects Meepo's own Manta illusion (live 7029: lifts illusion, 24.9 s CD; dotaoss: rejected, 0 s CD)"]
 fn meepo_shard_fling_lifts_own_manta_illusion() {
     let (mut s, [meepo, lycan, _foe]) = TestServer::arena([
         Seat::rad(HeroId::MEEPO)

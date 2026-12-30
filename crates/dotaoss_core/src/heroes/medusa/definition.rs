@@ -67,7 +67,7 @@ const EFFECTS: &[EffectDef] = &[
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
-    beat: crate::TickSchedule::AfterInterval,
+    beat: crate::TickSchedule::ImmediateNoFinal,
 }),
     buff(EffectId::STONE_GAZE.0, "modifier_medusa_stone_gaze", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,

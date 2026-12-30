@@ -1665,7 +1665,8 @@ impl World {
         };
         let odds = Odds::percent(chance_pct.clamp(0, 100) as u8);
         let odds = if matches!(source.origin, Origin::Item { .. }) {
-            potency.odds(odds)
+            self.apportion_item_proc_potency(attacker, potency)
+                .odds(odds)
         } else {
             odds
         };
@@ -1728,7 +1729,9 @@ impl World {
         if !self.aimed_at(attacker, on, source.strike.rolls_at()) {
             return None;
         }
-        let odds = potency.odds(Odds::percent(chance_pct.clamp(0, 100) as u8));
+        let odds = self
+            .apportion_item_proc_potency(attacker, potency)
+            .odds(Odds::percent(chance_pct.clamp(0, 100) as u8));
         if !self.strike_ready(attacker, on, source)
             || !self.rolls_with_odds(attacker, on, source.origin, odds)
         {

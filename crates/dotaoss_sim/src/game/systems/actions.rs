@@ -3695,7 +3695,8 @@ impl World {
             } else {
                 pierce.damage
             };
-            let chance = potency
+            let chance = self
+                .apportion_item_proc_potency(attacker, potency)
                 .for_value(pierce.chance_uses_potency)
                 .odds(pierce.chance);
             self.bind_item_prd_slot(attacker, at);

@@ -19,18 +19,36 @@ pub fn apportion_carried_items(
     carried: &mut dotaoss_core::Carried,
     book: Option<&crate::game::AbilityBook>,
 ) {
-    let rank = book.and_then(|book| {
-        book.slots
-            .iter()
-            .find(|slot| slot.id == AbilityId::DIVIDED_WE_STAND && slot.level > 0)
-            .map(|slot| usize::from(slot.level - 1))
-    });
-    if let Some(rank) = rank {
+    if let Some(rank) = divided_we_stand_rank(book) {
         dotaoss_core::heroes::meepo::stats::apportion_items(carried, rank);
     }
 }
 
+fn divided_we_stand_rank(book: Option<&crate::game::AbilityBook>) -> Option<usize> {
+    book.and_then(|book| {
+        book.slots
+            .iter()
+            .find(|slot| slot.id == AbilityId::DIVIDED_WE_STAND && slot.level > 0)
+            .map(|slot| usize::from(slot.level - 1))
+    })
+}
+
 impl World {
+    /// Scales an item proc's `ItemPotency` by Divided We Stand's clone share so proc chances
+    /// split across Meepo clones without halving non-proc item debuff potency (such as Skadi).
+    pub fn apportion_item_proc_potency(
+        &self,
+        attacker: Entity,
+        potency: dotaoss_core::ItemPotency,
+    ) -> dotaoss_core::ItemPotency {
+        let Some(rank) = divided_we_stand_rank(self.abilities.get(attacker)) else {
+            return potency;
+        };
+        let share = dotaoss_core::heroes::meepo::stats::share_pct(rank);
+        let scaled = i32::from(potency.basis_points()) * share / 100;
+        dotaoss_core::ItemPotency::from_bp(scaled.clamp(0, i32::from(u16::MAX)) as u16)
+    }
+
     /// Every living Meepo body of `unit`'s seat: the main hero first, then its clones.
     pub fn meepo_bodies(&self, unit: Entity) -> Vec<Entity> {
         let main = self.meepo_main(unit);

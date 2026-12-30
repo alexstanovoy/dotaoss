@@ -214,7 +214,6 @@ fn mirana_starstorm_kaya_drop_mid_delay_is_dynamic() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Starstorm secondary meteor searches 675u at impact instead of hitting a target that blinked out 0.1s after cast: live act 394, dotaoss 219"]
 fn starstorm_secondary_meteor_hits_a_target_that_blinks_away_after_cast() {
     // Once Starstorm's cast completes, a target that was inside the 675u radius still receives
     // BOTH the primary meteor (~218) AND the 80% secondary meteor (~175, total ~393) even if it

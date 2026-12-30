@@ -43,7 +43,7 @@ impl World {
         );
 
         let &team = self.team.get(caster)?;
-        // Starstorm's first strike retains the target acquired at cast.
+        // Starstorm's first strike retains the targets acquired at cast.
         for target in self.enemy_area_targets(
             caster,
             origin,
@@ -51,27 +51,57 @@ impl World {
             true,
         ) {
             if self.can_see_of(caster, target) {
-                self.spawn_ground_zone(dotaoss_sim::game::GroundZone {
-                    damage,
-                    ..dotaoss_sim::game::GroundZone::new(
-                        caster,
-                        team,
-                        Ab::STARFALL,
-                        origin,
-                        primary_r,
-                        16,
-                    )
-                    .with_impact(
-                        self.tick,
-                        dotaoss_sim::game::GroundImpactPayload::Starfall {
-                            target: Some(target),
-                        },
-                    )
-                });
+                self.spawn_starfall_meteor(
+                    caster,
+                    team,
+                    origin,
+                    primary_r,
+                    dotaoss_core::Damage::whole(damage),
+                    16,
+                    Some(target),
+                    false,
+                );
             }
         }
-        let (damage, damage_fraction) =
-            dotaoss_core::Damage::whole(damage).percent(sec_pct).parts();
+        // Secondary strike picks the closest visible enemy at cast and retargets on impact only
+        // if that enemy is no longer a valid target.
+        let secondary_target = self
+            .enemy_area_query(
+                caster,
+                origin,
+                dotaoss_sim::game::Radius::aoe(secondary_r),
+                true,
+            )
+            .and_then(|query| self.acquire(caster, query.seen_by(team), Prefer::Nearest));
+        self.spawn_starfall_meteor(
+            caster,
+            team,
+            origin,
+            secondary_r,
+            dotaoss_core::Damage::whole(damage).percent(sec_pct),
+            40,
+            secondary_target,
+            true,
+        );
+        WENT_OFF
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "Starstorm meteor spawn bundles zone geometry, damage, delay, and targeting"
+    )]
+    fn spawn_starfall_meteor(
+        &mut self,
+        caster: Entity,
+        team: Team,
+        origin: Vec2,
+        radius: i32,
+        damage: dotaoss_core::Damage,
+        delay_ticks: u32,
+        target: Option<Entity>,
+        secondary: bool,
+    ) {
+        let (damage, damage_fraction) = damage.parts();
         self.spawn_ground_zone(dotaoss_sim::game::GroundZone {
             damage,
             damage_fraction,
@@ -80,31 +110,46 @@ impl World {
                 team,
                 Ab::STARFALL,
                 origin,
-                secondary_r,
-                40,
+                radius,
+                delay_ticks,
             )
             .with_impact(
                 self.tick,
-                dotaoss_sim::game::GroundImpactPayload::Starfall { target: None },
+                dotaoss_sim::game::GroundImpactPayload::Starfall { target, secondary },
             )
         });
-        WENT_OFF
     }
 
-    pub fn land_starfall(&mut self, zone: &dotaoss_sim::game::GroundZone, target: Option<Entity>) {
-        let target = target.or_else(|| {
-            let center = self.pos(zone.owner).unwrap_or(zone.center);
-            self.enemy_area_query(
-                zone.owner,
-                center,
-                dotaoss_sim::game::Radius::aoe(zone.radius),
-                true,
-            )
-            .and_then(|query| self.acquire(zone.owner, query.seen_by(zone.team), Prefer::Nearest))
-        });
+    pub fn land_starfall(
+        &mut self,
+        zone: &dotaoss_sim::game::GroundZone,
+        target: Option<Entity>,
+        secondary: bool,
+    ) {
+        let chosen = target
+            .filter(|&target| self.valid_spell_hit_enemy(zone.team, target, true))
+            .or_else(|| {
+                secondary
+                    .then(|| {
+                        let center = self.pos(zone.owner).unwrap_or(zone.center);
+                        self.enemy_area_query(
+                            zone.owner,
+                            center,
+                            dotaoss_sim::game::Radius::aoe(zone.radius),
+                            true,
+                        )
+                        .and_then(|query| {
+                            self.acquire(zone.owner, query.seen_by(zone.team), Prefer::Nearest)
+                        })
+                    })
+                    .flatten()
+            });
         if let Some(target) =
-            target.filter(|&target| self.valid_spell_hit_enemy(zone.team, target, true))
+            chosen.filter(|&target| self.valid_spell_hit_enemy(zone.team, target, true))
         {
+            if let Some(at) = self.pos(target) {
+                self.emit_spot_landed(Inflictor::Ability(Ab::STARFALL), zone.owner, at);
+            }
             self.push_spell_damage(
                 Some(zone.owner),
                 Ab::STARFALL,
@@ -166,11 +211,7 @@ impl World {
                 body: Some(body),
                 dir_x_milli: dx as i16,
                 dir_y_milli: dy as i16,
-                scepter_radius: if index == 0 {
-                    template.scepter_radius
-                } else {
-                    0
-                },
+                is_primary: index == 0,
                 scepter_hit: Vec::new(),
                 ..template
             });
@@ -189,19 +230,6 @@ impl World {
         let value = |value: &Lv| self.lv_int(caster, value, lvl);
         let ticks = |value: &Lv| self.lv_ticks(caster, value, lvl);
         let min_stun_ticks = ticks(&arrow.arrow_min_stun).clamp(1, u32::from(u16::MAX)) as u16;
-        let scepter_radius = value(&arrow.scepter_radius);
-        let scepter_starstorm_pct = value(&arrow.scepter_starstorm_target_pct);
-        let starstorm_level = self.carried_level(caster, Ab::STARFALL);
-        let starstorm_dmg =
-            if starstorm_level > 0 && (scepter_radius > 0 || scepter_starstorm_pct > 0) {
-                self.lv_int(
-                    caster,
-                    &MIRANA_STARFALL_V.damage,
-                    usize::from(starstorm_level - 1),
-                )
-            } else {
-                0
-            };
         SacredArrow {
             caster,
             body: None,
@@ -225,9 +253,8 @@ impl World {
                 .ability_reach(caster, Ab::SACRED_ARROW, value(&arrow.arrow_vision))
                 .to_int(),
             impact_vision_ticks: ticks(&arrow.ability_duration),
-            scepter_radius,
-            scepter_starstorm_pct,
-            starstorm_dmg,
+            level: u8::try_from(lvl).unwrap_or(0),
+            is_primary: true,
             scepter_hit: Vec::new(),
         }
     }
@@ -413,6 +440,7 @@ impl World {
                 self.alive(e)
                     && self.team.get(e) == Some(&side)
                     && self.kind.get(e) == Some(&UnitKind::Hero)
+                    && !self.wears_illusion(e)
             })
             .collect();
 
@@ -423,6 +451,7 @@ impl World {
                 fade_delay,
                 fade_left: fade_delay,
                 remaining: duration,
+                total: duration,
                 move_pct: ally_bonus.move_speed_pct(),
                 evasion_pct: ally_bonus.evasion_pct,
                 outgoing_dmg_pct: if ally == caster {
@@ -462,6 +491,13 @@ impl World {
             buff.caster,
             Ab::MOONLIGHT_SHADOW,
             u32::from(buff.remaining).max(1),
+        );
+        self.modifiers.edit_matching(
+            buff.unit,
+            |held| held.ticks_left != Some(0) && held.kind.effect_id() == Ef::MOONLIGHT_SHADOW,
+            |held, _| {
+                held.ticks_total = dotaoss_sim::game::OptTicks::some(u32::from(buff.total).max(1));
+            },
         );
     }
 
@@ -568,13 +604,34 @@ impl World {
     }
 
     fn storm_sacred_arrow_path(&mut self, arrow: &mut SacredArrow) {
-        if arrow.scepter_radius <= 0 || arrow.starstorm_dmg <= 0 {
+        if !arrow.is_primary {
+            return;
+        }
+        let scepter_radius = self.lv_int(
+            arrow.caster,
+            &MIRANA_ARROW_V.scepter_radius,
+            usize::from(arrow.level),
+        );
+        if scepter_radius <= 0 {
+            return;
+        }
+        let Some(starstorm_rank) =
+            dotaoss_core::Rank::learned(self.carried_level(arrow.caster, Ab::STARFALL))
+        else {
+            return;
+        };
+        let damage = self.lv_int(
+            arrow.caster,
+            &MIRANA_STARFALL_V.damage,
+            starstorm_rank.index(),
+        );
+        if damage <= 0 {
             return;
         }
         let nearby = self.enemy_area_targets(
             arrow.caster,
             arrow.pos,
-            dotaoss_sim::game::Radius::aoe(arrow.scepter_radius),
+            dotaoss_sim::game::Radius::aoe(scepter_radius),
             true,
         );
         for enemy in nearby {
@@ -583,7 +640,16 @@ impl World {
             }
             if self.can_see_of(arrow.caster, enemy) && !arrow.scepter_hit.contains(&enemy) {
                 arrow.scepter_hit.push(enemy);
-                self.magic_hit(arrow.caster, Ab::STARFALL, enemy, arrow.starstorm_dmg);
+                self.spawn_starfall_meteor(
+                    arrow.caster,
+                    arrow.team,
+                    arrow.pos,
+                    scepter_radius,
+                    dotaoss_core::Damage::whole(damage),
+                    16,
+                    Some(enemy),
+                    false,
+                );
             }
         }
     }
@@ -646,14 +712,42 @@ impl World {
     }
 
     fn storm_sacred_arrow_impact(&mut self, arrow: &SacredArrow, victim: Entity) {
-        if arrow.scepter_starstorm_pct <= 0 || arrow.starstorm_dmg <= 0 {
+        if !arrow.is_primary {
             return;
         }
-        let damage =
-            (i64::from(arrow.starstorm_dmg) * i64::from(arrow.scepter_starstorm_pct) / 100) as i32;
-        if damage > 0 {
-            self.magic_hit(arrow.caster, Ab::STARFALL, victim, damage);
+        let pct = self.lv_int(
+            arrow.caster,
+            &MIRANA_ARROW_V.scepter_starstorm_target_pct,
+            usize::from(arrow.level),
+        );
+        if pct <= 0 {
+            return;
         }
+        let Some(starstorm_rank) =
+            dotaoss_core::Rank::learned(self.carried_level(arrow.caster, Ab::STARFALL))
+        else {
+            return;
+        };
+        let base_damage = self.lv_int(
+            arrow.caster,
+            &MIRANA_STARFALL_V.damage,
+            starstorm_rank.index(),
+        );
+        let damage = dotaoss_core::Damage::whole(base_damage).percent(pct);
+        if damage.parts() == (0, 0) {
+            return;
+        }
+        let at = self.pos(victim).unwrap_or(arrow.pos);
+        self.spawn_starfall_meteor(
+            arrow.caster,
+            arrow.team,
+            at,
+            0,
+            damage,
+            16,
+            Some(victim),
+            false,
+        );
     }
 
     fn tick_mirana_leaps(&mut self) {

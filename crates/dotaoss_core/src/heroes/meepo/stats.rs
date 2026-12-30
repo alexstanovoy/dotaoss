@@ -8,6 +8,14 @@ use super::data::{
 };
 use crate::{Carried, EffectStat, Laying, StatDelta, percent_to_bp};
 
+/// The share (in percent, `0..=100`) of divided item stats, mana burn, and proc chance
+/// each Meepo body retains at `rank` (counted from zero) of Divided We Stand.
+pub fn share_pct(rank: usize) -> i32 {
+    let penalties: [i32; 4] = DIVIDED_WE_STAND.dps_penalty_pct.value.ints();
+    let penalty_pct = penalties[rank.min(penalties.len() - 1)];
+    (100 - penalty_pct).clamp(0, 100)
+}
+
 /// Leaves each Meepo his share of what the items he and his clones carry give a fighter, by the
 /// rank (counted from zero) of Divided We Stand.
 pub fn apportion_items(carried: &mut Carried, rank: usize) {
@@ -24,7 +32,6 @@ pub fn apportion_items(carried: &mut Carried, rank: usize) {
     carried.mana = carried.mana * share_pct / 100;
     carried.hp_regen = share(carried.hp_regen);
     carried.mana_regen = share(carried.mana_regen);
-    carried.bonus_potency_pct = (100 + carried.bonus_potency_pct) * share_pct / 100 - 100;
 }
 
 /// Dig's continuous health regeneration: `hp_restore` percent of maximum health over `duration`.

@@ -324,7 +324,6 @@ fn stone_gaze_petrifies_illusions_without_destroying_them() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Stone Gaze no longer slows who looks at it once it has turned them to stone (live: 188.5; dotaoss: 290)"]
 fn stone_gaze_slows_again_after_the_stone_has_worn_off() {
     // Build 7029, rank 3: 5.5 s of gaze, 2 s of looking turn a hero to stone for 2.4 s. Live
     // `modifier_medusa_stone_gaze_facing` comes back with its 35 % slow as the stone wears off,
@@ -359,7 +358,6 @@ fn stone_gaze_slows_again_after_the_stone_has_worn_off() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the damage over time of Gorgon's Grasp begins 0.2 s after its blow, not with it (live: 182; dotaoss: 175)"]
 fn gorgon_grasp_damage_over_time_begins_with_its_blow() {
     // Rank 4: a blow of 240, and 48 a second every 0.2 s.
     let (mut s, [medusa, lion]) = TestServer::arena([

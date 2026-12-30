@@ -181,6 +181,9 @@ impl World {
                 );
             }
         }
+        if self.wears_illusion(by) {
+            return;
+        }
         let Some(rank) = self.learned_rank(by, AbilityId::RANSACK) else {
             return;
         };
@@ -237,7 +240,12 @@ impl World {
             false,
         )?;
         let carried = aimed.target;
+        let own_meepo_illusion = self.illusion.get(carried).is_some_and(|ill| {
+            self.owner_seat_of(carried) == self.owner_seat_of(caster)
+                && self.meepo_bodies(caster).contains(&ill.owner())
+        });
         let liftable = self.meepo_bodies(caster).contains(&carried)
+            || own_meepo_illusion
             || self
                 .kind
                 .get(carried)

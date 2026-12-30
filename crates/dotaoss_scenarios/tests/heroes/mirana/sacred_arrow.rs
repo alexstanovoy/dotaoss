@@ -275,7 +275,6 @@ fn mirana_sacred_arrow_kaya_drop_mid_flight_is_dynamic() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Sacred Arrow snapshots Scepter at launch instead of checking dynamically in flight: Starstorm dmg after backpacking Scepter live act 0 (flanker) and 0 (center), dotaoss 219 and 383"]
 fn sacred_arrow_dropping_scepter_mid_flight_stops_starstorm() {
     // Scepter Sacred Arrow checks Scepter dynamically during flight and on impact: dropping
     // Aghanim's Scepter right after launch leaves only the arrow damage and deals 0 Starstorm
@@ -350,7 +349,6 @@ fn sacred_arrow_dropping_scepter_mid_flight_stops_starstorm() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Sacred Arrow path Starstorm deals damage instantly on the trigger tick instead of after the meteor fall delay: at 0.25s post-cast live act 0, dotaoss 219"]
 fn sacred_arrow_scepter_path_starstorm_has_meteor_fall_delay() {
     // Scepter Sacred Arrow path Starstorm triggers a meteor that falls after ~0.57s delay
     // (NOT instant damage on the tick the arrow enters the 500u scepter radius).
@@ -393,7 +391,6 @@ fn sacred_arrow_scepter_path_starstorm_has_meteor_fall_delay() {
 }
 
 #[test]
-#[ignore = "pv3 RED: L25R Sacred Arrow side arrows still trigger Scepter 75% impact Starstorm on hit: side-arrow Starstorm dmg live act 0, dotaoss 165"]
 fn sacred_arrow_l25r_side_arrows_do_not_trigger_scepter_impact_starstorm() {
     // With Scepter + L25R (+2 side arrows at +/-25 deg), only the primary center arrow carries
     // Scepter Starstorm. A hero hit by the +25 deg side arrow OUTSIDE the center arrow's 500u

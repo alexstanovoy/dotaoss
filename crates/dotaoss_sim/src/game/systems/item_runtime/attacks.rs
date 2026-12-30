@@ -26,7 +26,6 @@ pub fn apply_mana_burn(
     let mut best_burn_hundredths = 0i32;
     let mut best_ratio_milli = 0i32;
     let mut best_item = None;
-    let mut best_uses_potency = false;
     for item in blow.laid.items() {
         let Some(laid) = item_def(item).and_then(|def| def.on_attack) else {
             continue;
@@ -50,7 +49,6 @@ pub fn apply_mana_burn(
             best_burn_hundredths = burn_hundredths;
             best_ratio_milli = laid.damage_per_burn_milli;
             best_item = Some(item);
-            best_uses_potency = laid.mana_burn_uses_potency;
         }
     }
     if best_burn_hundredths <= 0 {
@@ -63,11 +61,7 @@ pub fn apply_mana_burn(
         mana: best_burn_hundredths,
         ..dotaoss_core::Carried::default()
     };
-    // Potency-scaled burns (e.g. Diffusal Blade / Disperser) already include Meepo's
-    // Divided We Stand `bonus_potency_pct` apportionment via `blow.laid.potency`.
-    if !best_uses_potency {
-        super::super::meepo::apportion_carried_items(&mut carried_burn, attacker_book);
-    }
+    super::super::meepo::apportion_carried_items(&mut carried_burn, attacker_book);
     let burn = crate::game::systems::applied::mana_loss_after(
         Fixed::from_ratio(carried_burn.mana, 100),
         loss_rate,
