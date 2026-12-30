@@ -42,7 +42,6 @@ fn glacial_guard_row_has_no_stack_count() {
 }
 
 #[test]
-#[ignore = "pv3 RED: each spell adds a row of Glacial Guard instead of renewing the one (live: 1 row; dotaoss: 2)"]
 fn glacial_guard_stays_one_row_through_two_spells() {
     // Live, Frostbite and then Crystal Nova within 8 s: one
     // `modifier_crystal_maiden_crystal_nova_barrier` throughout, its GetDieTime moved on by the
@@ -58,7 +57,6 @@ fn glacial_guard_stays_one_row_through_two_spells() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a burst of Freezing Field that hits nobody is told to no client (stock: 30 bursts in 3 s; dotaoss: 0)"]
 fn freezing_field_tells_every_burst_even_over_empty_ground() {
     // Stock data: 100 explosions over the 10 s of the channel, 195 to 785 units from Crystal
     // Maiden. Live draws each on the ground, whether or not somebody stands there. dotaoss tells
@@ -136,7 +134,6 @@ fn crystal_maiden_slows_tell_their_numbers() {
     assert_eq!(told, expected.map(|(key, delta)| (key, Some(delta))));
 }
 #[test]
-#[ignore = "pv3 RED: Arcane Aura effect has no effect_stat row for its mana regen: stock 1.0 mana/s at rank 4 (100 hundredths), dotaoss None"]
 fn arcane_aura_effect_tells_its_mana_regen() {
     // Stock `AbilityValues` at rank 4: `mana_regen = 1.0` (2x for allies/self in base tooltip = 100..200 hundredths).
     let laying = Laying::unbonused(3);

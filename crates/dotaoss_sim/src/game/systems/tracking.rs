@@ -406,6 +406,29 @@ impl World {
         });
     }
 
+    /// Emits `EventKind::Landed` for a channeled AoE burst centered around `owner`: visible to
+    /// the caster's side, any side seeing `owner` itself, or any side seeing the burst spot.
+    pub fn emit_channel_spot_landed(&mut self, inflictor: Inflictor, owner: Entity, at: Vec2) {
+        let side = self
+            .team
+            .get(owner)
+            .copied()
+            .unwrap_or(dotaoss_proto::Team::Neutral);
+        let sees =
+            |team| team == side || self.sees_now(team, owner) || self.can_see_point(team, at);
+        self.events.push(Event::Fact {
+            kind: EventKind::Landed {
+                inflictor,
+                caster: Some(wire_id(owner)),
+                at,
+                missile: None,
+            },
+            visible_to: EventVisibility::of(sees(Team::Radiant), sees(Team::Dire)),
+            gold_hidden_from: None,
+            source_told_to: self.who_may_name(Some(owner)),
+        });
+    }
+
     /// Phase entry point for advancing in-flight tracking spell projectiles.
     pub fn step_tracking_phase(&mut self) {
         self.disjoint_newly_hidden();

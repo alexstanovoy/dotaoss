@@ -116,7 +116,6 @@ fn arcane_aura_global_proximity_self_amp_gleipnir_creeps_break_and_death() {
 /// so an allied hero standing near a living Manta illusion retains the aura buff even after the real
 /// Crystal Maiden dies on live Dota 7029 (`dotaoss` drops the aura on real CM's death).
 #[test]
-#[ignore = "pv3 RED: Crystal Maiden's Manta illusions do not emit Arcane Aura after the real CM dies: live modifier_crystal_maiden_brilliance_aura_effect true, dotaoss false"]
 fn arcane_aura_manta_illusion_emits_brilliance_aura() {
     let (mut s, [cm, ally, _foe]) = TestServer::arena([
         Seat::rad(HeroId::CRYSTAL_MAIDEN)
@@ -148,4 +147,86 @@ fn arcane_aura_manta_illusion_emits_brilliance_aura() {
     s.observe(ally)
         .has_effect(Ef::BRILLIANCE_AURA_EFFECT)
         .assert_true();
+}
+
+/// A far Crystal Maiden Manta illusion (>1200u) must NOT overwrite the real hero's 3x near
+/// Arcane Aura bonus for an ally standing next to Crystal Maiden (300u).
+#[test]
+fn arcane_aura_far_manta_illusion_does_not_downgrade_near_hero_bonus() {
+    let (mut s, [cm, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::CRYSTAL_MAIDEN)
+            .level(7)
+            .learn(Ab::BRILLIANCE_AURA, 4)
+            .item("item_manta"),
+        Seat::rad(HeroId::SVEN).east(300),
+        Seat::dire(HeroId::PUDGE).east(2200),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+
+    s.hero(cm).use_item("item_manta").until_cast();
+    s.advance(200.ms());
+    let ill0 = s.illusion(cm, 0);
+    let ill1 = s.illusion(cm, 1);
+    s.unit(ill0).at(arena_east(1900)).hold();
+    s.unit(ill1).at(arena_east(1900)).hold();
+    s.advance(200.ms());
+
+    // Sven base 0.8 + near R4 Arcane Aura 3.0 = 3.8 MP/s -> +19 mana in 5s (50 -> 69, not 59).
+    s.hero(ally).set_vitals(None, Some(50));
+    s.advance(5.0.s());
+    s.observe(ally).mana.assert_in(Interval::data(
+        "ally 300u from CM keeps 3x near regen (69) despite illusions at 1900u",
+        68..=70,
+    ));
+}
+
+/// Live Dota 7029: when the real Crystal Maiden is Broken (Silver Edge) while standing right next
+/// to an ally, an unbroken Crystal Maiden illusion still supplies Arcane Aura (both 3x near at
+/// 300u -> 3.8 MP/s and 1x global at 1900u -> 1.8 MP/s).
+#[test]
+fn arcane_aura_broken_real_cm_does_not_suppress_unbroken_illusion_aura() {
+    let (mut s, [cm, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::CRYSTAL_MAIDEN)
+            .level(7)
+            .learn(Ab::BRILLIANCE_AURA, 4)
+            .item("item_manta"),
+        Seat::rad(HeroId::SVEN).east(200),
+        Seat::dire(HeroId::PUDGE).east(2200),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+
+    s.hero(cm).use_item("item_manta").until_cast();
+    s.advance(200.ms());
+    let ill0 = s.illusion(cm, 0);
+    let ill1 = s.illusion(cm, 1);
+    s.unit(ill0).at(arena_east(300)).hold();
+    s.unit(ill1).at(arena_east(1900)).hold();
+
+    // Break real CM (200u from Sven) for 12s while unbroken ill0 stands 100u from Sven:
+    // Sven must still receive ill0's 3x near Arcane Aura (0.8 + 3.0 = 3.8 MP/s -> 69 mana in 5s).
+    s.hero(cm).break_passives(12.s());
+    s.advance(800.ms());
+    s.observe(cm).broken.assert_true();
+    s.hero(ally).set_vitals(None, Some(50));
+    s.advance(5.0.s());
+    s.observe(ally).mana.assert_in(Interval::data(
+        "Broken real CM at 200u + unbroken near illusion at 300u -> 50 + 3.8 * 5 = 69",
+        68..=70,
+    ));
+
+    // Move ill0 far (1900u) while real CM is still Broken: Sven must receive unbroken far
+    // illusion's 1x global Arcane Aura (0.8 + 1.0 = 1.8 MP/s -> 59 mana in 5s, not 54).
+    s.unit(ill0).at(arena_east(1900)).hold();
+    s.advance(800.ms());
+    s.observe(cm).broken.assert_true();
+    s.hero(ally).set_vitals(None, Some(50));
+    s.advance(5.0.s());
+    s.observe(ally).mana.assert_in(Interval::data(
+        "Broken real CM at 200u + unbroken far illusions at 1900u -> 50 + 1.8 * 5 = 59",
+        58..=60,
+    ));
 }

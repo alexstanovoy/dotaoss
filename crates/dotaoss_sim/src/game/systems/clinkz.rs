@@ -10,17 +10,17 @@
 use dotaoss_core::ModifierKind as Mk;
 use dotaoss_core::heroes::clinkz::SKELETON_ARCHER_UNIT;
 use dotaoss_core::passive_policy::is_breakable;
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Team, UnitKind, Vec2};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Inflictor, Team, UnitKind, Vec2};
 
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
-    AbilityBook, Def, Hit, IdleState, ModifierTable, Modifiers, Table, TimedSummons, World,
+    AbilityBook, Def, Hit, IdleState, Illusion, ModifierTable, Modifiers, Table, TimedSummons,
+    World,
 };
 use dotaoss_core::heroes::clinkz::data::{
-    CLINKZ_DEATH_PACT_V, CLINKZ_INFERNAL_SHRED_V, CLINKZ_SEARING_ARROWS_V, CLINKZ_WIND_WALK_V,
+    CLINKZ_DEATH_PACT_V, CLINKZ_INFERNAL_SHRED_V, CLINKZ_WIND_WALK_V,
 };
 
-pub const MAX_SKELETON_ARCHERS: usize = 12;
 pub const MAX_BARRAGE_WAVES: usize = 128;
 pub const MAX_BURNING_ARMIES: usize = 32;
 
@@ -43,11 +43,18 @@ pub struct BarrageChannel {
 }
 #[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct BarrageWave {
+    pub wire_id: u32,
     pub channel: BarrageChannel,
     pub origin: Vec2,
     pub position: Vec2,
     pub end: Vec2,
     pub hit: Vec<Entity>,
+}
+
+impl BarrageWave {
+    pub const fn inflictor(&self) -> Inflictor {
+        Inflictor::Ability(Ab::BURNING_BARRAGE)
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct BurningArmySpawn {
@@ -85,23 +92,26 @@ impl ArmorShred {
     pub fn of(
         blow: &Hit,
         summons: &TimedSummons,
+        illusions: &Table<Illusion>,
         teams: &Table<Team>,
         books: &Table<AbilityBook>,
         modifiers: &ModifierTable,
     ) -> Option<Self> {
         let by = blow.source.filter(|_| blow.attack)?;
-        let owner = summons
+        let archer_owner = summons
             .iter()
             .find(|summon| summon.entity == by && summon.ability == Ab::SKELETON_WALK)
             .map(|summon| summon.owner);
-        let clinkz = owner.unwrap_or(by);
-        let broken = modifiers.get(clinkz).is_some_and(crate::game::has_break);
+        let illusion_owner = illusions.get(by).map(|il| il.owner());
+        let clinkz = archer_owner.or(illusion_owner).unwrap_or(by);
+        let actor = if illusion_owner.is_some() { by } else { clinkz };
+        let broken = modifiers.get(actor).is_some_and(crate::game::has_break);
         let works = !(broken && is_breakable(Ab::INFERNAL_SHRED))
-            && teams.get(clinkz) != teams.get(blow.target)
+            && teams.get(actor) != teams.get(blow.target)
             && books
-                .get(clinkz)
+                .get(actor)
                 .is_some_and(|book| book.knows(Ab::INFERNAL_SHRED));
-        let stacks = if owner.is_some() {
+        let stacks = if archer_owner.is_some() {
             &CLINKZ_INFERNAL_SHRED_V.skeleton_stacks
         } else {
             &CLINKZ_INFERNAL_SHRED_V.hero_stacks
@@ -171,16 +181,6 @@ impl World {
         let Some(owner) = self.skeleton_archer_owner(by) else {
             return damage;
         };
-        let bonus = self
-            .carried_level(owner, Ab::SEARING_ARROWS)
-            .checked_sub(1)
-            .map_or(0, |level| {
-                let level = usize::from(level);
-                let data = &CLINKZ_SEARING_ARROWS_V;
-                self.lv_int(owner, &data.damage_bonus, level)
-                    * self.lv_int(owner, &data.skeleton_damage_pct, level)
-                    / 100
-            });
         let building = self
             .kind
             .get(on)
@@ -194,6 +194,6 @@ impl World {
         } else {
             0
         };
-        (damage + bonus) * (100 - reduction) / 100
+        damage * (100 - reduction) / 100
     }
 }

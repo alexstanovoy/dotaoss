@@ -405,6 +405,12 @@ measured! {
     live = "crates/dotaoss_scenarios/tests/heroes/chen/mod.rs::chen_penitence_attack_speed_buff_lingers_after_attack",
 }
 
+measured! {
+    /// Linear wave travel speed for Clinkz Burning Barrage (`1200` u/s across 250..950u on live 7029).
+    pub BURNING_BARRAGE_WAVE_SPEED: i32 = 1200,
+    live = "crates/dotaoss_scenarios/tests/heroes/clinkz/mod.rs::clinkz_burning_barrage_waves_travel_faster_than_attack_projectiles",
+}
+
 /// Compile-time parity check matching `turn_rate_brads(2.5) == turn_rate_brads(1.0)` (capped at 1.0).
 const _: () = {
     assert!(TURN_RATE_05_BRADS == 3495);

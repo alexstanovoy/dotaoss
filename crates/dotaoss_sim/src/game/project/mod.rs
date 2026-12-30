@@ -240,7 +240,10 @@ impl World {
                 view.runes.extend(self.project_rune(viewer, entity));
             }
         }
+        let synthetic_start = view.projectiles.len();
         self.project_invoker_fronts(viewer, &mut view.projectiles);
+        self.project_clinkz_waves(viewer, &mut view.projectiles);
+        view.projectiles[synthetic_start..].sort_by_key(|shot| shot.id);
         for mut unused in view.units.drain(written..) {
             scratch.save(&mut unused);
         }

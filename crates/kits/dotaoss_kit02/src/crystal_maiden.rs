@@ -5,10 +5,11 @@ use dotaoss_proto::{
 };
 use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::area_scratch::AreaTargets;
+use dotaoss_sim::game::carriers::Carrier;
 use dotaoss_sim::game::{
-    ActionPhase, ActionState, AreaQuery, CastCx, CastResult, Level, Modifier, Pierce, PushKind,
-    StatBuff, WENT_OFF, World, cm_stat_buff, freezing_field_mod, frostbite_mod,
-    glacial_guard_barrier,
+    ActionPhase, ActionState, AreaQuery, CastCx, CastResult, GlacialGuardChunk, Level,
+    MAX_GLACIAL_GUARD_CHUNKS, Modifier, Pierce, PushKind, RemovalReason, StatBuff, WENT_OFF, World,
+    cm_stat_buff, freezing_field_mod, frostbite_mod, glacial_guard_barrier, push_bounded,
 };
 
 #[dotaoss_derive::kit(CrystalMaidenKit)]
@@ -102,7 +103,9 @@ impl World {
             .talented(cm, r::FROSTBITE_DURATION_VALUE, lvl)
             .secs()
             .ticks();
-        let creep = self.kind.get(on).is_some_and(|&k| kind_def(k).creep) && !self.is_ancient(on);
+        let creep = self.kind.get(on).is_some_and(|&k| kind_def(k).creep)
+            && !self.is_ancient(on)
+            && !self.is_hero_or_creep_hero(on);
         let td = dotaoss_core::frostbite_tick_damage(creep);
         self.put_cm(on, frostbite_mod(td, self.tick), cm, Ab::FROSTBITE, dur);
     }
@@ -154,19 +157,110 @@ impl World {
         if add <= 0 {
             return;
         }
-        let kind = glacial_guard_barrier(add);
         let dur = r::GLACIAL_GUARD_BARRIER_TICKS;
-        self.put_independent_modifier(
+        self.sync_glacial_guard_owner(cm);
+        push_bounded(
+            &mut self.crystal_maiden.barrier_chunks,
+            MAX_GLACIAL_GUARD_CHUNKS,
+            GlacialGuardChunk {
+                owner: cm,
+                remaining: add,
+                expires_at: self.tick.saturating_add(dur),
+            },
+        );
+        let total: i32 = self
+            .crystal_maiden
+            .barrier_chunks
+            .iter()
+            .filter(|chunk| chunk.owner == cm)
+            .map(|chunk| chunk.remaining)
+            .sum();
+        self.remove_effect(cm, RemovalReason::Replaced, Ef::CRYSTAL_NOVA_BARRIER);
+        self.put_modifier(
             cm,
             Modifier::new(
-                kind,
+                glacial_guard_barrier(total),
                 Some(cm),
                 Some(Inflictor::Ability(Ab::GLACIAL_GUARD)),
                 Some(dur),
             ),
-            16,
         );
         self.ensure_stats(cm);
+    }
+
+    fn sync_glacial_guard_owner(&mut self, cm: Entity) {
+        let now = self.tick;
+        let mod_rem = self.alive(cm).then(|| {
+            self.modifiers.get(cm).and_then(|mods| {
+                mods.active().find_map(|held| match held.kind {
+                    Mk::Barrier {
+                        effect: Ef::CRYSTAL_NOVA_BARRIER,
+                        remaining,
+                        ..
+                    } => Some(remaining),
+                    _ => None,
+                })
+            })
+        });
+        let Some(Some(mod_remaining)) = mod_rem else {
+            self.crystal_maiden
+                .barrier_chunks
+                .retain(|chunk| chunk.owner != cm);
+            return;
+        };
+        let chunk_sum: i32 = self
+            .crystal_maiden
+            .barrier_chunks
+            .iter()
+            .filter(|chunk| chunk.owner == cm)
+            .map(|chunk| chunk.remaining)
+            .sum();
+        let mut absorbed = chunk_sum.saturating_sub(mod_remaining);
+        self.crystal_maiden.barrier_chunks.retain_mut(|chunk| {
+            if chunk.owner != cm {
+                return true;
+            }
+            if absorbed > 0 {
+                let take = absorbed.min(chunk.remaining);
+                chunk.remaining -= take;
+                absorbed -= take;
+            }
+            chunk.remaining > 0 && now < chunk.expires_at
+        });
+        let new_sum: i32 = self
+            .crystal_maiden
+            .barrier_chunks
+            .iter()
+            .filter(|chunk| chunk.owner == cm)
+            .map(|chunk| chunk.remaining)
+            .sum();
+        if new_sum <= 0 {
+            self.remove_effect(cm, RemovalReason::Expired, Ef::CRYSTAL_NOVA_BARRIER);
+            self.ensure_stats(cm);
+        } else if new_sum != mod_remaining
+            && let Some(mods) = self.modifiers.get_mut(cm)
+            && let Some(held) = mods
+                .iter_mut()
+                .find(|h| h.kind.effect_id() == Ef::CRYSTAL_NOVA_BARRIER)
+            && let Mk::Barrier { remaining, .. } = &mut held.kind
+        {
+            *remaining = new_sum;
+        }
+    }
+
+    fn tick_glacial_guard_chunks(&mut self) {
+        if self.crystal_maiden.barrier_chunks.is_empty() {
+            return;
+        }
+        let mut owners: Vec<Entity> = Vec::new();
+        for chunk in &self.crystal_maiden.barrier_chunks {
+            if !owners.contains(&chunk.owner) {
+                owners.push(chunk.owner);
+            }
+        }
+        for owner in owners {
+            self.sync_glacial_guard_owner(owner);
+        }
     }
 
     pub fn freezing_field_begins(&mut self, cast: CastCx) -> CastResult {
@@ -281,6 +375,7 @@ impl World {
             let brads = (u16::from(done % 4) * 16_384).wrapping_add(off);
             let dist = min_d + choice.below(span) as i32;
             let spot = point_ahead(at, Angle { brads }, r::units(dist));
+            self.emit_channel_spot_landed(Inflictor::Ability(Ab::FREEZING_FIELD), cm, spot);
             self.blast(cm, spot, exp_r, Ab::FREEZING_FIELD, dmg);
             done += 1;
         }
@@ -436,6 +531,7 @@ impl World {
     /// Per-tick Crystal Maiden update: Arcane Aura and Crystal Clone slide steps.
     #[inline(never)]
     pub fn tick_crystal_maiden(&mut self) {
+        self.tick_glacial_guard_chunks();
         self.tick_brilliance_aura();
         if self.crystal_maiden.clone_hops.is_empty() {
             return;
@@ -484,21 +580,23 @@ impl World {
     /// Crystal Maiden with Arcane Aura learned is present; fast-path returns with zero
     /// allocations when no Crystal Maiden is active.
     fn tick_brilliance_aura(&mut self) {
-        let cms: Vec<_> = self
-            .seats
+        let holders = self.snapshot_carrier(Carrier::Ability(Ab::BRILLIANCE_AURA), false);
+        let cms: Vec<_> = holders
             .iter()
-            .filter_map(|s| {
-                let cm = s.unit?;
+            .copied()
+            .filter_map(|cm| {
                 let lvl = self.carried_level(cm, Ab::BRILLIANCE_AURA);
-                if lvl == 0 || !self.can_emit_aura(cm) || self.wears_illusion(cm) {
+                if lvl == 0 || !self.can_emit_aura(cm) {
                     return None;
                 }
                 let (at, side) = (self.pos(cm)?, self.team.get(cm).copied()?);
                 let prox =
                     self.ability_reach(cm, Ab::BRILLIANCE_AURA, r::BRILLIANCE_AURA_PROX_RADIUS);
-                Some((cm, lvl, at, side, prox))
+                let active = self.passive_active(cm, Ab::BRILLIANCE_AURA);
+                Some((cm, lvl, at, side, prox, active))
             })
             .collect();
+        self.recycle_entity_snapshot(holders);
         if cms.is_empty() {
             return;
         }
@@ -512,25 +610,41 @@ impl World {
                     && !self.stats.get(a).is_some_and(|s| s.invulnerable)
             })
             .collect();
-        for (cm, lvl, at, side, prox) in cms {
-            for &a in &allies {
-                if self.team.get(a) == Some(&side) {
-                    let near = self.pos(a).is_some_and(|p| p.within(at, prox));
+        for &a in &allies {
+            let Some(&ally_side) = self.team.get(a) else {
+                continue;
+            };
+            let ally_pos = self.pos(a);
+            // Live 7029: unbroken emitters (including illusions) strictly outrank Broken emitters,
+            // so a Broken real Crystal Maiden never suppresses an unbroken illusion's aura; when
+            // all emitters are Broken, the breakable modifier remains muted on the ally.
+            let best = cms
+                .iter()
+                .copied()
+                .filter(|&(_, _, _, side, _, _)| side == ally_side)
+                .map(|(cm, lvl, at, _, prox, active)| {
+                    let near = ally_pos.is_some_and(|p| p.within(at, prox));
                     let regen =
                         dotaoss_core::brilliance_aura_regen_hundredths(usize::from(lvl - 1), near);
-                    let kind = cm_stat_buff(
-                        Ef::BRILLIANCE_AURA_EFFECT,
-                        &[(Stat::ManaRegen, regen)],
-                        true,
-                    );
-                    let m = kind
-                        .modifier(Some(cm), inf, Some(r::AURA_LINGER_TICKS))
-                        .with_breakable(true);
-                    self.apply_modifier(
-                        dotaoss_sim::game::systems::modifiers::ApplyCtx::fixed(a),
-                        m,
-                    );
-                }
+                    (active, near, lvl, regen, cm)
+                })
+                .reduce(|best, cand| {
+                    if (cand.0, cand.1, cand.2) > (best.0, best.1, best.2) {
+                        cand
+                    } else {
+                        best
+                    }
+                });
+            if let Some((_, _, _, regen, cm)) = best {
+                let kind = cm_stat_buff(
+                    Ef::BRILLIANCE_AURA_EFFECT,
+                    &[(Stat::ManaRegen, regen)],
+                    true,
+                );
+                let m = kind
+                    .modifier(Some(cm), inf, Some(r::AURA_LINGER_TICKS))
+                    .with_breakable(true);
+                self.apply_modifier(dotaoss_sim::game::systems::modifiers::ApplyCtx::fixed(a), m);
             }
         }
     }

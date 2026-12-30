@@ -1204,8 +1204,40 @@ impl World {
         mirror: SummonMirror,
         previous: SummonOverlay,
     ) -> SummonOverlay {
+        // Live 7029: Clinkz Skeleton Archers keep mirroring the dead owner's live stats
+        // (so dropping a Divine Rapier on death drops archer damage from 92 -> 22, while
+        // non-droppable items like Sacred Relic stay mirrored).
+        if let SummonMirror::AttackRangeAndDamage { damage_pct } = mirror {
+            return self.stats.get(owner).map_or(
+                SummonOverlay {
+                    attack_range: previous.attack_range,
+                    attack_damage: previous.attack_damage,
+                    ..SummonOverlay::default()
+                },
+                |stats| {
+                    let avg_twice = i64::from(stats.damage) * 2 + i64::from(stats.damage_spread);
+                    let damage = (avg_twice * i64::from(damage_pct) / 200)
+                        .clamp(1, i64::from(i32::MAX)) as i32;
+                    SummonOverlay {
+                        attack_range: Some(stats.attack_range),
+                        attack_damage: Some(damage),
+                        ..SummonOverlay::default()
+                    }
+                },
+            );
+        }
         let Some(stats) = self.stats.get(owner).filter(|_| self.alive(owner)) else {
-            return SummonOverlay::default();
+            return match mirror {
+                SummonMirror::Pace => SummonOverlay {
+                    pace: previous.pace,
+                    ..SummonOverlay::default()
+                },
+                SummonMirror::AttackRange => SummonOverlay {
+                    attack_range: previous.attack_range,
+                    ..SummonOverlay::default()
+                },
+                _ => SummonOverlay::default(),
+            };
         };
         match mirror {
             SummonMirror::Concealment { fade_ticks } if stats.hides => {

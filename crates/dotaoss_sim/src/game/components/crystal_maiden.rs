@@ -10,6 +10,9 @@ use crate::game::{Entity, IdleState};
 /// Maximum concurrent Crystal Clone hops across a match (bounded DoS cap).
 pub const MAX_CLONE_HOPS: usize = 64;
 
+/// Maximum concurrent Glacial Guard physical barrier chunks across a match (bounded DoS cap).
+pub const MAX_GLACIAL_GUARD_CHUNKS: usize = 128;
+
 /// Constructs a `StatBuff` modifier kind for Crystal Maiden's slows and aura.
 pub fn cm_stat_buff(
     effect: EffectId,
@@ -97,6 +100,15 @@ impl CrystalCloneHop {
     }
 }
 
+/// One spell's 8.0 s Glacial Guard physical barrier contribution folded into Crystal Maiden's
+/// single `CRYSTAL_NOVA_BARRIER` modifier row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct GlacialGuardChunk {
+    pub owner: Entity,
+    pub remaining: i32,
+    pub expires_at: u32,
+}
+
 /// Match-scoped Crystal Maiden runtime state. Emits zero bytes to `StateHash` when empty so
 /// matches without Crystal Maiden preserve identical digests.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, IdleState, StateHash)]
@@ -105,4 +117,6 @@ pub struct CrystalMaidenState {
     pub freezing_field_dwell: Vec<FreezingFieldDwell>,
     #[state_hash(ext = 0xe9)]
     pub clone_hops: Vec<CrystalCloneHop>,
+    #[state_hash(ext = 0xea)]
+    pub barrier_chunks: Vec<GlacialGuardChunk>,
 }

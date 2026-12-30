@@ -228,7 +228,6 @@ fn frostbite_uses_hero_duration_not_creep_multiplier_on_spirit_bear() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Frostbite on a Spirit Bear deals the damage of a creep, four times a hero's (live: 114; dotaoss: 450)"]
 fn frostbite_deals_hero_damage_to_a_spirit_bear() {
     // Build 7029, rank 1: 100 magical damage a second for 1.5 s, six ticks of 25, and four times
     // as long on creeps. A Spirit Bear is held as long as a hero and hurt as much.

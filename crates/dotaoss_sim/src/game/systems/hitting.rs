@@ -2226,6 +2226,7 @@ impl HitCx<'_> {
         let shred = ArmorShred::of(
             &blow,
             self.timed_summons,
+            self.illusion,
             self.team,
             self.abilities,
             self.modifiers,

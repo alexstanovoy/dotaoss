@@ -61,7 +61,7 @@ pub const HERO: HeroEntry = HeroEntry {
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_stat(stats::brilliance_aura_effect),
         buff(304, "modifier_crystal_maiden_freezing_field", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,

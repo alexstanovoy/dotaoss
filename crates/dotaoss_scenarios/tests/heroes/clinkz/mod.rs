@@ -1584,7 +1584,6 @@ fn burning_army_archers_do_not_shove_the_hero_they_are_raised_on() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Burning Army evicts oldest archers past 12 (live 7029 alive=true across 18 archers, dotaoss alive=false; clinkz.rs MAX_SKELETON_ARCHERS=12)"]
 fn clinkz_burning_army_raises_more_than_twelve_archers() {
     let (mut s, [clinkz, _foe]) = duel(
         me().level(20).learn(Ab::SKELETON_WALK, 3).scepter(),
@@ -1625,7 +1624,6 @@ fn clinkz_burning_army_raises_more_than_twelve_archers() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Skeleton Archers snapshot attack damage at spawn (live 7029 attack_damage=89 after Rapier, dotaoss attack_damage=19; control 19 both)"]
 fn clinkz_skeleton_archers_update_damage_when_clinkz_equips_rapier_after_spawn() {
     let (mut s, [clinkz, _foe]) = duel(
         me().level(20).learn(Ab::SKELETON_WALK, 3).scepter(),
@@ -1651,7 +1649,70 @@ fn clinkz_skeleton_archers_update_damage_when_clinkz_equips_rapier_after_spawn()
 }
 
 #[test]
-#[ignore = "pv3 RED: recasting Skeleton Walk while invisible overwrites the buff without spawning archers (live 7029 damage_taken=120, dotaoss damage_taken=0)"]
+fn clinkz_skeleton_archers_mirror_average_damage_and_keep_it_after_clinkz_dies() {
+    let (mut s, [clinkz, _foe]) = duel(
+        me().level(21).learn(Ab::SKELETON_WALK, 3).scepter(),
+        lina_at(1500),
+    );
+
+    s.hero(clinkz)
+        .cast_vector(Ab::BURNING_ARMY, arena_east(200), arena_east(700))
+        .until_cast();
+    s.advance(300.ms());
+    let existing = archer(&mut s, clinkz, 0);
+
+    // L21 Clinkz has 98..104 (avg 101): 20% of average roll is 20 (min roll 98 would yield 19).
+    s.observe(clinkz).attack_damage.assert_eq(101);
+    s.observe(existing).attack_damage.assert_eq(20);
+
+    // Equip Sacred Relic (+55 -> avg 156 -> archer 31), then kill Clinkz: archer must retain its
+    // mirrored attack damage rather than dropping to base damage (5).
+    s.hero(clinkz).item("item_relic");
+    s.advance(200.ms());
+    s.observe(existing).attack_damage.assert_eq(31);
+
+    s.hero(clinkz).suicide();
+    s.wait_death(clinkz);
+    s.advance(500.ms());
+    s.observe(existing).attack_damage.assert_eq(31);
+}
+
+/// Live Dota 7029: Clinkz Skeleton Archers continue mirroring the dead owner's stats, so when
+/// Clinkz dies carrying a Divine Rapier (dropped on death), existing archers immediately drop
+/// from high Rapier damage (~88) down to base mirrored damage (~18) rather than freezing.
+#[test]
+fn clinkz_skeleton_archers_drop_rapier_damage_when_clinkz_dies() {
+    let (mut s, [clinkz, _foe]) = duel(
+        me().level(18)
+            .learn(Ab::SKELETON_WALK, 3)
+            .scepter()
+            .item(Item::RAPIER),
+        lina_at(1500),
+    );
+
+    s.hero(clinkz)
+        .cast_vector(Ab::BURNING_ARMY, arena_east(200), arena_east(700))
+        .until_cast();
+    s.advance(300.ms());
+    let existing = archer(&mut s, clinkz, 0);
+
+    // Control: while Clinkz holds Divine Rapier (+350), archer mirrors ~88 damage.
+    s.observe(existing).attack_damage.assert_in(Interval::data(
+        "L18 Clinkz + Rapier archer damage (~88)",
+        87..=90,
+    ));
+
+    // Subject: Clinkz dies and drops Divine Rapier; archer mirrors Clinkz's post-drop stats (~18).
+    s.hero(clinkz).suicide();
+    s.wait_death(clinkz);
+    s.advance(500.ms());
+    s.observe(existing).attack_damage.assert_in(Interval::data(
+        "after Rapier drop on death, archer drops to 20% of Clinkz base damage (~18)",
+        17..=20,
+    ));
+}
+
+#[test]
 fn clinkz_recasting_skeleton_walk_while_invisible_spawns_archers() {
     let (mut s, [clinkz, foe]) = duel(
         me().level(18).learn(Ab::SKELETON_WALK, 3),
@@ -1680,7 +1741,6 @@ fn clinkz_recasting_skeleton_walk_while_invisible_spawns_archers() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Infernal Shred is per_source so Manta illusion stacks do not combine with Clinkz (live 7029 damage_taken=213..214, dotaoss damage_taken=191; untouched control 190..191)"]
 fn clinkz_manta_illusion_infernal_shred_stacks_combine_with_clinkz() {
     // Two identical 23.5-armor Linas (base 3.5 + 2x Platemail 20 = 23.5 armor).
     // L12 Clinkz + Manta (+26 AGI, +10 STR/INT) + Rapier (+350) -> ~455 avg damage:
@@ -1736,29 +1796,45 @@ fn clinkz_manta_illusion_infernal_shred_stacks_combine_with_clinkz() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Burning Barrage waves fly at Clinkz's 900 u/s attack speed instead of live 1200 u/s (at 800u, 1200 u/s arrives at 667ms -> hits by +700ms; 900 u/s takes 889ms -> 0 dmg at +700ms)"]
 fn clinkz_burning_barrage_waves_travel_faster_than_attack_projectiles() {
-    let (mut s, [clinkz, foe_near, foe_far]) = TestServer::arena([
+    let (mut s, [clinkz, foe_near, foe_far, foe_edge]) = TestServer::arena([
         me().level(15).shard().item("item_mystic_staff").passive(),
         lina_at(300).items([Item::HEART; 2]).passive(),
         lina_at(800).items([Item::HEART; 2]).passive(),
+        lina_at(950).items([Item::HEART; 2]).passive(),
     ])
     .build();
 
     let mark = s.checkpoint();
     s.hero(clinkz)
-        .cast_on(Ab::BURNING_BARRAGE, arena_east(800))
+        .cast_on(Ab::BURNING_BARRAGE, arena_east(950))
         .until_cast();
-    // Control: by +0.30s after cast point, wave 1 has struck foe_near at 300u in both engines.
+    // Live multi-distance probe (250..950u) measured exact 1200 u/s (40 u/tick, hitbox radius
+    // width 200 + hull 24 = 224u -> 800u edge at 576u, 950u edge at 726u):
+    // +300ms (9t): foe_near hit, far/edge untouched.
     s.advance(300.ms());
     s.observe_damage_since(mark, foe_near)
         .assert_in(Interval::data("wave 1 hits foe_near at 300u", 30..=180));
-    // Subject: live Burning Barrage travels at 1200 u/s (reaches 800u hitbox edge ~480ms), so by
-    // +550ms (+250ms later) wave 1 has struck foe_far at 800u, while 900 u/s takes ~640ms (0 dmg).
-    s.advance(250.ms());
+    s.observe_damage_since(mark, foe_far).assert_eq(0);
+    s.observe_damage_since(mark, foe_edge).assert_eq(0);
+    // +430ms (13t): still before 800u edge at 1200 u/s (rejects >= 1440 u/s, e.g. 1800 u/s).
+    s.advance(130.ms());
+    s.observe_damage_since(mark, foe_far).assert_eq(0);
+    s.observe_damage_since(mark, foe_edge).assert_eq(0);
+    // +570ms (17t): past 800u edge (rejects <= 1080 u/s, e.g. 900 u/s), still before 950u edge
+    // (rejects >= 1361 u/s).
+    s.advance(140.ms());
     s.observe_damage_since(mark, foe_far)
         .assert_in(Interval::data(
-            "wave 1 at 1200 u/s reaches foe_far at 800u by +0.55s",
+            "wave 1 at 1200 u/s reaches foe_far at 800u by +0.57s",
+            30..=180,
+        ));
+    s.observe_damage_since(mark, foe_edge).assert_eq(0);
+    // +700ms (21t): past 950u edge (rejects <= 1089 u/s).
+    s.advance(130.ms());
+    s.observe_damage_since(mark, foe_edge)
+        .assert_in(Interval::data(
+            "wave 1 at 1200 u/s reaches foe_edge at 950u by +0.70s",
             30..=180,
         ));
 }
@@ -1822,7 +1898,6 @@ fn clinkz_death_pact_level_up_from_r2_to_r3_grants_second_charge() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Burning Barrage waves are never projected in WorldView.projectiles and Searing Arrows autocast is folded into the attack hit instead of firing as a separate 75% SEARING_ARROWS damage instance"]
 fn clinkz_burning_barrage_waves_project_as_projectiles_and_separate_searing_arrows() {
     use dotaoss_proto::Inflictor;
 
@@ -1840,20 +1915,49 @@ fn clinkz_burning_barrage_waves_project_as_projectiles_and_separate_searing_arro
         .until_cast();
 
     let mut seen_waves = 0usize;
+    let mut wave1_samples: Vec<(u32, i32)> = Vec::new();
+    let mut wave1_id = None;
     for _ in 0..70 {
         s.advance(34.ms());
-        seen_waves = seen_waves.max(
-            s.view_of(c)
-                .projectiles
-                .iter()
-                .filter(|p| p.inflictor == Some(Inflictor::Ability(Ab::BURNING_BARRAGE)))
-                .count(),
-        );
+        let view = s.view_of(c);
+        let tick = view.tick.index();
+        let waves: Vec<_> = view
+            .projectiles
+            .iter()
+            .filter(|p| p.inflictor == Some(Inflictor::Ability(Ab::BURNING_BARRAGE)))
+            .collect();
+        seen_waves = seen_waves.max(waves.len());
+        if wave1_id.is_none()
+            && let Some(first) = waves.first()
+        {
+            wave1_id = Some(first.id);
+        }
+        if let Some(id) = wave1_id
+            && let Some(w) = waves.iter().find(|p| p.id == id)
+        {
+            wave1_samples.push((tick, w.pos.x.to_int()));
+        }
     }
     assert!(
         seen_waves > 0,
         "Burning Barrage arrow waves must be projected in WorldView.projectiles (saw {seen_waves})"
     );
+    assert!(
+        wave1_samples.len() >= 4,
+        "expected >= 4 projected positions for wave 1, got {}",
+        wave1_samples.len()
+    );
+    for pair in wave1_samples.windows(2).take(3) {
+        let dt = (pair[1].0 - pair[0].0) as i32;
+        assert!(dt > 0);
+        assert_eq!(
+            pair[1].1 - pair[0].1,
+            40 * dt,
+            "Burning Barrage wave must advance 40 u/tick (1200 u/s) over {dt} ticks, got {} -> {}",
+            pair[0].1,
+            pair[1].1
+        );
+    }
 
     // Live Dota 7029: with Searing Arrows lvl 4 autocast ON, each of the 6 waves fires a separate
     // Ab::SEARING_ARROWS physical damage instance (75% * 65 = 48.75 raw).
@@ -1865,7 +1969,6 @@ fn clinkz_burning_barrage_waves_project_as_projectiles_and_separate_searing_arro
 }
 
 #[test]
-#[ignore = "pv3 RED: Skeleton Archer Searing Arrows bonus is folded into the attack hit instead of emitting a separate 50% Ab::SEARING_ARROWS physical damage instance as on live 7029"]
 fn clinkz_skeleton_archers_emit_separate_50pct_searing_arrows_instance() {
     let (mut s, [c, foe]) = duel(
         me().level(18)
@@ -1896,7 +1999,6 @@ fn clinkz_skeleton_archers_emit_separate_50pct_searing_arrows_instance() {
 /// Live 7029: Shard Burning Barrage arrows hit straight through 100% Windrun evasion (6/6 hits),
 /// whereas `clinkz.rs:520` inherits `can_miss: true` from `InstantAttackSpec::with_procs`.
 #[test]
-#[ignore = "pv3 RED: R4-079 Clinkz Burning Barrage misses against Windrun 100% evasion instead of hitting through evasion (clinkz.rs:520)"]
 fn clinkz_burning_barrage_hits_through_windrun_100_pct_evasion() {
     let (mut s, [c, wr]) = TestServer::arena([
         me().level(10).shard(),

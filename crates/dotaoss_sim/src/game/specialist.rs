@@ -268,6 +268,8 @@ pub enum SummonMirror {
     Pace,
     #[state_hash(tag = 3)]
     AttackRange,
+    #[state_hash(tag = 4)]
+    AttackRangeAndDamage { damage_pct: u16 },
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
@@ -278,6 +280,8 @@ pub struct SummonOverlay {
     pub pace: Option<Fixed>,
     #[state_hash(ext = 0x01)]
     pub attack_range: Option<Fixed>,
+    #[state_hash(ext = 0x02)]
+    pub attack_damage: Option<i32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
@@ -347,6 +351,13 @@ impl SpecialistState {
                 }
                 if let Some(range) = summon.overlay.attack_range {
                     stats.attack_range = range;
+                }
+                if let Some(damage) = summon.overlay.attack_damage {
+                    stats.damage = damage;
+                    stats.damage_spread = 0;
+                    stats.shown_attack_damage = damage;
+                    stats.panel_base_attack_damage = damage;
+                    stats.panel_base_attack_spread = 0;
                 }
             }
         }

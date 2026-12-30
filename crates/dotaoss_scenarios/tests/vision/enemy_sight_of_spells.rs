@@ -238,7 +238,6 @@ fn an_ice_vortex_is_a_zone_in_the_view_of_whoever_sees_it() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a Freezing Field burst that hits nobody is told to no enemy who sees the spot (stock: 30 bursts in 3 s; dotaoss: 0)"]
 fn an_enemy_who_sees_the_spot_is_told_of_a_freezing_field_that_hits_nobody() {
     // Stock data: 100 explosions over 10 s, 195 to 785 units from Crystal Maiden. An enemy at
     // NEARBY (950u east of Crystal Maiden) sees the channel area in daytime without being struck

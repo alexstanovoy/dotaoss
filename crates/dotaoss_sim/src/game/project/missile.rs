@@ -189,6 +189,52 @@ impl World {
         out[start..].sort_by_key(|shot| shot.id);
     }
 
+    /// Projects active Clinkz Burning Barrage arrow waves visible to their own side or any
+    /// opponent with sight of the wave's position.
+    pub fn project_clinkz_waves(&self, viewer: Option<Team>, out: &mut Vec<ProjectileView>) {
+        if self.clinkz.waves.is_empty() {
+            return;
+        }
+        for wave in &self.clinkz.waves {
+            let team = self
+                .side_of_caster(wave.channel.caster)
+                .unwrap_or(Team::Neutral);
+            let radius = wave.channel.width;
+            let sees =
+                |side: Team| side == team || self.can_see_circle(side, wave.position, radius);
+            if let Some(side) = viewer
+                && !sees(side)
+            {
+                continue;
+            }
+            let facing = if wave.channel.dir == Vec2::ZERO {
+                Angle { brads: 0 }
+            } else {
+                dotaoss_core::facing_towards(Vec2::ZERO, wave.channel.dir)
+            };
+            let source = self
+                .carried(viewer, wave.channel.caster)
+                .then_some(wire_id(wave.channel.caster));
+            let id = EntityId::new(INVOKER_FRONT_ID_BASE | (wave.wire_id & 0x7fff_ffff), 1);
+            out.push(ProjectileView {
+                id,
+                pos: wave.position,
+                facing,
+                team,
+                source,
+                target: None,
+                inflictor: Some(wave.inflictor()),
+                seen_by: viewer.is_none().then(|| dotaoss_proto::SeenBy {
+                    radiant: sees(Team::Radiant),
+                    dire: sees(Team::Dire),
+                }),
+                model: None,
+                disjointable: false,
+                homing: false,
+            });
+        }
+    }
+
     pub fn project_tether(
         &self,
         entity: Entity,

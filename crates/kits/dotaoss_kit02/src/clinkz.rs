@@ -9,23 +9,22 @@ use dotaoss_core::heroes::clinkz::{
 };
 use dotaoss_core::rank::Rank;
 use dotaoss_core::{
-    Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, StatDelta, facing_towards,
+    Damage, Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, StatDelta, facing_towards,
     move_towards, per_tick, point_ahead, point_along, rules as r, segment_distance_squared,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, Angle, EffectId as Ef, Fixed, Inflictor, Target, UnitKind, Vec2,
+    AbilityId as Ab, Angle, DamageKind, EffectId as Ef, Fixed, Inflictor, Target, UnitKind, Vec2,
 };
 use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::specialist::SummonMirror;
 use dotaoss_sim::game::systems::clinkz::{
     BarrageChannel, BarrageWave, BurningArmySpawn, DeathPactHp, MAX_BARRAGE_WAVES,
-    MAX_BURNING_ARMIES, MAX_SKELETON_ARCHERS,
+    MAX_BURNING_ARMIES,
 };
 use dotaoss_sim::game::systems::spawn::SummonSpec;
 use dotaoss_sim::game::systems::strike::InstantAttackSpec;
 use dotaoss_sim::game::{
-    CastCx, CastResult, Def, HitEffect, Purpose, RemovalReason, StatBonus, WENT_OFF, World,
-    retain_state,
+    CastCx, CastResult, Def, HitEffect, Purpose, RemovalReason, WENT_OFF, World, retain_state,
 };
 
 #[dotaoss_derive::kit(ClinkzKit)]
@@ -38,6 +37,12 @@ impl World {
         hits: u16,
     ) -> Entity {
         let landing = self.resolve_landing_for(owner, pos);
+        let ww_lvl = dotaoss_core::Rank::learned(self.carried_level(owner, Ab::SKELETON_WALK))
+            .map_or(0, dotaoss_core::Rank::index)
+            .min(2);
+        let dmg_pct = self
+            .lv_int(owner, &CLINKZ_WIND_WALK_V.damage_percent, ww_lvl)
+            .clamp(1, 500) as u16;
         let archer = self.spawn_summon_with(
             owner,
             Ab::SKELETON_WALK,
@@ -45,25 +50,12 @@ impl World {
             landing.at,
             duration.max(1),
             Some(hits.max(1)),
-            MAX_SKELETON_ARCHERS,
+            0,
             SummonSpec {
-                mirror: SummonMirror::AttackRange,
+                mirror: SummonMirror::AttackRangeAndDamage {
+                    damage_pct: dmg_pct,
+                },
                 ..SummonSpec::default()
-            },
-        );
-        let ww_lvl = dotaoss_core::Rank::learned(self.carried_level(owner, Ab::SKELETON_WALK))
-            .map_or(0, dotaoss_core::Rank::index)
-            .min(2);
-        let dmg_pct = self.lv_int(owner, &CLINKZ_WIND_WALK_V.damage_percent, ww_lvl);
-        let owner_dmg = self.stats.get(owner).map_or(50, |s| s.damage);
-        let archer_dmg = (owner_dmg * dmg_pct / 100).max(1);
-        let max_hp = self.stat_bonus.get(archer).map_or(0, |b| b.max_hp);
-        self.stat_bonus.insert(
-            archer,
-            StatBonus {
-                max_hp,
-                damage: archer_dmg - SKELETON_ARCHER_UNIT.damage,
-                ..Default::default()
             },
         );
         self.lay_mod(
@@ -325,7 +317,9 @@ impl World {
         let Some(origin) = self.pos(channel.caster) else {
             return;
         };
+        let wire_id = self.alloc_zone_id();
         self.clinkz.waves.push(BarrageWave {
+            wire_id,
             channel,
             origin,
             position: origin,
@@ -339,11 +333,7 @@ impl World {
         let Some(side) = self.team.get(channel.caster).copied() else {
             return false;
         };
-        let speed = self
-            .stats
-            .get(channel.caster)
-            .and_then(|stats| stats.projectile_speed)
-            .unwrap_or(r::units(900));
+        let speed = r::units(dotaoss_data::measured::BURNING_BARRAGE_WAVE_SPEED);
         let next = move_towards(wave.position, wave.end, per_tick(speed));
         let width = self.ability_reach(channel.caster, Ab::BURNING_BARRAGE, channel.width);
         let targets: Vec<_> = self
@@ -360,7 +350,8 @@ impl World {
             wave.hit.push(target);
             self.perform_instant_attack(InstantAttackSpec {
                 damage_scale_bp: channel.damage_pct.saturating_mul(100),
-                bonus_flat_damage: channel.searing_bonus,
+                can_miss: false,
+                true_strike: true,
                 roll_damage: true,
                 ..InstantAttackSpec::with_procs(
                     channel.caster,
@@ -368,6 +359,17 @@ impl World {
                     dotaoss_core::Credit::Attack,
                 )
             });
+            if channel.searing_bonus > 0 && self.alive(target) {
+                let searing =
+                    Damage::from(channel.searing_bonus).ratio(i64::from(channel.damage_pct), 100);
+                self.push_spell_damage(
+                    Some(channel.caster),
+                    Ab::SEARING_ARROWS,
+                    target,
+                    searing,
+                    DamageKind::Physical,
+                );
+            }
         }
         wave.position = next;
         next != wave.end
@@ -432,6 +434,9 @@ impl World {
         let (c, lvl) = (cast.caster, cast.level);
         if !self.alive(c) {
             return None;
+        }
+        if self.has_effect(c, Ef::CLINKZ_WIND_WALK) {
+            self.break_skeleton_walk(c);
         }
         let d = &CLINKZ_WIND_WALK_V;
         let dur = self.lv_ticks(c, &d.duration, lvl);
@@ -526,21 +531,57 @@ impl World {
             return;
         }
         let archer_owner = self.skeleton_archer_owner(by);
-        let source = archer_owner.unwrap_or(by);
-        if self.passive_active(source, Ab::INFERNAL_SHRED)
-            && self.has_ability_or_innate(source, Ab::INFERNAL_SHRED)
-            && !self
-                .kind
-                .get(on)
-                .is_some_and(|k| matches!(k, UnitKind::Ward | UnitKind::Courier))
+        let illusion_owner = self.illusion.get(by).map(|il| il.owner());
+        let source = archer_owner.or(illusion_owner).unwrap_or(by);
+        let actor = if illusion_owner.is_some() { by } else { source };
+        let non_target = self
+            .kind
+            .get(on)
+            .is_some_and(|k| matches!(k, UnitKind::Ward | UnitKind::Courier));
+        if !non_target
+            && self.passive_active(actor, Ab::INFERNAL_SHRED)
+            && self.has_ability_or_innate(actor, Ab::INFERNAL_SHRED)
         {
             let stack_count = if archer_owner.is_some() {
                 &CLINKZ_INFERNAL_SHRED_V.skeleton_stacks
             } else {
                 &CLINKZ_INFERNAL_SHRED_V.hero_stacks
             };
-            let stacks = self.lv_int(source, stack_count, 0);
+            let stacks = self.lv_int(actor, stack_count, 0);
             self.apply_infernal_shred(source, on, stacks as u16);
+        }
+        if !non_target
+            && self.foes(by, on)
+            && let Some(owner) = archer_owner
+            && let Some(rank) = self.carried_level(owner, Ab::SEARING_ARROWS).checked_sub(1)
+        {
+            let level = usize::from(rank);
+            let data = &CLINKZ_SEARING_ARROWS_V;
+            let raw = self.lv_int(owner, &data.damage_bonus, level)
+                * self.lv_int(owner, &data.skeleton_damage_pct, level);
+            let building = self
+                .kind
+                .get(on)
+                .is_some_and(|&kind| dotaoss_core::kind_def(kind).structure);
+            let reduction = if building {
+                self.lv_int(
+                    owner,
+                    &CLINKZ_WIND_WALK_V.skeleton_building_damage_reduction,
+                    0,
+                )
+            } else {
+                0
+            };
+            let searing = Damage::from(raw).ratio(i64::from(100 - reduction), 10_000);
+            if searing > Damage::ZERO {
+                self.push_spell_damage(
+                    Some(by),
+                    Ab::SEARING_ARROWS,
+                    on,
+                    searing,
+                    DamageKind::Physical,
+                );
+            }
         }
     }
 
