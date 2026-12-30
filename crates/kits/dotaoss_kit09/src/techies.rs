@@ -5,7 +5,8 @@ use dotaoss_core::heroes::techies::data::{
 use dotaoss_core::heroes::techies::{MAD_BARREL_UNIT, PROXIMITY_MINE_UNIT};
 use dotaoss_core::{ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, move_towards, rules};
 use dotaoss_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, UnitKind, Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, EventKind, Fixed, Inflictor, Team, UnitKind,
+    Vec2,
 };
 use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::area_scratch::AreaTargets;
@@ -15,8 +16,8 @@ use dotaoss_sim::game::systems::techies::{
     SignMoveTrack, StickyBombFlight, TazerTracker,
 };
 use dotaoss_sim::game::{
-    CastCx, CastResult, Dispel, DispelPower, Hit, MadBarrel, Modifier, RemovalReason, WENT_OFF,
-    World, plain, retain_state,
+    CastCx, CastResult, Dispel, DispelPower, Event, Hit, MadBarrel, Modifier, RemovalReason,
+    WENT_OFF, World, plain, retain_state, wire_id,
 };
 
 #[dotaoss_derive::kit(TechiesKit)]
@@ -156,11 +157,12 @@ impl World {
             return;
         };
         let tracker = self.techies.tazer_trackers.remove(index);
-        if self.alive(bearer)
-            && matches!(
-                reason,
-                RemovalReason::Expired | RemovalReason::Dispelled | RemovalReason::Consumed
-            )
+        if reason == RemovalReason::Death
+            || (self.alive(bearer)
+                && matches!(
+                    reason,
+                    RemovalReason::Expired | RemovalReason::Dispelled | RemovalReason::Consumed
+                ))
         {
             self.detonate_reactive_tazer(caster, bearer, usize::from(tracker.level));
         }
@@ -224,6 +226,10 @@ impl World {
                 Ab::REACTIVE_TAZER,
                 disarm_ticks,
             );
+            if !self.blocks_instant_effect(enemy, false) {
+                self.dispel(enemy, Dispel::Buffs, DispelPower::Basic);
+            }
+            self.ensure_stats(enemy);
         }
     }
 
@@ -295,7 +301,7 @@ impl World {
             Ab::PROXIMITY_MINES,
             &PROXIMITY_MINE_UNIT,
             clamp_to_map(aim),
-            u32::MAX / 2,
+            0,
             Some(1),
             MAX_PROXIMITY_MINES_PER_OWNER,
         );
@@ -676,6 +682,13 @@ impl World {
         }
     }
 
+    fn blast_off_interrupted(&self, caster: Entity) -> bool {
+        self.motion_interrupted_by_cyclone(caster)
+            || self.has_effect(caster, Ef::ENIGMA_BLACK_HOLE)
+            || self.held_by_hook(caster)
+            || self.is_airborne_knocked_up(caster)
+    }
+
     fn tick_blast_offs(&mut self) {
         if self.techies.blast_offs.is_empty() {
             return;
@@ -684,6 +697,10 @@ impl World {
         let mut kept = Vec::with_capacity(leaps.len());
         for mut l in leaps.drain(..) {
             if !self.alive(l.caster) {
+                continue;
+            }
+            if self.blast_off_interrupted(l.caster) {
+                self.remove_stat_effect(l.caster, RemovalReason::Removed, Ef::BLAST_OFF_LEAP);
                 continue;
             }
             l.done_ticks += 1;
@@ -844,6 +861,23 @@ impl World {
             let dmg = base_dmg * pct / 100;
             self.hit_with_proximity_mine(m.owner, enemy, dmg, bldg_pct, burn, burn_dur);
         }
+        let side = self
+            .team
+            .get(m.unit)
+            .or_else(|| self.team.get(m.owner))
+            .copied()
+            .unwrap_or(Team::Neutral);
+        self.events.push(Event::Fact {
+            kind: EventKind::Landed {
+                missile: None,
+                inflictor: Inflictor::Ability(Ab::PROXIMITY_MINES),
+                caster: Some(wire_id(m.owner)),
+                at: mpos,
+            },
+            visible_to: self.who_sees_spot(mpos, side),
+            gold_hidden_from: None,
+            source_told_to: self.who_may_name(Some(m.owner)),
+        });
         self.despawn(m.unit);
     }
 

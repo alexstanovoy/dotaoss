@@ -323,7 +323,6 @@ fn the_swarm_missed_beetles_end_their_flight_cleanly() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a Proximity Mine that goes off tells no blast (live plays one where it lay; dotaoss: only the damage to whoever is caught)"]
 fn a_proximity_mine_tells_of_its_blast_and_of_none_when_it_is_destroyed() {
     let blast = |destroyed: bool| {
         let (mut s, [techies, foe]) = TestServer::arena([

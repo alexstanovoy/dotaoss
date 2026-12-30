@@ -198,7 +198,6 @@ fn mischief_open_ground_disguise_emits_a_planted_tree_and_clears_on_untransform(
 }
 
 #[test]
-#[ignore = "pv3 RED: a Proximity Mine is told with a lifetime of two years (live: its one modifier has no duration; dotaoss: 2147483647 ticks left)"]
 fn a_proximity_mine_is_told_without_an_end() {
     let (mut s, [techies, _]) = TestServer::arena([
         Seat::rad(HeroId::TECHIES)

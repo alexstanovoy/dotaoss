@@ -374,6 +374,20 @@ impl World {
                     self.ensure_stats(unit);
                     self.settle_free_pathing_end(unit, None);
                 }
+                if self.alive(unit)
+                    && !self.landing_deferred(unit)
+                    && matches!(reason, RemovalReason::Expired | RemovalReason::Dispelled)
+                {
+                    self.ensure_stats(unit);
+                    if let Some(pos) = self.pos(unit) {
+                        let landing = self.settle_landing_for(unit, pos);
+                        if landing.at != pos
+                            && let Some(transform) = self.transform.get_mut(unit)
+                        {
+                            transform.step_to(landing.at);
+                        }
+                    }
+                }
                 if drop_damage > 0
                     && matches!(reason, RemovalReason::Expired | RemovalReason::Dispelled)
                 {

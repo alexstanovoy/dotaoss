@@ -101,7 +101,9 @@ const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }).with_stat(stats::sticky_bomb_slow_secondary),
-    fleeting(EffectId::REACTIVE_TAZER.0, "modifier_techies_reactive_tazer", crate::EffectPolicy {
+    EffectDef {
+    on_death_remove: true,
+    ..fleeting(EffectId::REACTIVE_TAZER.0, "modifier_techies_reactive_tazer", crate::EffectPolicy {
     stack: crate::StackPolicy::PerSource,
     count: crate::Count::None,
     clock: crate::Clock::Timed,
@@ -110,7 +112,8 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}).with_stat(stats::reactive_tazer),
+})
+}.with_stat(stats::reactive_tazer),
     dispellable_debuff(EffectId::REACTIVE_TAZER_DISARMED.0, "modifier_techies_reactive_tazer_disarmed", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,

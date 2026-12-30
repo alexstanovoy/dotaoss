@@ -1134,7 +1134,6 @@ fn techies_blast_off_leaves_the_foe_it_lands_on_in_place() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Blast Off! leap is not interrupted mid-flight by a stun (live act: outside 120u=true, lion.stunned=false, dmg=0; dotaoss SOFT: pos=(13821, 5000), lion.stunned=true, dmg=333)"]
 fn techies_blast_off_is_interrupted_mid_leap_by_stun() {
     // A stun (Lion Earth Spike) hitting Techies mid-Blast Off! leap cancels the leap immediately:
     // Techies stops short, takes no self-damage, and Lion takes no Blast Off! damage or stun.
@@ -1186,7 +1185,6 @@ fn techies_blast_off_is_interrupted_mid_leap_by_stun() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Reactive Tazer detonation does not basic-dispel enemies hit (live act: modifier_dark_seer_surge=false; dotaoss SOFT: true)"]
 fn techies_reactive_tazer_detonation_basic_dispels_enemies() {
     // Reactive Tazer AoE detonation applies a Basic Dispel to enemies hit (removing Dark Seer's
     // Surge), in addition to dealing damage and disarming them.
@@ -1217,7 +1215,6 @@ fn techies_reactive_tazer_detonation_basic_dispels_enemies() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Reactive Tazer does not detonate when its bearer dies (live act: foe.disarmed=true, dmg=147; dotaoss SOFT: status.Disarmed=false, dmg=0)"]
 fn techies_reactive_tazer_detonates_when_bearer_dies() {
     // When a hero carrying an active Reactive Tazer dies, Reactive Tazer detonates immediately
     // around the dying bearer, dealing AoE damage and disarming nearby enemies.
@@ -1299,6 +1296,94 @@ fn techies_manta_illusion_inherits_mad_mana_regen() {
         (real_gain - 4..=real_gain + 4).contains(&ill_gain),
         "Techies Manta illusion must inherit MAD mana regen (real_gain={real_gain}, ill_gain={ill_gain})"
     );
+}
+
+#[test]
+fn techies_blast_off_cancelled_by_meat_hook_suppresses_damage() {
+    // Pudge Meat Hook catching Techies mid-Blast Off! leap cancels the leap with 0 enemy damage
+    // and 0 self-damage, pulling Techies to Pudge.
+    let (mut s, [tech, pudge, victim]) = arena_passive([
+        me().level(15)
+            .learn(Ab::BLAST_OFF, 4)
+            .items(["item_heart"; 2]),
+        Seat::dire(Hero::PUDGE)
+            .east(800)
+            .facing(ARENA_WEST)
+            .level(15)
+            .learn(Ab::MEAT_HOOK, 4)
+            .items(["item_heart"; 2]),
+        Seat::dire(Hero::SVEN)
+            .east(1000)
+            .level(15)
+            .items(["item_heart"; 2]),
+    ]);
+    s.advance(100.ms());
+
+    let mark = s.checkpoint();
+    s.hero(tech)
+        .cast_on(Ab::BLAST_OFF, arena_east(1000))
+        .until_effect(tech, Ef::BLAST_OFF_LEAP);
+    s.hero(pudge)
+        .cast_on(Ab::MEAT_HOOK, ARENA_WEST)
+        .until_cast();
+    s.advance(2.0.s());
+
+    s.observe(tech).pos.assert_within(
+        arena_east(800),
+        Interval::data("Techies pulled to Pudge by Meat Hook", fx(0)..=fx(140)),
+    );
+    s.observe_damage_since(mark, victim)
+        .by_ability(Ab::BLAST_OFF)
+        .assert_eq(0);
+    s.observe_damage_since(mark, tech)
+        .by_ability(Ab::BLAST_OFF)
+        .assert_eq(0);
+}
+
+#[test]
+fn techies_blast_off_cancelled_by_euls_over_hero_lands_clear() {
+    // Cancelling Blast Off! with Eul's directly above a standing hero suppresses landing damage
+    // and sets Techies down on clear ground (not stacked at distance 0) when Cyclone ends.
+    let (mut s, [tech, bystander, euls_caster]) = arena_passive([
+        me().level(15)
+            .learn(Ab::BLAST_OFF, 4)
+            .items(["item_heart"; 2]),
+        Seat::dire(Hero::SVEN)
+            .east(417)
+            .level(15)
+            .items(["item_heart"; 2]),
+        Seat::dire(Hero::LION)
+            .at(arena_offset(300, -250))
+            .level(15)
+            .item("item_cyclone"),
+    ]);
+    s.advance(100.ms());
+
+    let mark = s.checkpoint();
+    s.hero(tech)
+        .cast_on(Ab::BLAST_OFF, arena_east(600))
+        .until_effect(tech, Ef::BLAST_OFF_LEAP);
+    s.wait_until(1.s(), "Techies leaps toward bystander", |s| {
+        s.view(tech).pos.x >= arena_east(280).x
+    });
+    s.hero(euls_caster)
+        .use_item_on("item_cyclone", tech)
+        .until_effect(tech, Ef::CYCLONE);
+    // Confirm Eul's actually lifted Techies directly over Sven so clear-ground landing is exercised.
+    let bpos = s.view(bystander).pos;
+    s.observe(tech).pos.assert_within(
+        bpos,
+        Interval::data("Eul's lifts Techies directly over Sven", fx(0)..=fx(15)),
+    );
+    s.advance(3.2.s());
+
+    s.observe_damage_since(mark, bystander)
+        .by_ability(Ab::BLAST_OFF)
+        .assert_eq(0);
+    s.observe_damage_since(mark, tech)
+        .by_ability(Ab::BLAST_OFF)
+        .assert_eq(0);
+    s.observe(tech).pos.assert_outside(bpos, fx(47));
 }
 
 mod dotaoss_only;

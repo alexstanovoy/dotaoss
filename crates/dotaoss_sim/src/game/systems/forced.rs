@@ -1792,6 +1792,12 @@ impl World {
         None
     }
 
+    /// Whether `entity` is currently airborne from a vertical knockup modifier (Earth Spike,
+    /// Ravage, Torrent, Impale, or Walrus Punch).
+    pub fn is_airborne_knocked_up(&self, entity: Entity) -> bool {
+        self.knockup_forced_view(entity).is_some()
+    }
+
     fn knockup_forced_view(&self, entity: Entity) -> Option<dotaoss_proto::ForcedView> {
         use dotaoss_proto::AbilityId;
         for held in self.working_modifiers(entity) {

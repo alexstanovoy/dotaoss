@@ -83,7 +83,6 @@ fn black_hole_cancels_enchant_totem_scepter_leap_and_suppresses_aftershock() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Black Hole does not cancel Techies Blast Off leap, enemy damage, or self-damage (live 7029: pulled into Black Hole, 0 enemy damage, 0 self-damage)"]
 fn black_hole_cancels_techies_blast_off_and_suppresses_damage() {
     let (mut s, [techies, enigma, dummy]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_techies"))
@@ -600,7 +599,6 @@ fn euls_cyclone_cancels_tiny_toss_landing_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Eul's Cyclone does not cancel Techies Blast Off flight, enemy damage, or self-damage (live 7029: cycloned at interrupt spot, 0 enemy damage, 0 self-damage)"]
 fn euls_cyclone_cancels_techies_blast_off_and_self_damage() {
     let (mut s, [techies, lion, dummy]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_techies"))
