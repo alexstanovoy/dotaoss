@@ -211,3 +211,54 @@ fn moon_glaives_does_not_bounce_to_invisible_enemy() {
         .by_ability(Ab::MOON_GLAIVE)
         .assert_eq(0);
 }
+
+#[test]
+fn moon_glaives_two_concurrent_chains_in_flight() {
+    // Two fast attacks launch two overlapping Moon Glaive bounce chains that travel simultaneously
+    // across wide spacing (450u at 900 u/s -> 0.5s/hop, 2.0s+ total flight) so the second attack
+    // lands while the first chain is still mid-flight. Both chains must resolve all bounces.
+    let (mut s, [luna, foe1, foe2]) = TestServer::arena([
+        Seat::rad(HeroId::LUNA)
+            .level(20)
+            .learn(Ab::MOON_GLAIVE, 4)
+            .items(["item_moon_shard", "item_moon_shard", "item_rapier"])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE)
+            .east(200)
+            .level(20)
+            .items([ItemId::HEART; 4])
+            .passive(),
+        Seat::dire(HeroId::SVEN)
+            .east(650)
+            .level(20)
+            .items([ItemId::HEART; 4])
+            .passive(),
+    ])
+    .build();
+
+    // Baseline: 1 attack launches 1 chain (6 bounces -> 3 hits on foe2).
+    let m_one = s.checkpoint();
+    s.hero(luna).attack(foe1).until_hit_on(foe1);
+    s.hero(luna).stop();
+    s.advance(3.5.s());
+    let one_chain = s
+        .observe_damage_since(m_one, foe2)
+        .by_ability(Ab::MOON_GLAIVE);
+    one_chain.assert_in(Interval::data("single chain bounces onto foe2", 250..=700));
+
+    // Two consecutive attacks (~0.3s apart) while chain 1 is still on its first 0.5s hop:
+    // both chains stay in flight concurrently and deal ~2x the single-chain bounce damage on foe2!
+    let m_two = s.checkpoint();
+    s.hero(luna).attack(foe1).until_hit_on(foe1);
+    s.hero(luna).attack(foe1).until_hit_on(foe1);
+    s.hero(luna).stop();
+    s.advance(4.0.s());
+    let two_chains = s
+        .observe_damage_since(m_two, foe2)
+        .by_ability(Ab::MOON_GLAIVE);
+    two_chains.assert_in(Interval::data(
+        "two concurrent Moon Glaive chains both complete (~2x single chain)",
+        550..=1400,
+    ));
+}

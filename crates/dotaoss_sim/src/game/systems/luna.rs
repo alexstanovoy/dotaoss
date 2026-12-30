@@ -2,25 +2,26 @@
 //! Lunar Blessing (innate), and Eclipse.
 
 use dotaoss_core::ItemPotency;
-use dotaoss_proto::{AbilityId, Angle, Fixed, Inflictor, Vec2};
+use dotaoss_proto::{AbilityId, Angle, Fixed, Inflictor, Team, Vec2};
 
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{IdleState, World};
 
-pub const MOON_GLAIVE_DELAY: u32 = 3;
+pub const MAX_MOON_GLAIVES: usize = 64;
 pub const MOON_GLAIVE: Inflictor = Inflictor::Ability(AbilityId::MOON_GLAIVE);
 
 #[derive(Clone, Debug, PartialEq, Eq, Specimen, StateHash)]
 pub struct MoonGlaiveChain {
-    pub marker: Entity,
+    pub missile: Entity,
     pub attacker: Entity,
+    pub team: Team,
     pub at: Vec2,
     pub struck: Vec<Entity>,
     pub leaps_left: u8,
     pub damage: Fixed,
     pub keep_pct: i32,
     pub radius: Fixed,
-    pub wait: u32,
+    pub speed: i32,
     pub item_potency: ItemPotency,
     pub keep_potency_pct: i32,
 }
@@ -93,6 +94,38 @@ pub fn diminished_potency(potency: ItemPotency, keep_pct: i32) -> ItemPotency {
 }
 
 impl World {
+    pub fn drop_moon_glaive_missile(&mut self, missile: Entity) {
+        if let Some(at) = self.pos(missile) {
+            self.tell_flight_end(missile, at, None, dotaoss_proto::FlightEnd::Expired);
+        }
+        self.tracking.remove(missile);
+        self.discard(missile);
+    }
+
+    pub fn tick_moon_glaives(&mut self) {
+        if self.moon_glaives.is_idle() {
+            return;
+        }
+        self.moon_glaives
+            .chains
+            .retain(|chain| self.tracking.contains(chain.missile));
+    }
+
+    /// Hero reset retires the same projectile chains as every other cast.
+    pub fn reset_moon_glaives(&mut self, source: Entity) {
+        let mut removed = Vec::new();
+        self.moon_glaives.chains.retain(|chain| {
+            let keep = chain.attacker != source;
+            if !keep {
+                removed.push(chain.missile);
+            }
+            keep
+        });
+        for missile in removed {
+            self.drop_moon_glaive_missile(missile);
+        }
+    }
+
     pub fn has_eclipse_night(&self) -> bool {
         self.owned_effects
             .records

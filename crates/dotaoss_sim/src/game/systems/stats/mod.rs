@@ -22,7 +22,6 @@ use dotaoss_core::heroes::huskar::stats::berserkers_blood;
 use dotaoss_core::heroes::keeper_of_the_light::data::KEEPER_OF_THE_LIGHT_SPIRIT_FORM_V;
 use dotaoss_core::heroes::leshrac::data::LESHRAC_DEFILEMENT_V as DEFILEMENT_V;
 use dotaoss_core::heroes::life_stealer::stats::ghoul_frenzy_attack_speed;
-use dotaoss_core::heroes::lina::data::LINA_FIERY_SOUL_V as FIERY_SOUL_V;
 use dotaoss_core::heroes::luna::data::LUNA_LUNAR_BLESSING_V;
 use dotaoss_core::heroes::magnataur::data::{MAGNATAUR_EMPOWER_V, MAGNATAUR_SOLID_CORE_V};
 use dotaoss_core::heroes::marci::data::MARCI_BODYGUARD_V;
@@ -1616,14 +1615,12 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 })
         {
             let lvl = usize::from(slot.level - 1);
-            let as_per = book
-                .lv_talented(&FIERY_SOUL_V.fiery_soul_attack_speed_bonus, lvl)
-                .trunc();
-            self.now.attack_speed += Fixed::from_int(as_per * i32::from(stacks));
-            let ms_milli = book
-                .lv_talented(&FIERY_SOUL_V.fiery_soul_move_speed_bonus, lvl)
-                .0;
-            self.sums.pace.change_bp(ms_milli * i32::from(stacks) / 10);
+            let delta = super::lina::fiery_soul_stat_delta(book, lvl);
+            self.now.attack_speed +=
+                Fixed::from_int(i32::from(delta.attack_speed) * i32::from(stacks));
+            self.sums
+                .pace
+                .change_bp(delta.move_speed_bp * i32::from(stacks));
         }
         // Clinkz Death Pact bonus max HP.
         if !wearer.illusion

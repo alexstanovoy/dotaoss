@@ -12,7 +12,7 @@ pub struct ManaDrainChannel {
     pub level: u8,
     pub break_distance: i32,
     pub mana_per_sec: i32,
-    pub slow_pct: i32,
+    pub slow_bp: i32,
     pub ticks_elapsed: u32,
     pub max_ticks: u32,
 }

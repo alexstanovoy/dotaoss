@@ -573,6 +573,11 @@ impl World {
         if let TrackingPayload::Assassinate { .. } = proj.payload {
             self.clear_assassinate_mark(proj.owner, proj.target);
         }
+        if matches!(proj.payload, TrackingPayload::MoonGlaive) {
+            self.moon_glaives
+                .chains
+                .retain(|chain| chain.missile != entity);
+        }
         self.naga_siren
             .nets
             .retain(|&(_, missile)| missile != entity);
@@ -652,6 +657,7 @@ impl World {
             }
             TrackingPayload::Shuriken(flight) => self.land_shuriken(missile, proj, flight),
             TrackingPayload::PlagueSpread => self.land_spread_plague(missile, proj),
+            TrackingPayload::MoonGlaive => self.land_moon_glaive(missile, proj),
             TrackingPayload::Point { spell, .. } => {
                 let Some(side) = self.team.get(missile).copied() else {
                     return;

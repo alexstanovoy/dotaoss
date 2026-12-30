@@ -53,7 +53,6 @@ fn hex_told_reach_grows_with_its_rank() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Mana Drain is told without its five seconds, on its victim and on Lion (live: 5 s; dotaoss: no clock)"]
 fn mana_drain_is_told_with_its_length() {
     // Live, `modifier_lion_mana_drain` on the victim and `modifier_lion_mana_drain_immunity` on
     // Lion: GetDuration 5.0 both. dotaoss tells both without a clock.
@@ -100,7 +99,6 @@ fn lion_ability_bar_places_to_hell_and_back_before_finger_of_death() {
 }
 
 #[test]
-#[ignore = "pv3 RED: EffectId::LION_MANA_DRAIN has no effect_stat row for its movement slow tooltip (live 7029 -15/-20/-25/-30%, dotaoss [None; 4])"]
 fn lion_mana_drain_slow_has_a_stat_row_for_its_tooltip() {
     use dotaoss_core::{Laying, effect_stat};
     use dotaoss_proto::EffectId as Ef;

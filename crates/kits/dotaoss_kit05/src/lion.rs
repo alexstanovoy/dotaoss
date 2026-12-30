@@ -83,7 +83,7 @@ impl World {
     ) {
         let land_at = self.tick.saturating_add(rules::EARTH_SPIKE_AIR_TIME_TICKS);
         let kind = ModifierKind::EarthSpikeStun { damage, land_at };
-        self.lay_mod(victim, kind, owner, AbilityId::EARTH_SPIKE, stun_ticks);
+        self.lay_stat_mod(victim, kind, owner, AbilityId::EARTH_SPIKE, stun_ticks);
     }
 
     /// Deals Earth Spike's landing damage after the 0.5s air time completes.
@@ -94,6 +94,7 @@ impl World {
         damage: i32,
         land_at: u32,
     ) {
+        let mut landed = false;
         if let Some(on_it) = self.modifiers.get_mut(victim) {
             for held in on_it.iter_mut() {
                 if let ModifierKind::EarthSpikeStun {
@@ -105,8 +106,18 @@ impl World {
                     && l == land_at
                 {
                     *p = 0;
+                    landed = true;
                     break;
                 }
+            }
+        }
+        if landed {
+            self.modifiers.mark_changed(victim);
+            self.ensure_stats(victim);
+            if self.alive(victim)
+                && let Some(at) = self.pos(victim)
+            {
+                self.land_forced_move(victim, at);
             }
         }
         if !self.is_spell_blocked(victim, false) {
@@ -195,8 +206,11 @@ impl World {
         self.mana_drain_ends_instance(caster, instance);
         let t_int = |v| self.talented(caster, v, level).trunc();
         let mana_per_sec = t_int(rules::MANA_DRAIN_RATE_VALUE);
-        let break_distance = t_int(rules::MANA_DRAIN_BREAK_VALUE);
-        let slow_pct = t_int(rules::MANA_DRAIN_MOVESPEED_VALUE);
+        let break_distance = self.reach_of(caster, t_int(rules::MANA_DRAIN_BREAK_VALUE));
+        let slow_bp = self
+            .talented(caster, rules::MANA_DRAIN_MOVESPEED_VALUE, level)
+            .0
+            / 10;
         let extra = t_int(rules::MANA_DRAIN_SHARD_TARGETS_VALUE).max(0) as usize;
         let shard_mr = t_int(rules::MANA_DRAIN_MAGIC_RESIST_VALUE);
 
@@ -229,21 +243,28 @@ impl World {
         }
 
         let ab = AbilityId::MANA_DRAIN;
+        let drain_ticks = rules::MANA_DRAIN_DURATION_TICKS;
         for &t in &targets {
-            let move_pct = self.mana_drain_move_pct(t, slow_pct, ally);
-            self.apply_ability_stat_mod(
-                t,
-                ModifierKind::ManaDrain { move_pct, ally },
-                Some(caster),
-                ab,
-                None,
+            let move_bp = self.mana_drain_move_bp(t, slow_bp, ally);
+            self.apply_modifier(
+                dotaoss_sim::game::systems::modifiers::ApplyCtx::fixed(t),
+                dotaoss_sim::game::Modifier::new(
+                    ModifierKind::ManaDrain {
+                        move_pct: move_bp,
+                        ally,
+                    },
+                    Some(caster),
+                    Some(Inflictor::Ability(ab)),
+                    Some(drain_ticks),
+                ),
             );
+            self.ensure_stats(t);
         }
         if shard_mr > 0 {
             let imm = ModifierKind::ManaDrainImmunity {
                 magic_resist_pct: shard_mr,
             };
-            self.apply_ability_stat_mod(caster, imm, Some(caster), ab, None);
+            self.apply_ability_stat_mod(caster, imm, Some(caster), ab, Some(drain_ticks));
         }
         let channel = ManaDrainChannel {
             instance,
@@ -252,9 +273,9 @@ impl World {
             level: level as u8,
             break_distance,
             mana_per_sec,
-            slow_pct,
+            slow_bp,
             ticks_elapsed: 0,
-            max_ticks: rules::MANA_DRAIN_DURATION_TICKS,
+            max_ticks: drain_ticks,
         };
         let mut state = self.mana_drain.remove(caster).unwrap_or_default();
         state.channels.push(channel);
@@ -262,14 +283,14 @@ impl World {
         WENT_OFF
     }
 
-    fn mana_drain_move_pct(&self, target: Entity, slow_pct: i32, ally: bool) -> i32 {
+    fn mana_drain_move_bp(&self, target: Entity, slow_bp: i32, ally: bool) -> i32 {
         if ally {
-            slow_pct * rules::MANA_DRAIN_ALLY_PCT / 100
+            slow_bp * rules::MANA_DRAIN_ALLY_PCT / 100
         } else {
             let empty = self.mana.get(target).is_none_or(|m| m.mana <= Fixed::ZERO);
-            slow_pct
+            slow_bp
                 + if empty {
-                    rules::MANA_DRAIN_EMPTY_SLOW_PCT
+                    rules::MANA_DRAIN_EMPTY_SLOW_PCT * 100
                 } else {
                     0
                 }
@@ -318,33 +339,62 @@ impl World {
             } else {
                 Fixed::from_ratio(num, tps)
             };
-            let ab = AbilityId::MANA_DRAIN;
-            channel.targets.retain(|&t| {
-                if channel.ally {
-                    self.transfer_mana(caster, caster, t, pulse);
-                    return true;
-                }
-                if self.destroy_illusion_on_spell(caster, t, Inflictor::Ability(ab)) {
-                    let k = ModifierKind::ManaDrain {
-                        move_pct: 0,
-                        ally: false,
-                    };
-                    self.take_modifier(t, k, Some(caster));
-                    return false;
-                }
-                self.transfer_mana(caster, t, caster, pulse);
-                let move_pct = self.mana_drain_move_pct(t, channel.slow_pct, false);
-                let k = ModifierKind::ManaDrain {
-                    move_pct,
-                    ally: false,
-                };
-                self.apply_ability_stat_mod(t, k, Some(caster), ab, None);
-                true
-            });
+            let ally = channel.ally;
+            let slow_bp = channel.slow_bp;
+            channel
+                .targets
+                .retain(|&t| self.pulse_mana_drain_target(caster, ally, slow_bp, pulse, t));
         }
         let alive = !channel.targets.is_empty();
         self.put_mana_drain_channel(caster, channel);
         alive
+    }
+
+    fn pulse_mana_drain_target(
+        &mut self,
+        caster: Entity,
+        ally: bool,
+        slow_bp: i32,
+        pulse: Fixed,
+        target: Entity,
+    ) -> bool {
+        if ally {
+            self.transfer_mana(caster, caster, target, pulse);
+            return true;
+        }
+        if self.destroy_illusion_on_spell(caster, target, Inflictor::Ability(AbilityId::MANA_DRAIN))
+        {
+            let k = ModifierKind::ManaDrain {
+                move_pct: 0,
+                ally: false,
+            };
+            self.take_modifier(target, k, Some(caster));
+            return false;
+        }
+        self.transfer_mana(caster, target, caster, pulse);
+        let move_bp = self.mana_drain_move_bp(target, slow_bp, false);
+        let mut updated = false;
+        if let Some(mods) = self.modifiers.get_mut_untracked(target) {
+            for held in mods.iter_mut() {
+                if held.source == Some(caster)
+                    && let ModifierKind::ManaDrain {
+                        ref mut move_pct,
+                        ally: false,
+                    } = held.kind
+                {
+                    if *move_pct != move_bp {
+                        *move_pct = move_bp;
+                        updated = true;
+                    }
+                    break;
+                }
+            }
+        }
+        if updated {
+            self.modifiers.mark_changed(target);
+            self.ensure_stats(target);
+        }
+        true
     }
 
     /// Cleans up the running Mana Drain instance's tethers, removing Shard immunity once no
@@ -436,6 +486,38 @@ impl World {
         )
         .min(2);
         self.grant_finger_punch(caster, level);
+        let t_val = |v| self.talented(caster, v, level);
+        let splash_radius = t_val(rules::FINGER_SPLASH_RADIUS_VALUE).trunc();
+        if splash_radius <= 0 || !self.alive(caster) {
+            return;
+        }
+        let Some(primary) = self.unit_aimed_at(cast.target) else {
+            return;
+        };
+        let (Some(center), Some(side)) = (self.pos(primary), self.team.get(caster).copied()) else {
+            return;
+        };
+        let kills = self
+            .modifiers
+            .get(caster)
+            .map_or(0, |m| m.count_of(ModifierKind::finger_kills));
+        let damage = dotaoss_core::finger_of_death_damage(
+            t_val(rules::FINGER_DAMAGE_VALUE).trunc(),
+            kills,
+            t_val(rules::FINGER_DAMAGE_PER_KILL_VALUE).trunc(),
+        );
+        let ab = AbilityId::FINGER_OF_DEATH;
+        let reach = self.ability_reach(caster, ab, splash_radius);
+        let delay = ModifierKind::FingerOfDeathDelay {
+            damage,
+            splash_radius: 0,
+            grace_ticks: rules::FINGER_GRACE_TICKS,
+        };
+        for neighbor in self.area_targets(AreaQuery::enemies(side, center, reach, Pierce::NoBkb)) {
+            if neighbor != primary {
+                self.lay_mod(neighbor, delay, caster, ab, rules::FINGER_DELAY_TICKS);
+            }
+        }
     }
 
     /// Grants Finger Punch to Lion on a non-reflected Finger of Death cast when auto-cast is off

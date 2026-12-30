@@ -51,6 +51,9 @@ pub struct GroundZone {
     /// lay it with each pulse.
     #[state_hash(ext = 0x9f)]
     pub keeps_modifier: bool,
+    /// Unit whose live position this zone follows, when bound to a bearer (e.g. Luna Eclipse).
+    #[state_hash(ext = 0xa0)]
+    pub host: Option<Entity>,
 }
 
 /// What a zone keeps on whoever stands in it.
@@ -118,6 +121,7 @@ impl GroundZone {
             impact: None,
             fells_trees: false,
             keeps_modifier: false,
+            host: None,
         }
     }
 }

@@ -174,10 +174,9 @@ pub const LUNA: kit_calls::luna::Calls = kit_calls::luna::Calls {
     cast_eclipse: <World as crate::luna::LunaKit>::cast_eclipse,
     cast_lucent_beam: <World as crate::luna::LunaKit>::cast_lucent_beam,
     cast_lunar_orbit: <World as crate::luna::LunaKit>::cast_lunar_orbit,
+    land_moon_glaive: <World as crate::luna::LunaKit>::land_moon_glaive,
     on_attack_landed_moon_glaives: <World as crate::luna::LunaKit>::on_attack_landed_moon_glaives,
-    reset_moon_glaives: <World as crate::luna::LunaKit>::reset_moon_glaives,
     tick_luna: <World as crate::luna::LunaKit>::tick_luna,
-    tick_moon_glaives: <World as crate::luna::LunaKit>::tick_moon_glaives,
 };
 pub const LYCAN: kit_calls::lycan::Calls = kit_calls::lycan::Calls {
     break_lycan_wolf_invisibility: <World as crate::lycan::LycanKit>::break_lycan_wolf_invisibility,

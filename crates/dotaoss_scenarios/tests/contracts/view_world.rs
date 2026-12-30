@@ -1977,7 +1977,6 @@ fn rubick_stolen_fissure_wall_stays_projected_after_spell_swap() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Luna Scepter ally-targeted Eclipse projects GroundZone at Vec2::ZERO instead of tracking host's live position (luna.rs:497 spawns GroundZone at ground_pos.unwrap_or(Vec2::ZERO))"]
 fn luna_scepter_ally_eclipse_ground_zone_tracks_host_position() {
     use dotaoss_testkit::arena_east;
 

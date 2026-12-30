@@ -1066,7 +1066,6 @@ fn finger_punch_l20r_talent_does_not_scale_punch_bonus_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: who is thrown up by Earth Spike still blocks the ground he was thrown from (live: phased true; dotaoss: false)"]
 fn earth_spike_victim_has_no_collision_while_he_is_in_the_air() {
     // Live, `modifier_lion_impale` lifts for half a second, and units walk under its victim.
     let (mut s, [lion, sven]) = TestServer::arena([
@@ -1088,7 +1087,6 @@ fn earth_spike_victim_has_no_collision_while_he_is_in_the_air() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Aghanim's Scepter Finger of Death blocked by Linken's Sphere on primary fails to splash 325u neighbors (live 7029 deals 657 to neighbor, dotaoss deals 0)"]
 fn scepter_finger_of_death_blocked_by_linkens_still_splashes_neighbors() {
     // Scepter Finger of Death blocked by Linken's Sphere on the primary target still splashes
     // enemies within 325u of the primary target on live 7029.
@@ -1132,7 +1130,6 @@ fn scepter_finger_of_death_blocked_by_linkens_still_splashes_neighbors() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Ally Mana Drain truncates half of odd slow percentages at ranks 1 and 3 (live 7029 move_speed 349.375 / 365.625, dotaoss 347.75 / 364.0)"]
 fn mana_drain_ally_rank_1_and_3_give_exact_half_percent_move_speed() {
     // Ally Mana Drain grants 50% of enemy slow (R1 15% -> +7.5%, R2 20% -> +10%, R3 25% -> +12.5%).
     // On Sven (325 base MS): R2 = 357.5, R1 = 349.375, R3 = 365.625.
@@ -1209,7 +1206,6 @@ fn mana_drain_prevents_enemy_hero_from_going_invisible() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Mana Drain break distance omits Aether Lens cast-range bonus (live 7029 keeps modifier_lion_mana_drain true at 1200u, dotaoss false)"]
 fn mana_drain_break_distance_extends_with_aether_lens() {
     // Base R4 Mana Drain break distance is 1100u; Aether Lens (+200 cast range) extends it to 1300u.
     let (mut s, [lion, foe]) = TestServer::arena([
@@ -1336,4 +1332,57 @@ fn finger_punch_turns_lion_melee_for_echo_sabre() {
             "Echo Sabre triggered by melee Finger Punch (~5s CD)",
             4.4.s()..=5.1.s(),
         ));
+}
+
+#[test]
+fn earth_spike_landing_separates_from_hero_underneath() {
+    use dotaoss_testkit::dist;
+
+    // 1. Axe blinks directly onto a hero lifted in the air by Earth Spike -> on landing, both
+    //    heroes end solid and separated (>= 48u clear, never stacked at distance 0).
+    let (mut s, [lion, victim, axe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(7)
+            .learn(Ab::EARTH_SPIKE, 4)
+            .passive(),
+        Seat::dire(HeroId::SVEN)
+            .east(300)
+            .item(ItemId::HEART)
+            .passive(),
+        Seat::dire(HeroId::AXE)
+            .offset(300, 300)
+            .item("item_blink")
+            .item(ItemId::HEART)
+            .passive(),
+    ])
+    .build();
+
+    let vic_spot = s.observe(victim).pos.value();
+    s.hero(lion).cast_on(Ab::EARTH_SPIKE, victim).until_cast();
+    s.advance(250.ms()); // victim is airborne (phased)
+    s.hero(axe).use_item_on("item_blink", vic_spot).until_cast();
+    s.advance(2.5.s());
+    let gap_blink = dist(s.observe(victim).pos.value(), s.observe(axe).pos.value());
+    assert!(
+        gap_blink >= 48.0,
+        "Earth Spike landing after Blink onto victim must separate solid heroes (got {gap_blink:.1})"
+    );
+
+    // 2. Axe walks directly under a lifted victim -> on landing, both end separated (>= 48u).
+    s.hero(lion).refresh_hero(true, true);
+    s.hero(victim).at(arena_east(300)).hold();
+    s.hero(axe)
+        .at(dotaoss_testkit::arena_offset(300, 90))
+        .hold();
+    s.advance(100.ms());
+    let vic_spot2 = s.observe(victim).pos.value();
+    s.hero(lion).cast_on(Ab::EARTH_SPIKE, victim).until_cast();
+    s.advance(200.ms());
+    s.hero(axe).move_to(vic_spot2);
+    s.advance(2.5.s());
+    let gap_walk = dist(s.observe(victim).pos.value(), s.observe(axe).pos.value());
+    assert!(
+        gap_walk >= 48.0,
+        "Earth Spike landing after walking under victim must separate solid heroes (got {gap_walk:.1})"
+    );
 }

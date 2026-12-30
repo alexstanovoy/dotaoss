@@ -35,6 +35,11 @@ impl World {
     /// expiring zones whose `remaining_ticks` reach zero.
     pub fn tick_ground_zones(&mut self) {
         self.advance_owned_records(|world, zone: &mut GroundZone| {
+            if let Some(host) = zone.host
+                && let Some(at) = world.pos(host)
+            {
+                zone.center = at;
+            }
             if let Some(water) = zone.water {
                 zone.remaining_ticks = water.expires_at.saturating_sub(world.tick);
                 world.dirty_stats.water_changed |= zone.remaining_ticks == 0;

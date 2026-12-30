@@ -61,7 +61,7 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_stat(stats::fiery_soul),
     buff(EffectId::LINA_FLAME_CLOAK.0, "modifier_lina_flame_cloak", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,

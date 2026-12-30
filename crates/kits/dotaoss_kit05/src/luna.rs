@@ -14,12 +14,13 @@ use dotaoss_core::{
 use dotaoss_proto::{AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
 use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::systems::luna::{
-    BeamCount, Eclipse, GlaiveTouch, LunarOrbit, MOON_GLAIVE, MOON_GLAIVE_DELAY, MoonGlaiveChain,
+    BeamCount, Eclipse, GlaiveTouch, LunarOrbit, MAX_MOON_GLAIVES, MOON_GLAIVE, MoonGlaiveChain,
     diminished_potency,
 };
 use dotaoss_sim::game::{
     AreaQuery, CastCx, CastResult, Category, GroundZone, Hit, InstantAttackSpec, Landed, Modifier,
-    Pierce, Purpose, Radius, WENT_OFF, World, push_bounded, retain_state, wire_id,
+    Pierce, Purpose, Radius, TrackingPayload, TrackingProjectile, WENT_OFF, World, push_bounded,
+    retain_state, wire_id,
 };
 
 #[dotaoss_derive::kit(LunaKit)]
@@ -33,6 +34,9 @@ impl World {
         beam_level: usize,
         stun: bool,
     ) {
+        if let Some(at) = self.pos(victim) {
+            self.emit_spot_landed(Inflictor::Ability(AbilityId::LUCENT_BEAM), caster, at);
+        }
         let dmg = self.lv_int(caster, &LUNA_LUCENT_BEAM_V.beam_damage, beam_level);
         self.push_hit(
             Some(caster),
@@ -202,20 +206,29 @@ impl World {
 
     /// Moon Glaives starts a chain with the attack's damage and item potency.
     pub fn on_attack_landed_moon_glaives(&mut self, blow: &Landed) {
-        let Some(attacker) = blow.source else {
+        let Some(mut chain) = self.build_moon_glaive_chain(blow) else {
             return;
         };
+        if self.launch_next_moon_glaive(chain.attacker, &mut chain) {
+            if self.moon_glaives.chains.len() >= MAX_MOON_GLAIVES {
+                let evicted = self.moon_glaives.chains.remove(0);
+                self.drop_moon_glaive_missile(evicted.missile);
+            }
+            self.moon_glaives.chains.push(chain);
+        }
+    }
+
+    fn build_moon_glaive_chain(&self, blow: &Landed) -> Option<MoonGlaiveChain> {
+        let attacker = blow.source?;
         let target = blow.target;
         let lvl = self.carried_level(attacker, AbilityId::MOON_GLAIVE);
         if lvl == 0
             || !self.passive_active(attacker, AbilityId::MOON_GLAIVE)
             || blow.inflictor == Some(MOON_GLAIVE)
         {
-            return;
+            return None;
         }
-        let (Some(at), Some(side)) = (self.pos(target), self.team.get(attacker).copied()) else {
-            return;
-        };
+        let (at, side) = (self.pos(target)?, *self.team.get(attacker)?);
         let idx = usize::from(lvl - 1);
         let owner = self.illusion.get(attacker).map_or(attacker, |i| i.owner());
         let values = &LUNA_MOON_GLAIVE_V;
@@ -238,61 +251,90 @@ impl World {
         };
         let damage = base_damage.percent(keep_pct).health();
         if bounces == 0 || damage <= Fixed::ZERO {
-            return;
+            return None;
         }
         let radius = rules::units(self.lv_aoe(owner, &values.range, idx));
-        let marker = self.spawn_placed(at, Angle::default(), side);
-        self.moon_glaives.chains.push(MoonGlaiveChain {
-            marker,
+        let speed = self
+            .stats
+            .get(attacker)
+            .and_then(|s| s.projectile_speed)
+            .map(|p| p.to_int())
+            .filter(|&s| s > 0)
+            .unwrap_or_else(|| {
+                dotaoss_core::heroes::luna::LUNA
+                    .projectile_speed
+                    .unwrap_or(900)
+            });
+        Some(MoonGlaiveChain {
+            missile: attacker,
             attacker,
+            team: side,
             at,
             struck: vec![target],
             leaps_left: bounces,
             damage,
             keep_pct,
             radius,
-            wait: 1,
+            speed,
             item_potency: diminished_potency(blow.item_potency, keep_potency_pct),
             keep_potency_pct,
-        });
+        })
     }
 
-    pub fn tick_moon_glaives(&mut self) {
-        if self.moon_glaives.is_idle() {
+    /// Resolves one Moon Glaive bounce missile arriving at its target and launches the next bounce.
+    pub fn land_moon_glaive(&mut self, missile: Entity, proj: TrackingProjectile) {
+        let Some(pos) = self
+            .moon_glaives
+            .chains
+            .iter()
+            .position(|chain| chain.missile == missile)
+        else {
             return;
+        };
+        let mut chain = self.moon_glaives.chains.remove(pos);
+        let next = proj.target;
+        let landed_at = self.pos(next).unwrap_or(proj.last_pos);
+        self.emit_projectile_landed(missile, &proj, landed_at);
+        if self.alive(next) {
+            if self.stats.get(chain.attacker).is_some() {
+                self.perform_instant_attack(InstantAttackSpec {
+                    fixed_damage_override: Some(Damage::fixed(chain.damage)),
+                    item_potency: Some(chain.item_potency),
+                    can_miss: false,
+                    no_crit: true,
+                    no_lifesteal: true,
+                    no_cleave: true,
+                    ..InstantAttackSpec::with_procs(
+                        chain.attacker,
+                        next,
+                        dotaoss_core::Credit::from_inflictor(MOON_GLAIVE),
+                    )
+                });
+            } else {
+                // A glaive in flight can outlive the attacker's entity and equipment.
+                self.push_splash_fixed(
+                    Some(chain.attacker),
+                    next,
+                    chain.damage,
+                    Some(MOON_GLAIVE),
+                    Category::Plain,
+                );
+            }
         }
-        let mut chains = std::mem::take(&mut self.moon_glaives.chains);
-        chains.sort_by_key(|chain| chain.marker.index().0);
-        chains.retain_mut(|chain| {
-            chain.wait = chain.wait.saturating_sub(1);
-            if chain.wait != 0 {
-                return true;
-            }
-            if chain.leaps_left > 0 && self.leap_moon_glaive(chain) && chain.leaps_left > 0 {
-                return true;
-            }
-            self.discard(chain.marker);
-            false
-        });
-        self.moon_glaives.chains = chains;
+        chain.struck.push(next);
+        chain.at = landed_at;
+        chain.leaps_left = chain.leaps_left.saturating_sub(1);
+        chain.damage = chain.damage.scale_pct(chain.keep_pct);
+        chain.item_potency = diminished_potency(chain.item_potency, chain.keep_potency_pct);
+        if chain.leaps_left > 0
+            && chain.damage > Fixed::ZERO
+            && self.launch_next_moon_glaive(missile, &mut chain)
+        {
+            self.moon_glaives.chains.push(chain);
+        }
     }
 
-    /// Hero reset retires the same projectile chains as every other cast.
-    pub fn reset_moon_glaives(&mut self, source: Entity) {
-        let mut removed = Vec::new();
-        self.moon_glaives.chains.retain(|chain| {
-            let keep = chain.attacker != source;
-            if !keep {
-                removed.push(chain.marker);
-            }
-            keep
-        });
-        for marker in removed {
-            self.discard(marker);
-        }
-    }
-
-    fn leap_moon_glaive(&mut self, chain: &mut MoonGlaiveChain) -> bool {
+    fn launch_next_moon_glaive(&mut self, seeker: Entity, chain: &mut MoonGlaiveChain) -> bool {
         let from = chain
             .struck
             .last()
@@ -304,8 +346,8 @@ impl World {
                 .iter()
                 .filter_map(|unit| {
                     if struck.contains(&unit)
-                        || !self.hostile(chain.marker, unit)
-                        || !self.is_foe(chain.marker, unit)
+                        || !self.hostile(seeker, unit)
+                        || !self.is_foe(seeker, unit)
                     {
                         return None;
                     }
@@ -314,7 +356,7 @@ impl World {
                         .within(from, chain.radius)
                         .then(|| (position.distance_squared(from), unit))
                 })
-                .min_by_key(|&(distance, unit)| (distance, self.tie_key(chain.marker, unit)))
+                .min_by_key(|&(distance, unit)| (distance, self.tie_key(seeker, unit)))
                 .map(|(_, unit)| unit)
         };
         let mut next = nearest(&chain.struck);
@@ -330,36 +372,30 @@ impl World {
         let Some(next) = next else {
             return false;
         };
-        if self.stats.get(chain.attacker).is_some() {
-            self.perform_instant_attack(InstantAttackSpec {
-                fixed_damage_override: Some(Damage::fixed(chain.damage)),
-                item_potency: Some(chain.item_potency),
-                can_miss: false,
-                no_crit: true,
-                no_lifesteal: true,
-                no_cleave: true,
-                ..InstantAttackSpec::with_procs(
-                    chain.attacker,
-                    next,
-                    dotaoss_core::Credit::from_inflictor(MOON_GLAIVE),
-                )
-            });
-        } else {
-            // A glaive in flight can outlive the attacker's entity and equipment.
-            self.push_splash_fixed(
-                Some(chain.attacker),
-                next,
-                chain.damage,
-                Some(MOON_GLAIVE),
-                Category::Plain,
-            );
-        }
-        chain.struck.push(next);
-        chain.at = self.pos(next).unwrap_or(chain.at);
-        chain.leaps_left -= 1;
-        chain.wait = MOON_GLAIVE_DELAY;
-        chain.damage = chain.damage.scale_pct(chain.keep_pct);
-        chain.item_potency = diminished_potency(chain.item_potency, chain.keep_potency_pct);
+        let Some(next_pos) = self.pos(next) else {
+            return false;
+        };
+        let missile = self.spawn_bounced_tracking_projectile(
+            from,
+            chain.team,
+            TrackingProjectile {
+                owner: chain.attacker,
+                target: next,
+                last_pos: next_pos,
+                speed: chain.speed,
+                disjointable: false,
+                payload: TrackingPayload::MoonGlaive,
+            },
+            0,
+        );
+        self.tell_flight_launch(
+            missile,
+            chain.attacker,
+            Some(next),
+            Some(MOON_GLAIVE),
+            rules::units(chain.speed),
+        );
+        chain.missile = missile;
         true
     }
 
@@ -415,14 +451,16 @@ impl World {
             ),
         );
         // The night, and with a spot the sight of it, outlast the beams.
+        let zone_center = ground_pos.or_else(|| self.pos(host)).unwrap_or(Vec2::ZERO);
         self.spawn_ground_zone(GroundZone {
             period: None,
             vision_radius: ground_pos.map_or(0, |_| radius),
+            host: ground_pos.is_none().then_some(host),
             ..GroundZone::new(
                 caster,
                 team,
                 AbilityId::ECLIPSE,
-                ground_pos.unwrap_or(Vec2::ZERO),
+                zone_center,
                 radius,
                 night_ticks.max(eclipse_ticks),
             )

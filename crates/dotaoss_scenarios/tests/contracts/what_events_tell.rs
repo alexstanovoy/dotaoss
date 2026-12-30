@@ -231,7 +231,6 @@ fn glaive_over(gap: i32) -> (TestServer, [SeatHandle; 3], Checkpoint) {
 }
 
 #[test]
-#[ignore = "pv3 RED: a Moon Glaive strikes its next target one tick later however far it has to go (live act 4, 6, 10, 13 and 16 ticks over 120, 200, 300, 400 and 490 units, its missile's 900 units a second; dotaoss 1 every time)"]
 fn a_moon_glaive_bounces_at_the_speed_of_its_missile() {
     let ticks = [120, 200, 300, 400, 490].map(|gap| {
         let (mut s, [luna, first, second], start) = glaive_over(gap);
@@ -248,7 +247,6 @@ fn a_moon_glaive_bounces_at_the_speed_of_its_missile() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a bounce of Moon Glaive is in no view (live: it is a missile that flies to its next target; dotaoss: 0 missiles between the two)"]
 fn a_bounce_of_moon_glaive_is_told_as_a_missile_that_names_it() {
     let (mut s, [luna, _, second], start) = glaive_over(400);
     let glaive = Some(Inflictor::Ability(Ab::MOON_GLAIVE));

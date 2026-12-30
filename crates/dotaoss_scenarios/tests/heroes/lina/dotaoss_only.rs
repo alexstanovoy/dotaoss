@@ -18,7 +18,6 @@ fn dragon_slave_reach_includes_an_aether_lens() {
 /// Live Dota 7029: rank 4 Fiery Soul gives +28 attack speed and +2.5% move speed per stack,
 /// which `effect_stat` should report for its tooltip row.
 #[test]
-#[ignore = "pv3 RED: LINA_FIERY_SOUL has no with_stat row for effect_stat tooltips (live rank 4 +28 AS and +2.5% MS = 250 bp; dotaoss None)"]
 fn lina_fiery_soul_has_a_stat_row_for_its_speed() {
     let row = effect_stat(Ef::LINA_FIERY_SOUL, &Laying::unbonused(3));
     assert_eq!(

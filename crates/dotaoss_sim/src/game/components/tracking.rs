@@ -167,6 +167,10 @@ pub enum TrackingPayload {
     /// [`VenomancerState::flights`](crate::game::VenomancerState::flights).
     #[state_hash(tag = 32)]
     PlagueSpread,
+    /// A bouncing Moon Glaive flying to its next target; bounce chain lives in
+    /// [`MoonGlaiveState::chains`](crate::game::MoonGlaiveState::chains).
+    #[state_hash(tag = 33)]
+    MoonGlaive,
 }
 
 /// Impact data for a projectile whose destination is a point.
@@ -268,6 +272,7 @@ impl TrackingPayload {
             Self::Cookie { .. } => Inflictor::Ability(AbilityId::FIRESNAP_COOKIE),
             Self::Shuriken(_) => Inflictor::Ability(AbilityId::SHURIKEN_TOSS),
             Self::PlagueSpread => Inflictor::Ability(AbilityId::NOXIOUS_PLAGUE),
+            Self::MoonGlaive => Inflictor::Ability(AbilityId::MOON_GLAIVE),
             Self::Point { spell, .. } => Inflictor::Ability(match spell {
                 PointSpell::Flamebreak { .. } => AbilityId::FLAMEBREAK,
                 PointSpell::Silence { .. } => AbilityId::SILENCE,
@@ -352,7 +357,8 @@ mod tests {
                 | TrackingPayload::GrapplingClaw { .. }
                 | TrackingPayload::Point { .. }
                 | TrackingPayload::Cookie { .. }
-                | TrackingPayload::Shuriken(_) => {
+                | TrackingPayload::Shuriken(_)
+                | TrackingPayload::MoonGlaive => {
                     assert_eq!(
                         live, core,
                         "drift between TrackingPayload::hides_fogged_target ({live}) and \
@@ -508,6 +514,7 @@ mod tests {
             });
         }
         check(TrackingPayload::PlagueSpread);
+        check(TrackingPayload::MoonGlaive);
 
         // Every neutral ability uses `TrackingPayload::Neutral` and always hides fogged targets.
         for entry in dotaoss_core::NEUTRAL_ABILITIES {

@@ -255,9 +255,9 @@ fn clip_wall_segments(
     }
 }
 
-/// Projects one ground zone for `viewer`, clipping enemy [`ZoneShape::Wall`] zones to their
-/// contiguous visible sub-segment(s) and zeroing enemy timers, pushing all disclosed rows into
-/// `out`.
+/// Projects one ground zone for `viewer`, withholding hosted enemy areas while their host is
+/// unseen, clipping enemy [`ZoneShape::Wall`] zones to their contiguous visible sub-segment(s),
+/// and zeroing enemy timers, pushing all disclosed rows into `out`.
 pub fn project_ground_zones_into(
     mut zone: GroundZoneView,
     viewer: Team,
@@ -268,6 +268,9 @@ pub fn project_ground_zones_into(
     if let Some(host) = zone.host
         && !sees_host(host)
     {
+        if zone.team != viewer {
+            return;
+        }
         zone.host = None;
     }
     if zone.team == viewer {
@@ -281,16 +284,8 @@ pub fn project_ground_zones_into(
         return;
     }
     match zone.shape {
-        ZoneShape::Circle { radius } => {
+        ZoneShape::Circle { radius } | ZoneShape::Ring { outer: radius, .. } => {
             if !sees_circle(zone.at, radius) {
-                return;
-            }
-            zone.remaining = Ticks::ZERO;
-            zone.formation = Ticks::ZERO;
-            out.push(zone);
-        }
-        ZoneShape::Ring { outer, .. } => {
-            if !sees_circle(zone.at, outer) {
                 return;
             }
             zone.remaining = Ticks::ZERO;

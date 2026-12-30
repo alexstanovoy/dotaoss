@@ -406,11 +406,14 @@ fn fold_modifier(
         ModifierKind::Dismembered { pulling: true, .. } => {
             now.phased = true;
         }
+        ModifierKind::EarthSpikeStun { damage, .. } if damage > 0 => {
+            now.phased = true;
+        }
         ModifierKind::ManaDrain { move_pct, ally } => {
-            sums.pace.change(if ally {
+            sums.pace.change_bp(if ally {
                 move_pct.max(0)
             } else {
-                -move_pct.clamp(0, 100)
+                -move_pct.clamp(0, rules::NOMINAL_BP)
             });
         }
         ModifierKind::ManaDrainImmunity { magic_resist_pct } => {

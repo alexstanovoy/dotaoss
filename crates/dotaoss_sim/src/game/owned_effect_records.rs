@@ -529,6 +529,10 @@ fn publish_zone(
     {
         return;
     }
+    let at = zone
+        .host
+        .and_then(|host| world.pos(host))
+        .unwrap_or(zone.center);
     push_ground(
         world,
         viewer,
@@ -537,11 +541,11 @@ fn publish_zone(
             id: zone_id,
             inflictor: dotaoss_proto::Inflictor::Ability(zone.ability),
             team: zone.team,
-            at: zone.center,
+            at,
             shape: dotaoss_proto::ZoneShape::Circle {
                 radius: zone.radius,
             },
-            host: None,
+            host: zone.host.map(crate::game::wire_id),
             remaining: dotaoss_proto::Ticks::new(zone.remaining_ticks),
             formation: dotaoss_proto::Ticks::ZERO,
         },
