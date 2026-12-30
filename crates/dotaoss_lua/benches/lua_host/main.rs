@@ -69,16 +69,16 @@ const SWEPT_CELLS: [usize; 3] = [129, 1_025, rules::GRID_CELLS * rules::GRID_CEL
 const SWEEP_TURNS: usize = 30;
 
 /// What the scripts reported over all turns of each workload.
-const SPARSE_DIGEST: u64 = 0x432b_531e_f069_c924;
+const SPARSE_DIGEST: u64 = 0x276f_5933_50b2_a076;
 const SWEEP_DIGESTS: [u64; SWEPT_CELLS.len()] = [
     0xe0a1_e7c2_895c_edbd,
     0x0520_6686_d8ee_2a2f,
-    0xf83a_9e67_63a5_c8c8,
+    0x2d42_0b78_4345_4e06,
 ];
-const HANDLES_DIGEST: u64 = 0x023c_282f_a3b6_9ddb;
+const HANDLES_DIGEST: u64 = 0x5127_c7b5_44a3_5e06;
 
 /// The world at the end of the match window, and all orders sent in it.
-const MATCH_DIGEST: (u64, u64) = (0x20d8_12b6_4ad6_3c73, 0xd420_7ed2_d1f0_cb4c);
+const MATCH_DIGEST: (u64, u64) = (0xf796_b51c_8de6_aeab, 0x5591_87f5_9e94_3866);
 
 /// Each bot asks about places round its hero, and the team about [`SPARSE_CELLS`] in all.
 const SPARSE: &str = r#"

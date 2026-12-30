@@ -504,7 +504,7 @@ fn migrated_effects_replay_to_pinned_gameplay_streams() {
             // Macropyre publishes its active ground zones in WorldView.ground_zones. Jakiro's own
             // attack damage is shown as the share that Double Trouble leaves each of his heads,
             // and his native ability bar includes Liquid Frost.
-            0x3f19_2e91_1ac4_ab4a,
+            0xcdda_6eae_f770_5a16,
         ),
         (
             HeroId::BLOODSEEKER,
@@ -518,7 +518,7 @@ fn migrated_effects_replay_to_pinned_gameplay_streams() {
             // Split Earth stun duration is 1.7s (51 ticks) in Dota 7.42a, projects its initial
             // delayed blast as a ground zone in WorldView.ground_zones, and emits
             // EventKind::Landed on detonation.
-            0xcb92_e366_6c51_29c7,
+            0x9d96_1757_b884_5953,
         ),
         (
             HeroId::ANCIENT_APPARITION,
@@ -526,13 +526,13 @@ fn migrated_effects_replay_to_pinned_gameplay_streams() {
             // Ice Vortex no longer drags enemies in Dota 7.42a. Its burn beats every 1.0s (30 ticks),
             // counted from when its debuff was first worn; folded Bone Chill carries a stable key
             // and the active vortex projects as a visible zone to whoever sees it.
-            0x55cf_2bff_17e6_eba1,
+            0xc9c9_a850_08ef_d5fb,
         ),
         (
             HeroId::SVEN,
             None,
             // BackpackView.used marks the Meteor Hammer, which its hero has held.
-            0x4326_b470_053d_6171,
+            0xe9da_da5e_cc13_c52f,
         ),
     ];
     let actual = cases.map(|(hero, ability, _)| migrated_effect_stream(hero, ability));

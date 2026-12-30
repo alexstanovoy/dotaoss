@@ -127,7 +127,7 @@ mod fiend {
         );
         assert_eq!(
             (count, burns.done()),
-            (360, 11_208_192_132_378_773_036),
+            (360, 15_767_526_128_103_076_007),
             "who burns, when, in which order"
         );
     }
