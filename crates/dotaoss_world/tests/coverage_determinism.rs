@@ -2267,7 +2267,8 @@ fn activate_freshly_bought_item(
                     target: dotaoss_proto::AttackTarget::Unit(oid),
                 },
             );
-            let _ = d.wait_until(60, |drv| !drv.seat_alive(opp));
+            // Allow past lingering 90-tick fountain aura so slow melee carriers finish the kill.
+            let _ = d.wait_until(120, |drv| !drv.seat_alive(opp));
         }
         d.submit_cheat(opp, None, Cheat::Respawn);
         d.step_one();
@@ -5212,13 +5213,13 @@ fn run_kit_slices_parallel(specs: &[KitSliceSpec]) -> Vec<PinRunOutcome> {
 /// full-coverage matches. Independent of internal `StateHash` / ECS layout.
 const COVERAGE_BEHAVIORAL_PINS: &[(&str, u64, u64)] = &[
     // BEGIN_COVERAGE_BEHAVIORAL_PINS
-    ("heroes_00", 0x6db3_a946_a139_394d, 0x4141_dc31_49df_f0f3),
+    ("heroes_00", 0xb00d_ac2f_1313_c5b0, 0x1a1e_38d5_983e_c590),
     ("heroes_01", 0xe083_eaf1_e970_6251, 0x36a7_e75c_bd3f_8f1a),
     ("heroes_02", 0xd0a9_06e2_8f6a_9df5, 0xc897_a419_57ee_250b),
     ("heroes_03", 0xc56d_71f9_4c33_9bf6, 0xd44d_c637_b549_c8f9),
     ("heroes_04", 0xb76c_5213_50aa_e5c6, 0xe507_a1b6_2175_59f7),
-    ("heroes_05", 0x75aa_c8e2_053f_996c, 0xd373_ff58_4217_5d1a),
-    ("heroes_06", 0x63e4_f0d3_1fe6_9dde, 0xd374_c091_8c76_4860),
+    ("heroes_05", 0xaf26_6cdd_5c34_3405, 0x11fe_fec2_9863_b256),
+    ("heroes_06", 0x0b2c_7fea_ad82_2939, 0xd374_c091_8c76_4860),
     ("heroes_07", 0xcebf_4316_2368_293a, 0xcd16_544c_dcbd_9106),
     ("heroes_08", 0x47e2_d8a0_5180_9312, 0x4986_2b2c_819d_41a5),
     ("heroes_09", 0x9521_bc66_d4d9_e336, 0x378d_232b_3abe_c078),
@@ -5226,7 +5227,7 @@ const COVERAGE_BEHAVIORAL_PINS: &[(&str, u64, u64)] = &[
     ("heroes_11", 0x6e5c_d5e5_62a6_9b2c, 0xd666_e266_de8f_a50b),
     ("heroes_12", 0xf603_64c9_ef78_8f22, 0x2f87_1c5d_62d6_4148),
     ("heroes_13", 0x5192_6377_2373_3082, 0xffbd_3618_6c9e_ae3f),
-    ("heroes_14", 0x36a9_ab67_b1f9_6fd4, 0x88b4_1c92_7d83_5177),
+    ("heroes_14", 0x3021_f62b_4244_74f9, 0x88b4_1c92_7d83_5177),
     ("heroes_15", 0xbae5_e7a9_794a_92c9, 0xfaf1_e5ef_dab6_1c70),
     (
         "heroes_overflow_00",
@@ -5357,19 +5358,19 @@ const KIT_COVERAGE_PINS: &[KitPin] = &[
         kit: "kit07",
         name: "kit07_a",
         final_tick: 134,
-        world_hash: 0x82a5_6e56_e6e1_1c8a,
-        orders_hash: 0x1588_5948_3953_ef60,
-        view_hash: 0x424f_11b6_34ac_8d4e,
-        events_hash: 0xafb8_0659_bd86_4c09,
+        world_hash: 0x8eec_1109_213c_cc52,
+        orders_hash: 0xedd3_eb52_c43f_d880,
+        view_hash: 0x1f22_fd28_b6ed_b48f,
+        events_hash: 0x94ce_0954_b411_9ef0,
     },
     KitPin {
         kit: "kit07",
         name: "kit07_b",
-        final_tick: 244,
-        world_hash: 0xd303_cea6_2682_06e3,
-        orders_hash: 0x7986_71c5_2d61_a4ed,
-        view_hash: 0xaa5e_6732_0e1b_ae1d,
-        events_hash: 0xa023_ada4_6aed_1dc6,
+        final_tick: 198,
+        world_hash: 0xd4e1_6dc4_7b12_d1c6,
+        orders_hash: 0x1cea_4f6a_4149_b99f,
+        view_hash: 0x2856_302a_8fd3_d177,
+        events_hash: 0x8277_6110_7856_6fab,
     },
     KitPin {
         kit: "kit08",

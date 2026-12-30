@@ -780,6 +780,12 @@ fn what_the_sides_are_shown_never_changes_the_simulation() {
 /// creep-hero and summon classification, Mischief disguises, and delayed ground blast landings)
 /// moves only the encoded stream digests and final digests; all 62 world state hashes across all
 /// seven seeds remain bit-for-bit identical.
+/// Pudge Meat Hook catch order clearing (`clear_displaced_orders` on latch in `hook_hit`, leaving
+/// orders issued during the drag intact) and hook/dismember parity fixes move only `demo+default`
+/// (`MapId(1)`) seeds 3 and 4 (both featuring Pudge and Shadow Fiend): seed 3 diverges from tick
+/// 1500, and seed 4 keeps all 12 world hashes bit-identical with stream diverging from tick 16500.
+/// Both `dota+default` seeds (1–2) and all three `solo_mid` seeds (5–7) remain bit-for-bit
+/// identical.
 const PINS: [Pinned; 7] = [
     Pinned {
         map: MapId(0),
@@ -829,20 +835,20 @@ const PINS: [Pinned; 7] = [
         seed: 3,
         heroes: &[1, 0],
         checkpoints: &[
-            (1500, 0xc7ad_e57f_940b_d62e, 0xdfb3_c8d4_704d_5609),
-            (3000, 0x1d4e_8d78_c484_9fd0, 0x4334_9811_06f9_2b0d),
-            (4500, 0xe110_9ae0_dba8_47b7, 0x4096_6815_bb58_6e09),
-            (6000, 0xde89_a7fc_7964_6262, 0x45de_b8b0_b465_4d6d),
-            (7500, 0xbdbb_d1e7_37c8_5077, 0x7afd_d758_710a_3da4),
-            (9000, 0xed31_eeca_0dc6_3a19, 0xebde_612a_edc2_0660),
-            (10500, 0x8b40_1bea_d3a4_e747, 0x22ca_740c_b684_fa1e),
-            (12000, 0xfb91_2724_47e2_13d9, 0x43d5_a01e_9a82_9954),
-            (13500, 0x0934_8445_0a4f_996a, 0x4edc_d5c2_8d29_017a),
-            (15000, 0x19cc_9267_21e4_28a4, 0x5804_e4d3_361c_8e8f),
-            (16500, 0x3aab_4b20_f533_676a, 0x2920_eaee_d2c2_0be1),
-            (18000, 0x0567_031f_f9a5_33ba, 0x25ea_c604_e46d_ab12),
+            (1500, 0x942a_b655_5971_d663, 0xb394_af90_6c83_2966),
+            (3000, 0xb6a1_91d5_720a_c5ca, 0x934a_35aa_c152_5e65),
+            (4500, 0x7c62_2afb_2249_0945, 0x784a_7934_2b09_4173),
+            (6000, 0x3d19_68c9_a686_712b, 0x1948_2d6e_d6b4_9863),
+            (7500, 0x9a91_d0f2_0120_2828, 0x533f_113d_95ff_80ff),
+            (9000, 0x18a1_e80c_1b16_e732, 0xc27c_6153_ef72_52fa),
+            (10500, 0x4a20_5ce9_f6fb_a867, 0xb084_4191_18c8_1c56),
+            (12000, 0x4276_80c4_14a0_3a19, 0xad46_680a_baa6_167c),
+            (13500, 0xd1b9_7064_3f44_90e0, 0x0a16_0e9d_b0f8_408a),
+            (15000, 0xccee_c607_6947_7d15, 0x54bb_dbb3_d116_ea99),
+            (16500, 0x5082_0056_1e9d_0868, 0x64f7_2bf5_0199_91a8),
+            (18000, 0xcd8b_23ac_7297_89b4, 0xa6cf_c69f_39e3_de83),
         ],
-        last: 0xdf58_8d62_266a_c8b3,
+        last: 0x59b7_3cca_0f67_dcd3,
     },
     Pinned {
         map: MapId(1),
@@ -860,10 +866,10 @@ const PINS: [Pinned; 7] = [
             (12000, 0x0a0b_a90e_5e31_aa26, 0x0639_8ac4_ba1f_29c9),
             (13500, 0xda54_1355_857f_3b8d, 0x2b86_2e93_ea61_8943),
             (15000, 0x32a4_3e03_d779_b2ab, 0x2c8d_aeb8_29a7_ce09),
-            (16500, 0x7a7f_f5d8_8030_bef9, 0xb892_2f30_d6cf_5783),
-            (18000, 0xbaf3_53a5_9f07_ce12, 0xda98_e370_9ad2_4f4e),
+            (16500, 0x7a7f_f5d8_8030_bef9, 0xec71_6c56_4511_6989),
+            (18000, 0xbaf3_53a5_9f07_ce12, 0xf299_4a7f_f25b_a3b3),
         ],
-        last: 0x3dd0_179a_55aa_136d,
+        last: 0xb323_0572_8b3a_1c22,
     },
     Pinned {
         map: MapId(0),
