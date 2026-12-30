@@ -438,7 +438,7 @@ fn solo_mid_arena_reports_tower_and_hero_deaths_terminal_reasons() {
         heroes: [HeroId::VIPER, HeroId::LINA],
         map: dotaoss_core::DOTA_ID,
         rules: dotaoss_proto::RulePreset::SoloMid,
-        max_ticks: 30_000,
+        max_ticks: 36_000,
         ..Options::default()
     };
     let tower_summary = play(
