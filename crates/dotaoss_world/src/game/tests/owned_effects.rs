@@ -515,9 +515,10 @@ fn migrated_effects_replay_to_pinned_gameplay_streams() {
         (
             HeroId::LESHRAC,
             Some(AbilityId::SPLIT_EARTH),
-            // Split Earth stun duration is 1.7s (51 ticks) in Dota 7.42a, and its delayed ground
-            // blast emits EventKind::Landed on detonation.
-            0x4425_d428_9f44_92fe,
+            // Split Earth stun duration is 1.7s (51 ticks) in Dota 7.42a, projects its initial
+            // delayed blast as a ground zone in WorldView.ground_zones, and emits
+            // EventKind::Landed on detonation.
+            0xcb92_e366_6c51_29c7,
         ),
         (
             HeroId::ANCIENT_APPARITION,
