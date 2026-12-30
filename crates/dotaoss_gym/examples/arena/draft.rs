@@ -88,24 +88,27 @@ impl Pack {
         })
     }
 
-    fn lua(&self, options: &Options) -> Result<LuaTeam> {
+    fn lua(&self, options: &Options, aot_explain: bool) -> Result<LuaTeam> {
         let keys = Keys {
             hash: options.hash[self.side],
             random: options.seed,
         };
-        Ok(self
+        let mut team = self
             .sources
-            .team(
+            .team_with_aot_explain(
                 TEAMS[self.side],
                 &self.seats,
                 options.initialization_fuel,
                 keys,
+                aot_explain,
             )
-            .map_err(binding)?)
+            .map_err(binding)?;
+        team.set_stack_bytes(dotaoss_lua::required_stack_size(&options.limits));
+        Ok(team)
     }
 
     pub(super) fn gameplay(&self, options: &Options) -> Result<LuaTeam> {
-        let mut lua = self.lua(options)?;
+        let mut lua = self.lua(options, dotaoss_lua::aot_enabled())?;
         if !self.frames.is_empty() {
             lua.replay_selection(options.map, options.rules, &self.frames)?;
         }
@@ -155,7 +158,7 @@ fn select_captains_mode(
     options: &Options,
 ) -> Result<()> {
     let mut drafts = if options.selection == HeroSelection::Pack {
-        let mut teams = [packs[0].lua(options)?, packs[1].lua(options)?];
+        let mut teams = [packs[0].lua(options, false)?, packs[1].lua(options, false)?];
         for draft in &mut teams {
             draft.prepare_selection().map_err(binding)?;
         }
@@ -298,7 +301,7 @@ fn cm_fallback_step(server: &mut LocalLobby, pack: &Pack, public: &Lobby) -> boo
 }
 
 fn select_packs(server: &mut LocalLobby, packs: &mut [Pack; 2], options: &Options) -> Result<()> {
-    let mut drafts = [packs[0].lua(options)?, packs[1].lua(options)?];
+    let mut drafts = [packs[0].lua(options, false)?, packs[1].lua(options, false)?];
     for draft in &mut drafts {
         draft.prepare_selection().map_err(binding)?;
     }

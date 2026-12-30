@@ -136,3 +136,63 @@ fn sparse_slots_send_orders_to_their_own_session() {
     game.step_with(&mut [left, right]).unwrap();
     assert!(bots.iter().all(|bot| bot.draws.len() == 1));
 }
+
+#[test]
+fn play_teams_with_stack_anchors_dire_worker_stack_bytes_once() {
+    struct StackProbe {
+        seats: [SlotId; 1],
+        stack_calls: Vec<(Option<String>, usize)>,
+        think_count: usize,
+    }
+
+    impl Bot for StackProbe {
+        fn seats(&self) -> &[SlotId] {
+            &self.seats
+        }
+
+        fn set_stack_bytes(&mut self, bytes: usize) {
+            let thread = std::thread::current().name().map(str::to_owned);
+            self.stack_calls.push((thread, bytes));
+        }
+
+        fn think(&mut self, turn: Turn<'_>, out: &mut Commands) -> Result<(), BotError> {
+            turn.validate(&self.seats, out)?;
+            if self.seats[0] == SlotId::of::<1>() {
+                assert_eq!(
+                    self.stack_calls,
+                    vec![(Some("arena-dire".to_owned()), 16 << 20)],
+                    "arena-dire must call set_stack_bytes before Bot::think"
+                );
+            }
+            self.think_count += 1;
+            Ok(())
+        }
+    }
+
+    let mut spec = match_spec();
+    spec.tick_limit = Some(3);
+    let mut game = Seated::<Privileged>::new(&spec).unwrap();
+    let radiant = Box::new(StackProbe {
+        seats: [SlotId::of::<0>()],
+        stack_calls: Vec::new(),
+        think_count: 0,
+    });
+    let dire = Box::new(StackProbe {
+        seats: [SlotId::of::<1>()],
+        stack_calls: Vec::new(),
+        think_count: 0,
+    });
+    let mut observed_dire_calls = Vec::new();
+    let mut observed_dire_thinks = 0usize;
+    let _totals = game
+        .play_teams_with_stack([radiant, dire], true, 16 << 20, |[_rad, dir]| {
+            observed_dire_calls = dir.stack_calls.clone();
+            observed_dire_thinks = dir.think_count;
+        })
+        .expect("parallel play_teams_with_stack finishes cleanly at tick limit");
+    assert!(observed_dire_thinks >= 3);
+    assert_eq!(
+        observed_dire_calls,
+        vec![(Some("arena-dire".to_owned()), 16 << 20)]
+    );
+}

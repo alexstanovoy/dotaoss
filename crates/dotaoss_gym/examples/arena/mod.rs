@@ -42,10 +42,11 @@ pub fn run(args: impl Iterator<Item = OsString>) -> Result<()> {
     }
     let options = Options::parse(args)?;
     let started = Instant::now();
+    let stack_size = dotaoss_lua::required_stack_size(&options.limits);
     let result = thread::scope(|scope| {
         thread::Builder::new()
             .name("dotaoss-arena".to_owned())
-            .stack_size(dotaoss_lua::native::WORKER_STACK_SIZE)
+            .stack_size(stack_size)
             .spawn_scoped(scope, || load_and_play(&options))?
             .join()
             .map_err(|_| "the arena match thread panicked")?
@@ -58,6 +59,17 @@ pub fn run(args: impl Iterator<Item = OsString>) -> Result<()> {
             "ticks_per_second": summary::ratio(u128::from(result.tick) * 1_000_000_000, wall_ns),
             "radiant_cpu_ns_per_turn": result.cpu[0],
             "dire_cpu_ns_per_turn": result.cpu[1],
+        },
+        "aot": {
+            "enabled": dotaoss_lua::aot_enabled(),
+            "compiled_packs": dotaoss_lua::aot_pack_count(),
+            "radiant_compiled": result.aot.compiled[0],
+            "dire_compiled": result.aot.compiled[1],
+            "radiant_deopts": result.aot.deopts[0],
+            "dire_deopts": result.aot.deopts[1],
+            "radiant_deopts_truncated": result.aot.truncated[0],
+            "dire_deopts_truncated": result.aot.truncated[1],
+            "truncated": result.aot.truncated[0] || result.aot.truncated[1],
         },
     });
     let write = |out: &mut dyn Write| -> io::Result<()> {
@@ -103,11 +115,14 @@ fn play(options: &Options, modules: [ModuleBank; 2]) -> Result<Summary> {
         Measured::new(right.gameplay(options)?),
     ];
     let mut metrics = Measurements::new(draft_stats, cm_summary);
-    let totals = game.play_teams(teams, options.parallel, |teams| {
+    let stack_size = dotaoss_lua::required_stack_size(&options.limits);
+    let totals = game.play_teams_with_stack(teams, options.parallel, stack_size, |teams| {
         metrics.record(teams);
     })?;
     Ok(metrics.finish(&game, &info, options, totals))
 }
+
+const MAX_AOT_DEOPTS: usize = 64;
 
 /// Script diagnostics belong to the caller. The gym runs these like any other bots.
 struct Measured {
@@ -117,24 +132,61 @@ struct Measured {
     exhaustions_by_class: dotaoss_lua::FuelExhaustionsByClass,
     failures: u64,
     cpu_ns: u64,
+    aot_compiled: bool,
+    aot_deopts: Vec<String>,
+    aot_deopts_truncated: bool,
 }
 
 impl Measured {
     fn new(lua: dotaoss_lua::LuaTeam) -> Box<Self> {
-        Box::new(Self {
+        let aot_compiled = lua.is_aot_compiled();
+        let mut measured = Box::new(Self {
             lua,
             fuel: 0,
             exhaustions: 0,
             exhaustions_by_class: Default::default(),
             failures: 0,
             cpu_ns: 0,
-        })
+            aot_compiled,
+            aot_deopts: Vec::new(),
+            aot_deopts_truncated: false,
+        });
+        measured.drain_aot_deopts();
+        measured
+    }
+
+    fn drain_aot_deopts(&mut self) {
+        if self.aot_deopts_truncated {
+            return;
+        }
+        let notes = self.lua.take_aot_explained();
+        if record_deopt_notes(&mut self.aot_deopts, &mut self.aot_deopts_truncated, notes) {
+            self.lua.set_aot_explain(false);
+        }
+    }
+}
+
+fn record_deopt_notes(deopts: &mut Vec<String>, truncated: &mut bool, notes: Vec<String>) -> bool {
+    if *truncated || notes.is_empty() {
+        return false;
+    }
+    let remaining = MAX_AOT_DEOPTS.saturating_sub(deopts.len());
+    if notes.len() > remaining {
+        deopts.extend(notes.into_iter().take(remaining));
+        *truncated = true;
+        true
+    } else {
+        deopts.extend(notes);
+        false
     }
 }
 
 impl Bot for Measured {
     fn seats(&self) -> &[dotaoss_proto::SlotId] {
         self.lua.seats()
+    }
+    fn set_stack_bytes(&mut self, bytes: usize) {
+        self.lua.set_stack_bytes(bytes);
     }
     fn think(&mut self, turn: Turn<'_>, out: &mut Commands) -> std::result::Result<(), BotError> {
         use dotaoss_lua::statistics::cpu_now;
@@ -148,6 +200,7 @@ impl Bot for Measured {
         self.exhaustions_by_class = self.lua.fuel_exhaustions().saturating_sub(classes);
         self.failures = self.lua.last_turn().failure_count();
         self.cpu_ns = cpu_now() - began;
+        self.drain_aot_deopts();
         Ok(())
     }
 }

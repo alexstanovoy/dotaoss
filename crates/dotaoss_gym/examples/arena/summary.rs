@@ -30,9 +30,17 @@ struct TeamSummary {
 }
 
 #[derive(Default)]
+pub(super) struct AotSummary {
+    pub compiled: [bool; 2],
+    pub deopts: [Vec<String>; 2],
+    pub truncated: [bool; 2],
+}
+
+#[derive(Default)]
 pub(super) struct Measurements {
     teams: [TeamSummary; 2],
     cpu: [Histogram; 2],
+    aot: AotSummary,
     fuel: Histogram,
     turns: u32,
     turns_without_fuel_exhaustion: u32,
@@ -43,6 +51,7 @@ pub(super) struct Summary {
     pub deterministic: Value,
     pub tick: u32,
     pub cpu: [Histogram; 2],
+    pub aot: AotSummary,
 }
 
 impl Measurements {
@@ -67,6 +76,11 @@ impl Measurements {
             team.turns_with_fuel_exhaustion += u32::from(reply.exhaustions != 0);
             team.fuel_per_turn.record(reply.fuel);
             self.cpu[index].record(reply.cpu_ns);
+            self.aot.compiled[index] = reply.aot_compiled;
+            if reply.aot_deopts.len() > self.aot.deopts[index].len() {
+                self.aot.deopts[index] = reply.aot_deopts.clone();
+            }
+            self.aot.truncated[index] |= reply.aot_deopts_truncated;
         }
 
         self.turns += 1;
@@ -139,6 +153,7 @@ impl Measurements {
             deterministic,
             tick,
             cpu: self.cpu,
+            aot: self.aot,
         }
     }
 

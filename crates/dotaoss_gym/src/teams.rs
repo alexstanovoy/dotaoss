@@ -19,13 +19,27 @@ struct Job<B> {
     sessions: Vec<BotSession>,
 }
 
+/// Default worker thread stack size in bytes (16 MiB) for parallel two-team matches.
+pub const DEFAULT_TEAM_STACK_SIZE: usize = 16 << 20;
+
 impl Seated<Privileged> {
     /// Play an already drafted pair. Keep the same decision and issue order in both modes.
     /// The observer receives both controllers after each decision, including one at a cutoff.
     pub fn play_teams<B: Bot + Send>(
         &mut self,
+        teams: [Box<B>; 2],
+        parallel: bool,
+        observe: impl FnMut([&B; 2]),
+    ) -> Result<[TeamStats; 2], GymError> {
+        self.play_teams_with_stack(teams, parallel, DEFAULT_TEAM_STACK_SIZE, observe)
+    }
+
+    /// Play an already drafted pair with a caller-specified worker stack size when `parallel` is true.
+    pub fn play_teams_with_stack<B: Bot + Send>(
+        &mut self,
         [mut radiant, mut dire]: [Box<B>; 2],
         parallel: bool,
+        stack_size: usize,
         mut observe: impl FnMut([&B; 2]),
     ) -> Result<[TeamStats; 2], GymError> {
         self.validate(&[radiant.as_mut(), dire.as_mut()])?;
@@ -49,9 +63,14 @@ impl Seated<Privileged> {
             if parallel {
                 std::thread::Builder::new()
                     .name("arena-dire".into())
-                    .stack_size(16 << 20)
+                    .stack_size(stack_size)
                     .spawn_scoped(scope, move || {
+                        let mut anchored = false;
                         for mut job in jobs {
+                            if !anchored {
+                                job.bot.set_stack_bytes(stack_size);
+                                anchored = true;
+                            }
                             let tick = job.sessions[0].current().expect("seated turn").tick.index();
                             let result =
                                 job.controller.think(job.bot.as_mut(), &job.sessions, tick);

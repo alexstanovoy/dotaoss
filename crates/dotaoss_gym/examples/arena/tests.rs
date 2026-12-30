@@ -671,3 +671,174 @@ fn captains_mode_arena_runs_full_draft_deterministically_sequential_and_parallel
     assert_eq!(sequential.deterministic["radiant"]["callback_failures"], 0);
     assert_eq!(sequential.deterministic["dire"]["callback_failures"], 0);
 }
+
+#[test]
+fn aot_deopt_recording_marks_truncated_at_cap() {
+    let mut deopts = Vec::new();
+    let mut truncated = false;
+    let first_batch: Vec<String> = (0..super::MAX_AOT_DEOPTS)
+        .map(|i| format!("note-{i}"))
+        .collect();
+    assert!(!super::record_deopt_notes(
+        &mut deopts,
+        &mut truncated,
+        first_batch
+    ));
+    assert_eq!(deopts.len(), super::MAX_AOT_DEOPTS);
+    assert!(!truncated);
+
+    assert!(super::record_deopt_notes(
+        &mut deopts,
+        &mut truncated,
+        vec!["overflow-note".to_owned()]
+    ));
+    assert_eq!(deopts.len(), super::MAX_AOT_DEOPTS);
+    assert!(truncated);
+
+    assert!(!super::record_deopt_notes(
+        &mut deopts,
+        &mut truncated,
+        vec!["ignored-after-cap".to_owned()]
+    ));
+    assert_eq!(deopts.len(), super::MAX_AOT_DEOPTS);
+}
+
+#[test]
+fn parallel_arena_evaluator_recovers_from_60_table_local_recursion() {
+    // Note: `dotaoss_lua`'s built-in test fixtures are `#[cfg(test)]`-only, so this arena test
+    // exercises parallel `Seated::play_teams_with_stack` in evaluator/interpreter mode unless
+    // `DOTAOSS_AOT_PACKS` explicitly compiled the pack. Compiled AOT stack-guard coverage lives in
+    // `dotaoss_lua::aot_tests`.
+    let make_pack = || {
+        let mut modules = ModuleBank::new(SCRIPT_LIMITS);
+        modules.prepare_workshop();
+        modules
+            .insert(
+                "bots/bot_generic",
+                br#"
+local deep = require(GetScriptDirectory() .. "/lib/deep_recurse")
+local ticks = 0
+function Think()
+    ticks = ticks + 1
+    local ok, err = pcall(deep.recurse)
+    assert(not ok, "expected stack overflow")
+    assert(tostring(err):find("stack overflow", 1, true) ~= nil, "unexpected: " .. tostring(err))
+    GetBot():Action_MoveToLocation(Vector(ticks * 100, 0, 0))
+end
+"#,
+            )
+            .unwrap();
+        modules
+            .insert(
+                "bots/lib/deep_recurse",
+                br#"
+local M = {}
+local function depth(n, s)
+    if n == 0 then return 0 end
+    local a0 = s[1] or {}
+    local a1 = s[2] or {}
+    local a2 = s[3] or {}
+    local a3 = s[4] or {}
+    local a4 = s[5] or {}
+    local a5 = s[6] or {}
+    local a6 = s[7] or {}
+    local a7 = s[1] or {}
+    local a8 = s[2] or {}
+    local a9 = s[3] or {}
+    local a10 = s[4] or {}
+    local a11 = s[5] or {}
+    local a12 = s[6] or {}
+    local a13 = s[7] or {}
+    local a14 = s[1] or {}
+    local a15 = s[2] or {}
+    local a16 = s[3] or {}
+    local a17 = s[4] or {}
+    local a18 = s[5] or {}
+    local a19 = s[6] or {}
+    local a20 = s[7] or {}
+    local a21 = s[1] or {}
+    local a22 = s[2] or {}
+    local a23 = s[3] or {}
+    local a24 = s[4] or {}
+    local a25 = s[5] or {}
+    local a26 = s[6] or {}
+    local a27 = s[7] or {}
+    local a28 = s[1] or {}
+    local a29 = s[2] or {}
+    local a30 = s[3] or {}
+    local a31 = s[4] or {}
+    local a32 = s[5] or {}
+    local a33 = s[6] or {}
+    local a34 = s[7] or {}
+    local a35 = s[1] or {}
+    local a36 = s[2] or {}
+    local a37 = s[3] or {}
+    local a38 = s[4] or {}
+    local a39 = s[5] or {}
+    local a40 = s[6] or {}
+    local a41 = s[7] or {}
+    local a42 = s[1] or {}
+    local a43 = s[2] or {}
+    local a44 = s[3] or {}
+    local a45 = s[4] or {}
+    local a46 = s[5] or {}
+    local a47 = s[6] or {}
+    local a48 = s[7] or {}
+    local a49 = s[1] or {}
+    local a50 = s[2] or {}
+    local a51 = s[3] or {}
+    local a52 = s[4] or {}
+    local a53 = s[5] or {}
+    local a54 = s[6] or {}
+    local a55 = s[7] or {}
+    local a56 = s[1] or {}
+    local a57 = s[2] or {}
+    local a58 = s[3] or {}
+    local a59 = s[4] or {}
+    local r = depth(n - 1, s)
+    local x = {a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17, a18, a19, a20, a21, a22, a23, a24, a25, a26, a27, a28, a29, a30, a31, a32, a33, a34, a35, a36, a37, a38, a39, a40, a41, a42, a43, a44, a45, a46, a47, a48, a49, a50, a51, a52, a53, a54, a55, a56, a57, a58, a59}
+    return r + #x
+end
+function M.recurse()
+    return depth(1000000, { {}, 2, "three", 4.5, true, {}, 7 })
+end
+return M
+"#,
+            )
+            .unwrap();
+        modules
+    };
+    let summary = std::thread::Builder::new()
+        .name("arena-16mib-overflow".to_owned())
+        .stack_size(16 << 20)
+        .spawn(move || {
+            let options = Options {
+                selection: HeroSelection::Fixed,
+                rules: dotaoss_proto::RulePreset::SoloMid,
+                parallel: true,
+                max_ticks: 4,
+                ..Options::default()
+            };
+            play(&options, [make_pack(), make_pack()]).expect("parallel 16 MiB play")
+        })
+        .expect("spawn 16 MiB thread")
+        .join()
+        .expect("parallel 16 MiB thread must not abort");
+    if dotaoss_lua::aot_pack_count() == 0 {
+        assert_eq!(summary.aot.compiled, [false, false]);
+    }
+    assert_eq!(summary.deterministic["radiant"]["callback_failures"], 0);
+    assert_eq!(summary.deterministic["dire"]["callback_failures"], 0);
+    assert!(
+        summary.deterministic["radiant"]["orders_released"]
+            .as_u64()
+            .unwrap()
+            >= 1
+    );
+    assert!(
+        summary.deterministic["dire"]["orders_released"]
+            .as_u64()
+            .unwrap()
+            >= 1
+    );
+}
