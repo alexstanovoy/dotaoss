@@ -50,19 +50,31 @@ pub(super) fn optional_boolean(vm: &mut Vm, args: Args, index: usize) -> Result<
     }
 }
 
-pub(super) fn string(vm: &mut Vm, args: Args, index: usize) -> Result<&[u8], LuaError> {
+#[allow(
+    clippy::needless_lifetimes,
+    reason = "explicit lifetime required when Vm carries a lifetime parameter under feature `aot`"
+)]
+pub(super) fn string<'a>(vm: &'a mut Vm, args: Args, index: usize) -> Result<&'a [u8], LuaError> {
     let string = string_id(vm, args, index)?;
     Ok(string_bytes(vm, string))
 }
 
-pub(super) fn string_id(vm: &mut Vm, args: Args, index: usize) -> Result<luagee::StrId, LuaError> {
+pub(super) fn string_id(
+    vm: &mut Vm,
+    args: Args,
+    index: usize,
+) -> Result<crate::engine::StrId, LuaError> {
     let string = vm.check_string(args, index)?;
     let length = string_bytes(vm, string).len();
     vm.charge_fuel(1 + length as u64 / 16)?;
     Ok(string)
 }
 
-pub(super) fn string_bytes(vm: &Vm, string: luagee::StrId) -> &[u8] {
+#[allow(
+    clippy::needless_lifetimes,
+    reason = "explicit lifetime required when Vm carries a lifetime parameter under feature `aot`"
+)]
+pub(super) fn string_bytes<'a>(vm: &'a Vm, string: crate::engine::StrId) -> &'a [u8] {
     vm.bytes(Value::String(string))
         .expect("checked string is live")
 }

@@ -1,7 +1,7 @@
 //! Planar distance and facing queries over the same received positions as GetLocation.
 
+use crate::engine::{Args, Lua, LuaError, Value, Vm};
 use dotaoss_proto::{Angle, EntityId, Fixed, Vec2};
-use luagee::{Args, Lua, LuaError, Value, Vm};
 
 use super::{
     context::{ApiContext, register_global, register_tagged_globals, register_units},

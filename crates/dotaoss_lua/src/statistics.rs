@@ -161,8 +161,8 @@ pub(crate) fn api_slot_for(statistics: &SharedStatistics, name: &'static str) ->
 pub(crate) fn measure(
     stats: &SharedStatistics,
     index: usize,
-    call: impl FnOnce() -> Result<usize, luagee::LuaError>,
-) -> Result<usize, luagee::LuaError> {
+    call: impl FnOnce() -> Result<usize, crate::engine::LuaError>,
+) -> Result<usize, crate::engine::LuaError> {
     let (handles_before, outer) = {
         let mut data = stats.borrow_mut();
         let outer = data.api_depth == 0;
@@ -189,9 +189,12 @@ pub(crate) fn instrument<F>(
     statistics: Option<&SharedStatistics>,
     name: &'static str,
     function: F,
-) -> luagee::HostFunction
+) -> crate::engine::HostFunction
 where
-    F: Fn(&mut luagee::Vm, luagee::Args) -> Result<usize, luagee::LuaError> + Send + Sync + 'static,
+    F: Fn(&mut crate::engine::Vm, crate::engine::Args) -> Result<usize, crate::engine::LuaError>
+        + Send
+        + Sync
+        + 'static,
 {
     let Some(stats) = statistics.cloned() else {
         return Arc::new(function);
@@ -431,7 +434,7 @@ mod tests {
             INJECTED_CPU.with(|clock| clock.set(Some(170)));
             vm.results(&[])
         });
-        let mut lua = luagee::Lua::new(
+        let mut lua = crate::engine::open_fallback(
             crate::SCRIPT_LIMITS,
             crate::Keys {
                 hash: [1, 2],
@@ -461,7 +464,7 @@ mod tests {
             INJECTED_CPU.with(|clock| clock.set(Some(60)));
             vm.results(&[])
         });
-        let mut lua = luagee::Lua::new(
+        let mut lua = crate::engine::open_fallback(
             crate::SCRIPT_LIMITS,
             crate::Keys {
                 hash: [1, 2],

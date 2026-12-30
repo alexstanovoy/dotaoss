@@ -1456,8 +1456,9 @@ class BatchingAndDagTest(unittest.TestCase):
         batches = test_groups.batch_builds(CRATES, all_builds)
         self.assertEqual(sum(len(b) for b in batches), len(all_builds))
         self.assertLessEqual(len(batches), 7, batches)
-        plain_tr = [b for b in all_builds if b.profile == test_groups.PROFILE and CRATES[b.crate].manifest is None]
+        plain_tr = [b for b in all_builds if b.profile == test_groups.PROFILE and CRATES[b.crate].manifest is None and b == test_groups.plain_build(CRATES[b.crate])]
         self.assertIn(sorted(plain_tr, key=lambda b: (b.crate, b.features)), [sorted(x, key=lambda b: (b.crate, b.features)) for x in batches])
+        self.assertIn([test_groups.Build("dotaoss_lua", test_groups.PROFILE, ("aot", "native"))], batches)
         dev_batches = [sorted(b.crate for b in batch) for batch in batches if batch[0].profile == "dev"]
         self.assertIn(["dotaoss_server", "dotaoss_sim", "dotaoss_world"], dev_batches)
 
@@ -1645,7 +1646,8 @@ class BatchingAndDagTest(unittest.TestCase):
 
     def test_drifted_batch_builds_detects_transitive_dependency_feature_drift_on_real_workspace(self):
         all_builds = sorted(
-            (b for b in test_groups.builds_to_list(CRATES, GROUPS, ROUTER, set(CRATES), None) if b.profile == test_groups.PROFILE and CRATES[b.crate].manifest is None),
+            (b for b in test_groups.builds_to_list(CRATES, GROUPS, ROUTER, set(CRATES), None)
+             if b.profile == test_groups.PROFILE and CRATES[b.crate].manifest is None and b == test_groups.plain_build(CRATES[b.crate])),
             key=str,
         )
         batches = test_groups.batch_builds(CRATES, all_builds)

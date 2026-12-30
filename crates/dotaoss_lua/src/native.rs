@@ -21,7 +21,7 @@ pub use worker::{
 use crate::{BindingError, BotSeat, Limits, ModuleBank};
 use dotaoss_client_sdk::Seated;
 
-pub const WORKER_STACK_SIZE: usize = 16 << 20;
+pub const WORKER_STACK_SIZE: usize = crate::RECOMMENDED_STACK_BYTES;
 
 fn validate_seat_slots<T>(
     connections: &[(T, Seated)],

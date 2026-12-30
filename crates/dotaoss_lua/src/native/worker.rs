@@ -163,6 +163,7 @@ pub struct NativeTeam {
     failures: FailureLedger,
     statistics: Option<crate::statistics::RunStatistics>,
     draft: Option<DraftReplay>,
+    aot_compiled: bool,
 }
 
 /// The script failures of every turn a team settled, split by whether its orders were returned or discarded late.
@@ -209,17 +210,26 @@ impl NativeTeam {
         let (team, timeout, startup_timeout) =
             (config.team, config.think_timeout, config.startup_timeout);
         let replay = draft.clone();
+        let stack_size = crate::required_stack_size(&config.limits);
         let worker = thread::Builder::new()
             .name("lua_team".to_owned())
-            .stack_size(super::WORKER_STACK_SIZE)
+            .stack_size(stack_size)
             .spawn(move || {
                 let _permit = permit;
                 match catch_unwind(AssertUnwindSafe(|| {
                     before_start();
-                    build_from_sources(config, sources, Some(&input), replay.as_ref())
+                    build_from_sources(
+                        config,
+                        sources,
+                        Some(&input),
+                        replay.as_ref(),
+                        Some(stack_size),
+                    )
                 })) {
                     Ok(Ok((mut lua, seats))) => {
-                        let shared = (lua.initialization_signal(), lua.spare_snapshot());
+                        lua.set_stack_bytes(stack_size);
+                        let compiled = lua.is_aot_compiled();
+                        let shared = (lua.initialization_signal(), lua.spare_snapshot(), compiled);
                         if ready.send(Ok((seats, shared))).is_ok() {
                             run(&mut lua, input, output);
                         }
@@ -245,13 +255,14 @@ impl NativeTeam {
             startup.recv_timeout(startup_timeout)
         };
         match startup {
-            Ok(Ok((seats, (initializing, spare)))) => {
+            Ok(Ok((seats, (initializing, spare, compiled)))) => {
                 let mut native = Self::running(requests, replies, worker, team, seats, timeout);
                 native.deterministic = deterministic;
                 native.initializing = initializing;
                 native.spare = spare;
                 native.statistics = measured.then(Default::default);
                 native.draft = draft;
+                native.aot_compiled = compiled;
                 Ok(native)
             }
             result => {
@@ -300,7 +311,14 @@ impl NativeTeam {
             failures: FailureLedger::default(),
             statistics: None,
             draft: None,
+            aot_compiled: false,
         }
+    }
+
+    /// Whether the worker VM is running a compiled ahead-of-time pack program.
+    #[must_use]
+    pub fn is_aot_compiled(&self) -> bool {
+        self.aot_compiled
     }
 
     pub(super) fn draft_frames(&self) -> Option<Arc<[ServerMsg]>> {
@@ -552,7 +570,7 @@ pub(super) fn build(
     draft: Option<&DraftReplay>,
 ) -> Result<(LuaTeam, Vec<BotSeat>), NativeError> {
     let sources = modules.freeze(config.limits).map_err(setup)?;
-    build_from_sources(config, sources, input, draft)
+    build_from_sources(config, sources, input, draft, None)
 }
 
 fn build_from_sources(
@@ -560,25 +578,38 @@ fn build_from_sources(
     sources: Arc<Sources>,
     input: Option<&Receiver<Request>>,
     draft: Option<&DraftReplay>,
+    stack_bytes: Option<usize>,
 ) -> Result<(LuaTeam, Vec<BotSeat>), NativeError> {
     validate_config(&config)?;
     let (mut lua, seats) = if let Some(draft) = draft {
-        let mut lua = make_team(&config, &config.seats, sources, config.statistics)?;
+        let mut lua = make_team(
+            &config,
+            &config.seats,
+            sources,
+            config.statistics,
+            stack_bytes,
+        )?;
         replay_draft_frames(&mut lua, draft.map, draft.rules, &draft.frames)?;
         (lua, config.seats)
     } else {
         match config.hero_selection {
             HeroSelection::Pack => {
-                let (draft, seats) = offline_picks(&config, sources.clone(), input)?;
+                let (draft, seats) = offline_picks(&config, sources.clone(), input, stack_bytes)?;
                 let lua = if sources.prepare {
                     draft
                 } else {
-                    make_team(&config, &seats, sources, config.statistics)?
+                    make_team(&config, &seats, sources, config.statistics, stack_bytes)?
                 };
                 (lua, seats)
             }
             HeroSelection::Fixed => {
-                let lua = make_team(&config, &config.seats, sources, config.statistics)?;
+                let lua = make_team(
+                    &config,
+                    &config.seats,
+                    sources,
+                    config.statistics,
+                    stack_bytes,
+                )?;
                 (lua, config.seats)
             }
         }
@@ -625,9 +656,10 @@ fn offline_picks(
     config: &NativeConfig,
     sources: Arc<Sources>,
     input: Option<&Receiver<Request>>,
+    stack_bytes: Option<usize>,
 ) -> Result<(LuaTeam, Vec<BotSeat>), NativeError> {
     let measured = sources.prepare && config.statistics;
-    let mut lua = make_team(config, &config.seats, sources, measured)?;
+    let mut lua = make_team(config, &config.seats, sources, measured, stack_bytes)?;
     lua.prepare_selection().map_err(setup)?;
     if let Some((map, rules, lobby)) = &config.selection_lobby {
         lua.set_selection_lobby(*map, *rules, lobby)
@@ -653,7 +685,7 @@ pub(super) fn prepare_draft(
     config: &NativeConfig,
     sources: Arc<Sources>,
 ) -> Result<LuaTeam, NativeError> {
-    let mut lua = make_team(config, &config.seats, sources, false)?;
+    let mut lua = make_team(config, &config.seats, sources, false, None)?;
     lua.prepare_selection().map_err(setup)?;
     Ok(lua)
 }
@@ -702,20 +734,25 @@ fn make_team(
     seats: &[BotSeat],
     sources: Arc<Sources>,
     measured: bool,
+    stack_bytes: Option<usize>,
 ) -> Result<LuaTeam, NativeError> {
-    let mut lua = LuaTeam::new_with_initialization_fuel(
+    let mut team = LuaTeam::new_with_sources(
         config.team,
         seats,
         config.limits,
         config.initialization_fuel,
         config.keys,
         measured,
+        config.initialization_fuel != config.limits.fuel_per_call,
+        &config.declared_bot_slots,
+        sources,
+        false,
     )
     .map_err(setup)?;
-    lua.set_bot_declarations(&config.declared_bot_slots)
-        .map_err(setup)?;
-    lua.set_sources(sources).map_err(setup)?;
-    Ok(lua)
+    if let Some(bytes) = stack_bytes {
+        team.set_stack_bytes(bytes);
+    }
+    Ok(team)
 }
 
 pub(super) fn validate_config(config: &NativeConfig) -> Result<(), NativeError> {
@@ -851,7 +888,9 @@ pub(super) fn record_turn(
             }
             if matches!(
                 failure.error,
-                luagee::Error::Limit(luagee::Limit::FuelPerCall | luagee::Limit::FuelPerTick)
+                crate::engine::Error::Limit(
+                    crate::engine::Limit::FuelPerCall | crate::engine::Limit::FuelPerTick
+                )
             ) {
                 summary.fuel_exhaustions.record(data.tick);
             }

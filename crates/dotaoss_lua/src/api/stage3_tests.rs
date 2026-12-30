@@ -1,10 +1,10 @@
 use super::guard_tests::{Rig, treads_item};
+use crate::engine::Value;
 use dotaoss_bot_sdk::VelocityEstimate;
 use dotaoss_proto::{
     AbilityId, AbilitySlot, AbilityView, Aim, EffectId, EffectView, EntityId, ItemId, LootView,
     Order, StatusFlags, Target, Team, UnitKind, Vec2,
 };
-use luagee::Value;
 
 #[test]
 fn courier_actions_states_and_availability_cover_workshop_errands() {

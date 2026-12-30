@@ -4,12 +4,12 @@
     reason = "the API returns normalized geometry of the configured lane"
 )]
 
+use crate::engine::{Args, Lua, LuaError, Value, Vm};
 use dotaoss_bot_sdk::{
     geometry::point,
     lanes::{along_point, cached_front, lane_length, lane_position, offset_position},
 };
 use dotaoss_proto::Team;
-use luagee::{Args, Lua, LuaError, Value, Vm};
 
 use super::{
     context::{ApiContext, register_globals},

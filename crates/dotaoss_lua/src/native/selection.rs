@@ -60,15 +60,19 @@ pub fn prepare_team_lobby(
         let draft_sources = sources.clone();
         let config = &config;
         let connections = &mut connections;
+        let stack_size = crate::required_stack_size(&config.limits);
         std::thread::Builder::new()
             .name("lua_draft".to_owned())
-            .stack_size(super::WORKER_STACK_SIZE)
+            .stack_size(stack_size)
             .spawn_scoped(scope, move || {
                 let _permit = WorkerPermit::acquire().map_err(io::Error::other)?;
                 let mut lua = (config.hero_selection == HeroSelection::Pack)
                     .then(|| prepare_draft(config, draft_sources))
                     .transpose()
                     .map_err(io::Error::other)?;
+                if let Some(lua) = lua.as_mut() {
+                    lua.set_stack_bytes(stack_size);
+                }
                 let mut draft = LiveDraft::new(lua.as_mut().map(|lua| lua as &mut dyn Selection));
                 draft.recorded = carry_draft.then(Vec::new);
                 let timing = LobbyTiming::for_seat(&connections[0].1);

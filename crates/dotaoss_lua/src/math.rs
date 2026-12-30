@@ -5,7 +5,7 @@
     reason = "the Workshop API exposes binary64 vectors and distances"
 )]
 
-pub(crate) use luagee::number::det::sin_cos;
+pub(crate) use crate::engine::number::det::sin_cos;
 
 const NAN: f64 = f64::from_bits(0x7ff8_0000_0000_0000);
 

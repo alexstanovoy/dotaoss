@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use luagee::{Args, Error, Lua, LuaError, TableId, Value, Vm};
+use crate::engine::{Args, Error, Lua, LuaError, TableId, Value, Vm};
 
 use crate::BindingError;
 
@@ -44,7 +44,7 @@ impl Prepared {
             )
             && !matches!(
                 error,
-                BindingError::Lua(Error::Limit(luagee::Limit::ModuleSize))
+                BindingError::Lua(Error::Limit(crate::engine::Limit::ModuleSize))
             )
         {
             return Err(error);
@@ -110,7 +110,7 @@ fn dispatch(vm: &mut Vm, args: Args, chunks: TableId) -> Result<usize, LuaError>
     let Some(path) = vm.bytes(argument) else {
         return Err(vm.error("prepared module name expected"));
     };
-    if path.len() > luagee::ModuleName::MAX_LENGTH {
+    if path.len() > crate::engine::ModuleName::MAX_LENGTH {
         return Err(vm.error("prepared module name is too long"));
     }
     if std::str::from_utf8(path).is_err() {

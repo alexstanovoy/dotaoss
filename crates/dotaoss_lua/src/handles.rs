@@ -3,7 +3,7 @@
     clippy::disallowed_types,
     reason = "point-lookup bijective handle indexes only; iteration order never exposed"
 )]
-use luagee::{Keys, LuaError, TableId, Value, Vm};
+use crate::engine::{Keys, LuaError, TableId, Value, Vm};
 use std::{
     collections::HashMap,
     hash::{BuildHasher, Hash, Hasher},
@@ -315,12 +315,13 @@ pub(crate) fn recover_handle<I: Copy + Eq + Hash + Send + Sync + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::{Error, Limit, Limits};
     use crate::test_support as support;
-    use luagee::{Error, Limit, Limits, Lua};
 
     #[test]
     fn handles_counted_up_spread_over_the_buckets_of_a_map() {
-        let mut lua = Lua::new(Limits::DEFAULT, support::DEFAULT_KEYS).expect("vm");
+        let mut lua =
+            crate::engine::open_fallback(Limits::DEFAULT, support::DEFAULT_KEYS).expect("vm");
         let build = HandleBuildHasher::keyed(support::DEFAULT_KEYS);
         let mut buckets = std::collections::BTreeSet::new();
         for number in 0..512_u32 {
@@ -402,7 +403,8 @@ mod tests {
 
     #[test]
     fn pinned_handles_resolve_both_ways_and_retire_in_pinning_order() {
-        let mut lua = Lua::new(Limits::DEFAULT, support::DEFAULT_KEYS).expect("vm");
+        let mut lua =
+            crate::engine::open_fallback(Limits::DEFAULT, support::DEFAULT_KEYS).expect("vm");
         let tables: Vec<TableId> = (0..4)
             .map(|_| lua.vm().new_table().expect("table"))
             .collect();
@@ -445,7 +447,8 @@ mod tests {
                 ));
                 state.borrow_mut().snapshot =
                     Some(Snapshot::capture(&sessions[0]).expect("snapshot"));
-                let mut lua = Lua::new(Limits::DEFAULT, support::DEFAULT_KEYS).expect("vm");
+                let mut lua = crate::engine::open_fallback(Limits::DEFAULT, support::DEFAULT_KEYS)
+                    .expect("vm");
                 let vectors = vector::install(&mut lua).expect("vectors");
                 api::install(&mut lua, state, vectors).expect("API");
                 let drain = lua
@@ -462,7 +465,7 @@ mod tests {
                 if ability {
                     lua.exec("prime", b"GetBot()").expect("prime unit handle");
                 }
-                lua.set_gc_stress(luagee::GcStress::Off);
+                lua.set_gc_stress(crate::engine::GcStress::Off);
                 let expression = if ability {
                     "GetBot():GetAbilityByName('nevermore_shadowraze1'):GetName()"
                 } else {
@@ -497,8 +500,11 @@ mod tests {
 
     #[test]
     fn witness_allocation_failure_drops_host_data_without_borrowing_an_index() {
-        let mut lua =
-            Lua::new(Limits::DEFAULT.with_memory(1 << 20), support::DEFAULT_KEYS).expect("vm");
+        let mut lua = crate::engine::open_fallback(
+            Limits::DEFAULT.with_memory(1 << 20),
+            support::DEFAULT_KEYS,
+        )
+        .expect("vm");
         let table = lua.vm().new_table().expect("table");
         let meta = lua.vm().new_table().expect("metatable");
         lua.pin(Value::Table(table)).expect("root table");
@@ -522,13 +528,14 @@ mod tests {
         }
         assert!(exhausted, "the setup allocation headroom was consumed");
         let mut identities = Identities::new(HandleBuildHasher::keyed(support::DEFAULT_KEYS));
-        let error = identities
-            .remember(lua.vm(), table, meta, 7u32)
-            .expect_err("witness cannot fit");
+        let error =
+            crate::engine::with_vm(&mut lua, |vm| identities.remember(vm, table, meta, 7u32))
+                .expect_err("witness cannot fit");
         assert!(matches!(error, LuaError::Limit(Limit::Memory)));
         assert_eq!(identities.value(Value::Table(table)), None);
         assert_eq!(
-            identities.table(lua.vm(), 7).expect("empty identity index"),
+            crate::engine::with_vm(&mut lua, |vm| identities.table(vm, 7))
+                .expect("empty identity index"),
             None
         );
     }

@@ -2,7 +2,7 @@ use super::*;
 use crate::test_support as support;
 use crate::{BotSeat, Limits, state::Snapshot};
 use dotaoss_proto::{HeroId, SlotId};
-fn call(name: &str, fuel: u64) -> Result<Vec<Value>, luagee::Error> {
+fn call(name: &str, fuel: u64) -> Result<Vec<Value>, crate::engine::Error> {
     let full_history = name == "StabilityComplete";
     let name = if full_history {
         "GetMovementDirectionStability"
@@ -32,13 +32,14 @@ fn call(name: &str, fuel: u64) -> Result<Vec<Value>, luagee::Error> {
         }
     }
     state.borrow_mut().snapshot = Some(snapshot);
-    let mut lua = Lua::new(
+    let mut lua = crate::engine::open_fallback(
         Limits::DEFAULT.with_fuel_per_tick(fuel),
         support::DEFAULT_KEYS,
     )?;
     let vectors = vector::install(&mut lua).unwrap();
     install(&mut lua, state.clone(), vectors).unwrap();
-    let receiver = state.borrow_mut().handle(lua.vm(), Some(own)).unwrap();
+    let receiver =
+        crate::engine::with_vm(&mut lua, |vm| state.borrow_mut().handle(vm, Some(own))).unwrap();
     let key = lua.string(name.as_bytes())?;
     let function = lua
         .vm()
@@ -86,7 +87,9 @@ fn scalar_observation_queries_charge_their_nonempty_view_work_before_results() {
         assert!(
             matches!(
                 call(name, minimum - 1),
-                Err(luagee::Error::Limit(luagee::Limit::FuelPerTick))
+                Err(crate::engine::Error::Limit(
+                    crate::engine::Limit::FuelPerTick
+                ))
             ),
             "{name} minimum-1"
         );
@@ -226,9 +229,10 @@ mod pins {
         let mut measure = |name, item: &dotaoss_core::ItemDef| {
             let id = dotaoss_proto::EntityId::new(99999, 1);
             let identity = abilities::Identity::GroundItem { id, item: item.id };
-            let handle =
-                abilities::handle(rig.lua.vm(), &mut rig.state.borrow_mut(), Some(identity))
-                    .expect("item handle");
+            let handle = crate::engine::with_vm(&mut rig.lua, |vm| {
+                abilities::handle(vm, &mut rig.state.borrow_mut(), Some(identity))
+            })
+            .expect("item handle");
             let function = method(&mut rig, true, name);
             let key = rig.lua.string(b"not_a_value").unwrap();
             spent(&mut rig, function, &[handle, key])
@@ -324,11 +328,10 @@ mod pins {
             .unwrap()
             .unit
             .id;
-        let foreign = rig
-            .state
-            .borrow_mut()
-            .handle(rig.lua.vm(), Some(id))
-            .unwrap();
+        let foreign = crate::engine::with_vm(&mut rig.lua, |vm| {
+            rig.state.borrow_mut().handle(vm, Some(id))
+        })
+        .unwrap();
         let pt = global(&mut rig, "pt");
         // Error conversion has its own VM cost, independent of the host's lookup price.
         let refusal = rig
@@ -344,7 +347,7 @@ mod pins {
         let before = rig.lua.tick_fuel_left();
         assert!(matches!(
             rig.lua.call(refusal, &[]),
-            Err(luagee::Error::Runtime { .. })
+            Err(crate::engine::Error::Runtime { .. })
         ));
         let error_call = before - rig.lua.tick_fuel_left();
         for (name, arg, work) in [
@@ -371,7 +374,7 @@ mod pins {
             let before = rig.lua.tick_fuel_left();
             let result = rig.lua.call(function, &[foreign, arg]);
             assert!(
-                matches!(&result,Err(luagee::Error::Runtime {message,..}) if message.contains("action requires the active bot, its visible living courier or another unit it drives")),
+                matches!(&result,Err(crate::engine::Error::Runtime {message,..}) if message.contains("action requires the active bot, its visible living courier or another unit it drives")),
                 "{name}: {result:?}"
             );
             let consumed = before - rig.lua.tick_fuel_left() - error_call;
@@ -401,13 +404,15 @@ mod pins {
                     assert!(
                         matches!(
                             result,
-                            Err(luagee::Error::Limit(luagee::Limit::FuelPerTick))
+                            Err(crate::engine::Error::Limit(
+                                crate::engine::Limit::FuelPerTick
+                            ))
                         ),
                         "{name}: insufficient fuel must stop before ownership lookup: {result:?}"
                     );
                 } else {
                     assert!(
-                        matches!(result, Err(luagee::Error::Runtime { .. })),
+                        matches!(result, Err(crate::engine::Error::Runtime { .. })),
                         "{name}: exact floor reaches the ownership refusal: {result:?}"
                     );
                 }
@@ -606,7 +611,8 @@ mod pins {
         // Nor does it cost more when a sweep of the map has it lit at once.
         for cell in 1..=usize::from(crate::cell_sight::SINGLE_CELLS) + 1 {
             let at = dotaoss_core::CellGrid::cell_center((cell, 0));
-            let at = rig.vectors.location(rig.lua.vm(), at).expect("a vector");
+            let at = crate::engine::with_vm(&mut rig.lua, |vm| rig.vectors.location(vm, at))
+                .expect("a vector");
             assert_exact(&mut rig, "IsLocationVisible (sweep)", visible, &[at], scan);
         }
     }
@@ -896,7 +902,9 @@ fn direction_history_queries_pay_for_the_full_window_before_answer_or_decline() 
         assert!(
             matches!(
                 call(name, minimum - 1),
-                Err(luagee::Error::Limit(luagee::Limit::FuelPerTick))
+                Err(crate::engine::Error::Limit(
+                    crate::engine::Limit::FuelPerTick
+                ))
             ),
             "{name} must reject one fuel below its full window price"
         );
@@ -921,7 +929,7 @@ fn solo_mid_side_lane_front_does_not_pay_mid_lane_fuel() {
             support::DEFAULT_KEYS,
         ));
         state.borrow_mut().snapshot = Some(Snapshot::capture(&sessions[0]).unwrap());
-        let mut lua = Lua::new(Limits::DEFAULT, support::DEFAULT_KEYS).unwrap();
+        let mut lua = crate::engine::open_fallback(Limits::DEFAULT, support::DEFAULT_KEYS).unwrap();
         let vectors = vector::install(&mut lua).unwrap();
         install(&mut lua, state, vectors).unwrap();
         let key = lua.string(b"GetLaneFrontAmount").unwrap();

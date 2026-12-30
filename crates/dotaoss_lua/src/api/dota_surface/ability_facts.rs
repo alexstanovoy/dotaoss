@@ -1,6 +1,6 @@
 //! Ability and item facts the base ability surface lacks.
 
-use luagee::{Args, Lua, LuaError, Value, Vm};
+use crate::engine::{Args, Lua, LuaError, Value, Vm};
 
 use crate::{
     BindingError,

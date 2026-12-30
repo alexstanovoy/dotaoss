@@ -5,8 +5,8 @@
     reason = "the script API uses finite binary64 coordinates"
 )]
 
+use crate::engine::{Args, Lua, LuaError, TableId, Value, Vm};
 use dotaoss_proto::{Fixed, Vec2};
-use luagee::{Args, Lua, LuaError, TableId, Value, Vm};
 
 use crate::{BindingError, statistics::SharedStatistics};
 

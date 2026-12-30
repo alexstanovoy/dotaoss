@@ -1,6 +1,6 @@
+use crate::engine::{LuaError, TableId, Value, Vm};
 use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_proto::{AbilityView, EntityId, HeroId, ItemView, SlotId, Team, UnitView};
-use luagee::{LuaError, TableId, Value, Vm};
 
 use crate::{BindingError, BotSeat};
 
@@ -120,7 +120,7 @@ impl State {
         let index = id.index().checked_sub(BASE_THINKER_FIRST)?;
         self.snapshot.as_ref()?.base_thinkers().nth(index as usize)
     }
-    pub fn new(team: Team, seats: &[BotSeat], keys: luagee::Keys) -> Self {
+    pub fn new(team: Team, seats: &[BotSeat], keys: crate::engine::Keys) -> Self {
         let hasher = crate::handles::HandleBuildHasher::keyed(keys);
         Self {
             activity_profiles: std::sync::Arc::new(std::collections::BTreeMap::new()),

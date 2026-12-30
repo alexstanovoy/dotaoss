@@ -1075,7 +1075,7 @@ fn dynamic_workshop_slot(
             .find_map(|&(a, b)| (index == a).then_some(b).or((index == b).then_some(a)))
         && let Some(&key) = script.get(swapped)
     {
-        return lookup_ability(vm, state, unit, |_| key.as_bytes());
+        return lookup_ability(vm, state, unit, AbilityKey::Bytes(key.as_bytes()));
     }
     if book.iter().any(|e| e.id == AbilityId::INVOKE) && book.len() >= 6 {
         let inv0 = (book[3].id != AbilityId::EMPTY).then_some(book[3].id);
@@ -1100,7 +1100,7 @@ fn dynamic_workshop_slot(
             if inv0.is_some()
                 && let Some(&key) = script.get(3)
             {
-                return lookup_ability(vm, state, unit, |_| key.as_bytes());
+                return lookup_ability(vm, state, unit, AbilityKey::Bytes(key.as_bytes()));
             }
         }
         if index >= 6
@@ -1113,12 +1113,12 @@ fn dynamic_workshop_slot(
             if matches_id(inv0) {
                 let displaced = if inv1.is_some() { 3 } else { 4 };
                 if let Some(&key) = script.get(displaced) {
-                    return lookup_ability(vm, state, unit, |_| key.as_bytes());
+                    return lookup_ability(vm, state, unit, AbilityKey::Bytes(key.as_bytes()));
                 }
             } else if matches_id(inv1)
                 && let Some(&key) = script.get(4)
             {
-                return lookup_ability(vm, state, unit, |_| key.as_bytes());
+                return lookup_ability(vm, state, unit, AbilityKey::Bytes(key.as_bytes()));
             }
         }
     }
@@ -1163,7 +1163,7 @@ fn workshop_slot(
         Ordering::Less if script[index] == EMPTY_SLOT_KEY => None,
         Ordering::Less => {
             let key = script[index];
-            lookup_ability(vm, state, unit, |_| key.as_bytes())?
+            lookup_ability(vm, state, unit, AbilityKey::Bytes(key.as_bytes()))?
         }
         Ordering::Equal if has_attribute_bonus(state, unit) => {
             Some(Identity::AttributeBonus { unit })
@@ -1326,6 +1326,24 @@ fn current_active(vm: &mut Vm, state: &mut State, id: EntityId) -> Result<Value,
     handle(vm, state, Some(identity))
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum AbilityKey<'a> {
+    Bytes(&'a [u8]),
+    Str(crate::engine::StrId),
+}
+
+impl<'a> AbilityKey<'a> {
+    fn as_bytes<'b>(self, vm: &'b Vm) -> &'b [u8]
+    where
+        'a: 'b,
+    {
+        match self {
+            Self::Bytes(bytes) => bytes,
+            Self::Str(id) => string_bytes(vm, id),
+        }
+    }
+}
+
 fn lookup_ability_arg(
     vm: &mut Vm,
     args: Args,
@@ -1333,14 +1351,14 @@ fn lookup_ability_arg(
     id: EntityId,
 ) -> Result<Option<Identity>, LuaError> {
     let key = string_id(vm, args, 1)?;
-    lookup_ability(vm, state, id, |vm| string_bytes(vm, key))
+    lookup_ability(vm, state, id, AbilityKey::Str(key))
 }
 
 pub(super) fn lookup_ability(
     vm: &mut Vm,
     state: &State,
     id: EntityId,
-    key: impl for<'a> Fn(&'a Vm) -> &'a [u8],
+    key: AbilityKey<'_>,
 ) -> Result<Option<Identity>, LuaError> {
     let Some(snapshot) = &state.snapshot else {
         return Ok(None);
@@ -1354,7 +1372,7 @@ pub(super) fn lookup_ability(
         dotaoss_core::ability_def(id)
             .is_some_and(|definition| definition.dota_key().as_bytes() == name)
     };
-    let name = key(vm);
+    let name = key.as_bytes(vm);
     if let Some((slot, ability)) = book
         .iter()
         .enumerate()
@@ -1373,14 +1391,17 @@ pub(super) fn lookup_ability(
     let Some(hero) = state.hero(id).and_then(dotaoss_core::hero_def) else {
         return Ok(None);
     };
-    if let Some(innate) = hero.innate.filter(|&innate| matches(innate, key(vm))) {
+    if let Some(innate) = hero
+        .innate
+        .filter(|&innate| matches(innate, key.as_bytes(vm)))
+    {
         return Ok(Some(Identity::Innate {
             unit: id,
             id: innate,
         }));
     }
     vm.charge_fuel(ABILITY_LOOKUP_FUEL)?;
-    if let Some(sub) = ability_by_key(key(vm)) {
+    if let Some(sub) = ability_by_key(key.as_bytes(vm)) {
         vm.charge_fuel((2 * hero.abilities.len() + book.len()) as u64)?;
         if hero_has_ability(hero, sub) || book.iter().any(|entry| is_companion(entry.id, sub)) {
             return Ok(Some(Identity::SubAbility { unit: id, id: sub }));
@@ -1389,7 +1410,7 @@ pub(super) fn lookup_ability(
     if state.workshop_layout {
         let listed = state.hero(id).and_then(dotaoss_core::hero_data);
         vm.charge_fuel(listed.map_or(0, |data| data.script_slots.len()) as u64)?;
-        if let Some(at) = placeholder_at(state, id, key(vm)) {
+        if let Some(at) = placeholder_at(state, id, key.as_bytes(vm)) {
             return Ok(Some(Identity::Placeholder { unit: id, at }));
         }
     }
@@ -1407,10 +1428,10 @@ pub(super) fn lookup_ability(
     }
     let keys = hero.talents.map_or(8, |tree| tree.len());
     vm.charge_fuel(keys as u64)?;
-    if key(vm) == ATTRIBUTE_BONUS_KEY.as_bytes() {
+    if key.as_bytes(vm) == ATTRIBUTE_BONUS_KEY.as_bytes() {
         return Ok(has_attribute_bonus(state, id).then_some(Identity::AttributeBonus { unit: id }));
     }
-    Ok(lookup_talent(hero, player.hero, id, key(vm)))
+    Ok(lookup_talent(hero, player.hero, id, key.as_bytes(vm)))
 }
 
 fn lookup_talent(

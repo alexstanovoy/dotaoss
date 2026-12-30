@@ -3,10 +3,10 @@
 use std::sync::Arc;
 
 use super::Shared;
+use crate::engine::{Args, Lua, LuaError, TableId, Value, Vm};
 use crate::{BindingError, statistics::SharedStatistics, vector::Vectors};
 use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_proto::{EntityId, Order};
-use luagee::{Args, Lua, LuaError, TableId, Value, Vm};
 
 #[derive(Clone)]
 pub(crate) struct ApiContext {
@@ -123,7 +123,7 @@ where
         }
         call(context, vm, args)
     };
-    let host: luagee::HostFunction = if let Some(stats) = &context.statistics {
+    let host: crate::engine::HostFunction = if let Some(stats) = &context.statistics {
         let index = crate::statistics::api_slot_for(stats, name);
         Arc::new(move |vm, args| {
             let stats = owned.statistics.as_ref().expect("measured context");

@@ -1,6 +1,6 @@
 //! Small numeric and seeded random globals with checked engine-float operands.
 
-use luagee::{Args, Lua, LuaError, Value, Vm};
+use crate::engine::{Args, Lua, LuaError, Value, Vm};
 
 use super::context::{ApiContext, register_named_globals, register_tagged_globals};
 use crate::BindingError;

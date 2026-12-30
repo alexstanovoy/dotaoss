@@ -1,14 +1,29 @@
 //! Metered bindings for the built-in stock modes and fallback callbacks.
+use crate::engine::{Lua, LuaError, Value, Vm};
 use crate::{BindingError, api::Shared};
 use dotaoss_bot::{self as stock, BOT_MODES};
-use luagee::{Lua, LuaError, Value, Vm};
 
 #[cfg(test)]
 pub(crate) use stock::laning::goal_on_line;
 pub(crate) use stock::{AuxiliaryHook, baseline_lane_desires};
 
+#[cfg(not(feature = "aot"))]
 struct Meter<'a>(&'a mut Vm);
+#[cfg(not(feature = "aot"))]
 impl stock::Budget for Meter<'_> {
+    type Error = LuaError;
+    fn charge(&mut self, work: u64) -> Result<(), LuaError> {
+        self.0.charge_fuel(work)
+    }
+    fn error(&mut self, message: &'static str) -> LuaError {
+        self.0.error(message)
+    }
+}
+
+#[cfg(feature = "aot")]
+struct Meter<'a, 'b>(&'a mut Vm<'b>);
+#[cfg(feature = "aot")]
+impl stock::Budget for Meter<'_, '_> {
     type Error = LuaError;
     fn charge(&mut self, work: u64) -> Result<(), LuaError> {
         self.0.charge_fuel(work)
@@ -88,10 +103,10 @@ fn purchase(vm: &mut Vm, shared: &Shared) -> Result<usize, LuaError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::{Error, Limit, Limits};
     use crate::test_support as support;
     use dotaoss_bot::economy::components;
     use dotaoss_proto::{ItemId, Order};
-    use luagee::{Error, Limit, Limits, Lua};
     use std::sync::Arc;
     #[test]
     fn each_equipment_component_visit_costs_one_fuel_beyond_the_call() {
@@ -119,7 +134,7 @@ mod tests {
             .expect("owned branch");
         let call = support::bare_native_call_fuel();
         for budget in [call, call + 1] {
-            let mut lua = Lua::new(
+            let mut lua = crate::engine::open_fallback(
                 Limits::DEFAULT.with_fuel_per_tick(budget),
                 support::DEFAULT_KEYS,
             )
@@ -170,7 +185,8 @@ mod tests {
             .flatten()
             .find(|item| item.id == ItemId::IRON_BRANCH)
             .expect("owned branch");
-        let mut lua = Lua::new(Limits::DEFAULT, support::DEFAULT_KEYS).expect("vm");
+        let mut lua =
+            crate::engine::open_fallback(Limits::DEFAULT, support::DEFAULT_KEYS).expect("vm");
         let function = lua
             .function(
                 "bounded_projection",

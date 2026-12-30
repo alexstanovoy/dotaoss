@@ -4,8 +4,8 @@ use super::{
     globals::{boolean, string},
 };
 use crate::BindingError;
+use crate::engine::{Args, Lua, LuaError, Value, Vm};
 use dotaoss_proto::{Audience, Body, Line, Ping, PingAt, PingKind};
-use luagee::{Args, Lua, LuaError, Value, Vm};
 const CHAT_INTERVAL_TICKS: u32 = 30;
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
     register_global(lua, context, "InstallChatCallback", install_callback)?;

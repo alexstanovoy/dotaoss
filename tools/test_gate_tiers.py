@@ -185,7 +185,7 @@ class Standard(unittest.TestCase):
     def test_a_change_of_one_crate_checks_that_crate_and_no_other(self):
         for path, crate, group, more in (
             (CORE, "dotaoss_core", "core", {"clippy", "kani-gate"}),
-            (LUA, "dotaoss_lua", "lua", {"clippy-lua"}),
+            (LUA, "dotaoss_lua", "lua", {"clippy-lua", "clippy-lua-native"}),
             ("crates/dotaoss_gym/src/lib.rs", "dotaoss_gym", "gym", {"clippy"}),
             ("crates/dotaoss_replay/src/lib.rs", "dotaoss_replay", "replay", {"clippy"}),
         ):
@@ -195,7 +195,7 @@ class Standard(unittest.TestCase):
                 self.assertEqual(called(chosen["test"]), ["python3", "tools/test_groups.py", "run", group])
                 self.assertEqual(called(chosen["pending-contracts"]), ["python3", "tools/test_groups.py", "pending", group])
                 self.assertEqual(called(chosen["test-groups-built"]), ["python3", "tools/test_groups.py", "check", "--direct", "--base", "origin/main"])
-                for name in more & {"clippy", "clippy-lua"}:
+                for name in more & {"clippy", "clippy-lua", "clippy-lua-native"}:
                     self.assertEqual(packages(called(chosen[name])), {crate})
 
     def test_a_crate_alone_is_linted_with_every_feature_that_it_has_beside_the_others(self):
@@ -280,6 +280,7 @@ class Standard(unittest.TestCase):
 
     def test_a_step_that_is_left_out_does_not_claim_that_what_it_builds_on_is_unchanged(self):
         self.assertEqual(steps("standard", CORE)["clippy-lua"].reason, "dotaoss_lua itself is unchanged")
+        self.assertEqual(steps("standard", CORE)["clippy-lua-native"].reason, "dotaoss_lua itself is unchanged")
         self.assertEqual(steps("extended", LUA)["clippy-client-default"].reason, "dotaoss_client_sdk and what it builds on are unchanged")
         self.assertEqual(steps("standard", LUA, wasm=True)["wasm-web"].reason, "dotaoss_client_sdk, dotaoss_wire themselves are unchanged")
         self.assertEqual(steps("extended", LUA, wasm=True)["wasm-web"].reason, "dotaoss_client_sdk and what it builds on are unchanged")
@@ -322,7 +323,7 @@ class Everything(unittest.TestCase):
                     self.assertEqual(set(chosen["test"].units), set(ROUTER.names))
                     self.assertEqual(set(chosen["clippy"].units), ROUTER.linted() - set(gate_steps.SERVER_CLIENTS))
                     self.assertEqual(chosen["test-groups-built"].units, ("full",))
-                    self.assertLessEqual({"clippy-lua", "doc-proto", "panic-audit", proofs}, needed(chosen))
+                    self.assertLessEqual({"clippy-lua", "clippy-lua-native", "doc-proto", "panic-audit", proofs}, needed(chosen))
 
     def test_a_release_leaves_nothing_out(self):
         chosen = steps("full")
@@ -383,6 +384,7 @@ class Remembered(unittest.TestCase):
         self.assertNotIn("dotaoss_core", left["clippy"])
         self.assertIn("dotaoss_world", left["clippy"])
         self.assertNotIn("clippy-lua", self.left(steps("standard", LUA), steps("extended", LUA)))
+        self.assertNotIn("clippy-lua-native", self.left(steps("standard", LUA), steps("extended", LUA)))
 
     def test_a_pass_of_extended_leaves_standard_only_what_is_asked_of_the_selection(self):
         left = self.left(steps("extended", CORE), steps("standard", CORE))

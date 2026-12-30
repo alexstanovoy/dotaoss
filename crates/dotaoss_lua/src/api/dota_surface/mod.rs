@@ -17,7 +17,7 @@ mod unit_facts;
 
 use super::context::ApiContext;
 use crate::BindingError;
-use luagee::Lua;
+use crate::engine::Lua;
 
 pub(super) fn install_workshop_extensions(
     lua: &mut Lua,

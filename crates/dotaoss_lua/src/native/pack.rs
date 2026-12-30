@@ -34,15 +34,29 @@ impl Pack {
         initialization_fuel: u64,
         keys: Keys,
     ) -> Result<LuaTeam, BindingError> {
-        let mut team = LuaTeam::new_with_isolated_initialization(
+        self.team_with_aot_explain(side, seats, initialization_fuel, keys, false)
+    }
+
+    pub fn team_with_aot_explain(
+        &self,
+        side: Team,
+        seats: &[BotSeat],
+        initialization_fuel: u64,
+        keys: Keys,
+        aot_explain: bool,
+    ) -> Result<LuaTeam, BindingError> {
+        LuaTeam::new_with_sources(
             side,
             seats,
             self.limits,
             initialization_fuel,
             keys,
-        )?;
-        team.set_sources(self.sources.clone())?;
-        Ok(team)
+            false,
+            true,
+            &[],
+            self.sources.clone(),
+            aot_explain,
+        )
     }
 }
 

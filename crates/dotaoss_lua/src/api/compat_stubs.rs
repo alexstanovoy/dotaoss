@@ -1,6 +1,6 @@
 //! Compatibility stubs for shrines, teleports, debug draw and debugger calls, and pings.
 
-use luagee::{Args, Lua, LuaError, Value, Vm};
+use crate::engine::{Args, Lua, LuaError, Value, Vm};
 
 use super::{
     context::{

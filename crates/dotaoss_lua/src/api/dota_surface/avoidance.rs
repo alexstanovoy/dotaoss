@@ -7,8 +7,8 @@
 
 use std::sync::Arc;
 
+use crate::engine::{Args, Lua, LuaError, TableId, Value, Vm};
 use dotaoss_proto::SlotId;
-use luagee::{Args, Lua, LuaError, TableId, Value, Vm};
 
 use crate::{
     BindingError,
@@ -180,9 +180,12 @@ fn list_zones(context: &ApiContext, vm: &mut Vm) -> Result<usize, LuaError> {
             .unwrap_or(-1);
         vm.raw_set_field(row, b"playerid", Value::Number(f64::from(player_id)))?;
         let identity = match (caster_id, ability.and_then(dotaoss_core::ability_def)) {
-            (Some(source), Some(def)) => {
-                abilities::lookup_ability(vm, &state, source, |_| def.dota_key().as_bytes())?
-            }
+            (Some(source), Some(def)) => abilities::lookup_ability(
+                vm,
+                &state,
+                source,
+                abilities::AbilityKey::Bytes(def.dota_key().as_bytes()),
+            )?,
             _ => None,
         };
         let ability = abilities::handle(vm, &mut state, identity)?;

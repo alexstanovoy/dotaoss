@@ -1,8 +1,9 @@
 //! Optional diagnostics for missing API names. A missing lookup still returns nil.
+use std::sync::Arc;
+
 use super::Shared;
 use crate::BindingError;
-use luagee::Lua;
-use std::sync::Arc;
+use crate::engine::Lua;
 
 const PREFIXES: &[&[u8]] = &[
     b"Get",
@@ -51,9 +52,11 @@ const PREFIXES: &[&[u8]] = &[
     b"MODIFIER_",
     b"FIND_",
 ];
+
 fn looks_like_api(name: &[u8]) -> bool {
     PREFIXES.iter().any(|prefix| name.starts_with(prefix))
 }
+
 pub(crate) fn install(lua: &mut Lua, state: Shared) -> Result<(), BindingError> {
     let (stats, unit_methods, ability_methods) = {
         let borrowed = state.borrow();

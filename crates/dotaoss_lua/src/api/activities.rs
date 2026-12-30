@@ -6,8 +6,8 @@ use super::{
     unit_names,
 };
 use crate::BindingError;
+use crate::engine::{Args, Lua, LuaError, Value, Vm};
 use dotaoss_bot_sdk::Activity;
-use luagee::{Args, Lua, LuaError, Value, Vm};
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
     register_tagged_units(

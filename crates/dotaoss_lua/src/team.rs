@@ -1,10 +1,10 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::engine::{Error, Keys, Limit, Limits, Lua, LuaError, TableId, Value, Vm};
 use dotaoss_bot_sdk::BotSession;
 use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_proto::{HeroId, MapId, SlotId, Team};
-use luagee::{Error, Keys, Limit, Limits, Lua, LuaError, TableId, Value, Vm};
 
 use crate::{
     BindingError, api,
@@ -235,6 +235,48 @@ struct ActiveMode {
     script: Option<usize>,
 }
 
+#[cfg(feature = "aot")]
+#[derive(Clone)]
+struct SharedLoader(Arc<std::sync::Mutex<Box<dyn crate::engine::Loader>>>);
+
+#[cfg(feature = "aot")]
+impl crate::engine::Loader for SharedLoader {
+    fn load(&mut self, module: &crate::engine::ModuleName) -> Option<Vec<u8>> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .load(module)
+    }
+}
+
+#[cfg(feature = "aot")]
+struct AotState {
+    keys: Keys,
+    measured: bool,
+    gc_stress: crate::GcStress,
+    stack_bytes: usize,
+    custom_loader: Option<SharedLoader>,
+    compiled: bool,
+    lookup_done: bool,
+    explain: bool,
+}
+
+#[cfg(feature = "aot")]
+impl AotState {
+    fn new(keys: Keys, measured: bool, compiled: bool, lookup_done: bool) -> Self {
+        Self {
+            keys,
+            measured,
+            gc_stress: crate::GcStress::Off,
+            stack_bytes: crate::DEFAULT_ASSUMED_STACK_BYTES,
+            custom_loader: None,
+            compiled,
+            lookup_done,
+            explain: false,
+        }
+    }
+}
+
 /// One team's interpreter. It consumes filtered sessions and returns ordinary orders, without I/O or threads.
 /// Call it once per increasing simulation tick; the native worker supplies wall-time enforcement.
 pub struct LuaTeam {
@@ -246,6 +288,8 @@ pub struct LuaTeam {
     schedules: Vec<Schedule>,
     diagnostics: Vec<String>,
     limits: Limits,
+    #[cfg(feature = "aot")]
+    aot: AotState,
     initialization_fuel: u64,
     separate_initialization: bool,
     tick_fuel: u64,
@@ -289,6 +333,10 @@ impl dotaoss_bot_sdk::Bot for LuaTeam {
         &self.slots
     }
 
+    fn set_stack_bytes(&mut self, bytes: usize) {
+        LuaTeam::set_stack_bytes(self, bytes);
+    }
+
     fn think(
         &mut self,
         turn: dotaoss_bot_sdk::Turn<'_>,
@@ -324,6 +372,62 @@ impl LuaTeam {
     /// Diagnostics of the latest turn run through the shared bot interface.
     pub fn last_turn(&self) -> &TeamTurn {
         &self.last_turn
+    }
+
+    /// Whether this team's VM is running a compiled ahead-of-time pack program rather than the
+    /// open-mode evaluator/interpreter.
+    #[must_use]
+    pub fn is_aot_compiled(&self) -> bool {
+        #[cfg(feature = "aot")]
+        {
+            self.aot.compiled
+        }
+        #[cfg(not(feature = "aot"))]
+        {
+            false
+        }
+    }
+
+    /// Enables or disables AOT deoptimization explanation logging on this team's VM.
+    pub fn set_aot_explain(&mut self, enabled: bool) {
+        #[cfg(feature = "aot")]
+        {
+            self.aot.explain = enabled;
+        }
+        crate::engine::explain(&mut self.lua, enabled);
+    }
+
+    /// Drains any AOT deoptimization explanations recorded since the previous call.
+    pub fn take_aot_explained(&mut self) -> Vec<String> {
+        crate::engine::take_explained(&mut self.lua)
+    }
+
+    /// Configures the native thread stack budget in bytes for AOT-compiled Lua execution and
+    /// anchors the runtime stack guard to the current thread's stack frame.
+    ///
+    /// Newly created [`LuaTeam`] instances conservatively assume
+    /// [`crate::DEFAULT_ASSUMED_STACK_BYTES`] (2 MiB, matching `std::thread`'s default). Call
+    /// this near the top of the thread driving [`LuaTeam::think`] when that thread was spawned
+    /// with a larger stack (such as [`crate::required_stack_size`], 16 MiB), or after moving a
+    /// `LuaTeam` to another thread. No-op when `feature = "aot"` is disabled.
+    ///
+    /// **Safety contract:** passing a value larger than the executing thread's actual OS stack
+    /// disables timely guard trips and can abort the process on deep compiled recursion.
+    ///
+    /// **Parity note:** at 16 MiB, deeply recursive Lua functions with large native frames
+    /// (e.g. ~60 live table-valued locals per call) hit the stack guard earlier (~1,750 frames)
+    /// and spend different fuel than the interpreter's 10,000-frame limit; exact fuel and depth
+    /// parity on such deep recursion requires at least a 128 MiB thread stack.
+    pub fn set_stack_bytes(&mut self, bytes: usize) {
+        #[cfg(feature = "aot")]
+        {
+            self.aot.stack_bytes = bytes;
+            self.lua.set_stack_bytes(bytes);
+        }
+        #[cfg(not(feature = "aot"))]
+        {
+            let _ = bytes;
+        }
     }
 
     fn set_lobby(
@@ -534,9 +638,9 @@ impl LuaTeam {
     pub fn new_with_isolated_initialization(
         team: dotaoss_proto::Team,
         seats: &[BotSeat],
-        limits: luagee::Limits,
+        limits: crate::engine::Limits,
         initialization_fuel: u64,
-        keys: luagee::Keys,
+        keys: crate::engine::Keys,
     ) -> Result<Self, BindingError> {
         if initialization_fuel > MAX_INITIALIZATION_FUEL {
             return Err(BindingError::Configuration(
@@ -564,6 +668,69 @@ impl LuaTeam {
         }
     }
 
+    #[cfg(feature = "native")]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal constructor forwarding team setup fields with pre-frozen module sources"
+    )]
+    pub(crate) fn new_with_sources(
+        team: Team,
+        seats: &[BotSeat],
+        limits: Limits,
+        initialization_fuel: u64,
+        keys: Keys,
+        measured: bool,
+        separate_initialization: bool,
+        declared_bot_slots: &[SlotId],
+        sources: Arc<crate::modules::Sources>,
+        aot_explain: bool,
+    ) -> Result<Self, BindingError> {
+        if initialization_fuel > MAX_INITIALIZATION_FUEL {
+            return Err(BindingError::Configuration(
+                "script initialization fuel exceeds host limit",
+            ));
+        }
+        let limits = limits.with_math_mode(crate::MathMode::Deterministic);
+        #[cfg(feature = "aot")]
+        let (lua, aot_compiled) =
+            match crate::engine::lookup_pack(&sources.fingerprint, sources.prepare, limits) {
+                Some(program) => (
+                    crate::engine::open_program(
+                        program,
+                        limits,
+                        keys,
+                        crate::DEFAULT_ASSUMED_STACK_BYTES,
+                    )?,
+                    true,
+                ),
+                None => (crate::engine::open_fallback(limits, keys)?, false),
+            };
+        #[cfg(not(feature = "aot"))]
+        let lua = crate::engine::open_fallback(limits, keys)?;
+        let mut lua_team = Self::build_with_lua(
+            team,
+            seats,
+            limits,
+            initialization_fuel,
+            keys,
+            measured,
+            separate_initialization,
+            lua,
+            #[cfg(feature = "aot")]
+            aot_compiled,
+            #[cfg(feature = "aot")]
+            true,
+        )?;
+        if aot_explain {
+            lua_team.set_aot_explain(true);
+        }
+        if !declared_bot_slots.is_empty() {
+            lua_team.set_bot_declarations(declared_bot_slots)?;
+        }
+        lua_team.set_sources(sources)?;
+        Ok(lua_team)
+    }
+
     fn build(
         team: Team,
         seats: &[BotSeat],
@@ -573,22 +740,48 @@ impl LuaTeam {
         measured: bool,
         separate_initialization: bool,
     ) -> Result<Self, BindingError> {
+        let limits = limits.with_math_mode(crate::MathMode::Deterministic);
+        let lua = crate::engine::open_fallback(limits, keys)?;
+        Self::build_with_lua(
+            team,
+            seats,
+            limits,
+            initialization_fuel,
+            keys,
+            measured,
+            separate_initialization,
+            lua,
+            #[cfg(feature = "aot")]
+            false,
+            #[cfg(feature = "aot")]
+            false,
+        )
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal constructor forwarding build parameters alongside opened Lua instance"
+    )]
+    fn build_with_lua(
+        team: Team,
+        seats: &[BotSeat],
+        limits: Limits,
+        initialization_fuel: u64,
+        keys: Keys,
+        measured: bool,
+        separate_initialization: bool,
+        mut lua: Lua,
+        #[cfg(feature = "aot")] aot_compiled: bool,
+        #[cfg(feature = "aot")] aot_lookup_done: bool,
+    ) -> Result<Self, BindingError> {
         validate_seats(team, seats)?;
         // Platform math would make a script's orders depend on the host's libm, so no embedder may select it.
         let limits = limits.with_math_mode(crate::MathMode::Deterministic);
-        let mut lua = Lua::new(limits, keys)?;
         let state = api::Shared::new(State::new(team, seats, keys));
-        let storage = lua
-            .vm()
-            .userdata(state.clone(), None, crate::state::HOST_STORAGE_BYTES)?;
-        lua.pin(storage)?;
         let statistics = measured.then(crate::statistics::collector);
         state.borrow_mut().statistics = statistics.clone();
-        install_team_globals(&mut lua, state.clone(), statistics.as_ref())?;
-        let (default_mode, default_auxiliary) = install_host_helpers(&mut lua, state.clone())?;
-        api::undefined_reads::install(&mut lua, state.clone())?;
-        // Trace the installed catalogue at setup so its first collection is outside the first Think.
-        lua.collect()?;
+        let (default_mode, default_auxiliary) =
+            init_lua(&mut lua, state.clone(), statistics.as_ref())?;
         let mut slots: Vec<_> = seats.iter().map(|seat| seat.slot).collect();
         slots.sort_unstable();
         Ok(Self {
@@ -600,6 +793,8 @@ impl LuaTeam {
             schedules: (0..seats.len()).map(|_| Schedule::default()).collect(),
             diagnostics: Vec::new(),
             limits,
+            #[cfg(feature = "aot")]
+            aot: AotState::new(keys, measured, aot_compiled, aot_lookup_done),
             initialization_fuel,
             separate_initialization,
             tick_fuel: limits.fuel_per_tick,
@@ -631,9 +826,61 @@ impl LuaTeam {
         })
     }
 
+    #[cfg(feature = "aot")]
+    fn reopen_aot_program(
+        &mut self,
+        program: &'static luagee_aot_rt::rt::Program,
+    ) -> Result<(), BindingError> {
+        let (team, seats, declared_bots, selection_lobby, picks, cm_actions) = {
+            let mut old = self.state.borrow_mut();
+            (
+                old.team,
+                old.seats.clone(),
+                old.declared_bots,
+                old.selection_lobby.take(),
+                old.picks.clone(),
+                std::mem::take(&mut old.cm_actions),
+            )
+        };
+        let mut lua =
+            crate::engine::open_program(program, self.limits, self.aot.keys, self.aot.stack_bytes)?;
+        let state = api::Shared::new(State::new(team, &seats, self.aot.keys));
+        let statistics = self.aot.measured.then(crate::statistics::collector);
+        {
+            let mut borrowed = state.borrow_mut();
+            borrowed.declared_bots = declared_bots;
+            borrowed.selection_lobby = selection_lobby;
+            borrowed.picks = picks;
+            borrowed.cm_actions = cm_actions;
+            borrowed.statistics = statistics.clone();
+        }
+        let (default_mode, default_auxiliary) =
+            init_lua(&mut lua, state.clone(), statistics.as_ref())?;
+        if let Some(loader) = self.aot.custom_loader.clone() {
+            lua.set_loader(loader);
+        }
+        lua.set_gc_stress(self.aot.gc_stress);
+        crate::engine::explain(&mut lua, self.aot.explain);
+        self.lua = lua;
+        self.state = state;
+        self.default_mode = default_mode;
+        self.default_auxiliary = default_auxiliary;
+        self.aot.compiled = true;
+        Ok(())
+    }
+
     /// A trusted, bounded loader. Native packs are preloaded so loading cannot block a think.
-    pub fn set_loader(&mut self, loader: impl luagee::Loader + 'static) {
-        self.lua.set_loader(loader);
+    pub fn set_loader(&mut self, loader: impl crate::engine::Loader + 'static) {
+        #[cfg(feature = "aot")]
+        {
+            let shared = SharedLoader(Arc::new(std::sync::Mutex::new(Box::new(loader))));
+            self.aot.custom_loader = Some(shared.clone());
+            self.lua.set_loader(shared);
+        }
+        #[cfg(not(feature = "aot"))]
+        {
+            self.lua.set_loader(loader);
+        }
     }
 
     /// Installs immutable sources and charges retained storage, including bounded nested loader copies.
@@ -649,6 +896,15 @@ impl LuaTeam {
             return Err(BindingError::Configuration(
                 "modules must be installed once before thinking",
             ));
+        }
+        #[cfg(feature = "aot")]
+        if !self.aot.compiled && !self.aot.lookup_done && self.scripts.is_empty() {
+            self.aot.lookup_done = true;
+            if let Some(program) =
+                crate::engine::lookup_pack(&modules.fingerprint, modules.prepare, self.limits)
+            {
+                self.reopen_aot_program(program)?;
+            }
         }
         let root = self
             .lua
@@ -675,7 +931,11 @@ impl LuaTeam {
     }
 
     /// Exercises binding roots under the interpreter's collection stress modes.
-    pub fn set_gc_stress(&mut self, stress: luagee::GcStress) {
+    pub fn set_gc_stress(&mut self, stress: crate::engine::GcStress) {
+        #[cfg(feature = "aot")]
+        {
+            self.aot.gc_stress = stress;
+        }
         self.lua.set_gc_stress(stress);
     }
 
@@ -1912,11 +2172,10 @@ impl LuaTeam {
         // illusions and dominated creeps, as the world takes orders naming them.
         let units = self.state.borrow().driven_units(slot);
         for unit in units {
-            let value = self
-                .state
-                .borrow_mut()
-                .handle(self.lua.vm(), Some(unit))
-                .map_err(callback_error)?;
+            let value = crate::engine::with_vm(&mut self.lua, |vm| {
+                self.state.borrow_mut().handle(vm, Some(unit))
+            })
+            .map_err(callback_error)?;
             self.call_hook(index, "MinionThink", &[value])?;
         }
         Ok(())
@@ -1960,6 +2219,23 @@ impl LuaTeam {
     }
 }
 
+fn init_lua(
+    lua: &mut Lua,
+    state: api::Shared,
+    statistics: Option<&crate::statistics::SharedStatistics>,
+) -> Result<(Value, Value), BindingError> {
+    let storage = lua
+        .vm()
+        .userdata(state.clone(), None, crate::state::HOST_STORAGE_BYTES)?;
+    lua.pin(storage)?;
+    install_team_globals(lua, state.clone(), statistics)?;
+    let helpers = install_host_helpers(lua, state.clone())?;
+    api::undefined_reads::install(lua, state)?;
+    // Trace the installed catalogue at setup so its first collection is outside the first Think.
+    lua.collect()?;
+    Ok(helpers)
+}
+
 fn install_team_globals(
     lua: &mut Lua,
     state: api::Shared,
@@ -1967,15 +2243,6 @@ fn install_team_globals(
 ) -> Result<(), BindingError> {
     let mutable = state.borrow().mutable_vectors.clone();
     let vectors = vector::install_measured(lua, statistics, Some(mutable))?;
-    for (index, name) in BOT_MODES.iter().enumerate() {
-        if *name == "watcher" {
-            continue;
-        }
-        lua.set_global(
-            &format!("BOT_MODE_{}", name.to_ascii_uppercase()),
-            Value::Number((index + 1) as f64),
-        )?;
-    }
     api::install(lua, state, vectors)
 }
 
@@ -2150,9 +2417,9 @@ fn binding_error(error: BindingError) -> Error {
     }
 }
 
-fn callback_error(error: luagee::LuaError) -> Error {
+fn callback_error(error: crate::engine::LuaError) -> Error {
     match error {
-        luagee::LuaError::Limit(limit) => Error::Limit(limit),
+        crate::engine::LuaError::Limit(limit) => Error::Limit(limit),
         other => runtime_error(&format!("host operation failed: {other:?}")),
     }
 }

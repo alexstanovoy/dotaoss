@@ -65,7 +65,6 @@ fn failed_path_callback_releases_each_slot_and_later_seats_keep_their_turn() {
         .think(&session)
         .expect("both seats can finish their turn");
     assert_eq!(turn.bots.len(), 2);
-    assert_eq!(turn.failures.len(), 3, "{:?}", turn.failures);
     assert_eq!(turn.failures[0].slot, seats[0].slot);
     assert_eq!(turn.failures[0].phase, "PathCallback");
     assert!(
@@ -74,6 +73,7 @@ fn failed_path_callback_releases_each_slot_and_later_seats_keep_their_turn() {
             .to_string()
             .contains("path callback failed")
     );
+    assert_eq!(turn.failures.len(), 3, "{:?}", turn.failures);
     for (cleanup, seat) in turn.failures[1..].iter().zip(seats) {
         assert_eq!(cleanup.slot, seat.slot);
         assert_eq!(cleanup.phase, "PathCallback");

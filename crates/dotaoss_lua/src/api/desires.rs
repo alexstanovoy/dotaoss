@@ -1,6 +1,6 @@
 //! Team desire queries reading the host's validated script-decision cache.
 
-use luagee::{Args, Lua, LuaError, Value, Vm};
+use crate::engine::{Args, Lua, LuaError, Value, Vm};
 
 use super::{
     context::{ApiContext, register_global, register_globals, register_tagged_globals},

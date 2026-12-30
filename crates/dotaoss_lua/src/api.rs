@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use crate::engine::{Args, Lua, LuaError, Value, Vm};
 use dotaoss_proto::Team;
-use luagee::{Args, Lua, LuaError, Value, Vm};
 
 use crate::{
     BindingError,

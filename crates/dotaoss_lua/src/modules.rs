@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
-use luagee::{Args, Limits, Loader, Lua, LuaError, ModuleName, Value, Vm};
+use crate::engine::{Args, Limits, Loader, Lua, LuaError, ModuleName, Value, Vm};
 
 mod prepared;
 
@@ -176,11 +176,17 @@ impl ModuleBank {
         if retained_bytes > limits.memory {
             return Err(BindingError::Configuration("module storage limit exceeded"));
         }
+        #[cfg(feature = "aot")]
+        let fingerprint = crate::aot_host_spec::fingerprint_sources(
+            self.sources.iter().map(|(k, v)| (k.as_str(), v.as_slice())),
+        );
         Ok(Arc::new(Sources {
             sources: self.sources,
             activity_profiles: Arc::new(self.activity_profiles),
             retained_bytes,
             prepare: self.prepare,
+            #[cfg(feature = "aot")]
+            fingerprint,
         }))
     }
 }
@@ -191,6 +197,8 @@ pub(crate) struct Sources {
     pub activity_profiles: Arc<BTreeMap<String, dotaoss_bot_sdk::ActivityProfile>>,
     pub retained_bytes: usize,
     pub prepare: bool,
+    #[cfg(feature = "aot")]
+    pub fingerprint: [u8; 32],
 }
 
 impl Sources {
@@ -341,8 +349,8 @@ impl ModuleScope {
 
 #[cfg(test)]
 mod tests {
+    use crate::engine::{GcStress, Limits};
     use dotaoss_proto::{HeroId, SlotId, Team};
-    use luagee::{GcStress, Limits};
 
     use crate::{BotSeat, LuaTeam, ModuleBank, ScriptKind, test_support as support};
 

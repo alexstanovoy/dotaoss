@@ -8,7 +8,7 @@ use dotaoss_proto::{EffectId, EffectView, HeroId, SlotId};
 
 use crate::test_support as support;
 
-fn run(name: &str, fuel: u64) -> Result<Vec<Value>, luagee::Error> {
+fn run(name: &str, fuel: u64) -> Result<Vec<Value>, crate::engine::Error> {
     let (name, active, unrelated, populated) = match name {
         "IncomingUnrelated" => ("GetIncomingTrackingProjectiles", false, true, false),
         "IncomingPopulated" => ("GetIncomingTrackingProjectiles", false, false, true),
@@ -22,7 +22,7 @@ fn run(name: &str, fuel: u64) -> Result<Vec<Value>, luagee::Error> {
     } else {
         fuel
     });
-    let mut lua = Lua::new(limits, support::DEFAULT_KEYS)?;
+    let mut lua = crate::engine::open_fallback(limits, support::DEFAULT_KEYS)?;
     let state = Shared::new(State::new(
         Team::Radiant,
         &[crate::BotSeat {
@@ -167,21 +167,21 @@ fn query_call(
     (own, position, skill): (dotaoss_proto::EntityId, dotaoss_proto::Vec2, &'static str),
     metadata: bool,
     active: bool,
-) -> Result<(Value, Vec<Value>), luagee::Error> {
+) -> Result<(Value, Vec<Value>), crate::engine::Error> {
     let mut args = Vec::new();
     let function = if matches!(
         name,
         "GetUnitToLocationDistance" | "GetUnitToLocationDistanceSqr" | "GetUnitToUnitDistanceSqr"
     ) {
-        let receiver = state
-            .borrow_mut()
-            .handle(lua.vm(), Some(own))
+        let receiver = crate::engine::with_vm(lua, |vm| state.borrow_mut().handle(vm, Some(own)))
             .expect("receiver");
         args.push(receiver);
         if name == "GetUnitToUnitDistanceSqr" {
             args.push(receiver);
         } else {
-            args.push(vectors.location(lua.vm(), position).expect("point"));
+            args.push(
+                crate::engine::with_vm(lua, |vm| vectors.location(vm, position)).expect("point"),
+            );
         }
         lua.global(name)?
     } else if name == "GetUnitList" {
@@ -217,10 +217,8 @@ fn query_method(
     skill: &str,
     (metadata, active): (bool, bool),
     args: &mut Vec<Value>,
-) -> Result<Value, luagee::Error> {
-    let receiver = state
-        .borrow_mut()
-        .handle(lua.vm(), Some(own))
+) -> Result<Value, crate::engine::Error> {
+    let receiver = crate::engine::with_vm(lua, |vm| state.borrow_mut().handle(vm, Some(own)))
         .expect("receiver");
     if metadata || active {
         let methods = state.borrow().unit_methods.expect("unit methods");
@@ -264,7 +262,9 @@ fn assert_budget(name: &str, host_work: u64) {
     assert!(
         matches!(
             run(name, minimum - 1),
-            Err(luagee::Error::Limit(luagee::Limit::FuelPerTick))
+            Err(crate::engine::Error::Limit(
+                crate::engine::Limit::FuelPerTick
+            ))
         ),
         "{name} must refuse a budget of {}",
         minimum - 1
@@ -394,7 +394,7 @@ fn populated_projectile_results_pay_their_exact_scan_row_and_allocation_budget()
 
 #[test]
 fn environment_queries_pay_exact_native_and_host_prices() {
-    fn call(name: &str, fuel: u64) -> Result<Vec<Value>, luagee::Error> {
+    fn call(name: &str, fuel: u64) -> Result<Vec<Value>, crate::engine::Error> {
         let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
         let snapshot = Snapshot::capture(&sessions[0]).unwrap();
         let own = sessions[0].own_hero().unwrap().id;
@@ -407,7 +407,7 @@ fn environment_queries_pay_exact_native_and_host_prices() {
             support::DEFAULT_KEYS,
         ));
         state.borrow_mut().snapshot = Some(snapshot);
-        let mut lua = Lua::new(
+        let mut lua = crate::engine::open_fallback(
             Limits::DEFAULT.with_fuel_per_tick(fuel),
             Keys {
                 hash: [1, 2],
@@ -431,7 +431,7 @@ fn environment_queries_pay_exact_native_and_host_prices() {
                 .unwrap()
                 .unit
                 .id;
-            state.borrow_mut().handle(lua.vm(), Some(id)).unwrap();
+            crate::engine::with_vm(&mut lua, |vm| state.borrow_mut().handle(vm, Some(id))).unwrap();
         }
         let (function, args) = if matches!(
             name,
@@ -441,7 +441,9 @@ fn environment_queries_pay_exact_native_and_host_prices() {
                 | "GetNearbyTrees"
                 | "NumQueuedActions"
         ) {
-            let receiver = state.borrow_mut().handle(lua.vm(), Some(own)).unwrap();
+            let receiver =
+                crate::engine::with_vm(&mut lua, |vm| state.borrow_mut().handle(vm, Some(own)))
+                    .unwrap();
             let key = lua.string(name.as_bytes())?;
             {
                 let mut args = vec![receiver];
@@ -507,7 +509,9 @@ fn environment_queries_pay_exact_native_and_host_prices() {
         assert!(
             matches!(
                 call(name, minimum - 1),
-                Err(luagee::Error::Limit(luagee::Limit::FuelPerTick))
+                Err(crate::engine::Error::Limit(
+                    crate::engine::Limit::FuelPerTick
+                ))
             ),
             "{name} minimum-1"
         );
@@ -536,7 +540,7 @@ fn nonempty_tree_rows_pay_fuel_above_the_interpreters_table_storage_work() {
     }
     fn storage(rows: usize) -> u64 {
         let limits = Limits::DEFAULT;
-        let mut lua = Lua::new(
+        let mut lua = crate::engine::open_fallback(
             limits,
             Keys {
                 hash: [1, 2],
@@ -564,7 +568,7 @@ fn nonempty_tree_rows_pay_fuel_above_the_interpreters_table_storage_work() {
         lua.call(function, &[]).unwrap();
         limits.fuel_per_tick - lua.tick_fuel_left() - support::bare_native_call_fuel()
     }
-    fn call(budget: u64) -> Result<Vec<Value>, luagee::Error> {
+    fn call(budget: u64) -> Result<Vec<Value>, crate::engine::Error> {
         let snapshot = fixture();
         let own = snapshot.players[0].unit.unwrap();
         let state = Shared::new(State::new(
@@ -576,7 +580,7 @@ fn nonempty_tree_rows_pay_fuel_above_the_interpreters_table_storage_work() {
             support::DEFAULT_KEYS,
         ));
         state.borrow_mut().snapshot = Some(snapshot);
-        let mut lua = Lua::new(
+        let mut lua = crate::engine::open_fallback(
             Limits::DEFAULT.with_fuel_per_tick(budget),
             Keys {
                 hash: [1, 2],
@@ -585,7 +589,9 @@ fn nonempty_tree_rows_pay_fuel_above_the_interpreters_table_storage_work() {
         )?;
         let vectors = vector::install(&mut lua).unwrap();
         install(&mut lua, state.clone(), vectors).unwrap();
-        let receiver = state.borrow_mut().handle(lua.vm(), Some(own)).unwrap();
+        let receiver =
+            crate::engine::with_vm(&mut lua, |vm| state.borrow_mut().handle(vm, Some(own)))
+                .unwrap();
         let key = lua.string(b"GetNearbyTrees")?;
         let function = lua
             .vm()
@@ -637,7 +643,9 @@ fn nonempty_tree_rows_pay_fuel_above_the_interpreters_table_storage_work() {
     assert!(call(minimum).is_ok(), "exact populated minimum {minimum}");
     assert!(matches!(
         call(minimum - 1),
-        Err(luagee::Error::Limit(luagee::Limit::FuelPerTick))
+        Err(crate::engine::Error::Limit(
+            crate::engine::Limit::FuelPerTick
+        ))
     ));
 }
 
@@ -654,7 +662,7 @@ fn forgotten_tree_receivers_raise_the_unknown_unit_error() {
         support::DEFAULT_KEYS,
     ));
     state.borrow_mut().snapshot = Some(Snapshot::capture(&sessions[0]).unwrap());
-    let mut lua = Lua::new(
+    let mut lua = crate::engine::open_fallback(
         Limits::DEFAULT,
         Keys {
             hash: [1, 2],
@@ -664,7 +672,8 @@ fn forgotten_tree_receivers_raise_the_unknown_unit_error() {
     .unwrap();
     let vectors = vector::install(&mut lua).unwrap();
     install(&mut lua, state.clone(), vectors).unwrap();
-    let receiver = state.borrow_mut().handle(lua.vm(), Some(own)).unwrap();
+    let receiver =
+        crate::engine::with_vm(&mut lua, |vm| state.borrow_mut().handle(vm, Some(own))).unwrap();
     let key = lua.string(b"GetNearbyTrees").unwrap();
     let function = lua
         .vm()
@@ -717,7 +726,7 @@ fn courier_count_pins_scan_fuel_in_a_populated_server_world() {
             support::DEFAULT_KEYS,
         ));
         state.borrow_mut().snapshot = Some(Snapshot::capture(&sessions[0]).unwrap());
-        let mut lua = Lua::new(
+        let mut lua = crate::engine::open_fallback(
             Limits::DEFAULT.with_fuel_per_tick(fuel),
             Keys {
                 hash: [1, 2],
@@ -735,7 +744,9 @@ fn courier_count_pins_scan_fuel_in_a_populated_server_world() {
         } else {
             assert!(matches!(
                 result,
-                Err(luagee::Error::Limit(luagee::Limit::FuelPerTick))
+                Err(crate::engine::Error::Limit(
+                    crate::engine::Limit::FuelPerTick
+                ))
             ));
         }
     }
@@ -750,7 +761,7 @@ fn game_state_reports_init_selection_strategy_and_abort_from_host_facts() {
         }],
         support::DEFAULT_KEYS,
     ));
-    let mut lua = Lua::new(
+    let mut lua = crate::engine::open_fallback(
         Limits::DEFAULT,
         Keys {
             hash: [1, 2],
@@ -789,7 +800,7 @@ fn missing_lookup_fixture(
     measured: bool,
 ) -> (Lua, Value, Option<crate::statistics::SharedStatistics>) {
     let limits = Limits::DEFAULT.with_fuel_per_call(Limits::DEFAULT.fuel_per_tick);
-    let mut lua = Lua::new(limits, support::DEFAULT_KEYS).unwrap();
+    let mut lua = crate::engine::open_fallback(limits, support::DEFAULT_KEYS).unwrap();
     let program=lua.load("lookup",b"local n=0; for i=1,100 do if BOT_OBSERVER_MISSING == nil then n=n+1 end end; return n").unwrap();
     lua.pin(program).unwrap();
     let environment = lua.vm().new_table().unwrap();
@@ -850,7 +861,9 @@ fn undefined_api_lookup_charges_the_same_bounded_work_with_or_without_collection
             } else {
                 assert!(matches!(
                     result,
-                    Err(luagee::Error::Limit(luagee::Limit::FuelPerTick))
+                    Err(crate::engine::Error::Limit(
+                        crate::engine::Limit::FuelPerTick
+                    ))
                 ));
             }
         }
@@ -886,7 +899,9 @@ pub(super) fn assert_exact(rig: &mut Rig, label: &str, function: Value, args: &[
             assert!(
                 matches!(
                     result,
-                    Err(luagee::Error::Limit(luagee::Limit::FuelPerTick))
+                    Err(crate::engine::Error::Limit(
+                        crate::engine::Limit::FuelPerTick
+                    ))
                 ),
                 "{label} must fail with {fuel}: {result:?}"
             );

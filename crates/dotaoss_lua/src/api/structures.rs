@@ -1,7 +1,7 @@
 //! Building identities resolved from public map positions and received sight.
 
+use crate::engine::{Args, Lua, LuaError, Value, Vm};
 use dotaoss_proto::{EntityId, Team, UnitKind, Vec2};
-use luagee::{Args, Lua, LuaError, Value, Vm};
 
 use super::{
     context::{ApiContext, register_global, register_tagged_globals},

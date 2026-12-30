@@ -178,6 +178,7 @@ def lint_steps(plan: Plan) -> list[Step]:
         variant("clippy-bot-cli", "dotaoss_bot", "--all-features"),
         variant("clippy-dem-convert-minimal", "dotaoss_dem_convert", "--no-default-features"),
         variant("clippy-world-testing", "dotaoss_world", "--features", "bench,testing"),
+        variant("clippy-lua-native", "dotaoss_lua", "--features", "native"),
         variant("clippy-lua", "dotaoss_lua", "--all-features"),
         # Apart from the other builds: rustdoc takes RUSTDOCFLAGS, and the audit of the builds expects the flags of the compiler.
         Step("doc-proto", LINT, fixed("cargo", "doc", "--no-deps", "--locked", "-p", "dotaoss_proto", "--target-dir", str(target_directory() / "docs")),

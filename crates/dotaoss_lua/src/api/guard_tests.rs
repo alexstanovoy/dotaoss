@@ -34,7 +34,7 @@ impl Rig {
         state.borrow_mut().statistics = Some(crate::statistics::collector());
         state.borrow_mut().prepare_sight(&snapshot);
         state.borrow_mut().snapshot = Some(snapshot);
-        let mut lua = Lua::new(
+        let mut lua = crate::engine::open_fallback(
             Limits::DEFAULT.with_fuel_per_call(Limits::DEFAULT.fuel_per_tick),
             support::DEFAULT_KEYS,
         )
@@ -51,7 +51,7 @@ impl Rig {
     }
 
     /// Runs a chunk; its first result is returned.
-    pub(super) fn run(&mut self, source: &str) -> Result<Value, luagee::Error> {
+    pub(super) fn run(&mut self, source: &str) -> Result<Value, crate::engine::Error> {
         let program = self.lua.load("guard", source.as_bytes()).expect("chunk");
         self.lua.begin_tick();
         let result = self.lua.call(program, &[]);

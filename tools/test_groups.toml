@@ -169,8 +169,11 @@ tests = [{ crate = "dotaoss_replay" }]
 
 [[group]]
 name = "lua"
-about = "Lua API, scoped scheduling, native deadlines, confined loading and complete matches"
-tests = [{ crate = "dotaoss_lua", features = ["native"] }]
+about = "Lua API, scoped scheduling, native deadlines, confined loading, complete matches, and AOT parity"
+tests = [
+    { crate = "dotaoss_lua", features = ["native"] },
+    { crate = "dotaoss_lua", features = ["native", "aot"] },
+]
 
 [[group]]
 name = "client"

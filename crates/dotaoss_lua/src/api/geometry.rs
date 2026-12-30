@@ -7,9 +7,9 @@
 
 use dotaoss_bot_sdk::geometry::{AoeQuery, Point, extrapolated, point};
 
+use crate::engine::{Args, Lua, LuaError, Value, Vm};
 use dotaoss_bot_sdk::VelocityEstimate;
 use dotaoss_proto::Vec2;
-use luagee::{Args, Lua, LuaError, Value, Vm};
 
 use super::{
     context::{ApiContext, register_global, register_unit},

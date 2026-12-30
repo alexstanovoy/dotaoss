@@ -2,8 +2,8 @@
 //! not a type error; anything else must still be the handle kind the function names, so a table, a Vector or a
 //! number as a unit is the error Dota raises too. The legacy embedding keeps its strict argument checks.
 
+use crate::engine::{Args, LuaError, Value, Vm};
 use dotaoss_proto::EntityId;
-use luagee::{Args, LuaError, Value, Vm};
 
 use super::context::ApiContext;
 use crate::state::State;

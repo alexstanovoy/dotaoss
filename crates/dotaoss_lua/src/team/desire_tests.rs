@@ -39,7 +39,7 @@ fn team_with_limits(source: &str, limits: Limits) -> LuaTeam {
         b"function Think() end",
     )
     .expect("idle takeover");
-    lua.set_gc_stress(luagee::GcStress::Full);
+    lua.set_gc_stress(crate::engine::GcStress::Full);
     lua
 }
 fn advance(local: &mut dotaoss_world::local::LocalMatch, sessions: &mut [BotSession]) {
@@ -131,7 +131,7 @@ fn malformed_team_desires_preserve_callback_orders_without_partial_desire_update
             b"function Think() GetBot():Action_MoveToLocation(Vector(0,0,0)) end",
         )
         .expect("seat script");
-        lua.set_gc_stress(luagee::GcStress::Full);
+        lua.set_gc_stress(crate::engine::GcStress::Full);
         assert!(
             lua.think(&sessions[0])
                 .expect("valid turn")

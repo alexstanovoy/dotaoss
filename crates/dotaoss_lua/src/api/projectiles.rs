@@ -1,7 +1,7 @@
 //! Incoming homing missiles and linear projectiles from the current filtered snapshot.
 
+use crate::engine::{Args, Lua, LuaError, TableId, Value, Vm};
 use dotaoss_proto::{EntityId, Inflictor, ItemSlot, ProjectileView};
-use luagee::{Args, Lua, LuaError, TableId, Value, Vm};
 
 use super::{
     CALL_FUEL, abilities,
@@ -108,7 +108,12 @@ fn inflictor_identity(
             let Some(definition) = dotaoss_core::ability_def(id) else {
                 return Ok(None);
             };
-            abilities::lookup_ability(vm, state, source, |_| definition.dota_key().as_bytes())
+            abilities::lookup_ability(
+                vm,
+                state,
+                source,
+                abilities::AbilityKey::Bytes(definition.dota_key().as_bytes()),
+            )
         }
         Inflictor::Item(id) => Ok((0..=ItemSlot::NEUTRAL.index()).find_map(|slot| {
             (state.item(source, slot)?.id == id).then_some(abilities::Identity::Item {

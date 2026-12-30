@@ -6,8 +6,8 @@
     reason = "the API answers in the engine's floating-point seconds"
 )]
 
+use crate::engine::{Args, Lua, LuaError, Value, Vm};
 use dotaoss_proto::{Team, UnitKind};
-use luagee::{Args, Lua, LuaError, Value, Vm};
 
 use crate::{
     BindingError,

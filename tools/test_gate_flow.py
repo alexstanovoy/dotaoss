@@ -339,7 +339,7 @@ class GateFlow(unittest.TestCase):
         self.assertEqual(self.passes("extended", **crate)[:1], ["access.py --check"])
 
     def test_pregate_starts_no_test_when_a_check_or_clippy_fails(self):
-        for failing, named in ((f"cargo fmt;{STATIC['red-ledger']}", {"fmt", "red-ledger"}), ("cargo clippy", {"clippy", "clippy-lua"})):
+        for failing, named in ((f"cargo fmt;{STATIC['red-ledger']}", {"fmt", "red-ledger"}), ("cargo clippy", {"clippy", "clippy-lua", "clippy-lua-native"})):
             with self.subTest(failing=failing):
                 told = self.refused(1, "not started, because that failed: ", "pregate", "--again", FLOW_FAILS=failing, FLOW_CRATES="dotaoss_core dotaoss_lua", FLOW_STEPS="red-ledger")
                 self.assertEqual(set(self.failures(told)), named)

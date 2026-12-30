@@ -1,5 +1,5 @@
+use crate::engine::Value;
 use dotaoss_proto::{Audience, Body, Heard, SlotId, Speaker};
-use luagee::Value;
 
 use super::LuaTeam;
 use crate::BindingError;

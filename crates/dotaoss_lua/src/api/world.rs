@@ -1,8 +1,8 @@
 //! World geometry, visibility, clock, catalogue, match metadata, glyph, camps, and ground loot.
 
+use crate::engine::{Args, Lua, LuaError, Value, Vm};
 use dotaoss_core::{CampKind, StorageClass};
 use dotaoss_proto::Vec2;
-use luagee::{Args, Lua, LuaError, Value, Vm};
 
 use super::{
     abilities::{self, Identity},

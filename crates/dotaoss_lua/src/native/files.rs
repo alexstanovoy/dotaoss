@@ -207,7 +207,7 @@ impl Reader {
     ) -> Result<(), BindingError> {
         let name = match module.parse::<ModuleName>() {
             Ok(name) => name,
-            Err(luagee::ModuleNameError::Device) => {
+            Err(crate::engine::ModuleNameError::Device) => {
                 let error = self.error(path, "invalid module name");
                 tracing::warn!(%error, "skipping module with reserved device name");
                 return Ok(());

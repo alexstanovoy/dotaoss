@@ -5,8 +5,8 @@ use super::{
     globals::{bounded_integer, push_unit_handles},
 };
 use crate::BindingError;
+use crate::engine::{Args, Lua, LuaError, Vm};
 use dotaoss_proto::{Team, UnitKind, UnitView};
-use luagee::{Args, Lua, LuaError, Vm};
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
     register_global(lua, context, "GetUnitList", unit_list)

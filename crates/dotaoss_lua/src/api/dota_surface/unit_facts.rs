@@ -6,11 +6,11 @@
     reason = "the API answers in the engine's floating-point seconds and units"
 )]
 
+use crate::engine::{Args, Lua, LuaError, Value, Vm};
 use dotaoss_core::rules;
 use dotaoss_proto::{
     AbilityView, Attributes, EntityId, StatusFlags, TalentSlot, UnitKind, UnitView,
 };
-use luagee::{Args, Lua, LuaError, Value, Vm};
 
 use crate::{
     BindingError,

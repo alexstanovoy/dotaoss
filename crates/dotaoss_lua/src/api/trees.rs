@@ -1,8 +1,8 @@
 //! Tree identities refer only to the forest the receiving client has been told about.
 use super::context::{ApiContext, register_global, register_unit};
 use crate::BindingError;
+use crate::engine::{Args, Lua, LuaError, Value, Vm};
 use dotaoss_proto::Fixed;
-use luagee::{Args, Lua, LuaError, Value, Vm};
 
 /// The farthest `GetNearbyTrees` looks, as for every other nearby query: Dota 7.42a answers the same trees for any
 /// radius from 1600 up.

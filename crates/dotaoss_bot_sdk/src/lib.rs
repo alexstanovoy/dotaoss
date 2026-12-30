@@ -94,6 +94,10 @@ pub trait Bot {
         let _ = (turn, out);
         Ok(())
     }
+    /// Informs the controller of the native stack size (in bytes) of the thread driving
+    /// [`Bot::think`]. Stack-guarded controllers (such as AOT Lua) use this to anchor their
+    /// native stack floor to the worker thread; pure-Rust controllers ignore it.
+    fn set_stack_bytes(&mut self, _bytes: usize) {}
     fn think(&mut self, turn: Turn<'_>, out: &mut Commands) -> Result<(), BotError>;
 }
 

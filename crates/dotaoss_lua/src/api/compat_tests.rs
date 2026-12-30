@@ -16,11 +16,10 @@ fn entity(idx: u32) -> EntityId {
 
 /// Publishes the handle of a body as the Lua global `name`.
 fn publish(rig: &mut Rig, name: &str, id: EntityId) {
-    let handle = rig
-        .state
-        .borrow_mut()
-        .handle(rig.lua.vm(), Some(id))
-        .expect("handle");
+    let handle = crate::engine::with_vm(&mut rig.lua, |vm| {
+        rig.state.borrow_mut().handle(vm, Some(id))
+    })
+    .expect("handle");
     rig.lua.set_global(name, handle).expect("global");
 }
 
