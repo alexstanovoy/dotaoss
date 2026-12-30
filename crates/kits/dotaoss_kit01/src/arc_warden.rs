@@ -11,11 +11,12 @@ use dotaoss_sim::game::systems::arc_warden::{
 use dotaoss_sim::game::systems::cadence::{beats, period_of};
 use dotaoss_sim::game::systems::fight::other_side;
 use dotaoss_sim::game::{
-    AreaQuery, Bounty, CastCx, CastResult, CooldownAdjust, FluxBurn, GroundZone, HeroBodyRole, Hit,
-    Infusion, InventoryRole, MAX_FLUXES, MAX_INFUSED_BODIES, MAX_INFUSION_STACKS,
-    MAX_MAGNETIC_FIELDS, MAX_SPARK_WRAITHS, MAX_TEMPEST_DOUBLES, MagneticField, Missed, Modifier,
-    ModifierRuntime, Pierce, Prefer, RemovalReason, SparkWraith, TempestDouble, TrackingPayload,
-    TrackingProjectile, WENT_OFF, World,
+    AreaQuery, Bounty, CastCx, CastResult, CooldownAdjust, DoubleCooldown, FluxBurn, GroundZone,
+    HeroBodyRole, Hit, Infusion, InventoryRole, MAX_DOUBLE_COOLDOWNS, MAX_FLUXES,
+    MAX_INFUSED_BODIES, MAX_INFUSION_STACKS, MAX_MAGNETIC_FIELDS, MAX_SPARK_WRAITHS,
+    MAX_TEMPEST_DOUBLES, MagneticField, Missed, Modifier, ModifierRuntime, Pierce, Prefer,
+    RemovalReason, SparkWraith, TempestDouble, TrackingPayload, TrackingProjectile, WENT_OFF,
+    World,
 };
 
 #[dotaoss_derive::kit(ArcWardenKit)]
@@ -30,7 +31,9 @@ impl World {
             return WENT_OFF;
         }
         let beat_ticks = self.lv_ticks(caster, &ARC_WARDEN_FLUX_V.think_interval, level);
+        let id = self.next_flux_instance_id(aimed.target);
         let burn = FluxBurn {
+            id,
             caster,
             target: aimed.target,
             // It burns as it lands.
@@ -45,18 +48,36 @@ impl World {
                 .delta
                 .move_speed_pct(),
             silences: self.lv_int(caster, &ARC_WARDEN_FLUX_V.applies_silence, level) > 0,
-            handed_from: None,
         };
         let fluxes = &mut self.arc_warden.fluxes;
-        fluxes.retain(|held| {
-            held.handed_from.is_some() || (held.caster, held.target) != (caster, aimed.target)
-        });
         if fluxes.len() >= MAX_FLUXES {
             fluxes.remove(0);
         }
         fluxes.push(burn);
         self.wear_flux(burn);
         WENT_OFF
+    }
+
+    fn next_flux_instance_id(&self, target: Entity) -> u32 {
+        let from_fluxes = self
+            .arc_warden
+            .fluxes
+            .iter()
+            .map(|b| b.id)
+            .max()
+            .unwrap_or(0);
+        let from_mods = self
+            .modifiers
+            .get(target)
+            .into_iter()
+            .flat_map(|m| m.active())
+            .filter_map(|h| match self.modifiers.runtime(h) {
+                Some(ModifierRuntime::FluxInstance(id)) => Some(id),
+                _ => None,
+            })
+            .max()
+            .unwrap_or(0);
+        from_fluxes.max(from_mods).wrapping_add(1).max(1)
     }
 
     /// Whether no other unit of the target's side stands within the search radius of it.
@@ -100,7 +121,7 @@ impl World {
         self.put_stat_modifier(
             burn.target,
             modifier.with_extra(dotaoss_sim::game::ModifierExtra {
-                runtime: burn.handed_from.map(ModifierRuntime::HandedFlux),
+                runtime: Some(ModifierRuntime::FluxInstance(burn.id)),
                 ..Default::default()
             }),
         );
@@ -111,8 +132,7 @@ impl World {
             worn.active().any(|held| {
                 held.kind.effect_id() == EffectId::FLUX_DEBUFF
                     && held.source == Some(burn.caster)
-                    && self.modifiers.runtime(held)
-                        == burn.handed_from.map(ModifierRuntime::HandedFlux)
+                    && self.modifiers.runtime(held) == Some(ModifierRuntime::FluxInstance(burn.id))
             })
         })
     }
@@ -548,18 +568,20 @@ impl World {
     }
 
     fn wear_infusion(&mut self, body: Entity, stacks: u16) {
-        let attributes = {
+        let per_stack = {
             let values = self.caster_values(body);
-            let laying = Laying::new(0, &values).with_stacks(stacks);
+            let laying = Laying::new(0, &values).with_stacks(1);
             Self::effect_stat(EffectId::RUNIC_INFUSION_STACKS, &laying)
         };
         self.put_modifier(
             body,
             Modifier::from_delta(
-                ModifierKind::stat_mod(
+                ModifierKind::stacks_mod(
                     EffectId::RUNIC_INFUSION_STACKS,
-                    attributes.delta,
-                    ModFlags::NONE,
+                    dotaoss_core::Dispel::No,
+                    stacks,
+                    MAX_INFUSION_STACKS,
+                    per_stack.delta,
                 ),
                 Some(body),
                 Some(Inflictor::Ability(AbilityId::RUNIC_INFUSION)),
@@ -584,6 +606,7 @@ impl World {
         let (caster, level) = (cast.caster, cast.level);
         let (_, at, _) = self.point_aimed(cast)?;
         if let Some(old) = self.double_of(caster) {
+            self.save_double_cooldowns(caster, old);
             self.despawn(old);
         }
         let body = self.field_double(caster, at)?;
@@ -639,7 +662,14 @@ impl World {
             return false;
         }
         if let Some(book) = self.abilities.get_mut(body) {
-            book.slots.iter_mut().for_each(|slot| slot.cooldown = 0);
+            let tick = self.tick;
+            let saved = &self.arc_warden.double_cooldowns;
+            book.slots.iter_mut().for_each(|slot| {
+                slot.cooldown = saved
+                    .iter()
+                    .find(|cd| cd.main == main && cd.ability == slot.id)
+                    .map_or(0, |cd| cd.ready_at.saturating_sub(tick));
+            });
         }
         let data = &ARC_WARDEN_TEMPEST_DOUBLE_V;
         let lifetime = self.lv_ticks(main, &data.duration, level);
@@ -761,8 +791,31 @@ impl World {
     }
 
     fn tick_doubles(&mut self) {
+        let tick = self.tick;
+        self.arc_warden
+            .double_cooldowns
+            .retain(|cd| cd.ready_at > tick);
         for at in (0..self.arc_warden.doubles.len()).rev() {
             self.wear_double_penalty(self.arc_warden.doubles[at].body);
+        }
+    }
+
+    fn save_double_cooldowns(&mut self, main: Entity, double: Entity) {
+        self.arc_warden
+            .double_cooldowns
+            .retain(|cd| cd.main != main);
+        let Some(book) = self.abilities.get(double) else {
+            return;
+        };
+        let tick = self.tick;
+        for slot in &book.slots {
+            if slot.cooldown > 0 && self.arc_warden.double_cooldowns.len() < MAX_DOUBLE_COOLDOWNS {
+                self.arc_warden.double_cooldowns.push(DoubleCooldown {
+                    main,
+                    ability: slot.id,
+                    ready_at: tick.saturating_add(slot.cooldown),
+                });
+            }
         }
     }
 
@@ -778,10 +831,10 @@ impl World {
     /// Hands what a departing Tempest Double cast to its main hero: the Fluxes, Magnetic Fields
     /// and Spark Wraiths it owns, and the marks they keep on the units they hold.
     pub fn hand_double_spells_to(&mut self, double: Entity, main: Entity) {
+        self.save_double_cooldowns(main, double);
         let state = &mut self.arc_warden;
         for burn in state.fluxes.iter_mut().filter(|burn| burn.caster == double) {
             burn.caster = main;
-            burn.handed_from = Some(double);
         }
         for field in state
             .fields
@@ -861,11 +914,8 @@ impl World {
             .collect();
         for unit in marked {
             self.merge_double_field_buff(unit, double, main);
-            self.modifiers.edit_matching(unit, handed, |held, extra| {
+            self.modifiers.edit_matching(unit, handed, |held, _| {
                 held.source = Some(main);
-                if held.kind.effect_id() == EffectId::FLUX_DEBUFF {
-                    extra.runtime = Some(ModifierRuntime::HandedFlux(double));
-                }
             });
         }
     }
@@ -917,5 +967,6 @@ impl World {
             .doubles
             .retain(|double| double.main != unit && double.body != unit);
         state.infusions.retain(|row| row.body != unit);
+        state.double_cooldowns.retain(|cd| cd.main != unit);
     }
 }

@@ -71,7 +71,7 @@ pub const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_stat(stats::corrosive_weaponry),
     buff(EffectId::BERSERK_POTION.0, "modifier_alchemist_berserk_potion", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,

@@ -74,6 +74,9 @@ impl World {
         };
 
         for victim in victims {
+            if self.has_cold_feet(victim) {
+                continue;
+            }
             let Some(vpos) = self.pos(victim) else {
                 continue;
             };

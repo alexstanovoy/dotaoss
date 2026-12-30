@@ -641,7 +641,6 @@ fn cold_feet_odd_dps_on_zero_mr_creep_and_ice_blast_gleipnir_radius() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a Cold Feet cast again on its victim starts over, where live Dota 7029 lets the first run on: 4.3 s after the first cast live has frozen him (true), dotaoss has not (false)"]
 fn cold_feet_cast_again_on_its_victim_does_not_start_it_over() {
     // R4: 85 a second for 4 s, then the freeze.
     let (mut s, [aa, sven]) = TestServer::arena([

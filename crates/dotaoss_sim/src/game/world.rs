@@ -3098,6 +3098,16 @@ impl World {
                     carrier,
                     target,
                 } => self.tell_item_proc(item, carrier, target),
+                HitTrigger::AbilityProc {
+                    ability,
+                    carrier,
+                    target,
+                } => self.tell_ability_proc(ability, carrier, target),
+                HitTrigger::ManaBreakEmpowered {
+                    attacker,
+                    target,
+                    debuff_ticks,
+                } => self.apply_empowered_mana_break_debuff(attacker, target, debuff_ticks),
                 HitTrigger::MagicBlock {
                     item,
                     carrier,

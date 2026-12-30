@@ -996,7 +996,6 @@ fn skills_edges_tempest_double_survives_the_originals_death() {
 /// Each Flux on a unit runs on its own, those of one Arc Warden too: live (build 7029) keeps two
 /// `modifier_arc_warden_flux` side by side, each with its own ticks and its own slow.
 #[test]
-#[ignore = "pv3 RED: a second Flux of the same Arc Warden renews the first instead of running beside it (live: 264; dotaoss: 132)"]
 fn arc_warden_second_flux_of_his_own_runs_beside_the_first() {
     // Flux R4: 60 damage a second, a tick of 30 at once and every half second for 6 s: 22 on Lina.
     let (mut s, [aw, foe]) = arena_passive([
@@ -1063,7 +1062,6 @@ fn arc_warden_flux_r3_does_not_truncate_half_damage_per_beat() {
 /// resummons — if Double #1 casts Flux (16s CD), dies, and Main summons Double #2 a second later,
 /// Double #2 spawns with Flux still on ~14s cooldown while Main's Flux stays at 0s.
 #[test]
-#[ignore = "pv3 RED: resummoned Tempest Double zeroes ability cooldowns instead of retaining its prior Double's cooldowns: live 7029 TD2 Flux cooldown 15.50s (TD1 control 16.0s==16.0s), dotaoss 0.0s"]
 fn arc_warden_tempest_double_keeps_ability_cooldowns_across_summons() {
     let (mut s, [aw, foe]) = arena_passive([
         me().level(18)
@@ -1265,7 +1263,6 @@ fn arc_warden_overlapping_magnetic_fields_do_not_double_stack_attack_speed() {
 /// Live 7029: Arc Warden Flux (`6.0s`) ignores Status Resistance (does NOT abort at
 /// `5.04s` against Sange & Yasha; `arc_warden/definition.rs` omits `.with_fixed_duration()`).
 #[test]
-#[ignore = "pv3 RED: R4-065 Arc Warden Flux duration is shortened by Status Resistance (arc_warden/definition.rs)"]
 fn flux_debuff_ignores_status_resistance() {
     use dotaoss_proto::{HeroId, ItemId};
 

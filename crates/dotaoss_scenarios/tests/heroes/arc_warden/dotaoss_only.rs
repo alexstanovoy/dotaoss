@@ -9,7 +9,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]
-#[ignore = "pv3 RED: Runic Infusion is told without the power runes it counts (live: counts 1, 2; dotaoss: none)"]
 fn runic_infusion_counts_its_power_runes() {
     // Live, `modifier_arc_warden_runic_infusion`: GetStackCount 1 and 2 after the first and the
     // second power rune. dotaoss tells the row with no count.

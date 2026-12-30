@@ -2,7 +2,7 @@
 //! Tempest Doubles and Runic Infusion stacks. Contributes zero bytes to `World`'s state hash
 //! when empty.
 
-use dotaoss_proto::{Team, Vec2};
+use dotaoss_proto::{AbilityId, Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::{Entity, IdleState};
@@ -19,6 +19,10 @@ pub const MAX_SPARK_WRAITHS: usize = 64;
 /// Global cap on live Tempest Doubles; one per seat at most.
 pub const MAX_TEMPEST_DOUBLES: usize = 16;
 
+/// Global cap on saved Tempest Double ability cooldown entries.
+pub const MAX_DOUBLE_COOLDOWNS: usize =
+    MAX_TEMPEST_DOUBLES * dotaoss_proto::limits::MAX_ABILITY_SLOTS;
+
 /// Global cap on bodies holding Runic Infusion stacks.
 pub const MAX_INFUSED_BODIES: usize = 32;
 
@@ -28,6 +32,7 @@ pub const MAX_INFUSION_STACKS: u16 = 255;
 /// One Flux burn, re-judged on every beat for whether its target stands alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct FluxBurn {
+    pub id: u32,
     pub caster: Entity,
     pub target: Entity,
     pub next_beat: u32,
@@ -39,9 +44,6 @@ pub struct FluxBurn {
     pub damage_per_second: i32,
     pub slow_pct: i16,
     pub silences: bool,
-    /// The original Double, when `caster` has taken over its burn.
-    #[state_hash(ext = 0xD9)]
-    pub handed_from: Option<Entity>,
 }
 
 /// One standing Magnetic Field.
@@ -87,6 +89,14 @@ pub struct Infusion {
     pub stacks: u16,
 }
 
+/// Saved Tempest Double ability cooldown expiry tick for one main hero.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct DoubleCooldown {
+    pub main: Entity,
+    pub ability: AbilityId,
+    pub ready_at: u32,
+}
+
 /// Match-scoped Arc Warden runtime state. Emits zero bytes to `StateHash` when idle.
 #[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen, IdleState)]
 #[state_hash(ext = 0xd8)]
@@ -96,4 +106,5 @@ pub struct ArcWardenState {
     pub wraiths: Vec<SparkWraith>,
     pub doubles: Vec<TempestDouble>,
     pub infusions: Vec<Infusion>,
+    pub double_cooldowns: Vec<DoubleCooldown>,
 }

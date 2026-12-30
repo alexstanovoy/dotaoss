@@ -630,7 +630,6 @@ fn scepter_blink_grants_empowered_mana_break_even_without_mana_break_learned() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Empowered Mana Break hit on a BKB hero skips consuming the buff and applying the dormant debuff (live: buff=false, debuff=true; dotaoss: buff=true, debuff=false)"]
 fn scepter_empowered_mana_break_hit_on_bkb_consumes_buff_and_applies_dormant_debuff() {
     // Live Dota 7029: attacking a Debuff Immune (BKB) hero while wearing Empowered Mana Break
     // still consumes `modifier_antimage_empowered_mana_break` on Anti-Mage and applies
@@ -686,7 +685,6 @@ fn scepter_empowered_mana_break_hit_on_bkb_consumes_buff_and_applies_dormant_deb
 }
 
 #[test]
-#[ignore = "pv3 RED: Mana Break bonus physical damage is emitted as a separate antimage_mana_break hit instead of folded into the attack hit (live: mana_break=0, attack=120; dotaoss: mana_break=52, attack=67)"]
 fn mana_break_bonus_damage_is_folded_into_attack_hit_without_ability_inflictor() {
     // Live Dota 7029: Mana Break's bonus physical damage is folded directly into the attack hit
     // (`damage_taken.antimage_mana_break == 0`, `damage_taken.__attack__ == ~119`).
@@ -726,7 +724,6 @@ fn mana_break_bonus_damage_is_folded_into_attack_hit_without_ability_inflictor()
 }
 
 #[test]
-#[ignore = "pv3 RED: Morbid Mask does not lifesteal off Mana Break bonus physical damage because dotaoss separates it from the attack hit (live: hp_delta=25..27; dotaoss: 16)"]
 fn mana_break_bonus_physical_damage_triggers_morbid_mask_lifesteal() {
     // Live Dota 7029: because Mana Break's bonus physical damage is folded into the attack hit,
     // Morbid Mask (18% lifesteal) heals off the full ~119 attack damage (~22..26 HP including regen),
@@ -812,5 +809,48 @@ fn blink_is_blocked_by_slark_pounce_leash() {
     s.observe(am).pos.assert_within(
         arena_east(600),
         Interval::data("Control: AM Blinks after leash ends", fx(0)..=fx(24)),
+    );
+}
+
+#[test]
+fn morphling_stops_burning_mana_after_leaving_antimage_form() {
+    let (mut s, [morph, am, lina]) = TestServer::arena([
+        Seat::rad(HeroId::MORPHLING).level(18).learn(Ab::MORPH, 3),
+        Seat::dire(HeroId::ANTIMAGE)
+            .east(400)
+            .level(7)
+            .learn(Ab::MANA_BREAK, 4),
+        Seat::dire(HeroId::LINA)
+            .east(150)
+            .level(7)
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(morph)
+        .cast_on(Ab::MORPH, am)
+        .until_effect(morph, Ef::MORPH);
+    let mana_in_am = s.view(lina).mana;
+    s.hero(morph).attack(lina).until_hit_on(lina);
+    s.hero(morph).stop();
+    assert!(
+        s.view(lina).mana < mana_in_am - 40,
+        "control: Morphling in Anti-Mage form must burn mana (before={mana_in_am}, after={})",
+        s.view(lina).mana
+    );
+
+    s.hero(morph).cast(Ab::MORPH_REPLICATE).until_cast();
+    s.advance(200.ms());
+    s.hero(lina).refresh_hero(true, true);
+    s.advance(100.ms());
+    let mana_in_own = s.view(lina).mana;
+    s.hero(morph).attack(lina).until_hit_on(lina);
+    s.hero(morph).stop();
+    assert!(
+        s.view(lina).mana >= mana_in_own,
+        "Morphling back in own form must not burn mana (before={mana_in_own}, after={})",
+        s.view(lina).mana
     );
 }

@@ -2,7 +2,9 @@
 
 use super::data::{
     ALCHEMIST_ACID_SPRAY_V as ACID_SPRAY, ALCHEMIST_BERSERK_POTION_V as BERSERK_POTION,
-    ALCHEMIST_CHEMICAL_RAGE_V as CHEMICAL_RAGE, ALCHEMIST_GOBLINS_GREED_V as GOBLINS_GREED,
+    ALCHEMIST_CHEMICAL_RAGE_V as CHEMICAL_RAGE,
+    ALCHEMIST_CORROSIVE_WEAPONRY_V as CORROSIVE_WEAPONRY,
+    ALCHEMIST_GOBLINS_GREED_V as GOBLINS_GREED,
     ALCHEMIST_UNSTABLE_CONCOCTION_V as UNSTABLE_CONCOCTION,
 };
 use crate::{EffectStat, Laying, StatDelta, percent_to_bp, tenths_to_hundredths};
@@ -55,4 +57,16 @@ pub fn goblins_greed(laying: &Laying<'_>) -> EffectStat {
         }
         .scaled(laying.stacks),
     )
+}
+
+/// Corrosive Weaponry's stacking slow and base attack damage cut.
+pub fn corrosive_weaponry(laying: &Laying<'_>) -> EffectStat {
+    let slow_milli = i64::from(laying.value(&CORROSIVE_WEAPONRY.slow_per_stack).0);
+    let dmg_milli = i64::from(laying.value(&CORROSIVE_WEAPONRY.attack_dmg_per_stack).0);
+    let stacks = i64::from(laying.stacks);
+    EffectStat::of(StatDelta {
+        move_speed_bp: -((slow_milli * stacks / 10).clamp(0, 10_000) as i32),
+        damage_bp: -((dmg_milli * stacks / 10).clamp(0, 10_000) as i32),
+        ..StatDelta::ZERO
+    })
 }

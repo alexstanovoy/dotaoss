@@ -187,7 +187,7 @@ impl World {
         caster: Entity,
         brew: ConcoctionBrew,
     ) -> (Option<dotaoss_core::DeltaModifier>, u32) {
-        let stacks = u32::from(brew.elapsed_ticks.min(brew.brew_time_ticks))
+        let stacks = u32::from(brew.elapsed_ticks)
             .div_ceil(rules::TICKS_PER_SECOND)
             .max(1);
         self.corrosive_weaponry(caster, stacks as u16)

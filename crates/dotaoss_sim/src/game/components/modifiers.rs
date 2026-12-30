@@ -77,7 +77,7 @@ pub enum ModifierRuntime {
     TetherRestoration(Fixed),
     OverchargeRegen(i32),
     FortunesEndPurge,
-    HandedFlux(Entity),
+    FluxInstance(u32),
     AttributeShift(Fixed),
     TimeDilation(crate::game::TimeDilationParams),
     /// Initial frozen hero cooldown stack count carried by Faceless Void's Shard self-buff.
@@ -124,9 +124,9 @@ impl crate::engine::StateHash for ModifierRuntime {
                 fnv.u8(5);
                 points.state_hash(fnv);
             }
-            Self::HandedFlux(double) => {
+            Self::FluxInstance(id) => {
                 fnv.u8(4);
-                double.state_hash(fnv);
+                id.state_hash(fnv);
             }
             Self::TimeDilation(params) => {
                 fnv.u8(7);

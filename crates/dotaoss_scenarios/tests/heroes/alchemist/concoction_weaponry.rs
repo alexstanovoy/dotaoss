@@ -850,7 +850,6 @@ fn unstable_concoction_self_detonation_physical_damage_hits_nearby_bkb_enemy() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Unstable Concoction thrown at 5.0 s brew clamps Corrosive Weaponry to 5 stacks in dotaoss (SOFT move_speed 252.00000): live applies 6 stacks (act 239.4)"]
 fn unstable_concoction_five_second_brew_applies_six_corrosive_weaponry_stacks() {
     // Live Dota 7.42a (`build 7029`): R4 Corrosive Weaponry slows MS by 4% per stack.
     // On L10 Axe (315 MS):

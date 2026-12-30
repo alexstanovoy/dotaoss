@@ -86,6 +86,7 @@ PER_SOURCE_KEYS: frozenset[str] = frozenset(
 MULTIPLE_KEYS: frozenset[str] = frozenset(
     {
         "modifier_ancient_apparition_bone_chill_debuff",
+        "modifier_arc_warden_flux",
         "modifier_batrider_smoldering_resin_debuff",
         "modifier_bristleback_quill_spray",
         "modifier_broodmother_spiders_milk_heal",

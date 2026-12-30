@@ -40,12 +40,12 @@ pub const HERO_DEF: HeroDef = HeroDef {
 };
 const EFFECTS: &[EffectDef] = &[
     dispellable_debuff(EffectId::FLUX_DEBUFF.0, "modifier_arc_warden_flux", crate::EffectPolicy {
-    stack: crate::StackPolicy::Replace,
+    stack: crate::StackPolicy::Multiple,
     count: crate::Count::None,
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
-    resist: crate::Resist::Scaled,
+    resist: crate::Resist::Fixed,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }).with_stat(stats::flux_debuff),

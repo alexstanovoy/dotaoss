@@ -218,6 +218,16 @@ pub enum HitTrigger {
         carrier: Entity,
         target: Option<Entity>,
     },
+    AbilityProc {
+        ability: AbilityId,
+        carrier: Entity,
+        target: Option<Entity>,
+    },
+    ManaBreakEmpowered {
+        attacker: Entity,
+        target: Entity,
+        debuff_ticks: u32,
+    },
     /// An item gave a blow that landed what it waits for from the impact (`World::start_item_waits`).
     ImpactWait {
         item: dotaoss_proto::ItemId,
@@ -297,14 +307,33 @@ pub struct HitCx<'a> {
     pub wtf: bool,
 }
 
+fn entity_has_scepter(
+    inventory: &Table<Inventory>,
+    owner: &Table<dotaoss_proto::SlotId>,
+    seats: &[crate::game::Seat],
+    hero_body_role: &crate::engine::SparseTable<crate::game::HeroBodyRole>,
+    entity: Entity,
+) -> bool {
+    let holder = owner.get(entity).copied();
+    inventory.get(entity).is_some_and(|bag| {
+        bag.slots
+            .iter()
+            .take(rules::INVENTORY_SLOTS)
+            .flatten()
+            .any(|stack| {
+                stack.mute == 0
+                    && stack.id == dotaoss_core::SCEPTER_ITEM
+                    && !super::gear::item_muted_for_foreign_owner(holder, stack)
+            })
+    }) || crate::game::body_upgrade_seat(seats, hero_body_role.get(entity), entity)
+        .is_some_and(|seat| seat.upgrades.scepter_blessing)
+}
+
 struct ObjurgationHit<'a> {
     level: u8,
     tick: u32,
     cooldowns: &'a mut Vec<(Entity, u32)>,
-    inventory: Option<&'a Inventory>,
-    holder: Option<dotaoss_proto::SlotId>,
-    /// Whether the target's seat consumed an Aghanim's Blessing.
-    seat_scepter: bool,
+    has_scepter: bool,
     modifiers: &'a mut crate::game::ModifierTable,
 }
 
@@ -405,18 +434,7 @@ impl World {
         if i64::from(hp_after.raw) * 100 >= i64::from(stats.max_hp.raw) * i64::from(threshold) {
             return false;
         }
-        let scepter = hit.inventory.is_some_and(|bag| {
-            bag.slots
-                .iter()
-                .take(rules::INVENTORY_SLOTS)
-                .flatten()
-                .any(|stack| {
-                    stack.mute == 0
-                        && stack.id == dotaoss_core::SCEPTER_ITEM
-                        && !super::gear::item_muted_for_foreign_owner(hit.holder, stack)
-                })
-        }) || hit.seat_scepter;
-        if !scepter {
+        if !hit.has_scepter {
             return false;
         }
         let amount = value(&data.barrier_flat).trunc()
@@ -1553,6 +1571,34 @@ impl HitCx<'_> {
         blow.amount = blow.amount.saturating_add(Damage::whole(mana_burn_bonus));
     }
 
+    fn apply_antimage_mana_break(
+        &mut self,
+        blow: &mut Hit,
+        struck: Struck<'_>,
+        spell_immune: bool,
+    ) {
+        let (inventory, owner, seats, hero_body_role) = (
+            &*self.inventory,
+            self.owner,
+            self.seats,
+            self.hero_body_role,
+        );
+        super::antimage::apply_antimage_mana_break(
+            blow,
+            struck.foe,
+            struck.kind,
+            struck.stat.max_mana,
+            struck.stat.mana_loss_rate_bp,
+            spell_immune,
+            self.abilities,
+            self.illusion,
+            self.mana,
+            self.modifiers,
+            self.triggers,
+            |entity| entity_has_scepter(inventory, owner, seats, hero_body_role, entity),
+        );
+    }
+
     fn prepare_strike(
         &mut self,
         blow: &mut Hit,
@@ -1587,6 +1633,7 @@ impl HitCx<'_> {
             );
         }
         self.apply_strike_mana_burn(blow, struck, stat.spell_immune);
+        self.apply_antimage_mana_break(blow, struck, stat.spell_immune);
         stack_wild_axes(*blow, &stat, attacker_amp, self.modifiers);
         self.broodmother.mark_spiderling_victim(
             *blow,
@@ -2744,14 +2791,13 @@ impl HitCx<'_> {
                         .map_or(0, |s| s.level),
                     tick,
                     cooldowns: od_scepter_cds,
-                    inventory: inventory.get(target),
-                    holder: owner.get(target).copied(),
-                    seat_scepter: crate::game::body_upgrade_seat(
+                    has_scepter: entity_has_scepter(
+                        inventory,
+                        owner,
                         seats,
-                        hero_body_role.get(target),
+                        hero_body_role,
                         target,
-                    )
-                    .is_some_and(|seat| seat.upgrades.scepter_blessing),
+                    ),
                     modifiers,
                 },
             )
@@ -2827,23 +2873,13 @@ impl HitCx<'_> {
         {
             return;
         }
-        let holder = self.owner.get(killer).copied();
-        let scepter = self.inventory.get(killer).is_some_and(|bag| {
-            bag.slots
-                .iter()
-                .take(rules::INVENTORY_SLOTS)
-                .flatten()
-                .any(|stack| {
-                    stack.mute == 0
-                        && stack.id == dotaoss_core::SCEPTER_ITEM
-                        && !super::gear::item_muted_for_foreign_owner(holder, stack)
-                })
-        }) || crate::game::body_upgrade_seat(
+        let scepter = entity_has_scepter(
+            self.inventory,
+            self.owner,
             self.seats,
-            self.hero_body_role.get(killer),
+            self.hero_body_role,
             killer,
-        )
-        .is_some_and(|seat| seat.upgrades.scepter_blessing);
+        );
         if scepter && let Some(book) = self.abilities.get_mut(killer) {
             super::night_stalker::reset_scepter_basic_cooldowns(book, true);
         }

@@ -1,11 +1,11 @@
 use dotaoss_core::heroes::antimage::data::{
-    ANTIMAGE_BLINK_V as BLINK_V, ANTIMAGE_COUNTERSPELL_V as CS_V, ANTIMAGE_MANA_BREAK_V as MB_V,
-    ANTIMAGE_MANA_VOID_V as MV_V, ANTIMAGE_PERSECTUR_V as PER_V,
+    ANTIMAGE_BLINK_V as BLINK_V, ANTIMAGE_COUNTERSPELL_V as CS_V, ANTIMAGE_MANA_VOID_V as MV_V,
+    ANTIMAGE_PERSECTUR_V as PER_V,
 };
 use dotaoss_core::rules::units;
 use dotaoss_core::{
     Control, ItemPotency, Laying, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map,
-    facing_towards, move_towards, point_ahead, rules,
+    facing_towards, move_towards, point_ahead,
 };
 use dotaoss_proto::{
     AbilityId as Ab, Angle, DamageKind, EffectId as Ef, Fixed, Inflictor, UnitKind,
@@ -13,7 +13,7 @@ use dotaoss_proto::{
 use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::systems::antimage::MAX_COUNTERSPELL_ILLUSIONS;
 use dotaoss_sim::game::systems::illusion::{IllusionLifetime, IllusionSpec};
-use dotaoss_sim::game::{CastCx, CastResult, Hit, RemovalReason, UnitOrder, WENT_OFF, World};
+use dotaoss_sim::game::{CastCx, CastResult, Hit, UnitOrder, WENT_OFF, World};
 
 #[dotaoss_derive::kit(AntimageKit)]
 impl World {
@@ -158,67 +158,10 @@ impl World {
             return;
         }
         let max_mana = self.stats.get(on).map_or(Fixed::ZERO, |s| s.max_mana);
-        let Some(cur_mana) = self
-            .mana
-            .get(on)
-            .map(|m| m.mana)
-            .filter(|_| max_mana > Fixed::ZERO)
-        else {
+        if max_mana <= Fixed::ZERO || self.mana.get(on).is_none() {
             return;
-        };
-        let src = self.illusion.get(by).map_or(by, |i| i.owner());
-        let mb_lvl = self.carried_level(by, Ab::MANA_BREAK);
-        if mb_lvl > 0
-            && self.passive_active(by, Ab::MANA_BREAK)
-            && !self.blocks_instant_effect(on, false)
-        {
-            let idx = usize::from(mb_lvl - 1);
-            let flat = Fixed::from_int(self.lv_int(src, &MB_V.mana_per_hit, idx));
-            let mut pct_milli = self.lv(src, &MB_V.mana_per_hit_pct, idx).0;
-            if self.has_effect(by, Ef::EMPOWERED_MANA_BREAK) {
-                pct_milli += self.lv(src, &MB_V.empowered_max_burn_pct, idx).0;
-                self.remove_effect(by, RemovalReason::Consumed, Ef::EMPOWERED_MANA_BREAK);
-                let debuff_t = self.lv_ticks(src, &MB_V.empowered_mana_break_debuff_duration, idx);
-                if debuff_t > 0 && self.alive(on) {
-                    let lock = Mk::stat_mod(
-                        Ef::EMPOWERED_MANA_BREAK_DEBUFF,
-                        StatDelta::ZERO,
-                        ModFlags::NONE,
-                    );
-                    self.lay_stat_mod(on, lock, by, Ab::MANA_BREAK, debuff_t);
-                }
-            }
-            let pct_burn = Fixed {
-                raw: (i64::from(max_mana.raw) * i64::from(pct_milli) / 100_000) as i32,
-            };
-            let mut burn = flat + pct_burn;
-            if self.wears_illusion(by) {
-                let ill_pct = i64::from(self.lv_int(src, &MB_V.illusion_percentage, idx));
-                burn = Fixed {
-                    raw: (i64::from(burn.raw) * ill_pct / 100) as i32,
-                };
-            }
-            let actual =
-                dotaoss_sim::game::systems::applied::mana_loss_after(burn, self.mana_loss_rate(on))
-                    .min(cur_mana);
-            if actual > Fixed::ZERO {
-                if let Some(m) = self.mana.get_mut(on) {
-                    m.mana = (m.mana - actual).max(Fixed::ZERO);
-                }
-                self.tell_ability_proc(Ab::MANA_BREAK, by, Some(on));
-                let dmg_pct = self.lv_int(src, &MB_V.percent_damage_per_burn, idx);
-                let dmg = actual.scale_pct(dmg_pct).to_int();
-                if dmg > 0 && self.alive(on) {
-                    let mut hit =
-                        self.attack_bonus(by, Ab::MANA_BREAK, on, dmg, DamageKind::Physical);
-                    // An illusion's cut is in the mana it burned already.
-                    if self.wears_illusion(by) {
-                        hit = hit.at_share(rules::NOMINAL_BP);
-                    }
-                    self.hits.push_back(hit);
-                }
-            }
         }
+        let src = self.illusion.get(by).map_or(by, |i| i.owner());
 
         // A debuff-immune target wears the slow dormant.
         if self.has_ability_or_innate(src, Ab::PERSECUTOR)

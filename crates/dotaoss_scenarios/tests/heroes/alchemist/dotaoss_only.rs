@@ -94,7 +94,6 @@ fn alchemist_scepter_bonus_damage_uses_its_dota_name_and_stat_row() {
 /// Live Dota 7.42a (`build 7029`): `modifier_alchemist_corrosive_weaponry_debuff` slows movement
 /// speed and reduces base attack damage per stack; `effect_stat` has no row for its tooltip.
 #[test]
-#[ignore = "pv3 RED: Corrosive Weaponry has no effect_stat row for its tooltip: live slows movement speed and base attack damage per stack, dotaoss effect_stat returns None"]
 fn corrosive_weaponry_has_a_stat_row_for_its_tooltip() {
     let laying = dotaoss_core::Laying::unbonused(0).with_stacks(1);
     assert!(
