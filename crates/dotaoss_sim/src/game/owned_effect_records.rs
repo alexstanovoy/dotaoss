@@ -51,6 +51,7 @@ pub struct UndyingBiteLunge {
     pub level: u8,
     pub from: dotaoss_proto::Vec2,
     pub to: dotaoss_proto::Vec2,
+    pub target_origin: dotaoss_proto::Vec2,
     pub total_ticks: u16,
     pub elapsed: u16,
 }

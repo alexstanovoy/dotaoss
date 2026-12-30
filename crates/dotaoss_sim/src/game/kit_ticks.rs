@@ -242,7 +242,21 @@ impl World {
     #[inline(never)]
     fn step_axe_to_mars(&mut self) {
         tick!(self, tick_axe, ; Ability(Ab::BATTLE_HUNGER), Effect(Ef::ONE_MAN_ARMY), Effect(Ef::BATTLE_HUNGER), Effect(Ef::BATTLE_HUNGER_SELF_MOVESPEED), BattleHungerMoveSpeedTalent);
-        tick!(self, tick_earthshaker, !self.fissures.is_idle());
+        let fissures_before = self.fissures.0.len();
+        tick!(self, tick_earthshaker, fissures_before > 0);
+        if self.fissures.0.len() < fissures_before {
+            let entities = self.take_entity_snapshot();
+            for entity in entities.iter().copied() {
+                if self
+                    .route
+                    .get(entity)
+                    .is_some_and(|r| !r.corners.is_empty())
+                {
+                    self.forget_walk(entity);
+                }
+            }
+            self.recycle_entity_snapshot(entities);
+        }
         tick!(self, tick_witch_doctor, !self.witch_doctor.is_idle(), !self.death_ward_attack.is_empty(); Effect(Ef::GRISGRIS_COUNTER));
         #[cfg(any(test, feature = "testing"))]
         self.flush_kit_gate_batch();
@@ -282,6 +296,10 @@ impl World {
         tick!(self, tick_mars, !self.mars.is_idle(); Ability(Ab::DAUNTLESS));
     }
 
+    fn tick_undying_effects(&mut self) {
+        self.tick_undying(false);
+    }
+
     #[inline(never)]
     fn step_legion_to_ogre(&mut self) {
         tick!(self, tick_legion_commander, ; Ability(Ab::MOMENT_OF_COURAGE), Effect(Ef::DUEL));
@@ -290,7 +308,7 @@ impl World {
         tick!(self, tick_dazzle, !self.dazzle.is_idle(); Effect(Ef::SHALLOW_GRAVE));
         tick!(
             self,
-            tick_undying,
+            tick_undying_effects,
             self.has_timed_summon(Ab::TOMBSTONE),
             !self.owned_effects.records.undying_bites.is_empty()
         );

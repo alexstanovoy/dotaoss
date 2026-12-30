@@ -318,6 +318,8 @@ AURA_CLOCK_LINGERS: dict[str, int] = {
     "modifier_tornado_tempest_debuff": 15,
     "modifier_tower_armor_bonus": 15,
     "modifier_tusk_ice_shards_slow": 15,
+    "modifier_tusk_tag_team": 15,
+    "modifier_tusk_tag_team_attack_slow": 15,
 }
 
 # Effects traced exclusively with no expiry (`ticks_left == None`) in real matches.
@@ -1245,8 +1247,6 @@ TIMED_CLOCK_KEYS: frozenset[str] = frozenset(
         "modifier_troll_warlord_whirling_axes_slow",
         "modifier_tusk_drinking_buddies_buff",
         "modifier_tusk_snowball_movement",
-        "modifier_tusk_tag_team",
-        "modifier_tusk_tag_team_attack_slow",
         "modifier_tusk_tag_team_slow",
         "modifier_tusk_walrus_kick_air_time",
         "modifier_tusk_walrus_kick_slow",

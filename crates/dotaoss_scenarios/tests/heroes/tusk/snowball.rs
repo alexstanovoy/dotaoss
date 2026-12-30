@@ -453,7 +453,6 @@ fn dotaoss_bug_tusk_snowball_sets_debuff_immune_and_muted_not_invisible() {
 
 /// Out of the ball Tusk goes on to attack whom it was rolled at, his own attacks off or not.
 #[test]
-#[ignore = "pv3 RED: Tusk does not go on to attack the Snowball's target: 1.8 s after the launch live has him land one hit of 94, dotaoss none"]
 fn tusk_attacks_the_snowballs_target_when_he_comes_out() {
     let (mut s, [tusk, pudge]) = arena_passive([
         me().level(18).learn(Ab::SNOWBALL, 4),
@@ -495,4 +494,91 @@ fn snowball_blocks_casting_drinking_buddies_while_inside() {
     s.observe(ally)
         .has_effect(Ef::TUSK_DRINKING_BUDDIES_BUFF)
         .assert_false();
+}
+
+#[test]
+fn snowball_impact_overrides_queued_move_move_stop_and_hold_orders_matching_live() {
+    use dotaoss_proto::{NavTarget, Order};
+
+    // Live Dota 7.42a: Snowball impact unconditionally clears queued/standing Move, Stop, and
+    // Hold orders issued during Snowball and attacks the target (or stands at the impact spot if
+    // the target dies on impact).
+    let retreat = arena_east(-300);
+
+    // 1. Move queued behind Snowball cast (auto-launch): Tusk still stays and attacks Pudge.
+    let (mut s1, [t1, p1]) = arena_passive([
+        me().level(18).learn(Ab::SNOWBALL, 4),
+        target_pudge(600).items(["item_heart"; 2]),
+    ]);
+    s1.advance(100.ms());
+    let m1 = s1.checkpoint();
+    s1.hero(t1)
+        .cast_on(Ab::SNOWBALL, p1)
+        .until_effect(t1, Ef::TUSK_SNOWBALL_MOVEMENT);
+    s1.hero(t1).order_queued(Order::Move {
+        target: NavTarget::Pos(retreat),
+    });
+    s1.advance(5.0.s());
+    s1.observe_damage_since(m1, p1)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Snowball overrides shift-queued Move and attacks Pudge",
+            85..=400,
+        ));
+
+    // 2. Move, Stop, and Hold issued during Snowball roll: Tusk still attacks Pudge on impact.
+    for kind in ["move", "stop", "hold"] {
+        let (mut s2, [t2, p2]) = arena_passive([
+            me().level(18).learn(Ab::SNOWBALL, 4),
+            target_pudge(600).items(["item_heart"; 2]),
+        ]);
+        s2.advance(100.ms());
+        let m2 = s2.checkpoint();
+        s2.hero(t2)
+            .cast_on(Ab::SNOWBALL, p2)
+            .until_effect(t2, Ef::TUSK_SNOWBALL_MOVEMENT);
+        s2.advance(150.ms());
+        s2.hero(t2).cast(Ab::LAUNCH_SNOWBALL);
+        s2.advance(100.ms());
+        match kind {
+            "move" => {
+                s2.hero(t2).move_to(retreat);
+            }
+            "stop" => {
+                s2.hero(t2).stop();
+            }
+            _ => {
+                s2.hero(t2).hold();
+            }
+        }
+        s2.advance(2.2.s());
+        s2.observe_damage_since(m2, p2)
+            .by_attack()
+            .assert_in(Interval::data(
+                "Snowball overrides in-roll order and attacks Pudge",
+                85..=400,
+            ));
+    }
+
+    // 3. Target dies on Snowball impact while two Moves were shift-queued: Tusk stays at impact spot.
+    let (mut s3, [t3, p3]) =
+        arena_passive([me().level(18).learn(Ab::SNOWBALL, 4), target_pudge(600)]);
+    s3.hero(p3).set_vitals(Some(100), None);
+    s3.advance(100.ms());
+    s3.hero(t3)
+        .cast_on(Ab::SNOWBALL, p3)
+        .until_effect(t3, Ef::TUSK_SNOWBALL_MOVEMENT);
+    s3.advance(150.ms());
+    s3.hero(t3).cast(Ab::LAUNCH_SNOWBALL);
+    s3.advance(100.ms());
+    s3.hero(t3).order_queued(Order::Move {
+        target: NavTarget::Pos(retreat),
+    });
+    s3.hero(t3).order_queued(Order::Move {
+        target: NavTarget::Pos(arena_offset(-300, 300)),
+    });
+    s3.wait_effect_end(t3, Ef::TUSK_SNOWBALL_MOVEMENT);
+    let impact_pos = s3.view(t3).pos;
+    s3.advance(1.5.s());
+    s3.observe(t3).pos.assert_eq(impact_pos);
 }

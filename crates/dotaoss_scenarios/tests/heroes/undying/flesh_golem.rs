@@ -185,7 +185,6 @@ fn undying_flesh_golem_immediate_does_not_cancel_tp_scroll() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Flesh Golem attacks spawn zombies even with Tombstone at level 0: live follow-up dmg=0, Rust 61"]
 fn flesh_golem_does_not_spawn_zombies_when_tombstone_is_unlearned() {
     // Live Dota 7029: Flesh Golem attacks only spawn a zombie when Tombstone is learned (>= L1);
     // with Tombstone at level 0, attacking under Flesh Golem applies the plague slow/amp but
@@ -222,7 +221,6 @@ fn flesh_golem_does_not_spawn_zombies_when_tombstone_is_unlearned() {
 /// Parity contract (code audit): Manta illusions spawned while Undying is in Flesh Golem inherit Flesh
 /// Golem form and its HP/MS bonus (`undying/definition.rs:43` omits `inherited_by_illusions`).
 #[test]
-#[ignore = "pv3 RED: R4-054 Undying Manta illusion does not inherit active Flesh Golem form (undying/definition.rs:43)"]
 fn undying_manta_illusion_inherits_flesh_golem_form() {
     let (mut s, [und, _foe]) = TestServer::arena([
         Seat::rad(HeroId::UNDYING)

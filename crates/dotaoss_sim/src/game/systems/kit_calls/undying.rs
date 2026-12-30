@@ -20,7 +20,7 @@ pub struct Calls {
     pub on_damage_undying_bite: fn(&mut World, &[Landed]),
     pub on_death_undying: fn(&mut World, Entity),
     pub on_hero_respawn_undying: fn(&mut World, usize),
-    pub tick_undying: fn(&mut World),
+    pub tick_undying: fn(&mut World, bool),
 }
 
 impl World {
@@ -74,8 +74,8 @@ impl World {
         (self.kits.undying.on_hero_respawn_undying)(self, a0)
     }
     #[inline]
-    pub fn tick_undying(&mut self) {
-        (self.kits.undying.tick_undying)(self)
+    pub fn tick_undying(&mut self, a0: bool) {
+        (self.kits.undying.tick_undying)(self, a0)
     }
 }
 
@@ -114,7 +114,7 @@ pub const STUB: Calls = Calls {
     on_hero_respawn_undying: |_: &mut World, _: usize| {
         panic!("kit call `undying::on_hero_respawn_undying` invoked with stub KitCalls")
     },
-    tick_undying: |_: &mut World| {
+    tick_undying: |_: &mut World, _: bool| {
         panic!("kit call `undying::tick_undying` invoked with stub KitCalls")
     },
 };

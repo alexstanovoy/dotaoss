@@ -102,3 +102,22 @@ fn snowball_marks_its_target_on_the_client() {
         "live puts modifier_tusk_snowball_target on the Snowball target"
     );
 }
+
+#[test]
+fn bitter_chill_break_suppresses_slow_immediately_during_aura_linger() {
+    use super::{Ef, duel, me, target_pudge};
+
+    let (mut s, [tusk, foe]) = duel(me().level(25), target_pudge(140));
+    s.wait_effect(foe, Ef::TUSK_BITTER_CHILL_SLOW);
+    let slowed_as = s.view(foe).attack_speed;
+
+    // Within 100ms of Break (well inside the 500ms aura linger), the breakable aura debuff
+    // stops slowing the enemy's attack speed immediately.
+    s.break_passives(tusk, 4.0.s());
+    s.advance(100.ms());
+    assert!(
+        s.view(foe).attack_speed > slowed_as + dotaoss_proto::fixed!(50),
+        "Break must suppress Bitter Chill slow immediately during aura linger (slowed={slowed_as}, broken={})",
+        s.view(foe).attack_speed
+    );
+}

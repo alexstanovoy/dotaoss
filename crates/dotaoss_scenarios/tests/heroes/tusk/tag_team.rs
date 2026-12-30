@@ -296,7 +296,6 @@ fn tag_team_negative_controls_and_octarine_cdr() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Tag Team aura refreshes for 2 ticks (0.067s) instead of live 0.50s linger (live 7029 modifier_tusk_tag_team=true at +0.30s outside 350u, dotaoss false)"]
 fn tag_team_aura_lingers_half_a_second_after_leaving_radius() {
     let (mut s, [tusk, foe]) = duel(me().level(10).learn(Ab::TAG_TEAM, 4), target_pudge(200));
     s.hero(tusk)

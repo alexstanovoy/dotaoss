@@ -330,8 +330,6 @@ fn undying_decay_deals_double_damage_to_creeps() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a blocked Soul Rip draws nothing: health taken from Undying himself live 50, \
-            Rust 0"]
 fn undying_soul_rip_blocked_by_linkens_still_draws_health_from_the_units_around() {
     // The Sphere spares its bearer; what Soul Rip took from the caster for him is gone all the same.
     let (mut s, [und, foe]) = TestServer::arena([

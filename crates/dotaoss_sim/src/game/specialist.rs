@@ -290,6 +290,8 @@ pub struct SummonRule {
     pub owner: Entity,
     pub on_death: Option<AbilityId>,
     pub bound_target: Option<Entity>,
+    #[state_hash(ext = 0x01)]
+    pub bound_parent: Option<Entity>,
     pub mirror: SummonMirror,
     pub overlay: SummonOverlay,
 }

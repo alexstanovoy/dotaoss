@@ -2687,6 +2687,9 @@ impl World {
             );
         }
         self.run_actions();
+        if !self.owned_effects.records.undying_bites.is_empty() {
+            self.tick_undying(true);
+        }
         self.block_arena_projectiles();
         let distortion_fields = self.active_distortion_fields();
         let mut orphans = std::mem::take(&mut self.missile_orphans_scratch);

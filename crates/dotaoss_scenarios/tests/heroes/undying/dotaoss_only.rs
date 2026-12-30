@@ -33,7 +33,6 @@ fn zombie_slow_is_told_as_the_deathstrike_slow_counter() {
 }
 
 #[test]
-#[ignore = "pv3 RED: destroying Tombstone leaves spawned zombies alive: live 0 zombies / 0 post-death damage, Rust 73 post-death damage"]
 fn destroying_tombstone_immediately_kills_all_its_zombies() {
     // Live Dota 7029: when Tombstone is killed early, every zombie it spawned dies immediately
     // (`zombies_alive_after_tomb_killed == 0`, 0 further zombie damage). Lives in `dotaoss_only`

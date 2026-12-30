@@ -35,6 +35,7 @@ pub enum SummonIntent {
 pub struct SummonSpec {
     pub on_death: Option<AbilityId>,
     pub bound_target: Option<Entity>,
+    pub bound_parent: Option<Entity>,
     pub mirror: SummonMirror,
     pub initial_intent: SummonIntent,
 }
@@ -1163,6 +1164,7 @@ impl World {
         let unit = self.spawn_timed_summon(owner, ability, def, pos, ticks, hits, cap);
         if spec.on_death.is_some()
             || spec.bound_target.is_some()
+            || spec.bound_parent.is_some()
             || spec.mirror != SummonMirror::None
         {
             let overlay = self.summon_overlay(owner, spec.mirror, SummonOverlay::default());
@@ -1171,6 +1173,7 @@ impl World {
                 owner,
                 on_death: spec.on_death,
                 bound_target: spec.bound_target,
+                bound_parent: spec.bound_parent,
                 mirror: spec.mirror,
                 overlay,
             });
@@ -1275,6 +1278,9 @@ impl World {
             if summon
                 .bound_target
                 .is_some_and(|target| !self.alive(target))
+                || summon
+                    .bound_parent
+                    .is_some_and(|parent| !self.alive(parent))
             {
                 self.despawn(summon.unit);
                 return false;
@@ -1315,7 +1321,10 @@ impl World {
             .0
             .iter()
             .filter(|summon| {
-                summon.bound_target == Some(fallen.body) || summon.bound_target == Some(fallen.root)
+                summon.bound_target == Some(fallen.body)
+                    || summon.bound_target == Some(fallen.root)
+                    || summon.bound_parent == Some(fallen.body)
+                    || summon.bound_parent == Some(fallen.root)
             })
             .map(|summon| summon.unit)
             .collect();

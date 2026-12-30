@@ -447,6 +447,12 @@ measured! {
     live = "crates/dotaoss_scenarios/tests/heroes/tidehunter/dotaoss_only.rs::dead_in_the_water_drops_anchor_50_units_ahead_of_tidehunter",
 }
 
+measured! {
+    /// Ticks after Undying Bite's 6-tick lunge completes before the bite attack and silence settle.
+    pub UNDYING_BITE_SETTLE_TICKS: u16 = 2,
+    live = "crates/dotaoss_scenarios/tests/heroes/undying/tombstone_and_bite.rs::undying_bite_resolves_two_ticks_after_lunge_finishes",
+}
+
 /// Compile-time parity check matching `turn_rate_brads(2.5) == turn_rate_brads(1.0)` (capped at 1.0).
 const _: () = {
     assert!(TURN_RATE_05_BRADS == 3495);

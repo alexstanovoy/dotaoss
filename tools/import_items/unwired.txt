@@ -125,7 +125,7 @@ TROLL_WARLORD_BERSERKERS_RAGE_V: base_attack_time bonus_range
 TROLL_WARLORD_WHIRLING_AXES_RANGED_V: axe_count
 TUSK_DRINKING_BUDDIES_V: max_distance
 TUSK_WALRUS_KICK_V: creep_cooldown_reduction_pct
-UNDYING_BITE_V: bonus_attack_range miss_distance zombie_bonus_damage
+UNDYING_BITE_V: bonus_attack_range zombie_bonus_damage
 UNDYING_FLESH_GOLEM_V: zombie_spawn_padding
 VENGEFULSPIRIT_COMMAND_AURA_V: scepter_illusion_effectiveness
 VENOMANCER_NOXIOUS_PLAGUE_V: debuff_time_transfer

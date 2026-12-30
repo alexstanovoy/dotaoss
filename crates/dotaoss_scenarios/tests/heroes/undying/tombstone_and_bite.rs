@@ -341,7 +341,6 @@ fn undying_zombies_do_not_push_a_target_that_holds_its_ground() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Undying Bite omits miss_distance=150 check when target Blinks mid-lunge: live silenced=false dmg=0, Rust silenced=true"]
 fn undying_bite_misses_when_target_blinks_past_miss_distance() {
     // Live Dota 7029: Undying Bite has `miss_distance = 150`. If the target Blinks away during the
     // 0.2s lunge, the Bite misses completely (0 damage, no silence, no heal for Undying).
@@ -394,7 +393,6 @@ fn undying_bite_misses_when_target_blinks_past_miss_distance() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Undying Bite attack range reduction to 150 skips melee heroes with >150 range (Monkey King 300): live attack dmg=0 at 250u, Rust 27"]
 fn undying_bite_reduces_monkey_king_melee_attack_range_to_150() {
     // Live Dota 7029: Monkey King has 300 melee attack range; while bitten by Undying Bite his
     // attack range drops to 150, so a Rooted Monkey King 250u away cannot attack Undying.
@@ -579,4 +577,175 @@ fn undying_bite_is_not_reflected_by_lotus_orb() {
     s.advance(400.ms());
     s.observe(foe).silenced.assert_true();
     s.observe(und).silenced.assert_false();
+}
+
+#[test]
+fn undying_bite_hits_walking_target_from_300_and_380_units() {
+    // Live Dota 7.42a: a 325 MS hero walking away from 300u or 380u moves ~87u over the 8 ticks
+    // (6-tick lunge + 2-tick bite settle), well within `miss_distance = 150`, so Bite still hits.
+    for start_east in [300, 380] {
+        let (mut s, [und, sven]) = TestServer::arena([
+            Seat::rad(HeroId::UNDYING)
+                .level(12)
+                .shard()
+                .held()
+                .no_auto_attack(),
+            Seat::dire(HeroId::SVEN)
+                .east(start_east)
+                .level(1)
+                .items([ItemId::HEART; 2])
+                .held()
+                .no_auto_attack(),
+        ])
+        .build();
+        s.advance(100.ms());
+
+        let mark = s.checkpoint();
+        s.hero(und).cast_on(Ab::UNDYING_BITE, sven);
+        s.hero(sven).move_to(arena_east(2000));
+        s.advance(600.ms());
+        s.observe(sven).silenced.assert_true();
+        s.observe_damage_since(mark, sven)
+            .total()
+            .assert_in(Interval::data(
+                "Bite hits 325 MS target walking away from 300..380u",
+                220..=320,
+            ));
+    }
+}
+
+#[test]
+fn undying_bite_resolves_two_ticks_after_lunge_finishes() {
+    // Live Dota 7.42a trace (r0 = first tick on which Undying moves):
+    //   - r0..=r5 (6 ticks): Undying lunges to the target; body finishes the lunge on r5.
+    //   - r6 (1 tick after lunge): Bite has not landed yet; Blink ordered at r6 dodges cleanly.
+    //   - r7 (2 ticks after lunge): Bite damage and silence land; Blink ordered at r7 is hit.
+    for (blink_at_rel, expect_hit) in [(6usize, false), (7usize, true)] {
+        let (mut s, [und, foe]) = TestServer::arena([
+            Seat::rad(HeroId::UNDYING)
+                .level(12)
+                .shard()
+                .held()
+                .no_auto_attack(),
+            Seat::dire(HeroId::LION)
+                .east(250)
+                .facing(arena_east(1150))
+                .level(1)
+                .items([ItemId::HEART, ItemId::HEART, ItemId::BLINK_DAGGER])
+                .held()
+                .no_auto_attack(),
+        ])
+        .build();
+        s.advance(3.5.s());
+        s.hero(foe).refresh_hero(true, true);
+        s.advance(100.ms());
+
+        let start_pos = s.view(und).pos;
+        let mark = s.checkpoint();
+        s.hero(und).cast_on(Ab::UNDYING_BITE, foe);
+        // Step tick-by-tick until r0 (the first tick on which Undying moves).
+        for _ in 0..20 {
+            s.advance(33.ms());
+            if s.view(und).pos != start_pos {
+                break;
+            }
+        }
+        assert_ne!(
+            s.view(und).pos,
+            start_pos,
+            "Undying must start lunging on r0"
+        );
+
+        // r1..=r5: body finishes the 6-tick lunge on r5 with no damage or silence yet.
+        for _ in 1..=5 {
+            s.advance(33.ms());
+        }
+        let landed_pos = s.view(und).pos;
+        s.observe(foe).silenced.assert_false();
+        s.observe_damage_since(mark, foe).total().assert_eq(0);
+
+        // r6: body stays settled, still no damage or silence yet.
+        s.advance(33.ms());
+        s.observe(und).pos.assert_eq(landed_pos);
+        s.observe(foe).silenced.assert_false();
+        s.observe_damage_since(mark, foe).total().assert_eq(0);
+
+        if blink_at_rel == 6 {
+            s.hero(foe)
+                .use_item_on(ItemId::BLINK_DAGGER, arena_east(1150));
+            s.advance(400.ms());
+        } else {
+            // r7: damage and silence land right on r7; ordering Blink at r7 is too late.
+            s.advance(33.ms());
+            s.observe(foe).silenced.assert_true();
+            s.observe_damage_since(mark, foe)
+                .total()
+                .assert_in(Interval::data("Bite lands on r7", 230..=320));
+            s.hero(foe)
+                .try_use_item_on(ItemId::BLINK_DAGGER, arena_east(1150))
+                .allow_rejected();
+            s.advance(400.ms());
+        }
+
+        if expect_hit {
+            s.observe(foe).silenced.assert_true();
+            s.observe(foe).pos.assert_eq(arena_east(250));
+            s.observe_damage_since(mark, foe)
+                .total()
+                .assert_in(Interval::data("Blink at r7 is hit", 230..=320));
+        } else {
+            s.observe(foe).silenced.assert_false();
+            s.observe(foe).pos.assert_outside(arena_east(250), fx(400));
+            s.observe_damage_since(mark, foe).total().assert_eq(0);
+        }
+    }
+}
+
+#[test]
+fn undying_bite_miss_distance_tracks_target_displacement_150u() {
+    // Live Dota 7.42a: `miss_distance = 150` measures how far the target moved from its cast-time
+    // position during the 0.2s lunge (regardless of distance to Undying):
+    //   - 140u sideways Blink -> HIT (displacement 140 <= 150).
+    //   - 160u sideways Blink -> MISS (displacement 160 > 150).
+    //   - 180u Blink back toward Undying (ending < 100u from Undying) -> MISS (displacement 180 > 150).
+    for (blink_to, should_hit) in [
+        (dotaoss_testkit::arena_offset(380, 140), true),
+        (dotaoss_testkit::arena_offset(380, 160), false),
+        (arena_east(200), false),
+    ] {
+        let (mut s, [und, foe]) = TestServer::arena([
+            Seat::rad(HeroId::UNDYING)
+                .level(12)
+                .shard()
+                .held()
+                .no_auto_attack(),
+            Seat::dire(HeroId::LION)
+                .east(380)
+                .level(1)
+                .items([ItemId::HEART, ItemId::HEART, ItemId::BLINK_DAGGER])
+                .held()
+                .no_auto_attack(),
+        ])
+        .build();
+        s.advance(3.5.s());
+        s.hero(foe).refresh_hero(true, true);
+        s.advance(100.ms());
+
+        let mark = s.checkpoint();
+        s.hero(und).cast_on(Ab::UNDYING_BITE, foe).until_cast();
+        s.advance(66.ms());
+        s.hero(foe)
+            .use_item_on(ItemId::BLINK_DAGGER, blink_to)
+            .until_cast();
+        s.advance(400.ms());
+        if should_hit {
+            s.observe(foe).silenced.assert_true();
+            s.observe_damage_since(mark, foe)
+                .total()
+                .assert_in(Interval::data("140u displacement hits", 220..=320));
+        } else {
+            s.observe(foe).silenced.assert_false();
+            s.observe_damage_since(mark, foe).total().assert_eq(0);
+        }
+    }
 }

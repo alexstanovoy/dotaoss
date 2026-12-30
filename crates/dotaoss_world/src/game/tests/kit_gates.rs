@@ -281,6 +281,59 @@ fn axe_talent_opens_kit_gate_without_battle_hunger() {
 }
 
 #[test]
+fn undying_bite_passes_kit_gate_checks() {
+    with_kit_gate_checks(|| {
+        let mut f = HeroTestFixture::new(HeroId::UNDYING, 250);
+        f.world.set_order(f.hero, UnitOrder::Stand);
+        f.world.set_order(f.foe, UnitOrder::Stand);
+        grant_shard(&mut f.world, f.hero);
+        let hp_before = f.hp(f.foe);
+        assert!(
+            f.world
+                .cast_undying_bite(CastCx::at_level(
+                    f.hero,
+                    Ab::UNDYING_BITE,
+                    0,
+                    Target::Unit(wire_id(f.foe)),
+                ))
+                .is_some()
+        );
+        f.step(12);
+        assert!(
+            f.hp(f.foe) < hp_before,
+            "Undying Bite must deal damage under kit-gate verification"
+        );
+        assert!(
+            f.has_effect(f.foe, Ef::UNDYING_BITE),
+            "Undying Bite must apply its debuff under kit-gate verification"
+        );
+    });
+}
+
+#[test]
+fn undying_tombstone_passes_kit_gate_checks() {
+    with_kit_gate_checks(|| {
+        let mut f = HeroTestFixture::new(HeroId::UNDYING, 250);
+        f.world.set_order(f.hero, UnitOrder::Stand);
+        f.world.set_order(f.foe, UnitOrder::Stand);
+        let pos = f.world.pos(f.hero).expect("Undying pos");
+        assert!(
+            f.world
+                .cast_tombstone(CastCx::at_level(f.hero, Ab::TOMBSTONE, 0, Target::Pos(pos),))
+                .is_some()
+        );
+        f.step(130);
+        assert!(
+            f.world
+                .timed_summons
+                .iter()
+                .any(|summon| summon.ability == Ab::UNDYING_BITE && summon.owner == f.hero),
+            "Tombstone must spawn zombie waves under kit-gate verification"
+        );
+    });
+}
+
+#[test]
 fn kit_gate_oracle_covers_review_regressions_and_cross_kit_ability_draft() {
     with_kit_gate_checks(|| {
         ancient_apparition_frostbite_damages_and_shatters_after_hail_detonates();
@@ -293,6 +346,8 @@ fn kit_gate_oracle_covers_review_regressions_and_cross_kit_ability_draft() {
         grimstroke_prunes_dead_portraits_without_other_runtime_spells();
         beastmaster_retires_a_razorback_on_drafted_body_after_its_grant_ends();
         axe_talent_opens_kit_gate_without_battle_hunger();
+        undying_bite_passes_kit_gate_checks();
+        undying_tombstone_passes_kit_gate_checks();
         super::ability_draft::lina_ticks_drafted_battle_hunger_and_procs_counter_helix();
     });
 }

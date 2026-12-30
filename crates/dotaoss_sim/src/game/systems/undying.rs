@@ -15,7 +15,8 @@ pub fn apply_bite_attack_form(
     stats: &mut crate::game::Stats,
     modifiers: Option<&crate::game::Modifiers>,
 ) {
-    if stats.projectile_speed.is_some()
+    let melee_range = Fixed::from_int(150);
+    if (stats.projectile_speed.is_some() || stats.attack_range > melee_range)
         && modifiers.is_some_and(|mods| {
             !crate::game::has_debuff_immunity(mods)
                 && mods
@@ -24,7 +25,7 @@ pub fn apply_bite_attack_form(
         })
     {
         stats.projectile_speed = None;
-        stats.attack_range = Fixed::from_int(150);
+        stats.attack_range = melee_range;
     }
 }
 

@@ -103,7 +103,7 @@ const EFFECTS: &[EffectDef] = &[
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
     clock: crate::Clock::Timed,
-    illusions: crate::Inherit::No,
+    illusions: crate::Inherit::Yes,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,

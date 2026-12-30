@@ -107,6 +107,8 @@ impl World {
         {
             return None;
         }
+        let inf = Inflictor::Ability(Ab::SOUL_RIP);
+        let total = self.rip_soul_sources(u, uc.target, uc.side, uc.to, lvl);
         if !is_ally
             && !self.resolve_unit_spell_target(
                 u,
@@ -117,8 +119,6 @@ impl World {
         {
             return WENT_OFF;
         }
-        let inf = Inflictor::Ability(Ab::SOUL_RIP);
-        let total = self.rip_soul_sources(u, uc.target, uc.side, uc.to, lvl);
         if is_ally && is_tomb {
             let pips = self.lv_int(u, &d.tombstone_heal, lvl).max(0);
             let add = Fixed::from_int(pips * QUARTERS_A_PIP);
@@ -251,7 +251,7 @@ impl World {
             if !self.shows(side, v) {
                 continue;
             }
-            self.spawn_zombie_for_target(u, v, rem, z_hits);
+            self.spawn_zombie_for_target(u, v, Some(tomb), rem, z_hits);
         }
     }
 
@@ -259,6 +259,7 @@ impl World {
         &mut self,
         u: Entity,
         target: Entity,
+        parent: Option<Entity>,
         dur: u32,
         hits: u16,
     ) -> Option<Entity> {
@@ -273,6 +274,7 @@ impl World {
             24,
             dotaoss_sim::game::systems::spawn::SummonSpec {
                 bound_target: Some(target),
+                bound_parent: parent,
                 initial_intent: dotaoss_sim::game::systems::spawn::SummonIntent::Attack {
                     target,
                     last_seen: at,
@@ -318,7 +320,7 @@ impl World {
                 self.place_unit(u, landing.at, dotaoss_proto::RelocationCause::Forced);
                 self.forget_walk(u);
             }
-            self.resolve_undying_bite(u, uc.target, lvl);
+            self.resolve_undying_bite(u, uc.target, lvl, uc.to);
             return WENT_OFF;
         }
         self.forget_walk(u);
@@ -329,13 +331,14 @@ impl World {
             level: lvl as u8,
             from: uc.from,
             to,
+            target_origin: uc.to,
             total_ticks: lunge_ticks.min(u32::from(u16::MAX)) as u16,
             elapsed: 0,
         });
         WENT_OFF
     }
 
-    fn resolve_undying_bite(&mut self, u: Entity, target: Entity, lvl: usize) {
+    fn resolve_undying_bite(&mut self, u: Entity, target: Entity, lvl: usize, target_origin: Vec2) {
         if !self.alive(u) || !self.alive(target) || self.is_out_of_world(target) {
             return;
         }
@@ -343,6 +346,10 @@ impl World {
             return;
         };
         let d = &UNDYING_BITE_V;
+        let miss_dist = self.lv_int(u, &d.miss_distance, lvl);
+        if miss_dist > 0 && !target_pos.within(target_origin, r::units(miss_dist)) {
+            return;
+        }
         if !self.is_ancient_or_creep_hero(target)
             && self
                 .kind
@@ -437,41 +444,81 @@ impl World {
     }
 
     /// Per-tick Undying update: Undying Bite lunges and periodic Tombstone zombie waves.
-    pub fn tick_undying(&mut self) {
+    ///
+    /// When `settle_bites` is `false` (`Phase::Effects`), advances each lunge over its exact
+    /// `total_ticks` (0.2 s = 6 ticks) and ticks Tombstone zombie waves. When `settle_bites` is
+    /// `true` (`Phase::Actions`, right after `run_actions()`), settles lunges two ticks after the
+    /// lunge finishes (`UNDYING_BITE_SETTLE_TICKS`) so Blink orders through one tick after the
+    /// lunge ends dodge cleanly while damage and silence land two ticks after, matching live Dota 2.
+    pub fn tick_undying(&mut self, settle_bites: bool) {
+        if settle_bites {
+            self.settle_undying_bites();
+            return;
+        }
+        self.advance_undying_bites();
+        self.tick_tombstone_waves();
+    }
+
+    fn settle_undying_bites(&mut self) {
+        let settle_delay = dotaoss_data::measured::UNDYING_BITE_SETTLE_TICKS;
+        self.advance_owned_records(
+            |world, lunge: &mut dotaoss_sim::game::owned_effect_records::UndyingBiteLunge| {
+                if !world.alive(lunge.owner) || world.motion_interrupted_by_cyclone(lunge.owner) {
+                    return false;
+                }
+                if lunge.elapsed < lunge.total_ticks.saturating_add(settle_delay) {
+                    return true;
+                }
+                world.resolve_undying_bite(
+                    lunge.owner,
+                    lunge.target,
+                    usize::from(lunge.level),
+                    lunge.target_origin,
+                );
+                false
+            },
+        );
+    }
+
+    fn advance_undying_bites(&mut self) {
         self.advance_owned_records(
             |world, lunge: &mut dotaoss_sim::game::owned_effect_records::UndyingBiteLunge| {
                 if !world.alive(lunge.owner) || world.motion_interrupted_by_cyclone(lunge.owner) {
                     return false;
                 }
                 lunge.elapsed = lunge.elapsed.saturating_add(1);
-                let dur = i64::from(lunge.total_ticks.max(1));
-                let age = i64::from(lunge.elapsed.min(lunge.total_ticks));
-                let interp = |a: Fixed, b: Fixed| Fixed {
-                    raw: (i64::from(a.raw) + (i64::from(b.raw) - i64::from(a.raw)) * age / dur)
-                        as i32,
-                };
-                if lunge.elapsed >= lunge.total_ticks {
+                if lunge.elapsed > lunge.total_ticks {
+                    return true;
+                }
+                if lunge.elapsed == lunge.total_ticks {
                     let landing = world.settle_landing_for(lunge.owner, lunge.to);
                     world.place_unit(
                         lunge.owner,
                         landing.at,
                         dotaoss_proto::RelocationCause::Forced,
                     );
-                    world.forget_walk(lunge.owner);
-                    world.resolve_undying_bite(lunge.owner, lunge.target, usize::from(lunge.level));
-                    return false;
-                }
-                let next = Vec2 {
-                    x: interp(lunge.from.x, lunge.to.x),
-                    y: interp(lunge.from.y, lunge.to.y),
-                };
-                if let Some(t) = world.transform.get_mut(lunge.owner) {
-                    t.step_to(next);
+                } else {
+                    let dur = i64::from(lunge.total_ticks.max(1));
+                    let age = i64::from(lunge.elapsed);
+                    let interp = |a: Fixed, b: Fixed| Fixed {
+                        raw: (i64::from(a.raw) + (i64::from(b.raw) - i64::from(a.raw)) * age / dur)
+                            as i32,
+                    };
+                    let next = Vec2 {
+                        x: interp(lunge.from.x, lunge.to.x),
+                        y: interp(lunge.from.y, lunge.to.y),
+                    };
+                    if let Some(t) = world.transform.get_mut(lunge.owner) {
+                        t.step_to(next);
+                    }
                 }
                 world.forget_walk(lunge.owner);
                 true
             },
         );
+    }
+
+    fn tick_tombstone_waves(&mut self) {
         let mut waves = Vec::new();
         for s in &self.timed_summons.0 {
             if s.ability == Ab::TOMBSTONE && self.alive(s.entity) {
@@ -585,9 +632,11 @@ impl World {
             .map_or(0, dotaoss_core::Rank::index)
             .min(2);
         let d = &UNDYING_FLESH_GOLEM_V;
-        if self.lv_int(by, &d.spawn_zombie_on_attack, lvl) > 0 {
+        if dotaoss_core::Rank::learned(self.carried_level(by, Ab::TOMBSTONE)).is_some()
+            && self.lv_int(by, &d.spawn_zombie_on_attack, lvl) > 0
+        {
             let z_dur = self.lv_ticks(by, &d.zombie_duration, lvl).max(30);
-            self.spawn_zombie_for_target(by, on, z_dur, 1);
+            self.spawn_zombie_for_target(by, on, None, z_dur, 1);
         }
     }
 

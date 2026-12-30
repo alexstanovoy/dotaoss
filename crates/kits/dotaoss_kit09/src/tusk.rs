@@ -21,10 +21,17 @@ use dotaoss_sim::game::systems::tusk::ICE_SHARD_WALL_RADIUS;
 use dotaoss_sim::game::{
     CastCx, CastResult, CooldownAdjust, Fissure, GroundZone, Hit, HitEffect, IceShardsFlight,
     InstantAttackSpec, Landed, Landing, MAX_ACTIVE_FISSURES, MAX_ICE_SHARDS,
-    MAX_SNOWBALL_PASSENGERS, MAX_SNOWBALLS, MAX_TAG_TEAMS, Purpose, RemovalReason, SnowballFlight,
-    TagTeamAura, WENT_OFF, World, ZoneDef, push_bounded,
+    MAX_SNOWBALL_PASSENGERS, MAX_SNOWBALLS, MAX_TAG_TEAMS, Modifier, ModifierWithExtra, Purpose,
+    RemovalReason, SnowballFlight, TagTeamAura, UnitOrder, WENT_OFF, World, ZoneDef, push_bounded,
 };
 use std::num::NonZeroU32;
+
+fn tusk_aura_linger(effect: Ef) -> u32 {
+    match dotaoss_core::effect_def(effect).map(|def| def.row().clock) {
+        Some(dotaoss_core::Clock::Aura { linger }) => linger.count().max(1),
+        _ => rules::AURA_LINGER_TICKS,
+    }
+}
 
 #[dotaoss_derive::kit(TuskKit)]
 impl World {
@@ -600,10 +607,14 @@ impl World {
 
     fn spawn_ice_shards_wall(&mut self, sh: &IceShardsFlight) {
         let base_facing = facing_towards(Vec2::ZERO, sh.dir);
+        let back = Angle {
+            brads: base_facing.brads.wrapping_add(32_768),
+        };
         let count = usize::from(sh.shard_count).max(3);
         let step_brads = sh.shard_angle_step * 65_536 / 360;
         let half = (count as i32 - 1) / 2;
         let r = rules::units(sh.shard_distance);
+        let center = clamp_to_map(point_ahead(sh.target_pos, back, r));
         let expires_at = self.tick.saturating_add(sh.wall_duration);
 
         let mut pts = Vec::with_capacity(count);
@@ -612,7 +623,7 @@ impl World {
             let angle = Angle {
                 brads: base_facing.brads.wrapping_add(offset as u16),
             };
-            pts.push(clamp_to_map(point_ahead(sh.target_pos, angle, r)));
+            pts.push(clamp_to_map(point_ahead(center, angle, r)));
         }
         for pair in pts.windows(2) {
             push_bounded(
@@ -630,6 +641,7 @@ impl World {
                 },
             );
         }
+        self.displace_units_in_ice_shards(&pts, center, r);
 
         if sh.dps_damage > 0 {
             // Inside the shards one debuff slows and burns by the clock of whoever wears it.
@@ -654,13 +666,53 @@ impl World {
                     sh.owner,
                     sh.team,
                     Ab::ICE_SHARDS,
-                    sh.target_pos,
+                    center,
                     sh.shard_distance,
                     sh.wall_duration,
                 )
             };
             self.spawn_ground_zone(zone.keeping(ZoneDef { debuff, linger }));
         }
+    }
+
+    fn displace_units_in_ice_shards(&mut self, pts: &[Vec2], center: Vec2, radius: Fixed) {
+        let reach = radius + rules::units(ICE_SHARD_WALL_RADIUS + 64);
+        let limit = rules::units(rules::FISSURE_MAX_PUSH);
+        let candidates = self.take_entity_snapshot();
+        for unit in candidates.iter().copied() {
+            if !self.alive(unit)
+                || self.is_out_of_world(unit)
+                || self.pathing_flight(unit)
+                || self.kind.get(unit).is_none_or(|&kind| {
+                    dotaoss_core::kind_def(kind).structure
+                        || kind == UnitKind::Ward
+                        || kind == UnitKind::Courier
+                })
+            {
+                continue;
+            }
+            let Some(u_pos) = self.pos(unit) else {
+                continue;
+            };
+            if !u_pos.within(center, reach) {
+                continue;
+            }
+            let body = self.landing_body(unit);
+            let need = (rules::units(ICE_SHARD_WALL_RADIUS) + body.radius).squared_raw();
+            if pts
+                .windows(2)
+                .all(|seg| segment_distance_squared(u_pos, seg[0], seg[1]) >= need)
+            {
+                continue;
+            }
+            let obstacles = self.walking_obstacles(unit, &[]);
+            if let Some(at) = self.find_clear_space(body, u_pos, |at| {
+                at.within(u_pos, limit) && obstacles.fissure_fits(at, body.radius)
+            }) {
+                self.relocate_unit(unit, at, Default::default());
+            }
+        }
+        self.recycle_entity_snapshot(candidates);
     }
 
     fn tick_tusk_snowballs(&mut self) {
@@ -755,45 +807,7 @@ impl World {
                     self.release_snowball(ball);
                     released = true;
                 }
-                if !self.alive(other)
-                    || self
-                        .stats
-                        .get(other)
-                        .is_none_or(|s| s.out_of_world || s.invulnerable)
-                {
-                    continue;
-                }
-                let policy = dotaoss_core::ability_def(Ab::SNOWBALL)
-                    .map_or(dotaoss_core::ReflectPolicy::Ignore, |def| def.reflect);
-                let shield =
-                    self.resolve_spell_shield(ball.owner, other, ball.team, policy, ball.reflected);
-                if !shield.blocked {
-                    self.on_unit_spell_impact(ball.owner, other, Ab::SNOWBALL);
-                    // Resolve the impact hit before Echo Shell's reflected Snowball turns
-                    // `other` invulnerable inside their own Snowball (Dota 7.42a build 6997).
-                    let hit = Hit::spell_damage(
-                        Some(ball.owner),
-                        dotaoss_core::Credit::Ability(Ab::SNOWBALL),
-                        other,
-                        dmg,
-                        Dk::Magical,
-                    )
-                    .with_origin(ball.origin);
-                    self.resolve_single_hit_now(hit);
-                    if self.alive(other) && !self.is_spell_blocked(other, false) {
-                        self.lay_stat_mod(other, Mk::Stunned, ball.owner, Ab::SNOWBALL, stun);
-                    }
-                }
-                if let Some(reflection) = shield.reflection {
-                    let level = self.carried_level(ball.owner, Ab::SNOWBALL).max(1);
-                    self.reflect_ability(
-                        ball.owner,
-                        Ab::SNOWBALL,
-                        level,
-                        Target::Unit(dotaoss_sim::game::wire_id(other)),
-                        reflection,
-                    );
-                }
+                self.impact_snowball_primary(ball, other, dmg, stun);
                 continue;
             }
             self.magic_hit(ball.owner, Ab::SNOWBALL, other, dmg);
@@ -802,6 +816,75 @@ impl World {
             }
         }
         released
+    }
+
+    fn impact_snowball_primary(
+        &mut self,
+        ball: &SnowballFlight,
+        other: Entity,
+        dmg: i32,
+        stun: u32,
+    ) {
+        if self.alive(other)
+            && self
+                .stats
+                .get(other)
+                .is_some_and(|s| !s.out_of_world && !s.invulnerable)
+        {
+            let policy = dotaoss_core::ability_def(Ab::SNOWBALL)
+                .map_or(dotaoss_core::ReflectPolicy::Ignore, |def| def.reflect);
+            let shield =
+                self.resolve_spell_shield(ball.owner, other, ball.team, policy, ball.reflected);
+            if !shield.blocked {
+                self.on_unit_spell_impact(ball.owner, other, Ab::SNOWBALL);
+                // Resolve the impact hit before Echo Shell's reflected Snowball turns
+                // `other` invulnerable inside their own Snowball.
+                let hit = Hit::spell_damage(
+                    Some(ball.owner),
+                    dotaoss_core::Credit::Ability(Ab::SNOWBALL),
+                    other,
+                    dmg,
+                    Dk::Magical,
+                )
+                .with_origin(ball.origin);
+                self.resolve_single_hit_now(hit);
+                if self.alive(other) && !self.is_spell_blocked(other, false) {
+                    self.lay_stat_mod(other, Mk::Stunned, ball.owner, Ab::SNOWBALL, stun);
+                }
+            }
+            if let Some(reflection) = shield.reflection {
+                let level = self.carried_level(ball.owner, Ab::SNOWBALL).max(1);
+                self.reflect_ability(
+                    ball.owner,
+                    Ab::SNOWBALL,
+                    level,
+                    Target::Unit(dotaoss_sim::game::wire_id(other)),
+                    reflection,
+                );
+            }
+        }
+        if !self.alive(ball.owner) {
+            return;
+        }
+        // Live Dota 7.42a: Snowball impact unconditionally clears Tusk's queued/standing order
+        // and issues an attack on the target if alive and attackable.
+        self.queue.remove(ball.owner);
+        if self.alive(other)
+            && self.foes(ball.owner, other)
+            && !self.is_out_of_world(other)
+            && !self.attack_immune(other)
+            && let Some(tpos) = self.pos(other)
+        {
+            self.set_order(
+                ball.owner,
+                UnitOrder::Attack {
+                    target: other,
+                    last_seen: tpos,
+                },
+            );
+        } else {
+            self.set_order(ball.owner, UnitOrder::Idle);
+        }
     }
 
     pub fn board_snowball(&mut self, unit: Entity, clicked: Entity) -> bool {
@@ -891,6 +974,7 @@ impl World {
         if self.tusk.tag_teams.is_empty() {
             return;
         }
+        let linger = tusk_aura_linger(Ef::TUSK_TAG_TEAM);
         let mut auras = std::mem::take(&mut self.tusk.tag_teams);
         let mut kept = Vec::with_capacity(auras.len());
         for mut aura in auras.drain(..) {
@@ -906,15 +990,18 @@ impl World {
                     true,
                 );
                 for v in victims {
-                    self.lay_mod(
-                        v,
+                    let held = ModifierWithExtra::from(Modifier::new(
                         Mk::Marker {
                             effect: Ef::TUSK_TAG_TEAM,
                         },
-                        aura.owner,
-                        Ab::TAG_TEAM,
-                        2,
-                    );
+                        Some(aura.owner),
+                        Some(Inflictor::Ability(Ab::TAG_TEAM)),
+                        Some(linger),
+                    ));
+                    let ctx = dotaoss_sim::game::systems::modifiers::ApplyCtx::fixed(v);
+                    if !self.renew_modifier_input(ctx, &held) {
+                        self.apply_modifier(ctx, held);
+                    }
                 }
             }
             if aura.remaining_ticks > 0 {
@@ -925,6 +1012,7 @@ impl World {
     }
 
     fn tick_tusk_bitter_chill(&mut self) {
+        let linger = tusk_aura_linger(Ef::TUSK_BITTER_CHILL_SLOW);
         let carriers: Vec<(Entity, Vec2, i32, StatDelta)> = self
             .entities
             .iter()
@@ -948,13 +1036,18 @@ impl World {
                 if !self.is_hero_or_creep_hero(enemy) || self.blocks_instant_effect(enemy, false) {
                     continue;
                 }
-                self.lay_mod(
-                    enemy,
+                let held = Modifier::from_delta(
                     Mk::stat_mod(Ef::TUSK_BITTER_CHILL_SLOW, slow, ModFlags::NONE),
-                    owner,
-                    Ab::BITTER_CHILL,
-                    2,
-                );
+                    Some(owner),
+                    Some(Inflictor::Ability(Ab::BITTER_CHILL)),
+                    Some(linger),
+                )
+                .with_breakable(true);
+                let ctx = dotaoss_sim::game::systems::modifiers::ApplyCtx::fixed(enemy);
+                if !self.renew_modifier_input(ctx, &held) {
+                    self.apply_modifier(ctx, held);
+                    self.ensure_stats(enemy);
+                }
             }
         }
     }

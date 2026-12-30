@@ -152,7 +152,6 @@ fn bitter_chill_attack_speed_slow_scales_with_level_and_blocked_by_bkb() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Bitter Chill aura refreshes for 2 ticks (0.067s) instead of live 0.50s linger (live 7029 modifier_tusk_tag_team_attack_slow=true at +0.30s outside 350u, dotaoss false)"]
 fn bitter_chill_aura_lingers_half_a_second_after_leaving_radius() {
     let (mut s, [_tusk, foe]) = duel(me().level(10), target_pudge(200));
     s.wait_effect(foe, Ef::TUSK_BITTER_CHILL_SLOW);
