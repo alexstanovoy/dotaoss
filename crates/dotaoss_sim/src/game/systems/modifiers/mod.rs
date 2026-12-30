@@ -236,6 +236,7 @@ impl World {
             }
             _ => {}
         }
+        self.on_dark_seer_modifier_removed(unit, removed, reason);
         self.on_centaur_modifier_removed(unit, removed, reason);
     }
 

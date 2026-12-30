@@ -495,7 +495,6 @@ fn bedlam_order_is_rejected_upfront_while_terrorize_wisp_flies() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Bedlam's wisp sets out east of Dark Willow and circles counter-clockwise, where Dota's sets out in the west and circles clockwise (live act 196; dotaoss 98)"]
 fn bedlams_wisp_circles_clockwise_from_the_west() {
     // Dota 7029: whichever way she faces, the wisp is at 138 degrees by the first look after the
     // cast, then at 90, 50 and -30: 8 degrees a tick, clockwise. An enemy 200 units to the east is
@@ -530,7 +529,6 @@ fn bedlams_wisp_circles_clockwise_from_the_west() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Bedlam first strikes a quarter second after the cast, where Dota's wisp strikes with it (live act 49; dotaoss 0)"]
 fn bedlams_first_strike_comes_with_the_cast() {
     // Dota 7029: the wisp shoots as it sets out, and the bolt has hit by 0.2 s. Here an
     // `attack_interval` of 0.25 s runs out first.

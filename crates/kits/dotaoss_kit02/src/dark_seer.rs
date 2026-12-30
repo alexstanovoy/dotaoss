@@ -20,7 +20,7 @@ use dotaoss_sim::game::{
     MAX_DARK_SEER_ILLUSIONS_PER_OWNER, MAX_PENDING_PUNCH_ILLUSIONS, MAX_PUNCH_SAMPLES,
     MAX_PUNCH_TRAILS, MAX_SURGE_TRAILS, MAX_VACUUM_PULLS, MAX_WALLS, MAX_WALLS_PER_OWNER,
     PendingPunchIllusion, PunchSample, PunchTrail, RemovalReason, ReplicaWall, SurgeTrail,
-    VacuumPull, WENT_OFF, World, ZoneDef, push_bounded, retain_state,
+    UnitOrder, VacuumPull, WENT_OFF, World, ZoneDef, push_bounded, retain_state,
 };
 
 #[dotaoss_derive::kit(DarkSeerKit)]
@@ -404,10 +404,12 @@ impl World {
         {
             self.dark_seer.walls.remove(pos);
         }
+        let zone_id = self.alloc_zone_id();
         push_bounded(
             &mut self.dark_seer.walls,
             MAX_WALLS,
             ReplicaWall {
+                zone_id,
                 owner: caster,
                 team: side,
                 start,
@@ -606,8 +608,9 @@ impl World {
                 item.delay_ticks -= 1;
                 return true;
             }
-            if self.entities.contains(item.owner) && self.entities.contains(item.victim) {
-                self.spawn_dark_seer_replica(
+            if self.entities.contains(item.owner)
+                && self.entities.contains(item.victim)
+                && let Some(ill) = self.spawn_dark_seer_replica(
                     item.owner,
                     item.victim,
                     item.spawn_pos,
@@ -615,6 +618,16 @@ impl World {
                     item.dealt_bp,
                     item.taken_bp,
                     Ab::NORMAL_PUNCH,
+                )
+                && self.alive(item.victim)
+                && let Some(last_seen) = self.pos(item.victim)
+            {
+                self.set_order(
+                    ill,
+                    UnitOrder::Attack {
+                        target: item.victim,
+                        last_seen,
+                    },
                 );
             }
             false

@@ -2026,7 +2026,6 @@ fn luna_scepter_ally_eclipse_ground_zone_tracks_host_position() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Dark Seer Wall of Replica is omitted from WorldView.ground_zones"]
 fn dark_seer_wall_projects_ground_zone() {
     use dotaoss_proto::UnitTemplateId;
     use dotaoss_testkit::{arena_east, arena_offset};

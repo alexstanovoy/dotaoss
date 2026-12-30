@@ -87,6 +87,7 @@ pub struct PendingPunchIllusion {
 /// Active Wall of Replica segment spawning illusions of crossing enemy heroes.
 #[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ReplicaWall {
+    pub zone_id: u32,
     pub owner: Entity,
     pub team: Team,
     pub start: Vec2,

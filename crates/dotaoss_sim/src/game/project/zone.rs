@@ -17,6 +17,7 @@ impl World {
             .records
             .publish_ground(self, viewer, views);
         self.project_arena_zones(viewer, views);
+        self.project_dark_seer_walls(viewer, views);
         self.project_fissure_zones(viewer, views);
         self.project_earth_splitter_zones(viewer, views);
         self.project_underlord_zones(viewer, views);

@@ -3,7 +3,7 @@
 
 use dotaoss_core::heroes::dark_willow::data::DARK_WILLOW_PIXIE_DUST_V;
 use dotaoss_core::{clamp_to_map, point_ahead, rules};
-use dotaoss_proto::{AbilityId, Angle, EffectId, Period, RejectReason, Team, Vec2};
+use dotaoss_proto::{AbilityId, Angle, EffectId, RejectReason, Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::{Entity, IdleState, World, push_bounded};
@@ -31,12 +31,14 @@ pub struct BrambleBush {
     pub ticks_left: u16,
 }
 
-/// Active Shadow Realm buff state for fade-delayed phasing and ramping bonus Magical attack damage.
+/// Active Shadow Realm buff state for fade-delayed phasing/untargetability and ramping bonus Magical attack damage.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ShadowRealmState {
     pub caster: Entity,
+    pub level: u8,
     pub started_tick: u32,
     pub fade_left: u16,
+    pub duration: u32,
     pub max_damage: i32,
     pub max_damage_ticks: u16,
 }
@@ -63,7 +65,8 @@ pub struct BedlamActive {
     pub attack_radius: i32,
     pub damage: i32,
     pub target_count: u8,
-    pub interval: Period,
+    pub attack_interval: u16,
+    pub cooldown_left: u16,
     pub elapsed: u16,
     pub duration: u16,
 }

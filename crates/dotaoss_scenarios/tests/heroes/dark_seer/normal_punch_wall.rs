@@ -478,7 +478,6 @@ fn normal_punch_manta_illusion_does_not_proc_normal_punch() {
 /// (~0.62 s) even when the victim is strong-dispelled and walks straight back against the 350 u/s
 /// push at >350 MS, allowing the victim to move west and cast Storm Bolt cleanly.
 #[test]
-#[ignore = "pv3 RED: Normal Punch ground push has no duration cap when a strong-dispelled victim walks against it (live Dota 7029: pos dist 108.2 from east(480) and Storm Bolt cd 20.8 s; dotaoss: dragged east to dist 481 with Storm Bolt cd 0 ns)"]
 fn normal_punch_knockback_ends_after_strong_dispel_while_walking_against_it() {
     let (mut s, [d, sven]) = TestServer::arena([
         Seat::rad(HeroId::DARK_SEER)
@@ -540,7 +539,6 @@ fn normal_punch_knockback_ends_after_strong_dispel_while_walking_against_it() {
 /// Live Dota 7029: a Normal Punch illusion spawns after 0.25 s and immediately starts attacking
 /// the punched hero with zero player orders, even with idle auto-attack off.
 #[test]
-#[ignore = "pv3 RED: Normal Punch delayed illusion is never ordered to auto-attack the punched hero (live Dota 7029 attack damage on Sven: 50; dotaoss: 0)"]
 fn normal_punch_illusion_starts_attacking_its_original_hero() {
     let (mut s, [d, foe]) = TestServer::arena([
         Seat::rad(HeroId::DARK_SEER)

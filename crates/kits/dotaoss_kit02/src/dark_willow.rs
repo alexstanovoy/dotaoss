@@ -5,7 +5,7 @@ use dotaoss_core::heroes::dark_willow::data::{
 use dotaoss_core::rank::Rank;
 use dotaoss_core::{Control, Dec, ModFlags, ModifierKind, move_towards, point_ahead, rules};
 use dotaoss_proto::{AbilityId, Angle, DamageKind, EffectId, Fixed};
-use dotaoss_sim::game::systems::cadence::{beats, period_of, period_of_ms};
+use dotaoss_sim::game::systems::cadence::period_of;
 use dotaoss_sim::game::systems::dark_willow::{
     BedlamActive, CursedCrownPending, MAX_BEDLAMS, MAX_CURSED_CROWNS, ShadowRealmState,
     TerrorizeFlight,
@@ -87,34 +87,38 @@ impl World {
             .clamp(1, u32::from(u16::MAX)) as u16;
 
         self.disjoint(caster);
-        self.lay_stat_mod(
-            caster,
-            ModifierKind::stat_mod(
-                EffectId::SHADOW_REALM_BUFF,
-                self.laid_stat(EffectId::SHADOW_REALM_BUFF, caster, idx)
-                    .delta,
-                if fade_left == 0 {
-                    ModFlags::PHASED
-                } else {
-                    ModFlags::NONE
-                },
-            ),
-            caster,
-            AbilityId::SHADOW_REALM,
-            duration,
-        );
+        if fade_left == 0 {
+            self.enter_shadow_realm(caster, idx, duration);
+        }
 
         self.dark_willow
             .shadow_realms
             .retain(|s| s.caster != caster);
         self.dark_willow.shadow_realms.push(ShadowRealmState {
             caster,
+            level: idx as u8,
             started_tick: self.tick,
             fade_left,
+            duration,
             max_damage,
             max_damage_ticks: max_dmg_ticks,
         });
         WENT_OFF
+    }
+
+    fn enter_shadow_realm(&mut self, caster: Entity, idx: usize, duration: u32) {
+        self.lay_stat_mod(
+            caster,
+            ModifierKind::stat_mod(
+                EffectId::SHADOW_REALM_BUFF,
+                self.laid_stat(EffectId::SHADOW_REALM_BUFF, caster, idx)
+                    .delta,
+                ModFlags::PHASED,
+            ),
+            caster,
+            AbilityId::SHADOW_REALM,
+            duration,
+        );
     }
 
     /// Called when `attacker` launches an attack: snapshots Shadow Realm bonus Magical damage
@@ -125,11 +129,14 @@ impl World {
             .shadow_realms
             .iter()
             .position(|s| s.caster == attacker)?;
+        let state = self.dark_willow.shadow_realms[pos];
+        if state.fade_left > 0 {
+            return None;
+        }
         if !self.has_effect(attacker, EffectId::SHADOW_REALM_BUFF) {
             self.dark_willow.shadow_realms.remove(pos);
             return None;
         }
-        let state = self.dark_willow.shadow_realms[pos];
         let elapsed = self.tick.saturating_sub(state.started_tick);
         let clamped = elapsed.min(u32::from(state.max_damage_ticks));
         let bonus = (i64::from(state.max_damage) * i64::from(clamped)
@@ -277,10 +284,9 @@ impl World {
         let duration = self
             .lv_ticks(caster, &DARK_WILLOW_BEDLAM_V.roaming_duration, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let interval = period_of_ms(
-            self.lv(caster, &DARK_WILLOW_BEDLAM_V.attack_interval, idx)
-                .secs(),
-        );
+        let attack_interval = self
+            .lv_ticks(caster, &DARK_WILLOW_BEDLAM_V.attack_interval, idx)
+            .clamp(1, u32::from(u16::MAX)) as u16;
         let damage = self.lv_int(caster, &DARK_WILLOW_BEDLAM_V.attack_damage, idx);
         let attack_radius = self.lv_int(caster, &DARK_WILLOW_BEDLAM_V.attack_radius, idx);
         let roaming_radius = self.lv_int(caster, &DARK_WILLOW_BEDLAM_V.roaming_radius, idx);
@@ -312,18 +318,25 @@ impl World {
         let roaming_radius = self
             .ability_reach(caster, AbilityId::BEDLAM, roaming_radius)
             .to_int();
-        self.dark_willow.bedlams.push(BedlamActive {
+        let mut bedlam = BedlamActive {
             caster,
-            angle_brads: 0,
+            angle_brads: 32_768,
             brads_per_tick,
             roaming_radius,
             attack_radius,
             damage,
             target_count,
-            interval,
+            attack_interval,
+            cooldown_left: 0,
             elapsed: 0,
             duration,
-        });
+        };
+        let mut initial_zaps = Vec::new();
+        self.collect_bedlam_zaps(&mut bedlam, &mut initial_zaps);
+        self.dark_willow.bedlams.push(bedlam);
+        for (source, target, dmg) in initial_zaps {
+            self.magic_hit(source, AbilityId::BEDLAM, target, dmg);
+        }
         WENT_OFF
     }
 
@@ -453,31 +466,22 @@ impl World {
     }
 
     fn tick_shadow_realms(&mut self) {
-        let mut phased = Vec::new();
+        let mut entered = Vec::new();
         retain_state!(self.dark_willow.shadow_realms, |realm| {
-            if !self.alive(realm.caster)
-                || !self.has_effect(realm.caster, EffectId::SHADOW_REALM_BUFF)
-            {
+            if !self.alive(realm.caster) {
                 return false;
             }
             if realm.fade_left > 0 {
                 realm.fade_left -= 1;
                 if realm.fade_left == 0 {
-                    phased.push(realm.caster);
+                    entered.push((realm.caster, usize::from(realm.level), realm.duration));
                 }
+                return true;
             }
-            true
+            self.has_effect(realm.caster, EffectId::SHADOW_REALM_BUFF)
         });
-        for caster in phased {
-            if let Some(mods) = self.modifiers.get_mut(caster)
-                && let Some(held) = mods
-                    .iter_mut()
-                    .find(|held| held.kind.effect_id() == EffectId::SHADOW_REALM_BUFF)
-                && let ModifierKind::StatMod { flags, .. } = &mut held.kind
-            {
-                *flags = flags.and(ModFlags::PHASED);
-                self.ensure_stats(caster);
-            }
+        for (caster, level, duration) in entered {
+            self.enter_shadow_realm(caster, level, duration);
         }
     }
 
@@ -499,6 +503,43 @@ impl World {
         }
     }
 
+    fn collect_bedlam_zaps(
+        &mut self,
+        b: &mut BedlamActive,
+        bedlam_zaps: &mut Vec<(Entity, Entity, i32)>,
+    ) {
+        let Some(c_pos) = self.pos(b.caster) else {
+            return;
+        };
+        let wisp_pos = point_ahead(
+            c_pos,
+            Angle {
+                brads: b.angle_brads as u16,
+            },
+            rules::units(b.roaming_radius),
+        );
+        let mut enemies = self.enemy_area_targets(
+            b.caster,
+            wisp_pos,
+            dotaoss_sim::game::Radius::aoe(b.attack_radius),
+            true,
+        );
+        enemies.retain(|&enemy| self.can_see_of(b.caster, enemy));
+        enemies.sort_by_key(|&e| {
+            let d2 = self
+                .pos(e)
+                .map_or(i64::MAX, |p| p.distance_squared(wisp_pos));
+            (!self.is_hero(e), d2, e.index().0)
+        });
+        let before = bedlam_zaps.len();
+        for target in enemies.into_iter().take(usize::from(b.target_count)) {
+            bedlam_zaps.push((b.caster, target, b.damage));
+        }
+        if bedlam_zaps.len() > before {
+            b.cooldown_left = b.attack_interval;
+        }
+    }
+
     fn tick_bedlams(&mut self) {
         let mut bedlam_zaps: Vec<(Entity, Entity, i32)> = Vec::new();
         let mut bi = 0;
@@ -510,33 +551,10 @@ impl World {
                 self.dark_willow.bedlams.remove(bi);
                 continue;
             }
-            b.angle_brads = (b.angle_brads + b.brads_per_tick) & 0xFFFF;
-            if beats(u32::from(b.elapsed), b.interval)
-                && let Some(c_pos) = self.pos(b.caster)
-            {
-                let wisp_pos = point_ahead(
-                    c_pos,
-                    Angle {
-                        brads: b.angle_brads as u16,
-                    },
-                    rules::units(b.roaming_radius),
-                );
-                let mut enemies = self.enemy_area_targets(
-                    b.caster,
-                    wisp_pos,
-                    dotaoss_sim::game::Radius::aoe(b.attack_radius),
-                    true,
-                );
-                enemies.retain(|&enemy| self.can_see_of(b.caster, enemy));
-                enemies.sort_by_key(|&e| {
-                    let d2 = self
-                        .pos(e)
-                        .map_or(i64::MAX, |p| p.distance_squared(wisp_pos));
-                    (!self.is_hero(e), d2, e.index().0)
-                });
-                for target in enemies.into_iter().take(usize::from(b.target_count)) {
-                    bedlam_zaps.push((b.caster, target, b.damage));
-                }
+            b.angle_brads = (b.angle_brads - b.brads_per_tick) & 0xFFFF;
+            b.cooldown_left = b.cooldown_left.saturating_sub(1);
+            if b.cooldown_left == 0 {
+                self.collect_bedlam_zaps(&mut b, &mut bedlam_zaps);
             }
             self.dark_willow.bedlams[bi] = b;
             bi += 1;

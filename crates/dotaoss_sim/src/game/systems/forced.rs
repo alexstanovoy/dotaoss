@@ -1250,7 +1250,8 @@ impl World {
                     push.aim,
                     dotaoss_core::per_tick(push.speed),
                 );
-                (step, step == before || step == push.aim)
+                let expired = push.lasts > 0 && self.tick.saturating_sub(push.began) >= push.lasts;
+                (step, expired || step == before || step == push.aim)
             }
             PushPhase::Chase { .. } | PushPhase::Steered { .. } | PushPhase::Orbit { .. } => {
                 let Some((step, finished)) = self.advance_along_phase(on, before, push) else {
