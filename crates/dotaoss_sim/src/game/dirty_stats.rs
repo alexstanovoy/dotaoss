@@ -541,6 +541,12 @@ impl World {
             .chain(self.lone_druid.forms.iter().map(|form| form.druid))
             .chain(self.bex.horrors.iter().map(|horror| horror.unit))
             .chain(
+                self.grimstroke
+                    .soulbinds
+                    .iter()
+                    .flat_map(|pair| [Some(pair.primary), pair.secondary].into_iter().flatten()),
+            )
+            .chain(
                 self.lairs
                     .iter()
                     .filter_map(|lair| lair.journey.and(lair.unit)),
@@ -745,6 +751,7 @@ impl World {
             morph_forms: &self.morphling.forms,
             rattletrap: &self.rattletrap,
             meepo: &self.meepo,
+            grimstroke: &self.grimstroke,
             transform: &self.transform,
             ground: &self.ground,
             water_tick: self.tick,

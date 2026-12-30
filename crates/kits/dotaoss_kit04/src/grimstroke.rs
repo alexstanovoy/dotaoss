@@ -8,8 +8,7 @@ use dotaoss_core::{
     point_ahead, point_along, rules as r,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
-    Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind, Vec2,
 };
 use dotaoss_sim::game::systems::grimstroke::{
     DarkPortraitRecord, EmbracePhantom, InkSwellState, MAX_GRIMSTROKE_WAVES,
@@ -310,6 +309,7 @@ impl World {
         self.adjust_modifier_duration(uc.target, &mut sample);
         let dur = sample.ticks_left.unwrap_or(base_dur).max(1);
         let latch_r = self.lv_int(grim, &d.chain_latch_radius, lvl);
+        let latch_radius = self.resolve_radius(grim, dotaoss_sim::game::Radius::aoe(latch_r));
         let bonus_reflect = self.lv_int(grim, &d.bonus_reflected_spell_damage, lvl);
         self.replace_soulbinds_touching(uc.target);
         let mut pair = SoulbindPair {
@@ -319,6 +319,7 @@ impl World {
             level: lvl as u8,
             remaining_ticks: dur,
             bonus_reflect_pct: bonus_reflect,
+            latch_radius,
         };
         if self.grimstroke.soulbinds.len() >= MAX_GRIMSTROKE_WAVES {
             let old = self.grimstroke.soulbinds.remove(0);
@@ -544,35 +545,43 @@ impl World {
         } else {
             wave.creeps_hit += 1;
         }
-        let slow = Mk::stat_mod(
-            Ef::STROKE_OF_FATE_SLOW,
-            StatDelta {
-                move_speed_bp: percent_to_bp(-(wave.slow_pct as i16)),
-                ..StatDelta::ZERO
-            },
-            ModFlags::NONE,
-        );
-        self.lay_mod(
+        self.resolve_single_hit_now(dotaoss_sim::game::Hit::spell_damage(
+            Some(wave.owner),
+            dotaoss_core::Credit::Ability(Ab::STROKE_OF_FATE),
             victim,
-            slow,
-            wave.owner,
-            Ab::STROKE_OF_FATE,
-            wave.slow_ticks,
-        );
-        self.magic_hit(wave.owner, Ab::STROKE_OF_FATE, victim, damage);
-        self.ensure_stats(victim);
+            damage,
+            Dk::Magical,
+        ));
+        if self.alive(victim) {
+            let slow = Mk::stat_mod(
+                Ef::STROKE_OF_FATE_SLOW,
+                StatDelta {
+                    move_speed_bp: percent_to_bp(-(wave.slow_pct as i16)),
+                    ..StatDelta::ZERO
+                },
+                ModFlags::NONE,
+            );
+            self.lay_mod(
+                victim,
+                slow,
+                wave.owner,
+                Ab::STROKE_OF_FATE,
+                wave.slow_ticks,
+            );
+            self.ensure_stats(victim);
+        }
     }
 
     fn tick_latched_phantom(&mut self, ph: &mut EmbracePhantom, t_pos: Vec2) {
         let lvl = usize::from(ph.level);
         let d = &GRIMSTROKE_INK_CREATURE_V;
         let offset = r::units(self.lv_int(ph.owner, &d.latched_unit_offset, lvl));
-        let behind = self.transform.get(ph.target).map_or(t_pos, |target| {
-            let back = Angle::from_brads(target.facing.brads().wrapping_add(1 << 15));
-            point_ahead(t_pos, back, offset)
-        });
+        let ahead = self
+            .transform
+            .get(ph.target)
+            .map_or(t_pos, |target| point_ahead(t_pos, target.facing, offset));
         if let Some(tr) = self.transform.get_mut(ph.phantom) {
-            tr.step_to(behind);
+            tr.step_to(ahead);
         }
         ph.ticks_left = ph.ticks_left.saturating_sub(1);
         ph.next_tick_in = ph.next_tick_in.saturating_sub(1);
@@ -622,9 +631,7 @@ impl World {
         }
         if !matches!(ph.phase, PhantomPhase::Returning { .. }) {
             let dead = !self.alive(ph.target);
-            // Debuff immunity keeps it off, but does not shake it off once it holds on.
             if dead
-                || (ph.phase == PhantomPhase::Outbound && self.is_debuff_immune(ph.target))
                 || self
                     .stats
                     .get(ph.target)
@@ -712,9 +719,14 @@ impl World {
         );
     }
 
-    fn ink_swell_damage(&mut self, sw: InkSwellState, victim: Entity, damage: i32) {
+    fn ink_swell_hit(
+        &self,
+        sw: InkSwellState,
+        victim: Entity,
+        damage: i32,
+    ) -> Option<dotaoss_sim::game::Hit> {
         if damage <= 0 {
-            return;
+            return None;
         }
         let lvl = usize::from(sw.level);
         let d = &GRIMSTROKE_SPIRIT_WALK_V;
@@ -739,7 +751,13 @@ impl World {
                 heal_bp,
             };
         }
-        self.hits.push_back(hit);
+        Some(hit)
+    }
+
+    fn ink_swell_damage(&mut self, sw: InkSwellState, victim: Entity, damage: i32) {
+        if let Some(hit) = self.ink_swell_hit(sw, victim, damage) {
+            self.hits.push_back(hit);
+        }
     }
 
     fn tick_ink_swells(&mut self) {
@@ -747,16 +765,19 @@ impl World {
     }
 
     fn advance_ink_swell(&mut self, sw: &mut InkSwellState) -> bool {
-        if !self.alive(sw.target) || !self.has_effect(sw.target, Ef::INK_SWELL_BUFF) {
+        if !self.alive(sw.target) {
             return false;
         }
         let Some(center) = self.pos(sw.target) else {
             return false;
         };
-        sw.remaining_ticks -= 1;
-        sw.next_tick_in -= 1;
-        if sw.next_tick_in != 0 && sw.remaining_ticks != 0 {
-            return true;
+        let lost_buff = !self.has_effect(sw.target, Ef::INK_SWELL_BUFF);
+        if !lost_buff {
+            sw.remaining_ticks -= 1;
+            sw.next_tick_in -= 1;
+            if sw.next_tick_in != 0 && sw.remaining_ticks != 0 {
+                return true;
+            }
         }
         let lvl = usize::from(sw.level);
         let d = &GRIMSTROKE_SPIRIT_WALK_V;
@@ -770,7 +791,7 @@ impl World {
         let threshold = self
             .lv_ticks(sw.caster, &d.max_threshold_duration, lvl)
             .max(1);
-        if sw.next_tick_in == 0 {
+        if !lost_buff && sw.next_tick_in == 0 {
             let interval = self.lv_ticks(sw.caster, &d.tick_rate, lvl).max(1);
             sw.next_tick_in = interval as u16;
             if enemies.iter().any(|&victim| self.is_hero(victim)) {
@@ -780,8 +801,10 @@ impl World {
                 self.ink_swell_damage(*sw, victim, self.lv_int(sw.caster, &d.damage_per_tick, lvl));
             }
         }
-        if sw.remaining_ticks == 0 {
-            self.remove_effect(sw.target, RemovalReason::Expired, Ef::INK_SWELL_BUFF);
+        if lost_buff || sw.remaining_ticks == 0 {
+            if !lost_buff {
+                self.remove_effect(sw.target, RemovalReason::Expired, Ef::INK_SWELL_BUFF);
+            }
             self.explode_ink_swell(*sw, &enemies, threshold);
             return false;
         }
@@ -795,10 +818,12 @@ impl World {
             self.lv_int(sw.caster, &d.max_damage, lvl) * sw.charge_ticks as i32 / threshold as i32;
         let stun = self.lv_ticks(sw.caster, &d.max_stun, lvl) * sw.charge_ticks / threshold;
         for &victim in enemies {
-            if stun > 0 {
+            if let Some(hit) = self.ink_swell_hit(sw, victim, damage) {
+                self.resolve_single_hit_now(hit);
+            }
+            if stun > 0 && self.alive(victim) {
                 self.lay_stat_mod(victim, Mk::Stunned, sw.caster, Ab::INK_SWELL, stun);
             }
-            self.ink_swell_damage(sw, victim, damage);
         }
     }
 
@@ -829,7 +854,10 @@ impl World {
         let d = &GRIMSTROKE_SOUL_CHAIN_V;
         let lvl = usize::from(pair.level);
         let radius = self.lv_int(pair.caster, &d.chain_latch_radius, lvl);
-        let max_gap = r::units(radius)
+        pair.latch_radius =
+            self.resolve_radius(pair.caster, dotaoss_sim::game::Radius::aoe(radius));
+        let max_gap = pair
+            .latch_radius
             .mul_ratio(self.lv(pair.caster, &d.leash_limit_multiplier, lvl).0, 1000);
         if let Some(secondary) = pair.secondary {
             if self.alive(secondary)
@@ -916,7 +944,7 @@ impl World {
                 self.clear_soulbind(pair);
             } else if pair.secondary == Some(entity) {
                 self.grimstroke.soulbinds[index].secondary = None;
-                self.clear_soulbind(pair);
+                self.unchain_soulbound(&pair, entity);
             }
         }
     }

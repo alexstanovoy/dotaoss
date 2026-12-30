@@ -7,12 +7,11 @@
 //! - Innate — Ink Trail (`grimstroke_ink_trail`)
 
 use dotaoss_core::heroes::grimstroke::{SOULBIND_PACE, SOULBIND_SLACK};
-use dotaoss_core::{ModFlags, ModifierKind as Mk, isqrt64, rules as r};
+use dotaoss_core::{ModFlags, ModifierKind as Mk, isqrt64, point_ahead, rules as r};
 use dotaoss_proto::{EffectId as Ef, Fixed, Inflictor, Target, Team, Vec2};
 
 use crate::engine::{Fnv, Specimen, StateHash};
-use crate::game::{CastOrigin, Entity, IdleState, World};
-use dotaoss_core::heroes::grimstroke::data::GRIMSTROKE_SOUL_CHAIN_V;
+use crate::game::{CastOrigin, Entity, IdleState, Table, Transform, World};
 
 pub const MAX_GRIMSTROKE_WAVES: usize = 16;
 pub const MAX_PHANTOMS_PER_OWNER: usize = 4;
@@ -100,6 +99,7 @@ pub struct SoulbindPair {
     pub level: u8,
     pub remaining_ticks: u32,
     pub bonus_reflect_pct: i32,
+    pub latch_radius: Fixed,
 }
 
 /// Active Dark Portrait illusion record for per-owner cap enforcement and teardown.
@@ -214,6 +214,7 @@ impl crate::engine::Specimen for GrimstrokeState {
                 level: 2,
                 remaining_ticks: 180,
                 bonus_reflect_pct: 25,
+                latch_radius: Fixed::from_int(600),
             }],
             portraits: vec![DarkPortraitRecord {
                 owner: caster,
@@ -245,13 +246,7 @@ impl World {
         if along(|at| at.x) + along(|at| at.y) <= 0 {
             return step;
         }
-        let length = r::units(
-            self.lv_int(
-                pair.caster,
-                &GRIMSTROKE_SOUL_CHAIN_V.chain_latch_radius,
-                usize::from(pair.level),
-            ) - SOULBIND_SLACK,
-        );
+        let length = (pair.latch_radius - r::units(SOULBIND_SLACK)).max(Fixed::ZERO);
         let gap = Fixed {
             raw: isqrt64(from.distance_squared(at)) as i32,
         };
@@ -332,4 +327,36 @@ impl World {
         self.cast_origin = echo;
         self.grimstroke.soulbound_copy = copy;
     }
+}
+
+/// Movement speed ceiling a taut Soulbind leash places on `unit` while facing away from its
+/// bound partner.
+pub fn soulbind_speed_cap(
+    grimstroke: &GrimstrokeState,
+    transform: &Table<Transform>,
+    unit: Entity,
+) -> Option<Fixed> {
+    let (pair, partner) = grimstroke.soulbinds.iter().find_map(|&pair| {
+        let secondary = pair.secondary?;
+        if pair.primary == unit {
+            Some((pair, secondary))
+        } else {
+            (secondary == unit).then_some((pair, pair.primary))
+        }
+    })?;
+    let tr = transform.get(unit)?;
+    let at = transform.get(partner)?.pos;
+    let forward = point_ahead(tr.pos, tr.facing, Fixed::ONE) - tr.pos;
+    let away = tr.pos - at;
+    let dot = ((i64::from(forward.x.raw) * i64::from(away.x.raw)) >> 16)
+        + ((i64::from(forward.y.raw) * i64::from(away.y.raw)) >> 16);
+    if dot <= 0 {
+        return None;
+    }
+    let length = (pair.latch_radius - r::units(SOULBIND_SLACK)).max(Fixed::ZERO);
+    let gap = Fixed {
+        raw: isqrt64(tr.pos.distance_squared(at)) as i32,
+    };
+    let left = (length - gap).max(Fixed::ZERO);
+    Some(left * Fixed::from_int(SOULBIND_PACE))
 }

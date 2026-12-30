@@ -613,8 +613,6 @@ fn phantoms_embrace_death_return_refresh_and_status_resist() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the phantom hangs behind its host: live (13878, 5000), 130 units in front of east-facing host, \
-            Rust (13618, 5000), 130 units behind"]
 fn phantoms_embrace_phantom_hangs_130_units_in_front_of_its_host() {
     // `latched_unit_offset` 130, ahead of the host in the direction it faces: pin Lion facing east.
     let (mut s, [grim, foe]) = grim_vs(HeroId::LION, 500, 10, &[(Ab::PHANTOMS_EMBRACE, 4)]);
@@ -636,8 +634,6 @@ fn phantoms_embrace_phantom_hangs_130_units_in_front_of_its_host() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the phantom does not latch onto a debuff immune enemy: on him live true, \
-            Rust false"]
 fn phantoms_embrace_latches_onto_a_debuff_immune_enemy() {
     // The phantom sent at an enemy under Black King Bar still latches on, and its damage goes on.
     let (mut s, [grim, foe]) = TestServer::arena([
@@ -665,8 +661,6 @@ fn phantoms_embrace_latches_onto_a_debuff_immune_enemy() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the slow of Stroke of Fate is lost when its damage sets off Aeon Disk: move \
-            speed live 100, Rust 325"]
 fn stroke_of_fate_slows_the_enemy_whose_aeon_disk_it_sets_off() {
     // The damage lands first: it sets the disk off, whose dispel comes before the slow. The slow of
     // 1.75 seconds then lasts a quarter of it under the disk's 75% status resistance.

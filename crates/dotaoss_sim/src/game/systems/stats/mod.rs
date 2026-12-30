@@ -230,6 +230,7 @@ pub struct StatsCx<'a> {
     pub morph_forms: &'a [crate::game::MorphForm],
     pub rattletrap: &'a crate::game::RattletrapState,
     pub meepo: &'a crate::game::MeepoState,
+    pub grimstroke: &'a crate::game::GrimstrokeState,
     pub transform: &'a Table<crate::game::Transform>,
     pub ground: &'a crate::game::Ground,
     pub water_tick: u32,

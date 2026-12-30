@@ -65,14 +65,15 @@ fn ink_trail_tracks_invisible_hero_for_source_team_and_phantom_grants_200_vision
     s.advance(100.ms());
     assert!(!s.can_see(grim, nyx));
 
-    // 2. Phantom unit grants 200u vision radius around latched target (reveals 150u, not 300u).
+    // 2. Phantom unit grants 200u vision radius around its latched position (130u in front of
+    //    host, so east(430) reveals east(580) at 150u and not east(730) at 300u).
     let (mut s2, [grim2, target, near_foe, far_foe]) = TestServer::arena([
         Seat::rad(HeroId::GRIMSTROKE)
             .level(7)
             .learn(Ab::PHANTOMS_EMBRACE, 4),
-        Seat::dire(HeroId::PUDGE).east(300),
-        Seat::dire(HeroId::LION).east(450),
-        Seat::dire(HeroId::SVEN).east(600),
+        Seat::dire(HeroId::PUDGE).east(300).facing(arena_east(1000)),
+        Seat::dire(HeroId::LION).east(580),
+        Seat::dire(HeroId::SVEN).east(730),
     ])
     .with_fog()
     .passive()

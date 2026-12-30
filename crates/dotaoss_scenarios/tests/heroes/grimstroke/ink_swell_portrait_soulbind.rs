@@ -805,8 +805,6 @@ fn soulbind_does_not_apply_ink_trail() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the leash of Soulbind does not slow: move speed at its end live 0.1218, Rust \
-            280"]
 fn soulbind_takes_the_speed_of_two_who_pull_apart_at_the_end_of_the_leash() {
     // At `chain_break_distance` the pair is held by its movement speed, which falls to nearly nothing,
     // not by a wall: what the client shows and what slows and hastes work on is that speed.
@@ -836,9 +834,6 @@ fn soulbind_takes_the_speed_of_two_who_pull_apart_at_the_end_of_the_leash() {
 }
 
 #[test]
-#[ignore = "pv3 RED: basic-dispelling Ink Swell early drops the buff silently without detonating: \
-            live Dota 7029 immediately explodes on Nullifier dispel (stunned=true, 157 burst \
-            damage), dotaoss leaves stunned=false with 11 tendril damage"]
 fn ink_swell_explodes_and_stuns_when_basic_dispelled_early() {
     // Live Dota 7029: basic-dispelling Ink Swell early immediately detonates it (dealing accumulated
     // burst damage and stunning nearby enemies).
@@ -894,9 +889,6 @@ fn ink_swell_explodes_and_stuns_when_basic_dispelled_early() {
 }
 
 #[test]
-#[ignore = "pv3 RED: killing the secondary Soulbind target tears down Soulbind on the surviving \
-            primary: live Dota 7029 keeps modifier_grimstroke_soul_chain=true on primary after \
-            secondary dies, dotaoss drops it to false"]
 fn soulbind_primary_keeps_its_debuff_when_secondary_dies() {
     // Live Dota 7029: when the secondary Soulbind target dies with no third hero in latch range,
     // the surviving primary keeps `modifier_grimstroke_soul_chain` for its remaining duration.
@@ -989,9 +981,6 @@ fn soulbind_l15_talent_amplifies_aoe_stroke_of_fate() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Ink Swell explosion lays its stun before queued burst damage so Aeon Disk \
-            strong-dispels the stun: live Dota 7029 deals burst damage first and leaves the \
-            target stunned=true under Aeon Disk, dotaoss leaves stunned=false"]
 fn ink_swell_explosion_stuns_the_enemy_whose_aeon_disk_it_sets_off() {
     // Live Dota 7029: Ink Swell burst damage sets off Aeon Disk (strong dispel) BEFORE the stun
     // is applied, so the target stays stunned while Aeon Disk is active.
@@ -1024,7 +1013,6 @@ fn ink_swell_explosion_stuns_the_enemy_whose_aeon_disk_it_sets_off() {
 /// Live 7029: Gleipnir (+60 AoE) widens Soulbind's leash clamp (595u -> 655u, `grimstroke.rs:548`)
 /// AND its break/re-latch distance (`600 * 1.3 = 780u` -> `660 * 1.3 = 858u`, `grimstroke.rs:1083`).
 #[test]
-#[ignore = "pv3 RED: R4-084 Grimstroke Soulbind leash clamp and break radius do not widen with AoE bonus items (grimstroke.rs:548,1083)"]
 fn grimstroke_soulbind_leash_radius_widens_with_aoe_bonus() {
     let (mut s, [grim, primary, secondary]) = TestServer::arena([
         Seat::rad(HeroId::GRIMSTROKE)

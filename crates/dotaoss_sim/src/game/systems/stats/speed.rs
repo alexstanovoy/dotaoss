@@ -109,6 +109,13 @@ impl<'a, 'data> Derivation<'a, 'data> {
         if super::super::phoenix::sun_ray_locks_move_speed(self.modifiers) {
             self.now.move_speed = Fixed::ZERO;
         }
+        if let Some(cap) = super::super::grimstroke::soulbind_speed_cap(
+            self.cx.grimstroke,
+            self.cx.transform,
+            self.entity,
+        ) {
+            self.now.move_speed = self.now.move_speed.min(cap);
+        }
         self.ride_steered_cyclone();
     }
 

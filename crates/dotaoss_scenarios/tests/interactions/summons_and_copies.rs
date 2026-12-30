@@ -62,7 +62,6 @@ fn beastmasters_raptor_flies() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the phantom of Phantom's Embrace walks (live: npc_dota_grimstroke_ink_creature has the flying movement capability, on its way and latched; dotaoss: no FLYING_MOVEMENT)"]
 fn the_phantom_of_phantoms_embrace_flies() {
     let (mut s, [grimstroke, foe]) = TestServer::arena([
         Seat::rad(HeroId::GRIMSTROKE)
