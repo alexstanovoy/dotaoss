@@ -41,6 +41,7 @@ pub struct InfestLink {
     pub is_enemy_hero: bool,
     pub remaining_ticks: u16,
     pub attack_timer: u8,
+    pub attack_interval: u8,
     /// The tick Lifestealer went in, which the drain of a creep counts its beats from.
     pub since: u32,
     #[state_hash(ext = 0xD8)]
@@ -79,13 +80,39 @@ impl World {
             .control
             .map(|control| control.original_team)
     }
+    /// Returns the allied Open Wounds caster and cast rank index on `target`.
+    pub fn allied_open_wounds_source(
+        &self,
+        attacker: Entity,
+        target: Entity,
+    ) -> Option<(Entity, usize)> {
+        if self.is_debuff_immune(target) {
+            return None;
+        }
+        let team = self.team.get(attacker)?;
+        let held = self
+            .modifiers
+            .get(target)?
+            .active()
+            .find(|held| held.kind.effect_id() == Ef::OPEN_WOUNDS)?;
+        let caster = held
+            .source
+            .filter(|&caster| self.team.get(caster) == Some(team))?;
+        let level = self
+            .modifiers
+            .cached_radius(held)
+            .and_then(|r| usize::try_from(r).ok())
+            .unwrap_or_else(|| {
+                dotaoss_core::Rank::learned(self.carried_level(caster, Ab::OPEN_WOUNDS))
+                    .map_or(0, dotaoss_core::Rank::index)
+            });
+        Some((caster, level))
+    }
     /// Bonus attack speed granted by L15L when attacking a target afflicted with Open Wounds.
     pub fn open_wounds_attack_speed_bonus(&self, attacker: Entity, target: Entity) -> i32 {
-        let Some(ow_caster) = self.allied_open_wounds_caster(attacker, target) else {
+        let Some((ow_caster, lvl)) = self.allied_open_wounds_source(attacker, target) else {
             return 0;
         };
-        let lvl = dotaoss_core::Rank::learned(self.carried_level(ow_caster, Ab::OPEN_WOUNDS))
-            .map_or(0, dotaoss_core::Rank::index);
         self.lv_int(
             ow_caster,
             &LIFE_STEALER_OPEN_WOUNDS_V.attack_speed_on_target,

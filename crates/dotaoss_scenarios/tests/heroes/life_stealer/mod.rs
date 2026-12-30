@@ -1343,7 +1343,6 @@ fn dotaoss_bug_lifestealer_scepter_infest_enemy_missing_rooted_and_ethereal() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Infest's cooldown does not start over when Lifestealer comes out: half a second later live reads 49.5 s, dotaoss 46.5 s"]
 fn infest_cooldown_starts_over_when_lifestealer_comes_out() {
     let (mut s, [ls, host]) = arena_passive([
         rad(Hero::LIFE_STEALER, 25, &[(Ab::INFEST, 3)]),
@@ -1372,7 +1371,6 @@ fn infest_cooldown_starts_over_when_lifestealer_comes_out() {
 /// The health Infest lends its host comes full: +1200 at rank 3 is 1200 more to lose, not the share
 /// of it the host had left.
 #[test]
-#[ignore = "pv3 RED: Infest scales a hurt host's health instead of adding to it: Sven at 204 of 680 has 1404 of 1880 on live, 566 in dotaoss"]
 fn infest_adds_its_bonus_health_whole_to_a_hurt_ally() {
     let (mut s, [ls, sven, _]) = arena_passive([
         rad(Hero::LIFE_STEALER, 18, &[(Ab::INFEST, 3)]),
@@ -1415,7 +1413,6 @@ fn lifestealer_does_not_shove_his_host_when_he_comes_out() {
 /// Inside an enemy he strikes as he goes in and once a second after, so a fifth blow falls with the
 /// burst he comes out with.
 #[test]
-#[ignore = "pv3 RED: inside an enemy hero Lifestealer lands four blows where live lands five: from 3.6 s on live deals 329 to 343, the burst and a blow, dotaoss the 278 of the burst alone"]
 fn scepter_infest_lands_a_fifth_blow_as_lifestealer_comes_out() {
     let (mut s, [ls, axe]) = arena_passive([
         rad(Hero::LIFE_STEALER, 18, &[(Ab::INFEST, 3)]).scepter(),
@@ -1461,7 +1458,6 @@ fn infest_drains_a_creep_by_whole_health() {
 
 /// Aghanim's Shard Infest exit applies Open Wounds only when Open Wounds is learned (`level >= 1`).
 #[test]
-#[ignore = "pv3 RED: Shard Infest exit applies Open Wounds even when Open Wounds is unlearned (live: open_wounds=false, move_speed=290; dotaoss: open_wounds=true, move_speed=145)"]
 fn shard_infest_exit_does_not_apply_unlearned_open_wounds() {
     let (mut s, [ls, foe]) = arena_passive([
         rad(Hero::LIFE_STEALER, 18, &[(Ab::INFEST, 3)]).shard(),
@@ -1545,7 +1541,6 @@ fn infest_consume_burst_and_shard_debuffs_interact_with_bkb_enemies() {
 /// Lotus Orb reflected Open Wounds heals the reflecting hero for the original caster's rank
 /// (`50%` at R4), not rank 1 (`20%`).
 #[test]
-#[ignore = "pv3 RED: Lotus-reflected Open Wounds heals at rank 1 20% instead of the original caster's rank 4 50% (live: 95 HP healed; dotaoss: 43 HP)"]
 fn lotus_reflected_open_wounds_heals_at_original_casters_rank() {
     let (mut s, [ls, lina]) = arena_passive([
         rad(Hero::LIFE_STEALER, 18, &[(Ab::OPEN_WOUNDS, 4)])
@@ -1631,7 +1626,6 @@ fn feast_permanent_max_hp_increases_on_infest_consume() {
 /// Moving Aghanim's Scepter to the backpack while inside an enemy hero keeps the normal `1.25s`
 /// attack cadence rather than clamping the interval to 1 tick (30 attacks/s).
 #[test]
-#[ignore = "pv3 RED: backpacking Scepter while infesting an enemy hero clamps attack_rate_enemy to 1 tick (live: Pudge alive, Infest active, 106..193 total dmg; dotaoss: Pudge killed with 3508 dmg)"]
 fn scepter_infest_backpacking_scepter_inside_enemy_keeps_normal_attack_cadence() {
     let (mut s, [ls, pudge]) = arena_passive([
         rad(Hero::LIFE_STEALER, 18, &[(Ab::INFEST, 3)]).item("item_ultimate_scepter"),
@@ -1661,4 +1655,60 @@ fn scepter_infest_backpacking_scepter_inside_enemy_keeps_normal_attack_cadence()
             "normal Scepter Infest cadence over 2.5s (2-3 hits)",
             90..=210,
         ));
+}
+
+/// Live Dota 7.42a (`build 7029`): Infest adds its `+1200` bonus health whole on entry, and
+/// Consume clamps the host's current health to its restored max HP on exit without subtracting
+/// the bonus (so `1100/1880 -> 680/680`, `1300/1880 -> 680/680`, and `300/1880 -> 300/680`).
+#[test]
+fn lifestealer_infest_consume_clamps_instead_of_subtracting_hurt_ally_hp() {
+    let (mut s, [ls, ally, _foe]) = arena_passive([
+        rad(Hero::LIFE_STEALER, 20, &[(Ab::INFEST, 3)]),
+        Seat::rad(Hero::SVEN).east(80).level(1), // L1 Sven: 680 max HP
+        Seat::dire(Hero::LINA).east(1200),
+    ]);
+    s.observe(ally).max_hp.assert_eq(680);
+
+    // 1. Gain on hurt ally (340/680 -> 1540/1880), then Consume at 1100/1880 -> 680/680!
+    s.set_hp(ally, 340);
+    s.hero(ls)
+        .cast_on(Ab::INFEST, ally)
+        .until_effect(ls, Ef::INFEST);
+    s.observe(ally).max_hp.assert_eq(1880);
+    s.observe(ally).hp.assert_in(Interval::data(
+        "Infest adds full +1200 HP to hurt ally (340 -> ~1540)",
+        1538..=1550,
+    ));
+    s.set_hp(ally, 1100);
+    s.hero(ls).cast(Ab::CONSUME);
+    s.wait_effect_end(ls, Ef::INFEST);
+    s.observe(ally).max_hp.assert_eq(680);
+    s.observe(ally).hp.assert_eq(680);
+
+    // 2. Consume at 1300/1880 -> 680/680!
+    s.hero(ls).refresh_hero(true, true).at(arena_east(0));
+    s.hero(ally).at(arena_east(80));
+    s.hero(ls)
+        .cast_on(Ab::INFEST, ally)
+        .until_effect(ls, Ef::INFEST);
+    s.set_hp(ally, 1300);
+    s.hero(ls).cast(Ab::CONSUME);
+    s.wait_effect_end(ls, Ef::INFEST);
+    s.observe(ally).max_hp.assert_eq(680);
+    s.observe(ally).hp.assert_eq(680);
+
+    // 3. Consume at 300/1880 (below base max HP) -> keeps ~300/680 unchanged!
+    s.hero(ls).refresh_hero(true, true).at(arena_east(0));
+    s.hero(ally).at(arena_east(80));
+    s.hero(ls)
+        .cast_on(Ab::INFEST, ally)
+        .until_effect(ls, Ef::INFEST);
+    s.set_hp(ally, 300);
+    s.hero(ls).cast(Ab::CONSUME);
+    s.wait_effect_end(ls, Ef::INFEST);
+    s.observe(ally).max_hp.assert_eq(680);
+    s.observe(ally).hp.assert_in(Interval::data(
+        "Consume keeps hurt ally below base max at ~300/680",
+        300..=305,
+    ));
 }

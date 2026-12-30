@@ -267,7 +267,6 @@ fn leshrac_diabolic_edict_kaya_drop_mid_duration_is_dynamic() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Diabolic Edict spaces its 40 explosions by a 40th of its 8 s, live Dota 7029 by a 39th: 7.7 s in live has dealt 1140 (38 of 30), dotaoss 1170 (39)"]
 fn leshrac_diabolic_edict_spreads_its_explosions_to_the_end_of_its_time() {
     // The first of the 40 explosions goes off with the cast and the last as the 8 s end, so they
     // are 8 / 39 = 0.205 s apart. 7.7 s in, 38 have gone off (the 38th at 7.59 s, the 39th at 7.79 s).

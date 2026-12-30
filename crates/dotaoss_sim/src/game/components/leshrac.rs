@@ -7,25 +7,9 @@ use dotaoss_proto::{Team, Vec2};
 use crate::engine::{Specimen, StateHash};
 use crate::game::{CastOrigin, Entity, IdleState};
 
-pub const MAX_SPLIT_EARTHS: usize = 32;
 pub const MAX_EDICTS: usize = 16;
 pub const MAX_LIGHTNING_CHAINS: usize = 32;
 pub const MAX_PULSE_NOVAS: usize = 16;
-
-/// Delayed Split Earth detonation (and Aghanim's Shard expanding repeat pulses).
-#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
-pub struct SplitEarthPulse {
-    pub owner: Entity,
-    pub team: Team,
-    pub center: Vec2,
-    pub radius: i32,
-    pub damage: i32,
-    pub stun_ticks: u32,
-    pub delay_left: u32,
-    pub repeats_left: u8,
-    pub repeat_delay: u32,
-    pub radius_increase: i32,
-}
 
 /// Active Diabolic Edict periodic random explosions around the caster (persists at death position).
 #[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]

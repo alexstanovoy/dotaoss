@@ -829,6 +829,7 @@ fn fold_modifier(
         } => {
             if bonus_hp > 0 {
                 now.max_hp += Fixed::from_int(i32::from(bonus_hp));
+                now.extra_hp_bonus += i32::from(bonus_hp);
             }
             if bonus_ms_pct > 0 {
                 sums.pace.pct_bp += i32::from(bonus_ms_pct) * 100;

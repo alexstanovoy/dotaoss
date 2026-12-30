@@ -25,6 +25,14 @@ pub fn sinister_gaze_move_speed<'a>(
 }
 
 impl World {
+    pub fn is_own_ice_spire(&self, lich: Entity, unit: Entity) -> bool {
+        self.alive(unit)
+            && self.modifiers.get(unit).is_some_and(|m| {
+                m.active().any(|h| {
+                    h.source == Some(lich) && h.kind.effect_id() == EffectId::LICH_ICE_SPIRE
+                })
+            })
+    }
     pub fn can_target_own_ice_spire(
         &self,
         caster: Entity,

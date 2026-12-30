@@ -238,7 +238,6 @@ fn a_swapped_hero_forgets_where_it_was_going() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the walk outlives Sinister Gaze; live stays 0.496 from (13508, 5000), ours walks on to SOFT (14224.93, 5000)"]
 fn a_gazed_hero_forgets_where_it_was_going() {
     let gaze = "lich_sinister_gaze";
     let (mut s, axe) = spell_on_a_walker(HeroId::LICH, gaze, 500.ms());

@@ -2106,7 +2106,6 @@ fn underlord_firestorm_projects_ground_zone() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Leshrac initial Split Earth formation is omitted from WorldView.ground_zones"]
 fn leshrac_initial_split_earth_projects_ground_zone() {
     use dotaoss_testkit::arena_east;
 

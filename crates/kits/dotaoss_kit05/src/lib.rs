@@ -89,7 +89,6 @@ pub const LICH: kit_calls::lich::Calls = kit_calls::lich::Calls {
     chain_frost_impact: <World as crate::lich::LichKit>::chain_frost_impact,
     detach_chain_frost_lingers_on: <World as crate::lich::LichKit>::detach_chain_frost_lingers_on,
     frost_blast_at: <World as crate::lich::LichKit>::frost_blast_at,
-    is_own_ice_spire: <World as crate::lich::LichKit>::is_own_ice_spire,
     on_death_lich: <World as crate::lich::LichKit>::on_death_lich,
     pulse_frost_shield: <World as crate::lich::LichKit>::pulse_frost_shield,
     pulse_ice_spire: <World as crate::lich::LichKit>::pulse_ice_spire,

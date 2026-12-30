@@ -178,7 +178,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
         if let Some(speed) =
             super::super::lich::sinister_gaze_move_speed(self.working.iter(), self.cx.modifiers)
         {
-            parts.add_rule(MoveRule::absolute(speed).and(MoveRule::limit(speed)), scale);
+            parts.add_rule(MoveRule::limit(speed), scale);
         }
         if let Some(speed) = rush_speed {
             parts.absolute = Some(Fixed::from_int(speed));

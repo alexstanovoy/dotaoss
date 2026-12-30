@@ -120,6 +120,7 @@ pub fn stats() -> Stats {
         temp_mana_room: None,
         overflow_mana: Fixed::ZERO,
         shift_hp_bonus: 0,
+        extra_hp_bonus: 0,
         astral_mana_delta: 0,
         damage_taken_bp: rules::NOMINAL_BP,
         restoration: crate::game::Restoration::WHOLE,

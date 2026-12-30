@@ -1641,7 +1641,6 @@ fn ice_spire_does_not_shove_the_hero_it_is_raised_on() {
 /// towards the next one. dotaoss drops it and takes 21 for every one, so forty bounces on it is 12
 /// ticks ahead or more; the reading falls half way between.
 #[test]
-#[ignore = "pv3 RED: Chain Frost loses the rest of a tick at every bounce: 28.5 s after the cast live has hit its first target 20 times for 8529, dotaoss 21 times for 9239"]
 fn chain_frost_keeps_the_rest_of_a_tick_at_every_bounce() {
     let (mut s, [lich, first, second]) = TestServer::arena([
         Seat::rad(Hero::LICH)
@@ -1684,7 +1683,6 @@ fn chain_frost_keeps_the_rest_of_a_tick_at_every_bounce() {
 /// "Chain Frost doesn't bounce to Zombies"). Control: with a regular Dire melee creep at the
 /// same distance from Lina, Chain Frost bounces to the creep and back onto Lina (`>= 2` hits).
 #[test]
-#[ignore = "pv3 RED: Chain Frost bounces to Undying Tombstone Zombies (live 7029: 358 single hit on Lina; dotaoss: 1160)"]
 fn lich_chain_frost_skips_undying_tombstone_zombies() {
     let (mut s, [lich, foe, undying]) = TestServer::arena([
         me().level(18).learn(Ab::CHAIN_FROST, 3).passive(),
@@ -1734,7 +1732,6 @@ fn lich_chain_frost_skips_undying_tombstone_zombies() {
 /// L20L Chain Frost on death (`special_bonus_unique_lich_7`) is blocked by Linken's Sphere.
 /// Control: an identical killer without Linken's Sphere takes the full death Chain Frost (~329..342).
 #[test]
-#[ignore = "pv3 RED: L20L death Chain Frost bypasses Linken's Sphere (live 7029: 0 dmg, 13.0 s CD; dotaoss: 334 dmg, 0 s CD)"]
 fn lich_l20l_death_chain_frost_is_blocked_by_linkens_sphere() {
     let (mut s, [lich_blk, lina_blk, lich_ctrl, lina_ctrl]) = TestServer::arena([
         me().level(20)
@@ -1798,7 +1795,6 @@ fn lich_l20l_death_chain_frost_is_blocked_by_linkens_sphere() {
 /// Sinister Gaze does not pull a Rooted enemy toward Lich (Rod of Atos).
 /// Control: once Root expires, Sinister Gaze pulls the same enemy toward Lich.
 #[test]
-#[ignore = "pv3 RED: Sinister Gaze pulls a Rooted target (live 7029: stays at east(500), 0 u moved; dotaoss: pulled 125 u to east(375))"]
 fn lich_sinister_gaze_does_not_pull_a_rooted_target() {
     let (mut s, [lich, foe]) = duel(
         me().level(15)
@@ -1840,7 +1836,6 @@ fn lich_sinister_gaze_does_not_pull_a_rooted_target() {
 /// Bulldoze-buffed Spirit Breaker still travels ~189u instead of stopping at ~76u.
 /// Control: without Bulldoze, Spirit Breaker travels the full 50% (250u) in both engines.
 #[test]
-#[ignore = "pv3 RED: Sinister Gaze does not scale pull speed when Status Resistance shortens duration (live 7029: east(287.6), 212 u pulled; dotaoss: east(429.2), 71 u pulled)"]
 fn lich_sinister_gaze_scales_pull_speed_with_status_resistance() {
     let (mut s, [lich, sb]) = duel(
         me().level(15).learn(Ab::SINISTER_GAZE, 4),
@@ -1939,7 +1934,6 @@ fn lich_frost_shield_allied_summons_and_ice_spire_with_unlearned_frost_blast() {
 /// Live 7029: `modifier_lich_ice_spire_debuff` is undispellable (aura linger survives Basic Dispel),
 /// whereas `lich/definition.rs:106` declares it `dispellable_debuff`.
 #[test]
-#[ignore = "pv3 RED: R4-087 Lich Ice Spire slow debuff is removed by Basic Dispel instead of being undispellable (lich/definition.rs:106)"]
 fn lich_ice_spire_debuff_survives_basic_dispel() {
     let (mut s, [lich, foe]) = TestServer::arena([
         me().level(7).shard(),

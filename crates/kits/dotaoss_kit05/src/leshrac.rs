@@ -11,8 +11,9 @@ use dotaoss_proto::{
 use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::{
     AreaQuery, CastCx, CastOrigin, CastResult, DiabolicEdict, Dispel, DispelPower,
-    LightningStormChain, MAX_EDICTS, MAX_LIGHTNING_CHAINS, MAX_PULSE_NOVAS, Pierce, PulseNovaState,
-    Purpose, RemovalReason, SplitEarthPulse, WENT_OFF, World, level_of, push_bounded, retain_state,
+    GroundImpactPayload, GroundZone, LightningStormChain, MAX_EDICTS, MAX_LIGHTNING_CHAINS,
+    MAX_PULSE_NOVAS, Pierce, PulseNovaState, Purpose, RemovalReason, WENT_OFF, World, level_of,
+    push_bounded, retain_state,
 };
 
 #[dotaoss_derive::kit(LeshracKit)]
@@ -33,17 +34,18 @@ impl World {
         let repeat_delay = self.lv_ticks(caster, &SPLIT_EARTH_V.shard_secondary_delay, level);
         let radius_increase = self.lv_int(caster, &SPLIT_EARTH_V.shard_radius_increase, level);
 
-        self.register_owned_record(SplitEarthPulse {
-            owner: caster,
-            team: side,
-            center: to,
-            radius,
+        self.spawn_ground_zone(GroundZone {
             damage,
-            stun_ticks,
-            delay_left: delay,
-            repeats_left: repeats,
-            repeat_delay,
-            radius_increase,
+            modifier_ticks: stun_ticks,
+            fells_trees: true,
+            ..GroundZone::new(caster, side, Ab::SPLIT_EARTH, to, radius, delay).with_impact(
+                self.tick,
+                GroundImpactPayload::SplitEarth {
+                    repeats_left: if repeat_delay > 0 { repeats } else { 0 },
+                    interval: repeat_delay,
+                    radius_increase,
+                },
+            )
         });
         WENT_OFF
     }
@@ -273,59 +275,14 @@ impl World {
         }
     }
 
-    /// Per-tick Leshrac update: Split Earth detonations, Diabolic Edict explosions,
-    /// Lightning Storm chain jumps, Nihilism aura, and Pulse Nova drain/waves.
+    /// Per-tick Leshrac update: Diabolic Edict explosions, Lightning Storm chain jumps, Nihilism
+    /// aura, and Pulse Nova drain/waves.
     #[inline(never)]
     pub fn tick_leshrac(&mut self) {
-        self.tick_split_earths();
         self.tick_diabolic_edicts();
         self.tick_lightning_chains();
         self.tick_nihilism_auras();
         self.tick_pulse_novas();
-    }
-
-    fn tick_split_earths(&mut self) {
-        self.advance_owned_records(Self::advance_split_earth);
-    }
-
-    fn advance_split_earth(&mut self, pulse: &mut SplitEarthPulse) -> bool {
-        if pulse.delay_left > 1 {
-            pulse.delay_left -= 1;
-            return true;
-        }
-        let tree_r = self.ability_reach_units(pulse.owner, Ab::SPLIT_EARTH, pulse.radius);
-        self.fell_trees_along(pulse.center, pulse.center, tree_r, pulse.owner);
-        self.land_split_earth(
-            pulse.owner,
-            pulse.center,
-            pulse.radius,
-            pulse.damage,
-            pulse.stun_ticks,
-        );
-        if pulse.repeats_left > 0 && pulse.repeat_delay > 0 {
-            self.spawn_ground_zone(dotaoss_sim::game::GroundZone {
-                damage: pulse.damage,
-                modifier_ticks: pulse.stun_ticks,
-                fells_trees: true,
-                ..dotaoss_sim::game::GroundZone::new(
-                    pulse.owner,
-                    pulse.team,
-                    Ab::SPLIT_EARTH,
-                    pulse.center,
-                    pulse.radius.saturating_add(pulse.radius_increase),
-                    pulse.repeat_delay,
-                )
-                .with_impact(
-                    self.tick,
-                    dotaoss_sim::game::GroundImpactPayload::SplitEarth {
-                        repeats_left: pulse.repeats_left - 1,
-                        interval: pulse.repeat_delay,
-                        radius_increase: pulse.radius_increase,
-                    },
-                )
-            });
-        }
-        false
     }
 
     pub fn land_split_earth(
@@ -361,9 +318,11 @@ impl World {
                 edict.last_pos = pos;
             }
             edict.elapsed = edict.elapsed.saturating_add(1);
-            // The first goes off with the cast, each other an even share of the time later.
+            // The first goes off with the cast and the last as the duration ends, spaced across
+            // `num_explosions - 1` intervals.
             let explosions = u64::from(edict.num_explosions);
-            let begun = u64::from(edict.elapsed) * explosions / u64::from(edict.total_ticks.max(1));
+            let intervals = explosions.saturating_sub(1);
+            let begun = u64::from(edict.elapsed) * intervals / u64::from(edict.total_ticks.max(1));
             let due = (begun + 1).min(explosions) as u16;
             while edict.fired < due {
                 edict.fired += 1;

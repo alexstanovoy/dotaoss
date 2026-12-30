@@ -10,9 +10,9 @@ use crate::game::{
     MAX_DUAL_BREATH_FIRES, MAX_GALE_ZONES, MAX_GROUND_ZONES, MAX_ICE_VORTICES, MAX_MACROPYRES,
     MAX_MAGNETIC_FIELDS, MAX_NETHERTOXIN_POOLS, MAX_NETHERTOXIN_SHOTS, MAX_PENDING_METEORS,
     MAX_PLASMA_RINGS, MAX_POWERSHOT_ARROWS, MAX_RAIN_ZONES, MAX_SEARING_SWOOPS, MAX_SHRAPNEL_ZONES,
-    MAX_SPLIT_EARTHS, MacropyreZone, NethertoxinPool, NethertoxinShot, PendingDualBreathFire,
-    PendingMeteor, PlasmaFieldRing, PowershotArrow, RainOfDestinyZone, SearingSwoop, ShrapnelZone,
-    SplitEarthPulse, TrackingProjectile, World,
+    MacropyreZone, NethertoxinPool, NethertoxinShot, PendingDualBreathFire, PendingMeteor,
+    PlasmaFieldRing, PowershotArrow, RainOfDestinyZone, SearingSwoop, ShrapnelZone,
+    TrackingProjectile, World,
 };
 
 use crate::game::{LvlPainCurse, MAX_TERRORIZES, TerrorizeFlight};
@@ -27,6 +27,7 @@ pub struct ChainFrostLinger {
     pub ready_at: u32,
     pub until: u32,
     pub detached: bool,
+    pub carry_parts: u32,
 }
 
 /// Rune speeds belong to the Magnetic Field that is currently pulling them.
@@ -268,7 +269,6 @@ owned_record_pools! {
     9, blood_rites: BloodRite, MAX_BLOOD_RITES, owner, team, blood_rite;
     10, dual_breath_fires: PendingDualBreathFire, MAX_DUAL_BREATH_FIRES, owner, team, private;
     11, macropyres: MacropyreZone, MAX_MACROPYRES, owner, team, macropyre;
-    12, split_earths: SplitEarthPulse, MAX_SPLIT_EARTHS, owner, team, private;
     13, pending_meteors: PendingMeteor, MAX_PENDING_METEORS, caster, team, private;
     14, powershot_arrows: PowershotArrow, MAX_POWERSHOT_ARROWS, caster, team, private;
     15, gale_zones: GaleZone, MAX_GALE_ZONES, caster, team, private;

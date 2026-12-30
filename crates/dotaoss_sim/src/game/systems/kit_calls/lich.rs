@@ -17,10 +17,9 @@ pub struct Calls {
     pub cast_frost_blast: fn(&mut World, CastCx) -> CastResult,
     pub cast_frost_shield: fn(&mut World, CastCx) -> CastResult,
     pub cast_ice_spire: fn(&mut World, CastCx) -> CastResult,
-    pub chain_frost_impact: fn(&mut World, Entity, TrackingProjectile),
+    pub chain_frost_impact: fn(&mut World, Entity, TrackingProjectile, u32),
     pub detach_chain_frost_lingers_on: fn(&mut World, Entity),
     pub frost_blast_at: fn(&mut World, Entity, usize, Vec2, Option<Entity>),
-    pub is_own_ice_spire: fn(&World, Entity, Entity) -> bool,
     pub on_death_lich: fn(&mut World, Entity, Option<Entity>),
     pub pulse_frost_shield: fn(&mut World, Entity, Option<Entity>, i32),
     pub pulse_ice_spire: fn(&mut World, Entity, Option<Entity>, i32),
@@ -62,8 +61,8 @@ impl World {
         (self.kits.lich.cast_ice_spire)(self, a0)
     }
     #[inline]
-    pub fn chain_frost_impact(&mut self, a0: Entity, a1: TrackingProjectile) {
-        (self.kits.lich.chain_frost_impact)(self, a0, a1)
+    pub fn chain_frost_impact(&mut self, a0: Entity, a1: TrackingProjectile, a2: u32) {
+        (self.kits.lich.chain_frost_impact)(self, a0, a1, a2)
     }
     #[inline]
     pub fn detach_chain_frost_lingers_on(&mut self, a0: Entity) {
@@ -72,10 +71,6 @@ impl World {
     #[inline]
     pub fn frost_blast_at(&mut self, a0: Entity, a1: usize, a2: Vec2, a3: Option<Entity>) {
         (self.kits.lich.frost_blast_at)(self, a0, a1, a2, a3)
-    }
-    #[inline]
-    pub fn is_own_ice_spire(&self, a0: Entity, a1: Entity) -> bool {
-        (self.kits.lich.is_own_ice_spire)(self, a0, a1)
     }
     #[inline]
     pub fn on_death_lich(&mut self, a0: Entity, a1: Option<Entity>) {
@@ -132,7 +127,7 @@ pub const STUB: Calls = Calls {
     cast_ice_spire: |_: &mut World, _: CastCx| -> CastResult {
         panic!("kit call `lich::cast_ice_spire` invoked with stub KitCalls")
     },
-    chain_frost_impact: |_: &mut World, _: Entity, _: TrackingProjectile| {
+    chain_frost_impact: |_: &mut World, _: Entity, _: TrackingProjectile, _: u32| {
         panic!("kit call `lich::chain_frost_impact` invoked with stub KitCalls")
     },
     detach_chain_frost_lingers_on: |_: &mut World, _: Entity| {
@@ -140,9 +135,6 @@ pub const STUB: Calls = Calls {
     },
     frost_blast_at: |_: &mut World, _: Entity, _: usize, _: Vec2, _: Option<Entity>| {
         panic!("kit call `lich::frost_blast_at` invoked with stub KitCalls")
-    },
-    is_own_ice_spire: |_: &World, _: Entity, _: Entity| -> bool {
-        panic!("kit call `lich::is_own_ice_spire` invoked with stub KitCalls")
     },
     on_death_lich: |_: &mut World, _: Entity, _: Option<Entity>| {
         panic!("kit call `lich::on_death_lich` invoked with stub KitCalls")

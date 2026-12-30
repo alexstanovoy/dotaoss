@@ -320,7 +320,9 @@ impl World {
         match goal {
             Goal::Flee(from) => self.flee(entity, from, scratch),
             Goal::Stand => {
-                if let Some(motion) = self.motion.get_mut(entity) {
+                if !self.gazed_by_sinister_gaze(entity)
+                    && let Some(motion) = self.motion.get_mut(entity)
+                {
                     motion.angular_vel = 0;
                 }
                 self.stand(entity);
@@ -1099,6 +1101,23 @@ impl World {
         }
     }
 
+    /// Begins turning `entity` towards `spot` using its own turn curve without stepping.
+    pub fn turn_towards_spot(&mut self, entity: Entity, spot: Vec2) {
+        if self.facing_locked(entity) {
+            return;
+        }
+        let (Some(from), Some(rate)) = (
+            self.pos(entity),
+            self.stats.get(entity).map(|stats| stats.turn_rate),
+        ) else {
+            return;
+        };
+        if from != spot {
+            let wanted = facing_towards(from, spot);
+            self.turn_entity_towards(entity, wanted, rate);
+        }
+    }
+
     /// A step a unit takes facing the way it walks, `heading`: it turns
     /// that way and sets off only once it faces within 11.5 degrees of it
     /// (Liquipedia, *Turn Rate*); under way it keeps walking while it comes
@@ -1106,7 +1125,7 @@ impl World {
     /// walks into leaves it, slid along that body's edge. A slide is the
     /// push of the bodies against each other, not a way the walker turns to:
     /// it keeps facing where it walks.
-    fn step_heading(&mut self, entity: Entity, from: Vec2, heading: Vec2, to: Vec2) {
+    pub fn step_heading(&mut self, entity: Entity, from: Vec2, heading: Vec2, to: Vec2) {
         if self.facing_locked(entity) {
             self.moved(entity, from, to);
             return;

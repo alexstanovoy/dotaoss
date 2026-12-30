@@ -3,7 +3,7 @@ use dotaoss_core::heroes::lich::data::{
     LICH_CHAIN_FROST_V, LICH_DEATH_CHARGE_V, LICH_FROST_NOVA_V, LICH_FROST_SHIELD_V,
     LICH_ICE_SPIRE_V, LICH_SINISTER_GAZE_V,
 };
-use dotaoss_core::{ModFlags, ModifierKind, facing_towards, isqrt64, rules};
+use dotaoss_core::{ModFlags, ModifierKind, isqrt64, rules};
 use dotaoss_proto::{
     AbilityId, DamageKind, EffectId, Fixed, Inflictor, Period, Target, UnitKind, Vec2,
 };
@@ -14,21 +14,12 @@ use dotaoss_sim::game::systems::lich::{
     CHAIN_FROST_BOUNCE_DELAY_TICKS, FROST_SHIELD_FIRST_PULSE_TICKS,
 };
 use dotaoss_sim::game::{
-    AreaQuery, CastCx, CastResult, Event, Modifier, ModifierExtra, Pierce, TrackingPayload,
+    AreaQuery, CastCx, CastResult, Def, Event, Modifier, ModifierExtra, Pierce, TrackingPayload,
     TrackingProjectile, WENT_OFF, World, plain, wire_id,
 };
 
 #[dotaoss_derive::kit(LichKit)]
 impl World {
-    pub fn is_own_ice_spire(&self, lich: Entity, unit: Entity) -> bool {
-        self.alive(unit)
-            && self.modifiers.get(unit).is_some_and(|m| {
-                m.active().any(|h| {
-                    h.source == Some(lich) && h.kind.effect_id() == EffectId::LICH_ICE_SPIRE
-                })
-            })
-    }
-
     /// Q — Frost Blast (`lich_frost_nova`): primary + AoE Magical damage and MS/AS slow.
     pub fn cast_frost_blast(&mut self, cast: CastCx) -> CastResult {
         let (caster, lvl) = (cast.caster, cast.level);
@@ -174,16 +165,20 @@ impl World {
             let dist = self
                 .pos(v)
                 .map_or(0, |p| (isqrt64(cpos.distance_squared(p)) >> 16) as i32);
-            // Dota 7.42a: Sinister Gaze pulls the victim at `dist * destination% / channel_duration`
-            // (truncated to whole units) and sets their movement speed to that pull speed.
+            let gaze_kind = ModifierKind::state(EffectId::LICH_SINISTER_GAZE, ModFlags::NONE);
+            let scaled_dur = self
+                .resisted_ticks_on(v, Some(caster), gaze_kind.kind, dur)
+                .max(1);
+            // Sinister Gaze derives its movement speed cap from the resisted duration so status
+            // resistance shortens the gaze while raising the cap up to the victim's own speed.
             let pull_speed =
                 ((i64::from(dist) * i64::from(dest_pct) * i64::from(rules::TICKS_PER_SECOND))
-                    / (100 * i64::from(dur)))
+                    / (100 * i64::from(scaled_dur)))
                 .clamp(0, i64::from(i16::MAX)) as i32;
             self.put_modifier(
                 v,
                 Modifier::from_delta(
-                    ModifierKind::state(EffectId::LICH_SINISTER_GAZE, ModFlags::NONE),
+                    gaze_kind,
                     Some(caster),
                     Some(Inflictor::Ability(AbilityId::SINISTER_GAZE)),
                     Some(dur),
@@ -193,7 +188,8 @@ impl World {
             self.ensure_stats(v);
             if !self.blocks_instant_effect(v, false) {
                 self.cancel_action(v);
-                self.forget_walk(v);
+                self.clear_displaced_orders(v);
+                self.turn_towards_spot(v, cpos);
                 self.drain_mana_of_gazed(caster, lvl, v);
             }
         }
@@ -249,22 +245,24 @@ impl World {
             if self.is_debuff_immune(v) {
                 continue;
             }
-            if let Some(vpos) = self.pos(v) {
+            if !self.rooted(v)
+                && let Some(vpos) = self.pos(v)
+                && vpos != cpos
+            {
+                let pace = self
+                    .stats
+                    .get(v)
+                    .map_or(Fixed::from_int(pull_speed.max(0)), |s| s.move_speed);
                 let along = dotaoss_core::Along::new(
                     dotaoss_core::Path::Chase {
                         target: wire_id(caster),
                     },
                     dotaoss_proto::Tick::new(self.tick),
                     dotaoss_proto::Ticks::new(left),
-                    Fixed::from_int(pull_speed.max(0)),
+                    pace,
                 );
                 let next = self.step_along(v, vpos, along);
-                if let Some(tr) = self.transform.get_mut(v) {
-                    if vpos != cpos {
-                        tr.facing = facing_towards(vpos, cpos);
-                    }
-                    tr.step_to(next);
-                }
+                self.step_heading(v, vpos, cpos, next);
             }
             let held_for = total.saturating_sub(left);
             if held_for > 0 && left > 0 && beats(held_for, SINISTER_GAZE_DRAIN_PERIOD) {
@@ -442,15 +440,14 @@ impl World {
         true
     }
 
-    pub fn chain_frost_impact(&mut self, missile: Entity, mut proj: TrackingProjectile) {
+    pub fn chain_frost_impact(
+        &mut self,
+        missile: Entity,
+        mut proj: TrackingProjectile,
+        carry_parts: u32,
+    ) {
         let TrackingPayload::SpellHit {
-            damage,
-            damage_kind,
             stun_ticks: bounces_left,
-            modifier,
-            modifier_ticks,
-            blockable,
-            reflected,
             source_team,
             ..
         } = proj.payload
@@ -466,6 +463,42 @@ impl World {
         if vis_rad > 0 {
             self.add_fow_viewer(source_team, at, vis_rad, rules::TICKS_PER_SECOND);
         }
+        self.apply_chain_frost_hit(&proj, lvl_u8);
+        proj.last_pos = at;
+        let detached = !self.alive(proj.target);
+        if bounces_left == 0 || (detached && self.chain_frost_jump(&proj, None).is_none()) {
+            return;
+        }
+        let ticks = self.lv_ticks(proj.owner, &LICH_CHAIN_FROST_V.frostbound_duration, lvl);
+        let ready_at = self.tick.saturating_add(CHAIN_FROST_BOUNCE_DELAY_TICKS);
+        let until = self
+            .tick
+            .saturating_add(ticks.max(CHAIN_FROST_BOUNCE_DELAY_TICKS + 1));
+        self.register_owned_record(ChainFrostLinger {
+            projectile: proj,
+            team: source_team,
+            ready_at,
+            until,
+            detached,
+            carry_parts,
+        });
+    }
+
+    fn apply_chain_frost_hit(&mut self, proj: &TrackingProjectile, lvl_u8: u8) {
+        let TrackingPayload::SpellHit {
+            damage,
+            damage_kind,
+            modifier,
+            modifier_ticks,
+            blockable,
+            reflected,
+            source_team,
+            ..
+        } = proj.payload
+        else {
+            return;
+        };
+        let ab = AbilityId::CHAIN_FROST;
         // Dota 7.42a: a spell block keeps the orb off its wearer alone, and it jumps on from there.
         let blocked = blockable
             && self.alive(proj.target)
@@ -495,23 +528,6 @@ impl World {
                 self.lay_mod(proj.target, kind, proj.owner, ab, modifier_ticks);
             }
         }
-        proj.last_pos = at;
-        let detached = !self.alive(proj.target);
-        if bounces_left == 0 || (detached && self.chain_frost_jump(&proj, None).is_none()) {
-            return;
-        }
-        let ticks = self.lv_ticks(proj.owner, &LICH_CHAIN_FROST_V.frostbound_duration, lvl);
-        let ready_at = self.tick.saturating_add(CHAIN_FROST_BOUNCE_DELAY_TICKS);
-        let until = self
-            .tick
-            .saturating_add(ticks.max(CHAIN_FROST_BOUNCE_DELAY_TICKS + 1));
-        self.register_owned_record(ChainFrostLinger {
-            projectile: proj,
-            team: source_team,
-            ready_at,
-            until,
-            detached,
-        });
     }
 
     /// Lets the orbs that linger on a unit jump on as it falls. One with nobody to jump to just
@@ -549,7 +565,12 @@ impl World {
                 return true;
             }
             let on = (!linger.detached).then_some(proj.target);
-            !world.bounce_chain_frost(*proj, on) && !linger.detached
+            let carry = if world.tick == linger.ready_at {
+                linger.carry_parts
+            } else {
+                0
+            };
+            !world.bounce_chain_frost(*proj, on, carry) && !linger.detached
         });
     }
 
@@ -572,9 +593,12 @@ impl World {
         let mut enemies = self.area_targets(
             AreaQuery::enemies(source_team, at, reach, Pierce::NoBkb).seen_by(source_team),
         );
-        if let Some(excluded) = exclude {
-            enemies.retain(|&e| e != excluded);
-        }
+        enemies.retain(|&e| {
+            exclude != Some(e)
+                && !self.def.get(e).is_some_and(|Def(d, _)| {
+                    d.template == dotaoss_core::Template::Unit("npc_dota_unit_undying_zombie")
+                })
+        });
         let next = if enemies.is_empty() {
             self.entities
                 .iter()
@@ -594,6 +618,7 @@ impl World {
         &mut self,
         mut proj: TrackingProjectile,
         exclude: Option<Entity>,
+        carry_parts: u32,
     ) -> bool {
         let Some((next, next_pos)) = self.chain_frost_jump(&proj, exclude) else {
             return false;
@@ -622,7 +647,7 @@ impl World {
         *damage = damage.saturating_add(bonus_dmg);
         *bounces_left -= 1;
         *blockable = false;
-        self.spawn_tracking_projectile(at, source_team, proj);
+        self.spawn_bounced_tracking_projectile(at, source_team, proj, carry_parts);
         true
     }
 
@@ -674,7 +699,7 @@ impl World {
                             })
                         });
                     if let Some(on) = target {
-                        self.launch_chain_frost(fallen, idx, on, false);
+                        self.launch_chain_frost(fallen, idx, on, true);
                     }
                 }
             }

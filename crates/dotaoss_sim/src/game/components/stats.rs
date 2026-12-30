@@ -158,6 +158,9 @@ pub struct Stats {
     pub overflow_mana: Fixed,
     /// Flat max-HP contribution from Morphling Attribute Shift (tracked for 1:1 HP follow).
     pub shift_hp_bonus: i32,
+    /// Flat max-HP bonuses that add whole HP on gain and clamp without subtracting on loss
+    /// (Dota `MODIFIER_PROPERTY_EXTRA_HEALTH_BONUS`, e.g. Infest, Shapeshift, Wolf Bite).
+    pub extra_hp_bonus: i32,
     /// Net max-mana change from Outworld Destroyer Astral Imprisonment (preserves current mana).
     pub astral_mana_delta: i32,
     /// Share of the damage that reaches it, after armor and resistance, that

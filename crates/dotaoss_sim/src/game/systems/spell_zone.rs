@@ -78,7 +78,7 @@ impl World {
                     zone.damage,
                     zone.modifier_ticks,
                 );
-                if repeats_left > 0 {
+                if repeats_left > 0 && interval > 0 {
                     zone.radius = zone.radius.saturating_add(radius_increase);
                     zone.remaining_ticks = interval;
                     zone.impact = Some(GroundImpact {

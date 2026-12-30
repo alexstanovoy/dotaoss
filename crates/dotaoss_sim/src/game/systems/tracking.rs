@@ -1,6 +1,6 @@
 //! Shared homing spell projectile system (`TrackingProjectile`).
 
-use dotaoss_core::{facing_towards, move_towards, per_tick, rules};
+use dotaoss_core::{facing_towards, isqrt64, move_towards, per_tick, rules};
 use dotaoss_proto::{
     AbilityId, Angle, EventKind, Fixed, FlightEnd, Inflictor, SceneAudience, Team, Vec2,
 };
@@ -174,6 +174,42 @@ impl World {
         side: Team,
         proj: TrackingProjectile,
     ) -> Entity {
+        let missile = self.register_tracking_projectile(from, side, proj);
+        self.fly_launch_step(missile, proj);
+        missile
+    }
+
+    /// Spawns a bounced homing [`TrackingProjectile`] at `from`, advancing it only by the
+    /// carried sub-tick remainder `carry_parts` (out of `TICK_PARTS`) rather than a full step.
+    pub fn spawn_bounced_tracking_projectile(
+        &mut self,
+        from: Vec2,
+        side: Team,
+        proj: TrackingProjectile,
+        carry_parts: u32,
+    ) -> Entity {
+        let missile = self.register_tracking_projectile(from, side, proj);
+        if carry_parts > 0
+            && let Some(transform) = self.transform.get_mut(missile)
+        {
+            let full = per_tick(rules::units(proj.speed));
+            let parts = crate::game::systems::windrunner::TICK_PARTS as i64;
+            let partial = Fixed {
+                raw: ((i64::from(full.raw) * i64::from(carry_parts)) / parts) as i32,
+            };
+            if partial > Fixed::ZERO {
+                transform.step_to(move_towards(transform.pos, proj.last_pos, partial));
+            }
+        }
+        missile
+    }
+
+    fn register_tracking_projectile(
+        &mut self,
+        from: Vec2,
+        side: Team,
+        proj: TrackingProjectile,
+    ) -> Entity {
         if let Some((cap, _)) = proj.payload.flight_capacity() {
             self.reserve_tracking_slot(proj.payload.inflictor(), cap);
         }
@@ -193,7 +229,6 @@ impl World {
         }
         self.tracking.insert(missile, proj);
         self.carry_running_cast(missile);
-        self.fly_launch_step(missile, proj);
         missile
     }
 
@@ -215,13 +250,16 @@ impl World {
 
     /// Whether a missile at `at` strikes: on the edge of a standing unit it flies at, and on the
     /// very spot of anything else.
-    fn missile_arrives(&self, proj: &TrackingProjectile, at: Vec2) -> bool {
-        let edge = if proj.payload.targets_unit() && self.alive(proj.target) {
+    fn missile_arrival_edge(&self, proj: &TrackingProjectile) -> Fixed {
+        if proj.payload.targets_unit() && self.alive(proj.target) {
             self.area_bound(proj.target)
         } else {
             Fixed::ZERO
-        };
-        at.within(proj.last_pos, edge)
+        }
+    }
+
+    fn missile_arrives(&self, proj: &TrackingProjectile, at: Vec2) -> bool {
+        at.within(proj.last_pos, self.missile_arrival_edge(proj))
     }
 
     fn reserve_tracking_slot(&mut self, cause: Inflictor, cap: usize) {
@@ -389,11 +427,12 @@ impl World {
                 proj.last_pos = pos;
             }
             let step = per_tick(rules::units(proj.speed));
-            let Some((next, facing)) = self.transform.get_mut(entity).map(|at| {
+            let Some((before, next, facing)) = self.transform.get_mut(entity).map(|at| {
+                let before = at.pos;
                 let next = move_towards(at.pos, proj.last_pos, step);
                 at.facing = facing_towards(at.pos, proj.last_pos);
                 at.step_to(next);
-                (next, at.facing)
+                (before, next, at.facing)
             }) else {
                 if let TrackingPayload::StormBolt {
                     carrying_sven: true,
@@ -435,6 +474,23 @@ impl World {
             }
 
             if self.missile_arrives(&proj, next) {
+                let carry_parts = if matches!(
+                    proj.payload,
+                    TrackingPayload::SpellHit {
+                        ability: AbilityId::CHAIN_FROST,
+                        ..
+                    }
+                ) {
+                    let parts = crate::game::systems::windrunner::TICK_PARTS;
+                    let step_raw = u64::from(step.raw.max(1) as u32);
+                    let edge_raw = u64::from(self.missile_arrival_edge(&proj).raw.max(0) as u32);
+                    let dist_raw = isqrt64(before.distance_squared(proj.last_pos)).max(0) as u64;
+                    let to_edge = dist_raw.saturating_sub(edge_raw);
+                    let used = to_edge.min(step_raw).saturating_mul(parts) / step_raw;
+                    parts.saturating_sub(used).min(parts - 1) as u32
+                } else {
+                    0
+                };
                 let target = proj
                     .payload
                     .targets_unit()
@@ -446,7 +502,7 @@ impl World {
                     FlightEnd::Expired
                 };
                 self.tell_flight_end(entity, next, target, reason);
-                self.resolve_tracking_impact(entity, proj);
+                self.resolve_tracking_impact(entity, proj, carry_parts);
                 self.cleanup_tracking_missile(entity, proj);
             } else {
                 self.tracking.insert(entity, proj);
@@ -524,7 +580,12 @@ impl World {
         self.discard(entity);
     }
 
-    fn resolve_tracking_impact(&mut self, missile: Entity, proj: TrackingProjectile) {
+    fn resolve_tracking_impact(
+        &mut self,
+        missile: Entity,
+        proj: TrackingProjectile,
+        carry_parts: u32,
+    ) {
         let origin = self
             .tracking_cast_origin
             .get(missile)
@@ -532,12 +593,17 @@ impl World {
             .unwrap_or_default();
         self.within_cast_of(proj.owner, proj.payload.inflictor(), origin, |world| {
             world.land_as_carried_cast(missile, |world| {
-                world.dispatch_tracking_impact(missile, proj);
+                world.dispatch_tracking_impact(missile, proj, carry_parts);
             });
         });
     }
 
-    fn dispatch_tracking_impact(&mut self, missile: Entity, proj: TrackingProjectile) {
+    fn dispatch_tracking_impact(
+        &mut self,
+        missile: Entity,
+        proj: TrackingProjectile,
+        carry_parts: u32,
+    ) {
         match proj.payload {
             TrackingPayload::Neutral { .. } => self.neutral_tracking_impact(missile, proj),
             TrackingPayload::GrapplingClaw { level, reflected } => {
@@ -576,6 +642,10 @@ impl World {
                 source_team,
                 ..
             } => self.strongman_tonic_lands(proj, buff, modifier_ticks, source_team),
+            TrackingPayload::SpellHit {
+                ability: dotaoss_proto::AbilityId::CHAIN_FROST,
+                ..
+            } => self.chain_frost_impact(missile, proj, carry_parts),
             TrackingPayload::SpellHit { .. } => self.spell_hit_impact(missile, proj),
             TrackingPayload::Cookie { level, team, shard } => {
                 self.land_cookie_projectile(missile, proj, usize::from(level), team, shard);
@@ -793,10 +863,6 @@ impl World {
         else {
             return;
         };
-        if ability == dotaoss_proto::AbilityId::CHAIN_FROST {
-            self.chain_frost_impact(missile, proj);
-            return;
-        }
         if ability == dotaoss_proto::AbilityId::SHACKLESHOT {
             self.shackleshot_impact(missile, proj);
             return;

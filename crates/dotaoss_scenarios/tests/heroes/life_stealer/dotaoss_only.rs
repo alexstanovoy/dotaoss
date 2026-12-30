@@ -47,7 +47,6 @@ fn infest_leaves_consume_alone_on_the_bar() {
 /// Live holds a second effect on an enemy host, "You are infested by an enemy hero", for the
 /// four seconds the Scepter gives.
 #[test]
-#[ignore = "pv3 RED: an infested enemy is told no time: live counts 4 s down on it, dotaoss shows an effect without a clock"]
 fn an_infested_enemy_is_told_how_long_it_lasts() {
     let (s, [_, host]) = infested(Seat::dire(HeroId::PUDGE));
     let told: Vec<_> = s

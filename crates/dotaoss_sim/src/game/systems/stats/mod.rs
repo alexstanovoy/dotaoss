@@ -3184,10 +3184,12 @@ fn settled_regen(
     regen
 }
 
-/// Moves the pools with their maximums: each keeps its filled fraction, and
-/// a unit with no stats behind it yet stands up full. Morphling's Attribute Shift
-/// adds/removes flat HP per Strength, OD's Astral Imprisonment preserves current
-/// mana, and Soul Ring's temporary overflow mana survives `max_mana` changes.
+/// Moves the pools with their maximums: by default each keeps its filled
+/// fraction, and a unit with no stats behind it yet stands up full.
+/// `extra_hp_bonus` (Infest, Shapeshift, Wolf Bite) is added flat on gain and
+/// clamps current HP to the new maximum on loss; Morphling's Attribute Shift
+/// adds/removes flat HP per Strength; OD's Astral Imprisonment preserves current
+/// mana; and Soul Ring's temporary overflow mana survives `max_mana` changes.
 fn follow_pools(
     before: Option<Stats>,
     now: &Stats,
@@ -3196,19 +3198,31 @@ fn follow_pools(
 ) {
     if let Some(hp) = health {
         hp.hp = before.map_or(now.max_hp, |before| {
+            let mut cur_hp = hp.hp;
+            let mut cur_max = before.max_hp;
             let shift_delta = now.shift_hp_bonus - before.shift_hp_bonus;
             if shift_delta != 0 {
                 let delta = Fixed::from_int(shift_delta);
-                let after_shift_max = (before.max_hp + delta).max(Fixed::ONE);
-                let after_shift_hp = if hp.hp > Fixed::ZERO {
-                    (hp.hp + delta).clamp(Fixed::ONE.min(hp.hp), after_shift_max)
+                cur_max = (cur_max + delta).max(Fixed::ONE);
+                cur_hp = if cur_hp > Fixed::ZERO {
+                    (cur_hp + delta).clamp(Fixed::ONE.min(cur_hp), cur_max)
                 } else {
                     Fixed::ZERO
                 };
-                follow(after_shift_hp, after_shift_max, now.max_hp)
-            } else {
-                follow(hp.hp, before.max_hp, now.max_hp)
             }
+            let extra_delta = now.extra_hp_bonus - before.extra_hp_bonus;
+            if extra_delta != 0 {
+                let delta = Fixed::from_int(extra_delta);
+                cur_max = (cur_max + delta).max(Fixed::ONE);
+                if cur_hp > Fixed::ZERO {
+                    cur_hp = if delta > Fixed::ZERO {
+                        (cur_hp + delta).min(cur_max)
+                    } else {
+                        cur_hp.min(cur_max)
+                    };
+                }
+            }
+            follow(cur_hp, cur_max, now.max_hp)
         });
     }
     if let Some(mp) = mana {
@@ -4014,6 +4028,7 @@ const BASE_STATS: Stats = Stats {
     temp_mana_room: None,
     overflow_mana: Fixed::ZERO,
     shift_hp_bonus: 0,
+    extra_hp_bonus: 0,
     astral_mana_delta: 0,
     damage_taken_bp: rules::NOMINAL_BP,
     restoration: Restoration::WHOLE,

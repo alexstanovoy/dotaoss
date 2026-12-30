@@ -18,6 +18,83 @@ use dotaoss_sim::game::{
     InstantAttackSpec, Landed, Modifier, RemovalReason, SlotProvenance, UnitOrder, WENT_OFF, World,
 };
 
+#[derive(Clone, Copy)]
+struct InfestTarget {
+    host: Entity,
+    entry_pos: Vec2,
+    side: Team,
+    host_team: Team,
+    same_team: bool,
+    is_enemy_hero: bool,
+    ordinary_creep: bool,
+    enemy_dur: u32,
+}
+
+fn classify_infest_host(
+    world: &World,
+    caster: Entity,
+    uc: dotaoss_sim::game::UnitCast,
+    lvl: usize,
+) -> Option<InfestTarget> {
+    let host = uc.target;
+    if host == caster || world.is_infesting(host) || world.infest_controls_host(host) {
+        return None;
+    }
+    let hero_host = world.is_hero_or_creep_hero(host);
+    let ordinary_creep = !hero_host
+        && world
+            .kind
+            .get(host)
+            .is_some_and(|&kind| is_creep_unit(kind) || kind == UnitKind::Summon);
+    if !hero_host && !ordinary_creep {
+        return None;
+    }
+    let &host_team = world.team.get(host)?;
+    let same_team = host_team == uc.side;
+    let is_enemy_hero = !same_team && hero_host;
+    let enemy_dur = world.lv_ticks(caster, &LIFE_STEALER_INFEST_V.infest_duration_enemy, lvl);
+    if is_enemy_hero && (enemy_dur == 0 || world.is_debuff_immune(host)) {
+        return None;
+    }
+    Some(InfestTarget {
+        host,
+        entry_pos: uc.from,
+        side: uc.side,
+        host_team,
+        same_team,
+        is_enemy_hero,
+        ordinary_creep,
+        enemy_dur,
+    })
+}
+
+fn make_infest_link(
+    caster: Entity,
+    lvl: usize,
+    info: InfestTarget,
+    control: Option<InfestHostControl>,
+    attack_interval: u8,
+    since: u32,
+) -> InfestLink {
+    InfestLink {
+        caster,
+        host: info.host,
+        entry_pos: info.entry_pos,
+        level: lvl as u8,
+        is_enemy_hero: info.is_enemy_hero,
+        remaining_ticks: if info.is_enemy_hero {
+            info.enemy_dur.clamp(1, u32::from(u16::MAX)) as u16
+        } else {
+            0
+        },
+        // The first attack from inside lands on entry, then once per snapshotted interval.
+        attack_timer: attack_interval,
+        attack_interval,
+        since,
+        control,
+    }
+}
+
 #[dotaoss_derive::kit(LifeStealerKit)]
 impl World {
     /// Q — Rage: Basic Dispel + Debuff Immunity + +80% Magic Resistance + bonus move speed.
@@ -46,31 +123,27 @@ impl World {
             return None;
         }
         let dur = self.lv_ticks(caster, &LIFE_STEALER_OPEN_WOUNDS_V.duration, lvl);
-        self.apply_open_wounds(caster, uc.target, dur);
+        self.apply_open_wounds(caster, uc.target, lvl, dur);
         WENT_OFF
     }
 
-    fn apply_open_wounds(&mut self, caster: Entity, target: Entity, dur: u32) {
-        self.lay_stat_mod(
+    fn apply_open_wounds(&mut self, caster: Entity, target: Entity, level: usize, dur: u32) {
+        self.put_modifier(
             target,
-            self.laid_mod(Ef::OPEN_WOUNDS, caster, 0),
-            caster,
-            Ab::OPEN_WOUNDS,
-            dur,
+            Modifier::from_delta(
+                self.laid_mod(Ef::OPEN_WOUNDS, caster, level),
+                Some(caster),
+                Some(Inflictor::Ability(Ab::OPEN_WOUNDS)),
+                Some(dur),
+            )
+            .with_cached_radius(Some(level as i32)),
         );
+        self.ensure_stats(target);
     }
 
     fn allied_open_wounds_caster(&self, attacker: Entity, target: Entity) -> Option<Entity> {
-        if self.is_debuff_immune(target) {
-            return None;
-        }
-        let team = self.team.get(attacker)?;
-        self.modifiers
-            .get(target)?
-            .active()
-            .find(|held| held.kind.effect_id() == Ef::OPEN_WOUNDS)?
-            .source
-            .filter(|&caster| self.team.get(caster) == Some(team))
+        self.allied_open_wounds_source(attacker, target)
+            .map(|(caster, _)| caster)
     }
 
     /// Heals any allied attacker/caster dealing attack or spell damage to an Open Wounds target.
@@ -82,11 +155,10 @@ impl World {
             let Some(attacker) = blow.source.filter(|&e| self.alive(e)) else {
                 continue;
             };
-            let Some(ow_caster) = self.allied_open_wounds_caster(attacker, blow.target) else {
+            let Some((ow_caster, lvl)) = self.allied_open_wounds_source(attacker, blow.target)
+            else {
                 continue;
             };
-            let lvl = dotaoss_core::Rank::learned(self.carried_level(ow_caster, Ab::OPEN_WOUNDS))
-                .map_or(0, dotaoss_core::Rank::index);
             let heal_pct = self.lv_int(ow_caster, &LIFE_STEALER_OPEN_WOUNDS_V.heal_percent, lvl);
             if heal_pct > 0 {
                 let heal_raw = blow.health_lost.scale_pct(heal_pct);
@@ -158,60 +230,42 @@ impl World {
             return None;
         }
         let uc = self.validate_unit_cast(caster, Ab::INFEST, target, None, true)?;
-        let host = uc.target;
-        if host == caster || self.is_infesting(host) || self.infest_controls_host(host) {
-            return None;
-        }
-        let hero_host = self.is_hero_or_creep_hero(host);
-        let ordinary_creep = !hero_host
-            && self
-                .kind
-                .get(host)
-                .is_some_and(|&kind| is_creep_unit(kind) || kind == UnitKind::Summon);
-        if !hero_host && !ordinary_creep {
-            return None;
-        }
-        let &host_team = self.team.get(host)?;
-        let same_team = host_team == uc.side;
-        let is_enemy_hero = !same_team && hero_host;
-        let enemy_dur = self.lv_ticks(caster, &LIFE_STEALER_INFEST_V.infest_duration_enemy, lvl);
-        if is_enemy_hero && (enemy_dur == 0 || self.is_debuff_immune(host)) {
-            return None;
-        }
-        if is_enemy_hero
-            && !self.resolve_unit_spell_target(caster, host, Ab::INFEST, self.is_reflecting_cast())
+        let info = classify_infest_host(self, caster, uc, lvl)?;
+        if info.is_enemy_hero
+            && !self.resolve_unit_spell_target(
+                caster,
+                info.host,
+                Ab::INFEST,
+                self.is_reflecting_cast(),
+            )
         {
             return WENT_OFF;
         }
-
-        let control = if ordinary_creep {
-            self.begin_infest_host_control(caster, host, uc.side, host_team, lvl)
+        let control = if info.ordinary_creep {
+            self.begin_infest_host_control(caster, info.host, info.side, info.host_team, lvl)
         } else {
             None
         };
-        let link = InfestLink {
-            caster,
-            host,
-            entry_pos: uc.from,
-            level: lvl as u8,
-            is_enemy_hero,
-            remaining_ticks: if is_enemy_hero {
-                enemy_dur.clamp(1, u32::from(u16::MAX)) as u16
-            } else {
-                0
-            },
-            // The first attack from inside lands as he goes in.
-            attack_timer: 0,
-            since: self.tick,
-            control,
+        let attack_interval = if info.is_enemy_hero {
+            self.infest_attack_interval(caster, lvl)
+        } else {
+            0
         };
+        let link = make_infest_link(caster, lvl, info, control, attack_interval, self.tick);
         self.dispel(caster, Dispel::Debuffs, DispelPower::Basic);
         self.enter_infest(caster, uc.to);
-        self.apply_infest_modifiers(link, same_team);
+        self.apply_infest_modifiers(link, info.same_team);
         self.life_stealer.infests.push(link);
         self.ensure_stats(caster);
+        if info.is_enemy_hero {
+            self.perform_instant_attack(InstantAttackSpec::with_procs(
+                caster,
+                info.host,
+                dotaoss_core::Credit::Attack,
+            ));
+        }
         if link.control.is_some() {
-            self.ensure_stats(host);
+            self.ensure_stats(info.host);
             self.drain_infested_creep(&link);
         }
         WENT_OFF
@@ -350,6 +404,9 @@ impl World {
         let controller_speed = link
             .control
             .and_then(|_| self.stats.get(caster).map(|stats| stats.move_speed));
+        let host_dur = link
+            .is_enemy_hero
+            .then_some(u32::from(link.remaining_ticks));
         self.apply_ability_stat_mod(
             host,
             Mk::InfestHost {
@@ -360,7 +417,7 @@ impl World {
             },
             Some(caster),
             Ab::INFEST,
-            None,
+            host_dur,
         );
     }
 
@@ -464,10 +521,29 @@ impl World {
         }
 
         if explode && self.alive(caster) {
+            self.restart_infest_cooldown(caster);
             if consume {
                 self.kill_by_hp_removal(caster, link.host);
             }
             self.damage_infest_exit(caster, at, usize::from(link.level), consumed_hp);
+        }
+    }
+
+    fn restart_infest_cooldown(&mut self, caster: Entity) {
+        let Some((slot_idx, level)) = self.abilities.get(caster).and_then(|book| {
+            book.slots
+                .iter()
+                .enumerate()
+                .find(|(_, slot)| slot.id == Ab::INFEST && slot.level > 0)
+                .map(|(idx, slot)| (idx, slot.level))
+        }) else {
+            return;
+        };
+        let cd = self.ability_cooldown(caster, Ab::INFEST, level);
+        if let Some(book) = self.abilities.get_mut(caster)
+            && let Some(slot) = book.slots.get_mut(slot_idx)
+        {
+            slot.cooldown = cd;
         }
     }
 
@@ -505,12 +581,15 @@ impl World {
             ModFlags::NONE,
         );
 
+        let open_wounds_level = (dot_duration > 0)
+            .then(|| self.learned_rank(caster, Ab::OPEN_WOUNDS))
+            .flatten();
         for enemy in
             self.enemy_area_targets(caster, at, dotaoss_sim::game::Radius::aoe(radius), true)
         {
             self.magic_hit(caster, Ab::INFEST, enemy, damage);
-            if dot_duration > 0 {
-                self.apply_open_wounds(caster, enemy, dot_duration);
+            if let Some(ow_lvl) = open_wounds_level {
+                self.apply_open_wounds(caster, enemy, ow_lvl, dot_duration);
             }
             if dot_damage > 0 {
                 self.put_modifier(
@@ -747,7 +826,7 @@ impl World {
     fn tick_infest_attacks(&mut self, link: &mut InfestLink) -> bool {
         link.attack_timer = link.attack_timer.saturating_sub(1);
         if link.attack_timer == 0 {
-            link.attack_timer = self.infest_attack_interval(link.caster, usize::from(link.level));
+            link.attack_timer = link.attack_interval.max(1);
             self.perform_instant_attack(InstantAttackSpec::with_procs(
                 link.caster,
                 link.host,

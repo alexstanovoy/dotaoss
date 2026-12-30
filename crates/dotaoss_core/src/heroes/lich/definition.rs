@@ -146,7 +146,7 @@ const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }),
-    dispellable_debuff(EffectId::LICH_ICE_SPIRE_DEBUFF.0, "modifier_lich_ice_spire_debuff", crate::EffectPolicy {
+    crate::effect::debuff(EffectId::LICH_ICE_SPIRE_DEBUFF.0, "modifier_lich_ice_spire_debuff", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
     clock: crate::Clock::Timed,
