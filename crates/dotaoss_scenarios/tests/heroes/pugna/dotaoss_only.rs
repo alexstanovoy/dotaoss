@@ -27,7 +27,6 @@ fn life_drain_tells_its_reach_with_aether_lens() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Nether Ward zap emits no Landed event identifying the ward and strike location (only a Pugna-sourced Damaged event): expected 1 Landed event, dotaoss 0"]
 fn nether_ward_zap_tells_a_landed_event_from_the_ward() {
     let (mut s, [pugna, foe]) = TestServer::arena([
         Seat::rad(HeroId::PUGNA).level(6).learn(Ab::NETHER_WARD, 1),

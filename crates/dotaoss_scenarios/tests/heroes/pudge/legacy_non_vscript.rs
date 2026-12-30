@@ -635,15 +635,17 @@ fn meat_hook_aether_lens_range_and_shard_distance_bonus_damage() {
         furthest_sq.get() >= fx(1460).squared_raw() && furthest_sq.get() <= fx(1505).squared_raw()
     );
 
-    // Shard adds 20% of pull distance (distance - 50) as bonus Pure damage, floor of 10.
-    let hook_dmg = |apart: i32, shard: bool| -> (i32, i32) {
+    // Shard adds 20% of hook contact travel distance (distance - hook_width 100 - hull 24) as bonus Pure damage, floor of 10.
+    let hook_dmg = |apart: i32, shard: bool| -> (Fixed, i32) {
         let spec = pudge().learn(Ab::MEAT_HOOK, 1);
         let (mut sh, [p, f]) = pudge_spec_duel(
             if shard { spec.shard() } else { spec },
             sf(apart).no_auto_attack(),
         );
         sh.hero(f).root_self(10.s());
-        let dist = (sh.view(f).pos.x - sh.view(p).pos.x).to_int();
+        let dist = Fixed {
+            raw: dotaoss_core::isqrt64(sh.view(f).pos.distance_squared(sh.view(p).pos)) as i32,
+        };
         (
             dist,
             dmg_by(&mut sh, p, f, Ab::MEAT_HOOK, |s| {
@@ -652,7 +654,12 @@ fn meat_hook_aether_lens_range_and_shard_distance_bonus_damage() {
         )
     };
     let (far_dist, far_shard) = hook_dmg(1200, true);
-    assert_eq!(far_shard - hook_dmg(1200, false).1, (far_dist - 50) / 5);
+    assert_eq!(
+        far_shard - hook_dmg(1200, false).1,
+        dotaoss_core::Damage::fixed(far_dist - fx(124))
+            .percent(20)
+            .ceil()
+    );
     assert_eq!(hook_dmg(90, true).1 - hook_dmg(90, false).1, 10);
 }
 

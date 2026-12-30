@@ -517,7 +517,6 @@ fn pugna_nether_ward_takes_quarter_pip_from_creep_attacks() {
 /// 900u with Aether Lens on live Dota 7029 (draining `far_foe` at 800u for `192` dmg), whereas
 /// `dotaoss` hardcodes bare `700u` (`0` dmg on `far_foe`).
 #[test]
-#[ignore = "pv3 RED: Shard Nether Ward Life Drain refract radius ignores Aether Lens (+200): enemy at 800u from ward takes live 192, dotaoss 0"]
 fn pugna_shard_ward_life_drain_refract_widens_with_aether_lens() {
     let (mut s, [pugna, near_foe, far_foe]) = TestServer::arena([
         Seat::rad(HeroId::PUGNA)
@@ -596,7 +595,6 @@ fn pugna_life_drain_absorbed_by_magic_barrier_heals_nothing() {
 /// target revealed (`invisible = false`) and preserves `modifier_pugna_life_drain = true` on live
 /// Dota 7029 (`dotaoss` lets the enemy turn invisible and breaks Life Drain).
 #[test]
-#[ignore = "pv3 RED: Life Drain does not grant True Sight over its target, breaking when target activates Shadow Blade: live invisible=false / LIFE_DRAIN=true, dotaoss invisible=true / LIFE_DRAIN=false"]
 fn pugna_life_drain_grants_true_sight_through_shadow_blade() {
     let (mut s, [pugna, foe]) = TestServer::arena([
         Seat::rad(HeroId::PUGNA).level(18).learn(Ab::LIFE_DRAIN, 3),

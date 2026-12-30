@@ -217,7 +217,6 @@ fn oblivion_savant_scepter_recasts_while_broken() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the cooldown Oblivion Savant's Scepter puts off runs from the first cast, where Dota's starts whole with the last (live act 5 s; dotaoss 3.33 s)"]
 fn savants_last_recast_starts_the_whole_cooldown() {
     // Dota 7029: `GetCooldownTimeRemaining` is 0.25 after the first and the second cast, 5 after
     // the third and 4.4 a little later. Here the third leaves 3.33.

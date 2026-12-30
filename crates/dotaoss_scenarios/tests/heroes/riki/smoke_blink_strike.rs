@@ -365,7 +365,6 @@ fn blink_strike_ranks_mana_cd_range_l20l_l25l_aether_root_bkb_ethereal_linkens_l
 /// Live 7029 renews the cloud's hold every tick for 0.05 s: a foe that leaves can cast again
 /// within 0.1 s.
 #[test]
-#[ignore = "pv3 RED: Smoke Screen holds on to a foe that left it: 0.2 s after leaving live is not silenced, dotaoss is (for 0.5 s)"]
 fn smoke_screen_lets_go_of_a_foe_that_leaves_the_cloud() {
     let (mut s, [riki, foe]) = TestServer::arena([
         Seat::rad(HeroId::RIKI)

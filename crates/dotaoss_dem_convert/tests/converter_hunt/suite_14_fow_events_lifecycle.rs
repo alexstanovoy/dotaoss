@@ -630,7 +630,7 @@ fn centaur_cart_and_riki_tricks_of_the_trade_preserve_demo_disarm_bit() {
         "Centaur Cart passenger must not be forced DISARMED when Source 2 clears S2_DISARMED"
     );
 
-    // 2. Riki Tricks of the Trade with S2_DISARMED clear: ETHEREAL without DISARMED.
+    // 2. Riki Tricks of the Trade with S2_DISARMED clear: neither ETHEREAL nor DISARMED.
     let mut riki_demo = SyntheticDemo::new(HERO_RIKI, HERO_ANTIMAGE);
     riki_demo.rad_hero.state64 = S2_ATTACK_IMMUNE | S2_INVULNERABLE | S2_OUT_OF_GAME;
     let mod_tricks = riki_demo.add_modifier_name("modifier_riki_tricks_of_the_trade_phase");
@@ -650,10 +650,10 @@ fn centaur_cart_and_riki_tricks_of_the_trade_preserve_demo_disarm_bit() {
             .any(|e| e.id == EffectId::RIKI_TRICKS_OF_THE_TRADE_PHASE),
         "Riki must wear RIKI_TRICKS_OF_THE_TRADE_PHASE"
     );
-    assert_ne!(
+    assert_eq!(
         riki.statuses.bits & StatusFlags::ETHEREAL,
         0,
-        "Riki Tricks of the Trade must project StatusFlags::ETHEREAL"
+        "Riki Tricks of the Trade must not project StatusFlags::ETHEREAL"
     );
     assert_eq!(
         riki.statuses.bits & StatusFlags::DISARMED,

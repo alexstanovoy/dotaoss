@@ -25,8 +25,8 @@ pub const SMOKE_SCREEN_DURATION_TICKS: [u32; 4] =
     RIKI_SMOKE_SCREEN.value("AbilityDuration").ticks();
 /// Smoke Screen miss chance percent, by level (`55/60/65/70%`).
 pub const SMOKE_SCREEN_MISS_PCT: [i32; 4] = RIKI_SMOKE_SCREEN.value("miss_rate").ints();
-/// Smoke Screen aura linger duration (`0.5s` = 15 ticks, standard Dota ground aura linger).
-pub const SMOKE_SCREEN_LINGER_TICKS: u32 = crate::rules::TICKS_PER_SECOND / 2;
+/// Smoke Screen aura linger duration (`0.05s` -> 2 ticks).
+pub const SMOKE_SCREEN_LINGER_TICKS: u32 = dotaoss_data::measured::RIKI_SMOKE_SCREEN_LINGER_TICKS;
 /// Imported Smoke Screen values affected by talents or Shard.
 pub const SMOKE_SCREEN_RADIUS_VALUE: &AbilityValue = RIKI_SMOKE_SCREEN.value("radius");
 pub const SMOKE_SCREEN_ARMOR_REDUCTION_VALUE: &AbilityValue =

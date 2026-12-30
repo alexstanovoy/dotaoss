@@ -467,7 +467,6 @@ fn dismember_does_not_compress_bites_under_target_status_resistance() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Dismember range-breaks when victim is Force Staffed >550u away; live 7029 keeps modifier_pudge_dismember=true, dotaoss false"]
 fn dismember_continues_when_victim_is_force_staffed_away() {
     // Positive control: Dismember stuns Axe and holds `modifier_pudge_dismember`.
     // Failing contract: when an enemy ally Force Staffs Axe 600u away (> 450u), live Dota 7029

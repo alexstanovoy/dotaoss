@@ -33,7 +33,6 @@ fn hooked_unit_shows_the_row_of_meat_hook() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Dismember lays an extra generic modifier_stunned row alongside modifier_pudge_dismember: live Dota 7029 shows only [\"modifier_pudge_dismember\"], Rust shows both"]
 fn dismembered_unit_shows_only_modifier_pudge_dismember() {
     let (mut s, [pudge, foe]) = arena_of([
         Seat::rad(Hero::PUDGE)

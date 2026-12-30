@@ -351,7 +351,11 @@ impl World {
 
     #[inline(never)]
     pub fn tick_riki(&mut self) {
-        for hero in self.kit_carrying_heroes() {
+        let carriers = self.snapshot_carrier(
+            dotaoss_sim::game::carriers::Carrier::Ability(Ab::CLOAK_AND_DAGGER),
+            self.backwards,
+        );
+        for &hero in &carriers {
             if !self.alive(hero) {
                 continue;
             }
@@ -403,5 +407,6 @@ impl World {
                 self.ensure_stats(hero);
             }
         }
+        self.recycle_entity_snapshot(carriers);
     }
 }

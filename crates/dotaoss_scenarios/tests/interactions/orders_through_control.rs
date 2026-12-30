@@ -209,7 +209,6 @@ fn spell_on_a_walker(hero: HeroId, spell: &str, after: Duration) -> (TestServer,
 }
 
 #[test]
-#[ignore = "pv3 RED: the walk outlives a hook; live stays 0 from (13327, 5000), ours walks on to SOFT (14035, 5000)"]
 fn a_hooked_hero_forgets_where_it_was_going() {
     let hook = "pudge_meat_hook";
     let (mut s, axe) = walker(

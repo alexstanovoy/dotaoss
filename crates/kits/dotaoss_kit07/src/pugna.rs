@@ -73,6 +73,20 @@ impl World {
         {
             return;
         }
+        let recast_level = self.abilities.get(caster).and_then(|book| {
+            book.slots
+                .iter()
+                .find(|s| s.id == ability && s.cooldown > 0)
+                .map(|s| s.level)
+        });
+        if let Some(level) = recast_level {
+            let full_cd = self.ability_cooldown(caster, ability, level);
+            if let Some(book) = self.abilities.get_mut(caster)
+                && let Some(slot) = book.slots.iter_mut().find(|s| s.id == ability)
+            {
+                slot.cooldown = full_cd;
+            }
+        }
         let buffer = self.lv_ticks(caster, &PUGNA_OBLIVION_SAVANT_V.recast_min_cooldown, 0);
         self.pugna
             .oblivion_recasts
@@ -288,6 +302,17 @@ impl World {
             let mana_dmg = (i64::from(mana_spent) * i64::from(w.mana_mult_milli) / 1000) as i32;
             let total = w.base_damage.saturating_add(mana_dmg);
             if total > 0 {
+                self.events.push(Event::Fact {
+                    kind: dotaoss_proto::EventKind::Landed {
+                        missile: None,
+                        inflictor: dotaoss_proto::Inflictor::Ability(AbilityId::NETHER_WARD),
+                        caster: Some(dotaoss_sim::game::wire_id(w.ward)),
+                        at: c_pos,
+                    },
+                    visible_to: self.who_sees_spot(c_pos, w.side),
+                    gold_hidden_from: None,
+                    source_told_to: self.who_may_name(Some(w.ward)),
+                });
                 // Magical damage hits BKB'd enemies (mitigated by MR).
                 let hit = Hit::spell_damage(
                     Some(w.owner),
@@ -358,13 +383,25 @@ impl World {
             let oldest = self.pugna.drains.remove(0);
             self.clear_drain_markers(oldest);
         }
-        for (unit, effect) in [
-            (link.caster, EffectId::PUGNA_LIFE_DRAIN_CASTER),
-            (link.target, EffectId::PUGNA_LIFE_DRAIN),
+        for (unit, effect, flags) in [
+            (
+                link.caster,
+                EffectId::PUGNA_LIFE_DRAIN_CASTER,
+                ModFlags::NONE,
+            ),
+            (
+                link.target,
+                EffectId::PUGNA_LIFE_DRAIN,
+                if link.ally {
+                    ModFlags::NONE
+                } else {
+                    ModFlags::REVEALED
+                },
+            ),
         ] {
             self.lay_mod(
                 unit,
-                ModifierKind::state(effect, ModFlags::NONE),
+                ModifierKind::state(effect, flags),
                 link.caster,
                 AbilityId::LIFE_DRAIN,
                 // Upkeep ends the marks before the drain beats, and its last beat is on its last tick.
@@ -411,13 +448,13 @@ impl World {
             i64::from(Period::SECOND.get()),
         );
         if link.ward_refract {
-            let radius = PUGNA_LIFE_DRAIN.cast_range[0];
+            let radius = self.reach_of(caster, PUGNA_LIFE_DRAIN.cast_range[0]);
             let refracted = amount.percent(link.ward_pct);
             if let Some(at) = self.pos(target) {
                 for enemy in self.enemy_area_targets(
                     caster,
                     at,
-                    dotaoss_sim::game::Radius::aoe(radius),
+                    dotaoss_sim::game::Radius::fixed(radius),
                     true,
                 ) {
                     if self.is_hero(enemy) {

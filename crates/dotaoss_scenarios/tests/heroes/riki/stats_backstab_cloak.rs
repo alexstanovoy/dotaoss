@@ -399,7 +399,6 @@ fn cloak_and_dagger_fade_ranks_l10l_invis_ms_smoke_break_and_tp() {
 /// Parity contract (code audit): Riki's Manta illusions inherit Cloak and Dagger permanent invisibility
 /// (`riki.rs:386` iterates `kit_carrying_heroes()`, skipping illusions).
 #[test]
-#[ignore = "pv3 RED: R4-056 Riki Manta illusion never fades into Cloak and Dagger invisibility (riki.rs:386)"]
 fn riki_manta_illusion_fades_into_cloak_and_dagger_invisibility() {
     let (mut s, [riki, _foe]) = TestServer::arena([
         Seat::rad(HeroId::RIKI)

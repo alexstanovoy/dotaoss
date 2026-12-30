@@ -338,6 +338,12 @@ measured! {
     live = "crates/dotaoss_scenarios/tests/heroes/primal_beast/onslaught.rs::primal_beast_onslaught_throws_its_victim_for_a_third_of_a_second",
 }
 
+measured! {
+    /// Measured aura linger of Riki Smoke Screen after leaving the cloud (`0.05` s -> 2 ticks).
+    pub RIKI_SMOKE_SCREEN_LINGER_TICKS: u32 = 2,
+    live = "crates/dotaoss_scenarios/tests/heroes/riki/smoke_blink_strike.rs::smoke_screen_lets_go_of_a_foe_that_leaves_the_cloud",
+}
+
 /// Compile-time parity check matching `turn_rate_brads(2.5) == turn_rate_brads(1.0)` (capped at 1.0).
 const _: () = {
     assert!(TURN_RATE_05_BRADS == 3495);

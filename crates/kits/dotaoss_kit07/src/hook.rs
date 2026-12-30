@@ -90,14 +90,11 @@ impl World {
             let Some(mut hook) = self.hook.get(entity).copied() else {
                 continue;
             };
-            let (Some(at), Some(home)) = (self.pos(entity), self.pos(hook.owner)) else {
+            let Some(at) = self.pos(entity) else {
                 self.let_go(entity);
                 continue;
             };
-            if !self.alive(hook.owner) {
-                self.let_go(entity);
-                continue;
-            }
+            let home = self.pos(hook.owner).unwrap_or(hook.from);
             let step = per_tick(hook.speed);
             if hook.returning {
                 // It comes back to where it was thrown from, wherever its
@@ -178,23 +175,7 @@ impl World {
                 rules::HOOK_VISION_TICKS,
             );
         }
-        // A rune comes home with it, and its thrower has the hook's mana
-        // back, what it was paid (Dota's hero data; Valve 2018-08-13).
-        if let Some(rune) = self.rune.get_mut(caught) {
-            rune.away = true;
-            self.restore_mana_from_ability(
-                hook.owner,
-                hook.owner,
-                AbilityId::MEAT_HOOK,
-                Fixed::from_int(hook.mana),
-            );
-            hook.caught = Some(caught);
-            hook.latch_wait = true;
-            if let Some(spot) = self.pos(caught) {
-                self.put_at(hook_entity, spot, hook.from);
-                self.lay_chain(hook, home, spot);
-            }
-            self.emit_hook_landed(hook_entity, hook.owner);
+        if self.latch_hook_rune(hook_entity, home, hook, caught) {
             return;
         }
         let enemy = self.team.get(caught) != self.team.get(hook.owner);
@@ -218,27 +199,15 @@ impl World {
         hook.caught =
             (!self.stats.get(caught).is_some_and(|s| s.forced_move_immune)).then_some(caught);
         if hook.caught.is_some() {
-            if self.push.get(caught).is_some_and(|push| push.carries()) {
-                self.interrupt_marci_motion(caught);
-                self.handoff_forced_motion_to_owner(caught);
-                self.forget_walk(caught);
-            }
-            self.remove_modifiers_where(caught, dotaoss_sim::game::RemovalReason::Replaced, |h| {
-                matches!(h.kind, dotaoss_core::ModifierKind::Pounce { .. })
-            });
-            self.crystal_maiden.clone_hops.retain(|h| h.unit != caught);
-            hook.latch_wait = true;
-            if let Some(spot) = self.pos(caught) {
-                self.put_at(hook_entity, spot, hook.from);
-                self.lay_chain(hook, home, spot);
-            }
-            self.apply_hook_stun(hook_entity, hook.owner, caught);
+            self.latch_hook_unit(hook_entity, home, hook, caught);
         }
         self.emit_hook_landed(hook_entity, hook.owner);
         if !enemy {
             return;
         }
-        let damage = hook.damage + self.hook_pull_damage(hook, caught);
+        let damage = dotaoss_core::Damage::whole(hook.damage)
+            .saturating_add(self.hook_pull_damage(hook, caught))
+            .ceil();
         self.push_piercing_spell_hit(
             Some(hook.owner),
             AbilityId::MEAT_HOOK,
@@ -246,6 +215,60 @@ impl World {
             damage,
             DamageKind::Pure,
         );
+    }
+
+    /// A rune comes home with the hook, and its thrower has the hook's mana back (Valve 2018-08-13).
+    fn latch_hook_rune(
+        &mut self,
+        hook_entity: Entity,
+        home: Vec2,
+        hook: &mut Hook,
+        caught: Entity,
+    ) -> bool {
+        let Some(rune) = self.rune.get_mut(caught) else {
+            return false;
+        };
+        rune.away = true;
+        self.restore_mana_from_ability(
+            hook.owner,
+            hook.owner,
+            AbilityId::MEAT_HOOK,
+            Fixed::from_int(hook.mana),
+        );
+        hook.caught = Some(caught);
+        hook.latch_wait = true;
+        if let Some(spot) = self.pos(caught) {
+            self.put_at(hook_entity, spot, hook.from);
+            self.lay_chain(hook, home, spot);
+        }
+        self.emit_hook_landed(hook_entity, hook.owner);
+        true
+    }
+
+    /// Hands a caught unit's motion and prior orders over to the returning hook.
+    fn latch_hook_unit(
+        &mut self,
+        hook_entity: Entity,
+        home: Vec2,
+        hook: &mut Hook,
+        caught: Entity,
+    ) {
+        self.clear_displaced_orders(caught);
+        if self.push.get(caught).is_some_and(|push| push.carries()) {
+            self.interrupt_marci_motion(caught);
+            self.handoff_forced_motion_to_owner(caught);
+            self.forget_walk(caught);
+        }
+        self.remove_modifiers_where(caught, dotaoss_sim::game::RemovalReason::Replaced, |h| {
+            matches!(h.kind, dotaoss_core::ModifierKind::Pounce { .. })
+        });
+        self.crystal_maiden.clone_hops.retain(|h| h.unit != caught);
+        hook.latch_wait = true;
+        if let Some(spot) = self.pos(caught) {
+            self.put_at(hook_entity, spot, hook.from);
+            self.lay_chain(hook, home, spot);
+        }
+        self.apply_hook_stun(hook_entity, hook.owner, caught);
     }
 
     fn emit_hook_landed(&mut self, hook_entity: Entity, owner: Entity) {
@@ -260,12 +283,11 @@ impl World {
         }
     }
 
-    /// Aghanim's Shard's bonus for the distance a hook pulls what it caught: a share of the way
-    /// from where it was caught to where the hook lands it, never less than its minimum. What
-    /// the hook cannot move is not pulled, and earns nothing.
-    fn hook_pull_damage(&self, hook: &Hook, caught: Entity) -> i32 {
+    /// Aghanim's Shard's bonus for the distance the hook flew until it touched what it caught,
+    /// never less than its minimum. What the hook cannot move is not pulled, and earns nothing.
+    fn hook_pull_damage(&self, hook: &Hook, caught: Entity) -> dotaoss_core::Damage {
         let Some(at) = self.pos(caught).filter(|_| hook.caught == Some(caught)) else {
-            return 0;
+            return dotaoss_core::Damage::ZERO;
         };
         let data = &PUDGE_MEAT_HOOK_V;
         let level =
@@ -273,17 +295,18 @@ impl World {
                 .map_or(0, dotaoss_core::Rank::index);
         let pct = self.lv_int(hook.owner, &data.distance_to_damage, level);
         if pct <= 0 {
-            return 0;
+            return dotaoss_core::Damage::ZERO;
         }
-        let landing = point_along(
-            hook.from,
-            hook.aim,
-            rules::units(rules::HOOK_LANDING_OFFSET),
-        );
-        let pulled =
-            dotaoss_core::isqrt64(at.distance_squared(landing)) / i64::from(Fixed::ONE.raw);
-        let bonus = i32::try_from(pulled * i64::from(pct) / 100).unwrap_or(i32::MAX);
-        bonus.max(self.lv_int(hook.owner, &data.min_distance_damage, level))
+        let hull = self.hull.get(caught).map_or(Fixed::ZERO, |h| h.bound);
+        let center_dist = Fixed {
+            raw: dotaoss_core::isqrt64(at.distance_squared(hook.from)).min(i64::from(i32::MAX))
+                as i32,
+        };
+        let contact_dist = (center_dist - hook.radius - hull).max(Fixed::ZERO);
+        let bonus = dotaoss_core::Damage::fixed(contact_dist).percent(pct);
+        let min_bonus =
+            dotaoss_core::Damage::whole(self.lv_int(hook.owner, &data.min_distance_damage, level));
+        bonus.max(min_bonus)
     }
 
     /// What a hook catches where it now flies.

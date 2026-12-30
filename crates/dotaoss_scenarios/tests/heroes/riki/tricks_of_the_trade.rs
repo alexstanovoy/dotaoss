@@ -429,7 +429,6 @@ fn tricks_of_the_trade_attack_speed_scaling_probe() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Tricks of the Trade marks Riki ETHEREAL in riki/definition.rs:22 (live Dota 7029 ethereal=false, dotaoss true)"]
 fn tricks_of_the_trade_does_not_make_riki_ethereal() {
     let (mut s, [riki, _foe]) = TestServer::arena([
         Seat::rad(HeroId::RIKI)

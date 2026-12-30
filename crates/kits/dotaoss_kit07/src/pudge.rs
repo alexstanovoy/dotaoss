@@ -138,15 +138,6 @@ impl World {
         {
             return None;
         }
-        self.put_modifier(
-            on,
-            Modifier::new(
-                ModifierKind::Stunned,
-                Some(caster),
-                with,
-                Some(channel.ticks()),
-            ),
-        );
         let bites = self
             .talented(caster, rules::DISMEMBER_BITES_VALUE, level)
             .trunc();
@@ -278,6 +269,15 @@ impl World {
         }
     }
 
+    fn dismember_is_pulling(&self, caster: Entity, on: Entity) -> bool {
+        self.modifiers.get(on).is_some_and(|mods| {
+            mods.active().any(|held| {
+                held.source == Some(caster)
+                    && matches!(held.kind, ModifierKind::Dismembered { pulling: true, .. })
+            })
+        })
+    }
+
     /// Pulls what a dismember holds towards its holder, no nearer than
     /// [`rules::DISMEMBER_PULL_LIMIT`] between their centers.
     fn dismember_pulls(&mut self, caster: Entity, on: Entity) {
@@ -285,6 +285,9 @@ impl World {
             || self.push.get(on).is_some_and(|p| p.carries())
         {
             self.set_dismember_pulling(caster, on, false);
+            return;
+        }
+        if !self.dismember_is_pulling(caster, on) {
             return;
         }
         let (Some(me), Some(them)) = (self.pos(caster), self.pos(on)) else {
@@ -343,18 +346,19 @@ impl World {
             .stats
             .get(on)
             .is_some_and(|stats| stats.invulnerable || stats.glyph);
+        // Unmeasured exact break range beyond Force Staff displacement (> ~720u, < 1500u):
+        // allow cast range + Force Staff push + motion buffer while breaking on far teleports.
+        let break_range = rules::units(
+            self.reach_of(caster, rules::DISMEMBER_RANGE)
+                + dotaoss_data::items::ITEM_FORCE_STAFF
+                    .first("push_length")
+                    .int()
+                + rules::CAST_RANGE_MOTION_BUFFER,
+        );
         if !held
             || untouchable
             || !self.alive(on)
-            || (self.current_cast_instance() == 0
-                && !self.within_reach(
-                    caster,
-                    on,
-                    rules::units(
-                        self.reach_of(caster, rules::DISMEMBER_RANGE)
-                            + rules::CAST_RANGE_MOTION_BUFFER,
-                    ),
-                ))
+            || (self.current_cast_instance() == 0 && !self.within_reach(caster, on, break_range))
         {
             return false;
         }

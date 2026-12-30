@@ -298,8 +298,6 @@ fn meat_hook_sets_its_victim_down_clear_in_front_of_pudge() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the Shard bonus counts 950 units for an enemy 1000 away instead of 880: \
-            damage live 536, Rust 550"]
 fn meat_hook_shard_bonus_is_20_percent_of_880_units_for_an_enemy_1000_away() {
     let (mut s, [pudge, foe]) = TestServer::arena([
         Seat::rad(HeroId::PUDGE).level(10).learn(Ab::MEAT_HOOK, 4),
@@ -337,7 +335,6 @@ fn meat_hook_shard_bonus_is_20_percent_of_880_units_for_an_enemy_1000_away() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Meat Hook aborts if Pudge dies mid-flight; live 7029 lands for 360 pure (control alive=360), dotaoss 0"]
 fn meat_hook_continues_and_damages_target_when_pudge_dies_mid_flight() {
     // Positive control: while Pudge stays alive, R4 Meat Hook at 800u deals 360 Pure damage.
     // Failing contract: when Pudge is killed mid-flight, live Dota 7029 lets the hook finish its
@@ -608,4 +605,64 @@ fn meat_hook_emits_landed_on_latch_tick_with_fog_privacy_and_replay_parity() {
         find_landed(&s, foe, m_rune).is_empty(),
         "enemy in fog must not receive leaked Landed event for fogged rune hook"
     );
+}
+
+#[test]
+fn meat_hook_clears_prior_walk_but_preserves_orders_given_during_drag() {
+    let (mut s, [pudge, enemy, ally]) = TestServer::arena([
+        Seat::rad(HeroId::PUDGE).level(7).learn(Ab::MEAT_HOOK, 4),
+        Seat::dire(HeroId::AXE)
+            .east(900)
+            .items(["item_heart", "item_black_king_bar"]),
+        Seat::rad(HeroId::LION).offset(0, 900).item("item_heart"),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // 1. A move ordered BEFORE the hook lands is forgotten upon release.
+    s.hero(enemy).move_to(arena_east(1800));
+    s.hero(pudge)
+        .cast_on(Ab::MEAT_HOOK, arena_east(900))
+        .until_damage_on(enemy);
+    s.advance(1.5.s());
+    let landed_enemy = s.view(enemy).pos;
+    s.advance(1.s());
+    s.observe(enemy).pos.assert_eq(landed_enemy);
+
+    // 2. BKB ordered DURING the drag is preserved and fires immediately on landing.
+    s.hero(pudge).refresh_hero(true, true);
+    s.hero(enemy).at(arena_east(900)).hold();
+    s.advance(100.ms());
+    s.hero(pudge)
+        .cast_on(Ab::MEAT_HOOK, arena_east(900))
+        .until_damage_on(enemy);
+    s.advance(100.ms());
+    s.observe(enemy).stunned.assert_true();
+    s.hero(enemy).use_item("item_black_king_bar");
+    s.advance(1.2.s());
+    s.observe(enemy).debuff_immune.assert_true();
+
+    // 3. A move ordered DURING the drag (enemy and hooked ally) executes after landing.
+    s.hero(pudge).refresh_hero(true, true);
+    s.hero(enemy).dispel(true, true).at(arena_east(900)).hold();
+    s.advance(100.ms());
+    s.hero(pudge)
+        .cast_on(Ab::MEAT_HOOK, arena_east(900))
+        .until_damage_on(enemy);
+    s.advance(100.ms());
+    s.hero(enemy).move_to(arena_east(1400));
+    s.advance(1.8.s());
+    s.observe(enemy).pos.assert_outside(ARENA_WEST, fx(250));
+
+    s.hero(pudge).refresh_hero(true, true);
+    s.hero(pudge)
+        .cast_on(Ab::MEAT_HOOK, dotaoss_testkit::arena_offset(0, 900))
+        .until_cast();
+    s.wait_until(2.s(), "hook catches ally", |s| {
+        s.view(ally).pos.y < dotaoss_testkit::arena_offset(0, 880).y
+    });
+    s.hero(ally).move_to(dotaoss_testkit::arena_offset(0, 1400));
+    s.advance(1.8.s());
+    s.observe(ally).pos.assert_outside(ARENA_WEST, fx(250));
 }

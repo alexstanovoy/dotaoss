@@ -377,7 +377,6 @@ const	crates/dotaoss_core/src/heroes/riki/numbers.rs	BLINK_STRIKE_BEHIND_OFFSET
 const	crates/dotaoss_core/src/heroes/riki/numbers.rs	BLINK_STRIKE_CAST_POINT_MS
 const	crates/dotaoss_core/src/heroes/riki/numbers.rs	BLINK_STRIKE_SLOW_TICKS
 const	crates/dotaoss_core/src/heroes/riki/numbers.rs	SMOKE_SCREEN_CAST_POINT_MS
-const	crates/dotaoss_core/src/heroes/riki/numbers.rs	SMOKE_SCREEN_LINGER_TICKS
 const	crates/dotaoss_core/src/heroes/riki/numbers.rs	TRICKS_OF_THE_TRADE_CAST_POINT_MS
 const	crates/dotaoss_core/src/heroes/riki/numbers.rs	TRICKS_OF_THE_TRADE_CHANNEL_TICKS
 const	crates/dotaoss_core/src/heroes/ringmaster/definition.rs	EFFECTS
