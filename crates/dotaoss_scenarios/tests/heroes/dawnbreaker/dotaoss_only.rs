@@ -4,7 +4,7 @@
 //! those a dedicated build 7029 server holds at the same moment of the same scenario: `GetAbsOrigin`,
 //! `IsCurrentlyHorizontalMotionControlled` and `IsCurrentlyVerticalMotionControlled`.
 
-use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId};
+use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId, NavTarget, Order};
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer, arena_east};
 
@@ -24,10 +24,9 @@ fn dawnbreaker(skills: &[(Ab, u8)]) -> (TestServer, [SeatHandle; 2]) {
 }
 
 #[test]
-#[ignore = "pv3 RED: Dawnbreaker in the air of Solar Guardian is told as standing on the ground (live: up to 2483 units; dotaoss: no motion told)"]
 fn solar_guardian_flight_tells_how_high_she_is() {
-    // Live, she is under horizontal and vertical motion for the 0.8 s in the air, more than 2000
-    // units up in the middle of it.
+    // Live 7029: 24-tick (0.8 s) parabolic arc under horizontal and vertical motion with an exact
+    // apex of 2500 units above ground (z=2628 over gz=128 at midpoint).
     let (mut s, [dawnbreaker, _]) = dawnbreaker(&[(Ab::SOLAR_GUARDIAN, 1)]);
     s.hero(dawnbreaker)
         .cast_on(Ab::SOLAR_GUARDIAN, arena_east(900));
@@ -36,11 +35,18 @@ fn solar_guardian_flight_tells_how_high_she_is() {
     s.observe(dawnbreaker).debuff_immune.assert_true();
     s.observe(dawnbreaker).silenced.assert_true();
     let height = told_height(&s, dawnbreaker);
-    assert!(height > Some(1000), "told at {height:?}");
+    assert!(height > Some(2000), "told at {height:?}");
+    let mut apex = height.unwrap_or(0);
+    for _ in 0..24 {
+        s.advance(34.ms());
+        if let Some(h) = told_height(&s, dawnbreaker) {
+            apex = apex.max(h);
+        }
+    }
+    assert_eq!(apex, 2500, "exact Solar Guardian flight apex");
 }
 
 #[test]
-#[ignore = "pv3 RED: Dawnbreaker pulled to her hammer by Converge is told as walking (live: under motion; dotaoss: no motion told)"]
 fn converge_flight_is_told_as_a_forced_motion() {
     // Live, she is under horizontal motion, disarmed and phased until she meets the hammer.
     let (mut s, [dawnbreaker, _]) = dawnbreaker(&[(Ab::CELESTIAL_HAMMER, 4)]);
@@ -60,7 +66,6 @@ fn converge_flight_is_told_as_a_forced_motion() {
 }
 
 #[test]
-#[ignore = "pv3 RED: who is thrown up by the last strike of Starbreaker is told as standing (live: up to 90 units; dotaoss: no motion told)"]
 fn starbreaker_smash_tells_how_high_it_throws_its_victims() {
     // Live, the smash carries who it hits up to 90 units, for 0.4 s.
     let (mut s, [dawnbreaker, sven]) = dawnbreaker(&[(Ab::STARBREAKER, 4)]);
@@ -71,7 +76,7 @@ fn starbreaker_smash_tells_how_high_it_throws_its_victims() {
     // Control: he is stunned, as live.
     s.observe(sven).stunned.assert_true();
     let height = told_height(&s, sven);
-    assert!(height > Some(50), "told at {height:?}");
+    assert_eq!(height, Some(90), "told at {height:?}");
 }
 
 #[test]
@@ -125,7 +130,6 @@ fn solar_guardian_flight_adds_no_button_to_the_bar() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Luminosity pre-crit stack counts 1..2 are not shown on modifier_dawnbreaker_luminosity (live 7029: stacks=1,2 on modifier_dawnbreaker_luminosity; dotaoss: effect_stacks=None)"]
 fn luminosity_pre_crit_stacks_are_shown_on_luminosity_modifier() {
     // Live Dota 7029: hits 1 and 2 show stack counts 1 and 2 on `modifier_dawnbreaker_luminosity`
     // with no `modifier_dawnbreaker_luminosity_attack_buff`; only the 3rd hit grants
@@ -150,4 +154,115 @@ fn luminosity_pre_crit_stacks_are_shown_on_luminosity_modifier() {
     s.hero(db).attack(sven).until_hit_on(sven);
     s.hero(db).stop();
     assert!(s.view(db).has_effect(ready_id));
+}
+
+#[test]
+fn solar_guardian_drops_shift_queued_orders_during_channel() {
+    // Live 7029 (verified with Puck Phase Shift as a positive control): Shift-queued move orders
+    // issued during a normal channel execute when the channel ends, whereas Shift-queued orders
+    // issued during Dawnbreaker's Solar Guardian channel are dropped and do not run after landing.
+    let (mut s, [puck, db, _ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::PUCK)
+            .level(6)
+            .at(arena_east(-300))
+            .learn(Ab::PHASE_SHIFT, 1)
+            .no_auto_attack(),
+        Seat::rad(HeroId::DAWNBREAKER)
+            .level(18)
+            .at(arena_east(0))
+            .learn(Ab::SOLAR_GUARDIAN, 1)
+            .no_auto_attack(),
+        Seat::rad(HeroId::SVEN).east(700).no_auto_attack(),
+        Seat::dire(HeroId::SVEN).east(1800).no_auto_attack(),
+    ])
+    .build();
+    s.advance(100.ms());
+
+    // Positive control: Shift-queued move during Puck's 0.75 s Phase Shift runs after channel ends.
+    s.hero(puck).cast(Ab::PHASE_SHIFT);
+    s.advance(300.ms());
+    s.hero(puck).order_queued(Order::Move {
+        target: NavTarget::Pos(arena_east(-100)),
+    });
+    s.advance(2.5.s());
+    assert!(
+        s.view(puck).dist_to(arena_east(-100)) < 20.0,
+        "Puck must execute Shift-queued move after Phase Shift (at {:?})",
+        s.view(puck).pos
+    );
+
+    // Subject: Shift-queued move during Solar Guardian channel is dropped; DB stays at landing.
+    s.hero(db).cast_on(Ab::SOLAR_GUARDIAN, arena_east(700));
+    s.advance(600.ms());
+    s.hero(db).order_queued(Order::Move {
+        target: NavTarget::Pos(arena_east(1200)),
+    });
+    s.advance(5.0.s());
+    assert!(
+        s.view(db).dist_to(arena_east(700)) < 80.0,
+        "Dawnbreaker must drop Shift-queued move issued during Solar Guardian channel (at {:?})",
+        s.view(db).pos
+    );
+}
+
+#[test]
+fn solar_guardian_drops_shift_queued_and_unqueued_orders_during_flight() {
+    // Live 7029 (`modifier_dawnbreaker_solar_guardian_disable` sets COMMAND_RESTRICTED throughout
+    // flight): both Shift-queued (PROBE_SGQ2_P2) and unqueued (Probe 07) move orders issued while
+    // airborne during Solar Guardian flight are dropped, whereas a move issued right after landing
+    // executes normally.
+    let (mut s, [db, _ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::DAWNBREAKER)
+            .level(18)
+            .at(arena_east(0))
+            .learn(Ab::SOLAR_GUARDIAN, 1)
+            .no_auto_attack(),
+        Seat::rad(HeroId::SVEN).east(700).no_auto_attack(),
+        Seat::dire(HeroId::SVEN).east(1800).no_auto_attack(),
+    ])
+    .build();
+    s.advance(100.ms());
+
+    // 1. Shift-queued move issued mid-flight (2.1 s after cast: airborne) is dropped.
+    s.hero(db).cast_on(Ab::SOLAR_GUARDIAN, arena_east(700));
+    s.advance(2100.ms());
+    assert!(
+        told_height(&s, db) > Some(1000),
+        "control: Dawnbreaker must be airborne during Solar Guardian flight"
+    );
+    s.hero(db).order_queued(Order::Move {
+        target: NavTarget::Pos(arena_east(1200)),
+    });
+    s.advance(3.5.s());
+    assert!(
+        s.view(db).dist_to(arena_east(700)) < 80.0,
+        "Dawnbreaker must drop Shift-queued move issued during Solar Guardian flight (at {:?})",
+        s.view(db).pos
+    );
+
+    // 2. Unqueued move issued mid-flight (2.1 s after cast: airborne) is also dropped.
+    s.hero(db).at(arena_east(0)).hold().refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(db).cast_on(Ab::SOLAR_GUARDIAN, arena_east(700));
+    s.advance(2100.ms());
+    assert!(
+        told_height(&s, db) > Some(1000),
+        "control: Dawnbreaker must be airborne during second Solar Guardian flight"
+    );
+    s.hero(db).move_to(arena_east(1200));
+    s.advance(3.5.s());
+    assert!(
+        s.view(db).dist_to(arena_east(700)) < 80.0,
+        "Dawnbreaker must drop unqueued move issued during Solar Guardian flight (at {:?})",
+        s.view(db).pos
+    );
+
+    // 3. Positive control: unqueued move issued right after landing executes normally.
+    s.hero(db).move_to(arena_east(1000));
+    s.advance(2.5.s());
+    assert!(
+        s.view(db).dist_to(arena_east(1000)) < 40.0,
+        "Dawnbreaker must execute unqueued move issued after landing (at {:?})",
+        s.view(db).pos
+    );
 }

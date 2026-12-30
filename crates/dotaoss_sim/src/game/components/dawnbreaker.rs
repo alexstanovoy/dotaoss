@@ -96,7 +96,17 @@ pub struct SolarGuardianFlight {
     pub next_pulse_in: u16,
     pub airborne: bool,
     pub airtime_left: u16,
+    pub airtime_total: u16,
     pub scepter_aura_ticks: u32,
+}
+
+/// Ensures a single Starbreaker swing counts at most once toward Luminosity even when it strikes
+/// multiple enemies on the same tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct StarbreakerSwingLock {
+    pub caster: Entity,
+    pub tick: u32,
+    pub counted: bool,
 }
 
 /// The daytime one Dawnbreaker's Solar Guardian forces.
@@ -118,6 +128,7 @@ pub struct DawnbreakerState {
     /// Forced daytimes, at most one a Dawnbreaker, each lifted only with its
     /// owner's own teardown.
     pub solar_days: Vec<SolarDay>,
+    pub swing_locks: Vec<StarbreakerSwingLock>,
 }
 
 impl DawnbreakerState {

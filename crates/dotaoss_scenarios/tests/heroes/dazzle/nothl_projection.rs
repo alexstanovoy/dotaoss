@@ -84,7 +84,6 @@ fn dazzle_nothl_projection_cast_range_bare_450_and_shard_650() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Nothl Projection clamps soul launch distance to bare 450u and ignores Aether Lens (+200): soul distance from east(600) live 0.0u, dotaoss 150.0u (clamped at east(450))"]
 fn dazzle_nothl_projection_aether_lens_extends_cast_range() {
     // Bare cast_range = 450; Aether Lens (+200) extends Nothl Projection cast range to 650.
     let (mut s, [dazzle, _foe]) = dazzle_passive_vs_axe(18, &[(Ab::NOTHL_PROJECTION, 1)], 1200);

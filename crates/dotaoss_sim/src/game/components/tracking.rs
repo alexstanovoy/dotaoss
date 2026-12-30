@@ -227,7 +227,8 @@ impl TrackingPayload {
                     ..
                 }
                 | Self::SpellHit {
-                    ability: dotaoss_proto::AbilityId::ENSNARE,
+                    ability: dotaoss_proto::AbilityId::ENSNARE
+                        | dotaoss_proto::AbilityId::POISON_TOUCH,
                     ..
                 }
                 | Self::ItemEffect {
@@ -382,7 +383,11 @@ mod tests {
                 TrackingPayload::SpellHit {
                     ability, blockable, ..
                 } => {
-                    assert_eq!(live, !blockable || ability == AbilityId::ENSNARE);
+                    assert_eq!(
+                        live,
+                        !blockable
+                            || matches!(ability, AbilityId::ENSNARE | AbilityId::POISON_TOUCH)
+                    );
                 }
                 TrackingPayload::ItemEffect {
                     item, blockable, ..
@@ -525,21 +530,20 @@ mod tests {
             });
         }
 
-        // `SpellHit` abilities that always hide fogged targets: `ENSNARE` (even when blockable)
-        // and the spells always launched with `blockable: false`.
+        // `SpellHit` abilities that always hide fogged targets: `ENSNARE` and `POISON_TOUCH`
+        // (even when blockable) and the spells always launched with `blockable: false`.
         let always_unblockable_spell_hits = [
             AbilityId::FIRE_SHIELD,
             AbilityId::STRONGMAN_TONIC,
             AbilityId::CONCUSSIVE_SHOT,
-            AbilityId::POISON_TOUCH,
             AbilityId::BERSERK_POTION,
             AbilityId::LIQUID_COURAGE,
             AbilityId::SPARK_WRAITH,
         ];
-        check(spell_hit(AbilityId::ENSNARE, true));
-        assert!(inflictor_hides_fogged_target(Inflictor::Ability(
-            AbilityId::ENSNARE
-        )));
+        for ab in [AbilityId::ENSNARE, AbilityId::POISON_TOUCH] {
+            check(spell_hit(ab, true));
+            assert!(inflictor_hides_fogged_target(Inflictor::Ability(ab)));
+        }
         for ab in always_unblockable_spell_hits {
             let payload = spell_hit(ab, false);
             check(payload);
@@ -585,6 +589,7 @@ mod tests {
             })
             .collect();
         expected_hidden_abilities.insert(AbilityId::ENSNARE);
+        expected_hidden_abilities.insert(AbilityId::POISON_TOUCH);
         expected_hidden_abilities.extend(always_unblockable_spell_hits);
         expected_hidden_abilities.extend(dotaoss_core::NEUTRAL_ABILITIES.iter().map(|e| e.def.id));
 

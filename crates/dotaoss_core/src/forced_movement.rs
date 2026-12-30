@@ -62,6 +62,11 @@ pub const WALRUS_PUNCH_FORCED_HEIGHT: i32 = dotaoss_data::measured::WALRUS_PUNCH
 pub const HORN_TOSS_FORCED_HEIGHT: i32 = dotaoss_data::measured::HORN_TOSS_FORCED_HEIGHT;
 /// Peak visual arc height for Tusk Walrus Kick.
 pub const WALRUS_KICK_FORCED_HEIGHT: i32 = dotaoss_data::measured::WALRUS_KICK_FORCED_HEIGHT;
+/// Peak visual arc height for Dawnbreaker Solar Guardian airborne flight.
+pub const SOLAR_GUARDIAN_FORCED_HEIGHT: i32 = dotaoss_data::measured::SOLAR_GUARDIAN_FORCED_HEIGHT;
+/// Peak vertical knockup height for Dawnbreaker Starbreaker smash.
+pub const STARBREAKER_SMASH_FORCED_HEIGHT: i32 =
+    dotaoss_data::measured::STARBREAKER_SMASH_FORCED_HEIGHT;
 const fn max_rank_int(value: &crate::AbilityValue) -> i32 {
     let mut best = 0;
     let mut i = 0;
@@ -163,6 +168,10 @@ pub fn forced_movement_bounds(
         )),
         AbilityId::FLAMEBREAK => Some(ForcedMovementBounds::free(FLAMEBREAK_KNOCKBACK_HEIGHT)),
         AbilityId::CENTAUR_MOUNT => Some(ForcedMovementBounds::free(CENTAUR_MOUNT_FORCED_HEIGHT)),
+        AbilityId::SOLAR_GUARDIAN => Some(ForcedMovementBounds::free(SOLAR_GUARDIAN_FORCED_HEIGHT)),
+        AbilityId::STARBREAKER => Some(ForcedMovementBounds::stunned(
+            STARBREAKER_SMASH_FORCED_HEIGHT,
+        )),
         AbilityId::BUNNY_HOP => Some(ForcedMovementBounds::free(SPROINK_FORCED_HEIGHT)),
         AbilityId::ENCHANT_TOTEM => Some(ForcedMovementBounds::stunned(
             rules::ENCHANT_TOTEM_SCEPTER_HEIGHT,
@@ -285,6 +294,7 @@ mod tests {
             (AbilityId::SHIELD_CRASH, SHIELD_CRASH_BALL_FORCED_HEIGHT),
             (AbilityId::FLAMEBREAK, FLAMEBREAK_KNOCKBACK_HEIGHT),
             (AbilityId::CENTAUR_MOUNT, CENTAUR_MOUNT_FORCED_HEIGHT),
+            (AbilityId::SOLAR_GUARDIAN, SOLAR_GUARDIAN_FORCED_HEIGHT),
             (AbilityId::BUNNY_HOP, SPROINK_FORCED_HEIGHT),
         ] {
             assert_eq!(
@@ -319,6 +329,7 @@ mod tests {
             (AbilityId::WALRUS_PUNCH, WALRUS_PUNCH_FORCED_HEIGHT),
             (AbilityId::HORN_TOSS, HORN_TOSS_FORCED_HEIGHT),
             (AbilityId::WALRUS_KICK, WALRUS_KICK_FORCED_HEIGHT),
+            (AbilityId::STARBREAKER, STARBREAKER_SMASH_FORCED_HEIGHT),
             (AbilityId::PRIMAL_ROAR, 0),
             (AbilityId::DEPLOY_TURRETS, 0),
             (AbilityId::CATCHY_LICK, 0),

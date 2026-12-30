@@ -15,7 +15,8 @@ use dotaoss_proto::{
 use dotaoss_sim::game::carriers::Carrier;
 use dotaoss_sim::game::systems::cast_helpers::dist_units;
 use dotaoss_sim::game::systems::dazzle::{
-    MAX_NOTHL_PROJECTIONS, NothlProjectionLink, POISON_TOUCH_HEX_MOVESPEED,
+    MAX_NOTHL_PROJECTIONS, MAX_WEAVE_STACKS_PER_UNIT, NothlProjectionLink,
+    POISON_TOUCH_HEX_MOVESPEED,
 };
 use dotaoss_sim::game::{
     CastCx, CastResult, CooldownAdjust, Entity, Hit, InstantAttackSpec, Modifier, RemovalReason,
@@ -38,20 +39,18 @@ impl World {
         self.nothl_counterpart(unit).is_some()
     }
 
-    fn heal_dazzle_target(&mut self, caster: Entity, target: Entity, amount: i32) {
+    fn heal_dazzle_target(
+        &mut self,
+        caster: Entity,
+        target: Entity,
+        ability: AbilityId,
+        amount: i32,
+    ) {
         // A soul has no health of its own to mend.
         if amount <= 0 || self.is_in_nothl_projection(target) {
             return;
         }
-        dotaoss_sim::game::systems::restoration::heal_from(
-            Some(caster),
-            target,
-            Fixed::from_int(amount),
-            None,
-            &self.stats,
-            &mut self.health,
-            &mut self.modifiers,
-        );
+        self.heal_from_ability(caster, target, ability, Fixed::from_int(amount));
     }
 
     /// Innate Weave (`dazzle_innate_weave`): applies stacking armor increase to affected allies
@@ -78,17 +77,23 @@ impl World {
             });
             Self::effect_stat(EffectId::INNATE_WEAVE_ARMOR, &laying).delta
         };
-        self.add_modifier_stacks(
+        self.put_independent_modifier(
             target,
-            Some(caster),
-            Some(Inflictor::Ability(AbilityId::INNATE_WEAVE)),
-            EffectId::INNATE_WEAVE_ARMOR,
-            CoreDispel::Unstated,
-            1,
-            255,
-            armor,
-            Some(dur_ticks),
+            Modifier::from_delta(
+                ModifierKind::stacks_mod(
+                    EffectId::INNATE_WEAVE_ARMOR,
+                    CoreDispel::Unstated,
+                    1,
+                    1,
+                    armor,
+                ),
+                Some(caster),
+                Some(Inflictor::Ability(AbilityId::INNATE_WEAVE)),
+                Some(dur_ticks),
+            ),
+            MAX_WEAVE_STACKS_PER_UNIT,
         );
+        self.ensure_stats(target);
     }
 
     /// Q — Poison Touch: releases a cone of poison homing projectiles that deal Physical damage
@@ -102,26 +107,10 @@ impl World {
         else {
             return None;
         };
-        plain(
-            self.foes(caster, primary) && self.release_poison_touch(caster, level, primary, false),
-        )
+        plain(self.foes(caster, primary) && self.release_poison_touch(caster, level, primary))
     }
 
-    /// What is left of a Poison Touch its target blocked: the poison for the rest of the cone.
-    pub fn poison_touch_past_block(&mut self, cast: CastCx) {
-        let (caster, level, target) = (cast.caster, cast.level, cast.target);
-        if let Some(primary) = self.unit_aimed_at(target) {
-            self.release_poison_touch(caster, level, primary, true);
-        }
-    }
-
-    fn release_poison_touch(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        primary: Entity,
-        blocked: bool,
-    ) -> bool {
+    fn release_poison_touch(&mut self, caster: Entity, level: usize, primary: Entity) -> bool {
         let ab = AbilityId::POISON_TOUCH;
         let (Some(from), Some(to)) = (self.pos(caster), self.pos(primary)) else {
             return false;
@@ -172,7 +161,7 @@ impl World {
         // The poison deals its damage on its beats alone, the first as it takes hold; the
         // projectile strikes with nothing of its own.
         let thrower = self.dazzle_behind(caster);
-        for victim in targets.into_iter().skip(usize::from(blocked)) {
+        for victim in targets {
             let missile = self.spawn_spell_projectile(
                 caster,
                 victim,
@@ -186,7 +175,7 @@ impl World {
                 dur,
                 0,
                 false,
-                false,
+                victim == primary,
             );
             if let Some(thrown) = self.tracking.get_mut(missile) {
                 thrown.owner = thrower;
@@ -356,7 +345,7 @@ impl World {
             np_idx,
         );
         if end_heal > 0 {
-            self.heal_dazzle_target(caster, unit, end_heal);
+            self.heal_dazzle_target(caster, unit, AbilityId::SHALLOW_GRAVE, end_heal);
         }
     }
 
@@ -517,32 +506,31 @@ impl World {
                 }
             } else {
                 // Scepter enemy bounce: damages the enemy, heals the allies around it, the ones the
-                // chain passes through too, and attacks the one it was aimed at.
+                // chain passes through too, and attacks every enemy bounced to.
                 self.strike_with_shadow_wave(caster, unit, amount);
                 for ally in self.allies_in_radius(caster, unit_pos, damage_radius, true) {
                     self.mend_with_shadow_wave(caster, ally, amount);
                 }
-                if unit == aimed {
-                    self.perform_instant_attack(InstantAttackSpec {
-                        requires_attack_permission: true,
-                        roll_damage: true,
-                        projectile_speed: self
-                            .stats
-                            .get(caster)
-                            .and_then(|stats| stats.projectile_speed),
-                        ..InstantAttackSpec::with_procs(
-                            caster,
-                            unit,
-                            dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::SHADOW_WAVE),
-                        )
-                    });
-                }
+                let credit = if unit == aimed {
+                    dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::SHADOW_WAVE)
+                } else {
+                    dotaoss_core::Credit::Attack
+                };
+                self.perform_instant_attack(InstantAttackSpec {
+                    requires_attack_permission: true,
+                    roll_damage: true,
+                    projectile_speed: self
+                        .stats
+                        .get(caster)
+                        .and_then(|stats| stats.projectile_speed),
+                    ..InstantAttackSpec::with_procs(caster, unit, credit)
+                });
             }
         }
     }
 
     fn mend_with_shadow_wave(&mut self, caster: Entity, ally: Entity, amount: i32) {
-        self.heal_dazzle_target(caster, ally, amount);
+        self.heal_dazzle_target(caster, ally, AbilityId::SHADOW_WAVE, amount);
         self.apply_dazzle_weave(caster, ally);
     }
 
@@ -577,7 +565,8 @@ impl World {
         let from = self.pos(caster)?;
         let idx = level.min(2);
         let data = &DAZZLE_NOTHL_PROJECTION_V;
-        let max_range = self.lv_int(caster, &data.ability_cast_range, idx);
+        let base_range = self.lv_int(caster, &data.ability_cast_range, idx);
+        let max_range = self.reach_of(caster, base_range).max(1);
         if self.dazzle.projections.len() >= MAX_NOTHL_PROJECTIONS {
             let oldest = self.dazzle.projections[0].soul;
             self.finish_nothl_projection(oldest);

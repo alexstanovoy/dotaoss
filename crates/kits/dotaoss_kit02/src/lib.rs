@@ -220,7 +220,6 @@ pub const DAZZLE: kit_calls::dazzle::Calls = kit_calls::dazzle::Calls {
     on_dazzle_poison_touch_impact:
         <World as crate::dazzle::DazzleKit>::on_dazzle_poison_touch_impact,
     on_shallow_grave_expired: <World as crate::dazzle::DazzleKit>::on_shallow_grave_expired,
-    poison_touch_past_block: <World as crate::dazzle::DazzleKit>::poison_touch_past_block,
     refresh_shallow_grave_amp: <World as crate::dazzle::DazzleKit>::refresh_shallow_grave_amp,
     teardown_dazzle: <World as crate::dazzle::DazzleKit>::teardown_dazzle,
     tick_dazzle: <World as crate::dazzle::DazzleKit>::tick_dazzle,

@@ -411,6 +411,24 @@ measured! {
     live = "crates/dotaoss_scenarios/tests/heroes/clinkz/mod.rs::clinkz_burning_barrage_waves_travel_faster_than_attack_projectiles",
 }
 
+measured! {
+    /// Exact peak parabolic apex height for Dawnbreaker Solar Guardian flight (`2500` u above ground on live 7029).
+    pub SOLAR_GUARDIAN_FORCED_HEIGHT: i32 = 2500,
+    live = "crates/dotaoss_scenarios/tests/heroes/dawnbreaker/dotaoss_only.rs::solar_guardian_flight_tells_how_high_she_is",
+}
+
+measured! {
+    /// Peak vertical knockup height for Dawnbreaker Starbreaker smash (`90` units).
+    pub STARBREAKER_SMASH_FORCED_HEIGHT: i32 = 90,
+    live = "crates/dotaoss_scenarios/tests/heroes/dawnbreaker/dotaoss_only.rs::starbreaker_smash_tells_how_high_it_throws_its_victims",
+}
+
+measured! {
+    /// Vertical knockup duration for Dawnbreaker Starbreaker smash (`0.4` s).
+    pub STARBREAKER_SMASH_AIRTIME: Ms = Ms::secs("0.4"),
+    live = "crates/dotaoss_scenarios/tests/heroes/dawnbreaker/dotaoss_only.rs::starbreaker_smash_tells_how_high_it_throws_its_victims",
+}
+
 /// Compile-time parity check matching `turn_rate_brads(2.5) == turn_rate_brads(1.0)` (capped at 1.0).
 const _: () = {
     assert!(TURN_RATE_05_BRADS == 3495);

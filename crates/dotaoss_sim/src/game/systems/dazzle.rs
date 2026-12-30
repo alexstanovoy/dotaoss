@@ -10,6 +10,8 @@ use crate::game::{Entity, IdleState, World};
 pub const POISON_TOUCH_HEX_MOVESPEED: i32 = 140;
 /// Bounded DoS cap on concurrent Nothl Projections across a match.
 pub const MAX_NOTHL_PROJECTIONS: usize = 16;
+/// Bounded per-unit cap on independent Innate Weave stack rows.
+pub const MAX_WEAVE_STACKS_PER_UNIT: usize = 64;
 
 /// A Dazzle in Nothl Projection. His hero is the `body` that stays behind, stunned and open to
 /// harm; the `soul` is a second body of his under the player's command.

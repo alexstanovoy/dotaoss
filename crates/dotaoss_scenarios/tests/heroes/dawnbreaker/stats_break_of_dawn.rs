@@ -149,7 +149,6 @@ fn break_of_dawn_scepter_heal_amp_boosts_solar_guardian_ally_heal() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Manta illusions do not inherit Break of Dawn daytime bonus attack damage (live act: illusion attack_damage=140; dotaoss SOFT: attack_damage=114)"]
 fn break_of_dawn_daytime_damage_is_inherited_by_manta_illusions() {
     // Break of Dawn grants bonus attack damage during daytime to both Dawnbreaker and her Manta
     // illusions (at L15 with Manta +10 STR: bare night base dmg = 114, day bonus ~+23% -> ~140).

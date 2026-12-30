@@ -32,7 +32,6 @@ fn healed_by(s: &TestServer, viewer: SeatHandle, since: Checkpoint, ability: Ab)
 }
 
 #[test]
-#[ignore = "pv3 RED: none of the heals of a Shadow Wave is told (live: Dazzle and the four allies of the chain are healed on one tick, by 145 each; dotaoss heals all five and tells of none)"]
 fn a_shadow_wave_tells_of_every_heal_in_the_order_of_its_chain() {
     let ally = |dx| Seat::rad(HeroId::AXE).level(7).at(arena_east(dx));
     let (mut s, seats) = TestServer::arena([

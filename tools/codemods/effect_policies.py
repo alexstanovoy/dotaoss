@@ -91,6 +91,7 @@ MULTIPLE_KEYS: frozenset[str] = frozenset(
         "modifier_broodmother_spawn_spiderlings",
         "modifier_broodmother_spiders_milk_heal",
         "modifier_crystal_maiden_crystal_nova_barrier",
+        "modifier_dazzle_innate_weave_armor_counter",
         "modifier_doom_bringer_devour",
         "modifier_faceless_void_time_dilation_slow",
         "modifier_foragers_kit",
@@ -160,7 +161,6 @@ STACKS_KEYS: frozenset[str] = frozenset(
         "modifier_centaur_doubleedge_buff",
         "modifier_clinkz_infernal_shred_armor_piercing",
         "modifier_dawnbreaker_luminosity_attack_buff",
-        "modifier_dazzle_innate_weave_armor_counter",
         "modifier_drow_ranger_frost_arrows_hypothermia",
         "modifier_faceless_void_time_dilation_selfbuff",
         "modifier_faceless_void_time_dilation_slow",
@@ -230,6 +230,7 @@ ROWS_COUNT_KEYS: frozenset[str] = frozenset(
     {
         "modifier_ancient_apparition_bone_chill_debuff",
         "modifier_bristleback_quill_spray",
+        "modifier_dazzle_innate_weave_armor_counter",
         "modifier_furion_curse_of_the_forest",
         "modifier_legion_commander_outfight_them_buff",
         "modifier_lycan_pack_hunter_marked",

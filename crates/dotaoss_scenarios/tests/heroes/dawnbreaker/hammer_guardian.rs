@@ -576,7 +576,6 @@ fn converge_onto_trail(
 }
 
 #[test]
-#[ignore = "pv3 RED: an order ends the channel of Solar Guardian, which on Dota no order does (live: lands at (13948, 5000); dotaoss: stays at (13248, 5000))"]
 fn solar_guardian_flies_whatever_dawnbreaker_is_ordered_while_she_channels() {
     // Live, `modifier_dawnbreaker_solar_guardian_disable` holds her through the 1.7 s of the
     // channel and the 0.8 s of the flight: stop, hold, move, attack and another cast given
@@ -696,7 +695,6 @@ fn converge_pull_completes_through_earth_spike_stun() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Celestial Hammer throw range ignores cast_range_bonus from Aether Lens (live act: 1560u damage=102; dotaoss SOFT: damage_taken.dawnbreaker_celestial_hammer=0)"]
 fn celestial_hammer_throw_range_scales_with_aether_lens() {
     // Rank 4 Celestial Hammer base range is 1300u (hammer radius 200u reaches ~1500u).
     // Aether Lens (+200 cast range) extends throw distance to 1500u, reaching an enemy at 1560u

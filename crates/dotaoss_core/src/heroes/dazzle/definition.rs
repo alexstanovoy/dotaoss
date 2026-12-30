@@ -20,7 +20,7 @@ pub const POISON_TOUCH: AbilityDef = ability_from_data(
         AbilityId::POISON_TOUCH,
         &data::DAZZLE_POISON_TOUCH,
     )
-    .with_block(BlockTiming::Cast)
+    .with_block(BlockTiming::Impact)
     .with_cast_range(CastRange::EddaLevels(data::DAZZLE_POISON_TOUCH.cast_range));
 pub const SHALLOW_GRAVE: AbilityDef = ability_from_data(
         AbilityId::SHALLOW_GRAVE,
@@ -105,8 +105,8 @@ pub const EFFECTS: &[EffectDef] = &[
     beat: crate::TickSchedule::AfterInterval,
 }).with_stat(stats::shallow_grave),
     debuff(EffectId::INNATE_WEAVE_ARMOR.0, "modifier_dazzle_innate_weave_armor_counter", crate::EffectPolicy {
-    stack: crate::StackPolicy::Replace,
-    count: crate::Count::Stacks { most: u16::MAX },
+    stack: crate::StackPolicy::Multiple,
+    count: crate::Count::Rows,
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,

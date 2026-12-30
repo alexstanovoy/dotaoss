@@ -19,7 +19,6 @@ pub struct Calls {
     pub on_attack_landed_poison_touch: fn(&mut World, Entity, Entity),
     pub on_dazzle_poison_touch_impact: fn(&mut World, Entity, Entity),
     pub on_shallow_grave_expired: fn(&mut World, Entity, &Modifier),
-    pub poison_touch_past_block: fn(&mut World, CastCx),
     pub refresh_shallow_grave_amp: fn(&mut World, Entity),
     pub teardown_dazzle: fn(&mut World, Entity, bool),
     pub tick_dazzle: fn(&mut World),
@@ -67,10 +66,6 @@ impl World {
         (self.kits.dazzle.on_shallow_grave_expired)(self, a0, a1)
     }
     #[inline]
-    pub fn poison_touch_past_block(&mut self, a0: CastCx) {
-        (self.kits.dazzle.poison_touch_past_block)(self, a0)
-    }
-    #[inline]
     pub fn refresh_shallow_grave_amp(&mut self, a0: Entity) {
         (self.kits.dazzle.refresh_shallow_grave_amp)(self, a0)
     }
@@ -115,9 +110,6 @@ pub const STUB: Calls = Calls {
     },
     on_shallow_grave_expired: |_: &mut World, _: Entity, _: &Modifier| {
         panic!("kit call `dazzle::on_shallow_grave_expired` invoked with stub KitCalls")
-    },
-    poison_touch_past_block: |_: &mut World, _: CastCx| {
-        panic!("kit call `dazzle::poison_touch_past_block` invoked with stub KitCalls")
     },
     refresh_shallow_grave_amp: |_: &mut World, _: Entity| {
         panic!("kit call `dazzle::refresh_shallow_grave_amp` invoked with stub KitCalls")

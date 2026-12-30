@@ -606,7 +606,6 @@ fn dazzle_shadow_wave_scepter_instant_attack_damage_counts_as_shadow_wave() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Shadow Wave fires its instant attack only on the primary aimed target instead of every bounced enemy: bounced foe2 damage live 223, dotaoss 134"]
 fn dazzle_shadow_wave_scepter_attacks_bounced_enemies() {
     // Scepter Shadow Wave cast on enemy Lina1 at 260u bounces to enemy Lina2 at 460u (200u from Lina1,
     // outside Dazzle's 185u AoE so only the bounce hits Lina2).

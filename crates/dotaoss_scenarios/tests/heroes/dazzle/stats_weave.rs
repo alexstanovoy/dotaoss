@@ -360,7 +360,6 @@ fn dazzle_manta_illusion_receives_shadow_wave_weave() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Innate Weave refreshes all stacks together instead of expiring each stack independently: armor at t=9.7s live 0.0 (1 stack), dotaoss -3.0 (2 stacks)"]
 fn dazzle_innate_weave_stacks_expire_independently() {
     // L20 Dazzle: Weave = -3.0 armor per stack, duration = 6.9 + 0.1*20 = 8.9s.
     // L1 Axe base armor = 3.0.

@@ -497,7 +497,6 @@ fn starbreaker_among(second_lina_at: dotaoss_proto::Vec2) -> (TestServer, [SeatH
 }
 
 #[test]
-#[ignore = "pv3 RED: the first two strikes of Starbreaker land a third of a second late (live: 167 by the first check; dotaoss: 0)"]
 fn starbreaker_strikes_at_once_and_every_055_s_after() {
     // Build 7029: three strikes over the 1.1 s of the combo. Live they land 0.03, 0.6 and 1.17 s
     // after the cast, one at its start and one at its end; in dotaoss 0.4, 0.77 and 1.13 s after.
@@ -518,7 +517,6 @@ fn starbreaker_strikes_at_once_and_every_055_s_after() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the strikes of Starbreaker are told as plain attacks, not as the ability's (live: 505 by the ability; dotaoss: 0)"]
 fn starbreaker_strikes_are_its_own_damage() {
     let (mut s, [db, lina, _]) = starbreaker_among(arena_east(3000));
     let start = s.checkpoint();
@@ -536,7 +534,6 @@ fn starbreaker_strikes_are_its_own_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Luminosity counts each enemy a strike of Starbreaker hits, not the strike (live: 227 and 230; dotaoss: 115)"]
 fn starbreaker_through_two_enemies_counts_three_strikes_of_luminosity() {
     // Luminosity makes the attack after three critical. Live, `modifier_dawnbreaker_luminosity`
     // counts 1, 2 and 3 over one Starbreaker however many it hits, and the next attack is the
@@ -562,7 +559,6 @@ fn starbreaker_through_two_enemies_counts_three_strikes_of_luminosity() {
 }
 
 #[test]
-#[ignore = "pv3 RED: BKB-piercing stun (Primal Roar) does not cancel Aghanim's Shard Starbreaker before Smash (live act: bm.stunned=false; dotaoss SOFT: status.Stunned=true)"]
 fn starbreaker_shard_is_interrupted_by_bkb_piercing_stun() {
     // Aghanim's Shard grants Starbreaker Debuff Immunity, blocking non-piercing stuns (Lion
     // Earth Spike), but a BKB-piercing stun (Beastmaster Primal Roar) cancels the combo mid-swing
@@ -611,7 +607,6 @@ fn starbreaker_shard_is_interrupted_by_bkb_piercing_stun() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Aghanim's Shard Starbreaker does not advance forward along cast vector without a move order (live act: pos=(13491.7, 5000), dist 7.7 from 236u; dotaoss SOFT: pos=(13248, 5000), dist 236)"]
 fn starbreaker_shard_advances_forward_without_move_order() {
     // Aghanim's Shard lets Dawnbreaker steer Starbreaker, but without an overriding move order
     // she still advances forward along the cast vector (~236u at 215 MS over 1.1s), just like

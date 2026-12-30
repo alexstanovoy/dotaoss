@@ -177,6 +177,20 @@ impl World {
         events: &mut Vec<Event>,
     ) {
         let unit = body.entity();
+        // Live 7029 (verified with Puck Phase Shift & post-landing controls): Solar Guardian
+        // applies `MODIFIER_STATE_COMMAND_RESTRICTED` across both channel and airborne flight,
+        // dropping both unqueued and Shift-queued player orders (admitting only `DAWNBREAKER_LAND`
+        // while airborne).
+        let is_early_land = matches!(
+            command.order,
+            ResolvedOrder::Cast { slot, .. }
+                if self.ability_in(unit, slot) == dotaoss_proto::AbilityId::DAWNBREAKER_LAND
+        );
+        if self.is_channelling_solar_guardian(unit)
+            || (self.is_airborne_solar_guardian(unit) && !is_early_land)
+        {
+            return;
+        }
         let order = command.order;
         self.leave_fountain_protection(given.seat, unit);
         let class = self.order_class(unit, &order);

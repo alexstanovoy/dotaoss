@@ -1614,6 +1614,43 @@ impl World {
         self.hero_dash_forced_view(entity)
             .or_else(|| self.hero_leap_forced_view(entity))
             .or_else(|| self.knockup_forced_view(entity))
+            .or_else(|| self.dawnbreaker_forced_view(entity))
+    }
+
+    fn dawnbreaker_forced_view(&self, entity: Entity) -> Option<dotaoss_proto::ForcedView> {
+        use dotaoss_proto::{AbilityId, ForcedPhase, ForcedView};
+        if let Some(guardian) = self
+            .dawnbreaker
+            .guardians
+            .iter()
+            .find(|g| g.owner == entity && g.airborne && g.airtime_left > 0)
+        {
+            let total = i64::from(guardian.airtime_total.max(1));
+            let elapsed = i64::from(
+                guardian
+                    .airtime_total
+                    .saturating_sub(guardian.airtime_left)
+                    .max(1),
+            )
+            .min(total);
+            return Some(airborne_view(
+                AbilityId::SOLAR_GUARDIAN,
+                parabolic_height(dotaoss_core::SOLAR_GUARDIAN_FORCED_HEIGHT, elapsed, total),
+            ));
+        }
+        if self
+            .dawnbreaker
+            .hammers
+            .iter()
+            .any(|h| h.owner == entity && h.phase == crate::game::HammerPhase::Converging)
+        {
+            return Some(ForcedView {
+                phase: ForcedPhase::Pushed,
+                height: Fixed::ZERO,
+                inflictor: Some(Inflictor::Ability(AbilityId::CONVERGE)),
+            });
+        }
+        None
     }
 
     fn hero_dash_forced_view(&self, entity: Entity) -> Option<dotaoss_proto::ForcedView> {

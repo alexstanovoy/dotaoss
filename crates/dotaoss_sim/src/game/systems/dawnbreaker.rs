@@ -40,6 +40,26 @@ impl World {
                 .iter()
                 .any(|g| g.owner == entity && g.airborne)
     }
+    /// Whether `entity` is currently channelling Solar Guardian, which cannot be cancelled by
+    /// player orders.
+    pub fn is_channelling_solar_guardian(&self, entity: Entity) -> bool {
+        matches!(
+            self.action.get(entity).map(|a| a.state),
+            Some(crate::game::ActionState::CastAbility {
+                slot,
+                phase: crate::game::ActionPhase::During { .. },
+                ..
+            }) if self.ability_in(entity, slot) == Ab::SOLAR_GUARDIAN
+        )
+    }
+
+    /// Whether `entity` is currently airborne in Solar Guardian flight.
+    pub fn is_airborne_solar_guardian(&self, entity: Entity) -> bool {
+        self.dawnbreaker
+            .guardians
+            .iter()
+            .any(|g| g.owner == entity && g.airborne)
+    }
     /// E — Luminosity crit multiplier lookup for `strike.rs` highest-crit resolution.
     pub fn apply_luminosity_crit(
         &self,

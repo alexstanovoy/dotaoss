@@ -22,8 +22,14 @@ use dotaoss_sim::game::systems::dawnbreaker::flare_due;
 use dotaoss_sim::game::{
     CastCx, CastResult, CelestialHammerFlight, GroundZone, HammerPhase, InstantAttackSpec,
     MAX_CELESTIAL_HAMMERS, MAX_SOLAR_GUARDIANS, MAX_STARBREAKERS, Modifier, RemovalReason,
-    SolarDay, SolarGuardianFlight, StarbreakerCombo, WENT_OFF, World, ZoneDef, level_of, plain,
+    SolarDay, SolarGuardianFlight, StarbreakerCombo, StarbreakerSwingLock, UnitOrder, WENT_OFF,
+    World, ZoneDef, level_of, plain,
 };
+
+fn luminosity_counter() -> Ef {
+    Ef::from_key("modifier_dawnbreaker_luminosity")
+        .expect("modifier_dawnbreaker_luminosity must be registered in EffectId")
+}
 
 #[dotaoss_derive::kit(DawnbreakerKit)]
 impl World {
@@ -66,8 +72,9 @@ impl World {
             shard,
             elapsed_ticks: 0,
             total_ticks,
-            hits_done: 0,
+            hits_done: 1,
         });
+        self.starbreaker_swipe(caster, level);
         WENT_OFF
     }
 
@@ -211,7 +218,8 @@ impl World {
     ) -> Vec2 {
         let fallback = self.facing_of(caster);
         let dir = unit_direction(from, to, fallback);
-        let max_range = rules::units(self.lv_int(caster, &CELESTIAL_HAMMER_V.range, level).max(1));
+        let base_range = self.lv_int(caster, &CELESTIAL_HAMMER_V.range, level).max(1);
+        let max_range = rules::units(self.reach_of(caster, base_range).max(1));
         if to == from {
             clamp_to_map(Vec2 {
                 x: Fixed {
@@ -253,7 +261,8 @@ impl World {
                 raw: ((i64::from(cpos.y.raw) + i64::from(hammer_pos.y.raw)) / 2) as i32,
             },
         };
-        let max_travel = rules::units(self.lv_int(caster, &CELESTIAL_HAMMER_V.range, level).max(1));
+        let base_range = self.lv_int(caster, &CELESTIAL_HAMMER_V.range, level).max(1);
+        let max_travel = rules::units(self.reach_of(caster, base_range).max(1));
         let capped_mid = if cpos.within(raw_mid, max_travel) {
             raw_mid
         } else {
@@ -285,28 +294,41 @@ impl World {
         if lvl == 0 {
             return;
         }
+        if let Some(lock) = self
+            .dawnbreaker
+            .swing_locks
+            .iter_mut()
+            .find(|l| l.caster == attacker && l.tick == self.tick)
+        {
+            if lock.counted {
+                return;
+            }
+            lock.counted = true;
+        }
         let idx = usize::from(lvl - 1);
         let needed = self
             .lv_int(attacker, &LUMINOSITY_V.attack_count, idx)
             .max(1) as u16;
-        let stacks = self.stacks_of(attacker, Ef::LUMINOSITY_BUFF);
+        let ready = self.stacks_of(attacker, Ef::LUMINOSITY_BUFF);
 
-        if stacks >= needed {
+        if ready >= needed {
             // Consume Luminosity buff and heal self + nearby allied heroes.
             self.remove_effect(attacker, RemovalReason::Consumed, Ef::LUMINOSITY_BUFF);
             self.heal_with_luminosity(attacker, target, dealt, idx);
         } else {
+            let counter = luminosity_counter();
+            let stacks = self.stacks_of(attacker, counter);
             let next = (stacks + 1).min(needed);
-            self.remove_effect(attacker, RemovalReason::Replaced, Ef::LUMINOSITY_BUFF);
+            self.remove_effect(attacker, RemovalReason::Replaced, counter);
+            let target_effect = if next >= needed {
+                self.remove_effect(attacker, RemovalReason::Replaced, Ef::LUMINOSITY_BUFF);
+                Ef::LUMINOSITY_BUFF
+            } else {
+                counter
+            };
             self.apply_ability_mod(
                 attacker,
-                Mk::stacks_mod(
-                    Ef::LUMINOSITY_BUFF,
-                    CoreDispel::No,
-                    next,
-                    needed,
-                    StatDelta::ZERO,
-                ),
+                Mk::stacks_mod(target_effect, CoreDispel::No, next, needed, StatDelta::ZERO),
                 Some(attacker),
                 Ab::LUMINOSITY,
                 None,
@@ -398,6 +420,7 @@ impl World {
             next_pulse_in: pulse_interval,
             airborne: false,
             airtime_left,
+            airtime_total: airtime_left,
             scepter_aura_ticks,
         };
         // The first pulse comes with the cast, so that the last one comes with the landing.
@@ -599,6 +622,7 @@ impl World {
     pub fn tick_dawnbreaker(&mut self) {
         let now = self.tick;
         self.dawnbreaker.solar_days.retain(|day| day.until > now);
+        self.dawnbreaker.swing_locks.retain(|lock| lock.tick >= now);
         self.tick_starbreakers();
         self.tick_celestial_hammers();
         self.tick_solar_guardians();
@@ -612,76 +636,93 @@ impl World {
         let combos = std::mem::take(&mut self.dawnbreaker.starbreakers);
         let mut kept = Vec::with_capacity(combos.len());
         for mut sb in combos {
-            if !self.alive(sb.caster) {
-                self.end_starbreaker_mod(sb.caster);
-                continue;
-            }
-            if !sb.shard && self.held(sb.caster) {
-                self.end_starbreaker_mod(sb.caster);
-                continue;
-            }
-            sb.elapsed_ticks += 1;
-            // A root holds her where she stands and lets the combo go on.
-            if !sb.shard
-                && !self.rooted(sb.caster)
-                && let Some(pos) = self.pos(sb.caster)
-            {
-                let next = clamp_to_map(Vec2 {
-                    x: Fixed {
-                        raw: pos.x.raw
-                            + ((i64::from(sb.dir.x.raw) * i64::from(sb.speed_per_tick.raw))
-                                >> Fixed::FRAC_BITS) as i32,
-                    },
-                    y: Fixed {
-                        raw: pos.y.raw
-                            + ((i64::from(sb.dir.y.raw) * i64::from(sb.speed_per_tick.raw))
-                                >> Fixed::FRAC_BITS) as i32,
-                    },
-                });
-                if let Some(t) = self.transform.get_mut(sb.caster) {
-                    t.step_to(next);
-                }
-                self.moved(sb.caster, pos, next);
-            }
-
-            let t1 = sb.total_ticks / 3;
-            let t2 = (sb.total_ticks * 2) / 3;
-            let t3 = sb.total_ticks;
-            let lvl = usize::from(sb.level);
-
-            if sb.hits_done == 0 && sb.elapsed_ticks >= t1 {
-                sb.hits_done = 1;
-                self.starbreaker_swipe(sb.caster, lvl);
-            } else if sb.hits_done == 1 && sb.elapsed_ticks >= t2 {
-                sb.hits_done = 2;
-                self.starbreaker_swipe(sb.caster, lvl);
-            } else if sb.hits_done == 2 && sb.elapsed_ticks >= t3 {
-                sb.hits_done = 3;
-                self.starbreaker_smash(sb.caster, lvl, sb.facing);
-            }
-
-            if sb.elapsed_ticks >= sb.total_ticks {
-                self.end_starbreaker_mod(sb.caster);
-                let self_stun = self.lv_ticks(sb.caster, &STARBREAKER_V.self_stun_duration, lvl);
-                if self_stun > 0 && self.alive(sb.caster) {
-                    self.apply_modifier(
-                        dotaoss_sim::game::systems::modifiers::ApplyCtx::fixed(sb.caster),
-                        Modifier::new(
-                            Mk::Stunned,
-                            Some(sb.caster),
-                            Some(Inflictor::Ability(Ab::STARBREAKER)),
-                            Some(self_stun),
-                        )
-                        .with_pierces_immunity(true),
-                    );
-                    self.ensure_stats(sb.caster);
-                    self.forget_walk(sb.caster);
-                }
-            } else {
+            if self.step_starbreaker(&mut sb) {
                 kept.push(sb);
             }
         }
         self.dawnbreaker.starbreakers = kept;
+    }
+
+    fn step_starbreaker(&mut self, sb: &mut StarbreakerCombo) -> bool {
+        if !self.alive(sb.caster) || self.held(sb.caster) {
+            self.end_starbreaker_mod(sb.caster);
+            return false;
+        }
+        sb.elapsed_ticks += 1;
+        let steered = sb.shard
+            && matches!(
+                self.orders.get(sb.caster).map(|orders| orders.current),
+                Some(
+                    UnitOrder::Move { .. } | UnitOrder::Direction { .. } | UnitOrder::Patrol { .. },
+                )
+            );
+        // A root holds her where she stands and lets the combo go on; Shard steers only on
+        // an active move order and otherwise keeps advancing along the cast vector.
+        if !steered
+            && !self.rooted(sb.caster)
+            && let Some(pos) = self.pos(sb.caster)
+        {
+            let next = clamp_to_map(Vec2 {
+                x: Fixed {
+                    raw: pos.x.raw
+                        + ((i64::from(sb.dir.x.raw) * i64::from(sb.speed_per_tick.raw))
+                            >> Fixed::FRAC_BITS) as i32,
+                },
+                y: Fixed {
+                    raw: pos.y.raw
+                        + ((i64::from(sb.dir.y.raw) * i64::from(sb.speed_per_tick.raw))
+                            >> Fixed::FRAC_BITS) as i32,
+                },
+            });
+            if let Some(t) = self.transform.get_mut(sb.caster) {
+                t.step_to(next);
+            }
+            self.moved(sb.caster, pos, next);
+        }
+
+        let t2 = sb.total_ticks / 2;
+        let lvl = usize::from(sb.level);
+        if sb.hits_done == 1 && sb.elapsed_ticks >= t2 {
+            sb.hits_done = 2;
+            self.starbreaker_swipe(sb.caster, lvl);
+        } else if sb.hits_done == 2 && sb.elapsed_ticks >= sb.total_ticks {
+            sb.hits_done = 3;
+            self.starbreaker_smash(sb.caster, lvl, sb.facing);
+        }
+
+        if sb.elapsed_ticks < sb.total_ticks {
+            return true;
+        }
+        self.end_starbreaker_mod(sb.caster);
+        let self_stun = self.lv_ticks(sb.caster, &STARBREAKER_V.self_stun_duration, lvl);
+        if self_stun > 0 && self.alive(sb.caster) {
+            self.apply_modifier(
+                dotaoss_sim::game::systems::modifiers::ApplyCtx::fixed(sb.caster),
+                Modifier::new(
+                    Mk::Stunned,
+                    Some(sb.caster),
+                    Some(Inflictor::Ability(Ab::STARBREAKER)),
+                    Some(self_stun),
+                )
+                .with_pierces_immunity(true),
+            );
+            self.ensure_stats(sb.caster);
+            self.forget_walk(sb.caster);
+        }
+        false
+    }
+
+    fn begin_starbreaker_swing(&mut self, caster: Entity) {
+        self.dawnbreaker
+            .swing_locks
+            .retain(|l| l.caster != caster && l.tick >= self.tick);
+        if self.dawnbreaker.swing_locks.len() < MAX_STARBREAKERS {
+            self.dawnbreaker.swing_locks.push(StarbreakerSwingLock {
+                caster,
+                tick: self.tick,
+                counted: false,
+            });
+        }
     }
 
     fn starbreaker_swipe(&mut self, caster: Entity, level: usize) {
@@ -696,6 +737,7 @@ impl World {
         let slow = self.laid_stat(Ef::STARBREAKER_SLOW, caster, level).delta;
         let victims =
             self.enemy_area_targets(caster, pos, dotaoss_sim::game::Radius::aoe(radius), true);
+        self.begin_starbreaker_swing(caster);
         for victim in victims {
             self.perform_instant_attack(InstantAttackSpec {
                 true_strike: true,
@@ -703,7 +745,11 @@ impl World {
                 roll_damage: true,
                 bonus_flat_damage: bonus,
                 reveal_attacker: true,
-                ..InstantAttackSpec::with_procs(caster, victim, dotaoss_core::Credit::Attack)
+                ..InstantAttackSpec::with_procs(
+                    caster,
+                    victim,
+                    dotaoss_core::Credit::Ability(Ab::STARBREAKER),
+                )
             });
             if self.alive(victim) {
                 self.put_stat_modifier(
@@ -738,6 +784,7 @@ impl World {
             dotaoss_sim::game::Radius::aoe(radius),
             true,
         );
+        self.begin_starbreaker_swing(caster);
         for victim in victims {
             self.perform_instant_attack(InstantAttackSpec {
                 true_strike: true,
@@ -745,7 +792,11 @@ impl World {
                 roll_damage: true,
                 bonus_flat_damage: bonus,
                 reveal_attacker: true,
-                ..InstantAttackSpec::with_procs(caster, victim, dotaoss_core::Credit::Attack)
+                ..InstantAttackSpec::with_procs(
+                    caster,
+                    victim,
+                    dotaoss_core::Credit::Ability(Ab::STARBREAKER),
+                )
             });
             if self.alive(victim) {
                 self.put_stat_modifier(
@@ -760,6 +811,25 @@ impl World {
                     )
                     .with_pierces_immunity(false),
                 );
+                if !self.is_debuff_immune(victim)
+                    && let Some(vpos) = self.pos(victim)
+                {
+                    let lift = self
+                        .push_from(
+                            caster,
+                            Inflictor::Ability(Ab::STARBREAKER),
+                            [vpos, vpos],
+                            Fixed::ZERO,
+                        )
+                        .in_arc(
+                            self.tick,
+                            dotaoss_data::measured::STARBREAKER_SMASH_AIRTIME.ticks(),
+                            dotaoss_core::STARBREAKER_SMASH_FORCED_HEIGHT,
+                            0,
+                            None,
+                        );
+                    self.start_forced_motion(victim, lift);
+                }
             }
         }
     }
@@ -1001,10 +1071,7 @@ impl World {
     fn tick_break_of_dawn(&mut self) {
         let candidates = self.snapshot_carrier(Carrier::Ability(Ab::BREAK_OF_DAWN), self.backwards);
         for unit in candidates.iter().copied() {
-            if !self.alive(unit)
-                || self.wears_illusion(unit)
-                || self.carried_level(unit, Ab::BREAK_OF_DAWN) == 0
-            {
+            if !self.alive(unit) || self.carried_level(unit, Ab::BREAK_OF_DAWN) == 0 {
                 continue;
             }
             let held_bp = self.modifiers.get(unit).and_then(|m| {
@@ -1067,6 +1134,9 @@ impl World {
     #[inline(never)]
     pub fn teardown_dawnbreaker(&mut self, entity: Entity, full: bool) {
         self.dawnbreaker.starbreakers.retain(|s| s.caster != entity);
+        self.dawnbreaker
+            .swing_locks
+            .retain(|lock| lock.caster != entity);
         self.dawnbreaker.hammers.retain(|h| h.owner != entity);
         self.dawnbreaker.guardians.retain(|g| g.owner != entity);
         if full {
@@ -1074,14 +1144,17 @@ impl World {
                 .solar_days
                 .retain(|day| day.owner != entity);
         }
+        let counter = luminosity_counter();
         self.remove_modifiers_where(entity, RemovalReason::Teardown, |h| {
-            matches!(
-                h.kind.effect_id(),
-                Ef::STARBREAKER_CASTER
-                    | Ef::SOLAR_GUARDIAN_AIR
-                    | Ef::LUMINOSITY_BUFF
-                    | Ef::BREAK_OF_DAWN
-            )
+            let id = h.kind.effect_id();
+            id == counter
+                || matches!(
+                    id,
+                    Ef::STARBREAKER_CASTER
+                        | Ef::SOLAR_GUARDIAN_AIR
+                        | Ef::LUMINOSITY_BUFF
+                        | Ef::BREAK_OF_DAWN
+                )
         });
     }
 }

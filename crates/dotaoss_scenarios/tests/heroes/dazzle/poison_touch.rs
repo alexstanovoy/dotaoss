@@ -633,7 +633,6 @@ fn dazzle_poison_touch_kaya_amp_and_mid_flight_drop() {
 /// Live 7029: Poison Touch triggers Linken's Sphere and Lotus Orb on projectile IMPACT, not on cast
 /// (`dazzle.rs:234` resolves spell block/reflection synchronously on cast instead of on impact).
 #[test]
-#[ignore = "pv3 RED: R4-077 Dazzle Poison Touch pops Linken's Sphere and Lotus Orb on cast instead of on projectile impact (dazzle.rs:234)"]
 fn dazzle_poison_touch_triggers_linkens_and_lotus_on_impact_not_cast() {
     let (mut s, [dazzle, foe]) = dazzle_passive_vs_axe(7, &[(Ab::POISON_TOUCH, 4)], 700);
     s.hero(foe).item(ItemId::LINKENS_SPHERE);
