@@ -98,7 +98,7 @@ pub const EFFECTS: &[EffectDef] = &[
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
-    resist: crate::Resist::Scaled,
+    resist: crate::Resist::Fixed,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }).with_states(crate::StateRow::always(

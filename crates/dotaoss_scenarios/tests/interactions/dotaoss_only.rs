@@ -177,7 +177,6 @@ fn told_airborne(hero: HeroId, by: Result<&str, ItemId>) -> Option<ForcedPhase> 
 /// Live: `IsCurrentlyVerticalMotionControlled` through the whole flight, 604 above the ground at
 /// its top.
 #[test]
-#[ignore = "pv3 RED: the flight of a toss is told of by no forced view; live is lifted by motion control up to 604, ours None"]
 fn a_tossed_hero_is_told_as_airborne() {
     let airborne = Some(ForcedPhase::Airborne);
     assert_eq!(told_airborne(HeroId::LION, Err(ItemId::CYCLONE)), airborne);

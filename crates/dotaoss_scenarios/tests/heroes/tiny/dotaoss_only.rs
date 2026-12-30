@@ -50,3 +50,104 @@ fn tiny_toss_told_reach_grows_with_its_rank() {
     assert_eq!(told[0], Some(800));
     assert_eq!(told, [800, 900, 1000, 1100].map(Some));
 }
+
+#[test]
+fn tiny_toss_client_session_valid_with_sny_martyrdom_and_midair_buyback() {
+    use dotaoss_proto::{EffectId as Ef, Team};
+    use dotaoss_testkit::arena_east;
+
+    // 1. Sange & Yasha + Enrage (58% status resistance): Toss stun stays fixed for the full
+    //    flight and every client/spectator/replay frame validates cleanly (no ForcedOutOfRange).
+    let (mut s1, [tiny, ursa, dest]) = TestServer::arena([
+        Seat::rad(HeroId::TINY).level(18).learn(Ab::TINY_TOSS, 4),
+        Seat::dire(HeroId::URSA)
+            .east(100)
+            .level(18)
+            .learn(Ab::URSA_ENRAGE, 3)
+            .items(["item_sange_and_yasha", "item_heart"]),
+        Seat::dire(HeroId::PUDGE)
+            .east(600)
+            .items(["item_heart", "item_heart"]),
+    ])
+    .passive()
+    .with_spectator()
+    .with_replay_parity()
+    .build();
+    let m1 = s1.checkpoint();
+    s1.hero(ursa).cast(Ab::URSA_ENRAGE).until_cast();
+    s1.hero(tiny)
+        .cast_on(Ab::TINY_TOSS, dest)
+        .until_effect(ursa, Ef::TINY_TOSS);
+    // Live build 7029: Toss stun lasts the full ~1.1s flight even at 58% status resistance.
+    s1.advance(900.ms());
+    assert!(
+        s1.view(ursa).is_stunned(),
+        "Toss stun must stay active at +0.9s despite 58% status resistance"
+    );
+    s1.advance(500.ms());
+    assert!(!s1.view(ursa).is_stunned());
+    s1.assert_replay_parity_since(Team::Radiant, m1);
+    s1.assert_replay_parity_since(Team::Dire, m1);
+
+    // 2. Omniknight Martyrdom (Repel) strong-dispelling a tossed ally mid-air clears TINY_TOSS
+    //    without triggering ForcedOutOfRange in client, spectator, or replay sessions.
+    let (mut s2, [tiny2, victim2, omni, dest2]) = TestServer::arena([
+        Seat::rad(HeroId::TINY).level(18).learn(Ab::TINY_TOSS, 4),
+        Seat::dire(HeroId::LINA).east(100).item("item_heart"),
+        Seat::dire(HeroId::OMNIKNIGHT)
+            .east(260)
+            .level(18)
+            .learn(Ab::REPEL, 4),
+        Seat::dire(HeroId::PUDGE)
+            .east(600)
+            .items(["item_heart", "item_heart"]),
+    ])
+    .passive()
+    .with_spectator()
+    .with_replay_parity()
+    .build();
+    let m2 = s2.checkpoint();
+    s2.hero(tiny2)
+        .cast_on(Ab::TINY_TOSS, dest2)
+        .until_effect(victim2, Ef::TINY_TOSS);
+    s2.advance(200.ms());
+    s2.hero(omni).cast_on(Ab::REPEL, victim2).until_cast();
+    s2.advance(1.3.s());
+    s2.assert_replay_parity_since(Team::Radiant, m2);
+    s2.assert_replay_parity_since(Team::Dire, m2);
+
+    // 3. Tossed hero dies mid-air and immediately buys back: zero ForcedOutOfRange rejections
+    //    and the revived hero stays at fountain.
+    let (mut s3, [tiny3, killer, victim3, dest3]) = TestServer::arena([
+        Seat::rad(HeroId::TINY).level(18).learn(Ab::TINY_TOSS, 4),
+        Seat::rad(HeroId::LION).offset(0, 350).item("item_dagon_5"),
+        Seat::dire(HeroId::LINA).east(100).gold(5000),
+        Seat::dire(HeroId::PUDGE)
+            .east(600)
+            .items(["item_heart", "item_heart"]),
+    ])
+    .passive()
+    .with_spectator()
+    .with_replay_parity()
+    .build();
+    s3.hero(victim3).set_vitals(Some(100), None);
+    let m3 = s3.checkpoint();
+    s3.hero(tiny3)
+        .cast_on(Ab::TINY_TOSS, dest3)
+        .until_effect(victim3, Ef::TINY_TOSS);
+    s3.advance(200.ms());
+    s3.hero(killer)
+        .use_item_on("item_dagon_5", victim3)
+        .until_cast();
+    s3.wait_death(victim3);
+    s3.hero(victim3).buyback();
+    s3.advance(1.3.s());
+    assert!(
+        !s3.view(victim3)
+            .pos
+            .within(arena_east(600), dotaoss_proto::Fixed::from_int(500)),
+        "bought-back hero must stay at fountain, not near Toss destination"
+    );
+    s3.assert_replay_parity_since(Team::Radiant, m3);
+    s3.assert_replay_parity_since(Team::Dire, m3);
+}

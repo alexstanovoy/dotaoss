@@ -179,7 +179,6 @@ fn a_lifted_hero_that_is_pushed_comes_down_where_the_push_took_it() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a toss sets its target down where it was aimed; live is 0 from (14148, 5000), ours at SOFT (13564.23, 5000)"]
 fn a_tossed_hero_that_is_pushed_comes_down_where_the_push_took_it() {
     let toss = "tiny_toss";
     let (mut s, [tiny, lion, axe]) = TestServer::arena([

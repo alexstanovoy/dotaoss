@@ -44,6 +44,8 @@ pub const SPROINK_FORCED_HEIGHT: i32 = heroes::enchantress::data::ENCHANTRESS_BU
 pub const MIRANA_LEAP_FORCED_HEIGHT: i32 = dotaoss_data::measured::LEAP_FLIGHT_PEAK.to_int();
 /// Peak visual arc height for Techies Blast Off!.
 pub const BLAST_OFF_FORCED_HEIGHT: i32 = dotaoss_data::measured::BLAST_OFF_FLIGHT_PEAK.to_int();
+/// Peak visual arc height for Tiny Toss.
+pub const TINY_TOSS_FORCED_HEIGHT: i32 = dotaoss_data::measured::TINY_TOSS_FLIGHT_PEAK.to_int();
 /// Peak visual arc height for Pangolier Shield Crash on foot.
 pub const SHIELD_CRASH_FORCED_HEIGHT: i32 =
     dotaoss_data::measured::SHIELD_CRASH_FLIGHT_PEAK.to_int();
@@ -198,6 +200,7 @@ pub fn forced_movement_bounds(
         AbilityId::WALRUS_PUNCH => Some(ForcedMovementBounds::stunned(WALRUS_PUNCH_FORCED_HEIGHT)),
         AbilityId::HORN_TOSS => Some(ForcedMovementBounds::stunned(HORN_TOSS_FORCED_HEIGHT)),
         AbilityId::RAVAGE => Some(ForcedMovementBounds::stunned(RAVAGE_FORCED_HEIGHT)),
+        AbilityId::TINY_TOSS => Some(ForcedMovementBounds::stunned(TINY_TOSS_FORCED_HEIGHT)),
         AbilityId::WALRUS_KICK => Some(ForcedMovementBounds::stunned(WALRUS_KICK_FORCED_HEIGHT)),
         AbilityId::BEX_ENGORGE => Some(ForcedMovementBounds::stunned(
             crate::heroes::bex::data::BEX_ENGORGE_V
@@ -332,6 +335,7 @@ mod tests {
             (AbilityId::WALRUS_PUNCH, WALRUS_PUNCH_FORCED_HEIGHT),
             (AbilityId::HORN_TOSS, HORN_TOSS_FORCED_HEIGHT),
             (AbilityId::RAVAGE, RAVAGE_FORCED_HEIGHT),
+            (AbilityId::TINY_TOSS, TINY_TOSS_FORCED_HEIGHT),
             (AbilityId::WALRUS_KICK, WALRUS_KICK_FORCED_HEIGHT),
             (AbilityId::STARBREAKER, STARBREAKER_SMASH_FORCED_HEIGHT),
             (AbilityId::PRIMAL_ROAR, 0),

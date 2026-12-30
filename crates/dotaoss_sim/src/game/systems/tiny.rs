@@ -36,6 +36,8 @@ pub struct TossFlight {
     pub started_tick: u32,
     pub duration_ticks: u16,
     pub level: u8,
+    pub horizontal_overridden: bool,
+    pub cargo_dead: bool,
 }
 
 /// Active Tree Throw or Tree Volley projectile.

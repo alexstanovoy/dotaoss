@@ -169,6 +169,18 @@ impl World {
             || self.held_by_hook(unit)
     }
 
+    /// Whether `unit` is under a forced motion that started strictly after `since_tick` (or a
+    /// Meat Hook drag), used so a pre-existing push does not override a newer Toss.
+    #[inline]
+    pub fn has_newer_forced_motion(&self, unit: Entity, since_tick: u32) -> bool {
+        self.push.get(unit).is_some_and(|p| p.began > since_tick)
+            || self
+                .horizontal_push
+                .get(unit)
+                .is_some_and(|p| p.began > since_tick)
+            || self.held_by_hook(unit)
+    }
+
     /// The states the forced motions moving a unit hold it in ([`Push::states`]), both the one
     /// that carries it and one that runs beside it on the other axis, plus a Meat Hook drag.
     #[inline]
@@ -925,6 +937,14 @@ impl World {
                 EffectId::BLAST_OFF_LEAP,
             );
         }
+        for toss in self
+            .tiny
+            .tosses
+            .iter_mut()
+            .filter(|flight| flight.grabbed == on && !flight.cargo_dead)
+        {
+            toss.horizontal_overridden = true;
+        }
         let had_shield_crash = self.pangolier.hops.iter().any(|hop| hop.caster == on);
         if had_shield_crash {
             self.pangolier.hops.retain(|hop| hop.caster != on);
@@ -934,6 +954,11 @@ impl World {
                 EffectId::SHIELD_CRASH_JUMP,
             );
         }
+        let had_vacuum = self.cancel_displaced_vacuum(on);
+        had_nose_dive || had_mirana_leap || had_blast_off || had_shield_crash || had_vacuum
+    }
+
+    fn cancel_displaced_vacuum(&mut self, on: Entity) -> bool {
         let mut vacuum_dmg = None;
         let had_vacuum = self.dark_seer.pulls.iter().any(|pull| pull.victim == on);
         if had_vacuum {
@@ -964,7 +989,7 @@ impl World {
                 );
             }
         }
-        had_nose_dive || had_mirana_leap || had_blast_off || had_shield_crash || had_vacuum
+        had_vacuum
     }
 
     pub fn start_ability_motion(
@@ -1714,6 +1739,31 @@ impl World {
                     dotaoss_core::HORN_TOSS_FORCED_HEIGHT,
                     i64::from(toss.elapsed.max(1)),
                     i64::from(toss.total_ticks.max(1)),
+                ),
+            ));
+        }
+        self.toss_forced_view(entity)
+    }
+
+    fn toss_forced_view(&self, entity: Entity) -> Option<dotaoss_proto::ForcedView> {
+        use dotaoss_proto::AbilityId;
+        if let Some(toss) = self
+            .tiny
+            .tosses
+            .iter()
+            .find(|toss| toss.grabbed == entity && !toss.cargo_dead && self.alive(entity))
+            && self
+                .working_modifiers(entity)
+                .any(|held| held.effect_id() == EffectId::TINY_TOSS)
+        {
+            let dur = u32::from(toss.duration_ticks).max(1);
+            let age = self.tick.saturating_sub(toss.started_tick).min(dur).max(1);
+            return Some(airborne_view(
+                AbilityId::TINY_TOSS,
+                parabolic_height(
+                    dotaoss_core::TINY_TOSS_FORCED_HEIGHT,
+                    i64::from(age),
+                    i64::from(dur),
                 ),
             ));
         }

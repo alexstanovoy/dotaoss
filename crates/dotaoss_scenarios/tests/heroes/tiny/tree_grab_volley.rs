@@ -371,7 +371,6 @@ fn scepter_tree_volley_with_shard_adds_shard_50_bonus_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Tree Volley deals spell physical damage instead of instant attacks and skips Desolator: live corruption=true armor=-3.83, dotaoss corruption=false armor=2.17"]
 fn scepter_tree_volley_applies_desolator_attack_modifier() {
     // Live Dota 7029: Scepter Tree Volley trees perform instant attacks that trigger attack
     // modifiers such as Desolator (`modifier_desolator_buff`, -6 armor).
@@ -413,4 +412,50 @@ fn scepter_tree_volley_applies_desolator_attack_modifier() {
         "Desolator -6 armor corruption on L1 Pudge (2.17 -> -3.83)",
         fx(-4)..=fx(-3),
     ));
+}
+
+#[test]
+fn scepter_tree_volley_does_not_cleave_with_battle_fury() {
+    // Live Dota 7.42a: Scepter Tree Volley trees do NOT trigger Battle Fury cleave onto
+    // adjacent heroes; each of 3 clustered Pudges takes exactly 5 direct Volley hits (~1640)
+    // rather than ~2700 with cleave.
+    let (mut s, [hero, p1, p2, p3]) = TestServer::arena([
+        tiny()
+            .level(18)
+            .skills(&[(Ab::TINY_GROW, 3), (Ab::TINY_TREE_GRAB, 4)])
+            .scepter()
+            .item("item_bfury"),
+        Seat::dire(HeroId::PUDGE).east(500).items(["item_heart"; 4]),
+        Seat::dire(HeroId::PUDGE).east(580).items(["item_heart"; 4]),
+        Seat::dire(HeroId::PUDGE)
+            .at(arena_offset(540, 70))
+            .items(["item_heart"; 4]),
+    ])
+    .passive()
+    .build();
+    for (dx, dy) in [
+        (0, 150),
+        (0, -150),
+        (-150, 0),
+        (-150, 150),
+        (-150, -150),
+        (150, 150),
+    ] {
+        s.plant_tree(hero, arena_offset(dx, dy));
+    }
+    s.advance(100.ms());
+
+    let mk = s.checkpoint();
+    s.hero(hero)
+        .cast_on(Ab::TINY_TREE_CHANNEL, arena_east(500))
+        .until_cast();
+    s.advance(3.7.s());
+    for target in [p1, p2, p3] {
+        s.observe_damage_since(mk, target)
+            .total()
+            .assert_in(Interval::data(
+                "5 non-cleaving Volley hits with Battle Fury flat damage (~1640..1820, not ~2700 cleaved)",
+                1600..=1860,
+            ));
+    }
 }

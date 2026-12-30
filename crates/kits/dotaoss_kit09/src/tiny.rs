@@ -210,10 +210,13 @@ impl World {
             .lv_ticks(caster, &TINY_TOSS_V.duration, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let grab_from = self.pos(grabbed).unwrap_or(from);
+        self.cancel_displaced_motion(grabbed);
         if self.tiny.tosses.len() >= MAX_TOSSES {
             let old = self.tiny.tosses.remove(0);
-            let at = self.pos(old.grabbed).unwrap_or(old.from);
-            self.finish_toss_motion(old.grabbed, at);
+            if !old.cargo_dead {
+                let at = self.pos(old.grabbed).unwrap_or(old.from);
+                self.finish_toss_motion(old.grabbed, at);
+            }
         }
         self.tiny.tosses.push(TossFlight {
             caster,
@@ -224,6 +227,8 @@ impl World {
             started_tick: self.tick,
             duration_ticks: dur,
             level: idx as u8,
+            horizontal_overridden: false,
+            cargo_dead: false,
         });
         let allegiance = self.spell_target_allegiance(caster, grabbed);
         self.put_modifier_allegiant(
@@ -243,11 +248,27 @@ impl World {
         let mut idx = 0;
         while idx < self.tiny.tosses.len() {
             let mut flight = self.tiny.tosses[idx];
-            if !self.entities.contains(flight.grabbed) || !self.alive(flight.grabbed) {
+            if !flight.cargo_dead
+                && (!self.entities.contains(flight.grabbed) || !self.alive(flight.grabbed))
+            {
+                flight.cargo_dead = true;
+                self.tiny.tosses[idx].cargo_dead = true;
+            }
+            let active_cargo = !flight.cargo_dead;
+            if active_cargo && self.motion_interrupted_by_cyclone(flight.grabbed) {
                 self.tiny.tosses.remove(idx);
+                self.remove_stat_effect(flight.grabbed, RemovalReason::Removed, Ef::TINY_TOSS);
                 continue;
             }
-            if let Some(tu) = flight.target_unit
+            if active_cargo
+                && (self.has_effect(flight.grabbed, Ef::ENIGMA_BLACK_HOLE)
+                    || self.has_newer_forced_motion(flight.grabbed, flight.started_tick))
+            {
+                flight.horizontal_overridden = true;
+                self.tiny.tosses[idx].horizontal_overridden = true;
+            }
+            if !flight.horizontal_overridden
+                && let Some(tu) = flight.target_unit
                 && self.alive(tu)
                 && let Some(p) = self.pos(tu)
             {
@@ -259,29 +280,55 @@ impl World {
                 .saturating_sub(flight.started_tick)
                 .min(u32::from(flight.duration_ticks));
             let dur = u32::from(flight.duration_ticks).max(1);
-            let interp = |a: Fixed, b: Fixed| Fixed {
-                raw: (i64::from(a.raw)
-                    + (i64::from(b.raw) - i64::from(a.raw)) * i64::from(age) / i64::from(dur))
-                    as i32,
-            };
-            let next = Vec2 {
-                x: interp(flight.from.x, flight.dest.x),
-                y: interp(flight.from.y, flight.dest.y),
-            };
             if age >= dur {
                 self.tiny.tosses.remove(idx);
-                let landed = self.finish_toss_motion(flight.grabbed, flight.dest);
+                let landed = if !active_cargo {
+                    flight.dest
+                } else if flight.horizontal_overridden {
+                    self.finish_overridden_toss(flight.grabbed, flight.dest)
+                } else {
+                    self.finish_toss_motion(flight.grabbed, flight.dest)
+                };
                 self.land_tiny_toss(
                     flight.caster,
-                    flight.grabbed,
+                    active_cargo.then_some(flight.grabbed),
                     landed,
                     usize::from(flight.level),
                 );
             } else {
-                self.move_pushed_unit(flight.grabbed, next);
+                if active_cargo && !flight.horizontal_overridden {
+                    self.step_tiny_toss(flight, age, dur);
+                }
                 idx += 1;
             }
         }
+    }
+
+    fn step_tiny_toss(&mut self, flight: TossFlight, age: u32, dur: u32) {
+        let interp = |a: Fixed, b: Fixed| Fixed {
+            raw: (i64::from(a.raw)
+                + (i64::from(b.raw) - i64::from(a.raw)) * i64::from(age) / i64::from(dur))
+                as i32,
+        };
+        let next = Vec2 {
+            x: interp(flight.from.x, flight.dest.x),
+            y: interp(flight.from.y, flight.dest.y),
+        };
+        self.move_pushed_unit(flight.grabbed, next);
+    }
+
+    fn finish_overridden_toss(&mut self, grabbed: Entity, fallback: Vec2) -> Vec2 {
+        self.remove_stat_effect(grabbed, RemovalReason::Removed, Ef::TINY_TOSS);
+        let at = self.pos(grabbed).unwrap_or(fallback);
+        if !self.has_forced_motion(grabbed) && !self.has_effect(grabbed, Ef::ENIGMA_BLACK_HOLE) {
+            self.ensure_stats(grabbed);
+            let landed = self.settle_landing_for(grabbed, at).at;
+            if let Some(t) = self.transform.get_mut(grabbed) {
+                t.step_to(landed);
+            }
+            return landed;
+        }
+        at
     }
 
     fn finish_toss_motion(&mut self, grabbed: Entity, at: Vec2) -> Vec2 {
@@ -296,7 +343,13 @@ impl World {
             .unwrap_or(at)
     }
 
-    fn land_tiny_toss(&mut self, caster: Entity, grabbed: Entity, landing: Vec2, lvl: usize) {
+    fn land_tiny_toss(
+        &mut self,
+        caster: Entity,
+        grabbed: Option<Entity>,
+        landing: Vec2,
+        lvl: usize,
+    ) {
         let idx = lvl.min(3);
         let radius = self.lv_int(caster, &TINY_TOSS_V.radius, idx);
         let mut base_dmg = self.lv_int(caster, &TINY_TOSS_V.toss_damage, idx);
@@ -322,7 +375,11 @@ impl World {
             dotaoss_sim::game::Radius::aoe(radius),
             true,
         ) {
-            let enemy_dmg = if enemy == grabbed { base_dmg } else { land_dmg };
+            let enemy_dmg = if grabbed == Some(enemy) {
+                base_dmg
+            } else {
+                land_dmg
+            };
             self.hits.push_back(Hit::spell_damage(
                 Some(caster),
                 dotaoss_core::Credit::Ability(Ab::TINY_TOSS),
@@ -625,16 +682,16 @@ impl World {
             dotaoss_sim::game::Radius::aoe(proj.splash_radius),
             true,
         ) {
-            // Tree Throw's unit target receives the attack. Its surrounding units
-            // (and the point-targeted throws) receive the physical splash.
-            if proj.ability == Ab::TINY_TOSS_TREE
-                && proj.target_unit == Some(enemy)
+            // Tree Throw's unit target and Scepter Tree Volley targets receive instant attacks.
+            if (proj.ability == Ab::TINY_TREE_CHANNEL
+                || (proj.ability == Ab::TINY_TOSS_TREE && proj.target_unit == Some(enemy)))
                 && self.stats.get(proj.caster).is_some()
             {
                 self.perform_instant_attack(InstantAttackSpec {
                     roll_damage: true,
                     bonus_flat_damage: bonus_damage,
                     can_miss: false,
+                    no_cleave: proj.ability == Ab::TINY_TREE_CHANNEL,
                     ..InstantAttackSpec::with_procs(
                         proj.caster,
                         enemy,
@@ -663,8 +720,12 @@ impl World {
     /// and charge consumption.
     pub fn on_attack_landed_tiny(&mut self, attacker: Entity, blow: &Landed) {
         // A thrown tree has its own splash and has already spent the held tree.
-        if blow.inflictor == Some(Inflictor::Ability(Ab::TINY_TOSS_TREE))
-            || !self.has_effect(attacker, Ef::TINY_TREE_GRAB)
+        if matches!(
+            blow.inflictor,
+            Some(Inflictor::Ability(
+                Ab::TINY_TOSS_TREE | Ab::TINY_TREE_CHANNEL
+            ))
+        ) || !self.has_effect(attacker, Ef::TINY_TREE_GRAB)
             || self.wears_illusion(attacker)
         {
             return;
@@ -694,43 +755,56 @@ impl World {
                     .unamplified(),
                 );
             }
-        } else if let (Some(from), Some(vpos)) = (self.pos(attacker), self.pos(victim)) {
-            // Directional cleave/splash behind victim.
-            let splash_pct = self.lv_int(attacker, &TINY_TREE_GRAB_V.splash_pct, idx);
-            let splash_range = self.lv_aoe(attacker, &TINY_TREE_GRAB_V.splash_range, idx);
-            let splash_width = self.lv_int(attacker, &TINY_TREE_GRAB_V.splash_width, idx);
-            let splash_dmg = dealt.percent(splash_pct).health();
-            if splash_dmg > Fixed::ZERO {
-                let fallback = self.facing_of(attacker);
-                let (dx, dy, _) = unit_dir_milli(from, vpos, fallback);
-                let dir = Vec2::from_ints(dx, dy);
-                for other in self.enemies_in_cone(
-                    attacker,
-                    from,
-                    dir,
-                    splash_range,
-                    splash_width / 2,
-                    splash_width,
-                    true,
-                ) {
-                    if other == victim {
-                        continue;
-                    }
-                    self.hits.push_back(
-                        Hit::spell_damage(
-                            Some(attacker),
-                            dotaoss_core::Credit::Ability(Ab::TINY_TREE_GRAB),
-                            other,
-                            splash_dmg,
-                            Dk::Physical,
-                        )
-                        .unamplified(),
-                    );
-                }
-            }
+        } else {
+            self.splash_tree_grab_cone(attacker, victim, dealt, idx);
         }
 
         self.spend_tree_grab_charge(attacker);
+    }
+
+    fn splash_tree_grab_cone(
+        &mut self,
+        attacker: Entity,
+        victim: Entity,
+        dealt: dotaoss_core::Damage,
+        idx: usize,
+    ) {
+        let (Some(from), Some(vpos)) = (self.pos(attacker), self.pos(victim)) else {
+            return;
+        };
+        let splash_pct = self.lv_int(attacker, &TINY_TREE_GRAB_V.splash_pct, idx);
+        let splash_range = self.lv_aoe(attacker, &TINY_TREE_GRAB_V.splash_range, idx);
+        let splash_width = self.lv_int(attacker, &TINY_TREE_GRAB_V.splash_width, idx);
+        let splash_dmg = dealt.percent(splash_pct).health();
+        if splash_dmg <= Fixed::ZERO {
+            return;
+        }
+        let fallback = self.facing_of(attacker);
+        let (dx, dy, _) = unit_dir_milli(from, vpos, fallback);
+        let dir = Vec2::from_ints(dx, dy);
+        for other in self.enemies_in_cone(
+            attacker,
+            from,
+            dir,
+            splash_range,
+            splash_width / 2,
+            splash_width,
+            true,
+        ) {
+            if other == victim {
+                continue;
+            }
+            self.hits.push_back(
+                Hit::spell_damage(
+                    Some(attacker),
+                    dotaoss_core::Credit::Ability(Ab::TINY_TREE_GRAB),
+                    other,
+                    splash_dmg,
+                    Dk::Physical,
+                )
+                .unamplified(),
+            );
+        }
     }
 
     fn spend_tree_grab_charge(&mut self, attacker: Entity) {
@@ -811,16 +885,22 @@ impl World {
     #[inline(never)]
     pub fn teardown_tiny(&mut self, entity: Entity, full: bool) {
         self.tiny.channels.retain(|c| c.caster != entity);
-        self.tiny.tosses.retain(|t| t.grabbed != entity);
         self.tiny.tree_grab_held.retain(|&u| u != entity);
+        for toss in &mut self.tiny.tosses {
+            if toss.grabbed == entity {
+                toss.cargo_dead = true;
+            }
+        }
         if full {
             self.tiny.avalanches.retain(|a| a.caster != entity);
             retain_state!(self.tiny.tosses, |toss| {
                 if toss.caster != entity {
                     return true;
                 }
-                let at = self.pos(toss.grabbed).unwrap_or(toss.from);
-                self.finish_toss_motion(toss.grabbed, at);
+                if !toss.cargo_dead {
+                    let at = self.pos(toss.grabbed).unwrap_or(toss.from);
+                    self.finish_toss_motion(toss.grabbed, at);
+                }
                 false
             });
             self.tiny.tree_throws.retain(|t| t.caster != entity);

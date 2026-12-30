@@ -703,7 +703,6 @@ fn toss_can_grab_and_throw_friendly_summons() {
 }
 
 #[test]
-#[ignore = "pv3 RED: killing the tossed enemy mid-air cancels Toss landing AoE damage: live 263, dotaoss 0"]
 fn toss_lands_aoe_damage_when_tossed_enemy_dies_mid_air() {
     // Live Dota 7029: if the grabbed enemy hero dies mid-flight during Toss, the landing AoE
     // Magical damage still strikes enemies at the destination (~263 on 27%-MR Pudge for R4 Toss).
@@ -760,4 +759,255 @@ fn toss_lands_aoe_damage_when_tossed_enemy_dies_mid_air() {
             "mid-air death still delivers R4 Toss ~263 Magical to Pudge",
             255..=270,
         ));
+}
+
+#[test]
+fn toss_midair_death_and_buyback_keeps_hero_at_fountain_while_landing_aoe_fires() {
+    // When a tossed enemy dies mid-flight and buys back at once, the revived hero must remain
+    // at Dire fountain (never dragged back along the old Toss arc) while landing AoE still hits Pudge.
+    let (mut s, [hero, helper, grabbed, dest]) = TestServer::arena([
+        tiny().level(7).learn(Ab::TINY_TOSS, 4),
+        Seat::rad(HeroId::LION).offset(0, 250).item("item_dagon_5"),
+        lina_at(120).gold(5000),
+        Seat::dire(HeroId::PUDGE)
+            .east(500)
+            .items(["item_heart", "item_heart"]),
+    ])
+    .passive()
+    .build();
+    s.hero(grabbed).set_vitals(Some(100), None);
+    s.advance(100.ms());
+
+    let mk = s.checkpoint();
+    s.hero(hero)
+        .cast_on(Ab::TINY_TOSS, dest)
+        .until_effect(grabbed, Ef::TINY_TOSS);
+    s.advance(200.ms());
+    s.hero(helper)
+        .use_item_on("item_dagon_5", grabbed)
+        .until_cast();
+    s.wait_death(grabbed);
+    s.hero(grabbed).buyback();
+    s.wait_until(1.s(), "Lina respawns at fountain", |s| {
+        s.try_view(grabbed).is_some_and(|v| v.hp > 0)
+    });
+    let fountain_pos = s.view(grabbed).pos;
+    s.advance(1.2.s());
+
+    s.observe(grabbed).pos.assert_within(
+        fountain_pos,
+        Interval::data(
+            "bought-back hero remains at fountain throughout Toss landing",
+            fx(0)..=fx(64),
+        ),
+    );
+    s.observe_damage_since(mk, dest)
+        .by_ability(Ab::TINY_TOSS)
+        .assert_in(Interval::data(
+            "Toss landing AoE still deals ~263 Magical to Pudge",
+            255..=270,
+        ));
+}
+
+#[test]
+fn toss_creep_dying_mid_air_still_delivers_landing_aoe_damage() {
+    // If a tossed lane creep dies mid-flight (full teardown), the Toss flight must survive to
+    // deliver full landing AoE damage to enemies at the destination.
+    let (mut s, [hero, helper, dest]) = TestServer::arena([
+        tiny().level(7).learn(Ab::TINY_TOSS, 4),
+        Seat::rad(HeroId::LION).offset(0, 250).item("item_dagon_5"),
+        Seat::dire(HeroId::PUDGE)
+            .east(500)
+            .items(["item_heart", "item_heart"]),
+    ])
+    .passive()
+    .build();
+    let creep = s.spawn_demo_melee_creep(hero, Team::Dire, arena_east(100));
+    s.unit(creep).hold();
+    s.advance(100.ms());
+
+    let mk = s.checkpoint();
+    s.hero(hero).cast_on(Ab::TINY_TOSS, dest).until_cast();
+    s.advance(200.ms());
+    s.hero(helper)
+        .use_item_on("item_dagon_5", creep)
+        .until_cast();
+    s.advance(1.2.s());
+
+    s.observe_damage_since(mk, dest)
+        .by_ability(Ab::TINY_TOSS)
+        .assert_in(Interval::data(
+            "dead tossed creep still delivers R4 Toss ~263 Magical to Pudge",
+            255..=270,
+        ));
+}
+
+#[test]
+fn toss_overrides_force_staff_started_before_toss() {
+    // A Force Staff push that started BEFORE Toss must not override the newer Toss:
+    // Lina is still carried to Pudge and deals full Toss landing damage.
+    for delay_ms in [0u64, 100] {
+        let (mut s, [hero, lina, dest]) = TestServer::arena([
+            tiny().level(7).learn(Ab::TINY_TOSS, 4),
+            lina_at(100).facing(arena_east(-600)).items([
+                "item_force_staff",
+                "item_heart",
+                "item_heart",
+            ]),
+            Seat::dire(HeroId::PUDGE)
+                .east(500)
+                .items(["item_heart", "item_heart"]),
+        ])
+        .passive()
+        .build();
+        s.advance(100.ms());
+
+        let mk = s.checkpoint();
+        s.hero(lina)
+            .use_item_on("item_force_staff", lina)
+            .until_cast();
+        if delay_ms > 0 {
+            s.advance(Duration::from_millis(delay_ms));
+        }
+        s.hero(hero)
+            .cast_on(Ab::TINY_TOSS, dest)
+            .until_effect(lina, Ef::TINY_TOSS);
+        s.advance(1.3.s());
+
+        s.observe(lina).pos.assert_within(
+            arena_east(500),
+            Interval::data("Toss carries Force-Staffed Lina to Pudge", fx(0)..=fx(96)),
+        );
+        s.observe_damage_since(mk, dest)
+            .by_ability(Ab::TINY_TOSS)
+            .assert_in(Interval::data(
+                "Toss deals full R4 landing damage (~263) to Pudge",
+                255..=270,
+            ));
+    }
+}
+
+#[test]
+fn toss_cancelled_by_euls_over_hero_lands_clear() {
+    // Eul's cancelling Toss directly above a standing hero suppresses landing damage and
+    // settles the tossed hero onto clear ground when Cyclone ends.
+    let (mut s, [hero, lina, bystander, euls_caster, dest]) = TestServer::arena([
+        tiny().level(7).learn(Ab::TINY_TOSS, 4),
+        lina_at(100).items(["item_heart", "item_heart"]),
+        Seat::dire(HeroId::SVEN)
+            .east(300)
+            .items(["item_heart", "item_heart"]),
+        Seat::rad(HeroId::LION)
+            .at(arena_offset(300, -250))
+            .item("item_cyclone"),
+        Seat::dire(HeroId::PUDGE)
+            .east(500)
+            .items(["item_heart", "item_heart"]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    let mk = s.checkpoint();
+    s.hero(hero)
+        .cast_on(Ab::TINY_TOSS, dest)
+        .until_effect(lina, Ef::TINY_TOSS);
+    s.wait_until(1.s(), "Lina flies over bystander", |s| {
+        s.view(lina).pos.x >= arena_east(290).x
+    });
+    s.hero(euls_caster)
+        .use_item_on("item_cyclone", lina)
+        .until_cast();
+    s.advance(3.2.s());
+
+    s.observe_damage_since(mk, dest)
+        .by_ability(Ab::TINY_TOSS)
+        .assert_eq(0);
+    s.observe_damage_since(mk, bystander)
+        .by_ability(Ab::TINY_TOSS)
+        .assert_eq(0);
+    s.observe(lina).pos.assert_outside(arena_east(300), fx(47));
+}
+
+#[test]
+fn toss_pushed_onto_bystander_settles_on_clear_ground() {
+    // A tossed hero redirected horizontally by Force Staff who still has vertical Toss flight left
+    // settles onto clear ground (not stacked on a hero who stepped underneath her) when Toss lands.
+    let (mut s, [hero, lina, bystander, dest]) = TestServer::arena([
+        tiny().level(7).learn(Ab::TINY_TOSS, 4),
+        lina_at(100)
+            .facing(arena_offset(100, 600))
+            .items(["item_heart", "item_heart"]),
+        Seat::dire(HeroId::SVEN)
+            .at(arena_offset(-300, 600))
+            .items(["item_heart", "item_heart"]),
+        Seat::dire(HeroId::PUDGE)
+            .east(500)
+            .items(["item_force_staff", "item_heart", "item_heart"]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(hero)
+        .cast_on(Ab::TINY_TOSS, dest)
+        .until_effect(lina, Ef::TINY_TOSS);
+    s.advance(100.ms());
+    s.hero(dest)
+        .use_item_on("item_force_staff", lina)
+        .until_cast();
+    // Wait for Force Staff's 0.4s push to finish while Lina is still airborne in Toss (1.3s),
+    // then move Sven directly underneath her mid-air position.
+    s.advance(500.ms());
+    s.observe(lina).has_effect(Ef::TINY_TOSS).assert_true();
+    let midair = s.view(lina).pos;
+    s.hero(bystander).at(midair).hold();
+    s.observe(lina).has_effect(Ef::TINY_TOSS).assert_true();
+    s.observe(bystander).pos.assert_within(
+        midair,
+        Interval::data("Sven stands directly under mid-air Lina", fx(0)..=fx(35)),
+    );
+    s.advance(1.0.s());
+
+    let bpos = s.view(bystander).pos;
+    s.observe(lina).pos.assert_outside(bpos, fx(47));
+}
+
+#[test]
+fn toss_nether_swap_mid_air_moves_landing_to_swap_spot() {
+    // Live Dota 7.42a: Nether Swap on a hero mid-Toss wins horizontally — Lina lands where Swap
+    // placed her (taking Toss damage there) while Pudge at the original Toss target takes 0.
+    let (mut s, [hero, venge, lina, dest]) = TestServer::arena([
+        tiny().level(18).learn(Ab::TINY_TOSS, 4),
+        Seat::rad(HeroId::VENGEFUL_SPIRIT)
+            .at(arena_offset(0, 600))
+            .level(18)
+            .learn(Ab::NETHER_SWAP, 3),
+        lina_at(100).items(["item_heart", "item_heart"]),
+        Seat::dire(HeroId::PUDGE)
+            .east(600)
+            .items(["item_heart", "item_heart"]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    let mk = s.checkpoint();
+    s.hero(hero)
+        .cast_on(Ab::TINY_TOSS, dest)
+        .until_effect(lina, Ef::TINY_TOSS);
+    s.advance(450.ms());
+    s.hero(venge).cast_on(Ab::NETHER_SWAP, lina).until_cast();
+    s.advance(1.2.s());
+
+    s.observe(lina).pos.assert_within(
+        arena_offset(0, 600),
+        Interval::data("Lina stays at Venge's Swap spot", fx(0)..=fx(120)),
+    );
+    s.observe_damage_since(mk, lina)
+        .by_ability(Ab::TINY_TOSS)
+        .assert_in(Interval::data("Lina still takes R4 Toss damage", 240..=270));
+    s.observe_damage_since(mk, dest)
+        .by_ability(Ab::TINY_TOSS)
+        .assert_eq(0);
 }

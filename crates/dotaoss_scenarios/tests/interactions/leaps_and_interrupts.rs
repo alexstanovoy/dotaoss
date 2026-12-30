@@ -163,7 +163,6 @@ fn black_hole_cancels_pangolier_shield_crash_and_suppresses_impact() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Black Hole does not override Tiny Toss horizontal flight away from destination (live 7029: victim pulled into Black Hole, 0 Toss damage at original destination)"]
 fn black_hole_pulls_tossed_hero_away_from_toss_target() {
     let (mut s, [tiny, victim, dest_ally, enigma]) = TestServer::arena([
         Seat::dire(HeroId::TINY)
@@ -550,7 +549,6 @@ fn duel_cancels_monkey_king_tree_dance_leap_midair() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Eul's Cyclone does not cancel Tiny Toss flight or Toss landing damage (live 7029: victim cycloned at interrupt spot, 0 Toss damage to destination and victim)"]
 fn euls_cyclone_cancels_tiny_toss_landing_damage() {
     let (mut s, [tiny, victim, dest_ally, lion]) = TestServer::arena([
         Seat::dire(HeroId::TINY)
