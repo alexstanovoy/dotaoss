@@ -112,7 +112,7 @@ fn naga_siren_legacy_ensnare_fog_counterspell_manta_cyclone_channel_and_aegis() 
         assert!(s.view(cm).is_channeling());
     }
 
-    // 5. Aegis Reincarnation clears source Eelskin & in-flight Ensnare
+    // 5. Aegis Reincarnation clears source Eelskin while in-flight Ensnare still lands
     let (mut s, [naga, foe]) = naga_p(10, &[(Ab::MIRROR_IMAGE, 1), (Ab::ENSNARE, 1)], 450);
     s.hero(naga).item("item_aegis");
     let ills = mirror_image(&mut s, naga);
@@ -126,8 +126,9 @@ fn naga_siren_legacy_ensnare_fog_counterspell_manta_cyclone_channel_and_aegis() 
     s.hero(naga).suicide();
     s.wait_death(naga);
     assert_eq!(s.player(naga).deaths, 0);
-    assert!(!has_ensnare_net(&s, foe));
+    assert!(has_ensnare_net(&s, foe));
     assert!(s.unit_view(image).evasion < ev_with_naga);
+    s.wait_status(foe, Sf::ROOTED);
 }
 
 #[test]

@@ -196,53 +196,16 @@ impl World {
         self.prepare_deny_scan(viewer, &mut scratch.deny_scan);
         let mut written = 0;
         for entity in self.entities.iter() {
-            if !self.snapshot_revealed(entity) {
-                continue;
-            }
-            if let (Some(hook), Some(at)) = (self.hook.get(entity), self.pos(entity)) {
-                for side in [Team::Radiant, Team::Dire] {
-                    if viewer.is_none_or(|viewer| viewer == side) {
-                        view.tethers
-                            .extend(self.project_tether(entity, hook, at, side));
-                    }
-                }
-            }
-            let seen = self.viewer_sees(viewer, entity);
-            if !(seen || self.own_to(viewer, entity)) {
-                continue;
-            }
-            let observe = workshop.is_some() && seen && viewer.as_ref() != self.team.get(entity);
-            if let Some((unit, castability)) = self.told_unit(
-                viewer,
-                entity,
-                view.units.get_mut(written),
-                scratch,
-                observe,
-            ) {
-                if let Some(workshop) = &mut workshop
-                    && castability != WorkshopCastability::default()
-                {
-                    workshop.units.push((unit.id, castability));
-                }
-                view.aggro
-                    .extend(self.project_aggro(viewer, entity, unit.kind));
-                if let Some(previous) = view.units.get_mut(written) {
-                    *previous = unit;
-                } else {
-                    view.units.push(unit);
-                }
-                written += 1;
-            }
-            view.projectiles
-                .extend(self.project_projectile(viewer, entity));
-            if seen {
-                view.loot.extend(self.project_loot(viewer, entity));
-                view.runes.extend(self.project_rune(viewer, entity));
-            }
+            self.project_entity(viewer, entity, view, scratch, &mut workshop, &mut written);
         }
         let synthetic_start = view.projectiles.len();
         self.project_invoker_fronts(viewer, &mut view.projectiles);
         self.project_clinkz_waves(viewer, &mut view.projectiles);
+        self.project_muerta_tree_shots(
+            viewer,
+            missile::INVOKER_FRONT_ID_BASE | (1 << 30),
+            &mut view.projectiles,
+        );
         view.projectiles[synthetic_start..].sort_by_key(|shot| shot.id);
         for mut unused in view.units.drain(written..) {
             scratch.save(&mut unused);
@@ -251,6 +214,60 @@ impl World {
         bound_entities(viewer, view, &mut scratch.bound_ids);
         if let Some(workshop) = workshop {
             workshop.units.retain(|(id, _)| view.unit(*id).is_some());
+        }
+    }
+
+    fn project_entity(
+        &self,
+        viewer: Option<Team>,
+        entity: Entity,
+        view: &mut WorldView,
+        scratch: &mut ProjectScratch,
+        workshop: &mut Option<&mut WorkshopCastabilityView>,
+        written: &mut usize,
+    ) {
+        if !self.snapshot_revealed(entity) {
+            return;
+        }
+        if let (Some(hook), Some(at)) = (self.hook.get(entity), self.pos(entity)) {
+            for side in [Team::Radiant, Team::Dire] {
+                if viewer.is_none_or(|viewer| viewer == side) {
+                    view.tethers
+                        .extend(self.project_tether(entity, hook, at, side));
+                }
+            }
+        }
+        let seen = self.viewer_sees(viewer, entity);
+        if !(seen || self.own_to(viewer, entity)) {
+            return;
+        }
+        let observe = workshop.is_some() && seen && viewer.as_ref() != self.team.get(entity);
+        if let Some((unit, castability)) = self.told_unit(
+            viewer,
+            entity,
+            view.units.get_mut(*written),
+            scratch,
+            observe,
+        ) {
+            if let Some(workshop) = workshop.as_deref_mut()
+                && castability != WorkshopCastability::default()
+            {
+                workshop.units.push((unit.id, castability));
+            }
+            view.aggro
+                .extend(self.project_aggro(viewer, entity, unit.kind));
+            if let Some(previous) = view.units.get_mut(*written) {
+                *previous = unit;
+            } else {
+                view.units.push(unit);
+            }
+            *written += 1;
+        }
+        view.projectiles
+            .extend(self.project_projectile(viewer, entity));
+        if seen {
+            view.loot.extend(self.project_loot(viewer, entity));
+            view.runes.extend(self.project_rune(viewer, entity));
         }
     }
 

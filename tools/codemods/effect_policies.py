@@ -188,6 +188,7 @@ STACKS_KEYS: frozenset[str] = frozenset(
         "modifier_monkey_king_quadruple_tap_bonuses",
         "modifier_monkey_king_quadruple_tap_counter",
         "modifier_muerta_supernatural",
+        "modifier_naga_siren_eelskin",
         "modifier_necrolyte_reapers_scythe_kill_counter",
         "modifier_nevermore_necromastery",
         "modifier_nevermore_shadowraze_debuff",

@@ -386,7 +386,6 @@ fn mirror_image_illusions_attack_an_enemy_nearby_on_their_own() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Naga Mirror Image omits OUT_OF_GAME and HIDDEN_BODY during split (live 7029: sets IsOutOfGame=true like Manta Style so client hides body and banishes hero)"]
 fn mirror_image_projects_out_of_game_and_hidden_body_like_manta() {
     use dotaoss_proto::StatusFlags;
 
@@ -432,7 +431,6 @@ fn mirror_image_projects_out_of_game_and_hidden_body_like_manta() {
 /// Parity contract (code audit): breaking real Naga Siren drops Eelskin evasion ONLY on real Naga; her
 /// unbroken Mirror Image illusions keep Eelskin (`naga_siren.rs:635` applies `owner_broken` to all).
 #[test]
-#[ignore = "pv3 RED: R4-061 breaking real Naga Siren strips Eelskin evasion from her unbroken illusions (naga_siren.rs:635)"]
 fn breaking_real_naga_does_not_suppress_unbroken_illusions_eelskin() {
     let (mut s, [naga, _foe]) = TestServer::arena([
         Seat::rad(HeroId::NAGA_SIREN)
@@ -464,4 +462,43 @@ fn breaking_real_naga_does_not_suppress_unbroken_illusions_eelskin() {
         ev_after >= Fixed::from_ratio(15, 100),
         "unbroken Naga illusion must keep Eelskin evasion when only real Naga is Broken (got {ev_after})"
     );
+}
+
+#[test]
+fn blink_onto_splitting_naga_siren_ends_separated() {
+    // Regression (`OS-014` / P1-2): Mirror Image sets `PHASED` during the split; when an enemy
+    // blinks onto Naga's spot at 0, 67, or 134 ms after cast, Naga must settle clear when the
+    // split finishes instead of staying stacked at distance 0.
+    for delay_ms in [0u64, 67, 134] {
+        let (mut s, [naga, axe]) = TestServer::arena([
+            Seat::rad(HeroId::NAGA_SIREN)
+                .level(18)
+                .learn(Ab::MIRROR_IMAGE, 4),
+            Seat::dire(HeroId::AXE)
+                .east(500)
+                .level(18)
+                .item("item_blink"),
+        ])
+        .passive()
+        .build();
+        s.advance(100.ms());
+        let naga_spot = s.view(naga).pos;
+
+        s.hero(naga).cast(Ab::MIRROR_IMAGE).until_cast();
+        if delay_ms > 0 {
+            s.advance(delay_ms.ms());
+        }
+        s.hero(axe)
+            .use_item_on("item_blink", naga_spot)
+            .until_cast();
+        s.advance(2.s());
+
+        let npos = s.view(naga).pos;
+        let apos = s.view(axe).pos;
+        let dist = dotaoss_core::isqrt64(npos.distance_squared(apos)) / i64::from(Fixed::ONE.raw);
+        assert!(
+            dist >= 48,
+            "delay={delay_ms}ms: Naga and Blinking Axe must end cleanly separated (>=48u), got dist={dist} (naga={npos:?}, axe={apos:?})"
+        );
+    }
 }

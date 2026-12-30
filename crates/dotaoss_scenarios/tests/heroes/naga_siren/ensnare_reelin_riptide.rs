@@ -400,7 +400,6 @@ fn naga_siren_rip_tide_rank_sweep_l10l_armor_dispel_kaya_bkb_break_gleipnir_and_
 }
 
 #[test]
-#[ignore = "pv3 RED: killing Naga Siren while Ensnare is in flight deletes the projectile (live: net still lands and roots foe; dotaoss: net deleted, rooted=false)"]
 fn in_flight_ensnare_still_roots_target_when_naga_dies() {
     let (mut s, [naga, ctrl, victim]) = TestServer::arena([
         Seat::rad(HeroId::NAGA_SIREN)
@@ -468,7 +467,6 @@ fn reel_in_pulls_song_sleeping_ensnared_enemy_without_breaking_channel() {
 /// Parity contract (code audit): breaking real Naga Siren does NOT suppress Rip Tide procs on her unbroken
 /// Mirror Image illusions (`naga_siren.rs:374` checks owner's Break state).
 #[test]
-#[ignore = "pv3 RED: R4-060 breaking real Naga Siren suppresses Rip Tide on her unbroken illusions (naga_siren.rs:374)"]
 fn breaking_real_naga_does_not_suppress_unbroken_illusions_rip_tide() {
     let (mut s, [naga, foe]) = TestServer::arena([
         Seat::rad(HeroId::NAGA_SIREN)

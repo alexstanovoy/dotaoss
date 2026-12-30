@@ -837,7 +837,7 @@ impl World {
         let adjusted = self.ability_cast_target(unit, id, *target);
         let allowed = scepter_totem
             || (id == Ab::DEAD_SHOT
-                && matches!(target, Target::Pos(p) if self
+                && matches!(target, Target::Pos(p) | Target::Vector { start: p, .. } if self
                     .known_world(seat.team)
                     .nearest_known_tree(*p, dotaoss_core::rules::units(150))
                     .is_some()))

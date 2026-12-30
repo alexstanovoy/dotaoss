@@ -339,6 +339,7 @@ impl World {
             }
             Goal::Walk(dest, arrive) => self.walk_toward(entity, dest, arrive, scratch),
             Goal::Straight(dest) => self.walk_straight(entity, dest),
+            Goal::FleeTo(dest) => self.walk_straight_or_around(entity, dest, scratch),
         }
     }
 
@@ -551,6 +552,9 @@ impl World {
             if let Some(fountain) = self.terrorize_flee_pos(entity) {
                 return Goal::Walk(fountain, Fixed::ZERO);
             }
+            if let Some(spot) = self.dead_shot_flee_pos(entity) {
+                return Goal::FleeTo(spot);
+            }
             return self.flees_from(entity).map_or(Goal::Stand, Goal::Flee);
         }
         if let Some(pos) = self.mesmerized_destination(entity) {
@@ -721,7 +725,7 @@ impl World {
             return false;
         };
         match self.walk_goal(entity) {
-            Goal::Flee(_) | Goal::Straight(_) => true,
+            Goal::Flee(_) | Goal::Straight(_) | Goal::FleeTo(_) => true,
             Goal::Stand | Goal::Face(_) | Goal::Turn(_) => false,
             Goal::Walk(dest, arrive) => {
                 from != dest
@@ -1115,6 +1119,30 @@ impl World {
         if from != spot {
             let wanted = facing_towards(from, spot);
             self.turn_entity_towards(entity, wanted, rate);
+        }
+    }
+
+    /// Walks straight along a fear ray while open, falling back to routed walking around blocking
+    /// trees or terrain so feared units neither veer prematurely nor stall against obstacles.
+    fn walk_straight_or_around(&mut self, entity: Entity, dest: Vec2, scratch: &mut LocalScratch) {
+        let Some((from, step)) = self.walking_pace(entity, dest, Fixed::ZERO) else {
+            return;
+        };
+        let collision = self.collision(entity);
+        let leg = Leg {
+            entity,
+            from,
+            dest,
+            arrive: Fixed::ZERO,
+            step,
+            collision,
+            aim: dest,
+            last: true,
+            end_in_reach: false,
+            before_relay: None,
+        };
+        if !self.collide(&leg, dest) {
+            self.walk_toward(entity, dest, Fixed::ZERO, scratch);
         }
     }
 
@@ -2454,13 +2482,15 @@ enum Goal {
     Walk(Vec2, Fixed),
     /// Walk straight at a spot, round nothing, for as long as it is ahead.
     Straight(Vec2),
+    /// Walk straight along a fear ray while open, routing around obstacles if blocked.
+    FleeTo(Vec2),
 }
 
 impl Goal {
     /// The same goal for a body that cannot step: it comes round to where it would have walked.
     fn in_place(self) -> Self {
         match self {
-            Self::Walk(dest, _) | Self::Straight(dest) => Self::Face(dest),
+            Self::Walk(dest, _) | Self::Straight(dest) | Self::FleeTo(dest) => Self::Face(dest),
             Self::Flee(_) => Self::Stand,
             Self::Stand | Self::Face(_) | Self::Turn(_) => self,
         }

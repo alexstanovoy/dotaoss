@@ -3,8 +3,8 @@ use dotaoss_core::heroes::muerta::data::{
     MUERTA_SUPERNATURAL_V, MUERTA_THE_CALLING_V,
 };
 use dotaoss_core::{
-    Buff, Dispel as CoreDispel, ModFlags, ModifierKind as Mk, Stat, StatDelta, facing_towards,
-    kind_def, percent_to_bp, point_ahead, rules, segment_distance_squared,
+    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, facing_towards, kind_def,
+    percent_to_bp, point_ahead, rules, segment_distance_squared,
 };
 use dotaoss_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team,
@@ -13,9 +13,9 @@ use dotaoss_proto::{
 use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::systems::ground_wave::unit_dir_milli;
 use dotaoss_sim::game::systems::muerta::{
-    CallingZone, DeadShotCastLevel, DeadShotRicochet, MAX_CALLING_ZONES, MAX_REVENANT_COOLDOWNS,
-    MAX_RICOCHET_HITS, MAX_RICOCHETS, REVENANT_HIT_COOLDOWN_TICKS, RevenantHitCd, VEIL_STATES,
-    VeilLifesteal,
+    CallingZone, DeadShotCastLevel, DeadShotFear, DeadShotRicochet, DeadShotTreeShot,
+    MAX_CALLING_ZONES, MAX_REVENANT_COOLDOWNS, MAX_RICOCHET_HITS, MAX_RICOCHETS,
+    PendingVeilTransform, REVENANT_HIT_COOLDOWN_TICKS, RevenantHitCd, VEIL_STATES,
 };
 use dotaoss_sim::game::systems::strike::InstantAttackSpec;
 use dotaoss_sim::game::{
@@ -31,16 +31,38 @@ impl World {
     pub fn cast_dead_shot(&mut self, cast: CastCx) -> CastResult {
         let (caster, lvl, target) = (cast.caster, cast.level, cast.target);
         let range = self.lv_int(caster, &MUERTA_DEAD_SHOT_V.ability_cast_range, lvl);
-        // Proto-compatible tree ricochet: Target::Pos near a standing tree within 150u.
-        if let Target::Pos(spot) = target {
+        // Tree ricochet: `Target::Pos` (straight away) or `Target::Vector` (chosen direction)
+        // near a standing tree within 150u, flying at Dead Shot's projectile speed before impact.
+        if let Some((spot, aim_dir)) = match target {
+            Target::Pos(spot) => Some((spot, None)),
+            Target::Vector { start, end } => Some((start, (end != start).then_some(end - start))),
+            _ => None,
+        } {
             let (from, to, side) =
                 self.validate_point_cast(caster, Ab::DEAD_SHOT, Target::Pos(spot), Some(range))?;
             let tree = self.trees.nearest(to, rules::units(150))?;
             let tree_pos = self.trees.spot(tree)?;
             let adjust = self.consume_ability_charge(caster, Ab::DEAD_SHOT)?;
+            let speed = self.lv_int(caster, &MUERTA_DEAD_SHOT_V.speed, lvl).max(1);
             let damage = self.lv_int(caster, &MUERTA_DEAD_SHOT_V.damage, lvl);
-            self.fell_tree(tree, caster);
-            self.spawn_dead_shot_ricochet(caster, side, caster, from, tree_pos, lvl, damage);
+            let speed_per_tick = dotaoss_core::per_tick(rules::units(speed));
+            let wire_id = self.alloc_zone_id();
+            push_bounded(
+                &mut self.muerta.tree_shots,
+                MAX_RICOCHETS,
+                DeadShotTreeShot {
+                    owner: caster,
+                    team: side,
+                    from,
+                    at: from,
+                    tree_pos,
+                    aim_dir,
+                    speed_per_tick,
+                    level: lvl as u8,
+                    damage,
+                    wire_id,
+                },
+            );
             return Some(adjust);
         }
         let aimed = self.validate_unit_cast(caster, Ab::DEAD_SHOT, target, Some(range), false)?;
@@ -240,6 +262,7 @@ impl World {
         let omega_max = rad_milli_to_milli_brads_per_tick(v_max).max(omega_init);
         let accel_per_tick =
             (rad_milli_to_milli_brads_per_tick(accel) / rules::TICKS_PER_SECOND as i32).max(1);
+        let zone_id = self.alloc_zone_id();
         push_bounded(
             &mut self.muerta.calling_zones,
             MAX_CALLING_ZONES,
@@ -259,6 +282,7 @@ impl World {
                 omega_max_milli_brads: omega_max,
                 accel_milli_brads: accel_per_tick,
                 hit_cd: Vec::new(),
+                zone_id,
             },
         );
         WENT_OFF
@@ -335,7 +359,11 @@ impl World {
             bonus_flat_damage: bonus_damage,
             roll_damage: true,
             projectile_speed: stats.projectile_speed,
-            ..InstantAttackSpec::with_procs(attacker, secondary, dotaoss_core::Credit::Attack)
+            ..InstantAttackSpec::with_procs(
+                attacker,
+                secondary,
+                dotaoss_core::Credit::Ability(Ab::GUNSLINGER),
+            )
         });
         self.muerta.in_gunslinger = false;
     }
@@ -460,13 +488,11 @@ impl World {
             Ab::PIERCE_THE_VEIL,
             total_dur,
         );
-        let pct = self.sync_pierce_the_veil_lifesteal(caster, Some(total_dur), -1);
         self.muerta
             .veil_casters
             .retain(|entry| entry.caster != caster);
-        self.muerta.veil_casters.push(VeilLifesteal {
+        self.muerta.veil_casters.push(PendingVeilTransform {
             caster,
-            pct,
             formed_at: self.tick + transform,
         });
         WENT_OFF
@@ -549,15 +575,56 @@ impl World {
         );
     }
 
-    /// Advances Dead Shot ricochets, The Calling zones, and Pierce the Veil lifesteal conversion.
+    /// Advances Dead Shot tree shots, ricochets, The Calling zones, and Pierce the Veil transform.
     #[inline(never)]
     pub fn tick_muerta(&mut self) {
+        self.tick_dead_shot_tree_shots();
         self.tick_dead_shot_ricochets();
         self.tick_calling_zones();
-        self.tick_pierce_the_veil_lifesteal();
+        self.tick_pierce_the_veil_transform();
+        if !self.muerta.fears.is_empty() {
+            let mut fears = std::mem::take(&mut self.muerta.fears);
+            fears.retain(|f| self.alive(f.victim) && self.has_effect(f.victim, Ef::DEAD_SHOT_FEAR));
+            self.muerta.fears = fears;
+        }
     }
 
-    fn tick_pierce_the_veil_lifesteal(&mut self) {
+    fn tick_dead_shot_tree_shots(&mut self) {
+        if self.muerta.tree_shots.is_empty() {
+            return;
+        }
+        let shots = std::mem::take(&mut self.muerta.tree_shots);
+        let mut kept = Vec::with_capacity(shots.len());
+        for mut shot in shots {
+            let next = dotaoss_core::move_towards(shot.at, shot.tree_pos, shot.speed_per_tick);
+            shot.at = next;
+            if next != shot.tree_pos {
+                kept.push(shot);
+                continue;
+            }
+            if let Some(tree) = self
+                .trees
+                .nearest(shot.tree_pos, rules::units(rules::TREE_RADIUS))
+            {
+                self.fell_tree(tree, shot.owner);
+            }
+            let from = shot
+                .aim_dir
+                .map_or(shot.from, |delta| shot.tree_pos - delta);
+            self.spawn_dead_shot_ricochet(
+                shot.owner,
+                shot.team,
+                shot.owner,
+                from,
+                shot.tree_pos,
+                usize::from(shot.level),
+                shot.damage,
+            );
+        }
+        self.muerta.tree_shots = kept;
+    }
+
+    fn tick_pierce_the_veil_transform(&mut self) {
         if self.muerta.veil_casters.is_empty() {
             return;
         }
@@ -565,35 +632,14 @@ impl World {
         let mut kept = Vec::with_capacity(casters.len());
         for entry in casters {
             let caster = entry.caster;
-            let remaining = self.modifiers.get(caster).and_then(|mods| {
-                mods.active().find_map(|held| {
-                    matches!(
-                        held.kind,
-                        Mk::StatMod {
-                            effect: Ef::PIERCE_THE_VEIL,
-                            ..
-                        }
-                    )
-                    .then_some(held.ticks_left.get())
-                    .flatten()
-                })
-            });
-            if self.alive(caster) && remaining.is_some() {
-                if self.tick == entry.formed_at {
-                    self.finish_veil_transform(caster);
-                }
-                let pct = self.sync_pierce_the_veil_lifesteal(caster, remaining, entry.pct);
-                kept.push(VeilLifesteal { pct, ..entry });
+            let active = self.alive(caster) && self.has_effect(caster, Ef::PIERCE_THE_VEIL);
+            if !active {
+                continue;
+            }
+            if self.tick >= entry.formed_at {
+                self.finish_veil_transform(caster);
             } else {
-                self.remove_stat_modifiers_where(caster, RemovalReason::Expired, |held| {
-                    matches!(
-                        held.kind,
-                        Mk::StatBuff {
-                            effect: Ef::PIERCE_THE_VEIL,
-                            ..
-                        }
-                    )
-                });
+                kept.push(entry);
             }
         }
         self.muerta.veil_casters = kept;
@@ -610,40 +656,6 @@ impl World {
             },
         );
         self.ensure_stats(caster);
-    }
-
-    fn sync_pierce_the_veil_lifesteal(
-        &mut self,
-        caster: Entity,
-        duration: Option<u32>,
-        prev_pct: i32,
-    ) -> i32 {
-        let ls_pct = self
-            .stats
-            .get(caster)
-            .map_or(0, |s| s.lifesteal_bp.max(0) / 100);
-        if ls_pct == prev_pct {
-            return ls_pct;
-        }
-        if ls_pct == 0 {
-            self.remove_stat_modifiers_where(caster, RemovalReason::Replaced, |held| {
-                matches!(
-                    held.kind,
-                    Mk::StatBuff {
-                        effect: Ef::PIERCE_THE_VEIL,
-                        ..
-                    }
-                )
-            });
-            return 0;
-        }
-        let buff = dotaoss_sim::game::StatBuff {
-            effect: Ef::PIERCE_THE_VEIL,
-            buff: Buff::flat(&[(Stat::SpellLifestealPct, ls_pct)]),
-            undispellable: true,
-        };
-        self.apply_ability_stat_mod(caster, buff, Some(caster), Ab::PIERCE_THE_VEIL, duration);
-        ls_pct
     }
 
     fn spectral_slug_knockback(&mut self, proj: TrackingProjectile) {
@@ -763,6 +775,16 @@ impl World {
             if is_hero {
                 if r.fear_ticks > 0 {
                     self.lay_stat_mod(other, fear_mod, r.owner, Ab::DEAD_SHOT, r.fear_ticks);
+                    self.muerta.fears.retain(|f| f.victim != other);
+                    push_bounded(
+                        &mut self.muerta.fears,
+                        MAX_RICOCHET_HITS,
+                        DeadShotFear {
+                            victim: other,
+                            dir_x_milli: r.dir_x_milli,
+                            dir_y_milli: r.dir_y_milli,
+                        },
+                    );
                 }
                 if !r.pierces_heroes {
                     stopped = true;
@@ -905,7 +927,9 @@ impl World {
         self.muerta
             .veil_casters
             .retain(|entry| entry.caster != entity);
+        self.muerta.fears.retain(|f| f.victim != entity);
         if full {
+            self.muerta.tree_shots.retain(|s| s.owner != entity);
             self.muerta.ricochets.retain(|r| r.owner != entity);
             self.muerta.calling_zones.retain(|z| z.owner != entity);
             self.muerta

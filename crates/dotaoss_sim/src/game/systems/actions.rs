@@ -68,9 +68,11 @@ pub struct Swing {
     pub pierced: Vec<(i32, ItemId)>,
     /// What it is dealt at as physical damage.
     pub physical_share: AttackShare,
-    /// What it is dealt at as magical damage, and what pierced (MKB/Javelin) with it: spell
-    /// amplification left out, which only the first of the two takes, as it lands.
+    /// What it is dealt at as magical damage (keeps an illusion's attack-damage share).
     pub magical_share: AttackShare,
+    /// What flat magical pierce damage (MKB/Javelin) is dealt at (keeps an illusion's explicit
+    /// flat pierce damage instead of its attack-damage share).
+    pub pierce_share: AttackShare,
     /// What its blow does besides its damage.
     pub effect: HitEffect,
     pub vendetta: Option<VendettaStrike>,
@@ -2888,6 +2890,7 @@ impl World {
                     pierced: Vec::new(),
                     physical_share: AttackShare::NOMINAL,
                     magical_share: AttackShare::NOMINAL,
+                    pierce_share: AttackShare::NOMINAL,
                     effect: HitEffect::None,
                     vendetta: None,
                     laid: Laid::NONE,
@@ -3101,7 +3104,8 @@ impl World {
                 || setup.vendetta.is_some(),
             pierced: self.roll_pierces(attacker, on, stats, potency),
             physical_share: AttackShare(stats.damage_amp_bp(DamageKind::Physical)),
-            magical_share: AttackShare(stats.unamplified_spell_damage_amp_bp(DamageKind::Magical)),
+            magical_share: AttackShare(stats.damage_amp_bp(DamageKind::Magical)),
+            pierce_share: AttackShare(stats.unamplified_spell_damage_amp_bp(DamageKind::Magical)),
             effect: damage_effect,
             laid,
             riders,
@@ -3283,6 +3287,7 @@ impl World {
                     pierced: Vec::new(),
                     physical_share: swing.physical_share,
                     magical_share: swing.magical_share,
+                    pierce_share: swing.pierce_share,
                     effect: HitEffect::None,
                     laid,
                     proc: None,
@@ -3508,7 +3513,7 @@ impl World {
             )
             .swung_at(share)
         });
-        self.strike_home_pierces(attacker, on, swing.pierced, swing.magical_share);
+        self.strike_home_pierces(attacker, on, swing.pierced, swing.pierce_share);
     }
 
     fn strike_home_pierces(
@@ -3614,7 +3619,7 @@ impl World {
                 can_miss_uphill,
                 pierces: !swing.pierced.is_empty() || swing.accurate,
                 pierced: swing.pierced,
-                pierce_share: swing.magical_share,
+                pierce_share: swing.pierce_share,
                 effect: swing.effect,
                 striker: Some(swing.striker),
                 laid: swing.laid,

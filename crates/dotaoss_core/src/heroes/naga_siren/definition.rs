@@ -59,14 +59,14 @@ pub const HERO_DEF: HeroDef = HeroDef {
 const EFFECTS: &[EffectDef] = &[
     buff(EffectId::NAGA_EELSKIN.0, "modifier_naga_siren_eelskin", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
-    count: crate::Count::None,
+    count: crate::Count::Stacks { most: u16::MAX },
     clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_stat(stats::eelskin),
     buff(EffectId::MIRROR_IMAGE_INVULN.0, "modifier_naga_siren_mirror_image_invuln", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
@@ -79,7 +79,12 @@ const EFFECTS: &[EffectDef] = &[
 }).with_states(crate::StateRow::always(
                 crate::State::INVULNERABLE
                     .union(crate::State::STUNNED)
-                    .union(crate::State::DISARMED),
+                    .union(crate::State::DISARMED)
+                    .union(crate::State::OUT_OF_GAME)
+                    .union(crate::State::HIDDEN_BODY)
+                    .union(crate::State::CONCEALED)
+                    .union(crate::State::TRUESIGHT_IMMUNE)
+                    .union(crate::State::PHASED),
             ),),
     dispellable_debuff(EffectId::ENSNARE.0, "modifier_naga_siren_ensnare", crate::EffectPolicy {
     stack: crate::StackPolicy::PerSource,

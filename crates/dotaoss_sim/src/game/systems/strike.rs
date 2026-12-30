@@ -799,7 +799,8 @@ impl World {
                 || riders.serrated_shiv,
             pierced,
             physical_share: AttackShare(stats.damage_amp_bp(DamageKind::Physical)),
-            magical_share: AttackShare(stats.unamplified_spell_damage_amp_bp(DamageKind::Magical)),
+            magical_share: AttackShare(stats.damage_amp_bp(DamageKind::Magical)),
+            pierce_share: AttackShare(stats.unamplified_spell_damage_amp_bp(DamageKind::Magical)),
             effect,
             laid,
             riders,
@@ -2496,7 +2497,8 @@ impl World {
     }
 
     fn lifesteal(&mut self, by: Entity, on: Entity, dealt: dotaoss_core::Damage, kind: DamageKind) {
-        if kind != DamageKind::Physical {
+        let veil_magic = kind == DamageKind::Magical && self.pierce_the_veil_magical_attack(by, on);
+        if kind != DamageKind::Physical && !veil_magic {
             return;
         }
         let Some(stats) = self.stats.get(by).copied() else {
@@ -2505,8 +2507,16 @@ impl World {
         if stats.lifesteal_bp <= 0 {
             return;
         }
+        if veil_magic && self.wears_illusion(on) {
+            return;
+        }
         let Some(creep_pct) = self.attack_lifesteal_factor(by, on, dealt.ceil()) else {
             return;
+        };
+        let creep_pct = if veil_magic && !self.is_considered_hero(on) {
+            rules::SPELL_LIFESTEAL_CREEP_PCT
+        } else {
+            creep_pct
         };
         super::restoration::lifesteal(
             by,

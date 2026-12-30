@@ -49,7 +49,6 @@ fn spectral_slug_is_hidden_on_the_bar_without_shard() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Pierce the Veil while carrying Morbid Mask emits two modifier_muerta_pierce_the_veil_buff rows (live: 1; dotaoss: 2)"]
 fn pierce_the_veil_with_morbid_mask_shows_one_modifier_row() {
     // Live Dota 7029 (`FindAllModifiers`): Pierce the Veil with Morbid Mask shows a single
     // `modifier_muerta_pierce_the_veil_buff` row.
@@ -116,7 +115,6 @@ fn muerta_abilities_told_reach_includes_aether_lens() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Dead Shot rejects Target::Vector aimed off a standing tree (live 7029 vector-targets any ricochet direction from a tree; dotaoss only handles Target::Pos straight away from Muerta)"]
 fn muerta_dead_shot_vector_target_on_tree_ricochets_along_chosen_direction() {
     use dotaoss_testkit::{arena_east, arena_offset};
 
@@ -175,4 +173,134 @@ fn muerta_dead_shot_vector_target_on_tree_ricochets_along_chosen_direction() {
         "vector-targeted Dead Shot off a standing tree must ricochet north onto side_foe"
     );
     assert!(s.view(side_foe).has_effect(Ef::DEAD_SHOT_FEAR));
+}
+
+#[test]
+fn muerta_dead_shot_tree_projectile_visible_to_caster_and_seeing_enemy() {
+    use dotaoss_proto::Inflictor;
+    use dotaoss_testkit::arena_offset;
+
+    // Regression (`R3-484` / P2-7): in-flight tree-targeted Dead Shot projectiles must appear in
+    // `WorldView.projectiles` for Muerta and any seeing enemy (matching unit-targeted Dead Shot
+    // visibility), stay hidden from a fogged enemy, and preserve replay parity.
+    let tree_spot = arena_offset(-340, 355);
+    let (mut s, [muerta, foe]) = TestServer::arena([
+        Seat::rad(Hero::MUERTA).level(12).learn(Ab::DEAD_SHOT, 4),
+        Seat::dire(Hero::LINA).at(arena_offset(-200, 200)).level(1),
+    ])
+    .passive()
+    .with_replay_parity()
+    .build();
+
+    s.plant_tree(muerta, tree_spot);
+    s.advance(100.ms());
+    let mark = s.checkpoint();
+    s.hero(muerta)
+        .cast_on(Ab::DEAD_SHOT, tree_spot)
+        .until_cast();
+
+    let mut caster_saw = 0u32;
+    let mut enemy_saw = 0u32;
+    for _ in 0..10 {
+        s.advance(33.ms());
+        if s.view_of(muerta)
+            .projectiles
+            .iter()
+            .any(|p| p.inflictor == Some(Inflictor::Ability(Ab::DEAD_SHOT)))
+        {
+            caster_saw += 1;
+        }
+        if s.view_of(foe)
+            .projectiles
+            .iter()
+            .any(|p| p.inflictor == Some(Inflictor::Ability(Ab::DEAD_SHOT)))
+        {
+            enemy_saw += 1;
+        }
+    }
+    assert!(
+        caster_saw >= 3,
+        "Muerta must see her in-flight tree-targeted Dead Shot projectile, saw {caster_saw} frames"
+    );
+    assert!(
+        enemy_saw >= 3,
+        "seeing enemy must see in-flight tree-targeted Dead Shot projectile, saw {enemy_saw} frames"
+    );
+    s.assert_all_replay_parity_since(mark);
+
+    // Fog check: Dire hero far away in fog must NOT see the tree-targeted Dead Shot projectile.
+    let (mut sf, [muerta_f, fog_foe]) = TestServer::arena([
+        Seat::rad(Hero::MUERTA).level(12).learn(Ab::DEAD_SHOT, 4),
+        Seat::dire(Hero::LINA).east(4500).level(1),
+    ])
+    .with_fog()
+    .passive()
+    .with_replay_parity()
+    .build();
+    sf.plant_tree(muerta_f, tree_spot);
+    sf.advance(100.ms());
+    let mark_f = sf.checkpoint();
+    sf.hero(muerta_f)
+        .cast_on(Ab::DEAD_SHOT, tree_spot)
+        .until_cast();
+    let mut fog_caster_saw = 0u32;
+    for _ in 0..10 {
+        sf.advance(33.ms());
+        if sf
+            .view_of(muerta_f)
+            .projectiles
+            .iter()
+            .any(|p| p.inflictor == Some(Inflictor::Ability(Ab::DEAD_SHOT)))
+        {
+            fog_caster_saw += 1;
+        }
+        assert!(
+            !sf.view_of(fog_foe)
+                .projectiles
+                .iter()
+                .any(|p| p.inflictor == Some(Inflictor::Ability(Ab::DEAD_SHOT))),
+            "fogged enemy must not see tree-targeted Dead Shot projectile"
+        );
+    }
+    assert!(fog_caster_saw >= 3);
+    sf.assert_all_replay_parity_since(mark_f);
+}
+
+#[test]
+fn muerta_dead_shot_fear_navigates_around_blocking_trees() {
+    use dotaoss_testkit::{arena_east, arena_offset};
+
+    // Regression (`SX-003` / P2-6): Dead Shot fear must pathfind around a blocking row of trees
+    // behind the victim rather than stalling permanently against the first tree (`Goal::Straight`).
+    let (mut s, [muerta, pri, victim]) = TestServer::arena([
+        Seat::rad(Hero::MUERTA).level(12).learn(Ab::DEAD_SHOT, 4),
+        Seat::dire(Hero::LINA)
+            .at(arena_east(250))
+            .level(1)
+            .items([Item::HEART; 2]),
+        Seat::dire(Hero::LINA)
+            .at(arena_east(420))
+            .level(1)
+            .items([Item::HEART; 2]),
+    ])
+    .passive()
+    .build();
+
+    // Plant a row of trees right behind `victim` (blocking the straight-east ray).
+    for dy in [-120, 0, 120] {
+        s.plant_tree(muerta, arena_offset(510, dy));
+    }
+    s.advance(100.ms());
+    let start = s.view(victim).pos;
+
+    s.hero(muerta).cast_on(Ab::DEAD_SHOT, pri).until_cast();
+    s.advance(1.6.s());
+
+    let end = s.view(victim).pos;
+    let moved = dotaoss_core::isqrt64(start.distance_squared(end))
+        / i64::from(dotaoss_proto::Fixed::ONE.raw);
+    assert!(
+        moved >= 180,
+        "feared victim must pathfind around blocking trees instead of stalling on them (moved={moved}u, start={start:?}, end={end:?})"
+    );
 }

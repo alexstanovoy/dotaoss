@@ -1287,7 +1287,6 @@ mod legacy_non_vscript;
 /// Control: during the same Pierce the Veil window, Muerta's magical auto-attack with Morbid Mask
 /// DOES lifesteal (`> 20` HP).
 #[test]
-#[ignore = "pv3 RED: Pierce the Veil converts Morbid Mask into generic SpellLifestealPct, healing from Dagon 5 (live: hp_delta=1; dotaoss: 104)"]
 fn muerta_pierce_the_veil_morbid_mask_does_not_spell_lifesteal_from_dagon() {
     let (mut s, [muerta, foe]) = duel(
         me().level(20)
@@ -1331,7 +1330,6 @@ fn muerta_pierce_the_veil_morbid_mask_does_not_spell_lifesteal_from_dagon() {
 /// (Ghost Scepter) once Pierce the Veil is learned (dealing Magical damage).
 /// Control: real L6 Muerta attacks Ghost Sceptered Lina cleanly in both engines.
 #[test]
-#[ignore = "pv3 RED: Muerta Manta illusions cannot attack Ethereal targets even with Pierce the Veil learned (live: damage_taken=48; dotaoss: 0)"]
 fn muerta_manta_illusion_can_attack_ethereal_targets_with_pierce_the_veil_learned() {
     let (mut s, [muerta, foe]) = duel(
         me().level(12)
@@ -1378,7 +1376,6 @@ fn muerta_manta_illusion_can_attack_ethereal_targets_with_pierce_the_veil_learne
 /// felling it and launching the ricochet (at 800u, ~0.40s travel time + 0.15s cast point).
 /// Control: unit-targeted Dead Shot at 800u has not hit at +0.15s after cast and hits by +0.60s.
 #[test]
-#[ignore = "pv3 RED: Tree-targeted Dead Shot fells the tree and launches the ricochet instantaneously instead of flying a 2000 u/s projectile first (live: damage=0, fear=false at +120ms; dotaoss: damage=233, fear=true)"]
 fn muerta_dead_shot_tree_target_has_projectile_flight_time() {
     // Align tree + `back` along the vector from ARENA_WEST toward Dota origin `(0, 0)` so
     // both engines ricochet along the same ray without vector-targeting ambiguity.
@@ -1492,7 +1489,6 @@ fn muerta_pierce_the_veil_shot_reads_spell_amp_as_it_lands() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the damage of the second shot of Gunslinger is told and counted as that of an attack, in live Dota 7029 as that of muerta_gunslinger: of one shot of 74..77 live counts all as Gunslinger, dotaoss 0"]
 fn muerta_gunslinger_deals_the_damage_of_its_second_shot() {
     // An attack of 90..=93 at L12, past the 3.5 armor of L1 Lina (0.8264).
     let one_shot = || Interval::data("(90..=93) * 0.8264", 74..=77);
@@ -1519,4 +1515,85 @@ fn muerta_gunslinger_deals_the_damage_of_its_second_shot() {
     s.observe_damage_since(mark, sec)
         .by_ability(Ab::GUNSLINGER)
         .assert_in(one_shot());
+}
+
+#[test]
+fn muerta_pierce_the_veil_morbid_mask_uses_spell_lifesteal_creep_and_illusion_rules() {
+    // Regression (`R3-482` / P2-1): Pierce the Veil converts physical lifesteal (Morbid Mask 18%)
+    // as spell lifesteal on magical attacks: 100% off heroes, 20% off creeps (not 60%), and 0%
+    // off illusions.
+    fn strike_one<T: dotaoss_testkit::IntoActor + Copy>(
+        s: &mut TestServer,
+        muerta: SeatHandle,
+        target: T,
+    ) -> (i32, i32) {
+        s.set_hp(muerta, 500);
+        let hp_before = s.view(muerta).hp;
+        let mark = s.checkpoint();
+        s.hero(muerta).attack(target).until_launched();
+        s.hero(muerta).hold();
+        s.advance(800.ms());
+        let dealt = s.events_for(muerta).since(mark).damaged(target).total();
+        let healed = s.view(muerta).hp - hp_before;
+        (dealt, healed)
+    }
+
+    let make_arena = || {
+        let (mut s, [muerta, foe]) = duel(
+            me().level(18)
+                .learn(Ab::PIERCE_THE_VEIL, 3)
+                .item("item_lifesteal"),
+            Seat::dire(Hero::LINA).east(450).level(10).items([
+                Item::MANTA,
+                Item::HEART,
+                Item::HEART,
+            ]),
+        );
+        s.hero(muerta)
+            .cast(Ab::PIERCE_THE_VEIL)
+            .until_effect(muerta, Ef::PIERCE_THE_VEIL);
+        s.advance(0.45.s());
+        (s, [muerta, foe])
+    };
+
+    let (hero_dmg, hero_heal) = {
+        let (mut s, [muerta, foe]) = make_arena();
+        strike_one(&mut s, muerta, foe)
+    };
+    let (creep_dmg, creep_heal) = {
+        let (mut s, [muerta, foe]) = make_arena();
+        s.hero(foe).at(arena_east(2500));
+        let creeps = s.spawn_wave_creeps_at(foe, false, arena_east(300));
+        strike_one(&mut s, muerta, creeps[0])
+    };
+    let (illu_dmg, illu_heal) = {
+        let (mut s, [muerta, foe]) = make_arena();
+        s.hero(foe).use_item(Item::MANTA).until_cast();
+        s.advance(300.ms());
+        let illu = s.illusion(foe, 0);
+        let illu2 = s.illusion(foe, 1);
+        s.hero(foe).at(arena_east(2500)).hold();
+        s.unit(illu2).at(arena_east(2400)).hold();
+        s.unit(illu).at(arena_east(450)).hold();
+        strike_one(&mut s, muerta, illu)
+    };
+    assert!(
+        hero_dmg >= 140 && creep_dmg >= 140 && illu_dmg >= 140,
+        "expected >=140 dmg on all targets (hero={hero_dmg}, creep={creep_dmg}, illu={illu_dmg})"
+    );
+    // Hero: 18% of ~150 = ~27 + ~3-5 natural regen.
+    assert!(
+        hero_heal >= 25,
+        "hero shot must grant full Morbid Mask lifesteal under Pierce the Veil (dmg={hero_dmg}, heal={hero_heal})"
+    );
+    // Creep: 20% of 18% = 3.6% of ~240 = ~9 + ~3-5 natural regen (not 60% = ~26 + regen!).
+    assert!(
+        creep_heal <= 20,
+        "creep shot must use 20% spell-lifesteal creep rate, not 60% attack rate (dmg={creep_dmg}, heal={creep_heal})"
+    );
+    // Illusion: 0% lifesteal (only natural regen <= 8).
+    assert!(
+        illu_heal <= 10,
+        "illusion shot must grant zero lifesteal under Pierce the Veil (dmg={illu_dmg}, heal={illu_heal})"
+    );
 }

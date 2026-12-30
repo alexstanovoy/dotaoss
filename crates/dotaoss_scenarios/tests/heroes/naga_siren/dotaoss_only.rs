@@ -6,7 +6,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]
-#[ignore = "pv3 RED: the icon of Eelskin has no count, where Dota's shows how many Nagas are near (live act 1 and 4; dotaoss None and None)"]
 fn eelskin_icon_counts_the_nagas_near() {
     let (mut s, [naga, _]) = TestServer::arena([
         Seat::rad(HeroId::NAGA_SIREN)
@@ -116,7 +115,6 @@ fn ensnare_and_song_told_reaches_include_rank_scepter_and_aether_lens() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Eelskin has no effect_stat table for the evasion its tooltip prints (stock: +5% evasion per stack; dotaoss: None)"]
 fn eelskin_effect_has_the_evasion_row_its_tooltip_prints() {
     let laying = dotaoss_core::Laying::unbonused(0).with_stacks(1);
     let evasion =

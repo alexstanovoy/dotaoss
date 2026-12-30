@@ -247,7 +247,6 @@ fn dotaoss_bug_naga_siren_song_of_the_siren_sleep_sets_rooted() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Song of the Siren Cancel has no initial 1.0s cooldown (live: Cancel blocked at +0.2s with ~0.8s CD left; dotaoss: cancels Song immediately)"]
 fn song_of_the_siren_cancel_waits_for_its_one_second_cooldown() {
     let (mut s, [naga, foe]) = TestServer::arena([
         Seat::rad(HeroId::NAGA_SIREN)

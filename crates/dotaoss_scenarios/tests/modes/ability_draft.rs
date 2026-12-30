@@ -950,6 +950,9 @@ fn ad_monkey_king_transfiguration_mischief_axes_and_song_cancel() {
 
     cast_s(&mut s2, p, 3, Target::None);
     wait_slot(&mut s2, p, 3, Ab::SONG_OF_THE_SIREN_CANCEL);
+    s2.wait_until(1.5.s(), "Song cancel cooldown ready", |s| {
+        s.view(p).ability_ready(Ab::SONG_OF_THE_SIREN_CANCEL)
+    });
     cast_s(&mut s2, p, 3, Target::None);
     s2.wait_until(1.s(), "Song restored", |s| bar(s, p) == upgraded);
 }

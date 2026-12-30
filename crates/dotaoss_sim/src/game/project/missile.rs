@@ -11,7 +11,8 @@ use crate::game::{Entity, World};
 
 /// High-bit index namespace for projected non-entity rolling spell fronts, guaranteed strictly
 /// above every ECS entity slot index so `WorldView.projectiles` remains strictly ascending.
-const INVOKER_FRONT_ID_BASE: u32 = 1 << 31;
+/// Muerta tree shots take the upper quarter (`INVOKER_FRONT_ID_BASE | (1 << 30)`).
+pub(super) const INVOKER_FRONT_ID_BASE: u32 = 1 << 31;
 
 impl World {
     /// One missile, hook, mark, line of a requiem or Blood Grenade, or
@@ -168,7 +169,7 @@ impl World {
             let source = self
                 .carried(viewer, front.owner)
                 .then_some(wire_id(front.owner));
-            let id = EntityId::new(INVOKER_FRONT_ID_BASE | (front.wire_id & 0x7fff_ffff), 1);
+            let id = EntityId::new(INVOKER_FRONT_ID_BASE | (front.wire_id & 0x3fff_ffff), 1);
             out.push(ProjectileView {
                 id,
                 pos: front.pos,

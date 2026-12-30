@@ -269,7 +269,6 @@ fn an_enemy_who_sees_the_spot_is_told_of_a_freezing_field_that_hits_nobody() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Muerta's The Calling is in no view, neither of its own side nor of an enemy who sees it (live 7029: thinker zone + 4 orbiting revenants; dotaoss: 0 ground zones)"]
 fn muerta_the_calling_is_a_zone_in_the_view_of_whoever_sees_it() {
     let seen = near_and_far().map(|enemy_at| {
         let muerta = Seat::rad(HeroId::MUERTA)

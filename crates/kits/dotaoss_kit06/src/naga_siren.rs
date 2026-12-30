@@ -35,8 +35,8 @@ impl World {
         }
         if full {
             self.remove_mirror_images(entity);
+            self.clear_ensnare_projectiles(entity);
         }
-        self.clear_ensnare_projectiles(entity);
     }
 
     fn remove_mirror_images(&mut self, owner: Entity) {
@@ -96,6 +96,13 @@ impl World {
         else {
             return;
         };
+        self.remove_effect(
+            caster,
+            RemovalReason::Consumed,
+            EffectId::MIRROR_IMAGE_INVULN,
+        );
+        self.ensure_stats(caster);
+        self.land_forced_move(caster, from.pos);
         self.dispel(
             caster,
             dotaoss_sim::game::Dispel::Debuffs,
@@ -307,16 +314,6 @@ impl World {
             return;
         }
         let owner = self.illusion.get(by).map_or(by, |ill| ill.owner());
-        // If `owner` is a living Rip Tide carrier on the same team (e.g. Naga's own illusions)
-        // and is currently broken, Break suppresses Rip Tide on its illusions too.
-        if owner != by
-            && self.alive(owner)
-            && self.team.get(owner) == self.team.get(by)
-            && self.carried_level(owner, AbilityId::RIP_TIDE) > 0
-            && !self.passive_active(owner, AbilityId::RIP_TIDE)
-        {
-            return;
-        }
         let idx = usize::from(lvl - 1);
         let threshold = self.lv_int(by, &NAGA_SIREN_RIP_TIDE_V.hits, idx).max(1) as u8;
         if self.bump_rip_tide_counter(owner, threshold) {
@@ -409,6 +406,22 @@ impl World {
             )
             .with_cached_radius(Some(level as i32)),
         );
+        let cancel_cd = dotaoss_core::ability_cooldown(AbilityId::SONG_OF_THE_SIREN_CANCEL, 1);
+        if !self.wtf
+            && let Some(book) = self.abilities.get_mut(caster)
+            && let Some(slot) = book
+                .slots
+                .iter_mut()
+                .find(|s| s.id == AbilityId::SONG_OF_THE_SIREN_CANCEL)
+        {
+            let cd_rate = self
+                .stats
+                .get(caster)
+                .map_or(rules::NOMINAL_BP, |s| s.cooldown_rate_bp);
+            slot.cooldown = slot
+                .cooldown
+                .max(dotaoss_core::cooldown_after(cancel_cd, cd_rate));
+        }
         self.pulse_song_of_the_siren(caster, level, false);
         WENT_OFF
     }
@@ -555,16 +568,12 @@ impl World {
                         && self.illusion.get(unit).map_or(unit, |ill| ill.owner()) == group_owner
                 })
                 .collect();
-            let owner_broken = self.alive(group_owner)
-                && self.team.get(group_owner) == Some(&side)
-                && self.carried_level(group_owner, AbilityId::EELSKIN) > 0
-                && !self.passive_active(group_owner, AbilityId::EELSKIN);
             for &unit in &family {
                 let radius = rules::units(self.lv_aoe(unit, &NAGA_SIREN_EELSKIN_V.radius, 0));
                 let per_unit = self.lv(unit, &NAGA_SIREN_EELSKIN_V.evasion_per_naga, 0).0;
                 let count = self
                     .pos(unit)
-                    .filter(|_| !owner_broken && self.passive_active(unit, AbilityId::EELSKIN))
+                    .filter(|_| self.passive_active(unit, AbilityId::EELSKIN))
                     .map_or(0, |at| {
                         family
                             .iter()
@@ -573,12 +582,17 @@ impl World {
                             })
                             .count() as i32
                     });
-                self.sync_eelskin_for_unit(unit, group_owner, (count * per_unit).clamp(0, 100_000));
+                self.sync_eelskin_for_unit(
+                    unit,
+                    group_owner,
+                    count.max(0) as u32,
+                    (count * per_unit).clamp(0, 100_000),
+                );
             }
         }
     }
 
-    fn sync_eelskin_for_unit(&mut self, unit: Entity, owner: Entity, evasion: i32) {
+    fn sync_eelskin_for_unit(&mut self, unit: Entity, owner: Entity, count: u32, evasion: i32) {
         let matches = |held: &Modifier| {
             held.source == Some(owner) && held.kind.effect_id() == EffectId::NAGA_EELSKIN
         };
@@ -586,18 +600,27 @@ impl World {
             .modifiers
             .get(unit)
             .and_then(|mods| mods.active().find(|held| matches(held)))
-            .and_then(|held| self.modifiers.cached_radius(held))
-            .unwrap_or(0);
-        if current == evasion {
+            .map(|held| {
+                (
+                    held.kind.stacks().unwrap_or(0),
+                    self.modifiers.cached_radius(held).unwrap_or(0),
+                )
+            })
+            .unwrap_or((0, 0));
+        if current == (count, evasion) {
             return;
         }
-        if evasion == 0 {
+        if evasion == 0 || count == 0 {
             self.remove_modifiers_where(unit, RemovalReason::Replaced, matches);
         } else {
             self.put_modifier(
                 unit,
                 Modifier::from_delta(
-                    ModifierKind::state(EffectId::NAGA_EELSKIN, ModFlags::NONE),
+                    ModifierKind::Counter {
+                        effect: EffectId::NAGA_EELSKIN,
+                        count,
+                    }
+                    .into(),
                     Some(owner),
                     Some(Inflictor::Ability(AbilityId::EELSKIN)),
                     None,

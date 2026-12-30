@@ -1081,10 +1081,11 @@ impl<'a> Facts<'a> {
         if ability.id == AbilityId::KEEN_TELEPORT {
             return self.keen_conveyance(body, ability.level.unwrap_or(0), target, blocked, mana);
         }
-        if matches!(
+        if (matches!(
             ability.id,
             AbilityId::DEAD_SHOT | AbilityId::TREE_DANCE | AbilityId::GRAPPLING_CLAW
-        ) && matches!(target, Target::Pos(_))
+        ) && matches!(target, Target::Pos(_)))
+            || (ability.id == AbilityId::DEAD_SHOT && matches!(target, Target::Vector { .. }))
         {
             return blocked
                 .and(Verdict::Unknown(UnknownReason::DynamicGround))
