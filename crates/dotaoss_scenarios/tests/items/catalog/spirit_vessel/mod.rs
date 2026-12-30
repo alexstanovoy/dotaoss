@@ -302,7 +302,6 @@ fn spirit_vessel_takes_the_kill_charge_and_locks_urn_on_shared_cooldown() {
 /// Lion's kill gives him To Hell and Back's 20% longer debuffs. Live 7029 leaves Spirit Vessel's
 /// soul at its own 8 s all the same.
 #[test]
-#[ignore = "pv3 RED: To Hell and Back stretches Spirit Vessel's debuff: 8.5 s after Lion's cast live has let go of the foe, dotaoss holds it for 9.6 s"]
 fn spirit_vessel_debuff_lasts_eight_seconds_after_lions_kill() {
     let (mut s, [lion, foe, sac]) = TestServer::arena([
         Seat::rad(HeroId::LION).item("item_spirit_vessel"),

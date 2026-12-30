@@ -3126,7 +3126,6 @@ fn mud_golem_hurl_big_boulder_bypasses_crimson_guard_active() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Big Thunder Lizard Slam slow (modifier_big_thunder_lizard_slam) is basic-dispellable in live Dota 7029 (has_effect=false, move_speed=333.9 after Manta) but undispellable in dotaoss (SOFT has_effect=true, move_speed=176.4)"]
 fn big_thunder_lizard_slam_slow_is_removed_by_basic_dispel() {
     use dotaoss_core::{NeutralAbility, NeutralKind};
     use dotaoss_proto::{EffectId, Fixed, HeroId};
@@ -4491,7 +4490,6 @@ fn dominate_ice_shaman(s: &mut TestServer, seat: SeatHandle, at: Vec2) -> UnitHa
 }
 
 #[test]
-#[ignore = "pv3 RED: Ice Shaman Incendiary Bomb is declared undispellable instead of basic-dispellable: live Manta removes debuff (false), dotaoss keeps it (true)"]
 fn ice_shaman_incendiary_bomb_is_basic_dispellable() {
     // Live Dota 7029 (`SpellDispellableType = SPELL_DISPELLABLE_YES`): Manta Style basic dispel
     // cleanly removes `modifier_ice_shaman_incendiary_bomb`.

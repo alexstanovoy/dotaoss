@@ -194,8 +194,8 @@ fn spirit_vessel_status_resist_restoration_cut_and_percent_hp_drain() {
         .effect_remaining(EffectId::SPIRIT_VESSEL_DAMAGE)
         .unwrap();
     assert!(
-        (3.9.s()..=4.05.s()).contains(&rem),
-        "50% SR shortens 8s Vessel DoT to 4s (got {rem:?})"
+        (7.9.s()..=8.05.s()).contains(&rem),
+        "50% SR does not shorten fixed 8s Vessel DoT (got {rem:?})"
     );
 
     // -70% restoration cuts Mekansm 250 -> 75.
@@ -673,7 +673,6 @@ fn dotaoss_bug_holy_locket_can_spend_a_charge_on_an_allied_illusion() {
 /// Live 7029: Urn of Shadows and Essence Distiller damage debuffs ignore Status Resistance
 /// (full 8.0s duration against Sange & Yasha, not shortened to 6.72s; `effect.rs:649,658`).
 #[test]
-#[ignore = "pv3 RED: R4-037 Urn of Shadows and Essence Distiller damage debuffs are shortened by Status Resistance (core/src/effect.rs:649,658)"]
 fn urn_of_shadows_and_essence_distiller_ignore_status_resistance() {
     use dotaoss_testkit::arena_offset;
 

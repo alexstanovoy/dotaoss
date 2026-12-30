@@ -1037,7 +1037,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         },
     )
     .with_stat(crate::neutral_stats::wardrums_aura),
-    debuff(
+    dispellable_debuff(
         45,
         "modifier_big_thunder_lizard_slam",
         EffectPolicy {
@@ -3131,7 +3131,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             clock: Clock::Timed,
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
-            resist: Resist::Scaled,
+            resist: Resist::Fixed,
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
@@ -3160,7 +3160,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             clock: Clock::Timed,
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
-            resist: Resist::Scaled,
+            resist: Resist::Fixed,
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
@@ -3235,7 +3235,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             clock: Clock::Timed,
             illusions: Inherit::No,
             breaks: BreakPolicy::GateTrigger,
-            resist: Resist::Scaled,
+            resist: Resist::Fixed,
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
@@ -4032,7 +4032,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         },
     )
     .with_states(StateRow::always(State::PHASED)),
-    debuff(
+    dispellable_debuff(
         1081,
         "modifier_ice_shaman_incendiary_bomb",
         EffectPolicy {
