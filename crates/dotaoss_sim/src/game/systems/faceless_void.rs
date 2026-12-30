@@ -92,6 +92,7 @@ pub struct TimeDilationParams {
     pub ms_slow_per: i32,
     pub as_slow_per: i32,
     pub cd_slow_pct: u8,
+    pub stacks: u16,
     pub dps_per: i32,
 }
 

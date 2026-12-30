@@ -228,6 +228,26 @@ impl World {
     pub fn is_tree_perched(&self, unit: Entity) -> bool {
         self.monkey_king.perches.iter().any(|p| p.unit == unit)
     }
+
+    /// Drops `unit` from its tree perch onto clear ground without applying the tree-felled stun.
+    pub fn unperch_without_stun(&mut self, unit: Entity) {
+        if !self.is_tree_perched(unit) {
+            return;
+        }
+        self.monkey_king.perches.retain(|p| p.unit != unit);
+        self.remove_stat_effect(
+            unit,
+            crate::game::RemovalReason::Consumed,
+            EffectId::TREE_DANCE_PERCH,
+        );
+        self.ensure_stats(unit);
+        if let Some(cur) = self.pos(unit) {
+            let landing = self.settle_landing_for(unit, cur).at;
+            if let Some(t) = self.transform.get_mut(unit) {
+                t.step_to(landing);
+            }
+        }
+    }
     pub fn is_channeling_primal_spring(&self, unit: Entity) -> bool {
         self.monkey_king.channels.iter().any(|c| c.unit == unit)
     }

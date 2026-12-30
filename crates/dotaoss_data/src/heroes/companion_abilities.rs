@@ -219,6 +219,16 @@ pub const SPECIAL_BONUS_HP_500: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// `special_bonus_unique_faceless_void_4` from `npc_abilities.txt`, carried by Faceless Void's
+/// level 25 talent tree (`+20% Backtrack Chance`).
+pub const SPECIAL_BONUS_UNIQUE_FACELESS_VOID_4: AbilityData = AbilityData {
+    key: "special_bonus_unique_faceless_void_4",
+    behavior: B::PASSIVE,
+    max_level: 1,
+    values: &[V::plain("dodge_chance_pct", &[D::of("20")])],
+    ..AbilityData::DEFAULT
+};
+
 /// `lone_druid_spirit_bear_spirit_link` from the hero script.
 pub const LONE_DRUID_SPIRIT_BEAR_SPIRIT_LINK: AbilityData = AbilityData {
     key: "lone_druid_spirit_bear_spirit_link",

@@ -160,6 +160,8 @@ STACKS_KEYS: frozenset[str] = frozenset(
         "modifier_dawnbreaker_luminosity_attack_buff",
         "modifier_dazzle_innate_weave_armor_counter",
         "modifier_drow_ranger_frost_arrows_hypothermia",
+        "modifier_faceless_void_time_dilation_selfbuff",
+        "modifier_faceless_void_time_dilation_slow",
         "modifier_forged_spirit_melting_strike_debuff",
         "modifier_fountain_fury_swipes_damage_increase",
         "modifier_gyrocopter_afterburner",

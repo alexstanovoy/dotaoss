@@ -80,6 +80,10 @@ pub enum ModifierRuntime {
     HandedFlux(Entity),
     AttributeShift(Fixed),
     TimeDilation(crate::game::TimeDilationParams),
+    /// Initial frozen hero cooldown stack count carried by Faceless Void's Shard self-buff.
+    TimeDilationSelf {
+        stacks: u16,
+    },
     NightmareWalk {
         direction: dotaoss_proto::Angle,
         speed: Fixed,
@@ -147,6 +151,10 @@ impl crate::engine::StateHash for ModifierRuntime {
             Self::BarrierPool(id) => {
                 fnv.u8(12);
                 id.state_hash(fnv);
+            }
+            Self::TimeDilationSelf { stacks } => {
+                fnv.u8(13);
+                stacks.state_hash(fnv);
             }
         }
     }

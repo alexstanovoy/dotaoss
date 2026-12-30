@@ -181,7 +181,9 @@ impl World {
             stacks: if self.disabled(held) {
                 Some(0)
             } else {
-                held.kind.stacks()
+                held.kind
+                    .stacks()
+                    .or_else(|| self.runtime_effect_stacks(held))
             },
             caster: held
                 .source
@@ -193,6 +195,24 @@ impl World {
             inflictor: held
                 .inflictor
                 .or_else(|| fallback_effect_inflictor(held.kind)),
+        }
+    }
+
+    fn runtime_effect_stacks(&self, held: &crate::game::Modifier) -> Option<u32> {
+        match self.modifiers.runtime(held)? {
+            crate::game::ModifierRuntime::TimeDilation(params) => Some(u32::from(params.stacks)),
+            crate::game::ModifierRuntime::TimeDilationSelf { stacks } => {
+                let left = held.ticks_left.unwrap_or(0);
+                let total = held.ticks_total.unwrap_or(0);
+                Some(u32::from(
+                    dotaoss_core::heroes::faceless_void::stats::time_dilation_selfbuff_stacks(
+                        stacks,
+                        total.saturating_sub(left),
+                        total,
+                    ),
+                ))
+            }
+            _ => None,
         }
     }
 }

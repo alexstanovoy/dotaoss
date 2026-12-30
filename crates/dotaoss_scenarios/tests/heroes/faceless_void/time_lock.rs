@@ -213,7 +213,6 @@ fn time_lock_deals_bonus_damage_at_delayed_hit_not_immediately_on_bash() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Time Lock's second attack is told as a plain attack, where Dota names Time Lock as what dealt the damage (live act 0 by attack; dotaoss 100 by attack)"]
 fn time_locks_second_attack_counts_as_time_lock() {
     // Dota 7029: `entindex_inflictor` of the attack 0.4 s after the lock is
     // `faceless_void_time_lock`, as of the lock's own damage.

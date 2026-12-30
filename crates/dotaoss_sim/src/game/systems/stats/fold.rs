@@ -239,7 +239,17 @@ fn fold_modifier(
             if dotaoss_core::amplifies_heals_alone(effect) {
                 sums.add_heal_amp(i32::from(std::mem::take(&mut delta.heal_amp_pct)));
             }
-            fold_stat_mod(now, bat, sums, held, effect, delta, flags, wearer);
+            fold_stat_mod(
+                now,
+                bat,
+                sums,
+                held,
+                effect,
+                delta,
+                flags,
+                modifiers.runtime(held),
+                wearer,
+            );
         }
         ModifierKind::Periodic { effect, flags, .. } => {
             let mut delta = modifiers.delta(held);
@@ -837,6 +847,7 @@ fn fold_stat_mod(
     effect: EffectId,
     mut delta: dotaoss_core::StatDelta,
     flags: dotaoss_core::ModFlags,
+    runtime: Option<crate::game::ModifierRuntime>,
     wearer: Wearer,
 ) {
     sums.move_rule = sums
@@ -894,8 +905,13 @@ fn fold_stat_mod(
                 i32::from(delta.move_speed_pct()),
                 i32::from(delta.attack_speed),
             ];
+            let stacks = match runtime {
+                Some(crate::game::ModifierRuntime::TimeDilationSelf { stacks }) => stacks,
+                _ => 0,
+            };
             let laying = dotaoss_core::Laying::unbonused(0)
                 .with_kept(&kept)
+                .with_stacks(stacks)
                 .with_age(total.saturating_sub(left), total);
             delta = crate::game::World::effect_stat(effect, &laying).delta;
         }

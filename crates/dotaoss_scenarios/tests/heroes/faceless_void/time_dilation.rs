@@ -293,7 +293,6 @@ fn time_dilation_recast_stacks_slow_and_hits_creeps_and_bkb_reduced() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the speed Time Dilation's Shard buff gives fades away over its nine seconds, where Dota's stays whole to the end (live act 336; dotaoss 303)"]
 fn time_dilations_shard_buff_keeps_its_speed_to_the_end() {
     // Dota 7029: 300 * 1.12 = 336 from the cast to the last tick of the nine seconds. Here the
     // buff wears off evenly, and after 8 seconds the move speed is down to 303.
@@ -322,7 +321,6 @@ fn time_dilations_shard_buff_keeps_its_speed_to_the_end() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Shard Time Dilation self-buff counts hit enemy lane creeps instead of heroes only: live selfbuff=false ms=300, dotaoss selfbuff=true ms=408"]
 fn time_dilation_shard_self_buff_ignores_enemy_lane_creeps() {
     // Live Dota 7029: Shard Time Dilation slows enemy lane creeps (`TIME_DILATION_SLOW`) but
     // grants Faceless Void NO `TIME_DILATION_SELFBUFF` haste from creeps (MS stays 300).

@@ -208,7 +208,6 @@ fn black_hole_pulls_tossed_hero_away_from_toss_target() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Chronosphere does not freeze Earthshaker Scepter Enchant Totem or Techies Blast Off mid-air or cancel their landing impacts (live 7029: frozen suspended at altitude, 0 Aftershock/Blast Off damage)"]
 fn chronosphere_freezes_enchant_totem_and_blast_off_midair_and_cancels_impact() {
     let (mut s, [es, techies, fv, dummy]) = TestServer::arena([
         Seat::rad(HeroId::EARTHSHAKER)
@@ -258,7 +257,9 @@ fn chronosphere_freezes_enchant_totem_and_blast_off_midair_and_cancels_impact() 
         .by_ability(ab("earthshaker_aftershock"))
         .assert_eq(0);
 
-    // Same for Techies Blast Off! entering an active Chronosphere dome at x=620 (outside x=0).
+    // Wait for the first 4.75s Chronosphere (at x=300, covering Techies at x=0) to end before
+    // testing Techies Blast Off! entering a fresh Chronosphere dome at x=620 (outside x=0).
+    s.wait_effect_end(techies, EffectId::CHRONOSPHERE_FREEZE);
     s.hero(fv).refresh_hero(true, true);
     s.hero(fv)
         .cast_on(ab("faceless_void_chronosphere"), arena_offset(620, 60))
@@ -283,7 +284,6 @@ fn chronosphere_freezes_enchant_totem_and_blast_off_midair_and_cancels_impact() 
 }
 
 #[test]
-#[ignore = "pv3 RED: Chronosphere does not cancel Pangolier Shield Crash impact or unperch Monkey King from his tree (live 7029: Shield Crash cancelled with 0 dmg/barrier; perched MK dropped off tree without unperched stun)"]
 fn chronosphere_interrupts_shield_crash_and_unperches_monkey_king() {
     let (mut s, [pango, mk, fv, dummy]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_pangolier"))

@@ -80,7 +80,7 @@ const EFFECTS: &[EffectDef] = &[
 }),
     dispellable_debuff(EffectId::TIME_DILATION_SLOW.0, "modifier_faceless_void_time_dilation_slow", crate::EffectPolicy {
     stack: crate::StackPolicy::Multiple,
-    count: crate::Count::None,
+    count: crate::Count::Stacks { most: u16::MAX },
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
@@ -90,7 +90,7 @@ const EFFECTS: &[EffectDef] = &[
 }).with_stat(stats::time_dilation_slow),
     fleeting(EffectId::TIME_DILATION_SELFBUFF.0, "modifier_faceless_void_time_dilation_selfbuff", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
-    count: crate::Count::None,
+    count: crate::Count::Stacks { most: u16::MAX },
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
@@ -132,10 +132,25 @@ const EFFECTS: &[EffectDef] = &[
     beat: crate::TickSchedule::AfterInterval,
 }).with_stat(stats::chronosphere_selfbuff).with_states(crate::StateRow::always(crate::State::PHASED)),
 ];
+const EXTRA_ROWS: [&AbilityData; 1] = [&SPECIAL_BONUS_UNIQUE_FACELESS_VOID_4];
+const ABILITY_DATA: [&AbilityData; data::ABILITY_ROWS.len() + EXTRA_ROWS.len()] = {
+    let mut out = [&AbilityData::DEFAULT; data::ABILITY_ROWS.len() + EXTRA_ROWS.len()];
+    let mut i = 0;
+    while i < data::ABILITY_ROWS.len() {
+        out[i] = data::ABILITY_ROWS[i];
+        i += 1;
+    }
+    let mut j = 0;
+    while j < EXTRA_ROWS.len() {
+        out[i + j] = EXTRA_ROWS[j];
+        j += 1;
+    }
+    out
+};
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,
     abilities: ABILITIES,
     effects: EFFECTS,
     data: &data::NPC_DOTA_HERO_FACELESS_VOID,
-    ability_data: data::ABILITY_ROWS,
+    ability_data: &ABILITY_DATA,
 };

@@ -3,6 +3,8 @@
 pub use dotaoss_data::heroes::faceless_void as data;
 pub mod stats;
 
+use dotaoss_data::AbilityData;
+use dotaoss_data::heroes::companion_abilities::SPECIAL_BONUS_UNIQUE_FACELESS_VOID_4;
 use dotaoss_proto::{AbilityId, EffectId, HeroId};
 
 use crate::effect::{buff, debuff, dispellable_debuff, fleeting};

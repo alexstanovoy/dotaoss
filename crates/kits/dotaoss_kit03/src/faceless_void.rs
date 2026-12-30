@@ -153,23 +153,40 @@ impl World {
             ms_slow_per: -i32::from(slow.move_speed_pct()),
             as_slow_per: -i32::from(slow.attack_speed),
             cd_slow_pct: self.lv_int(fv, &d.cooldown_percentage, lvl).clamp(0, 99) as u8,
+            stacks: 1,
             dps_per: self.lv_int(fv, &d.damage_per_stack, lvl).max(0),
         };
         let mut stacks = 0i32;
         for target in
             self.enemy_area_targets(fv, origin, dotaoss_sim::game::Radius::aoe(radius), true)
         {
-            stacks += self.apply_time_dilation_target(fv, target, duration, params);
+            let target_stacks = self.apply_time_dilation_target(fv, target, duration, params);
+            if self.is_hero(target) {
+                stacks += target_stacks;
+            }
         }
         if self.lv_int(fv, &d.self_buff, lvl) > 0 && stacks > 0 {
-            let haste = {
+            let per_stack = {
                 let values = self.caster_values(fv);
-                let stacks = stacks.min(i32::from(u16::MAX)) as u16;
-                let laying = Laying::new(lvl, &values).with_stacks(stacks);
+                let laying = Laying::new(lvl, &values);
                 Self::effect_stat(Ef::TIME_DILATION_SELFBUFF, &laying).delta
             };
-            let self_buff = Mk::stat_mod(Ef::TIME_DILATION_SELFBUFF, haste, ModFlags::NONE);
-            self.lay_stat_mod(fv, self_buff, fv, Ab::TIME_DILATION, duration);
+            let stacks = stacks.min(i32::from(u16::MAX)) as u16;
+            let self_buff = Mk::stat_mod(Ef::TIME_DILATION_SELFBUFF, per_stack, ModFlags::NONE);
+            self.put_stat_modifier(
+                fv,
+                Modifier::from_delta(
+                    self_buff,
+                    Some(fv),
+                    Some(Inflictor::Ability(Ab::TIME_DILATION)),
+                    Some(duration),
+                )
+                .with_extra(ModifierExtra {
+                    runtime: Some(ModifierRuntime::TimeDilationSelf { stacks }),
+                    ..ModifierExtra::default()
+                }),
+            );
+            self.ensure_stats(fv);
         }
         WENT_OFF
     }
@@ -191,6 +208,10 @@ impl World {
         params: TimeDilationParams,
     ) -> i32 {
         let stacks = self.time_dilation_stacks(target);
+        let params = TimeDilationParams {
+            stacks: stacks.clamp(0, i32::from(u16::MAX)) as u16,
+            ..params
+        };
         let debuff = Mk::periodic(
             Ef::TIME_DILATION_SLOW,
             Period::SECOND,
@@ -290,8 +311,9 @@ impl World {
                     if let (
                         Mk::Periodic { amount, .. },
                         Some(ModifierRuntime::TimeDilation(params)),
-                    ) = (&mut held.kind, extra.runtime)
+                    ) = (&mut held.kind, &mut extra.runtime)
                     {
+                        params.stacks = stacks.clamp(0, i32::from(u16::MAX)) as u16;
                         *amount = params.dps_per * stacks;
                         *delta = params.delta(stacks).delta();
                     }
@@ -366,6 +388,8 @@ impl World {
             } else if self.carried_level(u, Ab::DISTORTION_FIELD) > 0 {
                 continue;
             } else {
+                self.cancel_displaced_motion(u);
+                self.unperch_without_stun(u);
                 freeze
             };
             self.lay_stat_mod(u, kind, zone.owner, Ab::CHRONOSPHERE, 2);
@@ -625,7 +649,7 @@ impl World {
                     ..InstantAttackSpec::with_procs(
                         dl.attacker,
                         dl.target,
-                        dotaoss_core::Credit::Attack,
+                        dotaoss_core::Credit::Ability(Ab::TIME_LOCK),
                     )
                 });
             }
