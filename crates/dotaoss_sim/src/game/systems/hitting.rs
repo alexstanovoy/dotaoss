@@ -2,7 +2,7 @@
 
 use dotaoss_core::{
     AmpRule, Damage, DamageFlags, Defender, Effects, INTERCEPTORS, Interceptor, ItemDef,
-    ItemPotency, ModifierKind, Odds, Outcome, Packet, Soaked, Stage, Step, bite, bite_share,
+    ItemPotency, ModifierKind, Odds, Outcome, Packet, Soaked, Stage, Step, bite_share,
     cooldown_after, item_def, kind_def, rules,
 };
 use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Team, UnitKind, Vec2};
@@ -596,12 +596,13 @@ impl World {
     /// so there is no damage event and nothing that answers to damage answers to it (Dota 7.42a,
     /// build 6997: Demonic Conversion takes Enigma from 620 to 546 with no damage taken). A cost
     /// never kills.
-    pub fn spend_health(&mut self, unit: Entity, amount: Fixed) {
-        let Some(pool) = self.health.get_mut(unit).filter(|_| amount > Fixed::ZERO) else {
+    pub fn spend_health(&mut self, unit: Entity, amount: impl Into<Damage>) {
+        let whole = Fixed::from_int(amount.into().ceil());
+        let Some(pool) = self.health.get_mut(unit).filter(|_| whole > Fixed::ZERO) else {
             return;
         };
         let spendable = (pool.hp - Fixed::ONE).max(Fixed::ZERO);
-        pool.hp -= amount.min(spendable);
+        pool.hp -= whole.min(spendable);
         self.refresh_shallow_grave_amp(unit);
     }
 
@@ -1003,7 +1004,7 @@ impl HitCx<'_> {
         // Dota 7.42a (build 7029): the Pendulum delays its share of every cost, a removal of health
         // too: Soul Ring's 170 takes 119 at once.
         let taken = self.delay_with_pendulum(blow, due, true);
-        let loss = landed_health_loss(blow, hp, (cost, taken), Damage::ZERO, true);
+        let loss = landed_health_loss(hp, (cost, taken), Damage::ZERO, true);
         if loss.lost > Fixed::ZERO {
             let amounts = (cost, cost, taken);
             let mut landed = Landed::from_hit(blow, hp, at, side, amounts, Damage::ZERO, false);
@@ -1053,7 +1054,7 @@ impl HitCx<'_> {
                 .non_illusion
                 .remaining_share(taken, outcome.mitigated);
             (
-                landed_health_loss(blow, hp, (outcome.attempted, taken), stolen, spared),
+                landed_health_loss(hp, (outcome.attempted, taken), stolen, spared),
                 outcome.attempted,
                 result.dispersed,
                 outcome.absorbed,
@@ -2527,7 +2528,7 @@ impl HitCx<'_> {
                     .source
                     .is_some_and(|source| self.kind.get(source) == Some(&UnitKind::Roshan));
                 if hurts && !blow.reflected && (due.enemy_player || from_roshan) {
-                    payment.lost -= self.share_fling_damage(blow, payment.lost);
+                    payment.lost = self.share_fling_damage(due, payment.lost);
                 }
             }
         }
@@ -2577,7 +2578,8 @@ impl HitCx<'_> {
         }
     }
 
-    fn share_fling_damage(&mut self, blow: Hit, lost: Fixed) -> Fixed {
+    fn share_fling_damage(&mut self, due: &Due<'_>, lost: Fixed) -> Fixed {
+        let blow = due.blow;
         let Some((partner, both_heroes)) = self.fling_holds.iter().find_map(|hold| {
             let heroes = self.kind.get(hold.carrier) == Some(&UnitKind::Hero)
                 && self.kind.get(hold.carried) == Some(&UnitKind::Hero);
@@ -2589,7 +2591,7 @@ impl HitCx<'_> {
                 None
             }
         }) else {
-            return Fixed::ZERO;
+            return lost;
         };
         if self
             .health
@@ -2600,17 +2602,23 @@ impl HitCx<'_> {
                 .get(partner)
                 .is_none_or(|stat| stat.out_of_world || stat.invulnerable)
         {
-            return Fixed::ZERO;
+            return lost;
         }
         // Dota 7.42a: carrying another Meepo splits incoming damage 50/50 between carrier and
         // carried; carrying a non-hero creep keeps full damage on Meepo and forwards the full
         // post-mitigation hit to the carried creep (Dagon 1: Meepo -282, creep 550 -> 268).
-        let shared = if both_heroes {
-            lost.mul_ratio(1, 2)
+        // Halve before whole-point rounding so carrier and clone pay and report identical points.
+        let unrounded = if lost < due.loss.lost {
+            Damage::fixed(lost)
         } else {
-            lost
+            due.loss.raw
         };
-        if shared > Fixed::ZERO {
+        let shared = if both_heroes {
+            unrounded.ratio(1, 2)
+        } else {
+            unrounded
+        };
+        if shared > Damage::ZERO {
             self.hits.push_back(
                 Hit::reflection(
                     blow.source,
@@ -2623,7 +2631,11 @@ impl HitCx<'_> {
                 .with_spares(blow.spares),
             );
         }
-        if both_heroes { shared } else { Fixed::ZERO }
+        if both_heroes {
+            bite_share(due.hp, Fixed::from_int(shared.ceil()), due.spared).min(lost)
+        } else {
+            lost
+        }
     }
 
     fn pay_health(&mut self, landed: &mut Landed, lost: Fixed, stolen: Damage) {
@@ -3596,17 +3608,12 @@ fn damage_taken(
 }
 
 fn landed_health_loss(
-    blow: Hit,
     hp: Fixed,
     (attempted, taken): (Damage, Damage),
     stolen: Damage,
     spared: bool,
 ) -> HealthLoss {
-    let lost = if blow.structure_class_pct().is_some() {
-        Fixed::from_int(bite(hp, taken.ceil(), spared))
-    } else {
-        bite_share(hp, taken.health(), spared)
-    };
+    let lost = bite_share(hp, Fixed::from_int(taken.ceil()), spared);
     HealthLoss {
         lost,
         stolen,
@@ -4375,7 +4382,7 @@ mod tests {
     use dotaoss_core::BarrierKind;
 
     #[test]
-    fn fractional_damage_reports_round_up_without_rounding_health_loss() {
+    fn fractional_damage_rounds_up_health_loss_and_reports_the_same() {
         let target = World::new(&crate::game::systems::kit_calls::STUB_KITS).spawn();
         let hit = Hit::spell_damage(
             None,
@@ -4384,20 +4391,21 @@ mod tests {
             25,
             DamageKind::Magical,
         );
-        // Frostbite deals 25 per beat. With 27% resistance, each beat takes 18.25 HP.
+        // Frostbite deals 25 per beat. With 27% resistance, each beat is 18.25 -> 19 whole HP.
         let taken = stacked_damage(hit, None).mitigate(DamageKind::Magical, Fixed::ZERO, 2700);
         let start = Fixed::from_int(300);
         let mut hp = start;
         for beat in 1..=12 {
-            let loss = landed_health_loss(hit, hp, (taken, taken), Damage::ZERO, false);
+            let loss = landed_health_loss(hp, (taken, taken), Damage::ZERO, false);
             assert_eq!(
                 Damage::fixed(loss.lost).ceil(),
                 19,
                 "damage reported for beat {beat}"
             );
+            assert_eq!(loss.lost, Fixed::from_int(19));
             hp -= loss.lost;
         }
-        assert_eq!(start - hp, Fixed::from_int(219), "total health lost");
+        assert_eq!(start - hp, Fixed::from_int(228), "total health lost");
     }
 
     #[test]
@@ -4415,7 +4423,7 @@ mod tests {
         blow.attack = true;
         let taken =
             stacked_damage(blow, None).mitigate(DamageKind::Physical, Fixed::from_int(10), 0);
-        let loss = landed_health_loss(blow, Fixed::from_int(100), (taken, taken), taken, false);
+        let loss = landed_health_loss(Fixed::from_int(100), (taken, taken), taken, false);
         assert_eq!(Damage::fixed(loss.lost).ceil(), 4, "ceil(7 × 0.7 ÷ 1.6)");
         assert_eq!(loss.lost, Fixed::from_int(4));
     }
@@ -4435,7 +4443,7 @@ mod tests {
         hit.laid.structure_class_pct = Some(70);
         let taken =
             stacked_damage(hit, None).mitigate(DamageKind::Physical, Fixed::from_int(10), 0);
-        let loss = landed_health_loss(hit, Fixed::from_int(100), (taken, taken), taken, false);
+        let loss = landed_health_loss(Fixed::from_int(100), (taken, taken), taken, false);
         assert_eq!(Damage::fixed(loss.lost).ceil(), 4);
         assert_eq!(hit.effect, HitEffect::Marksmanship);
     }

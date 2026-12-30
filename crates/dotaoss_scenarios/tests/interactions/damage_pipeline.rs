@@ -216,7 +216,6 @@ fn worn_down(s: &mut TestServer, lion: SeatHandle, lina: SeatHandle, kind: Damag
 
 /// The 0.715 of a magical hit of 10 that gets through is 7.15, told and taken as 8.
 #[test]
-#[ignore = "pv3 RED: a hit takes the fraction of its damage and not the points it is told as; live leaves act 345, ours SOFT 363"]
 fn a_hit_takes_whole_points_of_health() {
     let (mut s, [lion, lina]) = TestServer::arena([
         Seat::rad(HeroId::LION)

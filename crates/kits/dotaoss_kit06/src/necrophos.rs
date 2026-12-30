@@ -352,9 +352,9 @@ impl World {
         {
             return;
         }
-        let max_hp = self.stats.get(entity).map_or(0, |s| s.max_hp.to_int());
+        let max_hp = self.stats.get(entity).map_or(Fixed::ZERO, |s| s.max_hp);
         let dmg = dotaoss_core::heartstopper_tick_damage(max_hp, decay, bonus);
-        if dmg > 0 {
+        if dmg > dotaoss_core::Damage::ZERO {
             let hit = Hit::spell_damage(
                 m.source,
                 dotaoss_core::Credit::Ability(Ab::HEARTSTOPPER_AURA),

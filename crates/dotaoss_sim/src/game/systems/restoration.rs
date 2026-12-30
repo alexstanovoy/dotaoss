@@ -152,6 +152,8 @@ pub enum Scaling {
 pub enum Pending {
     /// Tether shares it and False Promise holds it.
     Ordinary,
+    /// Natural regeneration: Tether shares it, and False Promise intercepts each whole HP crossed.
+    Regen,
     /// Tether's own share: Tether does not share it again.
     WithoutTether,
     /// False Promise's settlement: the promise holds nothing more.
@@ -360,7 +362,7 @@ pub fn heal_scaled(
         target,
         gain,
         origin,
-        Pending::Ordinary,
+        Pending::Regen,
         stats,
         health,
         modifiers,
@@ -384,15 +386,12 @@ fn heal_scaled_inner(
     }
     // Pending Tether and False Promise healing changes neither derived stats nor carrier membership.
     if gain.amount > Fixed::ZERO {
-        if pending == Pending::Ordinary
+        if matches!(pending, Pending::Ordinary | Pending::Regen)
             && let Some(shared) = modifiers.tether_restoration(target, true)
         {
             shared.raw = shared.raw.saturating_add(gain.amount.raw);
         }
-        if pending != Pending::PromiseSettlement
-            && let Some(ledger) = modifiers.promise_ledger(target)
-        {
-            ledger.healing = ledger.healing.saturating_add(i64::from(gain.amount.raw));
+        if bank_promise_heal(target, gain.amount, pending, stat.max_hp, pool, modifiers) {
             return Fixed::ZERO;
         }
     }
@@ -423,6 +422,39 @@ fn heal_scaled_inner(
         );
     }
     gained
+}
+
+/// Defers `amount` into an active False Promise ledger. Natural regeneration keeps advancing
+/// `pool.hp`'s fractional accumulator while banking each whole HP point crossed (matching live
+/// Dota's whole-HP regen ticks under False Promise); explicit heals bank their exact amount.
+fn bank_promise_heal(
+    target: Entity,
+    amount: Fixed,
+    pending: Pending,
+    max_hp: Fixed,
+    pool: &mut Health,
+    modifiers: &mut crate::game::ModifierTable,
+) -> bool {
+    if pending == Pending::PromiseSettlement {
+        return false;
+    }
+    let Some(ledger) = modifiers.promise_ledger(target) else {
+        return false;
+    };
+    if pending == Pending::Regen && pool.hp.to_int() < max_hp.to_int() {
+        let whole = pool.hp.to_int();
+        let acc = (pool.hp - Fixed::from_int(whole)) + amount;
+        let crossed = acc.to_int();
+        pool.hp = Fixed::from_int(whole) + (acc - Fixed::from_int(crossed));
+        if crossed > 0 {
+            ledger.healing = ledger
+                .healing
+                .saturating_add(i64::from(Fixed::from_int(crossed).raw));
+        }
+    } else {
+        ledger.healing = ledger.healing.saturating_add(i64::from(amount.raw));
+    }
+    true
 }
 
 fn credit(

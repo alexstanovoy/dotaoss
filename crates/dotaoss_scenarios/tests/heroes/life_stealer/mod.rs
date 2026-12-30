@@ -1437,7 +1437,6 @@ fn scepter_infest_lands_a_fifth_blow_as_lifestealer_comes_out() {
 
 /// The host loses a whole 2 health every 0.1 s, its 1.425 rounded up: 20 a second, not 14.
 #[test]
-#[ignore = "pv3 RED: Infest drains a creep too slowly: 2.2 s in, live's host of 950 has 905 left, dotaoss's 918"]
 fn infest_drains_a_creep_by_whole_health() {
     let (mut s, [ls, _]) = arena_passive([
         rad(Hero::LIFE_STEALER, 6, &[(Ab::INFEST, 1)]),

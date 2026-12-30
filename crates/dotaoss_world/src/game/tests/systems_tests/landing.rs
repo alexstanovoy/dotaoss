@@ -671,7 +671,7 @@ fn a_shield_absorbs_before_what_its_bearer_takes_off_a_blow() {
         [1_000, 200, 790, 158]
     );
     let [_, raised, _, both] = four_ways(HeroId::LINA, DamageKind::Pure, veil);
-    assert_eq!([raised, both].map(Fixed::to_int), [1_180, 932]);
+    assert_eq!([raised, both].map(Fixed::to_int), [1_180, 933]);
 }
 
 #[test]
@@ -724,11 +724,11 @@ fn ink_trail_cuts_what_a_shield_leaves_and_nothing_of_what_the_blow_attempts() {
         let held = Modifier::from_delta(ink, Some(f.foe), None, Some(300));
         f.world.modifiers.put_raw(f.hero, held);
     };
-    // 5.5 % at level 1.
+    // 5.5 % at level 1: 790 × 0.945 = 746.55 -> 747 whole points.
     let [plain, cut, shielded, both] = four_ways(HeroId::LINA, DamageKind::Pure, trail);
     assert_eq!(
         [plain, cut, shielded, both].map(Fixed::to_int),
-        [1_000, 945, 790, 746]
+        [1_000, 945, 790, 747]
     );
     let mut f = duel(HeroId::LINA);
     trail(&mut f);
@@ -842,7 +842,7 @@ fn an_illusions_bubble_tells_what_it_absorbed_to_the_point() {
     for (taken_bp, amount, flags, absorbed, lost) in [
         (30_000, 60, DamageFlags::NONE, 125, (55, 1)),
         (30_000, 10, DamageFlags::NONE, 30, (0, 1)),
-        (35_000, 61, DamageFlags::NONE, 125, (177, 2)),
+        (35_000, 61, DamageFlags::NONE, 125, (89, 1)),
         (30_000, 60, ignores, 60, (0, 1)),
         (30_000, 200, ignores, 125, (75, 1)),
     ] {

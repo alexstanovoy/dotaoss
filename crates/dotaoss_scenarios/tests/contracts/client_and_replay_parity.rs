@@ -1246,7 +1246,7 @@ fn replay_team_projector_matches_live_died_assists_for_disguised_killer() {
     ])
     .build();
     let _ = s.spawn_manta_illusions(mk);
-    s.hero(pudge).set_pools(10, 100);
+    s.hero(pudge).set_pools(25, 100);
     s.hero(axe).attack(pudge).until_hit().stop();
     s.hero(pudge).set_pools(1, 100);
     let m0 = s.checkpoint();

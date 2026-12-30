@@ -1157,7 +1157,6 @@ const_fn	crates/dotaoss_core/src/heroes/kez/definition.rs	counterpart
 const_fn	crates/dotaoss_core/src/heroes/lion/formulas.rs	finger_of_death_damage
 const_fn	crates/dotaoss_core/src/heroes/lycan/definition.rs	wolf_unit
 const_fn	crates/dotaoss_core/src/heroes/necrophos/formulas.rs	heartstopper_scepter_dps_milli
-const_fn	crates/dotaoss_core/src/heroes/necrophos/formulas.rs	heartstopper_tick_damage
 const_fn	crates/dotaoss_core/src/heroes/necrophos/formulas.rs	reapers_scythe_damage
 const_fn	crates/dotaoss_core/src/heroes/queen_of_pain/formulas.rs	shadow_strike_slow_bp
 const_fn	crates/dotaoss_core/src/heroes/queen_of_pain/formulas.rs	shadow_strike_slow_pct

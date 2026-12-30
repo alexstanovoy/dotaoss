@@ -24,32 +24,16 @@ pub const fn reapers_scythe_damage(max_hp: i32, current_hp: i32, damage_per_hp_m
 }
 
 /// Heartstopper Aura 0.2s tick HP-removal damage from `max_hp`, `decay_milli_pct` (e.g. `2300` = `2.3%`),
-/// and optional Scepter regen-to-DPS bonus in milli-HP/s.
+/// and optional Scepter regen-to-DPS bonus in milli-HP/s, kept fractional until post-MR resolution.
 #[inline]
-pub const fn heartstopper_tick_damage(
-    max_hp: i32,
+pub fn heartstopper_tick_damage(
+    max_hp: dotaoss_proto::Fixed,
     decay_milli_pct: u16,
     scepter_bonus_dps_milli: i32,
-) -> i32 {
-    let max_hp = if max_hp > 0 { max_hp as i64 } else { 0 };
-    let decay_dps_milli = max_hp * (decay_milli_pct as i64) / 100;
-    let bonus = if scepter_bonus_dps_milli > 0 {
-        scepter_bonus_dps_milli as i64
-    } else {
-        0
-    };
-    let total_dps_milli = decay_dps_milli + bonus;
-    if total_dps_milli <= 0 {
-        return 0;
-    }
-    let tick = (total_dps_milli + 2500) / 5000;
-    if tick < 1 {
-        1
-    } else if tick > i32::MAX as i64 {
-        i32::MAX
-    } else {
-        tick as i32
-    }
+) -> crate::Damage {
+    let decay = crate::Damage::fixed(max_hp).ratio(i64::from(decay_milli_pct), 500_000);
+    let bonus = crate::Damage::whole(scepter_bonus_dps_milli.max(0)).ratio(1, 5_000);
+    decay.saturating_add(bonus)
 }
 
 /// Converts per-tick HP regen (`raw` fixed-point units) into Scepter Heartstopper bonus milli-DPS.

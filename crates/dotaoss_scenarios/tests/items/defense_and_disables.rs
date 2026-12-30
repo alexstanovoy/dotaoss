@@ -1048,7 +1048,7 @@ fn orchid_and_bloodthorn_refresh_preserve_accumulated_damage() {
         .damaged(axe)
         .by_item("item_bloodthorn")
         .total();
-    assert_eq!(burst, 223);
+    assert_eq!(burst, 224);
 
     // Orchid Malevolence Soul Burn refreshed after 1000 pure damage.
     let (mut s2, [lion2, axe2]) = TestServer::arena([

@@ -814,7 +814,7 @@ impl World {
                 i64::from(drain_milli) * i64::from(INFEST_DRAIN_PERIOD.get()),
                 100_000 * i64::from(Period::SECOND.get()),
             );
-            self.spend_health(link.host, drain.health());
+            self.spend_health(link.host, drain);
         }
     }
 

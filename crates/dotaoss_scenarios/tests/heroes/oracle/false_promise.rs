@@ -136,8 +136,11 @@ fn false_promise_strong_dispels_doubles_healing_and_kills_on_net_lethal() {
 
     s.wait_for_effect_end(ally, Ef::ORACLE_FALSE_PROMISE, 9.s());
     s.observe(ally).alive.assert_true();
-    // 300 + (500 - 450) + banked double-regen: 431 on live Dota 7029.
-    s.observe(ally).hp.assert_eq(431);
+    // 300 + (500 - 450) + 78 banked double-regen (302..=303 HP at cast -> 430..=431 on live Dota 7029).
+    s.observe(ally).hp.assert_in(Interval::data(
+        "300 + (500 - 450) + 78 banked double-regen",
+        430..=431,
+    ));
 
     // 2) Lethal net damage (1600 pure, 0 heal) kills ally on expiry.
     s.hero(oracle).refresh();

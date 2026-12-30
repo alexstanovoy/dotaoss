@@ -413,10 +413,12 @@ fn prophets_pendulum_repays_one_carriers_debt_while_another_carrier_queues_past_
     let mut repaid = [0, 0];
     for tick in 0..400 {
         // Ninety distinct hit ticks hold ninety debts before the first debt finishes.
-        // Each four-point hit defers 1.2 health and pays it in eight reports of 1.
+        // Each four-point hit defers 1.2 health and pays it in eight whole-point reports of 1.
         if tick < 90 {
             world.push_hit(Some(hero), foe, 4, DamageKind::Pure, None);
         }
+        world.fill_pools(hero);
+        world.fill_pools(foe);
         let events = world.step();
         repaid[0] += item_damage_to(&events, hero, pendulum);
         repaid[1] += item_damage_to(&events, foe, pendulum);
@@ -435,8 +437,8 @@ fn prophets_pendulum_repays_every_share_one_carrier_delays_past_sixty_four_pools
     for tick in 0..400 {
         if tick < 90 {
             world.push_hit(Some(foe), hero, 4, DamageKind::Pure, None);
-            world.fill_pools(hero);
         }
+        world.fill_pools(hero);
         repaid += item_damage_to(&world.step(), hero, pendulum);
     }
     assert_eq!(repaid, 8 * 4 + 90 * 8, "30 ÷ 8 = 3.75 and 1.2 ÷ 8 = 0.15");

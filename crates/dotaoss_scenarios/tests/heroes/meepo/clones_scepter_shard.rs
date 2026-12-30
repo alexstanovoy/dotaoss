@@ -856,3 +856,38 @@ fn meepo_shard_fling_lifts_own_manta_illusion() {
             23.s()..=25.5.s(),
         ));
 }
+
+/// Twenty 5-damage hits on a carrying Meepo halve before whole-point rounding so both carrier
+/// and carried clone pay and report identical whole points (`20 * ceil(2.5) = 60`).
+#[test]
+fn meepo_shard_fling_shared_hits_round_to_whole_points() {
+    let (mut s, [meepo, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MEEPO)
+            .level(10)
+            .skills(&[(Ab::DIVIDED_WE_STAND, 1)])
+            .shard(),
+        Seat::dire(HeroId::LION).east(400),
+    ])
+    .passive()
+    .build();
+
+    let c0 = s.summoned(meepo, Ab::DIVIDED_WE_STAND, MEEPO_CLONE_KEY, 0);
+    s.unit(c0).at(arena_offset(80, 0)).hold();
+    s.hero(meepo).cast_on(Ab::DIVIDED_WE_STAND, c0).until_cast();
+    s.observe(c0).stunned.assert_true();
+
+    s.set_hp(meepo, 500);
+    s.set_unit_hp(c0, 500);
+    let mark = s.checkpoint();
+    for _ in 0..20 {
+        s.hero(foe).hit(meepo, 5, DamageKind::Pure);
+    }
+    s.advance(67.ms());
+
+    s.observe_damage_since(mark, meepo).assert_eq(60);
+    s.observe_damage_since(mark, c0).assert_eq(60);
+    // 20 hits take ~0.73 s (+3 HP regen at L10 Meepo): both carrier and clone settle at
+    // 500 - 60 + 3 = 443 HP (health lost == damage told), never 453 on the carrier.
+    s.observe(meepo).hp.assert_eq(443);
+    s.observe(c0).hp.assert_eq(443);
+}

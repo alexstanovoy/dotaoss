@@ -379,8 +379,8 @@ fn necrophos_heartstopper_l20l_does_not_reduce_burst_healing() {
     s.set_hp(omni, 400);
     s.hero(omni).cast_on(Ab::PURIFICATION, omni).until_cast();
     s.observe(omni).hp.assert_in(Interval::data(
-        "Full +300 burst heal minus Heartstopper decay: 696 on live Dota 7029",
-        696..=697,
+        "Full +300 burst heal minus Heartstopper decay: 696 on live Dota 7029 (695 with set_hp frac reset)",
+        695..=696,
     ));
 }
 
@@ -481,7 +481,6 @@ fn ghost_shroud_persists_when_necrophos_activates_black_king_bar() {
 }
 
 #[test]
-#[ignore = "pv3 RED: R4 Heartstopper Aura under-deals damage over 6.0 s due to pre-rounded tick damage and unrounded HP removal (live: 1474 HP; dotaoss: 1501 HP)"]
 fn heartstopper_aura_r4_decay_over_6s_matches_live() {
     // Live Dota 7029: R4 Heartstopper (2.3%/s) on 1630 max-HP Sven (27% MR -> 0.73x, ~4.0 HP/s
     // regen) ticks every 0.2 s for ceil(1630 * 0.023 * 0.2 * 0.73) = 6 HP/tick (180 dmg over 6.0 s,
