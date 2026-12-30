@@ -9,7 +9,10 @@ use dotaoss_core::{
     rules,
     tactics::{ability_area_radius_with, is_primary_aoe_value, primary_damage_value},
 };
-use dotaoss_proto::{AbilityId, DamageKind, EffectId, HeroId, UnitKind, UnitView, WorldView};
+use dotaoss_proto::{
+    AbilityId, DamageKind, EffectId, Fixed, HeroId, LaterFact, StatusFlags, TalentSlot, UnitKind,
+    UnitView, WorldView,
+};
 
 pub use dotaoss_core::admission::{OwnerUpgrades, TargetingContext};
 pub use dotaoss_core::tactics::ability_base_damage;
@@ -20,11 +23,16 @@ pub use dotaoss_core::tactics::ability_base_damage;
 pub struct AbilityEvalContext<'a> {
     pub targeting: TargetingContext,
     pub aoe_bonus: i32,
-    /// Innate flat AoE bonus in milli-units (e.g. Leshrac Defilement `0.6 * int`, Rubick Curiosity `2 * level`).
+    /// Innate flat AoE bonus in milli-units (e.g. Leshrac Defilement `0.6 * int`, Rubick Curiosity `2 * stacks`).
     pub aoe_bonus_milli: i32,
-    /// Innate multiplicative AoE bonus in per-mille (e.g. Primal Beast Colossal `5 * (max_hp / 100)`).
+    /// Multiplicative AoE bonus in per-mille (e.g. Primal Beast Colossal `floor(stacks / 2)%`, Dezun Bloodrite `aoe_pct`).
     pub aoe_pct_permille: i32,
     pub extra_bonus_keys: &'a [&'static str],
+    base_aoe_bonus: i32,
+    base_aoe_bonus_milli: i32,
+    wyrms_wrath_rank: Option<u8>,
+    curiosity_stacks: Option<u32>,
+    authoritative_aoe: bool,
 }
 
 impl core::ops::Deref for AbilityEvalContext<'_> {
@@ -44,45 +52,194 @@ impl core::ops::DerefMut for AbilityEvalContext<'_> {
 impl AbilityEvalContext<'_> {
     /// Builds an evaluation context from public observations on `actor`.
     pub fn from_unit(actor: &UnitView) -> Self {
-        let aoe_bonus = crate::lasthit::carried_of(actor).aoe_bonus;
-        let (aoe_bonus_milli, aoe_pct_permille) = match actor.hero {
-            Some(HeroId::LESHRAC) => {
-                // Leshrac Defilement: +0.6 AoE per intelligence point (600 milli-units per int).
-                let milli =
-                    (i64::from(actor.attributes.intelligence.raw.max(0)) * 600 + 32_768) / 65_536;
-                (i32::try_from(milli).unwrap_or(0), 0)
+        let targeting = TargetingContext::from_unit(actor);
+        let carried = crate::lasthit::carried_of(actor);
+        let neutral_aoe_pct = actor
+            .neutral
+            .and_then(|neutral| neutral.artifact)
+            .and_then(dotaoss_core::item_def)
+            .map_or(0, |def| def.carried.aoe_pct);
+        let base_aoe_bonus = carried.aoe_bonus;
+        let mut base_aoe_bonus_milli: i32 = 0;
+        let mut aoe_pct_permille = carried
+            .aoe_pct
+            .saturating_add(neutral_aoe_pct)
+            .saturating_mul(10);
+        let broken = actor.statuses.bits & StatusFlags::BROKEN != 0;
+
+        // Dragon Knight Wyrm's Wrath: flat AoE bonus (+40/60/80/100, scaled by talent).
+        // Break silences the damage of Wyrm's Wrath, not its AoE bonus; illusions do not gain it.
+        let wyrms_wrath_rank = (!actor.is_illusion)
+            .then(|| {
+                actor
+                    .abilities
+                    .iter()
+                    .find(|ab| ab.id == AbilityId::WYRMS_WRATH)
+                    .and_then(|slot| slot.level)
+                    .filter(|&lvl| lvl > 0)
+                    .map(|lvl| (lvl - 1).min(3))
+            })
+            .flatten();
+
+        // Leshrac Defilement: +0.6 AoE per intelligence point (suppressed by Break and on illusions).
+        let has_defilement = actor.hero == Some(HeroId::LESHRAC)
+            || actor
+                .abilities
+                .iter()
+                .any(|ab| ab.id == AbilityId::DEFILEMENT && ab.level.is_some_and(|lvl| lvl > 0));
+        if !actor.is_illusion && !broken && has_defilement {
+            let per_int = i64::from(
+                dotaoss_core::heroes::leshrac::data::LESHRAC_DEFILEMENT_V
+                    .aoe_per_int
+                    .at(0)
+                    .0,
+            );
+            let milli =
+                (i64::from(actor.attributes.intelligence.raw.max(0)) * per_int + 32_768) / 65_536;
+            base_aoe_bonus_milli =
+                base_aoe_bonus_milli.saturating_add(i32::try_from(milli).unwrap_or(0));
+        }
+
+        // Rubick Curiosity: reads `EffectId::CURIOSITY` stacks (+2 AoE per stack, scaled by talent).
+        // Live Break does not remove Curiosity's accumulated stack bonuses.
+        let curiosity_stacks = actor
+            .effects
+            .iter()
+            .find(|e| e.id == EffectId::CURIOSITY)
+            .and_then(|e| e.stacks);
+
+        // Primal Beast Colossal: live Dota 7.42a grants +0.5% AoE per stack (5 per-mille per
+        // stack; pinned by Workshop conformance `r10_4`, e.g. 11 stacks -> +5.5% -> 949.5 Uproar).
+        // `observed()` prefers `LaterFact::AoeBonus` when present to match the simulator's
+        // whole-percent `stacks / 2` projection. Live Break does not suppress Colossal's stacks;
+        // illusions do not gain it.
+        if !actor.is_illusion {
+            let colossal_stacks = actor
+                .effects
+                .iter()
+                .find(|e| e.id == EffectId::COLOSSAL)
+                .map(|e| i32::try_from(e.stacks.unwrap_or(0)).unwrap_or(i32::MAX))
+                .or_else(|| {
+                    (actor.hero == Some(HeroId::PRIMAL_BEAST))
+                        .then_some((actor.max_hp / 100).max(0))
+                });
+            if let Some(stacks) = colossal_stacks {
+                aoe_pct_permille = aoe_pct_permille.saturating_add(stacks.saturating_mul(5));
             }
-            Some(HeroId::RUBICK) => {
-                // Rubick Curiosity: +2 AoE per hero level.
-                (i32::from(actor.level).saturating_mul(2_000), 0)
-            }
-            Some(HeroId::PRIMAL_BEAST) => {
-                // Primal Beast Colossal: +0.5% AoE per 100 max HP (5 per-mille per stack).
-                (0, (actor.max_hp / 100).max(0).saturating_mul(5))
-            }
-            _ => (0, 0),
-        };
-        Self {
-            targeting: TargetingContext::from_unit(actor),
-            aoe_bonus,
-            aoe_bonus_milli,
+        }
+
+        let mut ctx = Self {
+            targeting,
+            aoe_bonus: base_aoe_bonus,
+            aoe_bonus_milli: base_aoe_bonus_milli,
             aoe_pct_permille,
             extra_bonus_keys: &[],
+            base_aoe_bonus,
+            base_aoe_bonus_milli,
+            wyrms_wrath_rank,
+            curiosity_stacks,
+            authoritative_aoe: false,
+        };
+        ctx.recompute_talented_aoe();
+        ctx
+    }
+
+    fn recompute_talented_aoe(&mut self) {
+        let mut aoe_bonus = self.base_aoe_bonus;
+        let mut aoe_bonus_milli = self.base_aoe_bonus_milli;
+
+        if let Some(idx) = self.wyrms_wrath_rank {
+            let bonus = dotaoss_core::heroes::dragon_knight::data::DRAGON_KNIGHT_WYRMS_WRATH_V
+                .bonus_aoe
+                .value
+                .talented_at_rank(usize::from(idx), |key| self.targeting.has_bonus(key))
+                .trunc();
+            aoe_bonus = aoe_bonus.saturating_add(bonus);
         }
+
+        for idx in 0..8u8 {
+            let Some(slot) = TalentSlot::new(idx) else {
+                continue;
+            };
+            if !self.targeting.learned_talents.has(slot) {
+                continue;
+            }
+            let key = self
+                .targeting
+                .talent_keys
+                .map(|keys| keys[usize::from(idx)])
+                .or_else(|| {
+                    self.targeting
+                        .talent_tree
+                        .map(|tree| tree[usize::from(idx)].key())
+                });
+            if let Some(dotaoss_core::StatTalent::SpellAoe(bonus)) =
+                key.and_then(dotaoss_core::stat_talent)
+            {
+                aoe_bonus = aoe_bonus.saturating_add(bonus);
+            }
+        }
+
+        if let Some(stacks) = self.curiosity_stacks {
+            let data = &dotaoss_core::heroes::rubick::data::RUBICK_CURIOSITY_V;
+            let per_stack = i64::from(data.curiosity_aoe_bonus.at(0).0);
+            let factor = i64::from(
+                data.curiosity_factor
+                    .value
+                    .talented_at_rank(0, |key| self.targeting.has_bonus(key))
+                    .0
+                    .max(1000),
+            );
+            let whole = i64::from(stacks) * per_stack * factor / 1_000_000;
+            let milli = whole
+                .clamp(0, i64::from(i32::MAX) / 1_000)
+                .saturating_mul(1_000);
+            aoe_bonus_milli = aoe_bonus_milli.saturating_add(milli as i32);
+        }
+
+        self.aoe_bonus = aoe_bonus;
+        self.aoe_bonus_milli = aoe_bonus_milli;
     }
 
     /// The context of `actor` with what a seat's view tells of the hero that owns it: its own
     /// side's [`PlayerView`] says whether a Scepter is in effect (a consumed Blessing included) and
     /// whether a Shard was consumed, and every side is told learned talents. An enemy's consumed
     /// upgrades stay unknown: only what its unit shows (a carried Scepter) counts.
+    ///
+    /// When `view.later` carries the simulator's authoritative [`LaterFact::AoeBonus`] for `actor`,
+    /// those exact AoE values take precedence over the unit-side reconstruction.
     pub fn observed(actor: &UnitView, view: &WorldView) -> Self {
-        Self::from_unit(actor).with_owner(OwnerUpgrades::of(actor, &view.players, &view.talents))
+        let mut ctx = Self::from_unit(actor).with_owner(OwnerUpgrades::of(
+            actor,
+            &view.players,
+            &view.talents,
+        ));
+        if let Some((units, pct)) = view.later.iter().find_map(|fact| match *fact {
+            LaterFact::AoeBonus {
+                unit, units, pct, ..
+            } if unit == actor.id => Some((units, pct)),
+            _ => None,
+        }) {
+            let whole = units.to_int();
+            let frac_raw = i64::from(units.raw) - i64::from(Fixed::from_int(whole).raw);
+            let round = if frac_raw >= 0 { 32_768 } else { -32_768 };
+            let frac_milli = (frac_raw * 1_000 + round) / 65_536;
+            ctx.aoe_bonus = whole;
+            ctx.aoe_bonus_milli = i32::try_from(frac_milli).unwrap_or(0);
+            ctx.aoe_pct_permille = pct.saturating_mul(10);
+            ctx.authoritative_aoe = true;
+        }
+        ctx
     }
 
-    /// Applies what is known of the owner's upgrades and talents.
+    /// Applies what is known of the owner's upgrades and talents, recomputing talent-scaled
+    /// innate AoE bonuses unless authoritative simulator values were loaded from `WorldView::later`.
     #[must_use]
     pub fn with_owner(mut self, owner: OwnerUpgrades) -> Self {
         self.targeting = self.targeting.with_owner(owner);
+        if !self.authoritative_aoe {
+            self.recompute_talented_aoe();
+        }
         self
     }
 

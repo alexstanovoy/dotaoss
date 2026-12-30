@@ -789,24 +789,6 @@ fn required_hero_level(
     }
 }
 
-fn wyrms_wrath_bonus_aoe(
-    state: &State,
-    owner: dotaoss_proto::EntityId,
-    context: &AbilityEvalContext<'_>,
-) -> i32 {
-    let Some((id, level)) = state.ability_book(owner).and_then(|book| {
-        book.iter().find_map(|ab| {
-            dotaoss_core::ability_def(ab.id)
-                .filter(|def| def.key == "dragon_knight_wyrms_wrath")
-                .and_then(|_| ab.level.filter(|&lvl| lvl > 0).map(|lvl| (ab.id, lvl)))
-        })
-    }) else {
-        return 0;
-    };
-    dotaoss_bot_sdk::ability_exact_value_with(id, level, "bonus_aoe", context)
-        .map_or(0, |dec| dec.0 / 1000)
-}
-
 fn workshop_aoe_zero(key: &str) -> bool {
     // Dota 7.42a C++ ability classes that do not override GetAOERadius() (127-hero sweep).
     matches!(
@@ -1037,9 +1019,7 @@ fn workshop_aoe_radius(state: &State, identity: Identity, raw_level: u8) -> i32 
         "crystal_maiden_freezing_field" => sp(b"explosion_max_dist", raw_level),
         "dark_willow_bramble_maze" => sp(b"placement_range", raw_level),
         "dawnbreaker_celestial_hammer" | "magnataur_skewer" => sp(b"range", raw_level),
-        "dragon_knight_dragon_tail" => {
-            sp(b"aoe", raw_level) + wyrms_wrath_bonus_aoe(state, identity.owner(), &context)
-        }
+        "dragon_knight_dragon_tail" => sp(b"aoe", raw_level),
         "drow_ranger_multishot" => {
             let mult = sp(b"arrow_range_multiplier", raw_level).max(1);
             attack_range * mult + sp(b"arrow_range_base", raw_level) + sp(b"arrow_width", raw_level)
