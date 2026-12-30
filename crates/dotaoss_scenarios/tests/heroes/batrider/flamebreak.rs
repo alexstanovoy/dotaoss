@@ -366,7 +366,6 @@ fn dotaoss_bug_flamebreak_knockback_does_not_stun() {
 
 /// The push runs from the middle of the blast, so it has no way to go for one who stands on it.
 #[test]
-#[ignore = "pv3 RED: Flamebreak pushes a target who stands exactly where it lands: he stays at 700 on live, dotaoss throws him 250 units"]
 fn flamebreak_does_not_push_a_target_on_the_very_spot_it_lands() {
     let (mut s, [batrider, middle, beside]) = TestServer::arena([
         Seat::rad(HeroId::BATRIDER)
@@ -393,7 +392,6 @@ fn flamebreak_does_not_push_a_target_on_the_very_spot_it_lands() {
 /// Live 7029: Batrider Smoldering Resin innate burn (`2.0s`, 2 ticks) ignores Status
 /// Resistance (`batrider/definition.rs` omits `.with_fixed_duration()`).
 #[test]
-#[ignore = "pv3 RED: R4-066 Batrider Smoldering Resin burn is shortened by Status Resistance (batrider/definition.rs)"]
 fn smoldering_resin_burn_ignores_status_resistance() {
     let (mut s, [bat, foe]) = TestServer::arena([
         Seat::rad(HeroId::BATRIDER).level(10),
@@ -420,7 +418,6 @@ fn smoldering_resin_burn_ignores_status_resistance() {
 /// Live 7029: Batrider Flamebreak burn (`5.0s`, 6 ticks) ignores Status Resistance
 /// (`batrider/definition.rs` omits `.with_fixed_duration()`).
 #[test]
-#[ignore = "pv3 RED: R4-067 Batrider Flamebreak burn is shortened by Status Resistance (batrider/definition.rs)"]
 fn flamebreak_burn_ignores_status_resistance() {
     let (mut s, [bat, foe]) = TestServer::arena([
         Seat::rad(HeroId::BATRIDER)

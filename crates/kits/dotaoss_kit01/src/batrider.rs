@@ -212,6 +212,9 @@ impl World {
             return;
         }
         let Some(from) = self.pos(victim) else { return };
+        if from == at {
+            return;
+        }
         let data = &BATRIDER_FLAMEBREAK_V;
         let duration = self
             .lv_ticks(caster, &data.knockback_duration, level)
@@ -447,7 +450,7 @@ impl World {
     }
 
     fn batrider_can_drag(&self, unit: Entity) -> bool {
-        !self.push.contains(unit) && self.batrider_can_lasso(unit)
+        self.batrider_can_lasso(unit)
     }
 
     fn place_dragged(&mut self, unit: Entity, at: Vec2) {
@@ -485,7 +488,8 @@ impl World {
         self.remove_stat_modifiers_where(victim, RemovalReason::Removed, |h| {
             h.kind.effect_id() == Ef::FLAMING_LASSO && h.source == Some(caster)
         });
-        if self.batrider_can_drag(victim)
+        if !self.push.contains(victim)
+            && self.batrider_can_drag(victim)
             && let Some(at) = self.pos(victim)
         {
             let landing = self.settle_landing_for(victim, at).at;

@@ -255,7 +255,6 @@ fn one_man_army_ends_near_allied_spirit_bear() {
 }
 
 #[test]
-#[ignore = "pv3 RED: One Man Army stays off while an allied Lifestealer is Infested inside Axe (live act 1320 HP with Infest +400 and OMA +220; dotaoss 1100 HP)"]
 fn one_man_army_persists_while_allied_lifestealer_infests_axe() {
     // L1 Axe + 2x Platemail (+20 armor -> 23 armor -> OMA adds +11.5 STR -> +220 HP; 700 without OMA).
     // R1 Infest adds +400 max HP: with OMA active -> 1320 HP; without OMA -> 1100 HP.

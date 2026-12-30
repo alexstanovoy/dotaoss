@@ -721,6 +721,7 @@ macro_rules! with_modifier_kinds {
             /// Axe's Counter Helix deterministic attack counter (`modifier_axe_counter_helix`).
             CounterHelix {
                 count: u8,
+                hits_taken: u8,
                 ready_tick: u32,
             },
             93 =>

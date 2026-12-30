@@ -31,15 +31,17 @@ pub fn flamebreak_burn(laying: &Laying<'_>) -> EffectStat {
 /// Firefly's haste, which grows from nothing to its most over Firefly's lifetime. It keeps its
 /// most.
 pub fn firefly(laying: &Laying<'_>) -> EffectStat {
-    let most = laying.kept_or(0, &FIREFLY.movement_speed_pct_total);
+    let most_bp = percent_to_bp(stat_points(
+        laying.kept_or(0, &FIREFLY.movement_speed_pct_total),
+    ));
     let (elapsed, lifetime) = laying.age;
-    let move_speed_pct = if lifetime == 0 {
-        most
+    let move_speed_bp = if lifetime == 0 {
+        most_bp
     } else {
-        share(most, elapsed, lifetime)
+        share(most_bp, elapsed, lifetime)
     };
     EffectStat::of(StatDelta {
-        move_speed_bp: percent_to_bp(stat_points(move_speed_pct)),
+        move_speed_bp,
         ..StatDelta::ZERO
     })
 }

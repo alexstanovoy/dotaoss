@@ -42,7 +42,7 @@ pub const HERO: HeroEntry = HeroEntry {
     kept_through_death: true,
     ..buff(160, "modifier_axe_battle_hunger_self_movespeed", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
-    count: crate::Count::None,
+    count: crate::Count::Stacks { most: u16::MAX },
     clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,

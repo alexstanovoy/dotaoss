@@ -326,7 +326,6 @@ fn nightmare_bane_own_spell_damage_does_not_wake_nightmared_enemy() {
 }
 
 #[test]
-#[ignore = "pv3 RED: transferred Nightmare omits initial 1.0s invulnerability (live act invulnerable=true at +200ms; dotaoss SOFT false)"]
 fn nightmare_transfer_grants_initial_invulnerability() {
     let (mut s, [bane, sven, attacker]) = TestServer::arena([
         Seat::rad(HeroId::BANE).level(7).learn(Ab::NIGHTMARE, 4),

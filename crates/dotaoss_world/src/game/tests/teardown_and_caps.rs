@@ -323,6 +323,7 @@ fn refresh_resets_internal_cooldowns_and_charges() {
         Modifier::new(
             ModifierKind::CounterHelix {
                 count: 2,
+                hits_taken: 2,
                 ready_tick: fx.world.tick + 60,
             },
             Some(fx.hero),

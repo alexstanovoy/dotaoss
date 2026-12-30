@@ -239,6 +239,7 @@ fn every_modifier() -> Vec<ModifierKind> {
         },
         ModifierKind::CounterHelix {
             count: 1,
+            hits_taken: 0,
             ready_tick: 0,
         },
         ModifierKind::CounterHelixDamageReduction { stacks: 1 },

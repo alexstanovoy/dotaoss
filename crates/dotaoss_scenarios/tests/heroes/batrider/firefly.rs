@@ -233,7 +233,6 @@ fn firefly_bkb_deals_reduced_magical_damage() {
 
 /// The haste grows with every tick, 30 % over 450 of them; dotaoss adds it a whole percent at a time.
 #[test]
-#[ignore = "pv3 RED: Firefly's haste grows in whole percents: 13 ticks in live reads 312.7, dotaoss 310"]
 fn firefly_haste_grows_with_every_tick() {
     let (mut s, [batrider, _]) = bat_passive_vs_axe(12, &[(Ab::FIREFLY, 4)], 2000);
     s.advance(100.ms());

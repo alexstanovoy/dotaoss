@@ -23,7 +23,6 @@ fn battle_hunger_tells_the_cast_range_of_its_rank() {
 
 /// "Attacks remaining to perform a counter attack": live reads 4, 3, 2 at rank 4.
 #[test]
-#[ignore = "pv3 RED: Counter Helix's counter counts the hits taken, not those left: after three hits of the four live reads 1, dotaoss 3"]
 fn counter_helix_counts_the_hits_left_until_the_spin() {
     let (mut s, [axe, foe]) = TestServer::arena([
         Seat::rad(HeroId::AXE)
@@ -43,7 +42,6 @@ fn counter_helix_counts_the_hits_left_until_the_spin() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Battle Hunger's haste on Axe tells no count: live reads 2 with two enemies hungry, dotaoss none"]
 fn battle_hunger_haste_counts_the_hungry_enemies() {
     let (mut s, [axe, sven, lion]) = TestServer::arena([
         Seat::rad(HeroId::AXE)

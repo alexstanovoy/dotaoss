@@ -588,11 +588,24 @@ impl World {
                 && self.nightmare_can_transfer_to(attacker)
             {
                 self.remove_nightmare(attacker);
+                let allegiance = self.spell_target_allegiance(caster, attacker);
+                let level =
+                    usize::from(self.carried_level(caster, Ab::NIGHTMARE).saturating_sub(1));
+                let invuln_ticks =
+                    self.lv_ticks(caster, &BANE_NIGHTMARE_V.nightmare_invuln_time, level);
+                if invuln_ticks > 0 {
+                    let invulnerability = Modifier::from_delta(
+                        Mk::state(Ef::BANE_NIGHTMARE_INVULN, ModFlags::NONE),
+                        Some(caster),
+                        Some(Inflictor::Ability(Ab::NIGHTMARE)),
+                        Some(invuln_ticks),
+                    )
+                    .with_allegiance(allegiance);
+                    self.put_modifier(attacker, invulnerability);
+                }
                 // It begins anew for as long as it was to hold the one it leaves.
                 transferred.modifier.ticks_left = held.ticks_total;
-                transferred.modifier = transferred
-                    .modifier
-                    .with_allegiance(self.spell_target_allegiance(caster, attacker));
+                transferred.modifier = transferred.modifier.with_allegiance(allegiance);
                 self.put_stat_modifier(attacker, transferred);
             }
         }

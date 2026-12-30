@@ -510,3 +510,30 @@ fn counter_helix_counts_creep_attacks_and_ignores_wards() {
         .by_ability(Ab::COUNTER_HELIX)
         .assert_eq(160);
 }
+
+#[test]
+fn counter_helix_rank_up_preserves_accumulated_hits_taken() {
+    let (mut s, [axe, sven]) = axe_vs_sven(7, &[(Ab::COUNTER_HELIX, 1)], 130);
+    s.hero(axe).item(ItemId::HEART).item(ItemId::VANGUARD);
+    s.hero(sven).item(ItemId::HEART).item("item_hyperstone");
+    s.advance(100.ms());
+
+    let m0 = s.checkpoint();
+    for _ in 0..3 {
+        land_one_hit(&mut s, sven, axe);
+        s.advance(0.4.s());
+    }
+    s.observe_damage_since(m0, sven)
+        .by_ability(Ab::COUNTER_HELIX)
+        .assert_eq(0);
+    assert_eq!(s.view(axe).effect_stacks(Ef::COUNTER_HELIX), Some(4));
+
+    s.hero(axe).learn(Ab::COUNTER_HELIX, 3);
+    let m_spin = s.checkpoint();
+    land_one_hit(&mut s, sven, axe);
+    s.advance(100.ms());
+    s.observe_damage_since(m_spin, sven)
+        .by_ability(Ab::COUNTER_HELIX)
+        .assert_eq(160);
+    assert_eq!(s.view(axe).effect_stacks(Ef::COUNTER_HELIX), Some(4));
+}

@@ -146,6 +146,7 @@ STACKS_KEYS: frozenset[str] = frozenset(
         "modifier_alchemist_corrosive_weaponry_debuff",
         "modifier_alchemist_goblins_greed",
         "modifier_alchemist_scepter_synth",
+        "modifier_axe_battle_hunger_self_movespeed",
         "modifier_axe_counter_helix",
         "modifier_axe_culling_blade_permanent",
         "modifier_bane_ichor_of_nyctasha_debuff",

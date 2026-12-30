@@ -469,7 +469,6 @@ fn flaming_lasso_recast_keeps_first_target_tethered() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Force Staff on a Flaming Lasso victim terminates Lasso instead of keeping it active (live act modifier_batrider_flaming_lasso=true, stunned=true, modifier_batrider_flaming_lasso_self=true; dotaoss false, false, false)"]
 fn flaming_lasso_force_staff_on_victim_keeps_lasso_active() {
     // Live Dota 7029: casting Force Staff on a Flaming Lasso victim does NOT cancel Flaming Lasso
     // (victim keeps `modifier_batrider_flaming_lasso`, Batrider keeps `modifier_batrider_flaming_lasso_self`).

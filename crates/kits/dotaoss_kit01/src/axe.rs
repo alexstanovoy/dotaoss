@@ -1,5 +1,5 @@
 use dotaoss_core::heroes::axe::stats;
-use dotaoss_core::{ModifierKind, Talent, kind_def, rules};
+use dotaoss_core::{Dispel, Laying, ModifierKind, Talent, kind_def, rules};
 use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, UnitKind};
 use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::systems::axe::HeroPositions;
@@ -158,15 +158,21 @@ impl World {
         } else {
             0
         };
-        let haste = self.laid_buff(stats::battle_hunger_self_buff, axe, 0, hungry);
-        if haste.get(dotaoss_core::Stat::MovePct, 1) > 0 {
+        let per_enemy = {
+            let values = self.caster_values(axe);
+            let laying = Laying::new(0, &values).with_stacks(1);
+            Self::effect_stat(EffectId::BATTLE_HUNGER_SELF_MOVESPEED, &laying).delta
+        };
+        if hungry > 0 && per_enemy.move_speed_bp > 0 {
             self.apply_ability_mod(
                 axe,
-                dotaoss_sim::game::StatBuff {
-                    effect: EffectId::BATTLE_HUNGER_SELF_MOVESPEED,
-                    buff: haste,
-                    undispellable: false,
-                },
+                ModifierKind::stacks_mod(
+                    EffectId::BATTLE_HUNGER_SELF_MOVESPEED,
+                    Dispel::Unstated,
+                    hungry,
+                    u16::MAX,
+                    per_enemy,
+                ),
                 Some(axe),
                 AbilityId::BATTLE_HUNGER,
                 None,
@@ -218,12 +224,16 @@ impl World {
         let idx = usize::from(level - 1);
         let trigger = dotaoss_core::ability_rank_value(&rules::COUNTER_HELIX_TRIGGER_ATTACKS, idx);
         let scepter = self.has_scepter(axe);
-        let (cur_count, ready_tick) = self
+        let (hits_taken, ready_tick) = self
             .modifiers
             .get(axe)
             .and_then(|on_it| {
                 on_it.active().find_map(|held| match held.kind {
-                    ModifierKind::CounterHelix { count, ready_tick } => Some((count, ready_tick)),
+                    ModifierKind::CounterHelix {
+                        hits_taken,
+                        ready_tick,
+                        ..
+                    } => Some((hits_taken, ready_tick)),
                     _ => None,
                 })
             })
@@ -231,10 +241,11 @@ impl World {
         if !scepter && self.tick < ready_tick {
             return;
         }
-        let next = cur_count.saturating_add(1);
-        if next < trigger {
+        let next_taken = hits_taken.saturating_add(1);
+        if next_taken < trigger {
             let kind = ModifierKind::CounterHelix {
-                count: next,
+                count: trigger.saturating_sub(next_taken),
+                hits_taken: next_taken,
                 ready_tick,
             };
             self.apply_ability_mod(axe, kind, Some(axe), AbilityId::COUNTER_HELIX, None);
@@ -246,7 +257,8 @@ impl World {
             rules::COUNTER_HELIX_COOLDOWN_TICKS
         };
         let reset = ModifierKind::CounterHelix {
-            count: 0,
+            count: trigger,
+            hits_taken: 0,
             ready_tick: self.tick.saturating_add(cd),
         };
         self.apply_ability_mod(axe, reset, Some(axe), AbilityId::COUNTER_HELIX, None);
@@ -442,6 +454,7 @@ impl World {
                 carriers.push(entity);
             }
             if self.is_real_hero(entity)
+                && !self.is_out_of_world(entity)
                 && let (Some(side), Some(pos)) = (self.team.get(entity).copied(), self.pos(entity))
             {
                 non_illusion_heroes.push((entity, side, pos));
@@ -487,6 +500,7 @@ impl World {
                     for &other in entities.iter() {
                         if self.alive(other)
                             && self.is_real_hero(other)
+                            && !self.is_out_of_world(other)
                             && let (Some(side), Some(pos)) =
                                 (self.team.get(other).copied(), self.pos(other))
                         {

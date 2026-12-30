@@ -657,11 +657,11 @@ fn reflect_counts_debuff_immune_hero_in_split_with_exact_typed_losses() {
 
 #[test]
 fn reflect_excludes_invulnerable_doubles_illusions_and_ignores_blade_mail() {
-    let (mut s, [sven, axe, sniper, _]) = spawn_tormentor_at_nw([
+    let (mut s, [sven, lina, sniper, _]) = spawn_tormentor_at_nw([
         Seat::rad(HeroId::SVEN)
             .at(NW + pt(300, 0))
             .item("item_blade_mail"),
-        Seat::rad(HeroId::AXE)
+        Seat::rad(HeroId::LINA)
             .at(NW + pt(0, -300))
             .item("item_cyclone"),
         Seat::rad(HeroId::SNIPER)
@@ -681,22 +681,22 @@ fn reflect_excludes_invulnerable_doubles_illusions_and_ignores_blade_mail() {
     let tid = viewer_tormentor_id(&s, sniper);
     s.hero(sniper).cast_on(AbilityId::ASSASSINATE, tid);
     s.advance(1.5.s());
-    s.hero(axe)
-        .use_item_on("item_cyclone", axe)
+    s.hero(lina)
+        .use_item_on("item_cyclone", lina)
         .until_cast_within(1.s());
-    let (ill_hp0, sven_hp0, axe_hp0) = (s.unit_view(ill).hp, s.view(sven).hp, s.view(axe).hp);
+    let (ill_hp0, sven_hp0, lina_hp0) = (s.unit_view(ill).hp, s.view(sven).hp, s.view(lina).hp);
     let ev = s.measure(sven, |s| {
         let m = s.checkpoint();
         s.wait_until(
             2.s(),
-            "Assassinate hits Tormentor while Axe cycloned",
+            "Assassinate hits Tormentor while Lina cycloned",
             |s| s.events_for(sven).since(m).damaged(sven).any(),
         );
     });
     ev.damaged_any().by_item("item_blade_mail").assert_none();
-    s.expect_status(axe, StatusFlags::INVULNERABLE);
+    s.expect_status(lina, StatusFlags::INVULNERABLE);
     let (sven_lost, ill_lost) = (sven_hp0 - s.view(sven).hp, ill_hp0 - s.unit_view(ill).hp);
-    assert_eq!(s.view(axe).hp, axe_hp0);
+    assert_eq!(s.view(lina).hp, lina_hp0);
     assert!(sven_lost > 0 && ill_lost > sven_lost * 3 / 2);
 }
 
