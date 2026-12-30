@@ -50,7 +50,6 @@ pub const LARGO: kit_calls::largo::Calls = kit_calls::largo::Calls {
     cast_largo_song: <World as crate::largo::LargoKit>::cast_largo_song,
     encore_repeat: <World as crate::largo::LargoKit>::encore_repeat,
     encore_repeat_item: <World as crate::largo::LargoKit>::encore_repeat_item,
-    groovin_stacks: <World as crate::largo::LargoKit>::groovin_stacks,
     on_attack_landed_largo: <World as crate::largo::LargoKit>::on_attack_landed_largo,
     on_damage_largo: <World as crate::largo::LargoKit>::on_damage_largo,
     on_mana_spent_largo: <World as crate::largo::LargoKit>::on_mana_spent_largo,
@@ -65,7 +64,8 @@ pub const LEGION_COMMANDER: kit_calls::legion_commander::Calls = kit_calls::legi
     cast_press_the_attack: <World as crate::legion_commander::LegionCommanderKit>::cast_press_the_attack,
     on_ability_cast_legion_commander: <World as crate::legion_commander::LegionCommanderKit>::on_ability_cast_legion_commander,
     on_attack_landed_legion_commander: <World as crate::legion_commander::LegionCommanderKit>::on_attack_landed_legion_commander,
-    silenced_outside_duel: <World as crate::legion_commander::LegionCommanderKit>::silenced_outside_duel,
+    on_attack_start_legion_commander: <World as crate::legion_commander::LegionCommanderKit>::on_attack_start_legion_commander,
+    on_damage_legion_commander: <World as crate::legion_commander::LegionCommanderKit>::on_damage_legion_commander,
     tick_legion_commander: <World as crate::legion_commander::LegionCommanderKit>::tick_legion_commander,
 };
 pub const LESHRAC: kit_calls::leshrac::Calls = kit_calls::leshrac::Calls {

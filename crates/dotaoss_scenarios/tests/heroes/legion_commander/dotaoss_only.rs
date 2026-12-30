@@ -58,7 +58,6 @@ fn overwhelming_odds_shield_row_has_no_stack_count() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Moment of Courage tells the attacks taken, not the ones still to come (live: 6; dotaoss: 1)"]
 fn moment_of_courage_counts_down_to_its_next_strike() {
     // Rank 1 strikes back at every seventh attack. Live, `modifier_legion_commander_moment_of_courage`
     // shows 7 as it is learned and 6 after one attack; dotaoss tells nothing, then 1.

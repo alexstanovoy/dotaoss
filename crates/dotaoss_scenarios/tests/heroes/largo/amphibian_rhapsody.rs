@@ -417,7 +417,6 @@ fn amphibian_rhapsody_song_mid_tp_scroll_channel() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Amphibian Rhapsody goes on a cooldown when it is switched on: 0.2 s later live reads 0, dotaoss 1.3 s"]
 fn amphibian_rhapsody_can_be_switched_off_at_once() {
     let (mut s, [largo, _]) = TestServer::arena([
         Seat::rad(HeroId::LARGO)
@@ -444,7 +443,6 @@ fn amphibian_rhapsody_can_be_switched_off_at_once() {
 /// Strumming a song off-beat (at +0.55s, outside the 0.4s grace window) does not trigger the
 /// song, spend mana, heal, or add a Groovin' stack. Control: the on-beat Beat 1 strum works.
 #[test]
-#[ignore = "pv3 RED: Amphibian Rhapsody accepts an off-beat strum at +0.55 s due to 2x grace window (live 7029: armor 12.017, mana 501, hp 802; dotaoss: 16.017, 457, 881)"]
 fn largo_amphibian_rhapsody_rejects_an_off_beat_song_strum() {
     let (mut s, [largo, _foe]) = TestServer::arena([
         Seat::rad(HeroId::LARGO)
@@ -492,7 +490,6 @@ fn largo_amphibian_rhapsody_rejects_an_off_beat_song_strum() {
 /// 290 * 1.208 = 350.32 MS instead of truncating 20.8% to 20% (348.0 MS).
 /// Control: without L25R, bare R1 Double Time (+16%) gives 290 * 1.16 = 336.4 MS in both engines.
 #[test]
-#[ignore = "pv3 RED: Double Time L25R truncates fractional +20.8% move speed to +20% (live 7029: 350.32 MS; dotaoss: 348.0 MS)"]
 fn largo_double_time_l25r_keeps_fractional_move_speed_bonus() {
     let (mut s, [largo, ally, _foe]) = TestServer::arena([
         Seat::rad(HeroId::LARGO)
@@ -567,7 +564,6 @@ fn largo_double_time_grants_slow_resistance_for_0_3s() {
 /// Fight Song's +30% bonus magical attack damage has no ability inflictor on live Dota 7029
 /// (unlike the burst damage when the song is strummed).
 #[test]
-#[ignore = "pv3 RED: Fight Song attack bonus magic damage is attributed to largo_song_fight_song (live 7029: 0 attributed, 81 total; dotaoss: 38 attributed)"]
 fn largo_fight_song_attack_bonus_damage_is_unattributed_to_ability() {
     let (mut s, [largo, ally, foe]) = TestServer::arena([
         Seat::rad(HeroId::LARGO)

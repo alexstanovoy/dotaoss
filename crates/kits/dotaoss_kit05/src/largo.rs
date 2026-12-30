@@ -115,12 +115,12 @@ impl World {
         (item, def): (dotaoss_proto::ItemId, &dotaoss_core::ItemDef),
         original_target: Target,
     ) {
+        use dotaoss_core::{SpellShieldSpec, UseSpec};
         let reach = self.reach_of(caster, def.cast_range);
         let target = Target::Unit(dotaoss_sim::game::wire_id(ally));
+        let unit_targeted = matches!(original_target, Target::Unit(_));
         match def.effect {
-            dotaoss_core::UseSpec::SpellShield(dotaoss_core::SpellShieldSpec::Reflect {
-                duration,
-            }) => {
+            UseSpec::SpellShield(SpellShieldSpec::Reflect { duration }) => {
                 self.dispel(ally, DispelTarget::Debuffs, DispelPower::Basic);
                 self.put_modifier(
                     ally,
@@ -132,9 +132,7 @@ impl World {
                     ),
                 );
             }
-            dotaoss_core::UseSpec::SpellShield(dotaoss_core::SpellShieldSpec::Block {
-                duration,
-            }) if ally == caster => {
+            UseSpec::SpellShield(SpellShieldSpec::Block { duration }) if ally == caster => {
                 self.put_modifier(
                     ally,
                     Modifier::new(
@@ -145,23 +143,85 @@ impl World {
                     ),
                 );
             }
-            dotaoss_core::UseSpec::Invisibility(spec) if spec.ally_castable => {
+            UseSpec::SpellShield(SpellShieldSpec::Block { .. }) => {}
+            UseSpec::Invisibility(spec) if spec.ally_castable => {
                 let _ = self.use_invisibility(caster, item, target, spec, reach);
             }
-            dotaoss_core::UseSpec::StaticCharge => {
+            UseSpec::Invisibility(_) => {}
+            UseSpec::StaticCharge => {
                 let _ = self.cast_static_charge(caster, target, reach);
             }
-            dotaoss_core::UseSpec::TargetEffect(spec)
-                if !spec.ally_grants.is_empty() && matches!(original_target, Target::Unit(_)) =>
-            {
+            UseSpec::TargetEffect(spec) if !spec.ally_grants.is_empty() && unit_targeted => {
                 let _ = self.use_target_effect(caster, item, def, spec, target);
             }
-            dotaoss_core::UseSpec::SoulRelease(spec)
-                if matches!(original_target, Target::Unit(_)) =>
-            {
+            UseSpec::TargetEffect(_) => {}
+            UseSpec::SoulRelease(spec) if unit_targeted => {
                 let _ = self.use_soul_release(caster, item, target, spec);
             }
-            _ => {}
+            UseSpec::SoulRelease(_) => {}
+            UseSpec::Mend(drink) if !drink.eats_a_tree && unit_targeted => {
+                let total = self.item_pool_share(caster, def, &target, drink.total);
+                let drink = dotaoss_core::Mend { total, ..drink };
+                let _ = self.mend_with(
+                    caster,
+                    target,
+                    (drink, reach),
+                    Inflictor::Item(item),
+                    def.is_allied_unit_mend(),
+                );
+            }
+            UseSpec::Mend(_) => {}
+            other => Self::encore_unrepeated_spec(other),
+        }
+    }
+
+    fn encore_unrepeated_spec(spec: dotaoss_core::UseSpec) {
+        use dotaoss_core::UseSpec;
+        match spec {
+            UseSpec::SpellShield(_)
+            | UseSpec::Invisibility(_)
+            | UseSpec::StaticCharge
+            | UseSpec::TargetEffect(_)
+            | UseSpec::SoulRelease(_)
+            | UseSpec::Mend(_)
+            | UseSpec::Refresh { .. }
+            | UseSpec::None
+            | UseSpec::Support(_)
+            | UseSpec::AreaEffect(_)
+            | UseSpec::Wave(_)
+            | UseSpec::Toggle
+            | UseSpec::PlantTree { .. }
+            | UseSpec::FellTree
+            | UseSpec::Ward { .. }
+            | UseSpec::Dispense
+            | UseSpec::Teleport(_)
+            | UseSpec::SwitchMode
+            | UseSpec::Phase { .. }
+            | UseSpec::Blink { .. }
+            | UseSpec::Restore { .. }
+            | UseSpec::Replenish { .. }
+            | UseSpec::Grenade(_)
+            | UseSpec::Ethereal { .. }
+            | UseSpec::Eat { .. }
+            | UseSpec::Bottle(_)
+            | UseSpec::GrisGris
+            | UseSpec::TargetNuke { .. }
+            | UseSpec::Purge(_)
+            | UseSpec::ForcePush(_)
+            | UseSpec::Cyclone { .. }
+            | UseSpec::Dust { .. }
+            | UseSpec::GemScan { .. }
+            | UseSpec::Smoke { .. }
+            | UseSpec::HolyLocket(_)
+            | UseSpec::Bloodslinger(_)
+            | UseSpec::Manta
+            | UseSpec::UnholyToggle
+            | UseSpec::Transmute
+            | UseSpec::Dominate { .. }
+            | UseSpec::Meteor { .. }
+            | UseSpec::RapierToggle
+            | UseSpec::GreaterHorn { .. }
+            | UseSpec::NeutralActive(_) => {}
         }
     }
 
@@ -224,10 +284,6 @@ impl World {
             })
             .min_by_key(|&(ally, distance)| (distance, ally))
             .map(|(ally, _)| ally)
-    }
-
-    pub fn groovin_stacks(&self, entity: Entity) -> u16 {
-        self.stacks_of(entity, EffectId::LARGO_GROOVIN)
     }
 
     // -------------------------------------------------------------------------
@@ -382,7 +438,16 @@ impl World {
         let aim =
             dotaoss_core::move_towards(to, from, rules::units(self.lv_int(caster, pull, level)));
         let duration = self.lv_ticks(caster, &LARGO_CATCHY_LICK_V.pull_duration, level);
-        self.start_ability_motion(on, caster, AbilityId::CATCHY_LICK, aim, duration, 0);
+        let mut push = self
+            .push_from(
+                caster,
+                Inflictor::Ability(AbilityId::CATCHY_LICK),
+                [to, dotaoss_core::clamp_to_map(aim)],
+                Fixed::ZERO,
+            )
+            .in_arc(self.tick, duration, 0, 0, None);
+        push.kind = dotaoss_sim::game::PushKind::Displace;
+        self.start_forced_motion(on, push);
     }
 
     // -------------------------------------------------------------------------
@@ -448,6 +513,11 @@ impl World {
                 usize::from(zone.level),
             )
             .delta;
+        let linger =
+            match dotaoss_core::effect_def(EffectId::LARGO_FROGSTOMP_SLOW).map(|def| def.clock) {
+                Some(dotaoss_core::Clock::Aura { linger }) => linger.count().max(1),
+                _ => 2,
+            };
         for enemy in self.enemy_area_targets(
             zone.caster,
             zone.center,
@@ -459,7 +529,7 @@ impl World {
                 ModifierKind::stat_mod(EffectId::LARGO_FROGSTOMP_SLOW, slow, Default::default()),
                 zone.caster,
                 AbilityId::FROGSTOMP,
-                2,
+                linger,
             );
         }
     }
@@ -637,7 +707,7 @@ impl World {
         self.largo.rhapsodies.push(RhapsodyStance {
             caster,
             level: level as u8,
-            beat_timer: grace,
+            beat_timer: grace / 2,
             beat_interval: interval,
             grace_ticks: grace,
             strummed_this_beat: 0,
@@ -653,7 +723,7 @@ impl World {
             }
         }
         self.ensure_stats(caster);
-        WENT_OFF
+        Some(dotaoss_sim::game::CooldownAdjust::Skip)
     }
 
     pub fn end_amphibian_rhapsody(&mut self, caster: Entity) {
@@ -711,16 +781,19 @@ impl World {
         let lvl = usize::from(stance.level);
         let double_song = self.lv_int(caster, &LARGO_AMPHIBIAN_RHAPSODY_V.double_song, lvl) > 0;
         let max_per_beat = if double_song { 2 } else { 1 };
-        let on_beat = stance.beat_timer <= stance.grace_ticks * 2;
+        let on_beat = !stance.strummed || stance.beat_timer <= stance.grace_ticks;
         if !on_beat
             || stance.strummed_this_beat >= max_per_beat
             || stance.first_song_this_beat == Some(song)
         {
-            return WENT_OFF;
+            return None;
         }
         let is_double_strum = stance.strummed_this_beat == 1 && double_song;
         {
             let st = &mut self.largo.rhapsodies[r_idx];
+            if !st.strummed {
+                st.beat_timer = st.grace_ticks / 2;
+            }
             st.strummed_this_beat += 1;
             st.strummed = true;
             if st.first_song_this_beat.is_none() {
@@ -826,6 +899,9 @@ impl World {
             &LARGO_SONG_DOUBLE_TIME_V.slow_resistance_burst_duration,
             lvl,
         );
+        let sr_bp = self
+            .laid_stat(EffectId::LARGO_DOUBLE_TIME_SLOWRES, caster, lvl)
+            .slow_resist_bp;
         for ally in self.allies_in_radius(caster, pos, radius, true) {
             self.lay_mod(
                 ally,
@@ -834,16 +910,14 @@ impl World {
                 AbilityId::LARGO_SONG_DOUBLE_TIME,
                 dur,
             );
-            self.put_stat_modifier(
-                ally,
-                Modifier::from_delta(
-                    ModifierKind::state(EffectId::LARGO_DOUBLE_TIME_SLOWRES, Default::default()),
-                    Some(caster),
-                    Some(Inflictor::Ability(AbilityId::LARGO_SONG_DOUBLE_TIME)),
-                    Some(sr_dur),
-                )
-                .with_cached_radius(Some(lvl as i32)),
+            let mut input = Modifier::from_delta(
+                ModifierKind::state(EffectId::LARGO_DOUBLE_TIME_SLOWRES, Default::default()),
+                Some(caster),
+                Some(Inflictor::Ability(AbilityId::LARGO_SONG_DOUBLE_TIME)),
+                Some(sr_dur),
             );
+            input.extra.slow_resist_bp = i16::try_from(sr_bp).unwrap_or(0);
+            self.put_stat_modifier(ally, input);
         }
     }
 
@@ -886,7 +960,7 @@ impl World {
         if extra > Fixed::ZERO {
             self.hits.push_back(dotaoss_sim::game::Hit::spell_damage(
                 Some(by),
-                dotaoss_core::Credit::Ability(AbilityId::LARGO_SONG_FIGHT_SONG),
+                dotaoss_core::Credit::Attack,
                 on,
                 extra,
                 DamageKind::Magical,
@@ -946,17 +1020,19 @@ impl World {
             if !self.alive(rh.caster) {
                 continue;
             }
-            rh.beat_timer += 1;
-            if rh.beat_timer >= rh.beat_interval {
-                rh.beat_timer = 0;
-                if rh.strummed_this_beat == 0 {
-                    let cur = self.groovin_stacks(rh.caster);
-                    if cur > 0 {
-                        self.set_groovin_stacks(rh.caster, usize::from(rh.level), cur - 1);
+            if rh.strummed {
+                rh.beat_timer += 1;
+                if rh.beat_timer >= rh.beat_interval {
+                    rh.beat_timer = 0;
+                    if rh.strummed_this_beat == 0 {
+                        let cur = self.groovin_stacks(rh.caster);
+                        if cur > 0 {
+                            self.set_groovin_stacks(rh.caster, usize::from(rh.level), cur - 1);
+                        }
                     }
+                    rh.strummed_this_beat = 0;
+                    rh.first_song_this_beat = None;
                 }
-                rh.strummed_this_beat = 0;
-                rh.first_song_this_beat = None;
             }
             kept.push(rh);
         }

@@ -562,7 +562,6 @@ fn catchy_lick_does_not_shove_largo() {
 /// Control: inside the zone at +0.8s both engines slow Lion to 203 MS; 0.8s after leaving both
 /// engines clear the slow back to 290 MS.
 #[test]
-#[ignore = "pv3 RED: Frogstomp slow drops immediately on leaving or after final stomp instead of 0.5 s aura linger (live 7029: slow active, 203 MS; dotaoss: false, 290 MS)"]
 fn largo_frogstomp_slow_lingers_after_leaving_and_after_final_stomp() {
     let (mut s, [largo, leaver, stayer]) = TestServer::arena([
         Seat::rad(HeroId::LARGO).level(10).learn(Ab::FROGSTOMP, 4),
@@ -608,7 +607,6 @@ fn largo_frogstomp_slow_lingers_after_leaving_and_after_final_stomp() {
 /// Both the enemy Lion (who still takes Catchy Lick damage) and the allied Lion complete their
 /// Town Portal Scroll to their respective fountains.
 #[test]
-#[ignore = "pv3 RED: Catchy Lick interrupts TP Scroll channeling on both enemies and allies (live 7029: both complete TP to fountain; dotaoss: both cancelled at arena)"]
 fn largo_catchy_lick_preserves_tp_scroll_channel_on_allies_and_enemies() {
     let (mut s, [largo, ally, foe]) = TestServer::arena([
         Seat::rad(HeroId::LARGO).level(10).learn(Ab::CATCHY_LICK, 4),
@@ -668,7 +666,6 @@ fn largo_catchy_lick_preserves_tp_scroll_channel_on_allies_and_enemies() {
 /// Control: without Kaya & Sange on Largo, ally Lina's Dagon 1 triggers ~80 Croak reverb in both
 /// engines; equipping Kaya & Sange on Largo must keep that ally reverb at ~80 (not ~90).
 #[test]
-#[ignore = "pv3 RED: Croak of Genius ally damage reverb is amplified by Largo's own Kaya & Sange (live 7029: 80; dotaoss: 90)"]
 fn largo_croak_of_genius_ally_reverb_ignores_largos_spell_amp() {
     let (mut s, [largo, ally_lina, foe]) = TestServer::arena([
         Seat::rad(HeroId::LARGO)
@@ -729,7 +726,6 @@ fn largo_croak_of_genius_ally_reverb_ignores_largos_spell_amp() {
 /// Live 7029: Largo Croak of Genius reverb debuff (`5.0s`) ignores Status Resistance
 /// (`largo/definition.rs` omits `.with_fixed_duration()`).
 #[test]
-#[ignore = "pv3 RED: R4-075 Largo Croak of Genius reverb debuff is shortened by Status Resistance (largo/definition.rs)"]
 fn croak_of_genius_debuff_ignores_status_resistance() {
     let (mut s, [largo, ally_lina, foe]) = TestServer::arena([
         Seat::rad(HeroId::LARGO)

@@ -846,6 +846,9 @@ impl World {
                 if pierces {
                     hit = hit.with_pierces_immunity(true);
                 }
+                if Self::is_largo_periodic_unamplified(modifier.effect_id()) {
+                    hit = hit.unamplified();
+                }
                 if dotaoss_core::effect_def(modifier.effect_id()).is_some_and(|d| d.no_cancel) {
                     hit = hit.with_no_cancel();
                 }

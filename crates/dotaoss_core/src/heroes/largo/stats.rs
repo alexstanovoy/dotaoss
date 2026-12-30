@@ -5,14 +5,12 @@ use super::data::{
     LARGO_FROGSTOMP_V as FROGSTOMP, LARGO_SONG_DOUBLE_TIME_V as DOUBLE_TIME,
     LARGO_SONG_FIGHT_SONG_V as FIGHT_SONG,
 };
-use crate::{EffectStat, Laying, StatDelta, percent_to_bp, stat_points, tenths_to_hundredths};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp, stat_points};
 
 /// The health regeneration Catchy Lick's dispel gives Largo.
 pub fn catchy_lick_buff(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        hp_regen_hundredths: tenths_to_hundredths(
-            (laying.value(&CATCHY_LICK.dispel_hp_regen).0 / 100) as i16,
-        ),
+        hp_regen_hundredths: laying.value(&CATCHY_LICK.dispel_hp_regen).0 / 10,
         ..StatDelta::ZERO
     })
 }
@@ -57,7 +55,15 @@ pub fn fight_song_buff(laying: &Laying<'_>) -> EffectStat {
 /// Double Time's haste.
 pub fn double_time_buff(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_bp: percent_to_bp(laying.int(&DOUBLE_TIME.movespeed_bonus_burst) as i16),
+        move_speed_bp: laying.value(&DOUBLE_TIME.movespeed_bonus_burst).0 / 10,
         ..StatDelta::ZERO
     })
+}
+
+/// Double Time's slow resistance.
+pub fn double_time_slowres(laying: &Laying<'_>) -> EffectStat {
+    EffectStat {
+        slow_resist_bp: laying.int(&DOUBLE_TIME.slow_resistance) * 100,
+        ..EffectStat::ZERO
+    }
 }

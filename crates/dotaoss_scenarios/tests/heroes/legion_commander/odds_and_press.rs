@@ -303,7 +303,6 @@ fn press_the_attack_ranks_strong_dispel_overlapping_ms_l15r_and_scepter() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Overwhelming Odds Shard barrier grants shield from pre-barrier post-MR damage even when Pipe absorbs 100% of OO (live 7029 Dagon hp_delta -274, dotaoss 205)"]
 fn overwhelming_odds_shard_barrier_tracks_actual_hero_damage_past_pipe() {
     // Aghanim's Shard Overwhelming Odds barrier is 50% of actual damage dealt to enemy heroes.
     // Control: hitting an unshielded enemy hero grants ~100 Shard barrier, cutting Dagon 1 HP loss
@@ -354,5 +353,45 @@ fn overwhelming_odds_shard_barrier_tracks_actual_hero_damage_past_pipe() {
     (hp_pipe - s.observe(lc).hp).assert_in(Interval::data(
         "Pipe absorbed OO -> 0 Shard barrier -> full Dagon 1 loss (~274)",
         262..=284,
+    ));
+}
+
+#[test]
+fn overwhelming_odds_shard_barrier_counts_full_damage_on_killing_blow() {
+    // Live Dota 7.42a (build 7029): hitting 2 L1 enemy Lions (390 raw -> ~283.24 post-MR each)
+    // grants the full ~283-point Shard barrier even when one hero has 50 HP and dies to the spell
+    // (full post-mitigation damage past barriers, not capped to the dying target's 50 HP lost).
+    let (mut s, [lc, survivor, doomed]) = TestServer::arena([
+        Seat::rad(HeroId::LEGION_COMMANDER)
+            .level(15)
+            .learn(Ab::OVERWHELMING_ODDS, 4)
+            .shard(),
+        Seat::dire(HeroId::LION)
+            .east(200)
+            .item("item_dagon_5")
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::LION).east(-200),
+    ])
+    .passive()
+    .build();
+
+    s.set_hp(doomed, 50);
+    s.hero(lc).cast(Ab::OVERWHELMING_ODDS).until_cast();
+    s.advance(100.ms());
+    s.observe(doomed).alive.assert_false();
+    s.observe(lc)
+        .has_effect(Ef::OVERWHELMING_ODDS_SHIELD)
+        .assert_true();
+
+    // Dagon 5 (800 raw -> ~549 post-MR on L15 LC with 31.35% MR):
+    // full ~283 barrier reduces HP loss to ~266 (vs ~380 if the killing blow were capped at 50 HP).
+    let hp_before = s.observe(lc).hp;
+    s.hero(survivor)
+        .use_item_on("item_dagon_5", lc)
+        .until_cast();
+    s.advance(100.ms());
+    (hp_before - s.observe(lc).hp).assert_in(Interval::data(
+        "Full ~283 Shard barrier from 1 surviving + 1 killed Lion cuts Dagon 5 loss to ~266",
+        255..=280,
     ));
 }

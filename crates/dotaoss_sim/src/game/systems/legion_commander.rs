@@ -29,6 +29,17 @@ impl World {
             })
         })
     }
+    /// Whether `unit` is silenced by any active source other than Duel itself.
+    pub fn silenced_outside_duel(&self, unit: Entity) -> bool {
+        let immune = self.is_debuff_immune(unit);
+        self.modifiers.get(unit).is_some_and(|m| {
+            m.active().any(|h| {
+                h.kind.effect_id() != Ef::DUEL
+                    && !crate::game::modifier_suppressed_by_immunity(h, immune)
+                    && h.kind.controls(dotaoss_core::Control::Silence)
+            })
+        })
+    }
     /// Whether `unit` may cast Overwhelming Odds or Press the Attack during an active Duel (Dota 7.42).
     pub fn can_cast_overwhelming_odds_in_duel(&self, unit: Entity, ability: Ab) -> bool {
         matches!(ability, Ab::OVERWHELMING_ODDS | Ab::PRESS_THE_ATTACK)

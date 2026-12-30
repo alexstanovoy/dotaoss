@@ -188,7 +188,6 @@ fn encore_shard_repeats_croak_lotus_linkens_and_respects_break() {
 /// (`item_clarity`) cast on an ally onto Largo as well.
 /// Control: without Shard, casting Salve and Clarity on an ally leaves Largo without either buff.
 #[test]
-#[ignore = "pv3 RED: Shard Encore does not repeat Healing Salve or Clarity cast on an ally onto Largo (live 7029: both active on Largo; dotaoss: false, false)"]
 fn largo_encore_shard_repeats_healing_salve_and_clarity_onto_largo() {
     let (mut s, [largo, near, _foe]) = TestServer::arena([
         Seat::rad(HeroId::LARGO)

@@ -4,13 +4,12 @@ use dotaoss_core::heroes::legion_commander::data::{
     LEGION_COMMANDER_PRESS_THE_ATTACK_V,
 };
 use dotaoss_core::{
-    BarrierKind, Control, Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, StatDelta,
+    BarrierKind, Damage, Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, StatDelta,
     ability_def, kind_def, rules,
 };
-use dotaoss_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind, Vec2,
-};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, Inflictor, Target, UnitKind, Vec2};
 use dotaoss_sim::engine::Entity;
+use dotaoss_sim::game::carriers::Carrier;
 use dotaoss_sim::game::systems::legion_commander::DUEL_BREAK_DISTANCE;
 use dotaoss_sim::game::systems::modifiers::ApplyCtx;
 use dotaoss_sim::game::{
@@ -20,18 +19,6 @@ use dotaoss_sim::game::{
 
 #[dotaoss_derive::kit(LegionCommanderKit)]
 impl World {
-    /// Whether `unit` is silenced by any active source other than Duel itself.
-    pub fn silenced_outside_duel(&self, unit: Entity) -> bool {
-        let immune = self.is_debuff_immune(unit);
-        self.modifiers.get(unit).is_some_and(|m| {
-            m.active().any(|h| {
-                h.kind.effect_id() != Ef::DUEL
-                    && !dotaoss_sim::game::modifier_suppressed_by_immunity(h, immune)
-                    && h.kind.controls(Control::Silence)
-            })
-        })
-    }
-
     /// Q — Overwhelming Odds: deals AoE Magical damage around the caster scaling with nearby
     /// enemy real heroes and non-hero units (including illusions), briefly slows non-debuff-immune
     /// enemies, and grants bonus attack speed (plus an All-damage barrier from post-MR hero damage
@@ -43,8 +30,8 @@ impl World {
         let enemies =
             self.enemy_area_targets(caster, origin, dotaoss_sim::game::Radius::aoe(radius), true);
         let total_dmg = self.overwhelming_odds_damage(caster, lvl, &enemies);
-        let eligible_post_mr = self.hit_overwhelming_odds(caster, lvl, total_dmg, &enemies);
-        self.grant_overwhelming_odds_bonuses(caster, lvl, eligible_post_mr);
+        self.hit_overwhelming_odds(caster, lvl, total_dmg, &enemies);
+        self.grant_overwhelming_odds_haste(caster, lvl);
         WENT_OFF
     }
 
@@ -80,52 +67,27 @@ impl World {
         lvl: usize,
         total_dmg: i32,
         enemies: &[Entity],
-    ) -> i64 {
+    ) {
         let slow_ticks = self.lv_ticks(
             caster,
             &LEGION_COMMANDER_OVERWHELMING_ODDS_V.slow_duration,
             lvl,
         );
         let slow = self.laid_stat(Ef::OVERWHELMING_ODDS_SLOW, caster, lvl);
-        let count_non_hero = self.lv_int(
-            caster,
-            &LEGION_COMMANDER_OVERWHELMING_ODDS_V.shield_counts_non_hero_damage,
-            lvl,
-        ) > 0;
-        let amp_bp = self.spell_amp_bp_now(caster, Dk::Magical);
-        let amp_dmg =
-            (i64::from(total_dmg) * i64::from(amp_bp) / i64::from(rules::NOMINAL_BP)) as i32;
-        let mut eligible_post_mr: i64 = 0;
         let slow_mod = Mk::stat_mod(Ef::OVERWHELMING_ODDS_SLOW, slow.delta, ModFlags::NONE);
         for &victim in enemies {
-            if count_non_hero || self.is_non_illusion_hero(victim) {
-                let post_mr = self.stats.get(victim).map_or(amp_dmg, |st| {
-                    let after_mr = dotaoss_core::Damage::whole(amp_dmg)
-                        .resisted(st.magic_resist)
-                        .floor();
-                    (i64::from(after_mr) * i64::from(st.damage_taken_bp)
-                        / i64::from(rules::NOMINAL_BP)) as i32
-                });
-                eligible_post_mr = eligible_post_mr.saturating_add(i64::from(post_mr.max(0)));
-            }
             self.magic_hit(caster, Ab::OVERWHELMING_ODDS, victim, total_dmg);
             if slow_ticks > 0 && slow.delta.move_speed_bp < 0 {
                 self.lay_stat_mod(victim, slow_mod, caster, Ab::OVERWHELMING_ODDS, slow_ticks);
             }
         }
-        eligible_post_mr
     }
 
-    fn grant_overwhelming_odds_bonuses(
-        &mut self,
-        caster: Entity,
-        lvl: usize,
-        eligible_post_mr: i64,
-    ) {
+    fn grant_overwhelming_odds_haste(&mut self, caster: Entity, lvl: usize) {
         let haste = self.laid_stat(Ef::OVERWHELMING_ODDS, caster, lvl);
         let dur = self.lv_ticks(caster, &LEGION_COMMANDER_OVERWHELMING_ODDS_V.duration, lvl);
         if haste.delta.attack_speed > 0 && dur > 0 {
-            self.lay_mod(
+            self.lay_stat_mod(
                 caster,
                 Mk::stat_mod(Ef::OVERWHELMING_ODDS, haste.delta, ModFlags::NONE),
                 caster,
@@ -133,35 +95,80 @@ impl World {
                 dur,
             );
         }
+    }
+
+    /// Grants Overwhelming Odds Shard barrier from post-mitigation damage past barriers
+    /// (including full lethal damage on a killing blow, matching live Dota 7.42a).
+    #[inline(never)]
+    pub fn on_damage_legion_commander(&mut self, felt: &[Landed]) {
+        let mut totals: Vec<(Entity, Fixed)> = Vec::new();
+        for hit in felt {
+            let Some(caster) = hit.source else { continue };
+            if hit.inflictor != Some(Inflictor::Ability(Ab::OVERWHELMING_ODDS))
+                || hit.removal
+                || hit.reflected
+                || hit.mitigated <= Damage::ZERO
+            {
+                continue;
+            }
+            let lvl = self.carried_level(caster, Ab::OVERWHELMING_ODDS);
+            if lvl == 0 {
+                continue;
+            }
+            let count_non_hero = self.lv_int(
+                caster,
+                &LEGION_COMMANDER_OVERWHELMING_ODDS_V.shield_counts_non_hero_damage,
+                usize::from(lvl - 1),
+            ) > 0;
+            if !count_non_hero && !self.is_non_illusion_hero(hit.target) {
+                continue;
+            }
+            let dealt = hit.mitigated.health();
+            if let Some((_, sum)) = totals.iter_mut().find(|(c, _)| *c == caster) {
+                *sum += dealt;
+            } else {
+                totals.push((caster, dealt));
+            }
+        }
+        for (caster, dealt) in totals {
+            self.grant_overwhelming_odds_barrier(caster, dealt);
+        }
+    }
+
+    fn grant_overwhelming_odds_barrier(&mut self, caster: Entity, dealt: Fixed) {
+        if !self.alive(caster) {
+            return;
+        }
+        let lvl = self.carried_level(caster, Ab::OVERWHELMING_ODDS);
+        if lvl == 0 {
+            return;
+        }
+        let idx = usize::from(lvl - 1);
         let shield_pct = self.lv_int(
             caster,
             &LEGION_COMMANDER_OVERWHELMING_ODDS_V.shield_per_damage_pct,
-            lvl,
+            idx,
         );
         let shield_dur = self.lv_ticks(
             caster,
             &LEGION_COMMANDER_OVERWHELMING_ODDS_V.shield_duration,
-            lvl,
+            idx,
         );
-        if shield_pct > 0 && shield_dur > 0 {
-            let barrier = (eligible_post_mr * i64::from(shield_pct) / 100)
-                .clamp(0, i64::from(i32::MAX)) as i32;
-            if barrier > 0 {
-                self.lay_mod(
-                    caster,
-                    Mk::Barrier {
-                        effect: Ef::OVERWHELMING_ODDS_SHIELD,
-                        dispel: CoreDispel::Basic,
-                        kind: BarrierKind::All,
-                        remaining: barrier,
-                    },
-                    caster,
-                    Ab::OVERWHELMING_ODDS,
-                    shield_dur,
-                );
-            }
+        let barrier = dealt.mul_ratio(shield_pct, 100).to_int();
+        if shield_pct > 0 && shield_dur > 0 && barrier > 0 {
+            self.lay_stat_mod(
+                caster,
+                Mk::Barrier {
+                    effect: Ef::OVERWHELMING_ODDS_SHIELD,
+                    dispel: CoreDispel::Basic,
+                    kind: BarrierKind::All,
+                    remaining: barrier,
+                },
+                caster,
+                Ab::OVERWHELMING_ODDS,
+                shield_dur,
+            );
         }
-        self.ensure_stats(caster);
     }
 
     /// W — Press the Attack: applies a Strong Dispel, HP regen, and movement speed to a friendly
@@ -287,58 +294,83 @@ impl World {
             m.active()
                 .any(|h| h.kind.effect_id() == Ef::MOMENT_OF_COURAGE_LIFESTEAL)
         });
-        if has_moc_buff {
-            self.remove_stat_effect(
+        if !has_moc_buff {
+            return;
+        }
+        self.remove_stat_effect(
+            attacker,
+            RemovalReason::Consumed,
+            Ef::MOMENT_OF_COURAGE_LIFESTEAL,
+        );
+        let moc_lvl = self.carried_level(attacker, Ab::MOMENT_OF_COURAGE);
+        let is_courier = self.kind.get(defender) == Some(&UnitKind::Courier);
+        if moc_lvl == 0
+            || blow.stolen_damage <= dotaoss_core::Damage::ZERO
+            || !self.alive(attacker)
+            || is_courier
+        {
+            return;
+        }
+        let leech_pct = self.lv_int(
+            attacker,
+            &LEGION_COMMANDER_MOMENT_OF_COURAGE_V.hp_leech_percent,
+            usize::from(moc_lvl - 1),
+        );
+        let target_pct = if self.is_hero(defender) {
+            100
+        } else {
+            rules::LIFESTEAL_CREEP_PCT
+        };
+        let heal_amt = blow
+            .stolen_damage
+            .ratio(i64::from(leech_pct) * i64::from(target_pct), 10_000)
+            .health();
+        if heal_amt > Fixed::ZERO {
+            let healed = dotaoss_sim::game::systems::restoration::lifesteal(
                 attacker,
-                RemovalReason::Consumed,
-                Ef::MOMENT_OF_COURAGE_LIFESTEAL,
+                heal_amt,
+                &self.stats,
+                &mut self.health,
+                &mut self.modifiers,
             );
-            let moc_lvl = self.carried_level(attacker, Ab::MOMENT_OF_COURAGE);
-            let is_courier = self.kind.get(defender) == Some(&UnitKind::Courier);
-            if moc_lvl > 0
-                && blow.stolen_damage > dotaoss_core::Damage::ZERO
-                && self.alive(attacker)
-                && !is_courier
-            {
-                let leech_pct = self.lv_int(
+            if healed > Fixed::ZERO {
+                self.tell_healed(
+                    (attacker, Inflictor::Ability(Ab::MOMENT_OF_COURAGE)),
                     attacker,
-                    &LEGION_COMMANDER_MOMENT_OF_COURAGE_V.hp_leech_percent,
-                    usize::from(moc_lvl - 1),
+                    healed.to_int(),
+                    0,
                 );
-                let target_pct = if self.is_hero(defender) {
-                    100
-                } else {
-                    rules::LIFESTEAL_CREEP_PCT
-                };
-                let heal_amt = blow
-                    .stolen_damage
-                    .ratio(i64::from(leech_pct) * i64::from(target_pct), 10_000)
-                    .health();
-                if heal_amt > Fixed::ZERO {
-                    let healed = dotaoss_sim::game::systems::restoration::lifesteal(
-                        attacker,
-                        heal_amt,
-                        &self.stats,
-                        &mut self.health,
-                        &mut self.modifiers,
-                    );
-                    if healed > Fixed::ZERO {
-                        self.tell_healed(
-                            (attacker, Inflictor::Ability(Ab::MOMENT_OF_COURAGE)),
-                            attacker,
-                            healed.to_int(),
-                            0,
-                        );
-                    }
-                }
             }
         }
+    }
 
-        // 2. Moment of Courage: deterministic attack counter when LC is both attacking and being attacked.
+    fn set_moment_of_courage_counter(&mut self, unit: Entity, remaining: u16, trigger: u16) {
+        self.apply_ability_mod(
+            unit,
+            Mk::stacks_mod(
+                Ef::MOMENT_OF_COURAGE,
+                CoreDispel::No,
+                remaining,
+                trigger,
+                StatDelta::ZERO,
+            ),
+            Some(unit),
+            Ab::MOMENT_OF_COURAGE,
+            None,
+        );
+    }
+
+    /// E — Moment of Courage: counts down from `trigger_attacks` as swings on LC begin, and
+    /// fires a credited counterattack with lifesteal when the count reaches zero.
+    pub fn on_attack_start_legion_commander(&mut self, attacker: Entity, defender: Entity) {
         let attacker_ignored = self
             .kind
             .get(attacker)
-            .is_some_and(|&k| kind_def(k).structure || k == UnitKind::Ward);
+            .is_some_and(|&k| kind_def(k).structure || k == UnitKind::Ward)
+            || self
+                .stats
+                .get(attacker)
+                .is_some_and(|s| s.blind == dotaoss_core::Odds::ALWAYS);
         let lc_attacking = self.in_duel(defender)
             || matches!(
                 self.action.get(defender).map(|a| a.state),
@@ -374,24 +406,24 @@ impl World {
             )
             .max(1) as u16;
         let cur = self.stacks_of(defender, Ef::MOMENT_OF_COURAGE);
-        let next = cur.saturating_add(1);
-        if next < trigger {
-            self.apply_ability_mod(
-                defender,
-                Mk::stacks_mod(
-                    Ef::MOMENT_OF_COURAGE,
-                    CoreDispel::No,
-                    next,
-                    trigger,
-                    StatDelta::ZERO,
-                ),
-                Some(defender),
-                Ab::MOMENT_OF_COURAGE,
-                None,
-            );
+        let remaining = if cur == 0 { trigger } else { cur.min(trigger) };
+        if remaining > 1 {
+            self.set_moment_of_courage_counter(defender, remaining - 1, trigger);
             return;
         }
-        self.remove_effect(defender, RemovalReason::Consumed, Ef::MOMENT_OF_COURAGE);
+        self.trigger_moment_of_courage(defender, attacker, slot_idx, level, trigger);
+    }
+
+    fn trigger_moment_of_courage(
+        &mut self,
+        defender: Entity,
+        attacker: Entity,
+        slot_idx: usize,
+        level: u8,
+        trigger: u16,
+    ) {
+        let lvl = usize::from(level - 1);
+        self.set_moment_of_courage_counter(defender, trigger, trigger);
         let cd = self.ability_cooldown(defender, Ab::MOMENT_OF_COURAGE, level);
         if let Some(book) = self.abilities.get_mut(defender)
             && let Some(slot) = book.slots.get_mut(slot_idx)
@@ -410,12 +442,12 @@ impl World {
             Ab::MOMENT_OF_COURAGE,
             buff_dur,
         );
-        // She strikes whoever she is fighting, not whoever struck her.
         let quarry = self
             .duel_opponent(defender)
             .or_else(|| self.target_of(defender))
             .unwrap_or(attacker);
         if !self.disarmed(defender)
+            && !self.held(defender)
             && self.in_reach(defender, quarry)
             && self.open_to_attack_from(defender, quarry)
         {
@@ -429,7 +461,11 @@ impl World {
             self.perform_instant_attack(InstantAttackSpec {
                 roll_damage: true,
                 damage_scale_bp: (sec_pct * 100).clamp(1, i32::from(u16::MAX)) as u16,
-                ..InstantAttackSpec::with_procs(defender, quarry, dotaoss_core::Credit::Attack)
+                ..InstantAttackSpec::with_procs(
+                    defender,
+                    quarry,
+                    dotaoss_core::Credit::Ability(Ab::MOMENT_OF_COURAGE),
+                )
             });
         }
     }
@@ -472,6 +508,15 @@ impl World {
             let mut modifier = duel(opponent, flags);
             modifier.modifier.ticks_left = on_target.modifier.ticks_left;
             self.apply_modifier(ApplyCtx::fixed(wearer), modifier);
+            if let Some(last_seen) = self.pos(opponent) {
+                self.set_order(
+                    wearer,
+                    dotaoss_sim::game::UnitOrder::Attack {
+                        target: opponent,
+                        last_seen,
+                    },
+                );
+            }
             self.set_target(wearer, opponent);
             self.ensure_stats(wearer);
         }
@@ -600,10 +645,10 @@ impl World {
         }
     }
 
-    /// Per-tick Duel check: ends Duel early if the two duelists separate beyond 2000u, either
-    /// leaves play, or one duelist's Duel modifier expires early (e.g. via Status Resistance).
+    /// Per-tick Duel check and Moment of Courage countdown icon sync.
     #[inline(never)]
     pub fn tick_legion_commander(&mut self) {
+        self.sync_moment_of_courage_counters();
         let mut to_end: Vec<Entity> = Vec::new();
         for unit in self.entities.iter() {
             let Some(opponent) = self.modifiers.get(unit).and_then(|m| {
@@ -632,5 +677,30 @@ impl World {
                 self.remove_stat_effect(u, RemovalReason::Consumed, Ef::DUEL);
             }
         }
+    }
+
+    fn sync_moment_of_courage_counters(&mut self) {
+        let carriers = self.snapshot_carrier(Carrier::Ability(Ab::MOMENT_OF_COURAGE), false);
+        for &u in &carriers {
+            if !self.alive(u) || self.wears_illusion(u) {
+                continue;
+            }
+            let level = self.carried_level(u, Ab::MOMENT_OF_COURAGE);
+            if level == 0 {
+                continue;
+            }
+            let trigger = self
+                .lv_int(
+                    u,
+                    &LEGION_COMMANDER_MOMENT_OF_COURAGE_V.trigger_attacks,
+                    usize::from(level - 1),
+                )
+                .max(1) as u16;
+            let cur = self.stacks_of(u, Ef::MOMENT_OF_COURAGE);
+            if cur == 0 || cur > trigger {
+                self.set_moment_of_courage_counter(u, trigger, trigger);
+            }
+        }
+        self.recycle_entity_snapshot(carriers);
     }
 }

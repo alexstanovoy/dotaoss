@@ -523,7 +523,6 @@ fn duel_manta_illusion_inherits_permanent_duel_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Moment of Courage counts the attacks that land, not the ones that begin (live: +39 health; dotaoss: +6)"]
 fn moment_of_courage_counts_the_swings_begun_at_legion_commander() {
     // Rank 1 strikes back at every seventh attack. Live the counter falls as an attack on her
     // begins: seven swings of Lina, each broken off before her 0.75 s attack point is over, draw
@@ -566,7 +565,6 @@ fn moment_of_courage_counts_the_swings_begun_at_legion_commander() {
 }
 
 #[test]
-#[ignore = "pv3 RED: both fighters of a Duel stand idle as it ends, though they still have a target (live: 230 and 238; dotaoss: 0)"]
 fn duelists_go_on_attacking_each_other_after_the_duel() {
     // Live, with auto-attack off, Legion Commander and Axe swing on at each other when neither
     // has fallen by the end of a rank 1 Duel (4 s). dotaoss leaves both standing.
@@ -607,7 +605,6 @@ fn duelists_go_on_attacking_each_other_after_the_duel() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the strike of Moment of Courage is told as a plain attack, not as the ability's (live: 65; dotaoss: 0)"]
 fn moment_of_courage_strike_is_the_damage_of_the_ability() {
     // Legion Commander at level 7: 33..=37 and 41 strength, through the 3.5 armor of Lina.
     let blow = || Interval::data("a blow of 74..=78 through 3.5 armor", 61..=65);
@@ -639,7 +636,6 @@ fn moment_of_courage_strike_is_the_damage_of_the_ability() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Moment of Courage counterattack fires while stunned (live 7029 deals 0 damage to Sniper during Fiend's Grip, dotaoss deals 112)"]
 fn moment_of_courage_does_not_counterattack_while_stunned() {
     // While stunned (e.g., Bane Fiend's Grip during Duel), Legion Commander cannot execute a
     // Moment of Courage counterattack even after taking 5+ incoming attacks.
@@ -693,4 +689,56 @@ fn moment_of_courage_does_not_counterattack_while_stunned() {
         ));
     // Probe: stunned LC deals 0 counterattack damage to Sniper!
     s.observe_damage_since(m_stun, sniper).total().assert_eq(0);
+}
+
+#[test]
+fn moment_of_courage_does_not_counterattack_while_hexed() {
+    // While hexed (Lion Hex during Duel), Legion Commander cannot execute a Moment of Courage
+    // counterattack even after taking 5+ incoming attacks.
+    let (mut s, [lc, sniper, lion]) = TestServer::arena([
+        Seat::rad(HeroId::LEGION_COMMANDER)
+            .level(20)
+            .learn(Ab::MOMENT_OF_COURAGE, 4)
+            .learn(Ab::DUEL, 3)
+            .items([ItemId::HEART, ItemId::HEART])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SNIPER)
+            .east(120)
+            .level(15)
+            .items([
+                "item_hyperstone",
+                "item_hyperstone",
+                "item_heart",
+                "item_heart",
+            ])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .offset(120, 200)
+            .level(7)
+            .learn(Ab::HEX, 4)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    s.hero(lc)
+        .cast_on(Ab::DUEL, sniper)
+        .until_effect(sniper, Ef::DUEL);
+    s.hero(lion)
+        .cast_on(Ab::HEX, lc)
+        .until_effect(lc, Ef::LION_VOODOO);
+    s.observe(lc).hexed.assert_true();
+
+    let m_hex = s.checkpoint();
+    s.advance(2.2.s());
+    s.observe(lc).hexed.assert_true();
+    s.observe_damage_since(m_hex, lc)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Sniper hits hexed LC during Duel",
+            150..=1200,
+        ));
+    s.observe_damage_since(m_hex, sniper).total().assert_eq(0);
 }

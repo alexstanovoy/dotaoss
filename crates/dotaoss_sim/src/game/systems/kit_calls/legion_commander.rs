@@ -15,7 +15,8 @@ pub struct Calls {
     pub cast_press_the_attack: fn(&mut World, CastCx) -> CastResult,
     pub on_ability_cast_legion_commander: fn(&mut World, Entity, Ab),
     pub on_attack_landed_legion_commander: fn(&mut World, Entity, Entity, &Landed),
-    pub silenced_outside_duel: fn(&World, Entity) -> bool,
+    pub on_attack_start_legion_commander: fn(&mut World, Entity, Entity),
+    pub on_damage_legion_commander: fn(&mut World, &[Landed]),
     pub tick_legion_commander: fn(&mut World),
 }
 
@@ -41,8 +42,12 @@ impl World {
         (self.kits.legion_commander.on_attack_landed_legion_commander)(self, a0, a1, a2)
     }
     #[inline]
-    pub fn silenced_outside_duel(&self, a0: Entity) -> bool {
-        (self.kits.legion_commander.silenced_outside_duel)(self, a0)
+    pub fn on_attack_start_legion_commander(&mut self, a0: Entity, a1: Entity) {
+        (self.kits.legion_commander.on_attack_start_legion_commander)(self, a0, a1)
+    }
+    #[inline]
+    pub fn on_damage_legion_commander(&mut self, a0: &[Landed]) {
+        (self.kits.legion_commander.on_damage_legion_commander)(self, a0)
     }
     #[inline]
     pub fn tick_legion_commander(&mut self) {
@@ -71,8 +76,13 @@ pub const STUB: Calls = Calls {
             "kit call `legion_commander::on_attack_landed_legion_commander` invoked with stub KitCalls"
         )
     },
-    silenced_outside_duel: |_: &World, _: Entity| -> bool {
-        panic!("kit call `legion_commander::silenced_outside_duel` invoked with stub KitCalls")
+    on_attack_start_legion_commander: |_: &mut World, _: Entity, _: Entity| {
+        panic!(
+            "kit call `legion_commander::on_attack_start_legion_commander` invoked with stub KitCalls"
+        )
+    },
+    on_damage_legion_commander: |_: &mut World, _: &[Landed]| {
+        panic!("kit call `legion_commander::on_damage_legion_commander` invoked with stub KitCalls")
     },
     tick_legion_commander: |_: &mut World| {
         panic!("kit call `legion_commander::tick_legion_commander` invoked with stub KitCalls")

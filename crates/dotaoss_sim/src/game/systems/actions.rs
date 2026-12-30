@@ -1652,6 +1652,7 @@ impl World {
             self.begin_attack_hooks(entity, target);
         } else {
             self.on_attack_start_enchantress(entity, target);
+            self.on_attack_start_legion_commander(entity, target);
         }
     }
 
@@ -3843,6 +3844,7 @@ impl World {
     pub fn begin_attack_hooks(&mut self, attacker: Entity, target: Entity) {
         self.rouse_by_swing(attacker, target);
         self.on_attack_start_enchantress(attacker, target);
+        self.on_attack_start_legion_commander(attacker, target);
     }
 
     /// Whether the target is standing, seen by the attacker's side, open to

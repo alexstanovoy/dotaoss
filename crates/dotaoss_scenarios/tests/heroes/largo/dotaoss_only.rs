@@ -42,7 +42,6 @@ fn largo_songs_are_hidden_outside_amphibian_rhapsody() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Catchy Lick buff stat row truncates 6.25 HP/s with L10L to tenths (live 7029: 6.25; dotaoss: 6.20)"]
 fn catchy_lick_buff_keeps_quarter_hp_regen_with_l10l() {
     // R1 Catchy Lick dispel regen is 2.5 HP/s; L10L (+150%) makes it 6.25 HP/s (`625` hundredths).
     let values = |_: &dotaoss_core::Lv, _: usize| Dec(6250);
@@ -53,7 +52,6 @@ fn catchy_lick_buff_keeps_quarter_hp_regen_with_l10l() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Double Time slow resistance buff has no stat row (live 7029: 7000 bp / 70%; dotaoss: None)"]
 fn double_time_slow_resist_has_a_stat_row() {
     let row = effect_stat(Ef::LARGO_DOUBLE_TIME_SLOWRES, &Laying::unbonused(0));
     assert_eq!(row.map(|s| s.slow_resist_bp), Some(7000));

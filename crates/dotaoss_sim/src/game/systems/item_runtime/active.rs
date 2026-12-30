@@ -384,7 +384,13 @@ impl World {
         }
     }
 
-    fn item_pool_share(&self, user: Entity, def: &ItemDef, target: &Target, amount: i32) -> i32 {
+    pub fn item_pool_share(
+        &self,
+        user: Entity,
+        def: &ItemDef,
+        target: &Target,
+        amount: i32,
+    ) -> i32 {
         match self.ally_use_on(user, def, target) {
             Some(AllyUse::Effect { percent }) => amount * percent / 100,
             _ => amount,

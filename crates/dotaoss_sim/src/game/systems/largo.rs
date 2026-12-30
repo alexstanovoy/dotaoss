@@ -61,6 +61,12 @@ pub struct LargoState {
 }
 
 impl World {
+    pub fn is_largo_periodic_unamplified(effect: EffectId) -> bool {
+        effect == EffectId::LARGO_CROAK_OF_GENIUS_DEBUFF
+    }
+    pub fn groovin_stacks(&self, entity: Entity) -> u16 {
+        self.stacks_of(entity, EffectId::LARGO_GROOVIN)
+    }
     pub fn is_largo_song(id: AbilityId) -> bool {
         crate::game::LARGO_SONGS.contains(&id)
     }

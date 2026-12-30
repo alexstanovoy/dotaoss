@@ -62,7 +62,7 @@ pub const EFFECTS: &[EffectDef] = &[
     dispellable_debuff(EffectId::LARGO_FROGSTOMP_SLOW.0, "modifier_largo_frogstomp_debuff", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Aura { linger: dotaoss_proto::Ticks::new(15) },
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -85,7 +85,7 @@ pub const EFFECTS: &[EffectDef] = &[
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
-    resist: crate::Resist::Scaled,
+    resist: crate::Resist::Fixed,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }),
@@ -148,7 +148,7 @@ pub const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_stat(stats::double_time_slowres),
 ];
 pub const HERO_DEF: HeroDef = HeroDef {
     id: HeroId::LARGO,

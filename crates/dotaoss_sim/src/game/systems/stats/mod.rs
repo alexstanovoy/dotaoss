@@ -20,7 +20,6 @@ use dotaoss_core::heroes::elder_titan::data::ELDER_TITAN_MOMENTUM_V;
 use dotaoss_core::heroes::huskar::data::HUSKAR_BERSERKERS_BLOOD_V as BERSERKERS_BLOOD_V;
 use dotaoss_core::heroes::huskar::stats::berserkers_blood;
 use dotaoss_core::heroes::keeper_of_the_light::data::KEEPER_OF_THE_LIGHT_SPIRIT_FORM_V;
-use dotaoss_core::heroes::largo::data::LARGO_SONG_DOUBLE_TIME_V;
 use dotaoss_core::heroes::leshrac::data::LESHRAC_DEFILEMENT_V as DEFILEMENT_V;
 use dotaoss_core::heroes::life_stealer::stats::ghoul_frenzy_attack_speed;
 use dotaoss_core::heroes::lina::data::LINA_FIERY_SOUL_V as FIERY_SOUL_V;
@@ -4157,10 +4156,6 @@ fn resistance_values(
         ModifierKind::StatMod { effect, .. } => {
             let delta = modifiers.delta(held);
             let slow = match effect {
-                EffectId::LARGO_DOUBLE_TIME_SLOWRES => LARGO_SONG_DOUBLE_TIME_V
-                    .slow_resistance
-                    .at(modifiers.cached_radius(held).unwrap_or(0).clamp(0, 2) as usize)
-                    .int(),
                 EffectId::WARLOCK_GOLEM_IMMOLATION => {
                     WARLOCK_RAIN_OF_CHAOS_V.bonus_slow_resistance.at(0).int()
                 }

@@ -2906,6 +2906,7 @@ impl World {
         for_heroes! { self;
             elder_titan => on_damage_elder_titan(felt);
             largo => on_damage_largo(felt);
+            _ of legion_commander => on_damage_legion_commander(felt);
             bex => on_damage_bex(felt);
             oracle => on_damage_oracle(felt);
             wisp => on_damage_wisp(felt);

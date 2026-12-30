@@ -284,7 +284,7 @@ impl World {
 
     #[inline(never)]
     fn step_legion_to_ogre(&mut self) {
-        tick!(self, tick_legion_commander, ; Effect(Ef::DUEL));
+        tick!(self, tick_legion_commander, ; Ability(Ab::MOMENT_OF_COURAGE), Effect(Ef::DUEL));
         tick!(self, tick_ursa, ; Effect(Ef::EARTHSHOCK_MOVE));
         tick!(self, tick_spirit_breaker, ; Effect(Ef::CHARGE_OF_DARKNESS), Effect(Ef::PLANAR_POCKET_AURA), Effect(Ef::GREATER_BASH_KNOCKBACK));
         tick!(self, tick_dazzle, !self.dazzle.is_idle(); Effect(Ef::SHALLOW_GRAVE));

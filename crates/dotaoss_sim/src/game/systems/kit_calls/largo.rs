@@ -17,7 +17,6 @@ pub struct Calls {
     pub encore_repeat: fn(&mut World, Entity, AbilityId, Target),
     pub encore_repeat_item:
         fn(&mut World, Entity, (dotaoss_proto::ItemId, &dotaoss_core::ItemDef), Target),
-    pub groovin_stacks: fn(&World, Entity) -> u16,
     pub on_attack_landed_largo: fn(&mut World, Entity, Entity, dotaoss_core::Damage),
     pub on_damage_largo: fn(&mut World, &[crate::game::Landed]),
     pub on_mana_spent_largo: fn(&mut World, Entity, i32),
@@ -56,10 +55,6 @@ impl World {
         a2: Target,
     ) {
         (self.kits.largo.encore_repeat_item)(self, a0, a1, a2)
-    }
-    #[inline]
-    pub fn groovin_stacks(&self, a0: Entity) -> u16 {
-        (self.kits.largo.groovin_stacks)(self, a0)
     }
     #[inline]
     pub fn on_attack_landed_largo(&mut self, a0: Entity, a1: Entity, a2: dotaoss_core::Damage) {
@@ -113,9 +108,6 @@ pub const STUB: Calls = Calls {
                          _: (dotaoss_proto::ItemId, &dotaoss_core::ItemDef),
                          _: Target| {
         panic!("kit call `largo::encore_repeat_item` invoked with stub KitCalls")
-    },
-    groovin_stacks: |_: &World, _: Entity| -> u16 {
-        panic!("kit call `largo::groovin_stacks` invoked with stub KitCalls")
     },
     on_attack_landed_largo: |_: &mut World, _: Entity, _: Entity, _: dotaoss_core::Damage| {
         panic!("kit call `largo::on_attack_landed_largo` invoked with stub KitCalls")
