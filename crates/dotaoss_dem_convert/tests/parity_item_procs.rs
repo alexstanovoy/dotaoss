@@ -541,3 +541,284 @@ fn item_critical_cue_does_not_turn_physical_spell_damage_into_an_attack() {
             .all(|event| !matches!(event, EventKind::Damaged { critical: true, .. }))
     );
 }
+
+const LOTUS_REFLECT_PARTICLE: &str = "particles/items3_fx/lotus_orb_reflect.vpcf";
+
+fn lotus_reflect_sound_with_guid(guid: i32) -> (u32, Vec<u8>) {
+    (
+        base_game_events::SOS_START_SOUND_EVENT,
+        pb_msg(&[
+            pb_i32(1, guid),
+            pb_fixed32(2, soundevent_hash("Item.LotusOrb.Activate")),
+            pb_i32(3, 10),
+        ]),
+    )
+}
+
+fn lotus_reflect_sound() -> (u32, Vec<u8>) {
+    lotus_reflect_sound_with_guid(95)
+}
+
+type RawPacketMsg = (u32, Vec<u8>);
+
+fn lotus_reflect_multi_tick_replay(
+    with_echo_shell: bool,
+    ticks: Vec<(u32, Vec<RawPacketMsg>)>,
+) -> DecodedReplay {
+    let mut demo = SyntheticMatch::new(CLS_HERO_LINA, CLS_HERO_ANTIMAGE);
+    let wearer = Handle::new(10, 1);
+    if with_echo_shell {
+        let mod_class = demo.add_modifier_name("modifier_item_lotus_orb_active");
+        demo.modifiers.push(ModSpec {
+            parent_handle: wearer.raw(),
+            index: 0,
+            serial_num: 1,
+            modifier_class: mod_class,
+            ability_level: 1,
+            creation_time: 99.0,
+            duration: 6.0,
+            caster_handle: Some(wearer.raw()),
+            ability_handle: None,
+        });
+    }
+    for (server_tick, msgs) in ticks {
+        demo.extra_ticks.push(ExtraTick {
+            server_tick,
+            ops: Vec::new(),
+            msgs,
+        });
+    }
+    convert_and_validate(demo.build())
+}
+
+fn lotus_reflect_replay(
+    with_echo_shell: bool,
+    with_hostile_cast: bool,
+    mut msgs: Vec<(u32, Vec<u8>)>,
+) -> DecodedReplay {
+    let mut demo = SyntheticMatch::new(CLS_HERO_LINA, CLS_HERO_ANTIMAGE);
+    let wearer = Handle::new(10, 1);
+    if with_echo_shell {
+        let mod_class = demo.add_modifier_name("modifier_item_lotus_orb_active");
+        demo.modifiers.push(ModSpec {
+            parent_handle: wearer.raw(),
+            index: 0,
+            serial_num: 1,
+            modifier_class: mod_class,
+            ability_level: 1,
+            creation_time: 99.0,
+            duration: 6.0,
+            caster_handle: Some(wearer.raw()),
+            ability_handle: None,
+        });
+    }
+    if with_hostile_cast {
+        demo.add_combat_log_name("");
+        let lina = demo.add_combat_log_name("npc_dota_hero_lina");
+        let am = demo.add_combat_log_name("npc_dota_hero_antimage");
+        let void = demo.add_combat_log_name("antimage_mana_void");
+        msgs.push((
+            DOTA_UM_COMBAT_LOG_DATA_HLTV,
+            pb_msg(&[
+                pb_i32(1, dotadem::kinds::combat_log::ABILITY),
+                pb_varint(2, u64::from(lina)),
+                pb_varint(4, u64::from(am)),
+                pb_varint(6, u64::from(void)),
+                pb_varint(19, 3),
+                pb_f32(24, IMPACT_GAME_TIME),
+                pb_i32(28, TEAM_DIRE),
+                pb_i32(29, TEAM_RADIANT),
+            ]),
+        ));
+    }
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3002,
+        ops: Vec::new(),
+        msgs,
+    });
+    convert_and_validate(demo.build())
+}
+
+#[test]
+fn lotus_reflect_particle_with_echo_shell_emits_item_proc_and_recovers_caster() {
+    let replay = lotus_reflect_replay(
+        true,
+        true,
+        vec![create_particle(
+            82,
+            LOTUS_REFLECT_PARTICLE,
+            Handle::new(10, 1),
+        )],
+    );
+    assert_eq!(
+        item_procs(&replay),
+        [(
+            ItemId::LOTUS_ORB,
+            Some(replay_body(&replay, dotaoss_proto::Team::Radiant)),
+            Some(replay_body(&replay, dotaoss_proto::Team::Dire)),
+        )]
+    );
+}
+
+#[test]
+fn paired_lotus_reflect_particle_and_sound_emit_one_item_proc() {
+    let replay = lotus_reflect_replay(
+        true,
+        false,
+        vec![
+            lotus_reflect_sound(),
+            create_particle(82, LOTUS_REFLECT_PARTICLE, Handle::new(10, 1)),
+        ],
+    );
+    assert_eq!(
+        item_procs(&replay),
+        [(
+            ItemId::LOTUS_ORB,
+            Some(replay_body(&replay, dotaoss_proto::Team::Radiant)),
+            None,
+        )]
+    );
+}
+
+#[test]
+fn lotus_reflect_cue_without_echo_shell_does_not_emit_lotus_proc() {
+    let replay = lotus_reflect_replay(
+        false,
+        true,
+        vec![
+            lotus_reflect_sound(),
+            create_particle(82, LOTUS_REFLECT_PARTICLE, Handle::new(10, 1)),
+        ],
+    );
+    assert!(item_procs(&replay).is_empty());
+}
+
+#[test]
+fn split_packet_lotus_reflect_particle_then_sound_emits_one_item_proc() {
+    let wearer = Handle::new(10, 1);
+    let replay = lotus_reflect_multi_tick_replay(
+        true,
+        vec![
+            (
+                3002,
+                vec![create_particle(82, LOTUS_REFLECT_PARTICLE, wearer)],
+            ),
+            (3004, vec![lotus_reflect_sound_with_guid(95)]),
+        ],
+    );
+    assert_eq!(
+        item_procs(&replay),
+        [(
+            ItemId::LOTUS_ORB,
+            Some(replay_body(&replay, dotaoss_proto::Team::Radiant)),
+            None,
+        )]
+    );
+}
+
+#[test]
+fn split_packet_lotus_reflect_sound_then_particle_emits_one_item_proc() {
+    let wearer = Handle::new(10, 1);
+    let replay = lotus_reflect_multi_tick_replay(
+        true,
+        vec![
+            (3002, vec![lotus_reflect_sound_with_guid(95)]),
+            (
+                3004,
+                vec![create_particle(82, LOTUS_REFLECT_PARTICLE, wearer)],
+            ),
+        ],
+    );
+    assert_eq!(
+        item_procs(&replay),
+        [(
+            ItemId::LOTUS_ORB,
+            Some(replay_body(&replay, dotaoss_proto::Team::Radiant)),
+            None,
+        )]
+    );
+}
+
+#[test]
+fn two_separate_lotus_reflections_emit_two_item_procs() {
+    let wearer = Handle::new(10, 1);
+    let radiant = |replay: &DecodedReplay| replay_body(replay, dotaoss_proto::Team::Radiant);
+
+    // Adjacent full-pair reflections on consecutive packets.
+    let adjacent = lotus_reflect_multi_tick_replay(
+        true,
+        vec![
+            (
+                3002,
+                vec![
+                    create_particle(82, LOTUS_REFLECT_PARTICLE, wearer),
+                    lotus_reflect_sound_with_guid(95),
+                ],
+            ),
+            (
+                3004,
+                vec![
+                    create_particle(83, LOTUS_REFLECT_PARTICLE, wearer),
+                    lotus_reflect_sound_with_guid(96),
+                ],
+            ),
+        ],
+    );
+    assert_eq!(
+        item_procs(&adjacent),
+        [
+            (ItemId::LOTUS_ORB, Some(radiant(&adjacent)), None),
+            (ItemId::LOTUS_ORB, Some(radiant(&adjacent)), None),
+        ]
+    );
+
+    // Interleaved split-packet reflections: p1@3002, (s1 + p2)@3004, s2@3006 -> exactly 2 procs.
+    let interleaved = lotus_reflect_multi_tick_replay(
+        true,
+        vec![
+            (
+                3002,
+                vec![create_particle(82, LOTUS_REFLECT_PARTICLE, wearer)],
+            ),
+            (
+                3004,
+                vec![
+                    lotus_reflect_sound_with_guid(95),
+                    create_particle(83, LOTUS_REFLECT_PARTICLE, wearer),
+                ],
+            ),
+            (3006, vec![lotus_reflect_sound_with_guid(96)]),
+        ],
+    );
+    assert_eq!(
+        item_procs(&interleaved),
+        [
+            (ItemId::LOTUS_ORB, Some(radiant(&interleaved)), None),
+            (ItemId::LOTUS_ORB, Some(radiant(&interleaved)), None),
+        ]
+    );
+}
+
+#[test]
+fn lotus_reflect_halves_beyond_broadcast_window_emit_two_item_procs() {
+    let wearer = Handle::new(10, 1);
+    let replay = lotus_reflect_multi_tick_replay(
+        true,
+        vec![
+            (
+                3002,
+                vec![create_particle(82, LOTUS_REFLECT_PARTICLE, wearer)],
+            ),
+            (3004, vec![]),
+            (3006, vec![lotus_reflect_sound_with_guid(96)]),
+        ],
+    );
+    let lina = replay_body(&replay, dotaoss_proto::Team::Radiant);
+    assert_eq!(
+        item_procs(&replay),
+        [
+            (ItemId::LOTUS_ORB, Some(lina), None),
+            (ItemId::LOTUS_ORB, Some(lina), None),
+        ]
+    );
+}

@@ -506,7 +506,6 @@ fn saltwater_shiv_slow_is_suppressed_by_debuff_immunity() {
 /// `ItemProcs` (`convert/item_procs.rs`) has no Echo Shell reflection detection, dropping the
 /// `ItemProc` event entirely.
 #[test]
-#[ignore = "pv3 RED: ItemProcs omits Lotus Orb Echo Shell spell reflection detection, dropping EventKind::ItemProc for ItemId::LOTUS_ORB"]
 fn lotus_orb_echo_shell_reflection_emits_item_proc() {
     let mut demo = SyntheticDemo::new(HERO_LINA, HERO_LION);
     demo.rad_hero.pos = (-100.0, 0.0);
@@ -524,7 +523,8 @@ fn lotus_orb_echo_shell_reflection_emits_item_proc() {
     let lion_cl = add_cl_name(&mut demo, "npc_dota_hero_lion");
     let hex_cl = add_cl_name(&mut demo, "lion_voodoo");
 
-    // Hostile unit-targeted spell followed immediately by the Echo Shell reflected cast.
+    // Hostile unit-targeted spell accompanied by live Source 2 Lotus Orb reflection cues
+    // (`particles/items3_fx/lotus_orb_reflect.vpcf` + `Item.LotusOrb.Activate` on the wearer).
     let cl_hostile = encode_combat_log_ability_target(
         lion_cl,
         lina_cl,
@@ -534,33 +534,42 @@ fn lotus_orb_echo_shell_reflection_emits_item_proc() {
         4,
         100.067,
     );
-    let cl_reflected = encode_combat_log_ability_target(
-        lina_cl,
-        lion_cl,
-        hex_cl,
-        TEAM_RADIANT as u32,
-        TEAM_DIRE as u32,
-        4,
-        100.067,
+    let reflect_particle =
+        encode_particle_create_on_entity(82, "particles/items3_fx/lotus_orb_reflect.vpcf", rad_h);
+    let mut sound_hash = vec![(2u8 << 3) | 5];
+    sound_hash.extend_from_slice(
+        &dotadem::name_hash::soundevent_hash("Item.LotusOrb.Activate").to_le_bytes(),
     );
+    let reflect_sound = pb_msg(&[
+        pb_i32(1, 95),
+        sound_hash,
+        pb_i32(3, demo.rad_hero.idx as i32),
+    ]);
 
     demo.extra_ticks.push(ExtraTick {
         server_tick: 3002,
         ops: Vec::new(),
-        msgs: vec![(
-            DOTA_UM_COMBAT_LOG_BULK_DATA,
-            encode_combat_log_bulk(&[cl_hostile, cl_reflected]),
-        )],
+        msgs: vec![
+            (
+                DOTA_UM_COMBAT_LOG_BULK_DATA,
+                encode_combat_log_bulk(&[cl_hostile]),
+            ),
+            (DOTA_UM_PARTICLE_MANAGER, reflect_particle),
+            (
+                dotadem::kinds::base_game_events::SOS_START_SOUND_EVENT,
+                reflect_sound,
+            ),
+        ],
     });
 
     let decoded = convert_and_validate(demo.build());
     let snap = &decoded.snapshots[0];
     let lina = find_hero(snap, Team::Radiant);
     let lion = find_hero(snap, Team::Dire);
-    let lotus_eff = EffectId::from_key("modifier_item_lotus_orb_active")
-        .expect("modifier_item_lotus_orb_active must be catalogued");
     assert!(
-        lina.effects.iter().any(|e| e.id == lotus_eff),
+        lina.effects
+            .iter()
+            .any(|e| e.id == EffectId::LOTUS_ORB_ACTIVE),
         "sanity: Lina must carry active Lotus Orb Echo Shell modifier"
     );
 
@@ -579,27 +588,39 @@ fn lotus_orb_echo_shell_reflection_emits_item_proc() {
         })
         .count();
     assert_eq!(
-        cast_count, 2,
-        "sanity: both original and reflected Lion Hex AbilityCast events must be emitted"
+        cast_count, 1,
+        "sanity: hostile Lion Hex AbilityCast event must be emitted"
     );
 
-    let saw_lotus_proc = decoded
+    let lotus_procs: Vec<_> = decoded
         .events
         .iter()
         .flat_map(|(_, evs)| evs.iter())
-        .any(|ev| {
+        .filter(|ev| {
             matches!(
-                *ev,
+                **ev,
                 EventKind::Proc {
-                    inflictor: dotaoss_proto::Inflictor::Item(ItemId::LOTUS_ORB),
-                    carrier,
-                    target,
-                } if carrier == Some(lina.id) && target == Some(lion.id)
+                    inflictor: Inflictor::Item(ItemId::LOTUS_ORB),
+                    ..
+                }
             )
-        });
+        })
+        .collect();
+    assert_eq!(
+        lotus_procs.len(),
+        1,
+        "paired particle + sound Echo Shell reflection must emit exactly one Lotus Orb proc: {lotus_procs:?}"
+    );
     assert!(
-        saw_lotus_proc,
-        "Lotus Orb Echo Shell reflection must emit EventKind::ItemProc {{ item: LOTUS_ORB, carrier: Some(lina), target: Some(lion) }}"
+        matches!(
+            *lotus_procs[0],
+            EventKind::Proc {
+                inflictor: Inflictor::Item(ItemId::LOTUS_ORB),
+                carrier,
+                target,
+            } if carrier == Some(lina.id) && target == Some(lion.id)
+        ),
+        "Lotus Orb Echo Shell reflection must emit EventKind::Proc {{ inflictor: Item(LOTUS_ORB), carrier: Some(lina), target: Some(lion) }}"
     );
 }
 

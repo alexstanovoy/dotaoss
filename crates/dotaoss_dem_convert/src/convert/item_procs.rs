@@ -26,6 +26,10 @@ static ITEM_CRITICAL_SOUND: LazyLock<u32> =
     LazyLock::new(|| dotadem::name_hash::soundevent_hash("DOTA_Item.Daedelus.Crit"));
 static ITEM_CHAIN_PARTICLE: LazyLock<u64> =
     LazyLock::new(|| dotadem::name_hash::resource_id("particles/items_fx/chain_lightning.vpcf"));
+static LOTUS_REFLECT_PARTICLE: LazyLock<u64> =
+    LazyLock::new(|| dotadem::name_hash::resource_id("particles/items3_fx/lotus_orb_reflect.vpcf"));
+static LOTUS_REFLECT_SOUND: LazyLock<u32> =
+    LazyLock::new(|| dotadem::name_hash::soundevent_hash("Item.LotusOrb.Activate"));
 static CONJURERS_CATALYST: LazyLock<Option<ItemId>> =
     LazyLock::new(|| dotaoss_core::item_by_key("item_conjurers_catalyst"));
 
@@ -255,6 +259,9 @@ impl MagicBlockState {
 pub(super) struct ItemProcs {
     blocks: Vec<BlockCue>,
     spheres: FxHashMap<EntityId, SphereState>,
+    lotus_reflects: Vec<LotusCue>,
+    lotus_pending_halves: Vec<PendingLotusHalf>,
+    lotus_shells: FxHashSet<EntityId>,
     magic_blocks: FxHashMap<EntityId, MagicBlockState>,
     mjollnir_chains: FxHashMap<EntityId, u32>,
     recent_damage_taken: FxHashMap<(EntityId, EntityId), u32>,
@@ -269,6 +276,24 @@ struct BlockCue {
     particle: Option<u32>,
     sound: Option<i32>,
     observed_at: Option<u32>,
+}
+
+struct LotusCue {
+    carrier: Handle,
+    particle: Option<u32>,
+    sound: Option<i32>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LotusHalf {
+    NeedSound,
+    NeedParticle,
+}
+
+struct PendingLotusHalf {
+    carrier: Handle,
+    waiting_for: LotusHalf,
+    observed_at: u32,
 }
 
 struct CriticalCue {
@@ -311,6 +336,15 @@ impl ItemProcs {
         {
             self.note_block(carrier, Some(index), None);
         }
+        if create.particle_name_index == Some(*LOTUS_REFLECT_PARTICLE)
+            && let Some(carrier) = create
+                .entity_handle
+                .or(create.entity_handle_for_modifiers)
+                .map(Handle::from_raw)
+            && carrier.is_valid()
+        {
+            self.note_lotus_reflect(carrier, Some(index), None);
+        }
         if create.particle_name_index == Some(*ITEM_CHAIN_PARTICLE)
             && self.chains.len() < MAX_EVENTS_PER_BATCH
             && let Some(carrier) = create.entity_handle_for_modifiers.map(Handle::from_raw)
@@ -335,7 +369,10 @@ impl ItemProcs {
         let Some(hash) = message.soundevent_hash else {
             return;
         };
-        if hash != *SPELL_BLOCK_SOUND && hash != *ITEM_CRITICAL_SOUND {
+        if hash != *SPELL_BLOCK_SOUND
+            && hash != *ITEM_CRITICAL_SOUND
+            && hash != *LOTUS_REFLECT_SOUND
+        {
             return;
         }
         let Some((unit, guid)) = message
@@ -348,6 +385,8 @@ impl ItemProcs {
         };
         if hash == *SPELL_BLOCK_SOUND {
             self.note_block(unit, None, Some(guid));
+        } else if hash == *LOTUS_REFLECT_SOUND {
+            self.note_lotus_reflect(unit, None, Some(guid));
         } else if self.critical_cues.len() < MAX_EVENTS_PER_BATCH
             && !self.critical_cues.iter().any(|cue| cue.guid == guid)
         {
@@ -398,8 +437,34 @@ impl ItemProcs {
         }
     }
 
+    fn note_lotus_reflect(&mut self, carrier: Handle, particle: Option<u32>, sound: Option<i32>) {
+        if self.lotus_reflects.iter().any(|cue| {
+            cue.carrier == carrier
+                && ((particle.is_some() && cue.particle == particle)
+                    || (sound.is_some() && cue.sound == sound))
+        }) {
+            return;
+        }
+        if let Some(cue) = self.lotus_reflects.iter_mut().find(|cue| {
+            cue.carrier == carrier
+                && ((particle.is_some() && cue.particle.is_none())
+                    || (sound.is_some() && cue.sound.is_none()))
+        }) {
+            cue.particle = cue.particle.or(particle);
+            cue.sound = cue.sound.or(sound);
+        } else if self.lotus_reflects.len() < MAX_EVENTS_PER_BATCH {
+            self.lotus_reflects.push(LotusCue {
+                carrier,
+                particle,
+                sound,
+            });
+        }
+    }
+
     pub(super) fn clear_pending(&mut self) {
         self.blocks.clear();
+        self.lotus_reflects.clear();
+        self.lotus_pending_halves.clear();
         self.chains.clear();
         self.modifiers.clear();
         self.critical_cues.clear();
@@ -419,6 +484,7 @@ impl ItemProcs {
         let prior_len = events.len();
         let tick = view.tick.index();
         self.project_linkens_blocks(view, &resolve, events);
+        self.project_lotus_reflects(view, prior_len, &resolve, events);
         let chain_window = mjollnir_chain_window_ticks();
         self.mjollnir_chains
             .retain(|_, started| tick.saturating_sub(*started) <= chain_window);
@@ -519,6 +585,81 @@ impl ItemProcs {
             let sphere = SphereState::read(unit);
             (sphere != SphereState::default()).then_some((unit.id, sphere))
         }));
+    }
+
+    fn project_lotus_reflects(
+        &mut self,
+        view: &WorldView,
+        prior_len: usize,
+        resolve: &impl Fn(Handle) -> Option<EntityId>,
+        events: &mut Vec<EventKind>,
+    ) {
+        let tick = view.tick.index();
+        let prior = &events[..prior_len];
+        self.lotus_pending_halves
+            .retain(|pending| tick.saturating_sub(pending.observed_at) <= BROADCAST_TICKS);
+        let mut emitted = Vec::new();
+        // Lotus Orb Echo Shell and Mirror Shield emit the same reflection particle and sound in
+        // Source 2. Requiring `EffectId::LOTUS_ORB_ACTIVE` excludes Mirror Shield alone; if both
+        // are active on the same wearer simultaneously, cues cannot distinguish them and reflection
+        // is attributed to Lotus Orb.
+        for mut cue in self.lotus_reflects.drain(..) {
+            if cue.particle.is_some()
+                && let Some(pos) = self.lotus_pending_halves.iter().position(|pending| {
+                    pending.carrier == cue.carrier && pending.waiting_for == LotusHalf::NeedParticle
+                })
+            {
+                self.lotus_pending_halves.remove(pos);
+                cue.particle = None;
+            }
+            if cue.sound.is_some()
+                && let Some(pos) = self.lotus_pending_halves.iter().position(|pending| {
+                    pending.carrier == cue.carrier && pending.waiting_for == LotusHalf::NeedSound
+                })
+            {
+                self.lotus_pending_halves.remove(pos);
+                cue.sound = None;
+            }
+            if cue.particle.is_none() && cue.sound.is_none() {
+                continue;
+            }
+            let Some(carrier) = resolve(cue.carrier) else {
+                continue;
+            };
+            let Some(unit) = view.unit(carrier) else {
+                continue;
+            };
+            if !has_lotus_shell(unit) && !self.lotus_shells.contains(&carrier) {
+                continue;
+            }
+            let target = hostile_targeted_caster_on(view, prior, carrier);
+            emitted.push(EventKind::Proc {
+                inflictor: Inflictor::Item(ItemId::LOTUS_ORB),
+                carrier: Some(carrier),
+                target,
+            });
+            if cue.particle.is_some() != cue.sound.is_some()
+                && self.lotus_pending_halves.len() < MAX_EVENTS_PER_BATCH
+            {
+                self.lotus_pending_halves.push(PendingLotusHalf {
+                    carrier: cue.carrier,
+                    waiting_for: if cue.particle.is_some() {
+                        LotusHalf::NeedSound
+                    } else {
+                        LotusHalf::NeedParticle
+                    },
+                    observed_at: tick,
+                });
+            }
+        }
+        events.extend(emitted);
+        self.lotus_shells.clear();
+        self.lotus_shells.extend(
+            view.units
+                .iter()
+                .filter(|unit| has_lotus_shell(unit))
+                .map(|unit| unit.id),
+        );
     }
 
     fn project_combat_log_procs(
@@ -746,6 +887,54 @@ impl ItemProcs {
             true
         });
     }
+}
+
+fn has_lotus_shell(unit: &UnitView) -> bool {
+    unit.effects
+        .iter()
+        .any(|effect| effect.id == EffectId::LOTUS_ORB_ACTIVE)
+}
+
+fn unit_targeted_cast(event: &EventKind) -> Option<(EntityId, EntityId)> {
+    match *event {
+        EventKind::AbilityCast {
+            caster,
+            target: Some(ref target),
+            ..
+        } => Some((caster, **target)),
+        EventKind::ItemUsed {
+            caster: Some(caster),
+            target: Some(target),
+            ..
+        } => Some((caster, target)),
+        _ => None,
+    }
+}
+
+fn hostile_targeted_caster_on(
+    view: &WorldView,
+    events: &[EventKind],
+    carrier: EntityId,
+) -> Option<EntityId> {
+    let carrier_team = view.unit(carrier)?.team;
+    let mut found: Option<EntityId> = None;
+    for event in events {
+        let Some((caster, target)) = unit_targeted_cast(event) else {
+            continue;
+        };
+        if target != carrier {
+            continue;
+        }
+        if view.unit(caster).is_some_and(|u| u.team == carrier_team) {
+            continue;
+        }
+        match found {
+            None => found = Some(caster),
+            Some(prev) if prev != caster => return None,
+            Some(_) => {}
+        }
+    }
+    found
 }
 
 fn collect_active_item_uses(
