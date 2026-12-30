@@ -368,7 +368,6 @@ fn disruptor_thunder_strike_refresher_recast_refreshes_not_stacks() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a Thunder Strike cast again on its victim starts over with a strike of its own, where live Dota 7029 only makes it last longer: 0.2 s after the second cast live has dealt 88, dotaoss 176"]
 fn disruptor_thunder_strike_cast_again_on_its_victim_keeps_its_beat() {
     // R4: 120 Magical on L1 Axe, at once and every 2 s.
     let (mut s, [disr, foe]) = disruptor_passive_vs_axe(10, &[(Ab::THUNDER_STRIKE, 4)], 350);

@@ -24,7 +24,6 @@ fn told_rows(
 }
 
 #[test]
-#[ignore = "pv3 RED: Death Prophet is told nothing of the Spirit Siphon she drinks from (live: one row of 6 s; dotaoss: no row)"]
 fn spirit_siphon_is_told_on_death_prophet_for_its_six_seconds() {
     // Live, she wears `modifier_death_prophet_spirit_siphon`, GetDuration 6.0, beside the
     // `..._slow` of her victim. dotaoss tells the victim's alone.

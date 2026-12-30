@@ -362,6 +362,18 @@ measured! {
     live = "crates/dotaoss_scenarios/tests/heroes/ringmaster/dotaoss_only.rs::whoopee_cushion_leaps_in_arc_rather_than_instant_blink",
 }
 
+measured! {
+    /// Exorcism spirit steering turn rate in brads per tick (~170 deg/s at 30 Hz).
+    pub EXORCISM_SPIRIT_TURN_RATE_BRADS: u16 = 1032,
+    live = "crates/dotaoss_scenarios/tests/heroes/death_prophet/exorcism.rs::exorcism_spirits_wander_between_their_hits",
+}
+
+measured! {
+    /// Inner rim margin (units) inside Kinetic Field's radius where walkers are stopped (345 of 350).
+    pub KINETIC_FIELD_INNER_MARGIN: i32 = 5,
+    live = "crates/dotaoss_scenarios/tests/heroes/disruptor/kinetic_and_storm.rs::disruptor_kinetic_field_stops_a_walker_at_its_rim",
+}
+
 /// Compile-time parity check matching `turn_rate_brads(2.5) == turn_rate_brads(1.0)` (capped at 1.0).
 const _: () = {
     assert!(TURN_RATE_05_BRADS == 3495);

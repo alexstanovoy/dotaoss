@@ -3,7 +3,7 @@
 //! Contributes zero bytes to `World`'s state hash when empty.
 
 use dotaoss_core::Damage;
-use dotaoss_proto::{AbilityId, Fixed, Team, Vec2};
+use dotaoss_proto::{AbilityId, Angle, Fixed, Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::{Entity, IdleState};
@@ -19,6 +19,7 @@ pub struct DpSpirit {
     pub owner: Entity,
     pub team: Team,
     pub pos: Vec2,
+    pub heading: Angle,
     pub target: Option<Entity>,
     /// Where it set out from at its target.
     pub launched_from: Vec2,
@@ -111,15 +112,26 @@ impl DeathProphetState {
     }
 
     /// Spawns a new Exorcism spirit if below [`MAX_DP_SPIRITS`].
-    pub fn push_exorcism_spirit(&mut self, owner: Entity, team: Team, pos: Vec2, level: usize) {
+    pub fn push_exorcism_spirit(
+        &mut self,
+        owner: Entity,
+        team: Team,
+        pos: Vec2,
+        level: usize,
+        spawn_slot: u8,
+    ) {
         if self.spirits.len() >= MAX_DP_SPIRITS {
             return;
         }
         let idx = level.min(dotaoss_core::rules::EXORCISM_MIN_DAMAGE.len() - 1);
+        let heading = Angle {
+            brads: u16::from(spawn_slot).wrapping_mul(8192),
+        };
         self.spirits.push(DpSpirit {
             owner,
             team,
             pos,
+            heading,
             target: None,
             launched_from: pos,
             flies_on_to: None,
@@ -156,6 +168,7 @@ impl DeathProphetState {
                 owner,
                 team,
                 pos,
+                heading: Angle::default(),
                 target: Some(target),
                 launched_from: pos,
                 flies_on_to: None,
@@ -217,12 +230,9 @@ impl DpSpirit {
         if !structure {
             damage
         } else if self.exorcism {
-            Damage::whole(
-                damage
-                    .percent(dotaoss_core::rules::EXORCISM_BUILDING_PCT)
-                    .percent(50)
-                    .floor(),
-            )
+            damage
+                .percent(dotaoss_core::rules::EXORCISM_BUILDING_PCT)
+                .percent(50)
         } else {
             damage.percent(dotaoss_core::rules::WITCHCRAFT_BUILDING_PCT)
         }
@@ -245,7 +255,6 @@ impl DpSpirit {
                 return false;
             }
             self.pos = owner_pos;
-            self.launched_from = owner_pos;
             self.flies_on_to = None;
             if !self.finishing {
                 self.returning = false;
@@ -261,6 +270,64 @@ impl DpSpirit {
         self.pos.within(dest, arrive_dist)
     }
 
+    /// Steers an Exorcism spirit toward `dest` with a bounded `turn_rate` (brads/tick).
+    /// Scales forward pace down while turning sharply (heuristic throttle, not a direct live
+    /// measurement) so the effective turning radius shrinks smoothly below arrival distance and
+    /// every spirit reaches `dest` without orbit-locking.
+    pub fn steer_toward(&mut self, dest: Vec2, arrive_dist: Fixed, turn_rate: u16) -> bool {
+        if self.pos.within(dest, arrive_dist) {
+            return true;
+        }
+        // Heuristic steering throttle: ramp forward pace linearly down to 50% at 90 deg off
+        // course, and tighten inside 8 ticks of travel when > 45 deg off course (25% pace, 2x
+        // turn rate) to prevent orbit lock.
+        let quarter_turn_brads = 16_384;
+        let eighth_turn_brads = 8_192;
+        let max_turn_throttle_pct = 50;
+        let close_turn_steps = 8;
+        let close_speed_floor_pct = 25;
+        let close_turn_rate_mult: u16 = 2;
+
+        let base_step = self.step();
+        let desired = dotaoss_core::facing_towards(self.pos, dest);
+        let delta = dotaoss_core::angle_delta(self.heading, desired);
+        let abs_delta = delta.abs();
+        let mut pct =
+            100 - (abs_delta.min(quarter_turn_brads) * max_turn_throttle_pct / quarter_turn_brads);
+        let mut rate = turn_rate;
+        if abs_delta > eighth_turn_brads
+            && self
+                .pos
+                .within(dest, base_step.mul_ratio(close_turn_steps, 1))
+        {
+            pct = pct.min(close_speed_floor_pct);
+            rate = turn_rate.saturating_mul(close_turn_rate_mult);
+        }
+        let step = base_step.mul_ratio(pct, 100);
+        self.heading = dotaoss_core::turn_towards(self.heading, desired, rate);
+        self.pos =
+            dotaoss_core::clamp_to_map(dotaoss_core::point_ahead(self.pos, self.heading, step));
+        self.pos.within(dest, arrive_dist)
+    }
+
+    /// Orbits smoothly around `owner_pos` at `orbit_radius` when no enemy target is in range.
+    pub fn orbit_owner(&mut self, owner_pos: Vec2, orbit_radius: Fixed, turn_rate: u16) {
+        // Heuristic ~60 deg CCW tangent lead around owner while idling.
+        let idle_orbit_lead_brads: u16 = 10_923;
+        let step = self.step();
+        if self.pos != owner_pos {
+            let radial = dotaoss_core::facing_towards(owner_pos, self.pos);
+            let tangent_angle = Angle {
+                brads: radial.brads.wrapping_add(idle_orbit_lead_brads),
+            };
+            let goal = dotaoss_core::point_ahead(owner_pos, tangent_angle, orbit_radius);
+            let desired = dotaoss_core::facing_towards(self.pos, goal);
+            self.heading = dotaoss_core::turn_towards(self.heading, desired, turn_rate);
+        }
+        self.pos =
+            dotaoss_core::clamp_to_map(dotaoss_core::point_ahead(self.pos, self.heading, step));
+    }
+
     /// Squared raw distance between two positions (for deterministic nearest-target selection).
     pub const fn dist_sq(a: Vec2, b: Vec2) -> i64 {
         let dx = a.x.raw as i64 - b.x.raw as i64;
@@ -269,17 +336,20 @@ impl DpSpirit {
     }
 
     /// Resolves a spirit hitting its target at `at`: rolls damage, which Witchcraft heals of before
-    /// anything takes from it, and starts the return. A spirit strikes in passing: it flies on past
-    /// its target as far as it had come, but no further from its owner than it may go, and turns
-    /// back there.
+    /// anything takes from it, and starts the return. Witchcraft spirits strike in passing —
+    /// flying on past their target as far as they came from `launched_from` (within owner tether)
+    /// before turning back — whereas Exorcism spirits turn back immediately under turn-rate
+    /// steering.
     pub fn on_hit(&mut self, structure: bool, at: Vec2, roll: impl FnOnce(u32) -> u32) -> Damage {
         let damage = self.roll_damage(structure, roll);
         if !self.exorcism {
             self.pending_heal = damage.health();
+            let past = dotaoss_core::clamp_to_map(at + (at - self.launched_from));
+            let reach = dotaoss_core::rules::units(self.limits().0);
+            self.flies_on_to = past.within(self.launched_from, reach).then_some(past);
+        } else {
+            self.flies_on_to = None;
         }
-        let past = dotaoss_core::clamp_to_map(at + (at - self.launched_from));
-        let reach = dotaoss_core::rules::units(self.limits().0);
-        self.flies_on_to = past.within(self.launched_from, reach).then_some(past);
         self.returning = true;
         self.target = None;
         damage
@@ -343,28 +413,12 @@ impl DeathProphetState {
             .any(|s| s.caster == caster && s.victim == victim)
     }
 
-    pub fn take_exorcism(&mut self, owner: Entity) -> Option<Fixed> {
-        let mut returning_heal = Fixed::ZERO;
-        self.spirits.retain(|s| {
-            if s.owner == owner && s.exorcism {
-                if s.finishing {
-                    returning_heal += s.pending_heal;
-                }
-                false
-            } else {
-                true
-            }
-        });
-        let active_heal = self
-            .exorcisms
-            .iter()
-            .position(|e| e.owner == owner)
-            .map(|i| Self::exorcism_heal(self.exorcisms.remove(i).damage_dealt));
-        match (active_heal, returning_heal > Fixed::ZERO) {
-            (Some(a), _) => Some(a + returning_heal),
-            (None, true) => Some(returning_heal),
-            (None, false) => None,
-        }
+    /// Recalls an active Exorcism swarm on Refresher recast: switches its active spirits to
+    /// returning-heal mode instead of paying their heal immediately.
+    pub fn recall_exorcism(&mut self, owner: Entity) -> Option<Fixed> {
+        let idx = self.exorcisms.iter().position(|e| e.owner == owner)?;
+        let old = self.exorcisms.remove(idx);
+        self.begin_exorcism_return(owner, old.damage_dealt)
     }
 
     /// Switches surviving Exorcism spirits to returning-heal mode when 40s ends.

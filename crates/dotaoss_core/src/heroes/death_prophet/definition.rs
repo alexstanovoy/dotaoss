@@ -25,13 +25,13 @@ pub const HERO: HeroEntry = HeroEntry {
         buff(268, "modifier_death_prophet_spirit_siphon", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Endless,
+    clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
-    resist: crate::Resist::Scaled,
+    resist: crate::Resist::Fixed,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_stat(stats::spirit_siphon),
         EffectDef {
     dispellable: false,
     ..debuff(269, "modifier_death_prophet_spirit_siphon_slow", crate::EffectPolicy {
@@ -40,7 +40,7 @@ pub const HERO: HeroEntry = HeroEntry {
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
-    resist: crate::Resist::Scaled,
+    resist: crate::Resist::Fixed,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 })

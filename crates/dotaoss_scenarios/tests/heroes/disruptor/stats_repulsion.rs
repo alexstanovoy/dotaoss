@@ -356,7 +356,6 @@ fn disruptor_electromagnetic_repulsion_post_barrier_blade_mail_heartstopper_self
 }
 
 #[test]
-#[ignore = "pv3 RED: Electromagnetic Repulsion throws its victim to the rim of its radius, live Dota 7029 50 units past it: Lina comes to rest at east(450) live and at east(400) in dotaoss"]
 fn disruptor_electromagnetic_repulsion_carries_its_victim_fifty_past_its_radius() {
     let (mut s, [disr, lina]) = TestServer::arena([
         Seat::rad(HeroId::DISRUPTOR).level(12).item(ItemId::HEART),

@@ -544,7 +544,6 @@ fn disruptor_static_storm_ends_immediately_on_leaving_radius() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the wall of Kinetic Field stands 16 units inside its rim, in live Dota 7029 at the rim: a Lina who walks out of its 350 units is stopped 345 from the centre live, 334 in dotaoss"]
 fn disruptor_kinetic_field_stops_a_walker_at_its_rim() {
     let (mut s, [disr, lina]) = TestServer::arena([
         Seat::rad(HeroId::DISRUPTOR)

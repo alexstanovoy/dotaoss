@@ -308,7 +308,6 @@ fn death_prophet_tp_scroll_completes_when_exorcism_ordered_mid_channel() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Exorcism ends after its 40 s, before its spirits are home (live: still on after 40.7 s; dotaoss: gone)"]
 fn exorcism_lasts_until_its_spirits_are_home() {
     let (mut s, [prophet, _]) = dp_passive_vs(HeroId::AXE, 4000, 18, &[(Ab::EXORCISM, 3)]);
     s.hero(prophet)
@@ -324,7 +323,6 @@ fn exorcism_lasts_until_its_spirits_are_home() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the spirits of Exorcism fly straight back to their target instead of wandering off, and hit half as often again (live: 1011 +- 135 over 20 runs; dotaoss: 1514)"]
 fn exorcism_spirits_wander_between_their_hits() {
     let (mut s, [prophet, axe]) = dp_passive_vs(HeroId::AXE, 200, 25, &[(Ab::EXORCISM, 3)]);
     s.hero(prophet).talent(Talent::ExorcismSpirits);
@@ -355,7 +353,6 @@ fn exorcism_spirits_wander_between_their_hits() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Refresher recast of Exorcism recalls first-swarm spirits and heals as they return on live 7029 (act post-recast hp_delta=272, 2/2 batch-1 pass); dotaoss SOFT pays full heal instantly on recast tick (post-recast hp_delta=64 regen only)"]
 fn exorcism_refresher_recast_waits_for_first_swarm_spirits_to_return_before_healing() {
     // Live Dota 7029: recasting Exorcism via Refresher Orb while the first swarm is active
     // recalls the first swarm's spirits to fly home before healing DP; she receives 0 instant

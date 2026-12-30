@@ -1,5 +1,5 @@
 use dotaoss_core::{
-    AbilityValue, Buff, Control, Damage, ModifierKind as Mk, Stat, kind_def, rules as r,
+    AbilityValue, Control, Damage, ModFlags, ModifierKind as Mk, kind_def, rules as r,
     witchcraft_attack_damage_pct,
 };
 use dotaoss_proto::{AbilityId as Ab, DamageKind as Dk, EffectId, Fixed, Inflictor, Team, Vec2};
@@ -161,8 +161,7 @@ impl World {
         if lvl >= r::EXORCISM_MIN_DAMAGE.len() || !self.alive(c) {
             return None;
         }
-        if let Some(heal) = self.death_prophet.take_exorcism(c) {
-            self.dp_clear(c, |k| matches!(k, Mk::Exorcism { .. }));
+        if let Some(heal) = self.death_prophet.recall_exorcism(c) {
             self.heal_dp_flat(c, heal);
         }
         let dur = r::EXORCISM_DURATION_TICKS;
@@ -285,20 +284,34 @@ impl World {
     }
 
     fn sync_siphon_buff(&mut self, c: Entity) {
-        let stolen = if self.alive(c) {
-            self.death_prophet.stolen_attack_speed(c)
-        } else {
-            0
-        };
+        let max_left = self
+            .alive(c)
+            .then(|| {
+                self.death_prophet
+                    .siphons
+                    .iter()
+                    .filter(|s| s.caster == c && s.ticks_left > 0)
+                    .map(|s| u32::from(s.ticks_left))
+                    .max()
+            })
+            .flatten();
         self.dp_clear(c, |k| k.effect_id() == EffectId::SPIRIT_SIPHON);
-        if stolen > 0 {
-            let buff = Buff::flat(&[(Stat::AttackSpeed, stolen)]);
-            let k = dotaoss_sim::game::StatBuff {
-                effect: EffectId::SPIRIT_SIPHON,
-                buff,
-                undispellable: true,
-            };
-            self.apply_ability_mod(c, k, Some(c), Ab::SPIRIT_SIPHON, None);
+        if let Some(left) = max_left {
+            let kept = [self.death_prophet.stolen_attack_speed(c)];
+            let delta = Self::effect_stat(
+                EffectId::SPIRIT_SIPHON,
+                &dotaoss_core::Laying::unbonused(0).with_kept(&kept),
+            )
+            .delta;
+            let k = Mk::stat_mod(EffectId::SPIRIT_SIPHON, delta, ModFlags::NONE);
+            let mut m = dotaoss_sim::game::Modifier::from_delta(
+                k,
+                Some(c),
+                Some(Inflictor::Ability(Ab::SPIRIT_SIPHON)),
+                Some(r::SPIRIT_SIPHON_DURATION_TICKS),
+            );
+            m.modifier.ticks_left = dotaoss_sim::game::OptTicks::some(left);
+            self.put_stat_modifier(c, m);
         }
         self.ensure_stats(c);
     }
@@ -330,9 +343,15 @@ impl World {
             if n > 0
                 && let (Some(pos), Some(team)) = (self.pos(own), self.team.get(own).copied())
             {
-                for _ in 0..n {
-                    self.death_prophet
-                        .push_exorcism_spirit(own, team, pos, usize::from(exo.level));
+                for offset in 0..n {
+                    let slot = exo.spirits_left.wrapping_add(offset);
+                    self.death_prophet.push_exorcism_spirit(
+                        own,
+                        team,
+                        pos,
+                        usize::from(exo.level),
+                        slot,
+                    );
                 }
             }
             next.push(exo);
@@ -348,68 +367,105 @@ impl World {
             Vec::with_capacity(self.death_prophet.spirits.len()),
             Vec::new(),
         );
+        let turn_rate = dotaoss_data::measured::EXORCISM_SPIRIT_TURN_RATE_BRADS;
+        // Heuristic idle orbit radius at half of Exorcism's search radius.
+        let idle_orbit_radius_divisor = 2;
+        let orbit_radius = r::units(r::EXORCISM_RADIUS / idle_orbit_radius_divisor);
         for mut sp in std::mem::take(&mut self.death_prophet.spirits) {
-            let own = sp.owner;
-            let Some(opos) = self.alive(own).then(|| self.pos(own)).flatten() else {
+            let Some(opos) = self.alive(sp.owner).then(|| self.pos(sp.owner)).flatten() else {
                 continue;
             };
-            if !sp.keep_alive(opos) {
-                continue;
+            if sp.keep_alive(opos)
+                && self.step_dp_spirit(&mut sp, opos, orbit_radius, turn_rate, &mut finished)
+            {
+                next.push(sp);
             }
-            if let Some(past) = sp.flies_on_to {
-                if sp.step_to(past, Fixed::ZERO) {
-                    sp.flies_on_to = None;
-                }
-            } else if sp.returning {
-                if sp.step_to(opos, RETURN_DIST) {
-                    if !sp.exorcism {
-                        let heal = sp.pending_heal.mul_ratio(r::WITCHCRAFT_HEAL_PCT, 100);
-                        if heal > Fixed::ZERO {
-                            self.heal_from_ability(own, own, Ab::WITCHCRAFT, heal);
-                        }
-                        continue;
-                    }
-                    if sp.finishing {
-                        self.heal_dp_flat(own, sp.pending_heal);
-                        finished.push(own);
-                        continue;
-                    }
-                    sp.returning = false;
-                    sp.launched_from = sp.pos;
-                    sp.target = self.pick_exorcism_target(own, sp.team, opos);
-                }
-            } else if let Some(t) = self.resolve_spirit_target(&sp, opos) {
-                sp.target = Some(t);
-                if let Some(tpos) = self.pos(t)
-                    && sp.step_to(tpos, HIT_DIST)
-                {
-                    let st = self.kind.get(t).is_some_and(|k| kind_def(*k).structure);
-                    let roll = |n| self.rng.global(Purpose::DamageRoll).below(n);
-                    let dmg = sp.on_hit(st, tpos, roll);
-                    if dmg > Damage::ZERO {
-                        let hit = Hit::spell_damage(
-                            Some(own),
-                            dotaoss_core::Credit::Ability(sp.ability()),
-                            t,
-                            dmg,
-                            Dk::Physical,
-                        );
-                        self.hits.push_back(hit);
-                    }
-                }
-            } else if sp.exorcism {
-                sp.step_to(opos, RETURN_DIST);
-                sp.launched_from = sp.pos;
-            } else {
-                continue;
-            }
-            next.push(sp);
         }
         self.death_prophet.spirits = next;
         for own in finished {
             if !self.death_prophet.has_exorcism_activity(own) {
                 self.dp_clear(own, |k| matches!(k, Mk::Exorcism { .. }));
                 self.ensure_stats(own);
+            }
+        }
+    }
+
+    fn step_dp_spirit(
+        &mut self,
+        sp: &mut DpSpirit,
+        opos: Vec2,
+        orbit_radius: Fixed,
+        turn_rate: u16,
+        finished: &mut Vec<Entity>,
+    ) -> bool {
+        let own = sp.owner;
+        if let Some(past) = sp.flies_on_to {
+            if sp.step_to(past, Fixed::ZERO) {
+                sp.flies_on_to = None;
+            }
+            return true;
+        }
+        if sp.returning {
+            let arrived = if sp.exorcism {
+                sp.steer_toward(opos, RETURN_DIST, turn_rate)
+            } else {
+                sp.step_to(opos, RETURN_DIST)
+            };
+            if arrived {
+                if !sp.exorcism {
+                    let heal = sp.pending_heal.mul_ratio(r::WITCHCRAFT_HEAL_PCT, 100);
+                    if heal > Fixed::ZERO {
+                        self.heal_from_ability(own, own, Ab::WITCHCRAFT, heal);
+                    }
+                    return false;
+                }
+                if sp.finishing {
+                    self.heal_dp_flat(own, sp.pending_heal);
+                    finished.push(own);
+                    return false;
+                }
+                sp.returning = false;
+                sp.target = self.pick_exorcism_target(own, sp.team, opos);
+            }
+            return true;
+        }
+        if let Some(t) = self.resolve_spirit_target(sp, opos) {
+            self.advance_spirit_attack(sp, t, turn_rate);
+            return true;
+        }
+        if sp.exorcism {
+            sp.orbit_owner(opos, orbit_radius, turn_rate);
+            return true;
+        }
+        false
+    }
+
+    fn advance_spirit_attack(&mut self, sp: &mut DpSpirit, target: Entity, turn_rate: u16) {
+        sp.target = Some(target);
+        let Some(tpos) = self.pos(target) else {
+            return;
+        };
+        let reached = if sp.exorcism {
+            sp.steer_toward(tpos, HIT_DIST, turn_rate)
+        } else {
+            sp.step_to(tpos, HIT_DIST)
+        };
+        if reached {
+            let st = self
+                .kind
+                .get(target)
+                .is_some_and(|k| kind_def(*k).structure);
+            let roll = |n| self.rng.global(Purpose::DamageRoll).below(n);
+            let dmg = sp.on_hit(st, tpos, roll);
+            if dmg > Damage::ZERO {
+                let hit = Hit::spell_damage(
+                    Some(sp.owner),
+                    dotaoss_core::Credit::Ability(sp.ability()),
+                    target,
+                    dmg,
+                    Dk::Physical,
+                );
+                self.hits.push_back(hit);
             }
         }
     }

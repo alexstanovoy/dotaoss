@@ -30,7 +30,6 @@ fn doom_shows_two_empty_slots_before_he_devours() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Scorched Earth stat row rounds 6.66 HP/s regen to tenths (live GetHealthRegen delta 6.6600; dotaoss 6.70)"]
 fn scorched_earth_stat_row_keeps_exact_6_66_hp_regen() {
     // Live Dota 7029 `GetHealthRegen` delta under Scorched Earth is exact `6.6600` HP/s
     // (`9.7800 -> 16.4400`); dotaoss rounds to tenths (`6.70` HP/s = 670 hundredths).

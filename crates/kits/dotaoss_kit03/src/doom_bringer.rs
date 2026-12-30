@@ -696,6 +696,8 @@ impl World {
                     dotaoss_sim::game::Radius::aoe(a.radius),
                     true,
                 );
+                // Short tick-buffered hold so victims leaving Scepter Doom's radius release promptly.
+                let scepter_aura_hold_ticks = 3;
                 for enemy in enemies {
                     if enemy == a.carrier
                         || self.structure(enemy)
@@ -712,7 +714,7 @@ impl World {
                             a.caster,
                             enemy,
                             usize::from(a.level),
-                            rules::TICKS_PER_SECOND + 2,
+                            scepter_aura_hold_ticks,
                             a.does_mute,
                             a.does_break,
                         );
@@ -721,7 +723,7 @@ impl World {
                             .iter_mut()
                             .find(|h| h.kind.effect_id() == EffectId::DOOM)
                     {
-                        h.prolong_to(3);
+                        h.prolong_to(scepter_aura_hold_ticks);
                     }
                 }
                 a.ticks_left > 0

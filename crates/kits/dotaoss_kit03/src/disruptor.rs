@@ -45,28 +45,80 @@ impl World {
             .lv_int(caster, &strike.strike_damage_bonus, lvl)
             .clamp(0, i32::from(u16::MAX)) as u16;
 
+        let duration = u32::from(remaining) * u32::from(interval) + 1;
+        let fresh = Mk::ThunderStrike {
+            strikes_left: remaining,
+            strike_idx: 1,
+            period: period_of(interval),
+            next_strike_in: interval,
+            damage: pulse.damage as u16,
+            bonus_per_strike: bonus,
+            radius: pulse.radius,
+            slow_pct: pulse.slow_pct,
+            slow_ticks: pulse.slow_ticks,
+        };
+        if self.refresh_thunder_strike(on, caster, fresh, duration) {
+            return WENT_OFF;
+        }
         self.fire_thunder_strike_pulse(pulse);
         if remaining > 0 && self.alive(on) {
-            let duration = u32::from(remaining) * u32::from(interval) + 1;
-            self.lay_stat_mod(
-                on,
-                Mk::ThunderStrike {
-                    strikes_left: remaining,
-                    strike_idx: 1,
-                    period: period_of(interval),
-                    next_strike_in: interval,
-                    damage: pulse.damage as u16,
-                    bonus_per_strike: bonus,
-                    radius: pulse.radius,
-                    slow_pct: pulse.slow_pct,
-                    slow_ticks: pulse.slow_ticks,
-                },
-                caster,
-                Ab::THUNDER_STRIKE,
-                duration,
-            );
+            self.lay_stat_mod(on, fresh, caster, Ab::THUNDER_STRIKE, duration);
         }
         WENT_OFF
+    }
+
+    fn refresh_thunder_strike(
+        &mut self,
+        on: Entity,
+        caster: Entity,
+        fresh: Mk,
+        duration: u32,
+    ) -> bool {
+        let Some(mods) = self.modifiers.get_mut_untracked(on) else {
+            return false;
+        };
+        let Some(held) = mods
+            .iter_mut()
+            .find(|h| h.ticks_left != Some(0) && matches!(h.kind, Mk::ThunderStrike { .. }))
+        else {
+            return false;
+        };
+        if let (
+            Mk::ThunderStrike {
+                strikes_left,
+                period,
+                damage,
+                bonus_per_strike,
+                radius,
+                slow_pct,
+                slow_ticks,
+                ..
+            },
+            Mk::ThunderStrike {
+                strikes_left: next_left,
+                period: next_period,
+                damage: next_damage,
+                bonus_per_strike: next_bonus,
+                radius: next_radius,
+                slow_pct: next_slow_pct,
+                slow_ticks: next_slow_ticks,
+                ..
+            },
+        ) = (&mut held.kind, fresh)
+        {
+            *strikes_left = next_left;
+            *period = next_period;
+            *damage = next_damage;
+            *bonus_per_strike = next_bonus;
+            *radius = next_radius;
+            *slow_pct = next_slow_pct;
+            *slow_ticks = next_slow_ticks;
+        }
+        held.source = Some(caster);
+        held.step_clock(dotaoss_core::ClockStep::Set(dotaoss_proto::Ticks::new(
+            duration,
+        )));
+        true
     }
 
     fn initial_thunder_strike_pulse(
@@ -442,7 +494,9 @@ impl World {
     }
 
     fn enforce_kinetic_field(&mut self, field: &mut KineticField, starts: &[(Entity, Vec2)]) {
-        let inner_limit = (field.radius - rules::units(KINETIC_WALL_MARGIN)).max(Fixed::ONE);
+        let inner_limit = (field.radius
+            - rules::units(dotaoss_data::measured::KINETIC_FIELD_INNER_MARGIN))
+        .max(Fixed::ONE);
         let outer_limit = field.radius + rules::units(KINETIC_WALL_MARGIN);
         let mut next_trapped = Vec::new();
         for &(unit, prev_pos) in starts {
@@ -765,7 +819,7 @@ impl World {
         let distance = self.pos(victim).map_or(0, |p| {
             (isqrt64(p.distance_squared(origin)) >> Fixed::FRAC_BITS) as i32
         });
-        let mut knockback = (radius.to_int() - distance).max(50);
+        let mut knockback = (radius.to_int() - distance).max(0) + 50;
         if shard_touch {
             let percent = self.lv_int(owner, &repulsion.shard_touch_knockback_pct, 0);
             knockback = (knockback * percent / 100).max(25);
