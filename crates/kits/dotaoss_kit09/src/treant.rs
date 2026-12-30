@@ -16,8 +16,8 @@ use dotaoss_sim::game::systems::cadence::{beats, period_of, period_of_ms};
 use dotaoss_sim::game::systems::hitting::DamageBasis;
 use dotaoss_sim::game::systems::treant::{
     EnchantedTree, FOREST_EYE, GuiseGrace, LeechHeal, LeechPulse, LivingArmorBlock,
-    MAX_ENCHANTED_TREES, MAX_LEECH_PULSES, MAX_LIVING_ARMORS, MAX_VINE_CASTS, MAX_VINE_PER_CAST,
-    VineCast,
+    MAX_ENCHANTED_TREES, MAX_LEECH_PULSES, MAX_LIVING_ARMORS, MAX_VINE_CASTS, MAX_VINE_NEXT_HITS,
+    MAX_VINE_PER_CAST, VineCast,
 };
 use dotaoss_sim::game::{
     AreaQuery, CastCx, CastResult, Category, CooldownAdjust, Landed, Pierce, RemovalReason, Tree,
@@ -83,7 +83,6 @@ impl World {
             owner: caster,
             team,
             centers,
-            next_hits: Vec::new(),
             radius: self.ability_reach(
                 caster,
                 Ab::NATURES_GRASP,
@@ -373,7 +372,14 @@ impl World {
         let block_base = self.lv_int(caster, &d.damage_block_base, lvl);
         let block_loss = self.lv_int(caster, &d.damage_block_loss, lvl).max(0);
         let threshold = self.lv_int(caster, &d.damage_block_threshold, lvl).max(0);
-        let buff = self.laid_mod(Ef::LIVING_ARMOR, caster, lvl);
+        let delta = self.laid_stat(Ef::LIVING_ARMOR, caster, lvl).delta;
+        let buff = dotaoss_core::DeltaModifier {
+            kind: Mk::Counter {
+                effect: Ef::LIVING_ARMOR,
+                count: block_base.max(0) as u32,
+            },
+            delta,
+        };
         for u in recipients {
             self.lay_stat_mod(u, buff, caster, Ab::LIVING_ARMOR, dur);
             self.put_living_armor_block(caster, u, block_base, block_loss, threshold);
@@ -604,6 +610,10 @@ impl World {
     }
 
     fn tick_vine_casts(&mut self) {
+        let tick = self.tick;
+        self.treant
+            .vine_next_hits
+            .retain(|&(_, _, next)| next > tick);
         retain_state!(self.treant.vine_casts, |cast| {
             let age = self.tick.saturating_sub(cast.started);
             if age >= (cast.centers.len() - 1) as u32 * cast.creation + cast.duration {
@@ -635,12 +645,27 @@ impl World {
         }
         victims.sort_unstable();
         victims.dedup();
-        cast.next_hits.retain(|&(_, next)| next > age);
-        victims.retain(|victim| !cast.next_hits.iter().any(|&(unit, _)| unit == *victim));
-        // Vines that beat out of step with each other hurt no more often than one.
-        let next = age + u32::from(interval.ticks_ceil()) - 1;
-        cast.next_hits
-            .extend(victims.iter().map(|&victim| (victim, next)));
+        let owner = cast.owner;
+        let tick = self.tick;
+        victims.retain(|victim| {
+            !self
+                .treant
+                .vine_next_hits
+                .iter()
+                .any(|&(o, unit, _)| o == owner && unit == *victim)
+        });
+        if victims.is_empty() {
+            return;
+        }
+        // Vines from the same owner beat no more often than one, even across overlapping casts.
+        let next = tick + u32::from(interval.ticks_ceil()) - 1;
+        for &victim in &victims {
+            push_bounded(
+                &mut self.treant.vine_next_hits,
+                MAX_VINE_NEXT_HITS,
+                (owner, victim, next),
+            );
+        }
         let slow = Mk::stat_mod(
             Ef::NATURES_GRASP,
             StatDelta {
@@ -865,6 +890,9 @@ impl World {
             self.start_guise_cooldown(entity);
         }
         self.treant.guise_grace.retain(|g| g.unit != entity);
+        self.treant
+            .vine_next_hits
+            .retain(|&(owner, victim, _)| victim != entity && (!full || owner != entity));
         if full {
             self.treant.vine_casts.retain(|p| p.owner != entity);
             self.remove_eyes_where(|_, eye| eye.owner == entity);

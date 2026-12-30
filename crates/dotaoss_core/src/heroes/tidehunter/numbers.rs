@@ -147,6 +147,9 @@ pub const DEAD_IN_THE_WATER_PROJECTILE_SPEED: i32 = TIDEHUNTER_DEAD_IN_THE_WATER
     .value("projectile_speed")
     .first()
     .int();
+/// Forward offset from Tidehunter toward the victim where Dead in the Water drops its anchor (`50` u).
+pub const DEAD_IN_THE_WATER_ANCHOR_OFFSET: i32 =
+    dotaoss_data::measured::DEAD_IN_THE_WATER_ANCHOR_OFFSET;
 
 /// Mana Ravage costs, by level (`125/225/325`).
 pub const RAVAGE_MANA: [i32; 3] = ints_of(TIDEHUNTER_RAVAGE.mana);
@@ -162,6 +165,8 @@ pub const RAVAGE_SPEED: i32 = TIDEHUNTER_RAVAGE.value("speed").first().int();
 pub const RAVAGE_DAMAGE: [i32; 3] = TIDEHUNTER_RAVAGE.value("AbilityDamage").ints();
 /// Imported Ravage stun duration value affected by the level-25 talent.
 pub const RAVAGE_DURATION_VALUE: &AbilityValue = TIDEHUNTER_RAVAGE.value("duration");
+/// Starting ring radius of Ravage's tentacle wave (`250` u).
+pub const RAVAGE_START_RADIUS: i32 = dotaoss_data::measured::RAVAGE_START_RADIUS;
 /// Ravage tentacle air-time delay before damage lands (`0.533s` = 16 ticks, verified in 7.42 replay).
 pub const RAVAGE_AIR_TIME_TICKS: u32 = 16;
 

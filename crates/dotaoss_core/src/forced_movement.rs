@@ -60,6 +60,8 @@ pub const IMPALE_FORCED_HEIGHT: i32 = dotaoss_data::measured::IMPALE_FORCED_HEIG
 pub const WALRUS_PUNCH_FORCED_HEIGHT: i32 = dotaoss_data::measured::WALRUS_PUNCH_FORCED_HEIGHT;
 /// Peak vertical knockup height for Magnus Horn Toss.
 pub const HORN_TOSS_FORCED_HEIGHT: i32 = dotaoss_data::measured::HORN_TOSS_FORCED_HEIGHT;
+/// Peak vertical knockup height for Tidehunter Ravage.
+pub const RAVAGE_FORCED_HEIGHT: i32 = dotaoss_data::measured::RAVAGE_FORCED_HEIGHT;
 /// Peak visual arc height for Tusk Walrus Kick.
 pub const WALRUS_KICK_FORCED_HEIGHT: i32 = dotaoss_data::measured::WALRUS_KICK_FORCED_HEIGHT;
 /// Peak visual arc height for Dawnbreaker Solar Guardian airborne flight.
@@ -195,6 +197,7 @@ pub fn forced_movement_bounds(
         }
         AbilityId::WALRUS_PUNCH => Some(ForcedMovementBounds::stunned(WALRUS_PUNCH_FORCED_HEIGHT)),
         AbilityId::HORN_TOSS => Some(ForcedMovementBounds::stunned(HORN_TOSS_FORCED_HEIGHT)),
+        AbilityId::RAVAGE => Some(ForcedMovementBounds::stunned(RAVAGE_FORCED_HEIGHT)),
         AbilityId::WALRUS_KICK => Some(ForcedMovementBounds::stunned(WALRUS_KICK_FORCED_HEIGHT)),
         AbilityId::BEX_ENGORGE => Some(ForcedMovementBounds::stunned(
             crate::heroes::bex::data::BEX_ENGORGE_V
@@ -328,6 +331,7 @@ mod tests {
             (AbilityId::NYX_IMPALE, IMPALE_FORCED_HEIGHT),
             (AbilityId::WALRUS_PUNCH, WALRUS_PUNCH_FORCED_HEIGHT),
             (AbilityId::HORN_TOSS, HORN_TOSS_FORCED_HEIGHT),
+            (AbilityId::RAVAGE, RAVAGE_FORCED_HEIGHT),
             (AbilityId::WALRUS_KICK, WALRUS_KICK_FORCED_HEIGHT),
             (AbilityId::STARBREAKER, STARBREAKER_SMASH_FORCED_HEIGHT),
             (AbilityId::PRIMAL_ROAR, 0),

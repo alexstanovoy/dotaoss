@@ -220,6 +220,7 @@ STACKS_KEYS: frozenset[str] = frozenset(
         "modifier_tidehunter_leviathans_catch",
         "modifier_tinker_shrink_ray",
         "modifier_tiny_tree_grab",
+        "modifier_treant_living_armor",
         "modifier_troll_warlord_fervor_stacks",
         "modifier_undying_tombstone_zombie_modifier",
         "modifier_ursa_fury_swipes_damage_increase",

@@ -43,7 +43,7 @@ use dotaoss_core::heroes::shadow_fiend::stats::feasting;
 use dotaoss_core::heroes::techies::data::TECHIES_MUTUALLY_ASSURED_DESTRUCTION_V;
 use dotaoss_core::heroes::templar_assassin::data::TEMPLAR_ASSASSIN_PSI_BLADES_V;
 use dotaoss_core::heroes::terrorblade::data::TERRORBLADE_METAMORPHOSIS_V;
-use dotaoss_core::heroes::tinker::data::{TINKER_LASER_V, TINKER_WARP_GRENADE_V};
+use dotaoss_core::heroes::tinker::data::TINKER_WARP_GRENADE_V;
 use dotaoss_core::heroes::tiny::data::{TINY_GROW_V, TINY_INSURMOUNTABLE_V, TINY_TREE_GRAB_V};
 use dotaoss_core::heroes::treant::data::TREANT_OVERGROWTH_V as OVERGROWTH_V;
 use dotaoss_core::heroes::troll_warlord::data::{
@@ -4245,18 +4245,17 @@ fn apply_armaments_floor(now: &mut Stats, floor: i32, dealt_bp: i32) {
 }
 
 fn apply_shrink_ray_to_pool(now: &mut Stats, working: &WorkingModifiers<'_>) {
+    let shrink_ray = EffectId::TINKER_SHRINK_RAY;
     let stacks: i32 = working
-        .effect(EffectId::TINKER_SHRINK_RAY)
+        .effect(shrink_ray)
         .filter_map(|held| match held.kind {
             ModifierKind::Stacks { stacks, .. } => Some(i32::from(stacks)),
             _ => None,
         })
         .sum();
-    let per_stack = TINKER_LASER_V
-        .scepter_reduction_pct
-        .value
-        .talented(0, |key| key == "special_bonus_scepter")
-        .int();
+    let per_stack = -i32::from(
+        crate::game::World::effect_stat(shrink_ray, &dotaoss_core::Laying::unbonused(0)).max_hp_pct,
+    );
     if stacks > 0 && per_stack > 0 {
         // Each takes its share of what those before it left.
         for _ in 0..stacks {

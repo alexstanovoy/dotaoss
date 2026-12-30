@@ -121,12 +121,10 @@ fn tidehunter_dead_in_the_water_interrupts_enemy_tp_scroll() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Dead in the Water spawns its anchor on the victim instead of 50u in front of Tidehunter (tidehunter.rs:422); leash is already measured from the anchor (live: 100 MS at +0.9s; dotaoss: 325 MS)"]
 fn tidehunter_dead_in_the_water_chain_is_taut_350_units_from_tidehunter() {
-    // Build 7029: `chain_length = 350`, `max_movement_speed = 100`. The leash is already measured
-    // from the anchor; the bug is `tidehunter.rs:422` spawning the anchor at the victim's feet
-    // rather than 50u in front of Tidehunter. Live Sven caught 200u east is pulled to 100 MS
-    // once 350u from the anchor near Tidehunter (~200u walked); dotaoss lets him walk 350u from east(200).
+    // Build 7029: `chain_length = 350`, `max_movement_speed = 100`. The anchor drops 50u in front
+    // of Tidehunter toward the victim, so the 350u chain goes taut 400u from Tidehunter (~200u
+    // walked by a 325 MS Sven caught at east(200), i.e., ~0.615s).
     let (mut s, [tide, foe]) = TestServer::arena([
         Seat::rad(HeroId::TIDEHUNTER).level(12).shard(),
         Seat::dire(HeroId::SVEN)
@@ -140,10 +138,10 @@ fn tidehunter_dead_in_the_water_chain_is_taut_350_units_from_tidehunter() {
         .until_effect(foe, Ef::TIDEHUNTER_DEAD_IN_THE_WATER);
     s.hero(foe).move_to(arena_east(1500));
 
-    // Control: 0.5 s at 325 is 162 units at most, short of the chain in both engines.
-    s.advance(500.ms());
+    // At 0.533s (~173u walked -> east(373)), still short of east(400) -> full 325 MS.
+    s.advance(533.ms());
     s.observe(foe).move_speed.assert_eq(fx(325));
-    // 0.9 s at 325 would be 292 units, past the chain of Dota and short of dotaoss's.
-    s.advance(400.ms());
+    // By 0.700s (~227u walked -> past east(400)), taut on the 350u chain from east(50) -> 100 MS.
+    s.advance(167.ms());
     s.observe(foe).move_speed.assert_eq(fx(100));
 }

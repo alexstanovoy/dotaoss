@@ -22,8 +22,6 @@ fn tinker_laser_reach_includes_an_aether_lens() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Repair Bots has no effect_stat row for its health regeneration: \
-            live 45 HP/s, Rust None"]
 fn tinker_repair_bots_has_a_stat_row_for_its_health_regeneration() {
     let laying = Laying::unbonused(0);
     let regen = effect_stat(Ef::TINKER_REPAIR_BOTS, &laying)
@@ -32,14 +30,13 @@ fn tinker_repair_bots_has_a_stat_row_for_its_health_regeneration() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Shrink Ray has no effect_stat row for its max HP reduction: \
-            live -9% max HP, Rust None"]
 fn tinker_shrink_ray_has_a_stat_row_for_its_health_reduction() {
     let laying = Laying::unbonused(0);
     let stat = effect_stat(Ef::TINKER_SHRINK_RAY, &laying);
-    assert!(
-        stat.is_some_and(|s| s != dotaoss_core::EffectStat::ZERO),
-        "expected a non-zero effect_stat row for Scepter Shrink Ray (-9% max HP), got {stat:?}"
+    assert_eq!(
+        stat.map(|s| s.max_hp_pct),
+        Some(-9),
+        "expected Scepter Shrink Ray max_hp_pct = -9%, got {stat:?}"
     );
 }
 

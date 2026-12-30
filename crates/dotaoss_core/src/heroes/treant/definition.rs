@@ -91,7 +91,7 @@ const EFFECTS: &[EffectDef] = &[
     dispellable: true,
     ..buff(EffectId::LIVING_ARMOR.0, "modifier_treant_living_armor", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
-    count: crate::Count::None,
+    count: crate::Count::Stacks { most: u16::MAX },
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,

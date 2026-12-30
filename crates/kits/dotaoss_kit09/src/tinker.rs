@@ -524,11 +524,10 @@ impl World {
         let splash = self.lv_int(z.owner, &TINKER_MARCH_OF_THE_MACHINES_V.splash_radius, lvl);
         let (heal, heal_ticks) = if z.scepter {
             (
-                self.lv_int(
-                    z.owner,
-                    &TINKER_MARCH_OF_THE_MACHINES_V.heal_per_second,
-                    lvl,
-                ),
+                self.laid_stat(Ef::TINKER_REPAIR_BOTS, z.owner, lvl)
+                    .delta
+                    .hp_regen_hundredths
+                    / 100,
                 self.lv_ticks(z.owner, &TINKER_MARCH_OF_THE_MACHINES_V.heal_duration, lvl)
                     .min(u32::from(u16::MAX)) as u16,
             )

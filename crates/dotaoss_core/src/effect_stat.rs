@@ -52,6 +52,8 @@ pub struct EffectStat {
     pub spell_amp_taken_pct: i16,
     /// Percentage change to base armor (e.g. Prowler Shaman Desecrate `-50%`).
     pub base_armor_pct: i16,
+    /// Percentage change to maximum health (e.g. Scepter Shrink Ray `-9%` per stack).
+    pub max_hp_pct: i16,
 }
 
 impl EffectStat {
@@ -69,6 +71,7 @@ impl EffectStat {
         magic_resist_bp: 0,
         spell_amp_taken_pct: 0,
         base_armor_pct: 0,
+        max_hp_pct: 0,
     };
 
     /// The change of a buff laid at its first level, as far as a recording re-derives it.
@@ -100,6 +103,7 @@ impl EffectStat {
             restoration_cut_bp: restoration_cut.saturating_mul(100),
             spell_amp_taken_pct: stat_points(get(Stat::SpellAmpTakenPct)),
             base_armor_pct: stat_points(get(Stat::BaseArmorPct)),
+            max_hp_pct: stat_points(get(Stat::MaxHpPct)),
             ..Self::ZERO
         }
     }
@@ -142,6 +146,7 @@ pub struct Sums {
     pub magic_resist_bp: i32,
     pub spell_amp_taken_pct: i32,
     pub base_armor_pct: i32,
+    pub max_hp_pct: i32,
     /// Canonical sorted multiset of `(kept_bp, count)` slow-resist factors so accumulation is
     /// strictly order-invariant and never overflows `u128` at high stack counts.
     slow_resist: SlowResistFactors,
@@ -307,6 +312,9 @@ impl Sums {
         self.base_armor_pct = self
             .base_armor_pct
             .saturating_add(i32::from(row.base_armor_pct).saturating_mul(count));
+        self.max_hp_pct = self
+            .max_hp_pct
+            .saturating_add(i32::from(row.max_hp_pct).saturating_mul(count));
         if row.slow_resist_bp != 0 && stacks > 0 {
             let single = (rules::NOMINAL_BP - row.slow_resist_bp).max(0) as u32;
             self.slow_resist.insert(single, stacks);
@@ -942,7 +950,7 @@ mod tests {
     }
 
     /// Every whole number an effect changes, by the name of its field.
-    fn numbers(stat: &EffectStat) -> [(&'static str, i64); 35] {
+    fn numbers(stat: &EffectStat) -> [(&'static str, i64); 36] {
         let delta = &stat.delta;
         [
             ("move_speed", delta.move_speed.into()),
@@ -980,6 +988,7 @@ mod tests {
             ("magic_resist_bp", stat.magic_resist_bp.into()),
             ("spell_amp_taken_pct", stat.spell_amp_taken_pct.into()),
             ("base_armor_pct", stat.base_armor_pct.into()),
+            ("max_hp_pct", stat.max_hp_pct.into()),
         ]
     }
 
@@ -1239,6 +1248,7 @@ mod tests {
                 magic_resist_bp: mr,
                 spell_amp_taken_pct: sa,
                 base_armor_pct: ta,
+                max_hp_pct: sr,
             }
         };
 
@@ -1404,11 +1414,13 @@ mod tests {
         let first = EffectStat {
             spell_amp_taken_pct: 9,
             base_armor_pct: -50,
+            max_hp_pct: -9,
             ..EffectStat::ZERO
         };
         let second = EffectStat {
             spell_amp_taken_pct: 5,
             base_armor_pct: -10,
+            max_hp_pct: -5,
             ..EffectStat::ZERO
         };
         let mut sums = Sums::default();
@@ -1416,5 +1428,6 @@ mod tests {
         sums.add_with(&second, 2, StatCombine::Sum);
         assert_eq!(sums.spell_amp_taken_pct, 19);
         assert_eq!(sums.base_armor_pct, -70);
+        assert_eq!(sums.max_hp_pct, -19);
     }
 }

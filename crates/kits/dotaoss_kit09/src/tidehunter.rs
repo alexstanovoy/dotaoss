@@ -283,11 +283,50 @@ impl World {
                 })
                 .collect();
             for b in blds {
-                let roll = st.damage + self.roll_damage(st.damage_spread, st.roll_count) + bonus;
-                self.push_anchor_hit(c, b, roll * bp / 100 * pct / 100, reactive);
+                self.anchor_smash_building((c, b), st, (bonus, red, dur), (bp, pct, reactive));
             }
         }
         true
+    }
+
+    fn anchor_smash_building(
+        &mut self,
+        (caster, building): (Entity, Entity),
+        stats: dotaoss_sim::game::Stats,
+        (bonus, reduction, dur): (i32, i32, Option<u32>),
+        (building_pct, pct, reactive): (i32, i32, bool),
+    ) {
+        if !self.is_spell_blocked(building, false) {
+            let k = sb(
+                Eff::TIDEHUNTER_ANCHOR_SMASH,
+                &[(Stat::DamagePct, reduction)],
+                false,
+            );
+            self.tide_mod(building, k, caster, Ab::ANCHOR_SMASH, dur);
+        }
+        if reactive {
+            let roll =
+                stats.damage + self.roll_damage(stats.damage_spread, stats.roll_count) + bonus;
+            self.push_anchor_hit(
+                caster,
+                building,
+                roll * building_pct / 100 * pct / 100,
+                true,
+            );
+        } else {
+            self.perform_instant_attack(InstantAttackSpec {
+                true_strike: true,
+                can_miss: false,
+                roll_damage: true,
+                bonus_flat_damage: bonus,
+                damage_scale_bp: (building_pct.clamp(0, 100) * 100) as u16,
+                ..InstantAttackSpec::with_procs(
+                    caster,
+                    building,
+                    dotaoss_core::Credit::Ability(Ab::ANCHOR_SMASH),
+                )
+            });
+        }
     }
 
     /// Casts Ravage: spawns an expanding tentacle ring that stuns and deals delayed Magical damage.
@@ -304,7 +343,9 @@ impl World {
         };
         let max_d = self.ability_reach_units(c, Ab::RAVAGE, r::RAVAGE_RADIUS);
         let sh = WaveShape::ExpandingRing;
-        let w = GroundWave::new(c, orig, (1000, 0), max_d, r::RAVAGE_SPEED, sh, pay);
+        let mut w = GroundWave::new(c, orig, (1000, 0), max_d, r::RAVAGE_SPEED, sh, pay);
+        let start_r = dotaoss_core::heroes::tidehunter::numbers::RAVAGE_START_RADIUS;
+        w.traveled = r::units(start_r).min(r::units(max_d));
         self.spawn_ground_wave(face, side, w);
         WENT_OFF
     }
@@ -405,7 +446,20 @@ impl World {
             self.discard(old);
         }
         let side = self.team.get(missile).copied().unwrap_or(Team::Neutral);
-        let anchor = self.spawn_body(&dotaoss_core::DEAD_IN_THE_WATER_ANCHOR, side, at);
+        let anchor_at = self.pos(p.owner).map_or(at, |owner_pos| {
+            let facing = if owner_pos == at {
+                self.facing_of(p.owner)
+            } else {
+                dotaoss_core::facing_towards(owner_pos, at)
+            };
+            let offset = dotaoss_core::heroes::tidehunter::numbers::DEAD_IN_THE_WATER_ANCHOR_OFFSET;
+            dotaoss_core::clamp_to_map(dotaoss_core::point_ahead(
+                owner_pos,
+                facing,
+                r::units(offset),
+            ))
+        });
+        let anchor = self.spawn_body(&dotaoss_core::DEAD_IN_THE_WATER_ANCHOR, side, anchor_at);
         self.give_hull(anchor, &dotaoss_core::DEAD_IN_THE_WATER_ANCHOR);
         self.give_timed_life(anchor, dur, (Some(p.owner), Some(inf)));
         self.ensure_stats(anchor);

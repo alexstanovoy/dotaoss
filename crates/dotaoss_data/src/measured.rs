@@ -316,6 +316,12 @@ measured! {
 }
 
 measured! {
+    /// Peak vertical knockup height for Tidehunter Ravage.
+    pub RAVAGE_FORCED_HEIGHT: i32 = 350,
+    live = "crates/dotaoss_scenarios/tests/heroes/tidehunter/dotaoss_only.rs::ravage_tells_how_high_it_throws_its_victims",
+}
+
+measured! {
     /// Peak arc height for Tusk Walrus Kick.
     pub WALRUS_KICK_FORCED_HEIGHT: i32 = 474,
     live = "crates/dotaoss_scenarios/tests/interactions/leaps_and_interrupts.rs::walrus_kick_and_enchantress_sproink_report_nonzero_airborne_heights",
@@ -427,6 +433,18 @@ measured! {
     /// Vertical knockup duration for Dawnbreaker Starbreaker smash (`0.4` s).
     pub STARBREAKER_SMASH_AIRTIME: Ms = Ms::secs("0.4"),
     live = "crates/dotaoss_scenarios/tests/heroes/dawnbreaker/dotaoss_only.rs::starbreaker_smash_tells_how_high_it_throws_its_victims",
+}
+
+measured! {
+    /// Starting radius of Tidehunter's Ravage expanding ring on cast.
+    pub RAVAGE_START_RADIUS: i32 = 250,
+    live = "crates/dotaoss_scenarios/tests/heroes/tidehunter/ravage.rs::tidehunter_ravage_wave_starts_250_units_out",
+}
+
+measured! {
+    /// Forward offset from Tidehunter toward the victim where Dead in the Water drops its anchor.
+    pub DEAD_IN_THE_WATER_ANCHOR_OFFSET: i32 = 50,
+    live = "crates/dotaoss_scenarios/tests/heroes/tidehunter/dotaoss_only.rs::dead_in_the_water_drops_anchor_50_units_ahead_of_tidehunter",
 }
 
 /// Compile-time parity check matching `turn_rate_brads(2.5) == turn_rate_brads(1.0)` (capped at 1.0).

@@ -12,6 +12,7 @@ use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{IdleState, Tree, World};
 
 pub const MAX_VINE_CASTS: usize = 512;
+pub const MAX_VINE_NEXT_HITS: usize = MAX_VINE_CASTS;
 pub const MAX_VINE_PER_CAST: usize = 10;
 pub const MAX_ENCHANTED_TREES: usize = 16;
 pub const MAX_LIVING_ARMORS: usize = 32;
@@ -44,7 +45,6 @@ pub struct VineCast {
     pub owner: Entity,
     pub team: Team,
     pub centers: Vec<Vec2>,
-    pub next_hits: Vec<(Entity, u32)>,
     pub radius: Fixed,
     pub vision: i32,
     pub damage: Fixed,
@@ -144,6 +144,8 @@ pub struct GuiseGrace {
 pub struct TreantState {
     #[state_hash(ext = 0x23)]
     pub vine_casts: Vec<VineCast>,
+    #[state_hash(ext = 0x2A)]
+    pub vine_next_hits: Vec<(Entity, Entity, u32)>,
     #[state_hash(ext = 0x24)]
     pub eyes: Vec<EnchantedTree>,
     #[state_hash(ext = 0x26)]
@@ -193,6 +195,9 @@ impl World {
         }
         let blocked = taken.min(dotaoss_core::Damage::whole(entry.block_left));
         entry.block_left = (entry.block_left - entry.block_loss).max(0);
+        if let dotaoss_core::ModifierKind::Counter { count, .. } = &mut buff.kind {
+            *count = entry.block_left as u32;
+        }
         if entry.block_left == 0 {
             buff.ticks_left = crate::game::OptTicks::some(0);
         }

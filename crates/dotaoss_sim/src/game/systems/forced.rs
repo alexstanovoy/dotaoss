@@ -1806,6 +1806,17 @@ impl World {
                     parabolic_height(dotaoss_core::IMPALE_FORCED_HEIGHT, elapsed, total),
                 ));
             }
+            if let dotaoss_core::ModifierKind::RavageStun { land_at, .. } = held.kind
+                && self.tick < land_at
+            {
+                let total = i64::from(rules::RAVAGE_AIR_TIME_TICKS.max(1));
+                let rem = i64::from(land_at - self.tick).min(total);
+                let elapsed = (total - rem).max(1);
+                return Some(airborne_view(
+                    AbilityId::RAVAGE,
+                    parabolic_height(dotaoss_core::RAVAGE_FORCED_HEIGHT, elapsed, total),
+                ));
+            }
             let total = held.ticks_total.unwrap_or(0);
             let left = held.ticks_left.unwrap_or(0).min(total);
             if total == 0 || left == 0 {

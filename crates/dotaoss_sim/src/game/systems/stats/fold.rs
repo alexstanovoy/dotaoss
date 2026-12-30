@@ -596,7 +596,19 @@ fn fold_modifier(
                 let armor = stacks.saturating_mul(rules::EYE_OF_THE_STORM_ARMOR_REDUCTION);
                 add_flat_armor(now, sums, wearer.illusion, -Fixed::from_int(armor));
             }
-            _ => {}
+            _ => {
+                let delta = modifiers.delta(held);
+                if delta != dotaoss_core::StatDelta::ZERO {
+                    add_stat_delta(
+                        now,
+                        sums,
+                        delta,
+                        dotaoss_core::ModFlags::NONE,
+                        false,
+                        wearer,
+                    );
+                }
+            }
         },
         ModifierKind::SwiftBlink { move_pct, .. } => {
             now.phased = true;

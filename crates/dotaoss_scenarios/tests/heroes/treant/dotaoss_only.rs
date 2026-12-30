@@ -5,7 +5,6 @@ use dotaoss_scenarios::helpers::prelude::*;
 use super::me;
 
 #[test]
-#[ignore = "pv3 RED: Living Armor tells no count of the block it has left: live 120 at rank 4, dotaoss none"]
 fn living_armor_counts_the_block_it_has_left() {
     let (mut s, [treant]) = arena_of([me().level(12).learn(Ab::LIVING_ARMOR, 4)]);
     s.hero(treant)

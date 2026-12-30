@@ -15,7 +15,6 @@ fn told_height(s: &TestServer, hero: SeatHandle) -> Option<i32> {
 }
 
 #[test]
-#[ignore = "pv3 RED: who is thrown up by Ravage is told as standing on the ground (live: up to 350 units; dotaoss: no motion told)"]
 fn ravage_tells_how_high_it_throws_its_victims() {
     // Live, every victim is carried up for half a second, to 350 units at the top.
     let (mut s, [tide, sven]) = TestServer::arena([
@@ -27,11 +26,51 @@ fn ravage_tells_how_high_it_throws_its_victims() {
     .build();
     s.hero(tide).cast(Ab::RAVAGE).until_cast();
     s.wait_until(1.s(), "the wave to arrive", |s| s.view(sven).is_stunned());
-    s.advance(250.ms());
+    let tick = std::time::Duration::from_nanos(33_333_334);
+    let mut peak = 0;
+    for _ in 0..16 {
+        s.advance(tick);
+        if let Some(h) = told_height(&s, sven) {
+            peak = peak.max(h);
+        }
+    }
     // Control: he is stunned, as live.
     s.observe(sven).stunned.assert_true();
-    let height = told_height(&s, sven);
-    assert!(height > Some(200), "told at {height:?}");
+    assert!(
+        (345..=350).contains(&peak),
+        "Ravage knockup peak must be ~350 units, got {peak}"
+    );
+}
+
+#[test]
+fn dead_in_the_water_drops_anchor_50_units_ahead_of_tidehunter() {
+    use dotaoss_proto::{EffectId as Ef, UnitKind};
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [tide, foe]) = TestServer::arena([
+        Seat::rad(HeroId::TIDEHUNTER).level(12).shard(),
+        Seat::dire(HeroId::SVEN)
+            .east(200)
+            .items([ItemId::HEART, ItemId::HEART]),
+    ])
+    .passive()
+    .build();
+    s.hero(tide)
+        .cast_on(Ab::DEAD_IN_THE_WATER, foe)
+        .until_effect(foe, Ef::TIDEHUNTER_DEAD_IN_THE_WATER);
+    let anchor = s
+        .view_of(tide)
+        .units()
+        .find(|u| u.kind == UnitKind::Ward || u.max_hp == 16)
+        .expect("Dead in the Water anchor body must exist");
+    let expected = arena_east(50);
+    assert!(
+        anchor
+            .pos
+            .within(expected, dotaoss_proto::Fixed::from_int(2)),
+        "Dead in the Water anchor must spawn 50u ahead of Tidehunter at {expected:?}, got {:?}",
+        anchor.pos
+    );
 }
 
 /// The numbers the stock tooltips of these effects print come from `effect_stat`: a client has no
@@ -68,7 +107,6 @@ fn tidehunter_debuffs_tell_their_numbers() {
     assert_eq!(told, expected.map(|(key, delta)| (key, Some(delta))));
 }
 #[test]
-#[ignore = "pv3 RED: L25L Anchor Smash skips applying modifier_tidehunter_anchor_smash to enemy towers (live 7029 applies d=6.00 debuff cutting tower dmg 90->55, dotaoss has_effect=false)"]
 fn tidehunter_l25l_anchor_smash_debuffs_enemy_tower_damage() {
     let (mut s, [tide, foe]) = TestServer::arena([
         Seat::rad(HeroId::TIDEHUNTER)
@@ -113,7 +151,6 @@ fn tidehunter_l25l_anchor_smash_debuffs_enemy_tower_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: L25L Anchor Smash uses push_anchor_hit instead of an instant attack on towers so Desolator never procs (live 7029 applies modifier_desolator_buff d=7.00, dotaoss has_effect=false)"]
 fn tidehunter_l25l_anchor_smash_procs_desolator_on_enemy_tower() {
     let (mut s, [tide, foe]) = TestServer::arena([
         Seat::rad(HeroId::TIDEHUNTER)

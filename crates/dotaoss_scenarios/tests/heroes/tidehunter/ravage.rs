@@ -146,11 +146,10 @@ fn tidehunter_ravage_deals_reduced_magic_damage_through_bkb() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the wave of Ravage starts at Tidehunter himself, not 250 units around him (live: stunned true; dotaoss: false)"]
 fn tidehunter_ravage_wave_starts_250_units_out() {
-    // Build 7029: radius 1250, speed 725. Live every enemy within 250 units is lifted on the
-    // cast, and one farther out (distance - 250) / 725 s after it: 0.21 s at 400 units, 0.48 s
-    // at 600. dotaoss lifts at distance / 725: 0.55 s and 0.83 s.
+    // Build 7029: radius 1250, speed 725 u/s (~24.17 u/tick). Every enemy within 250 units is
+    // lifted on the cast; farther enemies are lifted after `(distance - 250) / 725` s:
+    // tick 7 at 400 units (~0.21 s) and tick 15 at 600 units (~0.48 s).
     let far = |dx: i32, dy: i32| {
         Seat::dire(HeroId::LION)
             .at(arena_offset(dx, dy))
@@ -160,21 +159,38 @@ fn tidehunter_ravage_wave_starts_250_units_out() {
         Seat::rad(HeroId::TIDEHUNTER).level(18).learn(Ab::RAVAGE, 3),
         far(0, 200),
         far(400, 0),
-        far(0, -600),
+        far(600, 0),
     ])
     .passive()
     .build();
     s.advance(200.ms());
     s.hero(tide).cast(Ab::RAVAGE).until_cast();
-    s.advance(133.ms());
-    s.observe(at_200).stunned.assert_true();
-    s.observe(at_400).stunned.assert_false();
-    s.advance(200.ms());
-    s.observe(at_400).stunned.assert_true();
-    s.observe(at_600).stunned.assert_false();
-    s.advance(300.ms());
-    s.observe(at_600).stunned.assert_true();
-    // Control: by now the wave of both engines has passed the first two.
-    s.observe(at_200).stunned.assert_true();
-    s.observe(at_400).stunned.assert_true();
+    let mut first_hit_200 = None;
+    let mut first_hit_400 = None;
+    let mut first_hit_600 = None;
+    for tick in 0..=20 {
+        if tick > 0 {
+            s.advance(33.ms());
+        }
+        if first_hit_200.is_none() && s.view(at_200).is_stunned() {
+            first_hit_200 = Some(tick);
+        }
+        if first_hit_400.is_none() && s.view(at_400).is_stunned() {
+            first_hit_400 = Some(tick);
+        }
+        if first_hit_600.is_none() && s.view(at_600).is_stunned() {
+            first_hit_600 = Some(tick);
+        }
+    }
+    assert_eq!(first_hit_200, Some(1), "200u target hit on first wave tick");
+    assert_eq!(
+        first_hit_400,
+        Some(7),
+        "400u target first hit at tick 7 for 250u starting ring"
+    );
+    assert_eq!(
+        first_hit_600,
+        Some(15),
+        "600u target first hit at tick 15 for 250u starting ring (235u -> 16, 265u -> 14)"
+    );
 }

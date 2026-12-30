@@ -1212,7 +1212,6 @@ fn treant_natures_grasp_damages_and_slows_flying_units() {
 }
 
 #[test]
-#[ignore = "pv3 RED: overlapping Nature's Grasp casts stack to 2x DPS in dotaoss (1.9s burn: live Dota 7029 act 120 matching control 120, dotaoss SOFT 240)"]
 fn treant_overlapping_natures_grasp_casts_do_not_stack_dps() {
     let (mut s, [treant, foe]) = duel(
         me().level(12)
@@ -1248,6 +1247,56 @@ fn treant_overlapping_natures_grasp_casts_do_not_stack_dps() {
         .assert_in(Interval::data(
             "overlapping R4 Grasp 1.9s burn stays 1x",
             100..=125,
+        ));
+}
+
+#[test]
+fn treant_natures_grasp_clears_victim_timer_on_death() {
+    // When a victim standing in overlapping staggered Nature's Grasp casts dies on a vine beat
+    // and immediately buys back into the vines, teardown clears its stale per-victim dedup timer
+    // so the second staggered vine beat hits within 7 ticks of the killing beat.
+    let (mut s, [treant, foe]) = TestServer::arena([
+        me().level(12)
+            .learn(Ab::NATURES_GRASP, 4)
+            .item("item_refresher"),
+        axe_at(350).level(1).gold(5000),
+    ])
+    .passive()
+    .build();
+
+    s.hero(treant)
+        .cast_on(Ab::NATURES_GRASP, arena_east(350))
+        .until_cast();
+    s.advance(133.ms());
+    s.hero(treant).use_item("item_refresher").until_cast();
+    s.hero(treant)
+        .cast_on(Ab::NATURES_GRASP, arena_east(350))
+        .until_cast();
+    // Wait until both staggered casts have latched and are actively beating, then drop Axe to 1 HP
+    // so the next vine beat kills him on the exact tick its 7-tick dedup timer is installed.
+    s.advance(1.0.s());
+    s.set_hp(foe, 1);
+    s.wait_death(foe);
+    let killed_at = s.game_time();
+
+    // Buy back immediately, return Axe to the vines, and clear fountain invulnerability before
+    // the 7-tick dedup window expires: the staggered cast beats within 6 ticks of `killed_at`,
+    // which is suppressed if the dead life's timer lingered in `vine_next_hits`.
+    s.hero(foe).buyback();
+    s.hero(foe).at(arena_east(350));
+    s.hero(foe).stop();
+    let after_bb = s.checkpoint();
+    s.advance(66.ms());
+    assert!(
+        s.game_time().saturating_sub(killed_at) < 230.ms(),
+        "second beat check must stay strictly within the 7-tick (233ms) dedup window (elapsed {:?})",
+        s.game_time().saturating_sub(killed_at)
+    );
+    s.observe_damage_since(after_bb, foe)
+        .by_ability(Ab::NATURES_GRASP)
+        .assert_in(Interval::data(
+            "staggered vine beat strikes within 7 ticks of killing beat after buyback",
+            1..=40,
         ));
 }
 

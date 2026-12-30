@@ -105,7 +105,7 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_stat(stats::shrink_ray),
     fleeting(EffectId::TINKER_REPAIR_BOTS.0, "modifier_tinker_repair_bots", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
@@ -115,7 +115,7 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_stat(stats::repair_bots),
     dispellable_debuff(EffectId::TINKER_WARP_GRENADE.0, "modifier_tinker_warp_grenade", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
