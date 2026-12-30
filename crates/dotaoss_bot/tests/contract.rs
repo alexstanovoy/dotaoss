@@ -306,14 +306,14 @@ fn stock_bot_solo_mid_and_5v5_digests_are_pinned() {
     // (hashing every IssuedOrder's unit, queue, and order plus final world hash).
     assert_eq!(
         (solo.digest, solo.world_hash),
-        (0x492d_8878_c67a_e56a, 0x58d7_fff7_7660_8ac9),
+        (0xcc8a_6358_cee9_6c25, 0xa4cd_e421_9fa4_9fe3),
         "solo digest=0x{:016x} world_hash=0x{:016x}",
         solo.digest,
         solo.world_hash
     );
     assert_eq!(
         (five.digest, five.world_hash),
-        (0x3b39_a74b_9acb_ed0b, 0x7a22_1e53_9f33_1e63),
+        (0x7f20_0791_a527_544d, 0xf5fc_7294_958b_a54c),
         "5v5 digest=0x{:016x} world_hash=0x{:016x}",
         five.digest,
         five.world_hash

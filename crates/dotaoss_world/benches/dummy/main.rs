@@ -23,8 +23,8 @@ const TICK_WINDOWS: [u32; 2] = [600, 3_000];
 /// their target and attackers that walk in to their range moved both. Exact attribute growth and
 /// magic resistance finer than a basis point moved the world of the first window besides.
 const TICK_WINDOW_DIGESTS: [(u32, u64, u64); 2] = [
-    (600, 0x920a_bd74_50d9_5348, 0x0aa1_862c_8e04_ef3e),
-    (3000, 0xf289_678b_abca_dfcc, 0x5ec8_e356_717d_f032),
+    (600, 0x34b3_9b8a_0165_9377, 0x14c2_1cba_026b_0e70),
+    (3000, 0x1816_0721_552d_5ee1, 0x5ccc_55dd_3e9f_dd18),
 ];
 
 /// Ticks of the skirmish measured: the pregame and the lane
@@ -35,7 +35,7 @@ const SKIRMISH_TICKS: u32 = 9_000;
 /// Exact attribute growth, attack damage whose percentages scale each roll, and the flight of
 /// missiles and walk of attackers moved both. What an item remembers of who has held it and the turn
 /// a body has left to make moved the world alone.
-const SKIRMISH_DIGEST: (u64, u64) = (0xaa27_ff53_1e81_dc3a, 0xae33_5df2_4249_e8a7);
+const SKIRMISH_DIGEST: (u64, u64) = (0x746f_4b32_1d35_c52f, 0xe586_3a97_7d24_da7e);
 
 /// The fingerprint of the fixed isqrt64 answers.
 const ISQRT_DIGEST: u64 = 0x797c_0b4c_e20e_e1b1;
@@ -45,7 +45,7 @@ const CAPSULE_DIGEST: u64 = 0xea2c_1020_34cd_5ce5;
 const PLAN_DIGEST: u64 = 0x4347_ce7b_f84a_c270;
 /// The fingerprint of the fixed targeting answers (reflects wards carrying their runtime 8u bound).
 /// They ask about the bodies as the warmup leaves them, which the same motion set down elsewhere.
-const TARGETING_DIGEST: u64 = 0x6a16_4aad_eaf1_c251;
+const TARGETING_DIGEST: u64 = 0xb3df_983f_9ad9_d89b;
 
 criterion_group!(benches, tick_loop, map2, micro);
 criterion_main!(benches);
