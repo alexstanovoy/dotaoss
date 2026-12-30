@@ -651,7 +651,6 @@ fn mist_coil_scepter_drop_mid_flight_still_hits_aoe() {
 /// at cast time, so disjointing the primary target with Blink still delivers the secondary
 /// projectile (320 Magical + instant attack) to nearby enemies.
 #[test]
-#[ignore = "pv3 RED: Scepter Mist Coil fans out AoE at primary impact instead of launching cast-time projectiles, so primary Blink disjoint cancels secondary hits (live act 307 on secondary Lion; dotaoss SOFT 0)"]
 fn mist_coil_scepter_primary_blink_disjoint_still_hits_secondary_targets() {
     let origin = arena_east(-450);
     let (mut s, [a, foe, beside]) = TestServer::arena([
@@ -720,7 +719,6 @@ fn mist_coil_scepter_primary_blink_disjoint_still_hits_secondary_targets() {
 /// Live Dota 7029: when Linken's Sphere blocks the primary Scepter Mist Coil projectile,
 /// secondary projectiles launched at cast time still strike nearby enemies in the 400u AoE.
 #[test]
-#[ignore = "pv3 RED: Scepter Mist Coil returns early when Linken's Sphere blocks primary projectile instead of letting cast-time secondary projectiles land (live act 303 on secondary Lion; dotaoss SOFT 0)"]
 fn mist_coil_scepter_primary_linkens_still_hits_secondary_targets() {
     let origin = arena_east(-350);
     let (mut s, [a, foe, beside]) = TestServer::arena([
@@ -828,7 +826,6 @@ fn mist_coil_scepter_potency_disarm_and_ally_blink_disjoint() {
 /// Live 7029: Scepter Mist Coil's instant attack hits straight through 100% Windrun evasion,
 /// whereas `abaddon.rs:184` inherits `can_miss: true` from `InstantAttackSpec::with_procs`.
 #[test]
-#[ignore = "pv3 RED: R4-080 Abaddon Scepter Mist Coil instant attack misses against Windrun 100% evasion (abaddon.rs:184)"]
 fn abaddon_scepter_mist_coil_instant_attack_hits_through_windrun() {
     let (mut s, [a, wr]) = TestServer::arena([
         Seat::rad(HeroId::ABADDON)

@@ -48,7 +48,7 @@ const EFFECTS: &[EffectDef] = &[
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
-    resist: crate::Resist::Scaled,
+    resist: crate::Resist::Fixed,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::ImmediateAndFinal,
 }),
@@ -61,6 +61,10 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow {
+    always: crate::State::ROOTED,
+    cleared: crate::State::INVISIBLE,
+    ..crate::StateRow::NONE
 }),
     dispellable_debuff(EffectId::PIT_OF_MALICE_SLOW.0, "modifier_abyssal_underlord_pit_of_malice_slow", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
@@ -73,7 +77,7 @@ const EFFECTS: &[EffectDef] = &[
     beat: crate::TickSchedule::AfterInterval,
 }).with_stat(stats::pit_of_malice_slow),
     debuff(EffectId::ATROPHY_AURA_DEBUFF.0, "modifier_abyssal_underlord_atrophy_aura_effect", crate::EffectPolicy {
-    stack: crate::StackPolicy::PerSource,
+    stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,

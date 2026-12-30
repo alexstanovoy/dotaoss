@@ -19,6 +19,7 @@ impl World {
         self.project_arena_zones(viewer, views);
         self.project_fissure_zones(viewer, views);
         self.project_earth_splitter_zones(viewer, views);
+        self.project_underlord_zones(viewer, views);
         dotaoss_core::visibility::finalize_ground_zones(viewer, views);
     }
 

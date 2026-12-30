@@ -2081,7 +2081,6 @@ fn dark_seer_wall_projects_ground_zone() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Underlord Firestorm is omitted from WorldView.ground_zones"]
 fn underlord_firestorm_projects_ground_zone() {
     use dotaoss_testkit::arena_east;
 

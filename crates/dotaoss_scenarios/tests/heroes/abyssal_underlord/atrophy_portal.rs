@@ -494,7 +494,6 @@ fn dark_portal_scepter_unlearned_pit_does_not_spawn_and_no_slow_shots() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Fiend's Gate 1500u minimum distance is measured from entry portal (+120u) instead of caster (live act: 1550u cast succeeds, ability_cd=94.0s; dotaoss SOFT: ability_cd=0ns)"]
 fn fiends_gate_minimum_distance_is_measured_from_caster() {
     // Fiend's Gate `minimum_distance = 1500` is measured from Underlord's position, not from the
     // entry portal 120u ahead of him: casting 1550u away (`-300 -> +1250`, inside the clear arena
@@ -558,7 +557,6 @@ fn fiends_gate_minimum_distance_is_measured_from_caster() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Manta illusions of Underlord do not emit Atrophy Aura (live act: modifier_abyssal_underlord_atrophy_aura_effect=true; dotaoss SOFT: false)"]
 fn atrophy_aura_is_emitted_by_manta_illusions() {
     // Underlord's Manta illusions emit Atrophy Aura, debuffing nearby enemy heroes even after the
     // real Underlord moves far out of the 900u aura radius.
@@ -590,7 +588,6 @@ fn atrophy_aura_is_emitted_by_manta_illusions() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Atrophy Aura L20L (+10%) truncates per-kill bonus damage instead of accumulating fractional values (exact & live agree: 168 after 4 creeps, 217 after hero; dotaoss SOFT: 165, 214)"]
 fn atrophy_aura_l20l_accumulates_fractional_creep_and_hero_damage() {
     // Rank 4 Atrophy Aura grants +8/creep and +45/hero. With L20L (+10% Atrophy Aura values),
     // each creep grants +8.8 and each hero grants +49.5:

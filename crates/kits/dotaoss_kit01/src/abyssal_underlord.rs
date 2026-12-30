@@ -8,8 +8,10 @@ use dotaoss_core::{
     facing_towards, kind_def, point_ahead, point_along, rules as r,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Target, Team, UnitKind, Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, UnitKind,
+    Vec2,
 };
+use dotaoss_sim::game::carriers::Carrier;
 use dotaoss_sim::game::systems::abyssal_underlord::{
     ActiveFirestorm, ActivePit, AtrophyStack, DarkPortalPair, FIENDS_GATE_ENDPOINT,
     MAX_ATROPHY_STACKS_PER_OWNER, MAX_DARK_PORTALS, MAX_FIRESTORMS, MAX_FIRESTORMS_PER_OWNER,
@@ -17,7 +19,10 @@ use dotaoss_sim::game::systems::abyssal_underlord::{
 };
 use dotaoss_sim::game::systems::cadence::period_of;
 use dotaoss_sim::game::systems::cast_helpers::dist_units;
-use dotaoss_sim::game::{CastCx, CastResult, Entity, RemovalReason, WENT_OFF, World, retain_state};
+use dotaoss_sim::game::{
+    BarrierStore, CastCx, CastResult, Entity, Modifier, Radius, RemovalReason, WENT_OFF, World,
+    retain_state,
+};
 
 #[dotaoss_derive::kit(AbyssalUnderlordKit)]
 impl World {
@@ -60,15 +65,20 @@ impl World {
         let center = follow.and_then(|u| self.pos(u)).unwrap_or(to);
         self.fire_firestorm_wave(ul, lvl, center);
         if total_waves > 1 {
+            let base_radius = self.lv_int(ul, &d.radius, lvl);
+            let radius = self.resolve_radius(ul, Radius::aoe(base_radius)).to_int();
+            let zone_id = self.alloc_zone_id();
             self.underlord.firestorms.push(ActiveFirestorm {
                 owner: ul,
                 team: side,
                 level: lvl as u8,
                 center,
+                radius,
                 follow,
                 waves_left: total_waves - 1,
                 period: period_of(interval),
                 next_wave_in: interval,
+                zone_id,
             });
         }
         WENT_OFF
@@ -274,7 +284,7 @@ impl World {
         ) else {
             return None;
         };
-        if dist_units(entry, exit) < min_dist {
+        if dist_units(from, exit) < min_dist {
             return None;
         }
         self.open_fiends_gate(ul, side, lvl, entry, exit);
@@ -393,16 +403,28 @@ impl World {
                 Laying::new(0, &values).with_stacks(mult.clamp(1, i32::from(u16::MAX)) as u16);
             Self::effect_stat(Ef::RAID_BOSS_BUFF, &laying)
         };
-        let ms_buff = Mk::stat_mod(Ef::RAID_BOSS_BUFF, haste.delta, ModFlags::NONE);
-        self.lay_mod(hero, ms_buff, owner, Ab::RAID_BOSS, dur);
-        if barrier_hp > 0 {
-            let barrier = Mk::Barrier {
-                effect: Ef::RAID_BOSS_BARRIER,
-                dispel: CoreDispel::Basic,
-                kind: BarrierKind::Physical,
-                remaining: barrier_hp,
-            };
-            self.lay_mod(hero, barrier, owner, Ab::RAID_BOSS, dur);
+        self.remove_effect(hero, RemovalReason::Replaced, Ef::RAID_BOSS_BUFF);
+        let barrier_pool = (barrier_hp > 0)
+            .then(|| {
+                self.modifiers.create_barrier_pool(
+                    [Some(hero), None],
+                    Fixed::from_int(barrier_hp),
+                    BarrierKind::Physical,
+                )
+            })
+            .flatten();
+        let mut ms_mod = Modifier::from_delta(
+            Mk::stat_mod(Ef::RAID_BOSS_BUFF, haste.delta, ModFlags::NONE),
+            Some(owner),
+            Some(Inflictor::Ability(Ab::RAID_BOSS)),
+            Some(dur),
+        );
+        if let Some(pool_id) = barrier_pool {
+            ms_mod = ms_mod.with_barrier_store(BarrierStore::Pool(pool_id));
+        }
+        self.put_modifier(hero, ms_mod);
+        if let Some(pool_id) = barrier_pool {
+            self.modifiers.cleanup_unattached_pool(pool_id);
         }
         self.ensure_stats(hero);
     }
@@ -436,6 +458,7 @@ impl World {
                 let lvl = self.carried_level(owner, Ab::ATROPHY_AURA);
                 (lvl > 0
                     && owner != fallen
+                    && !self.wears_illusion(owner)
                     && self.alive(owner)
                     && self.passive_active(owner, Ab::ATROPHY_AURA)
                     && self.team.get(owner) != self.team.get(fallen))
@@ -454,13 +477,13 @@ impl World {
         } else {
             &ABYSSAL_UNDERLORD_ATROPHY_AURA_V.bonus_damage_from_creep
         };
-        let bonus = self.lv_int(owner, bonus_damage, idx);
+        let bonus_milli = self.lv(owner, bonus_damage, idx).0;
         let dur = self.lv_ticks(
             owner,
             &ABYSSAL_UNDERLORD_ATROPHY_AURA_V.bonus_damage_duration,
             idx,
         );
-        if bonus <= 0 || dur == 0 {
+        if bonus_milli <= 0 || dur == 0 {
             return;
         }
         for _ in 0..self.underlord.atrophy_stacks.len() {
@@ -486,29 +509,35 @@ impl World {
         }
         self.underlord.atrophy_stacks.push(AtrophyStack {
             owner,
-            damage: bonus.clamp(0, i16::MAX as i32) as i16,
+            damage_milli: bonus_milli,
             expires_tick: self.tick + dur,
         });
         self.sync_atrophy_damage_buff(owner);
     }
 
     fn sync_atrophy_damage_buff(&mut self, owner: Entity) {
-        let mut total = 0i32;
+        let mut total_milli = 0i64;
         let mut max_exp = 0u32;
         for s in &self.underlord.atrophy_stacks {
             if s.owner == owner && s.expires_tick > self.tick {
-                total = total.saturating_add(i32::from(s.damage));
+                total_milli = total_milli.saturating_add(i64::from(s.damage_milli));
                 max_exp = max_exp.max(s.expires_tick);
             }
         }
+        let total = (total_milli / 1000).clamp(0, i64::from(i16::MAX)) as i32;
         if total > 0 {
-            let damage = {
+            let per_stack = {
                 let values = self.caster_values(owner);
-                let laying =
-                    Laying::new(0, &values).with_stacks(total.min(i32::from(i16::MAX)) as u16);
+                let laying = Laying::new(0, &values).with_stacks(1);
                 Self::effect_stat(Ef::ATROPHY_AURA_DAMAGE, &laying)
             };
-            let buff = Mk::stat_mod(Ef::ATROPHY_AURA_DAMAGE, damage.delta, ModFlags::NONE);
+            let buff = Mk::stacks_mod(
+                Ef::ATROPHY_AURA_DAMAGE,
+                CoreDispel::No,
+                total as u16,
+                u16::MAX,
+                per_stack.delta,
+            );
             self.lay_mod(
                 owner,
                 buff,
@@ -536,32 +565,34 @@ impl World {
     }
 
     fn tick_atrophy_aura_emission(&mut self) {
-        let aura_holders: Vec<(Entity, u8, Vec2)> = self
-            .seats
-            .iter()
-            .filter_map(|s| {
-                let u = s.unit?;
-                if !self.can_emit_aura(u)
-                    || self.wears_illusion(u)
-                    || !self.passive_active(u, Ab::ATROPHY_AURA)
-                {
-                    return None;
-                }
-                let lvl = self.carried_level(u, Ab::ATROPHY_AURA);
-                (lvl > 0).then(|| Some((u, lvl, self.pos(u)?))).flatten()
-            })
-            .collect();
-        if aura_holders.is_empty() {
+        let carriers = self.snapshot_carrier(Carrier::Ability(Ab::ATROPHY_AURA), false);
+        let mut illusions = Vec::new();
+        let mut reals = Vec::new();
+        for u in carriers.iter().copied() {
+            if !self.can_emit_aura(u) || !self.passive_active(u, Ab::ATROPHY_AURA) {
+                continue;
+            }
+            let lvl = self.carried_level(u, Ab::ATROPHY_AURA);
+            let Some(pos) = (lvl > 0).then(|| self.pos(u)).flatten() else {
+                continue;
+            };
+            if self.wears_illusion(u) {
+                illusions.push((u, lvl, pos));
+            } else {
+                reals.push((u, lvl, pos));
+            }
+        }
+        self.recycle_entity_snapshot(carriers);
+        if illusions.is_empty() && reals.is_empty() {
             return;
         }
         let aura_data = &ABYSSAL_UNDERLORD_ATROPHY_AURA_V;
-        for (owner, lvl, pos) in aura_holders {
+        // Emit illusions before real heroes so the real hero owns the debuff source when both reach.
+        for (owner, lvl, pos) in illusions.into_iter().chain(reals) {
             let idx = usize::from(lvl - 1).min(3);
             let radius = self.lv_int(owner, &aura_data.radius, idx);
             let debuff = self.laid_mod(Ef::ATROPHY_AURA_DEBUFF, owner, idx);
-            for enemy in
-                self.enemy_area_targets(owner, pos, dotaoss_sim::game::Radius::aoe(radius), false)
-            {
+            for enemy in self.enemy_area_targets(owner, pos, Radius::aoe(radius), false) {
                 self.lay_stat_mod(enemy, debuff, owner, Ab::ATROPHY_AURA, 15);
             }
         }
@@ -708,7 +739,6 @@ impl World {
                                 | Ef::PIT_OF_MALICE_ROOT
                                 | Ef::PIT_OF_MALICE_SLOW
                                 | Ef::RAID_BOSS_BUFF
-                                | Ef::RAID_BOSS_BARRIER
                         )))
             });
         }

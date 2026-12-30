@@ -33,7 +33,6 @@ fn aphotic_shield_shows_no_count_beside_its_barrier() {
 /// Live Dota 7029: `modifier_abaddon_frostmourne_debuff_bonus` and
 /// `modifier_abaddon_frostmourne_buff` both report `GetDuration() == 3.00` (90 ticks).
 #[test]
-#[ignore = "pv3 RED: Curse of Avernus lays dur + 1 ticks instead of 3.00s (live GetDuration 3.00s = 90 ticks; dotaoss Ticks(91))"]
 fn curse_of_avernus_debuff_and_buff_last_three_seconds() {
     let (mut s, [abaddon, sven]) = TestServer::arena([
         Seat::rad(HeroId::ABADDON)

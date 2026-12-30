@@ -6,7 +6,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_offset};
 
 #[test]
-#[ignore = "pv3 RED: the icon of Atrophy Aura's bonus has no count, where Dota's shows the damage it adds (live act 8, 16, 61; dotaoss None three times)"]
 fn atrophy_aura_icon_counts_the_damage_it_adds() {
     // `modifier_abyssal_underlord_atrophy_aura_dmg_buff_counter`: 8 a creep and 45 a hero at rank 4.
     let (mut s, [underlord, foe]) = TestServer::arena([
@@ -38,7 +37,6 @@ fn atrophy_aura_icon_counts_the_damage_it_adds() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Invading Force shows a second icon for its barrier, where Dota has one for both (live act 1 modifier; dotaoss 2 effects)"]
 fn invading_force_shows_one_icon() {
     // Dota 7029: `modifier_underlord_portal_buff`, "Barrier absorbs .. physical damage. Gaining ..
     // movement speed."
@@ -68,7 +66,6 @@ fn invading_force_shows_one_icon() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Fiend's Gate portals override vision to 0/0 instead of 500/500 day/night vision (live 7029: dayv=500, nightv=500; dotaoss: can_see at 300u=false)"]
 fn fiends_gate_portals_provide_500_day_and_night_vision() {
     // Live Dota 7029: both `npc_dota_unit_underlord_portal` endpoints have 500 day and 500 night
     // vision, revealing an enemy hero standing 300u away from the exit portal in fog.

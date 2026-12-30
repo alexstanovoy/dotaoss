@@ -705,7 +705,6 @@ fn pit_of_malice_bkb_dormant_root_tp_interrupt_and_death_persist() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Pit of Malice root does not reveal invisible enemies (live act: status.invisible=false while rooted; dotaoss SOFT: status.Invisible=true)"]
 fn pit_of_malice_root_reveals_invisible_enemies() {
     // Pit of Malice root provides True Sight over the rooted target on live Dota 7029:
     // an invisible Bounty Hunter in Shadow Walk becomes revealed (`invisible == false`) while
@@ -740,7 +739,6 @@ fn pit_of_malice_root_reveals_invisible_enemies() {
 /// Live 7029: Firestorm burn (`2.0s`) ignores Status Resistance (stays active past
 /// `1.68s` against Sange & Yasha; `abyssal_underlord/definition.rs` omits `.with_fixed_duration()`).
 #[test]
-#[ignore = "pv3 RED: R4-064 Underlord Firestorm burn duration is shortened by Status Resistance (abyssal_underlord/definition.rs)"]
 fn firestorm_burn_ignores_status_resistance() {
     let (mut s, [ul, foe]) = TestServer::arena([
         Seat::rad(HeroId::ABYSSAL_UNDERLORD)

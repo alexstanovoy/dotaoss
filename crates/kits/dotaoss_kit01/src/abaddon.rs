@@ -38,23 +38,7 @@ impl World {
         let self_pct = self.lv_int(caster, &MIST_COIL_V.self_damage_pct, level);
         let self_damage = (i64::from(damage_heal) * i64::from(self_pct) / 100) as i32;
         if self_damage > 0 {
-            // Dota 7.42a: Mist Coil's Pure self-damage is non-lethal (Note0), damages Aphotic
-            // Shield and other barriers before health (Note1), heals no spell lifesteal, pierces
-            // Debuff Immunity, and is amplified both by Abaddon's spell amplification (Kaya's 6%:
-            // 128 -> 136) and by incoming damage amplification (Flesh Golem's 30%: 128 -> 167).
-            let mut self_hit = Hit::spell_damage(
-                Some(caster),
-                dotaoss_core::Credit::Ability(Ab::MIST_COIL),
-                caster,
-                self_damage,
-                Dk::Pure,
-            )
-            .with_flags(
-                dotaoss_core::DamageFlags::NON_LETHAL
-                    .union(dotaoss_core::DamageFlags::NO_SPELL_LIFESTEAL),
-            );
-            self_hit.pierces_immunity = true;
-            self.hits.push_back(self_hit);
+            self.apply_mist_coil_self_damage(caster, self_damage);
         }
         let speed = self
             .lv_int(caster, &MIST_COIL_V.missile_speed, level)
@@ -72,22 +56,85 @@ impl World {
             0,
             None,
             0,
-            effect_radius,
+            0,
             true,
             !ally,
         );
+        if effect_radius > 0 {
+            self.launch_mist_coil_scepter_aoe(caster, on, speed, damage_heal, effect_radius);
+        }
         WENT_OFF
     }
 
-    /// Impact handler for Mist Coil homing projectile (primary target + Scepter AoE & attack).
-    pub fn mist_coil_impact(&mut self, proj: TrackingProjectile) {
-        let (caster, primary) = (proj.owner, proj.target);
-        let TrackingPayload::SpellHit { aoe_radius, .. } = proj.payload else {
+    fn apply_mist_coil_self_damage(&mut self, caster: Entity, self_damage: i32) {
+        // Dota 7.42a: Mist Coil's Pure self-damage is non-lethal (Note0), damages Aphotic
+        // Shield and other barriers before health (Note1), heals no spell lifesteal, pierces
+        // Debuff Immunity, and is amplified both by Abaddon's spell amplification (Kaya's 6%:
+        // 128 -> 136) and by incoming damage amplification (Flesh Golem's 30%: 128 -> 167).
+        let mut self_hit = Hit::spell_damage(
+            Some(caster),
+            dotaoss_core::Credit::Ability(Ab::MIST_COIL),
+            caster,
+            self_damage,
+            Dk::Pure,
+        )
+        .with_flags(
+            dotaoss_core::DamageFlags::NON_LETHAL
+                .union(dotaoss_core::DamageFlags::NO_SPELL_LIFESTEAL),
+        );
+        self_hit.pierces_immunity = true;
+        self.hits.push_back(self_hit);
+    }
+
+    fn launch_mist_coil_scepter_aoe(
+        &mut self,
+        caster: Entity,
+        on: Entity,
+        speed: i32,
+        damage_heal: i32,
+        effect_radius: i32,
+    ) {
+        let Some(center) = self.pos(on) else {
             return;
         };
-        if !self.alive(primary)
-            || self.is_out_of_world(primary)
-            || self.stats.get(primary).is_some_and(|s| s.invulnerable)
+        let allies = self.allies_in_radius(caster, center, effect_radius, false);
+        let enemies = self.enemy_area_targets(
+            caster,
+            center,
+            dotaoss_sim::game::Radius::aoe(effect_radius),
+            true,
+        );
+        for unit in allies.into_iter().chain(enemies) {
+            if unit == on || unit == caster {
+                continue;
+            }
+            self.spawn_spell_projectile(
+                caster,
+                unit,
+                Ab::MIST_COIL,
+                speed,
+                true,
+                damage_heal,
+                Dk::Magical,
+                0,
+                None,
+                0,
+                0,
+                true,
+                false,
+            );
+        }
+    }
+
+    /// Impact handler for Mist Coil homing projectile (primary or cast-time Scepter AoE projectile).
+    pub fn mist_coil_impact(&mut self, proj: TrackingProjectile) {
+        let (caster, target) = (proj.owner, proj.target);
+        let TrackingPayload::SpellHit { .. } = proj.payload else {
+            return;
+        };
+        if !self.alive(target)
+            || self.is_out_of_world(target)
+            || self.stats.get(target).is_some_and(|s| s.invulnerable)
         {
             return;
         }
@@ -105,11 +152,11 @@ impl World {
             )
             .max(0);
 
-        let ally = self.team.get(caster) == self.team.get(primary);
+        let ally = self.team.get(caster) == self.team.get(target);
         let item_potency_pct = if potency > 0 { potency } else { 100 };
         self.apply_mist_coil_target(
             caster,
-            primary,
+            target,
             ally,
             base_val,
             effect_dur,
@@ -118,38 +165,6 @@ impl World {
             attack_pct,
             item_potency_pct,
         );
-
-        if aoe_radius > 0
-            && let Some(center) = self.pos(primary)
-        {
-            let allies = self.allies_in_radius(caster, center, aoe_radius, false);
-            let enemies = self.enemy_area_targets(
-                caster,
-                center,
-                dotaoss_sim::game::Radius::aoe(aoe_radius),
-                true,
-            );
-            for (unit, is_ally) in allies
-                .into_iter()
-                .map(|u| (u, true))
-                .chain(enemies.into_iter().map(|u| (u, false)))
-            {
-                if unit == primary || unit == caster {
-                    continue;
-                }
-                self.apply_mist_coil_target(
-                    caster,
-                    unit,
-                    is_ally,
-                    base_val,
-                    effect_dur,
-                    level,
-                    perform_attack,
-                    attack_pct,
-                    item_potency_pct,
-                );
-            }
-        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -187,6 +202,7 @@ impl World {
                 damage_override: Some(scaled),
                 item_potency: Some(potency),
                 reveal_attacker: false,
+                can_miss: false,
                 hit_effect: HitEffect::MistCoilAttack,
                 no_cleave: true,
                 ..InstantAttackSpec::with_procs(
@@ -451,7 +467,7 @@ impl World {
                 dotaoss_core::PeriodicStats::of(slow.delta),
                 ModFlags::NONE,
             );
-            self.lay_stat_mod(on, kind, by, Ab::CURSE_OF_AVERNUS, dur + 1);
+            self.lay_stat_mod(on, kind, by, Ab::CURSE_OF_AVERNUS, dur);
         }
 
         // 2. Any allied unit attacking a cursed target gains Curse of Avernus bonus attack speed.

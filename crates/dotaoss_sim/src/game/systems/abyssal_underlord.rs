@@ -35,7 +35,6 @@ pub static FIENDS_GATE_ENDPOINT: dotaoss_core::UnitDef =
     dotaoss_core::unit_data::UNDERLORD_PORTAL_DEF
         .with_kind(UnitKind::TwinGate)
         .with_ancient(false)
-        .with_vision(0, 0)
         .with_hull(0, ABYSSAL_UNDERLORD_DARK_PORTAL_V.hull_radius.first().int())
         .with_invulnerable(true);
 
@@ -46,10 +45,14 @@ pub struct ActiveFirestorm {
     pub team: Team,
     pub level: u8,
     pub center: Vec2,
+    pub radius: i32,
     pub follow: Option<Entity>,
     pub waves_left: u8,
     pub period: Period,
     pub next_wave_in: u16,
+    /// Creation-time zone identity for stable `GroundZoneView::id` (projection-only).
+    #[state_hash(skip = "projection-only zone identity")]
+    pub zone_id: u32,
 }
 
 /// Active Pit of Malice ground zone.
@@ -71,11 +74,11 @@ pub struct PitRoot {
     pub until: u32,
 }
 
-/// One temporary Atrophy Aura bonus attack damage stack.
+/// One temporary Atrophy Aura bonus attack damage stack (thousandths of a damage point).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct AtrophyStack {
     pub owner: Entity,
-    pub damage: i16,
+    pub damage_milli: i32,
     pub expires_tick: u32,
 }
 
@@ -142,5 +145,46 @@ impl World {
             && !self.rooted(caster)
             && !self.leashed(caster)
             && !self.is_out_of_world(caster)
+    }
+
+    /// Projects active Underlord Firestorm waves into `WorldView.ground_zones`.
+    pub fn project_underlord_zones(
+        &self,
+        viewer: Option<Team>,
+        views: &mut Vec<dotaoss_proto::GroundZoneView>,
+    ) {
+        for storm in &self.underlord.firestorms {
+            if storm.waves_left == 0 {
+                continue;
+            }
+            let remaining = u32::from(storm.next_wave_in)
+                + u32::from(storm.waves_left.saturating_sub(1))
+                    * u32::from(storm.period.nearest_ticks());
+            let zone = dotaoss_proto::GroundZoneView {
+                id: storm.zone_id,
+                inflictor: dotaoss_proto::Inflictor::Ability(Ab::FIRESTORM),
+                team: storm.team,
+                at: storm.center,
+                shape: dotaoss_proto::ZoneShape::Circle {
+                    radius: storm.radius,
+                },
+                host: storm.follow.map(crate::game::wire_id),
+                remaining: dotaoss_proto::Ticks::new(remaining),
+                formation: dotaoss_proto::Ticks::ZERO,
+            };
+            match viewer {
+                None => views.push(zone),
+                Some(team) => dotaoss_core::visibility::project_ground_zones_into(
+                    zone,
+                    team,
+                    |center, radius| self.can_see_circle(team, center, radius),
+                    |host| {
+                        self.of_wire(host)
+                            .is_some_and(|e| self.carried(Some(team), e))
+                    },
+                    views,
+                ),
+            }
+        }
     }
 }

@@ -32,7 +32,6 @@ LOCKOUT_FAMILY_KEYS: dict[str, int] = {
 # overrides to Multiple at runtime).
 PER_SOURCE_KEYS: frozenset[str] = frozenset(
     {
-        "modifier_abyssal_underlord_atrophy_aura_effect",
         "modifier_abyssal_underlord_firestorm_burn",
         "modifier_axe_battle_hunger",
         "modifier_axe_counter_helix_damage_reduction",
