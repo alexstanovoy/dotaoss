@@ -326,6 +326,18 @@ measured! {
     live = "crates/dotaoss_scenarios/tests/interactions/leaps_and_interrupts.rs::marci_dispose_rebound_and_cm_crystal_clone_heights_match_live_7029",
 }
 
+measured! {
+    /// Measured knockback duration of Pangolier Rolling Thunder (`0.67` s = 20 ticks).
+    pub GYROSHELL_KNOCKBACK_TICKS: u32 = 20,
+    live = "crates/dotaoss_scenarios/tests/heroes/pangolier/mod.rs::pangolier_rolling_thunder_carries_its_victim_over_two_thirds_of_a_second",
+}
+
+measured! {
+    /// Measured knockback duration of Primal Beast Onslaught (`1/3` s = 10 ticks).
+    pub ONSLAUGHT_KNOCKBACK_TICKS: u32 = 10,
+    live = "crates/dotaoss_scenarios/tests/heroes/primal_beast/onslaught.rs::primal_beast_onslaught_throws_its_victim_for_a_third_of_a_second",
+}
+
 /// Compile-time parity check matching `turn_rate_brads(2.5) == turn_rate_brads(1.0)` (capped at 1.0).
 const _: () = {
     assert!(TURN_RATE_05_BRADS == 3495);

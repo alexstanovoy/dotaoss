@@ -56,7 +56,6 @@ fn onslaught_release_leaves_the_bar_as_the_rush_starts() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Primal Beast Onslaught rush is told without forced motion (live IsCurrentlyHorizontalMotionControlled=true; dotaoss view.forced=None)"]
 fn onslaught_rush_is_told_as_forced_motion() {
     // Live Dota 7029: IsCurrentlyHorizontalMotionControlled() == true during Onslaught rush.
     let (mut s, beast) = onslaught_wound_up();

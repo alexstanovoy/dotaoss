@@ -143,15 +143,21 @@ pub struct RollMotion {
     pub bounce: Option<Angle>,
     pub bounce_ticks: u16,
     pub ramp_ticks: u16,
+    pub start_speed: i32,
 }
 
 impl RollMotion {
     pub fn new(facing: Angle) -> Self {
+        Self::with_speed(facing, 0)
+    }
+
+    pub fn with_speed(facing: Angle, start_speed: i32) -> Self {
         Self {
             facing,
             bounce: None,
             bounce_ticks: 0,
             ramp_ticks: 0,
+            start_speed,
         }
     }
 }

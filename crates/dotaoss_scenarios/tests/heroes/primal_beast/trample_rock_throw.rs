@@ -397,8 +397,6 @@ fn primal_beast_rock_throw_fragments_land_in_forward_30_deg_cone_not_90_deg() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Trample adds the lowest attack damage instead of the average: one stomp live \
-            71, Rust 69"]
 fn primal_beast_trample_stomps_with_his_average_attack_damage() {
     // Level 10: 36..=48 at level 1 and 60 strength over the levels make 100..=112, shown as 106.
     // Rank 4: 60 + 35% of 106 = 97.1, and Lion's 27.2% magic resistance leaves 70.7. With the least
@@ -430,7 +428,6 @@ fn primal_beast_trample_stomps_with_his_average_attack_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Rock Throw evaluates Primal Beast's Strength dynamically on impact in live Dota 7029 (3x Reaver kept=402, backpacked mid-flight=339), whereas dotaoss snapshots Strength at cast time (SOFT backpacked=402)"]
 fn primal_beast_rock_throw_reads_strength_dynamically_on_impact() {
     // Rock Throw (Shard): Physical damage = 300 + 100% of Primal Beast's Strength.
     // Level 18 PB (base STR 99 -> with 3x Reaver = 174 STR) throws rock at 1500u (~1.5s flight)

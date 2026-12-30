@@ -388,7 +388,7 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = hook_rows! {
     AbilityId::ROCK_THROW => cast_rock_throw;
     AbilityId::ONSLAUGHT_RELEASE => cast_onslaught_release;
     AbilityId::PULVERIZE => pulverize_start, on_during pulverize_during, on_cancel pulverize_end,
-        on_complete pulverize_end;
+        on_complete pulverize_complete;
     AbilityId::VACUUM => cast_vacuum;
     AbilityId::ION_SHELL => cast_ion_shell;
     AbilityId::SURGE => cast_surge;

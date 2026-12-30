@@ -120,6 +120,7 @@ pub const PRIMAL_BEAST: kit_calls::primal_beast::Calls = kit_calls::primal_beast
     cast_trample: <World as crate::primal_beast::PrimalBeastKit>::cast_trample,
     cast_uproar: <World as crate::primal_beast::PrimalBeastKit>::cast_uproar,
     on_damage_primal_beast: <World as crate::primal_beast::PrimalBeastKit>::on_damage_primal_beast,
+    pulverize_complete: <World as crate::primal_beast::PrimalBeastKit>::pulverize_complete,
     pulverize_during: <World as crate::primal_beast::PrimalBeastKit>::pulverize_during,
     pulverize_end: <World as crate::primal_beast::PrimalBeastKit>::pulverize_end,
     pulverize_start: <World as crate::primal_beast::PrimalBeastKit>::pulverize_start,

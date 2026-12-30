@@ -51,7 +51,6 @@ fn swashbuckle_reach_grows_with_its_rank() {
 /// Live Dota 7.42a (`GetDuration()`): R3 Rolling Thunder (`modifier_pangolier_gyroshell`) lasts
 /// exactly 12.0s; dotaoss lays `dur + 2` ticks (12.067s).
 #[test]
-#[ignore = "pv3 RED: Rolling Thunder's modifier clock is two ticks too long (live: 12.0s; dotaoss: 12.067s)"]
 fn rolling_thunder_tells_its_12_second_duration() {
     let (mut s, [pango]) = TestServer::arena([Seat::rad(HeroId::PANGOLIER)
         .level(18)

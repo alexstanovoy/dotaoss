@@ -237,8 +237,6 @@ fn onslaught_at(dx: i32) -> (TestServer, [SeatHandle; 2]) {
 }
 
 #[test]
-#[ignore = "pv3 RED: the wind-up ignores move orders: the charge ends live at (13248, 7000), Rust \
-            (15248, 5000)"]
 fn primal_beast_onslaught_winding_up_turns_to_a_move_order_and_charges_that_way() {
     // `turn_rate` 70: the wind-up of 2.2 seconds turns up to 154 degrees, more than the quarter turn
     // from east to north, and the full charge then runs its `max_distance` of 2000 due north.
@@ -263,8 +261,6 @@ fn primal_beast_onslaught_winding_up_turns_to_a_move_order_and_charges_that_way(
 }
 
 #[test]
-#[ignore = "pv3 RED: the rush ignores move orders: live it leaves the line, Rust runs on along it \
-            to (13888, 5000)"]
 fn primal_beast_onslaught_rush_bends_towards_a_move_order() {
     // `movement_turn_rate` 50: half a second into the rush he has turned 25 degrees off due east,
     // 600 units on: a bend of about 130 units to the side.
@@ -301,8 +297,6 @@ fn primal_beast_onslaught_released_early_deals_its_full_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Onslaught released early stuns for a share of its duration: still stunned \
-            live true, Rust false"]
 fn primal_beast_onslaught_released_early_stuns_for_its_full_duration() {
     // The rank 4 stun of 1.6 seconds is as long after 1.0 of the 2.2 seconds of charging up.
     let (mut s, [pb, foe]) = onslaught_at(450);
@@ -320,8 +314,6 @@ fn primal_beast_onslaught_released_early_stuns_for_its_full_duration() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the victim of Onslaught lands early: 0.2 s in live 143 to 163 units from \
-            where it was hit, Rust already 200"]
 fn primal_beast_onslaught_throws_its_victim_for_a_third_of_a_second() {
     // The 200 units of the knockback take 10 frames at 20.4 units each, so 0.2 seconds after the hit
     // the victim has gone 6 to 8 frames of it.
@@ -381,4 +373,64 @@ fn primal_beast_onslaught_walking_ally_finishes_knockback_and_casts_spell() {
             "Ally Sven casts Storm Bolt (21s CD)",
             19.0.s()..=21.5.s(),
         ));
+}
+
+#[test]
+fn primal_beast_onslaught_full_charge_runs_2000_and_survives_force_staff() {
+    // 1. Full charge runs exact max_distance (2000u, not 2040u).
+    let (mut s, [pb, _foe]) = onslaught_at(2600);
+    s.hero(pb)
+        .cast_on(Ab::ONSLAUGHT, arena_east(1500))
+        .until_effect(pb, Ef::ONSLAUGHT_RUSH);
+    s.wait_effect_end(pb, Ef::ONSLAUGHT_RUSH);
+    s.observe(pb).pos.assert_eq(arena_east(2000));
+
+    // 2. Force Staff pushing Primal Beast mid-rush does not cancel Onslaught.
+    let (mut s2, [pb2, enemy, ally]) = TestServer::arena([
+        Seat::rad(HeroId::PRIMAL_BEAST)
+            .level(15)
+            .learn(Ab::ONSLAUGHT, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .offset(500, -250)
+            .item("item_force_staff")
+            .held()
+            .no_auto_attack(),
+        Seat::rad(HeroId::AXE)
+            .offset(500, 250)
+            .item("item_force_staff")
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    s2.hero(pb2)
+        .cast_on(Ab::ONSLAUGHT, arena_east(1500))
+        .until_effect(pb2, Ef::ONSLAUGHT_RUSH);
+    s2.advance(300.ms());
+    s2.hero(enemy)
+        .use_item_on("item_force_staff", pb2)
+        .until_cast();
+    s2.wait_effect_end(pb2, Ef::ONSLAUGHT_RUSH);
+    assert!(
+        s2.view(pb2).pos.x >= arena_east(2200).x,
+        "enemy Force Staff must not cancel Onslaught rush, ended at {:?}",
+        s2.view(pb2).pos
+    );
+
+    s2.hero(pb2).at(ARENA_WEST).stop().refresh_hero(true, true);
+    s2.hero(pb2)
+        .cast_on(Ab::ONSLAUGHT, arena_east(1500))
+        .until_effect(pb2, Ef::ONSLAUGHT_RUSH);
+    s2.advance(300.ms());
+    s2.hero(ally)
+        .use_item_on("item_force_staff", pb2)
+        .until_cast();
+    s2.wait_effect_end(pb2, Ef::ONSLAUGHT_RUSH);
+    assert!(
+        s2.view(pb2).pos.x >= arena_east(2200).x,
+        "allied Force Staff must not cancel Onslaught rush, ended at {:?}",
+        s2.view(pb2).pos
+    );
 }

@@ -212,8 +212,6 @@ fn primal_beast_pulverize_channel_not_shortened_by_status_resistance() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a Pulverize cut short drops its victim on Primal Beast: east live 13448, \
-            Rust 13264"]
 fn primal_beast_pulverize_cut_short_sets_its_victim_down_200_units_in_front() {
     let (mut s, [pb, foe]) = TestServer::arena([
         Seat::rad(HeroId::PRIMAL_BEAST)
@@ -240,4 +238,35 @@ fn primal_beast_pulverize_cut_short_sets_its_victim_down_200_units_in_front() {
         .has_effect(Ef::PULVERIZE_TARGET)
         .assert_false();
     s.observe(foe).pos.assert_eq(arena_east(200));
+}
+
+#[test]
+fn primal_beast_completed_pulverize_releases_victim_in_place() {
+    let (mut s, [pb, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PRIMAL_BEAST)
+            .level(18)
+            .learn(Ab::PULVERIZE, 3)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(150)
+            .items([ItemId::HEART; 2])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.hero(pb)
+        .cast_on(Ab::PULVERIZE, foe)
+        .until_effect(foe, Ef::PULVERIZE_TARGET);
+    s.advance(2.6.s());
+    s.observe(foe)
+        .has_effect(Ef::PULVERIZE_TARGET)
+        .assert_false();
+    s.observe(foe).pos.assert_within(
+        ARENA_WEST,
+        Interval::data(
+            "completed Pulverize releases victim where held (not 200u ahead)",
+            super::fx(0)..=super::fx(60),
+        ),
+    );
 }

@@ -904,7 +904,6 @@ fn pangolier_shield_crash_leaves_the_foe_it_lands_on_in_place() {
 /// Rolling Thunder carries a foe it hits over 0.67 s. Live 7029 moves it 7.7 units a tick, 153 in
 /// the end; the read, 0.4 s in, falls on its tenth to thirteenth step.
 #[test]
-#[ignore = "pv3 RED: Rolling Thunder throws its victim too fast: 0.4 s after the hit live has it 77 to 100 units along, dotaoss all of its way"]
 fn pangolier_rolling_thunder_carries_its_victim_over_two_thirds_of_a_second() {
     let (mut s, [pango, foe]) = arena_facing([
         me().level(10).learn(Ab::GYROSHELL, 1).passive(),
@@ -926,7 +925,6 @@ fn pangolier_rolling_thunder_carries_its_victim_over_two_thirds_of_a_second() {
 /// Recasting Shield Crash while its barrier is active stacks the barrier amount (`240 + 240 = 480`)
 /// rather than replacing it.
 #[test]
-#[ignore = "pv3 RED: Shield Crash recast replaces its barrier instead of stacking (live: 220 dmg through stacked 480 barrier; dotaoss: 460 dmg through 240 barrier)"]
 fn pangolier_shield_crash_barrier_stacks_on_recast() {
     let (mut s, [pango, _foe]) = arena_facing([
         me().level(10)
@@ -1004,7 +1002,6 @@ fn pangolier_shield_crash_damages_bkb_enemy_and_grants_barrier() {
 
 /// Casting Shield Crash while Rooted hops in place (`0u` horizontal travel) instead of leaping 225u.
 #[test]
-#[ignore = "pv3 RED: Shield Crash while Rooted hops 225u forward instead of hopping in place (live: stays at ARENA_WEST, 0u travel; dotaoss: (13473, 5000), 225u travel)"]
 fn pangolier_shield_crash_while_rooted_hops_in_place() {
     let (mut s, [pango, foe]) = arena_facing([
         me().level(10).learn(Ab::SHIELD_CRASH, 4).passive(),
@@ -1041,7 +1038,6 @@ fn pangolier_shield_crash_while_rooted_hops_in_place() {
 /// Rolling Thunder ramps forward speed from Pangolier's move speed up to 550 u/s (reaching ~494u
 /// east at +1.1s), not from 0 u/s (~339u in dotaoss).
 #[test]
-#[ignore = "pv3 RED: Rolling Thunder ramps speed linearly from 0 instead of hero move speed (live: east(494) at +1.1s; dotaoss: east(339), 155u short)"]
 fn pangolier_rolling_thunder_ramps_from_hero_speed_not_zero() {
     let (mut s, [pango, _foe]) = arena_facing([
         me().level(10).learn(Ab::GYROSHELL, 1).passive(),
@@ -1066,7 +1062,6 @@ fn pangolier_rolling_thunder_ramps_from_hero_speed_not_zero() {
 /// landing ~458u further east at `east(952)` and hitting a foe at `east(1400)` inside its 500u
 /// AoE), whereas dotaoss hops only 225u (`east(601)`, dealing 0 damage to `east(1400)`).
 #[test]
-#[ignore = "pv3 RED: Shield Crash during Rolling Thunder hops only 225u instead of continuing at 550 u/s (live: east(952) and 199 dmg to foe at east(1400); dotaoss: east(601) and 0 dmg)"]
 fn pangolier_shield_crash_during_rolling_thunder_travels_at_roll_speed() {
     let (mut s, [pango, foe]) = arena_facing([
         me().level(10)
@@ -1147,7 +1142,6 @@ fn pangolier_swashbuckle_while_disarmed_still_deals_slash_damage() {
 
 /// Scepter Shield Crash fires no Swashbuckle slashes when Swashbuckle is unlearned (`level == 0`).
 #[test]
-#[ignore = "pv3 RED: Scepter Shield Crash fires rank 1 Swashbuckle slashes even when Swashbuckle is unlearned (live: 0 dmg on far foe; dotaoss: 30 dmg)"]
 fn pangolier_scepter_shield_crash_fires_no_slashes_when_swashbuckle_unlearned() {
     let (mut s, [pango, foe_near, foe_far]) = arena_facing([
         me().level(10)
@@ -1169,4 +1163,104 @@ fn pangolier_scepter_shield_crash_fires_no_slashes_when_swashbuckle_unlearned() 
         .assert_in(Interval::data("Shield Crash R4 on near foe", 190..=210));
     // With Swashbuckle unlearned, Scepter must NOT fire Swashbuckle slashes at foe_far.
     s.observe_damage_since(mark, foe_far).total().assert_eq(0);
+}
+
+/// Shield Crash mid-air is cancelled (no landing damage, no barrier) by Cyclone, Meat Hook, and
+/// Banish, while a mid-air Root halts horizontal travel yet still lands damage and barrier.
+#[test]
+fn pangolier_shield_crash_cancelled_by_cyclone_hook_banish_and_halted_by_mid_air_root() {
+    // 1. Cyclone (Eul's) cancels Shield Crash mid-air: 0 damage, no barrier.
+    let (mut s, [pango, foe]) = arena_passive([
+        me().level(10)
+            .learn(Ab::SHIELD_CRASH, 4)
+            .facing(arena_east(1000)),
+        lina_at(150).item("item_cyclone").item("item_heart"),
+    ]);
+    let m_cyc = s.checkpoint();
+    s.hero(pango).cast(Ab::SHIELD_CRASH).until_cast();
+    s.advance(100.ms());
+    s.hero(foe).use_item_on("item_cyclone", pango).until_cast();
+    s.advance(3.s());
+    s.observe_damage_since(m_cyc, foe)
+        .by_ability(Ab::SHIELD_CRASH)
+        .assert_eq(0);
+    s.observe(pango)
+        .has_effect(Ef::SHIELD_CRASH_BUFF)
+        .assert_false();
+
+    // 2. Meat Hook catching Pangolier mid-air cancels Shield Crash: 0 damage, no barrier.
+    let (mut s2, [p2, pudge]) = arena_passive([
+        me().level(10)
+            .learn(Ab::SHIELD_CRASH, 4)
+            .facing(arena_east(1000)),
+        Seat::dire(Hero::PUDGE)
+            .offset(100, -250)
+            .facing(arena_offset(100, 0))
+            .level(7)
+            .learn(Ab::MEAT_HOOK, 4)
+            .item("item_heart"),
+    ]);
+    let m_hook = s2.checkpoint();
+    s2.hero(pudge).cast_on(Ab::MEAT_HOOK, arena_offset(100, 0));
+    s2.advance(200.ms());
+    s2.hero(p2).cast(Ab::SHIELD_CRASH).until_cast();
+    s2.advance(1.5.s());
+    s2.observe_damage_since(m_hook, pudge)
+        .by_ability(Ab::SHIELD_CRASH)
+        .assert_eq(0);
+    s2.observe(p2)
+        .has_effect(Ef::SHIELD_CRASH_BUFF)
+        .assert_false();
+
+    // 3. Banish (Disruption) mid-air cancels Shield Crash: 0 damage, no barrier.
+    let (mut s3, [p3, sd]) = arena_passive([
+        me().level(10)
+            .learn(Ab::SHIELD_CRASH, 4)
+            .facing(arena_east(1000)),
+        Seat::dire(Hero::SHADOW_DEMON)
+            .offset(100, -200)
+            .facing(arena_offset(100, 0))
+            .level(7)
+            .learn(Ab::DISRUPTION, 1)
+            .item("item_heart"),
+    ]);
+    let m_ban = s3.checkpoint();
+    s3.hero(sd).cast_on(Ab::DISRUPTION, p3);
+    s3.advance(150.ms());
+    s3.hero(p3).cast(Ab::SHIELD_CRASH).until_cast();
+    s3.advance(3.5.s());
+    s3.observe_damage_since(m_ban, sd)
+        .by_ability(Ab::SHIELD_CRASH)
+        .assert_eq(0);
+    s3.observe(p3)
+        .has_effect(Ef::SHIELD_CRASH_BUFF)
+        .assert_false();
+
+    // 4. Mid-air Root (Rod of Atos) halts horizontal travel while preserving impact & barrier.
+    let (mut s4, [p4, cm]) = arena_passive([
+        me().level(10)
+            .learn(Ab::SHIELD_CRASH, 4)
+            .facing(arena_east(1000)),
+        Seat::dire(Hero::CRYSTAL_MAIDEN)
+            .offset(80, -140)
+            .facing(arena_offset(80, 0))
+            .item("item_rod_of_atos")
+            .item("item_heart"),
+    ]);
+    let m_root = s4.checkpoint();
+    s4.hero(p4).cast(Ab::SHIELD_CRASH).until_cast();
+    s4.advance(100.ms());
+    s4.hero(cm).use_item_on("item_rod_of_atos", p4).until_cast();
+    s4.advance(1.s());
+    assert!(
+        s4.view(p4).pos.x > ARENA_WEST.x && s4.view(p4).pos.x < arena_east(170).x,
+        "mid-air Root must halt Shield Crash horizontally between 0 and 170u, got {:?}",
+        s4.view(p4).pos
+    );
+    s4.observe_damage_since(m_root, cm)
+        .by_ability(Ab::SHIELD_CRASH)
+        .assert_in(Interval::data("Shield Crash impact still fires", 150..=260));
+    s4.observe(p4)
+        .has_effect(Ef::SHIELD_CRASH_BUFF)
+        .assert_true();
 }

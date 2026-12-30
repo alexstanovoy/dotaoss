@@ -126,7 +126,6 @@ fn black_hole_cancels_techies_blast_off_and_suppresses_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Black Hole does not cancel Pangolier Shield Crash hop, landing damage, or barrier (live 7029: dropped into Black Hole, 0 damage, no barrier)"]
 fn black_hole_cancels_pangolier_shield_crash_and_suppresses_impact() {
     let (mut s, [pango, enigma, dummy]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_pangolier"))

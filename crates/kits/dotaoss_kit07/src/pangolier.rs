@@ -170,22 +170,29 @@ impl World {
             self.end_swashbuckle(index);
         }
         let start = self.pos(u)?;
-        let dist = if self.is_pangolier_rolled_up(u) {
-            0
-        } else {
-            self.lv_int(u, &PANGOLIER_SHIELD_CRASH_V.jump_horizontal_distance, lvl)
-        };
-        let dest = if dist > 0 {
-            point_ahead(start, self.facing_of(u), Fixed::from_int(dist))
-        } else {
-            start
-        };
         let jump_duration = if self.is_pangolier_rolling(u) {
             &PANGOLIER_SHIELD_CRASH_V.jump_duration_gyroshell
         } else {
             &PANGOLIER_SHIELD_CRASH_V.jump_duration
         };
         let total = self.lv_ticks(u, jump_duration, lvl).max(1) as u16;
+        let dest = if self.is_pangolier_rolled_up(u) || self.rooted_or_leashed(u) {
+            start
+        } else if let Some(roll) = self.pangolier.rolls.iter().find(|r| r.caster == u) {
+            let roll_speed = self
+                .lv_int(u, &PANGOLIER_GYROSHELL_V.forward_move_speed, roll.lvl)
+                .max(1);
+            let travel =
+                Fixed::from_ratio(roll_speed * i32::from(total), r::TICKS_PER_SECOND as i32);
+            point_ahead(start, self.facing_of(u), travel)
+        } else {
+            let dist = self.lv_int(u, &PANGOLIER_SHIELD_CRASH_V.jump_horizontal_distance, lvl);
+            if dist > 0 {
+                point_ahead(start, self.facing_of(u), Fixed::from_int(dist))
+            } else {
+                start
+            }
+        };
         if let Some(index) = self.pangolier.hops.iter().position(|hop| hop.caster == u) {
             self.cancel_shield_crash(index);
         }
@@ -248,17 +255,29 @@ impl World {
         }
         let total_barrier = base_shield + if hero_hits > 0 { hero_shield } else { 0 };
         if total_barrier > 0 {
+            let existing: i32 = self.modifiers.get(u).map_or(0, |mods| {
+                mods.active()
+                    .filter_map(|held| match held.kind {
+                        Mk::Barrier {
+                            effect: Ef::SHIELD_CRASH_BUFF,
+                            remaining,
+                            ..
+                        } => Some(remaining),
+                        _ => None,
+                    })
+                    .sum()
+            });
             let barrier = Mk::Barrier {
                 effect: Ef::SHIELD_CRASH_BUFF,
                 dispel: CoreDispel::Basic,
                 kind: BarrierKind::All,
-                remaining: total_barrier,
+                remaining: existing.saturating_add(total_barrier),
             };
             self.lay_mod(u, barrier, u, Ab::SHIELD_CRASH, dur);
         }
-        if self.has_scepter(u) {
-            let swash_lvl = dotaoss_core::Rank::learned(self.carried_level(u, Ab::SWASHBUCKLE))
-                .map_or(0, dotaoss_core::Rank::index);
+        if self.has_scepter(u)
+            && let Some(swash_lvl) = self.learned_rank(u, Ab::SWASHBUCKLE)
+        {
             let out_pct = self.lv_int(u, &d.scepter_damage_outgoing_tooltip, hop.lvl);
             let scale_bp = ((out_pct.clamp(1, 200) as u32) * 100) as u16;
             let base_facing = self.facing_of(u);
@@ -344,7 +363,7 @@ impl World {
         // Roll Up holds Pangolier still on its own (see [`World::pangolier_owns_movement`]),
         // not as a hostile root: Rolling Thunder and Shield Crash stay castable in it.
         let rollup_mod = self.laid_mod(Ef::ROLLUP, u, 0);
-        self.lay_mod(u, rollup_mod, u, Ab::ROLLUP, u32::from(dur) + 2);
+        self.lay_mod(u, rollup_mod, u, Ab::ROLLUP, u32::from(dur));
         self.forget_walk(u);
         self.ensure_stats(u);
         WENT_OFF
@@ -398,7 +417,7 @@ impl World {
                 self.gyroshell_mod(u, roll.lvl),
                 u,
                 Ab::GYROSHELL,
-                u32::from(roll.ticks_left) + 2,
+                u32::from(roll.ticks_left).max(1),
             );
         }
         self.ensure_stats(u);
@@ -419,6 +438,10 @@ impl World {
         self.dispel(u, Dispel::Debuffs, DispelPower::Basic);
         let dur = self.lv_ticks(u, &d.duration, lvl).max(1) as u16;
         let facing = self.facing_of(u);
+        let start_speed = self
+            .stats
+            .get(u)
+            .map_or(0, |s| s.shown_move_speed().to_int());
         if self.is_pangolier_rolling(u) {
             self.end_gyroshell(u);
         }
@@ -428,7 +451,7 @@ impl World {
         self.pangolier.rolls.push(GyroshellState {
             caster: u,
             lvl,
-            motion: RollMotion::new(facing),
+            motion: RollMotion::with_speed(facing, start_speed),
             ticks_left: dur,
             swapped: false,
             cd_end_tick: 0,
@@ -438,7 +461,7 @@ impl World {
             self.gyroshell_mod(u, lvl),
             u,
             Ab::GYROSHELL,
-            u32::from(dur) + 2,
+            u32::from(dur),
         );
         self.forget_walk(u);
         self.ensure_stats(u);
@@ -603,23 +626,47 @@ impl World {
         let mut landed = Vec::new();
         let mut i = 0;
         while i < self.pangolier.hops.len() {
+            let caster = self.pangolier.hops[i].caster;
+            if !self.alive(caster)
+                || self.has_effect(caster, Ef::ENIGMA_BLACK_HOLE)
+                || self.is_cycloned(caster)
+                || self.is_out_of_world(caster)
+                || self.held_by_hook(caster)
+            {
+                self.pangolier.hops.remove(i);
+                self.clear_shield_crash_jump(caster);
+                self.ensure_stats(caster);
+                continue;
+            }
+            if self.rooted_or_leashed(caster)
+                && let Some(cur) = self.pos(caster)
+            {
+                let hop = &mut self.pangolier.hops[i];
+                hop.start = cur;
+                hop.dest = cur;
+            }
             let hop = &mut self.pangolier.hops[i];
             hop.elapsed = hop.elapsed.saturating_add(1);
             let cur_elapsed = hop.elapsed;
             let total = hop.total.max(1);
-            let caster = hop.caster;
-            let nx = hop.start.x.to_int()
-                + ((hop.dest.x.to_int() - hop.start.x.to_int()) * i32::from(cur_elapsed))
-                    / i32::from(total);
-            let ny = hop.start.y.to_int()
-                + ((hop.dest.y.to_int() - hop.start.y.to_int()) * i32::from(cur_elapsed))
-                    / i32::from(total);
-            if self.alive(caster)
-                && let Some(tr) = self.transform.get_mut(caster)
-            {
-                tr.step_to(Vec2::from_ints(nx, ny));
+            let next = Vec2 {
+                x: Fixed {
+                    raw: hop.start.x.raw
+                        + ((i64::from(hop.dest.x.raw) - i64::from(hop.start.x.raw))
+                            * i64::from(cur_elapsed)
+                            / i64::from(total)) as i32,
+                },
+                y: Fixed {
+                    raw: hop.start.y.raw
+                        + ((i64::from(hop.dest.y.raw) - i64::from(hop.start.y.raw))
+                            * i64::from(cur_elapsed)
+                            / i64::from(total)) as i32,
+                },
+            };
+            if let Some(tr) = self.transform.get_mut(caster) {
+                tr.step_to(next);
             }
-            if cur_elapsed >= total || !self.alive(caster) {
+            if cur_elapsed >= total {
                 landed.push(self.pangolier.hops.remove(i));
             } else {
                 i += 1;
@@ -668,7 +715,8 @@ impl World {
             }
             let state = &mut self.pangolier.rollups[index];
             state.ticks_left = state.ticks_left.saturating_sub(1);
-            if state.ticks_left == 0 || !self.alive(caster) {
+            if state.ticks_left == 0 || !self.alive(caster) || !self.has_effect(caster, Ef::ROLLUP)
+            {
                 done.push(caster);
                 continue;
             }
@@ -738,7 +786,11 @@ impl World {
             if self.blocks_instant_effect(victim, false) {
                 continue;
             }
-            let knockback_ticks = self.lv_ticks(caster, values.jump_recover_time, lvl).max(1);
+            let knockback_ticks = if ability == Ab::GYROSHELL {
+                dotaoss_data::measured::GYROSHELL_KNOCKBACK_TICKS
+            } else {
+                self.lv_ticks(caster, values.jump_recover_time, lvl).max(1)
+            };
             self.push_unit_away(caster, victim, ability, pos, knockback, knockback_ticks);
         }
     }
@@ -788,8 +840,15 @@ impl World {
             motion.facing = turn_towards(motion.facing, facing_towards(at, aim), brads);
         }
         let speed = self.lv_int(caster, values.forward_move_speed, lvl).max(1);
+        let start_speed = if values.ramp_up_time.is_some() {
+            motion.start_speed.clamp(0, speed)
+        } else {
+            speed
+        };
+        let speed_num = i64::from(start_speed) * i64::from(ramp)
+            + i64::from(speed - start_speed) * i64::from(motion.ramp_ticks);
         let step = Fixed::from_ratio(
-            speed * i32::from(motion.ramp_ticks),
+            speed_num as i32,
             r::TICKS_PER_SECOND as i32 * i32::from(ramp),
         );
         let next = point_ahead(at, motion.facing, step);
@@ -870,13 +929,15 @@ impl World {
             if self.is_pangolier_rolled_up(caster) {
                 continue;
             }
-            let roll = &mut self.pangolier.rolls[index];
-            roll.ticks_left = roll.ticks_left.saturating_sub(1);
-            if roll.ticks_left == 0 {
+            let (ticks_left, lvl, mut motion) = {
+                let roll = &mut self.pangolier.rolls[index];
+                roll.ticks_left = roll.ticks_left.saturating_sub(1);
+                (roll.ticks_left, roll.lvl, roll.motion)
+            };
+            if ticks_left == 0 || !self.has_effect(caster, Ef::GYROSHELL) {
                 done.push(caster);
                 continue;
             }
-            let (lvl, mut motion) = (roll.lvl, roll.motion);
             if !self.pangolier_has_hop(caster) && !self.is_out_of_world(caster) {
                 self.advance_roll(caster, Ab::GYROSHELL, &GYROSHELL_ROLL, lvl, &mut motion);
                 self.pangolier.rolls[index].motion = motion;

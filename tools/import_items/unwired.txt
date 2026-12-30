@@ -88,8 +88,6 @@ PHOENIX_FIRE_SPIRITS_V: attackspeed_slow damage_per_second duration radius spiri
 PHOENIX_LAUNCH_FIRE_SPIRIT_V: hp_cost_perc spirit_count spirit_duration
 PHOENIX_SUN_RAY_V: turn_rate_initial
 PRIMAL_BEAST_COLOSSAL_V: aoe_per_threshold
-PRIMAL_BEAST_ONSLAUGHT_V: movement_turn_rate turn_rate
-PRIMAL_BEAST_PULVERIZE_V: cast_range
 PRIMAL_BEAST_UPROAR_V: damage_max damage_min
 PUCK_ILLUSORY_ORB_V: curve_orb curve_orb_max_acceleration curve_orb_pullback_bonus_launch_speed curve_strength
 RATTLETRAP_ARMOR_POWER_V: can_consume_chainmail damage_per_armor

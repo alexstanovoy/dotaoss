@@ -6,7 +6,7 @@ use dotaoss_core::heroes::primal_beast::data::{
 use dotaoss_core::heroes::primal_beast::{ROCK_FRAGMENT_HEADINGS, ROCK_THROW_DATA};
 use dotaoss_core::{
     Buff, Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, Stat, StatDelta,
-    clamp_to_map, facing_towards, isqrt64, per_tick, point_ahead, point_along, rules,
+    clamp_to_map, facing_towards, isqrt64, point_ahead, point_along, rules,
 };
 use dotaoss_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Vec2,
@@ -58,12 +58,11 @@ impl World {
         let max_charge = self
             .lv_ticks(caster, &ONSLAUGHT_V.max_charge_time, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let speed = self.lv_int(caster, &ONSLAUGHT_V.charge_speed, level).max(1);
         let kb_radius = self.lv_int(caster, &ONSLAUGHT_V.knockback_radius, level);
         let kb_dist = self.lv_int(caster, &ONSLAUGHT_V.knockback_distance, level);
         let kb_ticks = self
             .lv_ticks(caster, &ONSLAUGHT_V.knockback_duration, level)
-            .max(1);
+            .max(dotaoss_data::measured::ONSLAUGHT_KNOCKBACK_TICKS);
         let damage = self.lv_int(caster, &ONSLAUGHT_V.knockback_damage, level);
         let stun_ticks = self
             .lv_ticks(caster, &ONSLAUGHT_V.stun_duration, level)
@@ -76,11 +75,11 @@ impl World {
             level: level as u8,
             phase: OnslaughtPhase::Windup,
             dir,
+            last_pos: from,
             elapsed_ticks: 0,
             max_windup_ticks: max_windup,
             max_charge_ticks: max_charge,
-            speed_per_tick: per_tick(rules::units(speed)),
-            distance_left: Fixed::ZERO,
+            rush_ticks_left: 0,
             knockback_radius: kb_radius,
             knockback_dist: kb_dist,
             knockback_ticks: kb_ticks,
@@ -120,11 +119,12 @@ impl World {
         let phase = self.primal_beast.onslaughts[idx].phase;
         match phase {
             OnslaughtPhase::Windup => {
-                self.launch_onslaught_rush(idx);
+                self.launch_onslaught_rush(idx, false);
                 WENT_OFF
             }
             OnslaughtPhase::Rush => {
                 let removed = self.primal_beast.onslaughts.remove(idx);
+                self.clear_onslaught_push(removed.caster);
                 self.clear_onslaught_mods(removed.caster);
                 self.settle_onslaught_landing(removed.caster);
                 WENT_OFF
@@ -132,7 +132,42 @@ impl World {
         }
     }
 
-    fn launch_onslaught_rush(&mut self, idx: usize) {
+    fn clear_onslaught_push(&mut self, caster: Entity) {
+        if self
+            .push
+            .get(caster)
+            .is_some_and(|p| p.inflictor == Inflictor::Ability(Ab::ONSLAUGHT))
+        {
+            self.push.remove(caster);
+        }
+    }
+
+    fn start_onslaught_push(
+        &mut self,
+        caster: Entity,
+        lvl: usize,
+        from: Vec2,
+        began: u32,
+        lasts: u32,
+    ) {
+        let speed = self.lv_int(caster, &ONSLAUGHT_V.charge_speed, lvl).max(1);
+        let turn_deg = self
+            .lv_int(caster, &ONSLAUGHT_V.movement_turn_rate, lvl)
+            .max(1);
+        let turn_brads =
+            ((turn_deg * 65_536) / (360 * rules::TICKS_PER_SECOND as i32)).max(1) as u16;
+        let push = self
+            .push_from(
+                caster,
+                Inflictor::Ability(Ab::ONSLAUGHT),
+                [from, from],
+                rules::units(speed),
+            )
+            .steered(None, Angle { brads: turn_brads }, began, lasts);
+        self.start_forced_motion(caster, push);
+    }
+
+    fn launch_onslaught_rush(&mut self, idx: usize, started_in_effects: bool) {
         let (caster, lvl, elapsed, max_charge) = {
             let o = &self.primal_beast.onslaughts[idx];
             (
@@ -150,15 +185,25 @@ impl World {
             .clamp(i64::from(base_power_bp), 10_000) as i32;
         let max_dist = self.lv_int(caster, &ONSLAUGHT_V.max_distance, lvl);
         let dist = ((i64::from(max_dist) * i64::from(frac_bp)) / 10_000).max(1) as i32;
+        let speed = self.lv_int(caster, &ONSLAUGHT_V.charge_speed, lvl).max(1);
+        let lasts = ((i64::from(dist) * i64::from(rules::TICKS_PER_SECOND) + i64::from(speed) / 2)
+            / i64::from(speed))
+        .max(1) as u32;
+        let began = if started_in_effects {
+            self.tick.saturating_sub(1)
+        } else {
+            self.tick
+        };
+        let from = self.pos(caster).unwrap_or(Vec2::ZERO);
 
         let o = &mut self.primal_beast.onslaughts[idx];
         o.phase = OnslaughtPhase::Rush;
-        o.distance_left = rules::units(dist);
-        o.damage = ((i64::from(o.damage) * i64::from(frac_bp)) / 10_000).max(1) as i32;
-        o.stun_ticks = ((i64::from(o.stun_ticks) * i64::from(frac_bp)) / 10_000).max(1) as u32;
+        o.last_pos = from;
+        o.rush_ticks_left = lasts.min(u32::from(u16::MAX)) as u16;
 
         self.remove_effect(caster, RemovalReason::Consumed, Ef::ONSLAUGHT_WINDUP);
         self.set_order(caster, dotaoss_sim::game::UnitOrder::Idle);
+        self.start_onslaught_push(caster, lvl, from, began, lasts);
         self.apply_ability_stat_mod(
             caster,
             Mk::state(Ef::ONSLAUGHT_RUSH, ModFlags::NONE),
@@ -170,6 +215,7 @@ impl World {
 
     fn end_onslaught_of(&mut self, caster: Entity) {
         self.primal_beast.onslaughts.retain(|o| o.caster != caster);
+        self.clear_onslaught_push(caster);
         self.clear_onslaught_mods(caster);
     }
 
@@ -438,11 +484,6 @@ impl World {
 
         let base_dmg = self.lv_int(caster, &ROCK_THROW_V.base_damage, 0);
         let str_pct = self.lv_int(caster, &ROCK_THROW_V.damage_str_pct, 0);
-        let caster_str = self
-            .stats
-            .get(caster)
-            .map_or(0, |s| s.attributes.strength.to_int());
-        let damage = base_dmg + (caster_str * str_pct) / 100;
         let radius = self.lv_int(caster, &ROCK_THROW_V.impact_radius, 0);
         let stun_ticks = self.lv_ticks(caster, &ROCK_THROW_V.stun_duration, 0).max(1);
         let frag_dist = self.lv_int(caster, &ROCK_THROW_V.fragment_impact_distance, 0);
@@ -461,7 +502,8 @@ impl World {
                 target: clamp_to_map(to),
                 ticks_left: travel_ticks,
                 radius,
-                damage,
+                base_damage: base_dmg,
+                str_pct,
                 stun_ticks,
                 is_primary: true,
                 fragment_dist: frag_dist,
@@ -586,8 +628,18 @@ impl World {
         true
     }
 
-    /// R — Pulverize end (cancel or complete): releases victim and clears modifiers.
+    /// R — Pulverize cut short (cancel/interrupt): sets victim down in front of Primal Beast and
+    /// clears modifiers.
     pub fn pulverize_end(&mut self, caster: Entity, _target: Target) {
+        self.finish_pulverize(caster, true);
+    }
+
+    /// R — Pulverize completion: clears modifiers and releases victim where held.
+    pub fn pulverize_complete(&mut self, caster: Entity, _target: Target) {
+        self.finish_pulverize(caster, false);
+    }
+
+    fn finish_pulverize(&mut self, caster: Entity, cut_short: bool) {
         if let Some(idx) = self
             .primal_beast
             .pulverizes
@@ -596,6 +648,20 @@ impl World {
         {
             let p = self.primal_beast.pulverizes.remove(idx);
             self.clear_pulverize_mods(p.caster, p.victim);
+            if cut_short
+                && self.alive(p.victim)
+                && let Some(caster_pos) = self.pos(p.caster)
+            {
+                let drop_dist =
+                    self.lv_int(p.caster, &PULVERIZE_V.cast_range, usize::from(p.level));
+                let aim = clamp_to_map(point_ahead(
+                    caster_pos,
+                    self.facing_of(p.caster),
+                    rules::units(drop_dist),
+                ));
+                let landed = self.settle_landing_for(p.victim, aim).at;
+                self.move_pushed_unit(p.victim, landed);
+            }
         }
     }
 
@@ -644,6 +710,27 @@ impl World {
         self.tick_colossal();
     }
 
+    fn steer_onslaught_windup(&mut self, o: &mut OnslaughtState) {
+        let Some(dotaoss_sim::game::UnitOrder::Move { pos }) =
+            self.orders.get(o.caster).map(|ord| ord.current)
+        else {
+            return;
+        };
+        let Some(at) = self.pos(o.caster).filter(|&at| pos != at) else {
+            return;
+        };
+        let rate = self
+            .lv_int(o.caster, &ONSLAUGHT_V.turn_rate, usize::from(o.level))
+            .max(1);
+        let brads = ((rate * 65_536) / (360 * rules::TICKS_PER_SECOND as i32)).max(1) as u16;
+        let current = self.facing_of(o.caster);
+        let next = dotaoss_core::turn_towards(current, facing_towards(at, pos), brads);
+        if let Some(t) = self.transform.get_mut(o.caster) {
+            t.facing = next;
+        }
+        o.dir = point_ahead(Vec2::ZERO, next, Fixed::ONE);
+    }
+
     fn tick_onslaughts(&mut self) {
         if self.primal_beast.onslaughts.is_empty() {
             return;
@@ -654,6 +741,7 @@ impl World {
             if !self.alive(o.caster) || self.held(o.caster) || self.rooted(o.caster) {
                 self.clear_onslaught_mods(o.caster);
                 if o.phase == OnslaughtPhase::Rush {
+                    self.clear_onslaught_push(o.caster);
                     self.settle_onslaught_landing(o.caster);
                 }
                 continue;
@@ -661,68 +749,80 @@ impl World {
             match o.phase {
                 OnslaughtPhase::Windup => {
                     self.forget_walk(o.caster);
+                    self.steer_onslaught_windup(&mut o);
                     o.elapsed_ticks += 1;
                     let ready = o.elapsed_ticks >= o.max_windup_ticks;
                     let idx = kept.len();
                     kept.push(o);
                     if ready {
                         self.primal_beast.onslaughts = kept;
-                        self.launch_onslaught_rush(idx);
+                        self.launch_onslaught_rush(idx, true);
                         kept = std::mem::take(&mut self.primal_beast.onslaughts);
                     }
                 }
                 OnslaughtPhase::Rush => {
-                    if self.orders.get(o.caster).is_some_and(|ord| {
-                        matches!(
-                            ord.current,
-                            dotaoss_sim::game::UnitOrder::Stand
-                                | dotaoss_sim::game::UnitOrder::Hold
-                        )
-                    }) {
-                        self.clear_onslaught_mods(o.caster);
-                        self.settle_onslaught_landing(o.caster);
-                        continue;
-                    }
-                    if o.distance_left <= Fixed::ZERO {
-                        self.clear_onslaught_mods(o.caster);
-                        continue;
-                    }
-                    let Some(prev) = self.pos(o.caster) else {
-                        self.clear_onslaught_mods(o.caster);
-                        continue;
-                    };
-                    let step = o.speed_per_tick.min(o.distance_left).max(Fixed::EPSILON);
-                    let next = clamp_to_map(Vec2 {
-                        x: Fixed {
-                            raw: prev.x.raw
-                                + ((i64::from(o.dir.x.raw) * i64::from(step.raw))
-                                    >> Fixed::FRAC_BITS) as i32,
-                        },
-                        y: Fixed {
-                            raw: prev.y.raw
-                                + ((i64::from(o.dir.y.raw) * i64::from(step.raw))
-                                    >> Fixed::FRAC_BITS) as i32,
-                        },
-                    });
-                    if let Some(t) = self.transform.get_mut(o.caster) {
-                        t.step_to(next);
-                    }
-                    self.moved(o.caster, prev, next);
-                    o.distance_left = (o.distance_left - step).max(Fixed::ZERO);
-
-                    self.fell_trees_along(prev, next, o.knockback_radius, o.caster);
-
-                    self.hit_onslaught_targets(&mut o, next);
-                    if o.distance_left <= Fixed::ZERO {
-                        self.clear_onslaught_mods(o.caster);
-                        self.settle_onslaught_landing(o.caster);
-                    } else {
+                    if self.step_onslaught_rush(&mut o) {
                         kept.push(o);
                     }
                 }
             }
         }
         self.primal_beast.onslaughts = kept;
+    }
+
+    fn step_onslaught_rush(&mut self, o: &mut OnslaughtState) -> bool {
+        if self.orders.get(o.caster).is_some_and(|ord| {
+            matches!(
+                ord.current,
+                dotaoss_sim::game::UnitOrder::Stand | dotaoss_sim::game::UnitOrder::Hold
+            )
+        }) {
+            self.clear_onslaught_push(o.caster);
+            self.clear_onslaught_mods(o.caster);
+            self.settle_onslaught_landing(o.caster);
+            return false;
+        }
+        if let Some(cur) = self.pos(o.caster)
+            && cur != o.last_pos
+        {
+            self.moved(o.caster, o.last_pos, cur);
+            self.fell_trees_along(o.last_pos, cur, o.knockback_radius, o.caster);
+            self.hit_onslaught_targets(o, cur);
+            o.last_pos = cur;
+        }
+        match self.push.get(o.caster).copied() {
+            Some(p) if p.inflictor == Inflictor::Ability(Ab::ONSLAUGHT) => {
+                o.rush_ticks_left = p
+                    .began
+                    .saturating_add(p.lasts)
+                    .saturating_sub(self.tick)
+                    .min(u32::from(u16::MAX)) as u16;
+                true
+            }
+            Some(p) if p.kind == dotaoss_sim::game::PushKind::Displace => true,
+            Some(_) => {
+                self.clear_onslaught_mods(o.caster);
+                false
+            }
+            None if o.rush_ticks_left > 0 => {
+                let from = self.pos(o.caster).unwrap_or(o.last_pos);
+                let lasts = u32::from(o.rush_ticks_left);
+                self.start_onslaught_push(
+                    o.caster,
+                    usize::from(o.level),
+                    from,
+                    self.tick.saturating_sub(1),
+                    lasts,
+                );
+                o.rush_ticks_left = o.rush_ticks_left.saturating_sub(1);
+                true
+            }
+            None => {
+                self.clear_onslaught_mods(o.caster);
+                self.settle_onslaught_landing(o.caster);
+                false
+            }
+        }
     }
 
     /// Everyone the rush touches is knocked back, allies and enemies alike; only the enemies are
@@ -756,16 +856,55 @@ impl World {
             }
             // Onslaught does not pierce debuff immunity: no knockback through it.
             if !self.blocks_instant_effect(unit, false) {
-                self.push_unit_away(
+                self.push_onslaught_victim(
                     o.caster,
                     unit,
-                    Ab::ONSLAUGHT,
                     next,
                     o.knockback_dist,
                     o.knockback_ticks,
                 );
             }
         }
+    }
+
+    fn push_onslaught_victim(
+        &mut self,
+        source: Entity,
+        victim: Entity,
+        from: Vec2,
+        distance: i32,
+        duration_ticks: u32,
+    ) {
+        if distance <= 0
+            || duration_ticks == 0
+            || self.stats.get(victim).is_some_and(|s| s.forced_move_immune)
+        {
+            return;
+        }
+        self.interrupt_marci_motion(victim);
+        let Some(vpos) = self.pos(victim) else {
+            return;
+        };
+        let facing = if vpos == from {
+            self.facing_of(source)
+        } else {
+            facing_towards(from, vpos)
+        };
+        let aim = dotaoss_core::clamp_to_map(point_ahead(vpos, facing, rules::units(distance)));
+        let speed = rules::units(
+            (i64::from(distance) * i64::from(rules::TICKS_PER_SECOND) / i64::from(duration_ticks))
+                .max(1) as i32,
+        );
+        let mut push = self
+            .push_from(
+                source,
+                Inflictor::Ability(Ab::ONSLAUGHT),
+                [vpos, aim],
+                speed,
+            )
+            .with_clock(self.tick.saturating_sub(1), duration_ticks);
+        push.kind = dotaoss_sim::game::PushKind::Displace;
+        self.start_forced_motion(victim, push);
     }
 
     fn tick_tramples(&mut self) {
@@ -786,7 +925,10 @@ impl World {
             // teleport (a step of over 400 units), which would unleash a burst of stomps.
             let max_step = rules::units(400);
             let stomping = self.passive_active(tr.caster, Ab::TRAMPLE);
-            if stomping && moved <= max_step && !self.has_forced_motion(tr.caster) {
+            if stomping
+                && moved <= max_step
+                && (!self.has_forced_motion(tr.caster) || self.is_onslaught_active(tr.caster))
+            {
                 tr.distance_accum += moved;
 
                 let lvl = usize::from(tr.level);
@@ -805,7 +947,10 @@ impl World {
         let radius = self.lv_int(caster, &TRAMPLE_V.effect_radius, level);
         let base_dmg = self.lv_int(caster, &TRAMPLE_V.base_damage, level);
         let atk_pct = self.lv_int(caster, &TRAMPLE_V.attack_damage, level);
-        let total_atk = self.stats.get(caster).map_or(0, |s| s.damage.max(0));
+        let total_atk = self
+            .stats
+            .get(caster)
+            .map_or(0, |s| (s.damage + s.damage_spread / 2).max(0));
         let dmg = base_dmg + (total_atk * atk_pct) / 100;
         let enemies =
             self.enemy_area_targets(caster, pos, dotaoss_sim::game::Radius::aoe(radius), true);
@@ -905,6 +1050,11 @@ impl World {
                 kept.push(r);
                 continue;
             }
+            let caster_str = self
+                .stats
+                .get(r.owner)
+                .map_or(0, |s| s.attributes.strength.to_int());
+            let damage = r.base_damage + (caster_str * r.str_pct) / 100;
             let enemies = self.enemy_area_targets(
                 r.owner,
                 r.target,
@@ -916,7 +1066,7 @@ impl World {
                 if self.is_non_illusion_hero(enemy) {
                     hero_hits = hero_hits.saturating_add(1);
                 }
-                self.push_spell_hit(Some(r.owner), Ab::ROCK_THROW, enemy, r.damage, Dk::Physical);
+                self.push_spell_hit(Some(r.owner), Ab::ROCK_THROW, enemy, damage, Dk::Physical);
                 if self.alive(enemy) {
                     self.lay_stat_mod(enemy, Mk::Stunned, r.owner, Ab::ROCK_THROW, r.stun_ticks);
                 }
@@ -937,7 +1087,8 @@ impl World {
                         target: frag_target,
                         ticks_left: r.bounce_ticks,
                         radius: r.fragment_radius,
-                        damage: r.damage,
+                        base_damage: r.base_damage,
+                        str_pct: r.str_pct,
                         stun_ticks: r.stun_ticks,
                         is_primary: false,
                         fragment_dist: 0,
@@ -1054,6 +1205,7 @@ impl World {
     /// Clean teardown of all Primal Beast state on death, reincarnation, or ResetHero.
     #[inline(never)]
     pub fn teardown_primal_beast(&mut self, entity: Entity, full: bool) {
+        self.clear_onslaught_push(entity);
         self.primal_beast.onslaughts.retain(|o| o.caster != entity);
         self.primal_beast.tramples.retain(|t| t.caster != entity);
         self.primal_beast.uproar_waves.retain(|w| w.owner != entity);

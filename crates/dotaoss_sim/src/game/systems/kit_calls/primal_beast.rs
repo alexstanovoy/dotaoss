@@ -16,6 +16,7 @@ pub struct Calls {
     pub cast_trample: fn(&mut World, CastCx) -> CastResult,
     pub cast_uproar: fn(&mut World, CastCx) -> CastResult,
     pub on_damage_primal_beast: fn(&mut World, &[crate::game::Landed]),
+    pub pulverize_complete: fn(&mut World, Entity, Target),
     pub pulverize_during: fn(&mut World, Entity, Target) -> bool,
     pub pulverize_end: fn(&mut World, Entity, Target),
     pub pulverize_start: fn(&mut World, CastCx) -> CastResult,
@@ -47,6 +48,10 @@ impl World {
     #[inline]
     pub fn on_damage_primal_beast(&mut self, a0: &[crate::game::Landed]) {
         (self.kits.primal_beast.on_damage_primal_beast)(self, a0)
+    }
+    #[inline]
+    pub fn pulverize_complete(&mut self, a0: Entity, a1: Target) {
+        (self.kits.primal_beast.pulverize_complete)(self, a0, a1)
     }
     #[inline]
     pub fn pulverize_during(&mut self, a0: Entity, a1: Target) -> bool {
@@ -89,6 +94,9 @@ pub const STUB: Calls = Calls {
     },
     on_damage_primal_beast: |_: &mut World, _: &[crate::game::Landed]| {
         panic!("kit call `primal_beast::on_damage_primal_beast` invoked with stub KitCalls")
+    },
+    pulverize_complete: |_: &mut World, _: Entity, _: Target| {
+        panic!("kit call `primal_beast::pulverize_complete` invoked with stub KitCalls")
     },
     pulverize_during: |_: &mut World, _: Entity, _: Target| -> bool {
         panic!("kit call `primal_beast::pulverize_during` invoked with stub KitCalls")
