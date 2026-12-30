@@ -279,33 +279,44 @@ impl World {
                 .kind
                 .get(victim)
                 .is_some_and(|&k| kind_def(k).structure);
-            let dps = if is_bldg {
-                base_dps * bldg_pct / 100
+            let burn = if is_bldg {
+                dotaoss_core::Damage::whole(base_dps).ratio(
+                    i64::from(bldg_pct) * i64::from(interval),
+                    100 * i64::from(rules::TICKS_PER_SECOND),
+                )
             } else {
-                let max_hp = self.stats.get(victim).map_or(0, |s| s.max_hp.to_int());
-                base_dps + (i64::from(max_hp) * i64::from(pct_hp_milli) / 100_000) as i32
+                let max_hp = self.stats.get(victim).map_or(Fixed::ZERO, |s| s.max_hp);
+                let flat = dotaoss_core::Damage::whole(base_dps)
+                    .ratio(i64::from(interval), i64::from(rules::TICKS_PER_SECOND));
+                let pct = dotaoss_core::Damage::fixed(max_hp).ratio(
+                    i64::from(pct_hp_milli) * i64::from(interval),
+                    100_000 * i64::from(rules::TICKS_PER_SECOND),
+                );
+                flat.saturating_add(pct)
             };
-            let per_beat = (i64::from(dps) * i64::from(interval)
-                / i64::from(rules::TICKS_PER_SECOND))
-            .max(1) as i32;
-            self.lay_stat_mod(
-                victim,
-                Mk::periodic(
-                    Ef::LIQUID_FIRE_BURN,
-                    period_of(interval),
-                    per_beat,
-                    Dk::Magical,
-                    false,
-                    true,
-                    self.tick,
-                    dotaoss_core::PeriodicStats::of(
-                        self.laid_stat(Ef::LIQUID_FIRE_BURN, caster, level).delta,
-                    ),
-                    ModFlags::NONE,
+            let (amount, fraction) = Modifier::split_damage_amount(burn);
+            let kind = Mk::periodic(
+                Ef::LIQUID_FIRE_BURN,
+                period_of(interval),
+                amount,
+                Dk::Magical,
+                false,
+                true,
+                self.tick,
+                dotaoss_core::PeriodicStats::of(
+                    self.laid_stat(Ef::LIQUID_FIRE_BURN, caster, level).delta,
                 ),
-                caster,
-                Ab::LIQUID_FIRE,
-                dur_ticks,
+                ModFlags::NONE,
+            );
+            self.put_stat_modifier(
+                victim,
+                Modifier::from_delta(
+                    kind,
+                    Some(caster),
+                    Some(Inflictor::Ability(Ab::LIQUID_FIRE)),
+                    Some(dur_ticks),
+                )
+                .with_damage_fraction(fraction),
             );
         }
     }
@@ -469,7 +480,7 @@ impl World {
         let dir = direction_or_facing(self, caster, from, to);
         let end = clamp_to_map(advance_along(from, dir, rules::units(range.max(1))));
         let path_width = self.lv_int(caster, &MACROPYRE_V.path_width, level);
-        let half_width = self.ability_reach_units(caster, Ab::MACROPYRE, (path_width / 2).max(1));
+        let half_width = (self.ability_reach_units(caster, Ab::MACROPYRE, path_width) / 2).max(1);
 
         let dur_ticks = self
             .lv_ticks(caster, &MACROPYRE_V.duration, level)
@@ -481,9 +492,9 @@ impl World {
             .lv_ticks(caster, &MACROPYRE_V.linger_duration, level)
             .max(1);
         let dps = self.lv_int(caster, &MACROPYRE_V.damage, level);
-        let tick_damage = (i64::from(dps) * i64::from(interval)
-            / i64::from(rules::TICKS_PER_SECOND))
-        .max(1) as i32;
+        let per_beat = dotaoss_core::Damage::whole(dps)
+            .ratio(i64::from(interval), i64::from(rules::TICKS_PER_SECOND));
+        let (tick_damage, tick_damage_fraction) = Modifier::split_damage_amount(per_beat);
         let is_pure = self.lv_int(caster, &MACROPYRE_V.pure_damage_type, level) > 0;
         let pierces_bkb = self.lv_int(caster, &MACROPYRE_V.pierces_magic_immunity, level) > 0;
         let ice_edge_radius = self.lv_int(caster, &MACROPYRE_V.ice_edge_path_radius, level);
@@ -505,6 +516,7 @@ impl World {
             burn_interval: interval,
             linger_ticks,
             tick_damage,
+            tick_damage_fraction,
             damage_kind: if is_pure { Dk::Pure } else { Dk::Magical },
             pierces_bkb,
             ice_edge_radius,
@@ -722,6 +734,7 @@ impl World {
                 Some(Inflictor::Ability(Ab::MACROPYRE)),
                 Some(zone.linger_ticks),
             )
+            .with_damage_fraction(zone.tick_damage_fraction)
             .with_pierces_immunity(scepter),
         );
     }

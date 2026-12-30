@@ -65,6 +65,7 @@ pub struct MacropyreZone {
     pub burn_interval: u16,
     pub linger_ticks: u32,
     pub tick_damage: i32,
+    pub tick_damage_fraction: u16,
     pub damage_kind: DamageKind,
     pub pierces_bkb: bool,
     pub ice_edge_radius: i32,

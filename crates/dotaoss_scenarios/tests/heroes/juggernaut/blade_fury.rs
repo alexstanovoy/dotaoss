@@ -349,7 +349,6 @@ fn blade_fury_scepter_manual_attack_starts_without_an_attack_period_delay() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Aghanim's Scepter Blade Fury does not attack nearby enemies while Juggernaut is moving (live act 99 attack damage while moving past target; dotaoss 0)"]
 fn blade_fury_scepter_attacks_while_moving_at_75_pct_damage() {
     // Live Dota 7029: Aghanim's Scepter allows Juggernaut to attack nearby enemies during Blade
     // Fury even while moving, dealing 75% attack damage.

@@ -2,9 +2,9 @@
 //! Healing Ward hits-to-kill (1 bare, 2 with Shard), Omnislash vs enemy tower,
 //! Omnislash 150ms grace period with teleporting target, and Bladeform creep-damage reset.
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, Team, UnitKind};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, Team, UnitKind};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east, east};
+use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east, arena_offset, east};
 
 #[test]
 fn juggernaut_legacy_ward_hits_to_kill_tower_grace_and_creep_bladeform() {
@@ -100,4 +100,53 @@ fn juggernaut_legacy_ward_hits_to_kill_tower_grace_and_creep_bladeform() {
         s.events_for(jc).since(mark).damaged(jc).positive().any()
     });
     assert_eq!(sc.view(jc).effect_stacks(Ef::BLADEFORM).unwrap_or(0), 0);
+}
+
+#[test]
+fn blade_fury_scepter_skips_closer_astral_spirit_and_lands_all_three_attacks() {
+    let (mut s, [j, axe, et]) = TestServer::arena([
+        Seat::rad(HeroId::JUGGERNAUT)
+            .level(25)
+            .learn(Ab::BLADE_FURY, 4)
+            .scepter()
+            .item("item_moon_shard")
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE)
+            .offset(120, 60)
+            .level(25)
+            .items([ItemId::HEART; 2])
+            .passive(),
+        Seat::dire(HeroId::ELDER_TITAN)
+            .east(900)
+            .level(18)
+            .learn(Ab::ANCESTRAL_SPIRIT, 4)
+            .passive(),
+    ])
+    .build();
+    s.hero(j).break_passives(10.s());
+    s.hero(et)
+        .cast_on(Ab::ANCESTRAL_SPIRIT, arena_offset(120, 10))
+        .until_cast();
+    let spirit = s.summoned(
+        et,
+        Ab::ANCESTRAL_SPIRIT,
+        "npc_dota_elder_titan_ancestral_spirit",
+        0,
+    );
+    s.advance(100.ms());
+    s.observe_unit(spirit).alive.assert_true();
+
+    let hits = s
+        .measure(j, |s| {
+            s.hero(j).cast(Ab::BLADE_FURY).until_cast();
+            s.hero(j).move_to(arena_offset(320, 0));
+            s.advance(1.s());
+        })
+        .damaged(axe)
+        .by_attack()
+        .count();
+    assert_eq!(
+        hits, 3,
+        "Scepter Blade Fury must skip closer invulnerable Astral Spirit and land all 3 attacks on Axe"
+    );
 }

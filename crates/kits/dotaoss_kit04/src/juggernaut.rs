@@ -258,7 +258,11 @@ impl World {
             self.perform_instant_attack(InstantAttackSpec {
                 roll_damage: true,
                 reveal_attacker: true,
-                ..InstantAttackSpec::with_procs(jugg, target, dotaoss_core::Credit::Attack)
+                ..InstantAttackSpec::with_procs(
+                    jugg,
+                    target,
+                    dotaoss_core::Credit::Ability(Ab::OMNISLASH),
+                )
             });
         }
         let next_tick = self.tick + self.jugg_attack_interval_ticks(jugg, rate_milli);
@@ -281,7 +285,7 @@ impl World {
         let len = u64::from(beats(stats.attack_time));
         let gain = u64::from(attack_gain(stats.attack_speed).max(1));
         let denom = gain.saturating_mul(u64::from(rate_milli.max(1)));
-        (len.saturating_mul(1000) / denom.max(1)).max(1) as u32
+        len.saturating_mul(1000).div_ceil(denom.max(1)).max(1) as u32
     }
 
     fn position_omnislash_on(&mut self, jugg: Entity, victim: Entity) {
@@ -317,12 +321,17 @@ impl World {
         self.perform_instant_attack(InstantAttackSpec {
             roll_damage: true,
             reveal_attacker: true,
-            ..InstantAttackSpec::with_procs(jugg, victim, dotaoss_core::Credit::Attack)
+            ..InstantAttackSpec::with_procs(
+                jugg,
+                victim,
+                dotaoss_core::Credit::Ability(Ab::OMNISLASH),
+            )
         });
     }
 
     /// Whom Omnislash goes on to: also one no attack can hurt right now, ethereal or invulnerable,
-    /// so that it does not end on him (measured on build 7029).
+    /// so that it does not end on him (measured on build 7029), while honoring permanently
+    /// invulnerable units such as Elder Titan's Astral Spirit (`ImmuneToOmnislash`).
     fn eligible_slash_targets(&self, jugg: Entity, reach: Fixed) -> Vec<Entity> {
         let Some(at) = self.pos(jugg) else {
             return Vec::new();
@@ -332,6 +341,7 @@ impl World {
             .filter(|&other| {
                 let hull = self.hull.get(other).map_or(Fixed::ZERO, |h| h.bound);
                 self.is_combat_unit_non_building(other)
+                    && !self.def.get(other).is_some_and(|d| d.0.invulnerable)
                     && self.foes(jugg, other)
                     && self.can_see_of(jugg, other)
                     && !self.is_out_of_world(other)
@@ -366,9 +376,10 @@ impl World {
                     Mk::BladeFury {
                         tick_damage,
                         radius,
+                        scepter_attack_pct,
                         since,
                         ..
-                    } => self.tick_blade_fury(unit, tick_damage, radius, since),
+                    } => self.tick_blade_fury(unit, tick_damage, radius, scepter_attack_pct, since),
                     Mk::Omnislash {
                         radius,
                         next_slash_tick,
@@ -399,7 +410,14 @@ impl World {
         }
     }
 
-    fn tick_blade_fury(&mut self, unit: Entity, tick_damage: u16, radius: u16, since: u32) {
+    fn tick_blade_fury(
+        &mut self,
+        unit: Entity,
+        tick_damage: u16,
+        radius: u16,
+        scepter_attack_pct: u8,
+        since: u32,
+    ) {
         let elapsed = self.tick.saturating_sub(since);
         let level = dotaoss_core::Rank::learned(self.carried_level(unit, Ab::BLADE_FURY))
             .map_or(0, dotaoss_core::Rank::index);
@@ -408,6 +426,63 @@ impl World {
             .max(1);
         if elapsed > 0 && cadence::beats(elapsed, period_of(beat)) {
             self.blade_fury_blow(unit, tick_damage, radius);
+        }
+        if scepter_attack_pct > 0 {
+            self.tick_blade_fury_scepter_attack(unit);
+        }
+    }
+
+    /// Aghanim's Scepter Blade Fury automatically strikes a nearby attackable enemy within melee
+    /// attack reach while Juggernaut is moving, on his normal attack interval (75% damage and item
+    /// potency are already folded into stats by `ModifierKind::BladeFury`).
+    fn tick_blade_fury_scepter_attack(&mut self, unit: Entity) {
+        let moving = self.orders.get(unit).is_some_and(|o| {
+            matches!(
+                o.current,
+                dotaoss_sim::game::UnitOrder::Move { .. }
+                    | dotaoss_sim::game::UnitOrder::Direction { .. }
+                    | dotaoss_sim::game::UnitOrder::Follow { .. }
+            )
+        });
+        if !moving
+            || self.disarmed(unit)
+            || self.held(unit)
+            || self.hexed(unit)
+            || !self.attack_ready(unit)
+        {
+            return;
+        }
+        let Some(at) = self.pos(unit) else {
+            return;
+        };
+        let reach = self.stats.get(unit).map_or(Fixed::ZERO, |s| s.attack_range);
+        let target = self
+            .entities
+            .iter()
+            .filter(|&other| {
+                self.foes(unit, other)
+                    && self.may_attack_on_order(unit, other)
+                    && self.open_to_attack_from(unit, other)
+                    && !self.attack_immune(other)
+                    && self.within_reach(unit, other, reach)
+            })
+            .min_by_key(|&other| {
+                (
+                    self.pos(other).map_or(i64::MAX, |p| p.distance_squared(at)),
+                    other.index(),
+                )
+            });
+        let Some(victim) = target else {
+            return;
+        };
+        self.perform_instant_attack(InstantAttackSpec {
+            roll_damage: true,
+            reveal_attacker: true,
+            ..InstantAttackSpec::with_procs(unit, victim, dotaoss_core::Credit::Attack)
+        });
+        let cycle = self.attack_cycle_beats(unit);
+        if let Some(action) = self.action.get_mut(unit) {
+            action.attack_cooldown = cycle;
         }
     }
 

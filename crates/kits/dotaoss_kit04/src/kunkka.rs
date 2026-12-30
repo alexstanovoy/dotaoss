@@ -42,7 +42,7 @@ impl World {
             .lv_ticks(caster, &data.damage_tick_interval, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
         // A beat as it erupts and one after every interval of it.
-        let total_beats = (stun_ticks / u32::from(tick_interval) + 1) as u16;
+        let total_beats = (stun_ticks.div_ceil(u32::from(tick_interval)) + 1) as u16;
 
         self.add_fow_viewer(
             side,
@@ -747,7 +747,12 @@ impl World {
             w.pos = next;
             w.distance_left = (w.distance_left - step).max(Fixed::ZERO);
 
-            let half_width = self.ability_reach(w.owner, AbilityId::TIDAL_WAVE, w.radius / 2);
+            let half_width = Fixed {
+                raw: self
+                    .ability_reach(w.owner, AbilityId::TIDAL_WAVE, w.radius)
+                    .raw
+                    / 2,
+            };
             let across = Vec2 {
                 x: Fixed { raw: -w.dir.y.raw },
                 y: w.dir.x,

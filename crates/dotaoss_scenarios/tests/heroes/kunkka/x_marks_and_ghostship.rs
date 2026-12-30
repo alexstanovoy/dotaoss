@@ -449,7 +449,6 @@ fn x_marks_the_spot_enemy_duration_scales_with_status_resistance_and_lotus_refle
 /// Live 7029: Gleipnir (+60 AoE on radius=750) widens Tidal Wave half-width by +30u (reaching
 /// ~505u with depth), NOT +60u (~535u in `kunkka.rs:910` which widens `w.radius / 2`).
 #[test]
-#[ignore = "pv3 RED: R4-085 Kunkka Tidal Wave adds full AoE bonus to half-width instead of half (kunkka.rs:910)"]
 fn kunkka_tidal_wave_half_width_does_not_double_add_aoe_bonus() {
     let (mut s, [kunkka, ctrl, off_foe]) = TestServer::arena([
         Seat::rad(HeroId::KUNKKA)

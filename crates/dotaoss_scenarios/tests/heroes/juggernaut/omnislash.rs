@@ -240,7 +240,6 @@ fn omnislash_lotus_orb_both_heroes_enter_omnislash() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Omnislash's time between strikes is cut down to whole ticks, where Dota rounds it up: 11 strikes for 10 (live act 958; dotaoss 1062)"]
 fn omnislash_rounds_the_time_between_strikes_up_to_whole_ticks() {
     // Dota 7029 strikes once every 1.4 / 1.4 / attack speed, and a started tick counts whole.
     // At 286 attack speed that is 10.49 ticks, so 11: strikes at 0, 11, ... 99 of the 105 ticks
@@ -278,7 +277,6 @@ fn omnislash_rounds_the_time_between_strikes_up_to_whole_ticks() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Omnislash's strikes are told as plain attacks, where Dota names Omnislash as what dealt the damage (live act 0 by attack; dotaoss 869 by attack)"]
 fn omnislash_strikes_count_as_omnislash() {
     // Dota 7029: `entindex_inflictor` of every strike is `juggernaut_omni_slash`.
     let (mut s, [jugg, foe]) = TestServer::arena([
@@ -308,7 +306,6 @@ fn omnislash_strikes_count_as_omnislash() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Omnislash jumps onto Elder Titan's invulnerable Astral Spirit instead of respecting ImmuneToOmnislash (live act modifier_juggernaut_omnislash=false after killing Lion; dotaoss true)"]
 fn omnislash_ignores_enemy_astral_spirit() {
     // Live Dota 7029: Elder Titan's Astral Spirit has `ImmuneToOmnislash = 1`; once the initial
     // target dies right beside an enemy Astral Spirit, Omnislash ends immediately instead of

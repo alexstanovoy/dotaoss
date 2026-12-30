@@ -215,7 +215,6 @@ fn torrent_talents_l15_dmg_stun_l20_cd_l25_aoe_and_gleipnir() {
 /// Live 7029 beats 10 times over the talent's 1.75 s, each beat of 40 rounded up to 30 at Lion's
 /// resistance.
 #[test]
-#[ignore = "pv3 RED: Torrent's longer stun talent loses damage to its beat count: live 300 on Lion, dotaoss 297"]
 fn torrent_with_its_stun_talent_deals_300_to_lion() {
     let (mut s, [kunkka, foe]) = kk_passive_vs(HeroId::LION, 370, 25, &[(Ab::TORRENT, 4)]);
     s.hero(foe).item(ItemId::HEART);

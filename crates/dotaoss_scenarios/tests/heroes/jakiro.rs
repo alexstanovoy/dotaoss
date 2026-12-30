@@ -1300,7 +1300,6 @@ fn macropyre_walks_into_1400_cast_range_before_casting() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Gleipnir widens Macropyre half-width by +60 instead of total width +60 (same half-width-before-AoE bug affects Jakiro, Kunkka, and Ember Spirit; live misses y=315 with 0 dmg, dotaoss burns y=315)"]
 fn macropyre_gleipnir_adds_60_to_total_width_not_half_width() {
     // Macropyre path_width is 500; Gleipnir (+60 AoE) widens total width to 560 (half-width 280).
     // Note: the same half-width-before-AoE pattern exists in Jakiro, Kunkka, and Ember Spirit.
@@ -1338,7 +1337,6 @@ fn macropyre_gleipnir_adds_60_to_total_width_not_half_width() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Macropyre L20L (+25 DPS = 102.5/beat) truncates 0.5 damage per 0.5s beat (live: 1025..1030 Pure over 5s; dotaoss: 1020)"]
 fn macropyre_l20l_keeps_half_point_per_beat_without_truncating() {
     let (mut s, [jak, foe]) = TestServer::arena([
         Seat::rad(HeroId::JAKIRO)
@@ -1388,7 +1386,6 @@ fn macropyre_l20l_keeps_half_point_per_beat_without_truncating() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Liquid Fire L25L (+3.5% max HP) truncates fractional per-beat burn (live: 370 on 1460-HP Sven; dotaoss: 360)"]
 fn liquid_fire_l25l_pct_health_burn_keeps_fractional_damage() {
     let (mut s, [jak, base_foe, pct_foe]) = TestServer::arena([
         Seat::rad(HeroId::JAKIRO)
@@ -1597,7 +1594,6 @@ mod dotaoss_only {
 /// Live 7029: Jakiro Dual Breath burn (`5.0s`) ignores Status Resistance
 /// (`jakiro/definition.rs` omits `.with_fixed_duration()`).
 #[test]
-#[ignore = "pv3 RED: R4-071 Jakiro Dual Breath burn duration is shortened by Status Resistance (jakiro/definition.rs)"]
 fn dual_breath_burn_ignores_status_resistance() {
     let (mut s, [jak, foe]) = TestServer::arena([
         Seat::rad(HeroId::JAKIRO).level(7).learn(Ab::DUAL_BREATH, 4),
@@ -1622,7 +1618,6 @@ fn dual_breath_burn_ignores_status_resistance() {
 /// Live 7029: Jakiro Liquid Fire burn (`5.0s`) ignores Status Resistance
 /// (`jakiro/definition.rs` omits `.with_fixed_duration()`).
 #[test]
-#[ignore = "pv3 RED: R4-072 Jakiro Liquid Fire burn duration is shortened by Status Resistance (jakiro/definition.rs)"]
 fn liquid_fire_burn_ignores_status_resistance() {
     let (mut s, [jak, foe]) = TestServer::arena([
         Seat::rad(HeroId::JAKIRO).level(7).learn(Ab::LIQUID_FIRE, 4),
@@ -1648,7 +1643,6 @@ fn liquid_fire_burn_ignores_status_resistance() {
 /// Live 7029: Jakiro Liquid Ice debuff (`5.0s`) ignores Status Resistance
 /// (`jakiro/definition.rs` omits `.with_fixed_duration()`).
 #[test]
-#[ignore = "pv3 RED: R4-073 Jakiro Liquid Ice debuff duration is shortened by Status Resistance (jakiro/definition.rs)"]
 fn liquid_ice_debuff_ignores_status_resistance() {
     let (mut s, [jak, foe]) = TestServer::arena([
         Seat::rad(HeroId::JAKIRO)
@@ -1677,7 +1671,6 @@ fn liquid_ice_debuff_ignores_status_resistance() {
 /// Live 7029: Jakiro Macropyre linger burn (`1.0s`) ignores Status Resistance
 /// (`jakiro/definition.rs` omits `.with_fixed_duration()`).
 #[test]
-#[ignore = "pv3 RED: R4-074 Jakiro Macropyre linger burn duration is shortened by Status Resistance (jakiro/definition.rs)"]
 fn macropyre_burn_ignores_status_resistance() {
     let (mut s, [jak, foe]) = TestServer::arena([
         Seat::rad(HeroId::JAKIRO).level(18).learn(Ab::MACROPYRE, 3),
