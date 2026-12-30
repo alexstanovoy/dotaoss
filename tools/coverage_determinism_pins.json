@@ -751,71 +751,71 @@
         "npc_dota_hero_alchemist"
       ],
       "max_ticks": 3000,
-      "final_tick": 1289,
-      "final_world_hash": "0x04b75cc4d96ca1bf",
-      "final_orders_hash": "0xf4ed1e69236aab7d",
+      "final_tick": 1286,
+      "final_world_hash": "0x3c0cca3162e1e99f",
+      "final_orders_hash": "0xdd302969df82f8ab",
       "total_orders": 675,
       "checkpoint_interval": 100,
       "checkpoints": [
         {
           "tick": 100,
-          "world_hash": "0xd2f8cdcb5df61471",
+          "world_hash": "0x68dde3bee2e8007e",
           "orders_hash": "0x77eb5dbb325a21c0"
         },
         {
           "tick": 200,
-          "world_hash": "0x1e5c74ff7a8c6afa",
+          "world_hash": "0x26e18b1b603a6cb1",
           "orders_hash": "0xa2f74706d0582c80"
         },
         {
           "tick": 300,
-          "world_hash": "0xed6e95b98a26cdba",
+          "world_hash": "0x39c7639a935faf27",
           "orders_hash": "0xd3743df2eafb89e6"
         },
         {
           "tick": 400,
-          "world_hash": "0x1703a78a1649cc4c",
+          "world_hash": "0xbf439b503cf57ad8",
           "orders_hash": "0xb654de634a9a029a"
         },
         {
           "tick": 500,
-          "world_hash": "0xdc804a33a165f099",
+          "world_hash": "0xa22007961982f330",
           "orders_hash": "0xb654de634a9a029a"
         },
         {
           "tick": 600,
-          "world_hash": "0x0465486c7e19770a",
+          "world_hash": "0x0d44b0b2f08052d0",
           "orders_hash": "0xfb9f955b1aa328d8"
         },
         {
           "tick": 700,
-          "world_hash": "0xbbe0b29662eed86e",
+          "world_hash": "0xdd0cdb857d3c75b5",
           "orders_hash": "0xf06fb49312bb5620"
         },
         {
           "tick": 800,
-          "world_hash": "0x37319f45e21cb567",
+          "world_hash": "0xb0b6e6aee4f2e757",
           "orders_hash": "0x712d10923169eb62"
         },
         {
           "tick": 900,
-          "world_hash": "0x7520aa650ffe28c9",
-          "orders_hash": "0xc1115e8ebffc4b80"
+          "world_hash": "0x6d872df713c01ab5",
+          "orders_hash": "0x39b8681eb79db3f0"
         },
         {
           "tick": 1000,
-          "world_hash": "0xec825ad0a44a7261",
-          "orders_hash": "0x6339fb057859bc91"
+          "world_hash": "0x542f4a5693cb73e7",
+          "orders_hash": "0xb27044763e1c6ff4"
         },
         {
           "tick": 1100,
-          "world_hash": "0xccce4f2b16011428",
-          "orders_hash": "0x0af96de0fb973a69"
+          "world_hash": "0x96c16e9cd8ffbee3",
+          "orders_hash": "0xe694090012f4b031"
         },
         {
           "tick": 1200,
-          "world_hash": "0xa45d12c7e72b2410",
-          "orders_hash": "0x7c8133883ad485f8"
+          "world_hash": "0x248cdceef451dd78",
+          "orders_hash": "0x024c1330bd1d7d4c"
         }
       ]
     },
@@ -1204,39 +1204,39 @@
       ],
       "max_ticks": 3000,
       "final_tick": 664,
-      "final_world_hash": "0xb422e5ff8d046499",
-      "final_orders_hash": "0xedd01ab933d7742f",
-      "total_orders": 719,
+      "final_world_hash": "0x9337b2ba700c2d46",
+      "final_orders_hash": "0xee18279265cdce8d",
+      "total_orders": 720,
       "checkpoint_interval": 100,
       "checkpoints": [
         {
           "tick": 100,
-          "world_hash": "0x53a3f8b3146089c8",
+          "world_hash": "0x9c56901b77f9bbab",
           "orders_hash": "0x2452df20ee4b806e"
         },
         {
           "tick": 200,
-          "world_hash": "0xac1b52d4b8a4679e",
+          "world_hash": "0x96eab9600ca38eda",
           "orders_hash": "0x6d70641eaaaa5a5a"
         },
         {
           "tick": 300,
-          "world_hash": "0x70eacb4101d8eafe",
+          "world_hash": "0xa22bb98c5b40e787",
           "orders_hash": "0x8957dc6bbee1636f"
         },
         {
           "tick": 400,
-          "world_hash": "0x398f75e526bbc917",
+          "world_hash": "0xbb51d02f34386945",
           "orders_hash": "0x5b99f28285d2e7ce"
         },
         {
           "tick": 500,
-          "world_hash": "0x189dc55a91c85cb7",
+          "world_hash": "0x3f20e22dceb7117e",
           "orders_hash": "0x7f8e2610867c71f8"
         },
         {
           "tick": 600,
-          "world_hash": "0x48ac6e3d509e9f67",
+          "world_hash": "0x22b0df8d73f7ab36",
           "orders_hash": "0x556d726d76ce51ff"
         }
       ]
@@ -1265,7 +1265,7 @@
       "checkpoints": [
         {
           "tick": 100,
-          "world_hash": "0xa31209f5c4f0d514",
+          "world_hash": "0xea944f3309cfeec7",
           "orders_hash": "0x54162cf48d404fc1"
         },
         {
@@ -1469,44 +1469,44 @@
       ],
       "max_ticks": 3000,
       "final_tick": 710,
-      "final_world_hash": "0x701021a418e2c9ae",
+      "final_world_hash": "0x4018eeb0f3cf8df2",
       "final_orders_hash": "0x0f4c8f91613f6de5",
       "total_orders": 719,
       "checkpoint_interval": 100,
       "checkpoints": [
         {
           "tick": 100,
-          "world_hash": "0x53a8f7b2b9678514",
+          "world_hash": "0x99e04103088234eb",
           "orders_hash": "0x14e596725f4a23e4"
         },
         {
           "tick": 200,
-          "world_hash": "0x3a1f8fb09e7c92de",
+          "world_hash": "0x67d510fd816ebcb5",
           "orders_hash": "0x91e168dcd27fd21d"
         },
         {
           "tick": 300,
-          "world_hash": "0xd9ff556c9c3ed8df",
+          "world_hash": "0x3f13822aa17f60e5",
           "orders_hash": "0x00c4f187816f3b6a"
         },
         {
           "tick": 400,
-          "world_hash": "0x9596a242fa10ae20",
+          "world_hash": "0xd49095df48693b77",
           "orders_hash": "0x523ab2b8c55742ee"
         },
         {
           "tick": 500,
-          "world_hash": "0x592e97482348e869",
+          "world_hash": "0x2bd29377e21761ed",
           "orders_hash": "0x68b9db0bdfa9d5cb"
         },
         {
           "tick": 600,
-          "world_hash": "0x23686eb34f710122",
+          "world_hash": "0x982c5d963aa5492e",
           "orders_hash": "0xfadc5fb1839ed0e0"
         },
         {
           "tick": 700,
-          "world_hash": "0xd21cede6e3b35006",
+          "world_hash": "0x344cb145b6121cf2",
           "orders_hash": "0x0f4c8f91613f6de5"
         }
       ]
@@ -1528,44 +1528,44 @@
       ],
       "max_ticks": 3000,
       "final_tick": 742,
-      "final_world_hash": "0xc50e41c95644e784",
+      "final_world_hash": "0xc39bcdb9b9270cff",
       "final_orders_hash": "0x1c8465115fd1a820",
       "total_orders": 685,
       "checkpoint_interval": 100,
       "checkpoints": [
         {
           "tick": 100,
-          "world_hash": "0xf4e00b7019aff636",
+          "world_hash": "0xbb2d98216c5c1aa5",
           "orders_hash": "0x68077bcc7ff1749d"
         },
         {
           "tick": 200,
-          "world_hash": "0x744b4fb5ff0ccfb5",
+          "world_hash": "0xd2c28e05238f4a52",
           "orders_hash": "0x56f160539a411c35"
         },
         {
           "tick": 300,
-          "world_hash": "0x6c56d549d2a1604e",
+          "world_hash": "0x98f5da327ad9dca5",
           "orders_hash": "0x412c01cf8cde5620"
         },
         {
           "tick": 400,
-          "world_hash": "0x2d5377acec8305fe",
+          "world_hash": "0x36527a23572bf09b",
           "orders_hash": "0x6d1c1938a41becb7"
         },
         {
           "tick": 500,
-          "world_hash": "0x2ae58905aa0e44f6",
+          "world_hash": "0x4bb9af84ced0d3f1",
           "orders_hash": "0xa8964cdbb2285e5a"
         },
         {
           "tick": 600,
-          "world_hash": "0xca72598f26235302",
+          "world_hash": "0x16a7a304da800947",
           "orders_hash": "0xe595b08e4dad921b"
         },
         {
           "tick": 700,
-          "world_hash": "0x738a57df911e9b40",
+          "world_hash": "0x6552ca9991195a05",
           "orders_hash": "0x966c54a14cd7a6ef"
         }
       ]
