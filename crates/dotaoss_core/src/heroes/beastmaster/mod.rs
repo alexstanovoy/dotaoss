@@ -12,6 +12,9 @@ use crate::{
     unit_from_hero_data,
 };
 
+/// `beastmaster_thunderhide_drum`, the Ancient Thunderhide's passive aura ability.
+pub const THUNDERHIDE_DRUM: AbilityId = AbilityId(913);
+
 /// `beastmaster_hawk_dive`, the raptor's own ability: what its dive's damage is told as.
 pub const HAWK_DIVE: AbilityId = AbilityId(914);
 

@@ -93,6 +93,13 @@ pub struct MadnessRecord {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct DeferredMadness {
+    pub caster: Entity,
+    pub victim: Entity,
+    pub amt_milli: i32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub enum BexPendingKind {
     #[state_hash(tag = 0)]
     HorrorGlob {
@@ -202,6 +209,7 @@ pub struct HowlingMassState {
     pub drive_age: u16,
     pub drive_facing: Angle,
     pub last_pos: Vec2,
+    pub anchor: Vec2,
     pub swap: SlotSwap,
 }
 
@@ -240,6 +248,7 @@ pub struct TendrilUnit {
 #[state_hash(ext = 0x5E)]
 pub struct BexState {
     pub madness: Vec<MadnessRecord>,
+    pub deferred_madness: Vec<DeferredMadness>,
     pub pending: Vec<BexPending>,
     pub horrors: Vec<CosmicHorrorUnit>,
     pub grasps: Vec<EldritchGraspState>,
@@ -348,6 +357,60 @@ impl World {
         self.lay_stat_mod(on, dm, by, ab, dur);
         dur
     }
+    pub fn finish_bex_slot_cast(&mut self, caster: Entity, ability: Ab) {
+        let (from, to, already_swapped) = match ability {
+            Ab::BEX_SHRIEK => {
+                let Some(s) = self.bex.shrieks.iter().find(|s| s.caster == caster) else {
+                    return;
+                };
+                (Ab::BEX_SHRIEK, Ab::BEX_SHRIEK_STOP, s.swap.swapped)
+            }
+            Ab::BEX_HOWLING_MASS => {
+                let Some(m) = self.bex.howling_masses.iter().find(|m| m.caster == caster) else {
+                    return;
+                };
+                (Ab::BEX_HOWLING_MASS, Ab::BEX_ENGORGE, m.swap.swapped)
+            }
+            _ => return,
+        };
+        if already_swapped {
+            return;
+        }
+        let can_swap = self.abilities.get(caster).is_some_and(|book| {
+            book.slots.iter().all(|slot| slot.id != to)
+                && book.slots.iter().enumerate().any(|(at, slot)| {
+                    slot.id == from
+                        && !matches!(
+                            book.provenance(at),
+                            crate::game::SlotProvenance::Stolen { .. }
+                        )
+                })
+        });
+        if !can_swap {
+            return;
+        }
+        let cd_end = self.swap_ability_slot_in(caster, from, to);
+        let swap = match ability {
+            Ab::BEX_SHRIEK => self
+                .bex
+                .shrieks
+                .iter_mut()
+                .find(|s| s.caster == caster)
+                .map(|s| &mut s.swap),
+            Ab::BEX_HOWLING_MASS => self
+                .bex
+                .howling_masses
+                .iter_mut()
+                .find(|m| m.caster == caster)
+                .map(|m| &mut m.swap),
+            _ => None,
+        };
+        if let Some(swap) = swap {
+            swap.cd_end = cd_end;
+            swap.swapped = true;
+        }
+    }
+
     pub fn mad_interval(s: &Stats) -> u16 {
         let period_ms =
             (i64::from(s.attack_time) * 100 / i64::from(s.attack_speed.to_int().max(20))).max(100);

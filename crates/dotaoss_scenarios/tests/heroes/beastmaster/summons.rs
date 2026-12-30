@@ -816,7 +816,6 @@ fn thunderhide_deals_basic_class_seventy_percent_damage_to_siege_creep() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Thunderhide resummon 3s damage lock triggers on lane creep damage instead of player-hero damage alone (live: resummon cd=59.8s; dotaoss: 0.0s)"]
 fn thunderhide_creep_damage_does_not_lock_resummon() {
     // Live Dota 7029: only hero damage on Thunderhide triggers the 3.0s resummon lockout.
     // Damage from an enemy lane creep leaves `beastmaster_summon_thunderhide` immediately usable.
@@ -878,7 +877,6 @@ fn thunderhide_creep_damage_does_not_lock_resummon() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Thunderhide Drum single stack lingers for 2.0s instead of decaying after 1.0s (live: max_hp=2100 at +1.15s; dotaoss: 2121)"]
 fn thunderhide_drum_single_stack_decays_after_one_second() {
     // KV 7029 `beastmaster_thunderhide_drum`: `stack_decay_time = 1.0`, `bonus_pct_per_stack = 1.0`.
     // Control: 0.5s after 1 attack, Thunderhide max HP is boosted +1% (2100 -> 2121).

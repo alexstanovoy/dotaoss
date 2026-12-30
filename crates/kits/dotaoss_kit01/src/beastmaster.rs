@@ -5,7 +5,7 @@ use dotaoss_core::heroes::beastmaster::data::{
     BEASTMASTER_WILD_AXES_V,
 };
 use dotaoss_core::heroes::beastmaster::{
-    HAWK_DIVE, RAPTOR_UNITS, RAZORBACK_UNITS, THUNDERHIDE_UNIT,
+    HAWK_DIVE, RAPTOR_UNITS, RAZORBACK_UNITS, THUNDERHIDE_DRUM, THUNDERHIDE_UNIT,
 };
 use dotaoss_core::{ModFlags, ModifierKind, clamp_to_map, isqrt64, move_towards, per_tick, rules};
 use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Vec2};
@@ -15,8 +15,8 @@ use dotaoss_sim::game::systems::beastmaster::{
     drum_modifier, drum_radius, perp_offset, wild_axes_stack,
 };
 use dotaoss_sim::game::{
-    CastCx, CastResult, Entity, Hit, HitEffect, Landed, Modifier, Prefer, UnitCast, WENT_OFF,
-    World, retain_state,
+    AbilityState, CastCx, CastResult, DamageSourceClass, Entity, Hit, HitEffect, Landed, Modifier,
+    Prefer, UnitCast, WENT_OFF, World, retain_state,
 };
 
 #[dotaoss_derive::kit(BeastmasterKit)]
@@ -210,6 +210,15 @@ impl World {
             MAX_THUNDERHIDES_PER_OWNER,
         );
         self.give_summon_spell(entity, dotaoss_core::NeutralAbility::Slam.id(), cooldown);
+        if let Some(book) = self.abilities.get_mut(entity) {
+            book.slots.push(AbilityState {
+                id: THUNDERHIDE_DRUM,
+                level: 1,
+                cooldown: 0,
+                auto_cast: false,
+            });
+        }
+        self.give_summon_gate_warp(entity, &THUNDERHIDE_UNIT);
         let damage = self.lv_int(
             caster,
             &BEASTMASTER_SUMMON_THUNDERHIDE_V.thunderhide_bonus_damage,
@@ -472,14 +481,22 @@ impl World {
     }
 
     pub fn note_thunderhide_damage(&mut self, blows: &[Landed]) {
-        for hide in &mut self.beastmaster.thunderhides {
-            if blows.iter().any(|blow| {
-                blow.target == hide.entity
-                    && blow.amount > 0
+        let now = self.tick;
+        let damaged: Vec<Entity> = blows
+            .iter()
+            .filter(|blow| {
+                blow.amount > 0
                     && !blow.removal
-                    && blow.source != Some(hide.entity)
-            }) {
-                hide.last_damaged = Some(self.tick);
+                    && matches!(
+                        self.classify_damage_source(blow.source, blow.target),
+                        DamageSourceClass::HostileHero | DamageSourceClass::HostilePlayerControlled
+                    )
+            })
+            .map(|blow| blow.target)
+            .collect();
+        for hide in &mut self.beastmaster.thunderhides {
+            if damaged.contains(&hide.entity) {
+                hide.last_damaged = Some(now);
             }
         }
     }
@@ -664,7 +681,7 @@ impl World {
                     kind,
                     Some(bearer),
                     Some(Inflictor::Ability(AbilityId::INNER_BEAST)),
-                    Some(2),
+                    Some(rules::TICKS_PER_SECOND / 2),
                 )
                 .with_breakable(true),
             );
@@ -852,6 +869,9 @@ impl World {
             if hide.stacks > 0 && self.tick >= hide.decay_at {
                 hide.stacks -= 1;
                 hide.decay_at += rules::TICKS_PER_SECOND;
+                if hide.stacks == 0 {
+                    self.retire_thunderhide_drums(hide.entity);
+                }
             }
             if let Some(&radius) = SLAM_RADII.get(usize::from(hide.next_wave))
                 && self.tick >= hide.slam_at

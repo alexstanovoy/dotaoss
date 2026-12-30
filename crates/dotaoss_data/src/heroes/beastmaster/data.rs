@@ -219,3 +219,23 @@ ability_row! {
         aura_radius = [aoe 1200],
     }
 }
+
+ability_row! {
+    SPECIAL_BONUS_UNIQUE_BEASTMASTER_5 = "special_bonus_unique_beastmaster_5" {
+        behavior: [PASSIVE],
+        max_level: 1,
+    }
+    SPECIAL_BONUS_UNIQUE_BEASTMASTER_5_V: SpecialBonusUniqueBeastmaster5Values {
+        bonus_ms = [15],
+    }
+}
+
+ability_row! {
+    SPECIAL_BONUS_UNIQUE_BEASTMASTER_6 = "special_bonus_unique_beastmaster_6" {
+        behavior: [PASSIVE],
+        max_level: 1,
+    }
+    SPECIAL_BONUS_UNIQUE_BEASTMASTER_6_V: SpecialBonusUniqueBeastmaster6Values {
+        bonus_hp = [300],
+    }
+}

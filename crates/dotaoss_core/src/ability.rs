@@ -500,10 +500,9 @@ pub const ABILITIES: [AbilityDef; ABILITY_COUNT] = {
 pub const NECRONOMICON_ARCHER_PURGE: AbilityId = AbilityId(927);
 
 /// Registered Source 2 abilities whose execution the simulator does not implement.
-pub const REPLAY_ABILITY_IDS: [(AbilityId, &str); 15] = [
+pub const REPLAY_ABILITY_IDS: [(AbilityId, &str); 14] = [
     (AbilityId(909), "abyssal_underlord_portal_warp"),
     (AbilityId(912), "beastmaster_boar_poison"),
-    (AbilityId(913), "beastmaster_thunderhide_drum"),
     (AbilityId(914), "beastmaster_hawk_dive"),
     (AbilityId(915), "item_dust"),
     (AbilityId(916), "item_seeds_of_serenity"),

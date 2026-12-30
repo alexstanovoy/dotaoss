@@ -17,11 +17,11 @@ use dotaoss_proto::{
 };
 use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::systems::bex::{
-    BexPending, BexPendingKind, BexShriekState, BexShriekWave, CosmicHorrorUnit, EldritchGraspPull,
-    EldritchGraspState, EngorgeState, HowlingMassState, MAX_ENGORGE_VICTIMS, MAX_ENGORGES,
-    MAX_GRASP_PULLS, MAX_GRASP_VICTIMS, MAX_GRASPS, MAX_HORRORS, MAX_HOWLING_MASSES, MAX_MADNESS,
-    MAX_PENDING, MAX_SHRIEK_WAVES, MAX_SHRIEKS, MAX_TENDRILS, MAX_WAVE_HITS, MadnessRecord,
-    SlotSwap, TPS, TendrilUnit, deg_angle, integrate_mass_velocity, take_where,
+    BexPending, BexPendingKind, BexShriekState, BexShriekWave, CosmicHorrorUnit, DeferredMadness,
+    EldritchGraspPull, EldritchGraspState, EngorgeState, HowlingMassState, MAX_ENGORGE_VICTIMS,
+    MAX_ENGORGES, MAX_GRASP_PULLS, MAX_GRASP_VICTIMS, MAX_GRASPS, MAX_HORRORS, MAX_HOWLING_MASSES,
+    MAX_MADNESS, MAX_PENDING, MAX_SHRIEK_WAVES, MAX_SHRIEKS, MAX_TENDRILS, MAX_WAVE_HITS,
+    MadnessRecord, SlotSwap, TPS, TendrilUnit, deg_angle, integrate_mass_velocity, take_where,
 };
 use dotaoss_sim::game::systems::cadence::{beats, period_of_ms};
 use dotaoss_sim::game::{
@@ -130,7 +130,18 @@ impl World {
     }
 
     fn ensure_swap(&mut self, c: Entity, from: Ab, to: Ab, s: &mut SlotSwap) {
-        if !s.swapped {
+        if !s.swapped
+            && self.abilities.get(c).is_some_and(|book| {
+                book.slots.iter().all(|slot| slot.id != to)
+                    || book.slots.iter().enumerate().any(|(at, slot)| {
+                        slot.id == from
+                            && matches!(
+                                book.provenance(at),
+                                dotaoss_sim::game::SlotProvenance::Stolen { .. }
+                            )
+                    })
+            })
+        {
             s.cd_end = self.swap_ability_slot_in(c, from, to);
             s.swapped = true;
         }
@@ -189,7 +200,7 @@ impl World {
             (capped, !was_mad && capped >= max_m)
         };
         let display = (now / 1000).clamp(1, max_s) as u16;
-        self.sync_madness_tracker(c, v, display, u32::from(delay) + 15);
+        self.sync_madness_tracker(c, v, display, u32::from(delay));
         if triggered {
             self.trigger_madness_debuff(c, v);
         }
@@ -235,10 +246,7 @@ impl World {
         self.put_resisted(v, c, Ab::BEX_MADNESS, kind, base);
         self.ensure_stats(v);
         if let Some(r) = self.bex.madness.iter_mut().find(|r| r.victim == v) {
-            r.mad_attack_cd = self
-                .stats
-                .get(v)
-                .map_or(4, |s| (Self::mad_interval(s) / 3).max(2));
+            r.mad_attack_cd = rules::TICKS_PER_SECOND as u16;
         }
     }
 
@@ -261,8 +269,19 @@ impl World {
         }
     }
 
+    fn drain_deferred_madness(&mut self) {
+        if self.bex.deferred_madness.is_empty() {
+            return;
+        }
+        let pending = std::mem::take(&mut self.bex.deferred_madness);
+        for item in pending {
+            self.apply_bex_madness(item.caster, item.victim, item.amt_milli, false);
+        }
+    }
+
     #[inline(never)]
     pub fn on_damage_bex(&mut self, felt: &[Landed]) {
+        self.drain_deferred_madness();
         if !self.drafted_kits.enabled {
             return;
         }
@@ -362,7 +381,15 @@ impl World {
 
         for v in self.enemies_in(side, to, r, true) {
             self.bex_hit(c, Ab::BEX_COSMIC_HORRORS, v, dmg);
-            self.apply_bex_madness(c, v, mad * 1000, false);
+            push_bounded(
+                &mut self.bex.deferred_madness,
+                MAX_MADNESS,
+                DeferredMadness {
+                    caster: c,
+                    victim: v,
+                    amt_milli: mad * 1000,
+                },
+            );
             self.put_resisted(
                 v,
                 c,
@@ -730,6 +757,7 @@ impl World {
                 drive_age: 0,
                 drive_facing,
                 last_pos: pos,
+                anchor: pos,
                 swap: SlotSwap::default(),
             },
         );
@@ -857,6 +885,34 @@ impl World {
         }
     }
 
+    fn disgorge_aim_target(
+        &self,
+        c: Entity,
+        lvl: usize,
+        origin: Vec2,
+        base_dir: Angle,
+        rng: &mut dotaoss_sim::game::rng::Stream,
+    ) -> Vec2 {
+        let a_var = self.lv_int(c, &ENGORGE.knockback_enemy_angle_variance, lvl);
+        let m_var = self.lv(c, &ENGORGE.knockback_magnitude_variance, lvl).0;
+        let kb_dist = self.lv_int(c, &ENGORGE.knockback_enemy_distance, lvl);
+        let off = if a_var > 0 {
+            rng.below((a_var * 2 + 1) as u32) as i32 - a_var
+        } else {
+            0
+        };
+        let dir = Angle {
+            brads: base_dir.brads.wrapping_add(deg_angle(off).brads),
+        };
+        let dist = if m_var > 0 {
+            let pct = 1000 - m_var / 2 + rng.below(m_var.max(1) as u32) as i32;
+            (i64::from(kb_dist) * i64::from(pct) / 1000).max(50) as i32
+        } else {
+            kb_dist
+        };
+        clamp_to_map(point_ahead(origin, dir, rules::units(dist)))
+    }
+
     fn disgorge_victim(
         &mut self,
         c: Entity,
@@ -873,27 +929,11 @@ impl World {
         self.ensure_stats(v);
         self.place_unit(v, origin, RelocationCause::Forced);
 
-        let a_var = self.lv_int(c, &ENGORGE.knockback_enemy_angle_variance, lvl);
-        let m_var = self.lv(c, &ENGORGE.knockback_magnitude_variance, lvl).0;
         let kb_dur = self
             .lv_ticks(c, &ENGORGE.knockback_enemy_duration, lvl)
             .max(1);
-        let kb_dist = self.lv_int(c, &ENGORGE.knockback_enemy_distance, lvl);
-        let _kb_h = self.lv_int(c, &ENGORGE.knockback_enemy_height, lvl);
-        let off = if a_var > 0 {
-            rng.below((a_var * 2 + 1) as u32) as i32 - a_var
-        } else {
-            0
-        };
-        let dir = Angle {
-            brads: base_dir.brads.wrapping_add(deg_angle(off).brads),
-        };
-        let dist = if m_var > 0 {
-            let pct = 1000 - m_var / 2 + rng.below(m_var.max(1) as u32) as i32;
-            (i64::from(kb_dist) * i64::from(pct) / 1000).max(50) as i32
-        } else {
-            kb_dist
-        };
+        let kb_h = self.lv_int(c, &ENGORGE.knockback_enemy_height, lvl);
+        let aim = self.disgorge_aim_target(c, lvl, origin, base_dir, rng);
         let res = self.put_resisted(
             v,
             c,
@@ -905,9 +945,14 @@ impl World {
             ),
             kb_dur,
         );
-        let aim = clamp_to_map(point_ahead(origin, dir, rules::units(dist)));
-        let speed = rules::units((i64::from(dist) * TPS / i64::from(res.max(1))).max(1) as i32);
-        let mut push = self.push_from(c, Inflictor::Ability(Ab::BEX_ENGORGE), [origin, aim], speed);
+        let mut push = self
+            .push_from(
+                c,
+                Inflictor::Ability(Ab::BEX_ENGORGE),
+                [origin, aim],
+                Fixed::ZERO,
+            )
+            .in_arc(self.tick, res, kb_h, 0, None);
         push.kind = PushKind::Displace;
         self.start_forced_motion(v, push);
         if !self.is_debuff_immune(v) {
@@ -1068,6 +1113,7 @@ impl World {
         if self.bex.is_idle() {
             return;
         }
+        self.drain_deferred_madness();
         self.tick_bex_madness();
         self.tick_bex_pending();
         self.tick_bex_horrors_ai();
@@ -1084,14 +1130,35 @@ impl World {
         let mut keep = Vec::with_capacity(self.bex.madness.len());
         let mut drivers = Vec::new();
         for mut rec in std::mem::take(&mut self.bex.madness) {
-            if !self.alive(rec.victim) || !self.has_effect(rec.victim, Ef::BEX_MADNESS_TRACKER) {
+            if !self.alive(rec.victim) {
                 continue;
             }
             let is_mad = self.has_effect(rec.victim, Ef::BEX_MADNESS_DEBUFF);
+            let has_tracker = self.has_effect(rec.victim, Ef::BEX_MADNESS_TRACKER);
             if rec.decay_delay_ticks > 0 {
                 rec.decay_delay_ticks -= 1;
-            } else if !is_mad && !self.step_madness_decay(&mut rec) {
-                continue;
+                if !has_tracker {
+                    if rec.decay_delay_ticks > 0 {
+                        continue;
+                    }
+                    if is_mad {
+                        self.sync_madness_tracker(
+                            rec.caster,
+                            rec.victim,
+                            (rec.stacks_milli / 1000).max(1) as u16,
+                            10,
+                        );
+                    } else if !self.step_madness_decay(&mut rec) {
+                        continue;
+                    }
+                }
+            } else {
+                if !has_tracker {
+                    continue;
+                }
+                if !is_mad && !self.step_madness_decay(&mut rec) {
+                    continue;
+                }
             }
             if is_mad && !self.is_debuff_immune(rec.victim) && !self.is_out_of_world(rec.victim) {
                 drivers.push((rec.caster, rec.victim));
@@ -1220,10 +1287,9 @@ impl World {
     /// Delivers Mad forced strike (35% physical + bonus magic) attributed to Bex under `bex_madness`.
     fn deal_mad_hit(&mut self, c: Entity, v: Entity, target: Entity, vs: &Stats) {
         let atk = vs.damage + self.roll_damage(vs.damage_spread, vs.roll_count);
-        let phys = (i64::from(atk)
-            * i64::from(self.lv_int(c, &MADNESS.attack_damage_pct, 0).max(0))
-            / 100) as i32;
-        if phys > 0 {
+        let pct = self.lv_int(c, &MADNESS.attack_damage_pct, 0).max(0);
+        let phys = dotaoss_core::Damage::whole(atk).percent(pct);
+        if phys > dotaoss_core::Damage::ZERO {
             self.hits.push_back(Hit {
                 spell: false,
                 ..Hit::spell_damage(
@@ -1761,6 +1827,7 @@ impl World {
                 m.ticks_left = m.ticks_left.saturating_sub(1);
                 if let Some(p) = self.pos(m.caster) {
                     m.last_pos = p;
+                    m.anchor = p;
                 }
                 keep.push(m);
                 continue;
@@ -1799,6 +1866,7 @@ impl World {
             }
         }
         if let Some(goal) = m.move_goal {
+            m.anchor = cur;
             let (dx, dy) = (
                 i64::from(goal.x.raw) - i64::from(cur.x.raw),
                 i64::from(goal.y.raw) - i64::from(cur.y.raw),
@@ -1840,10 +1908,39 @@ impl World {
             m.move_goal = None;
         }
         m.drive_age = 0;
+        self.idle_mass_drive(m, cur, base_force)
+    }
+
+    fn idle_mass_drive(
+        &self,
+        m: &HowlingMassState,
+        cur: Vec2,
+        base_force: i64,
+    ) -> (i64, i64, i64, i64) {
         let dir = self.aim_dir(m.caster, cur, cur);
         let fwd = point_ahead(Vec2::ZERO, dir, rules::units(1000));
         let (dx, dy) = (i64::from(fwd.x.raw), i64::from(fwd.y.raw));
-        (dx, dy, isqrt64(dx * dx + dy * dy).max(1), base_force)
+        let d = isqrt64(dx * dx + dy * dy).max(1);
+        let anchor = m.anchor;
+        let (rx, ry) = (
+            i64::from(anchor.x.raw) - i64::from(cur.x.raw),
+            i64::from(anchor.y.raw) - i64::from(cur.y.raw),
+        );
+        let dist_raw = isqrt64(rx * rx + ry * ry);
+        let rest_len = i64::from(self.lv_int(m.caster, &MASS.tentacle_max_distance, m.lvl)) / 2;
+        let dist_u = dist_raw / i64::from(Fixed::ONE.raw);
+        if dist_u <= rest_len || dist_raw == 0 {
+            return (dx, dy, d, base_force);
+        }
+        let spring_k = i64::from(self.lv(m.caster, &MASS.tentacle_spring_k, m.lvl).0);
+        let spring_milli = spring_k * (dist_u - rest_len);
+        let fx = base_force * 1000 * dx / d + spring_milli * rx / dist_raw;
+        let fy = base_force * 1000 * dy / d + spring_milli * ry / dist_raw;
+        let mag = isqrt64(fx * fx + fy * fy);
+        if mag == 0 {
+            return (dx, dy, d, 0);
+        }
+        (fx, fy, mag, mag / 1000)
     }
 
     fn step_mass_motion(&mut self, m: &mut HowlingMassState) -> Vec2 {
@@ -1854,8 +1951,11 @@ impl World {
             &ENGORGE.break_distance,
             l,
         )));
-        if !cur.within(m.last_pos, break_d) && self.is_bex_engorging(c) {
-            self.disgorge_at(c, Some(m.last_pos), true);
+        if !cur.within(m.last_pos, break_d) {
+            m.anchor = cur;
+            if self.is_bex_engorging(c) {
+                self.disgorge_at(c, Some(m.last_pos), true);
+            }
         }
         let eng = self.is_bex_engorging(c);
         let max_v = i64::from(self.lv_int(c, &MASS.max_velocity, l).max(1)) * 1000;
@@ -2069,6 +2169,9 @@ impl World {
         self.end_bex_howling_mass(entity);
         self.bex
             .madness
+            .retain(|m| m.victim != entity && (!full || m.caster != entity));
+        self.bex
+            .deferred_madness
             .retain(|m| m.victim != entity && (!full || m.caster != entity));
         self.bex
             .horrors

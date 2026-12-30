@@ -25,7 +25,6 @@ fn talent_value(talent: &str, value: &str) -> Option<String> {
 }
 
 #[test]
-#[ignore = "pv3 RED: two of Beastmaster's talents have no data row, so their labels print no number (stock: 15 and 300; dotaoss: no row)"]
 fn beastmaster_talents_have_the_numbers_their_labels_print() {
     // Stock `npc_dota_hero_beastmaster.txt`: `special_bonus_unique_beastmaster_5` has
     // `bonus_ms` 15 and `special_bonus_unique_beastmaster_6` has `bonus_hp` 300, which
@@ -134,7 +133,6 @@ fn thunderhide_is_projected_as_creep_hero() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Beastmaster's Thunderhide ability bar omits beastmaster_thunderhide_drum (live: [big_thunder_lizard_slam, beastmaster_thunderhide_drum]; dotaoss: [big_thunder_lizard_slam])"]
 fn thunderhide_ability_bar_includes_thunderhide_drum() {
     // Live Dota 7029 (`GetAbilityByIndex` on `npc_dota_beastmaster_thunderhide`):
     // `[big_thunder_lizard_slam, beastmaster_thunderhide_drum]`.

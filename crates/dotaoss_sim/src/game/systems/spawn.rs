@@ -1429,7 +1429,7 @@ impl World {
     }
 
     /// Grants hidden `TWIN_GATE_WARP` to mobile, player-controlled summons (`OBJ-09`).
-    fn give_summon_gate_warp(&mut self, entity: Entity, def: &'static UnitDef) {
+    pub fn give_summon_gate_warp(&mut self, entity: Entity, def: &'static UnitDef) {
         if def.move_speed == 0
             || !self.owner.contains(entity)
             || dotaoss_core::kind_def(def.kind).fixed

@@ -42,7 +42,6 @@ fn flies(s: &TestServer, unit: UnitHandle) -> bool {
 }
 
 #[test]
-#[ignore = "pv3 RED: Beastmaster's raptor walks (live: npc_dota_beastmaster_hawk has the flying movement capability; dotaoss: no FLYING_MOVEMENT)"]
 fn beastmasters_raptor_flies() {
     let (mut s, [master, _]) = TestServer::arena([
         Seat::rad(HeroId::BEASTMASTER)
@@ -140,7 +139,6 @@ fn a_forged_spirit_passes_a_twin_gate() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a Thunderhide cannot use a Twin Gate where a Razorback can (converted matches of build 7029 show the warp on both; dotaoss: the Thunderhide's own spell takes its place)"]
 fn a_thunderhide_passes_a_twin_gate_as_a_razorback_does() {
     let (mut s, master) = by_the_gate(
         Seat::rad(HeroId::BEASTMASTER)

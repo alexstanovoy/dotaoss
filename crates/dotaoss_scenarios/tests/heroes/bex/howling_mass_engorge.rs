@@ -655,7 +655,6 @@ fn bex_engorge_force_staff_pushes_full_600_with_swallowed_victim() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a Howling Mass that nobody steers is pushed straight on for all of its time, where in live Dota 7029 it comes to rest about 500 units away: 12 s after the cast live has Bex at east(503), dotaoss at east(2512)"]
 fn bex_howling_mass_without_an_order_comes_to_rest() {
     let (mut s, [bex, axe]) = TestServer::arena([
         Seat::rad(HeroId::BEX)
@@ -676,6 +675,35 @@ fn bex_howling_mass_without_an_order_comes_to_rest() {
         Interval::data(
             "the 500 units it swings about, live 487..=506 in 3 runs",
             fx(0)..=fx(520),
+        ),
+    );
+}
+
+#[test]
+fn bex_howling_mass_blink_resets_idle_anchor_forward() {
+    let (mut s, [bex, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::BEX)
+            .level(18)
+            .learn(Ab::BEX_HOWLING_MASS, 3)
+            .item("item_blink"),
+        Seat::dire(HeroId::AXE).east(3000),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+    s.advance(100.ms());
+    s.hero(bex).cast(Ab::BEX_HOWLING_MASS).until_cast();
+    s.wait_for_effect_end(bex, Ef::BEX_HOWLING_MASS_TRANSFORM, 1.5.s());
+    s.hero(bex)
+        .use_item_on("item_blink", arena_east(1150))
+        .until_cast();
+    s.hero(bex).stop();
+    s.advance(6.s());
+    s.observe(bex).pos.assert_within(
+        arena_east(1650),
+        Interval::data(
+            "Howling Mass settles ~500u forward of Blink landing instead of dragging back",
+            fx(0)..=fx(150),
         ),
     );
 }

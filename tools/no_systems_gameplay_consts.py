@@ -115,6 +115,7 @@ BENIGN_DATA_INDEX_RE = re.compile(
 VERIFIED_MATH_OR_INTERNAL_CONSTS: dict[tuple[str, str], str] = {
     ("crates/dotaoss_core/src/effect_stat.rs", "MAX_SLOW_RESIST_BUCKETS"): "fixed-capacity sorted slow-resist factor array length (32)",
     ("crates/dotaoss_core/src/effect_stat.rs", "SLOW_RESIST_SCALE"): "fixed-point precision scale 10^18 for overflow-free slow-resist product",
+    ("crates/dotaoss_core/src/heroes/beastmaster/mod.rs", "THUNDERHIDE_DRUM"): "wire registry AbilityId(913) for beastmaster_thunderhide_drum from ids.txt",
     ("crates/dotaoss_sim/src/game/components/item_actives.rs", "MAX_PENDING_METEORS"): "bounded DoS cap on pending Meteor Hammer drops (64)",
     ("crates/dotaoss_sim/src/game/systems/batrider.rs", "MAX_FIREFLY_PATH"): "ring-buffer capacity (15s * 30Hz + 1)",
     ("crates/dotaoss_sim/src/game/systems/beastmaster.rs", "SIN16"): "16-point unit-circle sine table * 1000",
@@ -545,7 +546,7 @@ LEGACY_INLINE_LITERAL_CAPS: dict[str, int] = {
     "crates/dotaoss_sim/src/game/systems/spell.rs": 1,
     "crates/kits/dotaoss_kit08/src/spirit_breaker.rs": 1,
     "crates/dotaoss_sim/src/game/systems/stats/fold.rs": 2,
-    "crates/dotaoss_sim/src/game/systems/stats/mod.rs": 3,
+    "crates/dotaoss_sim/src/game/systems/stats/mod.rs": 1,
     "crates/dotaoss_sim/src/game/systems/strike.rs": 5,
     "crates/kits/dotaoss_kit09/src/terrorblade.rs": 2,
     "crates/kits/dotaoss_kit09/src/tusk.rs": 1,

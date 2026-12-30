@@ -17,7 +17,6 @@ fn bar(s: &TestServer, seat: SeatHandle) -> Vec<Ab> {
 }
 
 #[test]
-#[ignore = "pv3 RED: the button that stops Shriek takes its place a tick late: on the tick of the cast live Dota 7029 shows [Horrors, Grasp, Stop, Howling Mass], dotaoss [Horrors, Grasp, Shriek, Howling Mass]"]
 fn the_stop_button_stands_in_for_shriek_from_the_tick_it_is_cast() {
     let (mut s, [bex, axe]) = TestServer::arena([
         Seat::rad(HeroId::BEX).level(18).max_abilities(),
@@ -45,7 +44,6 @@ fn the_stop_button_stands_in_for_shriek_from_the_tick_it_is_cast() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Howling Mass swaps in Engorge 1 tick late; live 7029 swaps on cast tick [928,929,930,934], dotaoss [928,929,930,933]"]
 fn bex_howling_mass_swaps_in_engorge_on_the_cast_tick() {
     let (mut s, [bex, _axe]) = TestServer::arena([
         Seat::rad(HeroId::BEX).level(18).max_abilities(),
@@ -70,7 +68,6 @@ fn bex_howling_mass_swaps_in_engorge_on_the_cast_tick() {
 }
 
 #[test]
-#[ignore = "pv3 RED: modifier_bex_madness_tracker publishes 6.5s instead of 6.0s; live 7029 dur=6.00s, dotaoss Some(6.5s)"]
 fn bex_madness_tracker_shows_six_second_duration() {
     // Live Dota 7029: `modifier_bex_madness_tracker` has `GetDuration() == 6.00` (the 6.0 s
     // decay delay); dotaoss sets duration to `delay + 15 ticks` = 6.50 s.
@@ -175,7 +172,6 @@ fn bex_howling_mass_barrier_drains_accumulates_shard_and_updates_view() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Engorge disgorge knockback has no vertical arc; live 7029 peak Z 176.34u (knockback_enemy_height=300), dotaoss forced.height 0.00000"]
 fn bex_engorge_disgorge_launches_victims_into_the_air() {
     // KV `bex_engorge`: `knockback_enemy_height = 300`.
     // Live Dota 7029: disgorged victim rises high off the ground (Z offset 176.34u mid-arc).

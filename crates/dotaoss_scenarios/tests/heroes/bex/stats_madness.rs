@@ -1038,7 +1038,6 @@ fn bex_madness_ethereal_ally_is_skipped_for_self_attack() {
 }
 
 #[test]
-#[ignore = "pv3 RED: whom Madness takes strikes 6 ticks later in dotaoss, in live Dota 7029 only 29 or 30: half a second in Axe has dealt Lina 0 live and 112 in dotaoss"]
 fn bex_madness_takes_a_second_to_strike() {
     let (mut s, [bex, axe, lina]) = TestServer::arena([
         Seat::rad(HeroId::BEX).level(10).item("item_moon_shard"),
@@ -1069,7 +1068,6 @@ fn bex_madness_takes_a_second_to_strike() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Cosmic Horrors L20R MR debuff applies before impact damage; live 7029 91 (control bare=91), dotaoss 93"]
 fn bex_cosmic_horrors_l20r_magic_resist_debuff_applies_after_impact_damage() {
     // Positive control: without L20R, R4 Cosmic Horrors (125 raw magical) deals 91 on L1 Axe.
     // Failing contract: with L20R (-0.2% MR per Madness stack) and 0 pre-existing Madness, the

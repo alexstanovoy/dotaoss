@@ -194,6 +194,7 @@ impl World {
         }
         self.finish_phoenix_slot_cast(entity, ability);
         self.finish_pangolier_slot_cast(entity, ability);
+        self.finish_bex_slot_cast(entity, ability);
         match ability {
             AbilityId::TIME_LAPSE => self.apply_time_lapse_to(entity),
             AbilityId::TIME_LAPSE_ALLY => {

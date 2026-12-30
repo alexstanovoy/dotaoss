@@ -184,6 +184,12 @@ pub fn forced_movement_bounds(
         AbilityId::WALRUS_PUNCH => Some(ForcedMovementBounds::stunned(WALRUS_PUNCH_FORCED_HEIGHT)),
         AbilityId::HORN_TOSS => Some(ForcedMovementBounds::stunned(HORN_TOSS_FORCED_HEIGHT)),
         AbilityId::WALRUS_KICK => Some(ForcedMovementBounds::stunned(WALRUS_KICK_FORCED_HEIGHT)),
+        AbilityId::BEX_ENGORGE => Some(ForcedMovementBounds::stunned(
+            crate::heroes::bex::data::BEX_ENGORGE_V
+                .knockback_enemy_height
+                .first()
+                .int(),
+        )),
         // Timed displacements told flat: the victim is carried, and stunned, with no arc.
         AbilityId::PRIMAL_ROAR
         | AbilityId::DEPLOY_TURRETS

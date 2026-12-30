@@ -293,7 +293,11 @@ pub(crate) fn data_only_abilities(hero: &str) -> &'static [&'static str] {
             "warlock_imp_explode",
         ],
         "npc_dota_hero_broodmother" => &["broodmother_poison_sting", "broodmother_spawn_spiderite"],
-        "npc_dota_hero_beastmaster" => &["beastmaster_thunderhide_drum"],
+        "npc_dota_hero_beastmaster" => &[
+            "beastmaster_thunderhide_drum",
+            "special_bonus_unique_beastmaster_5",
+            "special_bonus_unique_beastmaster_6",
+        ],
         "npc_dota_hero_abyssal_underlord" => &["abyssal_underlord_portal_warp"],
         _ => &[],
     }

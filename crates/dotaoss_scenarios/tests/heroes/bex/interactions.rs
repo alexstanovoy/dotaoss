@@ -1,8 +1,9 @@
 //! Global mechanics & cross-item interactions for Bex & Bogg (TP Scroll, Kaya drop mid-flight,
 //! Octarine CDR, Aether Lens range, Aegis reincarnation).
 
-use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, ItemId, Vec2};
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, arena_east};
+use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, Vec2};
+use dotaoss_scenarios::Build as _;
+use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::{bex_passive_vs_axe, fx};
 
@@ -186,4 +187,147 @@ fn bex_aegis_reincarnation_during_howling_mass_and_engorge() {
         .assert_false();
     s.advance(5.5.s());
     s.observe(bex).alive.assert_true();
+}
+
+#[test]
+fn rubick_casts_stolen_shriek_with_valid_view_and_cooldown_reduction() {
+    let (mut s, [rubick, bex]) = TestServer::arena([
+        Seat::rad(HeroId::RUBICK)
+            .level(18)
+            .learn(Ab::SPELL_STEAL, 3),
+        Seat::dire(HeroId::BEX)
+            .east(400)
+            .level(18)
+            .learn(Ab::BEX_SHRIEK, 4)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(bex).cast_on(Ab::BEX_SHRIEK, ARENA_WEST).until_cast();
+    s.hero(rubick).cast_on(Ab::SPELL_STEAL, bex).until_cast();
+    s.wait_until(3.s(), "Rubick holds stolen Shriek", |s| {
+        s.view(rubick)
+            .visible_abilities()
+            .any(|a| a.id == Ab::BEX_SHRIEK)
+    });
+    let shriek_slot = s.view(rubick).ability_slot(Ab::BEX_SHRIEK);
+
+    s.hero(rubick)
+        .cast_on(Ab::BEX_SHRIEK, arena_east(400))
+        .until_cast();
+    for step in [0.ms(), 500.ms()] {
+        if step > 0.ms() {
+            s.advance(step);
+        }
+        let view = s.view(rubick).as_view();
+        let stop_count = view
+            .abilities
+            .iter()
+            .filter(|a| a.id == Ab::BEX_SHRIEK_STOP)
+            .count();
+        assert!(
+            stop_count <= 1,
+            "stolen Shriek must not duplicate Stop on Rubick's view"
+        );
+    }
+
+    assert_eq!(
+        s.view(rubick).ability_slot(Ab::BEX_SHRIEK_STOP),
+        shriek_slot,
+        "Stop must take Shriek's slot on Rubick's bar"
+    );
+    s.hero(rubick).cast(Ab::BEX_SHRIEK_STOP).until_cast();
+    s.advance(100.ms());
+    s.observe(rubick).has_effect(Ef::BEX_SHRIEK).assert_false();
+    assert_eq!(
+        s.view(rubick).ability_slot(Ab::BEX_SHRIEK),
+        shriek_slot,
+        "Shriek must return to its slot after Stop"
+    );
+    s.observe(rubick)
+        .ability(Ab::BEX_SHRIEK)
+        .cooldown
+        .assert_in(Interval::data(
+            "stolen R4 Shriek keeps Spell Steal 3 30% cooldown reduction after early Stop (~7.7s left)",
+            7.4.s()..=8.1.s(),
+        ));
+}
+
+#[test]
+fn rubick_casts_stolen_howling_mass_with_engorge_and_cooldown_reduction() {
+    let (mut s, [rubick, axe, bex]) = TestServer::arena([
+        Seat::rad(HeroId::RUBICK)
+            .level(18)
+            .learn(Ab::SPELL_STEAL, 3),
+        Seat::dire(HeroId::AXE)
+            .east(160)
+            .level(18)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::BEX)
+            .east(450)
+            .level(18)
+            .learn(Ab::BEX_HOWLING_MASS, 3)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(bex).cast(Ab::BEX_HOWLING_MASS).until_cast();
+    s.hero(rubick).cast_on(Ab::SPELL_STEAL, bex).until_cast();
+    s.wait_until(3.s(), "Rubick holds stolen Howling Mass", |s| {
+        s.view(rubick)
+            .visible_abilities()
+            .any(|a| a.id == Ab::BEX_HOWLING_MASS)
+    });
+    let mass_slot = s.view(rubick).ability_slot(Ab::BEX_HOWLING_MASS);
+    assert_eq!(
+        s.view(rubick)
+            .visible_abilities()
+            .find(|a| a.id == Ab::BEX_HOWLING_MASS)
+            .and_then(|a| a.level),
+        Some(3),
+        "stolen Howling Mass keeps rank 3"
+    );
+
+    s.hero(rubick).cast(Ab::BEX_HOWLING_MASS).until_cast();
+    s.wait_for_effect_end(rubick, Ef::BEX_HOWLING_MASS_TRANSFORM, 1.5.s());
+    assert_eq!(
+        s.view(rubick)
+            .as_view()
+            .abilities
+            .iter()
+            .filter(|a| a.id == Ab::BEX_ENGORGE)
+            .count(),
+        1,
+        "stolen Howling Mass must not duplicate Engorge on Rubick's view"
+    );
+    assert_eq!(
+        s.view(rubick).ability_slot(Ab::BEX_ENGORGE),
+        mass_slot,
+        "Engorge must take Howling Mass's slot on Rubick's bar"
+    );
+
+    s.hero(rubick).cast(Ab::BEX_ENGORGE).until_cast();
+    s.observe(axe)
+        .has_effect(Ef::BEX_ENGORGE_VICTIM)
+        .assert_true();
+
+    s.wait_for_effect_end(rubick, Ef::BEX_HOWLING_MASS, 20.s());
+    assert_eq!(
+        s.view(rubick).ability_slot(Ab::BEX_HOWLING_MASS),
+        mass_slot,
+        "Howling Mass must return to its slot when it ends"
+    );
+    s.observe(rubick)
+        .ability(Ab::BEX_HOWLING_MASS)
+        .cooldown
+        .assert_in(Interval::data(
+            "stolen R3 Howling Mass keeps Spell Steal 3 30% cooldown reduction (63s vs 90s base)",
+            40.s()..=52.s(),
+        ));
 }

@@ -27,6 +27,7 @@ const fn raptor_unit(level: usize) -> UnitDef {
         .with_magic_resist_pct(v.hawk_base_magic_resist.at(level).int())
         .with_move_speed(v.min_move_speed.first().int())
         .with_vision(vision, vision)
+        .with_flies(true)
         .with_bounty_gold(GoldRange::exactly(v.hawk_base_gold_bounty.at(level).int()))
         .with_bounty_xp(v.hawk_base_xp_bounty.at(level).int())
 }
@@ -80,6 +81,10 @@ pub const PRIMAL_ROAR: AbilityDef = ability_from_data(
         &data::BEASTMASTER_PRIMAL_ROAR,
     )
     .with_block(BlockTiming::Cast);
+pub const THUNDERHIDE_DRUM_ABILITY: AbilityDef = ability_from_data(
+    THUNDERHIDE_DRUM,
+    &data::BEASTMASTER_THUNDERHIDE_DRUM,
+);
 pub const HERO_DEF: HeroDef = HeroDef {
     id: HeroId::BEASTMASTER,
     key: data::NPC_DOTA_HERO_BEASTMASTER.key,
@@ -180,6 +185,18 @@ const EFFECTS: &[EffectDef] = &[
 })
 }.with_stat(stats::primal_roar_speed),
 ];
+const ABILITY_DATA: [&crate::AbilityData; data::ABILITY_ROWS.len() + 3] = {
+    let mut out = [&data::BEASTMASTER_WILD_AXES; data::ABILITY_ROWS.len() + 3];
+    let mut i = 0;
+    while i < data::ABILITY_ROWS.len() {
+        out[i] = data::ABILITY_ROWS[i];
+        i += 1;
+    }
+    out[data::ABILITY_ROWS.len()] = &data::BEASTMASTER_THUNDERHIDE_DRUM;
+    out[data::ABILITY_ROWS.len() + 1] = &data::SPECIAL_BONUS_UNIQUE_BEASTMASTER_5;
+    out[data::ABILITY_ROWS.len() + 2] = &data::SPECIAL_BONUS_UNIQUE_BEASTMASTER_6;
+    out
+};
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,
     abilities: &[
@@ -189,8 +206,9 @@ pub const HERO: HeroEntry = HeroEntry {
         SUMMON_THUNDERHIDE,
         PRIMAL_ROAR,
         INNER_BEAST,
+        THUNDERHIDE_DRUM_ABILITY,
     ],
     effects: EFFECTS,
     data: &data::NPC_DOTA_HERO_BEASTMASTER,
-    ability_data: data::ABILITY_ROWS,
+    ability_data: &ABILITY_DATA,
 };

@@ -1081,6 +1081,7 @@ fn barriers_have_one_store() {
             ("drive_age", "u16"),
             ("drive_facing", "Angle"),
             ("last_pos", "Vec2"),
+            ("anchor", "Vec2"),
             ("swap", "SlotSwap"),
         ],
     );

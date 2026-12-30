@@ -5,7 +5,10 @@ use dotaoss_core::heroes::alchemist::data::{
 };
 use dotaoss_core::heroes::antimage::data::ANTIMAGE_COUNTERSPELL_V as CS_V;
 use dotaoss_core::heroes::batrider::data::BATRIDER_STICKY_NAPALM_V;
-use dotaoss_core::heroes::beastmaster::data::BEASTMASTER_INNER_BEAST_V;
+use dotaoss_core::heroes::beastmaster::data::{
+    BEASTMASTER_INNER_BEAST_V, SPECIAL_BONUS_UNIQUE_BEASTMASTER_5_V,
+    SPECIAL_BONUS_UNIQUE_BEASTMASTER_6_V,
+};
 use dotaoss_core::heroes::brewmaster::data::BREWMASTER_LIQUID_COURAGE;
 use dotaoss_core::heroes::centaur::data::CENTAUR_HORSEPOWER_V as HORSEPOWER_V;
 use dotaoss_core::heroes::dark_seer::data::DARK_SEER_AGGRANDIZE_V as AGGRANDIZE_V;
@@ -3029,10 +3032,11 @@ fn beastmaster_talents(
 ) {
     let Some(book) = book else { return };
     if book.has_talent_key("special_bonus_unique_beastmaster_5") {
-        now.move_speed += Fixed::from_int(15);
+        now.move_speed +=
+            Fixed::from_int(SPECIAL_BONUS_UNIQUE_BEASTMASTER_5_V.bonus_ms.first().int());
     }
     if book.has_talent_key("special_bonus_unique_beastmaster_6") {
-        now.max_hp += Fixed::from_int(300);
+        now.max_hp += Fixed::from_int(SPECIAL_BONUS_UNIQUE_BEASTMASTER_6_V.bonus_hp.first().int());
     }
     // His beasts take theirs as they are summoned; Break takes no talent away.
     if can_attack && wearer.hero && !wearer.illusion {

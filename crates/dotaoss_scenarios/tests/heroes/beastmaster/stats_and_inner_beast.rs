@@ -442,7 +442,6 @@ fn beastmaster_l20r_does_not_retroactively_buff_existing_summons() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Inner Beast aura expires in 2 ticks (~67ms) instead of lingering 0.5s after leaving radius (live: modifier_beastmaster_inner_beast=true at +350ms; dotaoss: false)"]
 fn inner_beast_aura_lingers_half_a_second_after_leaving_radius() {
     // Standard Dota 2 aura linger (0.5s): after Boar moves from inside 1200u out to 1500u,
     // `modifier_beastmaster_inner_beast` lingers at +0.25s and expires by +0.75s.
