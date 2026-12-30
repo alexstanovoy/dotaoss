@@ -2197,7 +2197,18 @@ impl ModifierKind {
     pub fn wears_down(self) -> u32 {
         match self {
             ModifierKind::AstralStepMark { .. } => StatusFlags::SLOWED,
-            ModifierKind::StatMod { slows, .. } => status_if(slows, StatusFlags::SLOWED),
+            ModifierKind::StatMod { effect, slows, .. } => {
+                status_if(slows, StatusFlags::SLOWED)
+                    | status_if(
+                        matches!(
+                            effect,
+                            EffectId::FLUX_DEBUFF
+                                | EffectId::EARTH_SPIRIT_MAGNETIZE
+                                | EffectId::SHADOW_SHAMAN_SHACKLES
+                        ),
+                        StatusFlags::DOT,
+                    )
+            }
             ModifierKind::Periodic {
                 amount,
                 is_heal,
@@ -2207,8 +2218,19 @@ impl ModifierKind {
                 status_if(slows, StatusFlags::SLOWED)
                     | status_if(!is_heal && amount > 0, StatusFlags::DOT)
             }
-            ModifierKind::Stacks { stacks, slows, .. } => {
-                status_if(stacks > 0 && slows, StatusFlags::SLOWED)
+            ModifierKind::Stacks {
+                effect,
+                stacks,
+                slows,
+                ..
+            } => {
+                status_if(
+                    stacks > 0 && (slows || effect == EffectId::CORROSIVE_WEAPONRY),
+                    StatusFlags::SLOWED,
+                ) | status_if(
+                    stacks > 0 && effect == EffectId::HUSKAR_BURNING_SPEAR,
+                    StatusFlags::DOT,
+                )
             }
             ModifierKind::ManaDrain { ally: false, .. }
             | ModifierKind::DustRevealed { .. }
@@ -2258,10 +2280,10 @@ impl ModifierKind {
             ModifierKind::StatBuff { slows: true, .. } => StatusFlags::SLOWED,
             ModifierKind::ItemBuff { .. } => {
                 let template = crate::item_modifier(self);
-                let slow = self
-                    .stat_buff()
-                    .is_some_and(|(buff, level)| buff.get(crate::Stat::MovePct, level) < 0)
-                    || template.and_then(|t| t.delta).is_some_and(|d| d.is_slow());
+                let slow = self.stat_buff().is_some_and(|(buff, level)| {
+                    buff.get(crate::Stat::MovePct, level) < 0
+                        || buff.get(crate::Stat::MoveFlat, level) < 0
+                }) || template.and_then(|t| t.delta).is_some_and(|d| d.is_slow());
                 status_if(slow, StatusFlags::SLOWED)
                     | status_if(
                         template.is_some_and(|t| t.pulse.is_some()),
@@ -2285,11 +2307,7 @@ impl ModifierKind {
                 index,
                 amount,
                 ..
-            } if crate::ITEMS[item.0 as usize].modifiers[index as usize]
-                .barrier
-                .is_some()
-                || crate::ITEMS[item.0 as usize].modifiers[index as usize].stacking =>
-            {
+            } if crate::ITEMS[item.0 as usize].modifiers[index as usize].stacking => {
                 Some(if amount > 0 { amount as u32 } else { 0 })
             }
             ModifierKind::Journey { stops, .. } => Some(stops as u32),
@@ -2310,21 +2328,12 @@ impl ModifierKind {
             ModifierKind::Feasting { souls, .. } | ModifierKind::FeastLinger { souls } => {
                 Some(souls as u32)
             }
-            ModifierKind::RuneShield { left }
-            | ModifierKind::Barrier {
-                remaining: left, ..
-            }
-            | ModifierKind::ConsecratedBarrier { left, .. } => {
-                Some(if left > 0 { left as u32 } else { 0 })
-            }
+            ModifierKind::RuneShield { left } => Some(if left > 0 { left as u32 } else { 0 }),
             ModifierKind::Stacks { stacks, .. } | ModifierKind::BoneChill { stacks, .. } => {
                 Some(stacks as u32)
             }
             ModifierKind::GlaivesTransfer { amount, .. } => Some(amount.unsigned_abs() as u32),
             ModifierKind::HurricanePikeRange { attacks_left, .. } => Some(attacks_left as u32),
-            ModifierKind::ItemInvis {
-                magic_barrier_left, ..
-            } if magic_barrier_left > 0 => Some(magic_barrier_left as u32),
             ModifierKind::RuneRegeneration { damped } => Some(if damped > 0 {
                 crate::REGENERATION_DAMPED_PCT as u32
             } else {

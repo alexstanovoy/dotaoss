@@ -29,7 +29,6 @@ fn storm_bolt_told_reach_grows_with_scepter() {
 }
 
 #[test]
-#[ignore = "pv3 RED: modifier_sven_warcry_barrier has stack count 0 on live 7029 (None); dotaoss view reports remaining barrier points as stacks (Some(350))"]
 fn warcry_shard_barrier_row_has_no_stack_count() {
     // Live Dota 7029: `modifier_sven_warcry_barrier` reports `GetStackCount() == 0` (None) and
     // `GetDuration() == 8.0`; dotaoss reports the remaining 350 barrier points as a stack count.

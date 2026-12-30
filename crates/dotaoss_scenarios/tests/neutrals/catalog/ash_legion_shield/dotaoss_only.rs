@@ -6,7 +6,6 @@ use dotaoss_testkit::{DurationExt, Seat, TestServer, item};
 
 /// The block it has left is told as a barrier. Its effect counts nothing.
 #[test]
-#[ignore = "pv3 RED: Ash Legion Shield's effect tells its block as a count of stacks: live 0, dotaoss 180"]
 fn ash_legion_shields_effect_counts_no_stacks() {
     let (mut s, [lion]) = TestServer::arena([Seat::rad(HeroId::LION).neutral(
         1,

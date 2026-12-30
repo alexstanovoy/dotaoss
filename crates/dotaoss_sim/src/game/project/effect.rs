@@ -224,6 +224,9 @@ fn fallback_effect_inflictor(kind: ModifierKind) -> Option<dotaoss_proto::Inflic
 /// both. The widening below only keeps a view publishable should a new path
 /// forget that; tests assert it never has to.
 fn effect_clock(held: &crate::game::Modifier) -> Option<CooldownView> {
+    if effect_def(held.effect_id()).is_some_and(|def| def.clock == dotaoss_core::Clock::Hidden) {
+        return None;
+    }
     debug_assert!(
         held.ticks_left.is_none()
             || matches!(

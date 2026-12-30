@@ -346,16 +346,17 @@ fn pipe_of_insight_barrier_soaks_magic_skips_physical_and_protects_towers() {
     s.hero(c).use_item("item_pipe").until_cast();
     let pipe_def = item_def(item("item_pipe")).unwrap();
     let (barrier_id, lockout_id) = (pipe_def.modifiers[1].effect, pipe_def.modifiers[2].effect);
-    let b0 = s.view(ally).effect(barrier_id).unwrap().stacks.unwrap();
+    let b0 = s.view(ally).barrier_remaining(barrier_id);
     assert_eq!(b0, 425);
+    assert_eq!(s.view(ally).effect(barrier_id).unwrap().stacks, None);
     s.expect_effect(ally, lockout_id);
 
     let hp0 = s.view(ally).hp;
     s.hero(ally).damage_on(ally, 100, DamageKind::Magical);
-    let b1 = s.view(ally).effect(barrier_id).unwrap().stacks.unwrap();
+    let b1 = s.view(ally).barrier_remaining(barrier_id);
     assert!(b1 < b0 && s.view(ally).hp == hp0);
     s.hero(ally).damage_on(ally, 100, DamageKind::Physical);
-    assert_eq!(s.view(ally).effect(barrier_id).unwrap().stacks.unwrap(), b1);
+    assert_eq!(s.view(ally).barrier_remaining(barrier_id), b1);
     assert!(s.view(ally).hp < hp0);
 
     let left0 = s.view(ally).effect_remaining(barrier_id).unwrap();
@@ -366,14 +367,11 @@ fn pipe_of_insight_barrier_soaks_magic_skips_physical_and_protects_towers() {
         .view_of(c)
         .unit(tid)
         .unwrap()
-        .effect(barrier_id)
-        .unwrap()
-        .stacks
-        .unwrap();
+        .barrier_remaining(barrier_id);
     let t_hp0 = s.view_of(c).unit(tid).unwrap().hp;
     s.hero(c).damage_on(tid, 100, DamageKind::Magical);
     let t_now = s.view_of(c).unit(tid).unwrap();
-    assert!(t_now.effect(barrier_id).unwrap().stacks.unwrap() < t_b0 && t_now.hp == t_hp0);
+    assert!(t_now.barrier_remaining(barrier_id) < t_b0 && t_now.hp == t_hp0);
 }
 
 #[test]
@@ -1046,12 +1044,12 @@ fn pipe_barrier_applies_to_invulnerable_allies() {
     s.wait_status(axe, StatusFlags::INVULNERABLE);
     s.hero(sven).use_item("item_pipe").until_cast();
     let pipe = item("item_pipe");
-    assert!(
-        s.view(axe)
-            .effects
-            .iter()
-            .any(|e| e.inflictor == Some(Inflictor::Item(pipe)) && e.stacks.is_some())
-    );
+    assert!(s.view(axe).effects.iter().any(|e| {
+        e.inflictor == Some(Inflictor::Item(pipe))
+            && e.id == EffectId::PIPE_BARRIER
+            && e.stacks.is_none()
+    }));
+    assert!(s.view(axe).barrier_remaining(EffectId::PIPE_BARRIER) > 0);
 }
 
 #[test]

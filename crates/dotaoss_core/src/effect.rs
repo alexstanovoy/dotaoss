@@ -53,6 +53,8 @@ pub enum Clock {
     Aura { linger: Ticks },
     /// Countdown pauses while any state bit in the mask is active on the wearer.
     StopsWhile(u32),
+    /// Internal expiry timer exists, but no countdown clock is projected to clients.
+    Hidden,
     /// Clock behavior has not yet been traced at runtime.
     Unverified,
 }

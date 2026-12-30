@@ -41,7 +41,6 @@ fn each_fire_remnant_counts_down_on_ember() {
 
 /// What is left of a barrier is told by `barriers`; Dota's icon has no number.
 #[test]
-#[ignore = "pv3 RED: Flame Guard's icon is told what is left of its barrier as a count of stacks: live reads 0, dotaoss 300"]
 fn flame_guard_is_not_told_as_stacked() {
     let (mut s, [ember, _]) = TestServer::arena([
         Seat::rad(HeroId::EMBER_SPIRIT)

@@ -1443,9 +1443,18 @@ def infer_count(ctor: str, key: str, stack: str) -> str:
     return "Count::None"
 
 
+HIDDEN_CLOCK_KEYS: frozenset[str] = frozenset(
+    {
+        "modifier_alchemist_goblins_greed",
+    }
+)
+
+
 def expected_clock(key: str) -> str:
     if key in AURA_CLOCK_LINGERS:
         return f"Clock::Aura {{ linger: dotaoss_proto::Ticks::new({AURA_CLOCK_LINGERS[key]}) }}"
+    if key in HIDDEN_CLOCK_KEYS:
+        return "Clock::Hidden"
     if key in TIMED_CLOCK_KEYS:
         return "Clock::Timed"
     if key in ENDLESS_CLOCK_KEYS:

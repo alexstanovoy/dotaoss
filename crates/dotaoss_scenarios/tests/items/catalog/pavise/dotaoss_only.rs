@@ -6,7 +6,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]
-#[ignore = "pv3 RED: the icon of Pavise counts what its barrier holds, which live Dota 7029 shows on the health bar alone: live tells no count (0), dotaoss 250"]
 fn pavise_shows_no_count_beside_its_barrier() {
     let (mut s, [lina, _]) = TestServer::arena([
         Seat::rad(HeroId::LINA).item("item_pavise"),

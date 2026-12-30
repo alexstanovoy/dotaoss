@@ -24,7 +24,6 @@ fn dissimilate_phase_duration_is_1_1_seconds_in_view() {
 }
 
 #[test]
-#[ignore = "pv3 RED: modifier_void_spirit_resonant_pulse_physical_buff exposes barrier pool as stacks: live GetStackCount=0, Rust 100"]
 fn resonant_pulse_barrier_shows_zero_stacks_in_view() {
     // Live Dota 7029: `modifier_void_spirit_resonant_pulse_physical_buff` reports
     // `GetStackCount() == 0` (the barrier pool is not exposed as a stack counter).

@@ -1245,18 +1245,15 @@ fn solar_crest_self_cast_grants_full_350_barrier_and_2_5_armor() {
         .use_item_on("item_solar_crest", sven)
         .until_cast();
     let sc = item("item_solar_crest");
-    let barrier = s
-        .view(sven)
+    let view = s.view(sven);
+    let shield = view
         .effects
         .iter()
-        .find_map(|e| {
-            (e.inflictor == Some(Inflictor::Item(sc)))
-                .then_some(e.stacks)
-                .flatten()
-        })
-        .unwrap_or(0);
-    assert_eq!(barrier, 350);
-    assert_eq!(s.view(sven).armor - arm0, Fixed::from_ratio(5, 2));
+        .find(|e| e.id == EffectId::PAVISE_SHIELD && e.inflictor == Some(Inflictor::Item(sc)))
+        .expect("Solar Crest barrier effect");
+    assert_eq!(shield.stacks, None);
+    assert_eq!(view.barrier_remaining(EffectId::PAVISE_SHIELD), 350);
+    assert_eq!(view.armor - arm0, Fixed::from_ratio(5, 2));
 }
 
 #[test]

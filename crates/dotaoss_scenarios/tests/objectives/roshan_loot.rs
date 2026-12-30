@@ -66,10 +66,13 @@ fn pickup_loot(s: &mut TestServer, seat: SeatHandle, item: ItemId) {
 }
 
 fn savory_cap(s: &TestServer, seat: SeatHandle) -> u32 {
-    s.view(seat)
+    let effect = s
+        .view(seat)
         .effect(EffectId::ROYALE_WITH_CHEESE_SHIELD)
-        .and_then(|e| e.stacks)
-        .expect("Savory Shield capacity")
+        .expect("Savory Shield effect");
+    assert_eq!(effect.stacks, None);
+    s.view(seat)
+        .barrier_remaining(EffectId::ROYALE_WITH_CHEESE_SHIELD)
 }
 
 fn damage_savory_shield() -> (TestServer, SeatHandle, u32) {

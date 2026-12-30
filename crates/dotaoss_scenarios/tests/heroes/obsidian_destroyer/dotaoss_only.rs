@@ -111,7 +111,6 @@ fn essence_flux_restores_mana_after_spending_the_spells_cost() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Objurgation barrier modifier reports remaining barrier HP as stacks (live Dota 7029: GetStackCount=0 / None; dotaoss: Some(492))"]
 fn objurgation_barrier_row_has_no_stack_count() {
     // Live Dota 7029: `modifier_obsidian_destroyer_equilibrium_barrier` reports GetStackCount() == 0
     // (None in EffectView), while `ModifierKind::Barrier` puts remaining HP into `stacks`.

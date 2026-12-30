@@ -6,7 +6,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]
-#[ignore = "pv3 RED: the icon of Aphotic Shield counts what its barrier holds, which live Dota 7029 shows on the health bar alone: live tells no count (0), dotaoss 210"]
 fn aphotic_shield_shows_no_count_beside_its_barrier() {
     let (mut s, [abaddon, sven]) = TestServer::arena([
         Seat::rad(HeroId::ABADDON)

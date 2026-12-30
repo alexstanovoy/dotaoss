@@ -43,7 +43,6 @@ fn at_odds(enemies_near: i32) -> (TestServer, SeatHandle) {
 }
 
 #[test]
-#[ignore = "pv3 RED: the shield of Overwhelming Odds shows its points as a stack count (live: count 0; dotaoss: 94)"]
 fn overwhelming_odds_shield_row_has_no_stack_count() {
     // Live, `modifier_legion_commander_overwhelming_odds_shield`: GetStackCount 0, GetDuration
     // 6.0. dotaoss tells the points of the shield as its count.

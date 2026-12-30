@@ -26,7 +26,6 @@ fn maiden_and_sven() -> (TestServer, [SeatHandle; 2]) {
 }
 
 #[test]
-#[ignore = "pv3 RED: Glacial Guard's row shows its barrier points as a stack count (live: count 0; dotaoss: 115)"]
 fn glacial_guard_row_has_no_stack_count() {
     // Live, `modifier_crystal_maiden_crystal_nova_barrier` after one Crystal Nova: GetStackCount
     // 0, GetDuration 8.0. dotaoss tells a count, the points of the barrier.

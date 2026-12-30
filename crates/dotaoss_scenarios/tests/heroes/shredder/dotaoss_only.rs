@@ -24,7 +24,6 @@ fn timber_chain_tells_the_reach_of_its_rank() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Reactive Armor Bomb reports barrier remaining as modifier stacks (live GetStackCount=0; dotaoss view stacks=Some(160))"]
 fn reactive_armor_scepter_bomb_shows_no_count_beside_its_barrier() {
     use dotaoss_proto::EffectId as Ef;
 

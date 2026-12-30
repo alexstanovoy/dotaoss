@@ -39,7 +39,6 @@ fn consecrated_wraps_tell_how_far_their_next_charge_is() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the barrier of Consecrated Wraps shows its points as a stack count (live: count 0; dotaoss: 360)"]
 fn consecrated_wraps_barrier_row_has_no_stack_count() {
     // Live, `modifier_item_consecrated_wraps_auto_barrier`: GetStackCount 0, GetDuration 5.0.
     // dotaoss tells a count of 360, the points of the barrier.

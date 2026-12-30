@@ -85,7 +85,7 @@ pub const EFFECTS: &[EffectDef] = &[
     buff(EffectId::GOBLINS_GREED.0, "modifier_alchemist_goblins_greed", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::Stacks { most: u16::MAX },
-    clock: crate::Clock::Unverified,
+    clock: crate::Clock::Hidden,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

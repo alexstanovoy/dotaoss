@@ -645,7 +645,8 @@ impl StatBuff {
         ModifierKind::StatBuff {
             effect: self.effect,
             undispellable: self.undispellable,
-            slows: self.buff.get(dotaoss_core::Stat::MovePct, 1) < 0,
+            slows: self.buff.get(dotaoss_core::Stat::MovePct, 1) < 0
+                || self.buff.get(dotaoss_core::Stat::MoveFlat, 1) < 0,
         }
     }
 

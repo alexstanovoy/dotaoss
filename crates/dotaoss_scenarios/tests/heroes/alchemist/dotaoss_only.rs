@@ -35,7 +35,6 @@ fn concoction_throw_takes_the_brews_slot_on_the_bar() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Goblin's Greed tells the clock of its oldest stack: live a count with no clock (duration -1), dotaoss 40 s running down"]
 fn goblins_greed_is_a_count_without_a_clock() {
     let (mut s, [alch]) = TestServer::arena([Seat::rad(HeroId::ALCHEMIST).level(10)]).build();
     let creep = s.spawn_demo_melee_creep(alch, Team::Dire, dotaoss_testkit::arena_east(200));

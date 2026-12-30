@@ -14,7 +14,6 @@ fn insight_aura_tells_its_8_percent_magic_resistance() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Pipe of Insight barrier modifier row prints its remaining barrier points as stacks instead of 0 (live: None (0); dotaoss: Some(425))"]
 fn pipe_barrier_row_has_no_stack_count() {
     // Live Dota 7029: `modifier_item_pipe_barrier` reports `GetStackCount() == 0` (`stacks: None`);
     // remaining barrier points belong on `UnitView.barriers`, not on `EffectView.stacks`.

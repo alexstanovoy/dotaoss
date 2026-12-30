@@ -398,7 +398,6 @@ fn ordeal(hero: HeroId, ability: Ab) -> Ordeal {
 }
 
 #[test]
-#[ignore = "pv3 RED: a unit that Burning Spears, Flux, Magnetize or Shackles hurt is not told to lose health over time (each deals its damage in ticks in the scripts of build 7029; dotaoss sets the flag for some kinds of modifier alone)"]
 fn whoever_a_debuff_hurts_over_time_is_told_to_lose_health() {
     let untold: Vec<_> = [
         (HeroId::HUSKAR, Ab::BURNING_SPEAR),
@@ -420,7 +419,6 @@ fn whoever_a_debuff_hurts_over_time_is_told_to_lose_health() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a unit that Saltwater Shiv or Corrosive Weaponry slows is not told to be slowed (both take movement speed in the scripts of build 7029; dotaoss lowers its speed and leaves the flag out)"]
 fn whoever_a_debuff_slows_is_told_to_be_slowed() {
     let untold: Vec<_> = [
         (HeroId::SLARK, Ab::SALTWATER_SHIV),
