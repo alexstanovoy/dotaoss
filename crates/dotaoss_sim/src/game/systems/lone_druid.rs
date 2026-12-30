@@ -76,10 +76,11 @@ pub const BEAR_ROAR: Roar = Roar {
 /// root duration the script has into whole beats.
 pub const ROOT_BEAT_TICKS: u32 = 6;
 /// The reach of the bear body the druid takes in True Form.
-pub const TRUE_FORM_ATTACK_RANGE: i32 = 150;
+pub const TRUE_FORM_ATTACK_RANGE: i32 = 225;
 
-/// The bear's book: Return, Entangling Claws, Savage Roar, Demolish and Spirit Link, with the
-/// bear's own talent tree and the talents of it its slot holds.
+/// The bear's book in `npc_units.txt` slot order: Return, Entangling Claws, Savage Roar,
+/// Summon Druid, Fetch, Demolish, and Spirit Link, with the bear's own talent tree and the
+/// talents of it its slot holds.
 pub fn bear_book(learned: Talents) -> AbilityBook {
     let slot = |id, level| AbilityState {
         id,
@@ -92,9 +93,10 @@ pub fn bear_book(learned: Talents) -> AbilityBook {
             slot(AbilityId::SPIRIT_BEAR_RETURN, 1),
             slot(AbilityId::SPIRIT_BEAR_ENTANGLE, 0),
             slot(AbilityId::SAVAGE_ROAR_BEAR, 0),
+            slot(AbilityId::SPIRIT_BEAR_SUMMON_DRUID, 0),
+            slot(AbilityId::SPIRIT_BEAR_FETCH, 0),
             slot(AbilityId::SPIRIT_BEAR_DEMOLISH, 1),
             slot(AbilityId::SPIRIT_BEAR_SPIRIT_LINK, 0),
-            slot(AbilityId::SPIRIT_BEAR_FETCH, 0),
             slot(AbilityId::CAPTURE, 1),
             slot(AbilityId::LAMP_USE, 1),
             slot(AbilityId::TWIN_GATE_WARP, 1),

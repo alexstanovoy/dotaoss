@@ -280,8 +280,6 @@ fn spirit_link_breaking_druid_leaves_bears_ms_intact() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Spirit Link hastes the druid only with a bear out: move speed at rank 4 live \
-            360, Rust 300"]
 fn spirit_link_hastes_the_druid_without_a_bear() {
     // `bonus_movement_speed_druid` 15 / 30 / 45 / 60 is the Druid's own: he has it from the moment he
     // learns the ability, before he ever calls a bear.

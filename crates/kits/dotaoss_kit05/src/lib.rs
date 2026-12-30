@@ -179,7 +179,6 @@ pub const LUNA: kit_calls::luna::Calls = kit_calls::luna::Calls {
     tick_luna: <World as crate::luna::LunaKit>::tick_luna,
 };
 pub const LYCAN: kit_calls::lycan::Calls = kit_calls::lycan::Calls {
-    break_lycan_wolf_invisibility: <World as crate::lycan::LycanKit>::break_lycan_wolf_invisibility,
     cast_howl: <World as crate::lycan::LycanKit>::cast_howl,
     cast_shapeshift: <World as crate::lycan::LycanKit>::cast_shapeshift,
     cast_summon_wolves: <World as crate::lycan::LycanKit>::cast_summon_wolves,
@@ -188,6 +187,7 @@ pub const LYCAN: kit_calls::lycan::Calls = kit_calls::lycan::Calls {
     clear_lycan_state: <World as crate::lycan::LycanKit>::clear_lycan_state,
     lycan_modifier_expired: <World as crate::lycan::LycanKit>::lycan_modifier_expired,
     on_attack_landed_lycan: <World as crate::lycan::LycanKit>::on_attack_landed_lycan,
+    on_damage_lycan: <World as crate::lycan::LycanKit>::on_damage_lycan,
     tick_lycan: <World as crate::lycan::LycanKit>::tick_lycan,
 };
 pub const MAGNATAUR: kit_calls::magnataur::Calls = kit_calls::magnataur::Calls {

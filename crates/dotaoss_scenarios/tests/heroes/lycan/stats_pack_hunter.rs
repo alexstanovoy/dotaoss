@@ -452,7 +452,6 @@ fn lycan_pack_hunter_healing_is_amplified_by_holy_locket_and_sange() {
 /// 3x Rapier (~962 attack dmg + ~145 Pack Hunter dmg = ~1107 total), 27% heals ~299 + regen (~304),
 /// whereas healing only off base attack damage yields ~260 + regen (~264).
 #[test]
-#[ignore = "pv3 RED: Pack Hunter computes heal from blow.stolen_damage alone, omitting Pack Hunter's own bonus physical damage (live act 304 HP at 3 stacks; dotaoss SOFT 264)"]
 fn lycan_pack_hunter_heals_off_its_own_bonus_damage() {
     let (mut s, [lycan, foe]) = TestServer::arena([
         Seat::rad(HeroId::LYCAN)
@@ -503,7 +502,6 @@ fn lycan_pack_hunter_heals_off_its_own_bonus_damage() {
 /// Live 7029: Lycan Pack Hunter mark (`6.0s`) ignores Status Resistance
 /// (`lycan/definition.rs` omits `.with_fixed_duration()`).
 #[test]
-#[ignore = "pv3 RED: R4-076 Lycan Pack Hunter mark duration is shortened by Status Resistance (lycan/definition.rs)"]
 fn pack_hunter_marked_ignores_status_resistance() {
     let (mut s, [lycan, foe]) = TestServer::arena([
         Seat::rad(HeroId::LYCAN).level(10),
@@ -525,4 +523,75 @@ fn pack_hunter_marked_ignores_status_resistance() {
     s.observe(foe)
         .has_effect(Ef::PACK_HUNTER_MARKED)
         .assert_true();
+}
+
+/// Pack Hunter is unbreakable in live Dota 7.42a (`PASSIVE_OVERRIDES`: `is_breakable == false`),
+/// so its bonus-damage heal continues under Break (healing 27% of attack + Pack Hunter bonus dmg)
+/// and stops cleanly when Lycan himself is dead.
+#[test]
+fn pack_hunter_bonus_damage_heal_persists_under_break_and_stops_on_death() {
+    let (mut s, [lycan, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LYCAN)
+            .level(19)
+            .learn(Ab::SUMMON_WOLVES, 4)
+            .items(["item_rapier", "item_rapier", "item_rapier"])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LINA)
+            .east(130)
+            .level(1)
+            .items([ItemId::HEART, ItemId::HEART, ItemId::HEART])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    // Put 2 wolf marks on foe, then Break Lycan and strike for the 3rd mark.
+    s.hero(lycan).cast(Ab::SUMMON_WOLVES).until_cast();
+    let w0 = s.summoned_by_template(lycan, "npc_dota_lycan_wolf4", 0);
+    let w1 = s.summoned_by_template(lycan, "npc_dota_lycan_wolf4", 1);
+    s.unit(w0).hold();
+    s.unit(w1).hold();
+    s.advance(100.ms());
+    s.unit(w0).attack(foe).until_hit_on(foe);
+    s.unit(w0).stop().hold();
+    s.unit(w1).attack(foe).until_hit_on(foe);
+    s.unit(w1).stop().hold();
+    s.hero(foe).set_pools(100, 100);
+    s.hero(lycan).break_passives(3.s());
+    s.observe(lycan).broken.assert_true();
+
+    s.set_hp(lycan, 400);
+    let hp0 = s.observe(lycan).hp;
+    let m_brk = s.checkpoint();
+    s.hero(lycan).attack(foe).until_hit_on(foe);
+    s.hero(lycan).stop();
+    s.observe_damage_since(m_brk, foe)
+        .by_ability(Ab::PACK_HUNTER)
+        .assert_in(Interval::data(
+            "Broken Lycan still deals 3-stack Pack Hunter bonus dmg (~145)",
+            135..=155,
+        ));
+    (s.observe(lycan).hp - hp0).assert_in(Interval::data(
+        "Broken Lycan still heals 27% of attack + Pack Hunter bonus dmg (~304)",
+        292..=316,
+    ));
+    s.wait_status_end(lycan, StatusFlags::BROKEN);
+
+    // Once Lycan dies, living wolves hitting the still-marked foe get 0 Pack Hunter bonus dmg/heal.
+    s.hero(lycan).suicide();
+    s.wait_death(lycan);
+    s.advance(100.ms());
+    s.set_hp(w0, 200);
+    let w0_hp0 = s.observe(w0).hp;
+    let m_dead = s.checkpoint();
+    s.unit(w0).attack(foe).until_hit_on(foe);
+    s.unit(w0).stop().hold();
+    s.observe_damage_since(m_dead, foe)
+        .by_ability(Ab::PACK_HUNTER)
+        .assert_eq(0);
+    (s.observe(w0).hp - w0_hp0).assert_in(Interval::data(
+        "Wolf gets 0 Pack Hunter heal while Lycan is dead (regen only)",
+        0..=10,
+    ));
 }

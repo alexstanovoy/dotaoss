@@ -104,7 +104,6 @@ fn savage_roar_shard_lays_rabid_on_allies_not_savage_roar() {
 /// `spirit_link`). `dotaoss` puts `demolish` and `spirit_link` before `fetch` and appends
 /// `summon_druid` at the very end.
 #[test]
-#[ignore = "pv3 RED: Spirit Bear ability bar slot order mismatches npc_units.txt: live 7029 [return, entangle, savage_roar_bear, summon_druid, fetch, demolish, spirit_link], dotaoss [return, entangle, savage_roar_bear, demolish, spirit_link, fetch, summon_druid]"]
 fn spirit_bear_ability_bar_matches_dota_slot_order() {
     let (mut s, [druid, _foe]) = TestServer::arena([
         Seat::rad(HeroId::LONE_DRUID)
@@ -140,5 +139,51 @@ fn spirit_bear_ability_bar_matches_dota_slot_order() {
             Ab::SPIRIT_BEAR_DEMOLISH,
             Ab::SPIRIT_BEAR_SPIRIT_LINK,
         ]
+    );
+}
+
+#[test]
+fn spirit_bear_loses_summon_druid_when_scepter_removed() {
+    let (mut s, [druid, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LONE_DRUID)
+            .level(18)
+            .item("item_ultimate_scepter")
+            .skills(&[
+                (Ab::LONE_DRUID_ENTANGLE, 4),
+                (Ab::LONE_DRUID_SPIRIT_LINK, 4),
+                (Ab::LONE_DRUID_SAVAGE_ROAR, 4),
+            ])
+            .passive(),
+        Seat::dire(HeroId::AXE).east(1200).passive(),
+    ])
+    .build();
+    let bear = super::summon_bear_bound(&mut s, druid);
+    s.hero(druid).put_item("item_ultimate_scepter", bear);
+    s.advance(300.ms());
+
+    // Control: while the bear carries Aghanim's Scepter, Summon Druid is learned and visible.
+    assert!(
+        s.unit_view(bear)
+            .visible_abilities()
+            .any(|a| a.id == Ab::SPIRIT_BEAR_SUMMON_DRUID)
+    );
+    s.observe(bear)
+        .ability(Ab::SPIRIT_BEAR_SUMMON_DRUID)
+        .level
+        .assert_eq(1);
+
+    // Dropping Scepter off the bear revokes Summon Druid (level drops to 0 and ability hides).
+    s.unit(bear)
+        .drop_item("item_ultimate_scepter", arena_east(120));
+    s.advance(300.ms());
+    s.observe(bear)
+        .ability(Ab::SPIRIT_BEAR_SUMMON_DRUID)
+        .level
+        .assert_eq(0);
+    assert!(
+        s.unit_view(bear)
+            .visible_abilities()
+            .all(|a| a.id != Ab::SPIRIT_BEAR_SUMMON_DRUID),
+        "Spirit Bear must hide Summon Druid once Scepter is removed"
     );
 }

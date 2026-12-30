@@ -230,6 +230,7 @@ ROWS_COUNT_KEYS: frozenset[str] = frozenset(
         "modifier_bristleback_quill_spray",
         "modifier_furion_curse_of_the_forest",
         "modifier_legion_commander_outfight_them_buff",
+        "modifier_lycan_pack_hunter_marked",
         "modifier_necrolyte_sadist_counter",
         "modifier_silencer_glaives_of_wisdom_buff_counter",
         "modifier_silencer_glaives_of_wisdom_debuff_counter",

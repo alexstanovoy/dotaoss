@@ -25,7 +25,6 @@ fn lycan() -> Seat {
 }
 
 #[test]
-#[ignore = "pv3 RED: a wolf shows Hightail without Aghanim's Shard: live [Invisibility, Cripple], dotaoss [Invisibility, Cripple, Hightail]"]
 fn a_wolf_hides_hightail_without_a_shard() {
     let bar = wolf_bar(lycan());
     assert_eq!(
@@ -40,7 +39,6 @@ fn a_wolf_hides_hightail_without_a_shard() {
 }
 
 #[test]
-#[ignore = "pv3 RED: with Aghanim's Shard Hightail is told last: live [Hightail, Invisibility, Cripple], dotaoss [Invisibility, Cripple, Hightail]"]
 fn hightail_takes_a_wolfs_first_slot_with_a_shard() {
     let bar = wolf_bar(lycan().shard());
     assert_eq!(bar.len(), 3, "the Shard adds one button");
@@ -49,7 +47,6 @@ fn hightail_takes_a_wolfs_first_slot_with_a_shard() {
 
 /// Live 7029 keeps one mark on a victim and counts the pack members that hit it in the last 6 s.
 #[test]
-#[ignore = "pv3 RED: every member of the pack lays a mark of its own: after a hit of Lycan and one of a wolf live shows one mark counting 2, dotaoss two marks without a count"]
 fn pack_hunter_counts_its_hunters_in_one_mark() {
     let (mut s, [lycan, foe]) = TestServer::arena([
         Seat::rad(HeroId::LYCAN)

@@ -5,7 +5,6 @@ use dotaoss_core::heroes::lycan::data::{
 use dotaoss_core::heroes::lycan::data::{
     LYCAN_SUMMON_WOLVES_CRITICAL_STRIKE_V as LYCAN_WOLF_CRIPPLE_V,
     LYCAN_SUMMON_WOLVES_HIGHTAIL_V as LYCAN_WOLF_HIGHTAIL_V,
-    LYCAN_SUMMON_WOLVES_INVISIBILITY_V as LYCAN_WOLF_INVISIBILITY_V,
 };
 use dotaoss_core::{ModFlags, ModifierKind, Odds, rules};
 use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Period, UnitKind, Vec2};
@@ -180,6 +179,12 @@ impl World {
             duration,
         );
         let mut book = AbilityBook::default();
+        // A wolf knows Hightail, or not, for good: a Shard bought later teaches only the next.
+        let taught = self.has_bonus_key(caster, "special_bonus_shard");
+        book.slots.push(AbilityState {
+            level: u8::from(taught),
+            ..wolf_ability(AbilityId::LYCAN_WOLF_HIGHTAIL)
+        });
         if level >= 2 {
             book.slots
                 .push(wolf_ability(AbilityId::LYCAN_WOLF_INVISIBILITY));
@@ -187,12 +192,6 @@ impl World {
         if level >= 3 {
             book.slots.push(wolf_ability(AbilityId::LYCAN_WOLF_CRIPPLE));
         }
-        // A wolf knows Hightail, or not, for good: a Shard bought later teaches only the next.
-        let taught = self.has_bonus_key(caster, "special_bonus_shard");
-        book.slots.push(AbilityState {
-            level: u8::from(taught),
-            ..wolf_ability(AbilityId::LYCAN_WOLF_HIGHTAIL)
-        });
         book.slots.push(wolf_ability(AbilityId::TWIN_GATE_WARP));
         self.abilities.insert(wolf, book);
         // It comes in sight, and fades as after an attack.
@@ -227,18 +226,6 @@ impl World {
                 AbilityId::LYCAN_WOLF_INVISIBILITY,
                 None,
             );
-        }
-    }
-
-    pub fn break_lycan_wolf_invisibility(&mut self, wolf: Entity) {
-        if self.carried_level(wolf, AbilityId::LYCAN_WOLF_INVISIBILITY) == 0 {
-            return;
-        }
-        self.remove_effect(wolf, RemovalReason::Consumed, EffectId::LYCAN_WOLF_INVIS);
-        let fade = LYCAN_WOLF_INVISIBILITY_V.fade_delay.first().secs().ticks();
-        let at = self.tick + fade;
-        if let Some(summon) = self.timed_summons.0.iter_mut().find(|s| s.entity == wolf) {
-            summon.invisible_again_at = Some(at);
         }
     }
 
@@ -509,13 +496,7 @@ impl World {
                 self.lv_ticks(owner, &data.mark_duration, 0),
             );
         }
-        let stacks = self
-            .working_modifiers(on)
-            .filter(|held| {
-                matches!(held.kind, ModifierKind::PackHunterMark { owner: marked_by, .. }
-                    if marked_by == wire_id(owner))
-            })
-            .count() as i32;
+        let stacks = self.pack_hunter_stacks(owner, on);
         if stacks == 0 {
             return;
         }
@@ -542,6 +523,48 @@ impl World {
             .ratio(i64::from(heal_pct) * i64::from(stacks), 100)
             .health();
         self.heal_from_ability(owner, by, AbilityId::PACK_HUNTER, heal);
+    }
+
+    fn pack_hunter_stacks(&self, owner: Entity, on: Entity) -> i32 {
+        self.working_modifiers(on)
+            .filter(|held| {
+                matches!(held.kind, ModifierKind::PackHunterMark { owner: marked_by, .. }
+                    if marked_by == wire_id(owner))
+            })
+            .count() as i32
+    }
+
+    /// Pack Hunter also heals off its own bonus physical damage packet once armor and barriers settle.
+    pub fn on_damage_lycan(&mut self, felt: &[dotaoss_sim::game::Landed]) {
+        for blow in felt {
+            if blow.inflictor != Some(Inflictor::Ability(AbilityId::PACK_HUNTER))
+                || blow.stolen_damage == dotaoss_core::Damage::ZERO
+            {
+                continue;
+            }
+            let Some(by) = blow.source.filter(|&e| self.alive(e)) else {
+                continue;
+            };
+            let owner = self.lycan_controlled_owner(by);
+            if self.carried_level(owner, AbilityId::PACK_HUNTER) == 0
+                || !self.alive(owner)
+                || !self.passive_active(owner, AbilityId::PACK_HUNTER)
+                || !self.passive_active(by, AbilityId::PACK_HUNTER)
+                || !self.foes(owner, blow.target)
+            {
+                continue;
+            }
+            let stacks = self.pack_hunter_stacks(owner, blow.target);
+            if stacks == 0 {
+                continue;
+            }
+            let heal_pct = self.lv_int(owner, &LYCAN_PACK_HUNTER_V.lifesteal, 0);
+            let heal = blow
+                .stolen_damage
+                .ratio(i64::from(heal_pct) * i64::from(stacks), 100)
+                .health();
+            self.heal_from_ability(owner, by, AbilityId::PACK_HUNTER, heal);
+        }
     }
 
     /// Per-tick pass for Lycan: pulses Feral Impulse aura (owner + all owned units, respects Break)

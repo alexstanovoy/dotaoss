@@ -9,7 +9,6 @@ use crate::game::{CastCx, CastResult, Modifier, World};
     reason = "generated KitCalls dispatch table mirrors hero method signatures"
 )]
 pub struct Calls {
-    pub break_lycan_wolf_invisibility: fn(&mut World, Entity),
     pub cast_howl: fn(&mut World, CastCx) -> CastResult,
     pub cast_shapeshift: fn(&mut World, CastCx) -> CastResult,
     pub cast_summon_wolves: fn(&mut World, CastCx) -> CastResult,
@@ -18,14 +17,11 @@ pub struct Calls {
     pub clear_lycan_state: fn(&mut World, Entity, bool),
     pub lycan_modifier_expired: fn(&mut World, Entity, &Modifier),
     pub on_attack_landed_lycan: fn(&mut World, Entity, Entity, &crate::game::Landed),
+    pub on_damage_lycan: fn(&mut World, &[crate::game::Landed]),
     pub tick_lycan: fn(&mut World),
 }
 
 impl World {
-    #[inline]
-    pub fn break_lycan_wolf_invisibility(&mut self, a0: Entity) {
-        (self.kits.lycan.break_lycan_wolf_invisibility)(self, a0)
-    }
     #[inline]
     pub fn cast_howl(&mut self, a0: CastCx) -> CastResult {
         (self.kits.lycan.cast_howl)(self, a0)
@@ -59,6 +55,10 @@ impl World {
         (self.kits.lycan.on_attack_landed_lycan)(self, a0, a1, a2)
     }
     #[inline]
+    pub fn on_damage_lycan(&mut self, a0: &[crate::game::Landed]) {
+        (self.kits.lycan.on_damage_lycan)(self, a0)
+    }
+    #[inline]
     pub fn tick_lycan(&mut self) {
         (self.kits.lycan.tick_lycan)(self)
     }
@@ -66,9 +66,6 @@ impl World {
 
 #[cfg(any(test, feature = "testing"))]
 pub const STUB: Calls = Calls {
-    break_lycan_wolf_invisibility: |_: &mut World, _: Entity| {
-        panic!("kit call `lycan::break_lycan_wolf_invisibility` invoked with stub KitCalls")
-    },
     cast_howl: |_: &mut World, _: CastCx| -> CastResult {
         panic!("kit call `lycan::cast_howl` invoked with stub KitCalls")
     },
@@ -92,6 +89,9 @@ pub const STUB: Calls = Calls {
     },
     on_attack_landed_lycan: |_: &mut World, _: Entity, _: Entity, _: &crate::game::Landed| {
         panic!("kit call `lycan::on_attack_landed_lycan` invoked with stub KitCalls")
+    },
+    on_damage_lycan: |_: &mut World, _: &[crate::game::Landed]| {
+        panic!("kit call `lycan::on_damage_lycan` invoked with stub KitCalls")
     },
     tick_lycan: |_: &mut World| panic!("kit call `lycan::tick_lycan` invoked with stub KitCalls"),
 };

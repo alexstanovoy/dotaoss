@@ -1326,6 +1326,9 @@ pub fn unit_ability_visible(unit: &dotaoss_proto::UnitView, slot: usize) -> bool
             .and_then(|slots| slots.get(slot))
             .is_some_and(|key| is_visible_empty_slot_key(key));
     }
+    if ability.id == AbilityId::LYCAN_WOLF_HIGHTAIL && ability.level == Some(0) {
+        return false;
+    }
     ability_visible(ability.id, unit.upgrades.scepter, |ef| {
         unit.effects.iter().any(|held| held.id == ef)
     })

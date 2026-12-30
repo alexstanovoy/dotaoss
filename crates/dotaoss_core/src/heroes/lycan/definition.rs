@@ -64,11 +64,11 @@ pub const HERO_DEF: HeroDef = HeroDef {
 const EFFECTS: &[EffectDef] = &[
     dispellable_debuff(EffectId::PACK_HUNTER_MARKED.0, "modifier_lycan_pack_hunter_marked", crate::EffectPolicy {
     stack: crate::StackPolicy::PerSource,
-    count: crate::Count::None,
+    count: crate::Count::Rows,
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
-    resist: crate::Resist::Scaled,
+    resist: crate::Resist::Fixed,
     immunity: crate::ImmunityPolicy::Pierces,
     beat: crate::TickSchedule::AfterInterval,
 }),

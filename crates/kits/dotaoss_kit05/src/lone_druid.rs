@@ -278,16 +278,22 @@ impl World {
     }
 
     fn sync_summon_druid(&mut self, bear: Entity) {
-        if self.spirit_bear_scepter(bear).is_some()
-            && let Some(book) = self.abilities.get_mut(bear)
-            && !book.slots.iter().any(|slot| slot.id == SUMMON_DRUID.id)
-        {
-            book.slots.push(AbilityState {
-                id: SUMMON_DRUID.id,
-                level: 1,
-                cooldown: 0,
-                auto_cast: false,
-            });
+        let level = u8::from(self.spirit_bear_scepter(bear).is_some());
+        if let Some(book) = self.abilities.get_mut(bear) {
+            if let Some(slot) = book
+                .slots
+                .iter_mut()
+                .find(|slot| slot.id == SUMMON_DRUID.id)
+            {
+                slot.level = level;
+            } else if level > 0 {
+                book.slots.push(AbilityState {
+                    id: SUMMON_DRUID.id,
+                    level,
+                    cooldown: 0,
+                    auto_cast: false,
+                });
+            }
         }
     }
 
@@ -1255,12 +1261,23 @@ impl World {
     pub fn tick_lone_druid(&mut self) {
         let now = self.tick;
         self.prune_lone_druid_state(now);
+        let mut synced = Vec::new();
         for at in 0..self.lone_druid.bears.len() {
             let (druid, bear) = {
                 let slot = &self.lone_druid.bears[at];
                 (slot.druid, slot.bear)
             };
+            synced.push(druid);
             self.sync_bear_pair(druid, bear.filter(|&bear| self.alive(bear)));
+        }
+        for hero in self.kit_carrying_heroes() {
+            if !synced.contains(&hero)
+                && !self.wears_illusion(hero)
+                && (self.carried_level(hero, AbilityId::LONE_DRUID_SPIRIT_LINK) > 0
+                    || self.has_effect(hero, EffectId::LONE_DRUID_SPIRIT_LINK_SPEED))
+            {
+                self.sync_bear_pair(hero, None);
+            }
         }
         self.tick_true_forms();
         self.tick_bear_fetches();
@@ -1296,7 +1313,7 @@ impl World {
             .carried_level(druid, ability)
             .checked_sub(1)
             .map(usize::from)
-            .filter(|_| bear.is_some() && self.alive(druid));
+            .filter(|_| self.alive(druid));
         // Each body has the link of its own: Break takes it from the one it is on.
         let link_of = |world: &Self, body| link.filter(|_| world.passive_active(body, ability));
         self.sync_link_speed(druid, druid, SpiritLinkForm::Druid, link_of(self, druid));

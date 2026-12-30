@@ -1,12 +1,15 @@
 //! Lycan (`npc_dota_hero_lycan`) abilities: Summon Wolves, Howl, Feral Impulse,
 //! Wolf Bite (Scepter), Pack Hunter (innate), and Shapeshift.
 
-use dotaoss_core::heroes::lycan::data::LYCAN_SUMMON_WOLVES_HIGHTAIL_V as LYCAN_WOLF_HIGHTAIL_V;
+use dotaoss_core::heroes::lycan::data::{
+    LYCAN_SHAPESHIFT_V, LYCAN_SUMMON_WOLVES_HIGHTAIL_V as LYCAN_WOLF_HIGHTAIL_V,
+    LYCAN_SUMMON_WOLVES_INVISIBILITY_V as LYCAN_WOLF_INVISIBILITY_V,
+};
 use dotaoss_core::rules;
 use dotaoss_proto::{AbilityId, EffectId, Fixed};
 
-use crate::game::{AbilityState, Modifier, Stats};
-use dotaoss_core::heroes::lycan::data::LYCAN_SHAPESHIFT_V;
+use crate::engine::Entity;
+use crate::game::{AbilityState, Modifier, RemovalReason, Stats, World};
 
 /// Hard per-owner cap on active Lycan Summon Wolves.
 pub const MAX_LYCAN_WOLVES_PER_OWNER: usize = 4;
@@ -56,7 +59,9 @@ pub fn apply_lycan_form<'a>(
     if effect == EffectId::SHAPESHIFT_SPEED {
         return;
     }
-    stats.max_hp += rules::units(LYCAN_SHAPESHIFT_V.health_bonus.at(level).int());
+    let bonus_hp = LYCAN_SHAPESHIFT_V.health_bonus.at(level).int();
+    stats.max_hp += rules::units(bonus_hp);
+    stats.extra_hp_bonus += bonus_hp;
     if night {
         stats.vision += rules::units(LYCAN_SHAPESHIFT_V.bonus_night_vision.at(level).int());
     }
@@ -68,5 +73,19 @@ pub fn wolf_ability(id: AbilityId) -> AbilityState {
         level: 1,
         cooldown: 0,
         auto_cast: false,
+    }
+}
+
+impl World {
+    pub fn break_lycan_wolf_invisibility(&mut self, wolf: Entity) {
+        if self.carried_level(wolf, AbilityId::LYCAN_WOLF_INVISIBILITY) == 0 {
+            return;
+        }
+        self.remove_effect(wolf, RemovalReason::Consumed, EffectId::LYCAN_WOLF_INVIS);
+        let fade = LYCAN_WOLF_INVISIBILITY_V.fade_delay.first().secs().ticks();
+        let at = self.tick + fade;
+        if let Some(summon) = self.timed_summons.0.iter_mut().find(|s| s.entity == wolf) {
+            summon.invisible_again_at = Some(at);
+        }
     }
 }

@@ -337,7 +337,6 @@ fn wolf_bite_takes_the_rank_of_shapeshift() {
 /// Live Dota 7029: casting Shapeshift while injured adds the full `+225/+325/+425` bonus health
 /// directly to current HP rather than keeping the current health percentage.
 #[test]
-#[ignore = "pv3 RED: Shapeshift preserves HP percentage instead of adding full +425 bonus health directly to current HP (live act 1385 HP; dotaoss SOFT 1176)"]
 fn lycan_shapeshift_adds_bonus_health_whole_to_injured_lycan() {
     let (mut s, [lycan, _]) = TestServer::arena([
         Seat::rad(HeroId::LYCAN).level(18).learn(Ab::SHAPESHIFT, 3),
@@ -418,4 +417,90 @@ fn lycan_wolf_bite_enables_battle_fury_cleave_on_ranged_ally_and_shapeshift_stun
     s.observe(lycan).stunned.assert_true();
     s.wait_effect(lycan, Ef::SHAPESHIFT);
     s.observe(lycan).stunned.assert_false();
+}
+
+/// Live Dota 7.42a (`build 7029`): Shapeshift and Wolf Bite add their `+425` bonus health whole on
+/// gain (`340/680 -> ~765/1105` on Wolf-Bitten L1 Sven) and clamp current HP to the restored max HP
+/// on expiration without subtracting the bonus (live L18 Lycan `2445 -> 2020` max HP:
+/// `424/2445 -> ~426/2020`, `900/2445 -> ~902/2020`, `2100/2445 -> 2020/2020`; live Wolf-Bitten L1
+/// Sven `1105 -> 680` max HP: `900/1105 -> 680/680`). In dotaoss, L18 Lycan has `1900 -> 2325` max
+/// HP, and this test also guards hurt Wolf-Bitten ally `500/1105 -> ~500/680` (not separately
+/// measured live).
+#[test]
+fn lycan_shapeshift_and_wolf_bite_end_clamp_instead_of_subtracting_hurt_hp() {
+    let (mut s, [lycan1, lycan2, lycan3, sven1, sven2, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LYCAN)
+            .level(18)
+            .learn(Ab::SHAPESHIFT, 3)
+            .scepter(),
+        Seat::rad(HeroId::LYCAN)
+            .east(120)
+            .level(18)
+            .learn(Ab::SHAPESHIFT, 3)
+            .scepter(),
+        Seat::rad(HeroId::LYCAN)
+            .east(240)
+            .level(18)
+            .learn(Ab::SHAPESHIFT, 3),
+        Seat::rad(HeroId::SVEN).offset(0, 140).level(1),
+        Seat::rad(HeroId::SVEN).offset(120, 140).level(1),
+        Seat::dire(HeroId::LION).east(1200),
+    ])
+    .passive()
+    .build();
+
+    // Hurt sven1 (340/680) before Wolf Bite to verify whole +425 gain as well.
+    s.set_hp(sven1, 340);
+    s.hero(lycan1).cast_on(Ab::WOLF_BITE, sven1).until_cast();
+    s.hero(lycan2).cast_on(Ab::WOLF_BITE, sven2).until_cast();
+    s.wait_effect(sven1, Ef::SHAPESHIFT);
+    s.wait_effect(sven2, Ef::SHAPESHIFT);
+    s.observe(sven1).max_hp.assert_eq(1105);
+    s.observe(sven1).hp.assert_in(Interval::data(
+        "Wolf Bite adds full +425 HP to hurt ally (340 -> ~765 + regen)",
+        762..=780,
+    ));
+
+    // Cast Shapeshift on all 3 Lycans (1900 -> 2325 max HP).
+    s.hero(lycan1).cast(Ab::SHAPESHIFT).until_cast();
+    s.hero(lycan2).cast(Ab::SHAPESHIFT).until_cast();
+    s.hero(lycan3).cast(Ab::SHAPESHIFT).until_cast();
+    s.wait_effect(lycan1, Ef::SHAPESHIFT);
+    s.wait_effect(lycan2, Ef::SHAPESHIFT);
+    s.wait_effect(lycan3, Ef::SHAPESHIFT);
+
+    // Advance close to Wolf Bite expiration (25s total; ~1.1s ahead of Lycan's Shapeshift).
+    s.advance(23.5.s());
+    s.set_hp(sven1, 500);
+    s.set_hp(sven2, 900);
+    s.wait_effect_end(sven1, Ef::SHAPESHIFT);
+    s.wait_effect_end(sven2, Ef::SHAPESHIFT);
+    s.observe(sven1).max_hp.assert_eq(680);
+    s.observe(sven1).hp.assert_in(Interval::data(
+        "Wolf Bite end keeps hurt ally below base max at ~500/680",
+        499..=512,
+    ));
+    s.observe(sven2).max_hp.assert_eq(680);
+    s.observe(sven2).hp.assert_eq(680);
+
+    // Set the 3 Lycans to 424, 900, and 2100 just before Shapeshift ends.
+    s.set_hp(lycan1, 424);
+    s.set_hp(lycan2, 900);
+    s.set_hp(lycan3, 2100);
+    s.wait_effect_end(lycan1, Ef::SHAPESHIFT);
+    s.wait_effect_end(lycan2, Ef::SHAPESHIFT);
+    s.wait_effect_end(lycan3, Ef::SHAPESHIFT);
+
+    s.observe(lycan1).max_hp.assert_eq(1900);
+    s.observe(lycan1).hp.assert_in(Interval::data(
+        "Shapeshift end keeps hurt Lycan at ~424/1900 (not 1 HP)",
+        424..=450,
+    ));
+    s.observe(lycan2).max_hp.assert_eq(1900);
+    s.observe(lycan2).hp.assert_in(Interval::data(
+        "Shapeshift end keeps hurt Lycan at ~900/1900 (not 476 HP)",
+        900..=926,
+    ));
+    s.observe(lycan3).max_hp.assert_eq(1900);
+    s.observe(lycan3).hp.assert_eq(1900);
 }
