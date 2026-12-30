@@ -387,6 +387,12 @@ measured! {
     live = "crates/dotaoss_scenarios/tests/heroes/ember_spirit/fire_remnant.rs::activate_fire_remnant_long_distance_dash_finishes_within_max_travel_time",
 }
 
+measured! {
+    /// Measured Bloodrage HP-removal beat interval in milliseconds (`0.75` s).
+    pub BLOODRAGE_DRAIN_INTERVAL_MS: u32 = 750,
+    live = "crates/dotaoss_scenarios/tests/heroes/bloodseeker/bloodrage.rs::bloodrage_drains_health_once_in_three_quarters_of_a_second",
+}
+
 /// Compile-time parity check matching `turn_rate_brads(2.5) == turn_rate_brads(1.0)` (capped at 1.0).
 const _: () = {
     assert!(TURN_RATE_05_BRADS == 3495);

@@ -1599,6 +1599,26 @@ impl HitCx<'_> {
         );
     }
 
+    fn apply_bounty_hunter_jinada(&self, blow: &mut Hit, struck: Struck<'_>) {
+        let HitEffect::Jinada { level } = blow.effect else {
+            return;
+        };
+        if !blow.attack || blow.removal || !struck.foe {
+            return;
+        }
+        let Some(by) = blow.source else { return };
+        if self.modifiers.get(by).is_some_and(crate::game::has_break) {
+            return;
+        }
+        let bonus = dotaoss_core::heroes::bounty_hunter::data::BOUNTY_HUNTER_JINADA_V
+            .bonus_damage
+            .at(usize::from(level))
+            .trunc();
+        if bonus > 0 {
+            blow.amount = blow.amount.saturating_add(Damage::whole(bonus));
+        }
+    }
+
     fn prepare_strike(
         &mut self,
         blow: &mut Hit,
@@ -1634,6 +1654,7 @@ impl HitCx<'_> {
         }
         self.apply_strike_mana_burn(blow, struck, stat.spell_immune);
         self.apply_antimage_mana_break(blow, struck, stat.spell_immune);
+        self.apply_bounty_hunter_jinada(blow, struck);
         stack_wild_axes(*blow, &stat, attacker_amp, self.modifiers);
         self.broodmother.mark_spiderling_victim(
             *blow,

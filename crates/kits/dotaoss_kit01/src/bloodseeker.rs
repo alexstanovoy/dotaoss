@@ -1,18 +1,20 @@
+use dotaoss_core::heroes::bloodseeker::BLOODRAGE_DRAIN_INTERVAL_MS;
 use dotaoss_core::heroes::bloodseeker::data::{
     BLOODSEEKER_BLOOD_BATH_V as BLOOD_RITE_V, BLOODSEEKER_BLOODRAGE_V as BLOODRAGE_V,
     BLOODSEEKER_RUPTURE_V as RUPTURE_V, BLOODSEEKER_SANGUIVORE_V as SANGUIVORE_V,
     BLOODSEEKER_THIRST_V as THIRST_V,
 };
-use dotaoss_core::{Laying, ModFlags, ModifierKind as Mk, isqrt64, kind_def};
+use dotaoss_core::{Dispel, Laying, ModFlags, ModifierKind as Mk, StatDelta, isqrt64, kind_def};
 use dotaoss_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, UnitKind, Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, UnitKind, Vec2,
 };
 use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::carriers::Carrier;
 use dotaoss_sim::game::systems::bloodseeker::{RUPTURE_BEAT_TICKS, RUPTURE_MAX_STEP_UNITS};
+use dotaoss_sim::game::systems::cadence::beats;
 use dotaoss_sim::game::{
-    BloodRite, CastCx, CastResult, Hit, MAX_RUPTURES, RemovalReason, RuptureTrack, WENT_OFF, World,
-    retain_state,
+    BloodRite, CastCx, CastResult, Hit, MAX_RUPTURES, Modifier, ModifierExtra, RemovalReason,
+    RuptureTrack, WENT_OFF, World, retain_state,
 };
 
 #[dotaoss_derive::kit(BloodseekerKit)]
@@ -227,17 +229,27 @@ impl World {
         self.tick_thirst();
     }
 
-    /// Unamplified, non-lethal HP removal for units wearing Bloodrage (1.2%/s, 0.5%/s with L15R).
+    /// Unamplified, non-lethal HP removal for units wearing Bloodrage (1.2%/s, 0.5%/s with L15R),
+    /// paid in 0.75s beats.
     fn tick_bloodrage_drain(&mut self) {
         let candidates = self.snapshot_carrier(Carrier::Effect(Ef::BLOODRAGE), self.backwards);
         for u in candidates.iter().copied() {
             if !self.alive(u)
-                || !self.has_effect(u, Ef::BLOODRAGE)
                 || self
                     .stats
                     .get(u)
                     .is_some_and(|s| s.invulnerable || s.out_of_world)
             {
+                continue;
+            }
+            let Some(elapsed) = self.modifiers.get(u).and_then(|mods| {
+                mods.active()
+                    .find(|h| h.kind.effect_id() == Ef::BLOODRAGE)
+                    .and_then(|h| Some(h.ticks_total.get()?.saturating_sub(h.ticks_left.get()?)))
+            }) else {
+                continue;
+            };
+            if elapsed == 0 || !beats(elapsed, Period::of_millis::<BLOODRAGE_DRAIN_INTERVAL_MS>()) {
                 continue;
             }
             let lvl = usize::from(self.carried_level(u, Ab::BLOODRAGE).saturating_sub(1));
@@ -246,9 +258,10 @@ impl World {
                 continue;
             }
             let max_hp_raw = self.stats.get(u).map_or(0, |s| s.max_hp.raw.max(0));
-            let loss_raw = ((i64::from(max_hp_raw) * i64::from(dmg_pct_milli))
-                / (100_000 * i64::from(dotaoss_core::rules::TICKS_PER_SECOND)))
-                as i32;
+            let loss_raw = ((i64::from(max_hp_raw)
+                * i64::from(dmg_pct_milli)
+                * i64::from(BLOODRAGE_DRAIN_INTERVAL_MS))
+                / 100_000_000) as i32;
             self.pay_hp_cost(
                 u,
                 Inflictor::Ability(Ab::BLOODRAGE),
@@ -352,6 +365,19 @@ impl World {
                 thirst_owners.push((e, usize::from(lvl - 1)));
             }
         }
+        for &unit in candidates.iter() {
+            let stale = |held: &Modifier| {
+                matches!(
+                    held.kind.effect_id(),
+                    Ef::BLOODSEEKER_THIRST_SPEED | Ef::BLOODSEEKER_THIRST_VISION
+                ) && !thirst_owners
+                    .iter()
+                    .any(|&(owner, _)| held.source == Some(owner))
+            };
+            if self.remove_modifiers_where(unit, RemovalReason::Teardown, stale) > 0 {
+                self.ensure_stats(unit);
+            }
+        }
         if thirst_owners.is_empty() {
             self.recycle_entity_snapshot(candidates);
             return;
@@ -370,41 +396,103 @@ impl World {
         }
         let min_pct = i64::from(self.lv_int(owner, &THIRST_V.min_bonus_pct, lvl));
         let max_pct = i64::from(self.lv_int(owner, &THIRST_V.max_bonus_pct, lvl));
-        let bonus_bp = i64::from(self.lv_int(owner, &THIRST_V.bonus_movement_speed, lvl)) * 100;
         let vis_pct = i64::from(self.lv_int(owner, &THIRST_V.visibility_threshold_pct, lvl));
         let span_pct = (min_pct - max_pct).max(1);
-        let mut haste_bp: i64 = 0;
+        let mut missing_sum: i64 = 0;
 
         for &enemy in candidates {
             if !self.alive(enemy) || !self.is_non_illusion_hero(enemy) || !self.foes(owner, enemy) {
                 continue;
             }
-            let max_hp = self.stats.get(enemy).map_or(0, |s| s.max_hp.to_int());
-            let cur_hp = self.health.get(enemy).map_or(0, |h| h.hp.to_int().max(0));
-            if max_hp <= 0 {
+            let max_hp_raw = self.stats.get(enemy).map_or(0, |s| s.max_hp.raw);
+            let cur_hp_raw = self.health.get(enemy).map_or(0, |h| h.hp.raw.max(0));
+            let max_hp = max_hp_raw / Fixed::ONE.raw;
+            if max_hp <= 0 || max_hp_raw <= 0 {
                 continue;
             }
-            // Whole percents of whole health, as a health bar reads.
+            let cur_hp = cur_hp_raw / Fixed::ONE.raw;
             let hp_pct = i64::from(cur_hp) * 100 / i64::from(max_hp);
-            let missing = (min_pct - hp_pct).clamp(0, span_pct);
-            haste_bp += bonus_bp * missing / span_pct;
-            if hp_pct <= vis_pct {
-                let vis_mod = Mk::state(Ef::BLOODSEEKER_THIRST_VISION, ModFlags::NONE);
-                self.lay_stat_mod(enemy, vis_mod, owner, Ab::THIRST, 2);
-            }
+            missing_sum += (min_pct - hp_pct).clamp(0, span_pct);
+            self.sync_thirst_vision(
+                owner,
+                enemy,
+                i64::from(cur_hp_raw) * 100 <= vis_pct * i64::from(max_hp_raw),
+            );
         }
 
-        if haste_bp > 0 {
-            let haste = {
-                let values = self.caster_values(owner);
-                let stacks = haste_bp.min(i64::from(u16::MAX)) as u16;
-                let laying = Laying::new(lvl, &values).with_stacks(stacks);
-                Self::effect_stat(Ef::BLOODSEEKER_THIRST_SPEED, &laying)
-            };
-            let speed_mod = Mk::stat_mod(Ef::BLOODSEEKER_THIRST_SPEED, haste.delta, ModFlags::NONE);
-            self.lay_stat_mod(owner, speed_mod, owner, Ab::THIRST, 2);
+        if missing_sum > 0 {
+            self.sync_thirst_speed(owner, lvl, missing_sum.min(i64::from(u16::MAX)) as u16);
         } else {
             self.clear_thirst_speed(owner);
+        }
+    }
+
+    fn sync_thirst_vision(&mut self, owner: Entity, enemy: Entity, visible: bool) {
+        let has_ours = self.modifiers.get(enemy).is_some_and(|mods| {
+            mods.active().any(|h| {
+                h.kind.effect_id() == Ef::BLOODSEEKER_THIRST_VISION
+                    && h.source == Some(owner)
+                    && h.ticks_left.get().is_none()
+            })
+        });
+        if visible {
+            if !has_ours {
+                let vis_mod = Mk::state(Ef::BLOODSEEKER_THIRST_VISION, ModFlags::NONE);
+                self.apply_ability_stat_mod(enemy, vis_mod, Some(owner), Ab::THIRST, None);
+            }
+        } else if self.remove_modifiers_where(enemy, RemovalReason::Teardown, |h| {
+            h.kind.effect_id() == Ef::BLOODSEEKER_THIRST_VISION && h.source == Some(owner)
+        }) > 0
+        {
+            self.ensure_stats(enemy);
+        }
+    }
+
+    fn sync_thirst_speed(&mut self, owner: Entity, lvl: usize, stacks: u16) {
+        let haste_bp = {
+            let values = self.caster_values(owner);
+            let laying = Laying::new(lvl, &values).with_stacks(stacks);
+            Self::effect_stat(Ef::BLOODSEEKER_THIRST_SPEED, &laying)
+                .delta
+                .move_speed_bp
+        };
+        if haste_bp <= 0 {
+            self.clear_thirst_speed(owner);
+            return;
+        }
+        let already = self.modifiers.get(owner).is_some_and(|mods| {
+            mods.active().any(|h| {
+                matches!(
+                    h.kind,
+                    Mk::Stacks {
+                        effect: Ef::BLOODSEEKER_THIRST_SPEED,
+                        stacks: cur,
+                        ..
+                    } if cur == stacks
+                ) && h.ticks_left.get().is_none()
+                    && self.modifiers.extra(h).move_speed_bp == haste_bp
+            })
+        });
+        if !already {
+            let kind = Mk::stacks_mod(
+                Ef::BLOODSEEKER_THIRST_SPEED,
+                Dispel::No,
+                stacks,
+                u16::MAX,
+                StatDelta::ZERO,
+            );
+            let held = Modifier::from_delta(
+                kind,
+                Some(owner),
+                Some(Inflictor::Ability(Ab::THIRST)),
+                None,
+            )
+            .with_extra(ModifierExtra {
+                move_speed_bp: haste_bp,
+                ..Default::default()
+            });
+            self.put_modifier(owner, held);
+            self.ensure_stats(owner);
         }
     }
 
@@ -433,5 +521,8 @@ impl World {
         if full {
             self.bloodseeker.ruptures.retain(|r| r.caster != entity);
         }
+        let candidates = self.take_entity_snapshot();
+        self.clear_broken_thirst(entity, &candidates);
+        self.recycle_entity_snapshot(candidates);
     }
 }

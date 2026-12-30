@@ -261,13 +261,16 @@ impl World {
                 if self.team.get(entity) == Some(&side) {
                     return false;
                 }
-                let mut radius = i32::from(def.caster_vision);
-                if let ModifierKind::Track {
-                    full_vision: true, ..
-                } = held.kind
-                {
-                    radius = radius.max(stats.vision.to_int());
-                }
+                let radius = match held.kind {
+                    ModifierKind::Track { full_vision, .. } => {
+                        if full_vision {
+                            i32::from(def.caster_vision).max(stats.vision.to_int())
+                        } else {
+                            1
+                        }
+                    }
+                    _ => i32::from(def.caster_vision),
+                };
                 visit(side, at, radius, true)
             })
     }

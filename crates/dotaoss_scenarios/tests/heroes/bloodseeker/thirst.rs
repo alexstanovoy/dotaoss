@@ -196,7 +196,6 @@ fn thirst_lets_bloodseeker_strike_an_invisible_enemy_below_25_pct_health() {
 /// (255 / 1000) the enemy does not receive `modifier_bloodseeker_thirst_vision`, whereas at 24.9%
 /// HP (249 / 1000) it does.
 #[test]
-#[ignore = "pv3 RED: Thirst vision threshold integer-truncates hp*100/max_hp (255*100/1000 = 25 <= 25); at 255/1000 (25.5%) HP, modifier_bloodseeker_thirst_vision is false on live Dota 7029 vs true in dotaoss"]
 fn thirst_vision_requires_strictly_at_or_below_25_percent_hp() {
     // L1 Sven (680 HP) + Ogre Axe (+200) + Belt of Strength (+120) = 1000 max HP.
     let (mut s, [bs, sven]) = TestServer::arena([
@@ -222,6 +221,40 @@ fn thirst_vision_requires_strictly_at_or_below_25_percent_hp() {
     s.hero(sven).set_vitals(Some(255), None);
     s.advance(200.ms());
     s.observe(sven)
+        .has_effect(Ef::BLOODSEEKER_THIRST_VISION)
+        .assert_false();
+}
+
+#[test]
+fn morphling_clears_thirst_speed_and_vision_after_morph_replicate() {
+    let (mut s, [morph, bs, axe]) = TestServer::arena([
+        Seat::rad(HeroId::MORPHLING).level(18).learn(Ab::MORPH, 3),
+        Seat::dire(HeroId::BLOODSEEKER)
+            .east(400)
+            .level(7)
+            .learn(Ab::THIRST, 4),
+        Seat::dire(HeroId::AXE).east(800),
+    ])
+    .passive()
+    .build();
+    s.hero(axe).set_vitals(Some(100), None);
+    s.hero(morph)
+        .cast_on(Ab::MORPH, bs)
+        .until_effect(morph, Ef::MORPH);
+    s.advance(200.ms());
+    s.observe(morph)
+        .has_effect(Ef::BLOODSEEKER_THIRST_SPEED)
+        .assert_true();
+    s.observe(axe)
+        .has_effect(Ef::BLOODSEEKER_THIRST_VISION)
+        .assert_true();
+
+    s.hero(morph).cast(Ab::MORPH_REPLICATE).until_cast();
+    s.advance(3.s());
+    s.observe(morph)
+        .has_effect(Ef::BLOODSEEKER_THIRST_SPEED)
+        .assert_false();
+    s.observe(axe)
         .has_effect(Ef::BLOODSEEKER_THIRST_VISION)
         .assert_false();
 }

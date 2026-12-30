@@ -1,6 +1,6 @@
 //! What Bloodseeker's effects do to stats.
 
-use super::data::BLOODSEEKER_BLOODRAGE_V as BLOODRAGE;
+use super::data::{BLOODSEEKER_BLOODRAGE_V as BLOODRAGE, BLOODSEEKER_THIRST_V as THIRST};
 use crate::{EffectStat, Laying, StatDelta};
 
 /// Bloodrage's attack speed and spell amplification.
@@ -16,10 +16,14 @@ pub fn bloodrage(laying: &Laying<'_>) -> EffectStat {
     })
 }
 
-/// Thirst's haste: a basis point a stack, gathered from the wounded enemy heroes.
+/// Thirst's haste: proportional to the missing-health percentage stacks gathered from wounded enemies.
 pub fn thirst_speed(laying: &Laying<'_>) -> EffectStat {
+    let min_pct = laying.int(&THIRST.min_bonus_pct);
+    let max_pct = laying.int(&THIRST.max_bonus_pct);
+    let span = (min_pct - max_pct).max(1);
+    let bonus_bp = laying.int(&THIRST.bonus_movement_speed) * 100;
     EffectStat::of(StatDelta {
-        move_speed_bp: i32::from(laying.stacks),
+        move_speed_bp: (i64::from(bonus_bp) * i64::from(laying.stacks) / i64::from(span)) as i32,
         ..StatDelta::ZERO
     })
 }

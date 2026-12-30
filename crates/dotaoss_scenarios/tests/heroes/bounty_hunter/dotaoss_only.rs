@@ -98,7 +98,6 @@ fn shuriken_toss_told_reach_follows_rank_and_scepter() {
 /// Stock Dota 7029 `modifier_bounty_hunter_track` tooltip prints
 /// `%dMODIFIER_PROPERTY_INCOMING_DAMAGE_PERCENTAGE%%%` (`6/10/14%` by rank).
 #[test]
-#[ignore = "pv3 RED: modifier_bounty_hunter_track has no effect_stat row for its tooltip's incoming damage amplification: stock 14% (1400 bp) at rank 3, dotaoss None"]
 fn track_tells_its_incoming_damage_amplification() {
     let laying = Laying::unbonused(2);
     let told = effect_stat(effect("modifier_bounty_hunter_track"), &laying).map(|s| s.delta);
@@ -115,7 +114,6 @@ fn track_tells_its_incoming_damage_amplification() {
 /// tracked hero itself (`foe1_vis = true`) and does NOT grant 400-unit ground vision around it
 /// (`foe2_at_220u_vis = false`).
 #[test]
-#[ignore = "pv3 RED: BOUNTY_HUNTER_TRACK sets with_caster_sight(400, true) unconditionally without L25R: live Dota 7029 hides a bystander 220u from a tracked hero (false), dotaoss reveals it (true)"]
 fn track_without_l25r_does_not_reveal_adjacent_enemies() {
     let (mut s, [bh, tracked, bystander]) = TestServer::arena([
         Seat::rad(HeroId::BOUNTY_HUNTER)

@@ -28,7 +28,6 @@ fn thirsting(health: i32) -> (TestServer, SeatHandle) {
 }
 
 #[test]
-#[ignore = "pv3 RED: Thirst's buff is told without the health percentage it counts (live: count 75; dotaoss: none)"]
 fn thirst_counts_the_health_it_feeds_on() {
     // Live, on Bloodseeker beside an enemy at 20 % health: `modifier_bloodseeker_thirst` with
     // GetStackCount 75, the most one enemy adds. dotaoss tells no count.
@@ -41,7 +40,6 @@ fn thirst_counts_the_health_it_feeds_on() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Thirst's buff is told with a clock of two ticks that never runs down (live: no clock; dotaoss: 2 of 2 ticks)"]
 fn thirst_is_told_without_a_clock() {
     // Live, `modifier_bloodseeker_thirst` and `modifier_bloodseeker_thirst_speed` have a
     // GetDuration of -1. dotaoss tells 2 ticks left out of 2 for as long as Thirst lasts.
@@ -99,7 +97,6 @@ fn rupture_told_reach_includes_its_talent() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Thirst vision debuff carries a 2-tick upkeep clock instead of no clock (live Dota 7029 GetDuration -1 -> (None, None); dotaoss: (Some(Ticks(2)), Some(Ticks(2))))"]
 fn thirst_vision_debuff_is_told_without_a_clock() {
     // Live build 7029: `modifier_bloodseeker_thirst_vision` on a <= 25% HP enemy has GetDuration -1
     // (no clock). dotaoss lays a 2-tick upkeep timer (Some(2), Some(2)).

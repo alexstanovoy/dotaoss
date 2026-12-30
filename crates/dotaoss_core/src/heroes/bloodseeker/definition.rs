@@ -51,8 +51,8 @@ const EFFECTS: &[EffectDef] = &[
 }).with_stat(stats::bloodrage),
     buff(EffectId::BLOODSEEKER_THIRST_SPEED.0, "modifier_bloodseeker_thirst_speed", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
-    count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
@@ -62,7 +62,7 @@ const EFFECTS: &[EffectDef] = &[
     debuff(EffectId::BLOODSEEKER_THIRST_VISION.0, "modifier_bloodseeker_thirst_vision", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

@@ -299,7 +299,6 @@ fn jinada_preserves_cooldown_on_missed_attack_under_tinker_laser_blind() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Jinada bonus physical damage is pushed as a separate attack_bonus Hit instead of added to the attack strike, so it does not lifesteal or cleave: live 58..59 HP lifesteal / 159..161 cleave, dotaoss 31 HP / 73 cleave"]
 fn jinada_bonus_damage_lifesteals_and_cleaves() {
     // Live Dota 7029: Jinada's bonus physical attack damage (+175 at R4) is part of the attack
     // strike, so Morbid Mask (18% lifesteal) heals off the full attack+Jinada hit and Battle Fury

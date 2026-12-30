@@ -13,4 +13,7 @@ use crate::{
     unit_from_hero_data,
 };
 
+/// Measured Bloodrage HP-removal beat interval in milliseconds (`0.75` s).
+pub const BLOODRAGE_DRAIN_INTERVAL_MS: u32 = dotaoss_data::measured::BLOODRAGE_DRAIN_INTERVAL_MS;
+
 include!("definition.rs");

@@ -347,7 +347,6 @@ fn bloodrage_shard_pure_max_hp_damage_no_heal_and_bkb_probe() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Bloodrage drains health on every tick, not once in 0.75 s (live: 2170 at 0.5 s; dotaoss: 2160)"]
 fn bloodrage_drains_health_once_in_three_quarters_of_a_second() {
     // 1.2 % of 2170 a second: 19.5 health at 0.75 s, 1.5 s and so on.
     let (mut s, [bloodseeker, _]) = bs_passive_vs_axe(15, &[(Ab::BLOODRAGE, 4)], 600);

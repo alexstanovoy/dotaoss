@@ -153,8 +153,8 @@ impl World {
         }
     }
 
-    /// Applies Jinada bonus physical damage and unreliable gold steal (used both on attack hit
-    /// and on Scepter Shuriken Toss impact).
+    /// Applies Jinada bonus physical damage and unreliable gold steal (used on Scepter Shuriken
+    /// Toss impact; attack hits fold the bonus physical damage into the attack strike itself).
     pub fn apply_jinada_hit(&mut self, by: Entity, on: Entity, level: usize) {
         if !self.alive(on) || !self.passive_active(by, Ab::JINADA) {
             return;
@@ -165,7 +165,12 @@ impl World {
             hit.pierces_immunity = true;
             self.hits.push_back(hit);
         }
-        if !self.is_non_illusion_hero(on) {
+        self.steal_jinada_gold(by, on, level);
+    }
+
+    fn steal_jinada_gold(&mut self, by: Entity, on: Entity, level: usize) {
+        if !self.alive(on) || !self.passive_active(by, Ab::JINADA) || !self.is_non_illusion_hero(on)
+        {
             return;
         }
         let base_steal = self.lv_int(by, &JINADA_V.gold_steal, level).max(0);
@@ -219,11 +224,12 @@ impl World {
         self.lv(tracker, &TRACK_V.gold_steal, track_lvl).0
     }
 
-    /// Hooks into `land_strikes`: applies Jinada on a landed hit.
+    /// Hooks into `land_strikes`: starts Jinada cooldown and steals gold on a landed hit
+    /// (bonus physical damage was already folded into the attack strike in `prepare_strike`).
     pub fn on_attack_landed_bounty_hunter(&mut self, by: Entity, on: Entity, fx: HitEffect) {
         if let HitEffect::Jinada { level } = fx {
             self.start_jinada_cooldown(by);
-            self.apply_jinada_hit(by, on, usize::from(level));
+            self.steal_jinada_gold(by, on, usize::from(level));
         }
     }
 
