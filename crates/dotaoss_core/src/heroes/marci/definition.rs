@@ -107,7 +107,7 @@ const EFFECTS: &[EffectDef] = &[
 }).with_stat(stats::unleash),
     buff(EffectId::MARCI_UNLEASH_FLURRY.0, "modifier_marci_unleash_flurry", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
-    count: crate::Count::None,
+    count: crate::Count::Stacks { most: u16::MAX },
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,

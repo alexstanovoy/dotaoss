@@ -1092,7 +1092,7 @@ fn brick_drains_marci_shared_bodyguard_barrier_before_physical_damage() {
     .build();
     s.hero(marci)
         .cast_on(AbilityId::MARCI_BODYGUARD, sven)
-        .until_effect(sven, EffectId::MARCI_BODYGUARD_BARRIER);
+        .until_effect(sven, EffectId::MARCI_BODYGUARDED);
     let armor = f64::from(s.view(sven).armor.to_f32());
     let ev = s.measure(sven, |s| {
         s.hero(axe).use_neutral_on(sven).until_damage_on(sven);

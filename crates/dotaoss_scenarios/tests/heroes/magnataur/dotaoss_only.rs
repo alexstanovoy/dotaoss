@@ -8,7 +8,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
 
 #[test]
-#[ignore = "pv3 RED: Skewer steps Magnus and dragged victims outside forced motion (live 7029: horizontal motion control on both + modifier_magnataur_skewer_movement; dotaoss: is_forced_moving()=false)"]
 fn skewer_tells_forced_motion_and_movement_modifier() {
     // Live Dota 7029: mid-Skewer, both Magnus and a dragged enemy hero are under horizontal
     // forced motion control, and Magnus wears `modifier_magnataur_skewer_movement`.

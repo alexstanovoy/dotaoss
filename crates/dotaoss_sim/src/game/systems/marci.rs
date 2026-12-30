@@ -10,6 +10,11 @@ use crate::game::{Entity, IdleState, World};
 
 pub const MAX_MARCI_RECORDS: usize = 16;
 
+/// Whether `effect` is Marci's Unleash Flurry charge buff (constant attack speed per flurry).
+pub fn is_marci_unleash_flurry(effect: dotaoss_proto::EffectId) -> bool {
+    effect == dotaoss_proto::EffectId::MARCI_UNLEASH_FLURRY
+}
+
 /// Active Unleash Fury combo tracker.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct UnleashState {

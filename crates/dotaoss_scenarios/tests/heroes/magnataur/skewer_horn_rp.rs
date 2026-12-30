@@ -531,7 +531,6 @@ fn horn_toss_stuns_victim_airborne_and_leaves_no_post_landing_slow() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Skewer puts no slow on a debuff immune enemy: on him live true, Rust false"]
 fn skewer_slow_lies_on_a_debuff_immune_enemy_it_passes() {
     // Black King Bar keeps the slow without force, but not off.
     let (mut s, [magnus, foe]) = TestServer::arena([
@@ -565,7 +564,6 @@ fn skewer_slow_lies_on_a_debuff_immune_enemy_it_passes() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Skewer max travel distance ignores cast_range_bonus from Aether Lens (live act: dist=10 from 1300u; dotaoss SOFT: pos=(14348, 5000), dist=200 from 1300u)"]
 fn skewer_travel_range_scales_with_aether_lens() {
     // Rank 4 Skewer travels 1100u bare; equipping Aether Lens (+200 cast range) extends max
     // Skewer travel distance to 1300u.

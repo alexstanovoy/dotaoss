@@ -2922,7 +2922,7 @@ impl HitCx<'_> {
                 .filter(|&caster| team.get(caster) != Some(&side))
             && let Some(pool_id) = modifiers.get(caster).and_then(|mods| {
                 mods.active().find_map(|modifier| {
-                    (modifier.kind.effect_id() == EffectId::MARCI_BODYGUARD_BARRIER
+                    (modifier.kind.effect_id() == EffectId::MARCI_BODYGUARDED
                         && modifier.source == Some(caster))
                     .then(|| modifiers.extra(modifier).barrier_store().pool_id())
                     .flatten()

@@ -531,7 +531,7 @@ LEGACY_INLINE_LITERAL_CAPS: dict[str, int] = {
     "crates/dotaoss_sim/src/game/systems/kez.rs": 1,
     "crates/kits/dotaoss_kit05/src/lycan.rs": 1,
     "crates/kits/dotaoss_kit05/src/magnataur.rs": 1,
-    "crates/kits/dotaoss_kit05/src/mars.rs": 4,
+    "crates/kits/dotaoss_kit05/src/mars.rs": 3,
     "crates/dotaoss_sim/src/game/systems/migration.rs": 1,
     "crates/kits/dotaoss_kit06/src/mirana.rs": 2,
     "crates/kits/dotaoss_kit06/src/monkey_king.rs": 1,

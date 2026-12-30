@@ -24,6 +24,10 @@ pub const fn bulwark_side_half_brads() -> u16 {
 pub const ARENA_WALL_MARGIN: i32 = 24;
 
 impl World {
+    /// Spear of Mars's Shard burning trail does not damage a hero currently carried by the Spear.
+    pub fn mars_periodic_suppressed(&self, entity: Entity, effect: Ef) -> bool {
+        effect == Ef::MARS_SPEAR_BURN && self.has_effect(entity, Ef::MARS_SPEAR_IMPALE)
+    }
     /// Whether `unit` currently has Mars's Bulwark active toggle enabled.
     pub fn is_bulwark_active(&self, unit: Entity) -> bool {
         self.modifiers.get(unit).is_some_and(|m| {

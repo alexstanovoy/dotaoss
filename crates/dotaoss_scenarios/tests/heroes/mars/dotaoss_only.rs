@@ -66,7 +66,6 @@ fn dauntless_modifier_has_the_name_of_dota() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Mars Dauntless buff row reports no stack count for excess nearby enemies: live 2 with 3 enemies in 900u, dotaoss None"]
 fn dauntless_modifier_tells_its_excess_enemy_stack_count() {
     // Live Dota 7029 `modifier_mars_dauntless_effect:GetStackCount()`:
     // 0 with 0..1 enemies, 1 with 2 enemies, 2 with 3 enemies within 900u.

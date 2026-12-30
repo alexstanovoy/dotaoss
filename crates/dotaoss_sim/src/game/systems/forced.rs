@@ -1647,6 +1647,16 @@ impl World {
                 parabolic_height_parts(peak, age, rem, span),
             ));
         }
+        if self.magnataur.skewers.iter().any(|skewer| {
+            skewer.distance_left > Fixed::ZERO
+                && (skewer.owner == entity || skewer.passengers.contains(&entity))
+        }) {
+            return Some(ForcedView {
+                phase: ForcedPhase::Pushed,
+                height: Fixed::ZERO,
+                inflictor: Some(Inflictor::Ability(AbilityId::SKEWER)),
+            });
+        }
         if let Some(toss) = self
             .magnataur
             .horn_tosses

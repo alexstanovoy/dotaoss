@@ -1,15 +1,16 @@
+use std::num::NonZeroU32;
+
 use dotaoss_core::heroes::mars::data::{
     MARS_ARENA_OF_BLOOD_V as ARENA_OF_BLOOD_V, MARS_BULWARK_V as BULWARK_V,
     MARS_DAUNTLESS_V as DAUNTLESS_V, MARS_GODS_REBUKE_V as GODS_REBUKE_V, MARS_SPEAR_V,
 };
 use dotaoss_core::{
-    Laying, ModFlags, ModifierKind as Mk, StatDelta, facing_gap, facing_towards,
-    half_degrees_to_brads, kind_def, move_towards, per_tick, percent_to_bp, rules,
+    Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, StatDelta, facing_gap,
+    facing_towards, half_degrees_to_brads, kind_def, move_towards, per_tick, percent_to_bp, rules,
     segment_distance_squared, tenths_to_hundredths,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, Target,
-    Vec2,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Vec2,
 };
 use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::carriers::Carrier;
@@ -19,7 +20,7 @@ use dotaoss_sim::game::systems::mars::{ARENA_WALL_MARGIN, bulwark_front_half_bra
 use dotaoss_sim::game::{
     ArenaOfBlood, ArenaSpearCooldown, CastCx, CastResult, GroundZone, InstantAttackSpec,
     MAX_ARENAS, MAX_ARENAS_PER_OWNER, MAX_MARS_SPEARS, MarsSpear, Purpose, RemovalReason, WENT_OFF,
-    World, push_bounded, retain_state,
+    World, ZoneDef, push_bounded, retain_state,
 };
 
 #[dotaoss_derive::kit(MarsKit)]
@@ -261,7 +262,7 @@ impl World {
             .filter_map(|e| {
                 let t = self.transform.get(e)?;
                 let range = rules::units(self.lv_int(e, &BULWARK_V.redirect_range, 0));
-                let close_range = rules::units(self.lv_int(e, &BULWARK_V.redirect_close_range, 0));
+                let close_range = rules::units(self.lv_aoe(e, &BULWARK_V.redirect_close_range, 0));
                 let front_half = bulwark_front_half_brads();
                 let in_front = t.pos == attacker_pos
                     || facing_gap(t.facing, facing_towards(t.pos, attacker_pos)) <= front_half;
@@ -428,12 +429,8 @@ impl World {
                         },
                         ModFlags::NONE,
                     );
-                    self.spawn_ground_zone(GroundZone {
-                        period: Some(Period::of_ticks::<1>()),
-                        damage: 0,
+                    let zone = GroundZone {
                         affect_enemies: true,
-                        modifier: Some(burn),
-                        modifier_ticks: sp.shard_linger_ticks,
                         ..GroundZone::new(
                             sp.owner,
                             sp.team,
@@ -442,7 +439,12 @@ impl World {
                             sp.shard_trail_radius,
                             sp.shard_trail_ticks,
                         )
-                    });
+                    };
+                    self.spawn_ground_zone(zone.keeping(ZoneDef {
+                        debuff: burn,
+                        linger:
+                            NonZeroU32::new(sp.shard_linger_ticks.max(1)).expect("non-zero linger"),
+                    }));
                 }
             }
 
@@ -513,17 +515,21 @@ impl World {
             self.recycle_entity_snapshot(candidates);
 
             sp.skewered.retain(|&v| self.alive(v));
-            for &v in &sp.skewered {
-                if let Some(t) = self.transform.get_mut(v) {
-                    t.step_to(next);
-                }
-                self.forget_walk(v);
-            }
-
             if !sp.skewered.is_empty() && self.spear_hits_obstacle(sp, prev, next) {
                 // Pinned against the obstacle, at the last tip short of it.
                 self.release_spear_skewered(sp, true, prev);
                 return false;
+            }
+            for &v in &sp.skewered {
+                if let Some(t) = self.transform.get_mut(v) {
+                    let ahead = i64::from(next.x.raw - t.pos.x.raw) * i64::from(sp.dir.x.raw)
+                        + i64::from(next.y.raw - t.pos.y.raw) * i64::from(sp.dir.y.raw)
+                        >= 0;
+                    if ahead {
+                        t.step_to(next);
+                    }
+                }
+                self.forget_walk(v);
             }
             if sp.distance_left <= Fixed::ZERO {
                 self.release_spear_skewered(sp, false, next);
@@ -533,7 +539,7 @@ impl World {
         });
     }
 
-    fn spear_hits_obstacle(&self, _sp: &MarsSpear, prev: Vec2, next: Vec2) -> bool {
+    fn spear_hits_obstacle(&self, sp: &MarsSpear, prev: Vec2, next: Vec2) -> bool {
         // 1. Living tree within 64 units of spear tip.
         let tree_r = rules::units(64);
         if self.trees.nearest(next, tree_r).is_some() {
@@ -556,14 +562,33 @@ impl World {
             }
         }
         // 4. Active formed Arena of Blood wall.
+        let victim_bound = sp
+            .skewered
+            .iter()
+            .map(|&v| self.area_bound(v))
+            .min()
+            .unwrap_or(Fixed::ZERO);
         for arena in &self.mars.arenas {
             if arena.formation_left > 0 {
                 continue;
             }
-            let r_in = (arena.radius - rules::units(ARENA_WALL_MARGIN)).max(Fixed::ONE);
+            let r_in = (arena.radius - arena.spear_wall_dist + victim_bound).max(Fixed::ONE);
             let was_in = prev.within(arena.center, arena.radius);
-            let now_at_wall = !next.within(arena.center, r_in);
-            if was_in && now_at_wall {
+            let outward = i64::from(next.x.raw - arena.center.x.raw) * i64::from(sp.dir.x.raw)
+                + i64::from(next.y.raw - arena.center.y.raw) * i64::from(sp.dir.y.raw)
+                > 0;
+            if was_in && outward && !next.within(arena.center, r_in) {
+                return true;
+            }
+            // Live Dota 7.42a (`build 7029`): a victim skewered from outside into the Arena wall
+            // pins on the outside of the wall, while a victim already inside is carried across.
+            if !was_in
+                && next.within(arena.center, arena.radius)
+                && sp.skewered.iter().any(|&v| {
+                    self.pos(v)
+                        .is_some_and(|p| !p.within(arena.center, arena.radius))
+                })
+            {
                 return true;
             }
         }
@@ -587,7 +612,15 @@ impl World {
                 h.kind.effect_id() == Ef::MARS_SPEAR_IMPALE && h.source == Some(sp.owner)
             });
             if self.alive(v) {
-                self.land_forced_move(v, at);
+                let target_at = self
+                    .pos(v)
+                    .filter(|&cur| {
+                        i64::from(at.x.raw - cur.x.raw) * i64::from(sp.dir.x.raw)
+                            + i64::from(at.y.raw - cur.y.raw) * i64::from(sp.dir.y.raw)
+                            < 0
+                    })
+                    .unwrap_or(at);
+                self.land_forced_move(v, target_at);
             }
             if impale && self.alive(v) {
                 self.lay_mod(
@@ -599,6 +632,21 @@ impl World {
                     Ab::MARS_SPEAR,
                     sp.stun_ticks,
                 );
+                for arena in &mut self.mars.arenas {
+                    if arena.formation_left == 0 && at.within(arena.center, arena.radius) {
+                        let ready_tick = self.tick.saturating_add(u32::from(arena.spear_interval));
+                        if let Some(entry) =
+                            arena.spear_cooldowns.iter_mut().find(|c| c.victim == v)
+                        {
+                            entry.ready_tick = entry.ready_tick.max(ready_tick);
+                        } else {
+                            arena.spear_cooldowns.push(ArenaSpearCooldown {
+                                victim: v,
+                                ready_tick,
+                            });
+                        }
+                    }
+                }
             }
             self.ensure_stats(v);
         }
@@ -615,17 +663,7 @@ impl World {
             if arena.formation_left > 0 {
                 arena.formation_left -= 1;
                 if arena.formation_left == 0 {
-                    // Snapshot enemies inside the newly formed Arena.
-                    arena.trapped = self
-                        .entities
-                        .iter()
-                        .filter(|&e| {
-                            self.valid_area_enemy(arena.team, e, true)
-                                && self
-                                    .pos(e)
-                                    .is_some_and(|p| p.within(arena.center, arena.radius))
-                        })
-                        .collect();
+                    arena.trapped = self.arena_initial_trapped(&arena);
                 }
                 kept.push(arena);
                 continue;
@@ -635,25 +673,57 @@ impl World {
             }
             arena.remaining_ticks -= 1;
             if arena.health_regen_tenths > 0 {
-                for e in self.entities.iter() {
-                    if self.alive(e)
-                        && self.team.get(e) == Some(&arena.team)
-                        && self.is_hero(e)
-                        && self
-                            .pos(e)
-                            .is_some_and(|p| p.within(arena.center, arena.radius))
-                    {
-                        regen_recipients.push((e, arena.owner, arena.health_regen_tenths));
-                    }
-                }
+                self.collect_arena_regen_recipients(&arena, &mut regen_recipients);
             }
             if arena.remaining_ticks > 0 {
                 kept.push(arena);
             }
         }
         self.mars.arenas = kept;
+        if !regen_recipients.is_empty() {
+            self.apply_arena_regen_aura(regen_recipients);
+        }
+    }
 
-        for (ally, owner, regen_tenths) in regen_recipients {
+    fn arena_initial_trapped(&self, arena: &ArenaOfBlood) -> Vec<Entity> {
+        self.entities
+            .iter()
+            .filter(|&e| {
+                self.valid_area_enemy(arena.team, e, true)
+                    && self
+                        .pos(e)
+                        .is_some_and(|p| p.within(arena.center, arena.radius))
+            })
+            .collect()
+    }
+
+    fn collect_arena_regen_recipients(
+        &self,
+        arena: &ArenaOfBlood,
+        out: &mut Vec<(Entity, Entity, i16)>,
+    ) {
+        for e in self.entities.iter() {
+            if self.alive(e)
+                && self.team.get(e) == Some(&arena.team)
+                && self.is_hero(e)
+                && self
+                    .pos(e)
+                    .is_some_and(|p| p.within(arena.center, arena.radius))
+            {
+                out.push((e, arena.owner, arena.health_regen_tenths));
+            }
+        }
+    }
+
+    fn apply_arena_regen_aura(&mut self, recipients: Vec<(Entity, Entity, i16)>) {
+        let linger = dotaoss_core::effect_def(Ef::MARS_ARENA_REGEN)
+            .and_then(|def| match def.clock {
+                dotaoss_core::Clock::Aura { linger } => Some(linger.count()),
+                _ => None,
+            })
+            .unwrap_or(rules::AURA_LINGER_TICKS)
+            + 1;
+        for (ally, owner, regen_tenths) in recipients {
             self.lay_mod(
                 ally,
                 Mk::stat_mod(
@@ -666,7 +736,7 @@ impl World {
                 ),
                 owner,
                 Ab::ARENA_OF_BLOOD,
-                2,
+                linger,
             );
         }
     }
@@ -716,9 +786,13 @@ impl World {
                         }
                     }
                     next_trapped.push(e);
-                    // Dota 7.42a: the wall-spear check also triggers at the exact center
-                    // (`cur == arena.center`) where the radial displacement vector is zero.
-                    if cur == arena.center || !cur.within(arena.center, spear_thresh) {
+                    // Dota 7.42a: the wall-spear check counts the victim's hull and also triggers
+                    // at the exact center (`cur == arena.center`), while sparing heroes pinned or
+                    // carried by Spear of Mars.
+                    let spear_edge = (spear_thresh - self.area_bound(e)).max(Fixed::ZERO);
+                    let speared = self.has_effect(e, Ef::MARS_SPEAR_STUN)
+                        || self.has_effect(e, Ef::MARS_SPEAR_IMPALE);
+                    if !speared && (cur == arena.center || !cur.within(arena.center, spear_edge)) {
                         let ready = arena
                             .spear_cooldowns
                             .iter()
@@ -737,7 +811,7 @@ impl World {
                                     ready_tick: next_ready,
                                 });
                             }
-                            let pushed = move_towards(cur, arena.center, rules::units(100));
+                            let pushed = move_towards(cur, arena.center, arena.spear_wall_dist);
                             spear_hits.push((arena.owner, e, arena.spear_damage, pushed));
                         }
                     }
@@ -923,15 +997,21 @@ impl World {
                 self.remove_stat_effect(unit, RemovalReason::Teardown, Ef::MARS_DAUNTLESS);
                 continue;
             }
-            let amplified = {
+            let excess_u16 = u16::try_from(excess).unwrap_or(u16::MAX);
+            let per_stack = {
                 let values = self.caster_values(unit);
-                let outnumbered =
-                    Laying::new(0, &values).with_stacks(u16::try_from(excess).unwrap_or(u16::MAX));
-                Self::effect_stat(Ef::MARS_DAUNTLESS, &outnumbered).delta
+                let one = Laying::new(0, &values).with_stacks(1);
+                Self::effect_stat(Ef::MARS_DAUNTLESS, &one).delta
             };
             self.apply_ability_stat_mod(
                 unit,
-                Mk::stat_mod(Ef::MARS_DAUNTLESS, amplified, ModFlags::NONE),
+                Mk::stacks_mod(
+                    Ef::MARS_DAUNTLESS,
+                    CoreDispel::No,
+                    excess_u16,
+                    u16::MAX,
+                    per_stack,
+                ),
                 Some(unit),
                 Ab::DAUNTLESS,
                 None,

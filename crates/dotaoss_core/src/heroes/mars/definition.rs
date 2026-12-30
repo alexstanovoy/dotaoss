@@ -77,7 +77,7 @@ const EFFECTS: &[EffectDef] = &[
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
-    beat: crate::TickSchedule::AfterInterval,
+    beat: crate::TickSchedule::ImmediateNoFinal,
 }).with_stat(stats::spear_burn),
     dispellable_debuff(EffectId::MARS_GODS_REBUKE_SLOW.0, "modifier_mars_gods_rebuke_slow", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
@@ -101,7 +101,7 @@ const EFFECTS: &[EffectDef] = &[
 }).with_stat(stats::bulwark_active).with_states(crate::StateRow::always(crate::State::DISARMED.union(crate::State::PHASED)),),
     buff(EffectId::MARS_DAUNTLESS.0, "modifier_mars_dauntless", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
-    count: crate::Count::None,
+    count: crate::Count::Stacks { most: u16::MAX },
     clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
@@ -112,7 +112,7 @@ const EFFECTS: &[EffectDef] = &[
     buff(EffectId::MARS_ARENA_REGEN.0, "modifier_mars_arena_of_blood_regen", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    clock: crate::Clock::Aura { linger: dotaoss_proto::Ticks::new(15) },
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

@@ -3,8 +3,8 @@ use dotaoss_core::heroes::marci::data::{
     MARCI_UNLEASH_V,
 };
 use dotaoss_core::{
-    BarrierKind, ModifierKind as Mk, clamp_to_map, isqrt64, move_towards, point_ahead, point_along,
-    rules as r,
+    BarrierKind, Dispel as CoreDispel, ModifierKind as Mk, StatDelta, clamp_to_map, isqrt64,
+    move_towards, point_ahead, point_along, rules as r,
 };
 use dotaoss_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, RelocationCause,
@@ -197,16 +197,30 @@ impl World {
             self.laid_stat(Ef::MARCI_BODYGUARDED, marci, lvl).delta,
             Default::default(),
         );
-        self.start_bodyguard_barrier(marci, uc.target, lvl, dur);
-        self.lay_stat_mod(uc.target, guarded, marci, Ab::MARCI_BODYGUARD, dur);
-        // Marci wears it as well, for nothing more than her passive gives her already.
-        self.lay_mod(
-            marci,
-            Mk::state(Ef::MARCI_BODYGUARDED, Default::default()),
-            marci,
-            Ab::MARCI_BODYGUARD,
-            dur,
+        let pool_id = self.start_bodyguard_barrier(marci, uc.target, lvl);
+        let mut ally_mod = Modifier::from_delta(
+            guarded,
+            Some(marci),
+            Some(Inflictor::Ability(Ab::MARCI_BODYGUARD)),
+            Some(dur),
         );
+        // Marci wears it as well, for nothing more than her passive gives her already.
+        let mut marci_mod = Modifier::from_delta(
+            Mk::state(Ef::MARCI_BODYGUARDED, Default::default()),
+            Some(marci),
+            Some(Inflictor::Ability(Ab::MARCI_BODYGUARD)),
+            Some(dur),
+        );
+        if let Some(pool_id) = pool_id {
+            ally_mod = ally_mod.with_barrier_store(BarrierStore::Pool(pool_id));
+            marci_mod = marci_mod.with_barrier_store(BarrierStore::Pool(pool_id));
+        }
+        self.put_modifier(uc.target, ally_mod);
+        self.put_modifier(marci, marci_mod);
+        if let Some(pool_id) = pool_id {
+            self.modifiers.cleanup_unattached_pool(pool_id);
+        }
+        self.ensure_stats(uc.target);
         WENT_OFF
     }
 
@@ -215,7 +229,7 @@ impl World {
         for (pool_id, pool) in self.modifiers.barrier_pools_bearing(entity) {
             let caster = pool.bearers.into_iter().flatten().find_map(|bearer| {
                 self.modifiers.get(bearer)?.active().find_map(|held| {
-                    (held.effect_id() == Ef::MARCI_BODYGUARD_BARRIER
+                    (held.effect_id() == Ef::MARCI_BODYGUARDED
                         && self.modifiers.extra(held).barrier_store()
                             == BarrierStore::Pool(pool_id))
                     .then_some(held.source)
@@ -232,10 +246,8 @@ impl World {
     fn clear_bodyguard_pair(&mut self, caster: Entity, bearers: [Option<Entity>; 2]) {
         for on in bearers.into_iter().flatten() {
             self.remove_modifiers_where(on, RemovalReason::Expired, |modifier| {
-                matches!(
-                    modifier.kind.effect_id(),
-                    Ef::MARCI_BODYGUARDED | Ef::MARCI_BODYGUARD_BARRIER
-                ) && modifier.source == Some(caster)
+                modifier.kind.effect_id() == Ef::MARCI_BODYGUARDED
+                    && modifier.source == Some(caster)
             });
             if on != caster {
                 self.ensure_stats(on);
@@ -243,7 +255,12 @@ impl World {
         }
     }
 
-    fn start_bodyguard_barrier(&mut self, caster: Entity, ally: Entity, lvl: usize, duration: u32) {
+    fn start_bodyguard_barrier(
+        &mut self,
+        caster: Entity,
+        ally: Entity,
+        lvl: usize,
+    ) -> Option<dotaoss_sim::game::PoolId> {
         for (source, bearers) in self.bodyguard_pairs_bearing(caster) {
             if source == caster {
                 self.clear_bodyguard_pair(caster, bearers);
@@ -251,24 +268,8 @@ impl World {
         }
         let d = &MARCI_BODYGUARD_V;
         let capacity = Fixed::from_int(self.lv_int(caster, &d.shared_barrier, lvl));
-        let Some(pool_id) = self.modifiers.create_barrier_pool(
-            [Some(caster), Some(ally)],
-            capacity,
-            BarrierKind::All,
-        ) else {
-            return;
-        };
-        for on in [caster, ally] {
-            let barrier = Modifier::from_delta(
-                Mk::state(Ef::MARCI_BODYGUARD_BARRIER, Default::default()),
-                Some(caster),
-                Some(Inflictor::Ability(Ab::MARCI_BODYGUARD)),
-                Some(duration),
-            )
-            .with_barrier_store(BarrierStore::Pool(pool_id));
-            self.put_modifier(on, barrier);
-        }
-        self.modifiers.cleanup_unattached_pool(pool_id);
+        self.modifiers
+            .create_barrier_pool([Some(caster), Some(ally)], capacity, BarrierKind::All)
     }
 
     /// Innate — Special Delivery: instantly summons Marci's living courier to her position,
@@ -316,7 +317,7 @@ impl World {
         );
         self.remove_effect(marci, RemovalReason::Replaced, Ef::MARCI_UNLEASH_FLURRY_CD);
         self.lay_mod(marci, unleash_mod, marci, Ab::MARCI_UNLEASH, dur);
-        self.apply_unleash_flurry(marci, lvl, dur);
+        self.apply_unleash_flurry(marci, lvl, dur, charges);
         self.marci.unleashes.retain(|u| u.unit != marci);
         if self.marci.unleashes.len() >= MAX_MARCI_RECORDS {
             let old = self.marci.unleashes.remove(0);
@@ -334,13 +335,28 @@ impl World {
         WENT_OFF
     }
 
-    fn apply_unleash_flurry(&mut self, unit: Entity, level: usize, duration: u32) {
-        let flurry = Mk::stat_mod(
-            Ef::MARCI_UNLEASH_FLURRY,
-            self.laid_stat(Ef::MARCI_UNLEASH_FLURRY, unit, level).delta,
-            Default::default(),
+    fn apply_unleash_flurry(&mut self, unit: Entity, level: usize, duration: u32, charges: u8) {
+        let count = u16::from(charges.max(1));
+        let bonus_as = i32::from(
+            self.laid_stat(Ef::MARCI_UNLEASH_FLURRY, unit, level)
+                .delta
+                .attack_speed,
         );
-        self.lay_stat_mod(unit, flurry, unit, Ab::MARCI_UNLEASH, duration);
+        let flurry = Modifier::from_delta(
+            Mk::stacks_mod(
+                Ef::MARCI_UNLEASH_FLURRY,
+                CoreDispel::No,
+                count,
+                count,
+                StatDelta::ZERO,
+            ),
+            Some(unit),
+            Some(Inflictor::Ability(Ab::MARCI_UNLEASH)),
+            Some(duration),
+        )
+        .with_cached_radius(Some(bonus_as));
+        self.put_modifier(unit, flurry);
+        self.ensure_stats(unit);
     }
 
     fn emit_unleash_pulse(&mut self, marci: Entity, lvl: usize, center: Vec2) {
@@ -497,7 +513,7 @@ impl World {
                 state.cd_until = 0;
                 state.charges_left = max_charges;
                 state.last_hit_tick = 0;
-                self.apply_unleash_flurry(state.unit, level, remaining);
+                self.apply_unleash_flurry(state.unit, level, remaining, max_charges);
             }
         } else if state.charges_left < max_charges {
             let window = self.lv_ticks(state.unit, &MARCI_UNLEASH_V.max_time_window_per_hit, level);
@@ -551,6 +567,17 @@ impl World {
             let cd_until = self.start_unleash_flurry_cd(by, lvl);
             if let Some(slot) = self.marci.unleashes.iter_mut().find(|u| u.unit == by) {
                 slot.cd_until = cd_until;
+            }
+        } else if let Some(mods) = self.modifiers.get_mut(by) {
+            for held in mods.iter_mut() {
+                if let Mk::Stacks {
+                    effect: Ef::MARCI_UNLEASH_FLURRY,
+                    stacks,
+                    ..
+                } = &mut held.kind
+                {
+                    *stacks = u16::from(next_charges);
+                }
             }
         }
     }

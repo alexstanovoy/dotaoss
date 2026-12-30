@@ -583,7 +583,7 @@ fn balmhook_procs_on_marci_vector_rebound_anchor() {
     s.hero(marci).at(ARENA_WEST).stop();
     s.hero(marci)
         .cast_on(AbilityId::MARCI_BODYGUARD, ally)
-        .until_effect(ally, EffectId::MARCI_BODYGUARD_BARRIER);
+        .until_effect(ally, EffectId::MARCI_BODYGUARDED);
     s.expect_effect(ally, EffectId::BALMHOOK_PROTECTION);
     assert!(
         rebound_balm,

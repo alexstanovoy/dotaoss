@@ -60,6 +60,17 @@ fn offset_by_distance(origin: Vec2, dir_x_milli: i32, dir_y_milli: i32, distance
     }
 }
 
+/// Effective centre speed of a linear wave so its leading edge crosses `distance` at `raw_speed`:
+/// `raw_speed * distance / (distance - start_radius)`.
+pub fn linear_wave_speed(raw_speed: i32, distance: i32, start_radius: i32) -> i32 {
+    if start_radius > 0 && distance > start_radius {
+        (i64::from(raw_speed) * i64::from(distance) / i64::from(distance - start_radius))
+            .clamp(1, i64::from(Fixed::MAX.to_int())) as i32
+    } else {
+        raw_speed
+    }
+}
+
 impl World {
     pub fn spawn_ground_wave(&mut self, facing: Angle, side: Team, mut wave: GroundWave) -> Entity {
         if matches!(wave.payload, WavePayload::Gust(_)) {
@@ -140,9 +151,8 @@ impl World {
         let (start_radius, end_radius) = radii;
         // Expanding-cone linear projectiles travel so the leading start edge crosses `distance`
         // at the configured KV speed, giving centre speed `speed * distance / (distance - start_radius)`.
-        let speed = if start_radius != end_radius && start_radius > 0 && distance > start_radius {
-            (i64::from(raw_speed) * i64::from(distance) / i64::from(distance - start_radius))
-                .clamp(1, i64::from(Fixed::MAX.to_int())) as i32
+        let speed = if start_radius != end_radius {
+            linear_wave_speed(raw_speed, distance, start_radius)
         } else {
             raw_speed
         };

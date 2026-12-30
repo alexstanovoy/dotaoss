@@ -1006,7 +1006,6 @@ fn spear_of_mars_carries_unobstructed_victim_full_kv_range() {
 /// A foe standing inside the wall's reach is speared as the arena closes and thrown toward its
 /// centre: live 7029 lays it 160 units further in (three runs, 200 ms after the hit).
 #[test]
-#[ignore = "pv3 RED: an Arena of Blood spear throws its victim too short: live 160 units toward the centre, dotaoss 91"]
 fn arena_of_blood_spear_throws_its_victim_160_units_back() {
     let (mut s, [mars, foe]) = TestServer::arena([
         Seat::rad(HeroId::MARS)
@@ -1036,7 +1035,6 @@ fn arena_of_blood_spear_throws_its_victim_160_units_back() {
 /// The spears stand 160 units inside the 550 radius: 390 from the centre. Live 7029 counts the
 /// victim's hull, so one standing at 380 (edge at 404) is speared and one at 350 (edge at 374) is not.
 #[test]
-#[ignore = "pv3 RED: Arena of Blood's spears measure to the victim's middle: a foe 380 from the centre takes a spear live (58), none in dotaoss (0)"]
 fn arena_of_blood_spears_a_foe_whose_edge_is_in_reach() {
     let (mut s, [mars, inner, edge]) = TestServer::arena([
         Seat::rad(HeroId::MARS)
@@ -1066,7 +1064,6 @@ fn arena_of_blood_spears_a_foe_whose_edge_is_in_reach() {
 /// Live 7029 leaves a victim where it stands until the spear's tip has passed it, then carries it
 /// along; 33 ms after the hit it has not moved yet.
 #[test]
-#[ignore = "pv3 RED: Spear of Mars pulls its victim back to its tip as it hits: 33 ms after the hit a foe at 300 still stands at 300 live, at 233 in dotaoss"]
 fn spear_of_mars_does_not_pull_its_victim_toward_mars() {
     let (mut s, [mars, foe]) = TestServer::arena([
         Seat::rad(HeroId::MARS)
@@ -1090,7 +1087,6 @@ fn spear_of_mars_does_not_pull_its_victim_toward_mars() {
 /// The Arena's wall stands 550 units from its centre. Live 7029 pins a speared foe against it 373
 /// units out, eight steps of the spear from the centre, and holds it there.
 #[test]
-#[ignore = "pv3 RED: a spear carries its victim too far into the Arena's wall: live pins it 373.33 units from the centre, dotaoss at 493 and then slides it to 453"]
 fn spear_of_mars_pins_its_victim_373_units_from_the_arenas_centre() {
     let (mut s, [mars, foe]) = TestServer::arena([
         Seat::rad(HeroId::MARS)
@@ -1121,7 +1117,6 @@ fn spear_of_mars_pins_its_victim_373_units_from_the_arenas_centre() {
 /// The Shard's trail burns each 0.5 s, but not a foe the spear still carries: live 7029 first burns
 /// it some 0.3 s after the spear has let it go, 1.2 s after the cast.
 #[test]
-#[ignore = "pv3 RED: the Shard's trail burns the foe the spear still carries: 0.9 s after the cast live has dealt Sven the spear's 238 alone, dotaoss 253"]
 fn spear_of_mars_shard_trail_spares_the_foe_it_carries() {
     let (mut s, [mars, foe]) = TestServer::arena([
         Seat::rad(HeroId::MARS)
@@ -1326,7 +1321,6 @@ fn gods_rebuke_casts_and_hits_while_bulwark_is_active() {
 /// Spear of Mars Shard burning trail deals 6 beats of 20 raw magical damage (6 * 15 = 90 on 27%
 /// MR Sven) over 2.6s while standing inside the trail on live Dota 7029 (`dotaoss` deals 5 beats = 75).
 #[test]
-#[ignore = "pv3 RED: Spear of Mars Shard burning trail drops a beat over 2.6s of standing in it: live 90 (6 beats), dotaoss 75 (5 beats)"]
 fn spear_of_mars_shard_trail_burns_standing_victim_six_beats() {
     let (mut s, [mars, foe]) = TestServer::arena([
         Seat::rad(HeroId::MARS)
@@ -1455,7 +1449,6 @@ fn arena_of_blood_scepter_duration_65s_and_force_staff_blocked_by_wall() {
 /// Arena of Blood L25L (`+180 HP/s`) regen aura lingers 0.5s after an ally steps outside the Arena
 /// on live Dota 7029 (`+87` HP over 0.4s outside, vs `+15` in `dotaoss` which drops after 2 ticks).
 #[test]
-#[ignore = "pv3 RED: L25L Arena of Blood +180 HP/s regen aura drops immediately on exit instead of lingering 0.5s: live +86 HP over 0.4s, dotaoss +15"]
 fn arena_of_blood_l25l_regen_aura_lingers_half_second() {
     let (mut s, [mars, ally, _foe]) = TestServer::arena([
         Seat::rad(HeroId::MARS)
@@ -1595,7 +1588,6 @@ fn mars_bulwark_redirect_disables_and_scepter_arena_inside_attacks() {
 /// redirecting ranged attacks aimed at an ally 230u in front of Mars (`mars.rs:289` reads unwidened
 /// `lv_int`).
 #[test]
-#[ignore = "pv3 RED: R4-083 Mars Bulwark redirect_close_range does not widen with AoE bonus items (mars.rs:289)"]
 fn mars_bulwark_redirect_close_range_widens_with_aoe_bonus() {
     let (mut s, [mars, ally, sniper]) = TestServer::arena([
         Seat::rad(HeroId::MARS)
@@ -1627,4 +1619,144 @@ fn mars_bulwark_redirect_close_range_widens_with_aoe_bonus() {
     s.hero(sniper).stop();
     // With 70% redirect chance over >10 Sniper shots, Mars must absorb redirected hits.
     s.observe_damage_since(m, mars).by_attack().assert_gt(0);
+}
+
+/// Live Dota 7.42a (`build 7029`): Spear of Mars pins against an Arena of Blood wall only when
+/// flying outward inside the Arena (inward throws carry across to the far wall, chord throws pin
+/// only after turning outward), while a victim skewered from outside into the Arena pins on the
+/// exterior wall (and a victim already inside is carried across to the far wall). Every position is
+/// checked within 1 unit of the live 7029 measurement on verified level ground.
+#[test]
+fn spear_of_mars_arena_wall_pin_requires_outward_inside_and_pins_exterior_entry() {
+    let run_throw = |arena_pos: Option<Vec2>, mars_pos: Vec2, vic_pos: Vec2, aim_pos: Vec2| {
+        let spawn = arena_pos.unwrap_or(mars_pos);
+        let (mut s, [mars, victim]) = TestServer::arena([
+            Seat::rad(HeroId::MARS)
+                .at(spawn)
+                .level(18)
+                .skills(&[(Ab::MARS_SPEAR, 4), (Ab::ARENA_OF_BLOOD, 1)]),
+            Seat::dire(HeroId::SVEN)
+                .offset(0, -1400)
+                .item(ItemId::HEART)
+                .item(ItemId::HEART),
+        ])
+        .passive()
+        .build();
+        if let Some(arena_pos) = arena_pos {
+            s.hero(mars)
+                .cast_on(Ab::ARENA_OF_BLOOD, arena_pos)
+                .until_cast();
+            s.advance(400.ms());
+        }
+        s.hero(mars).at(mars_pos).hold();
+        s.hero(victim).at(vic_pos).hold();
+        s.hero(mars).cast_on(Ab::MARS_SPEAR, aim_pos).until_cast();
+        s.advance(1.2.s());
+        (
+            s.observe(victim).pos.value(),
+            s.observe(victim).has_effect(Ef::MARS_SPEAR_STUN).value(),
+        )
+    };
+    let assert_near_live =
+        |label: &str, actual: Vec2, origin: Vec2, dx_tenths: i32, dy_tenths: i32| {
+            let expected = Vec2 {
+                x: origin.x + Fixed::from_ratio(dx_tenths, 10),
+                y: origin.y + Fixed::from_ratio(dy_tenths, 10),
+            };
+            assert!(
+                actual.within(expected, Fixed::ONE),
+                "{label}: expected within 1u of rel ({}, {}), ended at rel ({}, {})",
+                expected.x - origin.x,
+                expected.y - origin.y,
+                actual.x - origin.x,
+                actual.y - origin.y,
+            );
+        };
+
+    // Control for Throw 1: on level ground around Arena +700 (Mars +1180 -> Sven +1040 west),
+    // no ledge or tree stops the throw when no Arena is cast.
+    let (ctrl1, ctrl1_stun) = run_throw(None, arena_east(1180), arena_east(1040), arena_east(200));
+    assert!(
+        !ctrl1_stun,
+        "level-ground inward throw control must not stun without an Arena, ended at dx={}",
+        ctrl1.x - arena_east(700).x
+    );
+    assert!(
+        ctrl1.x < arena_east(700 - 450).x,
+        "level-ground control must carry well past the -407 wall point, ended at dx={}",
+        ctrl1.x - arena_east(700).x
+    );
+
+    // 1. Arena at +700 (level ground), Mars at +480 throws inward at victim +340 west:
+    // carried across, pinned on far wall at live rel (-406.7, 0.0) (not 1 step early at -360).
+    let (end1, stun1) = run_throw(
+        Some(arena_east(700)),
+        arena_east(1180),
+        arena_east(1040),
+        arena_east(200),
+    );
+    assert!(stun1, "inward throw must pin on the far wall");
+    assert_near_live(
+        "throw 1 (inward from +480)",
+        end1,
+        arena_east(700),
+        -4067,
+        0,
+    );
+
+    // 2. Arena at 0, Mars at (300, -400) throws north at victim (300, -180):
+    // carried north, pinned once outward at live rel (300.0, 253.3) (not 1 step early at 206).
+    let (ctrl2, _) = run_throw(
+        None,
+        arena_offset(300, -400),
+        arena_offset(300, -180),
+        arena_offset(300, 600),
+    );
+    assert!(
+        ctrl2.y > arena_offset(0, 320).y,
+        "north chord control must pass well past the +253.3 wall point without an Arena, ended at dy={}",
+        ctrl2.y - arena_east(0).y
+    );
+    let (end2, stun2) = run_throw(
+        Some(arena_east(0)),
+        arena_offset(300, -400),
+        arena_offset(300, -180),
+        arena_offset(300, 600),
+    );
+    assert!(stun2, "north chord throw must pin on the north wall");
+    assert_near_live("throw 2 (north chord)", end2, arena_east(0), 3000, 2533);
+
+    // 3. Arena at +700, Mars outside at -180 throws victim outside at +20 east:
+    // pins on exterior wall at live rel (-553.3, 0.0) (world +146.7); without Arena flies past +700.
+    let (ctrl3, ctrl3_stun) = run_throw(None, arena_east(-180), arena_east(20), arena_east(1400));
+    assert!(
+        !ctrl3_stun && ctrl3.x > arena_east(700).x,
+        "outside throw control must pass unstunned past +700 without an Arena, ended at dx={}",
+        ctrl3.x - arena_east(0).x
+    );
+    let (end3, stun3) = run_throw(
+        Some(arena_east(700)),
+        arena_east(-180),
+        arena_east(20),
+        arena_east(1400),
+    );
+    assert!(stun3, "outside throw into Arena exterior wall must pin");
+    assert_near_live("throw 3 (outside both)", end3, arena_east(700), -5533, 0);
+
+    // 4. Arena at +700, Mars outside at +50 throws victim already inside at +250 east:
+    // carried across to far wall at live rel (+376.7, 0.0) (world +1076.7).
+    let (end4, stun4) = run_throw(
+        Some(arena_east(700)),
+        arena_east(50),
+        arena_east(250),
+        arena_east(1400),
+    );
+    assert!(stun4, "throw into victim inside Arena must pin on far wall");
+    assert_near_live(
+        "throw 4 (victim already inside)",
+        end4,
+        arena_east(700),
+        3767,
+        0,
+    );
 }

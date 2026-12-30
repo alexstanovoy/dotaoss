@@ -10,7 +10,6 @@ use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
 
 /// Live's `modifier_marci_unleash_flurry` counts the blows left of the five.
 #[test]
-#[ignore = "pv3 RED: Unleash's fury tells no count of the blows left: live reads 5 as it starts, dotaoss none"]
 fn unleash_fury_counts_the_blows_left() {
     let (mut s, [marci, _]) = TestServer::arena([
         Seat::rad(HeroId::MARCI)
@@ -30,10 +29,49 @@ fn unleash_fury_counts_the_blows_left() {
     );
 }
 
+#[test]
+fn unleash_fury_count_steps_down_as_marci_attacks() {
+    let (mut s, [marci, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MARCI)
+            .level(18)
+            .learn(Ab::MARCI_UNLEASH, 3)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::PUDGE)
+            .east(120)
+            .level(18)
+            .items([ItemId::HEART; 4])
+            .passive(),
+    ])
+    .build();
+
+    s.hero(marci).cast(Ab::MARCI_UNLEASH).until_cast();
+    s.advance(100.ms());
+    assert_eq!(
+        s.view(marci).effect_stacks(Ef::MARCI_UNLEASH_FLURRY),
+        Some(5)
+    );
+
+    // Step through each blow of the 5-hit flurry and verify the told stack count falls 5->4->3->2->1->None.
+    for expected_after in [4u32, 3, 2, 1] {
+        s.hero(marci).attack(foe).until_hit_on(foe);
+        s.hero(marci).stop();
+        assert_eq!(
+            s.view(marci).effect_stacks(Ef::MARCI_UNLEASH_FLURRY),
+            Some(expected_after),
+            "expected Unleash Fury stack count to step down to {expected_after}"
+        );
+    }
+    // Final (5th) blow completes the flurry and starts the flurry cooldown.
+    s.hero(marci).attack(foe).until_hit_on(foe);
+    s.hero(marci).stop();
+    assert!(!s.view(marci).has_effect(Ef::MARCI_UNLEASH_FLURRY));
+    assert!(s.view(marci).has_effect(Ef::MARCI_UNLEASH_FLURRY_CD));
+}
+
 /// Live Dota 7029 puts only `modifier_marci_bodyguarded` on a guarded ally; no
 /// `modifier_marci_bodyguard_barrier` exists in the client.
 #[test]
-#[ignore = "pv3 RED: Bodyguard lays an invented modifier_marci_bodyguard_barrier alongside modifier_marci_bodyguarded (live [\"modifier_marci_bodyguarded\"]; dotaoss [\"modifier_marci_bodyguard_barrier\", \"modifier_marci_bodyguarded\"])"]
 fn bodyguard_lays_a_single_live_modifier_without_invented_barrier_key() {
     let (mut s, [marci, ally, _]) = TestServer::arena([
         Seat::rad(HeroId::MARCI)

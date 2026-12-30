@@ -482,8 +482,6 @@ fn empower_cleave_is_not_breakable() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Shockwave flies too slowly: 22 frames in, hit at 1150 units live true, Rust \
-            false"]
 fn shockwave_reaches_an_enemy_1150_units_away_within_22_frames() {
     // The wave crosses the 600 units between two enemies in 13 frames, so it is 200 units short of
     // one at 1150 after about 20; at `shock_speed` 1200 it would need 24.
@@ -511,7 +509,6 @@ fn shockwave_reaches_an_enemy_1150_units_away_within_22_frames() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Shockwave travel distance ignores cast_range_bonus from Aether Lens (live act: 1460u damage=219; dotaoss SOFT: damage_taken.magnataur_shockwave=0)"]
 fn shockwave_travel_range_scales_with_aether_lens() {
     // Shockwave travels 1200u bare (width 200u reaches ~1424u); Aether Lens (+200 cast range)
     // extends its travel distance to 1400u, hitting an enemy at 1460u east.

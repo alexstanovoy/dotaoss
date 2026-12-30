@@ -705,6 +705,7 @@ impl World {
 
     pub fn fire_periodic_beat(&mut self, entity: Entity, modifier: &Modifier) {
         let ModifierKind::Periodic {
+            effect,
             rhythm,
             amount,
             kind,
@@ -716,6 +717,9 @@ impl World {
         else {
             return;
         };
+        if self.mars_periodic_suppressed(entity, effect) {
+            return;
+        }
         let elapsed = self.tick.saturating_sub(since);
         let schedule = modifier.tick_schedule();
         debug_assert_eq!(

@@ -69,6 +69,9 @@ impl World {
             .first()
             .copied()
             .unwrap_or(1200);
+        let range = self.reach_of(caster, base_range).max(1);
+        let eff_speed =
+            dotaoss_sim::game::systems::ground_wave::linear_wave_speed(speed, range, width);
 
         push_bounded(
             &mut self.magnataur.waves,
@@ -79,8 +82,8 @@ impl World {
                 pos: from,
                 origin: from,
                 dir,
-                distance_left: rules::units(base_range.max(1)),
-                speed_per_tick: per_tick(rules::units(speed)),
+                distance_left: rules::units(range),
+                speed_per_tick: per_tick(rules::units(eff_speed)),
                 width,
                 damage,
                 slow_pct,
@@ -210,7 +213,12 @@ impl World {
                 facing_towards(from, to)
             };
         }
-        let max_range = self.lv_int(caster, &MAGNATAUR_SKEWER_V.range, level).max(1);
+        let max_range = self
+            .reach_of(
+                caster,
+                self.lv_int(caster, &MAGNATAUR_SKEWER_V.range, level),
+            )
+            .max(1);
         let req_dist = isqrt64((to - from).length_squared()) as i32;
         let max_raw = rules::units(max_range).raw;
         let actual_raw = if to == from {
@@ -691,6 +699,7 @@ impl World {
             if self.blocks_instant_effect(victim, false) {
                 skewer.brushed.push(victim);
                 self.hurt_with_skewer(skewer, victim);
+                self.apply_skewer_slow(skewer, victim);
             } else {
                 skewer.passengers.push(victim);
             }
@@ -792,23 +801,27 @@ impl World {
             self.remove_effect(unit, RemovalReason::Consumed, Ef::MAGNATAUR_SKEWER_IMPACT);
             if deal_damage {
                 self.hurt_with_skewer(sk, unit);
-                self.lay_mod(
-                    unit,
-                    Mk::stat_mod(
-                        Ef::MAGNATAUR_SKEWER_SLOW,
-                        StatDelta {
-                            move_speed_bp: percent_to_bp(-sk.slow_pct),
-                            ..StatDelta::ZERO
-                        },
-                        ModFlags::NONE,
-                    ),
-                    sk.owner,
-                    Ab::SKEWER,
-                    sk.slow_ticks,
-                );
+                self.apply_skewer_slow(sk, unit);
             }
             self.ensure_stats(unit);
         }
+    }
+
+    fn apply_skewer_slow(&mut self, sk: &Skewer, victim: Entity) {
+        self.lay_mod(
+            victim,
+            Mk::stat_mod(
+                Ef::MAGNATAUR_SKEWER_SLOW,
+                StatDelta {
+                    move_speed_bp: percent_to_bp(-sk.slow_pct),
+                    ..StatDelta::ZERO
+                },
+                ModFlags::NONE,
+            ),
+            sk.owner,
+            Ab::SKEWER,
+            sk.slow_ticks,
+        );
     }
 
     fn tick_horn_tosses(&mut self) {

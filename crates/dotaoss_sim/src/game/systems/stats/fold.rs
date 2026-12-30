@@ -329,6 +329,8 @@ fn fold_modifier(
                 );
                 now.attack_speed +=
                     Fixed::from_int(i32::from(stat.delta.attack_speed)) + stat.attack_speed;
+            } else if super::super::marci::is_marci_unleash_flurry(effect) && stacks > 0 {
+                now.attack_speed += Fixed::from_int(modifiers.cached_radius(held).unwrap_or(0));
             } else if effect == EffectId::ELECTRIC_RAVE && stacks > 0 {
                 let bonus_as = STORM_SPIRIT_OVERLOAD_V
                     .shard_attack_speed_bonus
