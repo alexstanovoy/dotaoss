@@ -307,7 +307,6 @@ fn dotaoss_bug_sleight_of_fist_disarms_ember() {
 /// Live Dota 7029: casting Sleight of Fist while Disarmed (Heaven's Halberd) spends the cast
 /// and starts the 6.5 s cooldown, but deals 0 Sleight of Fist attack damage while Disarmed.
 #[test]
-#[ignore = "pv3 RED: Sleight of Fist performs instant attacks while Disarmed (live Dota 7029 attack damage under Heaven's Halberd: 0, total 3 from Immolation; dotaoss: 166 attack damage)"]
 fn sleight_of_fist_deals_zero_attack_damage_while_disarmed() {
     let (mut s, [ember, axe]) = TestServer::arena([
         Seat::rad(HeroId::EMBER_SPIRIT)

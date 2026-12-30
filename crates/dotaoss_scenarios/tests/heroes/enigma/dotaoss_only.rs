@@ -26,14 +26,12 @@ fn drawn_in() -> (TestServer, SeatHandle) {
 }
 
 #[test]
-#[ignore = "pv3 RED: a victim drawn into Black Hole is not told as moved by it: a second in live Dota 7029 has its motion under control (true), dotaoss tells no forced motion (None)"]
 fn a_victim_drawn_into_black_hole_is_told_as_moved_by_it() {
     let (s, axe) = drawn_in();
     assert!(s.view(axe).forced.is_some(), "drawn in");
 }
 
 #[test]
-#[ignore = "pv3 RED: the pull of Black Hole is told as put on for 2 ticks, so its icon is always about to run out: live Dota 7029 tells half a second, 15 ticks"]
 fn the_pull_of_black_hole_is_told_for_the_half_second_it_is_put_on_for() {
     let (s, axe) = drawn_in();
     let pull = s.view(axe).effect(Ef::ENIGMA_BLACK_HOLE).unwrap();

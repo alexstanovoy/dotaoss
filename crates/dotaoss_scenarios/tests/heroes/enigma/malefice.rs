@@ -264,7 +264,6 @@ fn malefice_keeps_ticking_after_enigma_dies() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a Malefice cast again on its victim starts over with a beat of its own, where live Dota 7029 only makes it last longer: 0.2 s after the second cast live has dealt 73, dotaoss 146"]
 fn malefice_cast_again_on_its_victim_keeps_its_beat() {
     // R4: 100 Magical on L1 Pudge (27% MR) = 73, at once and every 2 s.
     let (mut s, [enigma, pudge]) = enigma_passive_vs_pudge(12, &[(Ab::MALEFICE, 4)], 400);
@@ -298,7 +297,6 @@ fn malefice_cast_again_on_its_victim_keeps_its_beat() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Shard Malefice spawns a rank-1 Eidolon when Demonic Conversion is unlearned (live Dota 7029: damage_taken.__attack__=0; dotaoss SOFT: 15)"]
 fn malefice_shard_does_not_spawn_eidolon_when_demonic_conversion_unlearned() {
     // Enigma has Aghanim's Shard and Malefice R4, but Demonic Conversion is level 0 (unlearned).
     // Control: after learning Demonic Conversion R1, Malefice DOES spawn an Eidolon that attacks.
@@ -341,7 +339,6 @@ fn malefice_shard_does_not_spawn_eidolon_when_demonic_conversion_unlearned() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Shard Malefice stops spawning Eidolons on remaining ticks after Enigma dies (live Dota 7029: damage_taken.__attack__=9..38 on tick 2; dotaoss SOFT: 0)"]
 fn malefice_shard_continues_spawning_eidolons_after_enigma_dies() {
     // Enigma has Shard + Malefice R4 + Demonic Conversion R2. Cast Malefice (spawns Eidolon #0
     // on tick 1), immediately kill Enigma, destroy Eidolon #0, and read at t=3.6s (cleanly after

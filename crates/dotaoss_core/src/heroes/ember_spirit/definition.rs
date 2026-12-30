@@ -94,7 +94,9 @@ const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }).with_states(crate::StateRow::always(
-                crate::State::INVULNERABLE.union(crate::State::PHASED),
+                crate::State::INVULNERABLE
+                    .union(crate::State::PHASED)
+                    .union(crate::State::HIDDEN_BODY),
             ),),
     debuff(EffectId::IMMOLATION_DEBUFF.0, "modifier_ember_spirit_immolation_debuff", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,

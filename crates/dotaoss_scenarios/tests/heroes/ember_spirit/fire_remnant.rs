@@ -302,7 +302,6 @@ fn activate_fire_remnant_does_not_shove_an_enemy_on_the_remnant() {
 /// Live Dota 7029: Activate Fire Remnant scales its dash speed to `max(1300, dist / 0.4)` so even
 /// a 2200 u dash completes within 0.4 s of travel (0.65 s total including the 0.2 s cast point).
 #[test]
-#[ignore = "pv3 RED: Activate Fire Remnant uses fixed 1300 u/s instead of max(1300, dist/0.4) (live Dota 7029 dist to east(2200) at +0.65 s: 0; dotaoss: 1333)"]
 fn activate_fire_remnant_long_distance_dash_finishes_within_max_travel_time() {
     let (mut s, [ember, _sven]) = TestServer::arena([
         Seat::rad(HeroId::EMBER_SPIRIT)
@@ -340,7 +339,6 @@ fn activate_fire_remnant_long_distance_dash_finishes_within_max_travel_time() {
 /// Live Dota 7029: casting Activate Fire Remnant while a remnant is still in flight chases the
 /// moving remnant toward its target point rather than stopping where the remnant stood at cast.
 #[test]
-#[ignore = "pv3 RED: Activate Fire Remnant freezes waypoint at cast-time remnant position instead of chasing a flying remnant (live Dota 7029 dist to east(811): 48.8; dotaoss: stops at east(368.5), dist 442)"]
 fn activate_fire_remnant_chases_a_still_flying_remnant() {
     let (mut s, [ember, _sven]) = ember_passive_vs_sven(18, &[(Ab::FIRE_REMNANT, 3)], 1600);
     // Send remnant 1200 u east at 737.5 u/s (~1.63 s flight) and Activate after only 0.25 s (~184 u).
@@ -424,7 +422,6 @@ fn fire_remnant_shard_does_not_burn_in_flight_and_keeps_burning_after_ember_dies
 /// Live 7029: Gleipnir (+60 AoE on 450 radius) widens Activate Fire Remnant dash-path half-width
 /// by +30u (`(450+60)/2 + 24 = 279u`), NOT +60u (`225 + 60 + 24 = 309u` in `ember_spirit.rs:662`).
 #[test]
-#[ignore = "pv3 RED: R4-082 Ember Spirit Activate Fire Remnant dash path adds full AoE bonus to half-width instead of half (ember_spirit.rs:662)"]
 fn ember_fire_remnant_dash_path_radius_does_not_double_add_aoe_bonus() {
     let (mut s, [ember, ctrl, off_foe]) = TestServer::arena([
         Seat::rad(HeroId::EMBER_SPIRIT)

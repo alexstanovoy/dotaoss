@@ -361,7 +361,6 @@ fn midnight_pulse_keeps_pulsing_after_enigma_dies() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Black Hole draws its victims in without the turn of pull_rotate_speed: 2 s in live Dota 7029 has a Lina drawn in from east(450) at (373, 56), dotaoss at (389, 0)"]
 fn black_hole_swirls_its_victims_around_its_centre() {
     // KV: `pull_speed` 30, `pull_rotate_speed` 0.25.
     let (mut s, [enigma, lina]) = TestServer::arena([
@@ -442,4 +441,46 @@ fn black_hole_interrupts_slark_pounce_mid_leap() {
     s.observe(slark)
         .pos
         .assert_outside(arena_offset(400, 600), fx(350));
+}
+
+#[test]
+fn black_hole_releases_roshan_immediately_when_channel_ends() {
+    use dotaoss_core::ROSHAN_DAY_PIT;
+    use dotaoss_proto::{EffectId as Ef, ObjectiveKind, ObjectiveSet};
+
+    let (mut s, [enigma, _foe]) = TestServer::builder()
+        .all_vision(true)
+        .rule(|r| r.objectives = ObjectiveSet::of(ObjectiveKind::Roshan))
+        .seats([
+            Seat::rad(HeroId::ENIGMA)
+                .at(offset(ROSHAN_DAY_PIT, 0, 180))
+                .level(18)
+                .learn(Ab::BLACK_HOLE, 3),
+            Seat::dire(HeroId::AXE).at(ARENA_WEST),
+        ])
+        .build();
+    s.advance(100.ms());
+    let (roshan, rosh_pos) = s.find_roshan(enigma).expect("Roshan in day pit");
+
+    // Cast Black Hole onto Roshan: Roshan is forced-move immune, yet still held by stun/silence.
+    s.hero(enigma)
+        .cast_on(Ab::BLACK_HOLE, rosh_pos)
+        .until_cast();
+    s.advance(400.ms());
+    let during = s.observe(roshan);
+    during.has_effect(Ef::ENIGMA_BLACK_HOLE).assert_true();
+    during.stunned.assert_true();
+    during.silenced.assert_true();
+    assert!(
+        s.unit_view(roshan).forced.is_none(),
+        "Roshan is forced-move immune and must not enter ForcedView"
+    );
+
+    // Stopping the channel must strip Black Hole from Roshan immediately (not linger 15 ticks).
+    s.hero(enigma).stop();
+    s.advance(70.ms());
+    let after = s.observe(roshan);
+    after.has_effect(Ef::ENIGMA_BLACK_HOLE).assert_false();
+    after.stunned.assert_false();
+    after.silenced.assert_false();
 }

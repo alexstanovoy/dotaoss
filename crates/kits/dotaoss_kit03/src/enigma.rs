@@ -6,11 +6,11 @@ use dotaoss_core::heroes::enigma::{
     DEMONIC_CONVERSION_HEALTH_COST, EIDOLON_UNITS, EVENT_HORIZON_VISION_CONE,
 };
 use dotaoss_core::{
-    Damage, Lv, ModFlags, ModifierKind as Mk, heading_of, move_towards, per_tick, point_ahead,
-    rules,
+    Damage, Lv, ModFlags, ModifierKind as Mk, facing_towards, heading_of, isqrt64, move_towards,
+    per_tick, point_ahead, rules,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Vec2,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, Vec2,
 };
 use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::systems::cadence::period_of;
@@ -93,9 +93,58 @@ impl World {
                 .clamp(0, i32::from(u8::MAX)) as u8,
         };
         let duration = (instances - 1) * interval + 1;
+        if self.refresh_malefice(uc.target, caster, kind, duration) {
+            return WENT_OFF;
+        }
         self.lay_mod(uc.target, kind, caster, Ab::MALEFICE, duration);
         self.pulse_malefice(caster, uc.target, kind);
         WENT_OFF
+    }
+
+    fn refresh_malefice(
+        &mut self,
+        target: Entity,
+        caster: Entity,
+        fresh: Mk,
+        duration: u32,
+    ) -> bool {
+        let Mk::Malefice {
+            period: fresh_period,
+            damage: fresh_damage,
+            stun_ticks: fresh_stun,
+            eidolon_spawns: fresh_spawns,
+            ..
+        } = fresh
+        else {
+            return false;
+        };
+        let Some(mods) = self.modifiers.get_mut_untracked(target) else {
+            return false;
+        };
+        let Some(held) = mods
+            .iter_mut()
+            .find(|h| h.ticks_left != Some(0) && matches!(h.kind, Mk::Malefice { .. }))
+        else {
+            return false;
+        };
+        if let Mk::Malefice {
+            period,
+            damage,
+            stun_ticks,
+            eidolon_spawns,
+            ..
+        } = &mut held.kind
+        {
+            *period = fresh_period;
+            *damage = fresh_damage;
+            *stun_ticks = fresh_stun;
+            *eidolon_spawns = fresh_spawns;
+        }
+        held.source = Some(caster);
+        held.step_clock(dotaoss_core::ClockStep::Set(dotaoss_proto::Ticks::new(
+            duration,
+        )));
+        true
     }
 
     pub fn pulse_malefice(&mut self, caster: Entity, target: Entity, malefice: Mk) {
@@ -129,12 +178,15 @@ impl World {
     pub fn spawn_malefice_eidolons(&mut self, caster: Entity, target: Entity, eidolon_spawns: u8) {
         if eidolon_spawns > 0
             && self.is_hero(target)
-            && self.alive(caster)
+            && self.entities.contains(caster)
             && let Some(tpos) = self.pos(target)
         {
-            let dc_lvl =
+            let Some(dc_lvl) =
                 dotaoss_core::Rank::learned(self.carried_level(caster, Ab::DEMONIC_CONVERSION))
-                    .map_or(0, dotaoss_core::Rank::index);
+                    .map(dotaoss_core::Rank::index)
+            else {
+                return;
+            };
             let dur = self
                 .lv_ticks(
                     caster,
@@ -398,10 +450,35 @@ impl World {
         let (_, center, side) = self.point_aimed(cast)?;
         self.black_hole_ends(caster, target);
 
+        let mut bh = self.build_black_hole_channel(caster, side, center, lvl);
+        let widened_r = self
+            .ability_reach(caster, Ab::BLACK_HOLE, bh.radius)
+            .to_int();
+        self.fell_trees_along(center, center, widened_r, caster);
+        if self.enigma.black_holes.len() >= MAX_BLACK_HOLES {
+            let oldest = self.enigma.black_holes[0].caster;
+            self.black_hole_ends(oldest, Target::None);
+        }
+        self.step_black_hole(&mut bh, false);
+        self.enigma.black_holes.push(bh);
+        WENT_OFF
+    }
+
+    fn build_black_hole_channel(
+        &self,
+        caster: Entity,
+        team: Team,
+        center: Vec2,
+        lvl: usize,
+    ) -> BlackHoleChannel {
         let radius = self.lv_int(caster, &ENIGMA_BLACK_HOLE_V.radius, lvl);
         let pull_speed = self
             .lv_int(caster, &ENIGMA_BLACK_HOLE_V.pull_speed, lvl)
             .max(0);
+        let rotate_brads_per_tick = radians_per_sec_milli_to_brads_per_tick(
+            self.lv(caster, &ENIGMA_BLACK_HOLE_V.pull_rotate_speed, lvl)
+                .0,
+        );
         // Black Hole deals Pure damage once per 1.0s interval in Dota 7.42a (pull runs every tick).
         let tick_interval = rules::TICKS_PER_SECOND as u16;
         let dps = self.lv_int(caster, &ENIGMA_BLACK_HOLE_V.damage, lvl);
@@ -417,20 +494,17 @@ impl World {
         let scepter_drag = self
             .lv_int(caster, &ENIGMA_BLACK_HOLE_V.scepter_drag_speed, lvl)
             .max(0);
-
-        let widened_r = self.ability_reach(caster, Ab::BLACK_HOLE, radius).to_int();
-        self.fell_trees_along(center, center, widened_r, caster);
-
-        if self.enigma.black_holes.len() >= MAX_BLACK_HOLES {
-            let oldest = self.enigma.black_holes[0].caster;
-            self.black_hole_ends(oldest, Target::None);
-        }
-        let mut bh = BlackHoleChannel {
+        let scepter_rotate_brads_per_tick = radians_per_sec_milli_to_brads_per_tick(
+            self.lv(caster, &ENIGMA_BLACK_HOLE_V.scepter_pull_rotate_speed, lvl)
+                .0,
+        );
+        BlackHoleChannel {
             caster,
-            team: side,
+            team,
             center,
             radius,
             pull_per_tick: per_tick(rules::units(pull_speed)),
+            rotate_brads_per_tick,
             tick_interval,
             next_dmg_in: tick_interval,
             pulses: 0,
@@ -439,11 +513,10 @@ impl World {
             scepter_pct_damage,
             scepter_radius,
             scepter_drag_per_tick: per_tick(rules::units(scepter_drag)),
+            scepter_rotate_brads_per_tick,
+            held: Vec::new(),
             pulled: Vec::new(),
-        };
-        self.step_black_hole(&mut bh, false);
-        self.enigma.black_holes.push(bh);
-        WENT_OFF
+        }
     }
 
     pub fn black_hole_during(&mut self, caster: Entity, _target: Target) -> bool {
@@ -477,6 +550,7 @@ impl World {
         if bh.vision_radius > 0 {
             self.add_fow_viewer(bh.team, bh.center, bh.vision_radius, 2);
         }
+        let previously_held = std::mem::take(&mut bh.held);
         let previously_pulled = std::mem::take(&mut bh.pulled);
         let inner = self.enemy_area_targets(
             bh.caster,
@@ -485,6 +559,7 @@ impl World {
             true,
         );
         for &victim in &inner {
+            bh.held.push(victim);
             self.lay_stat_mod(
                 victim,
                 Mk::state(
@@ -495,9 +570,15 @@ impl World {
                 ),
                 bh.caster,
                 Ab::BLACK_HOLE,
-                2,
+                rules::AURA_LINGER_TICKS,
             );
-            self.black_hole_pull(bh, victim, bh.pull_per_tick, &previously_pulled);
+            self.black_hole_pull(
+                bh,
+                victim,
+                bh.pull_per_tick,
+                bh.rotate_brads_per_tick,
+                &previously_pulled,
+            );
             if deal_dmg {
                 self.black_hole_damage(bh, victim);
             }
@@ -513,13 +594,24 @@ impl World {
             );
             for victim in outer {
                 if !inner.contains(&victim) {
-                    self.black_hole_pull(bh, victim, bh.scepter_drag_per_tick, &previously_pulled);
+                    self.black_hole_pull(
+                        bh,
+                        victim,
+                        bh.scepter_drag_per_tick,
+                        bh.scepter_rotate_brads_per_tick,
+                        &previously_pulled,
+                    );
                 }
+            }
+        }
+        for victim in previously_held {
+            if !bh.held.contains(&victim) {
+                self.strip_black_hole_hold(bh.caster, victim);
             }
         }
         for (victim, origin) in previously_pulled {
             if !bh.pulled.iter().any(|&(unit, _)| unit == victim) {
-                self.release_black_hole_victim(bh.caster, victim, origin);
+                self.settle_black_hole_pull(victim, origin);
             }
         }
     }
@@ -529,6 +621,7 @@ impl World {
         bh: &mut BlackHoleChannel,
         victim: Entity,
         speed: Fixed,
+        rotate_brads: u16,
         previously_pulled: &[(Entity, Vec2)],
     ) {
         if self.forced_move_immune(victim) {
@@ -542,11 +635,24 @@ impl World {
             .find(|&&(unit, _)| unit == victim)
             .map_or(transform.pos, |&(_, origin)| origin);
         bh.pulled.push((victim, origin));
-        transform.step_to(dotaoss_core::clamp_to_map(move_towards(
-            transform.pos,
-            bh.center,
-            speed,
-        )));
+        let next = if rotate_brads > 0 && transform.pos != bh.center {
+            let dist = Fixed {
+                raw: isqrt64(transform.pos.distance_squared(bh.center)) as i32,
+            };
+            let new_dist = (dist - speed).max(Fixed::ZERO);
+            if new_dist == Fixed::ZERO {
+                bh.center
+            } else {
+                let ang = facing_towards(bh.center, transform.pos);
+                let swirled = Angle {
+                    brads: ang.brads.wrapping_add(rotate_brads),
+                };
+                point_ahead(bh.center, swirled, new_dist)
+            }
+        } else {
+            move_towards(transform.pos, bh.center, speed)
+        };
+        transform.step_to(dotaoss_core::clamp_to_map(next));
     }
 
     fn black_hole_damage(&mut self, bh: &BlackHoleChannel, victim: Entity) {
@@ -582,18 +688,24 @@ impl World {
             return;
         };
         let bh = self.enigma.black_holes.remove(index);
+        for victim in bh.held {
+            self.strip_black_hole_hold(caster, victim);
+        }
         for (victim, origin) in bh.pulled {
-            self.release_black_hole_victim(caster, victim, origin);
+            self.settle_black_hole_pull(victim, origin);
         }
     }
 
-    fn release_black_hole_victim(&mut self, caster: Entity, victim: Entity, origin: Vec2) {
+    fn strip_black_hole_hold(&mut self, caster: Entity, victim: Entity) {
         if self.remove_modifiers_where(victim, RemovalReason::Teardown, |m| {
             m.kind.effect_id() == Ef::ENIGMA_BLACK_HOLE && m.source == Some(caster)
         }) > 0
         {
             self.ensure_stats(victim);
         }
+    }
+
+    fn settle_black_hole_pull(&mut self, victim: Entity, origin: Vec2) {
         if self
             .enigma
             .black_holes
@@ -695,9 +807,20 @@ impl World {
         self.enigma.eidolons.retain(|e| e.entity != entity);
         if full {
             for bh in &mut self.enigma.black_holes {
+                bh.held.retain(|&unit| unit != entity);
                 bh.pulled.retain(|&(unit, _)| unit != entity);
             }
             self.enigma.eidolons.retain(|e| e.owner != entity);
         }
     }
+}
+
+/// Converts a milli-radian-per-second KV angular speed into rounded brads per simulation tick.
+fn radians_per_sec_milli_to_brads_per_tick(milli: i32) -> u16 {
+    // 1 radian = 65_536 / (2 * pi) ~= 10_430.38 brads.
+    let brads_per_radian: i64 = 10_430;
+    let milli_ticks_per_second = 1_000 * i64::from(rules::TICKS_PER_SECOND);
+    let half_round = milli_ticks_per_second / 2;
+    let scaled = (i64::from(milli.max(0)) * brads_per_radian + half_round) / milli_ticks_per_second;
+    scaled.clamp(0, i64::from(u16::MAX)) as u16
 }

@@ -137,6 +137,13 @@ impl World {
         self.area_targets(query.seen_by(query.side))
     }
 
+    fn sleight_disarmed(&self, caster: Entity) -> bool {
+        self.working_modifiers(caster).any(|held| {
+            held.effect_id() != EffectId::SLEIGHT_OF_FIST_CASTER
+                && held.held_states().contains(dotaoss_core::State::DISARMED)
+        })
+    }
+
     fn step_sleight_for(&mut self, caster: Entity) {
         let Some(pos_idx) = self
             .ember_spirit
@@ -186,16 +193,20 @@ impl World {
             } else {
                 0
             };
-            self.perform_instant_attack(InstantAttackSpec {
-                roll_damage: true,
-                item_potency: Some(dotaoss_core::ItemPotency::from_percent(effectiveness as u8)),
-                bonus_flat_damage: bonus,
-                ..InstantAttackSpec::with_procs(
-                    caster,
-                    victim,
-                    dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::SLEIGHT_OF_FIST),
-                )
-            });
+            if !self.sleight_disarmed(caster) {
+                self.perform_instant_attack(InstantAttackSpec {
+                    roll_damage: true,
+                    item_potency: Some(dotaoss_core::ItemPotency::from_percent(
+                        effectiveness as u8,
+                    )),
+                    bonus_flat_damage: bonus,
+                    ..InstantAttackSpec::with_procs(
+                        caster,
+                        victim,
+                        dotaoss_core::Credit::Ability(dotaoss_proto::AbilityId::SLEIGHT_OF_FIST),
+                    )
+                });
+            }
             self.ember_spirit.sleights[pos_idx].next_slash_tick = self.tick + interval;
         } else {
             let finished = self.ember_spirit.sleights.remove(pos_idx);
@@ -350,13 +361,19 @@ impl World {
         remnant
     }
 
-    fn collect_remnant_waypoints(&mut self, caster: Entity, origin: Vec2, aim: Vec2) -> Vec<Vec2> {
-        let mut owned = Vec::new();
-        for index in (0..self.ember_spirit.remnants.len()).rev() {
-            if self.ember_spirit.remnants[index].owner == caster {
-                owned.push(self.remove_fire_remnant(index));
-            }
-        }
+    fn collect_remnant_waypoints(
+        &self,
+        caster: Entity,
+        origin: Vec2,
+        aim: Vec2,
+    ) -> Vec<(Entity, Vec2)> {
+        let mut owned: Vec<FireRemnant> = self
+            .ember_spirit
+            .remnants
+            .iter()
+            .copied()
+            .filter(|r| r.owner == caster)
+            .collect();
         let nearest = |point, remnants: &[FireRemnant]| {
             remnants
                 .iter()
@@ -367,15 +384,16 @@ impl World {
         let Some(last) = nearest(aim, &owned) else {
             return Vec::new();
         };
-        let last = owned.swap_remove(last).pos;
+        let last = owned.swap_remove(last);
         let mut waypoints = Vec::with_capacity(owned.len() + 1);
         let mut from = origin;
         for _ in 0..owned.len() {
             let index = nearest(from, &owned).expect("one remaining waypoint");
-            from = owned.swap_remove(index).pos;
-            waypoints.push(from);
+            let rem = owned.swap_remove(index);
+            from = rem.pos;
+            waypoints.push((rem.id, rem.pos));
         }
-        waypoints.push(last);
+        waypoints.push((last.id, last.pos));
         waypoints
     }
 
@@ -410,10 +428,16 @@ impl World {
         );
     }
 
-    fn start_fire_remnant_dash(&mut self, caster: Entity, idx: usize, waypoints: Vec<Vec2>) {
+    fn start_fire_remnant_dash(
+        &mut self,
+        caster: Entity,
+        idx: usize,
+        waypoints: Vec<(Entity, Vec2)>,
+    ) {
         let speed = self
             .lv_int(caster, &EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT_V.speed, idx)
             .max(1300);
+        let speed_per_tick = per_tick(Fixed::from_int(speed));
         self.put_stat_modifier(
             caster,
             Modifier::from_delta(
@@ -429,7 +453,9 @@ impl World {
             level: idx as u8,
             waypoints,
             next_idx: 0,
-            speed_per_tick: per_tick(Fixed::from_int(speed)),
+            speed_per_tick,
+            leg_speed_per_tick: speed_per_tick,
+            leg_started: false,
             hit: Vec::new(),
         });
     }
@@ -544,72 +570,114 @@ impl World {
             .retain(|&(_, tick)| tick == self.tick);
         let casters: Vec<Entity> = self.ember_spirit.dashes.iter().map(|d| d.caster).collect();
         for caster in casters {
-            let Some(pos_idx) = self
-                .ember_spirit
-                .dashes
-                .iter()
-                .position(|d| d.caster == caster)
-            else {
-                continue;
+            self.step_fire_remnant_dash(caster);
+        }
+    }
+
+    fn step_fire_remnant_dash(&mut self, caster: Entity) {
+        let Some(pos_idx) = self
+            .ember_spirit
+            .dashes
+            .iter()
+            .position(|d| d.caster == caster)
+        else {
+            return;
+        };
+        if !self.alive(caster) {
+            self.ember_spirit.dashes.remove(pos_idx);
+            return;
+        }
+        let Some(cur_pos) = self.pos(caster) else {
+            self.ember_spirit.dashes.remove(pos_idx);
+            return;
+        };
+        let next_idx = self.ember_spirit.dashes[pos_idx].next_idx;
+        let (rem_id, fallback_wp) = self.ember_spirit.dashes[pos_idx].waypoints[next_idx];
+        let target_wp = self
+            .ember_spirit
+            .remnants
+            .iter()
+            .find(|r| r.id == rem_id)
+            .map_or(fallback_wp, |r| r.pos);
+        self.ember_spirit.dashes[pos_idx].waypoints[next_idx].1 = target_wp;
+        if !self.ember_spirit.dashes[pos_idx].leg_started {
+            let dist = Fixed {
+                raw: dotaoss_core::isqrt64(cur_pos.distance_squared(target_wp)) as i32,
             };
-            if !self.alive(caster) {
-                self.ember_spirit.dashes.remove(pos_idx);
-                continue;
+            let max_ticks =
+                dotaoss_data::measured::ACTIVATE_FIRE_REMNANT_MAX_TRAVEL_TICKS.max(1) as i32;
+            let timed = dist.mul_ratio(1, max_ticks);
+            let dash = &mut self.ember_spirit.dashes[pos_idx];
+            dash.leg_speed_per_tick = dash.speed_per_tick.max(timed);
+            dash.leg_started = true;
+        }
+        let step = self.ember_spirit.dashes[pos_idx].leg_speed_per_tick;
+        let next_pos = move_towards(cur_pos, target_wp, step);
+        if let Some(tr) = self.transform.get_mut(caster) {
+            tr.step_to(next_pos);
+        }
+        let lvl = usize::from(self.ember_spirit.dashes[pos_idx].level).min(2);
+        let data = &EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT_V;
+        let radius = self.lv_int(caster, &data.radius, lvl);
+        let dmg = self.lv_int(caster, &data.damage, lvl);
+        // Dota 7.20+: Activate Fire Remnant deals damage along the dash path at half of the
+        // widened radius and at full widened radius upon reaching each remnant, once per leg.
+        let path_reach = self
+            .ability_reach(caster, AbilityId::ACTIVATE_FIRE_REMNANT, radius)
+            .mul_ratio(1, 2);
+        for victim in self.fire_remnant_dash_path_enemies(caster, cur_pos, next_pos, path_reach) {
+            if !self.ember_spirit.dashes[pos_idx].hit.contains(&victim) {
+                self.ember_spirit.dashes[pos_idx].hit.push(victim);
+                self.magic_hit(caster, AbilityId::ACTIVATE_FIRE_REMNANT, victim, dmg);
             }
-            let Some(cur_pos) = self.pos(caster) else {
-                self.ember_spirit.dashes.remove(pos_idx);
-                continue;
-            };
-            let target_wp = self.ember_spirit.dashes[pos_idx].waypoints
-                [self.ember_spirit.dashes[pos_idx].next_idx];
-            let step = self.ember_spirit.dashes[pos_idx].speed_per_tick;
-            let next_pos = move_towards(cur_pos, target_wp, step);
+        }
+        if next_pos == target_wp {
+            self.arrive_fire_remnant_waypoint(pos_idx, caster, rem_id, target_wp, radius, dmg);
+        }
+    }
+
+    fn arrive_fire_remnant_waypoint(
+        &mut self,
+        pos_idx: usize,
+        caster: Entity,
+        rem_id: Entity,
+        target_wp: Vec2,
+        radius: i32,
+        dmg: i32,
+    ) {
+        if let Some(rem_idx) = self
+            .ember_spirit
+            .remnants
+            .iter()
+            .position(|r| r.id == rem_id)
+        {
+            self.remove_fire_remnant(rem_idx);
+        }
+        let enemies = self.enemy_area_targets(
+            caster,
+            target_wp,
+            dotaoss_sim::game::Radius::aoe(radius),
+            true,
+        );
+        for victim in enemies {
+            if !self.ember_spirit.dashes[pos_idx].hit.contains(&victim) {
+                self.ember_spirit.dashes[pos_idx].hit.push(victim);
+                self.magic_hit(caster, AbilityId::ACTIVATE_FIRE_REMNANT, victim, dmg);
+            }
+        }
+        self.ember_spirit.dashes[pos_idx].hit.clear();
+        self.ember_spirit.dashes[pos_idx].next_idx += 1;
+        self.ember_spirit.dashes[pos_idx].leg_started = false;
+        if self.ember_spirit.dashes[pos_idx].next_idx
+            >= self.ember_spirit.dashes[pos_idx].waypoints.len()
+        {
+            self.ember_spirit.dashes.remove(pos_idx);
+            self.ember_spirit.dash_landed_at.push((caster, self.tick));
+            self.remove_effect(caster, RemovalReason::Expired, EffectId::FIRE_REMNANT_DASH);
+            self.ensure_stats(caster);
+            let landing = self.settle_landing_for(caster, target_wp).at;
             if let Some(tr) = self.transform.get_mut(caster) {
-                tr.step_to(next_pos);
-            }
-            let lvl = usize::from(self.ember_spirit.dashes[pos_idx].level).min(2);
-            let data = &EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT_V;
-            let radius = self.lv_int(caster, &data.radius, lvl);
-            let dmg = self.lv_int(caster, &data.damage, lvl);
-            // Dota 7.20+: Activate Fire Remnant deals damage along the dash path at half radius
-            // (225 base) and at full radius (450 base) upon reaching each remnant, once per leg.
-            let path_reach =
-                self.ability_reach(caster, AbilityId::ACTIVATE_FIRE_REMNANT, radius / 2);
-            let path_hits =
-                self.fire_remnant_dash_path_enemies(caster, cur_pos, next_pos, path_reach);
-            for victim in path_hits {
-                if !self.ember_spirit.dashes[pos_idx].hit.contains(&victim) {
-                    self.ember_spirit.dashes[pos_idx].hit.push(victim);
-                    self.magic_hit(caster, AbilityId::ACTIVATE_FIRE_REMNANT, victim, dmg);
-                }
-            }
-            if next_pos == target_wp {
-                let enemies = self.enemy_area_targets(
-                    caster,
-                    target_wp,
-                    dotaoss_sim::game::Radius::aoe(radius),
-                    true,
-                );
-                for victim in enemies {
-                    if !self.ember_spirit.dashes[pos_idx].hit.contains(&victim) {
-                        self.ember_spirit.dashes[pos_idx].hit.push(victim);
-                        self.magic_hit(caster, AbilityId::ACTIVATE_FIRE_REMNANT, victim, dmg);
-                    }
-                }
-                self.ember_spirit.dashes[pos_idx].hit.clear();
-                self.ember_spirit.dashes[pos_idx].next_idx += 1;
-                if self.ember_spirit.dashes[pos_idx].next_idx
-                    >= self.ember_spirit.dashes[pos_idx].waypoints.len()
-                {
-                    self.ember_spirit.dashes.remove(pos_idx);
-                    self.ember_spirit.dash_landed_at.push((caster, self.tick));
-                    self.remove_effect(caster, RemovalReason::Expired, EffectId::FIRE_REMNANT_DASH);
-                    self.ensure_stats(caster);
-                    let landing = self.settle_landing_for(caster, target_wp).at;
-                    if let Some(tr) = self.transform.get_mut(caster) {
-                        tr.step_to(landing);
-                    }
-                }
+                tr.step_to(landing);
             }
         }
     }
@@ -837,6 +905,13 @@ impl World {
         }
         victims.sort_unstable();
         for victim in victims {
+            self.lay_mod(
+                victim,
+                ModifierKind::state(EffectId::IMMOLATION_DEBUFF, ModFlags::NONE),
+                caster,
+                AbilityId::IMMOLATION,
+                rules::AURA_LINGER_TICKS,
+            );
             self.push_spirit_burn(caster, victim, AbilityId::IMMOLATION, damage, interval);
         }
     }

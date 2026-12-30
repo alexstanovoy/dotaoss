@@ -38,9 +38,11 @@ pub struct SleightOfFistState {
 pub struct FireRemnantDash {
     pub caster: Entity,
     pub level: u8,
-    pub waypoints: Vec<Vec2>,
+    pub waypoints: Vec<(Entity, Vec2)>,
     pub next_idx: usize,
     pub speed_per_tick: Fixed,
+    pub leg_speed_per_tick: Fixed,
+    pub leg_started: bool,
     pub hit: Vec<Entity>,
 }
 

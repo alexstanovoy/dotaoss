@@ -381,6 +381,12 @@ measured! {
     live = "crates/dotaoss_scenarios/tests/heroes/disruptor/kinetic_and_storm.rs::disruptor_kinetic_field_stops_a_walker_at_its_rim",
 }
 
+measured! {
+    /// Maximum travel time (ticks) per leg of Activate Fire Remnant (`0.4s` = `12` ticks).
+    pub ACTIVATE_FIRE_REMNANT_MAX_TRAVEL_TICKS: u32 = 12,
+    live = "crates/dotaoss_scenarios/tests/heroes/ember_spirit/fire_remnant.rs::activate_fire_remnant_long_distance_dash_finishes_within_max_travel_time",
+}
+
 /// Compile-time parity check matching `turn_rate_brads(2.5) == turn_rate_brads(1.0)` (capped at 1.0).
 const _: () = {
     assert!(TURN_RATE_05_BRADS == 3495);

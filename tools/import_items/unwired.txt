@@ -39,7 +39,7 @@ EARTH_SPIRIT_ROLLING_BOULDER_V: destroy_stone
 EARTH_SPIRIT_STONE_CALLER_V: rolling_offset_distance
 ELDER_TITAN_ANCESTRAL_SPIRIT_V: controllable
 EMBER_SPIRIT_FIRE_REMNANT_V: apply_immolation_to_remnant damage radius
-ENIGMA_BLACK_HOLE_V: duration pull_rotate_speed scepter_pull_rotate_speed
+ENIGMA_BLACK_HOLE_V: duration
 ENIGMA_EVENT_HORIZON_V: vision_cone
 FACELESS_VOID_TIME_LOCK_V: duration_creep
 FURION_FORCE_OF_NATURE_V: treewalking

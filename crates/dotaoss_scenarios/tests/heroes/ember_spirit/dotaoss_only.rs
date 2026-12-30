@@ -60,7 +60,6 @@ fn flame_guard_is_not_told_as_stacked() {
 /// Live build 7029: standing beside Ember Spirit puts `modifier_ember_spirit_immolation_debuff`
 /// on the burned enemy.
 #[test]
-#[ignore = "pv3 RED: Immolation damages enemies without applying modifier_ember_spirit_immolation_debuff (live Dota 7029: present; dotaoss: absent)"]
 fn immolation_lays_its_burn_debuff_on_burned_enemies() {
     let (mut s, [_ember, pudge]) = TestServer::arena([
         Seat::rad(HeroId::EMBER_SPIRIT).level(7),
@@ -228,7 +227,6 @@ fn sleight_of_fist_projects_hidden_body_during_slashes() {
 /// Client projection contract: Activate Fire Remnant dash hides Ember Spirit's body during zip
 /// (`StatusFlags::HIDDEN_BODY`), whereas `ember_spirit/definition.rs:72` omits it.
 #[test]
-#[ignore = "pv3 RED: R4-092 Ember Spirit Activate Fire Remnant dash does not project StatusFlags::HIDDEN_BODY during zip (ember_spirit/definition.rs:72)"]
 fn fire_remnant_dash_projects_hidden_body_during_zip() {
     use dotaoss_proto::StatusFlags;
     use dotaoss_testkit::arena_east;
