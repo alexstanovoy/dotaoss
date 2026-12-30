@@ -24,7 +24,6 @@ fn helm_of_the_dominator_reach_includes_an_aether_lens() {
 }
 
 #[test]
-#[ignore = "pv3 RED: modifier_dominated has no stat row for its creep bonuses (live 7029: +25 dmg, +4 armor, +12 HP regen, +4 MP regen; dotaoss: None)"]
 fn dominated_has_a_stat_row_for_its_bonuses() {
     // EffectId(231) is `modifier_dominated`: +25 damage, +4 armor, +12 HP regen, +4 mana regen.
     let row = effect_stat(

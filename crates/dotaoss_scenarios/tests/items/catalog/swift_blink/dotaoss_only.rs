@@ -6,7 +6,6 @@ use dotaoss_testkit::effect;
 /// The numbers the stock tooltips of these effects print come from the effect's stat table: a
 /// client has no other place to read them from.
 #[test]
-#[ignore = "pv3 RED: effects whose tooltip prints a stat have no row that tells it (stock: 35 and 40; dotaoss: no row)"]
 fn swift_blink_effects_have_the_numbers_their_tooltips_print() {
     // Stock `AbilityValues`: bonus_agi_active 35 and bonus_movement 40.
     let told = ["modifier_item_swift_blink_buff"].map(|key| {

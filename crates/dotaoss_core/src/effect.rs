@@ -508,7 +508,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::item_stats::clarity_potion),
     buff(
         3,
         "modifier_fountain_aura_buff",
@@ -1491,7 +1492,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::item_stats::bottle_regeneration),
     dispellable_debuff(
         78,
         "modifier_blight_stone_buff",
@@ -1795,7 +1797,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
                 beat: TickSchedule::AfterInterval,
             },
         )
-    },
+    }
+    .with_stat(crate::item_stats::ghost_form),
     // Both gates glow while a warp is channelled through either [Liquipedia
     // and the Dota 2 Wiki, Twin Gate: "the other Twin Gate plays its
     // channeling animation and channeling sounds as well"]; each glow is seen
@@ -1835,7 +1838,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::item_stats::headdress_aura),
     buff(
         102,
         "modifier_item_ring_of_basilius_aura",
@@ -1913,7 +1917,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::item_stats::ancient_janggo_aura),
     EffectDef {
         dispellable: true,
         ..buff(
@@ -1930,7 +1935,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
                 beat: TickSchedule::AfterInterval,
             },
         )
-    },
+    }
+    .with_stat(crate::item_stats::ancient_janggo_active),
     buff(
         108,
         "modifier_item_pipe_aura",
@@ -2020,7 +2026,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::item_stats::assault_positive_armor),
     debuff(
         114,
         "modifier_item_assault_negative_armor",
@@ -2036,7 +2043,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::item_stats::assault_negative_armor),
     buff(
         115,
         "modifier_item_vladmir_aura",
@@ -2084,7 +2092,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::item_stats::shivas_guard_aura),
     dispellable_debuff(
         118,
         "modifier_item_shivas_guard_blast",
@@ -2098,7 +2107,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::item_stats::shivas_guard_blast),
     buff(
         119,
         "modifier_item_boots_of_bearing_aura",
@@ -2114,7 +2124,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::item_stats::boots_of_bearing_aura),
     EffectDef {
         dispellable: true,
         ..buff(
@@ -2131,7 +2142,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
                 beat: TickSchedule::AfterInterval,
             },
         )
-    },
+    }
+    .with_stat(crate::item_stats::boots_of_bearing_active),
     EffectDef {
         retired: true,
         ..buff(
@@ -2330,6 +2342,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             },
         )
     }
+    .with_stat(crate::item_stats::smoke_of_deceit)
     .with_states(StateRow::always(
         State::INVISIBLE.union(State::TRUESIGHT_IMMUNE),
     )),
@@ -2820,7 +2833,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::item_stats::diffusal_blade_slow),
     fleeting(
         202,
         "modifier_item_disperser_movespeed_buff",
@@ -2863,7 +2877,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::item_stats::swift_blink),
     dispellable_debuff(
         205,
         "modifier_item_overwhelming_blink_debuff",
@@ -2968,7 +2983,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::item_stats::shadow_amulet_fade),
     fleeting(
         212,
         "modifier_item_glimmer_cape_fade",
@@ -2982,7 +2998,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::item_stats::glimmer_cape_fade),
     buff(
         213,
         "modifier_item_invisibility_edge_windwalk",
@@ -2996,7 +3013,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::item_stats::shadow_blade_windwalk),
     // Silver Edge phases its user from the start of the fade; Shadow Blade only once it hides.
     buff(
         214,
@@ -3012,6 +3030,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             beat: TickSchedule::AfterInterval,
         },
     )
+    .with_stat(crate::item_stats::silver_edge_windwalk)
     .with_states(StateRow::always(State::PHASED)),
     dispellable_debuff(
         215,
@@ -3099,7 +3118,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::item_stats::spirit_vessel_heal),
     dispellable_debuff(
         221,
         "modifier_item_spirit_vessel_damage",
@@ -3113,7 +3133,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::item_stats::spirit_vessel_damage),
     fleeting(
         222,
         "modifier_item_holy_locket_buff",
@@ -3269,7 +3290,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::item_stats::dominated),
     dispellable_debuff(
         232,
         "modifier_meteor_hammer_burn",
@@ -3311,7 +3333,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::item_stats::consecrated_wraps_speed),
     dispellable_debuff(
         235,
         "modifier_item_starforge_frostfire_burn",
@@ -3396,7 +3419,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::item_stats::tango_heal),
     fleeting(
         1041,
         "modifier_item_balmhook_protection",
@@ -3410,7 +3434,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::item_stats::balmhook_protection),
     EffectDef {
         kept_through_death: true,
         ..buff(
@@ -3630,7 +3655,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::item_stats::helm_of_the_hivemind),
     dispellable_debuff(
         1055,
         "modifier_item_jidi_pollen_bag",

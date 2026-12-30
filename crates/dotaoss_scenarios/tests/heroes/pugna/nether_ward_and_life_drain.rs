@@ -835,7 +835,6 @@ fn pugna_double_nether_ward_ally_decrepify_disarm_and_full_hp_drain_mana() {
 /// amplifying passive HP regeneration (2x Heart of Tarrasque: `244` over 3.0s on live Dota 7029,
 /// whereas `dotaoss` wrongly boosts passive HP regen by `+25%` to `304`).
 #[test]
-#[ignore = "pv3 RED: ally Decrepify (+25% heal amp) wrongly amplifies passive HP regeneration: live 245 over 3.0s (baseline 245), dotaoss 304"]
 fn pugna_ally_decrepify_does_not_amplify_hp_regeneration() {
     let (mut s, [pugna, omni, ally]) = TestServer::arena([
         Seat::rad(HeroId::PUGNA).level(10).learn(Ab::DECREPIFY, 4),

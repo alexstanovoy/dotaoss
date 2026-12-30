@@ -7,7 +7,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]
-#[ignore = "pv3 RED: Assault Cuirass's auras tell no numbers of their own, where Dota's tooltips read +5 armor, +30 attack speed and -5 armor (live act +5 and +30, -5; dotaoss None and None)"]
 fn assault_cuirass_auras_tell_their_armor_and_attack_speed() {
     let (mut s, [sven, axe]) =
         TestServer::arena([Seat::rad(HeroId::SVEN), Seat::dire(HeroId::AXE).east(300)])

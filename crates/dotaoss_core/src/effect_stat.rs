@@ -40,12 +40,18 @@ pub struct EffectStat {
     pub strength: Fixed,
     /// Slow resistance, in basis points, resisted multiplicatively across sources.
     pub slow_resist_bp: i32,
-    /// A cut of the healing and regeneration the wearer receives, in basis points: Withering
-    /// Mist's, which deepens as the wearer's health runs low.
+    /// A cut of the healing and/or regeneration the wearer receives, in basis points: covers both
+    /// full restoration cuts (e.g. Withering Mist, which deepens as the wearer's health runs low)
+    /// and regeneration-only debuffs (e.g. Gnoll Assassin's Envenomed Weapon).
     pub restoration_cut_bp: i32,
     /// Magic resistance delta finer than [`StatDelta::magic_resist_pct`], in basis points
     /// (negative reduces magic resistance multiplicatively, e.g. `-20` = `-0.2%`).
     pub magic_resist_bp: i32,
+    /// Incoming spell damage amplification in percentage points (e.g. Black Drake Magic
+    /// Amplification Aura `+5/6/7/9%`).
+    pub spell_amp_taken_pct: i16,
+    /// Percentage change to base armor (e.g. Prowler Shaman Desecrate `-50%`).
+    pub base_armor_pct: i16,
 }
 
 impl EffectStat {
@@ -61,11 +67,19 @@ impl EffectStat {
         slow_resist_bp: 0,
         restoration_cut_bp: 0,
         magic_resist_bp: 0,
+        spell_amp_taken_pct: 0,
+        base_armor_pct: 0,
     };
 
     /// The change of a buff laid at its first level, as far as a recording re-derives it.
     pub fn of_buff(buff: &Buff) -> Self {
-        let get = |stat| buff.get(stat, 1);
+        Self::of_buff_at(buff, 1)
+    }
+
+    /// The change of a buff laid at 1-based `level`, as far as a recording re-derives it.
+    pub fn of_buff_at(buff: &Buff, level: u8) -> Self {
+        let get = |stat| buff.get(stat, level);
+        let restoration_cut = get(Stat::RestorationCutPct).saturating_add(get(Stat::RegenCutPct));
         Self {
             delta: StatDelta {
                 armor_tenths: stat_points(get(Stat::Armor).saturating_mul(10)),
@@ -73,9 +87,19 @@ impl EffectStat {
                 attack_range: stat_points(get(Stat::AttackRange)),
                 move_speed: stat_points(get(Stat::MoveFlat)),
                 move_speed_bp: percent_to_bp(stat_points(get(Stat::MovePct))),
+                damage: stat_points(get(Stat::Damage)),
+                outgoing_damage_pct: stat_points(get(Stat::OutgoingPct)),
+                hp_regen_hundredths: get(Stat::HpRegen).saturating_mul(10),
+                mana_regen_hundredths: stat_points(get(Stat::ManaRegen)),
+                magic_resist_pct: stat_points(get(Stat::MagicResistPct)),
+                status_resist_pct: stat_points(get(Stat::StatusResistPct)),
+                evasion_pct: stat_points(get(Stat::EvasionPct)),
                 ..StatDelta::ZERO
             },
             slow_resist_bp: get(Stat::SlowResistPct).saturating_mul(100),
+            restoration_cut_bp: restoration_cut.saturating_mul(100),
+            spell_amp_taken_pct: stat_points(get(Stat::SpellAmpTakenPct)),
+            base_armor_pct: stat_points(get(Stat::BaseArmorPct)),
             ..Self::ZERO
         }
     }
@@ -116,6 +140,8 @@ pub struct Sums {
     pub status_resist_pct: i32,
     pub evasion_pct: i32,
     pub magic_resist_bp: i32,
+    pub spell_amp_taken_pct: i32,
+    pub base_armor_pct: i32,
     /// Canonical sorted multiset of `(kept_bp, count)` slow-resist factors so accumulation is
     /// strictly order-invariant and never overflows `u128` at high stack counts.
     slow_resist: SlowResistFactors,
@@ -205,8 +231,11 @@ impl Sums {
     /// strongest-wins vs additive stat fields.
     pub fn add_with(&mut self, row: &EffectStat, stacks: u16, combine: StatCombine) {
         let count = i32::from(stacks);
-        self.armor += row.armor * Fixed::from_int(count)
-            + Fixed::from_ratio(i32::from(row.delta.armor_tenths) * count, 10);
+        self.armor += if row.armor != Fixed::ZERO {
+            row.armor * Fixed::from_int(count)
+        } else {
+            Fixed::from_ratio(i32::from(row.delta.armor_tenths) * count, 10)
+        };
         self.damage = self
             .damage
             .saturating_add(i32::from(row.delta.damage).saturating_mul(count));
@@ -272,6 +301,12 @@ impl Sums {
                 .saturating_add(percent_to_bp(row.delta.magic_resist_pct))
                 .saturating_mul(count),
         );
+        self.spell_amp_taken_pct = self
+            .spell_amp_taken_pct
+            .saturating_add(i32::from(row.spell_amp_taken_pct).saturating_mul(count));
+        self.base_armor_pct = self
+            .base_armor_pct
+            .saturating_add(i32::from(row.base_armor_pct).saturating_mul(count));
         if row.slow_resist_bp != 0 && stacks > 0 {
             let single = (rules::NOMINAL_BP - row.slow_resist_bp).max(0) as u32;
             self.slow_resist.insert(single, stacks);
@@ -696,7 +731,10 @@ pub enum EffectSource {
 /// Whether the healing amplification of an effect is of heals alone. Every other one is of
 /// regeneration and lifesteal as well.
 pub const fn amplifies_heals_alone(effect: EffectId) -> bool {
-    matches!(effect, EffectId::SHALLOW_GRAVE)
+    matches!(
+        effect,
+        EffectId::SHALLOW_GRAVE | EffectId::PUGNA_DECREPIFY_ALLY
+    )
 }
 
 /// Whether the change `effect`'s table gives depends on the form its laying is in, which a
@@ -708,6 +746,7 @@ pub fn depends_on_form(effect: EffectId, laying: &Laying<'_>) -> bool {
 
 /// What lays `effect`, if its table needs to know.
 pub const fn effect_source(effect: EffectId) -> Option<EffectSource> {
+    use dotaoss_data::items;
     Some(match effect {
         EffectId::FORAGERS_KIT => EffectSource::Item(ItemId::FORAGERS_STATS),
         EffectId::RATTLECAGE_SLOW => EffectSource::Item(ItemId::RATTLECAGE),
@@ -720,6 +759,34 @@ pub const fn effect_source(effect: EffectId) -> Option<EffectSource> {
         EffectId::STARFORGE_FROSTFIRE_BURN => EffectSource::Item(ItemId::STARFORGE),
         EffectId::CADUCEUS_SLOW | EffectId::CADUCEUS_HASTE => EffectSource::Item(ItemId::CADUCEUS),
         EffectId::PHYLACTERY_SLOW => EffectSource::Item(ItemId::PHYLACTERY),
+        EffectId::SHIVAS_GUARD_AURA | EffectId::SHIVAS_GUARD_BLAST => {
+            EffectSource::Item(items::ITEM_SHIVAS_GUARD.id)
+        }
+        EffectId::ASSAULT_POSITIVE_ARMOR | EffectId::ASSAULT_NEGATIVE_ARMOR => {
+            EffectSource::Item(items::ITEM_ASSAULT.id)
+        }
+        EffectId::BOOTS_OF_BEARING_AURA | EffectId::BOOTS_OF_BEARING_ACTIVE => {
+            EffectSource::Item(items::ITEM_BOOTS_OF_BEARING.id)
+        }
+        EffectId::ANCIENT_JANGGO_AURA | EffectId::ANCIENT_JANGGO_ACTIVE => {
+            EffectSource::Item(items::ITEM_ANCIENT_JANGGO.id)
+        }
+        EffectId::RUNE_DISGUISE => EffectSource::Item(ItemId::SMOKE_OF_DECEIT),
+        EffectId::SWIFT_BLINK => EffectSource::Item(ItemId::SWIFT_BLINK),
+        EffectId::BALMHOOK_PROTECTION => EffectSource::Item(items::ITEM_BALMHOOK.id),
+        EffectId::HELM_OF_THE_HIVEMIND => EffectSource::Item(items::ITEM_HELM_OF_THE_HIVEMIND.id),
+        EffectId::BOTTLE_REGENERATION => EffectSource::Item(ItemId::BOTTLE),
+        EffectId::CLARITY => EffectSource::Item(ItemId::CLARITY),
+        EffectId::CONSECRATED_WRAPS_SPEED_BUFF => EffectSource::Item(ItemId::CONSECRATED_WRAPS),
+        EffectId::GLIMMER_CAPE_FADE => EffectSource::Item(ItemId::GLIMMER_CAPE),
+        EffectId::HEADDRESS_AURA => EffectSource::Item(items::ITEM_HEADDRESS.id),
+        EffectId::SHADOW_BLADE_INVIS => EffectSource::Item(ItemId::SHADOW_BLADE),
+        EffectId::SHADOW_AMULET_FADE => EffectSource::Item(ItemId::SHADOW_AMULET),
+        EffectId::SILVER_EDGE_INVIS => EffectSource::Item(ItemId::SILVER_EDGE),
+        EffectId::SPIRIT_VESSEL_HEAL | EffectId::SPIRIT_VESSEL_DAMAGE => {
+            EffectSource::Item(ItemId::SPIRIT_VESSEL)
+        }
+        EffectId::TANGO_HEAL => EffectSource::Item(ItemId::TANGO),
         EffectId::HARPY_TAKE_OFF => EffectSource::Neutral(NeutralAbility::TakeOff),
         EffectId::OGRE_MAGI_FROST_ARMOR | EffectId::OGRE_MAGI_FROST_ARMOR_SLOW => {
             EffectSource::Neutral(NeutralAbility::IceArmor)
@@ -835,7 +902,7 @@ mod tests {
     }
 
     /// Every whole number an effect changes, by the name of its field.
-    fn numbers(stat: &EffectStat) -> [(&'static str, i64); 33] {
+    fn numbers(stat: &EffectStat) -> [(&'static str, i64); 35] {
         let delta = &stat.delta;
         [
             ("move_speed", delta.move_speed.into()),
@@ -871,6 +938,8 @@ mod tests {
             ("slow_resist_bp", stat.slow_resist_bp.into()),
             ("restoration_cut_bp", stat.restoration_cut_bp.into()),
             ("magic_resist_bp", stat.magic_resist_bp.into()),
+            ("spell_amp_taken_pct", stat.spell_amp_taken_pct.into()),
+            ("base_armor_pct", stat.base_armor_pct.into()),
         ]
     }
 
@@ -1128,6 +1197,8 @@ mod tests {
                 slow_resist_bp: slow_r,
                 restoration_cut_bp: rest_cut,
                 magic_resist_bp: mr,
+                spell_amp_taken_pct: sa,
+                base_armor_pct: ta,
             }
         };
 
@@ -1246,5 +1317,64 @@ mod tests {
             assert_eq!(cand, base);
             assert_eq!(cand.slow_resist_kept_bp(), Some(expected));
         }
+    }
+
+    #[test]
+    fn sums_add_with_uses_fine_armor_in_place_of_tenths_without_double_counting() {
+        use super::{EffectStat, Sums};
+        use crate::{StatCombine, StatDelta};
+
+        let both_pos = EffectStat {
+            delta: StatDelta {
+                armor_tenths: 30,
+                ..StatDelta::ZERO
+            },
+            armor: Fixed::from_int(3),
+            ..EffectStat::ZERO
+        };
+        let both_neg = EffectStat {
+            delta: StatDelta {
+                armor_tenths: -40,
+                ..StatDelta::ZERO
+            },
+            armor: Fixed::from_int(-4),
+            ..EffectStat::ZERO
+        };
+        let tenths_only = EffectStat::of(StatDelta {
+            armor_tenths: 25,
+            ..StatDelta::ZERO
+        });
+
+        let mut sums = Sums::default();
+        sums.add_with(&both_pos, 1, StatCombine::Sum);
+        assert_eq!(sums.armor, Fixed::from_int(3));
+
+        sums.add_with(&both_neg, 2, StatCombine::Sum);
+        assert_eq!(sums.armor, Fixed::from_int(-5));
+
+        sums.add_with(&tenths_only, 2, StatCombine::Sum);
+        assert_eq!(sums.armor, Fixed::ZERO);
+    }
+
+    #[test]
+    fn sums_add_with_folds_spell_amp_taken_and_base_armor_pct() {
+        use super::{EffectStat, Sums};
+        use crate::StatCombine;
+
+        let first = EffectStat {
+            spell_amp_taken_pct: 9,
+            base_armor_pct: -50,
+            ..EffectStat::ZERO
+        };
+        let second = EffectStat {
+            spell_amp_taken_pct: 5,
+            base_armor_pct: -10,
+            ..EffectStat::ZERO
+        };
+        let mut sums = Sums::default();
+        sums.add_with(&first, 1, StatCombine::Sum);
+        sums.add_with(&second, 2, StatCombine::Sum);
+        assert_eq!(sums.spell_amp_taken_pct, 19);
+        assert_eq!(sums.base_armor_pct, -70);
     }
 }

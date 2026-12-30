@@ -15,7 +15,6 @@ fn row(effect: Ef) -> Option<(i32, i32)> {
 
 /// Live: "The target is being constantly dispelled. Slowed by 10%."
 #[test]
-#[ignore = "pv3 RED: the table of what an effect does has no row for the slow of Nullifier, so its tooltip has no number to show: live Dota 7029 tells a slow of 10%, dotaoss None"]
 fn the_slow_of_nullifier_has_a_row_for_its_tooltip() {
     assert_eq!(row(Ef::NULLIFIER_MUTE), Some((-1000, 0)));
 }

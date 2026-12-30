@@ -685,11 +685,17 @@ fn fold_modifier(
                 now.move_speed = now
                     .move_speed
                     .max(Fixed::from_int(def.value_int("speed_base")));
-                now.damage += def.value_int("creep_bonus_damage");
-                let armor = Fixed::from_int(def.value_int("creep_bonus_armor"));
+                let delta = crate::game::World::effect_stat(
+                    held.kind.effect_id(),
+                    &dotaoss_core::Laying::unbonused(0).with_item(item, 1, 0),
+                )
+                .delta;
+                now.damage += i32::from(delta.damage);
+                let armor = Fixed::from_ratio(i32::from(delta.armor_tenths), 10);
                 add_flat_armor(now, sums, wearer.illusion, armor);
-                sums.extra_regen.hp += Fixed::from_int(def.value_int("creep_bonus_hp_regen"));
-                sums.extra_regen.mana += Fixed::from_int(def.value_int("creep_bonus_mp_regen"));
+                sums.extra_regen.hp += Fixed::from_ratio(delta.hp_regen_hundredths, 100);
+                sums.extra_regen.mana +=
+                    Fixed::from_ratio(i32::from(delta.mana_regen_hundredths), 100);
             }
         }
         ModifierKind::MeteorBurn { slow_pct, .. }

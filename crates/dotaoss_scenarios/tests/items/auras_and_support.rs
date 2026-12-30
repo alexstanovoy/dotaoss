@@ -1110,7 +1110,6 @@ fn dotaoss_bug_assault_cuirass_aura_persists_while_invulnerable() {
 }
 
 #[test]
-#[ignore = "pv3 RED: effects of items that change speed tell no number, where Dota's tooltips write it (live act 10, -25, -20, 6, -6; dotaoss None five times)"]
 fn item_effects_tell_the_speed_they_change() {
     // Dota 7029 writes `MODIFIER_PROPERTY_MOVESPEED_BONUS_PERCENTAGE` into the tooltip of each. Read
     // off a hero of 325 and of 315 speed: 357.5 under Kobold Cup, 236.25 under Witch Blade, 252

@@ -6,7 +6,6 @@ use dotaoss_scenarios::helpers::prelude::*;
 use dotaoss_testkit::item;
 
 #[test]
-#[ignore = "pv3 RED: Ristul's Devotion Aura has no effect_stat row for its tooltip (live: 18% damage, 2 armor and 1 mana regeneration; dotaoss: None)"]
 fn ristuls_devotion_aura_tells_its_damage_armor_and_mana_regeneration() {
     let laying = Laying::unbonused(0).with_item(item("item_ristuls_devotion"), 1, 0);
     let told = effect_stat(Ef::RISTULS_DEVOTION_AURA, &laying).map(|stat| {

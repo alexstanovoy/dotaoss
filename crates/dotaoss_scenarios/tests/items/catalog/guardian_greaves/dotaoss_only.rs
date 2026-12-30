@@ -4,7 +4,6 @@ use dotaoss_core::{Laying, effect_stat};
 use dotaoss_proto::EffectId as Ef;
 
 #[test]
-#[ignore = "pv3 RED: modifier_item_guardian_greaves_aura grants +2.5 HP/s and +1.5 mana/s on live 7029 (Some((250, 150))); dotaoss effect_stat returns None"]
 fn guardian_greaves_aura_has_a_stat_row_for_its_regen() {
     // Live Dota 7029: Guardian Aura gives +2.5 HP/s and +1.5 mana/s
     // (`modifier_item_guardian_greaves_aura`).

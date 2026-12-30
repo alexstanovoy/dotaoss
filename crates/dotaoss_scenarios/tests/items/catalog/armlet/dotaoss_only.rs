@@ -47,8 +47,6 @@ fn armlet_drain_is_not_part_of_the_health_regeneration_told() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Unholy Strength has no stat row for its tooltip: live 35 damage, 25 strength \
-            and 4 armor, Rust None"]
 fn unholy_strength_tells_its_damage_strength_and_armor() {
     let laying = Laying::unbonused(0).with_item(item("item_armlet"), 1, 0);
     let told = effect_stat(Ef::UNHOLY_STRENGTH, &laying).map(|stat| {

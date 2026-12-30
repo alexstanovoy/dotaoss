@@ -70,7 +70,6 @@ fn consecrated_wraps_barrier_has_the_name_of_dota() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Consecrated Wraps speed buff has no effect_stat row for its +15% move speed (stock: Some(15); dotaoss: None)"]
 fn consecrated_wraps_speed_buff_tells_its_15_percent_move_speed() {
     let (mut s, [lion, lina]) = wrapped();
     let bare_ms = s.view(lion).move_speed;

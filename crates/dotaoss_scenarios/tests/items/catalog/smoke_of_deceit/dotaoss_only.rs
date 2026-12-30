@@ -16,7 +16,6 @@ fn row(effect: Ef) -> Option<(i32, i32)> {
 
 /// Live: "Invisible, moving 25% faster, and hidden from the minimap."
 #[test]
-#[ignore = "pv3 RED: the table of what an effect does has no row for the speed of Smoke of Deceit, so its tooltip has no number to show: live Dota 7029 tells a speed of 25%, dotaoss None"]
 fn the_speed_of_smoke_has_a_row_for_its_tooltip() {
     assert_eq!(row(effect("modifier_smoke_of_deceit")), Some((2500, 0)));
 }

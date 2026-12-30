@@ -29,7 +29,6 @@ fn silver_edge_break_has_the_name_of_dota() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Silver Edge Shadow Walk buff has no stat row for its +18% move speed (live 7029: 1800 bp; dotaoss: None)"]
 fn silver_edge_shadow_walk_has_a_stat_row_for_its_speed() {
     let row = effect_stat(
         Ef::SILVER_EDGE_INVIS,

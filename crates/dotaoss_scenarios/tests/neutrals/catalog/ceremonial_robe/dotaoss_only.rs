@@ -5,7 +5,6 @@ use dotaoss_core::{Laying, effect_stat};
 use dotaoss_proto::EffectId as Ef;
 
 #[test]
-#[ignore = "pv3 RED: Ceremonial Robe aura debuff has no stat row for its -10% magic and status resistance cuts (live -10%, -10%; dotaoss None)"]
 fn ceremonial_robe_has_a_stat_row_for_its_magic_and_status_resist_cuts() {
     let laying =
         Laying::unbonused(0).with_item(dotaoss_testkit::item("item_ceremonial_robe"), 1, 0);

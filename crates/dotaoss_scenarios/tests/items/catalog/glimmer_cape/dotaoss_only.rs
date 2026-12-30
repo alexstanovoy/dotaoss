@@ -46,7 +46,6 @@ fn glimmer_cape_reach_includes_an_aether_lens() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Glimmer Cape active buff has no effect_stat row for its +20 flat move speed: live 20, Rust None"]
 fn glimmer_cape_fade_tells_its_bonus_move_speed() {
     let laying = Laying::unbonused(0).with_item(item("item_glimmer_cape"), 1, 0);
     let told = effect_stat(Ef::GLIMMER_CAPE_FADE, &laying).map(|stat| stat.delta);

@@ -6,7 +6,6 @@ use dotaoss_proto::EffectId as Ef;
 use dotaoss_testkit::item;
 
 #[test]
-#[ignore = "pv3 RED: effect_stat has no row for Helm of the Hivemind's total cast range (120 + 80*stacks = 280 at 2 stacks; dotaoss None)"]
 fn helm_of_the_hivemind_has_a_stat_row_for_its_cast_range_and_hp_penalty() {
     let laying = Laying::unbonused(0)
         .with_item(item("item_helm_of_the_hivemind"), 1, 0)

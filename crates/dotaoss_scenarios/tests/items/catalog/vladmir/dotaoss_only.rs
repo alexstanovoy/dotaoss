@@ -6,8 +6,6 @@ use dotaoss_scenarios::helpers::prelude::*;
 use dotaoss_testkit::item;
 
 #[test]
-#[ignore = "pv3 RED: Vladmir's Aura has no stat row for its tooltip: live 18% damage, 1 armor and 1 \
-            mana regeneration, Rust None"]
 fn vladmirs_aura_tells_its_damage_armor_and_mana_regeneration() {
     let laying = Laying::unbonused(0).with_item(item("item_vladmir"), 1, 0);
     let told = effect_stat(Ef::VLADMIR_AURA, &laying).map(|stat| {

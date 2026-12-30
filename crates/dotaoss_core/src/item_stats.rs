@@ -7,7 +7,8 @@ use dotaoss_proto::{Attribute, EffectId, Fixed, ItemId};
 use crate::effect_stat::{effect_forms, faded};
 use crate::{
     BlinkLand, Buff, EffectStat, ItemModifier, Laying, OnAttack, Stat, StatDelta,
-    UNHOLY_RAMP_TICKS, UseSpec, percent_to_bp, stat_points, unholy_strength_bonus_armor,
+    UNHOLY_RAMP_TICKS, UseSpec, percent_to_bp, rules, stat_points, unholy_strength_bonus_armor,
+    unholy_strength_bonus_str,
 };
 
 effect_forms! {
@@ -194,8 +195,8 @@ pub fn echo_sabre_slow(laying: &Laying<'_>) -> EffectStat {
     })
 }
 
-/// Unholy Strength once it has ramped up: the armor and slow resistance of Armlet of Mordiggian
-/// and of Berserker's Sabatons, and the speed the Sabatons add.
+/// Unholy Strength once it has ramped up: the damage, strength, armor, and slow resistance of
+/// Armlet of Mordiggian and of Berserker's Sabatons, and the speed the Sabatons add.
 pub fn unholy_strength(laying: &Laying<'_>) -> EffectStat {
     let Some(item) = laying.any_item() else {
         return EffectStat::ZERO;
@@ -207,35 +208,336 @@ pub fn unholy_strength(laying: &Laying<'_>) -> EffectStat {
     };
     EffectStat {
         delta: StatDelta {
+            damage: stat_points(item.value_int("unholy_bonus_damage")),
             move_speed_bp: percent_to_bp(item.value_int(speed) as i16),
             ..StatDelta::ZERO
         },
+        strength: unholy_strength_bonus_str(item.id, UNHOLY_RAMP_TICKS),
         armor: unholy_strength_bonus_armor(item.id, UNHOLY_RAMP_TICKS),
         slow_resist_bp: item.value_int("unholy_bonus_slow_resistance") * 100,
         ..EffectStat::ZERO
     }
 }
 
+/// Shiva's Guard Freezing Aura: enemy attack speed reduction.
+pub fn shivas_guard_aura(laying: &Laying<'_>) -> EffectStat {
+    required_item_modifier_stat(
+        EffectId::SHIVAS_GUARD_AURA,
+        dotaoss_data::items::ITEM_SHIVAS_GUARD.id,
+        laying,
+    )
+}
+
+/// Shiva's Guard Arctic Blast slow: enemy movement speed reduction.
+pub fn shivas_guard_blast(laying: &Laying<'_>) -> EffectStat {
+    required_item_modifier_stat(
+        EffectId::SHIVAS_GUARD_BLAST,
+        dotaoss_data::items::ITEM_SHIVAS_GUARD.id,
+        laying,
+    )
+}
+
+/// Assault Cuirass ally aura: bonus armor and attack speed.
+pub fn assault_positive_armor(laying: &Laying<'_>) -> EffectStat {
+    let item = laying.item(dotaoss_data::items::ITEM_ASSAULT.id);
+    EffectStat::of(StatDelta {
+        armor_tenths: stat_points(item.value_int("aura_positive_armor").saturating_mul(10)),
+        attack_speed: stat_points(item.value_int("aura_attack_speed")),
+        ..StatDelta::ZERO
+    })
+}
+
+/// Assault Cuirass enemy aura: armor reduction.
+pub fn assault_negative_armor(laying: &Laying<'_>) -> EffectStat {
+    let item = laying.item(dotaoss_data::items::ITEM_ASSAULT.id);
+    EffectStat::of(StatDelta {
+        armor_tenths: stat_points(item.value_int("aura_negative_armor").saturating_mul(10)),
+        ..StatDelta::ZERO
+    })
+}
+
+/// Boots of Bearing Swiftness Aura: flat move speed and health regeneration.
+pub fn boots_of_bearing_aura(laying: &Laying<'_>) -> EffectStat {
+    required_item_modifier_stat(
+        EffectId::BOOTS_OF_BEARING_AURA,
+        dotaoss_data::items::ITEM_BOOTS_OF_BEARING.id,
+        laying,
+    )
+}
+
+/// Boots of Bearing Endurance active: attack speed and percentage move speed.
+pub fn boots_of_bearing_active(laying: &Laying<'_>) -> EffectStat {
+    required_item_modifier_stat(
+        EffectId::BOOTS_OF_BEARING_ACTIVE,
+        dotaoss_data::items::ITEM_BOOTS_OF_BEARING.id,
+        laying,
+    )
+}
+
+/// Drum of Endurance Swiftness Aura: flat move speed and health regeneration.
+pub fn ancient_janggo_aura(laying: &Laying<'_>) -> EffectStat {
+    required_item_modifier_stat(
+        EffectId::ANCIENT_JANGGO_AURA,
+        dotaoss_data::items::ITEM_ANCIENT_JANGGO.id,
+        laying,
+    )
+}
+
+/// Drum of Endurance active: attack speed and percentage move speed.
+pub fn ancient_janggo_active(laying: &Laying<'_>) -> EffectStat {
+    required_item_modifier_stat(
+        EffectId::ANCIENT_JANGGO_ACTIVE,
+        dotaoss_data::items::ITEM_ANCIENT_JANGGO.id,
+        laying,
+    )
+}
+
+/// Smoke of Deceit movement speed bonus.
+pub fn smoke_of_deceit(laying: &Laying<'_>) -> EffectStat {
+    let UseSpec::Smoke { move_pct, .. } = laying.item(ItemId::SMOKE_OF_DECEIT).effect else {
+        return EffectStat::ZERO;
+    };
+    EffectStat::of(StatDelta {
+        move_speed_bp: percent_to_bp(stat_points(move_pct)),
+        ..StatDelta::ZERO
+    })
+}
+
+/// Swift Blink landing buff: bonus agility and movement speed.
+pub fn swift_blink(laying: &Laying<'_>) -> EffectStat {
+    let UseSpec::Blink {
+        on_land:
+            Some(BlinkLand::Swift {
+                move_pct,
+                bonus_agi,
+                ..
+            }),
+        ..
+    } = laying.item(ItemId::SWIFT_BLINK).effect
+    else {
+        return EffectStat::ZERO;
+    };
+    EffectStat::of(StatDelta {
+        move_speed_bp: percent_to_bp(stat_points(move_pct)),
+        agi_tenths: stat_points(bonus_agi.saturating_mul(10)),
+        ..StatDelta::ZERO
+    })
+}
+
+/// Balmhook Protection: bonus health regeneration.
+pub fn balmhook_protection(laying: &Laying<'_>) -> EffectStat {
+    let item = laying.item(dotaoss_data::items::ITEM_BALMHOOK.id);
+    EffectStat::of(StatDelta {
+        hp_regen_hundredths: item.value_int("bonus_health_regen").saturating_mul(100),
+        ..StatDelta::ZERO
+    })
+}
+
+/// Helm of the Hivemind Assimilated: base cast range plus bonus cast range per stack.
+pub fn helm_of_the_hivemind(laying: &Laying<'_>) -> EffectStat {
+    let item = laying.item(dotaoss_data::items::ITEM_HELM_OF_THE_HIVEMIND.id);
+    let base = item.carried.cast_range_bonus;
+    let per_stack = item
+        .modifiers
+        .first()
+        .map_or(0, |m| m.buff.get(Stat::CastRangeBonus, 1));
+    EffectStat::of(StatDelta {
+        cast_range: stat_points(base.saturating_add(laying.stacked(per_stack))),
+        ..StatDelta::ZERO
+    })
+}
+
+/// Bottle regeneration: health and mana regeneration per second in hundredths.
+pub fn bottle_regeneration(laying: &Laying<'_>) -> EffectStat {
+    let UseSpec::Bottle(drink) = laying.item(ItemId::BOTTLE).effect else {
+        return EffectStat::ZERO;
+    };
+    let denom = i64::from(drink.ticks.max(1));
+    let scale = 100 * i64::from(rules::TICKS_PER_SECOND);
+    let hp_regen_hundredths = (i64::from(drink.health) * scale / denom) as i32;
+    let mana_regen_hundredths = stat_points((i64::from(drink.mana) * scale / denom) as i32);
+    EffectStat::of(StatDelta {
+        hp_regen_hundredths,
+        mana_regen_hundredths,
+        ..StatDelta::ZERO
+    })
+}
+
+/// Clarity Potion: mana regeneration per second in hundredths.
+pub fn clarity_potion(laying: &Laying<'_>) -> EffectStat {
+    let item = laying.item(ItemId::CLARITY);
+    let hundredths = item
+        .value("mana_regen")
+        .and_then(|vals| vals.first())
+        .map_or(0, |d| d.hundredths());
+    EffectStat::of(StatDelta {
+        mana_regen_hundredths: stat_points(hundredths),
+        ..StatDelta::ZERO
+    })
+}
+
+/// Consecrated Wraps speed buff on stack gain.
+pub fn consecrated_wraps_speed(laying: &Laying<'_>) -> EffectStat {
+    let pct = laying
+        .item(ItemId::CONSECRATED_WRAPS)
+        .charge_barrier
+        .map_or(0, |spec| i32::from(spec.move_speed_pct));
+    EffectStat::of(StatDelta {
+        move_speed_bp: percent_to_bp(stat_points(pct)),
+        ..StatDelta::ZERO
+    })
+}
+
+/// Diffusal Blade and Disperser Inhibit initial slow (`-100%`).
+pub fn diffusal_blade_slow(_laying: &Laying<'_>) -> EffectStat {
+    slowed(100)
+}
+
+/// Ghost Form magic resistance penalty laid by Ghost Scepter, Ethereal Blade, or Crella's Crozier.
+pub fn ghost_form(laying: &Laying<'_>) -> EffectStat {
+    let Some(item) = laying.any_item() else {
+        return EffectStat::ZERO;
+    };
+    let amp = match item.effect {
+        UseSpec::Ethereal { magic_pct, .. } => magic_pct,
+        _ => item
+            .modifiers
+            .iter()
+            .find_map(|m| (m.effect == EffectId::GHOST_FORM).then_some(m.ethereal_pct?))
+            .unwrap_or(0),
+    };
+    EffectStat::of(StatDelta {
+        magic_resist_pct: -stat_points(amp),
+        ..StatDelta::ZERO
+    })
+}
+
+/// Glimmer Cape active buff: flat bonus movement speed.
+pub fn glimmer_cape_fade(laying: &Laying<'_>) -> EffectStat {
+    let UseSpec::Invisibility(spec) = laying.item(ItemId::GLIMMER_CAPE).effect else {
+        return EffectStat::ZERO;
+    };
+    EffectStat::of(StatDelta {
+        move_speed: stat_points(spec.move_pct),
+        ..StatDelta::ZERO
+    })
+}
+
+/// Headdress Regeneration Aura: health regeneration per second.
+pub fn headdress_aura(laying: &Laying<'_>) -> EffectStat {
+    let item = laying.item(dotaoss_data::items::ITEM_HEADDRESS.id);
+    let hundredths = item
+        .value("aura_health_regen")
+        .and_then(|vals| vals.first())
+        .map_or(0, |d| d.hundredths());
+    EffectStat {
+        hp_regen: Fixed::from_ratio(hundredths, 100),
+        ..EffectStat::ZERO
+    }
+}
+
+/// Dominated creep bonuses laid by Helm of the Dominator or Helm of the Overlord.
+pub fn dominated(laying: &Laying<'_>) -> EffectStat {
+    let Some(item) = laying.any_item() else {
+        return EffectStat::ZERO;
+    };
+    EffectStat::of(StatDelta {
+        damage: stat_points(item.value_int("creep_bonus_damage")),
+        armor_tenths: stat_points(item.value_int("creep_bonus_armor").saturating_mul(10)),
+        hp_regen_hundredths: item.value_int("creep_bonus_hp_regen").saturating_mul(100),
+        mana_regen_hundredths: stat_points(
+            item.value_int("creep_bonus_mp_regen").saturating_mul(100),
+        ),
+        ..StatDelta::ZERO
+    })
+}
+
+fn invis_move_pct(laying: &Laying<'_>, item: ItemId) -> EffectStat {
+    let UseSpec::Invisibility(spec) = laying.item(item).effect else {
+        return EffectStat::ZERO;
+    };
+    EffectStat::of(StatDelta {
+        move_speed_bp: percent_to_bp(stat_points(spec.move_pct)),
+        ..StatDelta::ZERO
+    })
+}
+
+/// Shadow Blade Shadow Walk movement speed bonus.
+pub fn shadow_blade_windwalk(laying: &Laying<'_>) -> EffectStat {
+    invis_move_pct(laying, ItemId::SHADOW_BLADE)
+}
+
+/// Shadow Amulet fade movement speed penalty.
+pub fn shadow_amulet_fade(laying: &Laying<'_>) -> EffectStat {
+    invis_move_pct(laying, ItemId::SHADOW_AMULET)
+}
+
+/// Silver Edge Shadow Walk movement speed bonus.
+pub fn silver_edge_windwalk(laying: &Laying<'_>) -> EffectStat {
+    invis_move_pct(laying, ItemId::SILVER_EDGE)
+}
+
+/// Spirit Vessel ally heal regeneration per second.
+pub fn spirit_vessel_heal(laying: &Laying<'_>) -> EffectStat {
+    let UseSpec::SoulRelease(spec) = laying.item(ItemId::SPIRIT_VESSEL).effect else {
+        return EffectStat::ZERO;
+    };
+    EffectStat::of(StatDelta {
+        hp_regen_hundredths: spec.heal_per_second.saturating_mul(100),
+        ..StatDelta::ZERO
+    })
+}
+
+/// Spirit Vessel enemy debuff restoration reduction.
+pub fn spirit_vessel_damage(laying: &Laying<'_>) -> EffectStat {
+    let UseSpec::SoulRelease(spec) = laying.item(ItemId::SPIRIT_VESSEL).effect else {
+        return EffectStat::ZERO;
+    };
+    EffectStat {
+        restoration_cut_bp: i32::from(spec.restoration_cut_pct).saturating_mul(100),
+        ..EffectStat::ZERO
+    }
+}
+
+/// Tango health regeneration per second in hundredths.
+pub fn tango_heal(laying: &Laying<'_>) -> EffectStat {
+    let item = laying.item(ItemId::TANGO);
+    let hundredths = item
+        .value("health_regen")
+        .and_then(|vals| vals.first())
+        .map_or(0, |d| d.hundredths());
+    EffectStat::of(StatDelta {
+        hp_regen_hundredths: hundredths,
+        ..StatDelta::ZERO
+    })
+}
+
+fn required_item_modifier_stat(
+    effect: EffectId,
+    item_id: ItemId,
+    laying: &Laying<'_>,
+) -> EffectStat {
+    let item = laying.item(item_id);
+    item.modifiers
+        .iter()
+        .find_map(|m| {
+            (m.effect == effect)
+                .then(|| modifier_template_stat(m, laying))
+                .flatten()
+        })
+        .expect("registered item modifier template produces a stat row")
+}
+
 /// Derives an [`EffectStat`] from the item's declarative modifier or on-attack template when no
 /// dedicated hand-written stat table is registered on the effect definition.
 pub(crate) fn item_template_stat(effect: EffectId, laying: &Laying<'_>) -> Option<EffectStat> {
     let item = laying.any_item()?;
-    // Scoped to the 7 Part 1 pairs until the EFFECT wave un-ignores the remaining 15 effect_stat
-    // rows (which exercise the broader `fold_item_buff` arms and `on_attack_template_stat` paths).
-    if !matches!(
-        (item.key, effect),
-        ("item_blight_stone", EffectId::CORRUPTION)
-            | ("item_buckler", EffectId::BUCKLER_EFFECT)
-            | ("item_desolator", EffectId::DESOLATOR_CORRUPTION)
-            | ("item_mask_of_madness", EffectId::MASK_OF_MADNESS_BERSERK)
-            | ("item_mekansm", EffectId::MEKANSM_AURA)
-            | ("item_pipe", EffectId::PIPE_AURA)
-            | ("item_ring_of_basilius", EffectId::RING_OF_BASILIUS_AURA)
-    ) {
-        return None;
-    }
-    if let Some(template) = item.modifiers.iter().find(|m| m.effect == effect) {
-        return modifier_template_stat(template, laying);
+    if let Some(stat) = item.modifiers.iter().find_map(|m| {
+        (m.effect == effect)
+            .then(|| modifier_template_stat(m, laying))
+            .flatten()
+    }) {
+        return Some(stat);
     }
     item.on_attack
         .and_then(|attack| on_attack_template_stat(attack, effect))
@@ -310,20 +612,23 @@ fn fold_item_buff(stat: &mut EffectStat, buff: &Buff, level: u8) {
         .saturating_add(get(Stat::SlowResistPct).saturating_mul(bp_per_pct));
     stat.restoration_cut_bp = stat
         .restoration_cut_bp
-        .saturating_add((-get(Stat::RestorationCutPct)).saturating_mul(bp_per_pct));
+        .saturating_add(get(Stat::RestorationCutPct).saturating_mul(bp_per_pct));
 }
 
 fn on_attack_template_stat(attack: OnAttack, effect: EffectId) -> Option<EffectStat> {
     let bp_per_pct = percent_to_bp(1);
-    if attack.effect == effect {
+    if attack.effect == effect
+        || (effect == EffectId::WITCH_BLADE_SLOW && attack.effect == EffectId::DEVASTATOR_SLOW)
+    {
         let stat = EffectStat {
             delta: StatDelta {
                 move_speed_bp: percent_to_bp(-stat_points(attack.slow_pct)),
                 attack_speed: -stat_points(attack.attack_slow),
+                spell_amp_pct: -stat_points(attack.spell_amp_debuff_pct),
                 ..StatDelta::ZERO
             },
             armor: -attack.armor,
-            restoration_cut_bp: -attack.restoration_cut_pct.saturating_mul(bp_per_pct),
+            restoration_cut_bp: attack.restoration_cut_pct.saturating_mul(bp_per_pct),
             ..EffectStat::ZERO
         };
         return (stat != EffectStat::ZERO).then_some(stat);

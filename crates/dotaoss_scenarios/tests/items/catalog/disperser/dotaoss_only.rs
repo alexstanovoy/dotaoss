@@ -20,7 +20,6 @@ fn disperser_reach_includes_an_aether_lens() {
 /// Stock Dota 7029 `modifier_item_diffusal_blade_slow` tooltip prints
 /// `%dMODIFIER_PROPERTY_MOVESPEED_BONUS_PERCENTAGE%%%` (`-100%` initial slow).
 #[test]
-#[ignore = "pv3 RED: modifier_item_diffusal_blade_slow has no effect_stat row for its tooltip's movement slow: stock -100% (-10000 bp), dotaoss None"]
 fn diffusal_slow_tells_its_movement_slow() {
     let laying = Laying::unbonused(0).with_item(dotaoss_testkit::item("item_diffusal_blade"), 1, 0);
     let told =

@@ -22,7 +22,6 @@ fn ash_legion_shields_effect_counts_no_stacks() {
 
 /// The carrier takes a flat -20 movement speed slow while Ash Legion Shield is active.
 #[test]
-#[ignore = "pv3 RED: effect_stat has no row for Ash Legion Shield's -20 carrier slow: live -20 MS on carrier, dotaoss None"]
 fn ash_legion_shield_has_a_stat_row_for_its_carrier_slow() {
     use dotaoss_core::{Laying, effect_stat};
     let laying = Laying::unbonused(0).with_item(item("item_ash_legion_shield"), 1, 0);

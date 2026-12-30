@@ -8,7 +8,6 @@ use dotaoss_testkit::item;
 /// Live build 7029: Crimson Guard applies `modifier_item_buckler_effect` granting `+2` armor to
 /// allied heroes; `effect_stat` has no row for it.
 #[test]
-#[ignore = "pv3 RED: Crimson Guard aura effect lacks an effect_stat row for its +2 armor tooltip (live Dota 7029: +2; dotaoss effect_stat: None)"]
 fn crimson_guard_aura_tells_its_2_armor() {
     let laying = Laying::unbonused(0).with_item(item("item_crimson_guard"), 1, 0);
     let armor = effect_stat(Ef::BUCKLER_EFFECT, &laying)

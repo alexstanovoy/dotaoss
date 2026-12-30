@@ -31,7 +31,6 @@ fn orb_of_corrosion_debuff_has_the_name_of_dota() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Orb of Corrosion debuff has no effect_stat row for its -2 armor reduction: live -2.0 armor, Rust None"]
 fn orb_of_corrosion_debuff_tells_its_armor_reduction() {
     use dotaoss_core::{Laying, effect_stat};
     use dotaoss_proto::{EffectId as Ef, Fixed};

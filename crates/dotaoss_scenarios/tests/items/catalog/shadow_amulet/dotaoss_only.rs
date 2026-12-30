@@ -7,7 +7,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, item};
 
 #[test]
-#[ignore = "pv3 RED: effect_stat has no stat row for modifier_item_shadow_amulet_fade -35% movement slow (live: -35%; dotaoss: None)"]
 fn shadow_amulet_fade_has_a_stat_row_for_its_slow() {
     // Live Dota 7029: Shadow Amulet slows movement speed by 35% (`movement_speed_reduction = 35`).
     let laying = Laying::unbonused(0).with_item(item("item_shadow_amulet"), 1, 0);

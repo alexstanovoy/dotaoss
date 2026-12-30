@@ -7,8 +7,6 @@ use dotaoss_scenarios::helpers::prelude::*;
 use dotaoss_testkit::item;
 
 #[test]
-#[ignore = "pv3 RED: the buff of Solar Crest has no stat row for its tooltip: live 5 armor, 60 \
-            attack speed and 15% move speed, Rust None"]
 fn solar_crest_buff_tells_its_armor_attack_speed_and_move_speed() {
     let laying = Laying::unbonused(0).with_item(item("item_solar_crest"), 1, 0);
     let told = effect_stat(Ef::SOLAR_CREST_ARMOR_ADDITION, &laying).map(|stat| {

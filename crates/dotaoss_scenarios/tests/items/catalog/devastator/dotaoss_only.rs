@@ -42,7 +42,6 @@ fn the_debuffs_of_parasma_go_by_the_names_their_tooltips_have() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Parasma debuffs have no effect_stat tooltip rows (live: -25% move speed slow on modifier_item_witch_blade_slow and -15% magic resistance; dotaoss: (None, None))"]
 fn parasma_debuffs_tell_their_slow_and_magic_resistance_numbers() {
     use dotaoss_core::{Laying, effect_stat};
     use dotaoss_proto::EffectId as Ef;

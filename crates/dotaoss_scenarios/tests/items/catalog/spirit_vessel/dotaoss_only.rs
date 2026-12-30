@@ -18,7 +18,6 @@ fn spirit_vessel_reach_includes_an_aether_lens() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Spirit Vessel heal and drain modifiers have no effect_stat rows for their tooltip values (stock: 2/2 true; dotaoss: 0/2 true)"]
 fn spirit_vessel_effects_have_the_numbers_their_tooltips_print() {
     // Stock `AbilityValues`: soul_heal_amount 40, restoration_reduction_enemy 70.
     let told = [

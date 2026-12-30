@@ -21,8 +21,6 @@ fn clarity_reach_includes_an_aether_lens() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Clarity's modifier_clarity_potion has no effect_stat row for its mana \
-            regeneration: live 6 mana/s, Rust None"]
 fn clarity_potion_has_a_stat_row_for_its_mana_regeneration() {
     let laying = Laying::unbonused(0).with_item(item("item_clarity"), 1, 0);
     let regen = effect_stat(Ef::CLARITY, &laying)
