@@ -63,7 +63,9 @@ const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }).with_stat(stats::penitence),
-    buff(EffectId::PENITENCE_ATTACK_SPEED.0, "modifier_chen_penitence_attack_speed_buff", crate::EffectPolicy {
+    EffectDef {
+    dispellable: true,
+    ..buff(EffectId::PENITENCE_ATTACK_SPEED.0, "modifier_chen_penitence_attack_speed_buff", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
     clock: crate::Clock::Timed,
@@ -72,7 +74,8 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}).with_stat(stats::penitence_attack_speed),
+})
+}.with_stat(stats::penitence_attack_speed),
     buff(EffectId::DIVINE_FAVOR_AURA.0, "modifier_chen_divine_favor_aura", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,

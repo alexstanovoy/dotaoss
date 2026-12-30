@@ -393,7 +393,7 @@ impl World {
         }
     }
 
-    fn steered_order_heading(&self, unit: Entity, from: Vec2) -> Option<dotaoss_proto::Angle> {
+    pub fn steered_order_heading(&self, unit: Entity, from: Vec2) -> Option<dotaoss_proto::Angle> {
         use crate::game::UnitOrder;
         let spot = match self.orders.get(unit)?.current {
             UnitOrder::Move { pos } | UnitOrder::AttackMove { pos } => Some(pos),
@@ -1267,23 +1267,27 @@ impl World {
         let next = self.clear_push_step(on, before, next, &mut push);
         self.move_pushed_unit(on, next);
         if done {
-            self.horizontal_push.remove(on);
-            if let Inflictor::Item(item) = push.inflictor {
-                self.end_item_motion(on, push.source, item);
-            }
-            if !self.push.contains(on) {
-                self.settle_displaced_landing(on, next, Some(push.clear));
-            }
-            if let PushPhase::Arc {
-                landing: Some(landing),
-                ..
-            } = push.phase
-                && landing.area_radius > 0
-            {
-                self.land_forced(on, push, landing);
-            }
+            self.finish_horizontal_push(on, push, next);
         } else {
             self.horizontal_push.insert(on, push);
+        }
+    }
+
+    fn finish_horizontal_push(&mut self, on: Entity, push: Push, at: Vec2) {
+        self.horizontal_push.remove(on);
+        if let Inflictor::Item(item) = push.inflictor {
+            self.end_item_motion(on, push.source, item);
+        }
+        if !self.push.contains(on) {
+            self.settle_displaced_landing(on, at, Some(push.clear));
+        }
+        if let PushPhase::Arc {
+            landing: Some(landing),
+            ..
+        } = push.phase
+            && landing.area_radius > 0
+        {
+            self.land_forced(on, push, landing);
         }
     }
 

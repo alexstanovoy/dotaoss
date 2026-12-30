@@ -330,7 +330,6 @@ pub(super) const PRESENTATION_VALUES: &[&str] = &[
     // Visual scale, animation rate, reticle, and 3D Z-height keys.
     "BANE_NIGHTMARE_V.animation_rate",
     "BANE_NIGHTMARE_V.vector_render_radius",
-    "CENTAUR_MOUNT_V.air_height",
     "CENTAUR_WORK_HORSE_V.air_height",
     "CHAOS_KNIGHT_ARMAGEDDON_V.run_animation_rate",
     "CRYSTAL_MAIDEN_CRYSTAL_CLONE_V.anim_delay",

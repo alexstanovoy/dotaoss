@@ -31,9 +31,12 @@ impl crate::game::Retaliation {
 }
 
 impl World {
-    /// Whether `unit` is currently riding inside a Centaur Hitch a Ride cart.
+    /// Whether `unit` is currently riding inside a Centaur Hitch a Ride cart (past its air toss).
     pub fn is_cart_passenger(&self, unit: Entity) -> bool {
-        self.centaur.carts.iter().any(|c| c.passenger == unit)
+        self.centaur
+            .carts
+            .iter()
+            .any(|c| c.passenger == unit && !c.tossing)
     }
 
     /// Projected vertical lift while `unit` rides inside Centaur's Hitch a Ride cart.

@@ -116,6 +116,7 @@ VERIFIED_MATH_OR_INTERNAL_CONSTS: dict[tuple[str, str], str] = {
     ("crates/dotaoss_core/src/effect_stat.rs", "MAX_SLOW_RESIST_BUCKETS"): "fixed-capacity sorted slow-resist factor array length (32)",
     ("crates/dotaoss_core/src/effect_stat.rs", "SLOW_RESIST_SCALE"): "fixed-point precision scale 10^18 for overflow-free slow-resist product",
     ("crates/dotaoss_core/src/heroes/beastmaster/mod.rs", "THUNDERHIDE_DRUM"): "wire registry AbilityId(913) for beastmaster_thunderhide_drum from ids.txt",
+    ("crates/dotaoss_sim/src/game/components/centaur.rs", "MAX_RETALIATE_AURAS"): "bounded DoS cap on lingering L25L Retaliate Aura entries (32)",
     ("crates/dotaoss_sim/src/game/components/item_actives.rs", "MAX_PENDING_METEORS"): "bounded DoS cap on pending Meteor Hammer drops (64)",
     ("crates/dotaoss_sim/src/game/systems/luna.rs", "MAX_MOON_GLAIVES"): "bounded DoS cap on active Moon Glaive chains (64)",
     ("crates/dotaoss_sim/src/game/systems/batrider.rs", "MAX_FIREFLY_PATH"): "ring-buffer capacity (15s * 30Hz + 1)",

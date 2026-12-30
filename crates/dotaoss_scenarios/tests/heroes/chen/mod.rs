@@ -2038,7 +2038,6 @@ fn chen_holy_persuasion_chen_death_cancels_recall() {
 /// Attacking a Penitence-debuffed target grants `modifier_chen_penitence_attack_speed_buff`,
 /// which lingers after stopping attacks on live Dota 7029 (`dotaoss` clears it after 2 ticks).
 #[test]
-#[ignore = "pv3 RED: Penitence attack speed buff drops immediately after stopping attacks instead of lingering: live true at +200ms/+1.2s, dotaoss false"]
 fn chen_penitence_attack_speed_buff_lingers_after_attack() {
     let (mut s, [c, ally, foe]) = TestServer::arena([
         me().level(18).learn(Ab::PENITENCE, 4).passive(),
@@ -2062,7 +2061,8 @@ fn chen_penitence_attack_speed_buff_lingers_after_attack() {
             40..=65,
         ));
 
-    // Subject: attack speed buff lingers on ally after stopping attacks.
+    // Subject: attack speed buff lingers for exactly 2.0s on live Dota 7029 after stopping
+    // attacks, independent of remaining Penitence duration (still ~5.7s left on Pudge).
     s.advance(200.ms());
     s.observe(ally)
         .has_effect(Ef::PENITENCE_ATTACK_SPEED)
@@ -2071,6 +2071,15 @@ fn chen_penitence_attack_speed_buff_lingers_after_attack() {
     s.observe(ally)
         .has_effect(Ef::PENITENCE_ATTACK_SPEED)
         .assert_true();
+    s.advance(600.ms());
+    s.observe(ally)
+        .has_effect(Ef::PENITENCE_ATTACK_SPEED)
+        .assert_true();
+    s.advance(400.ms());
+    s.observe(ally)
+        .has_effect(Ef::PENITENCE_ATTACK_SPEED)
+        .assert_false();
+    s.observe(foe).has_effect(Ef::PENITENCE).assert_true();
 }
 
 /// Self-cast Holy Persuasion recall is NOT cancelled by enemy lane creep damage (only hero damage
@@ -2142,7 +2151,6 @@ fn chen_hand_of_god_scepter_grants_debuff_immunity_to_persuaded_creeps() {
 /// Aghanim's Scepter Hand of God Debuff Immunity shelter aura lingers 0.5s after Chen stops
 /// channeling on live Dota 7029 (`dotaoss` drops it after 2 ticks).
 #[test]
-#[ignore = "pv3 RED: Scepter Hand of God Debuff Immunity aura drops immediately on channel stop instead of lingering 0.5s: live true at +250ms, dotaoss false"]
 fn chen_hand_of_god_scepter_shelter_aura_lingers_half_second() {
     let (mut s, [c, ally, _foe]) = TestServer::arena([
         me().level(18).learn(Ab::HAND_OF_GOD, 3).scepter().passive(),
@@ -2209,7 +2217,6 @@ fn chen_hand_of_god_heals_banished_ally_with_burst_and_hot() {
 /// Live 7029: `modifier_chen_penitence_attack_speed_buff` is Basic-dispellable (`chen/definition.rs`
 /// declares it with `buff(...)` which defaults `dispellable: false`).
 #[test]
-#[ignore = "pv3 RED: R4-086 Chen Penitence attack-speed buff ignores Basic Dispel instead of being basic-dispellable (chen/definition.rs:58)"]
 fn chen_penitence_attack_speed_buff_is_basic_dispellable() {
     let (mut s, [c, foe, ally]) = TestServer::arena([
         me().level(7).learn(Ab::PENITENCE, 4).passive(),
@@ -2241,6 +2248,58 @@ fn chen_penitence_attack_speed_buff_is_basic_dispellable() {
     s.observe(ally)
         .has_effect(Ef::PENITENCE_ATTACK_SPEED)
         .assert_false();
+}
+
+/// Penitence's allied attack-speed buff (`modifier_chen_penitence_attack_speed_buff`) does NOT
+/// trigger while an ally is merely chasing a Penitenced target from outside attack range; it
+/// applies only once the ally enters attack wind-up.
+#[test]
+fn chen_penitence_attack_speed_buff_waits_for_attack_windup_while_chasing() {
+    let (mut s, [c, ally, foe]) = TestServer::arena([
+        me().level(18).learn(Ab::PENITENCE, 4).passive(),
+        Seat::rad(Hero::SVEN).east(100).passive(),
+        pudge_at(700).items([Item::HEART; 2]).passive(),
+    ])
+    .build();
+
+    s.hero(c)
+        .cast_on(Ab::PENITENCE, foe)
+        .until_effect(foe, Ef::PENITENCE);
+    s.observe(foe).has_effect(Ef::PENITENCE).assert_true();
+
+    // Order melee Sven (600u away, outside 150u melee attack range) to attack Penitenced Pudge.
+    let m_chase = s.checkpoint();
+    s.hero(ally).attack(foe);
+
+    // While chasing from outside attack range (+200ms and +600ms), Sven is actively moving toward
+    // Pudge (still > 250u away) and must NOT receive `modifier_chen_penitence_attack_speed_buff`.
+    s.advance(200.ms());
+    s.observe(ally).pos.assert_outside(arena_east(100), fx(30));
+    s.observe(ally).pos.assert_outside(arena_east(700), fx(300));
+    s.observe(ally)
+        .has_effect(Ef::PENITENCE_ATTACK_SPEED)
+        .assert_false();
+
+    s.advance(400.ms());
+    s.observe(ally).pos.assert_outside(arena_east(100), fx(150));
+    s.observe(ally).pos.assert_outside(arena_east(700), fx(250));
+    s.observe(ally)
+        .has_effect(Ef::PENITENCE_ATTACK_SPEED)
+        .assert_false();
+
+    // Once Sven closes into melee reach and enters attack wind-up (before the hit even lands),
+    // the buff applies.
+    s.wait_for_effect(ally, Ef::PENITENCE_ATTACK_SPEED, 3.s());
+    s.observe(ally)
+        .has_effect(Ef::PENITENCE_ATTACK_SPEED)
+        .assert_true();
+    s.observe(ally).pos.assert_within(
+        arena_east(700),
+        Interval::data("Sven reached melee attack reach of Pudge", fx(0)..=fx(220)),
+    );
+    s.observe_damage_since(m_chase, foe)
+        .by_attack()
+        .assert_eq(0);
 }
 
 mod dotaoss_only;

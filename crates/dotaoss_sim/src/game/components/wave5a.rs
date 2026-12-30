@@ -8,7 +8,7 @@ use crate::engine::{Entity, Fnv, Specimen, StateHash};
 
 pub const MAX_PHANTASM_SPLITS: usize = 16;
 pub const MAX_ARMAGEDDON_UNITS: usize = 16;
-pub const MAX_ARMAGEDDON_HITS: usize = 32;
+pub const MAX_ARMAGEDDON_HITS: usize = 128;
 pub const MAX_MULTICAST_PENDING: usize = 32;
 
 /// Pending Chaos Knight Phantasm invulnerability split awaiting illusion spawn.
@@ -34,7 +34,7 @@ pub struct ArmageddonCharge {
     pub dir: Vec2,
     pub ticks_left: u16,
     pub illusions: Vec<Entity>,
-    pub hit_targets: Vec<Entity>,
+    pub hit_targets: Vec<(Entity, Entity)>,
     #[state_hash(ext = 1)]
     pub windup_started: Option<u32>,
     #[state_hash(ext = 2)]

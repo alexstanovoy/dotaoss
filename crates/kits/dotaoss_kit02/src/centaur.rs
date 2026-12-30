@@ -17,8 +17,8 @@ use dotaoss_sim::game::carriers::Carrier;
 use dotaoss_sim::game::systems::centaur::whole_tenths;
 use dotaoss_sim::game::{
     CastCx, CastResult, CentaurCart, Hit, HoofStompWindup, MAX_CENTAUR_CARTS, MAX_HOOF_STOMPS,
-    MAX_STAMPEDES, Modifier, ModifierExtra, ModifierRuntime, RemovalReason, StampedeActive,
-    WENT_OFF, World, push_bounded, retain_state,
+    MAX_RETALIATE_AURAS, MAX_STAMPEDES, Modifier, ModifierExtra, ModifierRuntime, PushPhase,
+    RemovalReason, RetaliateAura, StampedeActive, WENT_OFF, World, push_bounded, retain_state,
 };
 
 #[dotaoss_derive::kit(CentaurKit)]
@@ -216,29 +216,107 @@ impl World {
         }
     }
 
-    /// The first allied L25 Retaliate Aura holder, in slot order, whose aura reaches `defender`.
+    fn is_retaliate_aura_emitter(&self, holder: Entity) -> bool {
+        let lvl = self.carried_level(holder, Ab::RETALIATE);
+        lvl > 0
+            && self.alive(holder)
+            && self.passive_active(holder, Ab::RETALIATE)
+            && !self.wears_illusion(holder)
+            && self.lv_int(holder, &RETALIATE_V.aura_enabled, usize::from(lvl - 1)) > 0
+    }
+
+    /// Maintains 0.50 s lingering L25L Retaliate Aura entries on allied heroes.
+    fn tick_retaliate_auras(&mut self) {
+        let now = self.tick;
+        let mut auras = std::mem::take(&mut self.centaur.retaliate_auras);
+        auras.retain(|entry| {
+            now < entry.expires_at && self.alive(entry.ally) && self.entities.contains(entry.holder)
+        });
+        self.centaur.retaliate_auras = auras;
+        if !self.has_carriers(&[Carrier::Ability(Ab::RETALIATE)]) {
+            return;
+        }
+        let holders = self.snapshot_carrier(Carrier::Ability(Ab::RETALIATE), false);
+        let emitters: Vec<(Entity, dotaoss_proto::Team, Vec2, Fixed)> = holders
+            .iter()
+            .copied()
+            .filter(|&e| self.is_retaliate_aura_emitter(e))
+            .filter_map(|e| {
+                let team = *self.team.get(e)?;
+                let pos = self.pos(e)?;
+                let radius = self.lv_int(e, &RETALIATE_V.aura_radius, 0);
+                Some((e, team, pos, self.ability_reach(e, Ab::RETALIATE, radius)))
+            })
+            .collect();
+        self.recycle_entity_snapshot(holders);
+        if emitters.is_empty() {
+            return;
+        }
+        let expires_at = now.saturating_add(rules::AURA_LINGER_TICKS + 1);
+        for (holder, team, pos, reach) in emitters {
+            let allies: Vec<Entity> = self
+                .entities
+                .iter()
+                .filter(|&e| {
+                    e != holder
+                        && self.alive(e)
+                        && self.is_hero(e)
+                        && self.team.get(e) == Some(&team)
+                        && self.reaches_hull(pos, e, reach)
+                })
+                .collect();
+            for ally in allies {
+                if let Some(existing) = self
+                    .centaur
+                    .retaliate_auras
+                    .iter_mut()
+                    .find(|entry| entry.ally == ally)
+                {
+                    existing.holder = holder;
+                    existing.expires_at = expires_at;
+                } else {
+                    push_bounded(
+                        &mut self.centaur.retaliate_auras,
+                        MAX_RETALIATE_AURAS,
+                        RetaliateAura {
+                            ally,
+                            holder,
+                            expires_at,
+                        },
+                    );
+                }
+            }
+        }
+    }
+
+    /// The first allied L25 Retaliate Aura holder, in slot order, whose aura reaches `defender`
+    /// (or is still within its 0.50 s aura linger).
     fn retaliate_aura_holder(&mut self, defender: Entity) -> Option<Entity> {
         let dteam = *self.team.get(defender)?;
         let holders = self.snapshot_carrier(Carrier::Ability(Ab::RETALIATE), false);
-        let holder = holders.iter().copied().find(|&e| {
+        let in_range = holders.iter().copied().find(|&e| {
             e != defender
-                && self.alive(e)
                 && self.team.get(e) == Some(&dteam)
-                && self.passive_active(e, Ab::RETALIATE)
-                && !self.wears_illusion(e)
-                && self.carried_level(e, Ab::RETALIATE) > 0
-                && self.lv_int(
-                    e,
-                    &RETALIATE_V.aura_enabled,
-                    usize::from(self.carried_level(e, Ab::RETALIATE) - 1),
-                ) > 0
+                && self.is_retaliate_aura_emitter(e)
                 && self.pos(e).is_some_and(|p| {
                     let radius = self.lv_int(e, &RETALIATE_V.aura_radius, 0);
                     self.reaches_hull(p, defender, self.ability_reach(e, Ab::RETALIATE, radius))
                 })
         });
         self.recycle_entity_snapshot(holders);
-        holder
+        in_range.or_else(|| {
+            self.centaur
+                .retaliate_auras
+                .iter()
+                .find(|entry| {
+                    entry.ally == defender
+                        && self.tick < entry.expires_at
+                        && self.entities.contains(entry.holder)
+                        && self.carried_level(entry.holder, Ab::RETALIATE) > 0
+                        && self.passive_active(entry.holder, Ab::RETALIATE)
+                })
+                .map(|entry| entry.holder)
+        })
     }
 
     /// E — Retaliate passive: the answer to an attack of `attacker` on `defender`, struck back
@@ -317,23 +395,27 @@ impl World {
             Ab::WORK_HORSE,
             duration,
         );
-        let stampede_lvl = dotaoss_core::Rank::learned(self.carried_level(caster, Ab::STAMPEDE))
-            .map_or(0, dotaoss_core::Rank::index);
-        let stampede_dur = self
-            .lv_ticks(caster, &STAMPEDE_V.duration, stampede_lvl)
-            .max(1);
-        self.run_with_stampede(caster, caster, stampede_dur);
+        if let Some(rank) = dotaoss_core::Rank::learned(self.carried_level(caster, Ab::STAMPEDE)) {
+            let stampede_dur = self
+                .lv_ticks(caster, &STAMPEDE_V.duration, rank.index())
+                .max(1);
+            self.run_with_stampede(caster, caster, stampede_dur);
+        }
         WENT_OFF
     }
 
-    /// Starts Work Horse's cooldown once its cart buff ends (except on hero reset/teardown).
+    /// Ends any hitched cart ride and starts Work Horse's cooldown once its cart buff ends.
     pub fn on_centaur_modifier_removed(
         &mut self,
         unit: Entity,
         removed: &dotaoss_sim::game::Modifier,
         reason: RemovalReason,
     ) {
-        if removed.kind.effect_id() != Ef::CENTAUR_WORK_HORSE || reason == RemovalReason::Teardown {
+        if removed.kind.effect_id() != Ef::CENTAUR_WORK_HORSE {
+            return;
+        }
+        self.release_cart_for(unit);
+        if reason == RemovalReason::Teardown {
             return;
         }
         let Some((at, level)) = self.abilities.get(unit).and_then(|book| {
@@ -461,16 +543,6 @@ impl World {
         self.release_cart_for(ally);
         self.handoff_forced_motion_to_owner(ally);
 
-        self.lay_mod(
-            ally,
-            Mk::stat_mod(Ef::CENTAUR_CART, ride, ModFlags::NONE),
-            caster,
-            Ab::CENTAUR_MOUNT,
-            duration,
-        );
-        self.forget_walk(ally);
-        self.ensure_stats(ally);
-
         if self.centaur.carts.len() >= MAX_CENTAUR_CARTS {
             let evicted = self.centaur.carts.remove(0);
             self.clear_cart_mod(evicted.passenger);
@@ -483,15 +555,49 @@ impl World {
             back,
             rules::units(engine_constants::CENTAUR_CART_TONGUE_LENGTH),
         ));
+        self.start_cart_toss(caster, ally, driver_tf.pos, cart_pos);
+        self.lay_mod(
+            ally,
+            Mk::stat_mod(Ef::CENTAUR_CART, ride, ModFlags::NONE),
+            caster,
+            Ab::CENTAUR_MOUNT,
+            duration,
+        );
+        self.forget_walk(ally);
+        self.ensure_stats(ally);
+
         self.centaur.carts.push(CentaurCart {
             driver: caster,
             passenger: ally,
             remaining_ticks: duration,
             break_distance: break_dist,
             cart_pos,
+            tossing: true,
         });
-        self.place_cart_passenger(driver_tf.pos, cart_pos, ally, true);
         WENT_OFF
+    }
+
+    fn start_cart_toss(&mut self, caster: Entity, ally: Entity, driver_pos: Vec2, cart_pos: Vec2) {
+        let seat_pos = cart_ray_offset(
+            cart_pos,
+            driver_pos,
+            cart_pos,
+            engine_constants::CENTAUR_CART_PASSENGER_OFFSET,
+        );
+        let ally_pos = self.pos(ally).unwrap_or(seat_pos);
+        let air_ticks = self
+            .lv_ticks(caster, &CENTAUR_MOUNT_V.air_duration, 0)
+            .max(1);
+        let air_height = self.lv_int(caster, &CENTAUR_MOUNT_V.air_height, 0).max(0);
+        let toss = self
+            .push_from(
+                caster,
+                Inflictor::Ability(Ab::CENTAUR_MOUNT),
+                [ally_pos, seat_pos],
+                Fixed::ZERO,
+            )
+            .in_arc(self.tick, air_ticks, air_height, 0, None);
+        self.start_forced_motion(ally, toss);
     }
 
     fn place_cart_passenger(
@@ -516,6 +622,13 @@ impl World {
     }
 
     fn clear_cart_mod(&mut self, passenger: Entity) {
+        if self
+            .push
+            .get(passenger)
+            .is_some_and(|p| p.inflictor == Inflictor::Ability(Ab::CENTAUR_MOUNT))
+        {
+            self.handoff_forced_motion_to_owner(passenger);
+        }
         self.remove_stat_effect(passenger, RemovalReason::Teardown, Ef::CENTAUR_CART);
         if self.alive(passenger)
             && let Some(at) = self.pos(passenger)
@@ -539,10 +652,12 @@ impl World {
         }
     }
 
-    /// Per-tick Centaur update: advances Hoof Stomp wind-ups, Stampede tramples, and carts.
+    /// Per-tick Centaur update: advances Hoof Stomp wind-ups, Retaliate auras, Stampede
+    /// tramples, and carts.
     #[inline(never)]
     pub fn tick_centaur(&mut self) {
         self.tick_hoof_stomps();
+        self.tick_retaliate_auras();
         self.tick_stampedes();
         self.tick_centaur_carts();
     }
@@ -674,7 +789,56 @@ impl World {
                 );
             }
             c.remaining_ticks -= 1;
-            self.place_cart_passenger(dt.pos, c.cart_pos, c.passenger, false);
+            if c.tossing {
+                let seat_pos = cart_ray_offset(
+                    c.cart_pos,
+                    dt.pos,
+                    c.cart_pos,
+                    engine_constants::CENTAUR_CART_PASSENGER_OFFSET,
+                );
+                let cur_pos = self.pos(c.passenger);
+                if let Some(push) = self
+                    .push
+                    .get_mut(c.passenger)
+                    .filter(|p| p.inflictor == Inflictor::Ability(Ab::CENTAUR_MOUNT))
+                {
+                    if push.aim != seat_pos
+                        && let Some(cur) = cur_pos
+                        && let PushPhase::Arc {
+                            from,
+                            started,
+                            duration,
+                            ..
+                        } = &mut push.phase
+                    {
+                        // Keep the original arc clock (`started`, `duration`) so the toss
+                        // height parabola and landing tick stay intact; re-aim `from` in
+                        // `i64` per axis so the line passes through `cur` and lands on
+                        // `seat_pos` on the scheduled tick.
+                        let total = i64::from((*duration).max(1));
+                        let age = i64::from(self.tick.saturating_sub(*started).saturating_sub(1))
+                            .min(total - 1);
+                        let rem = total - age;
+                        let reaim = |c: Fixed, s: Fixed| {
+                            let raw =
+                                (i64::from(c.to_raw()) * total - i64::from(s.to_raw()) * age) / rem;
+                            Fixed::from_raw(
+                                raw.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
+                            )
+                        };
+                        *from = Vec2 {
+                            x: reaim(cur.x, seat_pos.x),
+                            y: reaim(cur.y, seat_pos.y),
+                        };
+                        push.aim = seat_pos;
+                    }
+                } else {
+                    c.tossing = false;
+                    self.place_cart_passenger(dt.pos, c.cart_pos, c.passenger, true);
+                }
+            } else {
+                self.place_cart_passenger(dt.pos, c.cart_pos, c.passenger, false);
+            }
             if c.remaining_ticks == 0 {
                 self.clear_cart_mod(c.passenger);
             } else {
@@ -687,6 +851,9 @@ impl World {
     #[inline(never)]
     pub fn teardown_centaur(&mut self, entity: Entity, full: bool) {
         self.release_cart_for(entity);
+        self.centaur
+            .retaliate_auras
+            .retain(|a| a.ally != entity && a.holder != entity);
         self.remove_modifiers_where(entity, RemovalReason::Teardown, |h| {
             matches!(
                 h.kind.effect_id(),

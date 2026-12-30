@@ -30,6 +30,11 @@ pub const HEAVENLY_JUMP_FORCED_HEIGHT: i32 = heroes::zeus::data::ZUUS_HEAVENLY_J
     .hop_height
     .first()
     .int();
+/// Peak visual arc height for Centaur Hitch a Ride mount toss, from imported ability data.
+pub const CENTAUR_MOUNT_FORCED_HEIGHT: i32 = heroes::centaur::data::CENTAUR_MOUNT_V
+    .air_height
+    .first()
+    .int();
 /// Peak visual arc height for Enchantress Sproink, from imported ability data.
 pub const SPROINK_FORCED_HEIGHT: i32 = heroes::enchantress::data::ENCHANTRESS_BUNNY_HOP_V
     .hop_height
@@ -157,9 +162,7 @@ pub fn forced_movement_bounds(
             dotaoss_data::measured::WHOOPEE_CUSHION_LEAP_HEIGHT,
         )),
         AbilityId::FLAMEBREAK => Some(ForcedMovementBounds::free(FLAMEBREAK_KNOCKBACK_HEIGHT)),
-        AbilityId::CENTAUR_MOUNT => Some(ForcedMovementBounds::free(
-            crate::engine_constants::CENTAUR_CART_PASSENGER_HEIGHT,
-        )),
+        AbilityId::CENTAUR_MOUNT => Some(ForcedMovementBounds::free(CENTAUR_MOUNT_FORCED_HEIGHT)),
         AbilityId::BUNNY_HOP => Some(ForcedMovementBounds::free(SPROINK_FORCED_HEIGHT)),
         AbilityId::ENCHANT_TOTEM => Some(ForcedMovementBounds::stunned(
             rules::ENCHANT_TOTEM_SCEPTER_HEIGHT,
@@ -281,10 +284,7 @@ mod tests {
             (AbilityId::BLAST_OFF, BLAST_OFF_FORCED_HEIGHT),
             (AbilityId::SHIELD_CRASH, SHIELD_CRASH_BALL_FORCED_HEIGHT),
             (AbilityId::FLAMEBREAK, FLAMEBREAK_KNOCKBACK_HEIGHT),
-            (
-                AbilityId::CENTAUR_MOUNT,
-                crate::engine_constants::CENTAUR_CART_PASSENGER_HEIGHT,
-            ),
+            (AbilityId::CENTAUR_MOUNT, CENTAUR_MOUNT_FORCED_HEIGHT),
             (AbilityId::BUNNY_HOP, SPROINK_FORCED_HEIGHT),
         ] {
             assert_eq!(

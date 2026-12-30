@@ -131,8 +131,6 @@ fn chaos_knight_l11_whole_strength_counts_whole_in_attack_damage() {
 // =============================================================================
 
 #[test]
-#[ignore = "pv3 RED: Armageddon gains its speed evenly instead of 5 a second: move speed 1.5 s in \
-            live 330, Rust 332.5"]
 fn armageddon_gains_its_speed_5_at_a_time() {
     // `speed_per_second` 5 comes in whole steps, one for each second on the move.
     let (mut s, [ck, _]) = TestServer::arena([
@@ -389,7 +387,6 @@ fn chaos_knight_with_all_base_damage_taken_off_and_no_bonus_shows_less_than_noth
 }
 
 #[test]
-#[ignore = "pv3 RED: Armageddon checks hit_radius only around Chaos Knight's centerline, leaving an off-center enemy at y=+190u unhit: live act 77..89 dmg (4/4 runs), dotaoss SOFT 0"]
 fn armageddon_formation_illusions_strike_off_center_enemy() {
     // R3 Phantasm + Armageddon (`formation_spacing = 130`, `hit_radius = 150`). On live Dota 7.42a
     // (`build 7029`), Phantasm illusions flanking Chaos Knight strike an enemy standing off-center
@@ -442,7 +439,6 @@ fn armageddon_formation_illusions_strike_off_center_enemy() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Armageddon freezes charge direction at cast time and ignores move orders: live steers north to (14283, 5354) (391u from east 1200), dotaoss holds y=5000 at (14335, 5000) (113u)"]
 fn armageddon_steers_toward_a_move_order_during_the_charge() {
     // Live Dota 7.42a (`build 7029`): issuing a move order during Armageddon steers Chaos Knight
     // (`windup_turn_rate = 120`, `turn_rate = 25`), ending well north of the initial +X cast line.

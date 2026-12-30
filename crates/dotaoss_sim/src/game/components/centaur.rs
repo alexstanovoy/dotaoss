@@ -16,6 +16,17 @@ pub const MAX_STAMPEDES: usize = 16;
 /// Maximum concurrent Work Horse / Hitch a Ride cart passengers (bounded DoS cap).
 pub const MAX_CENTAUR_CARTS: usize = 16;
 
+/// Maximum concurrent lingering L25L Retaliate Aura records (bounded DoS cap).
+pub const MAX_RETALIATE_AURAS: usize = 32;
+
+/// Lingering L25L Retaliate Aura record on an allied hero (0.50 s aura linger).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct RetaliateAura {
+    pub ally: Entity,
+    pub holder: Entity,
+    pub expires_at: u32,
+}
+
 /// Active Hoof Stomp wind-up allowing movement before detonation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct HoofStompWindup {
@@ -52,6 +63,8 @@ pub struct CentaurCart {
     pub break_distance: Fixed,
     /// Current 2D world position of the towed cart body (trails the driver on a tractrix tether).
     pub cart_pos: Vec2,
+    /// Whether the passenger is still airborne in the 0.5 s Mount toss before seating.
+    pub tossing: bool,
 }
 
 /// Match-scoped Centaur Warrunner runtime state. Emits zero bytes to `StateHash` when empty.
@@ -61,4 +74,5 @@ pub struct CentaurState {
     pub stomps: Vec<HoofStompWindup>,
     pub stampedes: Vec<StampedeActive>,
     pub carts: Vec<CentaurCart>,
+    pub retaliate_auras: Vec<RetaliateAura>,
 }

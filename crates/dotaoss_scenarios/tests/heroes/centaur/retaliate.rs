@@ -421,9 +421,6 @@ fn retaliate_hit_timing_disjoint_ethereal_and_blade_mail_no_reflection() {
 }
 
 #[test]
-#[ignore = "pv3 RED: L25L Retaliate Aura checks distance instantaneously instead of lingering 0.50s \
-            via aura modifier: live Dota 7029 reflects 57 damage 200ms after leaving 1200u, \
-            dotaoss reflects 0"]
 fn retaliate_l25l_aura_lingers_for_half_a_second_after_leaving_range() {
     // Live Dota 7029 applies Retaliate Aura as a 0.50s-linger aura modifier (`modifier_centaur_return`)
     // on allied heroes: an ally who moves outside 1200u still reflects Retaliate damage when struck

@@ -1,8 +1,8 @@
+use dotaoss_core::heroes::chen::CHEN_ZEALOT_UNIT;
 use dotaoss_core::heroes::chen::data::{
     CHEN_DIVINE_FAVOR_V, CHEN_HAND_OF_GOD_V, CHEN_HOLY_PERSUASION, CHEN_HOLY_PERSUASION_V,
     CHEN_MARTYRDOM_V, CHEN_PENITENCE_V, CHEN_ZEALOT_V,
 };
-use dotaoss_core::heroes::chen::{CHEN_ZEALOT_UNIT, RENEWED_BUFF_TICKS};
 use dotaoss_core::{
     Damage, DeltaModifier, GoldRange, ModFlags, ModifierKind, StatDelta, clamp_to_map, rules,
     ticks_of_ms,
@@ -45,8 +45,11 @@ impl World {
         WENT_OFF
     }
 
-    /// Gives every ally of the Penitence caster attacking a penitent unit the bonus attack speed.
+    /// Gives every ally of the Penitence caster attacking a penitent unit the bonus attack speed
+    /// for its live-measured `2.0 s` duration, starting once the ally enters attack wind-up.
     fn tick_penitence(&mut self) {
+        use dotaoss_sim::game::{ActionPhase, ActionState};
+
         let penitent: Vec<(Entity, Entity)> = self
             .modifiers
             .iter()
@@ -58,6 +61,7 @@ impl World {
                 Some((unit, source))
             })
             .collect();
+        let linger = dotaoss_data::measured::PENITENCE_ATTACK_SPEED_DURATION.ticks();
         for (victim, caster) in penitent {
             let Some(&side) = self.team.get(caster) else {
                 continue;
@@ -68,19 +72,18 @@ impl World {
                 .entities
                 .iter()
                 .filter(|&unit| {
-                    self.target_of(unit) == Some(victim)
-                        && self.team.get(unit) == Some(&side)
+                    matches!(
+                        self.action.get(unit).map(|a| a.state),
+                        Some(ActionState::Attack {
+                            target,
+                            phase: ActionPhase::Before { .. },
+                        }) if target == victim
+                    ) && self.team.get(unit) == Some(&side)
                         && self.alive(unit)
                 })
                 .collect();
             for attacker in attackers {
-                self.hold_chen_buff(
-                    attacker,
-                    caster,
-                    AbilityId::PENITENCE,
-                    bonus,
-                    RENEWED_BUFF_TICKS,
-                );
+                self.hold_chen_buff(attacker, caster, AbilityId::PENITENCE, bonus, linger);
             }
         }
     }
@@ -1019,7 +1022,7 @@ impl World {
                 caster,
                 AbilityId::HAND_OF_GOD,
                 shelter,
-                RENEWED_BUFF_TICKS,
+                rules::AURA_LINGER_TICKS,
             );
             if pulse && extra > 0 && self.has_effect(ally, EffectId::HAND_OF_GOD) {
                 self.heal_from_ability(

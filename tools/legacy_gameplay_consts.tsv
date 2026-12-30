@@ -116,7 +116,6 @@ const	crates/dotaoss_core/src/heroes/chen/definition.rs	ANOINT
 const	crates/dotaoss_core/src/heroes/chen/definition.rs	EFFECTS
 const	crates/dotaoss_core/src/heroes/chen/definition.rs	MARTYRDOM
 const	crates/dotaoss_core/src/heroes/chen/definition.rs	ZEALOT
-const	crates/dotaoss_core/src/heroes/chen/mod.rs	RENEWED_BUFF_TICKS
 const	crates/dotaoss_core/src/heroes/clinkz/definition.rs	EFFECTS
 const	crates/dotaoss_core/src/heroes/clinkz/mod.rs	SKELETON_OUTER_COUNT
 const	crates/dotaoss_core/src/heroes/clinkz/mod.rs	SKELETON_RING_START

@@ -328,7 +328,7 @@ impl World {
         tick!(self, tick_dark_seer, !self.dark_seer.is_idle(); Ability(Ab::NORMAL_PUNCH));
         tick!(self, tick_huskar, !self.huskar.is_idle());
         tick!(self, tick_medusa, !self.medusa.is_idle());
-        tick!(self, tick_centaur, !self.centaur.is_idle());
+        tick!(self, tick_centaur, !self.centaur.is_idle(); Ability(Ab::RETALIATE));
     }
 
     #[inline(never)]

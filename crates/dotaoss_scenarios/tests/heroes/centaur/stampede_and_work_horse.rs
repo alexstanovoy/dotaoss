@@ -358,9 +358,6 @@ fn work_horse_cart_passenger_trails_240u_behind_centaur() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Work Horse Mount holds the mounted ally for a fixed 8.0s instead of ending \
-            when Work Horse's 6.0s cart expires: live Dota 7029 at t=6.8s has invulnerable=false \
-            and rooted=false, dotaoss has true / true"]
 fn work_horse_mount_cart_ends_when_work_horse_expires() {
     // Live Dota 7029: Work Horse hitches the cart for 6.0s; casting Mount 3.5s into Work Horse
     // mounts the ally only for the remaining ~2.0s (after the 0.5s toss), ejecting the ally when
@@ -394,9 +391,6 @@ fn work_horse_mount_cart_ends_when_work_horse_expires() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Work Horse Mount snaps the ally into the cart immediately instead of running \
-            its 0.5s air toss (`modifier_centaur_mount_toss`): live Dota 7029 at 200ms has the \
-            ally outside 120u of the cart seat (z=202.9), dotaoss snaps to the cart seat on tick 0"]
 fn work_horse_mount_tosses_ally_into_the_air_for_half_a_second() {
     // Live Dota 7029: `centaur_mount` has `air_duration = 0.5s` (`modifier_centaur_mount_toss`):
     // 200ms after cast the ally is still mid-air (not yet rooted/mounted in the cart at -40);
@@ -433,9 +427,6 @@ fn work_horse_mount_tosses_ally_into_the_air_for_half_a_second() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Work Horse grants modifier_centaur_stampede even when Stampede is unlearned \
-            (level 0): live Dota 7029 hitches the cart with modifier_centaur_stampede=false, \
-            dotaoss grants modifier_centaur_stampede=true"]
 fn work_horse_with_unlearned_stampede_hitches_cart_without_stampede() {
     // L1 Centaur with Scepter and Stampede unlearned (level 0) casts Work Horse: mounts ally into
     // cart cleanly without gaining Stampede buff.
@@ -625,7 +616,7 @@ fn hitch_a_ride_cart_wagon_physics_turn_in_place_tow_arc_and_blink() {
     s2.advance(100.ms());
     s2.hero(c2).cast(Ab::WORK_HORSE).until_cast();
     s2.hero(c2).cast_on(Ab::CENTAUR_MOUNT, ally2).until_cast();
-    s2.advance(100.ms());
+    s2.advance(700.ms());
     let initial_c2 = s2.view(c2).pos;
     // Initial cart sits 150u directly west behind east-facing Centaur.
     let exact_cart = dotaoss_testkit::offset(initial_c2, -150, 0);
@@ -636,4 +627,191 @@ fn hitch_a_ride_cart_wagon_physics_turn_in_place_tow_arc_and_blink() {
         exact_cart,
         "when Centaur stands on the exact cart position, passenger must sit on the cart itself"
     );
+}
+
+/// If Centaur Blinks while the 0.5 s Hitch a Ride toss is still airborne, the toss arc re-aims
+/// through the passenger's current position toward the new seat without resetting the arc clock,
+/// so the passenger lands smoothly on the seat rather than ending ~334 u short and snapping a
+/// tick later.
+#[test]
+fn hitch_a_ride_blink_mid_toss_arcs_all_the_way_to_new_seat() {
+    use dotaoss_testkit::dist;
+
+    let (mut s, [c, sven, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::CENTAUR)
+            .east(200)
+            .facing(arena_east(1500))
+            .level(18)
+            .learn(Ab::STAMPEDE, 1)
+            .scepter()
+            .item(ItemId::BLINK_DAGGER)
+            .held()
+            .no_auto_attack(),
+        Seat::rad(HeroId::SVEN).east(320).held().no_auto_attack(),
+        Seat::dire(HeroId::AXE).east(1800).held().no_auto_attack(),
+    ])
+    .build();
+    s.advance(100.ms());
+
+    s.hero(c).cast(Ab::WORK_HORSE).until_cast();
+    s.hero(c).cast_on(Ab::CENTAUR_MOUNT, sven).until_cast();
+    s.advance(167.ms());
+
+    // Blink 800u east mid-toss (5 ticks into the 15-tick arc).
+    s.hero(c)
+        .use_item_on(ItemId::BLINK_DAGGER, arena_east(1000))
+        .until_cast();
+    s.hero(c).hold();
+    let expected_seat = dotaoss_testkit::offset(s.view(c).pos, -240, 0);
+
+    // Track every tick until the passenger reaches the seated height (82u); on the final arc tick
+    // just before seating, the passenger must already arrive at expected_seat (no 334u snap!).
+    let mut prev_pos = s.view(sven).pos;
+    let mut max_step_at_seat = 0.0f64;
+    let mut seated = false;
+    for _ in 0..25 {
+        s.advance(34.ms());
+        let v = s.view(sven);
+        let step = dist(prev_pos, v.pos);
+        if v.forced.is_some_and(|f| f.height == fx(82)) {
+            max_step_at_seat = step;
+            seated = true;
+            assert!(
+                dist(v.pos, expected_seat) < 10.0,
+                "passenger must seat at {expected_seat:?}, got {:?}",
+                v.pos
+            );
+            break;
+        }
+        prev_pos = v.pos;
+    }
+    assert!(seated, "passenger must finish toss and seat in the cart");
+    assert!(
+        max_step_at_seat < 120.0,
+        "landing tick must not snap across a 334u gap (seat step was {max_step_at_seat:.1}u)"
+    );
+}
+
+/// If Centaur walks east while the 0.5 s (15-tick) Hitch a Ride toss is airborne — either right
+/// from tick 0 or starting mid-arc on tick 7 — the toss keeps its original clock and height
+/// parabola, lands smoothly on the moving seat on tick 15, and rides along behind Centaur
+/// instead of being frozen behind at height 0.
+#[test]
+fn hitch_a_ride_walking_mid_toss_arcs_lands_on_tick_15_and_rides_along() {
+    use dotaoss_testkit::dist;
+
+    for walk_start_tick in [0u32, 7] {
+        let (mut s, [c, sven, _axe]) = TestServer::arena([
+            Seat::rad(HeroId::CENTAUR)
+                .east(200)
+                .facing(arena_east(1500))
+                .level(18)
+                .learn(Ab::STAMPEDE, 1)
+                .scepter()
+                .held()
+                .no_auto_attack(),
+            Seat::rad(HeroId::SVEN).east(320).held().no_auto_attack(),
+            Seat::dire(HeroId::AXE).east(2200).held().no_auto_attack(),
+        ])
+        .build();
+        s.advance(100.ms());
+
+        s.hero(c).cast(Ab::WORK_HORSE).until_cast();
+        s.hero(c).cast_on(Ab::CENTAUR_MOUNT, sven).until_cast();
+        let mount_tick = s.view_of(c).tick.index();
+        let start_c_x = s.view(c).pos.x;
+        let start_sven_x = s.view(sven).pos.x;
+
+        if walk_start_tick == 0 {
+            s.hero(c).move_to(arena_east(1400));
+        }
+
+        let mut peak_height = fx(0);
+        let mut landed_at_tick = None;
+        let mut seated_at_tick = None;
+
+        for _ in 0..25 {
+            let prev_c_pos = s.view(c).pos;
+            let elapsed = s.view_of(c).tick.index().saturating_sub(mount_tick);
+            if walk_start_tick > 0 && elapsed == walk_start_tick {
+                s.hero(c).move_to(arena_east(1400));
+            } else {
+                s.advance(33.ms());
+            }
+            let elapsed = s.view_of(c).tick.index().saturating_sub(mount_tick);
+            let v_c = s.view(c);
+            let v_sven = s.view(sven);
+            // `tick_centaur_carts` and `tick_pushes` run before `walk_bodies` on each tick, so
+            // the seat targeted on tick `t` is 240u west behind Centaur's position entering tick `t`.
+            let tick_seat = dotaoss_testkit::offset(prev_c_pos, -240, 0);
+            let height = v_sven.forced.map_or(fx(0), |f| f.height);
+
+            if elapsed < 15 {
+                if height > peak_height {
+                    peak_height = height;
+                }
+                assert!(
+                    height > fx(0),
+                    "walk_start_tick={walk_start_tick}: passenger must stay airborne during toss on tick {elapsed} (height={height:?})"
+                );
+            } else if elapsed == 15 {
+                landed_at_tick = Some(elapsed);
+                assert!(
+                    v_c.pos.x > start_c_x + fx(100),
+                    "walk_start_tick={walk_start_tick}: control: Centaur actually walked east during the toss (start_x={start_c_x:?}, now={:?})",
+                    v_c.pos
+                );
+                let seat_err = dist(v_sven.pos, tick_seat);
+                assert!(
+                    seat_err < 2.0,
+                    "walk_start_tick={walk_start_tick}: passenger must land on moving seat on tick 15 (err={seat_err:.2}u, sven={:?}, seat={tick_seat:?})",
+                    v_sven.pos
+                );
+            } else if elapsed == 16 {
+                assert_eq!(
+                    height,
+                    fx(82),
+                    "walk_start_tick={walk_start_tick}: passenger must be seated at +82u on tick 16"
+                );
+                let seat_err = dist(v_sven.pos, tick_seat);
+                assert!(
+                    seat_err < 2.0,
+                    "walk_start_tick={walk_start_tick}: seated passenger must match moving seat on tick 16 (err={seat_err:.2}u, sven={:?}, seat={tick_seat:?})",
+                    v_sven.pos
+                );
+                seated_at_tick = Some(elapsed);
+                break;
+            }
+        }
+
+        assert!(
+            peak_height > fx(400),
+            "walk_start_tick={walk_start_tick}: toss arc must rise smoothly near 450u apex (peak={peak_height:?})"
+        );
+        assert_eq!(landed_at_tick, Some(15));
+        assert_eq!(seated_at_tick, Some(16));
+
+        // Continue walking east for 1.5s: passenger must keep riding behind Centaur, NOT left
+        // frozen behind at the mount spot.
+        s.advance(1.5.s());
+        let c_moving = s.view(c).pos;
+        let sven_moving = s.view(sven).pos;
+        let moving_gap = dist(c_moving, sven_moving);
+        assert!(
+            sven_moving.x > start_sven_x + fx(400),
+            "walk_start_tick={walk_start_tick}: passenger must ride east with Centaur (start_x={start_sven_x:?}, after={sven_moving:?}, centaur={c_moving:?})"
+        );
+        assert!(
+            (235.0..=265.0).contains(&moving_gap),
+            "walk_start_tick={walk_start_tick}: riding passenger must trail behind walking Centaur (gap={moving_gap:.2}u)"
+        );
+
+        s.hero(c).hold();
+        s.advance(100.ms());
+        let settled_gap = dist(s.view(c).pos, s.view(sven).pos);
+        assert!(
+            (235.0..=245.0).contains(&settled_gap),
+            "walk_start_tick={walk_start_tick}: settled passenger must sit 240u behind Centaur (gap={settled_gap:.2}u)"
+        );
+    }
 }

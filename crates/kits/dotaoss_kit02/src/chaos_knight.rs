@@ -514,7 +514,13 @@ impl World {
             .iter()
             .find(|held| held.unit == caster)
             .map_or(Fixed::ZERO, |held| {
-                Fixed::from_ratio(held.bonus_steps, rules::TICKS_PER_SECOND as i32)
+                let max_bonus = self.lv_int(caster, &ARMA_V.max_bonus_speed, 0);
+                let gain = self.lv_int(caster, &ARMA_V.speed_per_second, 0);
+                Fixed::from_int(Self::armageddon_flat_bonus(
+                    held.bonus_steps,
+                    max_bonus,
+                    gain,
+                ))
             });
         let max = (speed - passive + units(self.lv_int(caster, &ARMA_V.max_bonus_speed, 0)))
             .mul_ratio(self.lv_int(caster, &ARMA_V.charge_speed_multiplier, 0), 1);
@@ -524,29 +530,8 @@ impl World {
         charge.ticks_left = self.armageddon_run(charge, speed + charge.speed_bonus);
         charge.run_ticks = charge.ticks_left;
         self.remove_stat_effect(caster, RemovalReason::Consumed, Ef::ARMAGEDDON_WINDUP);
+        self.position_armageddon_illusions(charge);
         let kind = Mk::state(Ef::ARMAGEDDON_CHARGE, ModFlags::NONE);
-        let caster_pos = self.pos(caster);
-        let facing = self
-            .transform
-            .get(caster)
-            .map_or(dotaoss_proto::Angle { brads: 0 }, |tf| tf.facing);
-        let spacing = self.lv_int(caster, &ARMA_V.formation_spacing, 0).max(72);
-        for (idx, &ill) in charge.illusions.iter().enumerate() {
-            if self.alive(ill)
-                && let Some(from) = caster_pos
-            {
-                let side_sign = if idx % 2 == 0 { 1i32 } else { -1i32 };
-                let rank = ((idx / 2) as i32) + 1;
-                let perp = dotaoss_proto::Angle {
-                    brads: facing.brads.wrapping_add((side_sign * 16_384) as u16),
-                };
-                let spot = clamp_to_map(point_ahead(from, perp, units((spacing * rank).min(180))));
-                self.place_unit(ill, spot, RelocationCause::Blink);
-                if let Some(tf) = self.transform.get_mut(ill) {
-                    tf.facing = facing;
-                }
-            }
-        }
         for unit in std::iter::once(caster).chain(charge.illusions.iter().copied()) {
             if self.alive(unit) {
                 self.lay_stat_mod(
@@ -556,6 +541,36 @@ impl World {
                     Ab::ARMAGEDDON,
                     u32::from(charge.ticks_left),
                 );
+            }
+        }
+    }
+
+    fn position_armageddon_illusions(&mut self, charge: &ArmageddonCharge) {
+        let caster = charge.caster;
+        let Some(from) = self.pos(caster) else {
+            return;
+        };
+        let facing = if charge.dir != Vec2::ZERO {
+            facing_towards(Vec2::ZERO, charge.dir)
+        } else {
+            self.transform
+                .get(caster)
+                .map_or(dotaoss_proto::Angle { brads: 0 }, |tf| tf.facing)
+        };
+        let spacing = self.lv_int(caster, &ARMA_V.formation_spacing, 0).max(72);
+        for (idx, &ill) in charge.illusions.iter().enumerate() {
+            if !self.alive(ill) {
+                continue;
+            }
+            let side_sign = if idx % 2 == 0 { 1i32 } else { -1i32 };
+            let rank = ((idx / 2) as i32) + 1;
+            let perp = dotaoss_proto::Angle {
+                brads: facing.brads.wrapping_add((side_sign * 16_384) as u16),
+            };
+            let spot = clamp_to_map(point_ahead(from, perp, units((spacing * rank).min(180))));
+            self.place_unit(ill, spot, RelocationCause::Blink);
+            if let Some(tf) = self.transform.get_mut(ill) {
+                tf.facing = facing;
             }
         }
     }
@@ -803,7 +818,8 @@ impl World {
                 continue;
             }
             let ticks_per_second = rules::TICKS_PER_SECOND as i32;
-            let max_steps = self.lv_int(unit, &ARMA_V.max_bonus_speed, 0) * ticks_per_second;
+            let max_bonus = self.lv_int(unit, &ARMA_V.max_bonus_speed, 0);
+            let max_steps = max_bonus * ticks_per_second;
             let gain = self.lv_int(unit, &ARMA_V.speed_per_second, 0);
             let drain_mult = self.lv_int(unit, &ARMA_V.drain_rate_multiplier, 0).max(1);
             let walked = self
@@ -833,27 +849,45 @@ impl World {
             } else {
                 (previous - gain * drain_mult).max(0)
             };
-            if entry.bonus_steps != previous {
-                if entry.bonus_steps > 0 {
-                    let kind = Mk::stat_mod(Ef::ARMAGEDDON_SPEED, StatDelta::ZERO, ModFlags::NONE);
-                    let modifier = Modifier::from_delta(
-                        kind,
-                        Some(unit),
-                        Some(Inflictor::Ability(Ab::ARMAGEDDON)),
-                        None,
-                    )
-                    .with_extra(ModifierExtra {
-                        move_speed_flat: Fixed::from_ratio(entry.bonus_steps, ticks_per_second),
-                        ..ModifierExtra::default()
-                    });
-                    self.put_modifier(unit, modifier);
-                } else {
-                    self.remove_effect(unit, RemovalReason::Expired, Ef::ARMAGEDDON_SPEED);
-                }
-                self.ensure_stats(unit);
+            let prev_flat = Self::armageddon_flat_bonus(previous, max_bonus, gain);
+            let flat = Self::armageddon_flat_bonus(entry.bonus_steps, max_bonus, gain);
+            if flat != prev_flat {
+                self.set_armageddon_speed_mod(unit, flat);
             }
         }
         self.recycle_entity_snapshot(carriers);
+    }
+
+    fn set_armageddon_speed_mod(&mut self, unit: Entity, flat: i32) {
+        if flat > 0 {
+            let kind = Mk::stat_mod(Ef::ARMAGEDDON_SPEED, StatDelta::ZERO, ModFlags::NONE);
+            let modifier = Modifier::from_delta(
+                kind,
+                Some(unit),
+                Some(Inflictor::Ability(Ab::ARMAGEDDON)),
+                None,
+            )
+            .with_extra(ModifierExtra {
+                move_speed_flat: Fixed::from_int(flat),
+                ..ModifierExtra::default()
+            });
+            self.put_modifier(unit, modifier);
+        } else {
+            self.remove_effect(unit, RemovalReason::Expired, Ef::ARMAGEDDON_SPEED);
+        }
+        self.ensure_stats(unit);
+    }
+
+    fn armageddon_flat_bonus(bonus_steps: i32, max_bonus: i32, gain: i32) -> i32 {
+        let ticks_per_second = rules::TICKS_PER_SECOND as i32;
+        if bonus_steps <= 0 || max_bonus <= 0 {
+            return 0;
+        }
+        if bonus_steps >= max_bonus * ticks_per_second {
+            return max_bonus;
+        }
+        let step = gain.max(1);
+        (bonus_steps / (ticks_per_second * step)) * step
     }
 
     /// An attack throws away the speed Armageddon built.
@@ -871,6 +905,72 @@ impl World {
         self.ensure_stats(unit);
     }
 
+    fn steer_armageddon(&mut self, charge: &mut dotaoss_sim::game::ArmageddonCharge, windup: bool) {
+        let caster = charge.caster;
+        let Some(from) = self.pos(caster) else {
+            return;
+        };
+        let Some(goal) = self.steered_order_heading(caster, from) else {
+            return;
+        };
+        let deg_per_sec = self.lv_int(
+            caster,
+            if windup {
+                &ARMA_V.windup_turn_rate
+            } else {
+                &ARMA_V.turn_rate
+            },
+            0,
+        );
+        if deg_per_sec <= 0 {
+            return;
+        }
+        let max_turn = (i64::from(deg_per_sec) * 65_536
+            / (360 * i64::from(rules::TICKS_PER_SECOND)))
+        .clamp(1, i64::from(u16::MAX)) as u16;
+        let current = if charge.dir != Vec2::ZERO {
+            facing_towards(Vec2::ZERO, charge.dir)
+        } else {
+            self.facing_of(caster)
+        };
+        let next_angle = dotaoss_core::turn_towards(current, goal, max_turn);
+        let len = Fixed {
+            raw: dotaoss_core::isqrt64(charge.dir.length_squared())
+                .clamp(i64::from(Fixed::ONE.raw), i64::from(i32::MAX)) as i32,
+        };
+        charge.dir = point_ahead(Vec2::ZERO, next_angle, len);
+        if let Some(tf) = self.transform.get_mut(caster) {
+            tf.facing = next_angle;
+        }
+    }
+
+    fn strike_armageddon_around(
+        &mut self,
+        charge: &mut dotaoss_sim::game::ArmageddonCharge,
+        attacker: Entity,
+        at: Vec2,
+        hit_r: i32,
+    ) {
+        let enemies = self.enemy_area_targets(
+            charge.caster,
+            at,
+            dotaoss_sim::game::Radius::aoe(hit_r),
+            true,
+        );
+        for enemy in enemies {
+            let pair = (attacker, enemy);
+            if !charge.hit_targets.contains(&pair) && charge.hit_targets.len() < MAX_ARMAGEDDON_HITS
+            {
+                charge.hit_targets.push(pair);
+                self.perform_instant_attack(InstantAttackSpec::with_procs(
+                    attacker,
+                    enemy,
+                    dotaoss_core::Credit::Attack,
+                ));
+            }
+        }
+    }
+
     fn tick_armageddon_charge(&mut self, charge: &mut dotaoss_sim::game::ArmageddonCharge) -> bool {
         let caster = charge.caster;
         if self.action_control(caster).interrupts_movement_channel() || self.is_out_of_world(caster)
@@ -879,10 +979,13 @@ impl World {
             return false;
         }
         if let Some(started) = charge.windup_started {
+            self.steer_armageddon(charge, true);
             if self.tick.saturating_sub(started) < self.armageddon_windup(caster) {
                 return true;
             }
             self.launch_armageddon(charge);
+        } else {
+            self.steer_armageddon(charge, false);
         }
         let Some(from) = self.pos(caster) else {
             return false;
@@ -897,7 +1000,9 @@ impl World {
         }
         let hit_r = self.lv_int(caster, &ARMA_V.hit_radius, 0);
         self.fell_trees_along(from, next, hit_r, caster);
-        for &ill in &charge.illusions {
+        self.strike_armageddon_around(charge, caster, next, hit_r);
+        let illusions = charge.illusions.clone();
+        for ill in illusions {
             if self.alive(ill)
                 && let Some(ill_from) = self.pos(ill)
             {
@@ -909,29 +1014,7 @@ impl World {
                 {
                     tf.facing = facing_towards(ill_from, ill_next);
                 }
-            }
-        }
-        for enemy in
-            self.enemy_area_targets(caster, next, dotaoss_sim::game::Radius::aoe(hit_r), true)
-        {
-            if !charge.hit_targets.contains(&enemy)
-                && charge.hit_targets.len() < MAX_ARMAGEDDON_HITS
-            {
-                charge.hit_targets.push(enemy);
-                self.perform_instant_attack(InstantAttackSpec::with_procs(
-                    caster,
-                    enemy,
-                    dotaoss_core::Credit::Attack,
-                ));
-                for &ill in &charge.illusions {
-                    if self.alive(ill) {
-                        self.perform_instant_attack(InstantAttackSpec::with_procs(
-                            ill,
-                            enemy,
-                            dotaoss_core::Credit::Attack,
-                        ));
-                    }
-                }
+                self.strike_armageddon_around(charge, ill, ill_next, hit_r);
             }
         }
         if charge.ticks_left <= 1 {

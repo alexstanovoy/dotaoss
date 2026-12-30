@@ -399,6 +399,12 @@ measured! {
     live = "crates/dotaoss_scenarios/tests/heroes/broodmother/hunger_web.rs::broodmother_spin_web_lingers_for_two_tenths_of_a_second_after_leaving",
 }
 
+measured! {
+    /// Fixed duration of Chen's Penitence allied attack-speed buff (`2.0` s on live 7029).
+    pub PENITENCE_ATTACK_SPEED_DURATION: Ms = Ms::secs("2.0"),
+    live = "crates/dotaoss_scenarios/tests/heroes/chen/mod.rs::chen_penitence_attack_speed_buff_lingers_after_attack",
+}
+
 /// Compile-time parity check matching `turn_rate_brads(2.5) == turn_rate_brads(1.0)` (capped at 1.0).
 const _: () = {
     assert!(TURN_RATE_05_BRADS == 3495);
