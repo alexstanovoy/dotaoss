@@ -16,13 +16,16 @@ pub fn whip_channel(laying: &Laying<'_>) -> EffectStat {
     })
 }
 
-/// The speed and magic resistance Escape Act gives the ally it hides.
+/// The speed, magic resistance, and slow resistance Escape Act gives the ally it hides.
 pub fn escape_act(laying: &Laying<'_>) -> EffectStat {
-    EffectStat::of(StatDelta {
-        move_speed_bp: percent_to_bp(laying.int(&THE_BOX.move_speed) as i16),
-        magic_resist_pct: laying.int(&THE_BOX.magic_resist) as i16,
-        ..StatDelta::ZERO
-    })
+    EffectStat {
+        slow_resist_bp: percent_to_bp(laying.int(&THE_BOX.slow_resist) as i16),
+        ..EffectStat::of(StatDelta {
+            move_speed_bp: percent_to_bp(laying.int(&THE_BOX.move_speed) as i16),
+            magic_resist_pct: laying.int(&THE_BOX.magic_resist) as i16,
+            ..StatDelta::ZERO
+        })
+    }
 }
 
 /// The slow Impalement Arts lays.

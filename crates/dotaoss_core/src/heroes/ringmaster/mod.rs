@@ -16,4 +16,7 @@ use crate::{
 /// sweep a rose of as many petals, and these are the headings on which it goes through its centre.
 pub const SPOTLIGHT_HEADINGS: [u16; 3] = [60_075, 16_384, 38_229];
 
+/// Distance from Wheel of Wonder's centre where mesmerized victims stop walking.
+pub const WHEEL_STOP_DISTANCE: i32 = dotaoss_data::measured::RINGMASTER_WHEEL_STOP_DISTANCE;
+
 include!("definition.rs");

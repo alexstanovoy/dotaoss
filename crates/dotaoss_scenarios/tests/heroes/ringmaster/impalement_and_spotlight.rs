@@ -170,7 +170,6 @@ fn spotlight_shard_illuminates_target_at_cast_center() {
 /// a `2500`-HP enemy Axe Manta illusion is still alive around `~1700` HP (vs `0` HP / dead in
 /// `dotaoss`, which multiplies the burn by Manta's incoming illusion multiplier).
 #[test]
-#[ignore = "pv3 RED: Spotlight illusion HP-removal burn is multiplied by Manta's 350% incoming illusion damage multiplier: after 1.8s a 2500-HP Axe illusion survives at 1705..1779 HP live vs 0 HP (dead) in dotaoss"]
 fn spotlight_illusion_burn_does_not_multiply_by_illusion_incoming_damage() {
     let (mut s, [rm, foe]) = TestServer::arena([
         Seat::rad(HeroId::RINGMASTER).level(15).shard(),
@@ -205,4 +204,43 @@ fn spotlight_illusion_burn_does_not_multiply_by_illusion_incoming_damage() {
         "2500-HP Axe Manta illusion after 1.8s of Spotlight (~1700 HP live, not 0 HP)",
         1400..=2050,
     ));
+}
+
+#[test]
+fn impalement_arts_slow_is_shortened_by_status_resistance() {
+    let (mut s, [rm, sb]) = TestServer::arena([
+        Seat::rad(HeroId::RINGMASTER)
+            .level(7)
+            .learn(Ab::IMPALEMENT_ARTS, 4),
+        Seat::dire(HeroId::SPIRIT_BREAKER)
+            .east(300)
+            .level(7)
+            .learn(Ab::BULLDOZE, 4)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(sb).cast(Ab::BULLDOZE).until_cast();
+    s.advance(100.ms());
+    let boosted_ms = s.view(sb).move_speed;
+    assert!(boosted_ms > fx(300), "control: Bulldoze boosts MS");
+
+    s.hero(rm)
+        .cast_on(Ab::IMPALEMENT_ARTS, arena_east(300))
+        .until_cast();
+    s.wait_effect(sb, Ef::RINGMASTER_IMPALEMENT_BLEED);
+    // Immediately on hit, the -100% slow drops MS to the 100 floor.
+    s.observe(sb).move_speed.assert_eq(fx(100));
+    // With 70% SR from R4 Bulldoze, 0.8s (24 ticks) slow is cut to ~0.23s (7 ticks):
+    // by +350ms the slow has expired while the bleed debuff still remains.
+    s.advance(350.ms());
+    s.observe(sb)
+        .has_effect(Ef::RINGMASTER_IMPALEMENT_BLEED)
+        .assert_true();
+    assert!(
+        s.view(sb).move_speed > fx(250),
+        "Impalement Arts slow must be shortened by 70% SR (~7 ticks), still got MS {}",
+        s.view(sb).move_speed
+    );
 }

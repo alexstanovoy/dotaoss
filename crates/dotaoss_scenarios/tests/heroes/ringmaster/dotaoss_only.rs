@@ -100,7 +100,6 @@ fn ringmaster_ability_bar_hides_souvenirs_and_crack_at_spawn() {
 /// victim (no second `modifier_ringmaster_impalement_slow` modifier), and its tooltip reads the
 /// `-100%` slow from that single effect.
 #[test]
-#[ignore = "pv3 RED: Impalement Arts adds an invented modifier_ringmaster_impalement_slow beside modifier_ringmaster_impalement_bleed: live places only modifier_ringmaster_impalement_bleed (with -100% slow)"]
 fn impalement_arts_applies_only_its_bleed_modifier_and_tells_its_slow() {
     let (mut s, [rm, lion]) = TestServer::arena([
         Seat::rad(HeroId::RINGMASTER)
@@ -133,7 +132,6 @@ fn impalement_arts_applies_only_its_bleed_modifier_and_tells_its_slow() {
 /// Stock Dota 7029 `modifier_ringmaster_the_box_buff` tooltip prints
 /// `%dMODIFIER_PROPERTY_SLOW_RESISTANCE_STACKING%%%` (`100%`), matching live `slow_resist = 100`.
 #[test]
-#[ignore = "pv3 RED: modifier_ringmaster_the_box_buff omits slow_resist_bp from its effect_stat row: stock 100% (10000 bp), dotaoss 0"]
 fn escape_act_buff_tells_its_100_percent_slow_resistance() {
     let stat = effect_stat(
         effect("modifier_ringmaster_the_box_buff"),
@@ -166,7 +164,6 @@ fn wheel_of_wonder_told_reach_grows_with_l25r_talent() {
 /// Live Dota 7029: Whoopee Cushion leaps forward in a vertical arc over ~0.35s (`d=86.7, z=80.3,
 /// hmot=true, vmot=true` at 2 ticks; `d=216.7, z=117.5` at 5 ticks) rather than an instant blink.
 #[test]
-#[ignore = "pv3 RED: Whoopee Cushion teleports instantly (RelocationCause::Blink) instead of leaping in an arc: at t=0.067s live is mid-air at 86.7u (z=80.3), dotaoss is already landed at 388.0u (height=None)"]
 fn whoopee_cushion_leaps_in_arc_rather_than_instant_blink() {
     let (mut s, [rm, _foe]) =
         arena_with_souvenir(Ab::WHOOPEE_CUSHION, Seat::dire(HeroId::LION).east(400));
@@ -188,7 +185,6 @@ fn whoopee_cushion_leaps_in_arc_rather_than_instant_blink() {
 
 /// Live Dota 7029: Summon Unicycle knocks back an enemy hero (~116u live) on collision.
 #[test]
-#[ignore = "pv3 RED: Summon Unicycle dismounts on collision without knocking the enemy hero back: live pushes enemy Axe ~116u, dotaoss 0.0u"]
 fn summon_unicycle_collision_knocks_enemy_hero_back() {
     let (mut s, [rm, foe]) = arena_with_souvenir(
         Ab::SUMMON_UNICYCLE,

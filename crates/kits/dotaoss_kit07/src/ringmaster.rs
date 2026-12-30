@@ -17,10 +17,11 @@ use dotaoss_sim::game::systems::cadence::{beats, period_of};
 use dotaoss_sim::game::systems::ground_wave::unit_dir_milli;
 use dotaoss_sim::game::systems::illusion::{IllusionLifetime, IllusionSpec};
 use dotaoss_sim::game::systems::ringmaster::{
-    EscapeBox, ImpalementDagger, MAX_ESCAPE_BOXES, MAX_IMPALEMENT_DAGGERS, MAX_RINGMASTER_CHANNELS,
-    MAX_RINGMASTER_CHARGES, MAX_SPOTLIGHT_CONTACTS, MAX_SPOTLIGHTS, MAX_WHEEL_CONTACTS, MAX_WHEELS,
-    MirrorSplit, RADIAL_8_MILLI, SOUVENIR_POOL, SouvenirTracker, SpotlightZone, StrongmanDose,
-    UnicycleRide, WheelBeacon, WhipChannel, mirror_phase, strongman_held, whip_damage,
+    EscapeBox, ImpalementDagger, ImpalementSlow, MAX_ESCAPE_BOXES, MAX_IMPALEMENT_DAGGERS,
+    MAX_RINGMASTER_CHANNELS, MAX_RINGMASTER_CHARGES, MAX_SPOTLIGHT_CONTACTS, MAX_SPOTLIGHTS,
+    MAX_WHEEL_CONTACTS, MAX_WHEELS, MirrorSplit, PendingWhipCrack, RADIAL_8_MILLI, SOUVENIR_POOL,
+    SouvenirTracker, SpotlightZone, StrongmanDose, UnicycleRide, WheelBeacon, WhipChannel,
+    mirror_phase, strongman_held, whip_damage,
 };
 use dotaoss_sim::game::{
     CastCx, CastResult, Dispel as DispelTarget, DispelPower, GroundZone, Purpose, WENT_OFF, World,
@@ -153,19 +154,47 @@ impl World {
         let fear_max =
             self.lv_ticks(caster, &RINGMASTER_TAME_THE_BEASTS_V.fear_duration_max, lvl) as i64;
         let fear_ticks = ((fear_min + (fear_max - fear_min) * ratio / 1000).max(1)) as u32;
-        for enemy in self.enemy_area_targets(
+        let delay = self.lv_ticks(caster, &RINGMASTER_TAME_THE_BEASTS_V.crack_duration, lvl);
+        let crack = PendingWhipCrack {
             caster,
-            ch.center,
-            dotaoss_sim::game::Radius::aoe(radius),
+            center: ch.center,
+            radius,
+            damage,
+            fear_ticks,
+            land_tick: self.tick + delay,
+        };
+        if delay == 0 {
+            self.deliver_whip_crack(crack);
+            return;
+        }
+        if self.ringmaster.pending_cracks.len() == MAX_RINGMASTER_CHANNELS {
+            self.ringmaster.pending_cracks.remove(0);
+        }
+        self.ringmaster.pending_cracks.push(crack);
+    }
+
+    fn deliver_whip_crack(&mut self, crack: PendingWhipCrack) {
+        if !self.entities.contains(crack.caster) {
+            return;
+        }
+        for enemy in self.enemy_area_targets(
+            crack.caster,
+            crack.center,
+            dotaoss_sim::game::Radius::aoe(crack.radius),
             true,
         ) {
-            self.magic_hit(caster, AbilityId::TAME_THE_BEASTS, enemy, damage);
+            self.magic_hit(
+                crack.caster,
+                AbilityId::TAME_THE_BEASTS,
+                enemy,
+                crack.damage,
+            );
             self.lay_stat_mod(
                 enemy,
                 ModifierKind::state(EffectId::RINGMASTER_WHIP_FEAR, ModFlags::NONE),
-                caster,
+                crack.caster,
                 AbilityId::TAME_THE_BEASTS,
-                fear_ticks,
+                crack.fear_ticks,
             );
         }
     }
@@ -321,14 +350,11 @@ impl World {
     fn apply_impalement_hit(&mut self, caster: Entity, victim: Entity, level: usize) {
         let impact = self.lv_int(caster, &RINGMASTER_IMPALEMENT_V.damage_impact, level);
         self.magic_hit(caster, AbilityId::IMPALEMENT_ARTS, victim, impact);
-        let slow_dur = self.lv_ticks(caster, &RINGMASTER_IMPALEMENT_V.slow_duration, level);
-        self.lay_mod(
-            victim,
-            self.laid_mod(EffectId::RINGMASTER_IMPALEMENT_SLOW, caster, level),
-            caster,
-            AbilityId::IMPALEMENT_ARTS,
-            slow_dur,
-        );
+        let raw_slow_dur = self.lv_ticks(caster, &RINGMASTER_IMPALEMENT_V.slow_duration, level);
+        let slow_bp = self
+            .laid_stat(EffectId::RINGMASTER_IMPALEMENT_BLEED, caster, level)
+            .delta
+            .move_speed_bp;
         let bleed_dur = self.lv_ticks(caster, &RINGMASTER_IMPALEMENT_V.bleed_duration, level);
         let interval = self
             .lv_ticks(caster, &RINGMASTER_IMPALEMENT_V.tick_interval, level)
@@ -340,8 +366,7 @@ impl World {
         } else {
             self.lv_int(caster, &RINGMASTER_IMPALEMENT_V.bleed_creep_dps, level)
         };
-        self.lay_stat_mod(
-            victim,
+        let bleed_mod = |stats: dotaoss_core::PeriodicStats| {
             ModifierKind::periodic(
                 EffectId::RINGMASTER_IMPALEMENT_BLEED,
                 period_of(interval),
@@ -350,13 +375,44 @@ impl World {
                 false,
                 true,
                 self.tick,
-                dotaoss_core::PeriodicStats::ZERO,
+                stats,
                 ModFlags::NONE,
-            ),
+            )
+        };
+        let slow_dur = if raw_slow_dur > 0 {
+            self.resisted_ticks_on(
+                victim,
+                Some(caster),
+                bleed_mod(dotaoss_core::PeriodicStats::ZERO).kind,
+                raw_slow_dur,
+            )
+        } else {
+            0
+        };
+        let stats = if slow_dur > 0 {
+            dotaoss_core::PeriodicStats {
+                move_speed_bp: slow_bp,
+                ..dotaoss_core::PeriodicStats::ZERO
+            }
+        } else {
+            dotaoss_core::PeriodicStats::ZERO
+        };
+        self.lay_stat_mod(
+            victim,
+            bleed_mod(stats),
             caster,
             AbilityId::IMPALEMENT_ARTS,
             bleed_dur,
         );
+        self.ringmaster
+            .impalement_slows
+            .retain(|slow| slow.target != victim);
+        if slow_dur > 0 {
+            self.ringmaster.impalement_slows.push(ImpalementSlow {
+                target: victim,
+                until: self.tick + slow_dur,
+            });
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -463,10 +519,11 @@ impl World {
             &RINGMASTER_SPOTLIGHT_V.illusion_percent_damage,
             0,
         );
-        for &(unit, _) in &zone.contacts {
+        let linger = self.lv_ticks(zone.caster, &RINGMASTER_SPOTLIGHT_V.linger_duration, 0);
+        for &(unit, expiry) in &zone.contacts {
             let Some(at) = self.pos(unit) else { continue };
             self.add_fow_viewer_with_truesight(zone.side, at, 32, rules::units(32), interval);
-            if !self.wears_illusion(unit) {
+            if !self.wears_illusion(unit) || zone.ticks_left == 0 || expiry < self.tick + linger {
                 continue;
             }
             let max_hp = self
@@ -485,7 +542,8 @@ impl World {
                 )
                 .unamplified()
                 .with_removal(true)
-                .with_pierces_immunity(true),
+                .with_pierces_immunity(true)
+                .with_flags(dotaoss_core::DamageFlags::IGNORE_INCOMING_AMP),
             );
         }
     }
@@ -915,9 +973,30 @@ impl World {
         };
         let facing = self.facing_of(caster);
         let dist = self.lv_int(caster, &RINGMASTER_WHOOPEE_CUSHION_V.leap_distance, 0);
-        let aim = point_ahead(origin, facing, rules::units(dist));
-        let landed = self.settle_landing_for(caster, aim).at;
-        self.place_unit(caster, landed, dotaoss_proto::RelocationCause::Blink);
+        let speed = self
+            .lv_int(caster, &RINGMASTER_WHOOPEE_CUSHION_V.leap_speed, 0)
+            .max(1);
+        let duration = ((i64::from(dist) * i64::from(rules::TICKS_PER_SECOND) + i64::from(speed)
+            - 1)
+            / i64::from(speed))
+        .max(1) as u32;
+        let aim = dotaoss_core::clamp_to_map(point_ahead(origin, facing, rules::units(dist)));
+        let mut push = self
+            .push_from(
+                caster,
+                Inflictor::Ability(AbilityId::WHOOPEE_CUSHION),
+                [origin, aim],
+                Fixed::ZERO,
+            )
+            .in_arc(
+                self.tick,
+                duration,
+                dotaoss_data::measured::WHOOPEE_CUSHION_LEAP_HEIGHT,
+                0,
+                None,
+            );
+        push.kind = dotaoss_sim::game::PushKind::Displace;
+        self.start_forced_motion(caster, push);
         let cloud_r = self.lv_int(caster, &RINGMASTER_WHOOPEE_CUSHION_V.fart_cloud_radius, 0);
         let cloud_dur = self.lv_ticks(caster, &RINGMASTER_WHOOPEE_CUSHION_V.fart_cloud_duration, 0);
         let linger = self.lv_ticks(
@@ -967,13 +1046,15 @@ impl World {
         if self.ringmaster.unicycles.len() == MAX_RINGMASTER_CHANNELS {
             self.dismount_unicycle(self.ringmaster.unicycles[0].unit);
         }
-        self.ringmaster.unicycles.push(UnicycleRide {
+        let ride = UnicycleRide {
             unit: caster,
             grace_ticks_left: grace,
             damage_threshold: thresh,
             base_speed: base_ms,
             mounted_tick: self.tick,
-        });
+        };
+        self.ringmaster.unicycles.push(ride);
+        self.accelerate_unicycle(ride);
         self.ensure_stats(caster);
         WENT_OFF
     }
@@ -1026,6 +1107,8 @@ impl World {
         if self.ringmaster.is_idle() {
             return;
         }
+        self.tick_pending_whip_cracks();
+        self.tick_impalement_slows();
         self.tick_ringmaster_unicycles();
         self.tick_mirror_splits();
         self.tick_strongman_tonics();
@@ -1033,6 +1116,41 @@ impl World {
         self.tick_ringmaster_daggers();
         self.tick_ringmaster_spotlights();
         self.tick_ringmaster_wheels();
+    }
+
+    fn tick_pending_whip_cracks(&mut self) {
+        retain_state!(self.ringmaster.pending_cracks, |crack| {
+            if self.tick < crack.land_tick {
+                return true;
+            }
+            self.deliver_whip_crack(*crack);
+            false
+        });
+    }
+
+    fn tick_impalement_slows(&mut self) {
+        retain_state!(self.ringmaster.impalement_slows, |slow| {
+            if !self.alive(slow.target)
+                || !self.has_effect(slow.target, EffectId::RINGMASTER_IMPALEMENT_BLEED)
+            {
+                return false;
+            }
+            if self.tick < slow.until {
+                return true;
+            }
+            self.modifiers.edit_matching_with_delta(
+                slow.target,
+                |held| held.kind.effect_id() == EffectId::RINGMASTER_IMPALEMENT_BLEED,
+                |held, _extra, delta| {
+                    delta.move_speed_bp = 0;
+                    if let ModifierKind::Periodic { slows, .. } = &mut held.kind {
+                        *slows = false;
+                    }
+                },
+            );
+            self.ensure_stats(slow.target);
+            false
+        });
     }
 
     fn tick_mirror_splits(&mut self) {
@@ -1054,10 +1172,16 @@ impl World {
             let attacking = self.action.get(ride.unit).is_some_and(|action| {
                 matches!(action.state, dotaoss_sim::game::ActionState::Attack { .. })
             });
-            let collision = self.motion.get(ride.unit).is_some_and(|motion| {
+            let blocked = self.motion.get(ride.unit).is_some_and(|motion| {
                 motion.blocked.is_some() || motion.stalled > 0 || motion.trace.is_some()
             });
-            if attacking || self.is_channelling(ride.unit) || collision {
+            let hero_bump = self.unicycle_collides_hero(ride.unit);
+            if attacking || self.is_channelling(ride.unit) {
+                self.clear_unicycle_modifier(ride.unit);
+                return false;
+            }
+            if blocked || hero_bump {
+                self.unicycle_impact_knockback(*ride);
                 self.clear_unicycle_modifier(ride.unit);
                 return false;
             }
@@ -1067,12 +1191,70 @@ impl World {
         });
     }
 
+    fn unicycle_collides_hero(&self, rider: Entity) -> bool {
+        let (Some(pos), Some(side)) = (self.pos(rider), self.team.get(rider).copied()) else {
+            return false;
+        };
+        let impact_radius =
+            rules::units(self.lv_int(rider, &RINGMASTER_SUMMON_UNICYCLE_V.impact_radius, 0));
+        self.entities.iter().any(|other| {
+            self.is_hero(other)
+                && self.valid_area_enemy(side, other, false)
+                && self
+                    .pos(other)
+                    .is_some_and(|other_pos| pos.within(other_pos, impact_radius))
+        })
+    }
+
+    fn unicycle_impact_knockback(&mut self, ride: UnicycleRide) {
+        let Some(pos) = self.pos(ride.unit) else {
+            return;
+        };
+        let impact_radius = self.lv_int(ride.unit, &RINGMASTER_SUMMON_UNICYCLE_V.impact_radius, 0);
+        let base_kb = self.lv_int(
+            ride.unit,
+            &RINGMASTER_SUMMON_UNICYCLE_V.knockback_distance,
+            0,
+        );
+        let current_ms = self
+            .stats
+            .get(ride.unit)
+            .map_or(ride.base_speed, |stats| stats.move_speed.to_int());
+        let distance = (base_kb * current_ms / ride.base_speed.max(1)).max(base_kb);
+        let victims: Vec<Entity> = self
+            .enemy_area_targets(
+                ride.unit,
+                pos,
+                dotaoss_sim::game::Radius::aoe(impact_radius),
+                false,
+            )
+            .into_iter()
+            .filter(|&enemy| self.is_hero(enemy))
+            .collect();
+        // Exact knockback duration is unmeasured; derive ticks from knockback distance at impact speed.
+        let duration = (u64::from(distance.max(1) as u32) * u64::from(rules::TICKS_PER_SECOND))
+            .div_ceil(u64::from(current_ms.max(1) as u32))
+            .max(1) as u32;
+        for enemy in victims {
+            self.push_unit_away(
+                ride.unit,
+                enemy,
+                AbilityId::SUMMON_UNICYCLE,
+                pos,
+                distance,
+                duration,
+            );
+        }
+    }
+
     fn accelerate_unicycle(&mut self, ride: UnicycleRide) {
         let maximum = self.lv_int(ride.unit, &RINGMASTER_SUMMON_UNICYCLE_V.max_speed, 0);
         let acceleration = self.lv_int(ride.unit, &RINGMASTER_SUMMON_UNICYCLE_V.acceleration, 0);
         let elapsed = (self.tick - ride.mounted_tick) as i32;
-        let speed = (acceleration * elapsed / rules::TICKS_PER_SECOND as i32)
-            .min((maximum - ride.base_speed).max(0));
+        let current = (rules::MIN_MOVE_SPEED
+            + acceleration * elapsed / rules::TICKS_PER_SECOND as i32)
+            .min(maximum);
+        let speed = current - ride.base_speed;
         let mut updated = false;
         self.modifiers.edit_matching_with_delta(
             ride.unit,
@@ -1451,6 +1633,14 @@ impl World {
     #[inline(never)]
     pub fn teardown_ringmaster(&mut self, entity: Entity, full: bool) {
         self.ringmaster.channels.retain(|c| c.caster != entity);
+        if full {
+            self.ringmaster
+                .pending_cracks
+                .retain(|c| c.caster != entity);
+        }
+        self.ringmaster
+            .impalement_slows
+            .retain(|slow| slow.target != entity);
         self.teardown_ringmaster_recipients(entity, full);
         let mut boxes = std::mem::take(&mut self.ringmaster.boxes);
         boxes.retain(|&bx| {

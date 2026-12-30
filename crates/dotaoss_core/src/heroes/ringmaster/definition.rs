@@ -129,7 +129,7 @@ pub const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_stat(stats::impalement_slow),
     dispellable_debuff(EffectId::RINGMASTER_IMPALEMENT_SLOW.0, "modifier_ringmaster_impalement_slow", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,

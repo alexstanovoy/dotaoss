@@ -539,7 +539,7 @@ LEGACY_INLINE_LITERAL_CAPS: dict[str, int] = {
     "crates/dotaoss_sim/src/game/systems/neutral_crafting.rs": 2,
     "crates/kits/dotaoss_kit07/src/phantom_lancer.rs": 1,
     "crates/kits/dotaoss_kit07/src/primal_beast.rs": 1,
-    "crates/kits/dotaoss_kit07/src/rattletrap.rs": 3,
+    "crates/kits/dotaoss_kit07/src/rattletrap.rs": 2,
     "crates/kits/dotaoss_kit07/src/ringmaster.rs": 1,
     "crates/kits/dotaoss_kit08/src/silencer.rs": 1,
     "crates/kits/dotaoss_kit08/src/spectre.rs": 2,

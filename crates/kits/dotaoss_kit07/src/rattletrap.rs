@@ -13,8 +13,8 @@ use dotaoss_proto::{
 };
 use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::systems::rattletrap::{
-    BatteryAssaultState, COG_COUNT, Cog, CogRing, HookshotState, Jetpack, MAX_COGS_PER_OWNER,
-    MAX_ROCKET_FLARES, OVERCLOCKED_ROCKET_OFFSETS, RocketImpact,
+    BatteryAssaultState, COG_COUNT, Cog, CogRing, CogShock, HookshotState, Jetpack,
+    MAX_COGS_PER_OWNER, MAX_ROCKET_FLARES, OVERCLOCKED_ROCKET_OFFSETS, RocketImpact,
 };
 use dotaoss_sim::game::{
     CastCx, CastResult, Purpose, RemovalReason, UnitOrder, WENT_OFF, WaveArrival, World,
@@ -83,15 +83,21 @@ impl World {
         let duration = self.lv_ticks(caster, &RATTLETRAP_POWER_COGS_V.duration, level);
         let hits = self.lv_int(caster, &RATTLETRAP_POWER_COGS_V.attacks_to_destroy, level) as u16;
         self.remove_cog_rings(caster);
-        let cogs = (0..COG_COUNT)
+        let cog_positions: Vec<Vec2> = (0..COG_COUNT)
             .map(|index| {
                 let angle = Angle {
                     brads: (index * 65536 / COG_COUNT) as u16,
                 };
-                let pos = point_ahead(center, angle, r::units(radius));
-                self.spawn_power_cog(caster, pos, duration, hits)
+                point_ahead(center, angle, r::units(radius))
             })
             .collect();
+        let cogs = cog_positions
+            .iter()
+            .map(|&pos| self.spawn_power_cog(caster, pos, duration, hits))
+            .collect();
+        let extra_pull = self.lv_int(caster, &d.extra_pull_buffer, level);
+        let inner_radius = r::units((radius + extra_pull).max(0));
+        self.settle_power_cogs_units(caster, center, inner_radius, &cog_positions);
         let ring = CogRing {
             owner: caster,
             center,
@@ -112,6 +118,75 @@ impl World {
         self.rattletrap.cog_rings.push(ring);
         self.ensure_stats(caster);
         WENT_OFF
+    }
+
+    fn settle_power_cogs_units(
+        &mut self,
+        caster: Entity,
+        center: Vec2,
+        inner_radius: Fixed,
+        cog_positions: &[Vec2],
+    ) {
+        let Some(side) = self.team.get(caster).copied() else {
+            return;
+        };
+        let inside_enemies: Vec<Entity> = self
+            .entities
+            .iter()
+            .filter(|&unit| {
+                self.valid_area_enemy(side, unit, true)
+                    && self
+                        .pos(unit)
+                        .is_some_and(|pos| pos.within(center, inner_radius))
+            })
+            .collect();
+        self.lay_bodies();
+        for enemy in inside_enemies {
+            if let Some(spot) = self.find_clear_space_for(enemy, center, true) {
+                if let Some(tr) = self.transform.get_mut(enemy) {
+                    tr.step_to(spot);
+                }
+                self.forget_walk(enemy);
+                self.lay_bodies();
+            }
+        }
+        let cog_col = r::units(POWER_COG_UNIT.collision);
+        let overlapping: Vec<(Entity, Vec2)> = self
+            .entities
+            .iter()
+            .filter_map(|unit| {
+                if unit == caster
+                    || !self.alive(unit)
+                    || self.structure(unit)
+                    || self.kind.get(unit) == Some(&dotaoss_proto::UnitKind::Ward)
+                    || self.is_out_of_world(unit)
+                    || self.pathing_flight(unit)
+                    || self.phased(unit)
+                {
+                    return None;
+                }
+                let pos = self.pos(unit)?;
+                let col = self
+                    .hull
+                    .get(unit)
+                    .map_or(Fixed::ZERO, |hull| hull.collision);
+                cog_positions
+                    .iter()
+                    .any(|&cog_pos| pos.within(cog_pos, col + cog_col))
+                    .then_some((unit, pos))
+            })
+            .collect();
+        for (unit, pos) in overlapping {
+            if let Some(spot) = self.find_clear_space_for(unit, pos, true)
+                && spot != pos
+            {
+                if let Some(tr) = self.transform.get_mut(unit) {
+                    tr.step_to(spot);
+                }
+                self.forget_walk(unit);
+                self.lay_bodies();
+            }
+        }
     }
 
     fn spawn_power_cog(&mut self, owner: Entity, pos: Vec2, duration: u32, hits: u16) -> Cog {
@@ -239,6 +314,15 @@ impl World {
             Ab::OVERCLOCKING,
             dur,
         );
+        if self.jetpack_flying(c) {
+            let flight_delta = self.jetpack_flight(c).delta;
+            self.modifiers.edit_matching_with_delta(
+                c,
+                |held| held.kind.effect_id() == Ef::JETPACK,
+                |_held, _extra, delta| *delta = flight_delta,
+            );
+            self.ensure_stats(c);
+        }
         WENT_OFF
     }
 
@@ -341,7 +425,10 @@ impl World {
     /// R — Hookshot: long-range grappling hook latching onto first unit (ally or enemy) with BKB-piercing stun.
     pub fn cast_hookshot(&mut self, cast: CastCx) -> CastResult {
         let (c, lvl, tgt) = (cast.caster, cast.level, cast.target);
-        let range = self.ability_cast_range(c, Ab::HOOKSHOT, (lvl + 1) as u8, false);
+        let range = self.reach_of(
+            c,
+            self.ability_cast_range(c, Ab::HOOKSHOT, (lvl + 1) as u8, false),
+        );
         let (from, to, team) = self.validate_point_cast(c, Ab::HOOKSHOT, tgt, Some(range))?;
         let d = &RATTLETRAP_HOOKSHOT_V;
         let speed = self.lv_int(c, &d.speed, lvl).max(100);
@@ -660,19 +747,31 @@ impl World {
         if self.blocks_instant_effect(enemy, false) {
             return;
         }
-        let drained = self
-            .drain_mana(enemy, Fixed::from_int(ring.mana_burn))
-            .to_int();
-        let damage = ring.damage + drained * ring.mana_burn_dmg_pct / 100;
-        self.push_piercing_spell_hit(Some(ring.owner), Ab::POWER_COGS, enemy, damage, Dk::Magical);
+        let shock = CogShock {
+            owner: ring.owner,
+            victim: enemy,
+            damage: ring.damage,
+            mana_burn: ring.mana_burn,
+            mana_burn_dmg_pct: ring.mana_burn_dmg_pct,
+        };
         if self
             .stats
             .get(enemy)
             .is_some_and(|stats| stats.forced_move_immune)
-            || self.has_effect(enemy, Ef::POWER_COG_PUSH)
         {
+            self.deliver_cog_shock(shock);
             return;
         }
+        if self.has_effect(enemy, Ef::POWER_COG_PUSH) {
+            return;
+        }
+        let Some(vpos) = self.pos(enemy) else {
+            return;
+        };
+        self.rattletrap
+            .cog_shocks
+            .retain(|queued| queued.victim != enemy);
+        self.rattletrap.cog_shocks.push(shock);
         self.lay_mod(
             enemy,
             Mk::state(Ef::POWER_COG_PUSH, ModFlags::NONE),
@@ -680,21 +779,63 @@ impl World {
             Ab::POWER_COGS,
             ring.push_ticks,
         );
-        self.push_unit_away(
-            ring.owner,
-            enemy,
+        self.interrupt_marci_motion(enemy);
+        let facing = if vpos == origin {
+            self.facing_of(ring.owner)
+        } else {
+            facing_towards(origin, vpos)
+        };
+        let aim = clamp_to_map(point_ahead(vpos, facing, r::units(ring.push_len)));
+        let speed = Fixed::from_ratio(
+            ring.push_len * r::TICKS_PER_SECOND as i32,
+            ring.push_ticks.max(1) as i32,
+        );
+        let push = self
+            .push_from(
+                ring.owner,
+                Inflictor::Ability(Ab::POWER_COGS),
+                [vpos, aim],
+                speed,
+            )
+            .with_clock(self.tick.saturating_sub(1), ring.push_ticks);
+        if !self.start_forced_motion(enemy, push) {
+            self.clear_cog_push(enemy);
+        }
+    }
+
+    fn deliver_cog_shock(&mut self, shock: CogShock) {
+        if !self.alive(shock.victim) || self.blocks_instant_effect(shock.victim, false) {
+            return;
+        }
+        let drained = self
+            .drain_mana(shock.victim, Fixed::from_int(shock.mana_burn))
+            .to_int();
+        let damage = shock.damage + drained * shock.mana_burn_dmg_pct / 100;
+        self.push_piercing_spell_hit(
+            Some(shock.owner),
             Ab::POWER_COGS,
-            origin,
-            ring.push_len,
-            ring.push_ticks,
+            shock.victim,
+            damage,
+            Dk::Magical,
         );
     }
 
     pub fn clear_cog_push(&mut self, unit: Entity) {
+        let shocks: Vec<_> = self
+            .rattletrap
+            .cog_shocks
+            .extract_if(.., |shock| shock.victim == unit)
+            .collect();
         self.remove_effect(unit, RemovalReason::Consumed, Ef::POWER_COG_PUSH);
+        for shock in shocks {
+            self.deliver_cog_shock(shock);
+        }
     }
 
     pub fn end_cog_push(&mut self, unit: Entity) {
+        self.rattletrap
+            .cog_shocks
+            .retain(|shock| shock.victim != unit);
         if self
             .push
             .get(unit)
@@ -778,7 +919,7 @@ impl World {
             return;
         };
         let caster = wave.owner;
-        let mut hook = HookshotState {
+        let hook = HookshotState {
             caster,
             team,
             speed_per_tick: Fixed::from_ratio(wave.speed, r::TICKS_PER_SECOND as i32),
@@ -797,7 +938,7 @@ impl World {
             None,
         );
         if self.foes(caster, target) {
-            self.hookshot_hit(&mut hook, target);
+            self.lay_mod(target, Mk::Stunned, caster, Ab::HOOKSHOT, hook.stun_ticks);
         }
         self.rattletrap.hooks.push(hook);
     }
@@ -810,19 +951,34 @@ impl World {
             self.finish_hookshot(hook);
             return false;
         };
-        let next = move_towards(from, to, hook.speed_per_tick);
+        let stop_dist = self
+            .hull
+            .get(hook.caster)
+            .map_or(Fixed::ZERO, |hull| hull.collision)
+            + self
+                .hull
+                .get(target)
+                .map_or(Fixed::ZERO, |hull| hull.collision)
+            + r::units(dotaoss_data::measured::HOOKSHOT_LANDING_MARGIN);
+        let stop = if from == to {
+            to
+        } else {
+            point_along(to, from, stop_dist)
+        };
+        let next = move_towards(from, stop, hook.speed_per_tick);
         if let Some(transform) = self.transform.get_mut(hook.caster) {
             transform.step_to(next);
         }
         self.forget_walk(hook.caster);
-        let arrived = next.within(to, r::units(96));
+        let arrived = next == stop || next.within(to, stop_dist);
         let swept_to = if arrived { to } else { next };
         let stun_radius = self.ability_reach(hook.caster, Ab::HOOKSHOT, hook.stun_radius);
         let enemies: Vec<_> = self
             .entities
             .iter()
             .filter(|&enemy| {
-                !hook.hit.contains(&enemy)
+                (arrived || enemy != target)
+                    && !hook.hit.contains(&enemy)
                     && self.valid_area_enemy(hook.team, enemy, true)
                     && self.swept_hit(enemy, from, swept_to, stun_radius)
             })
@@ -856,7 +1012,16 @@ impl World {
 
     fn finish_hookshot(&mut self, hook: &HookshotState) {
         self.remove_stat_effect(hook.caster, RemovalReason::Replaced, Ef::HOOKSHOT);
-        self.land_clockwerk_movement(hook.caster);
+        if let Some(pos) = self.pos(hook.caster) {
+            self.lay_bodies();
+            let landing = self
+                .find_clear_space_for(hook.caster, pos, true)
+                .unwrap_or_else(|| self.resolve_landing_for(hook.caster, pos).at);
+            if let Some(transform) = self.transform.get_mut(hook.caster) {
+                transform.step_to(landing);
+            }
+            self.forget_walk(hook.caster);
+        }
     }
 
     fn stop_hookshots(&mut self, unit: Entity, as_target: bool) {
@@ -878,6 +1043,9 @@ impl World {
     pub fn teardown_rattletrap(&mut self, entity: Entity, full: bool) {
         self.rattletrap.battery.retain(|b| b.unit != entity);
         self.rattletrap.jetpacks.retain(|it| it.unit != entity);
+        self.rattletrap
+            .cog_shocks
+            .retain(|shock| shock.victim != entity && (!full || shock.owner != entity));
         self.stop_hookshots(entity, true);
         if full {
             self.remove_cog_rings(entity);

@@ -69,12 +69,21 @@ pub struct HookshotState {
     pub hit: Vec<Entity>,
     pub pull_until: u32,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct CogShock {
+    pub owner: Entity,
+    pub victim: Entity,
+    pub damage: i32,
+    pub mana_burn: i32,
+    pub mana_burn_dmg_pct: i32,
+}
 /// Runtime state for Clockwerk; emits zero bytes to `StateHash` when empty.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x7d)]
 pub struct RattletrapState {
     pub battery: Vec<BatteryAssaultState>,
     pub cog_rings: Vec<CogRing>,
+    pub cog_shocks: Vec<CogShock>,
     pub hooks: Vec<HookshotState>,
     pub jetpacks: Vec<Jetpack>,
 }

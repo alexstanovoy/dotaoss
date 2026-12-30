@@ -143,7 +143,6 @@ fn ringmaster_impalement_during_tp_scroll_completes_tp() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the whip of Tame the Beasts lands with the end of its channel, in live Dota 7029 only crack_duration (0.2 s) later: 1.1 s after the cast the fear is on its victim in dotaoss (true), not live (false)"]
 fn tame_the_beasts_whip_lands_a_fifth_of_a_second_after_the_channel() {
     // KV: `AbilityChannelTime` 1, `crack_duration` 0.2.
     let (mut s, [rm, pudge]) = rm_passive_vs_pudge(12, &[(Ab::TAME_THE_BEASTS, 4)], 350);
@@ -214,5 +213,73 @@ fn tame_the_beasts_l15l_debuff_immunity_takes_magic_damage_at_50_pct_mr() {
         .assert_in(Interval::data(
             "L15L channeling Ringmaster takes Dagon 5 at +50% MR (~245, not 0)",
             235..=255,
+        ));
+}
+
+#[test]
+fn tame_the_beasts_lands_whip_when_ringmaster_dies_mid_channel() {
+    let (mut s, [rm, lion]) = TestServer::arena([
+        Seat::rad(HeroId::RINGMASTER)
+            .level(12)
+            .learn(Ab::TAME_THE_BEASTS, 4),
+        Seat::dire(HeroId::LION)
+            .east(350)
+            .level(10)
+            .items([ItemId::DAGON_5, ItemId::HEART]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    // 1. Dying during channel via Suicide still lands the queued whip crack after 0.2s.
+    let m = s.checkpoint();
+    s.hero(rm)
+        .cast_on(Ab::TAME_THE_BEASTS, arena_east(350))
+        .until_cast();
+    s.advance(400.ms());
+    s.hero(rm).suicide();
+    s.advance(100.ms());
+    s.observe(rm).alive.assert_false();
+    s.advance(400.ms());
+    s.observe(lion)
+        .has_effect(Ef::RINGMASTER_WHIP_FEAR)
+        .assert_true();
+    s.observe_damage_since(m, lion)
+        .by_ability(Ab::TAME_THE_BEASTS)
+        .assert_in(Interval::data(
+            "whip still lands after Ringmaster dies mid-channel",
+            100..=500,
+        ));
+
+    // 2. Dying to enemy burst during the 0.2s crack delay still lands the whip.
+    s.hero(rm).respawn().at(ARENA_WEST).refresh_hero(true, true);
+    s.hero(lion)
+        .dispel(true, false)
+        .at(arena_east(350))
+        .face_toward(ARENA_WEST)
+        .hold()
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(rm).set_vitals(Some(10), None);
+    let m2 = s.checkpoint();
+    s.hero(rm)
+        .cast_on(Ab::TAME_THE_BEASTS, arena_east(350))
+        .until_cast();
+    s.advance(400.ms());
+    s.hero(rm).stop();
+    s.advance(50.ms());
+    s.hero(lion).use_item_on(ItemId::DAGON_5, rm).until_cast();
+    s.observe(rm).alive.assert_false();
+    s.observe(lion)
+        .has_effect(Ef::RINGMASTER_WHIP_FEAR)
+        .assert_false();
+    s.advance(300.ms());
+    s.observe(lion)
+        .has_effect(Ef::RINGMASTER_WHIP_FEAR)
+        .assert_true();
+    s.observe_damage_since(m2, lion)
+        .by_ability(Ab::TAME_THE_BEASTS)
+        .assert_in(Interval::data(
+            "whip still lands when Ringmaster dies during 0.2s crack delay",
+            100..=500,
         ));
 }

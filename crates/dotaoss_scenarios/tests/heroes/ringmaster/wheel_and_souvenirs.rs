@@ -160,7 +160,6 @@ fn wheel_of_wonder_full_aura_and_explosion_damage_matches_live_dota() {
 }
 
 #[test]
-#[ignore = "pv3 RED: whom the Wheel of Wonder draws in it draws to 24 units from itself, in live Dota 7029 no nearer than 175: from 350 units north of it Lina comes to rest 176 from it live and 21 in dotaoss"]
 fn wheel_of_wonder_draws_its_victim_no_nearer_than_a_hundred_seventy_five_units() {
     let (mut s, [rm, lina]) = TestServer::arena([
         Seat::rad(HeroId::RINGMASTER)

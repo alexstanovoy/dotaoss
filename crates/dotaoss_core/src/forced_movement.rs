@@ -153,6 +153,9 @@ pub fn forced_movement_bounds(
         AbilityId::SHIELD_CRASH => {
             Some(ForcedMovementBounds::free(SHIELD_CRASH_BALL_FORCED_HEIGHT))
         }
+        AbilityId::WHOOPEE_CUSHION => Some(ForcedMovementBounds::free(
+            dotaoss_data::measured::WHOOPEE_CUSHION_LEAP_HEIGHT,
+        )),
         AbilityId::FLAMEBREAK => Some(ForcedMovementBounds::free(FLAMEBREAK_KNOCKBACK_HEIGHT)),
         AbilityId::CENTAUR_MOUNT => Some(ForcedMovementBounds::free(
             crate::engine_constants::CENTAUR_CART_PASSENGER_HEIGHT,

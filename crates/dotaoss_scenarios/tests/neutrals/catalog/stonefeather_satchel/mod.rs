@@ -65,8 +65,6 @@ fn stonefeather_satchel_feathers_mode_ms_force_staff_scaling_and_ignores_break()
 /// Feathers mode lengthens the push of a Power Cog by its 30% as it does Force Staff's: 300 becomes
 /// 390.
 #[test]
-#[ignore = "pv3 RED: Feathers mode leaves the push of Power Cogs as it is: pushed live 390 units, \
-            Rust 299.6"]
 fn stonefeather_satchel_feathers_mode_lengthens_the_push_of_power_cogs() {
     let (mut s, [cw, foe]) = TestServer::arena([
         Seat::rad(HeroId::RATTLETRAP)

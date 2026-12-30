@@ -131,13 +131,31 @@ pub struct UnicycleRide {
     pub base_speed: i32,
     pub mounted_tick: u32,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct PendingWhipCrack {
+    pub caster: Entity,
+    pub center: Vec2,
+    pub radius: i32,
+    pub damage: i32,
+    pub fear_ticks: u32,
+    pub land_tick: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct ImpalementSlow {
+    pub target: Entity,
+    pub until: u32,
+}
+
 /// Runtime state for Ringmaster abilities. Contributes zero bytes to `StateHash` when empty.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x5B)]
 pub struct RingmasterState {
     pub channels: Vec<WhipChannel>,
+    pub pending_cracks: Vec<PendingWhipCrack>,
     pub boxes: Vec<EscapeBox>,
     pub daggers: Vec<ImpalementDagger>,
+    pub impalement_slows: Vec<ImpalementSlow>,
     pub spotlights: Vec<SpotlightZone>,
     pub wheels: Vec<WheelBeacon>,
     pub souvenirs: Vec<SouvenirTracker>,
@@ -198,11 +216,27 @@ impl World {
                 .then_some(self.modifiers.cached_radius(held))
                 .flatten()
         })?;
-        self.ringmaster
+        let wheel_pos = self
+            .ringmaster
             .wheels
             .iter()
-            .find(|wheel| wheel.token == token)
-            .map(|wheel| wheel.pos)
+            .find(|wheel| wheel.token == token)?
+            .pos;
+        let stop =
+            dotaoss_core::rules::units(dotaoss_core::heroes::ringmaster::WHEEL_STOP_DISTANCE);
+        let at = self.pos(unit)?;
+        if at.within(wheel_pos, stop) {
+            return Some(if at == wheel_pos {
+                at
+            } else {
+                dotaoss_core::point_along(at, wheel_pos, Fixed::ONE)
+            });
+        }
+        // `walk_goal` stops `HERO_BOUND` (24u) short of the goal, so offset the target
+        // closer to the wheel by the unit's bound radius to come to rest at `stop`.
+        let arrive = self.hull.get(unit).map_or(Fixed::ZERO, |hull| hull.bound);
+        let goal_offset = (stop - arrive).max(Fixed::ZERO);
+        Some(dotaoss_core::point_along(wheel_pos, at, goal_offset))
     }
     pub fn current_souvenir(&self, unit: Entity) -> Option<AbilityId> {
         self.ringmaster

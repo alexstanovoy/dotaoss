@@ -344,6 +344,24 @@ measured! {
     live = "crates/dotaoss_scenarios/tests/heroes/riki/smoke_blink_strike.rs::smoke_screen_lets_go_of_a_foe_that_leaves_the_cloud",
 }
 
+measured! {
+    /// Measured clearance gap beyond combined collision radii where Clockwerk lands from Hookshot (`5` units).
+    pub HOOKSHOT_LANDING_MARGIN: i32 = 5,
+    live = "crates/dotaoss_scenarios/tests/heroes/rattletrap/mod.rs::rattletrap_hookshot_sets_clockwerk_down_59_units_from_his_victim",
+}
+
+measured! {
+    /// Measured stop distance from Wheel of Wonder's center for mesmerized heroes (`175` units).
+    pub RINGMASTER_WHEEL_STOP_DISTANCE: i32 = 175,
+    live = "crates/dotaoss_scenarios/tests/heroes/ringmaster/wheel_and_souvenirs.rs::wheel_of_wonder_draws_its_victim_no_nearer_than_a_hundred_seventy_five_units",
+}
+
+measured! {
+    /// Measured peak vertical arc height of Whoopee Cushion's leap (`120` units).
+    pub WHOOPEE_CUSHION_LEAP_HEIGHT: i32 = 120,
+    live = "crates/dotaoss_scenarios/tests/heroes/ringmaster/dotaoss_only.rs::whoopee_cushion_leaps_in_arc_rather_than_instant_blink",
+}
+
 /// Compile-time parity check matching `turn_rate_brads(2.5) == turn_rate_brads(1.0)` (capped at 1.0).
 const _: () = {
     assert!(TURN_RATE_05_BRADS == 3495);
