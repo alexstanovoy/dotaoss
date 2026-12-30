@@ -4606,7 +4606,6 @@ fn ice_shaman_incendiary_bomb_deals_full_25pct_burn_damage_to_towers() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Ice Shaman Incendiary Bomb speed is 1000 u/s, but dotaoss fly_launch_step takes 17 steps over 16 ticks at 580u (landing 1 tick early on the 500ms check after stop()) vs live Dota PostEntityThink (16 steps + 3D attach_hitloc)"]
 fn ice_shaman_incendiary_bomb_projectile_travels_at_1000_units_per_second() {
     // Live Dota 7029: Incendiary Bomb projectile travels at 1000 u/s (580u takes 0.58s flight,
     // so at +0.50s after cast release it is still in flight; 1200 u/s already landed at 0.483s).

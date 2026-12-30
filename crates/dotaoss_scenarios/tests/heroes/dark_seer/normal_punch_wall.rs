@@ -585,7 +585,6 @@ fn normal_punch_illusion_starts_attacking_its_original_hero() {
 /// damage on L10 Windrunner (capped well below walking 1050 u), whereas dotaoss counts the full
 /// instant Blink displacement (277 Magical damage).
 #[test]
-#[ignore = "pv3 RED: Normal Punch counts full instant Blink Dagger displacement instead of capping Blink charge (live Dota 7029 1050 u Blink punch damage: 155; dotaoss: 277)"]
 fn normal_punch_blink_dagger_distance_is_capped_below_full_walk_damage() {
     let (mut s, [d, foe]) = TestServer::arena([
         Seat::rad(HeroId::DARK_SEER)

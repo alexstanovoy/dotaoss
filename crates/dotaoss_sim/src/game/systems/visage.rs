@@ -64,3 +64,48 @@ impl World {
             .unwrap_or(0)
     }
 }
+
+/// Whether `effect` is Visage's own Gravekeeper's Cloak (whose DR is gated at hit time by
+/// `minimum_damage`, rather than folded unconditionally into `damage_taken_bp`).
+pub(crate) fn is_gravekeepers_cloak(effect: EffectId) -> bool {
+    effect == EffectId::GRAVEKEEPERS_CLOAK
+}
+
+/// Incoming damage reduction (in basis points) from Visage's Gravekeeper's Cloak, applied only
+/// when the post-resist blow reaches the cloak's `minimum_damage` threshold.
+pub(crate) fn gravekeepers_cloak_bp(
+    blow: crate::game::Hit,
+    on_it: Option<&crate::game::Modifiers>,
+    modifiers: &crate::game::ModifierTable,
+    packet: dotaoss_core::Packet,
+    defender: dotaoss_core::Defender,
+    effects: &dotaoss_core::Effects,
+) -> i32 {
+    if blow.removal
+        || blow
+            .flags()
+            .contains(dotaoss_core::DamageFlags::IGNORE_INCOMING_AMP)
+    {
+        return 0;
+    }
+    let Some(held) = on_it.and_then(|mods| {
+        mods.active()
+            .find(|held| held.kind.effect_id() == EffectId::GRAVEKEEPERS_CLOAK)
+    }) else {
+        return 0;
+    };
+    let stacks = held.kind.stacks().unwrap_or(0);
+    if stacks == 0 {
+        return 0;
+    }
+    let min_dmg = VISAGE_GRAVEKEEPERS_CLOAK_V.minimum_damage.first().int();
+    if packet.before(dotaoss_core::Stage::Barrier, defender, effects)
+        < dotaoss_core::Damage::whole(min_dmg)
+    {
+        return 0;
+    }
+    modifiers
+        .delta(held)
+        .incoming_damage_bp
+        .saturating_mul(stacks as i32)
+}

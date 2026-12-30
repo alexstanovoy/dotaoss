@@ -477,6 +477,14 @@ measured! {
     live = "crates/dotaoss_scenarios/tests/heroes/snapfire/dotaoss_only.rs::spit_out_victim_flight_is_told_as_forced_motion",
 }
 
+measured! {
+    /// Per-tick displacement cap (units) recorded by Dark Seer's Normal Punch movement trail,
+    /// fitted to the 155-damage Blink plateau observed on live Dota 7.42a (sub-plateau Blink
+    /// distances still sample lower on live).
+    pub DARK_SEER_NORMAL_PUNCH_STEP_CAP: i32 = 600,
+    live = "crates/dotaoss_scenarios/tests/heroes/dark_seer/normal_punch_wall.rs::normal_punch_blink_dagger_distance_is_capped_below_full_walk_damage",
+}
+
 /// Compile-time parity check matching `turn_rate_brads(2.5) == turn_rate_brads(1.0)` (capped at 1.0).
 const _: () = {
     assert!(TURN_RATE_05_BRADS == 3495);

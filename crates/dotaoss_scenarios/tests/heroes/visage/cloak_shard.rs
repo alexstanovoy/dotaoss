@@ -395,7 +395,6 @@ fn dotaoss_bug_visage_shard_stone_form_works_without_familiars_learned() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Gravekeeper's Cloak reduces damage below its 40 minimum_damage threshold on Visage (live 7029 takes full 25 Pure, dotaoss reduces to 5)"]
 fn gravekeepers_cloak_does_not_reduce_damage_below_minimum_threshold() {
     // Gravekeeper's Cloak minimum_damage = 40: damage below 40 is neither reduced by Cloak nor
     // sheds a layer on live Dota 7029.

@@ -212,7 +212,6 @@ fn retribution_marks_killer_even_on_aegis_death() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Vengeful Spirit Retribution pulls Harpoon at ranged 35% distance instead of melee 50%: VS landing east of ARENA_WEST live 286u (dist 0.0), dotaoss 192u (x=13440)"]
 fn retribution_harpoon_pulls_both_heroes_as_melee() {
     let (mut s, [vs, foe]) = TestServer::arena([
         Seat::rad(HeroId::VENGEFUL_SPIRIT)
@@ -387,7 +386,6 @@ fn retribution_marks_owner_when_enemy_manta_illusion_kills_venge() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Vengeful Spirit Retribution fails to trigger melee attack/phase item mechanics (live 7029: Echo Sabre, Harpoon, Battle Fury cleave, Quelling Blade +8, Skull Basher 25%, Phase Boots +20%, Orb of Corrosion -8% all treat VS as melee; dotaoss checks projectile_speed.is_some() instead of !counts_as_melee)"]
 fn vengeful_spirit_retribution_procs_melee_attack_and_phase_items() {
     use dotaoss_proto::Team;
     use dotaoss_testkit::arena_offset;
@@ -479,20 +477,25 @@ fn vengeful_spirit_retribution_procs_melee_attack_and_phase_items() {
         let c2 = s.spawn_demo_melee_creep(vs, Team::Dire, arena_offset(220, 120));
         s.advance(100.ms());
         let m0 = s.checkpoint();
-        s.hero(vs).attack(c1).until_hit_on(c1);
-        s.hero(vs).stop();
+        for _ in 0..4 {
+            s.hero(vs).attack(c1).until_hit_on(c1);
+            s.hero(vs).stop();
+        }
         let d0 = s.events_for(vs).since(m0).damaged(c1).by_attack().total();
 
         s.hero(vs).item("item_quelling_blade");
         s.advance(100.ms());
         let m1 = s.checkpoint();
-        s.hero(vs).attack(c2).until_hit_on(c2);
-        s.hero(vs).stop();
+        for _ in 0..4 {
+            s.hero(vs).attack(c2).until_hit_on(c2);
+            s.hero(vs).stop();
+        }
         let d1 = s.events_for(vs).since(m1).damaged(c2).by_attack().total();
-        // Melee +8 on 2-armor creep (~0.89x) adds ~7 dmg; ranged +4 adds only ~3-4 dmg.
+        // Over 4 hits on a 2-armor creep (~0.89x), melee +8 adds ~28-29 dmg vs ranged +4 (~14-15),
+        // separating melee from ranged cleanly despite VS's 6-point attack damage spread.
         assert!(
-            d1 - d0 >= 6,
-            "Quelling Blade must grant melee +8 bonus on VS (d0={d0}, d1={d1})"
+            d1 - d0 >= 22,
+            "Quelling Blade must grant melee +8 bonus on VS across 4 hits (d0={d0}, d1={d1})"
         );
     }
 }

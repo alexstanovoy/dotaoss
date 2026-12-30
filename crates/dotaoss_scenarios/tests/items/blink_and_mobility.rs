@@ -718,12 +718,14 @@ fn harpoon_waits_for_projectile_impact_before_pulling_an_enemy() {
     let before = (s.view(sven).pos, s.view(axe).pos);
     s.hero(sven).use_item_on(ItemId::HARPOON, axe);
     s.advance(68.ms());
-    let early = (s.view(sven).pos, s.view(axe).pos);
+    let early_axe = s.view(axe).pos;
+    let early_pulled = s.view(sven).is_forced_moving() || s.view(axe).is_forced_moving();
     s.advance(0.8.s());
     assert!(
         s.view(sven).pos.distance_squared(s.view(axe).pos) < before.0.distance_squared(before.1)
     );
-    assert_eq!(early, before);
+    assert_eq!(early_axe, before.1);
+    assert!(!early_pulled);
 }
 
 #[test]

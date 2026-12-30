@@ -289,6 +289,9 @@ fn fold_modifier(
                 }))
             {
                 let mut scaled = per_stack.scaled(stacks);
+                if super::super::visage::is_gravekeepers_cloak(effect) {
+                    scaled.incoming_damage_bp = 0;
+                }
                 if effect == EffectId::TAILWIND {
                     let kept = [i32::from(per_stack.move_speed_pct())];
                     let laying = dotaoss_core::Laying::unbonused(0)

@@ -104,11 +104,15 @@ pub fn sync_ability_levels(
         };
         let before = *slot;
         if !ad
-            && native_companions
+            && let Some(&(_, rank)) = native_companions
                 .iter()
-                .any(|&(id, rank)| id == slot.id && rank > 0)
+                .find(|&&(id, rank)| id == slot.id && rank > 0)
         {
-            slot.level = slot.level.max(1);
+            slot.level = if slot.id == AbilityId::WOLF_BITE {
+                rank.min(def.max_level.max(1))
+            } else {
+                slot.level.max(1)
+            };
         }
         if !ad && slot.id == AbilityId::FLING_RELEASE {
             slot.level = fling;

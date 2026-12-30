@@ -453,7 +453,6 @@ fn work_horse_with_unlearned_stampede_hitches_cart_without_stampede() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Hitch a Ride cart marks the mounted ally ETHEREAL in centaur/definition.rs:81 (live Dota 7029 ethereal=false, dotaoss true)"]
 fn hitch_a_ride_cart_does_not_make_passenger_ethereal() {
     let (mut s, [c, ally, _axe]) = TestServer::arena([
         Seat::rad(HeroId::CENTAUR)

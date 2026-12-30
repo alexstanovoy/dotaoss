@@ -318,7 +318,6 @@ fn lycan_shapeshift_clears_on_aegis_reincarnation() {
 
 /// Wolf Bite comes with Aghanim's Scepter at the rank Shapeshift has.
 #[test]
-#[ignore = "pv3 RED: Wolf Bite stays at level 1 whatever Shapeshift's rank: live 3 under rank 3, dotaoss 1"]
 fn wolf_bite_takes_the_rank_of_shapeshift() {
     let (mut s, [lycan]) = TestServer::arena([Seat::rad(HeroId::LYCAN)
         .level(18)

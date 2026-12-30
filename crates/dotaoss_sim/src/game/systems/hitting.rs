@@ -111,8 +111,12 @@ pub struct Landed {
     pub dealt_damage: Damage,
     /// Amplified outgoing packet sampled by damage return.
     pub raw_amount: Damage,
+    /// Damage remaining after armor and resistance, before barriers and incoming multipliers.
+    pub resisted: Damage,
     /// What the target's defenses left for the health.
     pub mitigated: Damage,
+    /// Whether Visage's Gravekeeper's Cloak reduced this blow (damage met `minimum_damage`).
+    pub cloak_reduced: bool,
     pub dispersed: Damage,
     /// Attack-carried hit effect (e.g. Poison Attack orb).
     pub effect: HitEffect,
@@ -483,6 +487,15 @@ struct HealthLoss {
     raw: Damage,
 }
 
+struct ResolvedLoss {
+    loss: HealthLoss,
+    attempted: Damage,
+    resisted: Damage,
+    dispersed: Damage,
+    barrier_absorbed: Damage,
+    cloak_reduced: bool,
+}
+
 /// A settled blow on its way to the health, as its interceptors find it.
 struct Due<'a> {
     blow: Hit,
@@ -541,6 +554,7 @@ struct MitigatedHit {
     outcome: Outcome,
     non_illusion: Damage,
     dispersed: Damage,
+    cloak_reduced: bool,
 }
 
 impl Landed {
@@ -549,8 +563,8 @@ impl Landed {
         hp: Fixed,
         at: Vec2,
         side: Team,
-        (dealt, raw_amount, mitigated): (Damage, Damage, Damage),
-        dispersed: Damage,
+        (dealt, raw_amount, resisted, mitigated): (Damage, Damage, Damage, Damage),
+        (dispersed, cloak_reduced): (Damage, bool),
         tidebringer: bool,
     ) -> Self {
         let mut riders = blow.riders;
@@ -581,7 +595,9 @@ impl Landed {
             dealt: dealt.floor(),
             dealt_damage: dealt,
             raw_amount,
+            resisted,
             mitigated,
+            cloak_reduced,
             dispersed,
             effect: blow.effect,
             vendetta: blow.vendetta,
@@ -1006,8 +1022,9 @@ impl HitCx<'_> {
         let taken = self.delay_with_pendulum(blow, due, true);
         let loss = landed_health_loss(hp, (cost, taken), Damage::ZERO, true);
         if loss.lost > Fixed::ZERO {
-            let amounts = (cost, cost, taken);
-            let mut landed = Landed::from_hit(blow, hp, at, side, amounts, Damage::ZERO, false);
+            let amounts = (cost, cost, due, taken);
+            let mut landed =
+                Landed::from_hit(blow, hp, at, side, amounts, (Damage::ZERO, false), false);
             self.pay_health(&mut landed, loss.lost, Damage::ZERO);
             self.queue_ice_blast_shatter(landed, stat);
             self.landed.push_back(landed);
@@ -1034,62 +1051,92 @@ impl HitCx<'_> {
         }
         let hp = self.health.get(blow.target)?.hp;
         let spared = self.hit_spares(blow);
-        let borrowed_pre = self.borrowed_time_active(blow.target);
-        let enemy_player = blow.source.filter(|&source| {
-            self.enemy_source(source, blow.target, side)
-                && (self.owner.contains(source)
-                    || self.kind.get(source) == Some(&UnitKind::Hero)
-                    || self.illusion.contains(source))
-        });
-        let (loss, attempted, dispersed, barrier_absorbed) = if let Some(count) = stat.hit_count {
-            let attempted = dealer.attempt(blow, self.modifiers.get(blow.target));
-            let loss = self.hit_count_loss(blow, count, stat.max_hp, hp, spared);
-            (loss, attempted, Damage::ZERO, Damage::ZERO)
-        } else {
-            let result =
-                self.health_damage(blow, dealer, stat, enemy_player, borrowed_pre, blocked_off)?;
-            let outcome = result.outcome;
-            let taken = self.soak_special_defenses(blow, outcome.mitigated, borrowed_pre, spared);
-            let stolen = result
-                .non_illusion
-                .remaining_share(taken, outcome.mitigated);
-            (
-                landed_health_loss(hp, (outcome.attempted, taken), stolen, spared),
-                outcome.attempted,
-                result.dispersed,
-                outcome.absorbed,
-            )
-        };
+        let enemy_player = self.hostile_player_source(blow, side);
+        let resolved =
+            self.resolve_health_loss(blow, dealer, stat, hp, (enemy_player, blocked_off, spared))?;
         let mut landed = Landed::from_hit(
             blow,
             hp,
             at,
             side,
-            (stacked, attempted, loss.raw),
-            dispersed,
+            (
+                stacked,
+                resolved.attempted,
+                resolved.resisted,
+                resolved.loss.raw,
+            ),
+            (resolved.dispersed, resolved.cloak_reduced),
             tidebringer,
         );
-        if blow.attack
-            && blow
-                .source
-                .and_then(|source| self.modifiers.get(source))
-                .is_some_and(|mods| {
-                    mods.active()
-                        .any(|held| matches!(held.kind, ModifierKind::EnchantTotem { .. }))
-                })
-        {
+        if blow.attack && self.has_enchant_totem(blow.source) {
             landed.riders.landed_flags |= DamageFlags::ENCHANT_TOTEM.bits();
         }
-        landed.barrier_absorbed = barrier_absorbed;
+        landed.barrier_absorbed = resolved.barrier_absorbed;
         self.apply_health_loss(
             blow,
             &mut landed,
             stat,
-            loss,
+            resolved.loss,
             spared,
             enemy_player.is_some(),
         );
         Some(landed)
+    }
+
+    fn hostile_player_source(&self, blow: Hit, side: Team) -> Option<Entity> {
+        blow.source.filter(|&source| {
+            self.enemy_source(source, blow.target, side)
+                && (self.owner.contains(source)
+                    || self.kind.get(source) == Some(&UnitKind::Hero)
+                    || self.illusion.contains(source))
+        })
+    }
+
+    fn has_enchant_totem(&self, source: Option<Entity>) -> bool {
+        source
+            .and_then(|source| self.modifiers.get(source))
+            .is_some_and(|mods| {
+                mods.active()
+                    .any(|held| matches!(held.kind, ModifierKind::EnchantTotem { .. }))
+            })
+    }
+
+    fn resolve_health_loss(
+        &mut self,
+        blow: Hit,
+        dealer: Dealer,
+        stat: &Stats,
+        hp: Fixed,
+        (enemy_player, blocked_off, spared): (Option<Entity>, i32, bool),
+    ) -> Option<ResolvedLoss> {
+        if let Some(count) = stat.hit_count {
+            let attempted = dealer.attempt(blow, self.modifiers.get(blow.target));
+            let loss = self.hit_count_loss(blow, count, stat.max_hp, hp, spared);
+            return Some(ResolvedLoss {
+                loss,
+                attempted,
+                resisted: attempted,
+                dispersed: Damage::ZERO,
+                barrier_absorbed: Damage::ZERO,
+                cloak_reduced: false,
+            });
+        }
+        let borrowed_pre = self.borrowed_time_active(blow.target);
+        let result =
+            self.health_damage(blow, dealer, stat, enemy_player, borrowed_pre, blocked_off)?;
+        let outcome = result.outcome;
+        let taken = self.soak_special_defenses(blow, outcome.mitigated, borrowed_pre, spared);
+        let stolen = result
+            .non_illusion
+            .remaining_share(taken, outcome.mitigated);
+        Some(ResolvedLoss {
+            loss: landed_health_loss(hp, (outcome.attempted, taken), stolen, spared),
+            attempted: outcome.attempted,
+            resisted: outcome.resisted,
+            dispersed: result.dispersed,
+            barrier_absorbed: outcome.absorbed,
+            cloak_reduced: result.cloak_reduced,
+        })
     }
 
     fn can_hit(&mut self, blow: Hit, stat: &Stats) -> bool {
@@ -2314,6 +2361,7 @@ impl HitCx<'_> {
             outcome: defended.outcome,
             non_illusion: defended.non_illusion,
             dispersed,
+            cloak_reduced: defended.cloak_reduced,
         })
     }
 
@@ -3335,6 +3383,7 @@ struct Defended {
     /// What lifesteal takes its share of: the mitigated blow before what an illusion takes extra.
     non_illusion: Damage,
     fire_shield: Option<Entity>,
+    cloak_reduced: bool,
 }
 
 /// A blow's packet as its dealer made it, with the dealer's amplification and the flat blocks
@@ -3522,6 +3571,7 @@ fn damage_taken(
             },
             non_illusion: exact,
             fire_shield: None,
+            cloak_reduced: false,
         };
     }
     let mut effects = Effects::new();
@@ -3540,6 +3590,8 @@ fn damage_taken(
         }
     }
     push_incoming(&mut effects, blow, stat, on_it, &defense);
+    let cloak_bp =
+        super::visage::gravekeepers_cloak_bp(blow, on_it, modifiers, packet, defender, &effects);
     let fire_shield = push_attack_shields(&mut effects, blow, modifiers, &defense);
     if defense.wild_axes_amp_tenths != 0 {
         effects.push(
@@ -3573,7 +3625,7 @@ fn damage_taken(
         effects.push(
             Stage::IncomingPct,
             Step::Scale {
-                numerator: stat.damage_taken_bp.into(),
+                numerator: stat.damage_taken_bp.saturating_add(cloak_bp).max(0).into(),
                 denominator: applied_bp.into(),
             },
         );
@@ -3604,6 +3656,7 @@ fn damage_taken(
         outcome,
         non_illusion,
         fire_shield,
+        cloak_reduced: !ignores_incoming && cloak_bp < 0,
     }
 }
 

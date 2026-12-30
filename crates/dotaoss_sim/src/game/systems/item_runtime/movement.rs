@@ -179,17 +179,24 @@ impl World {
             && def.value_int("projectile_speed") > 0
             && !self.is_reflecting_cast()
         {
-            return self.spawn_unit_tracking(
+            if enemy && self.check_item_spell_shield(user, on, item) {
+                return true;
+            }
+            let launched = self.spawn_unit_tracking(
                 user,
                 on,
                 def.value_int("projectile_speed"),
                 crate::game::TrackingPayload::ItemEffect {
                     item,
                     source_team: self.team.get(user).copied().unwrap_or(Team::Neutral),
-                    blockable: true,
+                    blockable: false,
                     reflected: false,
                 },
             );
+            if launched && self.stats.get(user).is_some_and(|s| s.counts_as_melee) {
+                self.resume_item_attack(user, on);
+            }
+            return launched;
         }
         if enemy && self.check_item_spell_shield(user, on, item) {
             return true;
@@ -416,7 +423,7 @@ impl World {
         let melee = self
             .stats
             .get(by)
-            .is_some_and(|stats| stats.projectile_speed.is_none());
+            .is_some_and(|stats| stats.counts_as_melee);
         if melee {
             self.resume_item_attack(by, on);
         }

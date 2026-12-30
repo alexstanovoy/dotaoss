@@ -130,7 +130,6 @@ const EFFECTS: &[EffectDef] = &[
 }).with_stat(stats::cart).with_states(crate::StateRow::always(
                 crate::State::INVULNERABLE
                     .union(crate::State::ROOTED)
-                    .union(crate::State::ETHEREAL)
                     .union(crate::State::PHASED),
             ),),
 ];

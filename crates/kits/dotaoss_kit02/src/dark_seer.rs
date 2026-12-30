@@ -580,7 +580,10 @@ impl World {
                 let dist = Fixed {
                     raw: isqrt64((pos - trail.last_pos).length_squared()).min(i64::from(i32::MAX))
                         as i32,
-                };
+                }
+                .min(rules::units(
+                    dotaoss_data::measured::DARK_SEER_NORMAL_PUNCH_STEP_CAP,
+                ));
                 trail.last_pos = pos;
                 trail.samples.retain(|s| s.tick >= cutoff);
                 if dist > Fixed::ZERO {

@@ -677,6 +677,9 @@ impl World {
     /// off it. Damage taken off adds up, so the cloak's share comes out of the sum.
     fn felt_without_cloak(&self, blow: &Landed) -> Fixed {
         let felt = blow.amount(DamageBasis::AfterMitigation);
+        if !blow.cloak_reduced {
+            return felt.health();
+        }
         let taken_bp = self
             .stats
             .get(blow.target)
@@ -693,10 +696,11 @@ impl World {
                     .incoming_damage_bp
                     .saturating_mul(held.kind.stacks().unwrap_or(1) as i32)
             });
-        if taken_bp <= 0 {
-            return felt.health();
+        let effective_bp = taken_bp.saturating_add(cloak_bp);
+        if effective_bp <= 0 {
+            return blow.resisted.health();
         }
-        felt.ratio(i64::from(taken_bp - cloak_bp), i64::from(taken_bp))
+        felt.ratio(i64::from(taken_bp), i64::from(effective_bp))
             .health()
     }
 

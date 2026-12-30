@@ -593,12 +593,12 @@ fn meepo_dig_petrify_sets_ethereal_status_flag() {
     );
 }
 
-/// Non-ghost `State::ETHEREAL` effects such as Centaur Cart (`CENTAUR_CART`) and Riki Tricks of
-/// the Trade (`RIKI_TRICKS_OF_THE_TRADE_PHASE`) project `StatusFlags::ETHEREAL` while deferring
-/// `StatusFlags::DISARMED` to Source 2's own disarm bit instead of forcing a disarm.
+/// Centaur Cart (`CENTAUR_CART`) and Riki Tricks of the Trade (`RIKI_TRICKS_OF_THE_TRADE_PHASE`)
+/// neither make their bearer ethereal nor force `StatusFlags::DISARMED`, deferring disarm to
+/// Source 2's own disarm bit.
 #[test]
 fn centaur_cart_and_riki_tricks_of_the_trade_preserve_demo_disarm_bit() {
-    // 1. Centaur Cart passenger can attack while inside the cart: ETHEREAL without DISARMED.
+    // 1. Centaur Cart passenger can attack while inside the cart: neither ETHEREAL nor DISARMED.
     let mut cart_demo = SyntheticDemo::new(HERO_LINA, HERO_CENTAUR);
     cart_demo.rad_hero.state64 = S2_ATTACK_IMMUNE | S2_INVULNERABLE | S2_ROOTED;
     let mod_cart = cart_demo.add_modifier_name("modifier_centaur_cart");
@@ -619,10 +619,10 @@ fn centaur_cart_and_riki_tricks_of_the_trade_preserve_demo_disarm_bit() {
             .any(|e| e.id == EffectId::CENTAUR_CART),
         "passenger must wear CENTAUR_CART"
     );
-    assert_ne!(
+    assert_eq!(
         passenger.statuses.bits & StatusFlags::ETHEREAL,
         0,
-        "Centaur Cart passenger must project StatusFlags::ETHEREAL"
+        "Centaur Cart passenger must not project StatusFlags::ETHEREAL"
     );
     assert_eq!(
         passenger.statuses.bits & StatusFlags::DISARMED,
