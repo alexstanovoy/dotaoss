@@ -20,6 +20,8 @@ pub struct Push {
     pub began: u32,
     /// Scheduled duration in ticks (`0` for untimed speed-driven motions).
     pub lasts: u32,
+    /// Extra tree-felling radius applied where this push sets its unit down (`0` for none).
+    pub landing_tree_radius: i32,
 }
 
 impl StateHash for Push {
@@ -46,6 +48,10 @@ impl StateHash for Push {
             h.u8(2);
             self.began.state_hash(h);
             self.lasts.state_hash(h);
+        }
+        if self.landing_tree_radius != 0 {
+            h.u8(3);
+            self.landing_tree_radius.state_hash(h);
         }
     }
 }
@@ -222,6 +228,11 @@ impl Push {
     pub fn with_clock(mut self, began: u32, lasts: u32) -> Self {
         self.began = began;
         self.lasts = lasts;
+        self
+    }
+
+    pub fn with_landing_tree_radius(mut self, radius: i32) -> Self {
+        self.landing_tree_radius = radius;
         self
     }
 

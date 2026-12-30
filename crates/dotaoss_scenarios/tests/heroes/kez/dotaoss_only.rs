@@ -77,7 +77,6 @@ fn kez_grappling_claw_slow_and_kazurai_bleed_have_the_names_of_dota() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Kazurai Katana bleed debuff reports no stack count for its accumulated bleed DPS (live: 474 after 1 Rapier hit; dotaoss: None)"]
 fn kez_kazurai_bleed_tells_its_dps_stack_count() {
     let (mut s, [kez, foe]) = TestServer::arena([
         Seat::rad(HeroId::KEZ)

@@ -47,6 +47,7 @@ pub fn sniper_push(
         kind: crate::game::PushKind::Carry,
         began: tick,
         lasts: arc.map_or(0, |(duration, _)| duration),
+        landing_tree_radius: 0,
     }
 }
 

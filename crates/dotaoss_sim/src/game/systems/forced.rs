@@ -740,6 +740,7 @@ impl World {
             phase: PushPhase::Ground,
             began: self.tick,
             lasts: 0,
+            landing_tree_radius: 0,
         }
     }
 
@@ -1387,10 +1388,10 @@ impl World {
         }
         let displace = push.is_some_and(|push| push.kind == PushKind::Displace);
         let skip_fissure = push.is_some_and(Push::crosses_fissure);
-        let destroy_trees_radius = match push.map(|push| push.phase) {
-            Some(PushPhase::Arc { tree_radius, .. }) => tree_radius,
-            _ => 0,
-        };
+        let destroy_trees_radius = push.map_or(0, |push| match push.phase {
+            PushPhase::Arc { tree_radius, .. } => tree_radius.max(push.landing_tree_radius),
+            _ => push.landing_tree_radius,
+        });
         let spec = RelocateSpec {
             respect_forced_move_immune: displace,
             destroy_trees_radius,

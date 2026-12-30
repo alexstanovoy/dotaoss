@@ -48,14 +48,6 @@ pub struct IlluminateWave {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
-pub struct BlindingKnockback {
-    pub caster: Entity,
-    pub victim: Entity,
-    pub remaining: Vec2,
-    pub ticks_left: u16,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct SolarBindTrack {
     pub victim: Entity,
     pub caster: Entity,
@@ -94,7 +86,6 @@ pub struct BrightSpeedTrack {
 pub struct KotlState {
     pub charges: Vec<IlluminateCharge>,
     pub waves: Vec<IlluminateWave>,
-    pub knockbacks: Vec<BlindingKnockback>,
     pub solar_binds: Vec<SolarBindTrack>,
     pub wisps: Vec<WillOWispBeacon>,
     pub bright_tracks: Vec<BrightSpeedTrack>,

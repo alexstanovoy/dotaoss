@@ -170,6 +170,8 @@ STACKS_KEYS: frozenset[str] = frozenset(
         "modifier_item_vile_phial_counter",
         "modifier_juggernaut_bladeform",
         "modifier_juggernaut_bladeform_linger",
+        "modifier_keeper_of_the_light_radiant_bind",
+        "modifier_kez_kazurai_katana_bleed",
         "modifier_largo_groovin",
         "modifier_legion_commander_duel_damage_boost",
         "modifier_legion_commander_moment_of_courage",

@@ -53,6 +53,7 @@ fn tree_outlasts_push(walled: bool) -> bool {
         phase: PushPhase::Ground,
         began: 0,
         lasts: 0,
+        landing_tree_radius: 0,
     };
     f.world.push.insert(hero, push);
     let landed = f.world.finish_push_position(hero, aim);

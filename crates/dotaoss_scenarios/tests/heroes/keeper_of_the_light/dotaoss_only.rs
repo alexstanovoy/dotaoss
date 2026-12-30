@@ -7,7 +7,6 @@ use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
 
 /// The count grows with the way its victim walks: 24 after a second of it on live.
 #[test]
-#[ignore = "pv3 RED: Solar Bind tells no count of how strong it has grown: live reads 24 once its victim has walked for a second, dotaoss none"]
 fn solar_bind_counts_how_strong_it_has_grown() {
     let (mut s, [kotl, foe]) = TestServer::arena([
         Seat::rad(HeroId::KEEPER_OF_THE_LIGHT)
@@ -33,7 +32,6 @@ fn solar_bind_counts_how_strong_it_has_grown() {
 
 /// Live's `modifier_blinding_light_knockback` is a motion of 0.6 s.
 #[test]
-#[ignore = "pv3 RED: the view tells nothing of Blinding Light's push: live moves Pudge 400 units in 0.6 s as a forced motion, dotaoss moves him the same and tells none"]
 fn blinding_light_push_is_told_as_forced() {
     let (mut s, [kotl, pudge]) = TestServer::arena([
         Seat::rad(HeroId::KEEPER_OF_THE_LIGHT)

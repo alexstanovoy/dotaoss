@@ -663,7 +663,6 @@ fn echo_slash_stops_in_clear_space_before_a_foe() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Raptor Dance slashes can miss through Windrun 100% evasion (live: 732 dmg; dotaoss: 0 dmg)"]
 fn raptor_dance_slashes_hit_through_windrun_evasion() {
     // Live Dota 7029: Raptor Dance slashes deal Pure damage (`kez_raptor_dance`) directly and
     // cannot miss through Windranger's 100% Windrun evasion.

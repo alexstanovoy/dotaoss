@@ -28,6 +28,7 @@ fn test_push(
         phase,
         began: 0,
         lasts: 0,
+        landing_tree_radius: 0,
     }
 }
 

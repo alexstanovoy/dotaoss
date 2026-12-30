@@ -86,7 +86,7 @@ const EFFECTS: &[EffectDef] = &[
 }).with_stat(stats::blinding_light),
     dispellable_debuff(EffectId::SOLAR_BIND.0, "modifier_keeper_of_the_light_radiant_bind", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
-    count: crate::Count::None,
+    count: crate::Count::Stacks { most: u16::MAX },
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
@@ -116,7 +116,6 @@ const EFFECTS: &[EffectDef] = &[
 }).with_states(crate::StateRow::always(
                     crate::State::ROOTED
                         .union(crate::State::DISARMED)
-                        .union(crate::State::SILENCED)
                         .union(crate::State::MUTED)
                         .union(crate::State::PHASED),
                 ),),

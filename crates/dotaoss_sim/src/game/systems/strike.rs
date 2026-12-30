@@ -1506,7 +1506,47 @@ impl World {
                 }
             }
         }
+        self.push_shodo_sai_crit(attacker, on, foes, proc_target, &mut pool);
         pool
+    }
+
+    fn push_shodo_sai_crit(
+        &self,
+        attacker: Entity,
+        on: Entity,
+        foes: bool,
+        proc_target: bool,
+        pool: &mut CritPool,
+    ) {
+        if !foes || self.wears_illusion(attacker) {
+            return;
+        }
+        let Some((slot, lvl)) = self.shodo_sai_slot(attacker) else {
+            return;
+        };
+        let data = &dotaoss_core::heroes::kez::data::KEZ_SHODO_SAI_V;
+        if self.has_effect(on, dotaoss_proto::EffectId::SHODO_SAI_MARK) {
+            let riposte = self
+                .kez
+                .ripostes
+                .iter()
+                .find(|r| r.owner == attacker && r.target == on)
+                .map_or(0, |r| r.bonus_crit);
+            let mult = self.lv_int(attacker, &data.base_crit_pct, lvl) + riposte;
+            if mult > 100 {
+                pool.push(mult, slot, CritOrigin::Guaranteed(mult));
+            }
+            return;
+        }
+        if proc_target && self.passive_active(attacker, AbilityId::SHODO_SAI) {
+            let chance = self
+                .lv_int(attacker, &data.sai_proc_vuln_chance, lvl)
+                .clamp(0, 100) as u8;
+            let mult = self.lv_int(attacker, &data.base_crit_pct, lvl);
+            if chance > 0 && mult > 100 {
+                pool.push(mult, slot, CritOrigin::HeroPrd(slot, chance, mult));
+            }
+        }
     }
 
     /// Lets the strongest critical strike that goes off have the attack, and answers which it was.

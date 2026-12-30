@@ -1,15 +1,24 @@
-use crate::kits::{KezKit, KezKit2};
+use crate::kits::KezKit2;
 use dotaoss_core::heroes::kez::data as d;
 use dotaoss_core::{Lv, ModFlags, ModifierKind, StatDelta};
-use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed};
 use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::carriers::Carrier;
 use dotaoss_sim::game::systems::hitting::DamageBasis;
 use dotaoss_sim::game::systems::kez_ticks::kez_debuff;
 use dotaoss_sim::game::{
-    Bleed, Impale, Landed, MAX_BLEEDS, MAX_RIPOSTES, MAX_RUSHES, Purpose, Radius, Riposte, Rush,
-    World, push_bounded, retain_growing_state, wire_id,
+    Bleed, Impale, Landed, MAX_BLEEDS, MAX_RIPOSTES, MAX_RUSHES, Radius, Riposte, Rush, World,
+    push_bounded, retain_growing_state,
 };
+
+fn bleed_dps(pool: Fixed, ticks_left: u32) -> u32 {
+    let payments = ticks_left
+        .div_ceil(dotaoss_core::rules::TICKS_PER_SECOND)
+        .max(1);
+    pool.mul_ratio(1, i32::try_from(payments).unwrap_or(i32::MAX))
+        .to_int()
+        .max(0) as u32
+}
 
 #[dotaoss_derive::kit(KezTicksKit)]
 impl World {
@@ -156,9 +165,25 @@ impl World {
                     .mul_ratio(1, i32::try_from(payments).unwrap_or(i32::MAX));
                 bleed.pool -= paid;
                 self.bleed_hit(bleed.owner, bleed.target, paid);
+                if bleed.ticks_left > 0 && bleed.pool > Fixed::ZERO {
+                    let dps = bleed_dps(bleed.pool, bleed.ticks_left);
+                    self.set_kazurai_bleed_stacks(bleed.target, bleed.owner, dps);
+                }
             }
             bleed.ticks_left > 0 && bleed.pool > Fixed::ZERO
         });
+    }
+
+    fn set_kazurai_bleed_stacks(&mut self, target: Entity, owner: Entity, dps: u32) {
+        self.modifiers.edit_matching(
+            target,
+            |held| held.source == Some(owner) && held.kind.effect_id() == Ef::KAZURAI_BLEED,
+            |held, _| {
+                if let ModifierKind::Counter { ref mut count, .. } = held.kind {
+                    *count = dps;
+                }
+            },
+        );
     }
 
     fn tick_impales(&mut self) {
@@ -191,7 +216,9 @@ impl World {
         {
             let ruptured = bleed.pool.scale_pct(share).min(most);
             bleed.pool -= ruptured;
+            let remaining = (bleed.pool, bleed.ticks_left);
             self.bleed_hit(owner, target, ruptured);
+            self.set_kazurai_bleed_stacks(target, owner, bleed_dps(remaining.0, remaining.1));
         }
         self.perform_instant_attack(dotaoss_sim::game::InstantAttackSpec {
             ..dotaoss_sim::game::InstantAttackSpec::with_procs(
@@ -277,6 +304,7 @@ impl World {
             );
             slash.damage_override = Some(damage.saturating_add(i32::try_from(share).unwrap_or(0)));
             slash.no_cleave = true;
+            slash.can_miss = false;
             self.perform_instant_attack(slash);
         }
     }
@@ -374,25 +402,32 @@ impl World {
                 let pct = self.raptor_lifesteal_pct(source, blow.target);
                 self.kez_heal(source, blow.health_lost.scale_pct(pct));
             }
-            if blow.amount > 0 && self.alive(blow.target) {
+            let landed_damage =
+                blow.amount > 0 || blow.barrier_absorbed > dotaoss_core::Damage::ZERO;
+            if landed_damage && self.alive(blow.target) {
                 self.kez_attack_landed(source, blow);
+            } else if !self.alive(blow.target) {
+                self.kez
+                    .ripostes
+                    .retain(|r| !(r.owner == source && r.target == blow.target));
             }
         }
     }
 
     fn kez_attack_landed(&mut self, kez: Entity, blow: &Landed) {
         let target = blow.target;
-        let amount = blow.health_lost;
         if !self.foes(kez, target) {
             return;
         }
         let illusion = self.wears_illusion(kez);
+        if !illusion && self.discipline_holds(kez, Ab::SHODO_SAI) {
+            self.shodo_sai_consume_mark(kez, target);
+        }
+        if blow.amount <= 0 {
+            return;
+        }
         let falcon = Some(dotaoss_proto::Inflictor::Ability(Ab::FALCON_RUSH));
-        if !illusion
-            && blow.inflictor != falcon
-            && self.has_effect(kez, Ef::FALCON_RUSH)
-            && self.discipline_holds(kez, Ab::FALCON_RUSH)
-        {
+        if !illusion && blow.inflictor != falcon && self.has_effect(kez, Ef::FALCON_RUSH) {
             let level = dotaoss_core::Rank::learned(self.carried_level(kez, Ab::FALCON_RUSH))
                 .map_or(0, dotaoss_core::Rank::index);
             let echo_pct = self.lv_int(kez, &d::KEZ_FALCON_RUSH_V.base_echo_damage, level);
@@ -417,9 +452,6 @@ impl World {
         {
             self.add_bleed(kez, target, blow.amount(DamageBasis::AfterAmp).health());
         }
-        if !illusion && self.discipline_holds(kez, Ab::SHODO_SAI) {
-            self.shodo_sai_strike(kez, target, amount);
-        }
     }
 
     /// Kazurai Katana: each attack has the target bleed a share of its damage, before armor, every
@@ -432,7 +464,7 @@ impl World {
         let lasts = self.lv_ticks(kez, &data.katana_bleed_duration, level);
         let seconds = i32::try_from(lasts / dotaoss_core::rules::TICKS_PER_SECOND).unwrap_or(0);
         let added = amount.mul_ratio(pct_milli * seconds, 100_000);
-        match self
+        let pool = match self
             .kez
             .bleeds
             .iter_mut()
@@ -441,6 +473,7 @@ impl World {
             Some(bleed) => {
                 bleed.pool += added;
                 bleed.ticks_left = lasts;
+                bleed.pool
             }
             None => {
                 push_bounded(
@@ -454,65 +487,39 @@ impl World {
                         next_in: dotaoss_core::rules::TICKS_PER_SECOND,
                     },
                 );
+                added
             }
-        }
-        let marker = kez_debuff(Ef::KAZURAI_BLEED, StatDelta::ZERO, ModFlags::NONE);
+        };
+        let marker = ModifierKind::Counter {
+            effect: Ef::KAZURAI_BLEED,
+            count: bleed_dps(pool, lasts),
+        };
         self.lay_mod(target, marker, kez, Ab::KAZURAI_KATANA, lasts);
     }
 
-    /// Shodo Sai: an attack on a marked target crits and stuns, spending the mark; others may
-    /// be marked.
-    fn shodo_sai_strike(&mut self, kez: Entity, target: Entity, amount: Fixed) {
+    /// Shodo Sai: landing an attack on a marked target spends its mark and riposte and stuns it.
+    /// The critical strike itself resolves in `CritPool` at swing time.
+    fn shodo_sai_consume_mark(&mut self, kez: Entity, target: Entity) {
+        if !self.has_effect(target, Ef::SHODO_SAI_MARK) {
+            return;
+        }
         let data = &d::KEZ_SHODO_SAI_V;
         let level = dotaoss_core::Rank::learned(self.carried_level(kez, Ab::SHODO_SAI))
             .map_or(0, dotaoss_core::Rank::index);
-        if self.has_effect(target, Ef::SHODO_SAI_MARK) {
-            self.remove_effect(
-                target,
-                dotaoss_sim::game::RemovalReason::Consumed,
-                Ef::SHODO_SAI_MARK,
-            );
-            let riposte_crit = self.take_riposte(kez, target);
-            let crit = self.lv_int(kez, &data.base_crit_pct, level) + riposte_crit;
-            self.crit_on_landed_attack(kez, target, amount, crit);
-            let bonus_stun = if riposte_crit > 0 {
-                self.lv_ticks(kez, &data.parry_bonus_stun_duration, level)
-            } else {
-                0
-            };
-            let stun = self.lv_ticks(kez, &data.stun_duration, level) + bonus_stun;
-            self.lay_mod(target, ModifierKind::Stunned, kez, Ab::SHODO_SAI, stun);
-            self.ensure_stats(target);
-            return;
-        }
-        let chance =
-            u32::try_from(self.lv_int(kez, &data.sai_proc_vuln_chance, level)).unwrap_or(0);
-        let mut rng = self
-            .rng
-            .for_unit_at_tick(Purpose::ShodoSai, wire_id(kez), self.tick);
-        if rng.below(100) < chance {
-            let crit = self.lv_int(kez, &data.base_crit_pct, level);
-            self.crit_on_landed_attack(kez, target, amount, crit);
-        }
-    }
-
-    /// The rest of a critical strike on an attack that already landed: what the crit adds to
-    /// the paid damage, dealt as it is, neither mitigated again nor amplified as a spell.
-    fn crit_on_landed_attack(&mut self, kez: Entity, target: Entity, paid: Fixed, crit_pct: i32) {
-        let extra = paid.scale_pct((crit_pct - 100).max(0));
-        if extra <= Fixed::ZERO {
-            return;
-        }
-        let mut hit = dotaoss_sim::game::Hit::spell_damage(
-            Some(kez),
-            dotaoss_core::Credit::Ability(Ab::SHODO_SAI),
+        self.remove_effect(
             target,
-            extra,
-            DamageKind::Pure,
-        )
-        .unamplified();
-        hit.spell = false;
-        self.hits.push_back(hit);
+            dotaoss_sim::game::RemovalReason::Consumed,
+            Ef::SHODO_SAI_MARK,
+        );
+        let riposte_crit = self.take_riposte(kez, target);
+        let bonus_stun = if riposte_crit > 0 {
+            self.lv_ticks(kez, &data.parry_bonus_stun_duration, level)
+        } else {
+            0
+        };
+        let stun = self.lv_ticks(kez, &data.stun_duration, level) + bonus_stun;
+        self.lay_mod(target, ModifierKind::Stunned, kez, Ab::SHODO_SAI, stun);
+        self.ensure_stats(target);
     }
 
     /// Takes the attacks a parrying Kez faces from enemy heroes off the queue before they land:

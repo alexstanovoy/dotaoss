@@ -141,6 +141,35 @@ pub fn ravens_veil_blind_stats(now: &mut Stats) {
 }
 
 impl World {
+    /// Active slot and zero-based rank of `ability` when `unit` holds its discipline (shown in
+    /// its discipline's HUD, or held outside any stance-bound HUD).
+    pub fn active_discipline_slot(&self, unit: Entity, ability: Ab) -> Option<(usize, usize)> {
+        let book = self.abilities.get(unit)?;
+        let at = book.slots.iter().position(|held| held.id == ability)?;
+        let held = &book.slots[at];
+        let level = usize::from(held.level.checked_sub(1)?);
+        let shown = book.shows_entry(at);
+        let active = if matches!(book.provenance(at), SlotProvenance::StanceBound { .. }) {
+            shown
+        } else {
+            // A hidden counterpart a draft brought along (Shodo Sai beside Kazurai Katana) waits
+            // for a discipline its body lacks.
+            let hidden = dotaoss_core::ability_def(held.id).is_none_or(|def| def.hidden);
+            !hidden || shown
+        };
+        active.then_some((at, level))
+    }
+
+    /// Whether `ability` is usable now: shown in its discipline's HUD, or held outside any.
+    pub fn discipline_holds(&self, unit: Entity, ability: Ab) -> bool {
+        self.active_discipline_slot(unit, ability).is_some()
+    }
+
+    /// Active slot and zero-based rank of Shodo Sai when `unit` holds the Sai discipline.
+    pub fn shodo_sai_slot(&self, unit: Entity) -> Option<(usize, usize)> {
+        self.active_discipline_slot(unit, Ab::SHODO_SAI)
+    }
+
     /// Whether a Kez effect locks `unit`'s facing: its own Shodo Sai parry, or a Kazurai Katana
     /// impale holding it.
     pub fn is_kez_parrying(&self, unit: Entity) -> bool {

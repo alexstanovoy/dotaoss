@@ -475,7 +475,6 @@ fn kotl_blinding_light_knockback_distance_and_l10r_blind() {
 /// The push leaves its victim free to act: live's `modifier_blinding_light_knockback` phases him and
 /// does not stun him.
 #[test]
-#[ignore = "pv3 RED: Blinding Light stuns whom it pushes: 0.3 s into the push live reads stunned false, dotaoss true"]
 fn blinding_light_pushes_without_a_stun() {
     let (mut s, [kotl, pudge]) = kotl_vs(HeroId::PUDGE, 400, 10, &[(Ab::BLINDING_LIGHT, 4)]);
     s.advance(300.ms());

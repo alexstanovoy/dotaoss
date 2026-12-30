@@ -475,7 +475,6 @@ fn ravens_veil_ranks_mana_cd_ms_invis_basic_dispel_mark_bkb_and_gleipnir() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Falcon Rush stops firing echo attacks after switching to Katana with Scepter (live: 292 dmg; dotaoss: 0 dmg)"]
 fn falcon_rush_echoes_continue_after_switching_to_katana_with_scepter() {
     // Live Dota 7029: casting Falcon Rush in Sai stance and immediately switching to Katana
     // keeps `modifier_kez_falcon_rush` active AND fires `kez_falcon_rush` echo attacks!
@@ -561,7 +560,6 @@ fn shodo_sai_passive_mark_is_disabled_by_break() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Shodo Sai critical strike is emitted as a separate Pure hit attributed to kez_shodo_sai instead of attack damage (live: 0 ability dmg; dotaoss: 398)"]
 fn shodo_sai_crit_is_attributed_to_attack_not_ability() {
     // Live Dota 7029: consuming a Shodo Sai mark deals the full critical strike as a single
     // physical attack (`by_attack()`, `by_ability(Ab::SHODO_SAI) == 0`), NOT a separate Pure
@@ -598,7 +596,6 @@ fn shodo_sai_crit_is_attributed_to_attack_not_ability() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Shodo Sai crit scales post-barrier health_lost instead of pre-barrier attack damage and skips when uncritted hit is absorbed (live: 296 HP lost; dotaoss: 0)"]
 fn shodo_sai_crit_breaks_through_barrier_instead_of_scaling_zero_hp_lost() {
     // Live Dota 7029: Shodo Sai's 200% critical strike multiplies pre-barrier physical attack
     // damage, so a ~290-post-armor base hit critting to ~580 breaks through Consecrated Wraps'
@@ -671,7 +668,6 @@ fn shodo_sai_crit_breaks_through_barrier_instead_of_scaling_zero_hp_lost() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Shodo Sai crit multiplies on top of Daedalus crit instead of taking the highest crit multiplier (live: 911/909 dmg; dotaoss: 1822 dmg)"]
 fn shodo_sai_crit_does_not_stack_multiplicatively_with_daedalus() {
     // Live Dota 7029: when Shodo Sai (200% crit) and Daedalus (225% crit) both trigger on a
     // marked target, only the highest critical multiplier applies (225%, or 200% if Daedalus does

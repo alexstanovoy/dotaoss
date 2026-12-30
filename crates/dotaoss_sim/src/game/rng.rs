@@ -70,8 +70,6 @@ pub enum Purpose {
     Tormentor = 28,
     /// Flagbearer slot selection for Greater Horn of Battle waves.
     GreaterHorn = 29,
-    /// Shodo Sai marks an attacked unit.
-    ShodoSai = 30,
     /// Whether Muerta's Gunslinger fires a second shot, drawn from the stream
     /// of the attacker at the tick of the attack.
     Gunslinger = 31,

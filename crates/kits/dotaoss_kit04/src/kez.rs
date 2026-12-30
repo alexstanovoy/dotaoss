@@ -12,7 +12,7 @@ use dotaoss_sim::game::systems::kez::{
 use dotaoss_sim::game::{
     CastCx, CastResult, CooldownAdjust, EchoSlash, Grapple, Impale, MAX_DANCES, MAX_ECHOES,
     MAX_GRAPPLES, MAX_IMPALES, MAX_PARRIES, MAX_VEIL_MARKS, Parry, Radius, RaptorDance,
-    SlotProvenance, StatOverlay, VeilMark, WENT_OFF, World, in_batch, plain, push_bounded,
+    StatOverlay, VeilMark, WENT_OFF, World, in_batch, plain, push_bounded,
 };
 
 #[dotaoss_derive::kit(KezKit)]
@@ -75,27 +75,6 @@ impl World {
             dotaoss_sim::game::RemovalReason::Replaced,
             Ef::KEZ_SAI_STANCE,
         );
-    }
-
-    /// Whether `ability` is usable now: shown in its discipline's HUD, or held outside any.
-    pub fn discipline_holds(&self, unit: Entity, ability: Ab) -> bool {
-        let Some(book) = self.abilities.get(unit) else {
-            return false;
-        };
-        let Some(at) = book.slots.iter().position(|held| held.id == ability) else {
-            return false;
-        };
-        let shown = book
-            .explicit_hud()
-            .is_some_and(|hud| hud.contains(&u8::try_from(at).ok()));
-        let held = &book.slots[at];
-        if matches!(book.provenance(at), SlotProvenance::StanceBound { .. }) {
-            return shown && held.level > 0;
-        }
-        // A hidden counterpart a draft brought along (Shodo Sai beside Kazurai Katana) waits for
-        // a discipline its body lacks.
-        let hidden = dotaoss_core::ability_def(held.id).is_none_or(|def| def.hidden);
-        held.level > 0 && (!hidden || shown)
     }
 
     /// Switch Discipline: trades the disciplines on the HUD and grants the incoming one's

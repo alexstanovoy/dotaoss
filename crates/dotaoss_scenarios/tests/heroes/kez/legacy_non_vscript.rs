@@ -4,8 +4,8 @@
 
 use dotaoss_proto::game_limits::MAX_ABILITY_SLOTS;
 use dotaoss_proto::{
-    AbilityId as Ab, AbilitySlot, DamageKind, DraftedKit, EffectId as Ef, Fixed, HeroId, Inflictor,
-    Order, OutgoingOrder, RejectReason, SlotId, StatusFlags, Target, Team, Vec2,
+    AbilityId as Ab, AbilitySlot, DamageKind, DraftedKit, EffectId as Ef, Fixed, HeroId, Order,
+    OutgoingOrder, RejectReason, SlotId, StatusFlags, Target, Team, Vec2,
 };
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
@@ -245,7 +245,7 @@ fn kez_legacy_trees_deny_tower_cleave_rubick_vision_and_ability_draft() {
     sp.events_for(kp)
         .since(mark)
         .damaged(ap)
-        .by(Inflictor::Ability(Ab::SHODO_SAI))
+        .critical()
         .assert_any();
 
     // 6. Ability Draft paired Sai action & no hidden Shodo Sai.

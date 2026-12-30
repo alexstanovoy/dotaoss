@@ -13,12 +13,11 @@ use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::systems::cadence::{beats, period_of};
 use dotaoss_sim::game::systems::ground_wave::{offset_by_milli, unit_dir_milli};
 use dotaoss_sim::game::systems::keeper_of_the_light::{
-    BLINDING_LIGHT_LANDING_TREE_RADIUS, BlindingKnockback, BrightSpeedTrack, IlluminateCharge,
-    IlluminateWave, MAX_KOTL_RECORDS, MAX_KOTL_WISPS, SolarBindTrack, WISP_HYPNOSIS,
-    WillOWispBeacon, distance,
+    BLINDING_LIGHT_LANDING_TREE_RADIUS, BrightSpeedTrack, IlluminateCharge, IlluminateWave,
+    MAX_KOTL_RECORDS, MAX_KOTL_WISPS, SolarBindTrack, WISP_HYPNOSIS, WillOWispBeacon, distance,
 };
 use dotaoss_sim::game::{
-    AreaQuery, CastCx, CastResult, MAX_WAVE_STRUCK, Pierce, WENT_OFF, World, retain_state,
+    AreaQuery, CastCx, CastResult, MAX_WAVE_STRUCK, Pierce, PushKind, WENT_OFF, World, retain_state,
 };
 
 #[dotaoss_derive::kit(KeeperOfTheLightKit)]
@@ -41,13 +40,6 @@ impl World {
                 dotaoss_sim::game::RemovalReason::Teardown,
                 |held| held.source == Some(entity) && held.kind.effect_id() == EffectId::SOLAR_BIND,
             );
-            false
-        });
-        retain_state!(self.kotl.knockbacks, |knockback| {
-            if knockback.caster != entity {
-                return true;
-            }
-            self.stop_blinding_knockback(*knockback);
             false
         });
         retain_state!(self.kotl.wisps, |wisp| {
@@ -75,7 +67,6 @@ impl World {
                 self.launch_illuminate_wave(charge);
             }
         }
-        self.kotl.knockbacks.retain(|k| k.victim != entity);
         self.kotl.solar_binds.retain(|s| s.victim != entity);
     }
 
@@ -322,48 +313,31 @@ impl World {
         };
         let radius = self.ability_reach(caster, AbilityId::BLINDING_LIGHT, radius);
         let distance = (radius - distance(center, at)).max(rules::units(minimum));
-        let resist = self.knockback_resist_bp(caster, victim);
-        let scale = (rules::NOMINAL_BP - resist).max(0);
-        let distance = distance * Fixed::from_ratio(scale, rules::NOMINAL_BP);
         if distance <= Fixed::ZERO {
             return;
         }
-        let remaining = if center == at {
+        let offset = if center == at {
             let facing = self.facing_of(caster);
             dotaoss_core::point_ahead(at, facing, distance) - at
         } else {
             dotaoss_core::point_along(center, at, distance) - center
         };
-        self.kotl.knockbacks.retain(|k| k.victim != victim);
-        if self.kotl.knockbacks.len() >= MAX_KOTL_RECORDS {
-            let old = self.kotl.knockbacks.remove(0);
-            self.stop_blinding_knockback(old);
-        }
-        self.lay_mod(
-            victim,
-            ModifierKind::Stunned,
-            caster,
-            AbilityId::BLINDING_LIGHT,
-            u32::from(ticks_left),
-        );
-        self.kotl.knockbacks.push(BlindingKnockback {
-            caster,
-            victim,
-            remaining,
-            ticks_left,
-        });
-    }
-
-    fn stop_blinding_knockback(&mut self, knockback: BlindingKnockback) {
-        self.remove_stat_modifiers_where(
-            knockback.victim,
-            dotaoss_sim::game::RemovalReason::Replaced,
-            |held| {
-                held.kind == ModifierKind::Stunned
-                    && held.source == Some(knockback.caster)
-                    && held.inflictor == Some(Inflictor::Ability(AbilityId::BLINDING_LIGHT))
-            },
-        );
+        let aim = dotaoss_core::clamp_to_map(at + offset);
+        let duration = u32::from(ticks_left.max(1));
+        let speed_raw = (u64::from(distance.raw as u32) * u64::from(rules::TICKS_PER_SECOND))
+            .div_ceil(u64::from(duration))
+            .clamp(1, i32::MAX as u64) as i32;
+        let mut push = self
+            .push_from(
+                caster,
+                Inflictor::Ability(AbilityId::BLINDING_LIGHT),
+                [at, aim],
+                Fixed { raw: speed_raw },
+            )
+            .with_clock(self.tick, duration)
+            .with_landing_tree_radius(BLINDING_LIGHT_LANDING_TREE_RADIUS);
+        push.kind = PushKind::Displace;
+        self.start_forced_motion(victim, push);
     }
 
     /// E — Chakra Magic: friendly-only mana restore (+self_bonus% on self), basic ability
@@ -447,14 +421,40 @@ impl World {
         let data = &KEEPER_OF_THE_LIGHT_RADIANT_BIND_V;
         let duration = self.lv_ticks(caster, &data.duration, index);
         let slow_per_100 = self.lv_int(caster, &data.slow, index).clamp(0, 100) as i16;
-        let bind = self.laid_mod(EffectId::SOLAR_BIND, caster, index);
+        let magic_resist_pct = self
+            .laid_stat(EffectId::SOLAR_BIND, caster, index)
+            .delta
+            .magic_resist_pct;
+        let magic_resist_bp = (i32::from(magic_resist_pct) * 100)
+            .clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
         self.kotl.solar_binds.retain(|track| track.victim != victim);
         if self.kotl.solar_binds.len() >= MAX_KOTL_RECORDS {
             let old = self.kotl.solar_binds.remove(0);
-            self.take_modifier(old.victim, bind.kind, Some(old.caster));
+            self.remove_stat_modifiers_where(
+                old.victim,
+                dotaoss_sim::game::RemovalReason::Replaced,
+                |held| {
+                    held.source == Some(old.caster) && held.kind.effect_id() == EffectId::SOLAR_BIND
+                },
+            );
             self.ensure_stats(old.victim);
         }
-        self.lay_stat_mod(victim, bind, caster, AbilityId::SOLAR_BIND, duration);
+        self.lay_mod(
+            victim,
+            ModifierKind::Counter {
+                effect: EffectId::SOLAR_BIND,
+                count: 0,
+            },
+            caster,
+            AbilityId::SOLAR_BIND,
+            duration,
+        );
+        self.modifiers.edit_matching(
+            victim,
+            |held| held.source == Some(caster) && held.kind.effect_id() == EffectId::SOLAR_BIND,
+            |_, extra| extra.magic_resist_bp = magic_resist_bp,
+        );
+        self.ensure_stats(victim);
         self.kotl.solar_binds.push(SolarBindTrack {
             caster,
             victim,
@@ -553,7 +553,6 @@ impl World {
     pub fn tick_kotl(&mut self) {
         self.tick_kotl_ghost_charges();
         self.tick_kotl_waves();
-        self.tick_kotl_knockbacks();
         self.tick_kotl_solar_binds();
         self.tick_kotl_wisps();
         self.tick_kotl_bright_speed_vision();
@@ -677,50 +676,6 @@ impl World {
         }
     }
 
-    fn tick_kotl_knockbacks(&mut self) {
-        retain_state!(self.kotl.knockbacks, |knockback| self
-            .step_blinding_knockback(knockback));
-    }
-
-    fn step_blinding_knockback(&mut self, knockback: &mut BlindingKnockback) -> bool {
-        let victim = knockback.victim;
-        let Some(at) = self
-            .pos(victim)
-            .filter(|_| self.forced_move_allowed(victim))
-        else {
-            self.stop_blinding_knockback(*knockback);
-            return false;
-        };
-        let ticks = i32::from(knockback.ticks_left);
-        let offset = Vec2 {
-            x: Fixed {
-                raw: knockback.remaining.x.raw / ticks,
-            },
-            y: Fixed {
-                raw: knockback.remaining.y.raw / ticks,
-            },
-        };
-        knockback.remaining -= offset;
-        knockback.ticks_left -= 1;
-        let aim = at + offset;
-        let landed = if knockback.ticks_left == 0 {
-            let landed = self.settle_landing_for(victim, aim).at;
-            self.fell_trees_along(
-                landed,
-                landed,
-                BLINDING_LIGHT_LANDING_TREE_RADIUS,
-                knockback.caster,
-            );
-            landed
-        } else {
-            dotaoss_core::clamp_to_map(aim)
-        };
-        if let Some(transform) = self.transform.get_mut(victim) {
-            transform.step_to(landed);
-        }
-        knockback.ticks_left > 0
-    }
-
     fn tick_kotl_solar_binds(&mut self) {
         retain_state!(self.kotl.solar_binds, |track| self.step_solar_bind(track));
     }
@@ -729,15 +684,17 @@ impl World {
         let Some(at) = self.pos(track.victim).filter(|_| self.alive(track.victim)) else {
             return false;
         };
-        let Some(at_index) = self.modifiers.get_mut(track.victim).and_then(|mods| {
-            mods.iter().position(|held| {
+        let caster = track.caster;
+        let has_bind = self.modifiers.get(track.victim).is_some_and(|mods| {
+            mods.iter().any(|held| {
                 held.ticks_left != Some(0)
-                    && held.source == Some(track.caster)
+                    && held.source == Some(caster)
                     && held.kind.effect_id() == EffectId::SOLAR_BIND
             })
-        }) else {
+        });
+        if !has_bind {
             return false;
-        };
+        }
         let moved = distance(track.last_pos, at);
         track.last_pos = at;
         if moved < rules::units(2000) {
@@ -746,11 +703,23 @@ impl World {
         let slow = (i64::from(track.moved.raw) * i64::from(track.slow_per_100)
             / i64::from(Fixed::ONE.raw))
         .clamp(0, 10_000) as i32;
+        let stacks = (slow / 100) as u32;
         let mut changed = false;
-        self.modifiers.edit_extra(track.victim, at_index, |extra| {
-            changed = extra.move_speed_bp != -slow;
-            extra.move_speed_bp = -slow;
-        });
+        self.modifiers.edit_matching(
+            track.victim,
+            |held| {
+                held.ticks_left != Some(0)
+                    && held.source == Some(caster)
+                    && held.kind.effect_id() == EffectId::SOLAR_BIND
+            },
+            |held, extra| {
+                changed |= extra.move_speed_bp != -slow;
+                extra.move_speed_bp = -slow;
+                if let ModifierKind::Counter { ref mut count, .. } = held.kind {
+                    *count = stacks;
+                }
+            },
+        );
         if changed {
             self.ensure_stats(track.victim);
         }

@@ -166,7 +166,7 @@ const EFFECTS: &[EffectDef] = &[
 }).with_stat(stats::grappling_claw_slow),
     dispellable_debuff(EffectId::KAZURAI_BLEED.0, "modifier_kez_kazurai_katana_bleed", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
-    count: crate::Count::None,
+    count: crate::Count::Stacks { most: u16::MAX },
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
