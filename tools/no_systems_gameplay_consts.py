@@ -257,7 +257,6 @@ LEGACY_UNVERIFIED_CONSTS: frozenset[tuple[str, str]] = frozenset(
         ("crates/dotaoss_sim/src/game/systems/grimstroke.rs", "MAX_PHANTOMS_PER_OWNER"),
         ("crates/dotaoss_sim/src/game/systems/grimstroke.rs", "MAX_PORTRAITS_PER_OWNER"),
         ("crates/dotaoss_sim/src/game/systems/gyrocopter.rs", "MAX_AFTERBURNER"),
-        ("crates/dotaoss_sim/src/game/systems/gyrocopter.rs", "MISSILE_HIT_RAD"),
         ("crates/dotaoss_sim/src/game/systems/gyrocopter.rs", "MISSILE_VIS_RAD"),
         ("crates/dotaoss_sim/src/game/systems/hoodwink.rs", "ACORN_TREE_DURATION_TICKS"),
         ("crates/dotaoss_sim/src/game/systems/hoodwink.rs", "MAX_ACORNS"),

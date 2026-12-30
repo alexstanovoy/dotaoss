@@ -23,6 +23,7 @@ pub const HOODWINK_ACORN_SHOT: AbilityDef = ability_from_data(
     .with_aim(Aim::Point)
     .with_behavior_flags(crate::Behavior::UNIT_TARGET)
     .with_targets(TargetFilter::HEROES_AND_BASIC)
+    .with_block(crate::BlockTiming::Impact)
     .with_cast_range(CastRange::Levels(data::HOODWINK_ACORN_SHOT.cast_range));
 pub const HOODWINK_BUSHWHACK: AbilityDef = ability_from_data(
     AbilityId::HOODWINK_BUSHWHACK,
@@ -45,7 +46,8 @@ pub const HOODWINK_HUNTERS_BOOMERANG: AbilityDef = ability_from_data(
     .with_shard(true)
     .with_hidden(false)
     .with_aim(Aim::Point)
-    .with_behavior_flags(crate::Behavior::UNIT_TARGET);
+    .with_behavior_flags(crate::Behavior::UNIT_TARGET)
+    .with_block(crate::BlockTiming::Impact);
 pub const HOODWINK_SHARPSHOOTER: AbilityDef = ability_from_data(
     AbilityId::HOODWINK_SHARPSHOOTER,
     &data::HOODWINK_SHARPSHOOTER,
@@ -138,10 +140,10 @@ pub const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_stat(stats::boomerang_mark),
     buff(EffectId::HOODWINK_SHARPSHOOTER_WINDUP.0, "modifier_hoodwink_sharpshooter_windup", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
-    count: crate::Count::None,
+    count: crate::Count::Stacks { most: u16::MAX },
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,

@@ -386,7 +386,6 @@ fn homing_missile_shard_rockets_land_without_travel_time() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Homing Missile self-destructs if target dies mid-flight instead of retargeting within 1050u of the missile (live 7029 retargets nearby enemy >700u from dead primary for ~262 dmg and stun, skips >1050u enemy; dotaoss 0/false)"]
 fn homing_missile_retargets_nearest_enemy_when_target_dies_mid_flight() {
     // Live Dota 7029: when the primary target dies mid-flight, Homing Missile searches within
     // 1050u of the MISSILE (not 700u of the dead target!) for the nearest living enemy.

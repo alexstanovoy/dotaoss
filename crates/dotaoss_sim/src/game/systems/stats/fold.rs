@@ -372,7 +372,7 @@ fn fold_modifier(
                 sums.pace.change(i32::from(bonus_ms_pct));
             }
         }
-        ModifierKind::Afterburner { half_ms } => {
+        ModifierKind::Afterburner { half_ms, .. } => {
             now.move_speed += Fixed::from_ratio(i32::from(half_ms), 2);
         }
         // Break leaves it whole: `PASSIVE_OVERRIDES` of the core's passive policy.

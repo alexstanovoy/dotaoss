@@ -7,7 +7,6 @@ use crate::engine::Entity;
 use crate::game::World;
 
 pub const MAX_AFTERBURNER: usize = 256;
-pub const MISSILE_HIT_RAD: i32 = 32;
 pub const MISSILE_VIS_RAD: i32 = 400;
 
 #[inline]

@@ -54,8 +54,8 @@ pub const HERO: HeroEntry = HeroEntry {
 }).with_stat(stats::call_down_slow),
         fleeting(292, "modifier_gyrocopter_afterburner", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
-    count: crate::Count::None,
-    clock: crate::Clock::Timed,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Endless,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,
     resist: crate::Resist::Scaled,

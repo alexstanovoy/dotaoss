@@ -5,9 +5,7 @@ use dotaoss_core::{
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, Inflictor, UnitKind, Vec2};
 use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::systems::cadence::{beats, period_of};
-use dotaoss_sim::game::systems::gyrocopter::{
-    MAX_AFTERBURNER, MISSILE_HIT_RAD, MISSILE_VIS_RAD, dist_sq,
-};
+use dotaoss_sim::game::systems::gyrocopter::{MAX_AFTERBURNER, MISSILE_VIS_RAD, dist_sq};
 use dotaoss_sim::game::{
     AreaQuery, CallDownStrike, CastCx, CastResult, HomingMissile, Landed, Pierce, Stats, WENT_OFF,
     World,
@@ -33,8 +31,7 @@ impl World {
             since: self.tick,
             damage,
         };
-        // +1 tick so the final 30th rocket fires at exact dt = 90 before expiry in tick_gear.
-        let dur = Some(r::ROCKET_BARRAGE_DURATION_TICKS + 1);
+        let dur = Some(r::ROCKET_BARRAGE_DURATION_TICKS);
         self.gmod(src, mk, src, Ab::ROCKET_BARRAGE, dur);
         WENT_OFF
     }
@@ -236,18 +233,43 @@ impl World {
         self.tick_side_gunners();
     }
 
+    fn retarget_homing_missile(&mut self, m: &mut HomingMissile, pos: Vec2) -> Option<Vec2> {
+        self.clear_homing_marker(m.target, m.owner);
+        let radius = r::units(r::HOMING_MISSILE_RANGE);
+        let candidates = self
+            .area_targets(AreaQuery::enemies(m.team, pos, radius, Pierce::NoBkb).seen_by(m.team));
+        let next_target = candidates
+            .into_iter()
+            .min_by_key(|&e| (self.pos(e).map_or(i64::MAX, |p| dist_sq(p, pos)), e.index()))?;
+        let next_pos = self.pos(next_target)?;
+        m.target = next_target;
+        let mark = dotaoss_sim::game::StatBuff {
+            effect: Ef::HOMING_MISSILE,
+            buff: Buff::EMPTY,
+            undispellable: true,
+        };
+        self.gmod(next_target, mark, m.owner, Ab::HOMING_MISSILE, None);
+        Some(next_pos)
+    }
+
     fn tick_homing_missiles(&mut self) {
         let mut missiles = std::mem::take(&mut self.gyrocopter.missiles);
         let mut kept = Vec::with_capacity(missiles.len());
         let accel = r::HOMING_MISSILE_ACCELERATION * 1000 / r::TICKS_PER_SECOND as i32;
         for mut m in missiles.drain(..) {
-            let (alive_m, alive_t) = (self.alive(m.entity), self.alive(m.target));
-            let (pos, tpos) = (self.pos(m.entity), self.pos(m.target));
-            let (true, true, Some(pos), Some(tpos)) = (alive_m, alive_t, pos, tpos) else {
+            let alive_m = self.alive(m.entity);
+            let pos = self.pos(m.entity);
+            let (true, Some(pos)) = (alive_m, pos) else {
                 self.clear_homing_marker(m.target, m.owner);
-                if alive_m {
-                    self.despawn(m.entity);
-                }
+                continue;
+            };
+            let tpos = if self.alive(m.target) {
+                self.pos(m.target)
+            } else {
+                self.retarget_homing_missile(&mut m, pos)
+            };
+            let Some(tpos) = tpos else {
+                self.despawn(m.entity);
                 continue;
             };
             if m.shard && m.shard_delay_ticks > 0 {
@@ -277,7 +299,10 @@ impl World {
                 tr.step_to(next);
                 tr.facing = dotaoss_core::facing_towards(pos, tpos);
             }
-            if !next.within(tpos, r::units(MISSILE_HIT_RAD) + self.area_bound(m.target)) {
+            // Detonate on reaching the target's center (removing the unverified legacy 32u + hull
+            // padding, which detonates 4 ticks too early and expires the 2.5s stun before t=6.1s in
+            // live-verified `homing_missile_retargets_nearest_enemy_when_target_dies_mid_flight`).
+            if next != tpos {
                 kept.push(m);
                 continue;
             }
@@ -395,15 +420,15 @@ impl World {
     }
 
     fn sync_afterburner(&mut self, owner: Entity) {
-        let (half_ms, max_t) = self.gyrocopter.afterburner_totals(owner);
+        let (half_ms, stacks) = self.gyrocopter.afterburner_totals(owner);
         if half_ms == 0 || !self.alive(owner) {
             self.remove_modifiers_where(owner, dotaoss_sim::game::RemovalReason::Replaced, |h| {
                 matches!(h.kind, Mk::Afterburner { .. })
             });
             return;
         }
-        let mk = Mk::Afterburner { half_ms };
-        self.gmod(owner, mk, owner, Ab::AFTERBURNER, Some(u32::from(max_t)));
+        let mk = Mk::Afterburner { half_ms, stacks };
+        self.gmod(owner, mk, owner, Ab::AFTERBURNER, None);
     }
 
     /// Ticks Scepter Side Gunner: attacks the furthest visible enemy within `700` every `1.3s`.

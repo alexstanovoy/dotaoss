@@ -1,31 +1,11 @@
 //! How long a modifier holds: what status resistance and amplification make of the duration it was given.
 
-use dotaoss_core::{Damage, ModifierKind, Resist};
-use dotaoss_proto::Period;
+use dotaoss_core::{ModifierKind, Resist};
 
 use crate::engine::Entity;
-use crate::game::systems::cadence::last_beat;
 use crate::game::{Modifier, Stats, Table, World};
 
 use super::{ApplyCtx, BkbRule, SrRule};
-
-/// What a periodic modifier whose `amount` is its whole damage pays on the beat at `elapsed`:
-/// the damage due evenly over its ticks through `elapsed`, less what the beat before had paid,
-/// so the beats lose no fraction and the last one, at its end, pays the tail no beat reached.
-pub fn exact_total_beat(
-    modifier: &Modifier,
-    elapsed: u32,
-    period: Period,
-    amount: Damage,
-) -> Damage {
-    let full = modifier.ticks_total.unwrap_or(elapsed).max(1);
-    let paid_before = last_beat(elapsed.saturating_sub(1), period);
-    amount.slice(
-        i64::from(paid_before.min(full)),
-        i64::from(elapsed.min(full)),
-        i64::from(full),
-    )
-}
 
 /// What an effect's row says about its duration; an effect with no row is scaled.
 fn policy_of(kind: ModifierKind) -> Resist {

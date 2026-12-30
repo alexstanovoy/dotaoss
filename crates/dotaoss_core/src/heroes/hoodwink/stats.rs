@@ -1,7 +1,8 @@
 //! What Hoodwink's effects do to stats.
 
 use super::data::{
-    HOODWINK_ACORN_SHOT_V as ACORN_SHOT, HOODWINK_DECOY_V as DECOY, HOODWINK_SCURRY_V as SCURRY,
+    HOODWINK_ACORN_SHOT_V as ACORN_SHOT, HOODWINK_DECOY_V as DECOY,
+    HOODWINK_HUNTERS_BOOMERANG_V as HUNTERS_BOOMERANG, HOODWINK_SCURRY_V as SCURRY,
     HOODWINK_SHARPSHOOTER_V as SHARPSHOOTER,
 };
 use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
@@ -10,6 +11,14 @@ use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 pub fn acorn_shot_slow(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
         move_speed_bp: percent_to_bp(-(laying.int(&ACORN_SHOT.slow) as i16)),
+        ..StatDelta::ZERO
+    })
+}
+
+/// Hunter's Boomerang mark slow.
+pub fn boomerang_mark(laying: &Laying<'_>) -> EffectStat {
+    EffectStat::of(StatDelta {
+        move_speed_bp: percent_to_bp(-(laying.int(&HUNTERS_BOOMERANG.slow_pct) as i16)),
         ..StatDelta::ZERO
     })
 }

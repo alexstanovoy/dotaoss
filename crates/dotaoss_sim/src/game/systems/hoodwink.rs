@@ -3,10 +3,10 @@
 //! and Mistwoods Wayfarer (innate).
 
 use dotaoss_core::{clamp_to_map, rules};
-use dotaoss_proto::{EffectId as Ef, Fixed, Team, Vec2};
+use dotaoss_proto::{Fixed, Team, Vec2};
 
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{IdleState, Modifier, World};
+use crate::game::{IdleState, World};
 use dotaoss_core::heroes::hoodwink::data::HOODWINK_SHARPSHOOTER_V;
 
 pub const MAX_ACORNS: usize = 32;
@@ -33,6 +33,8 @@ pub struct AcornProj {
     pub plant_tree: bool,
     pub last_hit: Option<Entity>,
     pub ticks_left: u16,
+    pub initial_unit_target: bool,
+    pub reflected: bool,
 }
 
 /// Active Bushwhack net projectile in flight: Hoodwink's own, or a Decoy's at its attacker, which
@@ -86,6 +88,8 @@ pub struct BoomerangProj {
     pub spell_amp: i16,
     pub mark_ticks: u16,
     pub hit: Vec<Entity>,
+    pub target_unit: Option<Entity>,
+    pub reflected: bool,
 }
 
 /// Active Sharpshooter windup state.
@@ -144,13 +148,6 @@ pub struct HoodwinkState {
     pub sharpshooters: Vec<SharpshooterCharge>,
     pub bolts: Vec<SharpshooterBolt>,
     pub recoils: Vec<SharpshooterRecoil>,
-}
-
-#[inline]
-/// Whether a periodic modifier carries its whole damage in its `amount`, for its beats to pay
-/// exactly: Bushwhack's trap.
-pub fn pays_whole_total(modifier: &Modifier) -> bool {
-    modifier.kind.effect_id() == Ef::HOODWINK_BUSHWHACK_TRAP
 }
 
 pub fn quad_bezier(p0: Vec2, p1: Vec2, p2: Vec2, num: i64, den: i64) -> Vec2 {

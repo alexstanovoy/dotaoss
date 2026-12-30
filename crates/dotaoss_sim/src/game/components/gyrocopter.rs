@@ -133,8 +133,8 @@ impl GyrocopterState {
         self.afterburner
             .iter()
             .filter(|s| s.owner == owner)
-            .fold((0u16, 0u16), |(ms, t), s| {
-                (ms.saturating_add(s.half_ms), t.max(s.ticks_left))
+            .fold((0u16, 0u16), |(ms, count), s| {
+                (ms.saturating_add(s.half_ms), count.saturating_add(1))
             })
     }
 

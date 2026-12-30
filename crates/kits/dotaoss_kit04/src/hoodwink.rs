@@ -147,24 +147,13 @@ impl World {
 
         // L25L `+2 Acorn Shot Charges`.
         let adjust = self.consume_ability_charge(caster, Ab::HOODWINK_ACORN_SHOT)?;
-        if let Some(on) = target_unit
-            && self.foes(caster, on)
-            && !self.resolve_unit_spell_target(
-                caster,
-                on,
-                Ab::HOODWINK_ACORN_SHOT,
-                self.is_reflecting_cast(),
-            )
-        {
-            return Some(adjust);
-        }
-
         let speed = self
             .lv_int(caster, &HOODWINK_ACORN_SHOT_V.projectile_speed, idx)
             .max(1);
         let bounces = self
             .lv_int(caster, &HOODWINK_ACORN_SHOT_V.bounce_count, idx)
             .clamp(0, i32::from(u8::MAX)) as u8;
+        let reflected = self.is_reflecting_cast();
         push_bounded(
             &mut self.hoodwink.acorns,
             MAX_ACORNS,
@@ -180,6 +169,8 @@ impl World {
                 plant_tree: target_unit.is_none(),
                 last_hit: None,
                 ticks_left: 90,
+                initial_unit_target: target_unit.is_some(),
+                reflected,
             },
         );
         Some(adjust)
@@ -231,13 +222,54 @@ impl World {
             && self.alive(victim)
             && self.foes(acorn.caster, victim)
         {
+            if acorn.initial_unit_target
+                && let Some(side) = self.team.get(acorn.caster).copied()
+                && self.check_ability_spell_shield(
+                    acorn.caster,
+                    victim,
+                    Ab::HOODWINK_ACORN_SHOT,
+                    acorn.level + 1,
+                    side,
+                    acorn.reflected,
+                )
+            {
+                return None;
+            }
             self.apply_acorn_hit(acorn.caster, victim, lvl);
             hit_unit = Some(victim);
         }
-
         if acorn.bounces_left == 0 {
             return None;
         }
+        let chosen = self.next_acorn_bounce_target(acorn, impact_pos, hit_unit)?;
+        let next_dest = self.pos(chosen).unwrap_or(impact_pos);
+        let delay = self
+            .lv_ticks(acorn.caster, &HOODWINK_ACORN_SHOT_V.bounce_delay, lvl)
+            .clamp(1, u32::from(u8::MAX)) as u8;
+        Some(AcornProj {
+            caster: acorn.caster,
+            target_unit: Some(chosen),
+            pos: impact_pos,
+            dest: next_dest,
+            speed: acorn.speed,
+            bounces_left: acorn.bounces_left - 1,
+            level: acorn.level,
+            delay_ticks: delay,
+            plant_tree: false,
+            last_hit: hit_unit,
+            ticks_left: 60,
+            initial_unit_target: false,
+            reflected: false,
+        })
+    }
+
+    fn next_acorn_bounce_target(
+        &mut self,
+        acorn: AcornProj,
+        impact_pos: Vec2,
+        hit_unit: Option<Entity>,
+    ) -> Option<Entity> {
+        let lvl = usize::from(acorn.level);
         let bounce_r = self.lv_int(acorn.caster, &HOODWINK_ACORN_SHOT_V.bounce_range, lvl);
         let mut candidates = self.enemy_area_targets(
             acorn.caster,
@@ -265,24 +297,7 @@ impl World {
         let mut rng =
             self.rng
                 .for_unit(Purpose::SeedShot, wire_id(acorn.caster), acorn.bounces_left);
-        let chosen = candidates[rng.below(candidates.len() as u32) as usize];
-        let next_dest = self.pos(chosen).unwrap_or(impact_pos);
-        let delay = self
-            .lv_ticks(acorn.caster, &HOODWINK_ACORN_SHOT_V.bounce_delay, lvl)
-            .clamp(1, u32::from(u8::MAX)) as u8;
-        Some(AcornProj {
-            caster: acorn.caster,
-            target_unit: Some(chosen),
-            pos: impact_pos,
-            dest: next_dest,
-            speed: acorn.speed,
-            bounces_left: acorn.bounces_left - 1,
-            level: acorn.level,
-            delay_ticks: delay,
-            plant_tree: false,
-            last_hit: hit_unit,
-            ticks_left: 60,
-        })
+        Some(candidates[rng.below(candidates.len() as u32) as usize])
     }
 
     fn apply_acorn_hit(&mut self, caster: Entity, victim: Entity, lvl: usize) {
@@ -290,7 +305,11 @@ impl World {
         let pct = self.lv_int(caster, &HOODWINK_ACORN_SHOT_V.base_damage_pct, lvl);
         let scale_bp = ((i64::from(pct) * i64::from(rules::NOMINAL_BP)) / 100)
             .clamp(0, i64::from(u16::MAX)) as u16;
-        let mut spec = InstantAttackSpec::with_procs(caster, victim, dotaoss_core::Credit::Attack);
+        let mut spec = InstantAttackSpec::with_procs(
+            caster,
+            victim,
+            dotaoss_core::Credit::Ability(Ab::HOODWINK_ACORN_SHOT),
+        );
         spec.roll_damage = true;
         spec.post_scale_bonus_damage = bonus;
         spec.damage_scale_bp = scale_bp;
@@ -372,11 +391,13 @@ impl World {
         let base_dur = stun_override
             .unwrap_or_else(|| self.lv_ticks(caster, &HOODWINK_BUSHWHACK_V.debuff_duration, lvl));
         let interval = 9u16; // 0.3s beats
+        let beats = (base_dur / u32::from(interval)).max(1);
+        let per_beat = dotaoss_core::Damage::whole(total_dmg).ratio(1, i64::from(beats));
+        let (amount, fraction) = Modifier::split_damage_amount(per_beat);
         let trap_mod = Mk::periodic(
             Ef::HOODWINK_BUSHWHACK_TRAP,
             period_of(interval),
-            // The whole damage over `base_dur`, which the trap's beats pay exactly.
-            total_dmg,
+            amount,
             Dk::Magical,
             false,
             true,
@@ -397,7 +418,7 @@ impl World {
                     .and_then(|pos| self.trees.nearest_in_area(pos, center, widened_r))
                     .and_then(|tree| self.trees.spot(tree))
             {
-                self.trap_bushwhack_enemy(caster, enemy, tree_pos, trap_mod, base_dur);
+                self.trap_bushwhack_enemy(caster, enemy, tree_pos, trap_mod, fraction, base_dur);
             }
         }
     }
@@ -408,26 +429,20 @@ impl World {
         enemy: Entity,
         tree_pos: Vec2,
         trap_mod: dotaoss_core::DeltaModifier,
+        fraction: u16,
         base_dur: u32,
     ) {
-        let mut trap = Modifier::from_delta(
+        let trap = Modifier::from_delta(
             trap_mod,
             Some(caster),
             Some(Inflictor::Ability(Ab::HOODWINK_BUSHWHACK)),
             Some(base_dur),
-        );
-        // Its damage comes due per second of `base_dur`: a trap held shorter pays less.
-        self.adjust_modifier_duration(enemy, &mut trap.modifier);
-        if let (Mk::Periodic { amount, .. }, Some(held)) =
-            (&mut trap.modifier.kind, trap.modifier.ticks_left.get())
-        {
-            let scaled = i64::from(*amount) * i64::from(held) / i64::from(base_dur.max(1));
-            *amount = i32::try_from(scaled).unwrap_or(i32::MAX);
-        }
+        )
+        .with_damage_fraction(fraction);
         self.apply_modifier(
             ApplyCtx {
                 target: enemy,
-                resistance: SrRule::Ignore,
+                resistance: SrRule::Apply,
                 immunity: BkbRule::Respect,
             },
             trap,
@@ -683,28 +698,45 @@ impl World {
     pub fn cast_hunters_boomerang(&mut self, cast: CastCx) -> CastResult {
         let caster = cast.caster;
         let (from, to, _) = self.point_aimed(cast)?;
-        let speed = self
-            .lv_int(caster, &HOODWINK_HUNTERS_BOOMERANG_V.speed, 0)
-            .max(1);
-        let radius = self.lv_int(caster, &HOODWINK_HUNTERS_BOOMERANG_V.radius, 0);
-        let damage = self.lv_int(caster, &HOODWINK_HUNTERS_BOOMERANG_V.damage, 0);
-        let slow_pct = self.lv_int(caster, &HOODWINK_HUNTERS_BOOMERANG_V.slow_pct, 0) as i16;
-        let spell_amp = self.lv_int(caster, &HOODWINK_HUNTERS_BOOMERANG_V.spell_amp, 0) as i16;
-        let mark_ticks = self
-            .lv_ticks(caster, &HOODWINK_HUNTERS_BOOMERANG_V.mark_duration, 0)
-            .clamp(1, u32::from(u16::MAX)) as u16;
-        let spread = self.lv_aoe(caster, &HOODWINK_HUNTERS_BOOMERANG_V.spread, 0);
-        let min_t = self
-            .lv_ticks(caster, &HOODWINK_HUNTERS_BOOMERANG_V.min_throw_duration, 0)
-            .max(1);
+        let target_unit = match cast.target {
+            Target::Unit(id) => self.of_wire(id).filter(|&u| self.alive(u)),
+            _ => None,
+        };
+        let data = &HOODWINK_HUNTERS_BOOMERANG_V;
+        let speed = self.lv_int(caster, &data.speed, 0).max(1);
+        let min_t = self.lv_ticks(caster, &data.min_throw_duration, 0).max(1);
         let max_t = self
-            .lv_ticks(caster, &HOODWINK_HUNTERS_BOOMERANG_V.max_throw_duration, 0)
+            .lv_ticks(caster, &data.max_throw_duration, 0)
             .max(min_t);
-        let dist = dist_units(from, to);
-        let raw_t =
-            ((i64::from(dist) * i64::from(rules::TICKS_PER_SECOND)) / i64::from(speed)) as u32;
+        let raw_t = ((i64::from(dist_units(from, to)) * i64::from(rules::TICKS_PER_SECOND))
+            / i64::from(speed)) as u32;
         let leg_ticks = raw_t.clamp(min_t, max_t).min(u32::from(u16::MAX)) as u16;
+        let spread = self.lv_aoe(caster, &data.spread, 0);
+        let control = self.boomerang_control_point(caster, from, to, spread);
+        let proj = BoomerangProj {
+            caster,
+            start: from,
+            apex: to,
+            control,
+            returning: false,
+            elapsed: 0,
+            leg_ticks,
+            radius: self.lv_int(caster, &data.radius, 0),
+            damage: self.lv_int(caster, &data.damage, 0),
+            slow_pct: self.lv_int(caster, &data.slow_pct, 0) as i16,
+            spell_amp: self.lv_int(caster, &data.spell_amp, 0) as i16,
+            mark_ticks: self
+                .lv_ticks(caster, &data.mark_duration, 0)
+                .clamp(1, u32::from(u16::MAX)) as u16,
+            hit: Vec::new(),
+            target_unit,
+            reflected: self.is_reflecting_cast(),
+        };
+        push_bounded(&mut self.hoodwink.boomerangs, MAX_BOOMERANGS, proj);
+        WENT_OFF
+    }
 
+    fn boomerang_control_point(&self, caster: Entity, from: Vec2, to: Vec2, spread: i32) -> Vec2 {
         let fallback = self.facing_of(caster);
         let (dx, dy, _) = unit_dir_milli(from, to, fallback);
         let mid = Vec2 {
@@ -716,138 +748,121 @@ impl World {
             },
         };
         let off = i64::from(rules::units(spread / 2).raw);
-        let control = Vec2 {
+        Vec2 {
             x: Fixed {
                 raw: (i64::from(mid.x.raw) - i64::from(dy) * off / 1000) as i32,
             },
             y: Fixed {
                 raw: (i64::from(mid.y.raw) + i64::from(dx) * off / 1000) as i32,
             },
-        };
-        push_bounded(
-            &mut self.hoodwink.boomerangs,
-            MAX_BOOMERANGS,
-            BoomerangProj {
-                caster,
-                start: from,
-                apex: to,
-                control,
-                returning: false,
-                elapsed: 0,
-                leg_ticks,
-                radius,
-                damage,
-                slow_pct,
-                spell_amp,
-                mark_ticks,
-                hit: Vec::new(),
-            },
-        );
-        WENT_OFF
-    }
-
-    fn tick_boomerangs(&mut self) {
-        let mut idx = 0;
-        while idx < self.hoodwink.boomerangs.len() {
-            let b = &mut self.hoodwink.boomerangs[idx];
-            b.elapsed += 1;
-            let (caster, returning, elapsed, leg_ticks, start, apex, control) = (
-                b.caster,
-                b.returning,
-                b.elapsed,
-                b.leg_ticks,
-                b.start,
-                b.apex,
-                b.control,
-            );
-            let (from, dest) = if returning {
-                (apex, self.pos(caster).unwrap_or(start))
-            } else {
-                (start, apex)
-            };
-            let cur = quad_bezier(
-                from,
-                control,
-                dest,
-                i64::from(elapsed),
-                i64::from(leg_ticks.max(1)),
-            );
-            self.hit_boomerang_enemies(idx, cur);
-            if elapsed >= leg_ticks {
-                if returning {
-                    self.hoodwink.boomerangs.remove(idx);
-                    continue;
-                }
-                self.start_boomerang_return(idx);
-            }
-            idx += 1;
         }
     }
 
-    fn hit_boomerang_enemies(&mut self, idx: usize, cur: Vec2) {
-        let b = &self.hoodwink.boomerangs[idx];
-        let (caster, radius, damage, slow, amp_pct, mark_ticks) = (
-            b.caster,
-            b.radius,
-            b.damage,
-            b.slow_pct,
-            b.spell_amp,
-            b.mark_ticks,
-        );
+    fn tick_boomerangs(&mut self) {
+        let boomerangs = std::mem::take(&mut self.hoodwink.boomerangs);
+        let mut kept = Vec::with_capacity(boomerangs.len());
+        for mut b in boomerangs {
+            b.elapsed += 1;
+            let (from, dest) = if b.returning {
+                (b.apex, self.pos(b.caster).unwrap_or(b.start))
+            } else {
+                (b.start, b.apex)
+            };
+            let cur = quad_bezier(
+                from,
+                b.control,
+                dest,
+                i64::from(b.elapsed),
+                i64::from(b.leg_ticks.max(1)),
+            );
+            self.hit_boomerang_enemies(&mut b, cur);
+            if b.elapsed >= b.leg_ticks {
+                if b.returning {
+                    continue;
+                }
+                self.start_boomerang_return(&mut b);
+            }
+            kept.push(b);
+        }
+        // Merge any boomerangs spawned during impact (e.g. Lotus Orb reflection) without shifting
+        // indices of in-flight boomerangs during iteration.
+        let spawned = std::mem::take(&mut self.hoodwink.boomerangs);
+        for b in spawned {
+            push_bounded(&mut kept, MAX_BOOMERANGS, b);
+        }
+        self.hoodwink.boomerangs = kept;
+    }
+
+    fn hit_boomerang_enemies(&mut self, b: &mut BoomerangProj, cur: Vec2) {
         let mark_mod = dotaoss_sim::game::StatBuff {
             effect: Ef::HOODWINK_BOOMERANG_MARK,
             buff: Buff::flat(&[
-                (Stat::MovePct, -i32::from(slow)),
-                (Stat::SpellAmpTakenPct, i32::from(amp_pct)),
+                (Stat::MovePct, -i32::from(b.slow_pct)),
+                (Stat::SpellAmpTakenPct, i32::from(b.spell_amp)),
             ]),
             undispellable: false,
         };
-        for enemy in
-            self.enemy_area_targets(caster, cur, dotaoss_sim::game::Radius::aoe(radius), true)
-        {
-            if self.hoodwink.boomerangs[idx].hit.contains(&enemy) {
+        for enemy in self.enemy_area_targets(
+            b.caster,
+            cur,
+            dotaoss_sim::game::Radius::aoe(b.radius),
+            true,
+        ) {
+            if b.hit.contains(&enemy) {
                 continue;
             }
-            self.hoodwink.boomerangs[idx].hit.push(enemy);
+            b.hit.push(enemy);
+            if b.target_unit == Some(enemy) {
+                b.target_unit = None;
+                if let Some(side) = self.team.get(b.caster).copied()
+                    && self.check_ability_spell_shield(
+                        b.caster,
+                        enemy,
+                        Ab::HOODWINK_HUNTERS_BOOMERANG,
+                        1,
+                        side,
+                        b.reflected,
+                    )
+                {
+                    continue;
+                }
+            }
             self.hits.push_back(Hit::spell_damage(
-                Some(caster),
+                Some(b.caster),
                 dotaoss_core::Credit::Ability(Ab::HOODWINK_HUNTERS_BOOMERANG),
                 enemy,
-                damage,
+                b.damage,
                 Dk::Magical,
             ));
             self.lay_mod(
                 enemy,
                 mark_mod,
-                caster,
+                b.caster,
                 Ab::HOODWINK_HUNTERS_BOOMERANG,
-                u32::from(mark_ticks),
+                u32::from(b.mark_ticks),
             );
         }
     }
 
-    fn start_boomerang_return(&mut self, idx: usize) {
-        let b = &self.hoodwink.boomerangs[idx];
-        let (caster, start, apex, control) = (b.caster, b.start, b.apex, b.control);
+    fn start_boomerang_return(&self, b: &mut BoomerangProj) {
         // Flip to return leg curving on the opposite side.
-        let cur_caster = self.pos(caster).unwrap_or(start);
+        let cur_caster = self.pos(b.caster).unwrap_or(b.start);
         let mid = Vec2 {
             x: Fixed {
-                raw: ((i64::from(apex.x.raw) + i64::from(cur_caster.x.raw)) / 2) as i32,
+                raw: ((i64::from(b.apex.x.raw) + i64::from(cur_caster.x.raw)) / 2) as i32,
             },
             y: Fixed {
-                raw: ((i64::from(apex.y.raw) + i64::from(cur_caster.y.raw)) / 2) as i32,
+                raw: ((i64::from(b.apex.y.raw) + i64::from(cur_caster.y.raw)) / 2) as i32,
             },
         };
         let mirror = Vec2 {
             x: Fixed {
-                raw: (2 * i64::from(mid.x.raw) - i64::from(control.x.raw)) as i32,
+                raw: (2 * i64::from(mid.x.raw) - i64::from(b.control.x.raw)) as i32,
             },
             y: Fixed {
-                raw: (2 * i64::from(mid.y.raw) - i64::from(control.y.raw)) as i32,
+                raw: (2 * i64::from(mid.y.raw) - i64::from(b.control.y.raw)) as i32,
             },
         };
-        let b = &mut self.hoodwink.boomerangs[idx];
         b.returning = true;
         b.elapsed = 0;
         b.control = mirror;
@@ -902,7 +917,7 @@ impl World {
         if self.hoodwink.sharpshooters.len() >= MAX_SHARPSHOOTERS {
             self.hoodwink.sharpshooters.remove(0);
         }
-        self.hoodwink.sharpshooters.push(SharpshooterCharge {
+        let charge = SharpshooterCharge {
             caster,
             dir_x_milli: dx as i16,
             dir_y_milli: dy as i16,
@@ -911,15 +926,36 @@ impl World {
             misfire_ticks: misfire,
             level: idx as u8,
             decoy_owner,
-        });
+        };
+        let initial_pct = self.sharpshooter_charge_pct(charge);
+        self.hoodwink.sharpshooters.push(charge);
         self.lay_mod(
             caster,
-            Mk::state(Ef::HOODWINK_SHARPSHOOTER_WINDUP, ModFlags::NONE),
+            Mk::Counter {
+                effect: Ef::HOODWINK_SHARPSHOOTER_WINDUP,
+                count: initial_pct,
+            },
             caster,
             Ab::HOODWINK_SHARPSHOOTER,
             u32::from(misfire).saturating_add(1),
         );
         self.forget_walk(caster);
+    }
+
+    fn sharpshooter_charge_pct(&self, charge: SharpshooterCharge) -> u32 {
+        let owner = charge.decoy_owner.unwrap_or(charge.caster);
+        let lvl = usize::from(charge.level);
+        let elapsed = self
+            .tick
+            .saturating_sub(charge.started_tick)
+            .min(u32::from(charge.max_charge_ticks));
+        let base_power_milli = self
+            .lv(owner, &HOODWINK_SHARPSHOOTER_V.base_power, lvl)
+            .0
+            .clamp(0, 1000);
+        let gained_milli = 1000 * elapsed as i32 / i32::from(charge.max_charge_ticks.max(1));
+        let power_milli = (base_power_milli + gained_milli).min(1000);
+        (power_milli / 10) as u32
     }
 
     /// Sub-ability — Sharpshooter Release: fires the charged Sharpshooter bolt immediately.
@@ -1011,7 +1047,7 @@ impl World {
 
     fn recoil_from_sharpshooter(&mut self, charge: SharpshooterCharge, from: Vec2, lvl: usize) {
         // Backward recoil.
-        if self.alive(charge.caster) && !self.rooted(charge.caster) {
+        if self.alive(charge.caster) && !self.rooted_or_leashed(charge.caster) {
             let owner = charge.decoy_owner.unwrap_or(charge.caster);
             let recoil_dist = self.lv_int(owner, &HOODWINK_SHARPSHOOTER_V.recoil_distance, lvl);
             let recoil_ticks = self
@@ -1097,6 +1133,18 @@ impl World {
                 self.fire_sharpshooter_bolt(charge);
             } else {
                 self.turn_sharpshooter(&mut charge);
+                let pct = self.sharpshooter_charge_pct(charge);
+                if let Some(mods) = self.modifiers.get_mut(charge.caster) {
+                    for h in mods.iter_mut() {
+                        if let Mk::Counter {
+                            effect: Ef::HOODWINK_SHARPSHOOTER_WINDUP,
+                            count,
+                        } = &mut h.kind
+                        {
+                            *count = pct;
+                        }
+                    }
+                }
                 self.hoodwink.sharpshooters[idx] = charge;
                 idx += 1;
             }

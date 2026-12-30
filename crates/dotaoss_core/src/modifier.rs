@@ -1107,6 +1107,7 @@ macro_rules! with_modifier_kinds {
             /// Gyrocopter's Afterburner stacking movement speed in half-units (`modifier_gyrocopter_afterburner`).
             Afterburner {
                 half_ms: u16,
+                stacks: u16,
             },
             165 =>
             /// Razor's Eye of the Storm active storm cloud (`modifier_razor_eye_of_the_storm`).
@@ -2334,6 +2335,8 @@ impl ModifierKind {
             }
             ModifierKind::GlaivesTransfer { amount, .. } => Some(amount.unsigned_abs() as u32),
             ModifierKind::HurricanePikeRange { attacks_left, .. } => Some(attacks_left as u32),
+            ModifierKind::FlakCannon { attacks_left } => Some(attacks_left as u32),
+            ModifierKind::Afterburner { stacks, .. } => Some(stacks as u32),
             ModifierKind::RuneRegeneration { damped } => Some(if damped > 0 {
                 crate::REGENERATION_DAMPED_PCT as u32
             } else {
@@ -2926,7 +2929,6 @@ impl ModifierKind {
             | Self::Exorcism { .. }
             | Self::EssenceShiftBuff { .. }
             | Self::ShadowDance { .. }
-            | Self::Afterburner { .. }
             | Self::ManaDrainImmunity { .. }
             | Self::DeadInTheWater { .. }
             | Self::InfestHost { .. }
@@ -2980,6 +2982,7 @@ impl ModifierKind {
             | Self::KrakenShell { .. }
             | Self::VilePhialCounter { .. }
             | Self::FlakCannon { .. }
+            | Self::Afterburner { .. }
             | Self::FingerPunch { .. }
             | Self::HurricanePikeRange { .. }
             | Self::BoneChill { .. } => ModifierForm::Stacks,

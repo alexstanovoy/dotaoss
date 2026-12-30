@@ -18,7 +18,6 @@ pub mod duration;
 pub mod flags;
 pub mod targeting;
 
-use duration::exact_total_beat;
 pub use duration::{resisted_ticks, resisted_with_amp};
 use flags::is_hard_disable_kind;
 
@@ -541,6 +540,9 @@ impl World {
                 self.tick_viper_dot(unit, *removed);
             }
             ModifierKind::ViperNethertoxin { .. } => self.tick_nethertoxin(unit, *removed),
+            ModifierKind::RocketBarrage { since, damage, .. } => {
+                self.tick_rocket_barrage(unit, since, damage);
+            }
             ModifierKind::Periodic { .. } => self.fire_periodic_beat(unit, removed),
             _ => {}
         }
@@ -721,7 +723,6 @@ impl World {
             schedule == dotaoss_core::TickSchedule::OverPulses,
             "an effect counts its pulses or spaces its beats, as its row says"
         );
-        let exact_total = super::hoodwink::pays_whole_total(modifier);
         let full = modifier.ticks_total.unwrap_or(elapsed).max(1);
         let budget = Modifier::damage_amount(amount, modifier.damage_fraction);
         let (amount, damage) = match rhythm {
@@ -737,14 +738,13 @@ impl World {
                 )
             }
             Rhythm::Every(period) => {
-                let tail = exact_total && elapsed >= full;
                 let first_beat = u32::from(self.modifiers.extra(modifier).periodic_first_beat);
                 let delay = if first_beat != 0 {
                     first_beat
                 } else {
                     u32::from(schedule.phase().delay(period.ticks_ceil()))
                 };
-                if elapsed < delay || !(beats(elapsed - first_beat, period) || tail) {
+                if elapsed < delay || !beats(elapsed - first_beat, period) {
                     return;
                 }
                 (amount, budget)
@@ -806,9 +806,6 @@ impl World {
             // This modifier carries a rate per second.
             (EffectId::GORGON_GRASP_ROOT, Rhythm::Every(period)) => {
                 damage.ratio(i64::from(period.get()), a_second)
-            }
-            (_, Rhythm::Every(period)) if exact_total => {
-                exact_total_beat(modifier, elapsed, period, damage)
             }
             _ => damage,
         };

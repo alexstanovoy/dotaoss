@@ -129,3 +129,45 @@ fn hoodwink_decoy_skips_invisible_enemy_in_fog() {
     s1.advance(4.5.s());
     assert_eq!(s1.view(foe1).hp, hp1_0);
 }
+
+#[test]
+fn hunters_boomerang_lotus_reflection_at_max_in_flight_does_not_corrupt_flight() {
+    let (mut s, [hood, lina]) = TestServer::arena([
+        Seat::rad(HeroId::HOODWINK)
+            .level(25)
+            .shard()
+            .items([ItemId::HEART; 2]),
+        Seat::dire(HeroId::LINA).east(400).level(25).items([
+            ItemId::HEART,
+            ItemId::HEART,
+            ItemId::LOTUS_ORB,
+        ]),
+    ])
+    .passive()
+    .build();
+
+    // Fill 15 boomerang slots in flight toward the north, then cast the 16th unit-targeted
+    // boomerang onto Lotus-shielded Lina so reflection triggers MAX_BOOMERANGS (16) eviction.
+    for _ in 0..15 {
+        s.hero(hood).refresh_hero(true, true);
+        s.hero(hood)
+            .cast_on(Ab::HOODWINK_HUNTERS_BOOMERANG, arena_offset(0, 900))
+            .until_cast();
+    }
+    s.hero(hood).refresh_hero(true, true);
+    s.hero(lina)
+        .use_item_on(ItemId::LOTUS_ORB, lina)
+        .until_cast();
+    let log = s.measure(hood, |s| {
+        s.hero(hood)
+            .cast_on(Ab::HOODWINK_HUNTERS_BOOMERANG, lina)
+            .until_cast();
+        s.advance(2.s());
+    });
+    log.damaged(lina)
+        .by_ability(Ab::HOODWINK_HUNTERS_BOOMERANG)
+        .assert_any();
+    log.damaged(hood)
+        .by_ability(Ab::HOODWINK_HUNTERS_BOOMERANG)
+        .assert_any();
+}

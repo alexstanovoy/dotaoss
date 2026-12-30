@@ -47,7 +47,6 @@ fn the_release_takes_the_place_of_sharpshooter_while_it_charges() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the icon of a charging Sharpshooter does not say how far it is: a second in live Dota 7029 counts 52 or 53 of 100, dotaoss nothing"]
 fn sharpshooter_tells_how_far_it_is_charged() {
     let (mut s, [hood, _]) = charging_sharpshooter();
     s.advance(1.s());
@@ -87,7 +86,6 @@ fn the_mark_of_the_boomerang_goes_by_the_name_its_tooltip_has() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Hunter's Boomerang mark has no stat row for its -25% move speed slow (live -2500 bp; dotaoss None)"]
 fn hunters_boomerang_mark_has_a_stat_row_for_its_slow() {
     let row = dotaoss_core::effect_stat(
         Ef::HOODWINK_BOOMERANG_MARK,

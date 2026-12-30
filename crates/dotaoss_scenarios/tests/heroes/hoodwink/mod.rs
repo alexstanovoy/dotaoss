@@ -1859,7 +1859,6 @@ mod dotaoss_only;
 mod legacy_non_vscript;
 
 #[test]
-#[ignore = "pv3 RED: the damage of Acorn Shot is told and counted as that of an attack, in live Dota 7029 as that of hoodwink_acorn_shot: of one acorn of 205..211 live counts all as Acorn Shot, dotaoss 0"]
 fn hoodwink_acorn_shot_deals_its_damage_as_its_own() {
     // 180 + 80% of an attack of 86..=93 at L12, past the 3.5 armor of L1 Lina (0.8264). She is
     // ranged, so that no chance of a melee hero's damage block is in it.
@@ -1882,7 +1881,6 @@ fn hoodwink_acorn_shot_deals_its_damage_as_its_own() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Bushwhack deals its damage by the time that has gone by, live Dota 7029 in equal beats: the first two of R4 deal 88 live (60 Magical each) and 80 in dotaoss (54 each)"]
 fn hoodwink_bushwhack_deals_its_damage_in_equal_beats() {
     // R4: 360 Magical over 2 s, a beat every 0.3 s: 6 of 60, 43.8 on L1 Pudge (27% MR), 44 whole HP.
     let (mut s, [hood, pudge]) = duel(
@@ -1911,7 +1909,6 @@ fn hoodwink_bushwhack_deals_its_damage_in_equal_beats() {
 }
 
 #[test]
-#[ignore = "pv3 RED: unit-targeted Hunter's Boomerang bypasses Linken's Sphere and Lotus Orb (live act item_sphere cd=12.90s, dmg=0, reflected dmg=158; dotaoss SOFT cd=0.0s, dmg=160, reflected=0)"]
 fn hoodwink_hunters_boomerang_unit_target_triggers_linkens_and_lotus() {
     let (mut s, [hood, lina]) = duel(
         me().level(12).shard(),
@@ -2033,7 +2030,6 @@ fn hoodwink_mistwoods_wayfarer_vs_bloodthorn_true_strike() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Sharpshooter recoil moves Hoodwink while leashed by Slark Pounce (live act pos_dist=0; dotaoss SOFT pos_dist=311)"]
 fn hoodwink_sharpshooter_recoil_blocked_by_leash() {
     let (mut s, [hood, _slark]) = duel(
         me().level(18).learn(Ab::HOODWINK_SHARPSHOOTER, 3),
@@ -2094,7 +2090,6 @@ fn hoodwink_sharpshooter_recoil_blocked_by_leash() {
 /// Live 7029: unit-targeted Acorn Shot pops Linken's Sphere on projectile IMPACT, not on cast
 /// (`hoodwink.rs:312` calls `resolve_unit_spell_target` synchronously on cast).
 #[test]
-#[ignore = "pv3 RED: R4-078 Hoodwink Acorn Shot pops Linken's Sphere on cast instead of on projectile impact (hoodwink.rs:312)"]
 fn hoodwink_acorn_shot_triggers_linkens_on_impact_not_cast() {
     let (mut s, [hood, foe]) = TestServer::arena([
         me().level(7).learn(Ab::HOODWINK_ACORN_SHOT, 4),

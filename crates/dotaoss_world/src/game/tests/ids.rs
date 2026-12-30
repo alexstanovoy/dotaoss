@@ -449,7 +449,10 @@ fn every_modifier() -> Vec<ModifierKind> {
             slow_pct: 40,
             damage: 130,
         },
-        ModifierKind::Afterburner { half_ms: 2 },
+        ModifierKind::Afterburner {
+            half_ms: 2,
+            stacks: 1,
+        },
         ModifierKind::EyeOfTheStorm {
             level: 0,
             period: Period::of_ticks::<21>(),
