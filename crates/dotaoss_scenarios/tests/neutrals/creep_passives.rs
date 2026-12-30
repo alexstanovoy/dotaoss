@@ -1391,7 +1391,6 @@ fn small_thunder_lizard_and_prowler_acolyte_stats_auras_linger_and_break() {
 /// Acolyte's Spawnlord Aura (`+9/10/11/12` HP/s), and Prowler Shaman's Desecrate (`-50%` base
 /// armor) must each have a stat row in `effect_stat` for client tooltips and recordings.
 #[test]
-#[ignore = "pv3 RED: Wardrums Aura, Spawnlord Aura, and Desecrate lack effect_stat tooltip rows: modifier_big_thunder_lizard_wardrums_aura expected Some(25), dotaoss None"]
 fn neutral_ancient_auras_and_desecrate_have_stat_rows_for_their_tooltips() {
     use dotaoss_core::{EffectStat, Laying, NeutralAbility, effect_stat};
 
@@ -1614,7 +1613,6 @@ fn doom_devoured_hellbear_smasher_triggers_death_throe_power_on_death() {
 }
 
 #[test]
-#[ignore = "pv3 RED: effect_stat has no stat row for Hellbear Smasher Thunder Clap -25% MS / -25 AS slow (live: -25%/-25; dotaoss: None)"]
 fn hellbear_smasher_thunder_clap_has_a_stat_row_for_its_tooltip() {
     // Live Dota 7029 `polar_furbolg_ursa_warrior_thunder_clap`: -25% MS slow, -25 AS slow.
     let laying = dotaoss_core::Laying::unbonused(0).with_neutral(NeutralAbility::ThunderClap, 1);
@@ -1624,7 +1622,6 @@ fn hellbear_smasher_thunder_clap_has_a_stat_row_for_its_tooltip() {
 }
 
 #[test]
-#[ignore = "pv3 RED: effect_stat has no stat row for Hellbear Smasher Death Throe: Power +60% base damage (live: +60%; dotaoss: None)"]
 fn hellbear_smasher_death_throe_power_has_a_stat_row_for_its_tooltip() {
     // Live Dota 7029 `furbolg_enrage_damage`: +60% base attack damage.
     let laying =
@@ -1758,7 +1755,6 @@ fn gnoll_assassin_gold_data_and_envenomed_weapon_poison() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Gnoll Assassin Envenomed Weapon poison has no stat row for its -75% regen cut (live 7029: 7500 bp; dotaoss: None)"]
 fn gnoll_envenomed_weapon_has_a_stat_row_for_its_regen_reduction() {
     let laying =
         dotaoss_core::Laying::unbonused(0).with_neutral(NeutralAbility::EnvenomedWeapon, 1);
@@ -1983,7 +1979,6 @@ fn overlord_granite_golem_applies_level_2_aura_on_top_of_1900_min_hp() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Kobold Taskmaster Speed Aura has no effect_stat row for its +12% MS tooltip (live +12% MS; dotaoss None)"]
 fn kobold_taskmaster_speed_aura_tells_its_movement_speed() {
     use dotaoss_core::{Laying, StatDelta, effect_stat};
     use dotaoss_testkit::effect;
@@ -2009,7 +2004,6 @@ fn kobold_taskmaster_speed_aura_tells_its_movement_speed() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Ogre Seal Pup Disapproval Aura effect has no effect_stat row for its -15/-17/-19/-21% move speed slow tooltip (live -1500/-1700/-1900/-2100 bp; dotaoss None)"]
 fn ogre_seal_pup_disapproval_aura_has_a_stat_row_for_its_tooltip() {
     // Live Dota 7029 (`ogre_seal_pup_disapproval_aura`): `modifier_ogre_seal_pup_disapproval`
     // slows enemies by 15/17/19/21% by neutral upgrade rank. `effect_stat` must expose a row
@@ -2329,7 +2323,6 @@ fn black_dragon_splash_attack_scales_from_raw_attack_damage() {
 /// Live Dota 7.42a: `modifier_black_dragon_dragonhide_aura_bonus` grants +3 armor to nearby
 /// allies, which `effect_stat` should report for tooltips.
 #[test]
-#[ignore = "pv3 RED: Black Dragon Dragonhide Aura has no effect_stat row (live: +3.0 armor; dotaoss: None)"]
 fn black_dragon_dragonhide_aura_has_a_stat_row() {
     use dotaoss_core::{Laying, effect_stat};
     use dotaoss_proto::EffectId;
@@ -2443,7 +2436,6 @@ fn satyr_hellcaller_unholy_aura_is_disabled_by_break() {
 }
 
 #[test]
-#[ignore = "pv3 RED: effect_stat has no row for modifier_satyr_hellcaller_unholy_aura_bonus: live [+3, +5, +7, +11] HP/s, Rust [None, None, None, None]"]
 fn satyr_hellcaller_unholy_aura_tells_its_health_regen() {
     // Live Dota 7029: `modifier_satyr_hellcaller_unholy_aura_bonus` grants +3 / +5 / +7 / +11 HP/s
     // across neutral ability ranks 1..=4.

@@ -338,8 +338,6 @@ mod dotaoss_only {
     use super::*;
 
     #[test]
-    #[ignore = "pv3 RED: Enraged Wildkin Toughness Aura has no stat row for its tooltip armor: \
-                live grants +3 armor, dotaoss effect_stat returns None"]
     fn enraged_wildkin_toughness_aura_has_a_stat_row_for_its_armor() {
         let laying = Laying::unbonused(0).with_neutral(NeutralAbility::ToughnessAura, 1);
         let row = effect_stat(WILDKIN_TOUGHNESS_AURA, &laying);
@@ -347,8 +345,6 @@ mod dotaoss_only {
     }
 
     #[test]
-    #[ignore = "pv3 RED: Eimermole Miner's Aura has no stat row for its tooltip restoration cut: \
-                live cuts restoration by 20% (2000 bp), dotaoss effect_stat returns None"]
     fn eimermole_miners_aura_has_a_stat_row_for_its_restoration_cut() {
         let laying = Laying::unbonused(0).with_neutral(NeutralAbility::MinersAura, 1);
         let row = effect_stat(EIMERMOLE_MINERS, &laying);

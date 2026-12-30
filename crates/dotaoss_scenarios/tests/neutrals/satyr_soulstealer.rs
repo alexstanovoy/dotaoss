@@ -251,7 +251,6 @@ fn satyr_soulstealer_mana_burn_does_not_burn_bkb_target() {
 }
 
 #[test]
-#[ignore = "pv3 RED: effect_stat has no row for Satyr Soulstealer Mana Aura mana regeneration (live Dota 7029 tooltip prints +1.75/s; dotaoss None)"]
 fn satyr_soulstealer_mana_aura_has_a_stat_row_for_its_mana_regen() {
     // Live Dota 7029 `DOTA_Tooltip_modifier_forest_troll_high_priest_mana_aura_bonus_Description`
     // prints `%fMODIFIER_PROPERTY_MANA_REGEN_CONSTANT%` (+1.75 mana regen/s).

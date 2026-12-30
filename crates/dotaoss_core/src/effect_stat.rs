@@ -744,10 +744,43 @@ pub fn depends_on_form(effect: EffectId, laying: &Laying<'_>) -> bool {
     at(0) != at(1) || at(0) != at(2)
 }
 
+/// Neutral abilities whose own [`crate::spell_effect`] reads neutral ability levels in its table.
+const NEUTRAL_STAT_SOURCES: &[NeutralAbility] = &[
+    NeutralAbility::SpeedAura,
+    NeutralAbility::EnvenomedWeapon,
+    NeutralAbility::FrostAttack,
+    NeutralAbility::CloakAura,
+    NeutralAbility::PackleadersAura,
+    NeutralAbility::ManaAura,
+    NeutralAbility::UnholyAura,
+    NeutralAbility::SwiftnessAura,
+    NeutralAbility::DeathThroeRush,
+    NeutralAbility::ThunderClap,
+    NeutralAbility::DeathThroePower,
+    NeutralAbility::ToughnessAura,
+    NeutralAbility::MagicAmplificationAura,
+    NeutralAbility::DragonhideAura,
+    NeutralAbility::WeakeningAura,
+    NeutralAbility::WarDrumsAura,
+    NeutralAbility::Slam,
+    NeutralAbility::Frenzy,
+    NeutralAbility::ProwlerAura,
+    NeutralAbility::Desecrate,
+    NeutralAbility::RiverbornAura,
+    NeutralAbility::Rally,
+    NeutralAbility::Tempest,
+    NeutralAbility::Purge,
+    NeutralAbility::OdobenusBlight,
+    NeutralAbility::MinersAura,
+    NeutralAbility::SealDisapprovalAura,
+    NeutralAbility::MinersSlam,
+    NeutralAbility::SealFlop,
+];
+
 /// What lays `effect`, if its table needs to know.
-pub const fn effect_source(effect: EffectId) -> Option<EffectSource> {
+pub fn effect_source(effect: EffectId) -> Option<EffectSource> {
     use dotaoss_data::items;
-    Some(match effect {
+    let direct = match effect {
         EffectId::FORAGERS_KIT => EffectSource::Item(ItemId::FORAGERS_STATS),
         EffectId::RATTLECAGE_SLOW => EffectSource::Item(ItemId::RATTLECAGE),
         EffectId::STORMCRAFTER_SLOW => EffectSource::Item(ItemId::STORMCRAFTER),
@@ -791,8 +824,15 @@ pub const fn effect_source(effect: EffectId) -> Option<EffectSource> {
         EffectId::OGRE_MAGI_FROST_ARMOR | EffectId::OGRE_MAGI_FROST_ARMOR_SLOW => {
             EffectSource::Neutral(NeutralAbility::IceArmor)
         }
-        _ => return None,
-    })
+        _ => {
+            return NEUTRAL_STAT_SOURCES
+                .iter()
+                .copied()
+                .find(|&ability| crate::spell_effect(ability) == Some(effect))
+                .map(EffectSource::Neutral);
+        }
+    };
+    Some(direct)
 }
 
 /// The stat table of one effect.

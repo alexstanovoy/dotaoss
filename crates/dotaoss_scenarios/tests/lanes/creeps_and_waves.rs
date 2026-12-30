@@ -1195,7 +1195,6 @@ fn flagbearer_super_and_mega_are_level_one() {
 }
 
 #[test]
-#[ignore = "pv3 RED: modifier_flagbearer_creep_aura_effect has no effect_stat row for its stock +3 HP/s and +4%*N MR tooltip (dotaoss stat=None)"]
 fn flagbearer_inspiration_aura_has_a_stat_row_for_its_tooltip() {
     // Stock tooltip: "Health regeneration increased by %dMODIFIER_PROPERTY_HEALTH_REGEN_CONSTANT%.
     // Magic resistance increased by %dMODIFIER_PROPERTY_MAGICAL_RESISTANCE_BONUS%%%."

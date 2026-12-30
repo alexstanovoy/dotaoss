@@ -227,7 +227,6 @@ fn doom_manta_illusions_do_not_apply_devoured_frost_attack() {
 /// Stock Dota 7029 tooltips for `modifier_ghost_frost_attack_slow` (`-25%` MS, `-25` AS at rank 1)
 /// and `modifier_enraged_wildkin_toughness_aura_bonus` (`+3` armor) read from `effect_stat`.
 #[test]
-#[ignore = "pv3 RED: modifier_ghost_frost_attack_slow and modifier_enraged_wildkin_toughness_aura_bonus have no effect_stat rows for their tooltip stats: stock -25% MS/-25 AS and +3 armor, dotaoss None"]
 fn ghost_frost_attack_and_wildkin_toughness_tell_their_numbers() {
     let frost_laying =
         Laying::unbonused(0).with_neutral(dotaoss_core::NeutralAbility::FrostAttack, 1);

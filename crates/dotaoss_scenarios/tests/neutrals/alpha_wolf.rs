@@ -91,7 +91,6 @@ fn alpha_wolf_gold_upgrade_maps_to_registered_neutral_upgrade_effect() {
 /// Live build 7029: Packleader's Aura (`modifier_alpha_wolf_command_aura_bonus`) grants +20% base
 /// attack damage; `effect_stat` has no stat row for its tooltip.
 #[test]
-#[ignore = "pv3 RED: modifier_alpha_wolf_command_aura_bonus lacks an effect_stat row for its +20% base damage tooltip (live Dota 7029: +20%; dotaoss effect_def.stat: None)"]
 fn alpha_wolf_command_aura_bonus_has_a_stat_row_for_its_20_pct_damage() {
     let id = effect("modifier_alpha_wolf_command_aura_bonus");
     assert!(

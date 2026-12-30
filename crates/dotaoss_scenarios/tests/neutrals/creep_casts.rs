@@ -3517,7 +3517,6 @@ fn eimermole_foreman_miners_slam_casts_in_place_toward_distant_point() {
 }
 
 #[test]
-#[ignore = "pv3 RED: neutral creep stat modifiers have no effect_stat tooltip rows (live: Big Thunder Lizard Slam -50% MS/-50 AS, Frenzy +75 AS, Grown Frog Riverborn Aura +10% MS/+10% outgoing dmg, Eimermole Foreman Miner's Slam -100% MS; dotaoss: None for all four)"]
 fn neutral_creep_stat_modifiers_tell_their_numbers() {
     use dotaoss_core::{Laying, NeutralAbility, StatDelta, effect_stat};
     use dotaoss_proto::EffectId;
@@ -3930,7 +3929,6 @@ fn ogre_seal_flop_wears_its_modifier_and_is_airborne_in_flight() {
 
 /// `ogre_seal_flop` applies a -100% movement speed slow (`modifier_ogre_seal_flop_slow`).
 #[test]
-#[ignore = "pv3 RED: effect_stat has no row for Ogre Seal Flop's -100% movement speed slow: live -100% MS, dotaoss None"]
 fn ogre_seal_flop_slow_has_a_stat_row_for_its_100_percent_slow() {
     use dotaoss_core::{Laying, effect_stat};
     let laying = Laying::unbonused(0).with_neutral(NeutralAbility::SealFlop, 1);
@@ -4145,7 +4143,6 @@ fn satyr_banisher_purge_is_blocked_by_linkens_sphere() {
 /// Live Dota 7.42a (`build 7029`): `modifier_satyr_trickster_purge` applies an 80% decaying slow;
 /// `effect_stat` has no table row for its tooltip.
 #[test]
-#[ignore = "pv3 RED: modifier_satyr_trickster_purge has no effect_stat row for its slow tooltip: live slows by -80% (-8000 bp) on impact, dotaoss effect_stat returns None"]
 fn satyr_banisher_purge_has_a_stat_row_for_its_tooltip() {
     let laying = dotaoss_core::Laying::unbonused(0).with_neutral(NeutralAbility::Purge, 1);
     let ms_bp = dotaoss_core::effect_stat(spell_fx(NeutralAbility::Purge), &laying)

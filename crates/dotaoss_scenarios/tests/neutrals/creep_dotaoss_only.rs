@@ -40,7 +40,6 @@ fn forest_troll_high_priest_heal_amp_aura_has_the_name_and_dispel_policy_of_dota
 }
 
 #[test]
-#[ignore = "pv3 RED: Warpine Raider Seed Shot slow has no stat row for its -100% move speed slow (live -10000 bp; dotaoss None)"]
 fn warpine_raider_seed_shot_slow_has_a_stat_row_for_its_100_pct_slow() {
     let id = EffectId(131);
     assert_eq!(

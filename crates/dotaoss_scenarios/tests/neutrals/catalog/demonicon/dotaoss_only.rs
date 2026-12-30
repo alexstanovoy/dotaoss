@@ -186,7 +186,6 @@ fn demonicon_warrior_killed_unseen_in_fog_is_not_named_by_last_will() {
 /// Live Dota 7029: Demonic Archer Aura gives +9% movement speed at rank 3, which `effect_stat`
 /// should report for its tooltip row.
 #[test]
-#[ignore = "pv3 RED: NECRONOMICON_ARCHER_AURA has no with_stat row for effect_stat tooltips (live rank 3 +9% MS = 900 bp; dotaoss None)"]
 fn demonicon_archer_aura_has_a_stat_row_for_its_move_speed() {
     let row = effect_stat(Ef::NECRONOMICON_ARCHER_AURA, &Laying::unbonused(2));
     assert_eq!(row.map(|s| s.delta.move_speed_bp), Some(900));

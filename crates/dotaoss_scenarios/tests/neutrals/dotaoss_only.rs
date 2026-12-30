@@ -93,8 +93,6 @@ fn odobenus_frostmage_seed_shot_damages_debuff_immune_enemy() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Wildkin Tornado's modifier_tornado_tempest_debuff has no effect_stat row: \
-            live -15% MS and -15 AS, Rust None"]
 fn tornado_tempest_debuff_has_a_stat_row_for_its_slow() {
     let laying = Laying::unbonused(0).with_neutral(dotaoss_core::NeutralAbility::Tempest, 1);
     let stat = effect_stat(Ef(53), &laying);
@@ -190,7 +188,6 @@ fn mud_golem_split_dominated_keeps_60s_timed_life() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Odobenus Blight debuff has no effect_stat row for the armor cut its tooltip prints (stock: -2/-3/-4/-5 armor; dotaoss: None)"]
 fn odobenus_blight_effect_has_the_armor_row_its_tooltip_prints() {
     let id = effect("modifier_odobenus_blight_debuff");
     assert!(effect_def(id).is_some_and(|def| def.stat.is_some()));
@@ -223,7 +220,6 @@ fn water_bubble_large_told_reach_includes_an_aether_lens() {
 /// Stock tooltip for `modifier_black_drake_magic_amplification` prints incoming spell damage
 /// amplification (`+5/6/7/9%`) from the effect's stat table.
 #[test]
-#[ignore = "pv3 RED: modifier_black_drake_magic_amplification has no effect_stat row for its tooltip number (stock: +5/6/7/9% spell amp taken; dotaoss: stat is None)"]
 fn black_drake_magic_amplification_has_a_stat_row_for_its_tooltip() {
     let told = ["modifier_black_drake_magic_amplification"].map(|key| {
         (

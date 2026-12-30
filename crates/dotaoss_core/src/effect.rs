@@ -652,7 +652,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::creep_stats::flagbearer_inspiration),
     dispellable_debuff(
         21,
         "modifier_item_blood_grenade_debuff",
@@ -745,7 +746,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::neutral_stats::kobold_speed_aura),
     dispellable_debuff(
         27,
         "modifier_gnoll_assassin_envenomed_weapon_poison",
@@ -759,7 +761,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::neutral_stats::gnoll_envenomed_weapon),
     dispellable_debuff(
         28,
         "modifier_ghost_frost_attack_slow",
@@ -773,7 +776,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::neutral_stats::ghost_frost_attack),
     buff(
         29,
         "modifier_mudgolem_cloak_aura_bonus",
@@ -789,7 +793,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::neutral_stats::cloak_aura),
     dispellable_debuff(
         30,
         "modifier_giant_wolf_intimidate",
@@ -819,7 +824,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::neutral_stats::alpha_wolf_command_aura),
     buff(
         32,
         "modifier_forest_troll_high_priest_mana_aura_bonus",
@@ -835,7 +841,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::neutral_stats::mana_aura),
     buff(
         33,
         "modifier_satyr_hellcaller_unholy_aura_bonus",
@@ -851,7 +858,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::neutral_stats::unholy_aura),
     debuff(
         34,
         "modifier_mud_golem_rock_destroy",
@@ -881,7 +889,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::neutral_stats::swiftness_aura),
     fleeting(
         36,
         "modifier_furbolg_enrage_attack_speed",
@@ -895,7 +904,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::neutral_stats::death_throe_rush),
     dispellable_debuff(
         37,
         "modifier_polar_furbolg_ursa_warrior_thunder_clap",
@@ -909,7 +919,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::neutral_stats::thunder_clap),
     fleeting(
         38,
         "modifier_furbolg_enrage_damage",
@@ -923,7 +934,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::neutral_stats::death_throe_power),
     buff(
         39,
         "modifier_enraged_wildkin_toughness_aura_bonus",
@@ -939,7 +951,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::neutral_stats::toughness_aura),
     debuff(
         40,
         "modifier_black_drake_magic_amplification",
@@ -955,7 +968,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::neutral_stats::magic_amplification_aura),
     buff(
         41,
         "modifier_black_dragon_dragonhide_aura_bonus",
@@ -971,7 +985,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::neutral_stats::dragonhide_aura),
     debuff(
         42,
         "modifier_ancient_rock_golem_weakening",
@@ -987,7 +1002,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::neutral_stats::weakening_aura),
     buff(
         43,
         "modifier_granite_golem_hp_aura_bonus",
@@ -1019,7 +1035,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::neutral_stats::wardrums_aura),
     debuff(
         45,
         "modifier_big_thunder_lizard_slam",
@@ -1033,7 +1050,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::neutral_stats::thunder_lizard_slam),
     fleeting(
         46,
         "modifier_big_thunder_lizard_frenzy",
@@ -1047,7 +1065,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::neutral_stats::thunder_lizard_frenzy),
     buff(
         47,
         "modifier_frostbitten_golem_time_warp_aura_bonus",
@@ -1079,7 +1098,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::neutral_stats::prowler_aura),
     dispellable_debuff(
         49,
         "modifier_spawnlord_master_stomp",
@@ -1093,7 +1113,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::neutral_stats::desecrate),
     dispellable_debuff(
         50,
         "modifier_spawnlord_master_freeze_root",
@@ -1124,7 +1145,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::neutral_stats::riverborn_aura),
     buff(
         52,
         "modifier_hill_troll_rally",
@@ -1140,7 +1162,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::neutral_stats::hill_troll_rally),
     debuff(
         53,
         "modifier_tornado_tempest_debuff",
@@ -1156,7 +1179,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::neutral_stats::tornado_tempest),
     fleeting(
         54,
         "modifier_frogmen_water_bubble",
@@ -1184,7 +1208,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::neutral_stats::satyr_purge),
     buff(
         56,
         "modifier_fountain_glyph",
@@ -2250,7 +2275,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::neutral_stats::odobenus_blight),
     debuff(
         128,
         "modifier_eimermole_miners",
@@ -2266,7 +2292,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::neutral_stats::miners_aura),
     debuff(
         129,
         "modifier_ogre_seal_pup_disapproval",
@@ -2282,7 +2309,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::neutral_stats::seal_disapproval_aura),
     dispellable_debuff(
         130,
         "modifier_eimermole_miners_slam_slow",
@@ -2296,7 +2324,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::neutral_stats::miners_slam),
     dispellable_debuff(
         131,
         "modifier_warpine_raider_seed_shot_slow",
@@ -2310,7 +2339,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::neutral_stats::seed_shot_slow),
     dispellable_debuff(
         132,
         "modifier_ogre_seal_flop_slow",
@@ -2324,7 +2354,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::neutral_stats::seal_flop_slow),
     EffectDef {
         audience: EffectAudience::WearerSide,
         ..buff(
@@ -3862,7 +3893,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             immunity: ImmunityPolicy::AsInflictor,
             beat: TickSchedule::AfterInterval,
         },
-    ),
+    )
+    .with_stat(crate::neutral_stats::necronomicon_archer_aura),
     fleeting(
         1071,
         "modifier_item_mana_draught_regeneration",

@@ -255,7 +255,6 @@ fn centaur_outrunner_doom_devour_grants_cloak_aura() {
 
 /// Client tooltip stat row check: `effect_stat` has no row for `modifier_mudgolem_cloak_aura_bonus`.
 #[test]
-#[ignore = "pv3 RED: Centaur Outrunner Cloak Aura has no effect_stat row for its +10% hero magic resistance: live +10%, Rust None"]
 fn centaur_outrunner_cloak_aura_tells_its_magic_resist() {
     use dotaoss_core::{Laying, NeutralAbility, StatDelta, effect_stat};
 

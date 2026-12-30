@@ -8,7 +8,6 @@ use dotaoss_scenarios::helpers::spell_fx;
 /// Live Dota 7029: Swiftness Aura gives +15 attack speed at rank 1 and Death Throe: Rush gives
 /// +120 attack speed; `effect_stat` should report both rows for tooltips.
 #[test]
-#[ignore = "pv3 RED: neutral Swiftness Aura and Death Throe: Rush effects have no effect_stat rows (live +15 AS and +120 AS; dotaoss None)"]
 fn hellbear_effects_have_stat_rows_for_attack_speed() {
     let aura_laying = Laying::unbonused(0).with_neutral(NeutralAbility::SwiftnessAura, 1);
     let aura = effect_stat(spell_fx(NeutralAbility::SwiftnessAura), &aura_laying);

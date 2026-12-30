@@ -144,7 +144,6 @@ fn rock_golem_ancient_cannot_be_dominated_by_plain_dominator() {
 }
 
 #[test]
-#[ignore = "pv3 RED: effect_stat has no row for Rock Golem Weakening Aura armor reduction (live Dota 7029 tooltip prints -3/-4/-5/-6; dotaoss None)"]
 fn rock_golem_weakening_aura_has_a_stat_row_for_its_armor_reduction() {
     // Live Dota 7029 `DOTA_Tooltip_modifier_ancient_rock_golem_weakening_Description` prints
     // `%dMODIFIER_PROPERTY_PHYSICAL_ARMOR_BONUS%` (-3 / -4 / -5 / -6 armor).

@@ -4,6 +4,19 @@
 
 use crate::{EffectStat, Laying, StatDelta, percent_to_bp, rules};
 
+/// Flagbearer Inspiration Aura: health regeneration and magic resistance per upgrade step.
+pub fn flagbearer_inspiration(laying: &Laying<'_>) -> EffectStat {
+    let steps = laying
+        .rank
+        .min(rules::FLAGBEARER_AURA_MAGIC_RESIST_CAP as usize) as i32;
+    let magic_resist_pct = (rules::FLAGBEARER_AURA_MAGIC_RESIST_PCT * steps) as i16;
+    EffectStat::of(StatDelta {
+        hp_regen_hundredths: rules::FLAGBEARER_AURA_REGEN,
+        magic_resist_pct,
+        ..StatDelta::ZERO
+    })
+}
+
 /// A safe lane's creeps of the early waves: faster.
 pub fn creep_haste(_laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
@@ -25,6 +38,18 @@ mod tests {
     use dotaoss_proto::EffectId;
 
     use crate::{Laying, effect_stat, rules};
+
+    #[test]
+    fn flagbearer_inspiration_grants_regen_and_magic_resistance() {
+        let base = effect_stat(EffectId::INSPIRED, &Laying::unbonused(0)).expect("a table");
+        assert_eq!(base.delta.hp_regen_hundredths, rules::FLAGBEARER_AURA_REGEN);
+        assert_eq!(base.delta.magic_resist_pct, 0);
+        let upgraded = effect_stat(EffectId::INSPIRED, &Laying::unbonused(1)).expect("a table");
+        assert_eq!(
+            i32::from(upgraded.delta.magic_resist_pct),
+            rules::FLAGBEARER_AURA_MAGIC_RESIST_PCT
+        );
+    }
 
     #[test]
     fn a_safe_lanes_early_creeps_are_hasted_by_the_rule() {
