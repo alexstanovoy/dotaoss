@@ -71,11 +71,54 @@ impl World {
         if !self.alive(caster) {
             return None;
         }
+        if cast.caster != caster {
+            return self.cast_echo_stomp_from_spirit(cast.caster, caster);
+        }
         if let Some(spirit) = self.set_spirit_stomping(caster, true) {
             self.forget_walk(spirit);
             self.set_order(spirit, UnitOrder::Idle);
         }
         WENT_OFF
+    }
+
+    /// Mirrors live `EchoStomp_Spirit::OnSpellStart`: orders Elder Titan himself to cast Echo
+    /// Stomp so the hero pays mana, channels, and synchronizes cooldown across both bars.
+    fn cast_echo_stomp_from_spirit(&mut self, spirit: Entity, owner: Entity) -> CastResult {
+        let can_stomp = self
+            .elder_titan
+            .spirits
+            .iter()
+            .any(|row| row.unit == spirit && !row.returning);
+        if !can_stomp || self.elder_titan_echo_stomp_active(owner) {
+            return None;
+        }
+        let (index, held) = self.abilities.get(owner).and_then(|book| {
+            book.slots
+                .iter()
+                .enumerate()
+                .find(|(_, slot)| slot.id == AbilityId::ECHO_STOMP)
+                .map(|(i, slot)| (i, *slot))
+        })?;
+        let def = dotaoss_core::ability_def(AbilityId::ECHO_STOMP)?;
+        if self.cast_blocked(owner, held, def).is_some() || self.short_of_mana_for_cast(owner, held)
+        {
+            return None;
+        }
+        self.cancel_action(owner);
+        self.forget_walk(owner);
+        self.set_order(owner, UnitOrder::Idle);
+        self.order_cast(
+            owner,
+            dotaoss_sim::game::PendingCast::Ability {
+                slot: dotaoss_sim::game::BookSlot::new(index as u8),
+                target: Target::None,
+            },
+        );
+        if let Some(unit) = self.set_spirit_stomping(owner, true) {
+            self.forget_walk(unit);
+            self.set_order(unit, UnitOrder::Idle);
+        }
+        Some(dotaoss_sim::game::CooldownAdjust::Skip)
     }
 
     fn set_spirit_stomping(&mut self, caster: Entity, stomping: bool) -> Option<Entity> {
@@ -90,25 +133,44 @@ impl World {
     }
 
     pub fn echo_stomp_cancel(&mut self, caster: Entity, _target: Target) {
-        let caster = self.elder_titan_owner_of(caster);
-        self.set_spirit_stomping(caster, false);
+        let owner = self.elder_titan_owner_of(caster);
+        if caster != owner {
+            if !self.elder_titan_echo_stomp_active(owner) {
+                self.set_spirit_stomping(owner, false);
+            }
+            return;
+        }
+        if let Some(unit) = self.set_spirit_stomping(owner, false)
+            && self.is_channelling(unit)
+        {
+            self.cancel_action(unit);
+        }
     }
 
     pub fn echo_stomp_complete(&mut self, caster: Entity, _target: Target) {
-        let caster = self.elder_titan_owner_of(caster);
+        let owner = self.elder_titan_owner_of(caster);
+        if caster != owner {
+            if !self.elder_titan_echo_stomp_active(owner) {
+                self.set_spirit_stomping(owner, false);
+            }
+            return;
+        }
         let level = usize::from(
-            self.carried_level(caster, AbilityId::ECHO_STOMP)
+            self.carried_level(owner, AbilityId::ECHO_STOMP)
                 .saturating_sub(1),
         )
         .min(3);
-        let spirit_pos = self
-            .set_spirit_stomping(caster, false)
-            .and_then(|unit| self.pos(unit));
-        let Some(origin) = self.pos(caster) else {
+        let spirit_pos = self.set_spirit_stomping(owner, false).and_then(|unit| {
+            if self.is_channelling(unit) {
+                self.cancel_action(unit);
+            }
+            self.pos(unit)
+        });
+        let Some(origin) = self.pos(owner) else {
             return;
         };
         self.echo_stomp_at(
-            caster,
+            owner,
             origin,
             level,
             &EchoStompNumbers::physical(),
@@ -116,16 +178,16 @@ impl World {
         );
         if let Some(at) = spirit_pos {
             self.echo_stomp_at(
-                caster,
+                owner,
                 at,
                 level,
                 &EchoStompNumbers::spirit(),
                 DamageKind::Magical,
             );
-            self.echo_stomp_swap(caster, at, level);
+            self.echo_stomp_swap(owner, at, level);
         } else {
             self.echo_stomp_at(
-                caster,
+                owner,
                 origin,
                 level,
                 &EchoStompNumbers::spirit(),
@@ -264,12 +326,22 @@ impl World {
             }]
         } else {
             let echo_level = self.carried_level(caster, AbilityId::ECHO_STOMP);
+            let echo_cd = self
+                .abilities
+                .get(caster)
+                .and_then(|book| {
+                    book.slots
+                        .iter()
+                        .find(|slot| slot.id == AbilityId::ECHO_STOMP)
+                        .map(|slot| slot.cooldown)
+                })
+                .unwrap_or(0);
             let order_level = self.carried_level(caster, AbilityId::NATURAL_ORDER);
             vec![
                 dotaoss_sim::game::AbilityState {
                     id: AbilityId::ECHO_STOMP_SPIRIT,
                     level: echo_level,
-                    cooldown: 0,
+                    cooldown: echo_cd,
                     auto_cast: false,
                 },
                 dotaoss_sim::game::AbilityState {
@@ -286,6 +358,9 @@ impl World {
                 },
             ]
         };
+        if !self.action.contains(unit) {
+            self.give_action(unit);
+        }
         self.abilities.insert(
             unit,
             dotaoss_sim::game::AbilityBook {
@@ -380,7 +455,7 @@ impl World {
     }
 
     pub fn cast_return_spirit(&mut self, cast: CastCx) -> CastResult {
-        let caster = cast.caster;
+        let caster = self.elder_titan_owner_of(cast.caster);
         let spirit = self
             .elder_titan
             .spirits
@@ -389,6 +464,9 @@ impl World {
         spirit.returning = true;
         spirit.stomping = false;
         let unit = spirit.unit;
+        if self.is_channelling(unit) {
+            self.cancel_action(unit);
+        }
         self.forget_walk(unit);
         self.set_order(unit, UnitOrder::Idle);
         WENT_OFF
@@ -575,11 +653,20 @@ impl World {
             return false;
         };
         self.scan_astral_spirit_touches(spirit, at);
+        if spirit.stomping && !self.elder_titan_echo_stomp_active(spirit.caster) {
+            spirit.stomping = false;
+            if self.is_channelling(spirit.unit) {
+                self.cancel_action(spirit.unit);
+            }
+        }
         if !spirit.returning {
             spirit.ticks_left = spirit.ticks_left.saturating_sub(1);
             if spirit.ticks_left == 0 {
                 spirit.returning = true;
                 spirit.stomping = false;
+                if self.is_channelling(spirit.unit) {
+                    self.cancel_action(spirit.unit);
+                }
                 self.forget_walk(spirit.unit);
                 self.set_order(spirit.unit, UnitOrder::Idle);
             }

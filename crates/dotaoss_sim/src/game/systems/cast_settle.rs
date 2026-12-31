@@ -175,6 +175,7 @@ impl World {
         }
         self.share_savage_roar_cooldown(entity, ability, cooldown);
         self.share_discipline_cooldown(entity, ability, at, cooldown);
+        self.sync_astral_spirit_echo_stomp_cooldown(entity, ability, cooldown);
     }
 
     /// Ticks before the slot can cast, including a possible Scepter recast.

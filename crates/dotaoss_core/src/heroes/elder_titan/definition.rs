@@ -67,6 +67,7 @@ pub const MOMENTUM: AbilityDef = ability_from_data(
 const ECHO_STOMP_SPIRIT: AbilityDef = AbilityDef {
     delegates_hooks_to: Some(AbilityId::ECHO_STOMP),
     ..ability_from_data(AbilityId::ECHO_STOMP_SPIRIT, &ELDER_TITAN_ECHO_STOMP_SPIRIT)
+        .with_procs_magic_stick(false)
 };
 const NATURAL_ORDER_SPIRIT: AbilityDef = AbilityDef {
     key: "elder_titan_natural_order_spirit",

@@ -232,6 +232,9 @@ impl World {
         if let Some(reason) = self.ability_specific_refusal(entity, ability.id) {
             return Some(reason);
         }
+        if let Some(reason) = self.elder_titan_spirit_stomp_refusal(entity, ability.id) {
+            return Some(reason);
+        }
         let ignores_disable = self.cast_ignores_disable(entity, ability.id);
         let oo_in_duel = self.can_cast_overwhelming_odds_in_duel(entity, ability.id);
         if ability.id == AbilityId::BERSERKERS_BLOOD && !self.has_shard(entity) {
@@ -344,6 +347,9 @@ impl World {
         entity: Entity,
         ability: crate::game::AbilityState,
     ) -> bool {
+        if let Some(short) = self.elder_titan_spirit_mana_short(entity, ability.id) {
+            return short;
+        }
         if self.has_blood_magic(entity) {
             return false;
         }

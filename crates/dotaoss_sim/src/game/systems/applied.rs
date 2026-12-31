@@ -198,6 +198,12 @@ impl World {
     /// rate. An imported ability whose cooldown a talent changes reads it
     /// with the entity's talents.
     pub fn ability_cooldown(&self, entity: Entity, id: AbilityId, level: u8) -> u32 {
+        if id == AbilityId::ECHO_STOMP_SPIRIT
+            && let Some(owner) = self.astral_spirit_owner(entity)
+        {
+            let owner_level = self.carried_level(owner, AbilityId::ECHO_STOMP).max(level);
+            return self.ability_cooldown(owner, AbilityId::ECHO_STOMP, owner_level);
+        }
         let (id, level) = match id {
             AbilityId::TIME_LAPSE_ALLY => (
                 AbilityId::TIME_LAPSE,
@@ -210,89 +216,8 @@ impl World {
             ),
             _ => (id, level),
         };
-        // These upgrades separate the recharge period from the between-charge cooldown
-        // (build 6997 GetCooldown); their charge specifications carry the former.
-        if matches!(
-            id,
-            AbilityId::POUNCE
-                | AbilityId::RUPTURE
-                | AbilityId::DEMONIC_PURGE
-                | AbilityId::RESONANT_PULSE
-        ) && let Some(spec) = dotaoss_core::ability_charges::ability_charge_spec(id)
-            && self.lv_int(
-                entity,
-                spec.capacity,
-                dotaoss_core::Rank::learned(level).map_or(0, dotaoss_core::Rank::index),
-            ) > 1
-            && let Some(interval) = dotaoss_core::ability_charges::charged_cast_interval(id)
-        {
-            return self.cooldown_after_rate(entity, interval);
-        }
-        if id == AbilityId::ARCTIC_BURN && self.has_scepter(entity) {
-            return 0;
-        }
-        if id == AbilityId::BERSERKERS_BLOOD {
-            let value =
-                &dotaoss_core::heroes::huskar::data::HUSKAR_BERSERKERS_BLOOD_V.activation_cooldown;
-            return self.cooldown_after_rate(
-                entity,
-                self.lv_ticks(
-                    entity,
-                    value,
-                    dotaoss_core::Rank::learned(level).map_or(0, dotaoss_core::Rank::index),
-                ),
-            );
-        }
-        if id == AbilityId::GUSH && self.has_scepter(entity) {
-            return self.cooldown_after_rate(entity, rules::GUSH_SCEPTER_COOLDOWN_TICKS);
-        }
-        if id == AbilityId::SILENT_AS_THE_GRAVE {
-            let base = self.lv_ticks(entity, &VISAGE_SILENT_AS_THE_GRAVE_V.ability_cooldown, 0);
-            return self.cooldown_after_rate(entity, base);
-        }
-        if id == AbilityId::CLOAK_STONE_FORM
-            || (id == AbilityId::GRAVEKEEPERS_CLOAK && self.has_shard(entity))
-        {
-            let base = self.lv_ticks(entity, &VISAGE_GRAVEKEEPERS_CLOAK_V.shard_cooldown, 0);
-            return self.cooldown_after_rate(entity, base);
-        }
-        if id == AbilityId::MISCHIEF {
-            let cd = self.lv_ticks(entity, &MONKEY_KING_MISCHIEF_V.ability_cooldown, 0);
-            return self.cooldown_after_rate(entity, cd);
-        }
-        if id == AbilityId::WUKONGS_COMMAND && self.has_scepter(entity) {
-            let at = dotaoss_core::Rank::learned(level)
-                .map_or(0, dotaoss_core::Rank::index)
-                .min(2);
-            let cd = self.lv_ticks(entity, &MONKEY_KING_WUKONGS_COMMAND_V.cooldown_scepter, at);
-            if cd > 0 {
-                return self.cooldown_after_rate(entity, cd);
-            }
-        }
-        if id == AbilityId::DISPERSION && self.has_shard(entity) {
-            let at = dotaoss_core::Rank::learned(level).map_or(0, dotaoss_core::Rank::index);
-            let base = self.lv_ticks(entity, &SPECTRE_DISPERSION_V.activation_cooldown, at);
-            return self.cooldown_after_rate(entity, base);
-        }
-        if id == AbilityId::NATURES_GUISE {
-            let data = &TREANT_NATURES_GUISE_V;
-            let duration = self.lv_ticks(entity, &data.ability_cooldown, 0);
-            return self.cooldown_after_rate(entity, duration);
-        }
-        if id == AbilityId::BRISTLEBACK {
-            if !self.has_scepter(entity) {
-                return 0;
-            }
-            let at = dotaoss_core::Rank::learned(level).map_or(0, dotaoss_core::Rank::index);
-            let base = self.lv_ticks(entity, &BRISTLEBACK_V.activation_cooldown, at);
-            return self.cooldown_after_rate(entity, base);
-        }
-        if id == AbilityId::OVERLOAD && self.has_shard(entity) {
-            let idx = dotaoss_core::Rank::learned(level)
-                .map_or(0, dotaoss_core::Rank::index)
-                .min(3);
-            let cd = self.lv_ticks(entity, &STORM_SPIRIT_OVERLOAD_V.shard_cooldown, idx);
-            return self.cooldown_after_rate(entity, cd);
+        if let Some(overridden) = self.ability_cooldown_override(entity, id, level) {
+            return overridden;
         }
         let idx = dotaoss_core::Rank::learned(level).map_or(0, dotaoss_core::Rank::index);
         let mut base = match imported(id, "AbilityCooldown") {
@@ -327,6 +252,71 @@ impl World {
             base = base.saturating_sub(cut);
         }
         self.cooldown_after_rate(entity, base)
+    }
+
+    fn ability_cooldown_override(&self, entity: Entity, id: AbilityId, level: u8) -> Option<u32> {
+        let idx = dotaoss_core::Rank::learned(level).map_or(0, dotaoss_core::Rank::index);
+        // These upgrades separate the recharge period from the between-charge cooldown;
+        // their charge specifications carry the former.
+        if matches!(
+            id,
+            AbilityId::POUNCE
+                | AbilityId::RUPTURE
+                | AbilityId::DEMONIC_PURGE
+                | AbilityId::RESONANT_PULSE
+        ) && let Some(spec) = dotaoss_core::ability_charges::ability_charge_spec(id)
+            && self.lv_int(entity, spec.capacity, idx) > 1
+            && let Some(interval) = dotaoss_core::ability_charges::charged_cast_interval(id)
+        {
+            return Some(self.cooldown_after_rate(entity, interval));
+        }
+        let base = match id {
+            AbilityId::ARCTIC_BURN if self.has_scepter(entity) => return Some(0),
+            AbilityId::BRISTLEBACK if !self.has_scepter(entity) => return Some(0),
+            AbilityId::BRISTLEBACK => {
+                self.lv_ticks(entity, &BRISTLEBACK_V.activation_cooldown, idx)
+            }
+            AbilityId::BERSERKERS_BLOOD => self.lv_ticks(
+                entity,
+                &dotaoss_core::heroes::huskar::data::HUSKAR_BERSERKERS_BLOOD_V.activation_cooldown,
+                idx,
+            ),
+            AbilityId::GUSH if self.has_scepter(entity) => rules::GUSH_SCEPTER_COOLDOWN_TICKS,
+            AbilityId::SILENT_AS_THE_GRAVE => {
+                self.lv_ticks(entity, &VISAGE_SILENT_AS_THE_GRAVE_V.ability_cooldown, 0)
+            }
+            AbilityId::CLOAK_STONE_FORM => {
+                self.lv_ticks(entity, &VISAGE_GRAVEKEEPERS_CLOAK_V.shard_cooldown, 0)
+            }
+            AbilityId::GRAVEKEEPERS_CLOAK if self.has_shard(entity) => {
+                self.lv_ticks(entity, &VISAGE_GRAVEKEEPERS_CLOAK_V.shard_cooldown, 0)
+            }
+            AbilityId::MISCHIEF => {
+                self.lv_ticks(entity, &MONKEY_KING_MISCHIEF_V.ability_cooldown, 0)
+            }
+            AbilityId::WUKONGS_COMMAND if self.has_scepter(entity) => {
+                let cd = self.lv_ticks(
+                    entity,
+                    &MONKEY_KING_WUKONGS_COMMAND_V.cooldown_scepter,
+                    idx.min(2),
+                );
+                if cd == 0 {
+                    return None;
+                }
+                cd
+            }
+            AbilityId::DISPERSION if self.has_shard(entity) => {
+                self.lv_ticks(entity, &SPECTRE_DISPERSION_V.activation_cooldown, idx)
+            }
+            AbilityId::NATURES_GUISE => {
+                self.lv_ticks(entity, &TREANT_NATURES_GUISE_V.ability_cooldown, 0)
+            }
+            AbilityId::OVERLOAD if self.has_shard(entity) => {
+                self.lv_ticks(entity, &STORM_SPIRIT_OVERLOAD_V.shard_cooldown, idx.min(3))
+            }
+            _ => return None,
+        };
+        Some(self.cooldown_after_rate(entity, base))
     }
 
     /// Ticks a cast of an ability runs on once its cast point is over, its

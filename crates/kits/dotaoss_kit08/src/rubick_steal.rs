@@ -298,7 +298,9 @@ impl World {
             Ab::MOVE_SPIRIT => {
                 self.can_move_astral_spirit(unit) || self.has_active_astral_spirit(unit)
             }
-            Ab::RETURN_SPIRIT => self.has_active_astral_spirit(unit),
+            Ab::RETURN_SPIRIT => {
+                self.astral_spirit_can_command(unit) || self.has_active_astral_spirit(unit)
+            }
             Ab::CONVERGE => self.dawnbreaker.hammers.iter().any(|hammer| {
                 hammer.owner == unit
                     && matches!(

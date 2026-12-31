@@ -235,7 +235,7 @@ impl World {
         );
     }
 
-    fn give_action(&mut self, entity: Entity) {
+    pub fn give_action(&mut self, entity: Entity) {
         self.action.insert(
             entity,
             Action {

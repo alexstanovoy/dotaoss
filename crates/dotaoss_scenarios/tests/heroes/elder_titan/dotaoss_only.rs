@@ -340,3 +340,131 @@ fn elder_titan_earth_splitter_is_projected_during_delay_and_tells_detonation() {
         "caster ({land_own}) and seeing enemy ({land_seen}) must receive Earth Splitter Landed event"
     );
 }
+
+#[test]
+fn elder_titan_spirit_echo_stomp_channels_damages_sleeps_and_syncs_hero_mana_and_cd() {
+    use dotaoss_proto::{ItemId, RejectReason, Ticks};
+    use dotaoss_testkit::Interval;
+
+    let (mut s, [et, foe]) = TestServer::arena([
+        Seat::rad(HeroId::ELDER_TITAN).level(18).skills(&[
+            (Ab::ECHO_STOMP, 4),
+            (Ab::ANCESTRAL_SPIRIT, 4),
+            (Ab::NATURAL_ORDER, 4),
+        ]),
+        Seat::dire(HeroId::PUDGE).east(1100).item(ItemId::HEART),
+    ])
+    .passive()
+    .with_spectator()
+    .build();
+
+    s.hero(et)
+        .cast_on(Ab::ANCESTRAL_SPIRIT, arena_east(1050))
+        .until_cast();
+    let spirit = s.summoned(et, Ab::ANCESTRAL_SPIRIT, SPIRIT_KEY, 0);
+    s.advance(100.ms());
+
+    // Live CastFilterResult rejects Spirit-ordered Echo Stomp when Elder Titan lacks mana.
+    s.hero(et).set_vitals(None, Some(50));
+    s.unit(spirit)
+        .try_cast(Ab::ECHO_STOMP_SPIRIT)
+        .expect_rejected(RejectReason::NotEnoughMana);
+
+    s.hero(et).set_vitals(None, Some(300));
+    s.advance(100.ms());
+    let stomp_btn = s.unit_view(spirit).ability(Ab::ECHO_STOMP_SPIRIT);
+    assert!(stomp_btn.own.is_some_and(|o| o.enabled));
+
+    let mark = s.checkpoint();
+    s.unit(spirit).cast(Ab::ECHO_STOMP_SPIRIT);
+    s.advance(900.ms());
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::ECHO_STOMP)
+        .assert_eq(0);
+    assert!(!s.view(foe).has_effect(Ef::ECHO_STOMP_SLEEP));
+
+    s.wait_effect(foe, Ef::ECHO_STOMP_SLEEP);
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::ECHO_STOMP)
+        .assert_in(Interval::data("Spirit Magical Echo Stomp R4", 140..=210));
+    s.observe(et)
+        .mana
+        .assert_in(Interval::data("Hero pays 100 mana (+ regen)", 198..=215));
+    let cd_range = Ticks::new(255)..=Ticks::new(315);
+    let hero_cd = s.view(et).ability(Ab::ECHO_STOMP).cooldown_left();
+    let spirit_cd = s
+        .unit_view(spirit)
+        .ability(Ab::ECHO_STOMP_SPIRIT)
+        .cooldown_left();
+    assert!(
+        cd_range.contains(&hero_cd) && cd_range.contains(&spirit_cd),
+        "Hero ({hero_cd:?}) and Spirit ({spirit_cd:?}) CDs must both sync to ~291 ticks"
+    );
+}
+
+#[test]
+fn elder_titan_spirit_can_move_immediately_after_spirit_ordered_echo_stomp() {
+    use dotaoss_proto::{Fixed, ItemId};
+
+    let (mut s, [et, foe]) = TestServer::arena([
+        Seat::rad(HeroId::ELDER_TITAN)
+            .level(18)
+            .skills(&[(Ab::ECHO_STOMP, 4), (Ab::ANCESTRAL_SPIRIT, 4)]),
+        Seat::dire(HeroId::AXE).east(1100).item(ItemId::HEART),
+    ])
+    .passive()
+    .with_spectator()
+    .build();
+
+    s.hero(et)
+        .cast_on(Ab::ANCESTRAL_SPIRIT, arena_east(1050))
+        .until_cast();
+    let spirit = s.summoned(et, Ab::ANCESTRAL_SPIRIT, SPIRIT_KEY, 0);
+    s.advance(100.ms());
+
+    s.unit(spirit)
+        .cast(Ab::ECHO_STOMP_SPIRIT)
+        .until_effect(foe, Ef::ECHO_STOMP_SLEEP);
+
+    let before = s.unit_view(spirit).pos;
+    s.unit(spirit).move_to(arena_east(600));
+    s.advance(600.ms());
+    let after = s.unit_view(spirit).pos;
+    assert!(
+        after.x < before.x - Fixed::from_int(100),
+        "Spirit must walk immediately after Echo Stomp finishes (before={before:?}, after={after:?})"
+    );
+}
+
+#[test]
+fn elder_titan_spirit_return_button_is_usable_and_recalls_spirit() {
+    let (mut s, [et, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::ELDER_TITAN)
+            .level(18)
+            .learn(Ab::ANCESTRAL_SPIRIT, 4),
+        Seat::dire(HeroId::AXE).east(600),
+    ])
+    .passive()
+    .with_spectator()
+    .build();
+
+    s.hero(et)
+        .cast_on(Ab::ANCESTRAL_SPIRIT, arena_east(600))
+        .until_cast();
+    let spirit = s.summoned(et, Ab::ANCESTRAL_SPIRIT, SPIRIT_KEY, 0);
+    s.advance(150.ms());
+
+    let btn = s.unit_view(spirit).ability(Ab::RETURN_SPIRIT);
+    assert!(
+        btn.own.as_ref().is_some_and(|o| o.enabled),
+        "elder_titan_return_spirit must be shown usable on the Spirit's bar: {btn:?}"
+    );
+
+    s.unit(spirit)
+        .cast(Ab::RETURN_SPIRIT)
+        .until_effect(et, Ef::ANCESTRAL_SPIRIT_BUFF);
+    assert!(
+        s.try_unit_view(spirit).is_none(),
+        "Spirit-ordered Return Spirit must recall and despawn the Spirit"
+    );
+}

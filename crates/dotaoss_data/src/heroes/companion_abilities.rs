@@ -13,7 +13,20 @@ use crate::{
 /// Astral Spirit's Echo Stomp from Elder Titan's hero script.
 pub const ELDER_TITAN_ECHO_STOMP_SPIRIT: AbilityData = AbilityData {
     key: "elder_titan_echo_stomp_spirit",
+    behavior: B::NO_TARGET.and(B::CHANNELLED),
+    cast_point: &[Ms::secs("0")],
+    cast_range: &[500],
+    channel: &[Ms::secs("1.3")],
+    cooldown: &[
+        Ms::secs("14"),
+        Ms::secs("13"),
+        Ms::secs("12"),
+        Ms::secs("11"),
+    ],
+    mana: &[0],
     damage: Some(DamageKind::Magical),
+    pierces_immunity: Some(false),
+    dispel: Dispel::Strong,
     values: &[
         V::plain_aoe("radius", &[D::of("475")]),
         V::plain(
