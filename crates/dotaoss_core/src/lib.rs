@@ -208,7 +208,7 @@ pub use place::*;
 pub use progress::*;
 pub use protect::*;
 pub use purchase::*;
-pub use raised_units::{RAISED_UNITS, is_uncontrollable_summon};
+pub use raised_units::{RAISED_UNITS, is_uncontrollable_summon, raised_unit_definition};
 pub use rank::Rank;
 pub use rates::*;
 pub use regen::*;

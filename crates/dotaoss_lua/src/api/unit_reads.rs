@@ -96,6 +96,26 @@ pub(super) fn base_definition(state: &State, id: EntityId) -> Option<&'static Un
     dotaoss_client_sdk::unit_definition(state.snapshot.as_ref()?.map, state.unit(id)?)
 }
 
+/// The `ProjectileSpeed` of a unit's script, a summon's or a ward's too; 0 for one that throws
+/// nothing, but for the melee heroes whose script gives them the base hero's.
+fn attack_projectile_speed(state: &State, id: EntityId) -> i32 {
+    let raised = || dotaoss_core::raised_unit_definition(state.unit(id)?.template?);
+    if let Some(speed) = base_definition(state, id)
+        .or_else(raised)
+        .and_then(|definition| definition.projectile_speed)
+    {
+        return speed;
+    }
+    match state.hero(id).and_then(dotaoss_core::hero_def) {
+        Some(hero)
+            if state.workshop_layout && !ZERO_PROJECTILE_SPEED_MELEE_HEROES.contains(&hero.key) =>
+        {
+            900
+        }
+        _ => 0,
+    }
+}
+
 pub(super) fn item_value(vm: &mut Vm, items: &[Option<ItemView>]) -> Result<i32, LuaError> {
     vm.charge_fuel(4 * items.len() as u64)?;
     Ok(items
@@ -673,25 +693,11 @@ fn sheet_read(
     let value = match name {
         "GetAbilityPoints" => ability_points(&state, snapshot, id, known, player).map(f64::from),
         "GetStashValue" => stash_value(&state, id).map(f64::from),
-        "GetAttackProjectileSpeed" => {
-            if state.askable(id) {
-                base_definition(&state, id).map(|def| {
-                    let speed = def.projectile_speed.unwrap_or_else(|| {
-                        if state.workshop_layout
-                            && let Some(hero) = state.hero(id).and_then(dotaoss_core::hero_def)
-                            && !ZERO_PROJECTILE_SPEED_MELEE_HEROES.contains(&hero.key)
-                        {
-                            900
-                        } else {
-                            0
-                        }
-                    });
-                    f64::from(speed)
-                })
-            } else {
-                Some(-1.0)
-            }
-        }
+        "GetAttackProjectileSpeed" => Some(if state.askable(id) {
+            f64::from(attack_projectile_speed(&state, id))
+        } else {
+            -1.0
+        }),
         "GetBaseDamageVariance" => Some(
             state
                 .askable(id)

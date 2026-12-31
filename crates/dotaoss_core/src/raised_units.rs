@@ -1,6 +1,8 @@
 //! The units that a spell or an item raises, and what raises each.
 
-use dotaoss_proto::{AbilityId, Inflictor, ItemId};
+use std::sync::OnceLock;
+
+use dotaoss_proto::{AbilityId, Inflictor, ItemId, Team, UnitTemplateId};
 
 use crate::heroes::{
     beastmaster, bex, brewmaster, broodmother, chen, clinkz, crystal_maiden, elder_titan, enigma,
@@ -73,6 +75,33 @@ pub static RAISED_UNITS: &[(&[UnitDef], Option<Inflictor>)] = &[
     (&crate::BANNERS, Some(Inflictor::Item(ItemId::ROSHANS_BANNER))),
 ];
 
+/// The definition of the raised unit a view names by its template, the first level's where levels
+/// share one template. O(log raised units).
+#[must_use]
+pub fn raised_unit_definition(template: UnitTemplateId) -> Option<&'static UnitDef> {
+    static BY_TEMPLATE: OnceLock<Vec<(u16, &'static UnitDef)>> = OnceLock::new();
+    let rows = BY_TEMPLATE.get_or_init(|| {
+        let mut rows: Vec<_> = RAISED_UNITS
+            .iter()
+            .flat_map(|&(levels, _)| levels)
+            .flat_map(|unit| {
+                [Team::Radiant, Team::Dire]
+                    .into_iter()
+                    .filter_map(|side| crate::template_key(unit, side))
+                    .filter_map(UnitTemplateId::of_key)
+                    .map(move |template| (template.0, unit))
+            })
+            .collect();
+        rows.sort_by_key(|&(template, _)| template);
+        rows.dedup_by_key(|&mut (template, _)| template);
+        rows
+    });
+    let at = rows
+        .binary_search_by_key(&template.0, |&(template, _)| template)
+        .ok()?;
+    Some(rows[at].1)
+}
+
 /// Whether a summoned unit is driven purely by AI or a fixed script and never accepts player
 /// orders (`IsControllableByAnyPlayer() == false` or `IsCommandRestricted() == true`).
 #[must_use]
@@ -96,4 +125,25 @@ pub fn is_uncontrollable_summon(def: &UnitDef) -> bool {
                 | "npc_dota_warlock_minor_imp"
         )
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A view names a raised unit by its template alone, so what is read off the definition has to
+    /// be the same for every level that shares it.
+    #[test]
+    fn units_sharing_a_template_throw_at_one_speed() {
+        for unit in RAISED_UNITS.iter().flat_map(|&(levels, _)| levels) {
+            for side in [Team::Radiant, Team::Dire] {
+                let Some(key) = crate::template_key(unit, side) else {
+                    continue;
+                };
+                let template = UnitTemplateId::of_key(key).expect("a registered template");
+                let found = raised_unit_definition(template).expect("a raised unit");
+                assert_eq!(found.projectile_speed, unit.projectile_speed, "{key}");
+            }
+        }
+    }
 }

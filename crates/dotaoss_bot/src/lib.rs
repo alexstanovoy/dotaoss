@@ -63,7 +63,15 @@ pub const BOT_MODES: &[&str] = &[
     "outpost",
     "assemble_with_humans",
     "watcher",
+    "wisdom_shrine",
+    "lotus_pool",
 ];
+
+/// Whether a pack without a file for `mode` of [`BOT_MODES`], counted from one, leaves it to the
+/// built-in bot. The map objectives from `watcher` on run from a pack's own file alone.
+pub const fn falls_back_to_stock(mode: u8) -> bool {
+    mode < 24
+}
 
 /// Ticks until a seat weighs its modes again: every [`MODE_INTERVAL`] ticks, but after its first
 /// arbitration each seat but the first waits less, so that the team's seats weigh their modes on

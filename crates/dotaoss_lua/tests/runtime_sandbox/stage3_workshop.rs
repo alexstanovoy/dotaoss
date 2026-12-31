@@ -168,11 +168,11 @@ fn failed_initializer_does_not_receive_initialization_fuel_again_on_retry() {
 
 #[cfg(all(feature = "native", target_os = "linux"))]
 #[test]
-fn finite_mode_desires_clamp_and_nan_leaves_other_workshop_modes_eligible() {
+fn finite_mode_desires_pass_one_and_nan_leaves_other_workshop_modes_eligible() {
     use dotaoss_lua::native::{HeroSelection, NativeConfig, NativeTeam, load_modules};
     static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let dir = std::env::temp_dir().join(format!(
-        "dotaoss_stage3_desire_clamp_{}_{}",
+        "dotaoss_stage3_desire_past_one_{}_{}",
         std::process::id(),
         COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     ));
@@ -187,7 +187,7 @@ fn finite_mode_desires_clamp_and_nan_leaves_other_workshop_modes_eligible() {
         end
         function Think()
             assert(GetBot():GetActiveMode() == BOT_MODE_FARM)
-            assert(GetBot():GetActiveModeDesire() == 1.0)
+            assert(GetBot():GetActiveModeDesire() == 1.1)
             GetBot():Action_MoveToLocation(Vector(10, 20, 0))
         end
     "#,
@@ -218,7 +218,7 @@ fn finite_mode_desires_clamp_and_nan_leaves_other_workshop_modes_eligible() {
     let mut lua = NativeTeam::new(cfg, bank).unwrap();
     std::fs::remove_dir_all(&dir).expect("remove temp workshop dir");
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    let first = lua.think(&sessions[0]).expect("clamped turn");
+    let first = lua.think(&sessions[0]).expect("farm turn");
     support::assert_ran_clean(&first);
     assert!(!first.bots[0].orders.is_empty());
     for _ in 0..9 {

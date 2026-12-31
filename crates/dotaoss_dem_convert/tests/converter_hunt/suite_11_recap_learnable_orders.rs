@@ -154,6 +154,31 @@ fn invoker_orbs_use_ability_points_floor_for_learnable() {
     );
 }
 
+/// Invoker's script lists no Attribute Bonus, so the server offers him none, whatever points he
+/// has left; a hero without Invoke is offered one with the same points.
+#[test]
+fn heroes_with_invoke_are_not_offered_the_attribute_bonus() {
+    for (class, name, offered) in [
+        (HERO_INVOKER, "invoker_invoke", false),
+        (HERO_LINA, "lina_dragon_slave", true),
+    ] {
+        let mut demo = SyntheticDemo::new(class, HERO_AXE);
+        demo.rad_hero.level = 15;
+        demo.rad_hero.ability_points = 3;
+        demo.give_rad_ability(30, name, 1);
+        let decoded = convert_and_validate(demo.build());
+        let row = decoded
+            .snapshots
+            .last()
+            .expect("snapshot")
+            .talents
+            .iter()
+            .find(|row| row.slot == SlotId::of::<0>())
+            .expect("the talents of the first seat");
+        assert_eq!(row.may_learn_attribute_bonus, Some(offered), "{name}");
+    }
+}
+
 // ---------------------------------------------------------------------------
 // DC-119: Invoker Scepter-raised orb recomputes learnable after max_level=9
 // ---------------------------------------------------------------------------

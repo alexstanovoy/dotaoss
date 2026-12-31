@@ -1878,16 +1878,16 @@ impl LuaTeam {
     }
 
     fn run_mode(&mut self, seat: usize, slot: SlotId, tick: u32) -> Result<(), Error> {
-        let clamp_desire = self.state.borrow().workshop_layout;
+        let workshop = self.state.borrow().workshop_layout;
         if self.schedules[seat]
             .next_arbitration
             .is_none_or(|next| tick >= next)
         {
             let mut best = None;
-            let mut desire = 0.0;
+            let (mut best_weight, mut desire) = (0.0, 0.0);
             for mode in 1..=BOT_MODES.len() as u8 {
                 let index = self.script_index(Some(slot), ScriptKind::Mode(mode));
-                if index.is_none() && mode == 24 {
+                if index.is_none() && !dotaoss_bot::falls_back_to_stock(mode) {
                     continue;
                 }
                 let values = if let Some(index) = index {
@@ -1901,16 +1901,18 @@ impl LuaTeam {
                 } else {
                     Vec::new()
                 };
-                let value = match mode_desire(mode, values.first().copied(), clamp_desire)? {
+                let value = match mode_desire(mode, values.first().copied(), workshop)? {
                     Some(value) => value,
                     None => self.call_default(mode, false)?,
                 };
-                if value > desire {
-                    best = Some(ActiveMode {
-                        mode,
-                        script: index,
-                    });
-                    desire = value;
+                let bid = ActiveMode {
+                    mode,
+                    script: index,
+                };
+                let weight = bid_weight(value, self.schedules[seat].active == Some(bid));
+                if weight > best_weight {
+                    best = Some(bid);
+                    (best_weight, desire) = (weight, value);
                 }
             }
             self.transition(seat, best, desire)?;
@@ -2331,13 +2333,24 @@ fn truncate_error(error: &mut Error) {
     }
 }
 
-/// A mode's `GetDesire` result: none (nil or nothing) asks for the native desire. Workshop packs
-/// clamp finite answers into [0, 1]. A boolean or non-finite answer contributes no desire.
+/// What a mode's desire weighs against the others' bids: a tenth more for the mode that already
+/// runs, so that two close desires do not flip the hero back and forth.
+#[expect(
+    clippy::float_arithmetic,
+    reason = "a desire is a Lua number, and one IEEE 754 product is the same on every host"
+)]
+fn bid_weight(desire: f64, running: bool) -> f64 {
+    if running { desire * 1.1 } else { desire }
+}
+
+/// A mode's `GetDesire` result: none (nil or nothing) asks for the native desire. A Workshop pack
+/// may want a mode by more than 1, which outbids every mode that wants no more than all of it. A
+/// negative, boolean or non-finite answer contributes no desire.
 fn mode_desire(mode: u8, value: Option<Value>, workshop: bool) -> Result<Option<f64>, Error> {
     let desire = match value {
         None | Some(Value::Nil) => return Ok(None),
         Some(Value::Number(value)) if value.is_finite() && (0.0..=1.0).contains(&value) => value,
-        Some(Value::Number(value)) if workshop && value.is_finite() => value.clamp(0.0, 1.0),
+        Some(Value::Number(value)) if workshop && value.is_finite() => value.max(0.0),
         Some(Value::Number(_)) if workshop => 0.0,
         Some(Value::Boolean(_)) if workshop => 0.0,
         Some(other) => {
@@ -2432,7 +2445,7 @@ pub(crate) const fn engine_mode(mode: u8) -> u8 {
         21 => 7,
         22 => 26,
         23 => 15,
-        24 => 28,
+        24..=26 => mode + 4,
         _ => mode,
     }
 }

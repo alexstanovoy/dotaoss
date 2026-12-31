@@ -1456,6 +1456,12 @@ pub(crate) fn compute_talent_eligibility(
     (may_learn, may_learn_attr)
 }
 
+/// Whether a hero that holds these abilities has an Attribute Bonus, as the server's
+/// `AbilityBook::can_learn_attribute_bonus` tells it: one with Invoke has none.
+fn has_attribute_bonus(held: &[AbilityView]) -> bool {
+    held.iter().all(|ability| ability.id != AbilityId::INVOKE)
+}
+
 /// The items each hero has held in its bag, and when one that was new to it entered its backpack,
 /// while it still lies there: only such an item has the backpack grace.
 pub(crate) type BackpackHistory = FxHashMap<(SlotId, Handle), Option<f32>>;
@@ -2186,7 +2192,7 @@ pub(crate) fn read_hero_kit(
         learned: learned_talents,
         attribute_bonus,
         may_learn: Some(may_learn),
-        may_learn_attribute_bonus: Some(may_learn_attr),
+        may_learn_attribute_bonus: Some(may_learn_attr && has_attribute_bonus(&held)),
     };
 
     HeroKitSnapshot {

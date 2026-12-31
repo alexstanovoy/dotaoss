@@ -821,8 +821,9 @@ impl World {
         }
     }
 
-    /// Takes a seat's hero up so many levels, to the cap at most, by
-    /// granting the experience the levels are worth.
+    /// Takes a seat's hero up so many levels, to the cap at most, by granting the experience the
+    /// levels are worth. Their points are left for whoever asked for the levels to spend, while
+    /// anything can take them.
     fn raise_levels(&mut self, seat: usize, count: u8, events: &mut Vec<Event>) {
         let level = self.seats[seat].level;
         let wanted = level.saturating_add(count).min(rules::HERO_MAX_LEVEL);
@@ -830,7 +831,12 @@ impl World {
             return;
         }
         let needed = rules::XP_THRESHOLDS[usize::from(wanted - 1)] - self.seats[seat].xp;
-        self.grant_xp(seat, needed.max(0), events);
+        self.raise_xp(
+            seat,
+            needed.max(0),
+            crate::game::AbilityBook::auto_attribute_bonus,
+            events,
+        );
     }
 
     /// Resets per-unit internal passive cooldowns, charge timers, and charge pools on `-refresh`

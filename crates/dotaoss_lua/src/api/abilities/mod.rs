@@ -1040,7 +1040,8 @@ fn in_slot(
     let Some(book) = state.ability_book(unit) else {
         return Ok(None);
     };
-    if state.workshop_layout && state.player(unit).is_some() {
+    // Every body of a hero follows its script: an illusion or a double as the hero itself.
+    if state.workshop_layout && state.hero(unit).is_some() {
         vm.charge_fuel(4 * book.len() as u64)?;
         return workshop_slot(vm, state, unit, book, index);
     }

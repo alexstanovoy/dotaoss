@@ -1098,10 +1098,27 @@ impl World {
         }
     }
 
-    /// Adds experience to a seat, taking its hero up the levels it passes; a
-    /// level's point goes into the Attribute Bonus by itself when nothing
-    /// else could take it ([`crate::game::AbilityBook::auto_attribute_bonus`]).
+    /// Adds experience to a seat, taking its hero up the levels it passes; the point of some of
+    /// them goes into the Attribute Bonus by itself
+    /// ([`crate::game::AbilityBook::earn_attribute_bonus`]).
     pub fn grant_xp(&mut self, seat: usize, amount: i32, events: &mut Vec<Event>) {
+        self.raise_xp(
+            seat,
+            amount,
+            crate::game::AbilityBook::earn_attribute_bonus,
+            events,
+        );
+    }
+
+    /// [`grant_xp`](Self::grant_xp), `settle_point` told of each level the hero passes, for what
+    /// becomes of its point.
+    pub(super) fn raise_xp(
+        &mut self,
+        seat: usize,
+        amount: i32,
+        settle_point: fn(&mut crate::game::AbilityBook, u8),
+        events: &mut Vec<Event>,
+    ) {
         if self.demo_settings.xp_disabled {
             return;
         }
@@ -1119,7 +1136,7 @@ impl World {
                 .unit
                 .and_then(|unit| self.abilities.get_mut(unit));
             if let Some(book) = book {
-                book.auto_attribute_bonus(level);
+                settle_point(book, level);
             }
             self.level_courier(seat);
             if let Some(unit) = self.seats[seat].unit {

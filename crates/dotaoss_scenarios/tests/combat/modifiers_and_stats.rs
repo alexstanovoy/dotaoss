@@ -1,16 +1,16 @@
 //! Auras, barriers & restoration stacking, talents, stats, modifier funnel,
 //! applied modifiers, spawn modifiers, negative MR, min attack speed, and heal-amp stacking.
 
-use dotaoss_core::{NeutralKind, hero_def};
+use dotaoss_core::{NeutralKind, hero_def, rules};
 use dotaoss_proto::{
-    AbilityId, ControlKind, CreepSide, CreepTier, DamageKind, EffectId, Fixed, HeroId, ItemId,
-    ModifierSpec, Order, RejectReason, StatusFlags, TalentSlot, Team, UnitKind, Vec2,
+    AbilityId, AbilitySlot, ControlKind, CreepSide, CreepTier, DamageKind, EffectId, Fixed, HeroId,
+    ItemId, ModifierSpec, Order, RejectReason, StatusFlags, TalentSlot, Team, UnitKind, Vec2,
 };
 use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::{
-    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SpawnCategory, SpawnModifier, SpawnSelector,
-    TestServer, arena_east, arena_offset, offset,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, SpawnCategory, SpawnModifier,
+    SpawnSelector, TestServer, arena_east, arena_offset, offset,
 };
 
 #[test]
@@ -360,6 +360,147 @@ fn talent_level_gates_free_points_attribute_bonus_privacy_and_level_27_unlock() 
     s.hero(sf).suicide();
     assert!(s.view_of(ally).has_talent(sf, TalentSlot::of::<0>()));
     assert!(!s.view_of(dire).has_talent(sf, TalentSlot::of::<0>()));
+}
+
+/// The bonus ranks `seat`'s hero has, and whether a point of its own could buy one more.
+fn attribute_bonus(s: &TestServer, seat: SeatHandle) -> (u8, bool) {
+    let view = s.view_of(seat);
+    let slot = view.seat_player(seat).expect("own seat").slot;
+    view.as_view()
+        .talents
+        .iter()
+        .find(|row| row.slot == slot)
+        .map(|row| {
+            let open = row.may_learn_attribute_bonus == Some(true);
+            (row.attribute_bonus, open)
+        })
+        .expect("own talents")
+}
+
+/// Raises `seat`'s hero to `level` by experience, as a match does.
+fn earn_level(s: &mut TestServer, seat: SeatHandle, level: u8) {
+    let threshold = |level: u8| rules::XP_THRESHOLDS[usize::from(level) - 1];
+    let from = threshold(s.view(seat).level);
+    s.hero(seat)
+        .experience(u32::try_from(threshold(level) - from).expect("a level above"));
+    assert_eq!(s.view(seat).level, level);
+}
+
+/// The point of hero levels 15 to 17 and 19 to 22 goes into the Attribute Bonus by itself, even
+/// with abilities left to learn. In matches of real players each of those levels brings a rank, on
+/// top of any bought before, until all seven are there, and unspent points gather from 23 on.
+#[test]
+fn levels_earned_past_fourteen_put_their_points_into_the_attribute_bonus() {
+    let (mut s, [sven, twin, _]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .level(14)
+            .learn(AbilityId::STORM_BOLT, 4)
+            .learn(AbilityId::GODS_STRENGTH, 2),
+        Seat::rad(HeroId::SVEN).offset(0, 300).level(22),
+        Seat::dire(HeroId::PUDGE).at(ARENA_EAST),
+    ])
+    .passive()
+    .build();
+    assert_eq!(attribute_bonus(&s, sven), (0, true));
+    for (level, ranks) in [
+        (15, 1),
+        (16, 2),
+        (17, 3),
+        (18, 3),
+        (19, 4),
+        (20, 5),
+        (21, 6),
+        (22, 7),
+    ] {
+        earn_level(&mut s, sven, level);
+        assert_eq!(attribute_bonus(&s, sven).0, ranks, "level {level}");
+    }
+    let gained = rules::ATTRIBUTE_BONUS_POINTS * 7;
+    let (earned, bare) = (s.view(sven).attributes, s.view(twin).attributes);
+    assert_eq!(attribute_bonus(&s, twin).0, 0);
+    assert_eq!(earned.strength.to_int() - bare.strength.to_int(), gained);
+    assert_eq!(earned.agility.to_int() - bare.agility.to_int(), gained);
+
+    // The eight points left over at 14 and the one of level 18 are still the player's to spend.
+    s.hero(sven).order(Order::Learn {
+        slot: AbilitySlot::of::<2>(),
+    });
+    earn_level(&mut s, sven, 23);
+    assert_eq!(attribute_bonus(&s, sven).0, 7);
+}
+
+/// Experience enough for many levels at once brings the rank of each level it passes, and leaves
+/// the point of level 18 to the player.
+#[test]
+fn levels_earned_at_once_bring_every_attribute_rank_they_pass() {
+    let (mut s, [sven, _]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).level(14),
+        Seat::dire(HeroId::PUDGE).at(ARENA_EAST),
+    ])
+    .passive()
+    .build();
+    spend_points(&mut s, sven, AbilityId::STORM_BOLT, 4);
+    spend_points(&mut s, sven, AbilityId::GREAT_CLEAVE, 4);
+    spend_points(&mut s, sven, AbilityId::WARCRY, 4);
+    spend_points(&mut s, sven, AbilityId::GODS_STRENGTH, 2);
+    assert_eq!(attribute_bonus(&s, sven), (0, false), "no point is left");
+    earn_level(&mut s, sven, 22);
+    assert_eq!(attribute_bonus(&s, sven), (7, false));
+    spend_points(&mut s, sven, AbilityId::GODS_STRENGTH, 1);
+}
+
+/// Ranks bought early count towards the seven: once those are there, the points of the levels
+/// left stay the player's.
+#[test]
+fn levels_earned_past_a_full_attribute_bonus_keep_their_points() {
+    let (mut s, [sven, _]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).level(14),
+        Seat::dire(HeroId::PUDGE).at(ARENA_EAST),
+    ])
+    .passive()
+    .build();
+    spend_points(&mut s, sven, AbilityId::STORM_BOLT, 4);
+    spend_points(&mut s, sven, AbilityId::GREAT_CLEAVE, 4);
+    spend_points(&mut s, sven, AbilityId::WARCRY, 1);
+    spend_points(&mut s, sven, AbilityId::GODS_STRENGTH, 2);
+    for _ in 0..3 {
+        s.hero(sven).level_attribute();
+    }
+    assert_eq!(attribute_bonus(&s, sven), (3, false), "no point is left");
+    for (level, ranks) in (15..=22).zip([4, 5, 6, 6, 7, 7, 7, 7]) {
+        earn_level(&mut s, sven, level);
+        assert_eq!(attribute_bonus(&s, sven).0, ranks, "level {level}");
+    }
+    // The points of 18, 20, 21, and 22.
+    spend_points(&mut s, sven, AbilityId::WARCRY, 3);
+    spend_points(&mut s, sven, AbilityId::GODS_STRENGTH, 1);
+}
+
+/// Puts `points` of the hero's own into `ability`, one rank each.
+#[track_caller]
+fn spend_points(s: &mut TestServer, seat: SeatHandle, ability: AbilityId, points: u8) {
+    for rank in 1..=points {
+        let slot = s.view(seat).ability_slot(ability);
+        let (_, outcome) = s.hero(seat).try_order_with_parity(Order::Learn { slot });
+        assert!(outcome.is_accepted(), "point {rank} into {ability:?}");
+    }
+}
+
+/// Invoker has no Attribute Bonus: every level's point stays his to put into an orb.
+#[test]
+fn levels_earned_past_fourteen_leave_invoker_his_points() {
+    let (mut s, [invoker, _]) = TestServer::arena([
+        Seat::rad(HeroId::INVOKER)
+            .level(14)
+            .learn(AbilityId::QUAS, 7),
+        Seat::dire(HeroId::PUDGE).at(ARENA_EAST),
+    ])
+    .passive()
+    .build();
+    for level in 15..=22 {
+        earn_level(&mut s, invoker, level);
+        assert_eq!(attribute_bonus(&s, invoker), (0, false), "level {level}");
+    }
 }
 
 #[test]

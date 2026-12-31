@@ -1292,3 +1292,206 @@ fn workshop_thinkers_include_the_allied_base_blocker_bodies() {
     );
     think(&mut lua, &server, bot);
 }
+
+/// Enigma's three Eidolons and Observer Ward, a Plague Ward and two wolves of his allies, and an
+/// enemy's ten Serpent Wards, all in his sight.
+fn summons_and_wards() -> (TestServer, SeatHandle) {
+    let (mut server, [enigma, venomancer, lycan, shaman]) = TestServer::arena([
+        Seat::rad(HeroId::ENIGMA)
+            .level(7)
+            .learn(AbilityId::DEMONIC_CONVERSION, 1)
+            .item(ItemId::OBSERVER_WARD)
+            .passive(),
+        Seat::rad(HeroId::VENOMANCER)
+            .offset(0, 300)
+            .level(7)
+            .learn(AbilityId::PLAGUE_WARD, 1)
+            .passive(),
+        Seat::rad(HeroId::LYCAN)
+            .offset(0, -300)
+            .level(7)
+            .learn(AbilityId::SUMMON_WOLVES, 1)
+            .passive(),
+        Seat::dire(HeroId::SHADOW_SHAMAN)
+            .east(500)
+            .level(7)
+            .learn(AbilityId::MASS_SERPENT_WARD, 1)
+            .passive(),
+    ])
+    .build_with(&dotaoss_world::KITS);
+    server
+        .hero(enigma)
+        .cast_on(AbilityId::DEMONIC_CONVERSION, arena_east(150))
+        .until_cast();
+    server
+        .hero(enigma)
+        .use_item_on(ItemId::OBSERVER_WARD, arena_east(100))
+        .until_cast();
+    server
+        .hero(venomancer)
+        .cast_on(AbilityId::PLAGUE_WARD, arena_east(200))
+        .until_cast();
+    server
+        .hero(lycan)
+        .cast(AbilityId::SUMMON_WOLVES)
+        .until_cast();
+    server
+        .hero(shaman)
+        .cast_on(AbilityId::MASS_SERPENT_WARD, arena_east(400))
+        .until_cast();
+    server.advance(100.ms());
+    (server, enigma)
+}
+
+#[test]
+fn attack_projectile_speed_is_a_number_for_every_summon_and_ward() {
+    // The `ProjectileSpeed` of each unit's script, and 0 for one that throws nothing: packs do
+    // arithmetic on the answer for every creep-like unit around, so it is never nil.
+    let (server, enigma) = summons_and_wards();
+    let mut lua = workshop(
+        &[enigma],
+        &[(
+            "bot_generic",
+            r#"
+        local function speeds(...)
+            local found = {}
+            for _, list in ipairs({ ... }) do
+                for _, unit in pairs(GetUnitList(list)) do
+                    local speed = unit:GetAttackProjectileSpeed()
+                    assert(type(speed) == 'number', 'list ' .. list .. ' holds a ' .. type(speed))
+                    found[speed] = (found[speed] or 0) + 1
+                end
+            end
+            return found
+        end
+        function Think()
+            speeds(UNIT_LIST_ALL)
+            local summons = speeds(UNIT_LIST_ALLIED_CREEPS, UNIT_LIST_ALLIED_OTHER)
+            assert(summons[900] == 3, 'three Eidolons throw at 900')
+            assert(summons[0] >= 2, 'two wolves throw nothing')
+            local wards = speeds(UNIT_LIST_ALLIED_WARDS)
+            assert(wards[1900] == 1, 'a Plague Ward throws at 1900')
+            assert(wards[0] == 1, 'an Observer Ward throws nothing')
+            local serpents = speeds(UNIT_LIST_ENEMY_WARDS)
+            assert(serpents[900] == 10 and next(serpents, 900) == nil, 'ten Serpent Wards at 900')
+        end
+    "#,
+        )],
+    );
+    think(&mut lua, &server, enigma);
+}
+
+#[test]
+fn hero_illusions_seat_their_abilities_in_the_slots_of_the_hero_script() {
+    // Dota's `Ability6` of Vengeful Spirit is Nether Swap, after an empty fifth slot, on the hero
+    // and on the replica Dark Seer's wall makes of it alike.
+    let (mut server, [seer, venge]) = TestServer::arena([
+        Seat::rad(HeroId::DARK_SEER)
+            .level(12)
+            .learn(AbilityId::WALL_OF_REPLICA, 1)
+            .passive(),
+        Seat::dire(HeroId::VENGEFUL_SPIRIT)
+            .level(12)
+            .east(250)
+            .learn(AbilityId::NETHER_SWAP, 1)
+            .passive(),
+    ])
+    .build_with(&dotaoss_world::KITS);
+    let start = arena_east(250);
+    server
+        .hero(seer)
+        .cast_vector(
+            AbilityId::WALL_OF_REPLICA,
+            start,
+            start + Vec2::from_ints(0, 250),
+        )
+        .until_cast();
+    server.advance(300.ms());
+    assert_eq!(server.illusions_of(seer).len(), 1, "one replica: {venge:?}");
+    let mut lua = workshop(
+        &[seer],
+        &[(
+            "bot_generic",
+            r#"
+        local minions = 0
+        local function named(unit, slot)
+            local ability = unit:GetAbilityInSlot(slot)
+            return ability and ability:GetName()
+        end
+        function MinionThink(minion)
+            minions = minions + 1
+            assert(minion:IsIllusion() and minion:GetUnitName() == 'npc_dota_hero_vengefulspirit')
+            local enemy = assert(GetUnitList(UNIT_LIST_ENEMY_HEROES)[1])
+            for slot = 0, 5 do
+                assert(named(minion, slot) == named(enemy, slot),
+                    slot .. ' holds ' .. tostring(named(minion, slot)))
+            end
+            assert(named(minion, 4) == nil, 'the fifth slot is empty')
+            assert(named(minion, 5) == 'vengefulspirit_nether_swap')
+            assert(minion:GetAbilityInSlot(5):GetLevel() == 1)
+            minion:Action_MoveToLocation(Vector(1, 2, 0))
+        end
+        function Think()
+            local slotted = 0
+            for _, unit in pairs(GetUnitList(UNIT_LIST_ALLIES)) do
+                if unit:IsIllusion() and named(unit, 5) == 'vengefulspirit_nether_swap' then
+                    slotted = slotted + 1
+                end
+            end
+            assert(slotted == 1, 'the replica is in the list of allies')
+        end
+    "#,
+        )],
+    );
+    let turn = think(&mut lua, &server, seer);
+    let moved = turn.bots[0].orders.iter().any(|order| {
+        order.unit_order()
+            == Some(&Order::Move {
+                target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(9217, 9218)),
+            })
+    });
+    assert!(moved, "MinionThink ran to its end: {:?}", turn.bots[0]);
+}
+
+#[test]
+fn enemy_illusions_seat_their_abilities_like_their_hero_and_keep_its_secrets() {
+    // An enemy's illusions read as the hero they copy: Nether Swap in the sixth slot, its rank
+    // unknown until it is seen cast, its cooldown behind Dota's sentinels.
+    let (mut server, [lina, venge]) = TestServer::arena([
+        Seat::rad(HeroId::LINA).passive(),
+        Seat::dire(HeroId::VENGEFUL_SPIRIT)
+            .level(12)
+            .east(400)
+            .learn(AbilityId::NETHER_SWAP, 1)
+            .item(ItemId::MANTA)
+            .passive(),
+    ])
+    .with_fog()
+    .build_with(&dotaoss_world::KITS);
+    server.hero(venge).use_item(ItemId::MANTA).until_cast();
+    server.wait_status_end(venge, StatusFlags::INVULNERABLE);
+    assert_eq!(server.illusions_of(venge).len(), 2);
+    let mut lua = workshop(
+        &[lina],
+        &[(
+            "bot_generic",
+            r#"
+        function Think()
+            local enemies = GetUnitList(UNIT_LIST_ENEMY_HEROES)
+            assert(#enemies == 3, 'the hero and two illusions, not ' .. #enemies)
+            for _, enemy in ipairs(enemies) do
+                assert(enemy:GetAbilityInSlot(4) == nil, 'the fifth slot is empty')
+                local swap = assert(enemy:GetAbilityInSlot(5), 'the sixth slot')
+                assert(swap:GetName() == 'vengefulspirit_nether_swap', swap:GetName())
+                assert(swap:GetLevel() == nil, 'an unseen rank')
+                assert(swap:GetCooldownTimeRemaining() == -1, 'an unseen cooldown')
+                assert(swap:IsCooldownReady() == false, 'an unseen cooldown')
+            end
+            GetBot():Action_MoveToLocation(Vector(1, 2, 0))
+        end
+    "#,
+        )],
+    );
+    let turn = think(&mut lua, &server, lina);
+    assert_eq!(turn.bots[0].orders.len(), 1, "Think ran to its end");
+}

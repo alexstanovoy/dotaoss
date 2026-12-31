@@ -869,9 +869,11 @@ impl AbilityBook {
     /// Whether a point could go into the Attribute Bonus at a hero level:
     /// the book has a talent tree, which is where Dota keeps the bonus, a
     /// point is unspent, the bonus is below its last level, and the hero
-    /// level has reached [`attribute_bonus_floor`].
+    /// level has reached [`attribute_bonus_floor`]. A book with Invoke has no
+    /// Attribute Bonus: Invoker's script lists none.
     pub fn can_learn_attribute_bonus(&self, hero_level: u8) -> bool {
         self.has_tree()
+            && !self.slots.iter().any(|held| held.id == AbilityId::INVOKE)
             && self.attribute_bonus < rules::ATTRIBUTE_BONUS_MAX_LEVEL
             && self.points_spent() < self.ability_points_at(hero_level)
             && hero_level >= attribute_bonus_floor(self.attribute_bonus)
@@ -891,11 +893,16 @@ impl AbilityBook {
         self.attribute_bonus += 1;
     }
 
-    /// Spends the point of a level up on the Attribute Bonus by itself when
-    /// no slot could take it, as Dota does: "levels up automatically if all
-    /// ability points are spent on the hero's respective abilities"
-    /// (Liquipedia, *Attributes*; level 15, 16, 17 and 19 to 22 for a hero
-    /// with four abilities).
+    /// Puts the point of an earned hero level into the Attribute Bonus where Dota does: at each of
+    /// [`rules::AUTO_ATTRIBUTE_BONUS_LEVELS`], whatever the hero has left to learn.
+    pub fn earn_attribute_bonus(&mut self, hero_level: u8) {
+        if rules::AUTO_ATTRIBUTE_BONUS_LEVELS.contains(&hero_level) {
+            self.learn_attribute_bonus(hero_level);
+        }
+    }
+
+    /// Puts the point of a hero level a cheat gave into the Attribute Bonus when no slot could
+    /// take it.
     pub fn auto_attribute_bonus(&mut self, hero_level: u8) {
         if !(0..self.slots.len()).any(|slot| self.can_raise(slot, hero_level)) {
             self.learn_attribute_bonus(hero_level);
