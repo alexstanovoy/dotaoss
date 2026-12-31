@@ -305,6 +305,30 @@ fn reverting_an_overlay_restores_the_native_cd_and_removes_the_copied_spell() {
     f.world.assert_carrier_index();
 }
 
+#[test]
+fn a_creep_with_lifestealer_inside_keeps_consume_in_its_slot_when_chen_loses_it() {
+    let mut f = HeroTestFixture::new(HeroId::AXE, 300);
+    assert!(f.world.edit_ability_book(f.hero, |book| {
+        *book = AbilityBook::default();
+        for (id, source) in [
+            (Ab::WARCRY, SlotProvenance::NativeFixed),
+            (Ab::ANOINT, SlotProvenance::NativeFixed),
+            (Ab::CONSUME, SlotProvenance::InfestHost),
+        ] {
+            book.push_entry(spell(id, 0), source).unwrap();
+        }
+        book.set_hud_slots([Some(0), Some(2), None, Some(1), None, None, None, None])
+    }));
+    f.world.remove_zealot_button(f.hero);
+    let book = f.world.abilities.get(f.hero).unwrap();
+    let shown = |slot| hud_ability(book, slot).map(|held| held.id);
+    assert_eq!(
+        std::array::from_fn(shown),
+        [Some(Ab::WARCRY), Some(Ab::CONSUME), None, None]
+    );
+    assert_eq!(book.provenance(1), SlotProvenance::InfestHost);
+}
+
 fn swappable_book(world: &mut World, hero: Entity) {
     assert!(world.edit_ability_book(hero, |book| {
         *book = AbilityBook::default();

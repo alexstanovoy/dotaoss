@@ -64,6 +64,88 @@ fn the_first_zealot_has_martyrdom_in_the_fourth_slot() {
     assert_eq!(stands, Some(3));
 }
 
+fn bar_of(s: &TestServer, creep: UnitHandle) -> Vec<Option<&'static str>> {
+    let shown = s.unit_view(creep);
+    shown.abilities.iter().map(|held| held.id.key()).collect()
+}
+
+/// A neutral creep, or one of the lane, that Chen persuades, with Enchantress and Lifestealer against
+/// him. Answers with the bar it had before as well.
+fn a_convert_among_enemies(
+    kind: Option<NeutralKind>,
+) -> (
+    TestServer,
+    [SeatHandle; 2],
+    UnitHandle,
+    Vec<Option<&'static str>>,
+) {
+    let (mut s, [chen, enchantress, ls]) = arena_of([
+        me().level(12).learn(Ab::HOLY_PERSUASION, 4).passive(),
+        Seat::dire(Hero::ENCHANTRESS)
+            .east(500)
+            .level(12)
+            .learn(Ab::ENCHANT, 4)
+            .passive(),
+        Seat::dire(Hero::LIFE_STEALER)
+            .east(400)
+            .level(18)
+            .learn(Ab::INFEST, 3)
+            .passive(),
+    ]);
+    let creep = match kind {
+        Some(kind) => s.spawn_demo_neutral_at(ls, kind, arena_east(300)),
+        None => s.spawn_demo_melee_creep(ls, Team::Dire, arena_east(300)),
+    };
+    s.advance(100.ms());
+    let own = bar_of(&s, creep);
+    persuade(&mut s, chen, creep);
+    (s, [enchantress, ls], creep, own)
+}
+
+/// A creep that Chen has lost to another has its own abilities alone on the bar: Anoint takes its
+/// slot and the empty ones before it along. Lifestealer then drives an Enchanted creep from inside,
+/// with Consume behind its abilities; one under a Helm counts as a hero, and he only rides it.
+#[test]
+fn a_convert_that_chen_loses_keeps_no_trace_of_anoint_on_its_bar() {
+    let takers = [
+        None,
+        Some("item_helm_of_the_dominator"),
+        Some("item_helm_of_the_overlord"),
+    ];
+    for (kind, helm) in [Some(NeutralKind::CentaurKhan), None]
+        .into_iter()
+        .flat_map(|kind| takers.map(|helm| (kind, helm)))
+    {
+        let (mut s, [enchantress, ls], creep, own) = a_convert_among_enemies(kind);
+        // Control: the convert has the button of Chen in the fourth slot.
+        assert_eq!(bar_of(&s, creep).get(3), Some(&Some("chen_anoint")));
+
+        let taker = s.hero(enchantress);
+        if let Some(helm) = helm {
+            taker.item(helm).use_item_on(helm, creep);
+        } else {
+            taker.cast_on(Ab::ENCHANT, creep).until_cast();
+        }
+        s.advance(300.ms());
+        assert_eq!(bar_of(&s, creep), own, "{kind:?} taken by {helm:?}");
+
+        s.hero(ls)
+            .cast_on(Ab::INFEST, creep)
+            .until_effect(ls, Ef::INFEST);
+        s.advance(100.ms());
+        if helm.is_none() {
+            let ridden = [own, vec![Ab::CONSUME.key()]].concat();
+            assert_eq!(bar_of(&s, creep), ridden, "{kind:?}");
+            s.unit(creep).cast(Ab::CONSUME);
+        } else {
+            assert_eq!(bar_of(&s, creep), own, "{kind:?} under {helm:?}");
+            s.hero(ls).cast(Ab::CONSUME);
+        }
+        s.advance(500.ms());
+        assert!(!s.view(ls).has_effect(Ef::INFEST), "{kind:?} {helm:?}");
+    }
+}
+
 #[test]
 fn penitence_reach_includes_an_aether_lens() {
     let (mut s, [chen]) = arena_of([me().level(10).learn(Ab::PENITENCE, 1)]);

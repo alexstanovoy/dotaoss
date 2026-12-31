@@ -312,10 +312,7 @@ impl World {
             matches!(m.kind, Mk::Dominated { .. })
                 || m.inflictor == Some(dotaoss_proto::Inflictor::Ability(Ab::ZEALOT))
         });
-        if let Some(book) = self.abilities.get_mut(creep) {
-            book.slots
-                .retain(|s| s.id != Ab::ANOINT && s.id != Ab::MARTYRDOM);
-        }
+        self.remove_zealot_button(creep);
         self.timed_summons.0.retain(|s| s.entity != creep);
         self.reserve_timed_summon_slot(caster, side, Ab::ENCHANT, 0);
         self.timed_summons.0.push(TimedSummon {

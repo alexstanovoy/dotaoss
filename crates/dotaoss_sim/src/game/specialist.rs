@@ -7,8 +7,8 @@ use crate::engine::{Specimen, StateHash};
 
 const MAX_SUBSTITUTION_TICKS: u32 = 60 * rules::TICKS_PER_SECOND;
 use crate::game::{
-    BAG_SLOTS, DeathCause, Entity, FallenBody, Inventory, ItemStack, PseudoRandom, Purpose, Seat,
-    TeardownReason, Transform, World, wire_id,
+    AbilityBook, BAG_SLOTS, DeathCause, Entity, FallenBody, Inventory, ItemStack, PseudoRandom,
+    Purpose, Seat, TeardownReason, Transform, World, wire_id,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
@@ -1271,10 +1271,24 @@ impl World {
                 || m.kind.effect_id() == dotaoss_proto::EffectId::ENCHANT_DOMINATE
                 || m.inflictor == Some(dotaoss_proto::Inflictor::Ability(AbilityId::ZEALOT))
         });
-        if let Some(book) = self.abilities.get_mut(target) {
-            book.slots
-                .retain(|s| s.id != AbilityId::ANOINT && s.id != AbilityId::MARTYRDOM);
+        self.remove_zealot_button(target);
+    }
+
+    /// Takes Anoint or Martyrdom off a creep that Chen loses, with the empty slots laid out before it.
+    pub fn remove_zealot_button(&mut self, creep: Entity) {
+        let is_button = |id| matches!(id, AbilityId::ANOINT | AbilityId::MARTYRDOM);
+        let has_button = |book: &AbilityBook| book.slots.iter().any(|held| is_button(held.id));
+        if !self.abilities.get(creep).is_some_and(has_button) {
+            return;
         }
+        self.edit_ability_book(creep, |book| {
+            book.remove_entries(|held, _| is_button(held.id));
+            // A grant such as Consume stands on the bar laid out for the button.
+            if book.layout.provenance.is_empty() {
+                book.clear_explicit_hud();
+            }
+            true
+        });
     }
 
     /// Despawns any active Wildkin Tornado summoned by `caster`.

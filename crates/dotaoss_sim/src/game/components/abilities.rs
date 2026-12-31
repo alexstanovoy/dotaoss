@@ -608,16 +608,25 @@ impl AbilityBook {
         if self.layout.provenance.is_empty() {
             return;
         }
+        self.remove_entries(|_, source| source != SlotProvenance::NativeFixed && remove(source));
+    }
+
+    /// Removes entries and leaves their buttons empty. The others keep their button, their source and
+    /// their own runtime state.
+    pub fn remove_entries(
+        &mut self,
+        mut remove: impl FnMut(&AbilityState, SlotProvenance) -> bool,
+    ) {
         let sources = &self.layout.provenance;
         let mut replacements = [None; MAX_BOOK_ENTRIES];
         let mut provenance = Vec::new();
         let mut old = 0;
         let mut next = 0u8;
-        self.slots.retain(|_| {
+        self.slots.retain(|held| {
             let source = Self::provenance_at(sources, old);
             let entry = old;
             old += 1;
-            if source != SlotProvenance::NativeFixed && remove(source) {
+            if remove(held, source) {
                 return false;
             }
             if source != SlotProvenance::NativeFixed {
