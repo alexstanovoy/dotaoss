@@ -67,8 +67,8 @@ pub const EFFECTS: &[EffectDef] = &[
     beat: crate::TickSchedule::AfterInterval,
 }),
     buff(EffectId::REACTIVE_ARMOR_STACK.0, "modifier_shredder_reactive_armor", crate::EffectPolicy {
-    stack: crate::StackPolicy::Replace,
-    count: crate::Count::Stacks { most: u16::MAX },
+    stack: crate::StackPolicy::Multiple,
+    count: crate::Count::Rows,
     clock: crate::Clock::Timed,
     illusions: crate::Inherit::No,
     breaks: crate::BreakPolicy::GateTrigger,

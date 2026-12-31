@@ -1113,7 +1113,6 @@ fn hero_demo_neutral_item_from_the_shop_is_not_a_craft() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Hero Demo Invulnerability sets INVULNERABLE and rejects targeted spells; stock 7029 lm_take_no_damage allows Earth Spike stun at 0 dmg, dotaoss rejects with WrongTargetKind"]
 fn hero_demo_invulnerable_takes_zero_damage_while_remaining_targetable_and_stunnable() {
     // Stock Dota 7.42a (build 7029) `hero_demo/scripts/vscripts/lm_take_no_damage.lua` grants
     // ABSOLUTE_NO_DAMAGE_* without MODIFIER_STATE_INVULNERABLE: the hero takes 0 damage while
@@ -1150,6 +1149,86 @@ fn hero_demo_invulnerable_takes_zero_damage_while_remaining_targetable_and_stunn
         |s| s.view(hero).has_status(StatusFlags::STUNNED),
     );
     assert_eq!(s.view(hero).hp, hp0);
+}
+
+fn demo_invuln_duel(
+    foe_hero: HeroId,
+    spell: Ab,
+    rank: u8,
+    dx: i32,
+) -> (TestServer, [dotaoss_testkit::SeatHandle; 2]) {
+    let at = offset(fountain_landing_aim(map_of(DEMO_ID), Team::Radiant), 300, 0);
+    let (mut s, seats) = TestServer::builder()
+        .map(DEMO_ID)
+        .preset(RulePreset::HeroDemo)
+        .no_creeps()
+        .seats([
+            Seat::rad(HeroId::SVEN).at(at).level(20),
+            Seat::dire(foe_hero)
+                .at(offset(at, dx, 0))
+                .level(20)
+                .learn(spell, rank),
+        ])
+        .passive()
+        .build();
+    s.start_game();
+    s.hero(seats[0]).invulnerable(true).refresh_hero(true, true);
+    s.advance(100.ms());
+    (s, seats)
+}
+
+#[test]
+fn hero_demo_invulnerable_survives_mid_tick_stat_rebuilds() {
+    // Spells that apply a stat-changing debuff trigger mid-tick `ensure_stats` before the hit
+    // lands in the same tick. Demo `invulnerable(true)` (`take_no_damage`) must survive those
+    // rebuilds so Primal Roar, Whirling Death, Fiend's Grip, and Cold Feet deal 0 damage.
+    // 1. Primal Roar: stuns & pushes without damaging.
+    {
+        let (mut s, [hero, bm]) = demo_invuln_duel(HeroId::BEASTMASTER, Ab::PRIMAL_ROAR, 3, 350);
+        let before = s.view(hero).hp;
+        let mark = s.checkpoint();
+        s.hero(bm).cast_on(Ab::PRIMAL_ROAR, hero).until_cast();
+        s.advance(200.ms());
+        assert!(s.view(hero).has_status(StatusFlags::STUNNED));
+        assert_eq!(s.view(hero).hp, before, "Primal Roar must deal 0 damage");
+        assert_eq!(s.events_for(hero).since(mark).damaged(hero).total(), 0);
+    }
+    // 2. Whirling Death: primary-attribute loss lowers max_hp via mid-tick stat rebuild, yet
+    //    the damage itself must be blocked (hero stays at 100% of current max_hp).
+    {
+        let (mut s, [hero, timber]) =
+            demo_invuln_duel(HeroId::SHREDDER, Ab::WHIRLING_DEATH, 4, 120);
+        let max_before = s.view(hero).max_hp;
+        let mark = s.checkpoint();
+        s.hero(timber).cast(Ab::WHIRLING_DEATH).until_cast();
+        s.advance(200.ms());
+        assert!(
+            s.view(hero).max_hp < max_before,
+            "control: Whirling Death must reduce Sven's max_hp"
+        );
+        assert_eq!(
+            s.view(hero).hp,
+            s.view(hero).max_hp,
+            "Whirling Death must deal 0 damage under Demo invulnerability"
+        );
+        assert_eq!(s.events_for(hero).since(mark).damaged(hero).total(), 0);
+    }
+    // 3. Fiend's Grip & Cold Feet: periodic damage + stat modifiers must deal 0 damage.
+    for (foe_hero, spell, rank) in [
+        (HeroId::BANE, Ab::FIENDS_GRIP, 3),
+        (HeroId::ANCIENT_APPARITION, Ab::COLD_FEET, 4),
+    ] {
+        let (mut s, [hero, foe]) = demo_invuln_duel(foe_hero, spell, rank, 320);
+        let mark = s.checkpoint();
+        s.hero(foe).cast_on(spell, hero).until_cast();
+        s.advance(1.5.s());
+        assert_eq!(
+            s.view(hero).hp,
+            s.view(hero).max_hp,
+            "{spell:?} must deal 0 damage under Demo invulnerability"
+        );
+        assert_eq!(s.events_for(hero).since(mark).damaged(hero).total(), 0);
+    }
 }
 
 #[test]

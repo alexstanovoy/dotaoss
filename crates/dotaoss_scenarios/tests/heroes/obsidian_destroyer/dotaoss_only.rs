@@ -39,7 +39,6 @@ fn astral_imprisonment_counts_the_mana_it_moved() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the button of Arcane Orb tells no mana cost: at 500 mana live Dota 7029 tells 100, 20% of it, dotaoss 0"]
 fn arcane_orb_tells_the_mana_its_next_cast_takes() {
     let (mut s, [od, lina]) = TestServer::arena([
         Seat::rad(HeroId::OBSIDIAN_DESTROYER)
@@ -54,6 +53,89 @@ fn arcane_orb_tells_the_mana_its_next_cast_takes() {
     s.advance(33.ms());
     s.observe(lina).alive.assert_true();
     assert_eq!(s.view(od).ability(Ab::ARCANE_ORB).mana_cost(), Some(100));
+}
+
+fn launch_arcane_orb_spend(s: &mut TestServer, od: dotaoss_testkit::SeatHandle) -> (i32, i32) {
+    let mut prev_mana = s.view(od).mana;
+    let mut prev_cost = s
+        .view(od)
+        .ability(Ab::ARCANE_ORB)
+        .mana_cost()
+        .expect("shown mana cost");
+    for _ in 0..60 {
+        s.advance(33.ms());
+        let now = s.view(od).mana;
+        if prev_mana - now >= 50 {
+            return (prev_mana - now, prev_cost);
+        }
+        prev_mana = now;
+        prev_cost = s
+            .view(od)
+            .ability(Ab::ARCANE_ORB)
+            .mana_cost()
+            .expect("shown mana cost");
+    }
+    panic!("Arcane Orb never launched");
+}
+
+#[test]
+fn arcane_orb_manual_and_autocast_honor_mana_cost_reduction_identically() {
+    // With Kaya & Sange at 500 mana, Arcane Orb's button cost, manual cast spend, and autocast
+    // spend must all pay the exact same mana-cost-reduced amount (not unreduced on autocast).
+    // Break OD with Silver Edge so Essence Flux cannot proc during the spend measurements.
+    let (mut s, [od, foe]) = TestServer::arena([
+        Seat::rad(HeroId::OBSIDIAN_DESTROYER)
+            .level(12)
+            .learn(Ab::ARCANE_ORB, 4)
+            .item("item_kaya_and_sange"),
+        Seat::dire(HeroId::AXE).east(200).level(10).items([
+            "item_heart",
+            "item_heart",
+            "item_silver_edge",
+        ]),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+
+    let break_od = |s: &mut TestServer| {
+        s.hero(foe).refresh_hero(true, true);
+        s.hero(foe).use_item("item_silver_edge").until_cast();
+        s.wait_for_effect(foe, Ef::SILVER_EDGE_INVIS, 0.8.s());
+        s.hero(foe).attack(od).until_hit_on(od);
+        s.hero(foe).stop();
+        s.observe(od).broken.assert_true();
+    };
+
+    // 1. Manual cast at 500 mana.
+    break_od(&mut s);
+    s.hero(od).set_vitals(None, Some(500));
+    s.advance(33.ms());
+    let _ = s.hero(od).cast_on(Ab::ARCANE_ORB, foe);
+    let (spent_manual, shown_manual) = launch_arcane_orb_spend(&mut s, od);
+    s.hero(od).stop();
+
+    // 2. Autocast at 500 mana.
+    s.advance(1.s());
+    break_od(&mut s);
+    s.hero(od)
+        .toggle_auto(Ab::ARCANE_ORB)
+        .set_vitals(None, Some(500));
+    s.advance(33.ms());
+    let _ = s.hero(od).attack(foe);
+    let (spent_auto, shown_auto) = launch_arcane_orb_spend(&mut s, od);
+    s.hero(od).stop();
+
+    assert!(
+        shown_manual < 90,
+        "Kaya & Sange must reduce Arcane Orb mana cost below 90 at 500 mana, got {shown_manual}"
+    );
+    assert_eq!(shown_manual, shown_auto);
+    assert_eq!(spent_manual, spent_auto);
+    assert!(
+        (shown_auto - 1..=shown_auto).contains(&spent_auto),
+        "autocast spent {spent_auto}, expected button cost {shown_auto} (minus <= 1 tick regen)"
+    );
 }
 
 #[test]

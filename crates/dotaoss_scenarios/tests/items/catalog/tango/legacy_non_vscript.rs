@@ -113,7 +113,6 @@ fn tango_shop_cost_stacking_and_stock_10_limit() {
 }
 
 #[test]
-#[ignore = "pv3 RED: eating a second tree with Tango extends modifier_tango_heal instead of refreshing to 16s (live 7029: rem=15.67s, expired at 18.5s; dotaoss: still active at +18s)"]
 fn tango_eating_second_tree_refreshes_duration_instead_of_extending() {
     // Live Dota 7029: eating a second map tree while `modifier_tango_heal` is active refreshes
     // its 16.0s duration rather than extending it to ~32s (`rem` stays <= 16.0s and the buff

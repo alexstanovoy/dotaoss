@@ -212,7 +212,6 @@ fn vladmir_aura_reaches_base_radius() {
 /// Vladmir's Offering aura radius should follow live AoE bonuses rather than caching
 /// `AoeRead::OnAttach` forever after Gleipnir / Chasm Stone is dropped (`core/src/aoe.rs:14`).
 #[test]
-#[ignore = "pv3 RED: R4-042 Vladmir aura caches AoeRead::OnAttach radius forever after dropping AoE bonus (core/src/aoe.rs:14)"]
 fn vladmir_aura_updates_radius_live_when_aoe_bonus_dropped() {
     let (mut s, [carrier, ally_edge, _foe]) = TestServer::arena([
         Seat::rad(HeroId::AXE)
@@ -223,6 +222,10 @@ fn vladmir_aura_updates_radius_live_when_aoe_bonus_dropped() {
         Seat::dire(HeroId::AXE).level(1).east(1100),
     ])
     .passive()
+    .expect_dota_bug(
+        "dota-742a-7029-vladmir-aura-on-attach-aoe-cache",
+        "Live Dota 7029 caches Vladmir's Offering aura radius on attach forever after dropping Gleipnir",
+    )
     .build();
     s.advance(200.ms());
     // Control: with Gleipnir (+75 AoE -> 1275u), ally at 1240u receives Vladmir aura.

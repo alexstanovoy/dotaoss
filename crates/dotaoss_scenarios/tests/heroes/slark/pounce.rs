@@ -252,7 +252,6 @@ fn dotaoss_bug_pounce_starts_attacking_the_leashed_hero() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the leash of Pounce lets a teleport through that has begun, live Dota 7029 breaks it: 3.5 s later Lina is still at east(300) live, in dotaoss at her fountain"]
 fn pounce_leash_breaks_a_teleport() {
     let (mut s, [slark, lina]) = TestServer::arena([
         Seat::rad(HeroId::SLARK).level(12).learn(Ab::POUNCE, 4),

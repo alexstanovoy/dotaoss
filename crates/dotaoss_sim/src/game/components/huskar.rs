@@ -24,6 +24,7 @@ pub struct BurningSpearStack {
     pub flat_dps: i32,
     pub max_hp_pct_milli: i32,
     pub remaining_ticks: u16,
+    pub total_ticks: u16,
     pub next_tick_in: u16,
 }
 

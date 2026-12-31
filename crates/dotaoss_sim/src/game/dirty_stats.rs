@@ -47,6 +47,7 @@ struct Controller {
     hero: HeroId,
     upgrades: HeroUpgrades,
     created: bool,
+    invulnerable: bool,
 }
 
 impl Controller {
@@ -57,6 +58,7 @@ impl Controller {
             hero: seat.hero,
             upgrades: seat.upgrades,
             created: seat.created,
+            invulnerable: seat.invulnerable,
         })
     }
 }
@@ -159,7 +161,6 @@ impl World {
         self.settle_all_lost_unholy_strength();
         self.flush_dirty_stats();
         self.guard_structures();
-        self.guard_cheated_heroes();
         self.wear_backdoor();
         self.wear_capture_guards();
     }
@@ -801,7 +802,6 @@ impl World {
         let mut full = self.clone();
         full.derive_stat_batch(None, false);
         full.guard_structures();
-        full.guard_cheated_heroes();
         self.assert_stats_equal(&StatsReplay {
             stats: full.stats,
             health: full.health,

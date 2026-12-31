@@ -29,7 +29,6 @@ fn scene(hero: HeroId, spell: &str) -> (TestServer, SeatHandle, SeatHandle) {
 /// A silence pauses Arcane Curse instead of growing its total duration on every tick: the total
 /// duration stays bounded in 5..=6s (freezing `ticks_total` at 6.0s rather than extending to 9s).
 #[test]
-#[ignore = "pv3 RED: every tick a silence pauses Arcane Curse grows ticks_total via prolong(1) (expected 5..=6s, ours 9.033s)"]
 fn a_curse_that_a_silence_holds_up_is_told_with_a_full_length_of_five_seconds() {
     let (mut s, silencer, target) = scene(HeroId::SILENCER, "silencer_curse_of_the_silent");
     let curse = effect("modifier_silencer_curse_of_the_silent");
@@ -79,7 +78,6 @@ fn stacks_that_run_out_one_by_one_are_told_as_one_row_with_their_count() {
 /// As the older of two Burning Spears runs out, live goes on telling
 /// `modifier_huskar_burning_spear_debuff` with d = 9.000: s = 2, r = 2.400, then s = 1, r = 0.900.
 #[test]
-#[ignore = "pv3 RED: the full length of a counter shrinks with its older stacks; live d = 9.000, ours 1.967"]
 fn a_counter_keeps_its_full_length_when_its_older_stacks_run_out() {
     let (spear, burn) = (
         "huskar_burning_spear",

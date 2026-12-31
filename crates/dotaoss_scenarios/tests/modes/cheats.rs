@@ -286,15 +286,26 @@ fn cheat_respawn_invulnerable_all_vision_create_hero_and_level_bots() {
     );
     assert!(s.view(hero).pos.within(home, rules::units(400)));
 
-    // Invulnerable persists across death/respawn; disabling leaves fountain invuln until command.
+    // Invulnerable (`ABSOLUTE_NO_DAMAGE_*`) blocks damage without setting INVULNERABLE and
+    // persists across death/respawn; respawn still grants fountain invuln until command.
     s.hero(hero).invulnerable(true);
-    assert!(s.view(hero).is_invulnerable());
+    let hp_invuln = s.view(hero).hp;
+    assert!(!s.view(hero).is_invulnerable());
+    s.hero(hero).hit(hero, 500, DamageKind::Pure);
+    s.advance(100.ms());
+    assert_eq!(s.view(hero).hp, hp_invuln);
     s.hero(hero).suicide().respawn();
-    assert!(s.view(hero).is_invulnerable());
-    s.hero(hero).invulnerable(false);
     assert!(s.view(hero).is_invulnerable());
     s.hero(hero).stop();
     assert!(!s.view(hero).is_invulnerable());
+    let hp_after_respawn = s.view(hero).hp;
+    s.hero(hero).hit(hero, 500, DamageKind::Pure);
+    s.advance(100.ms());
+    assert_eq!(s.view(hero).hp, hp_after_respawn);
+    s.hero(hero).invulnerable(false);
+    s.hero(hero).hit(hero, 100, DamageKind::Pure);
+    s.advance(100.ms());
+    assert!(s.view(hero).hp < hp_after_respawn);
 
     // AllVision reveals fogged enemy; CreateHero + LevelBots levels only bots.
     assert!(!s.can_see(hero, dire_seat));
@@ -789,12 +800,24 @@ fn all_cheat_steps() -> Vec<CheatStep> {
         (Typed("-teleport"), |v, _| {
             h0(v).is_some_and(|h| h.pos.within(demo_spot(), Fixed::from_int(400)))
         }),
+        (Typed("-invulnerable"), |v, _| {
+            h0(v).is_some_and(|h| h.hp == h.max_hp)
+        }),
+        (
+            Button(Cheat::Damage {
+                target: Target::None,
+                amount: dotaoss_proto::CheatDamage::of::<200>(),
+                kind: DamageKind::Pure,
+            }),
+            |v, _| {
+                let h = h0(v).expect("hero alive");
+                assert_eq!(h.hp, h.max_hp, "-invulnerable must prevent HP loss on hit");
+                true
+            },
+        ),
         (Typed("-respawn"), |v, _| {
             let home = dotaoss_core::fountain_landing_aim(map_of(MapId(1)), Team::Radiant);
             h0(v).is_some_and(|h| h.pos.within(home, Fixed::from_int(400)))
-        }),
-        (Typed("-invulnerable"), |v, _| {
-            h0(v).is_some_and(|h| h.statuses.bits & StatusFlags::INVULNERABLE != 0)
         }),
         (
             Button(Cheat::Stun {
@@ -1071,5 +1094,38 @@ fn free_spells_suppresses_blink_dagger_damage_lockout() {
         cd,
         std::time::Duration::ZERO,
         "expected Free Spells to keep Blink Dagger off cooldown, got {cd:?}"
+    );
+}
+
+#[test]
+fn typed_invulnerable_command_blocks_damage_while_off_takes_full_damage() {
+    let (mut s, rad) = map1_solo(true);
+    let spot = demo_spot();
+    s.hero(rad).at(spot).refresh_hero(true, true);
+    s.advance(100.ms());
+    let max_hp = s.view(rad).max_hp;
+
+    // Positive control: before `-invulnerable`, 200 Pure damage reduces HP.
+    s.hero(rad).hit(rad, 200, DamageKind::Pure);
+    s.advance(100.ms());
+    assert!(
+        s.view(rad).hp <= max_hp - 180,
+        "control: hero must lose HP before -invulnerable (got {} / {max_hp})",
+        s.view(rad).hp
+    );
+
+    // Typed `-invulnerable` parsed through the chat cheat command must block 200 Pure damage.
+    s.hero(rad).refresh_hero(true, true);
+    s.advance(100.ms());
+    let invuln_cheat = cheat_from_ask(&Typed("-invulnerable"));
+    s.step_seat_orders(&[(rad, IssuedOrder::cheat(invuln_cheat))]);
+    s.advance(100.ms());
+    let before = s.view(rad).hp;
+    s.hero(rad).hit(rad, 200, DamageKind::Pure);
+    s.advance(100.ms());
+    assert_eq!(
+        s.view(rad).hp,
+        before,
+        "typed -invulnerable command must prevent all HP loss"
     );
 }

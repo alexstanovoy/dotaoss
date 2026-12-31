@@ -1271,9 +1271,10 @@ impl World {
             return false;
         };
         let interrupt = self.channel_interrupted(entity);
-        let root_blocked = self
-            .active_item_def(entity, usize::from(slot.index()))
-            .is_some_and(|def| def.behavior.has(Behavior::ROOT_DISABLES))
+        let item_def = self.active_item_def(entity, usize::from(slot.index()));
+        let mute_breaks_tp = control.muted
+            && item_def.is_some_and(|def| matches!(def.effect, dotaoss_core::UseSpec::Teleport(_)));
+        let root_blocked = item_def.is_some_and(|def| def.behavior.has(Behavior::ROOT_DISABLES))
             && (control.rooted || control.leashed);
         let resume_on_stun = control.held
             && !control.dead
@@ -1289,7 +1290,7 @@ impl World {
             cast_gain,
             CastInterrupt {
                 before: held || interrupt,
-                during: interrupt,
+                during: interrupt || mute_breaks_tp,
                 resume_on_stun,
             },
         )

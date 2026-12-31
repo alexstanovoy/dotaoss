@@ -17,22 +17,10 @@ use dotaoss_sim::game::{
 
 #[dotaoss_derive::kit(ObsidianDestroyerKit)]
 impl World {
-    fn spend_arcane_orb_mana(&mut self, caster: Entity, lvl: usize) {
-        let cost_pct = self
-            .lv_int(
-                caster,
-                &OBSIDIAN_DESTROYER_ARCANE_ORB_V.mana_cost_percentage,
-                lvl,
-            )
-            .clamp(0, 100);
-        let mana = self.mana.get(caster).map_or(Fixed::ZERO, |m| m.mana);
-        self.spend_mana(caster, mana.scale_pct(cost_pct));
-    }
-
     /// Q — Arcane Orb (manual cast): obeys attack cooldown, attack immunity, and pit rules;
     /// spends % current mana and launches an orb-empowered attack dealing bonus Pure damage on hit.
     pub fn cast_arcane_orb(&mut self, cast: CastCx) -> CastResult {
-        let (caster, lvl, target) = (cast.caster, cast.level, cast.target);
+        let (caster, target) = (cast.caster, cast.target);
         let Target::Unit(id) = target else {
             return None;
         };
@@ -60,7 +48,6 @@ impl World {
         if !self.within_reach(caster, on, reach) {
             return None;
         }
-        self.spend_arcane_orb_mana(caster, lvl);
         if let Some(stats) = self.stats.get(caster).copied()
             && let Some(action) = self.action.get_mut(caster)
         {
@@ -90,10 +77,9 @@ impl World {
             .get(by)
             .and_then(|b| b.slots.iter().find(|s| s.id == ab))
             .is_some_and(|s| s.cooldown == 0);
-        if !cd_ready {
+        if !cd_ready || !self.pay_attack_modifier_cost(by, ab, lvl) {
             return HitEffect::None;
         }
-        self.spend_arcane_orb_mana(by, usize::from(lvl - 1));
         let cd = self.ability_cooldown(by, ab, lvl);
         if let Some(book) = self.abilities.get_mut(by)
             && let Some(slot) = book.slots.iter_mut().find(|s| s.id == ab)

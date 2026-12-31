@@ -23,11 +23,20 @@ pub enum AoeRead {
     OnUpgrade,
 }
 
-/// The items whose auras follow the bonus tick by tick rather than keep the one they came on with:
-/// of all the items with an aura, the only ones a Chasm Stone widens when it comes after them (Dota
-/// 7.42a build 7029).
-const LIVE_ITEMS: &[ItemId] = &[HEADDRESS, RADIANCE, CRIMSON_GUARD, BLOODSTONE];
+/// The items whose auras follow the carrier's AoE bonus tick by tick rather than caching the
+/// radius at attach time. Ring of Basilius and Vladmir's Offering also update live here rather
+/// than replicating Source 2's attach-time cache quirk (recorded in `tools/valve_quirks.tsv`).
+const LIVE_ITEMS: &[ItemId] = &[
+    HEADDRESS,
+    RING_OF_BASILIUS,
+    VLADMIR,
+    RADIANCE,
+    CRIMSON_GUARD,
+    BLOODSTONE,
+];
 const HEADDRESS: ItemId = ItemId(130);
+const RING_OF_BASILIUS: ItemId = ItemId(132);
+const VLADMIR: ItemId = ItemId(148);
 const RADIANCE: ItemId = ItemId(149);
 const CRIMSON_GUARD: ItemId = ItemId(246);
 const BLOODSTONE: ItemId = ItemId(240);

@@ -1197,29 +1197,6 @@ pub(crate) fn compute_derived_stats_with(
             let prev_as_frac = active.attack_speed_fraction;
             let prev_as_pct = active.attack_speed_pct;
             active.add_modifier(*modifier, &context);
-            if modifier.name == "modifier_sven_gods_strength" {
-                let rank = if modifier.level > 0 {
-                    modifier.level
-                } else if let Some(rank) = modifier.caster_ability_rank {
-                    rank
-                } else {
-                    ability_rank(AbilityId::GODS_STRENGTH).max(1)
-                };
-                let gs_pct = dotaoss_core::heroes::sven::data::SVEN_GODS_STRENGTH_V
-                    .gods_strength_damage
-                    .value
-                    .talented(usize::from(rank.saturating_sub(1)), |key| {
-                        if modifier.self_cast {
-                            learned(key)
-                        } else {
-                            modifier.caster.is_some_and(|caster| {
-                                dotaoss_core::has_talent_key_of(caster.hero, caster.talents, key)
-                            })
-                        }
-                    })
-                    .trunc();
-                active.damage.whole.add(0, gs_pct * 100);
-            }
             if matches!(
                 modifier.name,
                 "modifier_razor_static_link_buff" | "modifier_razor_static_link_debuff"

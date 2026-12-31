@@ -496,9 +496,9 @@ pub const fn attribute_bonus_floor(level: u8) -> u8 {
 pub enum StatTalent {
     Hp(i32),
     Mana(i32),
-    /// Health regen per second in tenths (e.g., `+6` HP/s -> `60`).
+    /// Health regen per second in thousandths (e.g., `+6` HP/s -> `6000`).
     HpRegen(i32),
-    /// Mana regen per second in tenths (e.g., `+1.5` MP/s -> `15`).
+    /// Mana regen per second in thousandths (e.g., `+1.75` MP/s -> `1750`).
     MpRegen(i32),
     Strength(i32),
     Agility(i32),
@@ -544,10 +544,10 @@ fn stat_talent_of_key(key: &str, val: crate::Dec) -> Option<StatTalent> {
         })
     };
     if regen_suffix("special_bonus_hp_regen_") {
-        return Some(StatTalent::HpRegen(val.0 / 100));
+        return Some(StatTalent::HpRegen(val.0));
     }
     if regen_suffix("special_bonus_mp_regen_") {
-        return Some(StatTalent::MpRegen(val.0 / 100));
+        return Some(StatTalent::MpRegen(val.0));
     }
     let ctor: fn(i32) -> StatTalent = if suffix_is_digits("special_bonus_hp_") {
         StatTalent::Hp
@@ -690,7 +690,7 @@ mod tests {
     fn shared_fractional_health_regen_talent_resolves() {
         assert_eq!(
             stat_talent("special_bonus_hp_regen_4_5"),
-            Some(StatTalent::HpRegen(45))
+            Some(StatTalent::HpRegen(4_500))
         );
     }
 
@@ -704,11 +704,11 @@ mod tests {
         );
         assert_eq!(
             stat_talent_of_key("special_bonus_hp_regen_6", Dec(6_000)),
-            Some(StatTalent::HpRegen(60))
+            Some(StatTalent::HpRegen(6_000))
         );
         assert_eq!(
             stat_talent_of_key("special_bonus_mp_regen_2", Dec(1_500)),
-            Some(StatTalent::MpRegen(15))
+            Some(StatTalent::MpRegen(1_500))
         );
         assert_eq!(
             stat_talent_of_key("special_bonus_all_stats_8", Dec(8_000)),

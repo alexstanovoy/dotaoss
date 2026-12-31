@@ -54,10 +54,10 @@ fn medusa_ability_bar_hides_cold_blooded_before_shard_and_hides_mana_shield() {
 }
 
 #[test]
-#[ignore = "pv3 RED: effect_stat has no row for Stone Gaze petrify bonus incoming physical damage (live Dota 7029 tooltip prints +35/45/55% -> +55% at R3; dotaoss None)"]
 fn stone_gaze_petrify_has_a_stat_row_for_incoming_physical_damage() {
     // Live Dota 7029 `DOTA_Tooltip_modifier_medusa_stone_gaze_stone_Description` prints
     // `%dMODIFIER_PROPERTY_INCOMING_PHYSICAL_DAMAGE_PERCENTAGE%%%` (+35/45/55% at R1/R2/R3).
     let r3 = effect_stat(Ef::STONE_GAZE_STONE, &Laying::unbonused(2));
-    assert_eq!(r3.map(|s| s.delta.incoming_damage_pct()), Some(55));
+    assert_eq!(r3.map(|s| s.incoming_physical_damage_pct), Some(55));
+    assert_eq!(r3.map(|s| s.delta.incoming_damage_pct()), Some(0));
 }

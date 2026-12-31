@@ -278,7 +278,6 @@ fn fury_swipes_escalation_l10r_duration_l20l_bkb_undispellable_lifesteal_break_a
 }
 
 #[test]
-#[ignore = "pv3 RED: the talent gives 1.7 instead of 1.75: mana after 40 s live 129, Rust 127"]
 fn ursa_mana_regeneration_talent_gives_its_whole_1_75() {
     // Level 10 Ursa has 16 + 9 * 1.5 = 29.5 intelligence, 1.475 mana a second, and the talent
     // (`special_bonus_mp_regen_175`) adds 1.75: 3.225 a second, 129 in 40 seconds.

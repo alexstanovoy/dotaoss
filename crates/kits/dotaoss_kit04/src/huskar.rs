@@ -6,7 +6,9 @@ use dotaoss_core::{
     Dispel as CoreDispel, Lv, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, isqrt64,
     move_towards, per_tick, rules,
 };
-use dotaoss_proto::{AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Target, UnitKind};
+use dotaoss_proto::{
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
+};
 use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::systems::huskar::{
     LIFE_BREAK_BREAK_DISTANCE, LIFE_BREAK_IMPACT_DISTANCE, LIFE_BREAK_MAX_TICKS,
@@ -14,7 +16,8 @@ use dotaoss_sim::game::systems::huskar::{
 use dotaoss_sim::game::{
     BerserkersShardPending, BurningSpearStack, CastCx, CastResult, CooldownAdjust, Dispel,
     DispelPower, Hit, HitEffect, LifeBreakLeap, MAX_BERSERKERS_SHARDS, MAX_BURNING_SPEARS,
-    MAX_LIFE_BREAK_LEAPS, RemovalReason, WENT_OFF, World, plain, push_bounded, retain_state,
+    MAX_LIFE_BREAK_LEAPS, Modifier, RemovalReason, WENT_OFF, World, plain, push_bounded,
+    retain_state,
 };
 
 #[dotaoss_derive::kit(HuskarKit)]
@@ -198,6 +201,7 @@ impl World {
                 flat_dps,
                 max_hp_pct_milli,
                 remaining_ticks: dur,
+                total_ticks: dur,
                 next_tick_in,
             },
         );
@@ -205,15 +209,16 @@ impl World {
     }
 
     fn sync_burning_spear_indicator(&mut self, target: Entity, latest_source: Option<Entity>) {
-        let (count, max_rem, src) = self
+        let (count, max_rem, max_total, src) = self
             .huskar
             .burning_spears
             .iter()
             .filter(|s| s.target == target)
-            .fold((0u16, 0u16, latest_source), |(c, r, s), st| {
+            .fold((0u16, 0u16, 0u16, latest_source), |(c, r, t, s), st| {
                 (
                     c.saturating_add(1),
                     r.max(st.remaining_ticks),
+                    t.max(st.total_ticks),
                     s.or(Some(st.source)),
                 )
             });
@@ -221,8 +226,7 @@ impl World {
             self.remove_effect(target, RemovalReason::Expired, Ef::HUSKAR_BURNING_SPEAR);
             return;
         }
-        self.apply_ability_mod(
-            target,
+        let mut modifier = Modifier::from_delta(
             Mk::stacks_mod(
                 Ef::HUSKAR_BURNING_SPEAR,
                 CoreDispel::No,
@@ -231,9 +235,11 @@ impl World {
                 StatDelta::ZERO,
             ),
             src,
-            Ab::BURNING_SPEAR,
+            Some(Inflictor::Ability(Ab::BURNING_SPEAR)),
             Some(u32::from(max_rem)),
         );
+        modifier.modifier = modifier.modifier.with_ticks_total(u32::from(max_total));
+        self.put_modifier(target, modifier);
     }
 
     /// E — Berserker's Blood active (Aghanim's Shard — Cauterize): pays 30% current HP

@@ -142,21 +142,4 @@ impl World {
         }
         self.standing_structures = standing.0;
     }
-
-    /// Makes untouchable every hero whose seat a cheat made invulnerable.
-    pub fn guard_cheated_heroes(&mut self) {
-        for index in 0..self.seats.len() {
-            let seat = &self.seats[index];
-            if !seat.invulnerable {
-                continue;
-            }
-            if let Some(unit) = seat.unit
-                && let Some(stats) = self.stats.get_mut_untracked(unit)
-                && !stats.invulnerable
-            {
-                stats.invulnerable = true;
-                self.dirty_stats.note_invulnerability_overlay(unit);
-            }
-        }
-    }
 }

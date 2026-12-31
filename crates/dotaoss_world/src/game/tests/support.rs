@@ -81,6 +81,7 @@ pub fn stats() -> Stats {
         disrupted: false,
         cyclone: false,
         invulnerable: false,
+        take_no_damage: false,
         song_sleep_only: false,
         target_reveal: crate::game::Visibility::NONE,
         target_detected: crate::game::Visibility::NONE,

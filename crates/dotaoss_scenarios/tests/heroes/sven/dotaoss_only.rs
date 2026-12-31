@@ -54,7 +54,6 @@ fn warcry_shard_barrier_row_has_no_stack_count() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Warcry (+14 armor, +15% MS) and God's Strength (+190% base dmg) tooltips carry stat values on live 7029 (Some((140, 1500)), Some(19000)); dotaoss effect_stat returns (None, None)"]
 fn warcry_and_gods_strength_have_stat_rows_for_their_tooltips() {
     // Live Dota 7029: R4 Warcry gives +14 armor and +15% MS; R3 God's Strength gives +190% base
     // damage (`damage_bp = 19_000`).

@@ -16,7 +16,6 @@ fn rows(s: &TestServer, seat: SeatHandle, effect: Ef) -> Vec<(Option<u32>, Optio
 }
 
 #[test]
-#[ignore = "pv3 RED: every second a silence holds Arcane Curse up is added to its full length, which its icon counts from: after 5 s of silence live Dota 7029 tells the 150 ticks it was last renewed for, dotaoss 330"]
 fn an_arcane_curse_paused_by_a_silence_is_told_no_longer_than_it_was_put_on_for() {
     let (mut s, [silencer, axe]) = TestServer::arena([
         Seat::rad(HeroId::SILENCER)

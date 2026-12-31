@@ -21,9 +21,7 @@ pub const PARTISANS_BRAND: dotaoss_proto::ItemId = dotaoss_proto::ItemId(191);
 
 use dotaoss_core::heroes::abaddon::data::ABADDON_BORROWED_TIME_V as BORROWED_TIME_V;
 use dotaoss_core::heroes::marci::data::MARCI_BODYGUARD_V;
-use dotaoss_core::heroes::medusa::data::{
-    MEDUSA_MANA_SHIELD_V as MANA_SHIELD_V, MEDUSA_STONE_GAZE_V as STONE_GAZE_V,
-};
+use dotaoss_core::heroes::medusa::data::MEDUSA_MANA_SHIELD_V as MANA_SHIELD_V;
 use dotaoss_core::heroes::ogre_magi::data::OGRE_MAGI_SMASH_V as SHIELD_V;
 use dotaoss_core::heroes::shadow_shaman::data::SHADOW_SHAMAN_FOWL_PLAY_V as FOWL_PLAY_V;
 use std::collections::VecDeque;
@@ -1198,6 +1196,9 @@ impl HitCx<'_> {
             });
         let bypasses_banish =
             hits_astral || (stat.disrupted && blow.flags().contains(DamageFlags::HITS_DISRUPTED));
+        if stat.take_no_damage && !blow.removal {
+            return false;
+        }
         if blow.effect == HitEffect::PromiseSettlement {
             return standing;
         }
@@ -3112,11 +3113,13 @@ fn stone_gaze_damage_amp(
 ) -> i32 {
     if blow.kind == DamageKind::Physical
         && !blow.removal
-        && let Some(src) = on_it.and_then(|m| {
+        && let Some((effect, src)) = on_it.and_then(|m| {
             m.active().find_map(|h| {
-                (h.kind.effect_id() == dotaoss_proto::EffectId::STONE_GAZE_STONE)
+                let id = h.kind.effect_id();
+                (id == dotaoss_proto::EffectId::STONE_GAZE_STONE)
                     .then_some(h.source)
                     .flatten()
+                    .map(|src| (id, src))
             })
         })
     {
@@ -3128,12 +3131,11 @@ fn stone_gaze_damage_amp(
                 .map_or(0, |s| {
                     dotaoss_core::Rank::learned(s.level).map_or(0, dotaoss_core::Rank::index)
                 });
-            STONE_GAZE_V
-                .bonus_physical_damage
-                .value
-                .talented(lvl, |b| book.has_talent_key(b))
-                .int()
-                .clamp(0, 200)
+            let lookup = |value: &dotaoss_core::Lv, rank: usize| {
+                value.value.talented(rank, |key| book.has_talent_key(key))
+            };
+            let laying = dotaoss_core::Laying::new(lvl, &lookup);
+            i32::from(World::effect_stat(effect, &laying).incoming_physical_damage_pct)
         })
     } else {
         0

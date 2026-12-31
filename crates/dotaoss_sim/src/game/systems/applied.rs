@@ -15,6 +15,7 @@ use dotaoss_core::heroes::marci::data::MARCI_UNLEASH_V;
 use dotaoss_core::heroes::monkey_king::data::{
     MONKEY_KING_MISCHIEF_V, MONKEY_KING_WUKONGS_COMMAND_V,
 };
+use dotaoss_core::heroes::obsidian_destroyer::data::OBSIDIAN_DESTROYER_ARCANE_ORB_V;
 use dotaoss_core::heroes::ogre_magi::data::OGRE_MAGI_UNREFINED_FIREBLAST_V as UNREFINED_V;
 use dotaoss_core::heroes::primal_beast::data::PRIMAL_BEAST_PULVERIZE_V as PULVERIZE_V;
 use dotaoss_core::heroes::puck::data::PUCK_PHASE_SHIFT_V;
@@ -104,6 +105,20 @@ impl World {
         }
         if id == AbilityId::UNREFINED_FIREBLAST {
             let pct = self.lv_int(entity, &UNREFINED_V.scepter_mana, 0);
+            let cur = self.mana.get(entity).map_or(0, |m| m.mana.to_int().max(0));
+            return self.cost_after_rate(entity, (cur * pct) / 100);
+        }
+        if id == AbilityId::ARCANE_ORB {
+            let idx = dotaoss_core::Rank::learned(level)
+                .map_or(0, dotaoss_core::Rank::index)
+                .min(3);
+            let pct = self
+                .lv_int(
+                    entity,
+                    &OBSIDIAN_DESTROYER_ARCANE_ORB_V.mana_cost_percentage,
+                    idx,
+                )
+                .clamp(0, 100);
             let cur = self.mana.get(entity).map_or(0, |m| m.mana.to_int().max(0));
             return self.cost_after_rate(entity, (cur * pct) / 100);
         }

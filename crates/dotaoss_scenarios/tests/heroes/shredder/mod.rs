@@ -1276,7 +1276,6 @@ fn shredder_timber_chain_stops_immediately_when_latched_tree_is_cut() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Reactive Armor stacks expire independently in live Dota 7029 (Hit 1 at t=0 + Hit 2 at t=6s -> at t=11.5s armor=3.767 with 4 stacks), whereas dotaoss refreshes all stacks on each hit (SOFT armor=5.367 with 8 stacks)"]
 fn shredder_reactive_armor_stacks_expire_independently() {
     // Reactive Armor L1: +0.4 armor/stack, 4 stacks/hero attack, stack_duration = 10s.
     // Hit 1 at t=0 -> 4 stacks (+1.6 armor); Hit 2 at t=6s -> 8 stacks (+3.2 armor).
@@ -1316,6 +1315,71 @@ fn shredder_reactive_armor_stacks_expire_independently() {
     s.observe(ts).armor.assert_in(Interval::data(
         "Hit 1 stacks expired independently at 11.5s, leaving 4 stacks (3.767 armor)",
         Fixed::from_ratio(37, 10)..=Fixed::from_ratio(385, 100),
+    ));
+}
+
+#[test]
+fn shredder_reactive_armor_sheds_oldest_stacks_at_cap() {
+    // L1 Reactive Armor: cap = 10, hero hit = 4, creep hit = 1, stack_duration = 10s, +0.4 armor/stack.
+    // Hero hit at t=0 (+4), then 6 wolf hits around t=3s (total 10 = cap), then 3 more wolf hits at
+    // cap must shed 3 stacks from the oldest hero-hit row (4 -> 1) rather than dropping newer creep
+    // hits. When the oldest row expires past t=10s, 9 stacks (+3.6 armor -> 5.767) remain, not 6!
+    let (mut s, [ts, lycan]) = TestServer::arena([
+        me().level(1)
+            .learn(Ab::REACTIVE_ARMOR, 1)
+            .items([Item::HEART; 2])
+            .passive(),
+        Seat::dire(Hero::LYCAN)
+            .east(220)
+            .level(1)
+            .learn(Ab::SUMMON_WOLVES, 1)
+            .passive(),
+    ])
+    .facing_each_other()
+    .build();
+
+    // Hit 1 (t=0): Lycan hero hit BEFORE summoning wolves -> exactly 4 stacks (expires at t=10s).
+    land_one_attack(&mut s, lycan, ts);
+    let total_stacks = |s: &TestServer| -> u32 {
+        s.view(ts)
+            .effects
+            .iter()
+            .filter(|e| e.id == Ef::REACTIVE_ARMOR_STACK)
+            .map(|e| e.stacks.unwrap_or(0))
+            .sum()
+    };
+    assert_eq!(total_stacks(&s), 4);
+
+    // Wait 2s, summon two wolves away from Timbersaw, then land 9 exact wolf hits:
+    // first 6 reach cap (10), next 3 trim oldest hero-hit row 4 -> 1.
+    s.advance(2.s());
+    s.hero(lycan)
+        .at(arena_east(1000))
+        .cast(Ab::SUMMON_WOLVES)
+        .until_cast();
+    let wolf0 = s.summoned(lycan, Ab::SUMMON_WOLVES, "npc_dota_lycan_wolf", 0);
+    let wolf1 = s.summoned(lycan, Ab::SUMMON_WOLVES, "npc_dota_lycan_wolf", 1);
+    s.unit(wolf0).at(arena_east(1000)).hold();
+    s.unit(wolf1).at(arena_east(1000)).hold();
+    for i in 0..9 {
+        let w = if i % 2 == 0 { wolf0 } else { wolf1 };
+        s.unit(w).at(arena_east(120)).attack(ts).until_hit_on(ts);
+        s.unit(w).at(arena_east(1000)).hold();
+    }
+    assert_eq!(total_stacks(&s), 10);
+
+    // Wait until the oldest t=0 row expires while all t>=2s wolf hits remain live.
+    s.wait_until(10.s(), "oldest Reactive Armor row expires", |s| {
+        total_stacks(s) < 10
+    });
+    assert_eq!(
+        total_stacks(&s),
+        9,
+        "shedding oldest stacks at cap must leave 9 stacks when the t=0 hit expires"
+    );
+    s.observe(ts).armor.assert_in(Interval::data(
+        "9 Reactive Armor stacks: 2.167 + 3.6 = 5.767",
+        Fixed::from_ratio(57, 10)..=Fixed::from_ratio(585, 100),
     ));
 }
 

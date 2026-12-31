@@ -506,7 +506,7 @@ impl World {
             .iter()
             .filter(|&target| {
                 self.alive(target)
-                    && self.kind.get(target) == Some(&dotaoss_proto::UnitKind::Hero)
+                    && self.is_hero_or_creep_hero(target)
                     && self.team.get(target).copied() != Some(side)
                     && self
                         .stats

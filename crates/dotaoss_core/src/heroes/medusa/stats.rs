@@ -28,3 +28,12 @@ pub fn stone_gaze_facing(laying: &Laying<'_>) -> EffectStat {
         ..StatDelta::ZERO
     })
 }
+
+/// Bonus physical damage taken while petrified by Stone Gaze.
+pub fn stone_gaze_stone(laying: &Laying<'_>) -> EffectStat {
+    EffectStat {
+        incoming_physical_damage_pct: laying.int(&STONE_GAZE.bonus_physical_damage).clamp(0, 200)
+            as i16,
+        ..EffectStat::ZERO
+    }
+}

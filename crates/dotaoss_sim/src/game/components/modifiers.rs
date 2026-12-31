@@ -992,9 +992,23 @@ impl Modifier {
 
     /// Gives a timed modifier `ticks` more time, and its full length as many:
     /// the time it has already run stays what it was, and its time left never
-    /// outgrows the length a view reports. A pause is one more tick each tick.
+    /// outgrows the length a view reports.
     pub fn prolong(&mut self, ticks: u32) {
         self.step_clock(ClockStep::Extend(Ticks::new(ticks)));
+    }
+
+    /// Holds a timed modifier's countdown for one tick without growing `ticks_total`.
+    pub fn pause_tick(&mut self) {
+        if let Some(left) = self.ticks_left.get() {
+            self.ticks_left = OptTicks::from_option(Some(left.saturating_add(1)));
+        }
+    }
+
+    /// Sets the reported full duration (`ticks_total`) while keeping `ticks_left` intact.
+    pub fn with_ticks_total(mut self, total: u32) -> Self {
+        let clamped = self.ticks_left.get().map_or(total, |left| total.max(left));
+        self.ticks_total = OptTicks::from_option(Some(clamped));
+        self
     }
 
     /// Raises a timed modifier's time left to at least `ticks`, as [`prolong`](Self::prolong) does.
@@ -1901,11 +1915,6 @@ impl Modifiers {
         let previous = previous_entry.map(|(held, _)| held);
         let prev_instance_id = previous_entry.map(|(_, id)| id).filter(|&id| id != 0);
         let prev_kind = previous.map(|held| held.kind);
-        let prev_tango_timer = if modifier.effect_id() == dotaoss_proto::EffectId::TANGO_HEAL {
-            previous.and_then(|held| held.ticks_left.map(|left| (left, held.ticks_total)))
-        } else {
-            None
-        };
         Self::keep_periodic_phase(&mut modifier, previous);
         if let ModifierKind::ItemBuff {
             item,
@@ -1938,21 +1947,16 @@ impl Modifiers {
                 }
             }
         }
-        let (ticks_left, ticks_total) = match (prev_tango_timer, modifier.ticks_left.get()) {
-            (Some((prev_left, prev_total)), Some(add)) => {
-                let (left, total) = ClockStep::Extend(Ticks::new(add)).advance(
-                    Some(Ticks::new(prev_left)),
-                    prev_total.get().map(Ticks::new),
-                );
-                (
-                    OptTicks::from_option(left.map(Ticks::count)),
-                    OptTicks::from_option(total.map(Ticks::count)),
-                )
-            }
-            (_, ticks) => {
-                let packed = OptTicks::from_option(ticks);
-                (packed, packed)
-            }
+        let ticks_left = modifier.ticks_left;
+        let ticks_total = if modifier
+            .ticks_total
+            .get()
+            .zip(ticks_left.get())
+            .is_some_and(|(total, left)| total >= left)
+        {
+            modifier.ticks_total
+        } else {
+            ticks_left
         };
         let instance_id = prev_instance_id.unwrap_or_else(alloc_id);
         let modifier = Modifier {

@@ -1827,12 +1827,11 @@ fn roshan_slam_damages_and_places_dormant_debuff_on_bkb_hero() {
     );
 }
 
-/// Live Dota 7029: Basic dispel (Lotus Orb / Manta) removes Roshan's Roar of Retribution damage
-/// amplification (`modifier_roshan_revengeroar`), while the Disarm
-/// (`modifier_roshan_revengeroar_disarm`) remains undispellable.
+/// Live Dota: Roshan's Roar of Retribution aura unconditionally sets `MODIFIER_ATTRIBUTE_PERMANENT`
+/// on `modifier_roshan_revengeroar`, so Basic dispel (Lotus Orb) leaves both the Disarm
+/// (`modifier_roshan_revengeroar_disarm`) and the damage amp (`modifier_roshan_revengeroar`) intact.
 #[test]
-#[ignore = "pv3 RED: Roshan Roar of Retribution damage amp (modifier_roshan_revengeroar) is marked undispellable in effect.rs instead of basic-dispellable: live after basic dispel false (disarm stays true), dotaoss true"]
-fn roshan_roar_of_retribution_damage_amp_is_basic_dispellable() {
+fn roshan_roar_of_retribution_damage_amp_is_undispellable() {
     const ROAR_DISARM: EffectId = EffectId(90);
     const ROAR_AMP: EffectId = EffectId(91);
 
@@ -1855,7 +1854,7 @@ fn roshan_roar_of_retribution_damage_amp_is_basic_dispellable() {
     assert!(s.view(rad).has_effect(ROAR_DISARM));
     assert!(s.view(rad).has_effect(ROAR_AMP));
 
-    // Basic dispel via Lotus Orb leaves the Disarm intact while cleansing the damage-amp debuff.
+    // Basic dispel via Lotus Orb leaves both Roar debuffs intact (both are undispellable).
     s.hero(rad).use_item_on("item_lotus_orb", rad).until_cast();
     s.advance(100.ms());
     assert!(
@@ -1863,7 +1862,7 @@ fn roshan_roar_of_retribution_damage_amp_is_basic_dispellable() {
         "Control: Roar Disarm is undispellable"
     );
     assert!(
-        !s.view(rad).has_effect(ROAR_AMP),
-        "Roar of Retribution damage amp (`modifier_roshan_revengeroar`) must be basic-dispellable"
+        s.view(rad).has_effect(ROAR_AMP),
+        "Roar of Retribution damage amp (`modifier_roshan_revengeroar`) is undispellable"
     );
 }

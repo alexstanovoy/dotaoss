@@ -663,7 +663,7 @@ fn town_portal_start_charge_channel_queue_and_interrupts() {
 }
 
 #[test]
-fn town_portal_survives_slark_pounce_leash() {
+fn town_portal_is_broken_by_slark_pounce_leash() {
     let (mut s, [hero, slark]) = TestServer::arena([
         Seat::rad(HeroId::SVEN)
             .item(ItemId::TOWN_PORTAL_SCROLL)
@@ -680,10 +680,10 @@ fn town_portal_survives_slark_pounce_leash() {
     s.hero(hero).use_item_on(ItemId::TOWN_PORTAL_SCROLL, home);
     s.advance(150.ms());
     s.hero(slark).cast(AbilityId::POUNCE).until_cast();
-    s.wait_until(4.s(), "TP still lands under Pounce Leash", |s| {
+    s.wait_until(2.s(), "Pounce Leash breaks TP", |s| {
         s.events_for(hero)
             .since(m)
-            .find(|e| matches!(e, EventKind::Teleported { landed: true, .. }))
+            .find(|e| matches!(e, EventKind::Teleported { landed: false, .. }))
             .is_some()
     });
 }

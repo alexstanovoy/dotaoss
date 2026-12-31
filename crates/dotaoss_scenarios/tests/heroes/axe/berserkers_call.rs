@@ -386,7 +386,6 @@ fn berserkers_call_silenced_and_insufficient_mana_rejected() {
 /// The call orders an attack, and the order outlives it: on live the called Sven, whose own attacks
 /// are off, swings on at Axe until told otherwise.
 #[test]
-#[ignore = "pv3 RED: a called enemy stops attacking when Berserker's Call ends: in the next 3 s live's Sven lands two more hits for 150, dotaoss's none"]
 fn a_called_enemy_attacks_on_after_the_call() {
     let (mut s, [axe, sven]) = TestServer::arena([
         Seat::rad(HeroId::AXE)

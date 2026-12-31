@@ -1284,7 +1284,6 @@ fn is_mendable_unit_accepts_wire_creep_hero_for_polliwog_charm() {
 /// Parity contract (code audit): `Reach::Heroes` auras (Crimson Guard active, Crella's Crozier aura) reach Spirit
 /// Bear (`aura.rs:521` checks `UnitKind::Hero`).
 #[test]
-#[ignore = "pv3 RED: R4-023 Reach::Heroes auras (Crimson Guard active and Crella's Crozier aura) skip Spirit Bear (aura.rs:521)"]
 fn crimson_guard_active_and_crozier_aura_reach_spirit_bear() {
     use dotaoss_proto::EffectId as Ef;
 
@@ -1330,7 +1329,6 @@ fn crimson_guard_active_and_crozier_aura_reach_spirit_bear() {
 /// whereas attacking an enemy Warlock Golem does NOT break Tranquil Boots (0s CD)
 /// (`modifiers/mod.rs:2365` checks `UnitKind::Hero` instead of `is_real_hero`).
 #[test]
-#[ignore = "pv3 RED: R4-024 attacking enemy Spirit Bear fails to break attacker's Tranquil Boots (modifiers/mod.rs:2365)"]
 fn attacking_enemy_spirit_bear_breaks_tranquil_boots() {
     use dotaoss_testkit::arena_offset;
 
@@ -1383,7 +1381,6 @@ fn attacking_enemy_spirit_bear_breaks_tranquil_boots() {
 /// Parity contract (code audit): Crella's Crozier active movement speed steal affects enemy Spirit Bear and Warlock
 /// Golem (`support.rs:513` checks `UnitKind::Hero`).
 #[test]
-#[ignore = "pv3 RED: R4-025 Crella's Crozier active MS steal skips enemy Spirit Bear and Warlock Golem (support.rs:513)"]
 fn crellas_crozier_active_ms_steal_affects_enemy_spirit_bear_and_golem() {
     use dotaoss_proto::EffectId as Ef;
     use dotaoss_testkit::arena_offset;

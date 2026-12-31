@@ -213,25 +213,78 @@ impl World {
         self.grant_reactive_armor_stacks(target, idx, add);
     }
 
+    fn shed_oldest_reactive_armor_stacks(&mut self, unit: Entity, mut excess: u16) {
+        let mut drop_count = 0usize;
+        if let Some(mods) = self.modifiers.get_mut(unit) {
+            for held in mods.iter_mut() {
+                if excess == 0 {
+                    break;
+                }
+                if let ModifierKind::Stacks {
+                    effect: EffectId::REACTIVE_ARMOR_STACK,
+                    stacks,
+                    ..
+                } = &mut held.kind
+                {
+                    if *stacks <= excess {
+                        excess -= *stacks;
+                        drop_count += 1;
+                    } else {
+                        *stacks -= excess;
+                        break;
+                    }
+                }
+            }
+        }
+        if drop_count > 0 {
+            self.remove_modifiers_where(unit, RemovalReason::Replaced, |held| {
+                if drop_count > 0
+                    && matches!(
+                        held.kind,
+                        ModifierKind::Stacks {
+                            effect: EffectId::REACTIVE_ARMOR_STACK,
+                            ..
+                        }
+                    )
+                {
+                    drop_count -= 1;
+                    true
+                } else {
+                    false
+                }
+            });
+        }
+    }
+
     fn grant_reactive_armor_stacks(&mut self, unit: Entity, idx: usize, add: i32) {
         let cap = self
             .lv_int(unit, &SHREDDER_REACTIVE_ARMOR_V.stack_limit, idx)
             .clamp(1, u16::MAX as i32) as u16;
+        let grant = (add.max(1) as u16).min(cap);
         let dur_ticks = self.lv_ticks(unit, &SHREDDER_REACTIVE_ARMOR_V.stack_duration, idx);
         let per_stack = self
             .laid_stat(EffectId::REACTIVE_ARMOR_STACK, unit, idx)
             .delta;
-        self.add_modifier_stacks(
-            unit,
+        let existing = self.stacks_of(unit, EffectId::REACTIVE_ARMOR_STACK);
+        let excess = existing.saturating_add(grant).saturating_sub(cap);
+        if excess > 0 {
+            self.shed_oldest_reactive_armor_stacks(unit, excess);
+        }
+        let modifier = Modifier::from_delta(
+            ModifierKind::stacks_mod(
+                EffectId::REACTIVE_ARMOR_STACK,
+                Dispel::No,
+                grant,
+                cap,
+                per_stack,
+            ),
             Some(unit),
             Some(Inflictor::Ability(AbilityId::REACTIVE_ARMOR)),
-            EffectId::REACTIVE_ARMOR_STACK,
-            Dispel::No,
-            add.max(1) as u16,
-            cap,
-            per_stack,
             Some(dur_ticks),
-        );
+        )
+        .with_independent_stack(true);
+        self.put_modifier(unit, modifier);
+        self.ensure_stats(unit);
     }
 
     /// Casts Reactive Armor Scepter active: grants max Reactive Armor stacks and an escalating

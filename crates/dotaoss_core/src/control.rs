@@ -92,9 +92,9 @@ impl ActionControl {
     }
 
     /// Stationary controls that allow an already-running teleport channel to continue
-    /// (root interrupts a running TP; leash does not).
+    /// (both root and leash interrupt a running TP).
     pub const fn allows_running_teleport(self) -> bool {
-        !self.dead && !self.rooted
+        !self.dead && !self.rooted && !self.leashed
     }
 
     /// Controls that permit Io's delayed Relocate outbound countdown to continue
@@ -422,7 +422,7 @@ mod tests {
         assert!(rooted.allows_relocate_delay());
 
         assert!(!leashed.allows_teleport());
-        assert!(leashed.allows_running_teleport());
+        assert!(!leashed.allows_running_teleport());
         assert!(leashed.allows_relocate_delay());
 
         assert!(silenced.allows_teleport());

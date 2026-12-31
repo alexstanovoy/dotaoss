@@ -98,7 +98,7 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_stat(stats::stone_gaze_stone),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HeroDef {

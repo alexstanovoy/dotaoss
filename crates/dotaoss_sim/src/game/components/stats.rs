@@ -227,6 +227,9 @@ pub struct Stats {
     pub cyclone: bool,
     /// Whether damage passes it by.
     pub invulnerable: bool,
+    /// Hero Demo `ABSOLUTE_NO_DAMAGE_*` switch: takes zero damage while remaining targetable
+    /// and stunnable.
+    pub take_no_damage: bool,
     pub song_sleep_only: bool,
     pub target_reveal: crate::game::Visibility,
     pub target_detected: crate::game::Visibility,

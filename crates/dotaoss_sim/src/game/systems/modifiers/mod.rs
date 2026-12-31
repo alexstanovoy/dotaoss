@@ -138,19 +138,16 @@ impl World {
             .is_some_and(|on_it| on_it.active().any(|held| held.effect_id() == effect))
     }
 
-    /// How many stacks of `effect` the first of it on `unit` holds.
+    /// How many stacks of `effect` all active rows on `unit` hold.
     pub fn stacks_of(&self, unit: Entity, effect: EffectId) -> u16 {
-        self.modifiers
-            .get(unit)
-            .and_then(|on_it| {
-                on_it.active().find_map(|held| match held.kind {
-                    ModifierKind::Stacks {
-                        effect: of, stacks, ..
-                    } if of == effect => Some(stacks),
-                    _ => None,
-                })
+        self.modifiers.get(unit).map_or(0, |on_it| {
+            on_it.active().fold(0u16, |acc, held| match held.kind {
+                ModifierKind::Stacks {
+                    effect: of, stacks, ..
+                } if of == effect => acc.saturating_add(stacks),
+                _ => acc,
             })
-            .unwrap_or(0)
+        })
     }
 
     /// Takes `effect` off `unit`, whoever laid it; how many of it there were.
@@ -1020,6 +1017,15 @@ impl World {
             ),
         );
         self.set_target(victim, taunter);
+        if let Some(last_seen) = self.pos(taunter) {
+            self.set_order(
+                victim,
+                crate::game::UnitOrder::Attack {
+                    target: taunter,
+                    last_seen,
+                },
+            );
+        }
     }
 
     /// Whether an entity wears an active modifier of exactly this kind and stat delta.
@@ -2379,7 +2385,8 @@ impl World {
         for blow in felt.iter().filter(|blow| !blow.removal) {
             if blow.attack && !blow.reflected {
                 self.break_attack_passives(blow.target);
-                if self.kind.get(blow.target) == Some(&dotaoss_proto::UnitKind::Hero)
+                if (self.is_real_hero(blow.target)
+                    || self.kind.get(blow.target) == Some(&dotaoss_proto::UnitKind::Hero))
                     && let Some(source) = blow.source
                 {
                     self.break_attack_passives(source);

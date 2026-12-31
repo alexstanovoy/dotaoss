@@ -481,8 +481,8 @@ struct Intermediate {
     attribute_damage_pct: i32,
     extra_mana_regen_amp_pct: i32,
     talent_magic_resist_pct: i32,
-    talent_hp_regen_tenths: i32,
-    talent_mp_regen_tenths: i32,
+    talent_hp_regen_milli: i32,
+    talent_mp_regen_milli: i32,
     dumb_luck_mp_regen_milli: i32,
     wearer: Wearer,
     berserkers_hp_regen_per_tick: Fixed,
@@ -505,8 +505,8 @@ impl Default for Intermediate {
             attribute_damage_pct: 0,
             extra_mana_regen_amp_pct: 0,
             talent_magic_resist_pct: 0,
-            talent_hp_regen_tenths: 0,
-            talent_mp_regen_tenths: 0,
+            talent_hp_regen_milli: 0,
+            talent_mp_regen_milli: 0,
             dumb_luck_mp_regen_milli: 0,
             wearer: Wearer::default(),
             berserkers_hp_regen_per_tick: Fixed::ZERO,
@@ -875,8 +875,8 @@ impl<'a, 'data> Derivation<'a, 'data> {
         match bonus {
             StatTalent::Hp(v) => now.max_hp += Fixed::from_int(v),
             StatTalent::Mana(v) => now.max_mana += Fixed::from_int(v),
-            StatTalent::HpRegen(tenths) => self.intermediate.talent_hp_regen_tenths += tenths,
-            StatTalent::MpRegen(tenths) => self.intermediate.talent_mp_regen_tenths += tenths,
+            StatTalent::HpRegen(milli) => self.intermediate.talent_hp_regen_milli += milli,
+            StatTalent::MpRegen(milli) => self.intermediate.talent_mp_regen_milli += milli,
             StatTalent::Strength(v) => now.attributes.strength += Fixed::from_int(v),
             StatTalent::Agility(v) => now.attributes.agility += Fixed::from_int(v),
             StatTalent::Intelligence(v) => {
@@ -2443,10 +2443,10 @@ impl<'a, 'data> Derivation<'a, 'data> {
 
     fn apply_bonus_regeneration(&mut self) {
         let regen = &mut self.intermediate.regen;
-        if self.intermediate.talent_hp_regen_tenths != 0 {
+        if self.intermediate.talent_hp_regen_milli != 0 {
             regen.hp += Fixed::from_ratio(
-                self.intermediate.talent_hp_regen_tenths,
-                10 * rules::TICKS_PER_SECOND as i32,
+                self.intermediate.talent_hp_regen_milli,
+                1000 * rules::TICKS_PER_SECOND as i32,
             );
         }
         if self.intermediate.dragon_blood_regen_milli != 0 {
@@ -2472,11 +2472,11 @@ impl<'a, 'data> Derivation<'a, 'data> {
                     / denom) as i32,
             };
         }
-        if self.intermediate.talent_mp_regen_tenths != 0
+        if self.intermediate.talent_mp_regen_milli != 0
             || self.intermediate.dumb_luck_mp_regen_milli != 0
         {
             let mut mp = Fixed::from_ratio(
-                self.intermediate.talent_mp_regen_tenths * 100
+                self.intermediate.talent_mp_regen_milli
                     + self.intermediate.dumb_luck_mp_regen_milli,
                 1000 * rules::TICKS_PER_SECOND as i32,
             );
@@ -2616,6 +2616,14 @@ impl<'a, 'data> Derivation<'a, 'data> {
         {
             self.now.invulnerable = true;
             self.now.out_of_world = true;
+        }
+        if self
+            .cx
+            .seats
+            .iter()
+            .any(|seat| seat.invulnerable && seat.unit == Some(self.entity))
+        {
+            self.now.take_no_damage = true;
         }
     }
 }
@@ -4073,6 +4081,7 @@ const BASE_STATS: Stats = Stats {
     disrupted: false,
     cyclone: false,
     invulnerable: false,
+    take_no_damage: false,
     song_sleep_only: false,
     target_reveal: crate::game::Visibility::NONE,
     target_detected: crate::game::Visibility::NONE,

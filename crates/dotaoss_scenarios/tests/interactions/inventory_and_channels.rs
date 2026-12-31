@@ -178,7 +178,6 @@ fn stuns_and_hexes_end_every_channel_silences_the_spells_and_roots_the_teleports
 }
 
 #[test]
-#[ignore = "pv3 RED: a mute leaves the channel of a scroll be; live stays 0 from (13248, 5300), ours lands at SOFT (1966.96, 2332.44)"]
 fn a_mute_ends_a_teleport() {
     channels_under(ControlKind::Mute, true, false);
 }

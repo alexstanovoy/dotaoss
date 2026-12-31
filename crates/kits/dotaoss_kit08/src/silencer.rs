@@ -519,7 +519,7 @@ impl World {
             if let Some(mods) = self.modifiers.get_mut(e) {
                 for h in mods.iter_mut() {
                     if is_direct_curse(h) {
-                        h.prolong(1);
+                        h.pause_tick();
                     }
                 }
             }

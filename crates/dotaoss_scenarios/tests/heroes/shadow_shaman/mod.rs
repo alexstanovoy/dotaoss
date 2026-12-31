@@ -71,7 +71,6 @@ fn shadow_shaman_base_stats_and_level_growth() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the talent gives 1.7 instead of 1.75: mana after 40 s live 176, Rust 173"]
 fn shadow_shaman_mana_regeneration_talent_gives_its_whole_1_75() {
     // Level 10 Shadow Shaman has 23 + 9 * 3.3 = 52.7 intelligence, 2.635 mana a second, and the
     // talent (`special_bonus_mp_regen_175`) adds 1.75: 4.385 a second, 175.4 in 40 seconds.

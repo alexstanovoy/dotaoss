@@ -50,6 +50,9 @@ pub struct EffectStat {
     /// Incoming spell damage amplification in percentage points (e.g. Black Drake Magic
     /// Amplification Aura `+5/6/7/9%`).
     pub spell_amp_taken_pct: i16,
+    /// Incoming physical damage amplification in percentage points (e.g. Medusa Stone Gaze
+    /// petrify `+35/45/55%`), separate from all-damage `StatDelta::incoming_damage_bp`.
+    pub incoming_physical_damage_pct: i16,
     /// Percentage change to base armor (e.g. Prowler Shaman Desecrate `-50%`).
     pub base_armor_pct: i16,
     /// Percentage change to maximum health (e.g. Scepter Shrink Ray `-9%` per stack).
@@ -72,6 +75,7 @@ impl EffectStat {
         restoration_cut_bp: 0,
         magic_resist_bp: 0,
         spell_amp_taken_pct: 0,
+        incoming_physical_damage_pct: 0,
         base_armor_pct: 0,
         max_hp_pct: 0,
         vision: 0,
@@ -94,6 +98,7 @@ impl EffectStat {
                 move_speed: stat_points(get(Stat::MoveFlat)),
                 move_speed_bp: percent_to_bp(stat_points(get(Stat::MovePct))),
                 damage: stat_points(get(Stat::Damage)),
+                damage_bp: percent_to_bp(stat_points(get(Stat::DamagePct))),
                 outgoing_damage_pct: stat_points(get(Stat::OutgoingPct)),
                 hp_regen_hundredths: get(Stat::HpRegen).saturating_mul(10),
                 mana_regen_hundredths: stat_points(get(Stat::ManaRegen)),
@@ -959,7 +964,7 @@ mod tests {
     }
 
     /// Every whole number an effect changes, by the name of its field.
-    fn numbers(stat: &EffectStat) -> [(&'static str, i64); 36] {
+    fn numbers(stat: &EffectStat) -> [(&'static str, i64); 38] {
         let delta = &stat.delta;
         [
             ("move_speed", delta.move_speed.into()),
@@ -996,8 +1001,13 @@ mod tests {
             ("restoration_cut_bp", stat.restoration_cut_bp.into()),
             ("magic_resist_bp", stat.magic_resist_bp.into()),
             ("spell_amp_taken_pct", stat.spell_amp_taken_pct.into()),
+            (
+                "incoming_physical_damage_pct",
+                stat.incoming_physical_damage_pct.into(),
+            ),
             ("base_armor_pct", stat.base_armor_pct.into()),
             ("max_hp_pct", stat.max_hp_pct.into()),
+            ("vision", stat.vision.into()),
         ]
     }
 
@@ -1256,6 +1266,7 @@ mod tests {
                 restoration_cut_bp: rest_cut,
                 magic_resist_bp: mr,
                 spell_amp_taken_pct: sa,
+                incoming_physical_damage_pct: 0,
                 base_armor_pct: ta,
                 max_hp_pct: sr,
                 vision: 0,

@@ -523,9 +523,10 @@ impl World {
                 kind == UnitKind::Hero || kind_def(kind).creep || kind_def(kind).structure
             }),
             Reach::LaneCreeps => kind.is_some_and(|kind| kind_def(kind).lane_creep),
-            Reach::Heroes => kind == Some(UnitKind::Hero),
+            Reach::Heroes => kind == Some(UnitKind::Hero) || self.is_real_hero(target),
             Reach::HeroesAndBuildings => {
-                kind.is_some_and(|kind| kind == UnitKind::Hero || kind_def(kind).structure)
+                self.is_real_hero(target)
+                    || kind.is_some_and(|kind| kind == UnitKind::Hero || kind_def(kind).structure)
             }
             Reach::PlayerCombatants => {
                 self.owner.get(target).is_some()
