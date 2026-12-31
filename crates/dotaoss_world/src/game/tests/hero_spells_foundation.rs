@@ -1215,8 +1215,8 @@ fn compact_ability_hook_macros_and_passive_innate_default_inert() {
             continue;
         }
         let def = &dotaoss_core::ABILITIES[usize::from(id_num)];
-        if def.passive || def.innate || def.retired {
-            // Omit passive, innate, and retired abilities completely!
+        if def.passive || def.innate || def.retired || def.delegates_hooks_to.is_some() {
+            // Omit passive, innate, retired, and delegated abilities completely!
             continue;
         }
         active_only.push((

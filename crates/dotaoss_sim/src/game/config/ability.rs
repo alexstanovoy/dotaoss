@@ -873,6 +873,15 @@ pub const fn build_ability_hooks(
     while id < ABILITY_COUNT {
         let neutral = NeutralAbility::of(AbilityId(id as u16)).is_some();
         let def = &dotaoss_core::ABILITIES[id];
+        if let Some(target) = def.delegates_hooks_to {
+            assert!(!hooked[id], "a delegated ability uses no HOOKS row");
+            assert!(
+                hooked[target.0 as usize],
+                "delegated hook target must have a HOOKS row"
+            );
+            every[id] = every[target.0 as usize];
+            hooked[id] = true;
+        }
         let default_inert = def.passive || def.innate || def.retired;
         if neutral {
             assert!(!hooked[id], "a neutral ability uses no HOOKS row");

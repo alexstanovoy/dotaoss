@@ -1114,9 +1114,7 @@ pub(crate) fn project_combat_log_entry(
 /// The spell a summon's own attack ability counts for, as the live server credits its damage.
 fn summoning_spell(ability: &str) -> Option<&'static str> {
     match ability {
-        "warlock_golem_flaming_fists" | "warlock_golem_permanent_immolation" => {
-            Some("warlock_rain_of_chaos")
-        }
+        "warlock_golem_permanent_immolation" => Some("warlock_rain_of_chaos"),
         "warlock_imp_explode" => Some("warlock_eldritch_summoning"),
         _ => None,
     }
@@ -2346,16 +2344,16 @@ mod tests {
 
     #[test]
     fn what_a_golem_burns_counts_for_the_spell_that_called_it() {
-        for ability in [
-            "warlock_golem_flaming_fists",
-            "warlock_golem_permanent_immolation",
-        ] {
-            let spell = summoning_spell(ability).expect("a golem's ability");
-            assert_eq!(
-                catalogue().ability_by_key(spell),
-                Some(dotaoss_proto::AbilityId::CHAOTIC_OFFERING)
-            );
-        }
+        let spell = summoning_spell("warlock_golem_permanent_immolation").expect("immolation");
+        assert_eq!(
+            catalogue().ability_by_key(spell),
+            Some(dotaoss_proto::AbilityId::CHAOTIC_OFFERING)
+        );
+        assert_eq!(summoning_spell("warlock_golem_flaming_fists"), None);
+        assert_eq!(
+            catalogue().ability_by_key("warlock_golem_flaming_fists"),
+            Some(dotaoss_proto::AbilityId::WARLOCK_GOLEM_FLAMING_FISTS)
+        );
         assert_eq!(summoning_spell("lion_impale"), None);
     }
 

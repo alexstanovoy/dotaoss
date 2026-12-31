@@ -36,6 +36,16 @@ impl World {
         own_side: bool,
     ) -> Option<bool> {
         let swap = bar_swap_for_sub(held.id)?;
+        // A summon carrying a sub-ability directly on its own bar (without the primary spell)
+        // always exposes it rather than hiding it behind the hero's contextual swap.
+        if !self.is_hero(entity)
+            && !self
+                .abilities
+                .get(entity)
+                .is_some_and(|book| book.slots.iter().any(|slot| slot.id == swap.primary))
+        {
+            return Some(true);
+        }
         match swap.place {
             BarPlace::InsteadOf => None,
             BarPlace::AlwaysButOff => (!self.drafted_kits.enabled).then_some(true),

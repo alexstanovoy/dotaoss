@@ -146,11 +146,11 @@ impl World {
     pub fn has_active_astral_spirit(&self, unit: Entity) -> bool {
         self.elder_titan.spirits.iter().any(|s| s.caster == unit)
     }
-    pub fn astral_spirit_can_command(&self, caster: Entity) -> bool {
+    pub fn astral_spirit_can_command(&self, entity: Entity) -> bool {
         self.elder_titan
             .spirits
             .iter()
-            .any(|spirit| spirit.caster == caster && !spirit.returning)
+            .any(|spirit| (spirit.caster == entity || spirit.unit == entity) && !spirit.returning)
     }
     pub fn can_move_astral_spirit(&self, controller: Entity) -> bool {
         self.astral_spirit_to_move(controller).is_some()

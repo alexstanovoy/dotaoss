@@ -397,6 +397,27 @@ impl World {
             None,
             MAX_WARLOCK_GOLEMS_PER_OWNER,
         );
+        let rank = (lvl + 1) as u8;
+        self.abilities.insert(
+            golem,
+            dotaoss_sim::game::AbilityBook {
+                slots: vec![
+                    dotaoss_sim::game::AbilityState {
+                        id: AbilityId::WARLOCK_GOLEM_FLAMING_FISTS,
+                        level: rank,
+                        cooldown: 0,
+                        auto_cast: false,
+                    },
+                    dotaoss_sim::game::AbilityState {
+                        id: AbilityId::WARLOCK_GOLEM_PERMANENT_IMMOLATION,
+                        level: rank,
+                        cooldown: 0,
+                        auto_cast: false,
+                    },
+                ],
+                ..dotaoss_sim::game::AbilityBook::default()
+            },
+        );
         self.put_stat_modifier(
             golem,
             Modifier::from_delta(
@@ -474,7 +495,7 @@ impl World {
             }
             let mut hit = Hit::spell_damage(
                 Some(by),
-                dotaoss_core::Credit::Ability(AbilityId::CHAOTIC_OFFERING),
+                dotaoss_core::Credit::Ability(AbilityId::WARLOCK_GOLEM_FLAMING_FISTS),
                 enemy,
                 dmg,
                 DamageKind::Pure,

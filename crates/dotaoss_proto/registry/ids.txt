@@ -3090,3 +3090,8 @@ effect 1213 live modifier_warlock_golem_permanent_immolation_debuff
 effect 1214 live modifier_weaver_threads_of_fate
 effect 1215 live modifier_windrunner_gale_force
 effect 1216 live modifier_wisp_tether_cooldown
+ability 943 live broodmother_poison_sting
+ability 944 live broodmother_spawn_spiderite
+ability 945 live elder_titan_natural_order_spirit
+ability 946 live warlock_golem_flaming_fists
+ability 947 live warlock_golem_permanent_immolation

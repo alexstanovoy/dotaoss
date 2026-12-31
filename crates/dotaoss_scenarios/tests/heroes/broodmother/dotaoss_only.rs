@@ -8,7 +8,6 @@ use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer};
 use super::spawn_single_spiderling;
 
 #[test]
-#[ignore = "pv3 RED: a Spiderling's bar is empty: live [Poison Sting, Spawn Spiderite], dotaoss []"]
 fn spiderling_shows_its_two_passives() {
     let (mut s, [brood]) = TestServer::arena([Seat::rad(HeroId::BROODMOTHER)
         .level(10)

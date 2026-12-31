@@ -68,6 +68,14 @@ pub const CHAOTIC_OFFERING: AbilityDef = ability_from_data(
     AbilityId::CHAOTIC_OFFERING,
     &data::WARLOCK_RAIN_OF_CHAOS,
 );
+const GOLEM_FLAMING_FISTS: AbilityDef = ability_from_data(
+    AbilityId::WARLOCK_GOLEM_FLAMING_FISTS,
+    &data::WARLOCK_GOLEM_FLAMING_FISTS,
+);
+const GOLEM_PERMANENT_IMMOLATION: AbilityDef = ability_from_data(
+    AbilityId::WARLOCK_GOLEM_PERMANENT_IMMOLATION,
+    &data::WARLOCK_GOLEM_PERMANENT_IMMOLATION,
+);
 pub const HERO_DEF: HeroDef = HeroDef {
     id: HeroId::WARLOCK,
     key: data::NPC_DOTA_HERO_WARLOCK.key,
@@ -165,6 +173,8 @@ pub const HERO: HeroEntry = HeroEntry {
         UPHEAVAL,
         ELDRITCH_SUMMONING,
         CHAOTIC_OFFERING,
+        GOLEM_FLAMING_FISTS,
+        GOLEM_PERMANENT_IMMOLATION,
     ],
     effects: EFFECTS,
     data: &data::NPC_DOTA_HERO_WARLOCK,

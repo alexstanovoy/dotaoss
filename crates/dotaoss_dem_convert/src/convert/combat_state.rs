@@ -864,9 +864,7 @@ mod viewer_trackers {
 
     fn recap_summoning_spell(ability: &str) -> Option<&'static str> {
         match ability {
-            "warlock_golem_flaming_fists" | "warlock_golem_permanent_immolation" => {
-                Some("warlock_rain_of_chaos")
-            }
+            "warlock_golem_permanent_immolation" => Some("warlock_rain_of_chaos"),
             "warlock_imp_explode" => Some("warlock_eldritch_summoning"),
             _ => None,
         }

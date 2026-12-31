@@ -58,8 +58,16 @@ impl World {
         }
     }
 
+    fn elder_titan_owner_of(&self, unit: Entity) -> Entity {
+        self.elder_titan
+            .spirits
+            .iter()
+            .find(|spirit| spirit.unit == unit)
+            .map_or(unit, |spirit| spirit.caster)
+    }
+
     pub fn cast_echo_stomp(&mut self, cast: CastCx) -> CastResult {
-        let caster = cast.caster;
+        let caster = self.elder_titan_owner_of(cast.caster);
         if !self.alive(caster) {
             return None;
         }
@@ -82,10 +90,12 @@ impl World {
     }
 
     pub fn echo_stomp_cancel(&mut self, caster: Entity, _target: Target) {
+        let caster = self.elder_titan_owner_of(caster);
         self.set_spirit_stomping(caster, false);
     }
 
     pub fn echo_stomp_complete(&mut self, caster: Entity, _target: Target) {
+        let caster = self.elder_titan_owner_of(caster);
         let level = usize::from(
             self.carried_level(caster, AbilityId::ECHO_STOMP)
                 .saturating_sub(1),
@@ -244,6 +254,47 @@ impl World {
         })
     }
 
+    fn give_astral_spirit_book(&mut self, caster: Entity, unit: Entity) {
+        let slots = if self.drafted_kits.enabled {
+            vec![dotaoss_sim::game::AbilityState {
+                id: AbilityId::MOVE_SPIRIT,
+                level: 1,
+                cooldown: 0,
+                auto_cast: false,
+            }]
+        } else {
+            let echo_level = self.carried_level(caster, AbilityId::ECHO_STOMP);
+            let order_level = self.carried_level(caster, AbilityId::NATURAL_ORDER);
+            vec![
+                dotaoss_sim::game::AbilityState {
+                    id: AbilityId::ECHO_STOMP_SPIRIT,
+                    level: echo_level,
+                    cooldown: 0,
+                    auto_cast: false,
+                },
+                dotaoss_sim::game::AbilityState {
+                    id: AbilityId::RETURN_SPIRIT,
+                    level: 1,
+                    cooldown: 0,
+                    auto_cast: false,
+                },
+                dotaoss_sim::game::AbilityState {
+                    id: AbilityId::NATURAL_ORDER_SPIRIT,
+                    level: order_level,
+                    cooldown: 0,
+                    auto_cast: false,
+                },
+            ]
+        };
+        self.abilities.insert(
+            unit,
+            dotaoss_sim::game::AbilityBook {
+                slots,
+                ..dotaoss_sim::game::AbilityBook::default()
+            },
+        );
+    }
+
     /// W — Astral Spirit: launches a controllable invulnerable spirit that deals Magical pass
     /// damage and grants Elder Titan damage, MS%, armor (+Scepter Debuff Immunity) on return.
     pub fn cast_ancestral_spirit(&mut self, cast: CastCx) -> CastResult {
@@ -279,20 +330,7 @@ impl World {
                 ..Default::default()
             },
         );
-        if self.drafted_kits.enabled {
-            self.abilities.insert(
-                unit,
-                dotaoss_sim::game::AbilityBook {
-                    slots: vec![dotaoss_sim::game::AbilityState {
-                        id: AbilityId::MOVE_SPIRIT,
-                        level: 1,
-                        cooldown: 0,
-                        auto_cast: false,
-                    }],
-                    ..dotaoss_sim::game::AbilityBook::default()
-                },
-            );
-        }
+        self.give_astral_spirit_book(caster, unit);
         self.hand_natural_order_to_spirit(caster);
         self.elder_titan.spirits.push(AstralSpirit {
             caster,

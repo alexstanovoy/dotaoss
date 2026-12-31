@@ -64,6 +64,17 @@ pub const MOMENTUM: AbilityDef = ability_from_data(
         &data::ELDER_TITAN_MOMENTUM,
     )
     .with_granted_at(1);
+const ECHO_STOMP_SPIRIT: AbilityDef = AbilityDef {
+    delegates_hooks_to: Some(AbilityId::ECHO_STOMP),
+    ..ability_from_data(AbilityId::ECHO_STOMP_SPIRIT, &ELDER_TITAN_ECHO_STOMP_SPIRIT)
+};
+const NATURAL_ORDER_SPIRIT: AbilityDef = AbilityDef {
+    key: "elder_titan_natural_order_spirit",
+    ..ability_from_data(
+        AbilityId::NATURAL_ORDER_SPIRIT,
+        &data::ELDER_TITAN_NATURAL_ORDER,
+    )
+};
 pub const HERO_DEF: HeroDef = HeroDef {
     id: HeroId::ELDER_TITAN,
     key: data::NPC_DOTA_HERO_ELDER_TITAN.key,
@@ -161,6 +172,8 @@ pub const HERO: HeroEntry = HeroEntry {
         TALENT_CLEAVE_40,
         EARTH_SPLITTER,
         MOMENTUM,
+        ECHO_STOMP_SPIRIT,
+        NATURAL_ORDER_SPIRIT,
     ],
     effects: EFFECTS,
     data: &data::NPC_DOTA_HERO_ELDER_TITAN,

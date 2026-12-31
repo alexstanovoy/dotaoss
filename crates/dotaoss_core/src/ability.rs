@@ -333,6 +333,8 @@ pub struct AbilityDef {
     pub independent_charges: bool,
     /// Unit states granted to the caster while winding up this ability's cast point.
     pub windup_states: crate::State,
+    /// Companion or summon ability whose cast/channel hooks delegate to another ability's hooks.
+    pub delegates_hooks_to: Option<AbilityId>,
 }
 
 /// Nothing at all, so an entry names only what sets it apart.
@@ -392,6 +394,7 @@ pub(crate) const BARE_ABILITY: AbilityDef = AbilityDef {
     stealable: true,
     independent_charges: false,
     windup_states: crate::State::NONE,
+    delegates_hooks_to: None,
 };
 
 /// A courier's ability: one level, cast for no mana, held from its owner's
@@ -500,7 +503,7 @@ pub const ABILITIES: [AbilityDef; ABILITY_COUNT] = {
 pub const NECRONOMICON_ARCHER_PURGE: AbilityId = AbilityId(927);
 
 /// Registered Source 2 abilities whose execution the simulator does not implement.
-pub const REPLAY_ABILITY_IDS: [(AbilityId, &str); 14] = [
+pub const REPLAY_ABILITY_IDS: [(AbilityId, &str); 13] = [
     (AbilityId(909), "abyssal_underlord_portal_warp"),
     (AbilityId(912), "beastmaster_boar_poison"),
     (AbilityId(914), "beastmaster_hawk_dive"),
@@ -514,7 +517,6 @@ pub const REPLAY_ABILITY_IDS: [(AbilityId, &str); 14] = [
     (AbilityId(922), "jakiro_ice_path_detonate"),
     (AbilityId(923), "sniper_take_aim_stop"),
     (AbilityId(924), "templar_assassin_self_trap"),
-    (AbilityId(926), "elder_titan_echo_stomp_spirit"),
 ];
 
 /// The non-hero abilities: objectives, couriers, and retired placeholders.

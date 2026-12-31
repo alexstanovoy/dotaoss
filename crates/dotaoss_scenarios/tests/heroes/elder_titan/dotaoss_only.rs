@@ -33,7 +33,6 @@ fn elder_titan_bar_hides_spirit_subabilities_and_orders_momentum_before_earth_sp
 }
 
 #[test]
-#[ignore = "pv3 RED: Astral Spirit unit exposes an empty ability book instead of its three abilities (live 7029: elder_titan_echo_stomp_spirit, elder_titan_return_spirit, elder_titan_natural_order_spirit; dotaoss: [])"]
 fn elder_titan_astral_spirit_carries_its_three_abilities() {
     // Live Dota 7029 Astral Spirit unit abilities:
     //   0:elder_titan_echo_stomp_spirit(lv=4), 1:elder_titan_return_spirit(lv=1),
@@ -60,6 +59,18 @@ fn elder_titan_astral_spirit_carries_its_three_abilities() {
         book.len(),
         3,
         "Astral Spirit must carry echo_stomp_spirit, return_spirit, natural_order_spirit; got {book:?}"
+    );
+    let shown: Vec<_> = book
+        .iter()
+        .map(|a| (a.id.key().unwrap_or_default(), a.level))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("elder_titan_echo_stomp_spirit", Some(4)),
+            ("elder_titan_return_spirit", Some(1)),
+            ("elder_titan_natural_order_spirit", Some(4)),
+        ]
     );
 }
 

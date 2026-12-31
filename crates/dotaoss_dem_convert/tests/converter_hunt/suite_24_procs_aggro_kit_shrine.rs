@@ -728,9 +728,15 @@ fn death_recap_maps_warlock_golem_spells_to_chaotic_offering() {
         .entries
         .iter()
         .find(|e| e.source == Inflictor::Ability(AbilityId::CHAOTIC_OFFERING));
+    let fists_entry = golem_row
+        .entries
+        .iter()
+        .find(|e| e.source == Inflictor::Ability(AbilityId::WARLOCK_GOLEM_FLAMING_FISTS));
     assert!(
-        offering_entry.is_some_and(|e| e.damage == 210) && golem_row.attack == 0,
-        "Warlock Golem immolation and flaming fists must map to CHAOTIC_OFFERING (210) with attack=0, got entries={:?} attack={:?}",
+        offering_entry.is_some_and(|e| e.damage == 120)
+            && fists_entry.is_some_and(|e| e.damage == 90)
+            && golem_row.attack == 0,
+        "Warlock Golem immolation must map to CHAOTIC_OFFERING (120) and flaming fists to WARLOCK_GOLEM_FLAMING_FISTS (90) with attack=0, got entries={:?} attack={:?}",
         golem_row.entries,
         golem_row.attack
     );

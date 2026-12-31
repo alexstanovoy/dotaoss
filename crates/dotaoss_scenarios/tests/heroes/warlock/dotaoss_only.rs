@@ -39,7 +39,6 @@ fn the_burn_of_a_golem_shows_on_whom_it_burns() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Warlock Golem ability bar is empty; live 7029 exposes [warlock_golem_flaming_fists, warlock_golem_permanent_immolation], dotaoss []"]
 fn warlock_golem_shows_flaming_fists_and_permanent_immolation_on_its_bar() {
     // Live Dota 7029: R3 Chaotic Offering Golem shows
     // `[0]warlock_golem_flaming_fists(lv=3)` and `[1]warlock_golem_permanent_immolation(lv=3)`.
@@ -73,7 +72,6 @@ fn warlock_golem_shows_flaming_fists_and_permanent_immolation_on_its_bar() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Warlock Golem Flaming Fists Pure splash damage is attributed to warlock_rain_of_chaos instead of warlock_golem_flaming_fists (live 7029 inflictor: warlock_golem_flaming_fists)"]
 fn warlock_golem_flaming_fists_damage_event_names_flaming_fists() {
     use dotaoss_proto::{DamageKind, EventKind, Inflictor};
 

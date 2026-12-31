@@ -13,6 +13,10 @@ const fn spiderling_unit(level: usize) -> UnitDef {
         .with_max_hp(base_hp)
         .with_damage(base.damage + dmg_bonus, base.damage_spread)
         .with_attack_backswing(500)
+        .with_abilities(&[
+            AbilityId::BROODMOTHER_POISON_STING,
+            AbilityId::BROODMOTHER_SPAWN_SPIDERITE,
+        ])
 }
 pub const SPIDERLING_UNITS: [UnitDef; 3] = [
     spiderling_unit(0),
@@ -68,6 +72,14 @@ pub const SPAWN_SPIDERLINGS: AbilityDef = ability_from_data(
         &data::BROODMOTHER_SPAWN_SPIDERLINGS,
     )
     .with_block(BlockTiming::Impact);
+const POISON_STING: AbilityDef = ability_from_data(
+    AbilityId::BROODMOTHER_POISON_STING,
+    &data::BROODMOTHER_POISON_STING,
+);
+const SPAWN_SPIDERITE: AbilityDef = ability_from_data(
+    AbilityId::BROODMOTHER_SPAWN_SPIDERITE,
+    &data::BROODMOTHER_SPAWN_SPIDERITE,
+);
 pub const HERO_DEF: HeroDef = HeroDef {
     id: HeroId::BROODMOTHER,
     key: data::NPC_DOTA_HERO_BROODMOTHER.key,
@@ -188,6 +200,8 @@ pub const HERO: HeroEntry = HeroEntry {
         SPAWN_SPIDERLINGS,
         SPIDERS_MILK,
         DESTROY_SPIN_WEB,
+        POISON_STING,
+        SPAWN_SPIDERITE,
     ],
     effects: EFFECTS,
     data: &data::NPC_DOTA_HERO_BROODMOTHER,
