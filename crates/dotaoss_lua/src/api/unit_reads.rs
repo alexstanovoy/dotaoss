@@ -61,22 +61,6 @@ const WORKSHOP_INVISIBILITY_ABILITIES: [dotaoss_proto::AbilityId; 6] = {
     ]
 };
 
-/// Melee heroes whose Dota 7.42a `npc_heroes.txt` explicitly overrides `ProjectileSpeed` to `0`
-/// instead of inheriting `npc_dota_hero_base`'s `900`.
-const ZERO_PROJECTILE_SPEED_MELEE_HEROES: &[&str] = &[
-    "npc_dota_hero_antimage",
-    "npc_dota_hero_beastmaster",
-    "npc_dota_hero_earthshaker",
-    "npc_dota_hero_juggernaut",
-    "npc_dota_hero_largo",
-    "npc_dota_hero_marci",
-    "npc_dota_hero_pudge",
-    "npc_dota_hero_skeleton_king",
-    "npc_dota_hero_slardar",
-    "npc_dota_hero_slark",
-    "npc_dota_hero_sven",
-];
-
 /// The main inventory: what a unit can use now, unlike its backpack.
 const INVENTORY_SLOTS: usize = 6;
 
@@ -97,7 +81,7 @@ pub(super) fn base_definition(state: &State, id: EntityId) -> Option<&'static Un
 }
 
 /// The `ProjectileSpeed` of a unit's script, a summon's or a ward's too; 0 for one that throws
-/// nothing, but for the melee heroes whose script gives them the base hero's.
+/// nothing, and in Workshop mode a melee hero's speed from its data.
 fn attack_projectile_speed(state: &State, id: EntityId) -> i32 {
     let raised = || dotaoss_core::raised_unit_definition(state.unit(id)?.template?);
     if let Some(speed) = base_definition(state, id)
@@ -106,14 +90,11 @@ fn attack_projectile_speed(state: &State, id: EntityId) -> i32 {
     {
         return speed;
     }
-    match state.hero(id).and_then(dotaoss_core::hero_def) {
-        Some(hero)
-            if state.workshop_layout && !ZERO_PROJECTILE_SPEED_MELEE_HEROES.contains(&hero.key) =>
-        {
-            900
-        }
-        _ => 0,
-    }
+    state
+        .hero(id)
+        .filter(|_| state.workshop_layout)
+        .and_then(dotaoss_core::hero_data)
+        .map_or(0, |hero| hero.projectile_speed)
 }
 
 pub(super) fn item_value(vm: &mut Vm, items: &[Option<ItemView>]) -> Result<i32, LuaError> {

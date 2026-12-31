@@ -194,13 +194,12 @@ fn r9_2_workshop_get_respawn_time_returns_full_duration_alive_and_dead() {
 }
 
 // ============================================================================
-// R9-3: Melee GetAttackProjectileSpeed() returns 0 for the 11 Dota 7.42a 0-speed heroes
+// R9-3: Melee GetAttackProjectileSpeed() returns the 900 of the base hero
 // ============================================================================
 
 #[test]
-fn r9_3_melee_get_attack_projectile_speed_distinguishes_zero_and_900() {
-    // Live Dota 7.42a 127-hero sweep: 47 melee heroes report 900 (e.g. axe, abaddon), while
-    // 11 melee heroes explicitly report 0.
+fn melee_heroes_have_the_projectile_speed_of_the_base_hero() {
+    // Live Dota: no melee hero's script sets a speed of its own, so all of them report 900.
     for key in [
         "npc_dota_hero_antimage",
         "npc_dota_hero_beastmaster",
@@ -213,16 +212,9 @@ fn r9_3_melee_get_attack_projectile_speed_distinguishes_zero_and_900() {
         "npc_dota_hero_slardar",
         "npc_dota_hero_slark",
         "npc_dota_hero_sven",
+        "npc_dota_hero_axe",
+        "npc_dota_hero_abaddon",
     ] {
-        assert_body_completes_as(
-            key,
-            &format!(
-                r#"assert(bot:GetAttackProjectileSpeed() == 0,
-                    "{key} GetAttackProjectileSpeed=" .. bot:GetAttackProjectileSpeed() .. " want=0")"#
-            ),
-        );
-    }
-    for key in ["npc_dota_hero_axe", "npc_dota_hero_abaddon"] {
         assert_body_completes_as(
             key,
             &format!(
@@ -231,6 +223,16 @@ fn r9_3_melee_get_attack_projectile_speed_distinguishes_zero_and_900() {
             ),
         );
     }
+}
+
+#[test]
+fn every_melee_hero_has_the_projectile_speed_of_the_base_hero_in_its_data() {
+    let speeds: Vec<_> = dotaoss_core::HERO_DATA
+        .iter()
+        .filter(|hero| hero.melee)
+        .map(|hero| hero.projectile_speed)
+        .collect();
+    assert_eq!(speeds, [900; 62]);
 }
 
 // ============================================================================
