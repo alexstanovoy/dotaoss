@@ -890,4 +890,21 @@ fn meepo_shard_fling_shared_hits_round_to_whole_points() {
     // 500 - 60 + 3 = 443 HP (health lost == damage told), never 453 on the carrier.
     s.observe(meepo).hp.assert_eq(443);
     s.observe(c0).hp.assert_eq(443);
+
+    // Overkill halving: a 700-damage hit on a 500 HP carrier deals 350 to both Meepos (not ~250),
+    // and a 2000-damage lethal hit kills both.
+    s.set_hp(meepo, 500);
+    s.set_unit_hp(c0, 500);
+    let overkill = s.checkpoint();
+    s.hero(foe).hit(meepo, 700, DamageKind::Pure);
+    s.advance(67.ms());
+    s.observe_damage_since(overkill, meepo).assert_eq(350);
+    s.observe_damage_since(overkill, c0).assert_eq(350);
+    s.observe(meepo).alive.assert_true();
+    s.observe(c0).alive.assert_true();
+
+    s.hero(foe).hit(meepo, 2000, DamageKind::Pure);
+    s.advance(67.ms());
+    s.observe(meepo).alive.assert_false();
+    s.observe(c0).alive.assert_false();
 }

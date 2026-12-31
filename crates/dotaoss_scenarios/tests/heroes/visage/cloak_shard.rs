@@ -528,3 +528,61 @@ fn gravekeepers_cloak_familiar_aura_reduces_damage_below_40_too() {
             20..=32,
         ));
 }
+
+#[test]
+fn gravekeepers_cloak_checks_minimum_damage_after_barriers() {
+    // Gravekeeper's Cloak checks `minimum_damage = 40` against post-barrier remaining damage:
+    // on L7 Visage with R4 Cloak (80% DR) and Glimmer Cape (375 magic barrier, ~43.76% MR),
+    // 712 Magical (~400.4 post-MR, ~25.4 past barrier < 40) deals 26 unreduced without shedding
+    // a layer, while 2850 Magical (~1602.8 post-MR, ~1227.8 past barrier >= 40) is reduced by
+    // 80% to 246 and sheds one layer.
+    let (mut s, [vis, bane]) = TestServer::arena([
+        vis_hero()
+            .level(7)
+            .learn(Ab::GRAVEKEEPERS_CLOAK, 4)
+            .item(Item::HEART)
+            .item(Item::GLIMMER_CAPE),
+        Seat::dire(Hero::BANE)
+            .east(400)
+            .level(1)
+            .learn(Ab::BRAIN_SAP, 1)
+            .passive()
+            .held(),
+    ])
+    .build();
+
+    // Case 1: ~25.4 remaining past the 375 barrier (< 40) is NOT reduced and does NOT shed a layer.
+    s.hero(vis)
+        .use_item_on(Item::GLIMMER_CAPE, vis)
+        .until_cast();
+    let m_small = s.checkpoint();
+    s.hero(bane).hit(vis, 712, DamageKind::Magical);
+    s.advance(100.ms());
+    s.observe_damage_since(m_small, vis).total().assert_eq(26);
+    // All 4 Cloak layers remain intact -> R1 Brain Sap (90 Pure) still takes 80% DR (18).
+    let m_sap1 = s.checkpoint();
+    s.hero(bane).cast_on(Ab::BRAIN_SAP, vis).until_cast();
+    s.advance(100.ms());
+    s.observe_damage_since(m_sap1, vis)
+        .by(Ab::BRAIN_SAP)
+        .assert_eq(18);
+
+    // Case 2: ~1227.8 remaining past a fresh 375 barrier (>= 40) IS reduced by 80% and sheds a layer.
+    s.advance(4.5.s());
+    s.hero(vis).refresh_hero(true, true);
+    s.hero(bane).refresh_hero(true, true);
+    s.hero(vis)
+        .use_item_on(Item::GLIMMER_CAPE, vis)
+        .until_cast();
+    let m_big = s.checkpoint();
+    s.hero(bane).hit(vis, 2850, DamageKind::Magical);
+    s.advance(100.ms());
+    s.observe_damage_since(m_big, vis).total().assert_eq(246);
+    // 1 layer was shed (3 layers = 60% DR) -> R1 Brain Sap (90 Pure) deals 36.
+    let m_sap2 = s.checkpoint();
+    s.hero(bane).cast_on(Ab::BRAIN_SAP, vis).until_cast();
+    s.advance(100.ms());
+    s.observe_damage_since(m_sap2, vis)
+        .by(Ab::BRAIN_SAP)
+        .assert_eq(36);
+}

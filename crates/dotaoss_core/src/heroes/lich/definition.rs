@@ -100,7 +100,7 @@ const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 })
-}.with_stat(stats::frost_shield),
+}.with_stat(stats::frost_shield).with_hit_time_incoming_damage(),
     dispellable_debuff(EffectId::LICH_FROST_SHIELD_SLOW.0, "modifier_lich_frost_shield_slow", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,

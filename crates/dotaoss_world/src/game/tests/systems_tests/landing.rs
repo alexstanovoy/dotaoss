@@ -924,6 +924,76 @@ fn aeon_disk_stops_what_a_false_promise_settles_at_its_threshold() {
     assert!(went_off(&f, ally));
 }
 
+#[test]
+fn false_promise_heart_carrier_keeps_dirty_stats_in_sync() {
+    let mut f = duel(HeroId::ORACLE);
+    let ally = f.spawn_seated(2, Team::Radiant, HeroId::AXE, (100, 0));
+    give_item(&mut f.world, ally, SlotId::of::<2>(), ItemId::HEART);
+    f.step(1);
+    let max_hp = f.world.stats.get(ally).expect("stats").max_hp;
+    f.world.health.get_mut(ally).expect("health").hp = Fixed::from_int(max_hp.to_int() / 2);
+    f.step(1);
+    assert!(
+        f.world
+            .cast_false_promise(CastCx::at_level(
+                f.hero,
+                AbilityId::FALSE_PROMISE,
+                0,
+                Target::Unit(wire_id(ally))
+            ))
+            .is_some()
+    );
+    let frozen_whole = f.hp(ally).to_int();
+    // Each tick runs incremental derived-stat verification (`run_test_invariants`).
+    f.step(60);
+    assert_eq!(f.hp(ally).to_int(), frozen_whole);
+    assert!(f.world.alive(ally));
+    // Settle the 7.0s R1 False Promise and confirm banked doubled regen heals the carrier.
+    f.step(160);
+    assert!(!f.has_effect(ally, EffectId::ORACLE_FALSE_PROMISE));
+    assert!(f.hp(ally).to_int() > frozen_whole);
+}
+
+#[test]
+fn false_promise_regen_never_drops_sub_one_hp_living_unit_to_zero() {
+    let mut f = duel(HeroId::ORACLE);
+    let ally = f.spawn_seated(2, Team::Radiant, HeroId::AXE, (100, 0));
+    assert!(
+        f.world
+            .cast_false_promise(CastCx::at_level(
+                f.hero,
+                AbilityId::FALSE_PROMISE,
+                0,
+                Target::Unit(wire_id(ally))
+            ))
+            .is_some()
+    );
+    let half = Fixed {
+        raw: Fixed::ONE.raw / 2,
+    };
+    f.world.health.get_mut(ally).expect("health").hp = half;
+    let gained = crate::game::systems::restoration::heal_scaled(
+        ally,
+        crate::game::systems::restoration::Gain {
+            amount: half,
+            redirected: Fixed::ZERO,
+        },
+        None,
+        &f.world.stats,
+        &mut f.world.health,
+        &mut f.world.modifiers,
+    );
+    assert_eq!(gained, Fixed::ZERO);
+    assert!(f.world.alive(ally));
+    assert_eq!(f.hp(ally), Fixed { raw: 1 });
+    let ledger = f
+        .world
+        .modifiers
+        .promise_ledger(ally)
+        .expect("promise ledger");
+    assert_eq!(ledger.healing, i64::from(Fixed::ONE.raw));
+}
+
 /// Dota 7.42a (build 7029): under Borrowed Time it goes off where the heal ends below 70 % of the
 /// health, and neither at full health nor where the heal lifts it above.
 #[test]

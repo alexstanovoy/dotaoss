@@ -3590,8 +3590,6 @@ fn damage_taken(
         }
     }
     push_incoming(&mut effects, blow, stat, on_it, &defense);
-    let cloak_bp =
-        super::visage::gravekeepers_cloak_bp(blow, on_it, modifiers, packet, defender, &effects);
     let fire_shield = push_attack_shields(&mut effects, blow, modifiers, &defense);
     if defense.wild_axes_amp_tenths != 0 {
         effects.push(
@@ -3614,6 +3612,21 @@ fn damage_taken(
         .illusion_taken_bp
         .filter(|&bp| bp > 0 && !ignores_incoming)
         .unwrap_or(rules::NOMINAL_BP);
+    let pre = packet.before_barriers(defender, &effects);
+    let soaked = if past_barriers {
+        Soaked::nothing_of(pre.resisted)
+    } else {
+        absorb_barriers(
+            modifiers,
+            pre.resisted,
+            blow,
+            defense.hostile,
+            illusion_bp,
+            drained,
+            triggers,
+        )
+    };
+    let cloak_bp = super::visage::gravekeepers_cloak_bp(blow, modifiers, soaked.left);
     if !ignores_incoming {
         // Post-illusion barriers absorb of the blow so multiplied, and what that leaves is so
         // already.
@@ -3634,21 +3647,7 @@ fn damage_taken(
     if meat_shield > Damage::ZERO {
         effects.push(Stage::FlatBlockPost, Step::Block(meat_shield));
     }
-    let meet_barriers = |damage: Damage| {
-        if past_barriers {
-            return Soaked::nothing_of(damage);
-        }
-        absorb_barriers(
-            modifiers,
-            damage,
-            blow,
-            defense.hostile,
-            illusion_bp,
-            drained,
-            triggers,
-        )
-    };
-    let outcome = packet.mitigate(defender, &effects, meet_barriers);
+    let outcome = packet.after_barriers(pre, soaked, defender, &effects);
     let non_illusion = outcome
         .mitigated
         .ratio(i64::from(rules::NOMINAL_BP), i64::from(illusion_bp));

@@ -113,7 +113,7 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}).with_stat(stats::gravekeepers_cloak),
+}).with_stat(stats::gravekeepers_cloak).with_hit_time_incoming_damage(),
     buff(EffectId::GRAVEKEEPERS_CLOAK_AURA.0, "modifier_visage_gravekeepers_cloak_aura", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,

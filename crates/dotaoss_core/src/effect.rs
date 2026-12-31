@@ -280,6 +280,9 @@ pub struct EffectDef {
     pub no_health_bar: bool,
     /// Whether this effect runs its removal hook with `RemovalReason::Death` when its wearer dies.
     pub on_death_remove: bool,
+    /// Whether this effect's `incoming_damage_bp` is evaluated conditionally at hit time rather
+    /// than folded unconditionally into `Stats::damage_taken_bp`.
+    pub hit_time_incoming_damage: bool,
     /// How it changes the stats of whatever wears it ([`crate::effect_stat`]).
     pub stat: Option<crate::StatTable>,
     /// The states it holds on whatever wears it, as Dota's modifier declares them.
@@ -300,6 +303,11 @@ impl EffectDef {
 
     pub(crate) const fn with_on_death_remove(mut self) -> Self {
         self.on_death_remove = true;
+        self
+    }
+
+    pub(crate) const fn with_hit_time_incoming_damage(mut self) -> Self {
+        self.hit_time_incoming_damage = true;
         self
     }
 
@@ -400,6 +408,7 @@ const fn effect(
         no_cancel: false,
         no_health_bar: false,
         on_death_remove: false,
+        hit_time_incoming_damage: false,
         stat: None,
         states: StateRow::NONE,
     }

@@ -1844,9 +1844,11 @@ impl World {
     }
 
     /// Whether `entity` is currently airborne from a vertical knockup modifier (Earth Spike,
-    /// Ravage, Torrent, Impale, Walrus Punch, Telekinesis, or Burrowstrike).
+    /// Ravage, Torrent, Impale, or Walrus Punch).
     pub fn is_airborne_knocked_up(&self, entity: Entity) -> bool {
-        self.knockup_forced_view(entity).is_some()
+        self.working_modifiers(entity).any(|held| {
+            self.timed_knockup_view(held).is_some() || self.vertical_knockup_view(held).is_some()
+        })
     }
 
     fn hero_flight_forced_view(&self, entity: Entity) -> Option<dotaoss_proto::ForcedView> {
@@ -1902,7 +1904,8 @@ impl World {
         for held in self.working_modifiers(entity) {
             if let Some(view) = self
                 .timed_knockup_view(held)
-                .or_else(|| self.effect_knockup_view(entity, held))
+                .or_else(|| self.vertical_knockup_view(held))
+                .or_else(|| self.display_knockup_view(entity, held))
             {
                 return Some(view);
             }
@@ -1942,9 +1945,8 @@ impl World {
         ))
     }
 
-    fn effect_knockup_view(
+    fn vertical_knockup_view(
         &self,
-        entity: Entity,
         held: &crate::game::Modifier,
     ) -> Option<dotaoss_proto::ForcedView> {
         use dotaoss_proto::AbilityId;
@@ -1970,23 +1972,6 @@ impl World {
                 dotaoss_core::WALRUS_PUNCH_FORCED_HEIGHT,
                 total,
             ),
-            EffectId::TELEKINESIS if self.rubick.lifts.iter().any(|lift| lift.target == entity) => {
-                return Some(airborne_view(
-                    AbilityId::TELEKINESIS,
-                    Fixed::from_int(dotaoss_core::TELEKINESIS_FORCED_HEIGHT),
-                ));
-            }
-            EffectId::BURROWSTRIKE_STUN => (
-                AbilityId::BURROWSTRIKE,
-                dotaoss_core::BURROWSTRIKE_FORCED_HEIGHT,
-                ticks_of_ms(
-                    dotaoss_core::heroes::sand_king::data::SANDKING_BURROWSTRIKE_V
-                        .burrow_anim_time
-                        .first()
-                        .0,
-                )
-                .max(1),
-            ),
             _ => return None,
         };
         (elapsed < span).then(|| {
@@ -1995,6 +1980,48 @@ impl World {
                 parabolic_height(peak, i64::from(elapsed.max(1)), i64::from(span)),
             )
         })
+    }
+
+    fn display_knockup_view(
+        &self,
+        entity: Entity,
+        held: &crate::game::Modifier,
+    ) -> Option<dotaoss_proto::ForcedView> {
+        use dotaoss_proto::AbilityId;
+        let total = held.ticks_total.unwrap_or(0);
+        let left = held.ticks_left.unwrap_or(0).min(total);
+        if total == 0 || left == 0 {
+            return None;
+        }
+        let elapsed = total.saturating_sub(left);
+        match held.effect_id() {
+            EffectId::TELEKINESIS if self.rubick.lifts.iter().any(|lift| lift.target == entity) => {
+                Some(airborne_view(
+                    AbilityId::TELEKINESIS,
+                    Fixed::from_int(dotaoss_core::TELEKINESIS_FORCED_HEIGHT),
+                ))
+            }
+            EffectId::BURROWSTRIKE_STUN => {
+                let span = ticks_of_ms(
+                    dotaoss_core::heroes::sand_king::data::SANDKING_BURROWSTRIKE_V
+                        .burrow_anim_time
+                        .first()
+                        .0,
+                )
+                .max(1);
+                (elapsed < span).then(|| {
+                    airborne_view(
+                        AbilityId::BURROWSTRIKE,
+                        parabolic_height(
+                            dotaoss_core::BURROWSTRIKE_FORCED_HEIGHT,
+                            i64::from(elapsed.max(1)),
+                            i64::from(span),
+                        ),
+                    )
+                })
+            }
+            _ => None,
+        }
     }
 }
 

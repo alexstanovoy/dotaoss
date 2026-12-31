@@ -698,7 +698,7 @@ impl World {
             });
         let effective_bp = taken_bp.saturating_add(cloak_bp);
         if effective_bp <= 0 {
-            return blow.resisted.health();
+            return blow.resisted.subtract(blow.barrier_absorbed).health();
         }
         felt.ratio(i64::from(taken_bp), i64::from(effective_bp))
             .health()

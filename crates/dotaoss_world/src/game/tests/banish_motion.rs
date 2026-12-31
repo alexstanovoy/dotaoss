@@ -154,3 +154,90 @@ fn free_pathing_fallback_never_writes_blocked_fountain_point() {
         "when every landing candidate is blocked, unit keeps its position with pending settlement"
     );
 }
+
+fn put_timed_effect(
+    fx: &mut HeroTestFixture,
+    target: crate::game::Entity,
+    effect: EffectId,
+    ab: AbilityId,
+) {
+    use dotaoss_core::{ModFlags, StatDelta};
+    fx.world.put_modifier(
+        target,
+        Modifier::from_delta(
+            ModifierKind::stat_mod(effect, StatDelta::ZERO, ModFlags::STUNNED),
+            Some(fx.hero),
+            Some(Inflictor::Ability(ab)),
+            Some(30),
+        ),
+    );
+}
+
+#[test]
+fn display_only_knockups_project_airborne_without_changing_interrupt_set() {
+    use dotaoss_proto::ForcedPhase;
+
+    let mut fx = HeroTestFixture::new(HeroId::RUBICK, 300);
+    let target = fx.foe;
+    let origin = fx.pos(target);
+
+    // Telekinesis projects airborne for display without joining `is_airborne_knocked_up`.
+    put_timed_effect(
+        &mut fx,
+        target,
+        EffectId::TELEKINESIS,
+        AbilityId::TELEKINESIS,
+    );
+    fx.world.rubick.lifts.push(crate::game::TelekinesisLift {
+        caster: fx.hero,
+        target,
+        side: dotaoss_proto::Team::Radiant,
+        origin,
+        land: origin,
+        last_pos: origin,
+        max_land: 375,
+        radius: 325,
+        fall_ticks: 30,
+        stun_ticks: 30,
+        landing_damage: 0,
+        cast_origin: crate::game::CastOrigin::Primary,
+        friendly: false,
+    });
+    let tele = fx.world.hero_forced_view(target).expect("Telekinesis view");
+    assert_eq!(tele.phase, ForcedPhase::Airborne);
+    assert_eq!(
+        tele.inflictor,
+        Some(Inflictor::Ability(AbilityId::TELEKINESIS))
+    );
+    assert!(!fx.world.is_airborne_knocked_up(target));
+
+    // Stacking a base vertical knockup alongside Telekinesis still reports knocked up.
+    put_timed_effect(&mut fx, target, EffectId::TORRENT_STUN, AbilityId::TORRENT);
+    assert!(fx.world.is_airborne_knocked_up(target));
+
+    // Burrowstrike projects airborne for display without joining `is_airborne_knocked_up`.
+    fx.world.rubick.lifts.clear();
+    fx.world
+        .remove_modifiers_where(target, crate::game::RemovalReason::Expired, |m| {
+            matches!(
+                m.effect_id(),
+                EffectId::TELEKINESIS | EffectId::TORRENT_STUN
+            )
+        });
+    put_timed_effect(
+        &mut fx,
+        target,
+        EffectId::BURROWSTRIKE_STUN,
+        AbilityId::BURROWSTRIKE,
+    );
+    let burrow = fx
+        .world
+        .hero_forced_view(target)
+        .expect("Burrowstrike view");
+    assert_eq!(burrow.phase, ForcedPhase::Airborne);
+    assert_eq!(
+        burrow.inflictor,
+        Some(Inflictor::Ability(AbilityId::BURROWSTRIKE))
+    );
+    assert!(!fx.world.is_airborne_knocked_up(target));
+}

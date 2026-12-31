@@ -459,6 +459,15 @@ impl Soaked {
     }
 }
 
+/// What became of a blow before barriers meet it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PreBarrier {
+    /// After the dealer's amplification: what the blow attempts, and what a redirection takes.
+    pub attempted: Damage,
+    /// After the flat blocks before resistance and armor or resistance: what the barriers meet.
+    pub resisted: Damage,
+}
+
 /// What became of a blow, up to the redirections.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Outcome {
@@ -495,6 +504,39 @@ impl Packet {
             })
     }
 
+    /// Settles the stages up to the barriers (`Amplify`, `FlatBlockPre`, `Resist`).
+    #[must_use]
+    pub fn before_barriers(self, defender: Defender, effects: &Effects) -> PreBarrier {
+        let settle = |damage, at| self.settle(at, damage, defender, effects);
+        let attempted = settle(self.amount, Stage::Amplify);
+        let resisted = settle(settle(attempted, Stage::FlatBlockPre), Stage::Resist);
+        PreBarrier {
+            attempted,
+            resisted,
+        }
+    }
+
+    /// Settles the stages after the barriers (`IncomingPct`, `FlatBlockPost`) on what barriers left.
+    #[must_use]
+    pub fn after_barriers(
+        self,
+        pre: PreBarrier,
+        soaked: Soaked,
+        defender: Defender,
+        effects: &Effects,
+    ) -> Outcome {
+        let settle = |damage, at| self.settle(at, damage, defender, effects);
+        Outcome {
+            attempted: pre.attempted,
+            resisted: pre.resisted,
+            absorbed: soaked.absorbed,
+            mitigated: settle(
+                settle(soaked.left, Stage::IncomingPct),
+                Stage::FlatBlockPost,
+            ),
+        }
+    }
+
     /// Settles the blow's stages up to the redirections, each effect at its own stage.
     /// `meet_barriers` spends the target's barriers on the damage that meets them.
     #[must_use]
@@ -504,16 +546,9 @@ impl Packet {
         effects: &Effects,
         meet_barriers: impl FnOnce(Damage) -> Soaked,
     ) -> Outcome {
-        let settle = |damage, at| self.settle(at, damage, defender, effects);
-        let attempted = settle(self.amount, Stage::Amplify);
-        let resisted = settle(settle(attempted, Stage::FlatBlockPre), Stage::Resist);
-        let Soaked { absorbed, left } = meet_barriers(resisted);
-        Outcome {
-            attempted,
-            resisted,
-            absorbed,
-            mitigated: settle(settle(left, Stage::IncomingPct), Stage::FlatBlockPost),
-        }
+        let pre = self.before_barriers(defender, effects);
+        let soaked = meet_barriers(pre.resisted);
+        self.after_barriers(pre, soaked, defender, effects)
     }
 
     /// The stages before the barriers, in order.

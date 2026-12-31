@@ -384,7 +384,9 @@ fn heal_scaled_inner(
     if pool.hp <= Fixed::ZERO {
         return Fixed::ZERO;
     }
-    // Pending Tether and False Promise healing changes neither derived stats nor carrier membership.
+    let before = pool.hp;
+    // Pending Tether changes neither derived stats nor carrier membership; False Promise regen
+    // advances `pool.hp`'s fractional accumulator, so mark health changed whenever `pool.hp` moves.
     if gain.amount > Fixed::ZERO {
         if matches!(pending, Pending::Ordinary | Pending::Regen)
             && let Some(shared) = modifiers.tether_restoration(target, true)
@@ -392,10 +394,12 @@ fn heal_scaled_inner(
             shared.raw = shared.raw.saturating_add(gain.amount.raw);
         }
         if bank_promise_heal(target, gain.amount, pending, stat.max_hp, pool, modifiers) {
+            if pool.hp != before {
+                health.mark_changed(target);
+            }
             return Fixed::ZERO;
         }
     }
-    let before = pool.hp;
     // Regeneration/restoration never kills and never leaves a living unit at or below zero HP
     // (negative item regen such as Nimble floors at 1 HP, matching health-cost clamping).
     let floor = i64::from(Fixed::ONE.raw.min(before.raw));
@@ -445,7 +449,8 @@ fn bank_promise_heal(
         let whole = pool.hp.to_int();
         let acc = (pool.hp - Fixed::from_int(whole)) + amount;
         let crossed = acc.to_int();
-        pool.hp = Fixed::from_int(whole) + (acc - Fixed::from_int(crossed));
+        // Keep a living sub-1 HP unit above zero if banking crosses onto an exact whole point.
+        pool.hp = (Fixed::from_int(whole) + (acc - Fixed::from_int(crossed))).max(Fixed { raw: 1 });
         if crossed > 0 {
             ledger.healing = ledger
                 .healing

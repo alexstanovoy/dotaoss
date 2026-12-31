@@ -258,7 +258,7 @@ fn fold_modifier(
         }
         ModifierKind::Periodic { effect, flags, .. } => {
             let mut delta = modifiers.delta(held);
-            if effect == EffectId::LICH_FROST_SHIELD {
+            if dotaoss_core::effect_def(effect).is_some_and(|row| row.hit_time_incoming_damage) {
                 delta.incoming_damage_bp = 0;
             }
             if matches!(StatCurve::of(held), StatCurve::LinearFade { .. }) {
@@ -289,7 +289,8 @@ fn fold_modifier(
                 }))
             {
                 let mut scaled = per_stack.scaled(stacks);
-                if super::super::visage::is_gravekeepers_cloak(effect) {
+                if dotaoss_core::effect_def(effect).is_some_and(|row| row.hit_time_incoming_damage)
+                {
                     scaled.incoming_damage_bp = 0;
                 }
                 if effect == EffectId::TAILWIND {
