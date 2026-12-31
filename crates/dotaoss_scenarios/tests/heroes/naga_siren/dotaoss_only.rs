@@ -119,3 +119,31 @@ fn eelskin_effect_has_the_evasion_row_its_tooltip_prints() {
         dotaoss_core::effect_stat(Ef::NAGA_EELSKIN, &laying).map(|st| st.delta.evasion_pct);
     assert_eq!(evasion, Some(5));
 }
+
+/// Every Naga nearby adds 5% and a tenth a level. The row counts them all, tenths too, not
+/// the whole percent of one share.
+#[test]
+#[ignore = "pv3 RED: Eelskin's row shows the evasion in effect (26% for four Nagas at level 16; dotaoss prints 24%)"]
+fn eelskin_tooltip_counts_the_tenths_each_naga_adds() {
+    let level = 16;
+    let (mut s, [naga, _]) = TestServer::arena([
+        Seat::rad(HeroId::NAGA_SIREN)
+            .level(level)
+            .learn(Ab::MIRROR_IMAGE, 4),
+        Seat::dire(HeroId::AXE).east(1500),
+    ])
+    .passive()
+    .build();
+    s.hero(naga).cast(Ab::MIRROR_IMAGE).until_cast();
+    s.advance(1.s());
+    assert_eq!(s.view(naga).effect_stacks(Ef::NAGA_EELSKIN), Some(4));
+    let given = s.view(naga).evasion.mul_ratio(100, 1).to_int();
+    assert_eq!(given, 26);
+
+    let values =
+        |value: &dotaoss_core::Lv, rank: usize| value.held_at_hero_level(rank, level, |_| false);
+    let laying = dotaoss_core::Laying::new(0, &values).with_stacks(4);
+    let printed = dotaoss_core::effect_stat(Ef::NAGA_EELSKIN, &laying)
+        .map(|row| i32::from(row.delta.evasion_pct));
+    assert_eq!(printed, Some(given));
+}
