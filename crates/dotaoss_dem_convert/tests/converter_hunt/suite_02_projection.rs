@@ -3,7 +3,7 @@
 
 use crate::support::*;
 use dotadem::Handle;
-use dotaoss_proto::{AbilityId, Aim, DenyEligibility, Fixed, ItemId, UnitKind};
+use dotaoss_proto::{AbilityId, Aim, DenyEligibility, EffectId, Fixed, ItemId, UnitKind};
 
 fn unit_by_index(replay: &DecodedDemo, snap_idx: usize, ent_idx: u32) -> &dotaoss_proto::UnitView {
     replay.snapshots[snap_idx]
@@ -281,6 +281,37 @@ fn vengeful_spirit_vengeance_illusion_preserves_full_hero_vision() {
          matching live server; got {:?}",
         unit.vision_radius()
     );
+}
+
+/// The client lays the damage an illusion deals on it as a modifier of its own, beside the one that
+/// makes it an illusion. Both are the one effect of the server.
+#[test]
+fn an_illusions_damage_modifier_is_part_of_its_illusion_effect() {
+    let mut demo = SyntheticDemo::new(HERO_ALCHEMIST, HERO_LINA);
+    let mut ill = HeroSpec::new(25, demo.rad_hero.class_id, TEAM_RADIANT, 0);
+    ill.pos = (100.0, 0.0);
+    demo.extra_heroes.push(ill);
+    let ill_h = Handle::new(25, 1).raw();
+    let rad_h = Handle::new(10, 1).raw();
+    for (at, name) in ["modifier_illusion", "modifier_illusion_damage"]
+        .into_iter()
+        .enumerate()
+    {
+        let name = demo.add_modifier_name(name);
+        let mut laid = ModSpec::new(ill_h, at as i32, name);
+        laid.caster_handle = Some(rad_h);
+        laid.duration = -1.0;
+        demo.modifiers.push(laid);
+    }
+
+    let (replay, stats, _) = convert_and_validate_full(demo.build());
+    let shown: Vec<_> = unit_by_index(&replay, 0, 25)
+        .effects
+        .iter()
+        .map(|effect| effect.id)
+        .collect();
+    assert_eq!(shown, [EffectId::ILLUSION]);
+    assert_eq!(stats.effects_unmapped, 0);
 }
 
 #[test]

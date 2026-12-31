@@ -41,7 +41,7 @@ pub(crate) enum Shown {
     By(EffectId),
     /// By the effect of its name once there is something to count.
     OnceCounted,
-    /// By nothing: Dota has the passive itself lie on whoever holds it.
+    /// By nothing: Dota has the passive itself lie on whoever holds it, or parts one effect in two.
     ByNothing,
 }
 
@@ -67,6 +67,7 @@ pub(crate) fn shown(modifier: &str) -> Shown {
         | "modifier_silencer_brain_drain" => Shown::OnceCounted,
         "modifier_dawnbreaker_luminosity"
         | "modifier_furion_spirit_of_the_forest"
+        | "modifier_illusion_damage"
         | "modifier_kez_katana"
         | "modifier_miniboss_radiance"
         | "modifier_phantom_lancer_illusory_armaments"

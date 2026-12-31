@@ -1275,7 +1275,7 @@ impl ModifierTracker {
                 }
             }
             let Some(effect_id) = effect_opt else {
-                if !m.subtle {
+                if !m.subtle && class.shown != Shown::ByNothing {
                     unmapped += 1;
                 }
                 continue;
