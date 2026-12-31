@@ -1,8 +1,8 @@
 //! Cursed Crown (E) ranks, 4.0s countdown, AoE stun, Gleipnir, SR, dispel, Linken's/Lotus, BKB, Shard (build 7029).
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, StatusFlags};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, StatusFlags, Team};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, item};
+use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, item};
 
 #[test]
 fn cursed_crown_rank_sweep_mana_cd_4s_delay_stun_duration_and_aoe_gleipnir() {
@@ -308,4 +308,74 @@ fn cursed_crown_delay_ignores_status_resistance() {
     s.advance(3.6.s());
     s.observe(foe).has_effect(Ef::CURSED_CROWN).assert_true();
     s.observe(foe).stunned.assert_false();
+}
+
+/// The Shard's brambles are Bramble Maze's own and stand for its 12 s.
+#[test]
+#[ignore = "pv3 RED: Cursed Crown's Shard brambles stand for Bramble Maze's 12 s (live; dotaoss 4 s)"]
+fn cursed_crown_shard_brambles_stand_as_long_as_the_mazes() {
+    let (mut s, [willow, foe, walker]) = TestServer::arena([
+        Seat::rad(HeroId::DARK_WILLOW)
+            .level(10)
+            .skills(&[(Ab::BRAMBLE_MAZE, 2), (Ab::CURSED_CROWN, 4)])
+            .shard()
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(350)
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(1500)
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.hero(willow).cast_on(Ab::CURSED_CROWN, foe).until_cast();
+    s.advance(300.ms());
+    s.basic_dispel_debuffs(foe);
+
+    // One bramble grows 175 east of the target. Ten seconds on it still catches who steps there.
+    s.advance(10.s());
+    s.observe(walker).rooted.assert_false();
+    s.hero(walker).at(arena_east(525)).hold();
+    s.advance(300.ms());
+    s.observe(walker).rooted.assert_true();
+}
+
+/// A bramble catches whoever stands nearest to it, a creep before a hero farther off.
+#[test]
+#[ignore = "pv3 RED: a bramble catches the nearest enemy, creep or hero (live the creep 5 away before the hero 70 away; dotaoss the hero)"]
+fn a_bramble_catches_the_nearest_enemy_creep_or_hero() {
+    let (mut s, [willow, foe, hero]) = TestServer::arena([
+        Seat::rad(HeroId::DARK_WILLOW)
+            .level(10)
+            .skills(&[(Ab::BRAMBLE_MAZE, 2), (Ab::CURSED_CROWN, 4)])
+            .shard()
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(350)
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(595)
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    // The Shard's bramble grows 175 east of the target: 5 from the creep, 70 from the hero, and it
+    // reaches 90.
+    let creep = s.spawn_demo_melee_creep(willow, Team::Dire, arena_east(530));
+    s.unit(creep).hold();
+    s.hero(willow).cast_on(Ab::CURSED_CROWN, foe).until_cast();
+    s.advance(300.ms());
+    s.basic_dispel_debuffs(foe);
+    s.advance(500.ms());
+    s.observe(hero).rooted.assert_false();
+    s.observe(creep).rooted.assert_true();
 }

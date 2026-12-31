@@ -1,5 +1,7 @@
 //! Shadow Realm (W) fade, untargetability, ramping damage timeline, Scepter, disjoint, and TP channel (build 7029).
 
+use std::time::Duration;
+
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, ItemSlot};
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, item};
@@ -345,4 +347,40 @@ fn shadow_realm_remains_targetable_during_fade_delay() {
     s.hero(lion).try_cast_on(Ab::HEX, dw).allow_rejected();
     s.advance(100.ms());
     s.observe(dw).hexed.assert_true();
+}
+
+/// "Damage scales based on how long she remains under the effects of Shadow Realm": the ramp
+/// starts once the 0.3 s fade has let her in, not at the cast.
+#[test]
+#[ignore = "pv3 RED: Shadow Realm's damage grows from the end of its fade (live 360 * time inside / 3 s; dotaoss counts from the cast, 0.3 s more)"]
+fn shadow_realm_damage_ramps_from_the_end_of_the_fade() {
+    let (mut s, [willow, foe]) = TestServer::arena([
+        Seat::rad(HeroId::DARK_WILLOW)
+            .level(10)
+            .learn(Ab::SHADOW_REALM, 4),
+        Seat::dire(HeroId::LION).east(500).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(willow).cast(Ab::SHADOW_REALM).until_cast();
+    s.wait_effect(willow, Ef::SHADOW_REALM_BUFF);
+    let entered = s.game_time();
+    s.advance(1.s());
+    let mark = s.checkpoint();
+    s.hero(willow).attack(foe).until_launched();
+    let inside = s.game_time() - entered;
+    s.hero(willow).hold();
+    s.advance(800.ms());
+
+    // 360 over 3 s, on 26.8% magic resistance; the reads are a tick apart at either end.
+    let bonus = |held: Duration| (360.0 * held.as_secs_f64() / 3.0 * 0.732) as i32;
+    let tick = 34.ms();
+    s.observe_damage_since(mark, foe)
+        .by(Ab::SHADOW_REALM)
+        .assert_in(Interval::data(
+            "360 * (time inside / 3 s) on Lion",
+            bonus(inside - tick) - 1..=bonus(inside + tick) + 1,
+        ));
 }

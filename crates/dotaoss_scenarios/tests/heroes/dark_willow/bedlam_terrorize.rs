@@ -1,6 +1,7 @@
 //! Bedlam (D) and Terrorize (R) ranks, tick timelines, travel speed, multi-target, invis, cancel, exclusivity (build 7029).
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId};
+use dotaoss_core::NeutralKind;
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, Team, Vec2};
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset, item};
 
@@ -547,4 +548,67 @@ fn bedlams_first_strike_comes_with_the_cast() {
     s.observe_damage_since(start, foe)
         .by(Ab::BEDLAM)
         .assert_in(Interval::data("1 hit of 70 * 0.6895", 48..=49));
+}
+
+/// Jex strikes any enemy hero or creep in reach. Heroes do not come first: with both always in
+/// reach, live Dota spent 12 of 21 strikes on the creep.
+#[test]
+#[ignore = "pv3 RED: Bedlam strikes creeps and heroes alike (live 12 of 21 strikes on the creep; dotaoss all on the hero)"]
+fn bedlam_strikes_a_creep_beside_a_hero_too() {
+    let (mut s, [d, foe]) = TestServer::arena([
+        Seat::rad(HeroId::DARK_WILLOW)
+            .level(6)
+            .learn(Ab::TERRORIZE, 1)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE)
+            .offset(0, 90)
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    // Jex circles 200 out and reaches 300, so neither is ever out of reach.
+    let creep = s.spawn_demo_melee_creep(d, Team::Dire, arena_offset(0, -60));
+    s.unit(creep).hold();
+
+    let mark = s.checkpoint();
+    s.hero(d).cast(Ab::BEDLAM).until_cast();
+    s.wait_effect_end(d, Ef::DARK_WILLOW_BEDLAM);
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::BEDLAM)
+        .assert_gt(0);
+    s.observe_damage_since(mark, creep)
+        .by_ability(Ab::BEDLAM)
+        .assert_gt(0);
+}
+
+/// The feared "run toward their home fountain", and a neutral creep has none: it stands where the
+/// fear caught it.
+#[test]
+#[ignore = "pv3 RED: a neutral creep feared by Terrorize stands still (live; dotaoss runs it away from Dark Willow)"]
+fn terrorize_leaves_a_neutral_creep_standing() {
+    let (mut s, [d, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::DARK_WILLOW)
+            .level(18)
+            .learn(Ab::TERRORIZE, 3)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE).east(3000).held().no_auto_attack(),
+    ])
+    .with_spectator()
+    .at_game_time(0)
+    .build();
+    let (khan, camp) = s.spawn_isolated_camp_neutral(d, NeutralKind::CentaurKhan);
+    s.hero(d).at(camp + Vec2::from_ints(-450, 0)).hold();
+    s.hero(d).cast_on(Ab::TERRORIZE, camp).until_cast();
+    s.wait_for_unit_effect(khan, Ef::DARK_WILLOW_FEAR, 2.s());
+    s.advance(100.ms());
+    let caught_at = s.unit_view(khan).pos;
+    s.advance(2.s());
+    // Control: still feared.
+    s.observe(khan)
+        .has_effect(Ef::DARK_WILLOW_FEAR)
+        .assert_true();
+    s.observe(khan).pos.assert_eq(caught_at);
 }
