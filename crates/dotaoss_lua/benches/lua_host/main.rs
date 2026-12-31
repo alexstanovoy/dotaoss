@@ -78,7 +78,7 @@ const SWEEP_DIGESTS: [u64; SWEPT_CELLS.len()] = [
 const HANDLES_DIGEST: u64 = 0x5127_c7b5_44a3_5e06;
 
 /// The world at the end of the match window, and all orders sent in it.
-const MATCH_DIGEST: (u64, u64) = (0xf796_b51c_8de6_aeab, 0x5591_87f5_9e94_3866);
+const MATCH_DIGEST: (u64, u64) = (0xe729_f2b1_2fc1_47e0, 0x5591_87f5_9e94_3866);
 
 /// Each bot asks about places round its hero, and the team about [`SPARSE_CELLS`] in all.
 const SPARSE: &str = r#"

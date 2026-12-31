@@ -32,10 +32,9 @@ const TICK_WINDOW_DIGESTS: [(u32, u64, u64); 2] = [
 const SKIRMISH_TICKS: u32 = 9_000;
 
 /// The world and handed-out fingerprints at the end of the skirmish.
-/// Exact attribute growth, attack damage whose percentages scale each roll, and the flight of
-/// missiles and walk of attackers moved both. What an item remembers of who has held it and the turn
-/// a body has left to make moved the world alone.
-const SKIRMISH_DIGEST: (u64, u64) = (0xa746_8a08_09e4_111b, 0x5b84_58da_a20d_013b);
+/// Live neutral ability keys (`19/53/55`) on neutral camps spawning at 1:00 move the world
+/// digest while leaving the handed-out stream digest bit-for-bit identical.
+const SKIRMISH_DIGEST: (u64, u64) = (0x1ffb_3bf2_c986_7e29, 0x5b84_58da_a20d_013b);
 
 /// The fingerprint of the fixed isqrt64 answers.
 const ISQRT_DIGEST: u64 = 0x797c_0b4c_e20e_e1b1;
