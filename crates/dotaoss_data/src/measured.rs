@@ -37,6 +37,12 @@ measured! {
 }
 
 measured! {
+    /// The HUD slot that the unit scripts of the creeps leave empty for Anoint and Martyrdom.
+    pub ZEALOT_BUTTON_SLOT: usize = 3,
+    live = "crates/dotaoss_scenarios/tests/heroes/chen/dotaoss_only.rs::anoint_stands_in_the_fourth_slot_or_behind_four_abilities",
+}
+
+measured! {
     /// How long Slardar's river puddle linger lasts after leaving water (0.5 s).
     pub PUDDLE_LINGER: Ms = Ms::secs("0.5"),
     live = "crates/dotaoss_scenarios/tests/heroes/slardar/dotaoss_only.rs",

@@ -7,6 +7,7 @@ use dotaoss_core::{
     Damage, DeltaModifier, GoldRange, ModFlags, ModifierKind, StatDelta, clamp_to_map, rules,
     ticks_of_ms,
 };
+use dotaoss_data::measured::ZEALOT_BUTTON_SLOT;
 use dotaoss_proto::game_limits::MAX_ABILITY_SLOTS;
 use dotaoss_proto::{
     AbilityId, DamageKind, EffectId, Fixed, Inflictor, Period, Target, Team, Vec2,
@@ -272,7 +273,7 @@ impl World {
     }
 
     /// Places or swaps the convert's Zealot button: `chen_martyrdom` while Anointed, `chen_anoint`
-    /// while a regular convert, keeping the HUD slot after the creep's own abilities.
+    /// while a regular convert, in the HUD slot kept for it or behind the creep's own abilities.
     fn set_zealot_button(&mut self, creep: Entity, anointed: bool) {
         let want = if anointed {
             AbilityId::MARTYRDOM
@@ -284,7 +285,6 @@ impl World {
         } else {
             AbilityId::MARTYRDOM
         };
-        let neutral = self.neutral.contains(creep);
         let book = self.abilities.get_or_insert_with(creep, Default::default);
         if let Some(existing) = book.slots.iter_mut().find(|slot| slot.id == want) {
             existing.level = 1;
@@ -312,7 +312,7 @@ impl World {
         for (at, slot) in hud.iter_mut().enumerate().take(own) {
             *slot = u8::try_from(at).ok();
         }
-        hud[(own + usize::from(neutral)).min(MAX_ABILITY_SLOTS - 1)] = Some(entry);
+        hud[own.clamp(ZEALOT_BUTTON_SLOT, MAX_ABILITY_SLOTS - 1)] = Some(entry);
         book.set_hud_slots(hud);
     }
 
