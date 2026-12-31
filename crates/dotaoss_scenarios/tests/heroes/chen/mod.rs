@@ -227,16 +227,13 @@ fn chen_zealot_convert_scaling_talents_cdr_and_break() {
         ));
 }
 
-/// Live Dota 7029: Anointed Zealot's `+2*lvl` flat damage (and L10L +25%) is BASE damage
+/// Anointed Zealot's `+2*lvl` flat damage (and L10L +25%) is BASE damage
 /// amplified by Zealot's `% damage_bonus`:
 /// - L10 Anointed Kobold (base 18, +20 flat, +25% bonus): `(18 + 20) * 1.25 = 47`.
 /// - L10 + L10L (+25% flat -> +25): `(18 + 25) * 1.25 = 53`.
 /// - L20 + L10L + L15R (+57% bonus, +50 flat) + L20L (+1300 health_min): dmg `(18 + 50) * 1.57 = 106`.
 ///
-/// L10L's +25% health holds after L20L too: `2700 * 1.25 = 3375`. Live Dota 7.42a (build 7029) is
-/// WRONG here: the 25% comes when the talent is learned (1125 HP) and is gone a level or two
-/// later, and a creep anointed after the talent never has it (registered in
-/// `tools/valve_quirks.tsv`).
+/// L10L's +25% health holds after L20L too: `2700 * 1.25 = 3375`.
 #[test]
 fn chen_zealot_anointed_base_damage_amp_and_l20l_hp_stacking() {
     let (mut s, [c, _foe]) = duel(me().level(10).learn(Ab::HOLY_PERSUASION, 2), pudge_at(1400));
@@ -270,14 +267,23 @@ fn chen_zealot_anointed_base_damage_amp_and_l20l_hp_stacking() {
     s.advance(0.2.s());
     s.observe(k2).max_hp.assert_eq(2700);
     s.observe(k2).attack_damage.assert_eq(28);
-    s.observe(k1)
-        .max_hp
-        .expect_dota_bug(
-            "dota-742a-7029-anointed-health-lost-with-a-level",
-            "live Dota 7029 drops the Anointed +25% health as Chen levels: 2700 HP",
-        )
-        .assert_eq(3375);
+    s.observe(k1).max_hp.assert_eq(3375);
     s.observe(k1).attack_damage.assert_eq(106);
+}
+
+/// The level 10 talent raises the health of a creep that is Anointed after it was learned too.
+#[test]
+fn anointed_health_talent_holds_for_a_later_zealot() {
+    let (mut s, [c, _foe]) = duel(me().level(10).learn(Ab::HOLY_PERSUASION, 2), pudge_at(1400));
+    let creep = s.spawn_demo_neutral_at(c, NeutralKind::Kobold, arena_east(200));
+    persuade(&mut s, c, creep);
+    s.hero(c).talent(TalentSlot::of::<0>());
+    s.advance(0.2.s());
+    s.observe(creep).max_hp.assert_eq(900);
+
+    s.unit(creep).cast(Ab::ANOINT);
+    s.advance(0.2.s());
+    s.observe(creep).max_hp.assert_eq(1125);
 }
 
 /// Anointing a Super Melee enemy lane creep and letting it die allows Zealot to raise a Super Melee creep.
