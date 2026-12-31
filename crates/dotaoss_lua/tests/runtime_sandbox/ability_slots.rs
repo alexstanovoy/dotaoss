@@ -941,3 +941,91 @@ fn probe14_starting_levels_and_can_ability_be_upgraded_match_all_twenty_six_hero
         );
     }
 }
+
+/// The Radiant Chen with the Zealot he starts with and a Centaur Khan he has persuaded.
+fn chen_and_his_creeps() -> Vec<dotaoss_bot_sdk::BotSession> {
+    use crate::support;
+    use dotaoss_client_sdk::IssuedOrder;
+    use dotaoss_proto::{
+        AbilityId, AbilitySlot, Cheat, DemoUnit, HeroId, Order, Target, Team, Vec2,
+    };
+
+    let (mut local, mut sessions) = support::local_with_modifiers(
+        &[(Team::Radiant, HeroId::CHEN), (Team::Dire, HeroId::AXE)],
+        Vec::new(),
+    );
+    let khan = dotaoss_core::NeutralKind::CentaurKhan.id();
+    let staging = [
+        Cheat::Levels { count: 9 },
+        Cheat::Teleport {
+            at: support::OPEN_MID,
+        },
+        Cheat::SpawnUnit {
+            unit: DemoUnit::Neutral { id: khan },
+            team: Team::Neutral,
+            at: support::OPEN_MID + Vec2::from_ints(300, 0),
+        },
+    ];
+    support::apply_cheats(&mut local, &mut sessions, 0, &staging);
+    support::advance_sessions(&mut local, &mut sessions, 5);
+
+    let chen = sessions[0].own_hero().expect("Chen");
+    let persuasion = chen
+        .abilities
+        .iter()
+        .position(|held| held.id == AbilityId::HOLY_PERSUASION)
+        .and_then(|at| AbilitySlot::new(u8::try_from(at).ok()?))
+        .expect("Holy Persuasion");
+    let units = &sessions[0].current().expect("a view").units;
+    let creep = units.iter().find(|unit| unit.team == Team::Neutral);
+    let target = Target::Unit(creep.expect("the Centaur Khan").id);
+    let learn = [(); 4].map(|()| IssuedOrder::hero(Order::Learn { slot: persuasion }));
+    support::step_issued(&mut local, &mut sessions, 0, &learn);
+    let cast = IssuedOrder::hero(Order::Cast {
+        slot: persuasion,
+        target,
+    });
+    support::step_issued(&mut local, &mut sessions, 0, &[cast]);
+    support::advance_sessions(&mut local, &mut sessions, 30);
+    sessions
+}
+
+/// Live Dota answers nil for a slot of a creep with nothing in it: Anoint and Martyrdom stand in the
+/// fourth slot of a creep whatever it has before them.
+#[test]
+fn an_empty_slot_of_a_creep_answers_nil() {
+    use crate::support;
+    use dotaoss_lua::{ModuleBank, SCRIPT_LIMITS};
+    use dotaoss_proto::{HeroId, SlotId, Team};
+
+    let sessions = chen_and_his_creeps();
+    for workshop in [true, false] {
+        let mut modules = ModuleBank::new(SCRIPT_LIMITS);
+        if workshop {
+            modules.prepare_workshop();
+        }
+        let source = br#"
+            local zealot = "nil nil nil chen_martyrdom nil nil nil nil"
+            local khan = "centaur_khan_war_stomp neutral_upgrade nil chen_anoint nil nil nil nil"
+            function Think()
+                local bars = {}
+                for _, creep in pairs(GetUnitList(UNIT_LIST_ALLIED_CREEPS)) do
+                    local bar = {}
+                    for slot = 0, 7 do
+                        local held = creep:GetAbilityInSlot(slot)
+                        assert(held == nil or held:IsTrained())
+                        bar[slot + 1] = held == nil and "nil" or held:GetName()
+                    end
+                    bars[#bars + 1] = table.concat(bar, " ")
+                end
+                table.sort(bars)
+                assert(#bars == 2 and bars[1] == khan and bars[2] == zealot, table.concat(bars, "; "))
+            end
+        "#;
+        modules.insert("bot_generic", source).expect("bot_generic");
+        let mut lua = support::default_team(Team::Radiant, SlotId::of::<0>(), HeroId::CHEN);
+        lua.set_modules(modules).expect("modules");
+        lua.load_pack().expect("pack");
+        support::assert_ran_clean(&lua.think(&sessions[0]).expect("think"));
+    }
+}

@@ -1045,13 +1045,16 @@ fn in_slot(
         vm.charge_fuel(4 * book.len() as u64)?;
         return workshop_slot(vm, state, unit, book, index);
     }
-    Ok(book.get(index as usize).and_then(|ability| {
-        Some(Identity::Ability {
-            unit,
-            slot: u8::try_from(index).ok().and_then(AbilitySlot::new)?,
-            id: ability.id,
-        })
-    }))
+    let held = book.get(index as usize);
+    Ok(held
+        .filter(|ability| ability.id != AbilityId::EMPTY)
+        .and_then(|ability| {
+            Some(Identity::Ability {
+                unit,
+                slot: u8::try_from(index).ok().and_then(AbilitySlot::new)?,
+                id: ability.id,
+            })
+        }))
 }
 
 /// A Workshop hero's `GetAbilityInSlot` as Dota 7.42a answers it (round-5 run probe8, ten heroes): the slots follow the hero's
