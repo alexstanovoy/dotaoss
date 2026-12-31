@@ -12,9 +12,9 @@ mod legacy_non_vscript;
 mod sand_storm;
 mod scorpion_strike;
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot, Team};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{DurationExt, Interval, Seat, SeatHandle, TestServer};
+use dotaoss_testkit::{DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east};
 
 pub(super) const fn fx(n: i32) -> Fixed {
     Fixed::from_int(n)
@@ -155,4 +155,38 @@ fn caustic_finale_explosion_scaling_radius_l10l_gleipnir_dispel_and_break() {
             "L10 Caustic explosion on 640 HP Sven = 69..70",
             67..=72,
         ));
+}
+
+/// The venom goes off when an enemy of the marked unit kills it. A creep its own side denies just
+/// dies.
+#[test]
+#[ignore = "pv3 RED: a denied unit does not set off Caustic Finale (live 0; dotaoss 65)"]
+fn caustic_finale_does_not_explode_when_the_victim_is_denied() {
+    let (mut s, [king, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::SAND_KING).level(10),
+        Seat::dire(HeroId::PUDGE).east(400).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    for (denied, killer) in [(false, king), (true, pudge)] {
+        let creep = s.spawn_demo_melee_creep(king, Team::Dire, arena_east(130));
+        s.unit(creep).hold();
+        s.hero(king).attack(creep).until_hit_on(creep);
+        s.hero(king).hold();
+        s.observe(creep)
+            .has_effect(Ef::CAUSTIC_FINALE_ORB)
+            .assert_true();
+
+        let mark = s.checkpoint();
+        s.kill_unit_attributed(killer, creep);
+        s.advance(200.ms());
+        let blast = s
+            .observe_damage_since(mark, pudge)
+            .by_ability(Ab::CAUSTIC_FINALE);
+        if denied {
+            blast.assert_eq(0);
+        } else {
+            blast.assert_gt(0);
+        }
+    }
 }

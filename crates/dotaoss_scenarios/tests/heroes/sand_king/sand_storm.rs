@@ -200,3 +200,47 @@ fn sand_king_sand_storm_during_tp_scroll_completes_tp_and_defers_cast() {
             21.3.s()..=21.5.s(),
         ));
 }
+
+/// The level 25 slow is an aura of the storm: it is on whoever stands inside from the first
+/// moment, between the damage beats too, and leaves them half a second after they step out.
+#[test]
+#[ignore = "pv3 RED: Sand Storm's slow is an aura (live on from the first tick, 0.5 s after leaving; dotaoss laid on the damage beats, from the sixth tick)"]
+fn sand_storm_slow_holds_from_the_rise_until_half_a_second_after_leaving() {
+    let (mut s, [king, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::SAND_KING)
+            .level(25)
+            .learn(Ab::SAND_STORM, 4)
+            .talent("special_bonus_unique_sand_king_4"),
+        Seat::dire(HeroId::PUDGE).east(250).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(king).cast(Ab::SAND_STORM).until_cast();
+    let mut slowed_after = None;
+    for ticks in 1..=15u32 {
+        s.advance(33.ms());
+        if s.view(pudge).has_effect(Ef::SAND_STORM_SLOW) {
+            slowed_after = Some(ticks);
+            break;
+        }
+    }
+    let slowed_after = slowed_after.expect("the storm slows Pudge");
+
+    // Out of the storm just before a beat, when the last one is five ticks old.
+    s.wait_for_damage_on(pudge, pudge, 1.s());
+    s.advance(166.ms());
+    s.hero(pudge).at(arena_east(2000));
+    s.advance(400.ms());
+    let held_outside = s.view(pudge).has_effect(Ef::SAND_STORM_SLOW);
+    s.advance(300.ms());
+    s.observe(pudge)
+        .has_effect(Ef::SAND_STORM_SLOW)
+        .assert_false();
+    assert_eq!(
+        (slowed_after <= 2, held_outside),
+        (true, true),
+        "slowed {slowed_after} ticks after the cast; still slowed 0.4 s after leaving: {held_outside}"
+    );
+}
