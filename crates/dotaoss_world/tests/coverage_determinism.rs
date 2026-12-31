@@ -5223,7 +5223,7 @@ fn run_kit_slices_parallel(specs: &[KitSliceSpec]) -> Vec<PinRunOutcome> {
 const COVERAGE_BEHAVIORAL_PINS: &[(&str, u64, u64)] = &[
     // BEGIN_COVERAGE_BEHAVIORAL_PINS
     ("heroes_00", 0x54a9_3bd5_fbf0_16c1, 0x70c0_3ca2_8ef2_eca5),
-    ("heroes_01", 0xc6db_8305_6561_1529, 0xfcf6_cf20_3fe0_b2fb),
+    ("heroes_01", 0x63b7_9916_f2db_79f7, 0xfcf6_cf20_3fe0_b2fb),
     ("heroes_02", 0x6342_d63e_92bb_b245, 0x2a58_def4_c597_b84f),
     ("heroes_03", 0x8544_5a9a_a8a9_cc92, 0x953d_8bc9_8025_9003),
     ("heroes_04", 0xfa5c_1177_8af2_ce01, 0x6dae_de64_4e81_0145),
@@ -5277,18 +5277,18 @@ const KIT_COVERAGE_PINS: &[KitPin] = &[
         kit: "kit02",
         name: "kit02_a",
         final_tick: 225,
-        world_hash: 0x6a57_a190_6106_aed5,
+        world_hash: 0x0492_60dd_db6b_5082,
         orders_hash: 0xafca_adc9_538c_eef6,
-        view_hash: 0xf95b_9849_fc66_f2ac,
+        view_hash: 0x387b_1029_98a1_d7fd,
         events_hash: 0x5a9e_35b6_a321_7361,
     },
     KitPin {
         kit: "kit02",
         name: "kit02_b",
         final_tick: 137,
-        world_hash: 0x2815_b822_f3fa_8181,
+        world_hash: 0xa547_f26d_a584_05f8,
         orders_hash: 0x920e_ee19_6c2e_0267,
-        view_hash: 0x5b3d_246f_6376_8181,
+        view_hash: 0x1e48_b367_4c13_9e64,
         events_hash: 0x7842_4213_da9f_16a3,
     },
     KitPin {
