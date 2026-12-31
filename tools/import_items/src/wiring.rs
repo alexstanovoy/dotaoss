@@ -84,6 +84,7 @@ struct Dynamic {
 
 /// A function a dynamic reader's reach rests on: its file, its name and [`body_hash`] as
 /// audited.
+#[derive(Clone, Copy)]
 struct Pin {
     file: &'static str,
     function: &'static str,
@@ -108,6 +109,19 @@ const IMPORTED_PINS: [Pin; 4] = [
         body: 0x1670a37550b32318,
     },
     FIND_PIN,
+];
+
+/// What `ability_cooldown` rests on: `imported(id, key)` plus its early-override helper.
+const COOLDOWN_PINS: [Pin; 5] = [
+    IMPORTED_PINS[0],
+    IMPORTED_PINS[1],
+    IMPORTED_PINS[2],
+    IMPORTED_PINS[3],
+    Pin {
+        file: "crates/dotaoss_sim/src/game/systems/applied.rs",
+        function: "ability_cooldown_override",
+        body: 0xe93f7901484f2ca9,
+    },
 ];
 
 /// `AbilityData::find`, which reads a row's value by key.
@@ -150,7 +164,7 @@ const DYNAMIC: [Dynamic; 5] = [
             ],
         },
         body: 0x007af7374642482a,
-        helpers: &IMPORTED_PINS,
+        helpers: &COOLDOWN_PINS,
     },
     Dynamic {
         file: "crates/dotaoss_sim/src/game/systems/applied.rs",
