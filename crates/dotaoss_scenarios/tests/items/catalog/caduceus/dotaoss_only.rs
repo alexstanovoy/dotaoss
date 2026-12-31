@@ -18,7 +18,6 @@ fn told(s: &TestServer, seat: SeatHandle) -> Vec<&'static str> {
 }
 
 #[test]
-#[ignore = "pv3 RED: the wait before the next strike of Caduceus at an enemy is not told: live Dota 7029 shows modifier_item_caduceus_enemy_cooldown for 8 s on its owner, dotaoss nothing"]
 fn caduceus_shows_the_wait_before_its_next_strike_at_an_enemy() {
     let (mut s, [lina, sven]) = TestServer::arena([
         Seat::rad(HeroId::LINA)
@@ -60,7 +59,6 @@ fn the_haste_of_caduceus_has_a_row_for_its_tooltip() {
     assert_eq!(row(Ef::CADUCEUS_HASTE), Some((2000, 0)));
 }
 #[test]
-#[ignore = "pv3 RED: Caduceus ally-heal cooldown is tracked internally without a client-visible modifier_item_caduceus_ally_cooldown row (live: 8s row; dotaoss: none)"]
 fn caduceus_shows_the_wait_before_its_next_heal_of_an_ally() {
     // Live Dota 7029 (`FindAllModifiers`): casting an allied spell (Ogre Bloodlust) puts
     // `modifier_item_caduceus_ally_cooldown` (8.0s) on the Caduceus carrier.

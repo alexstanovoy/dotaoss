@@ -38,7 +38,6 @@ impl Source {
 #[derive(Clone, Copy)]
 struct Storm {
     ability: NeutralAbility,
-    radius: i32,
     near_radius: i32,
     near_dps: i32,
     far_dps: i32,
@@ -164,12 +163,10 @@ impl World {
         }
     }
 
-    /// Whether a carrier wears a working Helm of the Hivemind. A Tempest Double does, as a body of
-    /// its own; an illusion does not.
-    fn wears_hivemind(&self, hero: Entity) -> bool {
-        self.alive(hero)
-            && !self.wears_illusion(hero)
-            && !self.is_out_of_world(hero)
+    /// Whether a carrier holds an unmuted, non-illusion Helm of the Hivemind and therefore
+    /// contributes to the team's Assimilated stack count even while dead or banished.
+    fn counts_as_assimilated(&self, hero: Entity) -> bool {
+        !self.wears_illusion(hero)
             && self
                 .inventory
                 .get(hero)
@@ -180,6 +177,12 @@ impl World {
                 })
     }
 
+    /// Whether a carrier wears a working Helm of the Hivemind. A Tempest Double does, as a body of
+    /// its own; an illusion does not.
+    fn wears_hivemind(&self, hero: Entity) -> bool {
+        self.alive(hero) && !self.is_out_of_world(hero) && self.counts_as_assimilated(hero)
+    }
+
     /// Each Hivemind wearer contributes a stack of Assimilated to every wearer. A Tempest Double
     /// takes the stacks of the others and adds none: it is the hero it doubles.
     fn assimilate_hivemind(&mut self) {
@@ -187,9 +190,10 @@ impl World {
         let mut assimilated = 0i32;
         let mut has_buff = false;
         for (unit, _) in self.inventory.iter() {
-            if self.wears_hivemind(unit) {
+            if self.counts_as_assimilated(unit) {
                 assimilated += i32::from(!self.is_tempest_double(unit));
-            } else if !has_buff
+            }
+            if !has_buff
                 && self.modifiers.get(unit).is_some_and(|mods| {
                     mods.active().any(|held| {
                         matches!(held.kind, ModifierKind::ItemBuff { item, .. } if item == helm)
@@ -540,22 +544,16 @@ impl World {
     }
 
     /// A storm's damage on a unit `distance` (in raw units) from its eye,
-    /// on the beat: `far_dps` a second at the rim, rising evenly to
-    /// `near_dps` within `near_radius`. A beat every 0.25 s is one every 7 or 8
-    /// ticks (Dota 7.42a, build 7029).
+    /// on the beat: `near_dps` within `near_radius` and flat `far_dps` beyond it.
+    /// A beat every 0.25 s is one every 7 or 8 ticks.
     fn rain_on(&mut self, source: Entity, target: Entity, storm: Storm, distance: i64) {
         let period = Ms(storm.period_ms.max(0) as u32);
         if !beats(self.tick, period_of_ms(period)) {
             return;
         }
         let near = i64::from(rules::units(storm.near_radius).raw);
-        let rim = i64::from(rules::units(storm.radius).raw);
         let (low, high) = (i64::from(storm.far_dps), i64::from(storm.near_dps));
-        let dps = if distance <= near {
-            high
-        } else {
-            low + (high - low) * (rim - distance).max(0) / (rim - near)
-        };
+        let dps = if distance <= near { high } else { low };
         self.push_hit(
             Some(source),
             target,
@@ -574,7 +572,6 @@ fn storm_of(aura: &Aura) -> Option<Storm> {
     };
     match *ability.spell() {
         Spell::Storm {
-            radius,
             near_radius,
             near_dps,
             far_dps,
@@ -582,7 +579,6 @@ fn storm_of(aura: &Aura) -> Option<Storm> {
             ..
         } => Some(Storm {
             ability,
-            radius,
             near_radius,
             near_dps,
             far_dps,

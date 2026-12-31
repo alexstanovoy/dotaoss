@@ -399,7 +399,6 @@ fn consecrated_wraps_ignores_own_dezun_bloodrite_hp_removal() {
 }
 
 #[test]
-#[ignore = "pv3 RED: enemy hero damage fully absorbed by Consecrated Wraps barrier does not reset the 4 s recharge countdown (live: 0 charges at +3.2 s; dotaoss: 1 charge)"]
 fn consecrated_wraps_barrier_absorbed_hit_resets_recharge_timer() {
     // Live Dota 7029: a follow-up enemy hero hit that is 100% absorbed by the 360 Wraps barrier
     // (0 HP lost) STILL resets the 4 s recharge countdown!

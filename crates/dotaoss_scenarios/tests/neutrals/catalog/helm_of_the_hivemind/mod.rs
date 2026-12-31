@@ -216,7 +216,6 @@ fn tempest_double_of(s: &mut TestServer, arc: SeatHandle) -> UnitHandle {
 }
 
 #[test]
-#[ignore = "pv3 RED: Helm of the Hivemind drops an assimilated stack when another wearer dies (live act max_hp 470 at 2 stacks; dotaoss 515 at 1 stack)"]
 fn helm_of_the_hivemind_retains_stack_when_other_wearer_dies() {
     // L1 Lion: base max_hp = 560 (+0 from Fleetfooted L4).
     // 1 stack (-8%): 560 * 0.92 = 515; 2 stacks (-16%): 560 * 0.84 = 470.
@@ -254,7 +253,6 @@ fn helm_of_the_hivemind_retains_stack_when_other_wearer_dies() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Helm of the Hivemind drops an assimilated stack when another wearer is banished (live act max_hp 470 at 2 stacks; dotaoss 515 at 1 stack)"]
 fn helm_of_the_hivemind_retains_stack_when_other_wearer_is_banished() {
     let (mut s, [lion, od, _]) = TestServer::arena([
         Seat::rad(HeroId::LION).neutral(

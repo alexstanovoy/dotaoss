@@ -103,9 +103,6 @@ fn tornado_tempest_debuff_has_a_stat_row_for_its_slow() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Wildkin Tornado Tempest linearly interpolates DPS from 45 to 15 across \
-            150..600u instead of flat 15 DPS outside near_radius: 2s damage at 200u/500u live \
-            19/19, Rust 64/32"]
 fn wildkin_tornado_tempest_deals_flat_far_damage_outside_near_radius() {
     // Live Dota 7029 (2.0s clean Pudge targets at 100/200/300/500u):
     //   100u (<= 150u near_radius): 71 dmg (45 DPS band)

@@ -3,7 +3,7 @@
 //! Both the server's forced-movement producers and the client session validator
 //! read their heights and disable requirements from here.
 
-use dotaoss_proto::{AbilityId, EffectId, Fixed, ForcedPhase, Vec2};
+use dotaoss_proto::{AbilityId, EffectId, Fixed, ForcedPhase, Inflictor, ItemId, Vec2};
 
 use crate::{Act, NeutralAbility, Spell, clamp_to_map, heroes, isqrt64, rules};
 
@@ -90,6 +90,24 @@ pub const FIRESNAP_COOKIE_FORCED_HEIGHT: i32 = heroes::snapfire::data::SNAPFIRE_
 pub const BURROWSTRIKE_FORCED_HEIGHT: i32 = dotaoss_data::measured::BURROWSTRIKE_FORCED_HEIGHT;
 /// Peak visual arc height for Snapfire Spit Out passenger flight.
 pub const SPIT_CREEP_FORCED_HEIGHT: i32 = dotaoss_data::measured::SPIT_CREEP_FORCED_HEIGHT;
+/// Peak visual arc height for Tumbler's Toy hop.
+pub const POGO_STICK_FORCED_HEIGHT: i32 = dotaoss_data::measured::POGO_STICK_FORCED_HEIGHT;
+/// Peak visual arc height for Ogre Seal Flop leaps, derived kinematically from the script's
+/// ballistic parameters (`z_peak = leap_acceleration * (leap_distance / leap_speed)^2 / 8 = 39`).
+pub const OGRE_SEAL_FLOP_FORCED_HEIGHT: i32 = {
+    let d = crate::neutral_data::OGRE_SEAL_FLOP
+        .first("leap_distance")
+        .int() as i64;
+    let v = crate::neutral_data::OGRE_SEAL_FLOP
+        .first("leap_speed")
+        .int() as i64;
+    let a = crate::neutral_data::OGRE_SEAL_FLOP
+        .first("leap_acceleration")
+        .int() as i64;
+    ((a * d * d) / (8 * v * v)) as i32
+};
+/// Item ID for Tumbler's Toy (`item_pogo_stick`).
+pub const POGO_STICK_ITEM: ItemId = ItemId(175);
 const fn max_rank_int(value: &crate::AbilityValue) -> i32 {
     let mut best = 0;
     let mut i = 0;
@@ -159,6 +177,34 @@ impl ForcedMovementBounds {
             needs_stun: false,
         }
     }
+}
+
+/// Returns the valid height upper bound and stun requirement for a projected forced movement
+/// keyed by its full [`Inflictor`], covering airborne item leaps alongside hero and neutral spells.
+pub fn forced_movement_bounds_for(
+    inflictor: Option<Inflictor>,
+    phase: ForcedPhase,
+    has_cyclone_effect: bool,
+) -> Option<ForcedMovementBounds> {
+    if phase == ForcedPhase::Pushed {
+        return Some(ForcedMovementBounds::free(0));
+    }
+    if let Some(Inflictor::Item(item)) = inflictor {
+        if phase == ForcedPhase::Airborne {
+            if item == POGO_STICK_ITEM {
+                return Some(ForcedMovementBounds::free(POGO_STICK_FORCED_HEIGHT));
+            }
+            if has_cyclone_effect {
+                return Some(ForcedMovementBounds::free(CYCLONE_PEAK_HEIGHT));
+            }
+        }
+        return None;
+    }
+    let ability = match inflictor {
+        Some(Inflictor::Ability(ability)) => ability,
+        _ => AbilityId(0),
+    };
+    forced_movement_bounds(ability, phase, has_cyclone_effect)
 }
 
 /// Returns the valid height upper bound and stun requirement for a projected forced movement.
@@ -267,7 +313,7 @@ fn neutral_forced_bounds(spell: &Spell, phase: ForcedPhase) -> Option<ForcedMove
                 ..
             },
             ForcedPhase::Airborne,
-        ) => Some(ForcedMovementBounds::stunned(0)),
+        ) => Some(ForcedMovementBounds::stunned(OGRE_SEAL_FLOP_FORCED_HEIGHT)),
         (
             Spell::Intrinsic {
                 moving: Some(spec), ..

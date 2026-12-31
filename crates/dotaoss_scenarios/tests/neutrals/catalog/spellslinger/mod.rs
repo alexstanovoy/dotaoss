@@ -176,7 +176,6 @@ fn spellslinger_restores_20pct_of_the_kaya_and_sange_reduced_mana_cost() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Basic Dispel does not halt Spellslinger pending mana restoration (live Dota 7029 act dispelled mana=522 matching ctrl 523, dotaoss SOFT 552 matching undispelled 552)"]
 fn spellslinger_mana_restoration_stops_after_basic_dispel() {
     // L6 Lina with R1 Laguna Blade (200 mana -> 20% = 40 mana restore over 8s).
     let (mut s, [ctrl, undispelled, dispelled, foe]) = TestServer::arena([

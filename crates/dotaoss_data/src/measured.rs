@@ -485,6 +485,12 @@ measured! {
     live = "crates/dotaoss_scenarios/tests/heroes/dark_seer/normal_punch_wall.rs::normal_punch_blink_dagger_distance_is_capped_below_full_walk_damage",
 }
 
+measured! {
+    /// Peak visual arc height for Tumbler's Toy hop.
+    pub POGO_STICK_FORCED_HEIGHT: i32 = 170,
+    live = "crates/dotaoss_scenarios/tests/neutrals/catalog/pogo_stick/dotaoss_only.rs::pogo_stick_vault_is_airborne_and_tells_its_active_modifier",
+}
+
 /// Compile-time parity check matching `turn_rate_brads(2.5) == turn_rate_brads(1.0)` (capped at 1.0).
 const _: () = {
     assert!(TURN_RATE_05_BRADS == 3495);

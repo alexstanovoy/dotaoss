@@ -30,7 +30,6 @@ fn harpoon_slow_has_the_name_of_dota() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Harpoon Draw Forth lays no modifier_item_harpoon_pull effect on caster or victim during the pull (live Dota 7029: modifier_item_harpoon_pull dur=0.30 on both; dotaoss: absent)"]
 fn harpoon_pull_lays_its_modifier_on_caster_and_victim() {
     let (mut s, [sven, lion]) = TestServer::arena([
         Seat::rad(HeroId::SVEN).item("item_harpoon"),

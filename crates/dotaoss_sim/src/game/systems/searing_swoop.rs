@@ -75,6 +75,7 @@ impl World {
         let half_width = Fixed {
             raw: self.ability_reach(cast.caster, ability, width).raw / 2,
         };
+        let flight = ticks_of_ms(dive_ms).max(1);
         self.register_owned_record(SearingSwoop {
             caster: cast.caster,
             team,
@@ -83,7 +84,7 @@ impl World {
             origin: from,
             axis: point_ahead(Vec2::ZERO, facing, dotaoss_core::rules::units(length)),
             across: point_ahead(Vec2::ZERO, across, half_width),
-            flight: ticks_of_ms(dive_ms).max(1),
+            flight,
             flown_ticks: 0,
             flying: true,
             last: from,
@@ -92,6 +93,17 @@ impl World {
             next_burn: self.tick + ticks_of_ms(interval_ms).max(1),
             fires: Vec::with_capacity(MAX_SWOOP_FIRES),
         });
+        self.put_modifier(
+            cast.caster,
+            crate::game::Modifier::new(
+                dotaoss_core::ModifierKind::Marker {
+                    effect: dotaoss_proto::EffectId::BLACK_DRAGON_FIREBALL_DIVE,
+                },
+                Some(cast.caster),
+                Some(Inflictor::Ability(ability)),
+                Some(flight),
+            ),
+        );
         self.forget_walk(cast.caster);
         true
     }
@@ -174,6 +186,11 @@ impl World {
     /// Ends a dragon's flight where it is, on ground it may stand on.
     fn land_searing_swoop(&mut self, swoop: &mut SearingSwoop) {
         swoop.flying = false;
+        self.remove_effect(
+            swoop.caster,
+            crate::game::RemovalReason::Expired,
+            dotaoss_proto::EffectId::BLACK_DRAGON_FIREBALL_DIVE,
+        );
         if self.alive(swoop.caster)
             && let Some(at) = self.pos(swoop.caster)
         {

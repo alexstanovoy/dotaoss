@@ -76,7 +76,10 @@ fn workshop_modifiers(state: &State, unit: &UnitView) -> [Option<Modifier>; 7] {
     let force_staff = unit.forced.is_some_and(|forced| {
         forced.phase == ForcedPhase::Pushed
             && forced.inflictor == Some(Inflictor::Item(ItemId::FORCE_STAFF))
-    });
+    }) && !unit
+        .effects
+        .iter()
+        .any(|effect| effect.id == EffectId::FORCE_STAFF_ACTIVE);
     let carries = |key| {
         unit.items
             .iter()

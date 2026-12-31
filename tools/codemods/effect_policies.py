@@ -95,6 +95,7 @@ MULTIPLE_KEYS: frozenset[str] = frozenset(
         "modifier_faceless_void_time_dilation_slow",
         "modifier_foragers_kit",
         "modifier_item_foragers_nuts_consumed",
+        "modifier_item_red_ledger_bounty",
         "modifier_invoker_chaos_meteor_burn",
         "modifier_invoker_exort_instance",
         "modifier_invoker_quas_instance",
@@ -172,7 +173,9 @@ STACKS_KEYS: frozenset[str] = frozenset(
         "modifier_hoodwink_sharpshooter_windup",
         "modifier_huskar_burning_spear_debuff",
         "modifier_item_grisgris_counter",
+        "modifier_item_prophets_pendulum",
         "modifier_item_vile_phial_counter",
+        "modifier_spellslinger_restore",
         "modifier_juggernaut_bladeform",
         "modifier_juggernaut_bladeform_linger",
         "modifier_keeper_of_the_light_radiant_bind",
@@ -358,6 +361,7 @@ ENDLESS_CLOCK_KEYS: frozenset[str] = frozenset(
         "modifier_earthshaker_slugger",
         "modifier_foragers_kit",
         "modifier_item_foragers_nuts_consumed",
+        "modifier_item_red_ledger_bounty",
         "modifier_item_berserkers_sabatons_active",
         "modifier_fountain_invulnerability",
         "modifier_gyrocopter_homing_missile",
@@ -466,6 +470,9 @@ ENDLESS_CLOCK_KEYS: frozenset[str] = frozenset(
         "modifier_watch_tower_invulnerable",
         "modifier_weaver_swarm_debuff",
         "modifier_item_eldwurms_edda",
+        "modifier_item_harmonizer",
+        "modifier_item_prophets_pendulum",
+        "modifier_item_red_ledger_bounty",
         "modifier_wisp_tether",
         "modifier_wisp_tether_haste",
         "modifier_xp_fountain_aura",
@@ -478,11 +485,15 @@ ENDLESS_CLOCK_KEYS: frozenset[str] = frozenset(
 TIMED_CLOCK_KEYS: frozenset[str] = frozenset(
     {
         "modifier_arc_warden_magnetic_field_evasion",
+        "modifier_black_dragon_fireball_dive",
+        "modifier_item_caduceus_ally_cooldown",
+        "modifier_item_caduceus_enemy_cooldown",
         "modifier_item_ethereal_blade_ethereal",
         "modifier_item_fallen_sky_burn",
         "modifier_item_harpoon_slow",
         "modifier_item_polliwog_charm_buff",
         "modifier_minotaur_horn_immune",
+        "modifier_spellslinger_restore",
         "modifier_silver_edge_debuff",
         "modifier_undying_tombstone_zombie_deathlust",
         "modifier_abaddon_aphotic_shield",
@@ -1481,6 +1492,10 @@ def infer_count(ctor: str, key: str, stack: str) -> str:
 HIDDEN_CLOCK_KEYS: frozenset[str] = frozenset(
     {
         "modifier_alchemist_goblins_greed",
+        "modifier_item_forcestaff_active",
+        "modifier_item_harpoon_pull",
+        "modifier_item_pogostick_active",
+        "modifier_ogre_seal_flop",
     }
 )
 

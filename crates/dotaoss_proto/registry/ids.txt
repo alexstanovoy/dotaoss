@@ -3050,3 +3050,14 @@ effect 1173 live modifier_item_harpoon_slow
 effect 1174 live modifier_item_fallen_sky_burn
 effect 1175 live modifier_minotaur_horn_immune
 effect 1176 live modifier_silver_edge_debuff
+effect 1177 live modifier_item_caduceus_enemy_cooldown
+effect 1178 live modifier_item_caduceus_ally_cooldown
+effect 1179 live modifier_item_harmonizer
+effect 1180 live modifier_spellslinger_restore
+effect 1181 live modifier_item_pogostick_active
+effect 1182 live modifier_item_prophets_pendulum
+effect 1183 live modifier_item_red_ledger_bounty
+effect 1184 live modifier_ogre_seal_flop
+effect 1185 live modifier_black_dragon_fireball_dive
+effect 1186 live modifier_item_forcestaff_active
+effect 1187 live modifier_item_harpoon_pull

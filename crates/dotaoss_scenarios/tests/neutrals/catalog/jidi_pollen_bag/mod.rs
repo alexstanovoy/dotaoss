@@ -302,7 +302,6 @@ fn jidi_pollen_bag_dormant_curio_takes_eleven_point_seven_percent_of_the_health(
 /// A beat is magical damage, 1% of the health it finds. At 9520 health that is 95, over the 75 an
 /// Infused Raindrop answers: live 7029 blocks the first beat whole and spends a charge.
 #[test]
-#[ignore = "pv3 RED: Jidi Pollen Bag's beats pass an Infused Raindrop by: the first one, 95 before resistance, leaves it 5 charges live, 6 in dotaoss"]
 fn infused_raindrop_blocks_a_large_beat_of_jidi_pollen_bag() {
     let (mut s, [axe, undying]) = TestServer::arena([
         Seat::rad(HeroId::AXE).neutral(2, "item_jidi_pollen_bag", None),

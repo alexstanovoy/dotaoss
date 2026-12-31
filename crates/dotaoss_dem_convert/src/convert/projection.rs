@@ -828,11 +828,8 @@ pub(super) fn derive_forced_view(
     };
 
     let forced = candidate?;
-    let ability = match forced.inflictor {
-        Some(Inflictor::Ability(ability)) => ability,
-        _ => AbilityId(0),
-    };
-    let bounds = dotaoss_core::forced_movement_bounds(ability, forced.phase, has_cyclone)?;
+    let bounds =
+        dotaoss_core::forced_movement_bounds_for(forced.inflictor, forced.phase, has_cyclone)?;
     if forced.height < Fixed::ZERO
         || forced.height > Fixed::from_int(bounds.max_height)
         || (bounds.needs_stun && status_bits & StatusFlags::STUNNED == 0)

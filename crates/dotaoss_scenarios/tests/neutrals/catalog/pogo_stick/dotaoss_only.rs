@@ -8,7 +8,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]
-#[ignore = "pv3 RED: Tumbler's Toy hop omits airborne height and modifier_item_pogostick_active (live dz=+169.23 and modifier_item_pogostick_active; dotaoss height=0, mods=[])"]
 fn pogo_stick_vault_is_airborne_and_tells_its_active_modifier() {
     let (mut s, [pudge, _]) = TestServer::arena([
         Seat::rad(HeroId::PUDGE).neutral(1, "item_pogo_stick", None),

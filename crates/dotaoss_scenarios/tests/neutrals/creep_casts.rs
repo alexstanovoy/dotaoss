@@ -3887,7 +3887,6 @@ fn ogre_seal_flop_destroys_trees_on_landing() {
 /// Live Dota 7029 puts `modifier_ogre_seal_flop` on the Ogre Seal and lifts it above ground
 /// (`z_above > 0`) during the flop arc; dotaoss sets arc height 0 and lays no flop modifier.
 #[test]
-#[ignore = "pv3 RED: Ogre Seal Flop lays no modifier_ogre_seal_flop and uses arc height 0 instead of airborne flight (live modifier_ogre_seal_flop + z_above=9.72; dotaoss [\"modifier_dominated\"] + height=0)"]
 fn ogre_seal_flop_wears_its_modifier_and_is_airborne_in_flight() {
     let (mut s, [rad, _]) = TestServer::arena([
         Seat::rad(HeroId::LION)
@@ -5103,9 +5102,29 @@ fn grown_frog_mage_water_bubble_medium_break_dispel_recast_and_expiry() {
 /// `"bota_black_dragon_searing_swoop"`) and carries `"modifier_black_dragon_fireball_dive"` on the
 /// dragon while diving.
 #[test]
-#[ignore = "pv3 RED: Black Dragon Searing Swoop uses synthetic ability key bota_black_dragon_searing_swoop and omits modifier_black_dragon_fireball_dive while diving"]
-fn black_dragon_searing_swoop_uses_dota_ability_key_and_dive_modifier() {
-    use dotaoss_core::{NeutralKind, ability_def, effect_def};
+fn black_dragon_searing_swoop_uses_dota_ability_key() {
+    use dotaoss_core::{NeutralKind, ability_def};
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::{Seat, TestServer, arena_east};
+
+    let (mut s, [rad, _]) = TestServer::arena([
+        Seat::rad(HeroId::EARTHSHAKER),
+        Seat::dire(HeroId::LINA).east(1500),
+    ])
+    .with_spectator()
+    .passive()
+    .build();
+    let dragon = s.dominate_neutral(rad, NeutralKind::BlackDragon, arena_east(200));
+    let slot0_id = s.unit_view(dragon).abilities[0].id;
+    assert_eq!(
+        ability_def(slot0_id).map(|d| d.key),
+        Some("black_dragon_fireball")
+    );
+}
+
+#[test]
+fn black_dragon_searing_swoop_wears_dive_modifier_while_diving() {
+    use dotaoss_core::{NeutralKind, effect_def};
     use dotaoss_proto::HeroId;
     use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
 
@@ -5118,23 +5137,26 @@ fn black_dragon_searing_swoop_uses_dota_ability_key_and_dive_modifier() {
     .build();
     let dragon = s.dominate_neutral(rad, NeutralKind::BlackDragon, arena_east(200));
     let slot0_id = s.unit_view(dragon).abilities[0].id;
-    let slot0_key = ability_def(slot0_id).map(|d| d.key);
 
     s.unit(dragon)
         .cast_on(slot0_id, arena_east(700))
         .until_cast();
     s.advance(400.ms());
-    let has_dive_mod = s
-        .unit_view(dragon)
-        .effects
-        .iter()
-        .filter_map(|e| effect_def(e.id).map(|d| d.key))
-        .any(|k| k == "modifier_black_dragon_fireball_dive");
-
-    assert_eq!(slot0_key, Some("black_dragon_fireball"));
+    let has_dive = |s: &TestServer| {
+        s.unit_view(dragon)
+            .effects
+            .iter()
+            .filter_map(|e| effect_def(e.id).map(|d| d.key))
+            .any(|k| k == "modifier_black_dragon_fireball_dive")
+    };
     assert!(
-        has_dive_mod,
+        has_dive(&s),
         "mid-dive Black Dragon should wear modifier_black_dragon_fireball_dive"
+    );
+    s.advance(3.s());
+    assert!(
+        !has_dive(&s),
+        "landed Black Dragon must drop modifier_black_dragon_fireball_dive"
     );
 }
 

@@ -670,7 +670,7 @@ impl World {
             let item = bag.neutral?.artifact.id;
             let passive = item_def(item)?.neutral_passive;
             (self.alive(entity)
-                && (item == FORAGERS_KIT
+                && (matches!(item, FORAGERS_KIT | HARMONIZER | RED_LEDGER)
                     || matches!(
                         passive,
                         Some(
@@ -703,9 +703,16 @@ impl World {
         let aim = clamp_to_map(point_ahead(from.pos, from.facing, rules::units(dist)));
         let dur_ms = (dist * 1000 / speed).max(100);
         let duration = ticks_of_ms(dur_ms).max(1);
-        let push = self
+        let mut push = self
             .push_from(user, Inflictor::Item(def.id), [from.pos, aim], Fixed::ZERO)
-            .in_arc(self.tick, duration, 0, 0, None);
+            .in_arc(
+                self.tick,
+                duration,
+                dotaoss_core::POGO_STICK_FORCED_HEIGHT,
+                0,
+                None,
+            );
+        push.effect = Some(EffectId::POGO_STICK_ACTIVE);
         self.start_forced_motion(user, push).then_some(())
     }
 
@@ -726,7 +733,14 @@ impl World {
         if enemies.is_empty() {
             return None;
         }
-        let limit = def.value_int("min_hit_list_size").max(1) as usize;
+        // Match live Dota: a ranked category qualifies at `min_hit_list_size` and marks up to
+        // `min(3, enemies)` targets (falling back to available enemies in 1v1 test arenas).
+        let min_limit = def.value_int("min_hit_list_size").max(1) as usize;
+        let limit = if enemies.len() >= min_limit {
+            enemies.len().min(3)
+        } else {
+            enemies.len()
+        };
         let marks = &mut self.neutral_items_rt.red_ledger_marks;
         marks.retain(|&(holder, _)| holder != slot);
         marks.extend(
@@ -735,6 +749,7 @@ impl World {
                 .take(limit)
                 .map(|(_, target)| (slot, target)),
         );
+        self.sync_red_ledger_modifiers(user);
         Some(())
     }
 
@@ -1427,6 +1442,8 @@ impl World {
 
     pub fn tick_neutral_items_rt(&mut self) {
         let carriers = self.ticking_carriers();
+        self.sync_harmonizer_modifiers(&carriers);
+        self.tick_red_ledger(&carriers);
         self.tick_regen_barriers(&carriers);
         self.tick_spellslingers();
         self.tick_pendulums();
@@ -1442,6 +1459,98 @@ impl World {
         rt.catalysts.retain(|c| c.reset_at > now);
         rt.flicker_struck
             .retain(|&(_, at)| now < at + FLICKER_DAMAGE_WINDOW);
+    }
+
+    fn sync_harmonizer_modifiers(&mut self, carriers: &[Entity]) {
+        for &carrier in carriers {
+            if self.equipped_neutral_artifact(carrier) == Some(HARMONIZER)
+                && !self.has_effect(carrier, EffectId::HARMONIZER_BUFF)
+            {
+                self.put_modifier(
+                    carrier,
+                    Modifier::new(
+                        ModifierKind::Marker {
+                            effect: EffectId::HARMONIZER_BUFF,
+                        },
+                        Some(carrier),
+                        Some(Inflictor::Item(HARMONIZER)),
+                        None,
+                    ),
+                );
+            }
+        }
+        let stale: Vec<Entity> = self
+            .effect_candidates(EffectId::HARMONIZER_BUFF)
+            .filter(|&entity| {
+                !self.alive(entity) || self.equipped_neutral_artifact(entity) != Some(HARMONIZER)
+            })
+            .collect();
+        for entity in stale {
+            self.remove_effect(entity, RemovalReason::Removed, EffectId::HARMONIZER_BUFF);
+        }
+    }
+
+    fn tick_red_ledger(&mut self, carriers: &[Entity]) {
+        let Some(def) = item_def(RED_LEDGER) else {
+            return;
+        };
+        for &carrier in carriers {
+            if self.equipped_neutral_artifact(carrier) != Some(RED_LEDGER) {
+                continue;
+            }
+            if let Some(&slot) = self.owner.get(carrier)
+                && !self
+                    .neutral_items_rt
+                    .red_ledger_marks
+                    .iter()
+                    .any(|&(holder, _)| holder == slot)
+            {
+                let _ = self.use_red_ledger(carrier, def);
+                continue;
+            }
+            self.sync_red_ledger_modifiers(carrier);
+        }
+        let stale: Vec<Entity> = self
+            .effect_candidates(EffectId::RED_LEDGER_BOUNTY)
+            .filter(|&entity| {
+                !self.alive(entity) || self.equipped_neutral_artifact(entity) != Some(RED_LEDGER)
+            })
+            .collect();
+        for entity in stale {
+            self.remove_effect(entity, RemovalReason::Removed, EffectId::RED_LEDGER_BOUNTY);
+        }
+    }
+
+    fn sync_red_ledger_modifiers(&mut self, user: Entity) {
+        let desired = self.owner.get(user).map_or(0, |&slot| {
+            self.neutral_items_rt
+                .red_ledger_marks
+                .iter()
+                .filter(|&&(holder, _)| holder == slot)
+                .count()
+        });
+        let current = self.modifiers.get(user).map_or(0, |mods| {
+            mods.active()
+                .filter(|held| held.effect_id() == EffectId::RED_LEDGER_BOUNTY)
+                .count()
+        });
+        if current == desired {
+            return;
+        }
+        self.remove_effect(user, RemovalReason::Removed, EffectId::RED_LEDGER_BOUNTY);
+        for _ in 0..desired {
+            self.put_modifier(
+                user,
+                Modifier::new(
+                    ModifierKind::Marker {
+                        effect: EffectId::RED_LEDGER_BOUNTY,
+                    },
+                    Some(user),
+                    Some(Inflictor::Item(RED_LEDGER)),
+                    None,
+                ),
+            );
+        }
     }
 
     /// Keeps active Forager's Health buffs tracking their wearer's current max HP.
@@ -1665,11 +1774,81 @@ impl World {
         }
     }
 
+    pub fn on_neutral_modifier_removed(
+        &mut self,
+        unit: Entity,
+        removed: &Modifier,
+        reason: RemovalReason,
+    ) {
+        if removed.effect_id() == EffectId::SPELLSLINGER_RESTORE
+            && matches!(
+                reason,
+                RemovalReason::Dispelled | RemovalReason::Removed | RemovalReason::Death
+            )
+        {
+            self.neutral_items_rt
+                .spellslingers
+                .retain(|s| s.entity != unit);
+        }
+    }
+
+    fn sync_spellslinger_modifier(&mut self, entity: Entity, refresh_duration: Option<u32>) {
+        let total: u32 = self
+            .neutral_items_rt
+            .spellslingers
+            .iter()
+            .filter(|s| s.entity == entity)
+            .map(|s| s.remaining.max(0) as u32)
+            .sum();
+        if total == 0 {
+            self.remove_effect(
+                entity,
+                RemovalReason::Expired,
+                EffectId::SPELLSLINGER_RESTORE,
+            );
+            return;
+        }
+        if let Some(dur) = refresh_duration {
+            self.put_modifier(
+                entity,
+                Modifier::new(
+                    ModifierKind::Counter {
+                        effect: EffectId::SPELLSLINGER_RESTORE,
+                        count: total,
+                    },
+                    Some(entity),
+                    Some(Inflictor::Item(SPELLSLINGER)),
+                    Some(dur),
+                ),
+            );
+            return;
+        }
+        let mut updated = false;
+        if let Some(mods) = self.modifiers.get_mut_untracked(entity) {
+            for held in mods.iter_mut() {
+                if let ModifierKind::Counter {
+                    effect: EffectId::SPELLSLINGER_RESTORE,
+                    count,
+                } = &mut held.kind
+                    && *count != total
+                {
+                    *count = total;
+                    updated = true;
+                }
+            }
+        }
+        if updated {
+            self.modifiers.mark_changed(entity);
+        }
+    }
+
     fn tick_spellslingers(&mut self) {
+        let mut touched = Vec::new();
         self.retain_item_records(
             |world| &mut world.neutral_items_rt.spellslingers,
             |world, s| {
                 if !world.alive(s.entity) {
+                    touched.push(s.entity);
                     return false;
                 }
                 if let Some(restore) =
@@ -1681,13 +1860,64 @@ impl World {
                         Fixed::from_int(restore),
                         Some((s.entity, Inflictor::Item(SPELLSLINGER))),
                     );
+                    touched.push(s.entity);
                 }
-                s.clock.running() && s.remaining > 0
+                let keep = s.clock.running() && s.remaining > 0;
+                if !keep {
+                    touched.push(s.entity);
+                }
+                keep
             },
+        );
+        touched.sort_unstable();
+        touched.dedup();
+        for entity in touched {
+            self.sync_spellslinger_modifier(entity, None);
+        }
+    }
+
+    pub fn sync_pendulum_modifier_in(
+        modifiers: &mut crate::game::ModifierTable,
+        rt: &NeutralItemsState,
+        entity: Entity,
+    ) {
+        let total_raw: i64 = rt
+            .pendulums
+            .iter()
+            .filter(|p| p.entity == entity)
+            .map(|p| i64::from(p.remaining.max(0)))
+            .sum();
+        let one = i64::from(Fixed::ONE.raw);
+        let debt = if total_raw > 0 {
+            ((total_raw + one / 2) / one).max(1) as u32
+        } else {
+            0
+        };
+        if debt == 0 {
+            if let Some(idx) = modifiers.get(entity).and_then(|mods| {
+                mods.iter()
+                    .position(|held| held.effect_id() == EffectId::PROPHETS_PENDULUM_DEBT)
+            }) {
+                modifiers.remove_at(entity, idx);
+            }
+            return;
+        }
+        modifiers.put_raw(
+            entity,
+            Modifier::new(
+                ModifierKind::Counter {
+                    effect: EffectId::PROPHETS_PENDULUM_DEBT,
+                    count: debt,
+                },
+                Some(entity),
+                Some(Inflictor::Item(PROPHETS_PENDULUM)),
+                None,
+            ),
         );
     }
 
     fn tick_pendulums(&mut self) {
+        let mut touched = Vec::new();
         self.retain_item_records(
             |world| &mut world.neutral_items_rt.pendulums,
             |world, p| {
@@ -1698,6 +1928,7 @@ impl World {
                         .and_then(|bag| bag.neutral)
                         .is_none_or(|slot| slot.artifact.id != PROPHETS_PENDULUM)
                 {
+                    touched.push(p.entity);
                     return false;
                 }
                 if p.remaining > 0
@@ -1717,10 +1948,20 @@ impl World {
                     .with_effect(crate::game::HitEffect::PendulumRepayment);
                     hit.spell = false;
                     world.hits.push_back(hit);
+                    touched.push(p.entity);
                 }
-                p.clock.running() && p.remaining > 0
+                let keep = p.clock.running() && p.remaining > 0;
+                if !keep {
+                    touched.push(p.entity);
+                }
+                keep
             },
         );
+        touched.sort_unstable();
+        touched.dedup();
+        for entity in touched {
+            Self::sync_pendulum_modifier_in(&mut self.modifiers, &self.neutral_items_rt, entity);
+        }
     }
 
     fn tick_stormcrafter(&mut self, carriers: &[Entity]) {
@@ -2415,6 +2656,7 @@ impl World {
                         remaining: total,
                         clock,
                     });
+                    self.sync_spellslinger_modifier(caster, Some(dur));
                 }
             }
             Some(NeutralPassive::OnCast(NeutralCast::SpendHealth)) if mana_spent > 0 => {
@@ -2552,6 +2794,8 @@ impl World {
         }
         if !marks.iter().any(|&(holder, _)| holder == slot) {
             self.use_red_ledger(hero, def);
+        } else {
+            self.sync_red_ledger_modifiers(hero);
         }
         let level = |unit| i32::from(self.level.get(unit).map_or(1, |l| l.0));
         let full = self.neutral_value(hero, def, "base_gold")

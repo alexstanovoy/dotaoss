@@ -702,18 +702,8 @@ impl World {
             })
             .collect();
         for (on, building) in targets {
-            let (damage, slow_pct, burn_pct) = if building {
-                (impact.percent(building_pct), 0, building_pct as u8)
-            } else {
-                let pct_damage = if impact_hp_pct > 0 {
-                    self.stats.get(on).map_or(Damage::ZERO, |s| {
-                        Damage::fixed(s.max_hp).percent(impact_hp_pct)
-                    })
-                } else {
-                    Damage::ZERO
-                };
-                (impact.saturating_add(pct_damage), slow, 100)
-            };
+            let (damage, slow_pct, burn_pct) =
+                self.meteor_target_impact(on, building, impact, building_pct, impact_hp_pct, slow);
             self.push_damage(
                 Some(meteor.caster),
                 on,
@@ -733,6 +723,28 @@ impl World {
             };
             self.put_item_modifier(meteor.caster, item, on, burn, burn_ticks + 1);
         }
+    }
+
+    fn meteor_target_impact(
+        &self,
+        on: Entity,
+        building: bool,
+        impact: Damage,
+        building_pct: i32,
+        impact_hp_pct: i32,
+        slow: u8,
+    ) -> (Damage, u8, u8) {
+        if building {
+            return (impact.percent(building_pct), 0, building_pct as u8);
+        }
+        let pct_damage = if impact_hp_pct > 0 {
+            self.stats.get(on).map_or(Damage::ZERO, |s| {
+                Damage::fixed(s.max_hp).percent(impact_hp_pct)
+            })
+        } else {
+            Damage::ZERO
+        };
+        (impact.saturating_add(pct_damage), slow, 100)
     }
 
     pub fn tick_meteor_burn(&mut self, entity: Entity, modifier: Modifier) {

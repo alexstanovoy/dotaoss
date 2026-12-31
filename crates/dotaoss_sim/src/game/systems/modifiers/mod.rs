@@ -260,6 +260,7 @@ impl World {
     }
 
     fn on_modifier_removed(&mut self, unit: Entity, removed: &Modifier, reason: RemovalReason) {
+        self.on_neutral_modifier_removed(unit, removed, reason);
         if removed.effect_id() == dotaoss_proto::EffectId::REACTIVE_TAZER
             && let Some(caster) = removed.source
         {
@@ -682,7 +683,7 @@ impl World {
                             DamageKind::Magical,
                         )
                         .with_flags(
-                            dotaoss_core::DamageFlags::HPLOSS
+                            dotaoss_core::DamageFlags::NO_CANCEL
                                 .union(dotaoss_core::DamageFlags::NON_LETHAL),
                         ),
                     );
@@ -2413,6 +2414,17 @@ impl World {
                     )
                 });
             }
+            if !blow.reflected
+                && !blow.removal
+                && !blow.has_flag(dotaoss_core::DamageFlags::NO_CANCEL)
+                && (blow.health_lost > Fixed::ZERO
+                    || blow.barrier_absorbed > dotaoss_core::Damage::ZERO)
+                && self
+                    .classify_damage_source(blow.source, blow.target)
+                    .is_hostile_player_controlled_or_roshan()
+            {
+                self.on_consecrated_wraps_damage(blow);
+            }
             if !self.breaks_blink_and_consumables(blow) {
                 continue;
             }
@@ -2424,9 +2436,6 @@ impl World {
                         | ModifierKind::BottleRegeneration { .. }
                 )
             });
-            if !blow.reflected {
-                self.on_consecrated_wraps_damage(blow);
-            }
             self.set_back_on_damage(blow.target);
         }
     }

@@ -851,22 +851,19 @@ fn forced_movement(unit: &dotaoss_proto::UnitView) -> Result<(), SessionError> {
         .effects
         .iter()
         .any(|e| dotaoss_core::lifts_as_cyclone(e.id));
-    let ability = match forced.inflictor {
-        Some(dotaoss_proto::Inflictor::Ability(ability)) => ability,
-        _ => dotaoss_proto::AbilityId(0),
-    };
-    let Some(bounds) = dotaoss_core::forced_movement_bounds(ability, forced.phase, has_cyclone)
-        .or_else(|| {
-            has_cyclone
-                .then(|| {
-                    dotaoss_core::forced_movement_bounds(
-                        dotaoss_proto::AbilityId(0),
-                        forced.phase,
-                        true,
-                    )
-                })
-                .flatten()
-        })
+    let Some(bounds) =
+        dotaoss_core::forced_movement_bounds_for(forced.inflictor, forced.phase, has_cyclone)
+            .or_else(|| {
+                has_cyclone
+                    .then(|| {
+                        dotaoss_core::forced_movement_bounds(
+                            dotaoss_proto::AbilityId(0),
+                            forced.phase,
+                            true,
+                        )
+                    })
+                    .flatten()
+            })
     else {
         return Err(SessionError::ForcedOutOfRange(unit.id));
     };

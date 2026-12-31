@@ -8,7 +8,7 @@
 
 use dotaoss_proto::{AbilityId, Angle, EntityId, Fixed, ForcedPhase, Tick, Ticks, Vec2};
 
-use crate::{State, clamp_to_map, forced_movement_bounds, point_ahead};
+use crate::{State, clamp_to_map, forced_movement_bounds, forced_movement_bounds_for, point_ahead};
 
 /// What becomes of the moved unit's orders when a motion sets it down.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -449,6 +449,21 @@ pub fn flight_row(ability: AbilityId) -> Option<FlightRow> {
     FLIGHT_ROWS
         .iter()
         .find_map(|&(id, row)| (id == ability).then_some(row))
+}
+
+/// The states a forced motion holds its unit in while it moves it, keyed by full [`Inflictor`].
+#[must_use]
+pub fn forced_motion_states_for(
+    view: Option<(Option<dotaoss_proto::Inflictor>, ForcedPhase)>,
+) -> State {
+    let stuns = view.is_some_and(|(inflictor, phase)| {
+        forced_movement_bounds_for(inflictor, phase, false).is_some_and(|bounds| bounds.needs_stun)
+    });
+    if stuns {
+        State::PHASED | State::STUNNED
+    } else {
+        State::PHASED
+    }
 }
 
 /// The states a forced motion holds its unit in while it moves it, told as `phase` for `ability`

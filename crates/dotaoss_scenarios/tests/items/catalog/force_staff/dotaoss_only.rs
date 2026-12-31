@@ -5,7 +5,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]
-#[ignore = "pv3 RED: Force Staff applies modifier_item_forcestaff_active during push on live 7029 (Some((None, None))); dotaoss has no such modifier row (None)"]
 fn force_staff_active_row_is_told_during_the_push() {
     // Live Dota 7029 (`FindAllModifiers`): a Force-Staffed hero wears
     // `modifier_item_forcestaff_active` with `GetDuration() == -1.0` (no timer) and `GetStackCount() == 0`

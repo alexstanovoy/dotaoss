@@ -8,7 +8,6 @@ use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east, item};
 /// Live's `modifier_spellslinger_restore`, "Recovering mana from a cast spell", counts what is
 /// left to come and runs for 8 s.
 #[test]
-#[ignore = "pv3 RED: no effect tells of the mana on its way: live shows 18 to come over 8 s after a spell of 90, dotaoss nothing"]
 fn spellslinger_tells_of_the_mana_on_its_way() {
     let (mut s, [lina, _]) = TestServer::arena([
         Seat::rad(HeroId::LINA)

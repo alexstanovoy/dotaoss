@@ -594,30 +594,54 @@ impl World {
             .filter_map(|def| def.spell_cast_proc.map(|spec| (def.id, spec)))
             .max_by_key(|(_, spec)| spec.enemy_damage + spec.ally_heal);
         let Some((item, spec)) = best else { return };
+        if !self.arm_spell_impact_proc_cd(caster, on, item, spec, enemy) {
+            return;
+        }
+        self.apply_spell_proc(caster, item, on, spec, enemy);
+    }
+
+    fn arm_spell_impact_proc_cd(
+        &mut self,
+        caster: Entity,
+        on: Entity,
+        item: ItemId,
+        spec: dotaoss_core::SpellCastProc,
+        enemy: bool,
+    ) -> bool {
         let (enemy_cd, ally_cd) = self
             .item_proc_counters
             .spell_proc_cooldowns
             .iter()
             .find(|&&(entity, _, _)| entity == caster)
-            .map_or((0, 0), |&(_, enemy, ally)| (enemy, ally));
-        if enemy {
+            .map_or((0, 0), |&(_, enemy_cd, ally_cd)| (enemy_cd, ally_cd));
+        let (cd, marker) = if enemy {
             if enemy_cd > 0 || spec.enemy_damage <= 0 || self.is_spell_blocked(on, false) {
-                return;
+                return false;
             }
             let cd = self.cooldown_after_rate(caster, spec.enemy_cooldown);
             self.set_spell_proc_cd(caster, cd, ally_cd);
             self.mirror_passive_item_cooldown(caster, cd, |def| def.spell_cast_proc.is_some());
+            (cd, EffectId::CADUCEUS_ENEMY_COOLDOWN)
         } else {
             if ally_cd > 0 || spec.ally_heal <= 0 {
-                return;
+                return false;
             }
-            self.set_spell_proc_cd(
+            let cd = self.cooldown_after_rate(caster, spec.ally_cooldown);
+            self.set_spell_proc_cd(caster, enemy_cd, cd);
+            (cd, EffectId::CADUCEUS_ALLY_COOLDOWN)
+        };
+        if item == ItemId::CADUCEUS && cd > 0 {
+            self.put_modifier(
                 caster,
-                enemy_cd,
-                self.cooldown_after_rate(caster, spec.ally_cooldown),
+                Modifier::new(
+                    ModifierKind::Marker { effect: marker },
+                    Some(caster),
+                    Some(Inflictor::Item(item)),
+                    Some(cd),
+                ),
             );
         }
-        self.apply_spell_proc(caster, item, on, spec, enemy);
+        true
     }
 
     fn proc_items(

@@ -2441,7 +2441,7 @@ impl HitCx<'_> {
             return due;
         };
         let potency = self.artifact_potency(blow.target);
-        World::delay_with_pendulum(
+        let left = World::delay_with_pendulum(
             self.neutral_items_rt,
             def,
             potency,
@@ -2449,7 +2449,9 @@ impl HitCx<'_> {
             due,
             spared,
             self.tick,
-        )
+        );
+        World::sync_pendulum_modifier_in(self.modifiers, self.neutral_items_rt, blow.target);
+        left
     }
 
     /// What Prophet's Pendulum and Living Armor leave of the damage the health is due.

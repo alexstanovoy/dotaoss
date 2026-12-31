@@ -769,14 +769,28 @@ impl World {
         let Some(from) = self.pos(on) else {
             return false;
         };
-        let (tree_radius, breaks_leash) = match inflictor {
-            Inflictor::Item(item) => (
-                self.hull
-                    .get(on)
-                    .map_or(rules::HERO_COLLISION, |hull| hull.collision.to_int()),
-                dotaoss_core::item_def(item).is_some_and(|def| def.effect.breaks_leash()),
-            ),
-            _ => (0, false),
+        let (tree_radius, breaks_leash, effect) = match inflictor {
+            Inflictor::Item(item) => {
+                let def = dotaoss_core::item_def(item);
+                let effect = match def.map(|d| d.effect) {
+                    Some(dotaoss_core::UseSpec::ForcePush(
+                        dotaoss_core::ForceKind::Force { .. }
+                        | dotaoss_core::ForceKind::Pike { .. },
+                    )) => Some(dotaoss_proto::EffectId::FORCE_STAFF_ACTIVE),
+                    Some(dotaoss_core::UseSpec::ForcePush(dotaoss_core::ForceKind::Harpoon {
+                        ..
+                    })) => Some(dotaoss_proto::EffectId::HARPOON_PULL),
+                    _ => None,
+                };
+                (
+                    self.hull
+                        .get(on)
+                        .map_or(rules::HERO_COLLISION, |hull| hull.collision.to_int()),
+                    def.is_some_and(|def| def.effect.breaks_leash()),
+                    effect,
+                )
+            }
+            _ => (0, false, None),
         };
         let mut push = self
             .push_from(
@@ -786,6 +800,7 @@ impl World {
                 Fixed::ZERO,
             )
             .in_arc(self.tick, duration, 0, tree_radius, landing);
+        push.effect = effect;
         push.kind = PushKind::Displace;
         if !self.start_forced_motion(on, push) {
             return false;
@@ -1506,7 +1521,7 @@ impl World {
             }),
             area_radius: 0,
         };
-        let push = self
+        let mut push = self
             .push_from(
                 caster,
                 Inflictor::Ability(ability.id()),
@@ -1516,10 +1531,11 @@ impl World {
             .in_arc(
                 self.tick,
                 ticks_of_ms(leap_ms(distance, speed, acceleration)),
-                0,
+                dotaoss_core::OGRE_SEAL_FLOP_FORCED_HEIGHT,
                 0,
                 Some(landing),
             );
+        push.effect = Some(dotaoss_proto::EffectId::OGRE_SEAL_FLOP);
         self.start_forced_motion(caster, push)
     }
 

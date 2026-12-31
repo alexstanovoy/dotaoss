@@ -1687,6 +1687,17 @@ fn every_specialist_modifier() -> Vec<ModifierKind> {
             EffectId::FLING_CARRIER,
             EffectId::FLING_CARRIED,
             EffectId::GEOSTRIKE_DEBUFF,
+            EffectId::CADUCEUS_ENEMY_COOLDOWN,
+            EffectId::CADUCEUS_ALLY_COOLDOWN,
+            EffectId::HARMONIZER_BUFF,
+            EffectId::SPELLSLINGER_RESTORE,
+            EffectId::POGO_STICK_ACTIVE,
+            EffectId::PROPHETS_PENDULUM_DEBT,
+            EffectId::RED_LEDGER_BOUNTY,
+            EffectId::OGRE_SEAL_FLOP,
+            EffectId::BLACK_DRAGON_FIREBALL_DIVE,
+            EffectId::FORCE_STAFF_ACTIVE,
+            EffectId::HARPOON_PULL,
         ]
         .into_iter()
         .map(|effect| ModifierKind::state(effect, dotaoss_core::ModFlags::NONE).kind),

@@ -8,7 +8,6 @@ use dotaoss_testkit::{DurationExt, Seat, TestServer, item};
 /// Live Dota 7.42a (`build 7029`): after taking 300 Pure damage, Prophet's Pendulum displays
 /// `modifier_item_prophets_pendulum` with stack count `90` (the 30% delayed debt remaining).
 #[test]
-#[ignore = "pv3 RED: Prophet's Pendulum emits no modifier row for its delayed damage debt: live shows modifier_item_prophets_pendulum(st=90) after 300 damage, dotaoss shows None"]
 fn prophets_pendulum_tells_its_delayed_debt_on_a_modifier_row() {
     let (mut s, [axe, foe]) = TestServer::arena([
         Seat::rad(HeroId::AXE)
